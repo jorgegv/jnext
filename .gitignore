@@ -31,3 +31,4 @@ zesarux_*.idx
 # rather than the places it has bitten so far.
 __pycache__/
 
+.sd-distro/

@@ -460,6 +460,16 @@ sd_rederive() {
     local sd_env=("JNEXT_CONFIG_DIR=$(sd_test_state_dir)")
     [[ -z "${JNEXT_REGRESSION_SD_STATE_DIR:-}" ]] \
         || sd_env+=("JNEXT_SDCARD_DISTRO_URL=file:///nonexistent-candidate-card-never-download/$(sd_seam_raw_distro)")
+    # The distribution zip comes from tools/sd-distro-fetch.sh first (a CI cache hit, the mirror, then
+    # specnext.com: it verifies the pinned sha256), and jnext derives from that local file; when none is
+    # obtained, jnext makes its own download as before. Not with a candidate card (offline by construction)
+    # nor when the caller already chose an address (the Flatpak build points at its own source file).
+    if [[ -z "${JNEXT_REGRESSION_SD_STATE_DIR:-}" && -z "${JNEXT_SDCARD_DISTRO_URL:-}" ]]; then
+        local sd_zip
+        sd_zip=$("$PROJECT_DIR/tools/sd-distro-fetch.sh") || sd_zip=""
+        # a path libcurl would have to unescape is not worth the risk: use jnext's own download then
+        if [[ "$sd_zip" =~ ^/[A-Za-z0-9._/-]+$ ]]; then sd_env+=("JNEXT_SDCARD_DISTRO_URL=file://$sd_zip"); fi
+    fi
     # A download that hangs must not hang the caller (make gui-release, make unit-test): bound it.
     local sd_bound=()
     ! command -v timeout >/dev/null 2>&1 || sd_bound=(timeout --kill-after=5s 1200s)
