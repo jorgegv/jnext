@@ -5413,9 +5413,10 @@ printf '#!/usr/bin/env bash\necho "$@" >> "%s/curl.log"\nexit 22\n' "$H208" > "$
 printf '#!/usr/bin/env bash\nexit 1\n' > "$H208/bin/jnext-stub"
 chmod +x "$H208/bin/curl" "$H208/bin/jnext-stub"
 : > "$H208/curl.log"
+H208_BEFORE=$(ls -lR "$PROJECT_DIR/.flatpak-builder" 2>&1)
 out=$(env -u JNEXT_REGRESSION_SD_STATE_DIR HOME="$H208/home" PATH="$H208/bin:$PATH" \
         timeout --kill-after=5s "${INVOKE_TIMEOUT}s" bash "$PROJECT_DIR/tools/sd-master-ensure.sh" "$H208/bin/jnext-stub" 2>&1); rc=$?
-out+=" http_calls=$(grep -c "http" "$H208/curl.log") zip_dir=$([[ -e "$JNEXT_SD_DISTRO_DIR" ]] && echo left || echo none) checkout_dir=$([[ -e "$PROJECT_DIR/.flatpak-builder/downloads/$(sed -n '/kDistribution = {/,/};/p' "$PROJECT_DIR/src/core/sdcard_provisioner.cpp" | sed -n 5p | tr -d ' ",')" ]] && echo touched || echo untouched)"
+out+=" http_calls=$(grep -c "http" "$H208/curl.log") zip_dir=$([[ -e "$JNEXT_SD_DISTRO_DIR" ]] && echo left || echo none) checkout_dir=$([[ "$(ls -lR "$PROJECT_DIR/.flatpak-builder" 2>&1)" == "$H208_BEFORE" ]] && echo untouched || echo touched)"
 check "HS-208" "the SD master gate's distribution fetch stays off the network and out of the checkout under the self-test seams" 1 $rc "$out" \
     "http_calls=0" "zip_dir=none" "checkout_dir=untouched"
 
