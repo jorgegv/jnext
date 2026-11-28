@@ -109,7 +109,9 @@ lookup instead, and the suite provisions that image for itself in the
   discarded. The credentials travel on curl's standard input only. CI caches that one 69 MB
   zip under `flatpak-source-<zip name>-<sha256>` (the Flatpak job's entry, shared by every
   job and OS) instead of each job's ~1 GB derived card, and each job derives its own card
-  from it; `make sd-distro-fetch` runs the script, and
+  from it (`tools/pgo-train.sh`'s macOS and wine paths too: they hand jnext the same file as
+  `file://`, or `file:///Z:...` under wine, whose WinHTTP backend copies a `file://` zip itself);
+  `make sd-distro-fetch` runs the script, and
   `test/packaging/sd-distro-fetch-test.sh` tests it with a fake curl. The zip must never be
   committed or uploaded: the directory is git-ignored and no artifact step may carry it.
   Every script that sources the library reads the card's file name from

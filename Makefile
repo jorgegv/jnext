@@ -1153,10 +1153,10 @@ sdcard-image:
 		printf "$(BADGE_FAIL) ERROR $(RESET) the SD image could not be provisioned at %s (the reason is above).\n" "$$HOME/.jnext/sdcard/test-suite/sdcard/jnext-sdcard.img"; \
 		exit 1; }
 
-# Fetch the pinned NextZXOS distribution zip into .sd-distro/ (cache, then the CI mirror, then specnext.com), sha256-verified
+# Fetch the pinned NextZXOS distribution zip into .flatpak-builder/downloads/<sha256>/ (cache, then the CI mirror, then specnext.com), sha256-verified
 sd-distro-fetch:
 	@# CI runs this once per job, with the mirror credentials in the step's env, so the zip
-	@# lands in .sd-distro/ (the cached directory) before the derive. Locally it needs no
+	@# lands in .flatpak-builder/downloads/<sha256>/ (the cached directory) before the derive. Locally it needs no
 	@# credentials (the mirror is skipped). Best effort by design: when no verified zip can be
 	@# had, jnext's own provisioner makes its attempt at the derive and reports why.
 	@tools/sd-distro-fetch.sh >/dev/null || printf "sd-distro-fetch: no verified zip (see above); the derive will try jnext's own download\n"

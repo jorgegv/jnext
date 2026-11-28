@@ -31,17 +31,16 @@ name: CI
 # `--sdcard-download-confirm` — so the "Provision NextZXOS SD image" step
 # below simply runs jnext itself to download + FAT32-patch that public
 # image into the test suites' own location ($HOME/.jnext/sdcard/test-suite/, GH #555:
-# never the default card a user runs jnext on; the cache keys carry -ts for it), which both
+# never the default card a user runs jnext on), which both
 # `make unit-test` (which clones it per run for sd_rom_extractor_test)
 # and `make regression` (via its own self-provisioning step, which finds
 # the image already there and does nothing) then use. This is not a secret
 # or private asset and nothing here duplicates or bypasses the emulator's
-# own sanctioned download path. The download+patch is cached (keyed on the
-# distro URL) so the network is only actually hit once per cache
-# generation. (GH #297: every job that builds a PGO binary needs the image
-# too and restores the same entry — this file's `package` job, and the
-# matching release.yml / windows-build.yml jobs; the macOS jobs keep their own
-# -macos entry.) Because the image is now always the pristine distro copy
+# own sanctioned download path. What CI caches is the 69 MB distribution ZIP, not the
+# derived ~1 GB card: one entry, keyed on the sha256 pinned in the source, shared by every
+# job and OS (the macOS and PGO jobs included); each job derives its own card from it, and on a
+# miss `make sd-distro-fetch` gets the zip from the mirror (secrets), then specnext.com
+# (tools/sd-distro-fetch.sh). Because the image is now always the pristine distro copy
 # (never a locally-contaminated fixture), the regression suite runs EVERY
 # declared row, including `boot-nextzxos-dotls` (its SD-listing screenshot
 # reference was regenerated against this same pristine image).
