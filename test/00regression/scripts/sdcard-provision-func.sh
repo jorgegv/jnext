@@ -33,7 +33,7 @@ if want sdcard-provision-func; then
     # stub jnexts only: every derive runs tools/sd-distro-fetch.sh first, which must not fetch the 69 MB zip
     # into the checkout (the seams: a scratch zip dir, an unreadable specnext address, no-op sleeps)
     export JNEXT_SD_DISTRO_DIR="$RUN_DIR/private/distro-zip" JNEXT_SD_SPECNEXT_URL=file:///nonexistent-no-fetch/sn-emulator.zip JNEXT_SD_FETCH_SLEEP=true
-    fetch_before=$(ls -lR "$PROJECT_DIR/.flatpak-builder" 2>&1)
+    fetch_before=$(ls -lR "$PROJECT_DIR/.flatpak-builder" 2>&1 || true)
 
     ROW="$SCRIPT_DIR/scripts/01-sdcard-provision.sh"
     W="$TMP_DIR/sdprov.$$"

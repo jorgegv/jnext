@@ -5413,7 +5413,7 @@ printf '#!/usr/bin/env bash\necho "$@" >> "%s/curl.log"\nexit 22\n' "$H208" > "$
 printf '#!/usr/bin/env bash\nexit 1\n' > "$H208/bin/jnext-stub"
 chmod +x "$H208/bin/curl" "$H208/bin/jnext-stub"
 : > "$H208/curl.log"
-H208_BEFORE=$(ls -lR "$PROJECT_DIR/.flatpak-builder" 2>&1)
+H208_BEFORE=$(ls -lR "$PROJECT_DIR/.flatpak-builder" 2>&1 || true)
 out=$(env -u JNEXT_REGRESSION_SD_STATE_DIR HOME="$H208/home" PATH="$H208/bin:$PATH" \
         timeout --kill-after=5s "${INVOKE_TIMEOUT}s" bash "$PROJECT_DIR/tools/sd-master-ensure.sh" "$H208/bin/jnext-stub" 2>&1); rc=$?
 out+=" http_calls=$(grep -c "http" "$H208/curl.log") zip_dir=$([[ -e "$JNEXT_SD_DISTRO_DIR" ]] && echo left || echo none) checkout_dir=$([[ "$(ls -lR "$PROJECT_DIR/.flatpak-builder" 2>&1)" == "$H208_BEFORE" ]] && echo untouched || echo touched)"
