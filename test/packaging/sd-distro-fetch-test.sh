@@ -23,8 +23,8 @@
 #   SDF-09  workflows: every zip cache key and path carry the pinned sha256, the secrets (user, password,
 #           mirror URL) appear only in the env of `make sd-distro-fetch` steps, each of which passes all
 #           three, and no upload-artifact step can carry the zip
-#   SDF-10  the mirror URL from JNEXT_SD_MIRROR_URL is the one fetched, the default when it is empty, and
-#           it is never printed
+#   SDF-10  the mirror URL from JNEXT_SD_MIRROR_URL is the one fetched; no default: unset or empty, or a
+#           credential missing, skips the mirror; it is never printed
 set -uo pipefail
 
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
@@ -245,9 +245,13 @@ run d10 FAKE_MIRROR_URL=$SECRET_URL JNEXT_SD_MIRROR_URL=$SECRET_URL FAKE_MIRROR_
 ok10=0; [[ $rc -eq 0 && "$(mirror_calls_to "$SECRET_URL")" == 1 && "$(calls)" == 1 && "$err" != *secret-host* ]] && ok10=1
 run d10b FAKE_MIRROR_URL=$SECRET_URL JNEXT_SD_MIRROR_URL=$SECRET_URL FAKE_MIRROR_RC=22 FAKE_SPECNEXT_BODY="$GOOD" JNEXT_SD_MIRROR_USER=u JNEXT_SD_MIRROR_PASSWORD=p
 [[ $rc -eq 0 && "$err" != *secret-host* && "$err" != *path-42* ]] || ok10=0
-run d10c FAKE_MIRROR_URL=https://mirror.example/distro.zip JNEXT_SD_MIRROR_URL= FAKE_MIRROR_BODY="$GOOD" JNEXT_SD_MIRROR_USER=u JNEXT_SD_MIRROR_PASSWORD=p
-[[ $rc -eq 0 && "$(mirror_calls_to https://mirror.example/distro.zip)" == 1 ]] || ok10=0
-[[ $ok10 -eq 1 ]] && row SDF-10 1 "JNEXT_SD_MIRROR_URL is the mirror fetched (empty: the default), and is never printed" \
+# no address: the mirror is skipped even with both credentials, and no URL but specnext's is ever fetched
+run d10c JNEXT_SD_MIRROR_URL= FAKE_SPECNEXT_BODY="$GOOD" JNEXT_SD_MIRROR_USER=u JNEXT_SD_MIRROR_PASSWORD=p
+[[ $rc -eq 0 && "$(calls)" == 1 && "$(grep -c '^ARGV-URL https://specnext.example/' "$FAKE_LOG")" == 1 ]] || ok10=0
+# an address but one credential missing: skipped
+run d10d JNEXT_SD_MIRROR_URL=$SECRET_URL FAKE_MIRROR_URL=$SECRET_URL FAKE_SPECNEXT_BODY="$GOOD" JNEXT_SD_MIRROR_USER=u JNEXT_SD_MIRROR_PASSWORD=
+[[ $rc -eq 0 && "$(calls)" == 1 && "$(mirror_calls_to "$SECRET_URL")" == 0 ]] || ok10=0
+[[ $ok10 -eq 1 ]] && row SDF-10 1 "JNEXT_SD_MIRROR_URL is the mirror fetched is the only mirror (none when empty or a credential is missing), and is never printed" \
                   || row SDF-10 0 "ok10=$ok10 rc=$rc err=$err"
 
 finish

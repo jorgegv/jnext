@@ -13,8 +13,9 @@
 # from it with jnext's own provisioning (tools/sd-master-ensure.sh points JNEXT_SDCARD_DISTRO_URL
 # at the file). Order, first that works:
 #   1. the zip already in $JNEXT_SD_DISTRO_DIR (a CI cache hit, or an earlier run): no network
-#   2. the mirror ($JNEXT_SD_MIRROR_URL, a secret in CI, never printed; default https://mirror.example/distro.zip), only when JNEXT_SD_MIRROR_USER and JNEXT_SD_MIRROR_PASSWORD
-#      are both set (HTTP Basic; forks, pull requests and local runs have none, so they skip it)
+#   2. the mirror (address $JNEXT_SD_MIRROR_URL, a secret in CI, never printed; no default), only when
+#      JNEXT_SD_MIRROR_URL, JNEXT_SD_MIRROR_USER and JNEXT_SD_MIRROR_PASSWORD are all set and non-empty
+#      (HTTP Basic; forks, pull requests and local runs have none, so they skip it)
 #   3. specnext.com (kDistroUrl), up to 4 attempts
 # Every candidate must hash to the pin; a mirror file that does not is reported loudly, naming both
 # hashes, and discarded, and the next source is tried.
@@ -32,7 +33,7 @@ export LC_ALL=C LANG=C
 
 PROJECT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 src=${JNEXT_SD_DISTRO_SRC:-$PROJECT_DIR/src/core/sdcard_provisioner.cpp}
-mirror=${JNEXT_SD_MIRROR_URL:-https://mirror.example/distro.zip}
+mirror=${JNEXT_SD_MIRROR_URL:-}
 nap=${JNEXT_SD_FETCH_SLEEP:-sleep}
 user=${JNEXT_SD_MIRROR_USER:-}
 pass=${JNEXT_SD_MIRROR_PASSWORD:-}
@@ -92,7 +93,7 @@ accept() {
     return 1
 }
 
-if [ -n "$user" ] && [ -n "$pass" ]; then
+if [ -n "$mirror" ] && [ -n "$user" ] && [ -n "$pass" ]; then
     rm -f "$part"
     # the config carries the secret on curl's stdin only; \ and " are escaped for curl's config syntax
     esc_u=${user//\\/\\\\}; esc_u=${esc_u//\"/\\\"}
@@ -104,7 +105,7 @@ if [ -n "$user" ] && [ -n "$pass" ]; then
         rm -f "$part"
     fi
 else
-    say "no mirror credentials set: the mirror is skipped"
+    say "no mirror address or credentials set: the mirror is skipped"
 fi
 unset user pass esc_u esc_p
 

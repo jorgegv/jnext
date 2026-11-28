@@ -3311,8 +3311,8 @@ lookup instead, and the suite provisions that image for itself in the
   <code>.flatpak-builder/downloads/&lt;sha256&gt;/</code>, and the derive hands jnext that file as
   <code>JNEXT_SDCARD_DISTRO_URL=file://...</code>. The script takes the first source that works: a
   zip already there (a CI cache hit; no network), then the project's mirror (its address is <code>JNEXT_SD_MIRROR_URL</code>, a CI secret that is never printed;
-  a built-in default when unset), only when
-  <code>JNEXT_SD_MIRROR_USER</code> and <code>JNEXT_SD_MIRROR_PASSWORD</code> are set (CI secrets; a fork, a pull
+  there is no default), only when it and
+  <code>JNEXT_SD_MIRROR_USER</code> and <code>JNEXT_SD_MIRROR_PASSWORD</code> are all set (CI secrets; a fork, a pull
   request or a local run has none, so it is skipped), then specnext.com. Every candidate
   must hash to the pin: a mirror file that does not is reported with both hashes and
   discarded. The credentials travel on curl's standard input only. CI caches that one 69 MB
