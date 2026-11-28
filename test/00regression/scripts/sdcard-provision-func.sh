@@ -30,6 +30,10 @@ source "$(dirname "${BASH_SOURCE[0]}")/../test-functions.inc"
 # dependency on the real machine-wide card.
 if want sdcard-provision-func; then
     begin_func sdcard-provision-func
+    # stub jnexts only: every derive runs tools/sd-distro-fetch.sh first, which must not fetch the 69 MB zip
+    # into the checkout (the seams: a scratch zip dir, an unreadable specnext address, no-op sleeps)
+    export JNEXT_SD_DISTRO_DIR="$RUN_DIR/private/distro-zip" JNEXT_SD_SPECNEXT_URL=file:///nonexistent-no-fetch/sn-emulator.zip JNEXT_SD_FETCH_SLEEP=true
+    fetch_before=$(ls -lR "$PROJECT_DIR/.flatpak-builder" 2>&1)
 
     ROW="$SCRIPT_DIR/scripts/01-sdcard-provision.sh"
     W="$TMP_DIR/sdprov.$$"
@@ -155,6 +159,7 @@ STUB
     grep -q "FAIL" "$W/out" || faults+=("provisioning failure did not fail the row")
 
     rm -rf "$W"
+    [[ "$(ls -lR "$PROJECT_DIR/.flatpak-builder" 2>&1)" == "$fetch_before" ]] || faults+=("a derive fetched into the checkout's .flatpak-builder")
 
     if [[ ${#faults[@]} -eq 0 ]]; then
         pass_row " (derives when absent, repairs when drifted or of an old recipe, does NOTHING when unchanged)"

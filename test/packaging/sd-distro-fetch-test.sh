@@ -25,6 +25,8 @@
 #           three, and no upload-artifact step can carry the zip
 #   SDF-11  tools/pgo-train.sh's non-native paths (macOS, wine) hand jnext the local zip too: file://<zip>, and
 #           file:///Z:<zip> under wine (WinHTTP cannot read file://); a caller's own address wins
+#   SDF-12  with the candidate-card seam (JNEXT_REGRESSION_SD_STATE_DIR) set and a zip present, neither sd_rederive nor
+#           pgo-train fetches or passes the zip: the offline candidate address / no address reaches jnext
 #   SDF-10  the mirror URL from JNEXT_SD_MIRROR_URL is the one fetched; no default: unset or empty, or a
 #           credential missing, skips the mirror; it is never printed
 set -uo pipefail
@@ -32,7 +34,7 @@ set -uo pipefail
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
 SCRIPT=$ROOT/tools/sd-distro-fetch.sh
 REAL_SRC=$ROOT/src/core/sdcard_provisioner.cpp
-EXPECTED_ROWS=11
+EXPECTED_ROWS=12
 total=0; passed=0; failed=0
 row() {
     local id=$1 ok=$2 text=$3
@@ -282,5 +284,19 @@ pgo "$T/p3.log" env JNEXT_SDCARD_DISTRO_URL=file:///caller/chose.zip
    && "$(cat "$T/p3.log")" == "URL=file:///caller/chose.zip" ]] \
     && row SDF-11 1 "pgo-train's runner branch hands jnext file://<zip> (file:///Z:<zip> under wine); a caller's address wins" \
     || row SDF-11 0 "p1=$(cat "$T/p1.log") p2=$(cat "$T/p2.log") p3=$(cat "$T/p3.log")"
+
+# SDF-12: the candidate-card seam, with the real zip present (a fake pin via the source seam)
+C=$T/cand; mkdir -p "$C/sdcard"
+printf 'raw' > "$C/sdcard/cspect-next-1gb.img"
+printf '%s  cspect-next-1gb.img\n' "$(printf raw | sha256sum | cut -d' ' -f1)" > "$C/sdcard/cspect-next-1gb.img.sha256"
+printf 'sn-emulator-26.11a.zip\n' > "$C/sdcard/cspect-next-1gb.img.distro"
+: > "$T/c1.log"
+env -u JNEXT_SDCARD_DISTRO_URL HOME="$P/home" PATH="$T/bin:$PATH" FAKE_JNEXT_LOG="$T/c1.log" JNEXT_REGRESSION_SD_STATE_DIR="$C" \
+    JNEXT_SD_DISTRO_DIR="$P/d11" JNEXT_REGRESSION_LIB_NO_INIT=1 PROJECT_DIR="$ROOT" JNEXT="$P/tree/jnext" \
+    bash -c 'source "$PROJECT_DIR/test/00regression/test-functions.inc"; sd_master_gate' >/dev/null 2>&1 || true
+pgo "$T/c2.log" env JNEXT_REGRESSION_SD_STATE_DIR="$C"
+[[ "$(cat "$T/c1.log")" == "URL=file:///nonexistent-candidate-card-never-download/sn-emulator-26.11a.zip" && "$(cat "$T/c2.log")" == "URL=" ]] \
+    && row SDF-12 1 "under the candidate-card seam a present zip is never handed to jnext (sd_rederive, pgo-train)" \
+    || row SDF-12 0 "c1=$(cat "$T/c1.log") c2=$(cat "$T/c2.log")"
 
 finish

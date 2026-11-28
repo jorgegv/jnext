@@ -3364,6 +3364,29 @@ int main() {
               ok && slurp_text(dst) == "local distribution bytes", "ok=" + std::to_string(ok) + " err=" + err);
     }
 
+    // -- PROV-FILEURL-02/03: a file:// address that cannot be served is a failure with a reason, never a success --
+    {
+        const std::string src = g_tmpdir + "/fileurl-src2.zip";
+        { std::ofstream o(src, std::ios::binary); o << "bytes"; }
+        const std::string missing = g_tmpdir + "/fileurl-missing.zip", bad_dst = g_tmpdir + "/no-such-dir/dst.zip";
+        auto url_of = [](std::string p) {
+#ifdef _WIN32
+            std::replace(p.begin(), p.end(), '\\', '/');
+            return std::string(p[0] == '/' ? "file:///Z:" : "file:///") + p;
+#else
+            return "file://" + p;
+#endif
+        };
+        std::string e1, e2;
+        const std::string d1 = g_tmpdir + "/fileurl-dst-missing.zip";
+        const bool ok1 = sdcard::default_http_download(url_of(missing), d1, {}, e1);
+        check("PROV-FILEURL-02", "a file:// address naming a missing file fails with a reason and writes nothing",
+              !ok1 && !e1.empty() && !std::filesystem::exists(d1), "ok=" + std::to_string(ok1) + " err=" + e1);
+        const bool ok2 = sdcard::default_http_download(url_of(src), bad_dst, {}, e2);
+        check("PROV-FILEURL-03", "a file:// source that exists but cannot be copied to dest fails with a reason, never a success",
+              !ok2 && !e2.empty() && !std::filesystem::exists(bad_dst), "ok=" + std::to_string(ok2) + " err=" + e2);
+    }
+
     // -- PROV-PATH-01 --
     {
         const std::string dir   = sdcard::default_sdcard_dir();
