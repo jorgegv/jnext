@@ -114,6 +114,12 @@ name: Flatpak Build (manual)
 
 on:
   workflow_call:
+    # The SD-image mirror credentials (tools/sd-distro-fetch.sh); optional: absent, the mirror is skipped.
+    secrets:
+      JNEXT_SD_MIRROR_USER:
+        required: false
+      JNEXT_SD_MIRROR_PASSWORD:
+        required: false
   workflow_dispatch:
 
 jobs:
@@ -176,6 +182,16 @@ jobs:
           path: .flatpak-builder
           key: flatpak-builder-${{ github.sha }}-x86_64
           restore-keys: flatpak-builder-
+
+      # The same zip, cache -> mirror -> specnext.com, checked against the pinned sha256
+      # (tools/sd-distro-fetch.sh, shared with ci.yml's jobs, whose cache entry this is). It
+      # writes flatpak-builder's own download layout, so the prefetch below finds it cached.
+      - name: Fetch the NextZXOS distribution zip on a cache miss (make sd-distro-fetch)
+        if: steps.srczip.outputs.cache-hit != 'true'
+        env:
+          JNEXT_SD_MIRROR_USER: ${{ secrets.JNEXT_SD_MIRROR_USER }}
+          JNEXT_SD_MIRROR_PASSWORD: ${{ secrets.JNEXT_SD_MIRROR_PASSWORD }}
+        run: make sd-distro-fetch
 
       # GH #497: flatpak-builder has no retry. This plain make target checks the
       # zip in flatpak-builder's download cache against the manifest's sha256

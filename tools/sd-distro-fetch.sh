@@ -9,7 +9,7 @@
 #
 # Why: specnext.com sometimes serves GitHub runners a body that is not the zip, and every job whose
 # ~1 GB patched-image cache entry was evicted failed there. CI now caches this 69 MB ZIP once (key
-# sd-distro-zip-<sha256>, path .sd-distro, shared by every job and OS); each job derives its card
+# flatpak-source-<zip name>-<sha256>, path .flatpak-builder/downloads/<sha256>, shared by every job and OS); each job derives its card
 # from it with jnext's own provisioning (tools/sd-master-ensure.sh points JNEXT_SDCARD_DISTRO_URL
 # at the file). Order, first that works:
 #   1. the zip already in $JNEXT_SD_DISTRO_DIR (a CI cache hit, or an earlier run): no network
@@ -32,7 +32,6 @@ export LC_ALL=C LANG=C
 
 PROJECT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 src=${JNEXT_SD_DISTRO_SRC:-$PROJECT_DIR/src/core/sdcard_provisioner.cpp}
-dir=${JNEXT_SD_DISTRO_DIR:-$PROJECT_DIR/.sd-distro}
 mirror=${JNEXT_SD_MIRROR_URL:-https://mirror.example/distro.zip}
 nap=${JNEXT_SD_FETCH_SLEEP:-sleep}
 user=${JNEXT_SD_MIRROR_USER:-}
@@ -61,6 +60,7 @@ if ! [[ "$want" =~ ^[0-9a-f]{64}$ && "$name" =~ ^[A-Za-z0-9._-]+\.zip$ && -n "$u
     say "ERROR: cannot read the pinned distribution (file, sha256, URL) from $src"
     exit 2
 fi
+dir=${JNEXT_SD_DISTRO_DIR:-$PROJECT_DIR/.flatpak-builder/downloads/$want}   # flatpak-builder's own download layout, which the Flatpak job caches
 dest="$dir/$name"
 
 if [ -f "$dest" ]; then
@@ -74,7 +74,8 @@ if [ -f "$dest" ]; then
 fi
 mkdir -p "$dir" || { say "ERROR: cannot create $dir"; exit 1; }
 part="$dest.part.$$"
-trap 'rm -f "$part"' EXIT
+# no leftover part file, and no empty directory (a cache save of one would poison the key)
+trap 'rm -f "$part"; rmdir "$dir" 2>/dev/null' EXIT
 
 curl_common=(--fail --silent --show-error --location --connect-timeout 30 --speed-limit 1024 --speed-time 30 --output "$part")
 command -v curl >/dev/null 2>&1 || { say "ERROR: curl not found"; exit 1; }

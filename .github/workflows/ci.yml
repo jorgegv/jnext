@@ -127,7 +127,7 @@ jobs:
       FPGA_CORE_REF: b047011d82bf3086f2b7db76451c6254506f5fe8   # CORE VERSION 3.02.03
       # GH #547: one main run saves every leg's ccache (6.5 GB measured on 2026-11-21) against
       # GitHub's 10 GB repository limit; the cap keeps a run's entries near 5 GB.
-      CCACHE_MAXSIZE: ${{ fromJSON('{"build-matrix":"1G","unit":"800M","unit-win":"300M","regression":"600M","regression-win":"500M","regression-wasm":"300M","unit-wasm":"300M","browser":"400M"}')[matrix.leg] || '300M' }}
+      CCACHE_MAXSIZE: ${{ fromJSON('{"build-matrix":"600M","unit":"700M","unit-win":"300M","regression":"600M","regression-win":"500M","regression-wasm":"300M","unit-wasm":"300M","browser":"400M"}')[matrix.leg] || '300M' }}
     steps:
       # git first, BEFORE the checkout: a bare fedora:45 has no git, and
       # actions/checkout throws outright when `submodules` is requested
@@ -215,30 +215,34 @@ jobs:
             ccache-fedora45-${{ matrix.leg }}-
             ccache-fedora45-
 
-      # The unit leg needs it for sd_rom_extractor_test, the regression leg
-      # for every row that boots NextZXOS; the build matrix runs nothing. The
-      # regression-wasm leg boots it in every screenshot row. The
-      # unit-win and unit-wasm legs need it for sd_rom_extractor_test too, and on
-      # a miss `make unit-test-win` / `make unit-test-wasm` provision it
-      # themselves (the `sdcard-image` target), since those legs build no PGO binary.
-      - name: Cache NextZXOS SD-card image
+      # The NextZXOS distribution ZIP (69 MB), not the ~1 GB derived card: ONE cache entry for every
+      # job and OS, the one flatpak-build.yml restores (same key, same workspace-relative path, which
+      # is flatpak-builder's own download layout, so the entry's version is the same everywhere).
+      # Each job derives its card from it with jnext's own provisioning (tools/sd-distro-fetch.sh,
+      # tools/sd-master-ensure.sh). On a miss `make sd-distro-fetch` gets it from the mirror
+      # (credentials: the JNEXT_SD_MIRROR_* secrets, this step only), else from specnext.com, and
+      # checks the pinned sha256. The key carries that sha256 (test/packaging/ci-cache-key-test.sh).
+      - name: Restore the NextZXOS distribution zip
         if: matrix.leg != 'build-matrix'
         id: sdcache
         uses: actions/cache/restore@v5
         with:
-          path: ~/.jnext/sdcard
-          # kDistroUrl in src/core/sdcard_provisioner.cpp is versioned
-          # (.../distro/26.11a/...) — bump this key if that constant changes,
-          # so a stale cached image is never reused silently.
-          # -recipe3 is kFixedImageRecipe in the same file (GH #284). The
-          # regression suite's gate re-derives a master of an older recipe on
-          # its own, but a cache entry is never re-saved under a key that hit,
-          # so without a bump every run would re-derive the same stale entry.
-          # -fedora45 namespaces the container era: entries saved on a plain
-          # ubuntu runner carry /home/runner paths and are useless (and
-          # misleading) here. Bump with the container image, not just with
-          # kDistroUrl.
-          key: sdcard-image-distro-26.11a-recipe3-ts-fedora45
+          path: .flatpak-builder/downloads/0245d847da440155fb6f55d6cfadc64c0158118d7cea98066395d68f93fb3ab0
+          key: flatpak-source-sn-emulator-26.11a.zip-0245d847da440155fb6f55d6cfadc64c0158118d7cea98066395d68f93fb3ab0
+
+      - name: Fetch the NextZXOS distribution zip on a cache miss (make sd-distro-fetch)
+        if: steps.sdcache.outputs.cache-hit != 'true' && (matrix.leg != 'build-matrix')
+        env:
+          JNEXT_SD_MIRROR_USER: ${{ secrets.JNEXT_SD_MIRROR_USER }}
+          JNEXT_SD_MIRROR_PASSWORD: ${{ secrets.JNEXT_SD_MIRROR_PASSWORD }}
+        run: make sd-distro-fetch
+
+      - name: Save the NextZXOS distribution zip
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.sdcache.outputs.cache-hit != 'true' && hashFiles('.flatpak-builder/downloads/0245d847da440155fb6f55d6cfadc64c0158118d7cea98066395d68f93fb3ab0/*.zip') != ''
+        uses: actions/cache/save@v5
+        with:
+          path: .flatpak-builder/downloads/0245d847da440155fb6f55d6cfadc64c0158118d7cea98066395d68f93fb3ab0
+          key: flatpak-source-sn-emulator-26.11a.zip-0245d847da440155fb6f55d6cfadc64c0158118d7cea98066395d68f93fb3ab0
 
       # Ghidra 12.2 (GH #389): 570 MB, provisioned by `make regression` itself
       # (test/provision-ghidra.sh) into this directory, pinned by its sha256, so a
@@ -451,13 +455,6 @@ jobs:
           path: ~/.cache/ccache
           key: ccache-fedora45-${{ matrix.leg }}-${{ github.sha }}
 
-      - name: Save NextZXOS SD-card image
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.sdcache.outputs.cache-hit != 'true' && (matrix.leg != 'build-matrix')
-        uses: actions/cache/save@v5
-        with:
-          path: ~/.jnext/sdcard
-          key: sdcard-image-distro-26.11a-recipe3-ts-fedora45
-
       - name: Save Ghidra
         if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.cache2.outputs.cache-hit != 'true' && (matrix.leg == 'regression')
         uses: actions/cache/save@v5
@@ -496,6 +493,9 @@ jobs:
     runs-on: ubuntu-latest
     container: fedora:45
     timeout-minutes: 30
+    # GH #547 (10 GB repository cache limit): the job's ccache entry is capped, see the test job's CCACHE_MAXSIZE.
+    env:
+      CCACHE_MAXSIZE: 500M
     steps:
       # git before the checkout: a bare fedora:45 has no git, and actions/checkout
       # rejects `submodules` without it. The package set is in test/ci-deps.sh.
@@ -580,6 +580,9 @@ jobs:
     # podman replay of this job on a 12-thread host: 19 min wall, 94 min of
     # user CPU — so a 4-vCPU runner needs roughly 30-45 min.
     timeout-minutes: 120
+    # GH #547 (10 GB repository cache limit): the job's ccache entry is capped, see the test job's CCACHE_MAXSIZE.
+    env:
+      CCACHE_MAXSIZE: 800M
     steps:
       # git before the checkout: a bare fedora:45 has no git, and actions/checkout
       # rejects `submodules` without it. The package set (and the note on why
@@ -610,17 +613,33 @@ jobs:
           restore-keys: |
             ccache-fedora45-package-
 
-      # GH #297: the PGO training needs the NextZXOS SD image (the ROMs come
-      # from it). The SAME cache entry as the `test` job above — same path, same
-      # key — so the image is restored, not downloaded from specnext.com; only a
-      # cache miss lets jnext's own provisioner download it (and this step then
-      # saves it). The key's comment in ci.yml says when to bump it.
-      - name: Cache NextZXOS SD-card image
+      # The NextZXOS distribution ZIP (69 MB), not the ~1 GB derived card: ONE cache entry for every
+      # job and OS, the one flatpak-build.yml restores (same key, same workspace-relative path, which
+      # is flatpak-builder's own download layout, so the entry's version is the same everywhere).
+      # Each job derives its card from it with jnext's own provisioning (tools/sd-distro-fetch.sh,
+      # tools/sd-master-ensure.sh). On a miss `make sd-distro-fetch` gets it from the mirror
+      # (credentials: the JNEXT_SD_MIRROR_* secrets, this step only), else from specnext.com, and
+      # checks the pinned sha256. The key carries that sha256 (test/packaging/ci-cache-key-test.sh).
+      - name: Restore the NextZXOS distribution zip
         id: cache7
         uses: actions/cache/restore@v5
         with:
-          path: ~/.jnext/sdcard
-          key: sdcard-image-distro-26.11a-recipe3-ts-fedora45
+          path: .flatpak-builder/downloads/0245d847da440155fb6f55d6cfadc64c0158118d7cea98066395d68f93fb3ab0
+          key: flatpak-source-sn-emulator-26.11a.zip-0245d847da440155fb6f55d6cfadc64c0158118d7cea98066395d68f93fb3ab0
+
+      - name: Fetch the NextZXOS distribution zip on a cache miss (make sd-distro-fetch)
+        if: steps.cache7.outputs.cache-hit != 'true'
+        env:
+          JNEXT_SD_MIRROR_USER: ${{ secrets.JNEXT_SD_MIRROR_USER }}
+          JNEXT_SD_MIRROR_PASSWORD: ${{ secrets.JNEXT_SD_MIRROR_PASSWORD }}
+        run: make sd-distro-fetch
+
+      - name: Save the NextZXOS distribution zip
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.cache7.outputs.cache-hit != 'true' && hashFiles('.flatpak-builder/downloads/0245d847da440155fb6f55d6cfadc64c0158118d7cea98066395d68f93fb3ab0/*.zip') != ''
+        uses: actions/cache/save@v5
+        with:
+          path: .flatpak-builder/downloads/0245d847da440155fb6f55d6cfadc64c0158118d7cea98066395d68f93fb3ab0
+          key: flatpak-source-sn-emulator-26.11a.zip-0245d847da440155fb6f55d6cfadc64c0158118d7cea98066395d68f93fb3ab0
 
       - name: make package-test (build every package, assert its contents)
         run: LANG=C make package-test
@@ -713,13 +732,6 @@ jobs:
           path: ~/.cache/ccache
           key: ccache-fedora45-package-${{ github.sha }}
 
-      - name: Save NextZXOS SD-card image
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.cache7.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v5
-        with:
-          path: ~/.jnext/sdcard
-          key: sdcard-image-distro-26.11a-recipe3-ts-fedora45
-
   # macOS is the ONE platform the regular push path did not cover.
   #
   # Windows already is, and adding a second Windows job here would duplicate
@@ -762,18 +774,33 @@ jobs:
 
       - name: Install dependencies (Homebrew)
         run: brew install cmake sdl3 qt@6 curl openssl libpng
-      # GH #297: the PGO training needs the NextZXOS SD image (the ROMs come
-      # from it). Cached like ci.yml's `test` job, under its own -macos key:
-      # a macOS runner's home is /Users/runner, not a container's /github/home,
-      # so the Linux entries are not usable here. Only a cache miss lets jnext's
-      # own provisioner download the image (and this step then saves it). Bump
-      # the key together with ci.yml's.
-      - name: Cache NextZXOS SD-card image
+      # The NextZXOS distribution ZIP (69 MB), not the ~1 GB derived card: ONE cache entry for every
+      # job and OS, the one flatpak-build.yml restores (same key, same workspace-relative path, which
+      # is flatpak-builder's own download layout, so the entry's version is the same everywhere).
+      # Each job derives its card from it with jnext's own provisioning (tools/sd-distro-fetch.sh,
+      # tools/sd-master-ensure.sh). On a miss `make sd-distro-fetch` gets it from the mirror
+      # (credentials: the JNEXT_SD_MIRROR_* secrets, this step only), else from specnext.com, and
+      # checks the pinned sha256. The key carries that sha256 (test/packaging/ci-cache-key-test.sh).
+      - name: Restore the NextZXOS distribution zip
         id: cache8
         uses: actions/cache/restore@v5
         with:
-          path: ~/.jnext/sdcard
-          key: sdcard-image-distro-26.11a-recipe3-ts-macos
+          path: .flatpak-builder/downloads/0245d847da440155fb6f55d6cfadc64c0158118d7cea98066395d68f93fb3ab0
+          key: flatpak-source-sn-emulator-26.11a.zip-0245d847da440155fb6f55d6cfadc64c0158118d7cea98066395d68f93fb3ab0
+
+      - name: Fetch the NextZXOS distribution zip on a cache miss (make sd-distro-fetch)
+        if: steps.cache8.outputs.cache-hit != 'true'
+        env:
+          JNEXT_SD_MIRROR_USER: ${{ secrets.JNEXT_SD_MIRROR_USER }}
+          JNEXT_SD_MIRROR_PASSWORD: ${{ secrets.JNEXT_SD_MIRROR_PASSWORD }}
+        run: make sd-distro-fetch
+
+      - name: Save the NextZXOS distribution zip
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.cache8.outputs.cache-hit != 'true' && hashFiles('.flatpak-builder/downloads/0245d847da440155fb6f55d6cfadc64c0158118d7cea98066395d68f93fb3ab0/*.zip') != ''
+        uses: actions/cache/save@v5
+        with:
+          path: .flatpak-builder/downloads/0245d847da440155fb6f55d6cfadc64c0158118d7cea98066395d68f93fb3ab0
+          key: flatpak-source-sn-emulator-26.11a.zip-0245d847da440155fb6f55d6cfadc64c0158118d7cea98066395d68f93fb3ab0
 
       - name: make package-macos (build, package, verify self-containment)
         run: CMAKE_PREFIX_PATH="$(brew --prefix qt@6)" MACOS_DEPLOYMENT_TARGET=15.0 make package-macos
@@ -789,13 +816,6 @@ jobs:
           if-no-files-found: error
           retention-days: 14
           compression-level: 0
-
-      - name: Save NextZXOS SD-card image
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.cache8.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v5
-        with:
-          path: ~/.jnext/sdcard
-          key: sdcard-image-distro-26.11a-recipe3-ts-macos
 
   # GH #494. The Intel Mac package, and the SDL-only unit suites on x86_64, in ONE
   # job: GitHub caps a plan at 5 concurrent macOS jobs, shared by every run, so a
@@ -823,6 +843,9 @@ jobs:
     # measures this job above ~50 minutes, move it to release.yml and
     # macos-build.yml only (it would start to extend the wall time of CI).
     timeout-minutes: 120
+    # GH #547 (10 GB repository cache limit): the job's ccache entry is capped, see the test job's CCACHE_MAXSIZE.
+    env:
+      CCACHE_MAXSIZE: 400M
     steps:
       - uses: actions/checkout@v5
         with:
@@ -832,14 +855,33 @@ jobs:
         env:
           MACPORTS_EXTRA_PORTS: ccache
         run: bash packaging/macos/install-macports.sh
-      # The same key as `macos`: the image does not depend on the architecture.
-      # On a miss pgo-train.sh provisions it itself, and this step then saves it.
-      - name: Cache NextZXOS SD-card image
+      # The NextZXOS distribution ZIP (69 MB), not the ~1 GB derived card: ONE cache entry for every
+      # job and OS, the one flatpak-build.yml restores (same key, same workspace-relative path, which
+      # is flatpak-builder's own download layout, so the entry's version is the same everywhere).
+      # Each job derives its card from it with jnext's own provisioning (tools/sd-distro-fetch.sh,
+      # tools/sd-master-ensure.sh). On a miss `make sd-distro-fetch` gets it from the mirror
+      # (credentials: the JNEXT_SD_MIRROR_* secrets, this step only), else from specnext.com, and
+      # checks the pinned sha256. The key carries that sha256 (test/packaging/ci-cache-key-test.sh).
+      - name: Restore the NextZXOS distribution zip
         id: cache9
         uses: actions/cache/restore@v5
         with:
-          path: ~/.jnext/sdcard
-          key: sdcard-image-distro-26.11a-recipe3-ts-macos
+          path: .flatpak-builder/downloads/0245d847da440155fb6f55d6cfadc64c0158118d7cea98066395d68f93fb3ab0
+          key: flatpak-source-sn-emulator-26.11a.zip-0245d847da440155fb6f55d6cfadc64c0158118d7cea98066395d68f93fb3ab0
+
+      - name: Fetch the NextZXOS distribution zip on a cache miss (make sd-distro-fetch)
+        if: steps.cache9.outputs.cache-hit != 'true'
+        env:
+          JNEXT_SD_MIRROR_USER: ${{ secrets.JNEXT_SD_MIRROR_USER }}
+          JNEXT_SD_MIRROR_PASSWORD: ${{ secrets.JNEXT_SD_MIRROR_PASSWORD }}
+        run: make sd-distro-fetch
+
+      - name: Save the NextZXOS distribution zip
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.cache9.outputs.cache-hit != 'true' && hashFiles('.flatpak-builder/downloads/0245d847da440155fb6f55d6cfadc64c0158118d7cea98066395d68f93fb3ab0/*.zip') != ''
+        uses: actions/cache/save@v5
+        with:
+          path: .flatpak-builder/downloads/0245d847da440155fb6f55d6cfadc64c0158118d7cea98066395d68f93fb3ab0
+          key: flatpak-source-sn-emulator-26.11a.zip-0245d847da440155fb6f55d6cfadc64c0158118d7cea98066395d68f93fb3ab0
 
       # This job had no ccache: 34 to 52 min per run, all of it compiled cold (GH #547).
       # CMake picks ccache up from PATH (/opt/local/bin, added by install-macports.sh).
@@ -893,13 +935,6 @@ jobs:
             ~/.cache/ccache
           key: ccache-macos-intel-${{ github.sha }}
 
-      - name: Save NextZXOS SD-card image
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.cache9.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v5
-        with:
-          path: ~/.jnext/sdcard
-          key: sdcard-image-distro-26.11a-recipe3-ts-macos
-
   # GH #214. The SDL-only unit suites on macOS. The `macos` job above builds and
   # packages but runs no suite, so a POSIX divergence in a suite or in the code it
   # tests (JOY-21: tcgetattr on a master pty, which Linux allows and macOS does not)
@@ -916,6 +951,9 @@ jobs:
   macos-unit:
     runs-on: macos-latest
     timeout-minutes: 90
+    # GH #547 (10 GB repository cache limit): the job's ccache entry is capped, see the test job's CCACHE_MAXSIZE.
+    env:
+      CCACHE_MAXSIZE: 400M
     steps:
       - uses: actions/checkout@v5
         with:
@@ -923,15 +961,33 @@ jobs:
 
       - name: Install dependencies (Homebrew)
         run: brew install cmake sdl3 curl openssl libpng bash coreutils grep ccache
-      # Under the `macos` job's key: the same image, the same /Users/runner home.
-      # On a miss `make unit-test-sdl` provisions it itself (the `sdcard-image`
-      # target), and this step then saves it.
-      - name: Cache NextZXOS SD-card image
+      # The NextZXOS distribution ZIP (69 MB), not the ~1 GB derived card: ONE cache entry for every
+      # job and OS, the one flatpak-build.yml restores (same key, same workspace-relative path, which
+      # is flatpak-builder's own download layout, so the entry's version is the same everywhere).
+      # Each job derives its card from it with jnext's own provisioning (tools/sd-distro-fetch.sh,
+      # tools/sd-master-ensure.sh). On a miss `make sd-distro-fetch` gets it from the mirror
+      # (credentials: the JNEXT_SD_MIRROR_* secrets, this step only), else from specnext.com, and
+      # checks the pinned sha256. The key carries that sha256 (test/packaging/ci-cache-key-test.sh).
+      - name: Restore the NextZXOS distribution zip
         id: cache10
         uses: actions/cache/restore@v5
         with:
-          path: ~/.jnext/sdcard
-          key: sdcard-image-distro-26.11a-recipe3-ts-macos
+          path: .flatpak-builder/downloads/0245d847da440155fb6f55d6cfadc64c0158118d7cea98066395d68f93fb3ab0
+          key: flatpak-source-sn-emulator-26.11a.zip-0245d847da440155fb6f55d6cfadc64c0158118d7cea98066395d68f93fb3ab0
+
+      - name: Fetch the NextZXOS distribution zip on a cache miss (make sd-distro-fetch)
+        if: steps.cache10.outputs.cache-hit != 'true'
+        env:
+          JNEXT_SD_MIRROR_USER: ${{ secrets.JNEXT_SD_MIRROR_USER }}
+          JNEXT_SD_MIRROR_PASSWORD: ${{ secrets.JNEXT_SD_MIRROR_PASSWORD }}
+        run: make sd-distro-fetch
+
+      - name: Save the NextZXOS distribution zip
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.cache10.outputs.cache-hit != 'true' && hashFiles('.flatpak-builder/downloads/0245d847da440155fb6f55d6cfadc64c0158118d7cea98066395d68f93fb3ab0/*.zip') != ''
+        uses: actions/cache/save@v5
+        with:
+          path: .flatpak-builder/downloads/0245d847da440155fb6f55d6cfadc64c0158118d7cea98066395d68f93fb3ab0
+          key: flatpak-source-sn-emulator-26.11a.zip-0245d847da440155fb6f55d6cfadc64c0158118d7cea98066395d68f93fb3ab0
 
       - name: Cache ccache
         id: cache11
@@ -955,13 +1011,6 @@ jobs:
           path: build/sdl-unit-test/test-logs
           if-no-files-found: ignore
 
-      - name: Save NextZXOS SD-card image
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.cache10.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v5
-        with:
-          path: ~/.jnext/sdcard
-          key: sdcard-image-distro-26.11a-recipe3-ts-macos
-
       - name: ccache statistics
         if: always()
         run: LANG=C make ccache-stats
@@ -983,6 +1032,9 @@ jobs:
   macos-regression:
     runs-on: macos-latest
     timeout-minutes: 120
+    # GH #547 (10 GB repository cache limit): the job's ccache entry is capped, see the test job's CCACHE_MAXSIZE.
+    env:
+      CCACHE_MAXSIZE: 400M
     steps:
       - uses: actions/checkout@v5
         with:
@@ -997,12 +1049,33 @@ jobs:
       # fails the run, so it is declared, like the dnf list of the Linux legs).
       - name: Install python jsonschema
         run: python3 -m pip install --break-system-packages jsonschema pyyaml
-      - name: Cache NextZXOS SD-card image
+      # The NextZXOS distribution ZIP (69 MB), not the ~1 GB derived card: ONE cache entry for every
+      # job and OS, the one flatpak-build.yml restores (same key, same workspace-relative path, which
+      # is flatpak-builder's own download layout, so the entry's version is the same everywhere).
+      # Each job derives its card from it with jnext's own provisioning (tools/sd-distro-fetch.sh,
+      # tools/sd-master-ensure.sh). On a miss `make sd-distro-fetch` gets it from the mirror
+      # (credentials: the JNEXT_SD_MIRROR_* secrets, this step only), else from specnext.com, and
+      # checks the pinned sha256. The key carries that sha256 (test/packaging/ci-cache-key-test.sh).
+      - name: Restore the NextZXOS distribution zip
         id: cache12
         uses: actions/cache/restore@v5
         with:
-          path: ~/.jnext/sdcard
-          key: sdcard-image-distro-26.11a-recipe3-ts-macos
+          path: .flatpak-builder/downloads/0245d847da440155fb6f55d6cfadc64c0158118d7cea98066395d68f93fb3ab0
+          key: flatpak-source-sn-emulator-26.11a.zip-0245d847da440155fb6f55d6cfadc64c0158118d7cea98066395d68f93fb3ab0
+
+      - name: Fetch the NextZXOS distribution zip on a cache miss (make sd-distro-fetch)
+        if: steps.cache12.outputs.cache-hit != 'true'
+        env:
+          JNEXT_SD_MIRROR_USER: ${{ secrets.JNEXT_SD_MIRROR_USER }}
+          JNEXT_SD_MIRROR_PASSWORD: ${{ secrets.JNEXT_SD_MIRROR_PASSWORD }}
+        run: make sd-distro-fetch
+
+      - name: Save the NextZXOS distribution zip
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.cache12.outputs.cache-hit != 'true' && hashFiles('.flatpak-builder/downloads/0245d847da440155fb6f55d6cfadc64c0158118d7cea98066395d68f93fb3ab0/*.zip') != ''
+        uses: actions/cache/save@v5
+        with:
+          path: .flatpak-builder/downloads/0245d847da440155fb6f55d6cfadc64c0158118d7cea98066395d68f93fb3ab0
+          key: flatpak-source-sn-emulator-26.11a.zip-0245d847da440155fb6f55d6cfadc64c0158118d7cea98066395d68f93fb3ab0
 
       - name: Cache ccache
         id: cache13
@@ -1027,13 +1100,6 @@ jobs:
             test/00regression/img/*-diff.png
             build/regression-artifacts
           if-no-files-found: ignore
-
-      - name: Save NextZXOS SD-card image
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.cache12.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v5
-        with:
-          path: ~/.jnext/sdcard
-          key: sdcard-image-distro-26.11a-recipe3-ts-macos
 
       - name: ccache statistics
         if: always()
@@ -1107,3 +1173,4 @@ jobs:
   # stops building or stops carrying its permissions.
   flatpak:
     uses: ./.github/workflows/flatpak-build.yml
+    secrets: inherit
