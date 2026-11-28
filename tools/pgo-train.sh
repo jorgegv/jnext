@@ -234,9 +234,20 @@ if [[ $SD_NATIVE == 0 && ! -f "$SD_MASTER" ]]; then
     # jnext's own output is kept in a private temp file so a failed derive can say why (GH #580).
     DERIVE_LOG=$(mktemp "${TMPDIR:-/tmp}/sd-derive.XXXXXX")
     DERIVE_RC=0
+    # macOS and wine runs reach here (the native branch above derives through sd_rederive): the pinned
+    # distribution zip comes from tools/sd-distro-fetch.sh (CI cache, mirror, then specnext.com) and jnext
+    # reads it as a file:// address instead of downloading it itself. WinHTTP has no file://, so the
+    # provisioner copies it there; wine sees the Unix root as Z:. Not with a candidate card or a caller's own address.
+    DISTRO_URL=${JNEXT_SDCARD_DISTRO_URL:-}
+    if [[ -z "$DISTRO_URL" && -z "${JNEXT_REGRESSION_SD_STATE_DIR:-}" ]]; then
+        DISTRO_ZIP=$("$PROJECT_DIR/tools/sd-distro-fetch.sh") || DISTRO_ZIP=""
+        if [[ "$DISTRO_ZIP" =~ ^/[A-Za-z0-9._/-]+$ ]]; then
+            if [[ "${RUNNER[0]:-}" == wine* ]]; then DISTRO_URL="file:///Z:$DISTRO_ZIP"; else DISTRO_URL="file://$DISTRO_ZIP"; fi
+        fi
+    fi
     {
         command -v flock >/dev/null 2>&1 && flock 9
-        [[ -f "$SD_MASTER" ]] || JNEXT_CONFIG_DIR="$SD_STATE_DIR" \
+        [[ -f "$SD_MASTER" ]] || JNEXT_CONFIG_DIR="$SD_STATE_DIR" JNEXT_SDCARD_DISTRO_URL="$DISTRO_URL" \
             bounded 1200 ${RUNNER[@]+"${RUNNER[@]}"} "$BIN" --headless \
                 --sdcard-download-confirm --delayed-automatic-exit 2 >"$DERIVE_LOG" 2>&1 || DERIVE_RC=$?
     } 9>"$SD_MASTER_DIR/.provision.lock"

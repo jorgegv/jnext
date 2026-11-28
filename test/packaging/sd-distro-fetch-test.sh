@@ -23,6 +23,8 @@
 #   SDF-09  workflows: every zip cache key and path carry the pinned sha256, the secrets (user, password,
 #           mirror URL) appear only in the env of `make sd-distro-fetch` steps, each of which passes all
 #           three, and no upload-artifact step can carry the zip
+#   SDF-11  tools/pgo-train.sh's non-native paths (macOS, wine) hand jnext the local zip too: file://<zip>, and
+#           file:///Z:<zip> under wine (WinHTTP cannot read file://); a caller's own address wins
 #   SDF-10  the mirror URL from JNEXT_SD_MIRROR_URL is the one fetched; no default: unset or empty, or a
 #           credential missing, skips the mirror; it is never printed
 set -uo pipefail
@@ -30,7 +32,7 @@ set -uo pipefail
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
 SCRIPT=$ROOT/tools/sd-distro-fetch.sh
 REAL_SRC=$ROOT/src/core/sdcard_provisioner.cpp
-EXPECTED_ROWS=10
+EXPECTED_ROWS=11
 total=0; passed=0; failed=0
 row() {
     local id=$1 ok=$2 text=$3
@@ -77,7 +79,7 @@ while [ $# -gt 0 ]; do
     esac
     shift
 done
-{ echo "ARGV-URL $url"; } >> "$FAKE_LOG"
+{ echo "ARGV-URL $url"; echo "ENV-SECRETS $(env | grep -c '^JNEXT_SD_MIRROR_')"; } >> "$FAKE_LOG"
 [ "$cfg" = - ] && cat > "$FAKE_LOG.stdin"
 case "$url" in
     "$FAKE_MIRROR_URL") body=${FAKE_MIRROR_BODY-}; rc=${FAKE_MIRROR_RC:-0} ;;
@@ -119,7 +121,8 @@ run d1 JNEXT_SD_MIRROR_USER=u JNEXT_SD_MIRROR_PASSWORD=p
 run d2 FAKE_SPECNEXT_BODY="$GOOD"
 ok2=0
 [[ $rc -eq 0 && "$out" == "$T/d2/sn-emulator-26.11a.zip" && "$(mirror_calls)" == 0 && "$(calls)" == 1 \
-   && "$err" == *"mirror is skipped"* && "$(cat "$out")" == "$GOOD" ]] && ok2=1
+   && "$err" == *"mirror is skipped"* && "$(cat "$out")" == "$GOOD" \
+   && "$(grep -c '^ARGV-URL https://specnext.example/distro/26.11a/sn-emulator-26.11a.zip$' "$FAKE_LOG")" == 1 ]] && ok2=1
 # one credential alone is no credentials
 run d2b FAKE_SPECNEXT_BODY="$GOOD" JNEXT_SD_MIRROR_USER=u
 [[ $rc -eq 0 && "$(mirror_calls)" == 0 ]] || ok2=0
@@ -132,6 +135,7 @@ leak=0
 grep -qF -e "$USER_SECRET" -e "$PASS_SECRET" "$FAKE_LOG" && leak=1                     # argv and URLs
 grep -qF -e "$USER_SECRET" -e "$PASS_SECRET" <<<"$err$out" && leak=1                    # the script's own output
 [[ -f "$FAKE_LOG.stdin" ]] || leak=1
+grep -qE "^ENV-SECRETS [1-9]" "$FAKE_LOG" && leak=1                                   # the secrets are unset before curl runs
 want_cfg='user = "mirror-user-7f3a:p4ss\"w\\ord-9c1e"'                                  # " and \ escaped for curl -K
 [[ "$(cat "$FAKE_LOG.stdin" 2>/dev/null)" == "$want_cfg" ]] || leak=1
 left=$(grep -rlF -e "$USER_SECRET" -e "$PASS_SECRET" "$T/d3" 2>/dev/null | head -1)
@@ -207,7 +211,11 @@ bad, zipkeys, fetch = [], 0, 0
 for f in sorted(glob.glob(root + "/.github/workflows/*.yml")):
     text = open(f).read()
     d = yaml.safe_load(text)
+    for k in (d.get("env") or {}):
+        if str(k).startswith("JNEXT_SD_MIRROR"): bad.append("mirror secret in the workflow-level env: " + f)
     for jn, j in (d.get("jobs") or {}).items():
+        for k in (j.get("env") or {}):
+            if str(k).startswith("JNEXT_SD_MIRROR"): bad.append("mirror secret in the job-level env: %s/%s" % (f, jn))
         for st in j.get("steps") or []:
             w = st.get("with") or {}
             u = str(st.get("uses", ""))
@@ -253,5 +261,26 @@ run d10d JNEXT_SD_MIRROR_URL=$SECRET_URL FAKE_MIRROR_URL=$SECRET_URL FAKE_SPECNE
 [[ $rc -eq 0 && "$(calls)" == 1 && "$(mirror_calls_to "$SECRET_URL")" == 0 ]] || ok10=0
 [[ $ok10 -eq 1 ]] && row SDF-10 1 "JNEXT_SD_MIRROR_URL is the mirror fetched is the only mirror (none when empty or a credential is missing), and is never printed" \
                   || row SDF-10 0 "ok10=$ok10 rc=$rc err=$err"
+
+# SDF-11: pgo-train.sh with a runner (the macOS / wine branch) and a stub jnext that records its address
+P=$T/pgo; mkdir -p "$P/tree" "$P/prof" "$P/d11" "$P/home"
+printf 'CMAKE_CXX_COMPILER:FILEPATH=/usr/bin/c++\n' > "$P/tree/CMakeCache.txt"
+printf '%s' "$GOOD" > "$P/d11/sn-emulator-26.11a.zip"
+printf '#!/usr/bin/env bash\necho "URL=${JNEXT_SDCARD_DISTRO_URL-unset}" >> "$FAKE_JNEXT_LOG"\nexit 1\n' > "$P/tree/jnext"
+printf '#!/bin/sh\nexec "$@"\n' > "$T/bin/wine"
+chmod +x "$P/tree/jnext" "$T/bin/wine"
+pgo() {  # pgo <log> <runner> [env...]
+    local log=$1 runner=$2; shift 2
+    : > "$log"
+    env -u JNEXT_SDCARD_DISTRO_URL -u JNEXT_REGRESSION_SD_STATE_DIR HOME="$P/home" PATH="$T/bin:$PATH" FAKE_JNEXT_LOG="$log" \
+        JNEXT_SD_DISTRO_DIR="$P/d11" JNEXT_PGO_RUNNER="$runner" "$@" bash "$ROOT/tools/pgo-train.sh" "$P/tree/jnext" "$P/prof" >/dev/null 2>&1 || true
+}
+pgo "$T/p1.log" env
+pgo "$T/p2.log" wine
+pgo "$T/p3.log" env JNEXT_SDCARD_DISTRO_URL=file:///caller/chose.zip
+[[ "$(cat "$T/p1.log")" == "URL=file://$P/d11/sn-emulator-26.11a.zip" && "$(cat "$T/p2.log")" == "URL=file:///Z:$P/d11/sn-emulator-26.11a.zip" \
+   && "$(cat "$T/p3.log")" == "URL=file:///caller/chose.zip" ]] \
+    && row SDF-11 1 "pgo-train's runner branch hands jnext file://<zip> (file:///Z:<zip> under wine); a caller's address wins" \
+    || row SDF-11 0 "p1=$(cat "$T/p1.log") p2=$(cat "$T/p2.log") p3=$(cat "$T/p3.log")"
 
 finish

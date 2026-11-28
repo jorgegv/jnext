@@ -3347,6 +3347,23 @@ int main() {
     // GH #497: a failing download is retried with a wait; no row waits (the retry rows set their own).
     jtp::set_env("JNEXT_SDCARD_RETRY_BACKOFF_MS", "0");
 
+    // -- PROV-FILEURL-01: a local zip as the distribution address (CI's cached zip; WinHTTP has no file://) --
+    {
+        const std::string src = g_tmpdir + "/fileurl-src.zip", dst = g_tmpdir + "/fileurl-dst.zip";
+        { std::ofstream o(src, std::ios::binary); o << "local distribution bytes"; }
+#ifdef _WIN32
+        std::string fp = src;
+        std::replace(fp.begin(), fp.end(), '\\', '/');
+        const std::string url = (fp[0] == '/' ? "file:///Z:" : "file:///") + fp;   // a Unix path seen from wine, else C:/..
+#else
+        const std::string url = "file://" + src;
+#endif
+        std::string err;
+        const bool ok = sdcard::default_http_download(url, dst, {}, err);
+        check("PROV-FILEURL-01", "default_http_download reads a file:// address: dest gets the file's bytes",
+              ok && slurp_text(dst) == "local distribution bytes", "ok=" + std::to_string(ok) + " err=" + err);
+    }
+
     // -- PROV-PATH-01 --
     {
         const std::string dir   = sdcard::default_sdcard_dir();
