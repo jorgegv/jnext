@@ -120,6 +120,8 @@ on:
         required: false
       JNEXT_SD_MIRROR_PASSWORD:
         required: false
+      JNEXT_SD_MIRROR_URL:
+        required: false
   workflow_dispatch:
 
 jobs:
@@ -191,6 +193,7 @@ jobs:
         env:
           JNEXT_SD_MIRROR_USER: ${{ secrets.JNEXT_SD_MIRROR_USER }}
           JNEXT_SD_MIRROR_PASSWORD: ${{ secrets.JNEXT_SD_MIRROR_PASSWORD }}
+          JNEXT_SD_MIRROR_URL: ${{ secrets.JNEXT_SD_MIRROR_URL }}
         run: make sd-distro-fetch
 
       # GH #497: flatpak-builder has no retry. This plain make target checks the

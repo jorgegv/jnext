@@ -13,7 +13,7 @@
 # from it with jnext's own provisioning (tools/sd-master-ensure.sh points JNEXT_SDCARD_DISTRO_URL
 # at the file). Order, first that works:
 #   1. the zip already in $JNEXT_SD_DISTRO_DIR (a CI cache hit, or an earlier run): no network
-#   2. the mirror $JNEXT_SD_MIRROR_URL, only when JNEXT_SD_MIRROR_USER and JNEXT_SD_MIRROR_PASSWORD
+#   2. the mirror ($JNEXT_SD_MIRROR_URL, a secret in CI, never printed; default https://mirror.example/distro.zip), only when JNEXT_SD_MIRROR_USER and JNEXT_SD_MIRROR_PASSWORD
 #      are both set (HTTP Basic; forks, pull requests and local runs have none, so they skip it)
 #   3. specnext.com (kDistroUrl), up to 4 attempts
 # Every candidate must hash to the pin; a mirror file that does not is reported loudly, naming both
@@ -97,7 +97,7 @@ if [ -n "$user" ] && [ -n "$pass" ]; then
     # the config carries the secret on curl's stdin only; \ and " are escaped for curl's config syntax
     esc_u=${user//\\/\\\\}; esc_u=${esc_u//\"/\\\"}
     esc_p=${pass//\\/\\\\}; esc_p=${esc_p//\"/\\\"}
-    if printf 'user = "%s:%s"\n' "$esc_u" "$esc_p" | curl -K - "${curl_common[@]}" "$mirror"; then
+    if printf 'user = "%s:%s"\n' "$esc_u" "$esc_p" | curl -K - "${curl_common[@]}" "$mirror" 2>/dev/null; then   # stderr dropped: curl names the host in some errors
         accept "the mirror" && exit 0
     else
         say "WARNING: the mirror fetch failed; trying specnext.com"

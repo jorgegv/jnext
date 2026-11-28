@@ -20,14 +20,17 @@
 #   SDF-07  an unreadable pin is exit 2; the real source's pin is the one the script reports
 #   SDF-08  the derive (tools/sd-master-ensure.sh -> sd_rederive) hands jnext the local zip as a file://
 #           address, and leaves the caller's own JNEXT_SDCARD_DISTRO_URL alone
-#   SDF-09  workflows: every zip cache key and path carry the pinned sha256, the secrets appear only in the
-#           env of `make sd-distro-fetch` steps, and no upload-artifact step can carry the zip
+#   SDF-09  workflows: every zip cache key and path carry the pinned sha256, the secrets (user, password,
+#           mirror URL) appear only in the env of `make sd-distro-fetch` steps, each of which passes all
+#           three, and no upload-artifact step can carry the zip
+#   SDF-10  the mirror URL from JNEXT_SD_MIRROR_URL is the one fetched, the default when it is empty, and
+#           it is never printed
 set -uo pipefail
 
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
 SCRIPT=$ROOT/tools/sd-distro-fetch.sh
 REAL_SRC=$ROOT/src/core/sdcard_provisioner.cpp
-EXPECTED_ROWS=9
+EXPECTED_ROWS=10
 total=0; passed=0; failed=0
 row() {
     local id=$1 ok=$2 text=$3
@@ -80,6 +83,7 @@ case "$url" in
     "$FAKE_MIRROR_URL") body=${FAKE_MIRROR_BODY-}; rc=${FAKE_MIRROR_RC:-0} ;;
     *)                  body=${FAKE_SPECNEXT_BODY-}; rc=${FAKE_SPECNEXT_RC:-0} ;;
 esac
+[ "$rc" -ne 0 ] && echo "curl: (22) error fetching $url" >&2
 [ "$rc" -eq 0 ] && printf '%s' "$body" > "$out"
 exit "$rc"
 FAKE
@@ -101,6 +105,7 @@ run() {
     err=$(cat "$T/err")
 }
 calls() { grep -c "^ARGV-URL" "$FAKE_LOG" 2>/dev/null || true; }
+mirror_calls_to() { grep -c "^ARGV-URL $1\$" "$FAKE_LOG" 2>/dev/null || true; }
 mirror_calls() { grep -c "^ARGV-URL $FAKE_MIRROR_URL" "$FAKE_LOG" 2>/dev/null || true; }
 
 # SDF-01
@@ -219,10 +224,11 @@ for f in sorted(glob.glob(root + "/.github/workflows/*.yml")):
             has = [k for k in env if k.startswith("JNEXT_SD_MIRROR_")]
             if has:
                 fetch += 1
+                if sorted(has) != ["JNEXT_SD_MIRROR_PASSWORD", "JNEXT_SD_MIRROR_URL", "JNEXT_SD_MIRROR_USER"]: bad.append("fetch step does not pass exactly user, password and URL: " + where)
                 if st.get("run") != "make sd-distro-fetch": bad.append("mirror secrets in a step that is not `make sd-distro-fetch`: " + where)
     # the secrets may appear nowhere else: every mention is one of those env lines
     for i, line in enumerate(text.splitlines()):
-        if "secrets.JNEXT_SD_MIRROR" in line and not re.match(r"\s+JNEXT_SD_MIRROR_(USER|PASSWORD): \$\{\{ secrets\.JNEXT_SD_MIRROR_(USER|PASSWORD) \}\}$", line):
+        if "secrets.JNEXT_SD_MIRROR" in line and not re.match(r"\s+JNEXT_SD_MIRROR_(USER|PASSWORD|URL): \$\{\{ secrets\.JNEXT_SD_MIRROR_(USER|PASSWORD|URL) \}\}$", line):
             bad.append("secret used outside a step env line: %s:%d" % (f, i + 1))
         if "JNEXT_SD_MIRROR" in line and re.search(r"run:.*JNEXT_SD_MIRROR|curl .*JNEXT_SD_MIRROR", line):
             bad.append("secret on a command line: %s:%d" % (f, i + 1))
@@ -232,5 +238,16 @@ PY
     ) && row SDF-09 1 "every zip cache key/path is the pin's, secrets only in make sd-distro-fetch step envs, no upload of the zip" \
       || row SDF-09 0 "$why"
 fi
+
+# SDF-10
+SECRET_URL=https://secret-host-1b7e.example/private/path-42.zip
+run d10 FAKE_MIRROR_URL=$SECRET_URL JNEXT_SD_MIRROR_URL=$SECRET_URL FAKE_MIRROR_BODY="$GOOD" JNEXT_SD_MIRROR_USER=u JNEXT_SD_MIRROR_PASSWORD=p
+ok10=0; [[ $rc -eq 0 && "$(mirror_calls_to "$SECRET_URL")" == 1 && "$(calls)" == 1 && "$err" != *secret-host* ]] && ok10=1
+run d10b FAKE_MIRROR_URL=$SECRET_URL JNEXT_SD_MIRROR_URL=$SECRET_URL FAKE_MIRROR_RC=22 FAKE_SPECNEXT_BODY="$GOOD" JNEXT_SD_MIRROR_USER=u JNEXT_SD_MIRROR_PASSWORD=p
+[[ $rc -eq 0 && "$err" != *secret-host* && "$err" != *path-42* ]] || ok10=0
+run d10c FAKE_MIRROR_URL=https://mirror.example/distro.zip JNEXT_SD_MIRROR_URL= FAKE_MIRROR_BODY="$GOOD" JNEXT_SD_MIRROR_USER=u JNEXT_SD_MIRROR_PASSWORD=p
+[[ $rc -eq 0 && "$(mirror_calls_to https://mirror.example/distro.zip)" == 1 ]] || ok10=0
+[[ $ok10 -eq 1 ]] && row SDF-10 1 "JNEXT_SD_MIRROR_URL is the mirror fetched (empty: the default), and is never printed" \
+                  || row SDF-10 0 "ok10=$ok10 rc=$rc err=$err"
 
 finish

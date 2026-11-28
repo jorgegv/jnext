@@ -77,6 +77,7 @@ jobs:
         env:
           JNEXT_SD_MIRROR_USER: ${{ secrets.JNEXT_SD_MIRROR_USER }}
           JNEXT_SD_MIRROR_PASSWORD: ${{ secrets.JNEXT_SD_MIRROR_PASSWORD }}
+          JNEXT_SD_MIRROR_URL: ${{ secrets.JNEXT_SD_MIRROR_URL }}
         run: make sd-distro-fetch
 
       - name: make package-win

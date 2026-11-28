@@ -180,6 +180,7 @@ jobs:
         env:
           JNEXT_SD_MIRROR_USER: ${{ secrets.JNEXT_SD_MIRROR_USER }}
           JNEXT_SD_MIRROR_PASSWORD: ${{ secrets.JNEXT_SD_MIRROR_PASSWORD }}
+          JNEXT_SD_MIRROR_URL: ${{ secrets.JNEXT_SD_MIRROR_URL }}
         run: make sd-distro-fetch
 
       # The project's own target, byte-for-byte the command a developer runs
@@ -267,6 +268,7 @@ jobs:
         env:
           JNEXT_SD_MIRROR_USER: ${{ secrets.JNEXT_SD_MIRROR_USER }}
           JNEXT_SD_MIRROR_PASSWORD: ${{ secrets.JNEXT_SD_MIRROR_PASSWORD }}
+          JNEXT_SD_MIRROR_URL: ${{ secrets.JNEXT_SD_MIRROR_URL }}
         run: make sd-distro-fetch
 
       # The project's own target, byte-for-byte the command a developer runs
@@ -378,6 +380,7 @@ jobs:
         env:
           JNEXT_SD_MIRROR_USER: ${{ secrets.JNEXT_SD_MIRROR_USER }}
           JNEXT_SD_MIRROR_PASSWORD: ${{ secrets.JNEXT_SD_MIRROR_PASSWORD }}
+          JNEXT_SD_MIRROR_URL: ${{ secrets.JNEXT_SD_MIRROR_URL }}
         run: make sd-distro-fetch
 
       - name: make package-win
@@ -562,6 +565,7 @@ jobs:
         env:
           JNEXT_SD_MIRROR_USER: ${{ secrets.JNEXT_SD_MIRROR_USER }}
           JNEXT_SD_MIRROR_PASSWORD: ${{ secrets.JNEXT_SD_MIRROR_PASSWORD }}
+          JNEXT_SD_MIRROR_URL: ${{ secrets.JNEXT_SD_MIRROR_URL }}
         run: make sd-distro-fetch
 
       # The project's own target, same as a local Mac build: configure, build,
@@ -614,6 +618,7 @@ jobs:
         env:
           JNEXT_SD_MIRROR_USER: ${{ secrets.JNEXT_SD_MIRROR_USER }}
           JNEXT_SD_MIRROR_PASSWORD: ${{ secrets.JNEXT_SD_MIRROR_PASSWORD }}
+          JNEXT_SD_MIRROR_URL: ${{ secrets.JNEXT_SD_MIRROR_URL }}
         run: make sd-distro-fetch
 
       # MACOS_DEPLOYMENT_TARGET=15.0: verify-bundle fails the package if any

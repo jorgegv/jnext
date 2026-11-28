@@ -101,7 +101,8 @@ lookup instead, and the suite provisions that image for itself in the
   `minimal_card::kDistribution`, the one place they are written) in
   `.flatpak-builder/downloads/<sha256>/`, and the derive hands jnext that file as
   `JNEXT_SDCARD_DISTRO_URL=file://...`. The script takes the first source that works: a
-  zip already there (a CI cache hit; no network), then the project's mirror, only when
+  zip already there (a CI cache hit; no network), then the project's mirror (its address is `JNEXT_SD_MIRROR_URL`, a CI secret that is never printed;
+  a built-in default when unset), only when
   `JNEXT_SD_MIRROR_USER` and `JNEXT_SD_MIRROR_PASSWORD` are set (CI secrets; a fork, a pull
   request or a local run has none, so it is skipped), then specnext.com. Every candidate
   must hash to the pin: a mirror file that does not is reported with both hashes and
