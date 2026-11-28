@@ -96,6 +96,21 @@ lookup instead, and the suite provisions that image for itself in the
   before anything reads it, under the same lock; a current master is not
   touched. A derive that fails prints jnext's own reason (each failed download
   attempt and the final error), not a guess; `sdcard-ensure-func` tests the tool.
+  The derive does not download the distribution itself when it can avoid it:
+  `tools/sd-distro-fetch.sh` first puts the pinned zip (name and sha256 read from
+  `minimal_card::kDistribution`, the one place they are written) in
+  `.flatpak-builder/downloads/<sha256>/`, and the derive hands jnext that file as
+  `JNEXT_SDCARD_DISTRO_URL=file://...`. The script takes the first source that works: a
+  zip already there (a CI cache hit; no network), then the project's mirror, only when
+  `JNEXT_SD_MIRROR_USER` and `JNEXT_SD_MIRROR_PASSWORD` are set (CI secrets; a fork, a pull
+  request or a local run has none, so it is skipped), then specnext.com. Every candidate
+  must hash to the pin: a mirror file that does not is reported with both hashes and
+  discarded. The credentials travel on curl's standard input only. CI caches that one 69 MB
+  zip under `flatpak-source-<zip name>-<sha256>` (the Flatpak job's entry, shared by every
+  job and OS) instead of each job's ~1 GB derived card, and each job derives its own card
+  from it; `make sd-distro-fetch` runs the script, and
+  `test/packaging/sd-distro-fetch-test.sh` tests it with a fake curl. The zip must never be
+  committed or uploaded: the directory is git-ignored and no artifact step may carry it.
   Every script that sources the library reads the card's file name from
   `$SD_CARD_NAME`, which `sd_card_name` takes from its one definition,
   `kFixedImageFileName` in `src/core/sdcard_provisioner.cpp` (`HS-206`); the
