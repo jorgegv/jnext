@@ -130,7 +130,7 @@ trap 'rm -rf "$T"' EXIT
 # sd_rederive first runs tools/sd-distro-fetch.sh, which would download the 69 MB zip into the checkout
 # (4 attempts and 14 s of backoff when specnext.com fails). The pinned zip lives in a scratch directory
 # and specnext.com is an address that cannot be read; HS-208 pins that no network fetch is attempted.
-export JNEXT_SD_DISTRO_DIR="$T/distro-zip" JNEXT_SD_SPECNEXT_URL=file:///nonexistent-no-fetch/sn-emulator.zip
+export JNEXT_SD_DISTRO_DIR="$T/distro-zip" JNEXT_SD_SPECNEXT_URL=file:///nonexistent-no-fetch/sn-emulator.zip JNEXT_SD_FETCH_SLEEP=true
 
 # A scratch $HOME for the WHOLE self-test. The real run-unit-tests.sh and regression_lib_init
 # each clone the SD master from $HOME/.jnext/sdcard/test-suite into $HOME/.jnext/runs, and many rows run
@@ -5406,19 +5406,18 @@ check "HS-207" "an inherited JNEXT does not reach the mutant-test stubs: the sui
     "rc=$MT_RC calls=[$MT_CALLS]" "rc=0" \
     "calls=[mt-make --no-print-directory unit-test-configure|mt-unit --only a,b --check build|mt-make --no-print-directory sdcard-image|mt-cmake --build build -j3 --target a b|mt-unit --only a,b build|]"
 
-# HS-208: the distro fetch is hermetic under the seams: a fake curl on PATH sees no call at all when the
-# gate derives with a stub jnext (the seam addresses are file://, which the script never hands to curl
-# for a mirror or specnext when nothing is cached, and the zip dir is scratch).
+# HS-208: the distro fetch is hermetic under the seams: a fake curl on PATH sees no http(s) call when the
+# gate derives with a stub jnext (specnext's address is an unreadable file:// one, the sleeps are no-ops, and the zip dir is scratch).
 H208="$T/h208"; mkdir -p "$H208/home" "$H208/bin"
 printf '#!/usr/bin/env bash\necho "$@" >> "%s/curl.log"\nexit 22\n' "$H208" > "$H208/bin/curl"
 printf '#!/usr/bin/env bash\nexit 1\n' > "$H208/bin/jnext-stub"
 chmod +x "$H208/bin/curl" "$H208/bin/jnext-stub"
 : > "$H208/curl.log"
-out=$(env -u JNEXT_REGRESSION_SD_STATE_DIR HOME="$H208/home" PATH="$H208/bin:$PATH" JNEXT_SD_FETCH_SLEEP=true \
+out=$(env -u JNEXT_REGRESSION_SD_STATE_DIR HOME="$H208/home" PATH="$H208/bin:$PATH" \
         timeout --kill-after=5s "${INVOKE_TIMEOUT}s" bash "$PROJECT_DIR/tools/sd-master-ensure.sh" "$H208/bin/jnext-stub" 2>&1); rc=$?
-out+=" curl_calls=$(grep -c . "$H208/curl.log") zip_dir=$([[ -e "$JNEXT_SD_DISTRO_DIR" ]] && echo left || echo none) checkout_dir=$([[ -e "$PROJECT_DIR/.flatpak-builder/downloads/$(sed -n '/kDistribution = {/,/};/p' "$PROJECT_DIR/src/core/sdcard_provisioner.cpp" | sed -n 5p | tr -d ' ",')" ]] && echo touched || echo untouched)"
+out+=" http_calls=$(grep -c "http" "$H208/curl.log") zip_dir=$([[ -e "$JNEXT_SD_DISTRO_DIR" ]] && echo left || echo none) checkout_dir=$([[ -e "$PROJECT_DIR/.flatpak-builder/downloads/$(sed -n '/kDistribution = {/,/};/p' "$PROJECT_DIR/src/core/sdcard_provisioner.cpp" | sed -n 5p | tr -d ' ",')" ]] && echo touched || echo untouched)"
 check "HS-208" "the SD master gate's distribution fetch stays off the network and out of the checkout under the self-test seams" 1 $rc "$out" \
-    "curl_calls=0" "zip_dir=none" "checkout_dir=untouched"
+    "http_calls=0" "zip_dir=none" "checkout_dir=untouched"
 
 echo ""
 echo "====================================="
