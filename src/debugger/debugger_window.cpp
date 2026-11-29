@@ -806,6 +806,7 @@ void DebuggerWindow::create_menus() {
 
     // --- Debug menu ---
     QMenu* debug_menu = bar->addMenu(tr("&Debug"));
+    debug_menu_ = debug_menu;
     debug_menu->setToolTipsVisible(true);
 
     // GH #1: every shortcut in this window is installed by apply_keymap(),
@@ -2594,6 +2595,38 @@ void DebuggerWindow::refresh_capabilities() {
     update_target_banner_();
     if (revealed) refresh_panels_content_();
     if (changed) emit panels_on_show_changed();   // the manager re-derives the data it asks for
+}
+
+void DebuggerWindow::add_remote_target_action(QAction* action) {
+    if (debug_menu_ && action) debug_menu_->addAction(action);
+}
+
+void DebuggerWindow::set_lost_notice(const QString& text) {
+    if (text.isEmpty()) {
+        if (lost_box_) lost_box_->hide();
+        return;
+    }
+    if (!lost_box_) {
+        lost_box_ = new QWidget(this);
+        lost_box_->setObjectName(QStringLiteral("lost_notice"));
+        auto* lay = new QHBoxLayout(lost_box_);
+        lay->setContentsMargins(0, 0, 0, 0);
+        lost_label_ = new QLabel(lost_box_);
+        lost_label_->setObjectName(QStringLiteral("lost_label"));
+        lost_label_->setTextFormat(Qt::PlainText);
+        lay->addWidget(lost_label_);
+        auto* re = new QPushButton(QStringLiteral("Reconnect"), lost_box_);   // no "&": no new Alt key
+        re->setObjectName(QStringLiteral("lost_reconnect"));
+        auto* dis = new QPushButton(QStringLiteral("Disconnect"), lost_box_);
+        dis->setObjectName(QStringLiteral("lost_disconnect"));
+        lay->addWidget(re);
+        lay->addWidget(dis);
+        connect(re, &QPushButton::clicked, this, &DebuggerWindow::reconnect_requested);
+        connect(dis, &QPushButton::clicked, this, &DebuggerWindow::disconnect_requested);
+        statusBar()->addPermanentWidget(lost_box_);
+    }
+    lost_label_->setText(text);
+    lost_box_->show();
 }
 
 void DebuggerWindow::update_target_banner_() {

@@ -2302,6 +2302,23 @@
     </span>
   </a>
   
+    <nav class="md-nav" aria-label="Retargeting: one session per facade">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#connecting-to-a-remote-debug-remote-target" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Connecting to a remote (Debug &gt; Remote Target)
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
 </li>
       
         <li class="md-nav__item">
@@ -3524,10 +3541,10 @@ bindable actions (<code>follow</code>, <code>go_back</code>, <code>go_forward</c
 moved; the greying of a paged label whose page is not what <code>source_page()</code> reports at its address is redone on every
 refresh, because a page can be mapped with no revision change. It never jumps to an unmapped label (Show in Disassembly, Memory and Source are all disabled for one): the Disassembly and the
 Source tab show the CPU's map. Rows: <code>QSYML-*</code>.</p>
-<p><strong>Refresh cadence.</strong> Running, <code>DebuggerManager::refresh_panels()</code> (<code>debugger_manager.cpp:1275</code>)
-redraws the window on every <code>REFRESH_INTERVAL</code>-th tick (12, <code>REFRESH_INTERVAL</code>, <code>debugger_manager.h:460</code>: ~4 Hz). Paused, it
-redraws only when a <em>stamp</em> changed since the last redraw (<code>paused_stamp()</code>, <code>debugger_manager.cpp:1264</code>; <code>PausedStamp</code>,
-<code>debugger_manager.h:315</code>), and calls <code>update_actions()</code> on every tick, since their inputs (an RZX started from
+<p><strong>Refresh cadence.</strong> Running, <code>DebuggerManager::refresh_panels()</code> (<code>debugger_manager.cpp:1306</code>)
+redraws the window on every <code>REFRESH_INTERVAL</code>-th tick (12, <code>REFRESH_INTERVAL</code>, <code>debugger_manager.h:523</code>: ~4 Hz). Paused, it
+redraws only when a <em>stamp</em> changed since the last redraw (<code>paused_stamp()</code>, <code>debugger_manager.cpp:1439</code>; <code>PausedStamp</code>,
+<code>debugger_manager.h:378</code>), and calls <code>update_actions()</code> on every tick, since their inputs (an RZX started from
 the main window, the rewind buffer freed) have no verb. A paused machine with nothing happening used to redraw
 everything, the Video tab's composited frame included, fifty times a second. The Audio panel is the one
 exception to the running cadence: while the window is open, the Audio dock is on show (<code>panel_on_show()</code>) and its
@@ -3553,7 +3570,7 @@ The stamp is:</p>
   breakpoints, the annotation verbs (<code>set_user_label</code>, <code>remove_user_label</code>, <code>set_user_comment</code>,
   <code>replace_annotations</code>) and the audio verbs (<code>psg_record_start</code>/<code>stop</code>, <code>set_audio_log_enabled</code>,
   <code>audio_log_resize</code>, <code>set_audio_scope_enabled</code>, <code>stems_record_start</code>/<code>stop</code>). A map or SLD load needs no special call: it bumps the revision, so the tick redraws;</li>
-<li>the host-input epoch (<code>input_epoch_</code>): <code>DebuggerManager::eventFilter()</code> (<code>debugger_manager.cpp:202</code>), installed on <code>qApp</code>
+<li>the host-input epoch (<code>input_epoch_</code>): <code>DebuggerManager::eventFilter()</code> (<code>debugger_manager.cpp:232</code>), installed on <code>qApp</code>
   while the debugger is enabled, counts key press and release, shortcut, mouse-button press, release and
   double-click, and wheel events anywhere in the application. It is the generic catch-all for host-side
   changes made on user input (the CPU-speed menu writing NR 0x07). Mouse <em>movement</em> is not counted: hover
@@ -3561,7 +3578,7 @@ The stamp is:</p>
 <li>a flag, <code>source_file_changed</code>: whether the loaded source file's modification time differs from the one
   loaded (<code>SourcePanel::file_changed_on_disk()</code>, <code>source_panel.cpp:610</code>), so an edit on disk still shows.</li>
 </ul>
-<p><code>refresh_window()</code> (<code>debugger_manager.cpp:1255</code>) takes the stamp after the redraw, because a panel may itself touch the backend and
+<p><code>refresh_window()</code> (<code>debugger_manager.cpp:1378</code>) takes the stamp after the redraw, because a panel may itself touch the backend and
 that must not read as a change at the next tick. A change of the Source tab's own view that moves nothing in the
 machine (a colour scheme, <code>follow_pc()</code>) repaints the tab itself. <code>take_panel_refresh_count()</code> counts the
 redraws; the <code>ticks:</code> line reports it as <code>panel-refreshes=</code>. The emulator window's half of the same issue,
@@ -3615,7 +3632,7 @@ length of the fit (<code>fit_raised_</code>, given back by <code>end_fit_()</cod
 widens the window by the scroll range; a column found wider than its widest page afterwards is trimmed back with
 <code>resizeDocks()</code> (a dock area keeps its width when the window widens, so there is no share to measure and the result
 does not depend on the order of the passes; bounded by <code>kMaxInitialFitPasses</code> = 4
-(<code>kMaxInitialFitPasses</code>, <code>debugger_window.h:271</code>) and <code>kMaxWidthFitPasses</code> = 8 (<code>kMaxWidthFitPasses</code>, <code>debugger_window.h:300</code>)). The frame, not the client area, must fit the screen
+(<code>kMaxInitialFitPasses</code>, <code>debugger_window.h:284</code>) and <code>kMaxWidthFitPasses</code> = 8 (<code>kMaxWidthFitPasses</code>, <code>debugger_window.h:313</code>)). The frame, not the client area, must fit the screen
 (<code>jnext::clamp_window_size_to_screen</code>). A window manager can answer the fit's requests late and out of order,
 so the fit is bounded in time as well: a resize to a size the fit asked for or started a pass from
 (<code>fit_sizes_</code>, <code>fit_known_size_()</code>) is the manager's answer, not the user's, and the request is asked again,
@@ -3962,6 +3979,26 @@ from that signal on nothing reaches the target. A remote window names its target
 label (<code>Remote: &lt;name&gt; &lt;version&gt; at &lt;link&gt;</code>, each field through <code>display_text()</code>); the local window is unchanged. A
 lost link does not end the session: the window stays on the target with its actions greyed and its panels showing the
 reason, until the user disconnects.</p>
+<h3 id="connecting-to-a-remote-debug-remote-target">Connecting to a remote (Debug &gt; Remote Target)<a class="headerlink" href="#connecting-to-a-remote-debug-remote-target" title="Permanent link">&para;</a></h3>
+<p><code>DebuggerManager::connect_remote()</code> builds a <code>RemoteSession</code> (<code>src/remote/dzrp/remote_session.h</code>, Qt-free) from the
+session copy of the <code>remote.*</code> settings (<code>set_remote_settings()</code>; MainWindow hands it the saved values under the
+command line's) and starts it. Nothing blocks: the client takes one step per tick, and a connect or a <code>CMD_INIT</code> that
+nothing answers ends at the connect or reply timeout (<code>Failed</code>, with the reason, which the dialog, the emulator
+window's status bar and the log show). <code>check_breakpoint_hit()</code> runs <code>tick_remote_()</code> first, once per tick and never
+re-entered (the corruption modal of <code>show_remote()</code> runs a nested loop): it steps the pending session and, at the
+Ready edge, queues the switch (<code>finish_connect_()</code>) instead of making it inside the tick. A reconnect ends the session
+on show first. <code>show_remote()</code> refusing (the resume declined) drops the new session with one <code>CMD_CLOSE</code>.</p>
+<p>Three session slots keep a target alive as long as its facade: <code>pending_</code> (connecting), <code>shown_</code> (its target is on show;
+its remote facade is pumped here every tick, since neither the local pump nor the target does it) and <code>retiring_</code>
+(sessions whose window is going). Ending a session is one rule: every <code>show_local()</code> emits <code>target_changed(false)</code>,
+which moves <code>shown_</code> to <code>retiring_</code>, and each <code>remote_released()</code> destroys the oldest one, so a target is destroyed only
+after the facade that used it. <code>~DebuggerManager</code> destroys a remote window still alive synchronously before them. A lost link
+(<code>RemoteSession::State::Lost</code>, noticed from the target) does not call <code>show_local()</code>: the window shows a notice in its
+status bar, <code>set_lost_notice()</code>, with Reconnect and Disconnect buttons. The dialog (<code>RemoteTargetDialog</code>) is modeless,
+one per manager, reads and writes nothing but the manager's settings and status; each input widget is named for the
+<code>remote.*</code> key it edits. A connect started from the dialog remembers its values (<code>remote_settings_used()</code>, which MainWindow
+saves), one started by <code>--remote-target</code> does not. The suites are <code>remote_session_test</code> (RSN) and
+<code>remote_target_dialog_test</code> (RTD), and the regression row <code>remote-qt-func</code> runs the command-line route against a second jnext.</p>
 <h2 id="tests">Tests<a class="headerlink" href="#tests" title="Permanent link">&para;</a></h2>
 <p>The Qt suites are gated on a Qt + debugger build and run in <code>make unit-test</code>:
 <code>debugger_verbs_test</code> (the verbs, the pause edge and the rewind, trace and MAP

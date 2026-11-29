@@ -2056,6 +2056,19 @@ target_link_libraries(remote_target_test PRIVATE
     jnext_save jnext_debug spdlog::spdlog zot_tzx ZLIB::ZLIB)
 target_include_directories(remote_target_test PRIVATE ${CMAKE_SOURCE_DIR}/src)
 add_test(NAME remote_target_tests COMMAND remote_target_test)
+# GH #517 (epic #486) - RemoteSession: one connection to a remote jnext's DZRP server (start, Ready, Failed, Lost,
+# destruction, reconnect), over memory links against the shipped DzrpServer and a scripted peer. No socket (RSN-04's
+# lookup is a seam), so it runs on every OS but WebAssembly (suite os: native).
+if(NOT EMSCRIPTEN)   # its manifest line is '# os: native' (RSN-04 starts a real lookup thread)
+    add_executable(remote_session_test remote/remote_session_test.cpp)
+    target_link_libraries(remote_session_test PRIVATE
+        jnext_remote
+        jnext_core jnext_cpu jnext_memory jnext_video
+        jnext_audio jnext_port jnext_peripheral jnext_input
+        jnext_save jnext_debug spdlog::spdlog zot_tzx ZLIB::ZLIB)
+    target_include_directories(remote_session_test PRIVATE ${CMAKE_SOURCE_DIR}/src)
+    add_test(NAME remote_session_tests COMMAND remote_session_test)
+endif()
 # dzrp_client_probe - test-support BINARY (GH #511), the R0.5 checkpoint tool a human runs against a
 # real Next: not an add_test(), invisible to test/unit-tests.conf (the sdfile_tool pattern). It is not
 # packaged and not built for WebAssembly.
@@ -2908,6 +2921,20 @@ if(ENABLE_DEBUGGER)
             Qt${JNEXT_QT_MAJOR}::Test)
         target_include_directories(debugger_capabilities_test PRIVATE ${CMAKE_SOURCE_DIR}/src ${CMAKE_SOURCE_DIR}/test)
         add_test(NAME debugger_capabilities_tests COMMAND debugger_capabilities_test)
+
+        # GH #517 (epic #486 R2.5): the Remote Target dialog and the manager's connect machinery, over the shipped
+        # DzrpServer behind a memory link seam and a scripted peer; a MainWindow for the settings a connect remembers.
+        # Offscreen QPA in main().
+        add_executable(remote_target_dialog_test debugger/remote_target_dialog_test.cpp)
+        set_target_properties(remote_target_dialog_test PROPERTIES AUTOMOC ON)
+        target_link_libraries(remote_target_dialog_test PRIVATE
+            jnext_gui jnext_debugger jnext_remote
+            jnext_core jnext_cpu jnext_memory jnext_video
+            jnext_audio jnext_port jnext_peripheral jnext_input
+            jnext_save jnext_debug spdlog::spdlog zot_tzx ZLIB::ZLIB
+            Qt${JNEXT_QT_MAJOR}::Test)
+        target_include_directories(remote_target_dialog_test PRIVATE ${CMAKE_SOURCE_DIR}/src ${CMAKE_SOURCE_DIR}/test)
+        add_test(NAME remote_target_dialog_tests COMMAND remote_target_dialog_test)
     endif()
 endif()
 

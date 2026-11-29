@@ -1,15 +1,18 @@
 #pragma once
 
 #include <optional>
+#include <QList>
 #include <QStringList>
 #include <QObject>
 #include <QAction>
 #include <QPointer>
 #include <QToolBar>
+#include <deque>
 #include <memory>
 
 #include "debug/debug_keymap.h"
 #include "debug/debugger.h"
+#include "remote/dzrp/remote_session.h"
 #include "platform/source_scheme.h"
 
 class BreakpointModel;
@@ -185,6 +188,37 @@ public:
     /// the local window again, as set_enabled(true) does. A no-op without a remote.
     void show_local();
     bool showing_remote() const { return remote_mgr_ != nullptr; }
+
+    // ---- GH #517 (epic #486 R2.5): connect the debugger to ANOTHER jnext --------------------------
+    /// What the Remote Target dialog and the status bar show.
+    struct RemoteStatus {
+        enum class Kind { Idle, Connecting, Connected, Failed, Lost };
+        Kind    kind = Kind::Idle;
+        QString text = QStringLiteral("Not connected");
+    };
+    /// The session copy of the remote.* settings (MainWindow hands the merged file + command line values).
+    void set_remote_settings(const jnext::remote::dzrp::RemoteSettings& settings) { remote_settings_ = settings; }
+    const jnext::remote::dzrp::RemoteSettings& remote_settings() const { return remote_settings_; }
+    /// remote.program: the program on the remote whose sidecars (source map, symbols) load after a connect.
+    void set_remote_program(const QString& program) { remote_program_ = program; }
+    /// Start a connection (asynchronous: ticks of check_breakpoint_hit() complete it); `remember`: a success
+    /// announces remote_settings_used() (the dialog's connect).
+    /// False, nothing started, while one is pending. A session already on show is replaced when this one is ready.
+    bool connect_remote(const jnext::remote::dzrp::RemoteSettings& settings, bool remember = false);
+    /// --remote-target: connect with the session settings; a failure opens the dialog with the reason.
+    void connect_at_start();
+    /// End the session on show, or cancel the pending one; the local window comes back.
+    void disconnect_remote();
+    RemoteStatus remote_status() const { return status_; }
+    /// The facade of the remote on show (null without one): the one `add_service` and the per-tick pump go to.
+    jnext::dbg::Debugger* remote_backend() const;
+    /// Debug > Remote Target... (one QAction, in the main window's and both debugger windows' Debug menus).
+    QAction* remote_target_action() const { return remote_target_action_; }
+    /// Raise the dialog (created on first use).
+    void show_remote_target_dialog();
+    /// Test seams for the connect (memory link, token, resolver, clock); empty = the product path.
+    void set_remote_seams_for_test(const jnext::remote::dzrp::RemoteSeams& seams) { remote_seams_ = seams; }
+    bool remote_busy() const { return pending_ != nullptr || shown_ != nullptr; }
     /// The remote session's manager (null without one), for the window and its rows.
     DebuggerManager* remote_manager() const { return remote_mgr_; }
 
@@ -268,6 +302,10 @@ signals:
     void target_changed(bool remote);
     /// The remote session is gone (its window, manager and facade destroyed): its target may be freed.
     void remote_released();
+    /// The remote session's status changed (the dialog follows it).
+    void remote_status_changed();
+    /// A dialog connect reached Ready with these settings: MainWindow remembers them (jnext.conf).
+    void remote_settings_used(const jnext::remote::dzrp::RemoteSettings& settings);
     /// The user answered Yes to saving a directory Locate File... added (GH #420);
     /// MainWindow appends it to the saved list.
     void source_dir_save_requested(const QString& dir);
@@ -285,8 +323,33 @@ private:
     // Epic #486 R1.4: the one remote session, if any. `remote_session_` owns the facade, the session manager
     // and its window; `remote_mgr_` is that manager.
     QPointer<QObject> remote_session_;
+    /// Sessions end_remote_() handed to deleteLater(): ~DebuggerManager destroys the ones whose turn never came.
+    QList<QPointer<QObject>> ending_sessions_;
     QPointer<DebuggerManager> remote_mgr_;
     bool switching_ = false;   ///< show_remote() / the end of a session is running: no re-entry
+
+    // GH #517: the connect machinery. `pending_` is a session connecting, `shown_` the one whose target is on
+    // show, `retiring_` those whose facade is being destroyed (FIFO, one pop per remote_released()): a target
+    // always outlives its facade.
+    void tick_remote_();
+    void finish_connect_();
+    void set_status_(RemoteStatus::Kind kind, const QString& text);
+    void report_connect_failure_(const QString& why);
+    void note_lost_();
+    jnext::remote::dzrp::RemoteSettings remote_settings_;
+    jnext::remote::dzrp::RemoteSeams    remote_seams_;
+    QString                             remote_program_;
+    std::unique_ptr<jnext::remote::dzrp::RemoteSession> pending_;
+    std::unique_ptr<jnext::remote::dzrp::RemoteSession> shown_;
+    std::deque<std::unique_ptr<jnext::remote::dzrp::RemoteSession>> retiring_;
+    RemoteStatus status_;
+    QAction*     remote_target_action_ = nullptr;
+    QPointer<QWidget> remote_dialog_;
+    bool in_remote_tick_ = false;
+    bool switch_queued_ = false;
+    bool lost_noted_ = false;
+    bool remember_connect_ = false;
+    bool start_connect_ = false;   ///< the pending connect is --remote-target's: a failure opens the dialog
     Role role_ = Role::Primary;
     /// Leave the remote session. `show_local_window`: re-open the local window (show_local()); else the local
     /// debugger is disabled as well (the remote window was closed) unless `disable_local` is false (the caller
