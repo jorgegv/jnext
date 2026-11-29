@@ -855,9 +855,25 @@ void rows() {
         fx.settle();
         check("RTD-22", "a connect to an endpoint with bytes left by a lost session asks once; answering No writes nothing (no "
                         "CMD_RESTORE_MEM) and forgets the list",
-              asked && fx.connected() && DzrpTarget::leftover_for_test(key) == 0 && count_id(fx.sent, CMD_RESTORE_MEM) == 0,
+              asked && fx.connected() && DzrpTarget::leftover_for_test(key) == 0 && count_id(fx.sent, CMD_RESTORE_MEM) == 0 &&
+                  !fx.win->statusBar()->currentMessage().contains(QLatin1String("restored")),
               "asked=" + std::to_string(asked));
         check("RTD-23", "a connect with nothing left behind asks nothing", up2 && !asked_empty);
+        // RTD-24: a Yes runs the restore (the status bar says how many bytes) and spends the list
+        fx.mgr->disconnect_remote();
+        fx.settle();
+        DzrpTarget::seed_leftover_for_test(key, {DzrpTarget::LeftPatch{0x8003, 4, 0x32, true}});
+        bool asked_yes = false;
+        asked_yes = with_message_box(QMessageBox::Yes, [&]() {
+            button(d, "remoteConnectButton")->click();
+            fx.until([&] { return fx.connected(); });
+        });
+        fx.settle();
+        check("RTD-24", "answering Yes to the question runs the restore (status bar: restored 0 of 1 bytes; the served machine is "
+                        "not a dezogif_ng stub, so nothing is written) and spends the list",
+              asked_yes && fx.connected() && DzrpTarget::leftover_for_test(key) == 0 &&
+                  fx.win->statusBar()->currentMessage().contains(QLatin1String("restored 0 of 1")),
+              fx.win->statusBar()->currentMessage().toStdString());
     }
 }
 
