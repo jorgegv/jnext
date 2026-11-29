@@ -227,12 +227,15 @@ struct Fix {
         mgr->set_remote_seams_for_test(s);
     }
     ~Fix() {
+        std::fprintf(stderr, "[fix] teardown\n");
         // the manager (and its sessions) before the machines they talk to
         if (win) {
             DebuggerWindow* w = mgr ? mgr->debugger_window_ptr() : nullptr;
             if (mgr && mgr->is_enabled()) mgr->set_enabled(false, false);
             delete w;
+            std::fprintf(stderr, "[fix] window deleted, manager next\n");
             win.reset();
+            std::fprintf(stderr, "[fix] manager gone\n");
         }
     }
     void tick() {
@@ -623,6 +626,7 @@ void rows() {
 }  // namespace
 
 int main(int argc, char** argv) {
+    std::setvbuf(stdout, nullptr, _IONBF, 0);   // a crash must not eat the rows already reported
     qputenv("QT_QPA_PLATFORM", "offscreen");
     QTemporaryDir cfg;
     if (!cfg.isValid()) {
