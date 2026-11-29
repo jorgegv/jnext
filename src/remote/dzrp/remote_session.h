@@ -66,6 +66,9 @@ public:
     const std::string& error() const { return error_; }
     /// `tcp:HOST:PORT`.
     std::string        address() const { return format_link_uri(settings_.spec); }
+    /// The window now shows this remote (the owner's switch succeeded): ONE info line naming it and where it
+    /// stands, `paused at $XXXX` (the PC the window's first refresh reads) or `running`. Ready sessions only.
+    void note_shown(bool paused, std::uint16_t pc) const;
     const RemoteSettings& settings() const { return settings_; }
 
 private:
