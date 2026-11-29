@@ -2273,17 +2273,20 @@ static void smb_rows() {
         z.tgt->resume(jnext::dbg::Temporaries{});
         z.f.steps     = 400;
         z.f.run_first = true;
+        const auto t0 = g_now;
         z.tgt->add_breakpoint(0xA010, 5);   // the edit
         z.f.run_first = false;
         TargetStop ts;
         const bool hit = z.next_stop(ts);
+        // the hit's NTF retired the unanswered CMD 7 at once: nothing waited a response timeout (2 s) for it
+        const bool prompt = g_now - t0 < milliseconds(1500);
         const int  sent13 = z.link->count(CMD_SET_BREAKPOINTS);   // the Run's own; the raced edit sent none
         z.link->mark();
         z.tgt->resume(jnext::dbg::Temporaries{});
         const auto t13 = triples_of(z.link->last_payload(CMD_SET_BREAKPOINTS));
         check("RTG-SMB-14", "the absorbed pause meets a real hit (reason 2): it is reported as a Breakpoint, every patch is "
                             "restored and the edit is in the next 13",
-              hit && sent13 == 1 && ts.why == TargetStop::Why::Breakpoint && ts.addr == 0x8003 && z.f.peek(0x8003) != 0xC7 &&
+              hit && prompt && sent13 == 1 && ts.why == TargetStop::Why::Breakpoint && ts.addr == 0x8003 && z.f.peek(0x8003) != 0xC7 &&
                   t13.size() == 1 && has_triple(t13, 0xA010, 6));
     }
     {
