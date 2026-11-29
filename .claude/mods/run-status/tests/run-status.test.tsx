@@ -410,10 +410,10 @@ async function tableOf(ui: { findAll: (q: { type: string }) => Promise<{ key: st
   const boxes = await ui.findAll({ type: 'Box' })
   const tables = boxes.filter(b => /^t-\d+$/.test(b.key ?? ''))
   const cells = boxes.filter(b => /^t-\d+-(h|r\d+)-\d+$/.test(b.key ?? ''))
-  const rows = new Map<string, { text: string; width: unknown }[]>()
+  const rows = new Map<string, { text: string; width: unknown; shrink: unknown }[]>()
   for (const c of cells) {
     const k = (c.key ?? '').replace(/-\d+$/, '')
-    rows.set(k, [...(rows.get(k) ?? []), { text: c.text, width: c.props.width }])
+    rows.set(k, [...(rows.get(k) ?? []), { text: c.text, width: c.props.width, shrink: c.props.flexShrink }])
   }
   return { tables, rows: [...rows.values()] }
 }
@@ -444,6 +444,8 @@ async function remotesText(on: On, opts: { ssh: (host: string) => { exitCode: nu
   const text = (await after.findAll({ type: 'Text' })).map((m: { text: string }) => m.text).join('\n')
   const table = await tableOf(after)
   const tones = (await after.findAll({ type: 'Text' })).filter((t: { props: Record<string, unknown> }) => t.props.color !== undefined).map((t: { text: string; props: Record<string, unknown> }) => `${t.text}:${String(t.props.color)}`)
+  const bold = (await after.findAll({ type: 'Text' })).filter((t: { props: Record<string, unknown> }) => t.props.bold === true).map((t: { text: string }) => `${t.text}:bold`)
+  tones.push(...bold)
   await after.unmount()
   return { text, lanesArgv, sshArgv, table, tones }
 }
@@ -462,6 +464,8 @@ test('Remotes is a Host | Load | Lanes table: this host, then each remote in slo
   expect(table.tables[0]?.props.mono).toBe(true)
   expect(tones).toContain('unreachable:error')
   for (const r of table.rows) expect(r.slice(0, 2).map(c => c.width)).toEqual([11, 16])
+  for (const r of table.rows) expect(r.slice(0, 2).map(c => c.shrink)).toEqual([0, 0])
+  expect(tones).toContain('Host:bold')
   // no raw table syntax is drawn
   expect(text).not.toContain('|')
   expect(text).not.toContain('---')
