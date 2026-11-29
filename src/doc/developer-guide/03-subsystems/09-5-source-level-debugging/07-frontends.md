@@ -37,7 +37,7 @@ File list's cached items (`combo_files_`) and the reason `report_sidecars()` gav
 `SourcePanel::refresh_()` (`source_panel.cpp:651`) runs while the machine is paused,
 whenever the window's paused stamp changed ([3.10.2](../10-2-the-qt-debugger.md):
 the stamp carries a flag for "the loaded file changed on disk",
-`DebuggerManager::paused_stamp()`, `debugger_manager.cpp:1436`; the flag is
+`DebuggerManager::paused_stamp()`, `debugger_manager.cpp:1439`; the flag is
 `SourcePanel::file_changed_on_disk()`, `source_panel.cpp:610`). In order:
 
 1. `update_buttons(paused)` (`source_panel.cpp:521`): the forward steps need a paused machine and a
@@ -90,7 +90,7 @@ the SDL-only and Windows trees test it): an absolute name; then the map's direct
 of its parents; then the search directories; tried suffix-major, the longest trailing part of
 the normalised name first, then the directories in order; a leading `..` is dropped.
 `DebuggerManager` owns the list: `set_source_dirs()` (`debugger_manager.cpp:407`) takes the
-configured one (`MainWindow::push_source_dirs()`, `main_window.cpp:3604`, fed by
+configured one (`MainWindow::push_source_dirs()`, `main_window.cpp:3606`, fed by
 `apply_startup_config()`, `:3371`: the saved list with the command line's `--source-dir` or
 `paths.source_dirs` value over it), and **Locate File...** (`SourcePanel::locate_file()`, `source_panel.cpp:464`)
 adds to a second, session-only list through `DebuggerManager::on_source_dir_located()` (`debugger_manager.cpp:421`). The effective
@@ -108,7 +108,7 @@ and MainWindow logs `Source search path: ...`.
 ### Loading a map by hand
 
 The Source tab's **Load Source Map...** button and the Debug > Source > Load Source Map... item
-are one slot, `DebuggerManager::on_load_sld()` (`debugger_manager.cpp:1328`). Its file dialog
+are one slot, `DebuggerManager::on_load_sld()` (`debugger_manager.cpp:1331`). Its file dialog
 offers `*.sld`, `*.sld.txt` and `*.map`; the backend tells the format by content
 ([3.9.5.3](03-loaders.md)), so a z88dk map loads as source lines only, and the mismatch box and the
 failure title name no format. The Map menu's Load MAP File items load symbols through
