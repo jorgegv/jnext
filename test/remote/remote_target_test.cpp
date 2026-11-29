@@ -1792,6 +1792,13 @@ static Triples triples_of(const std::optional<Bytes>& p) {
 static bool has_triple(const Triples& t, std::uint16_t a, std::uint8_t b) {
     return std::find(t.begin(), t.end(), std::make_pair(a, b)) != t.end();
 }
+/// The (addr, bank+1) pairs of the FIRST CMD 13 sent from frame `from` on (a step-off's own list: the
+/// stop it ends is serviced before resume() returns, and the re-arming 13 follows it).
+static Triples all_13_early(const CountingLink& l, std::size_t from) {
+    for (std::size_t i = from; i < l.frames.size(); ++i)
+        if (l.frames[i].first == CMD_SET_BREAKPOINTS) return triples_of(std::optional<Bytes>(l.frames[i].second));
+    return {};
+}
 /// The (addr, bank+1) pairs of a CMD 14 payload (4-byte entries) and, in the same order, its values.
 static Triples quads_of(const std::optional<Bytes>& p, std::vector<std::uint8_t>* values = nullptr) {
     Triples t;
@@ -2092,7 +2099,8 @@ static void smb_rows() {
         const bool no_second_regs = z.link->count_since(CMD_GET_REGISTERS) == 0;
         z.link->mark();
         z.tgt->resume(jnext::dbg::Temporaries{});
-        const auto t13 = triples_of(z.link->last_payload(CMD_SET_BREAKPOINTS));
+        // the step-off's stop is serviced inside resume(): the first 13 is the step-off's, the second re-arms
+        const auto t13 = all_13_early(*z.link, z.link->mark_at);
         check("RTG-SMB-02", "the hit: after the NTF the wire is CMD 3, 8 (one line per patch), 14 and nothing else; the stub's "
                             "memory and a read show the originals; the stop is a Breakpoint at 0x8003 on page 4; the first "
                             "read sends lines only (no second CMD 3); continuing from it sends a 13 without 0x8003 and with the one-shot "
@@ -2298,7 +2306,7 @@ static void smb_rows() {
         const int  sent13 = z.link->count(CMD_SET_BREAKPOINTS);   // the Run's own; the raced edit sent none
         z.link->mark();
         z.tgt->resume(jnext::dbg::Temporaries{});
-        const auto t13 = triples_of(z.link->last_payload(CMD_SET_BREAKPOINTS));
+        const auto t13 = all_13_early(*z.link, z.link->mark_at);
         check("RTG-SMB-14", "the absorbed pause meets a real hit (reason 2): it is reported as a Breakpoint, every patch is "
                             "restored and the edit is in the next 13 (with the one-shot that steps off the hit)",
               hit && prompt && sent13 == 1 && ts.why == TargetStop::Why::Breakpoint && ts.addr == 0x8003 && z.f.peek(0x8003) != 0xC7 &&
@@ -2514,6 +2522,12 @@ static std::vector<Triples> all_13(const CountingLink& l, std::size_t from = 0) 
     return out;
 }
 
+static std::string ids_str(const std::vector<int>& v) {
+    std::string s = "ids:";
+    for (int i : v) s += " " + std::to_string(i);
+    return s;
+}
+
 /// Pump until the facade is paused.
 static bool settle(Dz& z, int max = 800) {
     for (int i = 0; i < max; ++i) {
@@ -2627,7 +2641,9 @@ static void smb_b_rows() {
                   ids == std::vector<int>({CMD_SET_BREAKPOINTS, CMD_CONTINUE, CMD_GET_REGISTERS, CMD_READ_MEM, CMD_RESTORE_MEM,
                                            CMD_SET_BREAKPOINTS, CMD_CONTINUE, CMD_GET_REGISTERS, CMD_READ_MEM, CMD_RESTORE_MEM}) &&
                   t13.size() == 2 && t13[0] == Triples({{0x8006, 5}}) && t13[1] == Triples({{0x8003, 5}}) &&
-                  z.f.count_c7() == 0);
+                  z.f.count_c7() == 0,
+              ids_str(ids) + " s1=" + std::to_string(s1) + " s2=" + std::to_string(s2) + " n13=" + std::to_string(t13.size()) +
+                  " paused=" + std::to_string(z.sl.paused.size()) + " a=" + std::to_string(a_reg(*z.d)));
     }
     {
         Dz z;
@@ -2642,7 +2658,8 @@ static void smb_b_rows() {
               s1 && s2 && z.d->registers().PC == 0x8006 && z.d->state().pause_reason.kind == PauseReason::Kind::Breakpoint &&
                   z.sl.paused.size() == 2 &&
                   ids == std::vector<int>({CMD_SET_BREAKPOINTS, CMD_CONTINUE, CMD_GET_REGISTERS, CMD_READ_MEM, CMD_RESTORE_MEM}) &&
-                  z.f.count_c7() == 0);
+                  z.f.count_c7() == 0,
+              ids_str(ids) + " pc=" + std::to_string(z.d->registers().PC) + " paused=" + std::to_string(z.sl.paused.size()));
     }
     {
         // (a) DJNZ $ with B = 3 keeps the next instruction only
