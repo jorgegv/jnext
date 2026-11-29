@@ -1721,7 +1721,7 @@ static void load_step_fixture(Pair& p) {
 /// Constructed with a short response timeout and frames inside the waits.
 struct StepPair {
     Pair p;
-    explicit StepPair(const Bytes& code = {0x00}, bool esxdos = false, int timeout_ms = 400)
+    explicit StepPair(const Bytes& code = {0x00}, bool esxdos = false, int timeout_ms = 100)
         : p(code, false, MachineType::ZXN_ISSUE2, esxdos) {
         p.run_in_hook = true;
         p.ccfg.response_timeout = milliseconds(timeout_ms);
@@ -1809,8 +1809,17 @@ static bool same_state(Pair& p, std::string& why) {
 
 /// Single Step both until the PC reaches `pc` (or the step budget runs out).
 static bool goto_pc(Pair& p, std::uint16_t pc, std::string& why) {
+    int same = 0;   // DJNZ $ stays on its PC three times; more than that is a step that did not happen
+    std::uint16_t last = 0xFFFF;
     for (int i = 0; i < 400; ++i) {
-        if (p.remote->registers().PC == pc && p.ref.dbg->registers().PC == pc) return true;
+        const std::uint16_t here = p.remote->registers().PC;
+        if (here == pc && p.ref.dbg->registers().PC == pc) return true;
+        same = here == last ? same + 1 : 0;
+        last = here;
+        if (same > 4) {
+            why = "the remote step did not advance from " + std::to_string(here);
+            return false;
+        }
         if (!step_both(p, V_INTO, why)) return false;
     }
     why = "never reached " + std::to_string(pc);
