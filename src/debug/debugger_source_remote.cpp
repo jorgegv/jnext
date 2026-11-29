@@ -63,11 +63,15 @@ Result Debugger::Impl::remote_source_step(ClientId by, Debugger::SourceStep kind
         return b;
     });
     std::vector<bool> consumed;
+    // The word each frame's CALL pushed (what a RET reads at the frame's slot), taken when the frame is
+    // first seen: a routine may later put another value there (`EX (SP),HL`), so the slot cannot be re-read.
+    std::vector<uint16_t> ret_word;
     size_t d0 = 0;   // the depth the step started at
     if (kind != SS::Into) {
         shadow.restore_frames(self->call_stack());
         d0 = shadow.frames().size();
         consumed.assign(d0, false);
+        for (const CallFrame& f : shadow.frames()) ret_word.push_back(peek16(f.sp_at_call));
     }
     if (kind == SS::Out && d0 == 0) return remote_step_into(by);   // nowhere to step out to: one instruction
 
@@ -238,7 +242,10 @@ Result Debugger::Impl::remote_source_step(ClientId by, Debugger::SourceStep kind
         } else {
             shadow.on_instruction_post(r1.SP, r1.PC);
         }
+        const size_t before = consumed.size();
         consumed.resize(shadow.frames().size(), false);
+        ret_word.resize(shadow.frames().size(), 0);
+        for (size_t i = before; i < shadow.frames().size(); ++i) ret_word[i] = peek16(shadow.frames()[i].sp_at_call);
     };
 
     // The stop of a refusal: before the first leg nothing ran (the verb is refused); later the step
@@ -270,7 +277,7 @@ Result Debugger::Impl::remote_source_step(ClientId by, Debugger::SourceStep kind
         uint16_t slot = 0, w0 = 0;
         if (have_frame) {
             slot = shadow.frames().back().sp_at_call;
-            w0   = peek16(slot);
+            w0   = ret_word.back();
         }
         const bool slot_watchable = have_frame && slot <= 0xFFFE && use_watch;
 
@@ -399,6 +406,7 @@ Result Debugger::Impl::remote_source_step(ClientId by, Debugger::SourceStep kind
                 f.pop_back();
                 shadow.restore_frames(f);
                 consumed.resize(f.size(), false);
+                ret_word.resize(f.size(), 0);
             } else if (fate == FrameFate::Consumed && !consumed.empty()) {
                 consumed.back() = true;
             }
