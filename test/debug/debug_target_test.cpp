@@ -1666,12 +1666,22 @@ static void tgt07_rows() {
         m.t.caps = CapabilitySet::all();
         m.t.validity = RegisterValidity::all();
         const auto again = m.d.load_program_sidecars(dir + "/prog.nex");
+        // The refused call also forgot the program: a hand load after it is judged against no file,
+        // never against the one loaded before.
+        m.t.caps = all_but({jnext::dbg::Capability::Run});
+        m.t.validity = RegisterValidity{};
+        const auto other = m.d.load_program_sidecars(dir + "/other.nex");
+        m.t.caps = CapabilitySet::all();
+        m.t.validity = RegisterValidity::all();
+        const auto hand = m.d.load_source_map(dir + "/prog.sld", false, false, false);
         fs::remove_all(dir);
         check("TGT-07-01", "no debuggee (no Core): load_program_sidecars loads nothing, reads nothing, says why and drops the "
-                           "previous program's sources; once there is state the same call attaches",
+                           "previous program's sources and its program file; once there is state the same call attaches",
               first.sources == 2 && r.sources == -1 && r.symbols == -1 &&
-                  t7_has(r.problem, "no program loaded: upload one") && quiet && gone && again.sources == 2,
-              r.problem);
+                  t7_has(r.problem, "no program loaded: upload one") && quiet && gone && again.sources == 2 &&
+                  other.sources == -1 && hand.count == 2 && !hand.identity.has_value() &&
+                  !t7_has(hand.identity_note, "prog.nex"),
+              r.problem + " | " + hand.identity_note);
     }
     {   // TGT-07-02
         Remote m;
@@ -1758,9 +1768,13 @@ static void tgt07_rows() {
         m.t.page_ram[4][0x1FFF] ^= 0xFF;
         const auto inside = m.d.load_program_sidecars(dir + "/prog.nex");
         fs::remove_all(dir);
-        check("TGT-07-06", "a span that reaches past its 8 KB slot is clipped there: a difference at page offset 0 (a wrap's "
-                           "byte) is not reported, one at $1FFF is",
-              wrap.sources == 2 && inside.sources == -1 && t7_has(inside.problem, "P04+$1FFF"), inside.problem);
+        // A page read past 8 KB is refused by a real target (the fake wraps it): none may be asked for.
+        bool in_page = !m.t.reads.empty();
+        for (const auto& rd : m.t.reads)
+            if (rd.space.kind == MemSpace::Kind::Page && rd.addr + rd.n > 0x2000u) in_page = false;
+        check("TGT-07-06", "a span that reaches past its 8 KB slot is clipped there: no page read goes past $2000, a difference "
+                           "at page offset 0 (a wrap's byte) is not reported, one at $1FFF is",
+              in_page && wrap.sources == 2 && inside.sources == -1 && t7_has(inside.problem, "P04+$1FFF"), inside.problem);
     }
     {   // TGT-07-07
         Remote m;
@@ -1972,6 +1986,74 @@ static void tgt07_rows() {
               loaded && tape.sources > 0 && !tape.sources_pending && !st.pending && hand.count > 0 && !hand.pending &&
                   hand.identity.has_value() && *hand.identity,
               tape.problem + " | " + hand.error);
+    }
+    {   // TGT-07-17
+        Remote m;
+        const std::string dir = jtp::make_temp_dir("t7o");
+        write_file(dir + "/x.sld", t7_sld(two));
+        t7_write_nex(dir + "/prog", {18});            // no extension: the content says it is a NEX
+        t7_fill(m.t, {18});
+        m.t.page_ram[36][9] ^= 0xFF;
+        (void)m.d.load_program_sidecars(dir + "/prog");
+        const auto bare = m.d.load_source_map(dir + "/x.sld", false, false, false);
+        t7_write_nex(dir + "/prog.sna", {18});        // a NEX's bytes under a snapshot's name: that loader owns it
+        (void)m.d.load_program_sidecars(dir + "/prog.sna");
+        const auto snap = m.d.load_source_map(dir + "/x.sld", false, false, false);
+        fs::remove_all(dir);
+        check("TGT-07-17", "a program with no extension is judged as a NEX by its content (a flipped byte is caught); a NEX's bytes "
+                           "under an extension another loader owns are not",
+              bare.count < 0 && bare.identity.has_value() && !*bare.identity && snap.count == 2 &&
+                  !t7_has(snap.identity_note, "matches"),
+              bare.error + " | " + snap.identity_note);
+    }
+    {   // TGT-07-18
+        Remote m;
+        const std::string dir = jtp::make_temp_dir("t7p");
+        t7_write_nex(dir + "/prog.nex", {18});
+        write_file(dir + "/x.sld", t7_sld(two));
+        t7_fill(m.t, {18});
+        (void)m.d.load_program_sidecars(dir + "/prog.nex");
+        m.t.short_by = 1;                             // the peer answers one byte fewer than asked, under Ok
+        const auto r = m.d.load_source_map(dir + "/x.sld", false, false, false);
+        fs::remove_all(dir);
+        check("TGT-07-18", "a page read the peer answers short is not compared (never a mismatch, never a match): the map attaches "
+                           "and the note says the page could not be read",
+              r.count == 2 && r.error.empty() && t7_has(r.identity_note, "could not be read") &&
+                  !t7_has(r.identity_note, "matches"),
+              r.error + " | " + r.identity_note);
+    }
+    {   // TGT-07-19
+        Remote m;
+        const std::string dir = jtp::make_temp_dir("t7q");
+        t7_write_nex(dir + "/prog.nex", {18});
+        const std::string sha = sdcard::sha256_hex(t7_bank(18));
+        const std::string sld =
+            t7_sld(two, "||program.name:prog\n||program.sha256:" + sha + "\n||program.org:32768\n||program.size:16384\n");
+        write_file(dir + "/x.sld", sld);
+        t7_fill(m.t, {18});
+        (void)m.d.load_program_sidecars(dir + "/prog.nex");
+        m.t.short_by = 1;
+        const auto r = m.d.load_source_map(dir + "/x.sld", false, false, false);
+        fs::remove_all(dir);
+        check("TGT-07-19", "an SLD's SHA-256 span the peer answers short is not compared: the map attaches, the note says the "
+                           "program's memory could not be read for its SHA-256",
+              r.count == 2 && r.error.empty() && t7_has(r.identity_note, "could not be read for its SHA-256"),
+              r.error + " | " + r.identity_note);
+    }
+    {   // TGT-07-20
+        Remote m;
+        m.t.caps = all_but({jnext::dbg::Capability::PhysicalMemory});
+        // Only the paged section's binary: its page (20) is shown by no slot of the fake.
+        const std::string dir = jtp::make_temp_dir("t7r");
+        t7_copy_dir(fix + "sdcc-banked-run", dir, /*bins=*/true);
+        fs::remove(dir + "/prog_CODE.bin");
+        const auto r = m.d.load_source_map(dir + "/prog.map", false, false, false);
+        fs::remove_all(dir);
+        check("TGT-07-20", "no PhysicalMemory, a map with section binaries for a page no slot shows: it attaches, the byte check "
+                           "is not made (not readable), never a mismatch",
+              r.count > 0 && r.error.empty() && !(r.identity.has_value() && !*r.identity) &&
+                  t7_has(r.identity_note, "not checked"),
+              r.error + " | " + r.identity_note);
     }
 }
 
