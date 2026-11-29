@@ -215,8 +215,9 @@ private:
         ++steps_;
         if (ok) {
             std::fprintf(out_, "RTP %s ok  %.1f ms  %s\n", name, ms, detail.c_str());
-            step_ms_.push_back(ms);
-            if (ms > slowest_ms_) {
+            // resumed-after-disconnect waits 50 ms on purpose, so it says nothing about a round trip
+            if (std::string(name) != "resumed-after-disconnect") step_ms_.push_back(ms);
+            if (ms > slowest_ms_ && std::string(name) != "resumed-after-disconnect") {
                 slowest_ms_ = ms;
                 slowest_    = name;
             }
@@ -232,7 +233,7 @@ private:
         if (step_ms_.empty()) return;
         std::vector<double> s = step_ms_;
         std::sort(s.begin(), s.end());
-        std::fprintf(out_, "remote_target_probe: timing: median step %.1f ms, slowest step %s %.1f ms, longest stop wait %.1f ms\n",
+        std::fprintf(out_, "remote_target_probe: timing: median step %.1f ms, slowest step %s %.1f ms, longest stop wait %.1f ms (steps without resumed-after-disconnect, which waits 50 ms)\n",
                      s[s.size() / 2], slowest_.c_str(), slowest_ms_, stop_wait_max_ms_);
     }
 
