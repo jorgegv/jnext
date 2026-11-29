@@ -5175,6 +5175,8 @@ static void upl_dz_rows() {
         Dz z(prog_loop(0x9000), false);
         const UploadOutcome first = upload_program(*z.d, *z.tgt, d + "/prog.nex");
         z.d->run(z.a);
+        for (int i = 0; i < 3; ++i) z.pump();
+        const bool was_running = z.tgt->client().running();
         z.f.press_nmi();   // the stub's NTF_PAUSE
         for (int i = 0; i < 6 && !z.tgt->client().pause_pending(); ++i) {
             z.f.service();
@@ -5188,9 +5190,9 @@ static void upl_dz_rows() {
         const Result r = z.tgt->write_bank(4, page.data(), why);
         check("RTG-UPL-40", "dezogif_ng (fake), a stop read but not yet handled: upload_unavailable() says \"running\" (the action is greyed) and write_bank "
                             "called directly is RefusedRunning with \"running\" and no frame",
-              first.ok && window && un.find("running") != std::string::npos && r == Result::RefusedRunning &&
+              first.ok && was_running && window && un.find("running") != std::string::npos && r == Result::RefusedRunning &&
                   why.find("running") != std::string::npos && z.link->since() == 0,
-              "first=" + std::to_string(first.ok) + " window=" + std::to_string(window) + " r=" + std::to_string(static_cast<int>(r)) + " since=" +
+              "first=" + std::to_string(first.ok) + " was_running=" + std::to_string(was_running) + " window=" + std::to_string(window) + " r=" + std::to_string(static_cast<int>(r)) + " since=" +
                   std::to_string(z.link->since()) + " " + un + "|" + why);
         std::error_code ec;
         fs::remove_all(d, ec);
