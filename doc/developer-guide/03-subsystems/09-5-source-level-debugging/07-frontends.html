@@ -3342,7 +3342,7 @@ of its parents; then the search directories; tried suffix-major, the longest tra
 the normalised name first, then the directories in order; a leading <code>..</code> is dropped.
 <code>DebuggerManager</code> owns the list: <code>set_source_dirs()</code> (<code>debugger_manager.cpp:407</code>) takes the
 configured one (<code>MainWindow::push_source_dirs()</code>, <code>main_window.cpp:3606</code>, fed by
-<code>apply_startup_config()</code>, <code>:3371</code>: the saved list with the command line's <code>--source-dir</code> or
+<code>apply_startup_config()</code>, <code>:3373</code>: the saved list with the command line's <code>--source-dir</code> or
 <code>paths.source_dirs</code> value over it), and <strong>Locate File...</strong> (<code>SourcePanel::locate_file()</code>, <code>source_panel.cpp:464</code>)
 adds to a second, session-only list through <code>DebuggerManager::on_source_dir_located()</code> (<code>debugger_manager.cpp:421</code>). The effective
 list (configured, then located, duplicates dropped) is pushed to the panel by
@@ -3362,7 +3362,7 @@ offers <code>*.sld</code>, <code>*.sld.txt</code> and <code>*.map</code>; the ba
 (<a href="03-loaders.html">3.9.5.3</a>), so a z88dk map loads as source lines only, and the mismatch box and the
 failure title name no format. The Map menu's Load MAP File items load symbols through
 <code>load_map()</code>; they append the backend's reason to their failure box when a file was refused
-rather than unreadable. The sidecar report is <code>DebuggerManager::report_sidecars()</code> (<code>:1370</code>):
+rather than unreadable. The sidecar report is <code>DebuggerManager::report_sidecars()</code> (<code>:1373</code>):
 the log, and the main window's status bar for ten seconds.</p>
 <h3 id="colouring">Colouring<a class="headerlink" href="#colouring" title="Permanent link">&para;</a></h3>
 <p><code>SourceHighlighter</code> (<code>source_highlighter.*</code>, a <code>QSyntaxHighlighter</code> that exists only in

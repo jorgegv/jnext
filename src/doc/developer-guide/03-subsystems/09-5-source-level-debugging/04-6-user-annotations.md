@@ -175,7 +175,7 @@ The same two views edit the store and draw it; nothing here changes what the sto
   file the toolchain layer was loaded from (`toolchain_symbols().loaded_file()` in `add_annotation_actions()`, `toolchain_note`,
   `annotation_menu.cpp:95-98`; `state_of()`, `:24`, only says whether a label is there). The panels hold a `const Debugger*` for reading; the writes go
   through the non-const pointer `DebuggerManager` hands them with `set_annotation_backend()`
-  (`src/debugger/debugger_manager.cpp:768` and `:769`), and each panel's `annotations_changed()` signal makes the
+  (`src/debugger/debugger_manager.cpp:768` and `:772`), and each panel's `annotations_changed()` signal makes the
   manager refresh the panels.
 - **The Disassembly draws it.** `label_column_shown()` (`disasm_panel.cpp:1197`) is true while the symbol table
   (the composed reader, section 9) holds any label; then the **Label** column sits between the BP column and the
@@ -193,7 +193,7 @@ The same two views edit the store and draw it; nothing here changes what the sto
   file).
 - **The Map menu.** `DebuggerWindow` adds **Open Annotations…**, **Save Annotations** and **Save Annotations As…**
   (`connect`, `src/debugger/debugger_window.cpp:1099-1104`), connected to `DebuggerManager::on_open_annotations()`
-  (`debugger_manager.cpp:1252`), `on_save_annotations()` (`:1159`) and `on_save_annotations_as()` (`:1149`); Save with no
+  (`debugger_manager.cpp:1252`), `on_save_annotations()` (`:1162`) and `on_save_annotations_as()` (`:1152`); Save with no
   current file is Save As, which appends `.jdp` to a name without a suffix. Failures are warnings with the
   backend's `why` (an Open names the line).
 - **Unsaved changes (D11).** `DebuggerManager` keeps `saved_revision_` (`debugger_manager.h`), the backend's

@@ -91,7 +91,7 @@ of its parents; then the search directories; tried suffix-major, the longest tra
 the normalised name first, then the directories in order; a leading `..` is dropped.
 `DebuggerManager` owns the list: `set_source_dirs()` (`debugger_manager.cpp:407`) takes the
 configured one (`MainWindow::push_source_dirs()`, `main_window.cpp:3606`, fed by
-`apply_startup_config()`, `:3371`: the saved list with the command line's `--source-dir` or
+`apply_startup_config()`, `:3373`: the saved list with the command line's `--source-dir` or
 `paths.source_dirs` value over it), and **Locate File...** (`SourcePanel::locate_file()`, `source_panel.cpp:464`)
 adds to a second, session-only list through `DebuggerManager::on_source_dir_located()` (`debugger_manager.cpp:421`). The effective
 list (configured, then located, duplicates dropped) is pushed to the panel by
@@ -113,7 +113,7 @@ offers `*.sld`, `*.sld.txt` and `*.map`; the backend tells the format by content
 ([3.9.5.3](03-loaders.md)), so a z88dk map loads as source lines only, and the mismatch box and the
 failure title name no format. The Map menu's Load MAP File items load symbols through
 `load_map()`; they append the backend's reason to their failure box when a file was refused
-rather than unreadable. The sidecar report is `DebuggerManager::report_sidecars()` (`:1370`):
+rather than unreadable. The sidecar report is `DebuggerManager::report_sidecars()` (`:1373`):
 the log, and the main window's status bar for ten seconds.
 
 ### Colouring
