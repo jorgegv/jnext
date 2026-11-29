@@ -5180,7 +5180,7 @@ static void upl_dz_rows() {
         z.f.press_nmi();   // the stub's NTF_PAUSE
         for (int i = 0; i < 6 && !z.tgt->client().pause_pending(); ++i) {
             z.f.service();
-            z.tgt->client().step();
+            z.tgt->client().poll(0);
         }
         const bool window = !z.tgt->client().running() && z.tgt->client().pause_pending();   // read, not handled
         const std::string un = z.tgt->upload_unavailable();
