@@ -4732,6 +4732,12 @@ $ jnext --remote-target tcp:[::1]:11000
 A bad address is refused at startup. So is the option together with <code>--debugger</code> or <code>--break-at</code>
 (each says what the window opens on, and a window has one target), with <code>--headless</code>, and in a
 build without the Qt debugger window.</p>
+<p>Without the option, <strong>Debug &gt; Remote Target...</strong> does the same from the window: it asks for the host, the
+port and the two timeouts, shows "Connecting...", then "Connected to ..." or "Failed: ..." with the
+reason, and opens the debugger on the other JNEXT, which stays paused. A connect that succeeded
+remembers those values. If the link is lost the window stays on that target, greyed, with a notice offering
+<strong>Reconnect</strong> and <strong>Disconnect</strong>; <strong>Disconnect</strong>, or closing the window, brings the local debugger back.
+With <code>remote.program</code> set, the source map and symbols of that program are loaded for the remote.</p>
 <h2 id="-break-at-stop-somewhere-else"><code>--break-at</code>: stop somewhere else<a class="headerlink" href="#-break-at-stop-somewhere-else" title="Permanent link">&para;</a></h2>
 <p><code>--break-at ADDR|SYMBOL</code> runs to an address and stops there instead of at the
 default point. It implies <code>--debugger</code>.</p>

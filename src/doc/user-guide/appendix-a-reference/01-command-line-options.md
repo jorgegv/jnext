@@ -1486,15 +1486,15 @@ with status 1.
 **--remote-target** *URI*
 :   Open the debugger window on another jnext, at *URI* =
     `tcp:`*HOST*`:`*PORT* (*PORT* is that jnext’s **--dzrp-port**; an
-    IPv6 address is written in brackets, `tcp:[::1]:11000`), connected
-    and paused. It sets `remote.host` and `remote.port` for this run:
-    the later of this option and a **--set** of those keys wins, and
-    nothing reaches the configuration file. A bad address is refused at
-    startup with exit status 1, as is the option with **--debugger** or
-    **--break-at** (both choose what the window opens on: one target per
-    window), with **--headless**, or in a build without the Qt debugger
-    window. Only TCP links exist: `serial:` is refused. The Qt window
-    with the debugger.
+    IPv6 address is written in brackets, `tcp:[::1]:11000`), connected,
+    with the other jnext paused. It sets `remote.host` and `remote.port`
+    for this run: the later of this option and a **--set** of those keys
+    wins, and nothing reaches the configuration file. A bad address is
+    refused at startup with exit status 1, as is the option with
+    **--debugger** or **--break-at** (both choose what the window opens
+    on: one target per window), with **--headless**, or in a build
+    without the Qt debugger window. Only TCP links exist: `serial:` is
+    refused. The Qt window with the debugger.
 
 **--script** *FILE*
 :   Load a debugger script (`.jds`); see [Debugger

@@ -1745,7 +1745,8 @@ are all off would configure nothing.
 Open the debugger window on another jnext, at \f[I]URI\f[R] =
 \f[CR]tcp:\f[R]\f[I]HOST\f[R]\f[CR]:\f[R]\f[I]PORT\f[R] (\f[I]PORT\f[R]
 is that jnext\(cqs \f[B]\-\-dzrp\-port\f[R]; an IPv6 address is written
-in brackets, \f[CR]tcp:[::1]:11000\f[R]), connected and paused.
+in brackets, \f[CR]tcp:[::1]:11000\f[R]), connected, with the other
+jnext paused.
 It sets \f[CR]remote.host\f[R] and \f[CR]remote.port\f[R] for this run:
 the later of this option and a \f[B]\-\-set\f[R] of those keys wins, and
 nothing reaches the configuration file.
@@ -4378,6 +4379,31 @@ bottom stays visible, with any buttons that no longer fit reachable from
 its overflow menu.
 Its size is remembered between sessions and clamped to the screen it
 reopens on.
+.PP
+\f[B]Debug > Remote Target\&...\f[R] (also in the emulator window\(cqs
+Debug menu) opens the debugger on another jnext whose DZRP server runs
+at a host and port you give (\f[B]\-\-dzrp\-port\f[R] there): the
+\f[B]Host\f[R], \f[B]Port\f[R], \f[B]Connect timeout\f[R] and \f[B]Reply
+timeout\f[R] of \f[CR]remote.host\f[R], \f[CR]remote.port\f[R],
+\f[CR]remote.connect_timeout_ms\f[R] and
+\f[CR]remote.response_timeout_ms\f[R].
+The connection never stops the window; \f[B]Connect\f[R] shows
+\(lqConnecting\&...\(rq and then either \(lqConnected to \&...\(rq or
+\(lqFailed: \&...\(rq with the reason (also in the emulator window\(cqs
+status bar and the log).
+On a connection the debugger window shows the other jnext, which is
+paused, and the local machine runs on, out of the debugger\(cqs hands; a
+window has one target.
+If the link is lost the window stays on that target with everything
+greyed, and a notice in its status bar offers \f[B]Reconnect\f[R] and
+\f[B]Disconnect\f[R].
+\f[B]Disconnect\f[R], or closing the window, ends the connection and
+brings the local debugger back.
+A connect that succeeded remembers its four values.
+DZRP has no authentication: the remote\(cqs
+\f[B]\-\-debug\-listen\-address\f[R] decides who may connect.
+With \f[CR]remote.program\f[R] set, the source map and symbols of that
+program are loaded for the remote.
 .SH REMOTE DEBUGGING (DEZOG)
 With \f[B]\-\-dzrp\-port\f[R] \f[I]PORT\f[R], jnext serves the DeZog
 Remote Protocol (DZRP, version 2.2.0), the protocol DeZog \- the Z80
@@ -5273,7 +5299,7 @@ persistent form of \f[B]\-\-when\-slow\-prefer\f[R]); an unrecognised
 value keeps the default rather than changing how the emulator degrades.
 The Remote target is stored under \f[CR][remote]\f[R], edited under
 \f[B]Settings > Preferences > Debugger\f[R]: \f[CR]host\f[R],
-\f[CR]port\f[R], \f[CR]connect_timeout_ms\f[R] and
+\f[CR]port\f[R], \f[CR]connect_timeout_ms\f[R],
 \f[CR]response_timeout_ms\f[R] and \f[CR]program\f[R], the persistent
 forms of \f[B]\-\-remote\-target\f[R] and the \f[CR]remote.*\f[R] set
 entries.
