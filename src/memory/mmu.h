@@ -366,6 +366,7 @@ public:
     /// of the arbitration, which is precisely what this avoids.
     inline uint8_t peek(uint16_t addr) {
         const uint8_t saved_fb = p3_floating_bus_dat_;
+        const uint8_t saved_sram = sram_a_dat_;
         uint8_t val;
         if (debug_state_) {
             DebugState::InspectionScope scope(*debug_state_);
@@ -374,6 +375,7 @@ public:
             val = read(addr);
         }
         p3_floating_bus_dat_ = saved_fb;
+        sram_a_dat_ = saved_sram;
         return val;
     }
 
@@ -894,6 +896,11 @@ public:
     // `set_slot_contended()` without changing the latch behaviour.
     void    set_p3_floating_bus_dat(uint8_t v) { p3_floating_bus_dat_ = v; }
     uint8_t p3_floating_bus_dat() const { return p3_floating_bus_dat_; }
+
+    // The SRAM port-A data latch (`sram_port_a_dat`): what a read the SRAM
+    // does not answer returns. See finish_read_(). Test seam, like the +3 one.
+    void    set_sram_a_dat(uint8_t v) { sram_a_dat_ = v; }
+    uint8_t sram_a_dat() const { return sram_a_dat_; }
 
     // Per-16K-slot contention mirror — legacy plumbing retained for
     // save-state compatibility (see comment above). The hot-path latch
@@ -1610,6 +1617,11 @@ private:
     //
     // Pure. Nothing here writes, latches or raises a watchpoint.
     //
+    // `Boot` = false asks the arbiter what the SRAM route UNDERNEATH the boot
+    // ROM would have answered (`bootrom_en` only switches cpu_di, :1856-1857,
+    // never `sram_req`): the SRAM port-A data latch is loaded from it on a
+    // boot-ROM read (finish_read_).
+    //
     // GH #388 (E23-25): `Write` gives the arbiter the access DIRECTION, the
     // third input the VHDL's single SRAM process has (zxnext.vhd:3081-3132 is
     // one process for reads and writes). It changes exactly what the VHDL
@@ -1620,7 +1632,7 @@ private:
     // the DivMMC ROM and read-only RAM (:3089, :3097, divmmc.vhd:100), and a
     // ROM or unmapped slot (:3056, :3060) come back with `ptr == nullptr`
     // (dropped), still NAMING their space. The priority order exists here only.
-    template <bool Live, bool Write = false>
+    template <bool Live, bool Write = false, bool Boot = true>
     [[gnu::always_inline]] inline RouteBits route_bits_(uint16_t addr, bool divmmc_active,
                                                        bool mf_active,
                                                        bool fetch = false) const {
@@ -1630,7 +1642,7 @@ private:
             // VHDL zxnext.vhd:3199-3204 - bootrom indexed by cpu_a(12:0) (8 KB
             // span); upper 8 KB mirrors lower 8 KB. Mask with 0x1FFF accordingly.
             // READ only: the boot ROM is in the cpu_di mux, not the SRAM arbiter.
-            if constexpr (!Write) {
+            if constexpr (!Write && Boot) {
                 if (boot_rom_en_ && boot_rom_) {
                     const uint16_t off = addr & 0x1FFF;
                     return RouteBits{pack_space_(MemSpace::boot_rom()), off, boot_rom_ + off};
@@ -1710,13 +1722,47 @@ private:
                          p};
     }
 
-    // The tail every read shares (GH #339 R1/R2): the byte, the +3 floating-bus
-    // latch, the READ watchpoint. `val` is what the CPU receives - a floating
-    // read receives 0xFF, which is also what the latch captures (the hardware
-    // latches the stale SRAM data bus there; jnext does not model that bus).
+    // The tail every read shares (GH #339 R1/R2): the byte, the SRAM port-A
+    // data latch, the +3 floating-bus latch, the READ watchpoint. `val` is what
+    // the CPU receives.
+    //
+    // The SRAM port-A data latch (VHDL zxnext_top_issue{2,4,5}.vhd
+    // `sram_port_a_dat`, issue2:1355-1370, :1370 `zxn_ram_a_di <= sram_port_a_dat`)
+    // is a REGISTER loaded only when a port-A SRAM READ completes
+    // (`sram_oe_n_active='0'` and `sram_port_a_active='1'`), has no reset term,
+    // and is what `cpu_di` takes when nothing else claims the cycle
+    // (zxnext.vhd:1864-1865). So:
+    //   * every read the arbiter serves from external SRAM loads it: RAM pages,
+    //     ROM-in-SRAM, Multiface, DivMMC, alt ROM, config mode and the Layer 2
+    //     mapping (`sram_req`, :3155; CPU M1, operand and data reads, and the
+    //     DMA's, which use the same bus);
+    //   * a read the SRAM does not answer returns it instead of 0xFF: an MMU
+    //     page >= 0xE0 in slots 2-7 (`mmu_A21_A13(8)`, :2964 -> `sram_pre_active`
+    //     '0', :3061) and an inactive Layer 2 page (:3102). It is NOT loaded by
+    //     that read (no port-A request completes);
+    //   * the dedicated bank-5 and bank-7 BRAMs (MMU pages 0x0A/0x0B/0x0E,
+    //     :2961-2962, `cpu_di` from `cpu_bank5_do`/`cpu_bank7_do`, :1860-1863)
+    //     suppress the SRAM cycle and leave it alone, and a write never loads
+    //     it (issue2:1312,1357);
+    //   * the boot ROM gates `cpu_di` only (:1856-1857), so a boot-ROM read
+    //     loads it from the SRAM route underneath.
     template <uint8_t Cov>
     [[gnu::always_inline]] inline uint8_t finish_read_(uint16_t addr, const RouteBits& r) {
-        const uint8_t val = r.ptr ? *r.ptr : 0xFF;
+        uint8_t val;
+        if (r.ptr) {
+            val = *r.ptr;
+            const uint32_t kind = r.space & 0xFFFF;
+            const uint32_t idx  = r.space >> 16;
+            // pages 0x0A, 0x0B, 0x0E: bits 10, 11, 14 of 0x4C00
+            const bool bram = kind == static_cast<uint32_t>(jnext::dbg::MemSpace::Kind::Page) &&
+                              idx < 16 && ((0x4C00u >> idx) & 1u);
+            if (kind == static_cast<uint32_t>(jnext::dbg::MemSpace::Kind::BootRom)) [[unlikely]]
+                load_sram_latch_under_boot_(addr, Cov != kCovRead);
+            else if (!bram)
+                sram_a_dat_ = val;
+        } else {
+            val = sram_a_dat_;
+        }
         // VHDL zxnext.vhd:4498-4509 - p3_floating_bus_dat captures cpu_di on
         // every contended memory read where mem_contend='1' AND
         // cpu_mreq_n='0', WHATEVER supplied cpu_di (the process sits on the
@@ -1920,6 +1966,13 @@ private:
     // +3. Power-on default 0x00 (VHDL signal default — no explicit
     // reset clause).
     uint8_t        p3_floating_bus_dat_ = 0x00;
+    // VHDL `sram_port_a_dat` (zxnext_top_issue{2,4,5}.vhd): the last byte the
+    // SRAM gave port A. No reset term in the VHDL, so reset() leaves it alone;
+    // its power-on value is unobservable on hardware (the first boot fetch
+    // loads it), 0xFF here.
+    uint8_t        sram_a_dat_ = 0xFF;
+    /// A boot-ROM read loads the latch from the SRAM route underneath.
+    void load_sram_latch_under_boot_(uint16_t addr, bool fetch);
 
     // G12-MUX-03 — Nirvana-class attribute-mux consumer (Phase B). See
     // the public attr_mux_* API above for the frame lifecycle and

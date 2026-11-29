@@ -81,7 +81,11 @@ namespace warm_start {
 /// card's SPI FSM (and its sentinel) after card 0's; the stream grew by the
 /// size of one card FSM. The length check alone would catch it; the bump is
 /// made for the same reason as 3's.
-constexpr uint32_t kFormatVersion = 5;
+///
+/// **6 - GH #587 (2026-11-29).** `Mmu::describe_state` appends `sram_a_dat`
+/// (1 byte), the SRAM port-A data latch a floating read returns. The length
+/// check alone would catch it; the bump is made for the same reason as 3's.
+constexpr uint32_t kFormatVersion = 6;
 
 /// Recording-procedure version: what the recorder DOES to reach the state it
 /// captures, which neither the stream's shape nor the card's key can show.
