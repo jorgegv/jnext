@@ -1912,6 +1912,8 @@ static void dzg_rows() {
             uint8_t w = 1;
             wr = wr && z.tgt->write(MemSpace::cpu(), 0x9000, 1, &w).status == Result::RefusedRunning &&
                  z.tgt->set_register(RegId::BC, 1) == Result::RefusedRunning;
+            // reads that have to ask the stub (an uncached NextREG line, the clip window): never sent
+            refused = refused && z.tgt->nextreg_read(0x20) == 0 && z.tgt->sprite_clip().x2 == jnext::dbg::ClipWindow{}.x2;
         }
         check("RTG-DZG-07", "while the program runs: registers, a line cached at the stop, the slots and a NextREG line give the "
                             "stop's values; an uncached read and every write answer RefusedRunning; nothing is sent and no "
@@ -2197,19 +2199,23 @@ static void smb_rows() {
         const auto h = z.d->subscribe(z.a, exec_sub(0x8003));
         const auto add_ids = z.ids_since();
         const bool a_mem = z.f.peek(0x8003) == 0xC7;
-        for (int i = 0; i < 4; ++i) z.pump();   // a stop the edit left behind would surface here
+        TargetStop left1;
+        const bool a_none = !z.tgt->take_stop(left1);   // the absorbed pause leaves no stop at the target
+        for (int i = 0; i < 4; ++i) z.pump();
         const bool a_state = !z.d->state().paused && z.sl.paused.empty() && z.f.running;
         z.link->mark();
         z.d->unsubscribe(z.a, h.value);
         const auto rm_ids = z.ids_since();
         const bool r_mem = z.f.peek(0x8003) != 0xC7;
+        TargetStop left2;
+        const bool r_none = !z.tgt->take_stop(left2);
         for (int i = 0; i < 4; ++i) z.pump();
         check("RTG-SMB-12", "edits while running with the break working: an add is CMD 7, 13 (one patch), 6; a remove is CMD 7, 3, "
                             "8, 14, 6; no Paused reaches any listener, the facade stays running and the stub's memory "
                             "follows each edit",
               add_ids == std::vector<int>({CMD_PAUSE, CMD_SET_BREAKPOINTS, CMD_CONTINUE}) &&
                   rm_ids == std::vector<int>({CMD_PAUSE, CMD_GET_REGISTERS, CMD_READ_MEM, CMD_RESTORE_MEM, CMD_CONTINUE}) &&
-                  a_mem && a_state && r_mem && !z.d->state().paused && z.sl.paused.empty());
+                  a_mem && a_none && r_none && a_state && r_mem && !z.d->state().paused && z.sl.paused.empty());
     }
     {
         LogTap log;
@@ -2221,7 +2227,7 @@ static void smb_rows() {
         const auto first = z.ids_since();
         const int  warns = log.count("queued");
         z.tgt->add_breakpoint(0x8004, PAGE_ANY);
-        const bool second_quiet = z.ids_since() == first;
+        const bool second_quiet = z.ids_since() == first && log.count("NMI button") == 1 && log.count("queued") == 2;
         z.f.press_nmi();
         TargetStop ts;
         const bool hit = z.next_stop(ts);
@@ -2248,12 +2254,13 @@ static void smb_rows() {
         z.f.run_first = false;
         TargetStop ts;
         const bool hit = z.next_stop(ts);
+        const int  sent13 = z.link->count(CMD_SET_BREAKPOINTS);   // the Run's own; the raced edit sent none
         z.link->mark();
         z.tgt->resume();
         const auto t13 = triples_of(z.link->last_payload(CMD_SET_BREAKPOINTS));
         check("RTG-SMB-14", "the absorbed pause meets a real hit (reason 2): it is reported as a Breakpoint, every patch is "
                             "restored and the edit is in the next 13",
-              hit && ts.why == TargetStop::Why::Breakpoint && ts.addr == 0x8003 && z.f.peek(0x8003) != 0xC7 &&
+              hit && sent13 == 1 && ts.why == TargetStop::Why::Breakpoint && ts.addr == 0x8003 && z.f.peek(0x8003) != 0xC7 &&
                   t13.size() == 1 && has_triple(t13, 0xA010, 6));
     }
     {
