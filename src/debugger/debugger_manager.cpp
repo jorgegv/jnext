@@ -1,5 +1,4 @@
 #include "debugger/debugger_manager.h"
-#include "core/log.h"
 #include "gui/host_shortcuts.h"   // GH #403
 #include "debugger/script_panel.h"
 #include "debugger/debugger_window.h"
@@ -663,7 +662,7 @@ bool DebuggerManager::upload_remote_program(const QString& path) {
     const jnext::remote::dzrp::UploadOutcome o = jnext::remote::dzrp::upload_program(
         *remote_backend(), *shown_->target(), path.toStdString(), /*allow_v13=*/false);
     QApplication::restoreOverrideCursor();
-    for (const std::string& w : o.warnings) Log::debugger()->warn("upload: {}", w);
+    for (const std::string& w : o.warnings) dbg_.log(client_, jnext::dbg::LogLevel::Warn, "upload: " + w);
     if (!o.ok) {
         say(tr("Upload failed: %1").arg(jnext::dbggate::display_text(o.error, jnext::dbggate::kReasonChars)));
         return false;
