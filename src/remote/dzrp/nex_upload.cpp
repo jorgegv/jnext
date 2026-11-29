@@ -99,11 +99,13 @@ UploadOutcome upload_program(jnext::dbg::Debugger& remote, DzrpTarget& t, const 
         if (t.write_bank(pg.first, pg.second, why) != Result::Ok)
             return fail("upload of '" + name + "' stopped at page " + std::to_string(pg.first) + ": " + why +
                         "; the target's memory now holds part of it");
+        // dezogif_ng serves no page read (no CMD_READ_BANK_MEM), so there it stays the plan's warning (a bank of 48 or more
+        // needs an expanded Next) and the upload goes on.
         // DZRP cannot tell how much RAM the target has, and a CMD_WRITE_BANK_MEM to a page it lacks is refused
         // on the target's side only. The pages past the unexpanded 768 KB (page 96 on) are read back, so a
         // NEX that needs more RAM than the target has is refused here as `--load` refuses it, not reported as
         // uploaded with banks missing.
-        if (pg.first >= 96) {
+        if (pg.first >= 96 && t.client().profile() == Profile::Jnext) {
             std::vector<std::uint8_t> back(8192);
             const auto r = t.read(MemSpace::page(pg.first), 0, back.size(), back.data());
             if (r.status != Result::Ok || r.value != back.size() || std::memcmp(back.data(), pg.second, back.size()) != 0)

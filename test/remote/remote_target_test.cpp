@@ -4958,6 +4958,7 @@ static void upl_review_rows() {
         const UploadOutcome o = upload_program(*p.remote, *p.tgt, d);
         check("RTG-UPL-31", "upload_program of a directory: refused with the helper's reason, \"not a regular file\", naming x31.nex, zero frames",
               !o.ok && o.error.find("not a regular file") != std::string::npos && o.error.find("x31.nex") != std::string::npos &&
+                  o.error.find("cannot be uploaded:") != std::string::npos &&
                   p.link->since() == 0,
               o.error);
     }
@@ -5019,6 +5020,181 @@ static void upl_review_rows() {
     }
 }
 
+// RTG-UPL-20..25, 37, 38: the dezogif_ng profile (Stage B) and the read-back's status check.
+static void upl_dz_rows() {
+    namespace fs = std::filesystem;
+    const auto ids_since = [](const Dz& z) { return z.ids_since(); };
+    {   // 20
+        const std::string d = Fx::copy("sdcc-banked-run", true);
+        Dz z(prog_loop(0x9000), false);
+        upl::Ref ref(d + "/prog.nex");
+        z.link->mark();
+        const std::size_t before = z.f.ids.size();
+        const UploadOutcome o = upload_program(*z.d, *z.tgt, d + "/prog.nex");
+        const std::vector<int> ids = ids_since(z);
+        std::vector<int> writes;
+        bool in_set = true;
+        for (int id : ids) {
+            in_set = in_set && (id == 3 || id == 4 || id == 5 || id == 8 || id == 9 || id == 10 || id == 23);
+            if (id == 5 || id == 10 || id == 9 || id == 4 || id == 23) writes.push_back(id);
+        }
+        std::vector<int> want = {5, 5, 5, 5, 10, 10, 10, 10, 10, 10, 10, 9};
+        for (int i = 0; i < 13; ++i) want.push_back(4);
+        want.push_back(23);
+        want.push_back(4);
+        const bool pages = upl::pages_equal(ref.emu, z.f.emu(), 4) && upl::pages_equal(ref.emu, z.f.emu(), 5) &&
+                           upl::pages_equal(ref.emu, z.f.emu(), 20) && upl::pages_equal(ref.emu, z.f.emu(), 21);
+        const auto sl = z.f.dbg().mmu_slots();
+        const std::uint8_t wslots[8] = {0xFF, 0xFF, 0x0A, 0x0B, 0x04, 0x05, 0x00, 0x01};
+        bool slots = true;
+        for (int i = 0; i < 8; ++i) slots = slots && sl[static_cast<std::size_t>(i)].nr_page == wslots[i];
+        Z80Registers a = ref.emu.cpu().get_registers(), b = z.f.emu().cpu().get_registers();
+        a.IM = b.IM = 0;
+        a.IFF1 = a.IFF2 = b.IFF1 = b.IFF2 = 0;
+        check("RTG-UPL-20", "dezogif_ng (fake), z88dk sdcc-banked-run: the writes are CMD 5 for pages 4, 5, 20, 21, CMD 10 for slots 1-7 (none for slot 0), "
+                            "CMD 9, 13 CMD 4, CMD 23 [0], CMD 4 PC last; only ids 3, 4, 5, 8, 9, 10, 23 sent; no reset; the stub holds the pages, the slot "
+                            "table, the registers and IM 1 of a local --load and its interrupt bit is clear",
+              o.ok && writes == want && in_set && z.f.resets == 0 && z.f.ids.size() > before && pages && slots &&
+                  upl::same_core(a, b) && z.f.im_byte == 1 && (z.f.interrupt_state & 0x04) == 0,
+              o.error + " writes=" + std::to_string(writes.size()));
+        std::error_code ec;
+        fs::remove_all(d, ec);
+    }
+    {   // 21
+        const std::string d = Fx::copy("sccz80-debug", true);
+        Dz z(prog_loop(0x9000), false);
+        const bool before = !z.d->capabilities().has(Capability::Run) && !z.d->capabilities().has(Capability::InstructionStep) &&
+                            !z.d->capabilities().has(Capability::RunToCursor) &&
+                            z.d->why_unavailable(Capability::Run).find("upload one") != std::string::npos;
+        const auto refused = z.d->load_program_sidecars(d + "/prog.nex");
+        const UploadOutcome o = upload_program(*z.d, *z.tgt, d + "/prog.nex");
+        const bool after = z.d->capabilities().has(Capability::Run) && z.d->capabilities().has(Capability::InstructionStep) &&
+                           z.d->capabilities().has(Capability::RunToCursor) &&
+                           z.d->register_validity().valid(RegisterValidity::Field::Core);
+        check("RTG-UPL-21", "dezogif_ng (fake): before the upload Run, InstructionStep and RunToCursor are absent (\"upload one\") and the sidecars are "
+                            "refused; after it the three are present, the registers are valid and the sidecars attached without a problem",
+              before && refused.sources == -1 && o.ok && after && o.sidecars.problem.empty() && o.sidecars.sources > 0,
+              o.error + " " + o.sidecars.problem);
+        std::error_code ec;
+        fs::remove_all(d, ec);
+    }
+    {   // 22
+        bool refused = true;
+        for (int bank : {45, 46, 47}) {
+            const std::string path = upl::scratch() + "/u22.nex";
+            nexw::Spec s;
+            s.banks = {2, bank};
+            nexw::write(path, s);
+            Dz z(prog_loop(0x9000), false);
+            z.link->mark();
+            const UploadOutcome o = upload_program(*z.d, *z.tgt, path);
+            refused = refused && !o.ok && z.link->since() == 0 && z.f.resets == 0;
+        }
+        for (int eb : {45, 46, 47}) {
+            const std::string path = upl::scratch() + "/u22e.nex";
+            nexw::Spec s;
+            s.entry_bank = static_cast<std::uint8_t>(eb);
+            nexw::write(path, s);
+            Dz z(prog_loop(0x9000), false);
+            z.link->mark();
+            const UploadOutcome o = upload_program(*z.d, *z.tgt, path);
+            refused = refused && !o.ok && z.link->since() == 0 && z.f.resets == 0;
+        }
+        Dz z(prog_loop(0x9000), false);
+        z.link->mark();
+        std::string why;
+        const Bytes page(8192, 0x5A);
+        const Result r94 = z.tgt->write_bank(94, page.data(), why);
+        const Result r91 = z.tgt->write_bank(91, page.data(), why);
+        check("RTG-UPL-22", "dezogif_ng (fake): a NEX holding banks 45, 46 or 47, or with one as its entry bank, is refused before any frame and no session reset; "
+                            "write_bank(94) and write_bank(91) called directly are RefusedUnavailable with no frame",
+              refused && r94 == Result::RefusedUnavailable && r91 == Result::RefusedUnavailable && z.link->since() == 0 && z.f.resets == 0);
+    }
+    {   // 23
+        const std::string d = Fx::copy("sdcc-banked-run", true);
+        Dz z(prog_loop(0x9000), false, [](FakeDezogif& f) { f.cmd5_fail_at = 2; f.cmd5_error_text = std::string("no\x01room"); });
+        z.link->mark();
+        const UploadOutcome o = upload_program(*z.d, *z.tgt, d + "/prog.nex");
+        check("RTG-UPL-23", "dezogif_ng (fake) answering the second CMD 5 with error 1 and \"no\\x01room\": the upload stops at page 5 with \"no?room\" and \"part of\", "
+                            "no CMD 10 or later command is sent, and Run stays absent",
+              !o.ok && o.error.find("page 5") != std::string::npos && o.error.find("no?room") != std::string::npos &&
+                  o.error.find("part of") != std::string::npos && z.f.count(CMD_WRITE_BANK) == 2 && z.f.count(CMD_SET_SLOT) == 0 &&
+                  !z.d->capabilities().has(Capability::Run),
+              o.error);
+        std::error_code ec;
+        fs::remove_all(d, ec);
+    }
+    {   // 24
+        const Bytes page(8192, 0x33);
+        std::string w1, w2, w3, w4;
+        Dz a(prog_loop(0x9000), false, [](FakeDezogif& f) { f.cmd5_reply_mode = 1; });
+        const Result r1 = a.tgt->write_bank(4, page.data(), w1);
+        Dz b(prog_loop(0x9000), false);
+        const Result r2 = b.tgt->write_bank(4, page.data(), w2);
+        Dz c(prog_loop(0x9000), false, [](FakeDezogif& f) { f.cmd5_reply_mode = 2; });
+        const Result r3 = c.tgt->write_bank(4, page.data(), w3);
+        Dz e(prog_loop(0x9000), false, [](FakeDezogif& f) { f.cmd5_fail_at = 1; f.cmd5_error_text = std::string(300, 'A'); });
+        const Result r4 = e.tgt->write_bank(4, page.data(), w4);
+        check("RTG-UPL-24", "dezogif_ng CMD 5 replies: an empty one loses the target; [0, 0] is Ok; [1, 'a', 'b'] with no terminator gives \"ab\"; an error text of "
+                            "300 characters is cut to 80",
+              r1 == Result::Unsupported && !a.tgt->connected() && r2 == Result::Ok && r3 == Result::RefusedUnavailable && w3 == "ab" &&
+                  r4 == Result::RefusedUnavailable && w4.size() == 80 && w4 == std::string(80, 'A'),
+              w1 + "|" + w3 + "|" + std::to_string(w4.size()));
+    }
+    {   // 25
+        const std::string d = Fx::copy("sccz80-debug", true);
+        Dz z(prog_loop(0x9000), false);
+        const UploadOutcome first = upload_program(*z.d, *z.tgt, d + "/prog.nex");
+        z.d->run(z.a);
+        for (int i = 0; i < 3; ++i) z.pump();
+        const std::size_t n = z.f.ids.size();
+        const UploadOutcome o = upload_program(*z.d, *z.tgt, d + "/prog.nex");
+        check("RTG-UPL-25", "dezogif_ng (fake), the program running after an upload: a second upload is refused \"running\" and the stub receives nothing",
+              first.ok && !o.ok && o.error.find("running") != std::string::npos && z.f.ids.size() == n, o.error);
+        std::error_code ec;
+        fs::remove_all(d, ec);
+    }
+    {   // 37: the decision on the RAM read-back
+        const std::string path = upl::scratch() + "/u37.nex";
+        nexw::Spec s;
+        s.banks = {2, 48};
+        s.ram_required = 2;
+        nexw::write(path, s);
+        Dz z(prog_loop(0x9000), false);
+        z.link->mark();
+        const UploadOutcome o = upload_program(*z.d, *z.tgt, path);
+        bool warned = false;
+        for (const auto& w : o.warnings) warned = warned || upl::has(w, "expanded");
+        check("RTG-UPL-37", "dezogif_ng serves no page read, so a bank of 48 or more is a warning, not a refusal and not a read-back: the upload is ok with the "
+                            "expanded-RAM warning, pages 96 and 97 written by CMD 5, and CMD_READ_BANK_MEM never sent",
+              o.ok && warned && z.link->count_since(CMD_READ_BANK_MEM) == 0 && z.f.count(CMD_READ_BANK_MEM) == 0 && z.f.resets == 0 &&
+                  std::count(z.f.cmd5_pages.begin(), z.f.cmd5_pages.end(), 96) == 1 && std::count(z.f.cmd5_pages.begin(), z.f.cmd5_pages.end(), 97) == 1,
+              o.error);
+    }
+    {   // 38: the read-back's status and length check, with a bank of zeros
+        const std::string path = upl::scratch() + "/u38.nex";
+        nexw::Spec s;
+        s.banks = {2, 48};
+        s.ram_required = 2;
+        Bytes f = nexw::build(s);
+        std::fill(f.begin() + 512 + 16384, f.begin() + 512 + 2 * 16384, 0);   // bank 48 follows bank 2: all zeros
+        {
+            std::ofstream out(path, std::ios::binary | std::ios::trunc);
+            out.write(reinterpret_cast<const char*>(f.data()), static_cast<std::streamsize>(f.size()));
+        }
+        Scripted sc([](Script& x) {
+            x.custom = [](Script& me, const Command& c) {
+                if (c.id == CMD_READ_BANK_MEM) { me.reply(c.seq, {}); return true; }   // nothing to serve
+                return false;
+            };
+        });
+        const UploadOutcome o = upload_program(*sc.d, *sc.tgt, path);
+        check("RTG-UPL-38", "a peer answering the page-96 read EMPTY while bank 48 is all zeros: refused at page 96 (the read's status and length are checked, "
+                            "a zero-filled buffer is not taken for the page), no CMD_SET_SLOT sent",
+              !o.ok && o.error.find("page 96:") != std::string::npos && sc.s.count(CMD_SET_SLOT) == 0, o.error);
+    }
+}
+
 int main() {
     std::printf("remote_target_test - a Debugger over a remote jnext (GH #515)\n");
     ins_rows_a();
@@ -5040,6 +5216,7 @@ int main() {
     upl_wire_rows();
     upl_parity_rows();
     upl_review_rows();
+    upl_dz_rows();
     probe_rows();
 
     std::printf("\n======================================================\n");
