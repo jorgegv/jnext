@@ -3267,12 +3267,16 @@ static void rsstep_rows() {
             auto main_at = f.p.ref.dbg->symbols().lookup_name("_main");
             if (!main_at) main_at = f.p.ref.dbg->symbols().lookup_name("main");
             bool ok = main_at && rs_reach(f.p, *main_at);
+            const size_t d_main = f.p.ref.dbg->call_stack().size();
             std::string trace;
             int n = 0;
             static const char order[] = "IIOUOI";
             for (; ok && n < 12; ++n) {
                 if (!f.p.ref.dbg->source_location()) break;   // the local step left the mapped program
-                const char c = order[n % 6];
+                char c = order[n % 6];
+                // Out of main runs into the C runtime's exit loop (unmapped): the local step ends by its frame budget, the
+                // remote one by the response timeout, at an arbitrary instruction of the loop (SRCDBG-STEP-13's class).
+                if (c == 'U' && f.p.ref.dbg->call_stack().size() <= d_main) c = 'O';
                 ok = rs_step(f.p, c == 'I' ? SS::Into : c == 'O' ? SS::Over : SS::Out, trace);
             }
             check(t.id, "from main, up to 12 source steps (Into, Into, Over, Out, Over, Into, ...) land where the local step lands "
