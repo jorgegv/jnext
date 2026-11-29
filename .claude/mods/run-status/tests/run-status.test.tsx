@@ -303,3 +303,103 @@ test('a lost refresh that ends late does not overwrite a newer report', async ($
   expect(await ui.find({ type: 'Text', text: stamp(T0 + 5 * MIN) })).toBeDefined()
   await ui.unmount()
 })
+
+// Waiting keeps open work only. `states` answers the one `gh issue list --search` call; null makes it fail.
+const WAITING_AGENTS = [
+  '| slot | agent | role | issue | worktree | state |',
+  '|---|---|---|---|---|---|',
+  '| - | - | - | #514 | - | MERGED into epic abc, CLOSED |',
+  '| - | - | - | #394 | - | paused |',
+  '| - | - | - | #575 #576 | - | two-part fix |',
+  '| - | - | - | - | - | epic sync DONE |',
+  '| - | - | - | - | - | RTG fix MERGED into epic |',
+  '| - | - | - | - | - | awaiting owner call |',
+].join('\n')
+
+async function waitingText($: Parameters<Parameters<typeof test>[1]>[0], on: On, cwd: string, states: { number: number; state: string }[] | null) {
+  const asks: string[][] = []
+  on('clock.now', () => ({ value: 1795700000000 }))
+  on('session.cwd', () => ({ value: cwd }))
+  on('env.get', () => ({ value: '/home/u' }))
+  on('fs.list', () => ({ value: [{ name: '2026-11-26', kind: 'dir' as const, size: 0, mtimeMs: 0, isLink: false }] }))
+  on('fs.read', (_, e) => ({ value: String((e as { path?: string }).path ?? '').endsWith('agents.md') ? WAITING_AGENTS : '' }))
+  on('process.run', (_, e) => {
+    const argv = (e as { argv: string[] }).argv
+    const out = (stdout: string, exitCode = 0) => ({ value: { exitCode, stdout, stderr: '', isStdoutTruncated: false, isStderrTruncated: false } })
+    if (argv[0] === 'gh' && argv[1] === 'issue' && argv.includes('--search')) {
+      asks.push(argv)
+      if (states === null) return out('', 1)
+      // behave like gh: closed issues only with `--state all`, and `state` only when `--json` asks for it
+      const flag = (f: string) => argv[argv.indexOf(f) + 1] ?? ''
+      const shown = states.filter(i => flag('--state') === 'all' || i.state !== 'CLOSED')
+      const fields = flag('--json').split(',')
+      return out(JSON.stringify(shown.map(i => (fields.includes('state') ? i : { number: i.number }))))
+    }
+    return out(argv[0] === 'gh' ? '[]' : '')
+  })
+  const ui = await $.ui.mount({ ...PANE, surface: 'vscode' })
+  await ui.press({ key: 'refresh' })
+  await ui.unmount()
+  const after = await $.ui.mount({ ...PANE, surface: 'vscode' })
+  const text = (await after.findAll({ type: 'Text' })).map(m => m.text).join('\n')
+  await after.unmount()
+  return { text, asks }
+}
+
+test('Waiting drops a closed numbered row and a finished number-less row', async ($, on) => {
+  const { text, asks } = await waitingText($, on, '/work/w1', [{ number: 514, state: 'CLOSED' }, { number: 394, state: 'OPEN' }, { number: 575, state: 'OPEN' }, { number: 576, state: 'CLOSED' }])
+  expect(asks.length).toBe(1) // one state query per refresh, for exactly the numbers in the waiting rows
+  expect(asks[0]).toContain('514 394 575 576')
+  expect(text).not.toContain('#514')
+  expect(text).not.toContain('epic sync DONE')
+  expect(text).not.toContain('RTG fix MERGED')
+})
+
+test('Waiting keeps an open row, a multi-number row with one open issue, and a pending number-less row', async ($, on) => {
+  const { text } = await waitingText($, on, '/work/w2', [{ number: 514, state: 'CLOSED' }, { number: 394, state: 'OPEN' }, { number: 575, state: 'OPEN' }, { number: 576, state: 'CLOSED' }])
+  expect(text).toContain('#394: paused')
+  expect(text).toContain('#575 #576: two-part fix')
+  expect(text).toContain('awaiting owner call')
+})
+
+test('Waiting drops a multi-number row when all its issues are closed', async ($, on) => {
+  const { text } = await waitingText($, on, '/work/w3', [{ number: 575, state: 'CLOSED' }, { number: 576, state: 'CLOSED' }])
+  expect(text).not.toContain('two-part fix')
+})
+
+test('Waiting keeps every numbered row when gh fails, and says so', async ($, on) => {
+  const { text } = await waitingText($, on, '/work/w4', null)
+  expect(text).toContain('#514: MERGED into epic abc, CLOSED')
+  expect(text).toContain('#394: paused')
+  expect(text).toContain('#575 #576: two-part fix')
+  expect(text).toContain('gh issue list')
+})
+
+test('a run row naming two issues keeps both out of Next', async ($, on) => {
+  const AG = ['| slot | agent | role | issue | worktree | state |', '|---|---|---|---|---|---|',
+    '| s1 | impl-600 | implementer | #600 #601 | - | working |'].join('\n')
+  on('clock.now', () => ({ value: 1795700000000 }))
+  on('session.cwd', () => ({ value: '/work/w5' }))
+  on('env.get', () => ({ value: '/home/u' }))
+  on('fs.list', () => ({ value: [{ name: '2026-11-26', kind: 'dir' as const, size: 0, mtimeMs: 0, isLink: false }] }))
+  on('fs.read', (_, e) => ({ value: String((e as { path?: string }).path ?? '').endsWith('agents.md') ? AG : '' }))
+  on('process.run', (_, e) => {
+    const argv = (e as { argv: string[] }).argv
+    const out = (stdout: string, exitCode = 0) => ({ value: { exitCode, stdout, stderr: '', isStdoutTruncated: false, isStderrTruncated: false } })
+    if (argv[0] === 'gh' && argv[1] === 'api') return out('[{"number":7,"title":"v1.5"}]')
+    if (argv[0] === 'gh' && argv[1] === 'issue')
+      return out(JSON.stringify([
+        { number: 601, title: 'Second of the pair', labels: [{ name: 'bug' }], author: { login: 'x' } },
+        { number: 602, title: 'Unrelated bug', labels: [{ name: 'bug' }], author: { login: 'x' } },
+      ]))
+    return out(argv[0] === 'gh' ? '[]' : '')
+  })
+  const ui = await $.ui.mount({ ...PANE, surface: 'vscode' })
+  await ui.press({ key: 'refresh' })
+  await ui.unmount()
+  const after = await $.ui.mount({ ...PANE, surface: 'vscode' })
+  const text = (await after.findAll({ type: 'Text' })).map(m => m.text).join('\n')
+  expect(text).toContain('#602 Unrelated bug')
+  expect(text).not.toContain('#601 Second of the pair')
+  await after.unmount()
+})

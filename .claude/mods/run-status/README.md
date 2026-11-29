@@ -4,7 +4,8 @@ A Claude Code mod that shows a Run status pane for an autonomous run, refreshed
 every 5 minutes and on demand. It never calls the model: it reads the run's files
 (`agents.md`, `blocked.md`, `slot.sh`, the admissions log), `gh` (open issues,
 CI runs), `git` and the remote-run lane probe, and lays them out as Blocked on
-you, Running, Next, Waiting, Epic, main and CI, and Remotes.
+you, Running, Next, Waiting, Epic, main and CI, and Remotes. Waiting lists open work only: a row whose issues are all closed on
+GitHub, or a number-less row whose state says DONE, MERGED, CLOSED or LANDED, is dropped.
 
 Nothing is configured by hand. It derives, at run time: the home directory from
 `$HOME`; the project name from the repository directory; the run directory (the
