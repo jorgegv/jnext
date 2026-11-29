@@ -118,6 +118,17 @@ The other machine is **not reset** (the debugger protocol has no reset), so it k
 and their settings, the palette, the CPU speed (`--load` sets 28 MHz), the loading screen and border. The file handle and the
 V1.3 command-line buffer are not set either. A program that depends on any of those starts with what the machine already had.
 
+When the other end is a real Next running the dezogif_ng stub, breakpoints are bytes (`RST 0`) that JNEXT
+writes into the program while it runs and takes out again at every stop. If the link is lost while the program
+runs, or a disconnect cannot pause it, some of those bytes stay in the Next's memory, and JNEXT says how many
+and where in its log. The next time you connect to the same Next from this JNEXT, a question lists them:
+"Restore the original bytes?". **Yes** writes each original back, only where the byte still holds the patch (a
+byte the program has changed since is left alone and logged); **No** writes nothing. The question is asked whenever JNEXT has a window,
+however the connect was started (**Debug > Remote Target...** or `--remote-target`), and only when the other end is a
+stub; a JNEXT at that address gets none and the list is kept. JNEXT never writes to the Next without that answer:
+a run with no window never restores anything and only logs what is left. The list is kept only while JNEXT is
+running.
+
 ## `--break-at`: stop somewhere else
 
 `--break-at ADDR|SYMBOL` runs to an address and stops there instead of at the

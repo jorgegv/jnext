@@ -538,4 +538,6 @@ private:
     bool shown_paused_ = false;
     jnext::dbg::ClientId emulator_window_pause_client_ = jnext::dbg::CLIENT_NONE;   // GH #306
     jnext::script::ScriptHost* script_host_ = nullptr;   // GH #26 WP5
+    /// Counts the remote sessions shown (GH #522): a stale answer is told from the live session by it, never by an address.
+    unsigned remote_gen_ = 0;
 };

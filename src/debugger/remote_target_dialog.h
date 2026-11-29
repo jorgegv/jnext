@@ -7,7 +7,11 @@
 
 #include <QDialog>
 
+#include <functional>
+
 class DebuggerManager;
+class QWidget;
+namespace jnext { namespace remote { namespace dzrp { class DzrpTarget; } } }
 class QLabel;
 class QLineEdit;
 class QPushButton;
@@ -37,3 +41,8 @@ private:
     QPushButton* disconnect_button_;
     QPushButton* close_button_;
 };
+
+/// GH #522: a dezogif_ng stub may hold patches a lost session left. After a connect: ask once whether to restore them
+/// (never writes unasked); with no parent window only say what is left.
+void offer_leftover(QWidget* parent, jnext::remote::dzrp::DzrpTarget& target,
+                    const std::function<bool()>& still_current = {});
