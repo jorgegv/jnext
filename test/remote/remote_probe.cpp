@@ -723,7 +723,7 @@ private:
             }
             s2.reset();
             if (pair2[0] != pair_[0] || pair2[1] != pair_[1]) {
-                d = "the target ran between the sessions: counters " + hex(pair_[0], 2) + "," + hex(pair_[1], 2) + " -> " +
+                d = "the target ran between the sessions (reading " + std::to_string(attempt + 1) + "): counters " + hex(pair_[0], 2) + "," + hex(pair_[1], 2) + " -> " +
                     hex(pair2[0], 2) + "," + hex(pair2[1], 2);
                 return true;
             }
