@@ -97,6 +97,7 @@
 
 #include <unistd.h>   // getpid() — per-process fixture paths, see fixture_path()
 #include "../row_id.h"
+#include "../nex_writer.h"
 
 // ── Test infrastructure ───────────────────────────────────────────────
 
@@ -2126,6 +2127,125 @@ void test_l2_screen_banks() {
     }
 }
 
+// NEXB-ENTRY: NexLoader::entry_state(), the one source of the entry registers,
+// the no-handle BC and the MMU slot table (shared by apply(), load_nex() and
+// anything that starts the same program on another target). Oracle: nexload.asm
+// / nexload2.asm as cited at NexLoader::entry_state(), the measured NextZXOS
+// values (NEXENT group), and the NEX spec. Files: the committed z88dk fixtures
+// and nexw::build() output only.
+bool entry_of(const nexw::Spec& spec, const char* tag, NexEntryState& out) {
+    const std::string path = fixture_path(tag);
+    NexLoader nl;
+    const bool ok = nexw::write(path, spec) && nl.load(path);
+    if (ok) out = nl.entry_state();
+    std::error_code ec;
+    std::filesystem::remove(path, ec);
+    return ok;
+}
+
+bool entry_of_file(const std::string& path, NexEntryState& out) {
+    NexLoader nl;
+    if (!nl.load(path)) return false;
+    out = nl.entry_state();
+    return true;
+}
+
+std::string slots_str(const NexEntryState& e) {
+    std::string s;
+    for (uint8_t v : e.slots) s += fmt("%02X ", v);
+    return s;
+}
+
+std::string z88dk_nex(const char* dir) {
+#ifdef JNEXT_Z88DK_FIXTURE_DIR
+    return std::string(JNEXT_Z88DK_FIXTURE_DIR) + "/master/" + dir + "/prog.nex";
+#else
+    (void)dir;
+    return {};
+#endif
+}
+
+void test_entry_source() {
+    {
+        NexEntryState e;
+        const bool ok = entry_of_file(z88dk_nex("sccz80-debug"), e);
+        const NexEntryRegs& r = e.regs;
+        check("NEXB-ENTRY-01",
+              "z88dk sccz80-debug (V1.1, bank 2): entry PC=HL=$8000 SP=$FF58 AF=$0044 BC=0 "
+              "DE=$6FA3 (nexload.asm:537-545) IX=$8000 (last bank 2) IY=$5C3A I=$09 IM 1 "
+              "AF'=$0149 BC'=$0B00 DE'=$369B HL'=$339B; slots FF FF 0A 0B 04 05 00 01",
+              ok && e.has_entry && r.pc == 0x8000 && r.hl == 0x8000 && r.sp == 0xFF58 &&
+              r.af == 0x0044 && r.bc == 0x0000 && r.de == 0x6FA3 && r.ix == 0x8000 &&
+              r.iy == 0x5C3A && r.i == 0x09 && r.im == 1 && r.af2 == 0x0149 &&
+              r.bc2 == 0x0B00 && r.de2 == 0x369B && r.hl2 == 0x339B &&
+              e.slots == std::array<uint8_t, 8>{0xFF, 0xFF, 0x0A, 0x0B, 0x04, 0x05, 0x00, 0x01},
+              ok ? slots_str(e) + fmt("pc=%04X sp=%04X de=%04X ix=%04X", r.pc, r.sp, r.de, r.ix)
+                 : "load failed");
+    }
+    {
+        NexEntryState fx, a, b;
+        const bool ok_fx = entry_of_file(z88dk_nex("sdcc-banked-run"), fx);
+        nexw::Spec s;
+        s.banks = {2, 10};
+        s.entry_bank = 10;
+        const bool ok_a = entry_of(s, "entb02a", a);
+        s.entry_bank = 200;
+        const bool ok_b = entry_of(s, "entb02b", b);
+        check("NEXB-ENTRY-02",
+              "z88dk sdcc-banked-run (banks 2, 10): IX=$C000 (last bank loaded is 10); slots 6/7 "
+              "= 2*entry_bank, +1 as uint8_t: entry bank 10 -> $14 $15, entry bank 200 -> $90 $91",
+              ok_fx && ok_a && ok_b && fx.regs.ix == 0xC000 &&
+              a.slots[6] == 0x14 && a.slots[7] == 0x15 &&
+              b.slots[6] == 0x90 && b.slots[7] == 0x91,
+              fmt("ix=%04X a=%02X/%02X b=%02X/%02X", fx.regs.ix, a.slots[6], a.slots[7],
+                  b.slots[6], b.slots[7]));
+    }
+    {
+        NexEntryState cli, h1, h0;
+        nexw::Spec s;
+        s.version = "V1.3";
+        s.cli_addr = 0xA000;
+        s.cli_size = 16;
+        const bool ok_cli = entry_of(s, "entb03a", cli);
+        nexw::Spec one;
+        one.version = "V1.3";
+        one.file_handle = 1;
+        const bool ok_h1 = entry_of(one, "entb03b", h1);
+        nexw::Spec none;
+        none.version = "V1.3";
+        none.banks = {};
+        none.file_handle = 1;
+        const bool ok_h0 = entry_of(none, "entb03c", h0);
+        check("NEXB-ENTRY-03",
+              "V1.3 (nexload2.asm:379-388, :227): CLI buffer $A000/16 with handle 0 -> DE=$A010 "
+              "IX=0 BC=$00FF; handle 1 with one bank -> IX=$C000; handle 1 with no bank -> IX=1",
+              ok_cli && ok_h1 && ok_h0 && cli.regs.de == 0xA010 && cli.regs.ix == 0x0000 &&
+              cli.regs.bc == 0x00FF && h1.regs.ix == 0xC000 && h0.regs.ix == 0x0001,
+              fmt("de=%04X ix=%04X bc=%04X h1.ix=%04X h0.ix=%04X", cli.regs.de, cli.regs.ix,
+                  cli.regs.bc, h1.regs.ix, h0.regs.ix));
+    }
+    {
+        NexEntryState delay, bar, pc0;
+        nexw::Spec s;
+        s.start_delay = 3;
+        const bool ok_d = entry_of(s, "entb04a", delay);
+        nexw::Spec b;
+        b.loading_bar = 1;
+        b.bar_colour = 0x55;
+        const bool ok_b = entry_of(b, "entb04b", bar);
+        nexw::Spec z;
+        z.pc = 0;
+        const bool ok_z = entry_of(z, "entb04c", pc0);
+        check("NEXB-ENTRY-04",
+              "V1.2 DE low byte (nexload.asm:575-577, :616-631): start delay 3 -> $00; loading "
+              "bar on, colour $55, no start delay -> $55; header PC 0 -> has_entry false",
+              ok_d && ok_b && ok_z && (delay.regs.de & 0xFF) == 0x00 &&
+              (bar.regs.de & 0xFF) == 0x55 && !pc0.has_entry,
+              fmt("delay.de=%04X bar.de=%04X pc0.has_entry=%d", delay.regs.de, bar.regs.de,
+                  pc0.has_entry ? 1 : 0));
+    }
+}
+
 int main() {
     std::printf("NEX loader screen-ingest tests (issue #68)\n\n");
 
@@ -3159,6 +3279,10 @@ int main() {
 
     // GH #454 - what apply() clears in bank 5, and the border.
     test_bank5_clear();
+
+    // NexLoader::entry_state(): the one source of the entry state.
+    set_group("NEXB-ENTRY");
+    test_entry_source();
 
     std::printf("\nTotal: %4d  Passed: %4d  Failed: %4d  Skipped:    0\n",
                 g_total, g_pass, g_fail);
