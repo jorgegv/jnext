@@ -306,6 +306,14 @@ int main() {
         check("STPOUT-P17b", "step_out_returned() (the remote loop's predicate) agrees",
               step_out_returned(0xFFFE, 0xFFFE, 0x0000, 0xC9, 0x00));
     }
+    // Armed AT SP = 0 (the main level of an `ld sp,0` program): a nested call's RET lands exactly on the arming point.
+    {
+        DebugState ds = armed_at(0x0000);
+        check("STPOUT-P17c", "armed at SP 0000: a nested RET from FFFE to 0000 is not a return",
+              !ret_from(ds, 0xFFFE, 0xC9));
+        check("STPOUT-P17d", "step_out_returned() (the remote loop's predicate) agrees",
+              !step_out_returned(0x0000, 0xFFFE, 0x0000, 0xC9, 0x00));
+    }
 
     // ────────────────────────── Wiring ────────────────────────────────
 
@@ -447,6 +455,23 @@ int main() {
         step_until_paused(emu);
         check("STPOUT-W08", "execute_single_instruction() honours Step Out identically",
               emu.debug_state().paused() && emu.cpu().get_registers().PC == 0x8003);
+    }
+
+    // STPOUT-W16 -- the negative control of W15: Step Out armed at SP = 0 in the main loop does not end at
+    // the nested CALL's RET, which lands exactly on the arming point.
+    {
+        Emulator emu;
+        build(emu, { 0x00, 0xC9 });
+        Z80Registers r = emu.cpu().get_registers();
+        r.SP = 0x0000;
+        emu.cpu().set_registers(r);
+        emu.debug_state().set_clients_attached(true);
+        emu.debug_state().set_live_raster(true);
+        emu.debug_state().pause();
+        emu.debug_state().step_out(0x0000);
+        for (int i = 0; i < 3; ++i) emu.run_frame();
+        check("STPOUT-W16", "Step Out armed at SP=0 keeps running past a nested CALL's RET",
+              !emu.debug_state().paused() && emu.debug_state().step_mode() == StepMode::OUT);
     }
 
     // STPOUT-W09 — a PC breakpoint inside the subroutine still wins while the
