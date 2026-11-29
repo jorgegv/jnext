@@ -72,6 +72,12 @@ Result Debugger::Impl::remote_source_step(ClientId by, Debugger::SourceStep kind
         consumed.assign(d0, false);
         for (const CallFrame& f : shadow.frames()) ret_word.push_back(peek16(f.sp_at_call));
     }
+    {   // RSS-TRACE (temporary)
+        char tb[160];
+        std::snprintf(tb, sizeof tb, "RSS begin kind=%d pc=%04X sp=%04X d0=%zu line=%d", int(kind), target.registers().PC,
+                      target.registers().SP, d0, start ? start->line : -1);
+        self->log(by, LogLevel::Info, tb);
+    }
     if (kind == SS::Out && d0 == 0) return remote_step_into(by);   // nowhere to step out to: one instruction
 
     const ClientId origin = pause_origin != CLIENT_NONE ? pause_origin : self->state().pause_reason.by;
