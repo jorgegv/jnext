@@ -116,9 +116,10 @@ public:
     jnext::dbg::Expected<uint16_t> sprite_palette_rgb333(int bank, uint8_t index) const override;
     jnext::dbg::ClipWindow         sprite_clip() const override;
 
-    jnext::dbg::Result resume() override;
+    jnext::dbg::Result resume(const jnext::dbg::Temporaries& t) override;
     jnext::dbg::Result pause() override;
     bool               take_stop(jnext::dbg::TargetStop& out) override;
+    bool               wait_stop() override;
     jnext::dbg::Expected<uint32_t> add_breakpoint(uint16_t addr, uint16_t page) override;
     jnext::dbg::Result             remove_breakpoint(uint32_t handle) override;
     jnext::dbg::Expected<uint32_t> add_watchpoint(uint16_t lo, uint16_t hi, uint16_t page,
@@ -183,6 +184,8 @@ private:
     std::vector<Reply> call_all(std::vector<std::pair<std::uint8_t, Bytes>> burst) const;
     jnext::dbg::Result submit_ack(std::uint8_t id, Bytes payload);
     void on_pause_notification(const PauseNotification& n);
+    /// Move every queued NTF_PAUSE into the pending stop; true when there was one.
+    bool take_pauses();
 
     std::unique_ptr<DzrpClient> cl_;
 

@@ -1036,7 +1036,7 @@ int Z80Cpu::execute() {
     }
 
     // Stackless NMI leaves the CPU's SP two bytes below its entry value but
-    // suppresses the actual stack RAM writes. On RETN/RETI the FPGA suppresses
+    // suppresses the actual stack RAM writes. On RETN the FPGA suppresses
     // the matching reads and supplies the live NR C3:C2 value instead
     // (zxnext.vhd:1828, :1846-1852, :2050-2085). Refresh the C core at the
     // common instruction boundary so handler writes to C2/C3 are visible to

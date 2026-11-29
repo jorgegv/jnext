@@ -9,6 +9,8 @@
 #include <array>
 #include <cstdint>
 #include <cstring>
+#include <deque>
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -58,6 +60,15 @@ public:
     /// out and, as a real target's stop does, leaves the machine paused. It is a cheap
     /// query like `run_state()`: not a recorded call.
     std::vector<TargetStop> stops;
+    /// TGT-06: what each `resume()` carried (`calls` holds "resume" or "resume(a,b)"), and the script of
+    /// what the machine does after each resume: one action per call, oldest first (it may queue
+    /// `stops` and change `regs` / `ram`, as the machine running to a stop would). Empty = nothing.
+    std::vector<Temporaries> resumed_with;
+    std::deque<std::function<void(FakeTarget&)>> on_resume;
+    /// `pause()` while running queues a Manual stop, as the remote's NTF_PAUSE does.
+    bool             pause_queues_manual = false;
+    /// `pause()` is acknowledged but the machine does not stop (no NTF_PAUSE ever arrives).
+    bool             pause_keeps_running = false;
     /// The handle the next `add_breakpoint` / `add_watchpoint` returns.
     uint32_t         next_handle = 1;
 
@@ -185,17 +196,42 @@ public:
     ClipWindow sprite_clip() const override { rec("sprite_clip"); return clip; }
 
     // ---- run control, breakpoints, watchpoints (TGT-05) ----------------------
-    Result resume() override {
-        rec("resume");
+    Result resume(const Temporaries& t) override {
+        std::string s = "resume";
+        if (t.count) {
+            s += "(" + std::to_string(t.addr[0]);
+            if (t.count > 1) s += "," + std::to_string(t.addr[1]);
+            s += ")";
+        }
+        rec(s);
         if (resume_status != Result::Ok) return resume_status;
+        resumed_with.push_back(t);
         run.paused = false;
+        if (!on_resume.empty()) {
+            auto act = std::move(on_resume.front());
+            on_resume.pop_front();
+            act(*this);
+        }
         return Result::Ok;
     }
     Result pause() override {
         rec("pause");
         if (pause_status != Result::Ok) return pause_status;
+        if (pause_queues_manual && !run.paused) {
+            // the stop arrives as a notification: the target is paused when it is taken
+            TargetStop m;
+            m.why = TargetStop::Why::Manual;
+            m.addr = regs.PC;
+            stops.push_back(m);
+            return Result::Ok;
+        }
+        if (pause_keeps_running) return Result::Ok;
         run.paused = true;
         return Result::Ok;
+    }
+    bool wait_stop() override {
+        rec("wait_stop");
+        return !stops.empty();
     }
     bool take_stop(TargetStop& out) override {
         if (stops.empty()) return false;

@@ -633,7 +633,8 @@ static_assert(static_cast<int>(TargetStop::Why::Manual)     == 0 &&
               static_cast<int>(TargetStop::Why::Breakpoint) == 1 &&
               static_cast<int>(TargetStop::Why::WatchRead)  == 2 &&
               static_cast<int>(TargetStop::Why::WatchWrite) == 3 &&
-              static_cast<int>(TargetStop::Why::Other)      == 4,
+              static_cast<int>(TargetStop::Why::Other)      == 4 &&
+              static_cast<int>(TargetStop::Why::Temporary)  == 5,
               "TargetStop::Why moved: the set is ordered");
 
 // The two constructors are explicit and distinct: a facade is local or it is not,

@@ -2341,6 +2341,44 @@ static void temp_rows() {
               none && ran && n.ok && n.reason == BREAK_MANUAL);
     }
     {
+        // A 5-byte CMD_CONTINUE (the CSpect form, accepted: DZRP-MAL-01) whose SECOND enable byte
+        // is set carries no second address: its high byte would be the sixth payload byte, one past
+        // the payload. Only the first temporary is armed, and the log names the second as incomplete.
+        Rig    rig;
+        LogTap log;
+        Dz     c(rig);
+        c.init();
+        load_loop(rig);
+        c.cmd(CMD_CONTINUE, bytes({1}) + u16s(0x8001) + bytes({1, 0x03}));
+        const auto subs = rig.dbg->subscriptions(true);
+        run_until_paused(rig, 3);
+        c.cmd(CMD_PAUSE);
+        check("DZRP-CONT-06", "a 5-byte CMD_CONTINUE with its second enable byte set arms ONLY the "
+                              "first temporary (0x8001) and logs the incomplete second one, never "
+                              "reading the byte past the payload",
+              subs.size() == 1 && subs[0].filter.lo == 0x8001 &&
+                  log.count("second temporary") == 1);
+    }
+    {
+        // The boundary of the case above: a 6-byte CMD_CONTINUE (bp1en, bp1, bp2en, bp2 lo, hi, the
+        // minimum that carries a second address) arms BOTH temporaries, and logs no incomplete one.
+        Rig    rig;
+        LogTap log;
+        Dz     c(rig);
+        c.init();
+        load_loop(rig);
+        c.cmd(CMD_CONTINUE, bytes({1}) + u16s(0x8001) + bytes({1}) + u16s(0x8003));
+        const auto subs = rig.dbg->subscriptions(true);
+        run_until_paused(rig, 3);
+        c.cmd(CMD_PAUSE);
+        const bool both = subs.size() == 2 &&
+                          ((subs[0].filter.lo == 0x8001 && subs[1].filter.lo == 0x8003) ||
+                           (subs[0].filter.lo == 0x8003 && subs[1].filter.lo == 0x8001));
+        check("DZRP-CONT-07", "a 6-byte CMD_CONTINUE with both enable bytes set arms BOTH temporaries "
+                              "(0x8001 and 0x8003) and logs no incomplete second one",
+              both && log.count("second temporary") == 0);
+    }
+    {
         // A stop the BACKEND did not cause (a legacy BreakpointSet PC
         // breakpoint) leaves its transients armed; the adapter removes what is
         // left of the CONTINUE's temporaries itself, or the next CONTINUE —
