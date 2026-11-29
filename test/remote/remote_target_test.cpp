@@ -2725,9 +2725,6 @@ static void step_rows() {
 // format (nexload.asm / nexload2.asm for the entry state, as pinned by nex_loader_test NEXB-ENTRY-*).
 // Files: the committed z88dk fixtures (JNEXT_Z88DK_FIXTURE_DIR) and nexw::build() output only.
 // "Zero frames" = the CountingLink saw no frame since mark().
-// =======================================================================================    }
-}
-
 // ==============================================================================================
 
 namespace {
@@ -3274,7 +3271,10 @@ static void upl_wire_rows() {
               o.error);
         std::error_code ec;
         std::filesystem::remove_all(d, ec);
-=======
+    }
+}
+
+// ==============================================================================================
 // RTP - the remote-target probe over the same rig (GH #518)
 // ==============================================================================================
 
