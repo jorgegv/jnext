@@ -1842,7 +1842,8 @@ static void rsrc_rows_b() {
         f.p.link->mark();
         const auto g  = f.p.remote->subscribe_source_line(f.p.ra, expr, like);
         const auto gr = f.p.ref.dbg->subscribe_source_line(f.p.rc, expr, like);
-        const Bytes* pl = f.p.link->last_payload(CMD_ADD_BREAKPOINT);
+        const std::optional<Bytes> plo = f.p.link->last_payload(CMD_ADD_BREAKPOINT);
+        const Bytes* pl = plo ? &*plo : nullptr;
         cmd_ok = g.status == Result::Ok && gr.status == Result::Ok && pl && pl->size() > 2 &&
                  (*pl)[2] == want_bank1 && f.p.link->count_since(CMD_ADD_BREAKPOINT) == 1;
         const bool a = f.p.remote_run_to_stop();
