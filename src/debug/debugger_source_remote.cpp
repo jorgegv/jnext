@@ -14,7 +14,6 @@
 #include "debug/step_successors.h"
 
 #include <algorithm>
-#include <cstdio>
 #include <map>
 #include <set>
 
@@ -71,12 +70,6 @@ Result Debugger::Impl::remote_source_step(ClientId by, Debugger::SourceStep kind
         d0 = shadow.frames().size();
         consumed.assign(d0, false);
         for (const CallFrame& f : shadow.frames()) ret_word.push_back(peek16(f.sp_at_call));
-    }
-    {   // RSS-TRACE (temporary)
-        char tb[160];
-        std::snprintf(tb, sizeof tb, "RSS begin kind=%d pc=%04X sp=%04X d0=%zu line=%d", int(kind), target.registers().PC,
-                      target.registers().SP, d0, start ? start->line : -1);
-        self->log(by, LogLevel::Info, tb);
     }
     if (kind == SS::Out && d0 == 0) return remote_step_into(by);   // nowhere to step out to: one instruction
 
@@ -396,13 +389,6 @@ Result Debugger::Impl::remote_source_step(ClientId by, Debugger::SourceStep kind
             return finish(Result::Ok);
         }
 
-        {   // RSS-TRACE (temporary)
-            char tb[220];
-            std::snprintf(tb, sizeof tb, "RSS leg %d pc=%04X sp=%04X d=%zu d0=%zu op=%d ob=%d cons=%d slot=%04X w0=%04X -> pc=%04X sp=%04X why=%d a=%04X",
-                          legs, r.PC, r.SP, d, d0, opaque, was_observe, newest_consumed, slot, w0,
-                          target.registers().PC, target.registers().SP, int(src_stop.why), src_stop.addr);
-            self->log(by, LogLevel::Info, tb);
-        }
         // ── A leg landed: what did it do to the frames, and is the step over? ──
         const TargetStop ts = src_stop;
         const Z80Registers r1 = target.registers();
