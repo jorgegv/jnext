@@ -2159,8 +2159,9 @@ static void step_rows() {
               why + " " + std::to_string(remote_evals) + "/" + std::to_string(ref_evals));
     }
     {   // the divergence of a long prefix chain: the local step stops at each slot, the remote lands at the end
-        Bytes code(70, 0xDD);
-        for (std::uint8_t b : {0x21, 0x34, 0x12, 0x18, 0xFE}) code.push_back(b);
+        Bytes code(75, 0xDD);   // 70 DD, then LD IX,0x1234 : JR $
+        const std::uint8_t tail[5] = {0x21, 0x34, 0x12, 0x18, 0xFE};
+        std::copy(tail, tail + 5, code.begin() + 70);
         StepPair sp(code);
         sp.go();
         std::string why;
