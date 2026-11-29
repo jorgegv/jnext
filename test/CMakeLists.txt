@@ -2040,7 +2040,8 @@ add_test(NAME dzrp_client_tests COMMAND dzrp_client_test)
 # GH #515 (epic #486) - DzrpTarget: a Debugger over a remote jnext, end to end over a memory link against
 # the shipped DzrpServer on a real machine (and a scripted peer for the hostile rows), each scenario also
 # run on a reference machine through the local facade. No socket anywhere, so it runs in every
-# configuration, WebAssembly under node included.
+# configuration, WebAssembly under node included. GH #522: fake_dezogif.cpp is the dezogif_ng test peer
+# (a real jnext machine behind an in-memory listener: no socket, so no os gate).
 add_executable(remote_target_test remote/remote_target_test.cpp remote/fake_dezogif.cpp)
 target_link_libraries(remote_target_test PRIVATE
     jnext_remote
