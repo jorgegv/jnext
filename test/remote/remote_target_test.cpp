@@ -2515,12 +2515,12 @@ static void probe_rows() {
         ProbeEnv env = rig.env();
         env.after_step = [&rig](const std::string& step) {
             if (step != "disconnect") return;
+            // Serve the closing client's CMD_CONTINUE and CMD_CLOSE (the machine runs), then pause it as ANOTHER client:
+            // a pause the closed session does not own, and nobody released.
+            rig.p.srv.dbg->pump(PumpBudget{});
             rig.local = rig.p.srv.dbg->attach(Pair::client_info("local")).value;
-            // The machine is paused by the closing client; make the pause another client's own (resume, pause), so
-            // the release of the closing client's pause does not cover it.
-            rig.p.srv.dbg->run(rig.local);
             rig.p.srv.dbg->pause(rig.local);
-            rig.p.srv.dbg->pump(PumpBudget{});   // the pause lands before another frame runs
+            rig.p.srv.dbg->pump(PumpBudget{});
         };
         const RtpRun r = run_rtp(RTP_ARGS, env);
         check("RTP-06", "a target kept paused by another client after the disconnect: resumed-after-disconnect FAILED, exit 1",
