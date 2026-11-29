@@ -171,6 +171,8 @@ private:
     SdHostModel* host_model_ = nullptr;
     QPushButton* to_host_button_ = nullptr;
     QPushButton* to_card_button_ = nullptr;
+    QPushButton* new_folder_host_button_ = nullptr;   // "New Folder >": the host pane
+    QPushButton* new_folder_card_button_ = nullptr;   // "< New Folder": the card pane
     QTimer* poll_ = nullptr;
 
     BoxHook box_hook_;
