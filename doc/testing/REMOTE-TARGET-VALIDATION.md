@@ -304,9 +304,9 @@ the KS2's values.
 | Registers on a fresh entry | all zero | all zero (PC, SP, AF, BC, DE, HL, IX, IY, shadows, R, I, IM) |
 | Unsupported command 24 | no reply in 2000 ms, the stub resets, reconnect + `CMD_INIT` served | same: `no reply within 2000 ms`, then `reconnect + CMD_INIT ... "dezogif v2.2.1" DZRP 2.1.0` |
 
-Round trips of the emulated rig (the probe's summary line; a figure, not a gate): phase 1,
-23 commands, min 45.6 / median 95.6 / max 176.2 ms at a host 1-minute load of 13.6 on 12 CPUs
-(a second run: min 7.4 / median 94.4 / max 167.3 ms); phase 3, 24 commands, min 31.0 / median 107.5 /
-max 241.5 ms. The KS2's median is 7.5 ms (section 1.4): the emulated link is slower. The cause was not
-investigated (the host was busy; dezogif_ng's own bench notes that the emulator's frame rate falls
-while DZRP traffic flows).
+Round trips of the emulated rig (the probe's summary line; a figure, not a gate). On a busy
+development host (1-minute load 13.6 on 12 CPUs) phase 1 gave min 45.6 / median 95.6 / max 176.2 ms
+over 23 commands and phase 3 gave min 31.0 / median 107.5 / max 241.5 ms over 24. On a remote
+worker at 1-minute load 3.6 (`make regression-win`, the Windows build under wine) phase 1 gave min 8.6
+/ median 9.6 / max 10.7 ms over 23 commands. The KS2's median is 7.5 ms (section 1.4), so the
+emulated link is comparable on a quiet host and several times slower on a busy one.
