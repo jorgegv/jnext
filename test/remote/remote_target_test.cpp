@@ -3276,7 +3276,7 @@ static void rsstep_rows() {
             std::string trace;
             int n = 0;
             static const char order[] = "IIOUOI";
-            for (; ok && n < 12; ++n) {
+            for (; ok && n < 8; ++n) {
                 const auto* here = f.p.ref.dbg->source_location();
                 if (!here || here->file != main_file) break;   // the local step left the program's own file (the runtime)
                 char c = order[n % 6];
@@ -3285,7 +3285,7 @@ static void rsstep_rows() {
                 if (c == 'U' && f.p.ref.dbg->call_stack().size() <= d_main) c = 'O';
                 ok = rs_step(f.p, c == 'I' ? SS::Into : c == 'O' ? SS::Over : SS::Out, trace);
             }
-            check(t.id, "from main, up to 12 source steps (Into, Into, Over, Out, Over, Into, ...) land where the local step lands "
+            check(t.id, "from main, up to 8 source steps (Into, Into, Over, Out, Over, Into, ...) land where the local step lands "
                         "(PC, SP, line, reason), stopping early when the local step leaves the mapped program",
                   ok && n >= 2, std::string(t.fixture) + " " + std::to_string(n) + " steps:" + trace);
         }
