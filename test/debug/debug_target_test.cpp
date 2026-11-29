@@ -2498,7 +2498,7 @@ static void tgt08_rows() {
               r == Result::Ok && m.t.resumed_with.size() == 1 && m.t.resumed_with[0].count == 2 &&
                   m.t.resumed_with[0].addr[0] == 0x800D && m.t.resumed_with[0].addr[1] == 0x8012 && order &&
                   m.t.count("add_breakpoint") == 2 && m.t.count("remove_breakpoint") == 2 &&
-                  m.t.count_addr("add_breakpoint", 0x8016) == 1 && m.t.count_addr("add_breakpoint", 0x8020) == 1 &&
+                  m.count_addr("add_breakpoint", 0x8016) == 1 && m.count_addr("add_breakpoint", 0x8020) == 1 &&
                   st.paused && st.pc == 0x8016 && st.pause_reason.kind == PauseReason::Kind::Step,
               any);
     }
@@ -2707,7 +2707,6 @@ static void tgt08_rows() {
 // ---------------------------------------------------------------------------
 
 static void tgt09_rows() {
-    using jnext::dbg::CallType;
     using jnext::dbg::Capability;
     const auto two_frames = [](Stepper& m) {
         m.t.regs.SP = 0xC000;
@@ -2722,7 +2721,7 @@ static void tgt09_rows() {
         Stepper m;
         two_frames(m);
         const auto f = m.d.call_stack();
-        const bool shape = f.size() == 2 && f[1].type == CallType::CALL && f[1].caller_pc == 0x8000 &&
+        const bool shape = f.size() == 2 && f[1].type == ::CallType::CALL && f[1].caller_pc == 0x8000 &&
                            f[1].target_pc == 0xA000 && f[1].sp_at_call == 0xC000 && f[0].caller_pc == 0x8100 &&
                            f[0].target_pc == 0xA100 && f[0].sp_at_call == 0xC002;
         bool all_rec = !f.empty(), space = !f.empty();

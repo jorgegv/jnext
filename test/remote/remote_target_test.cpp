@@ -3038,12 +3038,12 @@ static void rsstep_rows() {
 // fixtures. Each frame is "C<caller>><target>@<slot>" (R for an RST), oldest first.
 namespace {
 
-std::string rs_frames(const std::vector<jnext::dbg::CallFrame>& f) {
+std::string rs_frames(const std::vector<::CallFrame>& f) {
     std::string out;
     for (const auto& x : f) {
         char b[40];
         std::snprintf(b, sizeof b, "%s%c%04X>%04X@%04X", out.empty() ? "" : " ",
-                      x.type == jnext::dbg::CallType::RST ? 'R' : 'C', x.caller_pc, x.target_pc, x.sp_at_call);
+                      x.type == ::CallType::RST ? 'R' : 'C', x.caller_pc, x.target_pc, x.sp_at_call);
         out += b;
     }
     return out;
