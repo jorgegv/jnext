@@ -207,6 +207,13 @@ Where an object is read from (`eval_var()`, `debugger_cvalues.cpp:178`):
 - **A global, file static or static local** is read from the page its map symbol was placed in (`CStorage::at`; the reader is
   `space_reader()`, `debugger_cvalues.cpp:104`), whatever the MMU maps there now, and an element or member of it too. A note says
   `page 20 is not mapped at $C000 now` when it is not mapped. A value that would cross the end of its 8 KB page is refused (`the value crosses a page boundary`, with no value: a failed read is never `0`).
+- **On a target without `PhysicalMemory`** (a DZRP peer that is not jnext, or one that does not advertise the bulk commands) every page read and
+  write above goes through `read_page_view()` / `poke_page_view()` (`page_view.h`): `Page{p}`, p <= 223, is read or written in the CPU view at
+  the slot that shows it now. A page no slot shows, a request that crosses the slot's end and a page above 223 are refused, and a page is never
+  paged in to be read; the value's `why` then says `page 20 is not mapped now: this target reads pages only through the slots`. The same helper
+  reads the entry bytes and `__debug_framepointer` of `c_frames()`, the prologue evidence of `prologue_is_fastcall()` and the read-back and write of
+  `write_c_value()` (one `poke()`: one MUTATE line, one revision bump). With `PhysicalMemory` it is exactly `peek()` / `poke()` of the page. Nothing
+  here sends a bulk command: a peer that withholds `CMD_READ_BANK_MEM`, `CMD_WRITE_BANK_MEM` and `CMD_READ_MEM_BLOCKS` is never sent them.
 - **A stack variable** is at the frame's base `fp` plus its record's offset, through the CPU view; a negative offset below the frame's
   floor is `not allocated`.
 - **A register local** is frame 0's register, with the note that it may be stale; in an older frame it is `not available (register,

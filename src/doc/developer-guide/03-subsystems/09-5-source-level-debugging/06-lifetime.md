@@ -246,8 +246,9 @@ DivMMC RAM, which a target does not show.
   skipped, a running program writes them), clipped at their 8 KB slot. NEX bank `b` holds pages
   `2b` and `2b+1` (`NexLoader::bank_data()`).
 - **How it is read.** With `PhysicalMemory`, each page holding code is read once, whatever the
-  slots map. Without it, a page is read through the CPU view in the first slot that shows it, and a
-  page mapped nowhere is not read (a page is never paged in to be read).
+  slots map. Without it, a page is read through the CPU view in the first slot that shows it
+  (`read_page_view()`, the one definition the C values use too), and a page mapped nowhere is not
+  read (a page is never paged in to be read).
 - **The verdict.** A byte read and different is a mismatch; a page the file lacks, a read that failed
   or a space that is not a page is *not compared*, with a note. Any mismatch refuses the map whole,
   symbols included, naming the first difference (`P14+$0000: target $xx, prog.nex $yy`); a user's
