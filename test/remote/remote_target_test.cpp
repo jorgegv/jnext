@@ -3271,11 +3271,14 @@ static void rsstep_rows() {
             if (!main_at) main_at = f.p.ref.dbg->symbols().lookup_name("main");
             bool ok = main_at && rs_reach(f.p, *main_at);
             const size_t d_main = f.p.ref.dbg->call_stack().size();
+            const auto* ml = f.p.ref.dbg->source_location();
+            const std::string main_file = ml ? ml->file : std::string();
             std::string trace;
             int n = 0;
             static const char order[] = "IIOUOI";
             for (; ok && n < 12; ++n) {
-                if (!f.p.ref.dbg->source_location()) break;   // the local step left the mapped program
+                const auto* here = f.p.ref.dbg->source_location();
+                if (!here || here->file != main_file) break;   // the local step left the program's own file (the runtime)
                 char c = order[n % 6];
                 // Out of main runs into the C runtime's exit loop (unmapped): the local step ends by its frame budget, the
                 // remote one by the response timeout, at an arbitrary instruction of the loop (SRCDBG-STEP-13's class).
