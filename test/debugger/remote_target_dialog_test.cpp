@@ -374,7 +374,11 @@ void rows() {
                   label->textFormat() == Qt::PlainText && label->text().contains(QLatin1String("lost")) &&
                   run && !run->isEnabled() && fx.mgr->showing_remote() && fx.dbg->time().master_cycle > c0 &&
                   status_text(d).startsWith(QLatin1String("Connection lost")),
-              label ? label->text().toStdString() : "no label");
+              std::string("label=") + (label ? label->text().toStdString() : "none") + " vis=" +
+                  std::to_string(label && label->isVisible()) + " re=" + std::to_string(re && re->isVisible()) +
+                  " run=" + (run ? (run->isEnabled() ? "enabled" : "greyed") : "none") + " showing=" +
+                  std::to_string(fx.mgr->showing_remote()) + " cyc=" + std::to_string(fx.dbg->time().master_cycle) +
+                  "/" + std::to_string(c0) + " status=" + status_text(d).toStdString());
     }
     // RTD-06
     {
