@@ -14,6 +14,7 @@
 #include "debug/step_successors.h"
 
 #include <algorithm>
+#include <cstdio>
 #include <map>
 #include <set>
 
@@ -298,9 +299,10 @@ Result Debugger::Impl::remote_source_step(ClientId by, Debugger::SourceStep kind
                 *why = w;
                 return Land::Refused;
             }
-            if (rd(r.PC) == 0xCF && t.count == 1 && t.addr[0] != static_cast<uint16_t>(r.PC + 2)) {
-                t.addr[1] = static_cast<uint16_t>(r.PC + 2);
-                t.count   = 2;
+            // esxDOS: the call returns past its function byte, and the target's handler is not ours to step.
+            if (rd(r.PC) == 0xCF) {
+                t.addr[0] = static_cast<uint16_t>(r.PC + 2);
+                t.count   = 1;
             }
             std::vector<uint16_t> stops(t.addr.begin(), t.addr.begin() + t.count);
             std::sort(stops.begin(), stops.end());
@@ -388,6 +390,13 @@ Result Debugger::Impl::remote_source_step(ClientId by, Debugger::SourceStep kind
             return finish(Result::Ok);
         }
 
+        {   // RSS-TRACE (temporary)
+            char tb[220];
+            std::snprintf(tb, sizeof tb, "RSS leg %d pc=%04X sp=%04X d=%zu d0=%zu op=%d ob=%d cons=%d slot=%04X w0=%04X -> pc=%04X sp=%04X why=%d a=%04X",
+                          legs, r.PC, r.SP, d, d0, opaque, was_observe, newest_consumed, slot, w0,
+                          target.registers().PC, target.registers().SP, int(src_stop.why), src_stop.addr);
+            self->log(by, LogLevel::Info, tb);
+        }
         // ── A leg landed: what did it do to the frames, and is the step over? ──
         const TargetStop ts = src_stop;
         const Z80Registers r1 = target.registers();

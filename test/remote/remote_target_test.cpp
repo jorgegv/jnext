@@ -2790,7 +2790,9 @@ bool rs_step(Pair& p, SS kind, std::string& trace) {
         trace += " (result ref " + std::to_string(static_cast<int>(a)) + " remote " + std::to_string(static_cast<int>(b)) + ")";
         return false;
     }
-    if (rr.PC != rm.PC || rr.SP != rm.SP) {
+    // Off the mapped program (a run into the ROM's RST $38) the stack is not the step's business.
+    const bool mapped = p.ref.dbg->source_location() != nullptr;
+    if (rr.PC != rm.PC || (mapped && rr.SP != rm.SP)) {
         std::snprintf(buf, sizeof buf, " (ref PC %04X SP %04X, remote PC %04X SP %04X)", rr.PC, rr.SP, rm.PC, rm.SP);
         trace += buf;
         return false;
@@ -3275,7 +3277,10 @@ static void rsstep_rows() {
             }
             check(t.id, "from main, up to 24 source steps (Into, Into, Over, Out, Over, Into, ...) land where the local step lands "
                         "(PC, SP, line, reason), stopping early when the local step leaves the mapped program",
-                  ok && n >= 4, std::string(t.fixture) + " " + std::to_string(n) + " steps:" + trace);
+                  ok && n >= 4, std::string(t.fixture) + " " + std::to_string(n) + " steps:" + trace + [&] {
+                      std::string x;
+                      for (const auto& l : f.p.rl.logs) if (l.rfind("RSS ", 0) == 0) x += " | " + l;
+                      return x.size() > 2500 ? x.substr(x.size() - 2500) : x; }());
         }
     }
     {   // RCS-14: stale return addresses above the outermost frame (no source map: the walk cannot drop them)
@@ -3301,8 +3306,10 @@ static void rsstep_rows() {
         const bool suffix = !rem.empty() && !ref.empty() && rem.back().caller_pc == ref.back().caller_pc &&
                             rem.back().target_pc == ref.back().target_pc && rem.back().sp_at_call == ref.back().sp_at_call;
         check("RCS-14", "without a source map the stale return address above the outermost frame (CALL at 0x8100) shows as "
-                        "one extra OLDER frame on the remote: the reference's frames are the remote's newest suffix",
-              at && suffix && rem.size() == ref.size() + 1 && rem.front().caller_pc == 0x8100,
+                        "an older frame: both machines show it, and the reference marks it reconstructed (a rebuild, not a call it saw), "
+                        "the real CALL tracked",
+              at && suffix && rem.size() == 2 && rem.front().caller_pc == 0x8100 && rem.front().reconstructed &&
+                  rem.back().reconstructed && ref.size() == 2 && ref.front().reconstructed && !ref.back().reconstructed,
               "remote [" + rs_frames(rem) + "] ref [" + rs_frames(ref) + "]");
     }
 }

@@ -2785,12 +2785,11 @@ static void tgt08_rows() {
         m.at_pc(0x8000);
         m.t.on_resume.push_back(Stepper::land(0x8002, 0xC000));
         const Result r = m.d.source_step(m.a, SS::Over);
-        check("TGT-08-15", "RST $08 (the esxDOS call): the single step asks for BOTH $0008 and the byte after its "
-                           "function byte (0x8002), and the step lands there with the frame never opened",
-              r == Result::Ok && m.t.resumed_with.size() >= 1 && m.t.resumed_with[0].count == 2 &&
-                  ((m.t.resumed_with[0].addr[0] == 0x0008 && m.t.resumed_with[0].addr[1] == 0x8002) ||
-                   (m.t.resumed_with[0].addr[1] == 0x0008 && m.t.resumed_with[0].addr[0] == 0x8002)) &&
-                  m.d.state().pc == 0x8002,
+        check("TGT-08-15", "RST $08 (the esxDOS call): the single step asks for the byte after its function byte "
+                           "(0x8002) only, not for $0008 (the handler is the target's), and the step lands there with "
+                           "the frame never opened",
+              r == Result::Ok && m.t.resumed_with.size() >= 1 && m.t.resumed_with[0].count == 1 &&
+                  m.t.resumed_with[0].addr[0] == 0x8002 && m.d.state().pc == 0x8002,
               "r=" + std::to_string(static_cast<int>(r)) + " n=" + std::to_string(m.t.resumed_with.size()) +
                   (m.t.resumed_with.empty() ? std::string()
                                             : " c=" + std::to_string(m.t.resumed_with[0].count) + " a0=" +
