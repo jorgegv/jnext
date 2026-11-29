@@ -2658,7 +2658,7 @@ static void tgt08_rows() {
     }
     {   // TGT-08-11: run_to_source_line
         const std::string sld = "|SLD.data.version|1\nx.asm|1||0" + std::string(kNextDevice) +
-                                "x.asm|3||0|36|32768|T|\nx.asm|3||0|36|32784|T|\nx.asm|4||0|36|32800|T|\n";
+                                "x.asm|3||0|36|32768|T|\nx.asm|5||0|36|32776|T|\nx.asm|3||0|36|32784|T|\nx.asm|4||0|36|32800|T|\n";
         SrcStepper m({}, sld);
         m.at_pc(0x8800);
         m.t.caps = all_but({Capability::RunToCursor});

@@ -3131,9 +3131,10 @@ static void rcs_rows() {
         for (size_t i = f.p.link->mark_at; i < f.p.link->frames.size(); ++i) ids += " " + std::to_string(f.p.link->frames[i].first);
         f.p.link->mark();
         const auto second = f.p.remote->call_stack();
-        check("RCS-COST-01", "call_stack() at a stop costs a bounded number of rounds (pinned at the measured value), "
-                             "and a second call writes no frame",
-              at && first.size() == 2 && second.size() == 2 && f.p.link->since() == 0 && rounds <= 4,
+        check("RCS-COST-01", "call_stack() at a stop costs exactly two CMD_READ_MEM_BLOCKS (the stack window, then the bytes "
+                             "before every possible return address), no CMD_READ_MEM, at most 5 rounds in all (the C frames' "
+                             "own page reads included: measured 25 28 25 25 28), and a second call writes no frame",
+              at && first.size() == 2 && second.size() == 2 && f.p.link->since() == 0 && blocks == 2 && plain == 0 && rounds <= 5,
               "blocks " + std::to_string(blocks) + " plain " + std::to_string(plain) + " rounds " + std::to_string(rounds) + " ids" + ids);
     }
 }
