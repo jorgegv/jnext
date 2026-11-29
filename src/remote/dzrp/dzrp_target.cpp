@@ -233,7 +233,9 @@ Result DzrpTarget::submit_ack(std::uint8_t id, Bytes payload) {
 
 jnext::dbg::RunState DzrpTarget::run_state() const {
     jnext::dbg::RunState st;
-    st.paused = lost_ || !cl_->running();
+    // dezogif_ng: a stop serviced but not yet taken by the facade still counts as running, so a second Run
+    // issued in that gap is the no-op it should be and cannot discard the stop.
+    st.paused = lost_ || !(dz() ? (dz_running() || stop_.has_value()) : cl_->running());
     st.pc     = regs_valid_ ? regs_.PC : pc_hint_;
     return st;
 }
@@ -343,7 +345,7 @@ bool DzrpTarget::fetch(bool want_regs, const std::vector<int>& cpu_lines) const 
 }
 
 void DzrpTarget::prime() const {
-    if (!burst_pending_ || lost_ || cl_->running()) return;
+    if (!burst_pending_ || lost_ || cl_->running() || dz_running()) return;
     burst_pending_ = false;
     std::set<int> lines;
     auto around = [&](uint32_t from, uint32_t to) {
@@ -841,7 +843,7 @@ ServiceStep DzrpTarget::service_once(int wait_ms) {
         cl_->take(pause_ticket_);
         pause_ticket_ = 0;
     }
-    if (dz_running() && pause_sent_ && !pause_dead_ && cl_->clock() - pause_at_ >= cl_->response_timeout()) {
+    if (cl_->running() && dz() && pause_sent_ && !pause_dead_ && cl_->clock() - pause_at_ >= cl_->response_timeout()) {
         pause_dead_ = true;
         Log::debugger()->warn("dzrp target: the program did not stop: the stub's PC break is off or not "
                               "working; press the Next's NMI button");
@@ -1056,12 +1058,15 @@ Result DzrpTarget::dz_continue() {
     stop_.reset();
     owed_       = 1;
     pause_sent_ = pause_dead_ = user_pause_ = false;
+    // The poll that read CMD 6's reply may have read the NTF_PAUSE of an immediate hit too: service it now, so
+    // no verb ever sees a stopped stub whose patches are still in the program.
+    while (auto n = cl_->take_pause()) dz_on_pause(*n);
     return Result::Ok;
 }
 
 Result DzrpTarget::dz_resume() {
     if (!usable() || !caps_.has(Capability::Run)) return Result::Unsupported;
-    if (cl_->running()) return Result::Ok;
+    if (dz_running()) return Result::Ok;
     if (!ensure_registers()) return Result::Unsupported;
     if (!dz_send_patches(dz_wanted_patches())) return Result::Unsupported;
     return dz_continue();
@@ -1083,6 +1088,15 @@ void DzrpTarget::dz_on_pause(const PauseNotification& n) {
         Log::debugger()->warn("dzrp target: NTF_PAUSE (reason {}) with none owed - dropped", n.reason);
         return;
     }
+    if (cl_->running()) {   // cannot happen (a resume services queued stops first); never drop a stop for it
+        Log::debugger()->error("dzrp target: a stop was serviced while the program runs again - patches may remain");
+        return;
+    }
+    struct Servicing {
+        bool& f;
+        explicit Servicing(bool& x) : f(x) { f = true; }
+        ~Servicing() { f = false; }
+    } servicing(servicing_);
     --owed_;
     pause_sent_ = user_pause_ = false;
     if (pause_ticket_ != 0 && cl_->done(pause_ticket_)) {
@@ -1127,7 +1141,11 @@ void DzrpTarget::dz_edit_running(bool add, const Ubp& b) {
     }
     if (user_pause_) return;   // a stop is already on its way: the next resume applies the edit
     if (!pause_sent_) {
-        if (cl_->submit(CMD_PAUSE, {}, pause_ticket_) != Status::Ok) return;
+        if (pause_ticket_ != 0 && cl_->done(pause_ticket_)) cl_->take(pause_ticket_);   // the previous edit's
+        if (cl_->submit(CMD_PAUSE, {}, pause_ticket_) != Status::Ok) {
+            Log::debugger()->warn("dzrp target: breakpoint edit at 0x{:04X} queued: the pause was refused", b.addr);
+            return;
+        }
         pause_sent_ = true;
         pause_at_   = cl_->clock();
     }
@@ -1158,11 +1176,14 @@ void DzrpTarget::dz_edit_running(bool add, const Ubp& b) {
             dz_send_patches({Patch{static_cast<std::uint8_t>(bank), static_cast<std::uint16_t>(off), b.addr, 0}});
     } else {
         // Out unless another breakpoint still wants the same byte.
+        // Patches are one per (bank, offset): compare that, never the 64K address (two breakpoints, one byte).
+        auto bank_of = [&](const Ubp& u) { return u.page != PAGE_ANY ? int(u.page) : int(slot_bytes_[u.addr >> 13]); };
+        const int          bank_b = bank_of(b), off_b = b.addr & 0x1FFF;
         std::vector<Patch> gone;
         for (const Patch& q : patches_) {
-            if (q.addr != b.addr || (b.page != PAGE_ANY && q.bank != b.page)) continue;
+            if (q.bank != bank_b || q.off != off_b) continue;
             const bool wanted = std::any_of(ubps_.begin(), ubps_.end(), [&](const auto& kv) {
-                return kv.second.addr == q.addr && (kv.second.page == PAGE_ANY || kv.second.page == q.bank);
+                return bank_of(kv.second) == q.bank && (kv.second.addr & 0x1FFF) == q.off;
             });
             if (!wanted) gone.push_back(q);
         }
@@ -1180,7 +1201,9 @@ void DzrpTarget::dz_edit_running(bool add, const Ubp& b) {
 // Destroying the target while the program runs: the patches are still in its memory, and the stub forgets
 // them at its next reset. Pause, take them out, and let ~DzrpClient close the session.
 void DzrpTarget::dz_stop_for_cleanup() {
-    if (!dz() || lost_ || !cl_->running() || cl_->state() != SessionState::Ready) return;
+    if (!dz() || lost_ || cl_->state() != SessionState::Ready) return;
+    while (auto n = cl_->take_pause()) dz_on_pause(*n);   // a stop already read: its patches come out first
+    if (!cl_->running()) return;
     const std::size_t left = patches_.size();
     auto warn = [&] {
         Log::debugger()->warn("dzrp target: disconnected with {} breakpoint patches in the running program: press "

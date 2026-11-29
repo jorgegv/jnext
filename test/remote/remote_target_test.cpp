@@ -1838,7 +1838,7 @@ static void dzg_rows() {
                   z.link->count(CMD_CONTINUE) == 0);
     }
     {
-        Dz z(prog_loop(0x9000), false);
+        Dz z(prog_loop(0x9000), false, [](FakeDezogif& f) { f.scramble_slots(); });   // CMD_INIT must put them back
         const auto sl = z.d->mmu_slots();
         const std::uint8_t want[8] = {0xFF, 0xFF, 0x0A, 0x0B, 0x04, 0x05, 0x00, 0x01};
         bool slots = true;
@@ -2008,7 +2008,7 @@ static void dzg_rows() {
             z.d.reset();
             z.tgt.reset();
             z.f.service();
-            extra = z.f.ids.size() - n;
+            extra = z.f.ids.size() - n + (z.f.dropped_ids == std::vector<int>({CMD_PAUSE}) ? 0u : 1u);
             warns = log.count("disconnected with 1 breakpoint patches");
         }
         check("RTG-DZG-13", "destroying the target while the program runs: with the break working the wire is CMD 7, 3, 8, 14, 2 "
@@ -2043,11 +2043,13 @@ static void smb_rows() {
         const std::uint8_t o2 = z.f.peek(0xA010);
         z.tgt->add_breakpoint(0x8003, PAGE_ANY);
         z.tgt->add_breakpoint(0xA010, 5);
+        z.link->mark();
         z.tgt->resume();
-        z.link->mark();   // everything after CMD 6
         TargetStop ts;
         const bool hit = z.next_stop(ts);
-        const auto ids = z.ids_since();
+        std::vector<int> ids = z.ids_since();   // 13, 6, then the stop's own frames
+        const bool run_ok = ids.size() >= 2 && ids[0] == CMD_SET_BREAKPOINTS && ids[1] == CMD_CONTINUE;
+        if (run_ok) ids.erase(ids.begin(), ids.begin() + 2);
         const bool orig = z.f.peek(0x8003) != 0xC7 && z.f.peek(0xA010) == o2;
         uint8_t b[2] = {0, 0}, c[1] = {0};
         z.link->mark();
@@ -2060,7 +2062,7 @@ static void smb_rows() {
         check("RTG-SMB-02", "the hit: after the NTF the wire is CMD 3, 8 (one line per patch), 14 and nothing else; the stub's "
                             "memory and a read show the originals; the stop is a Breakpoint at 0x8003 on page 4; the first "
                             "read sends lines only (no second CMD 3); continuing from it sends a 13 without 0x8003",
-              hit && ids == std::vector<int>({CMD_GET_REGISTERS, CMD_READ_MEM, CMD_READ_MEM, CMD_RESTORE_MEM}) && orig &&
+              hit && run_ok && ids == std::vector<int>({CMD_GET_REGISTERS, CMD_READ_MEM, CMD_READ_MEM, CMD_RESTORE_MEM}) && orig &&
                   ts.why == TargetStop::Why::Breakpoint && ts.addr == 0x8003 && ts.page == 4 && b[0] != 0xC7 && c[0] == o2 &&
                   no_second_regs && t13.size() == 1 && has_triple(t13, 0xA010, 6));
     }
@@ -2313,6 +2315,131 @@ static void smb_rows() {
     }
 }
 
+// ==============================================================================================
+// Round A2 (GH #522): a stop read but not serviced, and the rows the first review found missing
+// ==============================================================================================
+
+static void a2_rows() {
+    {
+        // the poll that reads CMD 6's reply also reads the NTF of an immediate hit; the target is then destroyed
+        std::vector<int> wire;
+        bool queued = false, clean = false, quiet = false;
+        {
+            Dz z;
+            z.tgt->add_breakpoint(0x8003, PAGE_ANY);
+            const std::size_t n = z.f.ids.size();
+            z.tgt->resume();
+            queued = !z.tgt->client().running();   // the stub has already stopped when resume() returns
+            quiet  = true;
+            z.d.reset();
+            z.tgt.reset();
+            z.f.service();
+            wire  = std::vector<int>(z.f.ids.begin() + static_cast<long>(n), z.f.ids.end());
+            clean = z.f.peek(0x8003) != 0xC7 && z.f.count_c7() == 0;
+        }
+        check("RTG-DZG-15", "a hit inside resume()'s own wait, then the target destroyed: the stop is serviced first, so the wire is "
+                            "CMD 3, 8, 14, 2 and no 0xC7 is left in the program",
+              queued && quiet && wire == std::vector<int>({CMD_SET_BREAKPOINTS, CMD_CONTINUE, CMD_GET_REGISTERS, CMD_READ_MEM, CMD_RESTORE_MEM, CMD_CLOSE}) && clean);
+    }
+    {
+        Dz z;
+        z.d->subscribe(z.a, exec_sub(0x8003));
+        const Result r1 = z.d->run(z.a);
+        const Result r2 = z.d->run(z.a);   // inside the gap: the stub has stopped, the stop is not delivered yet
+        bool stopped = false;
+        for (int i = 0; i < 40 && !stopped; ++i) {
+            z.pump();
+            stopped = z.d->state().paused;
+        }
+        z.pump();
+        check("RTG-DZG-16", "a hit inside resume()'s own wait, then run() again: the second run is a no-op (one CMD 13, one CMD 6), "
+                            "the stop is reported once as a Breakpoint, one CMD 14 ran and no 0xC7 is left",
+              r1 == Result::Ok && r2 == Result::Ok && stopped && z.f.count(CMD_SET_BREAKPOINTS) == 1 &&
+                  z.f.count(CMD_CONTINUE) == 1 && z.f.count(CMD_RESTORE_MEM) == 1 && z.sl.paused.size() == 1 &&
+                  z.d->state().pause_reason.kind == PauseReason::Kind::Breakpoint && z.f.count_c7() == 0);
+    }
+    {
+        // B: two patches in one 256-byte line; removing one while running must not leave the other cached as 0xC7
+        Dz z;
+        const auto h1 = z.tgt->add_breakpoint(0xA010, PAGE_ANY);
+        z.tgt->add_breakpoint(0xA020, PAGE_ANY);
+        z.f.steps = 0;
+        z.tgt->resume();
+        z.tgt->remove_breakpoint(h1.value);
+        uint8_t b = 0;
+        const auto r = z.tgt->read(MemSpace::cpu(), 0xA020, 1, &b);
+        check("RTG-SMB-22", "removing a breakpoint while running: the verify read also fetched the line of the OTHER patch, and no "
+                            "cached copy of it may show 0xC7 (the read is refused as uncached)",
+              z.f.peek(0xA020) == 0xC7 && z.f.peek(0xA010) != 0xC7 && r.status == Result::RefusedRunning);
+    }
+    {
+        // C: a program's own RST 0 at the same offset in another bank is not the patch
+        Dz z(prog_jp(0x8010), true, [](FakeDezogif& f) { f.poke(0x8010, 0xC7); });
+        z.tgt->add_breakpoint(0xA010, 5);   // page 5, offset 0x10; the program stops at 0x8010 = page 4, offset 0x10
+        z.tgt->resume();
+        TargetStop ts;
+        const bool hit = z.next_stop(ts);
+        check("RTG-SMB-23", "stop classification matches bank AND offset: a program's own RST 0 at the same offset in another bank "
+                            "is Other, not the patch's Breakpoint",
+              hit && ts.addr == 0x8010 && ts.why == TargetStop::Why::Other);
+    }
+    {
+        // AA: Pause, then an edit before the NTF: the stop is the user's, not absorbed
+        Dz z;
+        z.f.steps = 0;
+        z.d->run(z.a);
+        for (int i = 0; i < 3; ++i) z.pump();
+        z.d->pause(z.a);
+        z.d->subscribe(z.a, exec_sub(0x8003));   // an edit while the user's pause is on its way
+        for (int i = 0; i < 12; ++i) z.pump();
+        check("RTG-SMB-24", "a Pause followed by a breakpoint edit before the NTF: the stop is the user's (the facade stays paused with "
+                            "reason User, the stub is stopped) and the edit waits for the next Run",
+              z.d->state().paused && !z.f.running && z.d->state().pause_reason.kind == PauseReason::Kind::User &&
+                  z.f.peek(0x8003) != 0xC7 && z.f.count(CMD_SET_BREAKPOINTS) == 0);
+    }
+    {
+        // EE: an absorbed add of a page-qualified breakpoint on a page other than the slot's
+        Dz z;
+        z.f.steps = 0;
+        z.tgt->resume();
+        const std::uint8_t o = z.f.peek_page(20, 0x10);
+        z.tgt->add_breakpoint(0xA010, 20);
+        const auto t13 = triples_of(z.link->last_payload(CMD_SET_BREAKPOINTS));
+        check("RTG-SMB-25", "an add while running with a page: the 13 carries (addr, page + 1), not the slot's page",
+              t13.size() == 1 && has_triple(t13, 0xA010, 21) && o != 0xC7 && z.f.peek_page(20, 0x10) == 0xC7 &&
+                  z.f.peek_page(5, 0x10) != 0xC7);
+    }
+    {
+        // Z: two breakpoints on one byte (page 5 offset 3); removing one while running keeps the byte patched
+        Dz z;
+        const auto h1 = z.tgt->add_breakpoint(0x8003, 5);          // page 5 at slot 4's address
+        z.tgt->add_breakpoint(0xA003, PAGE_ANY);                   // slot 5 = page 5: the same byte
+        z.f.steps = 0;
+        z.tgt->resume();
+        const bool armed = z.f.peek_page(5, 3) == 0xC7;
+        z.tgt->remove_breakpoint(h1.value);
+        check("RTG-SMB-26", "removing one of two breakpoints on the same byte while running leaves the byte patched (patches are "
+                            "one per bank and offset, not per 64K address)",
+              armed && z.f.peek_page(5, 3) == 0xC7 && z.f.count(CMD_RESTORE_MEM) == 0);
+    }
+    {
+        // OO: memory the program wrote between two stops reads its new value at the second
+        Dz z;
+        z.tgt->add_breakpoint(0x8003, PAGE_ANY);
+        z.tgt->add_breakpoint(0x8006, PAGE_ANY);   // after the program's LD (0x9000),A
+        z.tgt->resume();
+        TargetStop s1, s2;
+        const bool h1 = z.next_stop(s1);
+        uint8_t v1 = 0, v2 = 0;
+        z.tgt->read(MemSpace::cpu(), 0x9000, 1, &v1);
+        z.tgt->resume();
+        const bool h2 = z.next_stop(s2);
+        z.tgt->read(MemSpace::cpu(), 0x9000, 1, &v2);
+        check("RTG-SMB-27", "the cache is dropped at every stop: the program's write between two stops reads its new value at the second",
+              h1 && h2 && v1 != v2 && v2 == z.f.peek(0x9000));
+    }
+}
+
 int main() {
     std::printf("remote_target_test - a Debugger over a remote jnext (GH #515)\n");
     ins_rows_a();
@@ -2324,6 +2451,7 @@ int main() {
     wp_rows();
     dzg_rows();
     smb_rows();
+    a2_rows();
 
     std::printf("\n======================================================\n");
     std::printf("Total: %4d  Passed: %4d  Failed: %4d  Skipped: %4d\n", g_total, g_pass, g_fail, g_skip);

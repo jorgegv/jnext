@@ -68,6 +68,9 @@ void FakeDezogif::poke_page(std::uint8_t page, std::uint16_t off, std::uint8_t v
     dbg_->poke(cid_, MemSpace::page(page), off, 1, &v);
 }
 void FakeDezogif::set_pc(std::uint16_t pc) { dbg_->set_register(cid_, RegId::PC, pc); }
+void FakeDezogif::scramble_slots() {
+    for (int s = 2; s < 7; ++s) dbg_->set_mmu_slot(cid_, s, static_cast<std::uint8_t>(50 + s));
+}
 
 int FakeDezogif::count_c7() const {
     int n = 0;
@@ -189,6 +192,10 @@ void FakeDezogif::handle(const Command& c) {
             r.insert(r.end(), nm.begin(), nm.end());
             r.push_back(0);
             for (Temp& t : temps) t = Temp{};
+            {   // cmd_init (commands.asm:153-166): ROM, ROM, 10, 11, 4, 5, 0, and the slot-7 backup = 1
+                const std::uint8_t pg[8] = {0xFF, 0xFF, 10, 11, 4, 5, 0, 1};
+                for (int s = 1; s < 8; ++s) dbg_->set_mmu_slot(cid_, s, pg[s]);
+            }
             reply(c.seq, r);
             break;
         }
@@ -368,8 +375,15 @@ void FakeDezogif::service() {
     if (running && !async_break) {
         // the stub is not looking at the link: what the client sends now is simply never read
         std::uint8_t buf[4096];
-        while (t_ && t_->recv(buf, sizeof(buf)) > 0) {
-            // keep the frame parser in step only to log the ids the peer would have seen as dropped
+        std::size_t n;
+        while (t_ && (n = t_->recv(buf, sizeof(buf))) > 0) {
+            std::size_t off = 0;
+            while (off < n) {   // what the stub's UART would hold, never read: kept so a row can see it
+                const std::size_t k = dfp_.feed(buf + off, n - off, kT0);
+                off += k;
+                if (dfp_.ready()) dropped_ids.push_back(dfp_.take().id);
+                else if (k == 0 || dfp_.failed()) break;
+            }
         }
         run_some();
         return;

@@ -60,7 +60,9 @@ public:
     void                        poke(std::uint16_t addr, std::uint8_t v);
     void                        poke_page(std::uint8_t page, std::uint16_t off, std::uint8_t v);
     void                        set_pc(std::uint16_t pc);
-    /// Bytes of 0xC7 anywhere in the debuggee's RAM pages 0..223 (page, offset) the test did not write.
+    /// Power-on slots changed to values CMD_INIT must put back (RTG-DZG-04).
+    void                        scramble_slots();
+    /// Every 0xC7 byte in the debuggee's RAM pages 0..223 (a test's own writes included).
     int                         count_c7() const;
 
     // ---- knobs ----
@@ -78,6 +80,7 @@ public:
     std::vector<jnext::remote::dzrp::Command> cmds;
     std::vector<bool>                 while_running;  ///< `running` when that command arrived
     int                               resets = 0;     ///< commands outside the dispatch table
+    std::vector<int>                  dropped_ids;    ///< ids received while running with the break off (never read)
     int                               count(int id) const;
     FakeListener                      lsn;
 
@@ -101,6 +104,7 @@ private:
     jnext::dbg::ClientId                  cid_ = 0;
     std::unique_ptr<::esp::EspTransport> t_;
     jnext::remote::dzrp::FrameParser      fp_;
+    jnext::remote::dzrp::FrameParser      dfp_;   ///< parses what a running stub with its break off never reads
 };
 
 }  // namespace test

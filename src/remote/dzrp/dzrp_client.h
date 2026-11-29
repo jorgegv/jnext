@@ -162,6 +162,8 @@ public:
     /// Send what the window allows, move bytes, route replies and notifications, check timeouts.
     void poll(int wait_ms = 0);
     std::optional<PauseNotification> take_pause();
+    /// An NTF_PAUSE has been read and not taken yet: `running()` is already false, the stop is not serviced.
+    bool pause_pending() const { return !pauses_.empty(); }
     /// Wait (polling, calling the wait hook) for the next NTF_PAUSE, at most one response timeout.
     /// nullopt on a timeout, a dead session or a call from inside the hook.
     std::optional<PauseNotification> await_pause();

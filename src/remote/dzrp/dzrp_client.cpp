@@ -571,7 +571,14 @@ void DzrpClient::check_timeouts() {
         return;
     const Cmd& c = outstanding_.front();
     if (c.open_ended) {
-        if (c.armed && now() >= c.deadline) retire_pause();
+        // Open-ended only while the program runs: once it does not (a stop that did not arm this pause, a
+        // window wider than 1), it gets the ordinary bound from that moment, so nothing can wait for ever.
+        Cmd& oc = outstanding_.front();
+        if (!oc.armed && !running_) {
+            oc.armed    = true;
+            oc.deadline = now() + cfg_.response_timeout;
+        }
+        if (oc.armed && now() >= oc.deadline) retire_pause();
         return;
     }
     if (now() - c.sent < cfg_.response_timeout) return;

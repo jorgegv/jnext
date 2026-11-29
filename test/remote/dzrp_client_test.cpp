@@ -1375,6 +1375,8 @@ static void pause_rows() {
         std::uint32_t t = 0;
         c->submit(CMD_PAUSE, {}, t);
         s.service();
+        advance(T - 100);   // the program ran for a while first: the deadline starts at the stop, not at the send
+        c->poll(0);
         s.notify(NTF_BTN);
         c->poll(0);
         advance(T - 1);
@@ -1485,6 +1487,58 @@ static void pause_rows() {
         check("DZC-PAU-07", "the spec's order (reply, then NTF) on DezogifNg: the ticket completes on the reply, one pause is "
                             "queued, nothing is retired or dropped and the session stays Ready",
               done && pr.status == Status::Ok && n1 && !n2 && r3.status == Status::Ok && c->state() == SessionState::Ready);
+    }
+
+    {
+        // a window wider than 1: the NTF arrives while CMD 6 is still the front command, so the pause is neither
+        // retired nor armed; once CMD 6 is answered the stub is stopped and the pause must not wait for ever
+        Script s;
+        as_dezogif_ng(s);
+        s.custom = [](Script& sc, const Command& c) {
+            if (c.id != CMD_CONTINUE && c.id != CMD_PAUSE) return false;
+            sc.held.push_back(c);
+            return true;
+        };
+        ClientConfig w = cfg();
+        w.window       = 2;
+        auto c         = make_client(s, LinkKind::Tcp, w);
+        bring_up(*c, s);
+        std::uint32_t tc = 0, tp = 0;
+        c->submit(CMD_CONTINUE, Bytes(11, 0), tc);
+        c->submit(CMD_PAUSE, {}, tp);
+        s.service();
+        s.notify(NTF_BTN);
+        c->poll(0);
+        s.reply(s.held[0].seq);   // CMD 6 is answered late
+        c->poll(0);
+        const bool open = !c->done(tp) && c->state() == SessionState::Ready;
+        advance(T + 10);
+        c->poll(0);
+        check("DZC-PAU-08", "an open-ended CMD_PAUSE that was never armed gets the ordinary bound once the program is not running: "
+                            "it stays open until then and is retired (Ok) one response timeout later",
+              open && c->done(tp) && c->take(tp).status == Status::Ok && c->state() == SessionState::Ready);
+    }
+    {
+        // an NTF_PAUSE is not an answer to any other command: it is left outstanding and its reply still matches
+        Script s;   // jnext profile
+        s.custom = [](Script& sc, const Command& c) {
+            if (c.id != CMD_GET_REGISTERS) return false;
+            sc.held.push_back(c);
+            return true;
+        };
+        auto c = make_client(s);
+        bring_up(*c, s);
+        std::uint32_t t = 0;
+        c->submit(CMD_GET_REGISTERS, {}, t);
+        s.service();
+        s.notify(NTF_RST0);
+        c->poll(0);
+        const bool open = !c->done(t) && c->state() == SessionState::Ready;
+        s.reply(s.held[0].seq, Script::realistic(s.cmds.back()));
+        c->poll(0);
+        const Reply r = c->done(t) ? c->take(t) : Reply{};
+        check("DZC-PAU-09", "an NTF_PAUSE with an ordinary command outstanding leaves it outstanding: its own reply completes it",
+              open && r.status == Status::Ok && r.payload.size() == 37 && c->state() == SessionState::Ready);
     }
 }
 

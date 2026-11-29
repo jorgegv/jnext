@@ -139,7 +139,8 @@ private:
     struct Patch { std::uint8_t bank; std::uint16_t off; std::uint16_t addr; std::uint8_t orig; };
     struct Ubp   { std::uint16_t addr; std::uint16_t page; };
     bool dz() const { return cl_->profile() == Profile::DezogifNg; }
-    bool dz_running() const { return dz() && cl_->running(); }
+    /// The program runs, or has just stopped and its NTF_PAUSE is read but not serviced: patches are still in it.
+    bool dz_running() const { return dz() && (cl_->running() || (!servicing_ && cl_->pause_pending())); }
     std::vector<Patch> dz_wanted_patches();
     bool dz_send_patches(std::vector<Patch> list);
     /// Take the given patches out of the program (verify, then CMD 14, newest first). False = lost.
@@ -203,6 +204,7 @@ private:
     mutable uint16_t                       sp_hint_ = 0;
 
     // dezogif_ng: the debuggee, the pause and the patch list
+    bool                                  servicing_ = false;   ///< inside dz_on_pause: the stop may be fetched
     bool                                  no_debuggee_ = false;
     bool                                  set_sp_ = false, set_pc_ = false;
     std::uint8_t                          slots_set_ = 0;   ///< bit s: slot s written since CMD_INIT
