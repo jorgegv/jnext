@@ -500,12 +500,14 @@ private:
             d = "counter A is " + std::to_string(a) + " (want 1), HL " + hex(remote_->registers().HL) + " (want 9000)";
             return false;
         }
+        // `once` disables the entry after its first accepted hit (it stays listed); a live one would stop the
+        // Step Over of step-over at this address again, which that step checks by its stop reason.
         for (const auto& i : remote_->subscriptions(false))
-            if (i.id == bp_id_) {
-                d = "the once breakpoint is still subscribed after its hit";
+            if (i.id == bp_id_ && (i.enabled || i.live)) {
+                d = "the once breakpoint is still live after its hit";
                 return false;
             }
-        d = "stopped at 8005, A=1, the once breakpoint gone";
+        d = "stopped at 8005, A=1, the once breakpoint disabled";
         return true;
     }
 
@@ -547,13 +549,20 @@ private:
     }
 
     bool s_step_over(std::string& d) {
-        if (!verb([&] { return remote_->step_over(cid_); }, d) || !landed(0x8004, d)) return false;
-        if (!verb([&] { return remote_->step_over(cid_); }, d) || !landed(0x8005, d)) return false;
+        if (!verb([&] { return remote_->step_over(cid_); }, d) || !landed(0x8004, d) ||
+            !stop_kind(PauseReason::Kind::Step, d))
+            return false;
+        // 8005 is where the once breakpoint of step 6 sat: it must not stop this step again.
+        if (!verb([&] { return remote_->step_over(cid_); }, d) || !landed(0x8005, d) ||
+            !stop_kind(PauseReason::Kind::Step, d))
+            return false;
         if (byte_at(0x9000) != 2) {
             d = "counter A " + std::to_string(byte_at(0x9000)) + ", want 2";
             return false;
         }
-        if (!verb([&] { return remote_->step_over(cid_); }, d) || !landed(0x8008, d)) return false;
+        if (!verb([&] { return remote_->step_over(cid_); }, d) || !landed(0x8008, d) ||
+            !stop_kind(PauseReason::Kind::Step, d))
+            return false;
         if (byte_at(0x9001) != 2 || remote_->registers().SP != 0xA000) {
             d = "after the CALL: counter B " + std::to_string(byte_at(0x9001)) + " (want 2), SP " + hex(remote_->registers().SP) + " (want A000)";
             return false;
