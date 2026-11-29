@@ -708,7 +708,7 @@ private:
             if (env_.wait_hook) env_.wait_hook();
             else std::this_thread::sleep_for(Ms(1));
         }
-        for (int attempt = 0; attempt < 4; ++attempt) {
+        for (int attempt = 0; attempt < 6; ++attempt) {
             std::unique_ptr<RemoteSession> s2;
             if (!open_session(s2, d)) return false;
             const std::string why = identity_problem(*s2);
@@ -734,7 +734,9 @@ private:
                     hex(pair2[0], 2) + "," + hex(pair2[1], 2);
                 return true;
             }
-            const auto again = now() + Ms(50);
+            // A running target advances in whole frames, so equal waits can return the counters to the same pair
+            // (seen: A3 -> BA -> A3): each look waits a different time.
+            const auto again = now() + Ms(50 + 41 * (attempt + 1));
             while (now() < again) {
                 if (env_.wait_hook) env_.wait_hook();
                 else std::this_thread::sleep_for(Ms(1));

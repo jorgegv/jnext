@@ -3103,6 +3103,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#symbols-and-source-for-the-remote" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Symbols and source for the remote
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#what-it-costs" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -4854,6 +4865,21 @@ on the local machine:</p>
   counter alone, without the prefix that is pending.</li>
 </ul>
 <p><code>JP (C)</code> cannot be stepped remotely (its target is read from a port) and is refused, with a log line.</p>
+<h2 id="symbols-and-source-for-the-remote">Symbols and source for the remote<a class="headerlink" href="#symbols-and-source-for-the-remote" title="Permanent link">&para;</a></h2>
+<p>With a <strong>Program</strong> set (Preferences, or <code>--set remote.program=FILE</code>), the symbols and the source map that belong to
+that program are loaded into the remote window after the connect, and the usual source-level features work on it.
+A map describes a build, so JNEXT checks it against what the remote actually holds, by reading the memory pages that
+hold the program's code and comparing them with the program file and the map's own binary identity. The result is
+shown on the status bar and in the log:</p>
+<ul>
+<li><strong>checked</strong>: the code matches, and the map is used;</li>
+<li><strong>mismatch</strong>: a byte differs; the map is refused as a whole, symbols included, and the first difference is named
+  (page, offset, the remote's byte and the file's);</li>
+<li><strong>not checked</strong>: nothing could be compared (for instance the remote shows no program yet, or the page is not
+  readable), with the reason; the map is then used but unverified;</li>
+<li><strong>could not be read</strong>: a page of the remote could not be fetched; it is named and left out of the comparison.</li>
+</ul>
+<p>A remote with nothing loaded cannot be judged at all: load the program in it and connect again.</p>
 <h2 id="what-it-costs">What it costs<a class="headerlink" href="#what-it-costs" title="Permanent link">&para;</a></h2>
 <p>The remote is on the other side of a network round trip, and JNEXT is one program with one thread:</p>
 <ul>

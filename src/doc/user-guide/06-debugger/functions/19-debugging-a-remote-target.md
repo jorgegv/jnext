@@ -111,6 +111,23 @@ on the local machine:
 
 `JP (C)` cannot be stepped remotely (its target is read from a port) and is refused, with a log line.
 
+## Symbols and source for the remote
+
+With a **Program** set (Preferences, or `--set remote.program=FILE`), the symbols and the source map that belong to
+that program are loaded into the remote window after the connect, and the usual source-level features work on it.
+A map describes a build, so JNEXT checks it against what the remote actually holds, by reading the memory pages that
+hold the program's code and comparing them with the program file and the map's own binary identity. The result is
+shown on the status bar and in the log:
+
+- **checked**: the code matches, and the map is used;
+- **mismatch**: a byte differs; the map is refused as a whole, symbols included, and the first difference is named
+  (page, offset, the remote's byte and the file's);
+- **not checked**: nothing could be compared (for instance the remote shows no program yet, or the page is not
+  readable), with the reason; the map is then used but unverified;
+- **could not be read**: a page of the remote could not be fetched; it is named and left out of the comparison.
+
+A remote with nothing loaded cannot be judged at all: load the program in it and connect again.
+
 ## What it costs
 
 The remote is on the other side of a network round trip, and JNEXT is one program with one thread:
