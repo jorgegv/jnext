@@ -137,17 +137,24 @@ private:
 
     bool usable() const;
     // ---- dezogif_ng (dz) ----
-    struct Patch { std::uint8_t bank; std::uint16_t off; std::uint16_t addr; std::uint8_t orig; };
+    /// One byte of the program the client holds an RST 0 in. `kind`: why it is there (a user breakpoint, a
+    /// temporary of the step or run to cursor, or the one-shot that steps off a breakpoint).
+    static constexpr std::uint8_t kUser = 1, kTemp = 2, kStepOff = 4;
+    struct Patch { std::uint8_t bank; std::uint16_t off; std::uint16_t addr; std::uint8_t orig; std::uint8_t kind; };
+    enum class Phase : std::uint8_t { None, StepOff, Final };
     struct Ubp   { std::uint16_t addr; std::uint16_t page; };
     bool dz() const { return cl_->profile() == Profile::DezogifNg; }
     /// The program runs, or has just stopped and its NTF_PAUSE is read but not serviced: patches are still in it.
     bool dz_running() const { return dz() && (cl_->running() || (!servicing_ && cl_->pause_pending())); }
-    std::vector<Patch> dz_wanted_patches();
+    /// Every patch a run with these temporaries wants: the user breakpoints on RAM pages, then the temporaries.
+    std::vector<Patch> dz_collect(const jnext::dbg::Temporaries& t, bool warn);
+    /// Where the instruction at the PC can go, never the PC itself: the step-off's one-shot addresses.
+    bool dz_step_off(std::vector<std::uint16_t>& out);
     bool dz_send_patches(std::vector<Patch> list);
     /// Take the given patches out of the program (verify, then CMD 14, newest first). False = lost.
     bool dz_restore(const std::vector<Patch>& which);
     jnext::dbg::Result dz_continue();
-    jnext::dbg::Result dz_resume();
+    jnext::dbg::Result dz_resume(const jnext::dbg::Temporaries& t);
     jnext::dbg::Result dz_pause();
     void dz_on_pause(const PauseNotification& n);
     void dz_edit_running(bool add, const Ubp& b);
@@ -217,6 +224,9 @@ private:
     std::map<uint32_t, Ubp>               ubps_;
     uint32_t                              next_ubp_ = 1;
     std::vector<Patch>                    patches_;
+    Phase                                 phase_ = Phase::None;   ///< StepOff: the one-shot step off a breakpoint is out
+    jnext::dbg::Temporaries               step_temps_{};          ///< the temporaries of the run in flight
+    bool                                  absorbed_ = false;      ///< the last NTF_PAUSE was the step-off's: no stop
 
     // breakpoints and watchpoints
     std::map<uint16_t, std::pair<uint16_t, std::uint8_t>> bps_;   ///< id -> (addr, bank+1)

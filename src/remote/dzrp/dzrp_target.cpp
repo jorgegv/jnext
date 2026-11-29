@@ -6,6 +6,7 @@
 
 #include "core/log.h"
 #include "debug/inspect.h"
+#include "debug/step_successors.h"
 #include "remote/dzrp/dzrp_registers.h"
 #include "video/sprites.h"
 
@@ -145,9 +146,9 @@ void DzrpTarget::compute_capabilities() const {
         std::string why = reason;
         if (why.empty() && dzp) {
             why = dz_never(r.capability);
-            if (why.empty() && (r.capability == Capability::InstructionStep || r.capability == Capability::RunToCursor))
-                why = no_debuggee_ ? "no program loaded: upload one" : "stepping is not served yet";   // temporaries: later
-            if (why.empty() && r.capability == Capability::Run && no_debuggee_)
+            if (why.empty() && no_debuggee_ &&
+                (r.capability == Capability::Run || r.capability == Capability::InstructionStep ||
+                 r.capability == Capability::RunToCursor))
                 why = "no program loaded: upload one";
         }
         if (why.empty()) {
@@ -173,6 +174,9 @@ void DzrpTarget::lose(const std::string& why) const {
     lost_        = true;
     lost_reason_ = why;
     Log::debugger()->error("dzrp target: lost: {}", why);
+    if (dz() && !patches_.empty())
+        Log::debugger()->warn("dzrp target: link lost with {} breakpoint patches in the program (step temporaries "
+                              "included): press the NMI button and reconnect", patches_.size());
     drop_cache();
     compute_capabilities();
 }
@@ -760,7 +764,7 @@ jnext::dbg::ClipWindow DzrpTarget::sprite_clip() const {
 // ── run control ─────────────────────────────────────────────────────────────
 
 Result DzrpTarget::resume(const jnext::dbg::Temporaries& t) {
-    if (dz()) return t.count == 0 ? dz_resume() : Result::Unsupported;   // step temporaries: not served yet
+    if (dz()) return dz_resume(t);
     if (!usable() || !caps_.has(Capability::Run)) return Result::Unsupported;
     // Eleven bytes, as DeZog sends them and as dezogif_ng reads them: breakpoint 1 and 2
     // (enable, address), alternate command 0 and its range. A temporary beyond `count` is off.
@@ -865,11 +869,16 @@ bool DzrpTarget::take_pauses() {
 bool DzrpTarget::wait_stop() {
     if (stop_) return true;
     if (lost_) return false;
-    const Status st = cl_->wait_pause();
-    if (st == Status::Ok) take_pauses();
-    else if (st == Status::LinkLost)
-        lose(cl_->error().empty() ? std::string("the session ended") : cl_->error());
-    return stop_.has_value();
+    for (;;) {
+        absorbed_       = false;
+        const Status st = cl_->wait_pause();
+        if (st == Status::Ok) take_pauses();
+        else if (st == Status::LinkLost)
+            lose(cl_->error().empty() ? std::string("the session ended") : cl_->error());
+        // dezogif_ng: a stop that was only the step-off of a breakpoint is not the one this wait is for
+        if (!stop_ && absorbed_ && !lost_) continue;
+        return stop_.has_value();
+    }
 }
 
 // ── breakpoints and watchpoints ─────────────────────────────────────────────
@@ -968,32 +977,64 @@ void DzrpTarget::dz_check_debuggee() {
     compute_capabilities();
 }
 
-// The breakpoints this run puts in: every user breakpoint on a RAM page the stub may patch, once per
-// (bank, offset). A breakpoint at the PC is left out (Stage A: there is no step-off yet), with a warning.
-std::vector<DzrpTarget::Patch> DzrpTarget::dz_wanted_patches() {
+static bool dz_forbidden_bank(int bank) { return bank > 223 || (bank >= 91 && bank <= 94); }
+
+// The patches a run puts in, once per (bank, offset): every user breakpoint on a RAM page the stub may patch,
+// then the run's temporaries (the caller has already refused one that is not patchable).
+std::vector<DzrpTarget::Patch> DzrpTarget::dz_collect(const jnext::dbg::Temporaries& t, bool warn) {
     std::vector<Patch> out;
-    std::set<std::pair<int, int>> seen;
-    bool excluded = false;
-    const int pc_bank = slot_bytes_[regs_.PC >> 13];
+    auto add = [&](std::uint16_t addr, int bank, std::uint8_t kind) {
+        const int off = addr & 0x1FFF;
+        for (Patch& q : out)
+            if (q.bank == bank && q.off == off) {
+                q.kind = static_cast<std::uint8_t>(q.kind | kind);
+                return;
+            }
+        out.push_back(Patch{static_cast<std::uint8_t>(bank), static_cast<std::uint16_t>(off), addr, 0, kind});
+    };
     for (const auto& kv : ubps_) {
         const Ubp& b   = kv.second;
         const int bank = b.page != PAGE_ANY ? b.page : slot_bytes_[b.addr >> 13];
-        if (bank > 223 || (bank >= 91 && bank <= 94)) {
-            Log::debugger()->warn("dzrp target: breakpoint at 0x{:04X} is not on a RAM page now: left out of this run",
-                                  b.addr);
+        if (dz_forbidden_bank(bank)) {
+            if (warn)
+                Log::debugger()->warn("dzrp target: breakpoint at 0x{:04X} is not on a RAM page now: left out of this run",
+                                      b.addr);
             continue;
         }
-        const int off = b.addr & 0x1FFF;
-        if (!seen.insert({bank, off}).second) continue;
-        if (bank == pc_bank && off == (regs_.PC & 0x1FFF)) {
-            excluded = true;
-            continue;
-        }
-        out.push_back(Patch{static_cast<std::uint8_t>(bank), static_cast<std::uint16_t>(off), b.addr, 0});
+        add(b.addr, bank, kUser);
     }
-    if (excluded)
-        Log::debugger()->warn("dzrp target: the breakpoint at 0x{:04X} is not armed until the next stop", regs_.PC);
+    for (int i = 0; i < t.count && i < 2; ++i)
+        add(t.addr[static_cast<std::size_t>(i)], slot_bytes_[t.addr[static_cast<std::size_t>(i)] >> 13], kTemp);
     return out;
+}
+
+// Where the instruction at the PC can land (never the PC): the addresses a one-shot patch is put on to step
+// off a breakpoint. Into first; Over when Into lands somewhere the stub cannot patch (a CALL into the ROM).
+// An RST $08 steps to PC+2 only (DeZog's calcStepBp): PC+1 is its function byte, and the stub's ROM is not patchable.
+bool DzrpTarget::dz_step_off(std::vector<std::uint16_t>& out) {
+    const std::uint16_t pc = regs_.PC;
+    auto rd = [this](std::uint16_t a) -> std::uint8_t {
+        std::uint8_t b = 0;
+        (void)read(MemSpace::cpu(), a, 1, &b);
+        return b;
+    };
+    auto nr = [this](std::uint8_t r) { return nextreg_read(r); };
+    for (const jnext::dbg::StepKind k : {jnext::dbg::StepKind::Into, jnext::dbg::StepKind::Over}) {
+        const jnext::dbg::StepSuccessors s = jnext::dbg::step_successors(regs_, rd, rd, k, nr);
+        if (lost_ || s.status != jnext::dbg::StepSuccessors::Status::Ok) continue;
+        std::vector<std::uint16_t> v;
+        if (rd(pc) == 0xCF) v.push_back(static_cast<std::uint16_t>(pc + 2));
+        else
+            for (int i = 0; i < s.count; ++i)
+                if (s.addr[static_cast<std::size_t>(i)] != pc) v.push_back(s.addr[static_cast<std::size_t>(i)]);
+        bool ok = !v.empty();
+        for (std::uint16_t a : v)
+            if (dz_forbidden_bank(slot_bytes_[a >> 13])) ok = false;
+        if (!ok) continue;
+        out = v;
+        return true;
+    }
+    return false;
 }
 
 bool DzrpTarget::dz_send_patches(std::vector<Patch> list) {
@@ -1085,11 +1126,66 @@ Result DzrpTarget::dz_continue() {
     return Result::Ok;
 }
 
-Result DzrpTarget::dz_resume() {
+Result DzrpTarget::dz_resume(const jnext::dbg::Temporaries& t_in) {
     if (!usable() || !caps_.has(Capability::Run)) return Result::Unsupported;
     if (dz_running()) return Result::Ok;
     if (!ensure_registers()) return Result::Unsupported;
-    if (!dz_send_patches(dz_wanted_patches())) return Result::Unsupported;
+    const std::uint16_t pc = regs_.PC;
+    jnext::dbg::Temporaries t = t_in;
+    if (t.count > 2) t.count = 2;
+    // An RST $08 at the PC: a step lands on PC+2, never on its function byte (PC+1) and never in the ROM at 8.
+    // (A run to a cursor elsewhere is left as asked.)
+    if (t.count > 0) {
+        std::uint8_t op = 0;
+        if (read(MemSpace::cpu(), pc, 1, &op).status != Result::Ok) return Result::Unsupported;
+        if (op == 0xCF) {
+            bool step = false;
+            for (int i = 0; i < t.count; ++i)
+                if (t.addr[static_cast<std::size_t>(i)] == 0x0008 || t.addr[static_cast<std::size_t>(i)] == static_cast<std::uint16_t>(pc + 1))
+                    step = true;
+            if (step) {
+                t.count   = 1;
+                t.addr[0] = static_cast<std::uint16_t>(pc + 2);
+            }
+        }
+    }
+    for (int i = 0; i < t.count; ++i)
+        if (dz_forbidden_bank(slot_bytes_[t.addr[static_cast<std::size_t>(i)] >> 13])) {
+            Log::debugger()->warn("dzrp target: 0x{:04X} is not RAM the stub can patch: the run is refused",
+                                  t.addr[static_cast<std::size_t>(i)]);
+            return Result::RefusedUnavailable;
+        }
+    std::vector<Patch> list = dz_collect(t, true);
+    const int pc_bank = slot_bytes_[pc >> 13];
+    const int pc_off  = pc & 0x1FFF;
+    auto is_pc = [&](const Patch& q) { return q.bank == pc_bank && q.off == pc_off; };
+    Phase phase = Phase::Final;
+    if (std::any_of(list.begin(), list.end(), is_pc)) {
+        // A patch at the PC would trap at once: step off it first, with a one-shot on where the instruction goes.
+        std::vector<std::uint16_t> to;
+        const bool ok = dz_step_off(to);
+        if (lost_) return Result::Unsupported;
+        list.erase(std::remove_if(list.begin(), list.end(), is_pc), list.end());
+        if (ok) {
+            for (std::uint16_t a : to) {
+                const int bank = slot_bytes_[a >> 13];
+                const int off  = a & 0x1FFF;
+                auto q = std::find_if(list.begin(), list.end(), [&](const Patch& x) { return x.bank == bank && x.off == off; });
+                if (q != list.end()) q->kind = static_cast<std::uint8_t>(q->kind | kStepOff);
+                else list.push_back(Patch{static_cast<std::uint8_t>(bank), static_cast<std::uint16_t>(off), a, 0, kStepOff});
+            }
+            phase = Phase::StepOff;
+        } else if (t.count > 0) {
+            Log::debugger()->warn("dzrp target: the instruction at 0x{:04X} only branches to itself or somewhere the stub "
+                                  "cannot patch: the step is refused", pc);
+            return Result::RefusedUnavailable;
+        } else {
+            Log::debugger()->warn("dzrp target: the breakpoint at 0x{:04X} is not armed until the next stop", pc);
+        }
+    }
+    if (!dz_send_patches(std::move(list))) return Result::Unsupported;
+    phase_      = phase;
+    step_temps_ = t;
     return dz_continue();
 }
 
@@ -1119,6 +1215,7 @@ void DzrpTarget::dz_on_pause(const PauseNotification& n) {
         ~Servicing() { f = false; }
     } servicing(servicing_);
     --owed_;
+    const bool user_p = user_pause_;   // a Pause the user asked for during this run
     pause_sent_ = user_pause_ = false;
     if (pause_ticket_ != 0 && cl_->done(pause_ticket_)) {
         cl_->take(pause_ticket_);
@@ -1131,6 +1228,9 @@ void DzrpTarget::dz_on_pause(const PauseNotification& n) {
     const std::vector<Patch> was = patches_;
     if (!dz_restore(was)) return;
     TargetStop s;
+    const Phase          ph  = phase_;
+    const jnext::dbg::Temporaries tmp = step_temps_;
+    bool absorb = false;
     if (n.reason == BREAK_MANUAL) {
         s.why  = TargetStop::Why::Manual;
         s.addr = regs_.PC;
@@ -1140,9 +1240,14 @@ void DzrpTarget::dz_on_pause(const PauseNotification& n) {
         for (const Patch& x : was)
             if (x.bank == bank && x.off == (n.addr & 0x1FFF)) hit = &x;
         s.addr = n.addr;
-        if (hit) {
+        if (hit && (hit->kind & kTemp)) {
+            s.why  = TargetStop::Why::Temporary;
+            s.page = hit->bank;
+        } else if (hit && (hit->kind & kUser)) {
             s.why  = TargetStop::Why::Breakpoint;
             s.page = hit->bank;
+        } else if (hit && (hit->kind & kStepOff) && ph == Phase::StepOff) {
+            absorb = true;
         } else {
             char t[64];
             std::snprintf(t, sizeof(t), "RST 0 at 0x%04X: not a breakpoint of this session", n.addr);
@@ -1150,6 +1255,20 @@ void DzrpTarget::dz_on_pause(const PauseNotification& n) {
             s.text = t;
         }
     }
+    if (absorb && user_p) {   // the user asked for a stop while the step-off ran: it is theirs now
+        absorb = false;
+        s.why  = TargetStop::Why::Manual;
+        s.addr = regs_.PC;
+    }
+    if (absorb) {
+        // Only the one-shot that stepped off the breakpoint: out of memory already, nothing to report. The
+        // breakpoints and the run's temporaries go in now, and the program continues.
+        phase_    = Phase::Final;
+        absorbed_ = true;
+        if (dz_send_patches(dz_collect(tmp, false))) dz_continue();
+        return;
+    }
+    phase_ = Phase::None;
     stop_ = std::move(s);
 }
 
@@ -1191,22 +1310,26 @@ void DzrpTarget::dz_edit_running(bool add, const Ubp& b) {
     if (add) {
         const int bank = b.page != PAGE_ANY ? b.page : slot_bytes_[b.addr >> 13];
         const int off  = b.addr & 0x1FFF;
-        const bool have = std::any_of(patches_.begin(), patches_.end(),
-                                      [&](const Patch& q) { return q.bank == bank && q.off == off; });
-        if (!have && !(bank > 223 || (bank >= 91 && bank <= 94)))
-            dz_send_patches({Patch{static_cast<std::uint8_t>(bank), static_cast<std::uint16_t>(off), b.addr, 0}});
+        const auto have = std::find_if(patches_.begin(), patches_.end(),
+                                       [&](const Patch& q) { return q.bank == bank && q.off == off; });
+        if (have != patches_.end())
+            have->kind = static_cast<std::uint8_t>(have->kind | kUser);   // already in (a temporary's byte)
+        else if (!dz_forbidden_bank(bank))
+            dz_send_patches({Patch{static_cast<std::uint8_t>(bank), static_cast<std::uint16_t>(off), b.addr, 0, kUser}});
     } else {
         // Out unless another breakpoint still wants the same byte.
         // Patches are one per (bank, offset): compare that, never the 64K address (two breakpoints, one byte).
         auto bank_of = [&](const Ubp& u) { return u.page != PAGE_ANY ? int(u.page) : int(slot_bytes_[u.addr >> 13]); };
         const int          bank_b = bank_of(b), off_b = b.addr & 0x1FFF;
         std::vector<Patch> gone;
-        for (const Patch& q : patches_) {
+        for (Patch& q : patches_) {
             if (q.bank != bank_b || q.off != off_b) continue;
             const bool wanted = std::any_of(ubps_.begin(), ubps_.end(), [&](const auto& kv) {
                 return bank_of(kv.second) == q.bank && (kv.second.addr & 0x1FFF) == q.off;
             });
-            if (!wanted) gone.push_back(q);
+            if (wanted) continue;
+            if (q.kind & (kTemp | kStepOff)) q.kind = static_cast<std::uint8_t>(q.kind & ~kUser);   // the run still needs the byte
+            else gone.push_back(q);
         }
         if (!gone.empty() && fetch(true, {})) {
             dz_restore(gone);
