@@ -1817,7 +1817,8 @@ void test_retarget_b2() {
         AudioPanel* ap = rw ? rw->audio_panel() : nullptr;
         auto* tabs = ap ? ap->findChild<QTabWidget*>("audio_tabs") : nullptr;
         if (rw && ap && tabs) {
-            rw->raise_panel(ap);
+            for (QWidget* w = ap->parentWidget(); w; w = w->parentWidget())
+                if (auto* dk = qobject_cast<QDockWidget*>(w)) { dk->show(); dk->raise(); break; }
             tabs->setCurrentIndex(scopes ? 4 : 0);
         }
         QApplication::processEvents();
