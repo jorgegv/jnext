@@ -2970,11 +2970,14 @@ static void smb_b_rows() {
         const int n13 = z.link->count(CMD_SET_BREAKPOINTS);
         z.d->subscribe(z.a, exec_sub(0x8006));
         const bool no13 = z.link->count(CMD_SET_BREAKPOINTS) == n13;
+        const int  n6   = z.link->count(CMD_CONTINUE);
         z.f.steps       = 400;
         const bool stopped = settle(z);
+        // reported at the first hit: no absorbed stop, no re-arm 13 and no second CONTINUE in between
+        const bool direct = z.link->count(CMD_SET_BREAKPOINTS) == n13 && z.link->count(CMD_CONTINUE) == n6;
         check("RTG-SMB-35", "a breakpoint added while a step-off runs, on the one-shot's own byte: the edit sends no 13, the hit is "
-                            "reported as a Breakpoint at 0x8006 (not absorbed and run on) and no 0xC7 is left",
-              no13 && stopped && z.d->registers().PC == 0x8006 && z.d->state().pause_reason.kind == PauseReason::Kind::Breakpoint &&
+                            "reported as a Breakpoint at 0x8006 at the first hit (not absorbed: no re-arm 13, no second 6) and no 0xC7 is left",
+              no13 && direct && stopped && z.d->registers().PC == 0x8006 && z.d->state().pause_reason.kind == PauseReason::Kind::Breakpoint &&
                   z.sl.paused.size() == 2 && z.f.count_c7() == 0);
     }
     {
