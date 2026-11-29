@@ -2853,6 +2853,29 @@ static void smb_b_rows() {
                   z.link->count_since(CMD_SET_BREAKPOINTS) == 0 && z.link->count_since(CMD_CONTINUE) == 0 &&
                   z.f.count_c7() == 0);
     }
+    {
+        // a user breakpoint added and removed on the byte a step in flight has patched: the step's patch stays in
+        Dz z(prog_spin_call());
+        z.d->step_over(z.a);   // temporary 0x8003, the callee spins
+        for (int i = 0; i < 3; ++i) z.pump();
+        z.link->mark();
+        const auto h = z.d->subscribe(z.a, exec_sub(0x8003));
+        const auto add_ids = z.ids_since();
+        const bool add_ok = z.f.peek(0x8003) == 0xC7 && z.f.running;
+        z.link->mark();
+        z.d->unsubscribe(z.a, h.value);
+        const auto rm_ids = z.ids_since();
+        const bool rm_ok = z.f.peek(0x8003) == 0xC7 && z.f.running && z.link->count_since(CMD_RESTORE_MEM) == 0;
+        z.link->mark();
+        z.d->pause(z.a);
+        const bool stopped = settle(z, 200);
+        const auto q = quads_of(z.link->last_payload(CMD_RESTORE_MEM));
+        check("RTG-SMB-31", "a breakpoint added and then removed while a Step Over runs, on the byte the step patched: each edit is an "
+                            "absorbed pause that sends no 13 and no 14 for it (CMD 7, 6), the step's patch stays in the program, and "
+                            "the Pause that ends the step restores it once",
+              add_ids == std::vector<int>({CMD_PAUSE, CMD_CONTINUE}) && rm_ids == std::vector<int>({CMD_PAUSE, CMD_CONTINUE}) &&
+                  add_ok && rm_ok && stopped && q.size() == 1 && has_triple(q, 0x8003, 5) && z.f.count_c7() == 0);
+    }
 }
 
 // ==============================================================================================
