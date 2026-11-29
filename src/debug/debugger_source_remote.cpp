@@ -233,15 +233,8 @@ Result Debugger::Impl::remote_source_step(ClientId by, Debugger::SourceStep kind
         const bool prefixed = is_prefix(b0);
         shadow.on_instruction_pre(r0.PC, r0.SP, b0, prefixed ? b1 : static_cast<uint8_t>(r1.PC & 0xFF),
                                   prefixed ? uint8_t(0) : static_cast<uint8_t>(r1.PC >> 8));
-        if (b0 == 0xCF && r1.PC == static_cast<uint16_t>(r0.PC + 2) && r1.SP == r0.SP) {
-            // esxDOS `RST $08`: the target's shim ran it and returned past the function byte.
-            // The shim's slot is a slot of its own, with no fetch (the local tracker's `Other` slot).
-            shadow.on_instruction_post(static_cast<uint16_t>(r0.SP - 2), 0x0008);
-            shadow.on_instruction_pre(0x0008, static_cast<uint16_t>(r0.SP - 2), 0, 0, 0);
-            shadow.on_slot_without_fetch(r1.SP);
-        } else {
-            shadow.on_instruction_post(r1.SP, r1.PC);
-        }
+        // esxDOS `RST $08` is stepped to pc+2 only (see observe()), so SP is unchanged and no frame opens.
+        shadow.on_instruction_post(r1.SP, r1.PC);
         const size_t before = consumed.size();
         consumed.resize(shadow.frames().size(), false);
         ret_word.resize(shadow.frames().size(), 0);
