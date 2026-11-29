@@ -1540,7 +1540,7 @@ static void tgt05_rows() {
         const auto wp = lt.add_watchpoint(0x4000, 0x40FF, jnext::dbg::PAGE_ANY, Access::Write);
         check("TGT-05-15", "a LocalTarget answers the seven TGT-05 primitives Unsupported or false: the local facade has "
                            "its own stop machinery",
-              lt.resume(Temporaries{}) == Result::Unsupported && lt.pause() == Result::Unsupported && !lt.take_stop(ts) &&
+              lt.resume(jnext::dbg::Temporaries{}) == Result::Unsupported && lt.pause() == Result::Unsupported && !lt.take_stop(ts) &&
                   bp.status == Result::Unsupported && wp.status == Result::Unsupported &&
                   lt.remove_breakpoint(1) == Result::Unsupported && lt.remove_watchpoint(1) == Result::Unsupported);
     }
