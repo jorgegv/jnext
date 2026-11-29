@@ -37,17 +37,27 @@ jobs:
 
       - name: Install dependencies (Homebrew)
         run: brew install cmake sdl3 qt@6 curl openssl libpng
-      # GH #297: the PGO training needs the NextZXOS SD image (the ROMs come
-      # from it). Cached like ci.yml's `test` job, under its own -macos key:
-      # a macOS runner's home is /Users/runner, not a container's /github/home,
-      # so the Linux entries are not usable here. Only a cache miss lets jnext's
-      # own provisioner download the image (and this step then saves it). Bump
-      # the key together with ci.yml's.
-      - name: Cache NextZXOS SD-card image
+      # The NextZXOS distribution ZIP (69 MB), not the ~1 GB derived card: ONE cache entry for every
+      # job and OS, the one flatpak-build.yml restores (same key, same workspace-relative path, which
+      # is flatpak-builder's own download layout, so the entry's version is the same everywhere).
+      # Each job derives its card from it with jnext's own provisioning (tools/sd-distro-fetch.sh,
+      # tools/sd-master-ensure.sh). On a miss `make sd-distro-fetch` gets it from the mirror
+      # (credentials: the JNEXT_SD_MIRROR_* secrets, this step only), else from specnext.com, and
+      # checks the pinned sha256. The key carries that sha256 (test/packaging/ci-cache-key-test.sh).
+      - name: Restore the NextZXOS distribution zip
+        id: sdzip1
         uses: actions/cache@v5
         with:
-          path: ~/.jnext/sdcard
-          key: sdcard-image-distro-26.11a-recipe3-ts-macos
+          path: .flatpak-builder/downloads/0245d847da440155fb6f55d6cfadc64c0158118d7cea98066395d68f93fb3ab0
+          key: flatpak-source-sn-emulator-26.11a.zip-0245d847da440155fb6f55d6cfadc64c0158118d7cea98066395d68f93fb3ab0
+
+      - name: Fetch the NextZXOS distribution zip on a cache miss (make sd-distro-fetch)
+        if: steps.sdzip1.outputs.cache-hit != 'true'
+        env:
+          JNEXT_SD_MIRROR_USER: ${{ secrets.JNEXT_SD_MIRROR_USER }}
+          JNEXT_SD_MIRROR_PASSWORD: ${{ secrets.JNEXT_SD_MIRROR_PASSWORD }}
+          JNEXT_SD_MIRROR_URL: ${{ secrets.JNEXT_SD_MIRROR_URL }}
+        run: make sd-distro-fetch
 
       # The project's own target, same as a local Mac build (CLAUDE.md: CI runs
       # the EXACT same commands as a local run). CMAKE_PREFIX_PATH goes through
@@ -90,12 +100,27 @@ jobs:
 
       - name: Install dependencies (MacPorts, binary archives only)
         run: bash packaging/macos/install-macports.sh
-      # Same key as the other macOS jobs: the image is architecture-independent.
-      - name: Cache NextZXOS SD-card image
+      # The NextZXOS distribution ZIP (69 MB), not the ~1 GB derived card: ONE cache entry for every
+      # job and OS, the one flatpak-build.yml restores (same key, same workspace-relative path, which
+      # is flatpak-builder's own download layout, so the entry's version is the same everywhere).
+      # Each job derives its card from it with jnext's own provisioning (tools/sd-distro-fetch.sh,
+      # tools/sd-master-ensure.sh). On a miss `make sd-distro-fetch` gets it from the mirror
+      # (credentials: the JNEXT_SD_MIRROR_* secrets, this step only), else from specnext.com, and
+      # checks the pinned sha256. The key carries that sha256 (test/packaging/ci-cache-key-test.sh).
+      - name: Restore the NextZXOS distribution zip
+        id: sdzip2
         uses: actions/cache@v5
         with:
-          path: ~/.jnext/sdcard
-          key: sdcard-image-distro-26.11a-recipe3-ts-macos
+          path: .flatpak-builder/downloads/0245d847da440155fb6f55d6cfadc64c0158118d7cea98066395d68f93fb3ab0
+          key: flatpak-source-sn-emulator-26.11a.zip-0245d847da440155fb6f55d6cfadc64c0158118d7cea98066395d68f93fb3ab0
+
+      - name: Fetch the NextZXOS distribution zip on a cache miss (make sd-distro-fetch)
+        if: steps.sdzip2.outputs.cache-hit != 'true'
+        env:
+          JNEXT_SD_MIRROR_USER: ${{ secrets.JNEXT_SD_MIRROR_USER }}
+          JNEXT_SD_MIRROR_PASSWORD: ${{ secrets.JNEXT_SD_MIRROR_PASSWORD }}
+          JNEXT_SD_MIRROR_URL: ${{ secrets.JNEXT_SD_MIRROR_URL }}
+        run: make sd-distro-fetch
 
       - name: make gui-release
         run: OPENSSL_ROOT_DIR=/opt/local/libexec/openssl3 CMAKE_PREFIX_PATH=/opt/local/libexec/qt6:/opt/local make gui-release

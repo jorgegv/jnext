@@ -1,10 +1,11 @@
 # ChangeLog
 
-## Unreleased (2026-11-26)
+## v1.4.26 (2026-11-29)
 
 ### User Features
 - Browser player: the JNext link sits at the end of the controls bar, not on a row of its own
 - `--sdcard-file-add` copies onto the card of a running JNEXT; SD card commands work on the second card (`--sdcard2`)
+- New SD cards are stored as jnext-sdcard.img (existing cards keep their name); .mmc images are accepted like .img
 
 ### Developer Features
 - ZRCP `sd-file-add` command
@@ -15,14 +16,16 @@
 - File menu opens instantly; the SD card's original image is no longer checksummed on every open
 - TZX tapes with 1 ms pauses or stop blocks load in real time (no tape loading error, no skipped parts)
 - NEX Layer 2 loading screens load into the same banks as on NextZXOS, so --load matches the hardware
+- Long runs of DD/FD prefix bytes no longer freeze emulation; DD/FD before a Z80N opcode now runs it
 
 ### Internal JNEXT Development
 - Mutation test runs go to the remote hosts as a patch and build only the suites and rows that should kill the mutant (make mutant-test)
 - Download stall tests no longer fail on a loaded host
+- CI downloads the SD distribution once, from its cache or an optional private mirror, checked by sha256
 - Claude Code mods for contributors: a Logs pane for unrequested messages and a live Run status pane
 
 ### Contributors in this release
-- @janko-jj, @koseid72
+- @janko-jj, @koseid72, @neosquid
 
 ## v1.4.0 (2026-11-25)
 

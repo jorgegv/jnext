@@ -163,6 +163,7 @@ int main(int argc, char** argv)
         bool mounted_at_end = false;
         bool ran_a_frame = false;
         std::string journal_file;                // the writes file registered for the default card at the end
+        std::string mounted_path;                // the card in the machine at the end
     };
     // Any box that is still up 40 ms after it appeared is one nobody answers (the confirm is clicked at 0 ms): it is
     // counted and closed, so a defect that raises an unexpected warning fails a row instead of hanging the suite.
@@ -214,6 +215,7 @@ int main(int argc, char** argv)
         QCoreApplication::processEvents();
         L.reset_requested = L.reset_same_tick || f.emu.take_hard_reset_request();
         L.mounted_at_end = !f.emu.sd_card().image_path().empty();
+        L.mounted_path = f.emu.sd_card().image_path();
         f.emu.run_frame();
         L.ran_a_frame = true;
         L.dialogs = unexpected_dialogs - dialogs_before;
@@ -257,6 +259,44 @@ int main(int argc, char** argv)
               L.dialogs == 0 && L.seq == want && L.ejected_at_work && !L.insert_pending_at_work && L.reset_same_tick && L.mounted_at_end && L.ran_a_frame &&
                   L.journal_file.empty() && fs::exists(dir + "/previous/" + sdcard::kFixedImageFileName),
               [&] { std::string t; for (const auto& x : L.seq) t += x + " "; return t + "| journal=" + L.journal_file; }());
+    }
+    {
+        // GH #579: go back from a new-named card to a backup that carries the OLD name: the card that comes in is
+        // the old-named one, and it is the one inserted (the path is resolved again after the swap)
+        reset_set();
+        const std::string old_prev = dir + "/previous/" + sdcard::kLegacyFixedImageFileName;
+        put(old_prev, 1 << 16);
+        { std::ofstream(old_prev + sdcard::kDistroSuffix) << "sn-emulator-23.01.zip\n"; }
+        Fixture f(card);
+        Live L;
+        live_run(f.win.go_back_sd_action(), f, L);
+        const std::string old_card = dir + "/" + sdcard::kLegacyFixedImageFileName;
+        check("SDMENU-28", "go back to an old-named backup, live: the old-named card is the one inserted (not the vanished new-named path), nothing is left unanswered, the machine is hard-reset",
+              L.dialogs == 0 && L.mounted_at_end && L.mounted_path == old_card && L.reset_same_tick && L.ran_a_frame &&
+                  fs::exists(old_card) && fs::exists(dir + "/previous/" + sdcard::kFixedImageFileName), L.mounted_path);
+    }
+    {
+        // GH #579: upgrade of an OLD-named card: the work moves it into previous/ and installs the new name; the card
+        // inserted afterwards is the new one
+        reset_set();
+        std::error_code ec;
+        fs::remove(card, ec); fs::remove(card + sdcard::kDistroSuffix, ec);
+        const std::string old_card = dir + "/" + sdcard::kLegacyFixedImageFileName;
+        put(old_card, 1 << 16);
+        { std::ofstream(old_card + sdcard::kDistroSuffix) << "sn-emulator-24.11.zip\n"; }
+        Fixture f(old_card);
+        Live L;
+        f.win.card_op_upgrade_work_for_test = [&](std::string&) {
+            std::error_code e2;
+            fs::create_directories(dir + "/previous", e2);
+            fs::rename(old_card, dir + "/previous/" + sdcard::kLegacyFixedImageFileName, e2);
+            put(card, (1 << 16) + 4096);                       // the new card, under the new name
+            return true;
+        };
+        live_run(f.win.upgrade_sd_action(), f, L);
+        check("SDMENU-29", "upgrade of an old-named card, live: the work moves it into previous/ and installs the new name, and the NEW card is the one inserted",
+              L.dialogs == 0 && L.mounted_at_end && L.mounted_path == card && L.reset_same_tick && L.ran_a_frame &&
+                  fs::exists(dir + "/previous/" + sdcard::kLegacyFixedImageFileName) && !fs::exists(old_card), L.mounted_path);
     }
     {
         // upgrade: the work (a stand-in for provision_sd_card) replaces the card and rebuilds the session's writes file
@@ -696,6 +736,38 @@ int main(int argc, char** argv)
             const bool back = gb->isEnabled() && del->isEnabled() && del->text() == QStringLiteral("Delete the Previous SD Card Backup (5 MB)...");
             check("SDMENU-26", "a backup removed and then recreated behind jnext's back shows at the next File open (entries and size label), with 0 hashes",
                   gone && back && carry::pristine_hash_count() == h0, del ? del->text().toStdString() : "missing");
+        }
+        {   // SDMENU-27 (GH #571)
+            // Oracle: the claim of the close note, no menu of the menu bar checksums the 1 GB original when it opens.
+            // The count starts before the window exists (startup counts), and the original is touched before
+            // each menu, so a verification recorded by an earlier hash can never hide a later one.
+            fixture574();   // a sidecar and no verification record: a hash WOULD run
+            const uint64_t h0 = carry::pristine_hash_count();
+            Fixture f(card);
+            int opened = 0, top = 0;
+            std::vector<QMenu*> menus;   // every menu the menu bar reaches: the top-level ones and their submenus
+            std::function<void(QMenu*)> walk = [&](QMenu* m) {
+                menus.push_back(m);
+                for (QAction* sub : m->actions()) if (sub->menu()) walk(sub->menu());
+            };
+            for (QAction* a : f.win.menuBar()->actions()) if (QMenu* m = a->menu()) { ++top; walk(m); }
+            auto stamp = fs::last_write_time(raw);
+            for (QMenu* m : menus) {
+                stamp += std::chrono::seconds(2);
+                fs::last_write_time(raw, stamp);
+                int shown = 0;
+                const QMetaObject::Connection c = QObject::connect(m, &QMenu::aboutToShow, [&] { ++shown; });
+                m->popup(QPoint(0, 0));
+                QCoreApplication::processEvents();
+                m->hide();
+                if (!shown) Q_EMIT m->aboutToShow();
+                QObject::disconnect(c);
+                ++opened;
+            }
+            const uint64_t hashes = carry::pristine_hash_count() - h0;
+            check("SDMENU-27", "opening every menu of the menu bar (at least 8 top-level, and their submenus) hashes the original 0 times, with a fixture in which a hash would run",
+                  top >= 8 && opened > top && hashes == 0,
+                  std::to_string(top) + " top-level, " + std::to_string(opened) + " menus, " + std::to_string(hashes) + " hashes");
         }
     }
 

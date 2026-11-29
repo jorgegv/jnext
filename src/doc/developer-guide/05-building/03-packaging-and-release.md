@@ -103,8 +103,10 @@ some platforms need more:
   a wrong body is visible in the job log. In CI the zip is not downloaded at all
   when a cache holds it: the shared workflow first restores it from a cache keyed
   by its name and the manifest's sha256 (saved only from a push to `main`, and
-  never an artifact), else from the newest builder-state cache that `main` saved;
-  the prefetch then finds it already cached;
+  never an artifact; the same entry every other CI job uses for the distribution, see
+  the regression suite chapter), else from the newest builder-state cache that `main`
+  saved, else from the mirror (`make sd-distro-fetch`); the prefetch then finds it
+  already cached;
 - **macOS** uses clang's instrumentation (`-fprofile-instr-generate`, merged
   with `llvm-profdata` from Xcode). There a stale profile is an error but a
   translation unit with no profile at all is only a warning, and the library
