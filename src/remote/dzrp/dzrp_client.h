@@ -162,6 +162,12 @@ public:
     /// Send what the window allows, move bytes, route replies and notifications, check timeouts.
     void poll(int wait_ms = 0);
     std::optional<PauseNotification> take_pause();
+    /// Wait (polling, calling the wait hook) for the next NTF_PAUSE, at most one response timeout.
+    /// nullopt on a timeout, a dead session or a call from inside the hook.
+    std::optional<PauseNotification> await_pause();
+    /// The client's own clock, and the per-command timeout (a target times its own waits by them).
+    std::chrono::steady_clock::time_point clock() const { return now(); }
+    std::chrono::milliseconds             response_timeout() const { return cfg_.response_timeout; }
     void set_wait_hook(WaitHook hook) { hook_ = std::move(hook); }
 
     /// CMD_CLOSE (a bounded request) if the gate lets it, then close the link.
@@ -179,6 +185,11 @@ private:
         Internal                  internal = Internal::None;
         std::uint8_t              seq = 0;
         std::chrono::steady_clock::time_point sent{};
+        /// A CMD_PAUSE sent to a dezogif_ng stub while its program runs: the stub answers it only
+        /// from its command loop, so it has no deadline until a stop shows how it will be answered.
+        bool                      open_ended = false;
+        bool                      armed = false;   ///< a reason-1 stop arrived: `deadline` applies
+        std::chrono::steady_clock::time_point deadline{};
     };
 
     std::chrono::steady_clock::time_point now() const;
@@ -194,6 +205,8 @@ private:
     void check_timeouts();
     void check_link();
     void finish(Cmd& c, Status s, std::vector<std::uint8_t> payload, std::uint8_t seq);
+    /// Complete the open-ended CMD_PAUSE at the front of `outstanding_` as Ok / empty, and remember its seq.
+    void retire_pause();
     void teardown(SessionState to, Status failure, Status oldest, const std::string& why);
     Reply wait_for(std::uint32_t ticket);
 
@@ -216,6 +229,7 @@ private:
     std::deque<Cmd>             outstanding_;
     std::map<std::uint32_t, Reply> done_;
     std::deque<PauseNotification>  pauses_;
+    std::optional<std::uint8_t>    retired_seq_;   ///< one late empty reply with this seq is dropped
     WaitHook                    hook_;
     bool                        in_hook_ = false;
     std::chrono::microseconds   init_rtt_{0};

@@ -1281,6 +1281,200 @@ static void gate_rows() {
 // DZC-WAIT - the wait hook
 // ==============================================================================================
 
+// -- DZC-PAU: a CMD_PAUSE sent to a dezogif_ng stub while its program runs (GH #522) ---------------
+//
+// ORACLE: the stub's source (dezogif_ng @ eb58524): `mf.asm:152-187` (a poll break answers the pause
+// right AFTER its NTF_PAUSE; a button press drains the link first), `breakpoints.asm:252-255` (an RST 0
+// entry drains the link), and the spec's own order (reply, then NTF) for the jnext profile.
+
+/// A dezogif_ng script, brought up, running (CMD_CONTINUE answered). CMD_PAUSE is swallowed (held).
+static std::unique_ptr<DzrpClient> dz_running(Script& s) {
+    as_dezogif_ng(s);
+    s.custom = [](Script& sc, const Command& c) {
+        if (c.id != CMD_PAUSE) return false;
+        sc.held.push_back(c);
+        return true;
+    };
+    auto c = make_client(s);
+    bring_up(*c, s);
+    c->request(CMD_CONTINUE, Bytes(11, 0));
+    return c;
+}
+
+static const Bytes NTF_RST0 = {NTF_PAUSE, BREAK_BP, 0x03, 0x80, 0x05, 0};
+static const Bytes NTF_BTN  = {NTF_PAUSE, BREAK_MANUAL, 0, 0, 0, 0};
+
+static void pause_rows() {
+    AutoMs exact(0);
+    const long T = 2000;   // ClientConfig::response_timeout
+    {
+        Script s;
+        auto c = dz_running(s);
+        std::uint32_t t = 0;
+        const Status st = c->submit(CMD_PAUSE, {}, t);
+        s.service();
+        const std::size_t sent = s.ids.size();
+        advance(3 * T);
+        c->poll(0);
+        s.service();
+        c->poll(0);
+        check("DZC-PAU-01", "DezogifNg, running: a CMD_PAUSE unanswered for 3x the response timeout leaves the session Ready, "
+                            "the ticket not done, and nothing else is sent",
+              st == Status::Ok && c->state() == SessionState::Ready && !c->done(t) && s.ids.size() == sent && std::count(s.ids.begin(), s.ids.end(), CMD_PAUSE) == 1);
+    }
+    {
+        Script s;
+        auto c = dz_running(s);
+        std::uint32_t t = 0;
+        c->submit(CMD_PAUSE, {}, t);
+        s.service();
+        advance(3 * T);
+        c->poll(0);
+        s.notify(NTF_RST0);
+        c->poll(0);
+        const bool done = c->done(t);
+        const Reply pr  = c->take(t);
+        const Reply r3  = c->request(CMD_GET_REGISTERS);
+        check("DZC-PAU-02", "then an NTF_PAUSE of reason 2 retires it at once (Ok, empty payload); a CMD 3 submitted next goes "
+                            "out and is answered",
+              done && pr.status == Status::Ok && pr.payload.empty() && !c->running() && r3.status == Status::Ok &&
+                  r3.payload.size() == 37 && c->state() == SessionState::Ready);
+    }
+    {
+        Script s;
+        auto c = dz_running(s);
+        std::uint32_t t = 0;
+        c->submit(CMD_PAUSE, {}, t);
+        s.service();
+        s.notify(NTF_BTN);
+        c->poll(0);
+        s.reply(s.held[0].seq);   // the stub's order: the NTF, then the answer
+        c->poll(0);
+        const bool done = c->done(t);
+        const Reply pr  = c->take(t);
+        const Reply r3  = c->request(CMD_GET_REGISTERS);
+        check("DZC-PAU-03", "NTF reason 1 followed by the reply: the ticket completes on the reply and a following CMD 3 is answered",
+              done && pr.status == Status::Ok && r3.status == Status::Ok && c->state() == SessionState::Ready);
+    }
+    {
+        Script s;
+        auto c = dz_running(s);
+        std::uint32_t t = 0;
+        c->submit(CMD_PAUSE, {}, t);
+        s.service();
+        s.notify(NTF_BTN);
+        c->poll(0);
+        advance(T - 1);
+        c->poll(0);
+        const bool early = c->done(t);
+        advance(1);
+        c->poll(0);
+        const bool late = c->done(t);
+        const Reply pr  = c->take(t);
+        const Reply r3  = c->request(CMD_GET_REGISTERS);
+        check("DZC-PAU-04", "NTF reason 1 and no reply: one tick before the response timeout the ticket is open; at exactly the "
+                            "timeout it is retired (Ok), the state is Ready and a following CMD 3 is answered",
+              !early && late && pr.status == Status::Ok && r3.status == Status::Ok && c->state() == SessionState::Ready);
+    }
+    {
+        // a retired seq: one late empty reply is dropped while CMD 3 is outstanding; a second is an error
+        Script s;
+        auto c = dz_running(s);
+        std::uint32_t t = 0;
+        c->submit(CMD_PAUSE, {}, t);
+        s.service();
+        const std::uint8_t pseq = s.held[0].seq;
+        s.notify(NTF_RST0);
+        c->poll(0);
+        s.custom = [](Script& sc, const Command& cm) {
+            if (cm.id != CMD_GET_REGISTERS) return false;
+            sc.held.push_back(cm);
+            return true;
+        };
+        std::uint32_t t3 = 0;
+        c->submit(CMD_GET_REGISTERS, {}, t3);
+        s.service();
+        s.reply(pseq);   // the late answer to the retired pause
+        c->poll(0);
+        const bool dropped = c->state() == SessionState::Ready && !c->done(t3);
+        s.reply(s.held.back().seq, Script::realistic(s.cmds.back()));
+        c->poll(0);
+        const bool matched = c->done(t3) && c->take(t3).status == Status::Ok;
+        s.reply(pseq);   // a second one
+        c->poll(0);
+        const bool second = c->state() == SessionState::Failed;
+
+        Script s2;
+        auto c2 = dz_running(s2);
+        std::uint32_t u = 0;
+        c2->submit(CMD_PAUSE, {}, u);
+        s2.service();
+        const std::uint8_t pseq2 = s2.held[0].seq;
+        s2.notify(NTF_RST0);
+        c2->poll(0);
+        s2.reply(pseq2, Bytes{1});   // a retired-seq reply with a payload
+        c2->poll(0);
+        check("DZC-PAU-05", "a late empty reply with a retired seq is dropped (CMD 3's reply still matches); a second reply "
+                            "with that seq, or one with a payload, is a protocol error",
+              dropped && matched && second && c2->state() == SessionState::Failed &&
+                  c2->failure() == Status::ProtocolError);
+    }
+    {
+        Script s;   // jnext profile, running
+        s.custom = [](Script& sc, const Command& c) {
+            if (c.id != CMD_PAUSE) return false;
+            sc.held.push_back(c);
+            return true;
+        };
+        auto c = make_client(s);
+        bring_up(*c, s);
+        c->request(CMD_CONTINUE, Bytes(11, 0));
+        std::uint32_t t = 0;
+        c->submit(CMD_PAUSE, {}, t);
+        s.service();
+        advance(T + 10);
+        c->poll(0);
+        const bool jn = c->state() == SessionState::Failed && c->failure() == Status::Timeout;
+
+        Script d;   // dezogif_ng, NOT running
+        as_dezogif_ng(d);
+        d.custom = s.custom;
+        auto cd = make_client(d);
+        bring_up(*cd, d);
+        std::uint32_t u = 0;
+        cd->submit(CMD_PAUSE, {}, u);
+        d.service();
+        advance(T + 10);
+        cd->poll(0);
+        check("DZC-PAU-06", "scope: an unanswered CMD_PAUSE times out the session on the jnext profile, and on a dezogif_ng "
+                            "profile when the program is not running",
+              jn && cd->state() == SessionState::Failed && cd->failure() == Status::Timeout);
+    }
+    {
+        Script s;
+        as_dezogif_ng(s);   // answers every command, CMD_PAUSE included
+        auto c = make_client(s);
+        bring_up(*c, s);
+        c->request(CMD_CONTINUE, Bytes(11, 0));
+        std::uint32_t t = 0;
+        c->submit(CMD_PAUSE, {}, t);
+        s.service();
+        c->poll(0);   // the reply first (the spec's order)
+        s.notify(NTF_BTN);
+        c->poll(0);
+        const bool done = c->done(t);
+        const Reply pr  = c->take(t);
+        const auto n1   = c->take_pause();
+        const auto n2   = c->take_pause();
+        advance(3 * T);
+        c->poll(0);
+        const Reply r3 = c->request(CMD_GET_REGISTERS);
+        check("DZC-PAU-07", "the spec's order (reply, then NTF) on DezogifNg: the ticket completes on the reply, one pause is "
+                            "queued, nothing is retired or dropped and the session stays Ready",
+              done && pr.status == Status::Ok && n1 && !n2 && r3.status == Status::Ok && c->state() == SessionState::Ready);
+    }
+}
+
 static void wait_rows() {
     {
         Rig rig;
@@ -1592,6 +1786,7 @@ int main() {
     teardown_rows();
     identity_rows();
     gate_rows();
+    pause_rows();
     wait_rows();
     log_rows();
     e2e_rows();
