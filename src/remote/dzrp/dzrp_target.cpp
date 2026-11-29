@@ -679,7 +679,7 @@ jnext::dbg::ClipWindow DzrpTarget::sprite_clip() const {
 
 // ── run control ─────────────────────────────────────────────────────────────
 
-Result DzrpTarget::resume(const Temporaries& t) {
+Result DzrpTarget::resume(const jnext::dbg::Temporaries& t) {
     if (!usable() || !caps_.has(Capability::Run)) return Result::Unsupported;
     // Eleven bytes, as DeZog sends them and as dezogif_ng reads them: breakpoint 1 and 2
     // (enable, address), alternate command 0 and its range. A temporary beyond `count` is off.
