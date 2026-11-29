@@ -1867,7 +1867,7 @@ int main(int argc, char** argv)
         rig.emu.sd_card().mount(a.p, false);
         Boxes b;
         const fs::path hd = fresh_dir("nfb");
-        SdManagerDialog d(rig.emu, sm::Remembered{{}, sm::encode_card_dir("/MYDIR"), hd.string()}, QString::fromStdString(host.string()));
+        SdManagerDialog d(rig.emu, sm::Remembered{a.p, sm::encode_card_dir("/MYDIR"), hd.string()}, QString::fromStdString(host.string()));
         wire(d, b);
         auto* nh = child<QPushButton>(d, "new_folder_on_host");
         auto* nc = child<QPushButton>(d, "new_folder_on_card");
