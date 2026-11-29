@@ -463,15 +463,19 @@ Every public verb of `Debugger` is one of three kinds:
 A non-local facade installs no hook anywhere: its `pump()` runs the registered
 services, hands the target's reported stops to the event delivery and compacts the
 event table. `pause()` and `run()` reach the target, `subscribe()` accepts `Execute` and
-`Mem` (any other kind is `Unsupported`), and the steps and the run-to family stay
-`Unsupported`. `state()` is the target's `run_state()` with a pause reason composed from
+`Mem` (any other kind is `Unsupported`), and the source-level steps and run to source line stay
+`Unsupported`; the instruction steps and Run to Cursor are served (3.9.4). `state()` is the target's `run_state()` with a pause reason composed from
 the armed verb and the reported stop (below), and `source_page()` and `effective_page()`
 come from the target's slots, there being no fetch prediction.
 
 ### Run control, breakpoints and watchpoints over a target
 
-`Target` carries seven primitives for this: `resume()`, `pause()`, `take_stop()`,
-`add_breakpoint()` / `remove_breakpoint()` and `add_watchpoint()` / `remove_watchpoint()`.
+`Target` carries eight primitives for this: `resume(Temporaries)`, `pause()`, `take_stop()`,
+`wait_stop()`, `add_breakpoint()` / `remove_breakpoint()` and `add_watchpoint()` / `remove_watchpoint()`.
+`resume()` takes up to two temporary breakpoints (DZRP's two per `CMD_CONTINUE`; `{}` for a plain run), and a
+stop at one is reported as `TargetStop::Why::Temporary`. `wait_stop()` blocks, for at most the target's own
+response timeout, until a stop is pending: unlike `take_stop()` it is NOT a cheap read, and only a
+synchronous verb (a single step) calls it.
 `LocalTarget` answers `Unsupported` (or false): the local facade has its own stop machinery
 and never calls them. `info()`, `capabilities()`, `why_unavailable()`, `register_validity()`,
 `run_state()` and `take_stop()` are cheap reads of state the target already holds, with no I/O:
@@ -484,16 +488,28 @@ clear, a detach). The target holds one breakpoint or watchpoint per distinct key
 page, or range, page and access), however many subscriptions share it, and holds none for a
 disabled entry. A full 64 KB `Mem` watch is two target watches under one key, a remote
 watch size being 16 bits. `subscribe()` refuses what a target cannot hold before any
-target call: an `Execute` range or space, `Mem` page sets, a page outside 0 to 223, an
-inverted range (`RefusedUnavailable`), and an entry the target then refuses is never left in the
-table.
+target call: an `Execute` range or a space that is not `cpu()` or a RAM `Page{p}` (ROM and DivMMC
+RAM have no DZRP name), `Mem` page sets, a page outside 0 to 223, an inverted range
+(`RefusedUnavailable`), and an entry the target then refuses is never left in the table. An
+`Execute` entry in `Page{p}` is held under page `p` (DZRP's `bank+1`), and a reported breakpoint
+stop in a known page carries `Page{page}` as the event's space, so a page-qualified filter
+matches it.
+
+`subscribe_source_line()` works on a target the same way: each start becomes a page-qualified
+`Execute`, and a group the target refuses whole (every member) is `RefusedUnavailable` with no
+entry left behind.
+
+`load_program_sidecars()` and `load_source_map()` run on a non-local facade too, with one more
+rule: the program on the target is judged against the sources (see
+[3.9.5.6](09-5-source-level-debugging/06-lifetime.md)), never pending, and a target with no
+registers (no program loaded, a lost link) gets nothing loaded and nothing read.
 
 A stop the target reports (`TargetStop`: manual, breakpoint, watch read or write, other with
 the remote's text) goes through `deliver_to_subscribers()`, the code a local stop uses, so
 conditions, handlers, `once`, `Log` and the hit list are the same. The remote has already
 stopped, so a hit nothing claims (a false condition, a `Continue` or `Log` verdict) is
 resumed at once, one round trip per hit, unless a `pause()` was made since the last resume:
-the last verb wins. `state()` reports the armed `User` verb first, then the stop a
+the last verb wins (a step's temporaries are sent again with that resume). `state()` reports the armed `User`, `Step` or (at its target) `RunTo` verb first, then the stop a
 subscription made, then a stop that is nobody's verb as `User` with no owner (and the remote's
 words), so no client's detach resumes it.
 
@@ -548,11 +564,11 @@ status, with no `MUTATE` line and no revision bump.
 
 `Debugger::capabilities()` says which verbs a facade serves. A local facade has every
 `Capability` (36 bits, in two groups: what a remote may serve, then what is local-only). A
-non-local facade has the target's set intersected with the fourteen capabilities the facade serves
-over a target (`Run`, `Pause`, `ExecuteBreakpoints`, `Watchpoints`, `CommandsWhileRunning`,
+non-local facade has the target's set intersected with the sixteen capabilities the facade serves (the whole first group)
+over a target (`Run`, `Pause`, `InstructionStep`, `RunToCursor`, `ExecuteBreakpoints`, `Watchpoints`, `CommandsWhileRunning`,
 `RegisterWrite`, `Memory`, `MemoryWhileRunning`, `PhysicalMemory`, `MmuSlots`, `NextRegs`, `Ports`,
-`SpriteData`, `SpritePaletteClip`); a target that claims more gets no more. Instruction steps and
-run-to-cursor are not served over a target yet.
+`SpriteData`, `SpritePaletteClip`); a target that claims more gets no more, and a bit of that group
+the target lacks is explained by the target's own reason (for a debuggee-less remote, "no program loaded: upload one").
 
 Every served machine verb checks its capability through one function, after its argument
 checks, the RZX refusal and the read-only refusals (so a null buffer or `poke(Rom)` keeps its own

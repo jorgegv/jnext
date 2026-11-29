@@ -34,6 +34,7 @@
 #include "debug/mem_coverage.h"
 #include "debug/psg_recorder.h"
 #include "debug/resume_guard.h"
+#include "debug/step_successors.h"
 #include "debug/stem_recorder.h"
 #include "debug/symbol_table.h"
 #include "debug/user_annotations.h"
@@ -263,6 +264,24 @@ struct Debugger::Impl {
     /// (a `Page` is read whatever the MMU maps over it; any other space is
     /// unreadable, so a byte check in one fails).
     std::optional<bool> verify_identity(const SourceMap& map) const;
+    /// `verify_identity()` on a facade over a target (no machine): the target's code against
+    /// the program file named by `remote_program` (when it is a NEX) and the map's own
+    /// binary identity. Fills `remote_detail`.
+    std::optional<bool> remote_identity(const SourceMap& map) const;
+    /// The program file the last non-local `load_program_sidecars()` named; empty = none.
+    std::string remote_program;
+    /// What the last `remote_identity()` found: the first difference when it said false,
+    /// what matched (and what was not compared) when true, the reasons when it compared
+    /// nothing.
+    mutable std::string remote_detail;
+    /// The refusal text of a false verdict: `local` on the local machine, the target's
+    /// words (with `remote_detail`) otherwise.
+    std::string mismatch_reason(const char* local) const;
+    /// The suffix an attach line carries on a non-local facade for `identity`.
+    std::string remote_note(std::optional<bool> identity) const;
+    /// Why a non-local facade cannot place or judge sources now: the target reports no
+    /// registers (no debuggee, or a lost link). Empty when it can, and always on a local one.
+    std::string remote_no_debuggee() const;
     /// One unit of `map`'s identity (see `DeferredCheck`), through the same two readers,
     /// except that a unit may also be `DivMmcRam{b}` (a dot command's, GH #351; its map
     /// is never judged whole, so `verify_identity()` does not read that space).
@@ -425,6 +444,30 @@ struct Debugger::Impl {
     bool        remote_other_stop = false;
     uint64_t    remote_other_gen  = 0;
     std::string remote_stop_text;
+
+    /// The step verb a non-local facade has in flight (TGT-06, epic #486 R2.4): a remote has no
+    /// instruction step, so Single Step, Step Over, Step Out and Run to Cursor are a CMD_CONTINUE
+    /// with TEMPORARY breakpoints (`remote_temps`) at the places the instruction can land
+    /// (`step_successors()`). Every remote resume the facade makes sends `remote_temps`; a stop
+    /// (`apply_stop()`) and `pause()` clear both.
+    enum class RemoteVerb : uint8_t { None, Into, Over, Out, RunTo };
+    RemoteVerb  remote_verb = RemoteVerb::None;
+    Temporaries remote_temps;
+    /// Step Out's loop: the SP it was armed at, and what the last iteration stepped (`step_out_returned()`).
+    uint16_t    out_armed_sp = 0;
+    uint16_t    out_prev_sp  = 0;
+    uint8_t     out_prev_op  = 0;
+    uint8_t     out_prev_op2 = 0;
+    /// The temporaries for one instruction: its successors in the `kind` sense. False when the
+    /// successors cannot be known; `why` then says why (user-facing).
+    /// The two gates every non-local step verb runs (capability, then not running).
+    Result remote_gate(Capability c) const;
+    bool remote_successors(StepKind kind, Temporaries& out, std::string& why);
+    /// One Step Out iteration: record the instruction at PC and resume to its successors.
+    /// False (nothing sent) when its successors cannot be known or the resume failed.
+    bool remote_out_iteration(std::string& why);
+    /// `step_into()` of a non-local facade (synchronous, bounded by the target's response timeout).
+    Result remote_step_into(ClientId by);
 
     /// What the target holds for this facade: one object per DISTINCT key, whatever
     /// number of subscriptions share it. A full-range watch is two target watches under

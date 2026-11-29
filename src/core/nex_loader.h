@@ -218,13 +218,6 @@ inline NexScreenDisplay nex_loading_screen_display(NexScreenKind kind, uint8_t h
     return {0x00, SLU_SPRITES_VISIBLE, 0x00};
 }
 
-/// NEX file loader for the ZX Spectrum Next emulator.
-///
-/// Usage:
-///   NexLoader loader;
-///   if (loader.load("game.nex")) {
-///       loader.apply(emulator);
-///   }
 /// The Z80 registers a NEX enters with (IFF1 = IFF2 = 0 by construction; R
 /// and MEMPTR are not part of it). One source for `--load` (NexLoader::apply)
 /// and for anything that starts the same program elsewhere.
@@ -241,9 +234,16 @@ struct NexEntryRegs {
 struct NexEntryState {
     bool                   has_entry = false;   // header PC != 0 (PC 0 = load only)
     NexEntryRegs           regs;
-    std::array<uint8_t, 8> slot_pages{};   // not `slots`: a Qt keyword macro
+    std::array<uint8_t, 8> slot_pages{};          // not `slots`: a Qt keyword macro
 };
 
+/// NEX file loader for the ZX Spectrum Next emulator.
+///
+/// Usage:
+///   NexLoader loader;
+///   if (loader.load("game.nex")) {
+///       loader.apply(emulator);
+///   }
 class NexLoader {
 public:
     /// Parse and validate a NEX file, reading only its header-described
@@ -322,6 +322,11 @@ public:
     /// the header-described blocks, or taken from the V1.3 `banks_offset`
     /// field when that is present and consistent (see load()).
     uint64_t bank_data_offset() const { return bank_data_offset_; }
+
+    /// The 16 KB of `bank` (0..111) as the file stores them, or null: nothing loaded,
+    /// `bank` out of range, the header does not list it, or the file is too short for it.
+    /// Valid until the next load().
+    const uint8_t* bank_data(int bank) const;
 
     /// Result of the optional V1.3 CRC-32C verification.
     NexChecksum checksum_status() const { return checksum_status_; }

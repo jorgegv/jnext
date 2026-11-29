@@ -215,6 +215,7 @@ classification behind the cut (machine, host-side, local-only) is section 15 of
 | TGT-02 | `CapabilitySet capabilities() const`, `std::string why_unavailable(Capability) const` (`debugger.h`); `enum class Capability` (36 values, the rows of plan section 11), `CAPABILITY_COUNT`, `class CapabilitySet` (`target.h`) |
 | TGT-03 | `TargetInfo target_info() const` (`debugger.h`); `struct TargetInfo{kind, name, version, link}`, `enum class TargetKind{Local, Remote}` (`target.h`) |
 | TGT-04 | `RegisterValidity register_validity() const` (`debugger.h`); `struct RegisterValidity` with `enum class Field` (eight fields) (`target.h`) |
+| TGT-05 | `Target::resume(const Temporaries&)`, `pause()`, `take_stop()`, `wait_stop()`, `add_breakpoint()`, `remove_breakpoint()`, `add_watchpoint()`, `remove_watchpoint()`; `struct TargetStop{why, addr, page, text}` with `Why::{Manual, Breakpoint, WatchRead, WatchWrite, Other, Temporary}`, `struct Temporaries{count, addr[2]}` (`target.h`) |
 
 Stage A declares; the bodies arrive with R1.1 (`LocalTarget`, `Debugger(Target&)`) and R1.2
 (the capability queries). The four queries join the direct-value list of `debugger.h` as a

@@ -29,6 +29,7 @@
 // channel here would be a second one to retire.
 // ---------------------------------------------------------------------------
 
+#include <algorithm>
 #include <cstring>
 #include <set>
 
@@ -38,6 +39,17 @@
 
 namespace jnext {
 namespace dbg {
+
+namespace {
+
+// The page a remote Execute entry is held under: a page-qualified space (a source-line
+// breakpoint names the page its location was compiled into) is DZRP's `bank+1` of that
+// page; any other entry is held under its own legacy `page`.
+uint16_t remote_exec_page(const EventFilter& f) {
+    return f.space.kind == MemSpace::Kind::Page ? f.space.index : f.page;
+}
+
+}  // namespace
 
 // ---------------------------------------------------------------------------
 // Gate publication — the one function every table change ends with
@@ -182,7 +194,12 @@ Expected<EventId> Debugger::subscribe(ClientId by, const Subscription& sub) {
         const bool page_ok = f.page == PAGE_ANY || f.page <= 223;
         if (!page_ok) return make_refused<EventId>(Result::RefusedUnavailable);
         if (fixed.kind == EventKind::Execute) {
-            if (f.lo != f.hi || f.space != MemSpace::cpu())
+            // `cpu()` = no space qualifier; a Page space names the RAM page the breakpoint
+            // lives in (the MMU identity, which is all a target shows); every other space
+            // (ROM, DivMMC RAM) is one DZRP cannot name.
+            const bool page_space = f.space.kind == MemSpace::Kind::Page && f.space.index <= 223 &&
+                                    (f.page == PAGE_ANY || f.page == f.space.index);
+            if (f.lo != f.hi || (f.space != MemSpace::cpu() && !page_space))
                 return make_refused<EventId>(Result::RefusedUnavailable);
         } else if (!f.pages.empty() || f.lo > f.hi) {
             return make_refused<EventId>(Result::RefusedUnavailable);
@@ -199,7 +216,7 @@ Expected<EventId> Debugger::subscribe(ClientId by, const Subscription& sub) {
         if (e && e->live) {
             const EventFilter& f = e->filter;
             if (e->kind == EventKind::Execute)
-                armed = impl_->remote_bps.count({f.lo, f.page}) != 0;
+                armed = impl_->remote_bps.count({f.lo, remote_exec_page(f)}) != 0;
             else
                 armed = impl_->remote_wps.count(
                             {f.lo, f.hi, f.page, static_cast<uint8_t>(e->access)}) != 0;
@@ -218,7 +235,8 @@ Expected<EventId> Debugger::subscribe(ClientId by, const Subscription& sub) {
 
 Expected<GroupId> Debugger::subscribe_source_line(ClientId by, const std::string& file_line,
                                                   const Subscription& like) {
-    if (!impl_->emu) return make_refused<GroupId>(Result::Unsupported);
+    if (!impl_->emu && !impl_->serves(Capability::ExecuteBreakpoints))
+        return make_refused<GroupId>(Result::Unsupported);
     if (impl_->client_gone(by)) return make_refused<GroupId>(Result::RefusedUnavailable);
     if (like.kind != EventKind::Execute) return make_refused<GroupId>(Result::RefusedUnavailable);
     const SourceResolution r = source_map().resolve(file_line);
@@ -232,7 +250,27 @@ Expected<GroupId> Debugger::subscribe_source_line(ClientId by, const std::string
         m.filter.space = s.space;
         impl_->events.add(by, m, group);
     }
+    impl_->remote_last_fail = Result::Ok;
     impl_->gates_changed();
+    if (!impl_->emu) {
+        // No member the target holds (a space DZRP cannot name, a refusal): the group is
+        // refused whole and leaves nothing behind, as `subscribe()` does.
+        bool armed = false;
+        for (const auto& e : impl_->events.entries())
+            if (!e.removed && e.group == group && e.live &&
+                impl_->remote_bps.count({e.filter.lo, remote_exec_page(e.filter)}) != 0)
+                armed = true;
+        if (!armed) {
+            const Result why = impl_->remote_last_fail == Result::Ok
+                                   ? Result::RefusedUnavailable : impl_->remote_last_fail;
+            std::vector<EventId> ids;
+            for (const auto& e : impl_->events.entries())
+                if (!e.removed && e.group == group) ids.push_back(e.id);
+            for (EventId id : ids) impl_->events.erase(id);
+            impl_->gates_changed();
+            return make_refused<GroupId>(why);
+        }
+    }
     impl_->bump_revision();   // GH #428
     return make_ok<GroupId>(group);
 }
@@ -809,6 +847,11 @@ bool Debugger::Impl::execute_gate(uint16_t pc) {
 // leaves a transient armed — which is exactly what today's single one-shot does,
 // so the Step Over / Run to Here behaviour is unchanged by the replacement.
 void Debugger::Impl::apply_stop(bool from_event) {
+    // A non-local facade's step verb ends at every stop: its temporaries are dropped by the target.
+    if (!emu) {
+        remote_verb  = RemoteVerb::None;
+        remote_temps = Temporaries{};
+    }
     if (events.clear_transient()) gates_changed();
     if (!from_event) return;
 
@@ -957,7 +1000,7 @@ void Debugger::Impl::reconcile_remote() {
     for (const auto& e : events.entries()) {
         if (e.removed || !e.live || e.once_fired) continue;
         if (e.kind == EventKind::Execute)
-            want_bp.insert({e.filter.lo, e.filter.page});
+            want_bp.insert({e.filter.lo, remote_exec_page(e.filter)});
         else if (e.kind == EventKind::Mem)
             want_wp.insert({e.filter.lo, e.filter.hi, e.filter.page,
                             static_cast<uint8_t>(e.access)});
@@ -1037,12 +1080,41 @@ void Debugger::Impl::service_target_stops() {
         bool stop     = false;
         bool by_event = false;
         const uint16_t page = ts.page == PAGE_ANY ? 0xFF : ts.page;   // no accepted filter holds 0xFF
+        // The armed step verb's own stop: at one of its temporaries, whatever reason byte the remote
+        // gave (the jnext server says 0 = Temporary; DeZog corrects the others the same way).
+        if (remote_verb != RemoteVerb::None &&
+            (ts.why == TargetStop::Why::Temporary || ts.why == TargetStop::Why::Breakpoint) &&
+            std::find(remote_temps.addr.begin(), remote_temps.addr.begin() + remote_temps.count, ts.addr) !=
+                remote_temps.addr.begin() + remote_temps.count) {
+            // User subscriptions at the landing are delivered for Over, Out and Run to Cursor, as the
+            // local gate runs them next to the transient; not for Single Step, whose landing runs no
+            // gate (the local step executes one instruction and stops).
+            bool user_stop = false;
+            if (remote_verb != RemoteVerb::Into) {
+                Event ev;
+                ev.kind      = EventKind::Execute;
+                ev.pc        = ts.addr;
+                ev.phys_page = page;
+                deliver_to_subscribers(ev, user_stop, CLIENT_NONE);
+            }
+            if (remote_verb == RemoteVerb::Out && !user_stop &&
+                !step_out_returned(out_armed_sp, out_prev_sp, target.registers().SP, out_prev_op, out_prev_op2)) {
+                std::string why;
+                if (remote_out_iteration(why)) continue;   // the next iteration: no stop, nothing to deliver
+                Log::debugger()->warn("target: Step Out stopped: {}", why);
+            }
+            apply_stop(user_stop);
+            continue;
+        }
         switch (ts.why) {
             case TargetStop::Why::Breakpoint: {
                 Event ev;
                 ev.kind      = EventKind::Execute;
                 ev.pc        = ts.addr;
                 ev.phys_page = page;
+                // The MMU identity: the page the slot holds, which a page-qualified filter
+                // (a source-line breakpoint) compares. Unknown page: no qualifier matches.
+                if (page <= 223) ev.space = MemSpace::page(static_cast<uint8_t>(page));
                 deliver_to_subscribers(ev, stop, CLIENT_NONE);
                 by_event = stop;
                 break;
@@ -1063,6 +1135,7 @@ void Debugger::Impl::service_target_stops() {
             case TargetStop::Why::Manual:
                 stop = true;
                 break;
+            case TargetStop::Why::Temporary:   // a temporary nobody has armed any more (a pause came first)
             case TargetStop::Why::Other:
                 stop              = true;
                 remote_other_stop = true;
@@ -1076,7 +1149,7 @@ void Debugger::Impl::service_target_stops() {
         }
         if (armed_reason == PauseReason::Kind::User) continue;   // a pause() since the last resume wins
         if (!serves(Capability::Run)) continue;
-        const Result r = target.resume();
+        const Result r = target.resume(remote_temps);   // a step's temporaries came back with it
         if (r != Result::Ok) {
             Log::debugger()->warn("target: resuming after a stop nobody claimed failed: {}",
                                   result_name(r));

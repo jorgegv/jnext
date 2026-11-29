@@ -384,6 +384,21 @@ NexLoader::PreBoot NexLoader::preboot_check(const std::string& path, bool nex_ex
     return version_bcd > kNexLoaderVersionBcd ? PreBoot::TooNew : PreBoot::Ok;
 }
 
+const uint8_t* NexLoader::bank_data(int bank) const
+{
+    constexpr size_t kBankSize = 16384;
+    if (!loaded_ || bank < 0 || bank >= 112 || !header_.banks[bank]) return nullptr;
+    if (bank_data_offset_ < 512) return nullptr;
+    size_t offset = static_cast<size_t>(bank_data_offset_ - 512);
+    for (const int b : kBankOrder) {
+        if (b >= 112 || !header_.banks[b]) continue;
+        if (offset + kBankSize > file_data_.size()) return nullptr;
+        if (b == bank) return file_data_.data() + offset;
+        offset += kBankSize;
+    }
+    return nullptr;
+}
+
 bool NexLoader::load(const std::string& path)
 {
     loaded_ = false;
@@ -742,8 +757,8 @@ NexEntryState NexLoader::entry_state() const
     // Slots 2-5 are what both loaders' prologue sets (bank 5 at $4000, bank 2
     // at $8000); 0/1 are ROM; 6/7 the entry bank (uint8_t arithmetic).
     st.slot_pages = {0xFF, 0xFF, 5 * 2, 5 * 2 + 1, 2 * 2, 2 * 2 + 1,
-                static_cast<uint8_t>(header_.entry_bank * 2),
-                static_cast<uint8_t>(header_.entry_bank * 2 + 1)};
+                       static_cast<uint8_t>(header_.entry_bank * 2),
+                       static_cast<uint8_t>(header_.entry_bank * 2 + 1)};
     return st;
 }
 

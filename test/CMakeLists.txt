@@ -91,6 +91,13 @@ target_link_libraries(disasm_hint_test PRIVATE jnext_debug jnext_cpu)
 target_include_directories(disasm_hint_test PRIVATE ${CMAKE_SOURCE_DIR}/src)
 add_test(NAME disasm_hint_tests COMMAND disasm_hint_test ${CMAKE_CURRENT_BINARY_DIR}/fuse)
 
+# GH #516 - step_successors(): the addresses a step drops temporary breakpoints on. Pure; Z80Cpu is
+# the oracle. Links jnext_debug + jnext_cpu only, so it runs in every configuration.
+add_executable(step_successors_test debug/step_successors_test.cpp)
+target_link_libraries(step_successors_test PRIVATE jnext_debug jnext_cpu)
+target_include_directories(step_successors_test PRIVATE ${CMAKE_SOURCE_DIR}/src)
+add_test(NAME step_successors_tests COMMAND step_successors_test)
+
 # GH #370 - the Memory panel's find / fill / block-split helper (Qt-free, no file I/O).
 add_executable(mem_tools_test debug/mem_tools_test.cpp)
 target_link_libraries(mem_tools_test PRIVATE jnext_debug)
@@ -2046,11 +2053,14 @@ add_test(NAME dzrp_client_tests COMMAND dzrp_client_test)
 # configuration, WebAssembly under node included.
 add_executable(remote_target_test remote/remote_target_test.cpp)
 target_link_libraries(remote_target_test PRIVATE
+    jnext_platform
     jnext_remote
     jnext_core jnext_cpu jnext_memory jnext_video
     jnext_audio jnext_port jnext_peripheral jnext_input
     jnext_save jnext_debug spdlog::spdlog zot_tzx ZLIB::ZLIB)
 target_include_directories(remote_target_test PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_compile_definitions(remote_target_test PRIVATE
+    JNEXT_Z88DK_FIXTURE_DIR="${CMAKE_SOURCE_DIR}/test/fixtures/z88dk")
 add_test(NAME remote_target_tests COMMAND remote_target_test)
 # GH #517 (epic #486) - RemoteSession: one connection to a remote jnext's DZRP server (start, Ready, Failed, Lost,
 # destruction, reconnect), over memory links against the shipped DzrpServer and a scripted peer. No socket (RSN-04's

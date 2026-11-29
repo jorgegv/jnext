@@ -68,9 +68,10 @@ public:
 
     // TGT-05: run control and breakpoints are the local facade's own (`DebugState`,
     // `EventTable`), which never calls these. They exist for the interface.
-    Result resume() override { return Result::Unsupported; }
+    Result resume(const Temporaries&) override { return Result::Unsupported; }
     Result pause() override { return Result::Unsupported; }
     bool   take_stop(TargetStop&) override { return false; }
+    bool   wait_stop() override { return false; }
     Expected<uint32_t> add_breakpoint(uint16_t, uint16_t) override {
         return make_refused<uint32_t>(Result::Unsupported);
     }
