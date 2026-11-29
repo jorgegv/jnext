@@ -1,0 +1,776 @@
+#include "remote_probe.h"
+
+#include <algorithm>
+#include <chrono>
+#include <cstdint>
+#include <cstdio>
+#include <filesystem>
+#include <functional>
+#include <memory>
+#include <string>
+#include <thread>
+#include <vector>
+
+#include "debug/debugger.h"
+#include "remote/dzrp/remote_session.h"
+#include "version.h"
+
+namespace jnext {
+namespace remote {
+namespace dzrp {
+
+namespace {
+
+using Clock = std::chrono::steady_clock;
+using dbg::Capability;
+using dbg::Debugger;
+using dbg::EventKind;
+using dbg::MemSpace;
+using dbg::PauseReason;
+using dbg::PumpBudget;
+using dbg::RegId;
+using dbg::Result;
+using Bytes = std::vector<std::uint8_t>;
+
+// The scenario's program, written at 0x8000 (19 bytes; 0x800A-0x800F stay zero):
+//   8000 F3        di
+//   8001 21 00 90  ld hl,0x9000
+//   8004 34        inc (hl)          ; counter A at 0x9000
+//   8005 CD 10 80  call 0x8010
+//   8008 18 F7     jr 0x8001         ; 0x800A + (-9)
+//   8010 23        inc hl
+//   8011 34        inc (hl)          ; counter B at 0x9001
+//   8012 C9        ret
+const Bytes kProgram = {0xF3, 0x21, 0x00, 0x90, 0x34, 0xCD, 0x10, 0x80, 0x18, 0xF7,
+                        0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x23, 0x34, 0xC9};
+
+struct Options {
+    std::string uri;
+    std::string scenario;
+    int         timeout_ms         = 2000;
+    int         connect_timeout_ms = 5000;
+    int         stop_timeout_ms    = 10000;
+};
+
+void usage(std::FILE* out) {
+    std::fputs(
+        "usage: remote_target_probe [OPTIONS] --scenario NAME tcp:HOST:PORT\n"
+        "  Drives another jnext's DZRP server through the debugger's own remote stack\n"
+        "  (RemoteSession, DzrpTarget, Debugger): connect, inspect, set a program, run,\n"
+        "  stop, step, watch, disconnect, reconnect. Every landing is checked against the\n"
+        "  Z80 encodings of the program the probe wrote. Start the target first, paused or\n"
+        "  not: jnext --headless --dzrp-port N.\n"
+        "  --scenario NAME          jnext (the only one so far)\n"
+        "  --timeout-ms N           response timeout (default 2000)\n"
+        "  --connect-timeout-ms N   (default 5000)\n"
+        "  --stop-timeout-ms N      the longest wait for a stop (default 10000)\n"
+        "  --help\n"
+        "Exit: 0 every step passed; 1 a step failed (or the connect failed); 2 usage error.\n",
+        out);
+}
+
+// 0 = parsed, 1 = --help, 2 = usage error
+int parse_args(int argc, char** argv, Options& o, std::FILE* out) {
+    auto bad = [&](const std::string& why) {
+        std::fprintf(out, "remote_target_probe: %s\n", why.c_str());
+        usage(out);
+        return 2;
+    };
+    bool have_uri = false;
+    for (int i = 1; i < argc; ++i) {
+        const std::string a = argv[i];
+        auto need = [&](std::string& v) {
+            if (i + 1 >= argc) return false;
+            v = argv[++i];
+            return true;
+        };
+        std::string   v;
+        unsigned long n = 0;
+        if (a == "--help") {
+            usage(out);
+            return 1;
+        } else if (a == "--scenario") {
+            if (!need(v)) return bad(a + " needs a value");
+            o.scenario = v;
+        } else if (a == "--timeout-ms" || a == "--connect-timeout-ms" || a == "--stop-timeout-ms") {
+            if (!need(v)) return bad(a + " needs a value");
+            if (!parse_number(v, 10, 3600000, n) || n == 0) return bad("bad number for " + a + ": " + v);
+            (a == "--timeout-ms" ? o.timeout_ms : a == "--connect-timeout-ms" ? o.connect_timeout_ms
+                                                                              : o.stop_timeout_ms) = static_cast<int>(n);
+        } else if (a.size() > 1 && a[0] == '-') {
+            return bad("unknown option " + a);
+        } else {
+            if (have_uri) return bad("more than one address");
+            o.uri    = a;
+            have_uri = true;
+        }
+    }
+    if (!have_uri) return bad("no address (expected tcp:HOST:PORT)");
+    if (o.scenario.empty()) return bad("no --scenario");
+    if (o.scenario != "jnext") return bad("unknown scenario: " + o.scenario);
+    return 0;
+}
+
+std::string hex(unsigned v, int digits = 4) {
+    char b[16];
+    std::snprintf(b, sizeof b, "%0*X", digits, v);
+    return b;
+}
+
+/// Remote-supplied text on ONE line: every byte outside printable ASCII becomes `?`.
+std::string one_line(const std::string& s) {
+    std::string r = s.substr(0, 80);
+    for (char& c : r)
+        if (static_cast<unsigned char>(c) < 0x20 || static_cast<unsigned char>(c) > 0x7E) c = '?';
+    return r;
+}
+
+struct StopListener final : dbg::Listener {
+    std::vector<dbg::PausedInfo> paused;
+    void on_paused(const dbg::PausedInfo& p) override { paused.push_back(p); }
+    void on_resumed(dbg::ClientId) override {}
+    void on_reset(dbg::ResetKind) override {}
+    void on_frame_ended(std::uint32_t) override {}
+    void on_subscriptions_changed(dbg::EventKindMask) override {}
+    void on_exit_requested(int) override {}
+    void on_log(dbg::LogLevel, const std::string&) override {}
+};
+
+using Ms = std::chrono::milliseconds;
+
+class Scenario {
+public:
+    Scenario(const Options& o, const ProbeEnv& env, std::FILE* out, const LinkSpec& spec)
+        : o_(o), env_(env), out_(out), spec_(spec) {}
+
+    int run() {
+        std::fprintf(out_, "remote_target_probe: %s scenario %s\n", o_.uri.c_str(), o_.scenario.c_str());
+        struct Step {
+            const char*                              name;
+            std::function<bool(std::string&)>        fn;
+        };
+        const std::vector<Step> steps = {
+            {"connect", [&](std::string& d) { return s_connect(d); }},
+            {"capabilities", [&](std::string& d) { return s_capabilities(d); }},
+            {"paused-at-connect", [&](std::string& d) { return s_paused(d); }},
+            {"slots", [&](std::string& d) { return s_slots(d); }},
+            {"load", [&](std::string& d) { return s_load(d); }},
+            {"breakpoint", [&](std::string& d) { return s_breakpoint(d); }},
+            {"step-into-call", [&](std::string& d) { return s_step_into_call(d); }},
+            {"step-into", [&](std::string& d) { return s_step_into(d); }},
+            {"step-out", [&](std::string& d) { return s_step_out(d); }},
+            {"step-into-jr", [&](std::string& d) { return s_step_into_jr(d); }},
+            {"step-over", [&](std::string& d) { return s_step_over(d); }},
+            {"run-to-cursor", [&](std::string& d) { return s_run_to(d); }},
+            {"condition", [&](std::string& d) { return s_condition(d); }},
+            {"watchpoint", [&](std::string& d) { return s_watchpoint(d); }},
+            {"run-pause", [&](std::string& d) { return s_run_pause(d); }},
+            {"disconnect", [&](std::string& d) { return s_disconnect(d); }},
+            {"resumed-after-disconnect", [&](std::string& d) { return s_resumed(d); }},
+        };
+        bool disconnected = false;
+        for (const Step& st : steps) {
+            if (run_step(st.name, st.fn)) {
+                if (std::string(st.name) == "disconnect") disconnected = true;
+                continue;
+            }
+            // The first failed step ends the scenario (the target's state is unknown); the session is still closed.
+            if (std::string(st.name) != "disconnect" && !disconnected && session_)
+                run_step("disconnect", [&](std::string& d) { return s_disconnect(d); });
+            break;
+        }
+        std::fprintf(out_, "remote_target_probe: scenario %s: %d steps, %d failed\n", o_.scenario.c_str(), steps_, failed_);
+        print_timing();
+        return failed_ == 0 ? 0 : 1;
+    }
+
+private:
+    const Options&  o_;
+    const ProbeEnv& env_;
+    std::FILE*      out_;
+    LinkSpec        spec_;
+
+    std::unique_ptr<RemoteSession> session_;
+    std::unique_ptr<Debugger>      remote_;
+    StopListener                   lis_;
+    dbg::ClientId                  cid_ = 0;
+
+    int steps_ = 0, failed_ = 0;
+    std::vector<double> step_ms_;
+    std::string         slowest_;
+    double              slowest_ms_ = 0;
+    double              stop_wait_max_ms_ = 0;
+    // between steps
+    std::uint8_t pair_[2]      = {0, 0};   // (A, B) read at the end of the run-pause step
+    dbg::EventId bp_id_        = 0;
+    int          evals_        = 0;
+
+    Clock::time_point now() const { return env_.base.clock ? env_.base.clock() : Clock::now(); }
+
+    bool run_step(const char* name, const std::function<bool(std::string&)>& fn) {
+        std::string detail;
+        const auto  t0 = Clock::now();
+        const bool  ok = fn(detail);
+        const double ms = std::chrono::duration<double, std::milli>(Clock::now() - t0).count();
+        ++steps_;
+        if (ok) {
+            std::fprintf(out_, "RTP %s ok  %.1f ms  %s\n", name, ms, detail.c_str());
+            step_ms_.push_back(ms);
+            if (ms > slowest_ms_) {
+                slowest_ms_ = ms;
+                slowest_    = name;
+            }
+            if (env_.after_step) env_.after_step(name);
+        } else {
+            ++failed_;
+            std::fprintf(out_, "RTP %s FAILED  %s\n", name, detail.c_str());
+        }
+        return ok;
+    }
+
+    void print_timing() {
+        if (step_ms_.empty()) return;
+        std::vector<double> s = step_ms_;
+        std::sort(s.begin(), s.end());
+        std::fprintf(out_, "remote_target_probe: timing: median step %.1f ms, slowest step %s %.1f ms, longest stop wait %.1f ms\n",
+                     s[s.size() / 2], slowest_.c_str(), slowest_ms_, stop_wait_max_ms_);
+    }
+
+    // -- the loop every wait runs ----------------------------------------------------------------
+
+    void turn() {
+        if (remote_) remote_->pump(PumpBudget{});
+        if (session_) session_->tick();
+        if (env_.wait_hook) env_.wait_hook();
+        else std::this_thread::sleep_for(Ms(1));
+    }
+
+    bool lost() const { return session_ && session_->state() == RemoteSession::State::Lost; }
+
+    template <class F>
+    bool wait_until(F&& cond, int ms) {
+        const auto deadline = now() + Ms(ms);
+        for (;;) {
+            turn();
+            if (cond()) return true;
+            if (lost() || now() >= deadline) return false;
+        }
+    }
+
+    // -- sessions ---------------------------------------------------------------------------------
+
+    bool open_session(std::unique_ptr<RemoteSession>& s, std::string& why) {
+        RemoteSettings st;
+        st.spec             = spec_;
+        st.connect_timeout  = Ms(o_.connect_timeout_ms);
+        st.response_timeout = Ms(o_.timeout_ms);
+        RemoteSeams seams;
+        seams.session_token = env_.base.session_token;
+        seams.clock         = env_.base.clock;
+        if (env_.make_link) {
+            auto mk    = env_.make_link;
+            seams.link = [mk](const LinkSpec& sp, const TcpLinkOptions&) { return mk(sp); };
+        }
+        s = std::make_unique<RemoteSession>(st, env_.wait_hook, seams);
+        if (!s->start()) {
+            why = "connect failed: " + one_line(s->error());
+            return false;
+        }
+        const auto deadline = now() + Ms(o_.connect_timeout_ms + 2 * o_.timeout_ms + 500);
+        for (;;) {
+            const RemoteSession::State st2 = s->tick();
+            if (st2 == RemoteSession::State::Ready) return true;
+            if (st2 == RemoteSession::State::Failed || st2 == RemoteSession::State::Lost) {
+                why = "connect failed: " + one_line(s->error());
+                return false;
+            }
+            if (now() >= deadline) {
+                why = "connect failed: no session within " + std::to_string(o_.connect_timeout_ms + 2 * o_.timeout_ms + 500) + " ms";
+                return false;
+            }
+            if (env_.wait_hook) env_.wait_hook();
+            else std::this_thread::sleep_for(Ms(1));
+        }
+    }
+
+    /// The identity every session of the scenario must show; empty = fine.
+    std::string identity_problem(RemoteSession& s) const {
+        const std::string want = std::string("jnext v") + JNEXT_VERSION_STRING;
+        const RemoteInfo& ri   = s.target()->client().remote();
+        if (ri.name != want) return "remote is \"" + one_line(ri.name) + "\", expected \"" + want + "\"";
+        if (ri.version[0] != 2 || ri.version[1] != 2 || ri.version[2] != 0)
+            return "DZRP " + std::to_string(ri.version[0]) + "." + std::to_string(ri.version[1]) + "." +
+                   std::to_string(ri.version[2]) + ", expected 2.2.0";
+        if (s.target()->client().profile() != Profile::Jnext) return "profile is not jnext";
+        return {};
+    }
+
+    void build_facade() {
+        remote_ = std::make_unique<Debugger>(*session_->target());
+        remote_->add_service(*session_->target());
+        dbg::ClientInfo ci;
+        ci.name = "remote_target_probe";
+        ci.kind = dbg::ClientKind::CommandLine;
+        cid_    = remote_->attach(ci).value;
+        remote_->set_listener(cid_, &lis_);
+        remote_->pump(PumpBudget{});   // primes the edge detector on the paused target
+    }
+
+    // -- small helpers ----------------------------------------------------------------------------
+
+    bool peek(std::uint16_t addr, std::size_t n, Bytes& out) const {
+        out.assign(n, 0);
+        const auto r = remote_->peek(MemSpace::cpu(), addr, n, out.data());
+        return r.status == Result::Ok && r.value == n;
+    }
+    bool read_pair(std::uint8_t (&p)[2]) const {
+        Bytes b;
+        if (!peek(0x9000, 2, b)) return false;
+        p[0] = b[0];
+        p[1] = b[1];
+        return true;
+    }
+    int byte_at(std::uint16_t addr) const {
+        Bytes b;
+        return peek(addr, 1, b) ? b[0] : -1;
+    }
+
+    /// One verb, then the stop it ends in: false with `d` set when the verb is refused or no stop comes.
+    bool verb(const std::function<Result()>& call, std::string& d) {
+        const std::size_t n0 = lis_.paused.size();
+        const Result r       = call();
+        if (r != Result::Ok) {
+            d = "the verb was refused (result " + std::to_string(static_cast<int>(r)) + ")";
+            return false;
+        }
+        const auto t0 = Clock::now();
+        const bool got = wait_until([&] { return lis_.paused.size() > n0; }, o_.stop_timeout_ms);
+        const double ms = std::chrono::duration<double, std::milli>(Clock::now() - t0).count();
+        stop_wait_max_ms_ = std::max(stop_wait_max_ms_, ms);
+        if (!got) {
+            d = lost() ? "the link was lost before the stop: " + one_line(session_->error())
+                       : "no stop within " + std::to_string(o_.stop_timeout_ms) + " ms";
+            return false;
+        }
+        return true;
+    }
+
+    bool landed(std::uint16_t pc, std::string& d) const {
+        const std::uint16_t got = remote_->registers().PC;
+        if (got != pc) {
+            d = "PC " + hex(got) + ", want " + hex(pc);
+            return false;
+        }
+        return true;
+    }
+
+    bool stop_kind(PauseReason::Kind k, std::string& d) const {
+        const auto& r = lis_.paused.back().reason;
+        if (r.kind != k) {
+            d = "stop reason " + std::to_string(static_cast<int>(r.kind)) + ", want " + std::to_string(static_cast<int>(k));
+            return false;
+        }
+        return true;
+    }
+
+    static dbg::Subscription exec_sub(std::uint16_t addr) {
+        dbg::Subscription s;
+        s.kind      = EventKind::Execute;
+        s.filter.lo = s.filter.hi = addr;
+        return s;
+    }
+
+    // -- the steps ---------------------------------------------------------------------------------
+
+    bool s_connect(std::string& d) {
+        if (!open_session(session_, d)) {
+            session_.reset();   // nothing to close
+            return false;
+        }
+        const std::string why = identity_problem(*session_);
+        build_facade();
+        if (!why.empty()) {
+            d = why;
+            return false;
+        }
+        if (remote_->target_info().kind != dbg::TargetKind::Remote) {
+            d = "the facade does not report a remote target";
+            return false;
+        }
+        const RemoteInfo& ri = session_->target()->client().remote();
+        d = "\"" + one_line(ri.name) + "\" DZRP 2.2.0 profile jnext";
+        return true;
+    }
+
+    bool s_capabilities(std::string& d) {
+        static const std::pair<Capability, const char*> need[] = {
+            {Capability::Run, "Run"}, {Capability::Pause, "Pause"}, {Capability::ExecuteBreakpoints, "ExecuteBreakpoints"},
+            {Capability::Watchpoints, "Watchpoints"}, {Capability::InstructionStep, "InstructionStep"},
+            {Capability::RunToCursor, "RunToCursor"}, {Capability::Memory, "Memory"},
+            {Capability::RegisterWrite, "RegisterWrite"}, {Capability::MmuSlots, "MmuSlots"}};
+        const auto caps = remote_->capabilities();
+        for (const auto& n : need)
+            if (!caps.has(n.first)) {
+                d = std::string(n.second) + " is absent";
+                return false;
+            }
+        for (Capability c : {Capability::Rewind, Capability::CycleExact}) {
+            if (caps.has(c)) {
+                d = "a capability a remote cannot serve is present";
+                return false;
+            }
+            if (remote_->why_unavailable(c).empty()) {
+                d = "an absent capability has no reason";
+                return false;
+            }
+        }
+        const auto v = remote_->register_validity();
+        if (!v.valid(dbg::RegisterValidity::Field::Core) || v.valid(dbg::RegisterValidity::Field::IFF1)) {
+            d = "register validity: Core must be valid and IFF1 not";
+            return false;
+        }
+        d = "9 present, Rewind and CycleExact absent with reasons, IFF1 invalid";
+        return true;
+    }
+
+    bool s_paused(std::string& d) {
+        if (!remote_->state().paused) {
+            d = "the target is running after CMD_INIT";
+            return false;
+        }
+        d = "paused";
+        return true;
+    }
+
+    bool s_slots(std::string& d) {
+        static const std::uint8_t pages[8] = {0xFF, 0xFF, 0x0A, 0x0B, 0x04, 0x05, 0x00, 0x01};
+        const auto slots = remote_->mmu_slots();
+        for (int i = 0; i < 8; ++i) {
+            const auto& s = slots[static_cast<std::size_t>(i)];
+            if (s.nr_page != pages[i] || s.is_rom != (i < 2)) {
+                d = "slot " + std::to_string(i) + " is page " + hex(s.nr_page, 2) + (s.is_rom ? " (ROM)" : "") +
+                    ", want " + hex(pages[i], 2);
+                return false;
+            }
+        }
+        d = "0:ROM 1:ROM 2:0A 3:0B 4:04 5:05 6:00 7:01";
+        return true;
+    }
+
+    bool s_load(std::string& d) {
+        const auto w = remote_->poke(cid_, MemSpace::cpu(), 0x8000, kProgram.size(), kProgram.data());
+        const std::uint8_t zero[2] = {0, 0};
+        const auto z = remote_->poke(cid_, MemSpace::cpu(), 0x9000, 2, zero);
+        if (w.status != Result::Ok || w.value != kProgram.size() || z.status != Result::Ok || z.value != 2) {
+            d = "poke refused or short (program " + std::to_string(w.value) + "/19, counters " + std::to_string(z.value) + "/2)";
+            return false;
+        }
+        if (remote_->set_register(cid_, RegId::PC, 0x8000) != Result::Ok ||
+            remote_->set_register(cid_, RegId::SP, 0xA000) != Result::Ok) {
+            d = "set_register refused";
+            return false;
+        }
+        const Z80Registers r = remote_->registers();
+        Bytes back;
+        if (r.PC != 0x8000 || r.SP != 0xA000 || !peek(0x8000, kProgram.size(), back) || back != kProgram) {
+            d = "read back PC " + hex(r.PC) + " SP " + hex(r.SP) + (back == kProgram ? "" : ", program bytes differ");
+            return false;
+        }
+        d = "19 program bytes, PC 8000 SP A000";
+        return true;
+    }
+
+    bool s_breakpoint(std::string& d) {
+        dbg::Subscription s = exec_sub(0x8005);
+        s.once              = true;
+        const auto e        = remote_->subscribe(cid_, s);
+        if (!e) {
+            d = "subscribe refused";
+            return false;
+        }
+        bp_id_ = e.value;
+        if (!verb([&] { return remote_->run(cid_); }, d)) return false;
+        if (!stop_kind(PauseReason::Kind::Breakpoint, d) || !landed(0x8005, d)) return false;
+        if (lis_.paused.back().reason.id != bp_id_) {
+            d = "the stop names another subscription";
+            return false;
+        }
+        const int a = byte_at(0x9000);
+        if (a != 1 || remote_->registers().HL != 0x9000) {
+            d = "counter A is " + std::to_string(a) + " (want 1), HL " + hex(remote_->registers().HL) + " (want 9000)";
+            return false;
+        }
+        for (const auto& i : remote_->subscriptions(false))
+            if (i.id == bp_id_) {
+                d = "the once breakpoint is still subscribed after its hit";
+                return false;
+            }
+        d = "stopped at 8005, A=1, the once breakpoint gone";
+        return true;
+    }
+
+    bool s_step_into_call(std::string& d) {
+        if (!verb([&] { return remote_->step_into(cid_); }, d) || !landed(0x8010, d)) return false;
+        Bytes ret;
+        if (remote_->registers().SP != 0x9FFE || !peek(0x9FFE, 2, ret) || ret[0] != 0x08 || ret[1] != 0x80) {
+            d = "SP " + hex(remote_->registers().SP) + " (want 9FFE) or the return address is not 8008";
+            return false;
+        }
+        d = "PC 8010, SP 9FFE, return address 8008";
+        return true;
+    }
+
+    bool s_step_into(std::string& d) {
+        if (!verb([&] { return remote_->step_into(cid_); }, d) || !landed(0x8011, d)) return false;
+        if (remote_->registers().HL != 0x9001) {
+            d = "HL " + hex(remote_->registers().HL) + ", want 9001";
+            return false;
+        }
+        d = "PC 8011, HL 9001";
+        return true;
+    }
+
+    bool s_step_out(std::string& d) {
+        if (!verb([&] { return remote_->step_out(cid_); }, d) || !landed(0x8008, d)) return false;
+        if (remote_->registers().SP != 0xA000 || byte_at(0x9001) != 1) {
+            d = "SP " + hex(remote_->registers().SP) + " (want A000), counter B " + std::to_string(byte_at(0x9001)) + " (want 1)";
+            return false;
+        }
+        d = "PC 8008, SP A000, B=1";
+        return true;
+    }
+
+    bool s_step_into_jr(std::string& d) {
+        if (!verb([&] { return remote_->step_into(cid_); }, d) || !landed(0x8001, d)) return false;
+        d = "PC 8001";
+        return true;
+    }
+
+    bool s_step_over(std::string& d) {
+        if (!verb([&] { return remote_->step_over(cid_); }, d) || !landed(0x8004, d)) return false;
+        if (!verb([&] { return remote_->step_over(cid_); }, d) || !landed(0x8005, d)) return false;
+        if (byte_at(0x9000) != 2) {
+            d = "counter A " + std::to_string(byte_at(0x9000)) + ", want 2";
+            return false;
+        }
+        if (!verb([&] { return remote_->step_over(cid_); }, d) || !landed(0x8008, d)) return false;
+        if (byte_at(0x9001) != 2 || remote_->registers().SP != 0xA000) {
+            d = "after the CALL: counter B " + std::to_string(byte_at(0x9001)) + " (want 2), SP " + hex(remote_->registers().SP) + " (want A000)";
+            return false;
+        }
+        d = "8001 -> 8004 -> 8005 -> over the CALL to 8008, A=2 B=2, SP A000";
+        return true;
+    }
+
+    bool s_run_to(std::string& d) {
+        if (!verb([&] { return remote_->run_to(cid_, 0x8011); }, d)) return false;
+        if (!stop_kind(PauseReason::Kind::RunTo, d) || !landed(0x8011, d)) return false;
+        if (byte_at(0x9000) != 3) {
+            d = "counter A " + std::to_string(byte_at(0x9000)) + ", want 3";
+            return false;
+        }
+        d = "RunTo 8011, A=3";
+        return true;
+    }
+
+    bool s_condition(std::string& d) {
+        evals_ = 0;
+        dbg::Subscription s = exec_sub(0x8005);
+        s.condition = [this](const dbg::Event&, const Debugger& dbgr) {
+            ++evals_;
+            Bytes b(1, 0);
+            dbgr.peek(MemSpace::cpu(), 0x9000, 1, b.data());
+            return b[0] == 6;
+        };
+        const auto e = remote_->subscribe(cid_, s);
+        if (!e) {
+            d = "subscribe refused";
+            return false;
+        }
+        const std::size_t before = lis_.paused.size();
+        const bool        ran    = verb([&] { return remote_->run(cid_); }, d);
+        remote_->unsubscribe(cid_, e.value);
+        if (!ran) return false;
+        if (lis_.paused.size() != before + 1) {
+            d = "the condition produced " + std::to_string(lis_.paused.size() - before) + " stops, want 1";
+            return false;
+        }
+        if (!stop_kind(PauseReason::Kind::Breakpoint, d) || !landed(0x8005, d)) return false;
+        if (byte_at(0x9000) != 6) {
+            d = "stopped with counter A " + std::to_string(byte_at(0x9000)) + ", want 6";
+            return false;
+        }
+        d = "one stop at 8005 with A=6 after " + std::to_string(evals_) + " evaluations";
+        return true;
+    }
+
+    bool s_watchpoint(std::string& d) {
+        const int b0 = byte_at(0x9001);
+        dbg::Subscription s;
+        s.kind      = EventKind::Mem;
+        s.filter.lo = s.filter.hi = 0x9001;
+        s.access    = dbg::Access::Write;
+        const auto e = remote_->subscribe(cid_, s);
+        if (!e) {
+            d = "subscribe refused";
+            return false;
+        }
+        const bool ran = verb([&] { return remote_->run(cid_); }, d);
+        remote_->unsubscribe(cid_, e.value);
+        if (!ran) return false;
+        const auto& r = lis_.paused.back().reason;
+        if (r.kind != PauseReason::Kind::Watch || r.addr != 0x9001 || r.access != dbg::Access::Write) {
+            d = "stop reason " + std::to_string(static_cast<int>(r.kind)) + " at " + hex(r.addr) + ", want a write watch at 9001";
+            return false;
+        }
+        if (!landed(0x8012, d)) return false;
+        if (byte_at(0x9001) != ((b0 + 1) & 0xFF)) {
+            d = "counter B " + std::to_string(byte_at(0x9001)) + ", want " + std::to_string((b0 + 1) & 0xFF);
+            return false;
+        }
+        d = "write watch 9001 stopped at 8012, B incremented";
+        return true;
+    }
+
+    bool s_run_pause(std::string& d) {
+        // A pair that wrapped to the same values between two stops would read as a stale cache: three tries.
+        for (int attempt = 0; attempt < 3; ++attempt) {
+            std::uint8_t before[2];
+            if (!read_pair(before)) {
+                d = "read of the counters refused";
+                return false;
+            }
+            if (remote_->run(cid_) != Result::Ok) {
+                d = "run refused";
+                return false;
+            }
+            std::uint8_t first[2], now2[2];
+            bool have_first = false;
+            const bool moved = wait_until([&] {
+                if (!read_pair(now2)) return false;
+                if (!have_first) {
+                    first[0] = now2[0];
+                    first[1] = now2[1];
+                    have_first = true;
+                    return false;
+                }
+                return now2[0] != first[0] || now2[1] != first[1];
+            }, o_.stop_timeout_ms);
+            if (!moved) {
+                d = lost() ? "the link was lost while running" : "the counters never changed while the target ran";
+                return false;
+            }
+            if (!verb([&] { return remote_->pause(cid_); }, d)) return false;
+            if (!stop_kind(PauseReason::Kind::User, d)) return false;
+            if (!read_pair(pair_)) {
+                d = "read of the counters refused";
+                return false;
+            }
+            if (pair_[0] != before[0] || pair_[1] != before[1]) {
+                d = "ran and paused: counters " + hex(before[0], 2) + "," + hex(before[1], 2) + " -> " + hex(pair_[0], 2) + "," + hex(pair_[1], 2);
+                return true;
+            }
+        }
+        d = "the counters read after the pause equal those read before the run, three times (a stale cache)";
+        return false;
+    }
+
+    bool s_disconnect(std::string& d) {
+        if (remote_) {
+            remote_->detach(cid_);
+            remote_.reset();
+        }
+        session_.reset();
+        d = "facade detached, CMD_CLOSE sent";
+        return true;
+    }
+
+    bool s_resumed(std::string& d) {
+        // The server releases a pause its closed client held: the target runs on its own now. Time to run.
+        const auto until = now() + Ms(50);
+        while (now() < until) {
+            if (env_.wait_hook) env_.wait_hook();
+            else std::this_thread::sleep_for(Ms(1));
+        }
+        for (int attempt = 0; attempt < 4; ++attempt) {
+            std::unique_ptr<RemoteSession> s2;
+            if (!open_session(s2, d)) return false;
+            const std::string why = identity_problem(*s2);
+            if (!why.empty()) {
+                d = why;
+                return false;
+            }
+            std::uint8_t pair2[2];
+            {
+                Debugger peeker(*s2->target());
+                Bytes    b(2, 0);
+                const auto r = peeker.peek(MemSpace::cpu(), 0x9000, 2, b.data());
+                if (r.status != Result::Ok || r.value != 2) {
+                    d = "read of the counters refused in the second session";
+                    return false;
+                }
+                pair2[0] = b[0];
+                pair2[1] = b[1];
+            }
+            s2.reset();
+            if (pair2[0] != pair_[0] || pair2[1] != pair_[1]) {
+                d = "the target ran between the sessions: counters " + hex(pair_[0], 2) + "," + hex(pair_[1], 2) + " -> " +
+                    hex(pair2[0], 2) + "," + hex(pair2[1], 2);
+                return true;
+            }
+            const auto again = now() + Ms(50);
+            while (now() < again) {
+                if (env_.wait_hook) env_.wait_hook();
+                else std::this_thread::sleep_for(Ms(1));
+            }
+        }
+        d = "the target was not resumed after the disconnect: the counters are those of the last stop in four sessions";
+        return false;
+    }
+};
+
+}  // namespace
+
+int run_remote_probe(int argc, char** argv, std::FILE* out, const ProbeEnv& env) {
+    Options    o;
+    const int  pr = parse_args(argc, argv, o, out);
+    if (pr == 1) return 0;
+    if (pr != 0) return 2;
+    LinkSpec    spec;
+    std::string err;
+    if (!parse_link_uri(o.uri, spec, err)) {
+        std::fprintf(out, "remote_target_probe: %s: %s\n", o.uri.c_str(), err.c_str());
+        usage(out);
+        return 2;
+    }
+    Scenario sc(o, env, out, spec);
+    return sc.run();
+}
+
+std::string run_remote_probe_captured(int argc, char** argv, const ProbeEnv& env, int& rc) {
+    namespace fs = std::filesystem;
+    static int       counter = 0;
+    std::error_code  ec;
+    const fs::path   path = fs::temp_directory_path(ec) /
+                          ("jnext_remote_probe_" + std::to_string(Clock::now().time_since_epoch().count()) + "_" +
+                           std::to_string(++counter) + ".txt");
+    std::FILE* f = std::fopen(path.string().c_str(), "w+b");
+    if (!f) {
+        rc = -1;
+        return {};
+    }
+    rc = run_remote_probe(argc, argv, f, env);
+    std::fflush(f);
+    std::rewind(f);
+    std::string out;
+    char        buf[4096];
+    std::size_t n;
+    while ((n = std::fread(buf, 1, sizeof(buf), f)) > 0) out.append(buf, n);
+    std::fclose(f);
+    fs::remove(path, ec);
+    return out;
+}
+
+}  // namespace dzrp
+}  // namespace remote
+}  // namespace jnext

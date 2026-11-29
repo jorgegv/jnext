@@ -16,6 +16,9 @@
 //   RTG-RUN-*  run control and execute breakpoints (R2.2).
 //   RTG-WP-*   watchpoints (R2.3).
 //   RTG-STEP-* instruction stepping by temporary breakpoints (R2.4, GH #516).
+//   RTP-*      the remote-target probe (test/remote/remote_probe.*, GH #518): its scenario against the
+//              honest served jnext, and each of its verdicts against a KNOWN fault (the oracle is the
+//              Z80 encodings of its 19-byte program, Zilog UM0080, and the DZRP session rule).
 //
 // No socket anywhere; EVERY WAIT IS BOUNDED: the client's clock is a fake one that advances
 // on every read, and every loop has an iteration cap.
@@ -29,6 +32,7 @@
 #include "remote/dzrp/dzrp_target.h"
 #include "remote/fake_transport.h"
 #include "remote/memory_link.h"
+#include "remote_probe.h"
 
 #include "core/emulator.h"
 #include "core/emulator_config.h"
@@ -2338,6 +2342,202 @@ static void step_rows() {
     }
 }
 
+
+// ==============================================================================================
+// RTP - the remote-target probe over the same rig (GH #518)
+// ==============================================================================================
+
+struct RunawayError {};   // a probe wait with no bound: the hook ends it instead of hanging the suite
+
+struct ProbeRig {
+    Pair  p{Bytes{0x00}, false};
+    long  turns = 0;
+    ClientId local = 0;
+
+    ProbeEnv env() {
+        ProbeEnv e;
+        e.base.session_token = TOKEN;
+        e.base.clock         = fake_now;
+        e.wait_hook          = [this] {
+            if (++turns > 40000) throw RunawayError{};
+            if (!p.srv.dbg->state().paused) p.srv.emu.run_frame();
+            p.srv.dbg->pump(PumpBudget{});
+        };
+        e.make_link = [this](const jnext::remote::LinkSpec&) {
+            return std::unique_ptr<ClientLink>(new MemoryLink(*p.lsn, LinkKind::Tcp));
+        };
+        return e;
+    }
+};
+
+struct RtpRun {
+    std::string out;
+    int         rc = -1;
+    bool        runaway = false;
+};
+
+static RtpRun run_rtp(std::vector<std::string> args, const ProbeEnv& env) {
+    RtpRun r;
+    std::vector<std::string> store = {"remote_target_probe"};
+    store.insert(store.end(), args.begin(), args.end());
+    std::vector<char*> argv;
+    for (auto& a : store) argv.push_back(&a[0]);
+    try {
+        r.out = run_remote_probe_captured(static_cast<int>(argv.size()), argv.data(), env, r.rc);
+    } catch (const RunawayError&) {
+        r.runaway = true;
+    }
+    return r;
+}
+
+static const std::vector<std::string> RTP_ARGS = {"--scenario", "jnext", "--timeout-ms", "300", "--stop-timeout-ms", "1500",
+                                                  "tcp:1.2.3.4:5"};
+
+static std::vector<std::string> rtp_lines(const std::string& out, const std::string& status) {
+    std::vector<std::string> names;
+    std::size_t at = 0;
+    while (at < out.size()) {
+        std::size_t e = out.find('\n', at);
+        if (e == std::string::npos) e = out.size();
+        const std::string line = out.substr(at, e - at);
+        at = e + 1;
+        if (line.compare(0, 4, "RTP ") != 0) continue;
+        const std::size_t sp = line.find(' ', 4);
+        if (sp == std::string::npos) continue;
+        std::size_t st = sp;
+        while (st < line.size() && line[st] == ' ') ++st;
+        if (line.compare(st, status.size(), status) == 0) names.push_back(line.substr(4, sp - 4));
+    }
+    return names;
+}
+
+static bool out_has(const std::string& out, const std::string& needle) { return out.find(needle) != std::string::npos; }
+
+static std::string join_names(const std::vector<std::string>& v) {
+    std::string r;
+    for (const auto& n : v) r += (r.empty() ? "" : ",") + n;
+    return r;
+}
+
+static void probe_rows() {
+    static const char* const NAMES[] = {"connect", "capabilities", "paused-at-connect", "slots", "load", "breakpoint",
+                                        "step-into-call", "step-into", "step-out", "step-into-jr", "step-over",
+                                        "run-to-cursor", "condition", "watchpoint", "run-pause", "disconnect",
+                                        "resumed-after-disconnect"};
+    {   // RTP-01: the honest served jnext
+        ProbeRig rig;
+        const RtpRun r = run_rtp(RTP_ARGS, rig.env());
+        const auto ok = rtp_lines(r.out, "ok");
+        std::vector<std::string> want(std::begin(NAMES), std::end(NAMES));
+        check("RTP-01", "the scenario against the honest served jnext: exit 0, the 17 steps in order, every one ok, \"17 steps, 0 failed\"",
+              !r.runaway && r.rc == 0 && ok == want && out_has(r.out, "scenario jnext: 17 steps, 0 failed") &&
+                  rtp_lines(r.out, "FAILED").empty(),
+              std::string(r.runaway ? "RUNAWAY " : "") + "rc " + std::to_string(r.rc) + " ok=" + join_names(ok) + "\n" + r.out);
+    }
+    {   // RTP-02: usage
+        const ProbeEnv none;
+        struct Case { std::vector<std::string> args; int rc; };
+        const std::vector<Case> cases = {
+            {{"--scenario", "jnext"}, 2},
+            {{"--scenario", "jnext", "tcp:1.2.3.4:5", "tcp:1.2.3.4:6"}, 2},
+            {{"tcp:1.2.3.4:5"}, 2},
+            {{"--scenario", "nope", "tcp:1.2.3.4:5"}, 2},
+            {{"--scenario", "jnext", "--timeout-ms", "12x", "tcp:1.2.3.4:5"}, 2},
+            {{"--scenario", "jnext", "--bogus", "tcp:1.2.3.4:5"}, 2},
+            {{"--help"}, 0},
+        };
+        bool ok = true;
+        std::string why;
+        for (const Case& c : cases) {
+            const RtpRun r = run_rtp(c.args, none);
+            const bool usage = out_has(r.out, "usage: remote_target_probe");
+            if (r.rc != c.rc || !usage || !rtp_lines(r.out, "ok").empty()) {
+                ok = false;
+                why += " [" + (c.args.empty() ? std::string("-") : c.args.back()) + " rc " + std::to_string(r.rc) + "]";
+            }
+        }
+        check("RTP-02", "usage errors (no address, two addresses, no --scenario, unknown scenario, bad number, unknown option) exit 2 with the usage text; --help exits 0",
+              ok, why);
+    }
+    {   // RTP-03: connect refused at once
+        FakeListener closed;
+        ProbeEnv env;
+        env.base.session_token = TOKEN;
+        env.base.clock         = fake_now;
+        env.make_link          = [&closed](const jnext::remote::LinkSpec&) {
+            return std::unique_ptr<ClientLink>(new MemoryLink(closed, LinkKind::Tcp));
+        };
+        const RtpRun r = run_rtp(RTP_ARGS, env);
+        const auto failed = rtp_lines(r.out, "FAILED");
+        check("RTP-03", "a connect that is refused: exit 1, \"RTP connect FAILED\", no other step line, \"1 steps, 1 failed\"",
+              !r.runaway && r.rc == 1 && failed == std::vector<std::string>{"connect"} && rtp_lines(r.out, "ok").empty() &&
+                  out_has(r.out, "scenario jnext: 1 steps, 1 failed"),
+              "rc " + std::to_string(r.rc) + "\n" + r.out);
+    }
+    {   // RTP-04: a wrong landing
+        ProbeRig rig;
+        ProbeEnv env = rig.env();
+        env.after_step = [&rig](const std::string& step) {
+            if (step == "load") rig.p.srv.emu.mmu().write(0x8006, 0x11);   // CALL 0x8011 instead of CALL 0x8010
+        };
+        const RtpRun r = run_rtp(RTP_ARGS, env);
+        check("RTP-04", "a CALL that lands on 8011 instead of 8010: step-into-call FAILED naming PC 8011 and want 8010, exit 1, no later step but disconnect",
+              !r.runaway && r.rc == 1 && rtp_lines(r.out, "FAILED") == std::vector<std::string>{"step-into-call"} &&
+                  out_has(r.out, "PC 8011, want 8010") && !out_has(r.out, "RTP step-into ") &&
+                  !out_has(r.out, "RTP resumed-after-disconnect") && out_has(r.out, "RTP disconnect ok") &&
+                  out_has(r.out, "scenario jnext: 8 steps, 1 failed"),
+              std::string(r.runaway ? "RUNAWAY " : "") + "rc " + std::to_string(r.rc) + "\n" + r.out);
+    }
+    {   // RTP-05: no stop, bounded
+        ProbeRig rig;
+        ProbeEnv env = rig.env();
+        env.after_step = [&rig](const std::string& step) {
+            if (step == "load") {   // JR $ at 8001: the breakpoint at 8005 is never reached
+                rig.p.srv.emu.mmu().write(0x8001, 0x18);
+                rig.p.srv.emu.mmu().write(0x8002, 0xFE);
+            }
+        };
+        const RtpRun r = run_rtp(RTP_ARGS, env);
+        check("RTP-05", "a target that never reaches the breakpoint: breakpoint FAILED \"no stop within\", exit 1, bounded (no runaway), disconnect still runs",
+              !r.runaway && r.rc == 1 && rtp_lines(r.out, "FAILED") == std::vector<std::string>{"breakpoint"} &&
+                  out_has(r.out, "no stop within") && out_has(r.out, "RTP disconnect ok"),
+              std::string(r.runaway ? "RUNAWAY " : "") + "rc " + std::to_string(r.rc) + "\n" + r.out);
+    }
+    {   // RTP-06: not resumed after the disconnect
+        ProbeRig rig;
+        ProbeEnv env = rig.env();
+        env.after_step = [&rig](const std::string& step) {
+            if (step != "disconnect") return;
+            rig.local = rig.p.srv.dbg->attach(Pair::client_info("local")).value;
+            rig.p.srv.dbg->pause(rig.local);   // a pause of its own: the closing client's release does not cover it
+        };
+        const RtpRun r = run_rtp(RTP_ARGS, env);
+        check("RTP-06", "a target kept paused by another client after the disconnect: resumed-after-disconnect FAILED, exit 1",
+              !r.runaway && r.rc == 1 && rtp_lines(r.out, "FAILED") == std::vector<std::string>{"resumed-after-disconnect"} &&
+                  out_has(r.out, "not resumed"),
+              std::string(r.runaway ? "RUNAWAY " : "") + "rc " + std::to_string(r.rc) + "\n" + r.out);
+    }
+    {   // RTP-07: wrong identity, hostile name
+        Script sc;
+        sc.name = std::string("jnext v0.0.1\n\x1b[31m");
+        ProbeEnv env;
+        env.base.session_token = TOKEN;
+        env.base.clock         = fake_now;
+        env.wait_hook          = [&sc] { sc.service(); };
+        env.make_link          = [&sc](const jnext::remote::LinkSpec&) {
+            return std::unique_ptr<ClientLink>(new MemoryLink(sc.lsn, LinkKind::Tcp));
+        };
+        const RtpRun r = run_rtp(RTP_ARGS, env);
+        int failed_lines = 0;
+        for (std::size_t at = 0; (at = r.out.find("RTP connect FAILED", at)) != std::string::npos; ++at) ++failed_lines;
+        check("RTP-07", "a remote that says it is another program (name with a newline and an ESC): connect FAILED on ONE line naming the remote and the expected name, no control character in the output, exit 1",
+              !r.runaway && r.rc == 1 && failed_lines == 1 && out_has(r.out, "expected \"jnext v") &&
+                  out_has(r.out, "jnext v0.0.1") && r.out.find('\x1b') == std::string::npos &&
+                  rtp_lines(r.out, "ok") == std::vector<std::string>{"disconnect"},
+              std::string(r.runaway ? "RUNAWAY " : "") + "rc " + std::to_string(r.rc) + "\n" + r.out);
+    }
+}
+
 int main() {
     std::printf("remote_target_test - a Debugger over a remote jnext (GH #515)\n");
     ins_rows_a();
@@ -2348,6 +2548,7 @@ int main() {
     run_rows_d();
     wp_rows();
     step_rows();
+    probe_rows();
 
     std::printf("\n======================================================\n");
     std::printf("Total: %4d  Passed: %4d  Failed: %4d  Skipped: %4d\n", g_total, g_pass, g_fail, g_skip);
