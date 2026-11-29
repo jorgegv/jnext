@@ -34,6 +34,7 @@
 #include "core/emulator_config.h"
 #include "core/log.h"
 #include "debug/debugger.h"
+#include "debug/variable_store.h"
 #include "platform/emulator_boot.h"
 #include "memory/mmu.h"
 #include "port/nextreg.h"
@@ -237,18 +238,28 @@ struct CountingLink final : ClientLink {
     long                                          first_reply_at = -1;
     std::size_t                                   rounds = 0;       // writes with no read since the last write
     bool                                          wrote_since_read = false;
+    /// Commands the peer is made NOT to advertise: their bits are cleared in the CMD_GET_SUPPORTED_COMMANDS reply (a jnext
+    /// peer without them). The server still serves them; the client must never send them.
+    std::vector<int>                              mask;
+    int                                           mask_seq = -1;
     explicit CountingLink(std::unique_ptr<ClientLink> l) : in(std::move(l)) {}
     bool open() override { return in->open(); }
     void poll(int w) override { in->poll(w); }
     jnext::remote::LinkState state() const override { return in->state(); }
     std::size_t read(std::uint8_t* b, std::size_t cap) override {
         const std::size_t n = in->read(b, cap);
+        if (n > 5 && mask_seq >= 0 && b[4] == mask_seq) {   // length u32, seq, payload: the reply to the probe
+            mask_seq = -1;
+            for (int id : mask)
+                if (5 + static_cast<std::size_t>(id / 8) < n) b[5 + id / 8] = static_cast<std::uint8_t>(b[5 + id / 8] & ~(1u << (id % 8)));
+        }
         if (n > 0) wrote_since_read = false;
         if (n > 0 && first_reply_at < 0) first_reply_at = static_cast<long>(frames.size() - mark_at);
         return n;
     }
     bool write(const std::uint8_t* p, std::size_t n) override {
         if (n >= COMMAND_HEADER_BYTES) frames.push_back({p[5], Bytes(p + COMMAND_HEADER_BYTES, p + n)});
+        if (n >= COMMAND_HEADER_BYTES && p[5] == CMD_GET_SUPPORTED_COMMANDS && !mask.empty()) mask_seq = p[4];
         if (!wrote_since_read) ++rounds;   // a burst: the frames written between two reads
         wrote_since_read = true;
         return in->write(p, n);
@@ -298,6 +309,8 @@ struct Pair {
     /// the served machine runs frames inside the client's waits (a synchronous step needs it).
     ClientConfig ccfg = cfg();
     bool         run_in_hook = false;
+    /// Commands the served peer does not advertise (CountingLink::mask), set before `connect_remote()`.
+    std::vector<int> mask_ids;
     /// The served machine is running at the client's next wait: drop the link (a link lost mid-step).
     bool         kill_when_running = false;
 
@@ -324,6 +337,7 @@ struct Pair {
     void connect_remote() {
         auto cl_link = std::make_unique<CountingLink>(std::make_unique<MemoryLink>(*lsn, LinkKind::Tcp));
         link         = cl_link.get();
+        cl_link->mask = mask_ids;
         auto cl = std::make_unique<DzrpClient>(std::move(cl_link), ccfg);
         cl->set_wait_hook([this] {
             if (kill_when_running && !srv.dbg->state().paused) {
@@ -1717,8 +1731,9 @@ struct Fx {
     }
     static int& counter() { static int c = 0; return c; }
     Fx(const char* name, bool bins = true, const std::function<void(Emulator&)>& pre_both = {},
-       const std::function<void(Emulator&)>& pre_srv = {})
+       const std::function<void(Emulator&)>& pre_srv = {}, const std::vector<int>& mask = {})
         : dir(copy(name, bins)), nex(dir + "/prog.nex"), p(prog_loop(0x9000), false) {
+        p.mask_ids = mask;
         emulator_apply_load(p.ref.emu, nex, false);
         emulator_apply_load(p.srv.emu, nex, false);
         if (pre_both) { pre_both(p.ref.emu); pre_both(p.srv.emu); }
@@ -2641,6 +2656,258 @@ static void step_rows() {
     }
 }
 
+
+// ── RCV: C values on a target without PhysicalMemory (R3.5, GH #521) ─────────────────────────────────
+//
+// Oracle: the LOCAL facade over the same program at the same stop with its call-stack tracker emptied (SRCDBG-CVAL-11's "no
+// tracker" answers: the stop's own frame bases from the entry bytes and the saved frame pointers), and the tracked local
+// facade where the two agree. Fixtures: master/{sccz80,sdcc,80cc}-cvars (vars.c) and master/sccz80-cvars-banked (bk.c, bdata
+// in Page{20}), the values vars.c computes (SRCDBG-CVAL-07: at line 41 t 122, acc 345, b -5, k 120; big 100000, g_int -5).
+
+static void clear_ints(Emulator& e) {
+    Z80Registers r = e.cpu().get_registers();
+    r.IFF1 = r.IFF2 = 0;   // the served machine has no ROM: a RST 38 would run away
+    e.cpu().set_registers(r);
+}
+
+/// A fixture run to `pc` on both sides, the sidecars loaded. `tracked` keeps the reference's call-stack tracker; else it is emptied.
+struct Rcv {
+    std::unique_ptr<Fx> f;
+    std::string         err;
+    Rcv(const char* name, std::uint16_t pc, bool tracked, const std::vector<int>& mask = {}, bool page20 = false) {
+        f = std::make_unique<Fx>(name, true, [page20](Emulator& e) {
+            clear_ints(e);
+            if (page20) map_page20(e);
+        }, std::function<void(Emulator&)>{}, mask);
+        f->p.run_in_hook = true;
+        const auto rr = f->p.ref.dbg->load_program_sidecars(f->nex);
+        const auto r  = f->p.remote->load_program_sidecars(f->nex);
+        if (rr.sources <= 0 || r.sources <= 0) err = "sidecars: " + r.problem + " | " + rr.problem;
+        else if (!step_both(f->p, V_RUNTO, err, pc)) err = "run to " + std::to_string(pc) + ": " + err;
+        else if (!tracked) f->p.ref.emu.call_stack().clear();
+    }
+    Debugger& remote() { return *f->p.remote; }
+    Debugger& ref() { return *f->p.ref.dbg; }
+};
+
+static bool same_rows(const std::vector<Debugger::CValueRow>& a, const std::vector<Debugger::CValueRow>& b, const std::string& what,
+                      std::string& why) {
+    if (a.size() != b.size()) {
+        why = what + ": " + std::to_string(a.size()) + " rows vs " + std::to_string(b.size());
+        return false;
+    }
+    for (size_t i = 0; i < a.size(); ++i)
+        if (a[i].name != b[i].name || a[i].path != b[i].path || a[i].ok != b[i].ok || a[i].value != b[i].value ||
+            a[i].why != b[i].why || a[i].notes != b[i].notes || a[i].type != b[i].type) {
+            why = what + " row " + a[i].name + ": '" + a[i].value + "'/" + a[i].why + " vs '" + b[i].value + "'/" + b[i].why;
+            return false;
+        }
+    return true;
+}
+
+/// c_frames, every frame's locals and the globals of `a` and `b` equal; `how` and `note` compared only when `strict`.
+static bool same_c(Debugger& a, Debugger& b, bool strict, std::string& why) {
+    const auto fa = a.c_frames();
+    const auto fb = b.c_frames();
+    if (fa.size() != fb.size()) {
+        why = "frames: " + std::to_string(fa.size()) + " vs " + std::to_string(fb.size());
+        return false;
+    }
+    for (size_t i = 0; i < fa.size(); ++i) {
+        const auto& x = fa[i];
+        const auto& y = fb[i];
+        const bool line = x.line.has_value() == y.line.has_value() &&
+                          (!x.line || (x.line->file == y.line->file && x.line->line == y.line->line));
+        if (x.function != y.function || !(x.pc.space == y.pc.space) || x.pc.address != y.pc.address || x.fp != y.fp ||
+            x.floor != y.floor || !line || (strict && (x.how != y.how || x.note != y.note))) {
+            why = "frame " + std::to_string(i) + ": fn " + std::to_string(x.function) + "/" + std::to_string(y.function) + " fp " +
+                  std::to_string(x.fp) + "/" + std::to_string(y.fp) + " how " + std::to_string(static_cast<int>(x.how)) + "/" +
+                  std::to_string(static_cast<int>(y.how));
+            return false;
+        }
+    }
+    for (size_t k = 0; k < fa.size(); ++k) {
+        const auto la = a.c_locals(k);
+        const auto lb = b.c_locals(k);
+        if (la.ok != lb.ok || (strict && la.why != lb.why)) {
+            why = "locals " + std::to_string(k) + ": " + la.why + " | " + lb.why;
+            return false;
+        }
+        if (!same_rows(la.rows, lb.rows, "locals " + std::to_string(k), why)) return false;
+    }
+    return same_rows(a.c_globals(), b.c_globals(), "globals", why);
+}
+
+static std::string row_value(const std::vector<Debugger::CValueRow>& rows, const char* name) {
+    for (const auto& r : rows)
+        if (r.name == name) return r.ok ? r.value : "!" + r.why;
+    return "?";
+}
+
+static bool spots(Debugger& d, std::string& why) {
+    const auto l = d.c_locals(0).rows;
+    const auto g = d.c_globals();
+    const bool ok = row_value(l, "t") == "122" && row_value(l, "acc") == "345" && row_value(l, "b") == "-5" &&
+                    row_value(l, "k") == "120" && row_value(g, "big") == "100000" && row_value(g, "g_int") == "-5";
+    if (!ok)
+        why = "t " + row_value(l, "t") + " acc " + row_value(l, "acc") + " b " + row_value(l, "b") + " k " + row_value(l, "k") +
+              " big " + row_value(g, "big") + " g_int " + row_value(g, "g_int");
+    return ok;
+}
+
+static void rcv_rows() {
+    {   // RCV-01
+        Rcv o("sccz80-cvars", 0x8D3E, false);
+        Rcv t("sccz80-cvars", 0x8D3E, true);
+        std::string w1, w2, w3, w4;
+        const bool vs_ref = o.err.empty() && same_c(o.remote(), o.ref(), true, w1);
+        const bool vs_tracked = t.err.empty() && same_c(o.remote(), t.ref(), false, w2);
+        const bool sp = spots(o.remote(), w3);
+        const bool nframes = o.remote().c_frames().size() == 2;
+        check("RCV-01", "master/sccz80-cvars at vars.c:41 ($8D3E): the remote's c_frames, c_locals of both frames and c_globals equal "
+                        "the local facade's no-tracker answers row by row, and the tracked local ones in every field but `how`; "
+                        "t 122, acc 345, b -5, k 120, big 100000, g_int -5",
+              vs_ref && vs_tracked && sp && nframes, o.err + t.err + " | " + w1 + " | " + w2 + " | " + w3);
+    }
+    {   // RCV-02
+        Rcv o("sdcc-cvars", 0x8C97, false);
+        std::string w1, w3;
+        const bool vs_ref = o.err.empty() && same_c(o.remote(), o.ref(), true, w1);
+        const bool sp = o.err.empty() && spots(o.remote(), w3);
+        check("RCV-02", "master/sdcc-cvars at sum's body ($8C97, IX frames): the remote equals the no-tracker local answers and the "
+                        "spot values",
+              vs_ref && sp, o.err + " | " + w1 + " | " + w3);
+    }
+    {   // RCV-03
+        Rcv o("80cc-cvars", 0x8DC6, false);
+        Rcv t("80cc-cvars", 0x8DC6, true);
+        std::string w1, w2;
+        const bool vs_ref = o.err.empty() && same_c(o.remote(), o.ref(), true, w1);
+        // the tracked local facade knows main's frame; the style change (80cc) leaves it Unknown on the no-tracker path
+        const auto tf = t.err.empty() ? t.ref().c_frames() : std::vector<Debugger::CFrame>{};
+        const auto rf = o.err.empty() ? o.remote().c_frames() : std::vector<Debugger::CFrame>{};
+        const bool diverges = !tf.empty() && !rf.empty() && rf.size() >= 2 && rf[1].how == Debugger::CFrame::Base::Unknown &&
+                              rf[1].note.find("style") != std::string::npos && !o.remote().c_locals(1).ok;
+        check("RCV-03", "master/80cc-cvars at $8DC6: frames and values equal the no-tracker local answers; frame 1 (main) is Unknown "
+                        "with the style-change note and its locals are refused (the documented divergence from the tracked facade)",
+              vs_ref && diverges, o.err + t.err + " | " + w1 + " | " + w2 + " | frames " + std::to_string(rf.size()) +
+                                      (rf.size() > 1 ? " note: " + rf[1].note : ""));
+    }
+    {   // RCV-04
+        Rcv o("sccz80-cvars-banked", 0xC04C, false, {}, true);
+        std::string w1;
+        const bool vs_ref = o.err.empty() && same_c(o.remote(), o.ref(), true, w1);
+        const auto fr = o.err.empty() ? o.remote().c_frames() : std::vector<Debugger::CFrame>{};
+        const auto st = o.err.empty() ? o.remote().variables() : nullptr;
+        const bool f0 = !fr.empty() && st && fr[0].function >= 0 &&
+                        st->functions()[static_cast<size_t>(fr[0].function)].name == "bk_sum" &&
+                        fr[0].pc.space == MemSpace::page(20);
+        const auto nolocal = o.err.empty() ? o.remote().c_locals(fr.size()) : Debugger::CLocalsResult{};
+        check("RCV-04", "master/sccz80-cvars-banked at $C04C: frame 0 is bk_sum in Page{20}, its locals and the globals equal the "
+                        "no-tracker local answers, and there is no frame past the chain",
+              vs_ref && f0 && !nolocal.ok && nolocal.why.find("no frame") != std::string::npos,
+              o.err + " | " + w1 + " | " + std::to_string(fr.size()) + " frames | " + nolocal.why);
+    }
+    {   // RCV-05
+        Rcv o("sccz80-cvars", 0x8D3E, false);
+        jnext::dbg::CNewValue nv;
+        nv.text = "7";
+        const auto wr = o.err.empty() ? o.remote().write_c_value(o.f->p.ra, 0, "t", nv) : Debugger::CWriteResult{};
+        const auto wf = o.err.empty() ? o.ref().write_c_value(o.f->p.rc, 0, "t", nv) : Debugger::CWriteResult{};
+        std::uint8_t b = 0;
+        if (o.err.empty() && wr.where.kind == Debugger::CWhere::Kind::Cpu)
+            (void)o.f->p.srv.dbg->peek(MemSpace::cpu(), wr.where.cpu, 1, &b);
+        check("RCV-05", "write_c_value(0, \"t\", 7) at the RCV-01 stop: Ok on the remote and the local facade, the served machine's "
+                        "byte at the slot is 7, read back 7 on both",
+              o.err.empty() && wr.ok() && wf.ok() && b == 7 && wr.value == "7" && wf.value == "7" && wr.where.cpu == wf.where.cpu,
+              o.err + " | " + wr.why + " | " + wf.why + " | " + wr.value);
+    }
+    {   // RCV-06
+        Rcv o("sccz80-cvars", 0x8D53, false);
+        Rcv t("sccz80-cvars", 0x8D53, true);
+        std::string w1, w2;
+        const bool vs_ref = o.err.empty() && same_c(o.remote(), o.ref(), true, w1);
+        const auto fr = o.err.empty() ? o.remote().c_frames() : std::vector<Debugger::CFrame>{};
+        const auto ft = t.err.empty() ? t.ref().c_frames() : std::vector<Debugger::CFrame>{};
+        const bool fp = !fr.empty() && !ft.empty() && fr[0].fp == ft[0].fp &&
+                        fr[0].fp == static_cast<std::uint16_t>(o.remote().registers().SP - 2);
+        check("RCV-06", "master/sccz80-cvars at $8D53 (the RET after l_debug_pop_frame): equal to the no-tracker local answers, and "
+                        "frame 0's base is SP-2 and the tracked facade's",
+              vs_ref && fp, o.err + t.err + " | " + w1 + " | " + w2);
+    }
+    {   // RCV-10
+        Rcv o("sccz80-cvars", 0x8D3E, false, {CMD_READ_BANK_MEM, CMD_WRITE_BANK_MEM, CMD_READ_MEM_BLOCKS});
+        std::string w1, w3;
+        const bool no_phys = o.err.empty() && !o.remote().capabilities().has(Capability::PhysicalMemory);
+        const bool vs_ref = o.err.empty() && same_c(o.remote(), o.ref(), true, w1);
+        const bool sp = o.err.empty() && spots(o.remote(), w3);
+        jnext::dbg::CNewValue nv;
+        nv.text = "7";
+        const auto wr = o.err.empty() ? o.remote().write_c_value(o.f->p.ra, 0, "t", nv) : Debugger::CWriteResult{};
+        const auto& l = *o.f->p.link;
+        const bool wire = l.count(CMD_READ_BANK_MEM) == 0 && l.count(CMD_WRITE_BANK_MEM) == 0 && l.count(CMD_READ_MEM_BLOCKS) == 0 &&
+                          l.count(CMD_READ_MEM) >= 1;
+        check("RCV-10", "RCV-01's stop on a peer that does not advertise commands 25, 26 and 28: no PhysicalMemory, every comparison "
+                        "of RCV-01 equal, the write lands, and over the whole session the link carries none of 25, 26, 28 and at "
+                        "least one CMD_READ_MEM",
+              no_phys && vs_ref && sp && wr.ok() && wire,
+              o.err + " | " + w1 + " | " + w3 + " | " + wr.why + " | 25:" + std::to_string(l.count(CMD_READ_BANK_MEM)) + " 26:" +
+                  std::to_string(l.count(CMD_WRITE_BANK_MEM)) + " 28:" + std::to_string(l.count(CMD_READ_MEM_BLOCKS)) + " 8:" +
+                  std::to_string(l.count(CMD_READ_MEM)));
+    }
+    {   // RCV-11
+        Rcv o("sccz80-cvars-banked", 0x8CC8, false, {CMD_READ_BANK_MEM, CMD_WRITE_BANK_MEM, CMD_READ_MEM_BLOCKS}, true);
+        bool set = o.err.empty();
+        if (set) set = o.remote().set_mmu_slot(o.f->p.ra, 6, 40) == Result::Ok && o.ref().set_mmu_slot(o.f->p.rc, 6, 40) == Result::Ok;
+        const auto r = set ? o.remote().read_c_value(0, "bdata") : Debugger::CValueResult{};
+        const auto l = set ? o.ref().read_c_value(0, "bdata") : Debugger::CValueResult{};
+        check("RCV-11", "masked peer, main in master/sccz80-cvars-banked with slot 6 on another page: a Page{20} global is not read "
+                        "(why says page 20 is not mapped now) while the local facade, which reads pages, still reads it",
+              set && !r.ok && r.why.find("page 20 is not mapped now") != std::string::npos && l.ok && l.value == "77 'M'",
+              o.err + " | " + r.why + " | " + l.value);
+    }
+    {   // RCV-12
+        Rcv o("sccz80-cvars-banked", 0xC04C, false, {CMD_READ_BANK_MEM, CMD_WRITE_BANK_MEM, CMD_READ_MEM_BLOCKS}, true);
+        jnext::dbg::CNewValue nv;
+        nv.text = "78";
+        const auto wr = o.err.empty() ? o.remote().write_c_value(o.f->p.ra, 0, "bdata", nv) : Debugger::CWriteResult{};
+        const auto wf = o.err.empty() ? o.ref().write_c_value(o.f->p.rc, 0, "bdata", nv) : Debugger::CWriteResult{};
+        std::uint8_t b = 0;
+        (void)o.f->p.srv.dbg->peek(MemSpace::page(20), 4, 1, &b);
+        const auto& l = *o.f->p.link;
+        check("RCV-12", "masked peer at RCV-04's stop: writing the Page{20} global bdata lands through the CPU view (the served "
+                        "machine's page byte is 78) and reads back the same as on the local facade",
+              o.err.empty() && wr.ok() && wf.ok() && b == 78 && wr.value == wf.value && l.count(CMD_WRITE_BANK_MEM) == 0,
+              o.err + " | " + wr.why + " | " + wf.why + " | " + wr.value + "/" + wf.value);
+    }
+    {   // RCV-13
+        Rcv m("sccz80-cvars-banked", 0xC04C, false, {CMD_READ_BANK_MEM, CMD_WRITE_BANK_MEM, CMD_READ_MEM_BLOCKS}, true);
+        Rcv u("sccz80-cvars-banked", 0xC04C, false, {}, true);
+        const auto fm = m.err.empty() ? m.remote().c_frames() : std::vector<Debugger::CFrame>{};
+        const auto fu = u.err.empty() ? u.remote().c_frames() : std::vector<Debugger::CFrame>{};
+        const auto st = m.err.empty() ? m.remote().variables() : nullptr;
+        const bool resolved = !fm.empty() && !fu.empty() && st && fm[0].function >= 0 &&
+                              st->functions()[static_cast<size_t>(fm[0].function)].name == "bk_sum" &&
+                              fm[0].function == fu[0].function && fm[0].fp == fu[0].fp && fm[0].how == fu[0].how;
+        check("RCV-13", "masked peer at RCV-04's stop: c_frames()[0] is bk_sum, resolved from its entry bytes read through slot 6, "
+                        "equal to the unmasked remote's",
+              resolved, m.err + u.err + " | " + std::to_string(fm.size()) + "/" + std::to_string(fu.size()));
+    }
+    {   // RCV-COST-01
+        Rcv o("sccz80-cvars", 0x8D3E, false);
+        std::string w;
+        o.f->p.link->mark();
+        const auto l0 = o.err.empty() ? o.remote().c_locals(0) : Debugger::CLocalsResult{};
+        const auto l1 = o.err.empty() ? o.remote().c_locals(1) : Debugger::CLocalsResult{};
+        const auto g = o.err.empty() ? o.remote().c_globals() : std::vector<Debugger::CValueRow>{};
+        const auto& l = *o.f->p.link;
+        check("RCV-COST-01", "RCV-01's stop: c_locals(0) + c_locals(1) + c_globals() cost at most 4 rounds of the link, and no "
+                             "CMD_READ_BANK_MEM (the globals' pages are mapped, so they come from the CPU lines)",
+              o.err.empty() && l0.ok && l1.ok && !g.empty() && l.rounds <= 4 && l.count_since(CMD_READ_BANK_MEM) == 0,
+              o.err + " | rounds " + std::to_string(l.rounds) + " frames " + std::to_string(l.since()));
+    }
+}
+
 int main() {
     std::printf("remote_target_test - a Debugger over a remote jnext (GH #515)\n");
     ins_rows_a();
@@ -2654,6 +2921,7 @@ int main() {
     rsrc_rows_b();
     rsrc_rows_c();
     step_rows();
+    rcv_rows();
 
     std::printf("\n======================================================\n");
     std::printf("Total: %4d  Passed: %4d  Failed: %4d  Skipped: %4d\n", g_total, g_pass, g_fail, g_skip);
