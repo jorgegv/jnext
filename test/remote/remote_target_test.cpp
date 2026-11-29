@@ -2669,55 +2669,68 @@ static void smb_b_rows() {
               ids_str(ids) + " pc=" + std::to_string(z.d->registers().PC) + " paused=" + std::to_string(z.sl.paused.size()));
     }
     {
-        // (a) DJNZ $ with B = 3 keeps the next instruction only
-        Dz         a({0x06, 0x03, 0x10, 0xFE, 0x18, 0xFE});
-        const bool a0 = a.d->step_into(a.a) == Result::Ok && a.d->registers().PC == 0x8002;
-        a.link->mark();
-        const bool a1   = a.d->step_into(a.a) == Result::Ok;
-        const auto ta   = all_13(*a.link, a.link->mark_at);
-        const bool a_ok = a0 && a1 && ta.size() == 1 && ta[0] == Triples({{0x8004, 5}}) && a.d->registers().PC == 0x8004 &&
-                          (a.d->registers().BC >> 8) == 0;
-        // (b) LDIR: the next instruction only
-        Dz   b({0x21, 0x00, 0x90, 0x11, 0x00, 0x91, 0x01, 0x04, 0x00, 0xED, 0xB0, 0x18, 0xFE});
-        bool b0 = true;
-        for (int i = 0; i < 3; ++i) b0 = b0 && b.d->step_into(b.a) == Result::Ok;
-        b0 = b0 && b.d->registers().PC == 0x8009;
-        b.link->mark();
-        const bool b1   = b.d->step_into(b.a) == Result::Ok;
-        const auto tb   = all_13(*b.link, b.link->mark_at);
-        const bool b_ok = b0 && b1 && tb.size() == 1 && tb[0] == Triples({{0x800B, 5}}) && b.d->registers().PC == 0x800B &&
-                          b.d->registers().BC == 0;
-        // (c) JR $ has nowhere to go
-        Dz c({0x18, 0xFE});
-        c.link->mark();
-        const Result rc   = c.d->step_into(c.a);
-        const bool   c_ok = rc == Result::RefusedUnavailable && c.link->count_since(CMD_SET_BREAKPOINTS) == 0 &&
-                          c.link->count_since(CMD_CONTINUE) == 0;
-        // (d) RST $08: PC+2 only, for Into and for Over; a run to a cursor elsewhere is left as asked
-        bool        d_ok = true;
-        const Bytes rst  = {0xCF, 0x01, 0x00, 0x18, 0xFE};
-        auto        rst_case = [&](std::initializer_list<std::uint16_t> temps, const Triples& want) {
-            Dz y(rst);
-            jnext::dbg::Temporaries t;
-            for (std::uint16_t ad : temps) t.addr[t.count++] = ad;
-            y.link->mark();
-            const Result r  = y.tgt->resume(t);
-            const auto   ty = all_13(*y.link, y.link->mark_at);
-            d_ok            = d_ok && r == Result::Ok && ty.size() == 1 && ty[0] == want;
-        };
-        rst_case({0x0008}, Triples({{0x8002, 5}}));
-        rst_case({0x8001, 0x8002}, Triples({{0x8002, 5}}));
-        rst_case({0x8100}, Triples({{0x8100, 5}}));
-        // (e) a CALL into the ROM and (f) a run to a ROM address: refused, nothing sent
-        Dz e({0xCD, 0x38, 0x00});
-        e.link->mark();
-        const Result re = e.d->step_into(e.a);
-        Dz           f;
-        f.link->mark();
-        const Result rf    = f.d->run_to(f.a, 0x0100, MemSpace::cpu());
-        const bool   ef_ok = re == Result::RefusedUnavailable && e.link->count_since(CMD_SET_BREAKPOINTS) == 0 &&
-                           e.link->count_since(CMD_CONTINUE) == 0 && rf == Result::RefusedUnavailable &&
-                           f.link->count_since(CMD_SET_BREAKPOINTS) == 0 && f.link->count_since(CMD_CONTINUE) == 0;
+        // Each case in a scope of its own: a Dz holds a whole machine, and a wasm stack is 8 MB.
+        bool a_ok = false, b_ok = false, c_ok = false, d_ok = true, ef_ok = false;
+        {   // (a) DJNZ $ with B = 3 keeps the next instruction only
+            Dz         a({0x06, 0x03, 0x10, 0xFE, 0x18, 0xFE});
+            const bool a0 = a.d->step_into(a.a) == Result::Ok && a.d->registers().PC == 0x8002;
+            a.link->mark();
+            const bool a1 = a.d->step_into(a.a) == Result::Ok;
+            const auto ta = all_13(*a.link, a.link->mark_at);
+            a_ok          = a0 && a1 && ta.size() == 1 && ta[0] == Triples({{0x8004, 5}}) && a.d->registers().PC == 0x8004 &&
+                   (a.d->registers().BC >> 8) == 0;
+        }
+        {   // (b) LDIR: the next instruction only
+            Dz   b({0x21, 0x00, 0x90, 0x11, 0x00, 0x91, 0x01, 0x04, 0x00, 0xED, 0xB0, 0x18, 0xFE});
+            bool b0 = true;
+            for (int i = 0; i < 3; ++i) b0 = b0 && b.d->step_into(b.a) == Result::Ok;
+            b0 = b0 && b.d->registers().PC == 0x8009;
+            b.link->mark();
+            const bool b1 = b.d->step_into(b.a) == Result::Ok;
+            const auto tb = all_13(*b.link, b.link->mark_at);
+            b_ok          = b0 && b1 && tb.size() == 1 && tb[0] == Triples({{0x800B, 5}}) && b.d->registers().PC == 0x800B &&
+                   b.d->registers().BC == 0;
+        }
+        {   // (c) JR $ has nowhere to go
+            Dz c({0x18, 0xFE});
+            c.link->mark();
+            const Result rc = c.d->step_into(c.a);
+            c_ok            = rc == Result::RefusedUnavailable && c.link->count_since(CMD_SET_BREAKPOINTS) == 0 &&
+                   c.link->count_since(CMD_CONTINUE) == 0;
+        }
+        {   // (d) RST $08: PC+2 only, for Into and for Over; a run to a cursor elsewhere is left as asked
+            const Bytes rst      = {0xCF, 0x01, 0x00, 0x18, 0xFE};
+            auto        rst_case = [&](std::initializer_list<std::uint16_t> temps, const Triples& want) {
+                Dz                      y(rst);
+                jnext::dbg::Temporaries t;
+                for (std::uint16_t ad : temps) t.addr[t.count++] = ad;
+                y.link->mark();
+                const Result r  = y.tgt->resume(t);
+                const auto   ty = all_13(*y.link, y.link->mark_at);
+                d_ok            = d_ok && r == Result::Ok && ty.size() == 1 && ty[0] == want;
+            };
+            rst_case({0x0008}, Triples({{0x8002, 5}}));
+            rst_case({0x8001, 0x8002}, Triples({{0x8002, 5}}));
+            rst_case({0x8100}, Triples({{0x8100, 5}}));
+        }
+        {   // (e) a CALL into the ROM and (f) a run to a ROM address: refused, nothing sent
+            bool e_ok = false, f_ok = false;
+            {
+                Dz e({0xCD, 0x38, 0x00});
+                e.link->mark();
+                const Result re = e.d->step_into(e.a);
+                e_ok            = re == Result::RefusedUnavailable && e.link->count_since(CMD_SET_BREAKPOINTS) == 0 &&
+                       e.link->count_since(CMD_CONTINUE) == 0;
+            }
+            {
+                Dz f;
+                f.link->mark();
+                const Result rf = f.d->run_to(f.a, 0x0100, MemSpace::cpu());
+                f_ok            = rf == Result::RefusedUnavailable && f.link->count_since(CMD_SET_BREAKPOINTS) == 0 &&
+                       f.link->count_since(CMD_CONTINUE) == 0;
+            }
+            ef_ok = e_ok && f_ok;
+        }
         check("RTG-SMB-11", "the step rules: Single Step of DJNZ $ (B=3) and of LDIR send the next instruction only (13 of one "
                             "address) and land on it; of JR $ is RefusedUnavailable with nothing sent; an RST $08 sends PC+2 only "
                             "for Into and for Over, never PC+1, and a run to a cursor elsewhere is left as asked; Step Into "
@@ -2761,24 +2774,31 @@ static void smb_b_rows() {
     }
     {
         // Run to Cursor to an address that is also a user breakpoint: one patch, the cursor's stop, the subscription delivered too
-        Dz z;
-        z.d->subscribe(z.a, exec_sub(0x8003));
-        z.link->mark();
-        z.d->run_to(z.a, 0x8003, MemSpace::cpu());
-        const bool stopped = settle(z);
-        const auto t13     = all_13(*z.link, z.link->mark_at);
-        Machine    m;
-        m.init(MachineType::ZXN_ISSUE2, prog_loop(0x9000));
-        const ClientId mc = m.dbg->attach(Pair::client_info("ref")).value;
-        m.dbg->subscribe(mc, exec_sub(0x8003));
-        m.dbg->pause(mc);
-        m.dbg->run_to(mc, 0x8003, MemSpace::cpu());
-        for (int i = 0; i < 400 && !m.dbg->state().paused; ++i) {
-            m.emu.run_frame();
-            m.dbg->pump(PumpBudget{});
+        // (each machine in a scope of its own: a wasm stack is 8 MB)
+        bool                       stopped = false, same_reason = false, delivered = false, one13 = false;
+        {
+            Dz z;
+            z.d->subscribe(z.a, exec_sub(0x8003));
+            z.link->mark();
+            z.d->run_to(z.a, 0x8003, MemSpace::cpu());
+            stopped         = settle(z);
+            const auto t13  = all_13(*z.link, z.link->mark_at);
+            one13           = t13.size() == 1 && t13[0] == Triples({{0x8003, 5}});
+            delivered       = z.sl.paused.size() == 1 && z.sl.paused[0].matched.size() == 1;
+            const auto got  = z.d->state().pause_reason.kind;
+            Machine    m;
+            m.init(MachineType::ZXN_ISSUE2, prog_loop(0x9000));
+            const ClientId mc = m.dbg->attach(Pair::client_info("ref")).value;
+            m.dbg->subscribe(mc, exec_sub(0x8003));
+            m.dbg->pause(mc);
+            m.dbg->run_to(mc, 0x8003, MemSpace::cpu());
+            for (int i = 0; i < 400 && !m.dbg->state().paused; ++i) {
+                m.emu.run_frame();
+                m.dbg->pump(PumpBudget{});
+            }
+            same_reason = got == m.dbg->state().pause_reason.kind;
         }
-        const auto want = m.dbg->state().pause_reason.kind;
-        Dz         y;
+        Dz y;
         y.tgt->add_breakpoint(0x8003, PAGE_ANY);
         jnext::dbg::Temporaries t;
         t.count   = 1;
@@ -2789,9 +2809,8 @@ static void smb_b_rows() {
         check("RTG-SMB-20", "Run to Cursor to an address that is also a user breakpoint: one patch in the 13; the target reports a "
                             "Temporary there (page 4); the facade's reason is the local facade's for the same program and the "
                             "user subscription is delivered too",
-              stopped && t13.size() == 1 && t13[0] == Triples({{0x8003, 5}}) && z.d->state().pause_reason.kind == want &&
-                  z.sl.paused.size() == 1 && z.sl.paused[0].matched.size() == 1 && hit && ts.why == TargetStop::Why::Temporary &&
-                  ts.page == 4 && ts.addr == 0x8003);
+              stopped && one13 && same_reason && delivered && hit && ts.why == TargetStop::Why::Temporary && ts.page == 4 &&
+                  ts.addr == 0x8003);
     }
     {
         LogTap log;
