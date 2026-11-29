@@ -40,6 +40,7 @@
 #include <QPushButton>
 #include <QStandardItemModel>
 #include <QTemporaryDir>
+#include <QTest>   // QTest::keyClick goes through the shortcut map; sendEvent does not
 #include <QThread>
 #include <QToolButton>
 #include <QUrl>
@@ -1827,6 +1828,165 @@ int main(int argc, char** argv)
         const bool icons = icon_ok(cf) && icon_ok(cd) && icon_ok(hf) && icon_ok(hdir);
         check("SDMW-50", "both panes show an icon on a file row and on a folder row and every row (the up row included) has the same height in both panes",
               heights && icons, "h=" + std::to_string(h) + " heights=" + std::to_string(heights) + " icons=" + std::to_string(icons));
+    }
+    // SDMW-57: the New Folder buttons sit between the panes, below the Copy buttons
+    {
+        Img a(G);
+        Rig rig;
+        rig.emu.sd_card().mount(a.p, false);
+        Boxes b;
+        SdManagerDialog d(rig.emu, none_remembered(), QString::fromStdString(host.string()));
+        wire(d, b);
+        d.show();
+        QCoreApplication::processEvents();
+        auto* nh = child<QPushButton>(d, "new_folder_on_host");
+        auto* nc = child<QPushButton>(d, "new_folder_on_card");
+        auto* ch = child<QPushButton>(d, "copy_to_host");
+        auto* cc = child<QPushButton>(d, "copy_to_card");
+        auto* cv = child<QListView>(d, "card_view");
+        auto* hv = child<QListView>(d, "host_view");
+        const bool there = nh && nc && ch && cc;
+        auto x = [&](QWidget* w) { return w->mapTo(&d, QPoint(0, 0)).x(); };
+        auto y = [&](QWidget* w) { return w->mapTo(&d, QPoint(0, 0)).y(); };
+        const bool texts = there && nh->text() == QStringLiteral("New Folder >") && nc->text() == QStringLiteral("< New Folder");
+        const bool between = there && x(nh) >= x(cv) + cv->width() && x(nh) + nh->width() <= x(hv) &&
+                             x(nc) >= x(cv) + cv->width() && x(nc) + nc->width() <= x(hv);
+        const bool order = there && y(ch) < y(cc) && y(cc) < y(nh) && y(nh) < y(nc);
+        const bool tips = there && nh->toolTip().contains(QStringLiteral("host")) && nh->toolTip().contains(QStringLiteral("F7")) &&
+                          nc->toolTip().contains(QStringLiteral("SD card")) && nc->toolTip().contains(QStringLiteral("F7"));
+        check("SDMW-57", "between the panes, below the two Copy buttons, a 'New Folder >' button for the host pane and a '< New Folder' button for the card pane, each with a tooltip that names its pane and F7",
+              texts && between && order && tips,
+              there ? std::to_string(y(ch)) + "," + std::to_string(y(cc)) + "," + std::to_string(y(nh)) + "," + std::to_string(y(nc)) + " " +
+                          nh->text().toStdString() + " " + nc->text().toStdString()
+                    : std::string("missing button"));
+    }
+    // SDMW-58: each button makes the folder in its own pane's current folder
+    {
+        Img a(G);
+        Rig rig;
+        rig.emu.sd_card().mount(a.p, false);
+        Boxes b;
+        const fs::path hd = fresh_dir("nfb");
+        SdManagerDialog d(rig.emu, sm::Remembered{{}, sm::encode_card_dir("/MYDIR"), hd.string()}, QString::fromStdString(host.string()));
+        wire(d, b);
+        auto* nh = child<QPushButton>(d, "new_folder_on_host");
+        auto* nc = child<QPushButton>(d, "new_folder_on_card");
+        b.say(QStringLiteral("BTNDIR"));
+        if (nc) nc->click();
+        const bool card_ok = on_card(a.p, "/MYDIR/BTNDIR") && !on_card(a.p, "/BTNDIR") && !fs::exists(hd / "BTNDIR") &&
+                             has(card_names(d), "BTNDIR");
+        const std::string sha1 = sha_file(a.p);
+        b.say(QStringLiteral("btnhost"));
+        if (nh) nh->click();
+        const bool host_ok = fs::is_directory(hd / "btnhost") && sha_file(a.p) == sha1;
+        b.say(QStringLiteral("BTNDIR"));
+        if (nc) nc->click();   // exists: refused, reported
+        const bool refused = !b.texts.empty() && b.texts.back().find("already exists") != std::string::npos;
+        check("SDMW-58", "'< New Folder' makes the folder in the card pane's current folder and 'New Folder >' in the host pane's, each touching only its own side; an existing name is refused with the reason, as from the context menu",
+              card_ok && host_ok && refused, std::to_string(card_ok) + std::to_string(host_ok) + std::to_string(refused));
+    }
+    // SDMW-59: each button is enabled exactly when its pane's New Folder action is
+    {
+        std::string detail;
+        bool all = true;
+        auto state = [&](SdManagerDialog& d, const char* what, int want_card, int want_host) {
+            auto* nc = child<QPushButton>(d, "new_folder_on_card");
+            auto* nh = child<QPushButton>(d, "new_folder_on_host");
+            auto* ac = d.findChild<QAction*>("card_new_folder");
+            auto* ah = d.findChild<QAction*>("host_new_folder");
+            const bool ok = nc && nh && ac && ah && nc->isEnabled() == ac->isEnabled() && nh->isEnabled() == ah->isEnabled() &&
+                            (want_card < 0 || nc->isEnabled() == (want_card != 0)) && (want_host < 0 || nh->isEnabled() == (want_host != 0));
+            all = all && ok;
+            detail += std::string(what) + "=" + (nc && nc->isEnabled() ? "1" : "0") + (nh && nh->isEnabled() ? "1" : "0") + (ok ? "" : "!") + " ";
+        };
+        const fs::path hd = fresh_dir("nfe");
+        {   // a writable card
+            Img a(G);
+            Rig rig;
+            rig.emu.sd_card().mount(a.p, false);
+            Boxes b;
+            SdManagerDialog d(rig.emu, sm::Remembered{{}, {}, hd.string()}, QString::fromStdString(host.string()));
+            wire(d, b);
+            state(d, "writable", 1, 1);
+            child<QCheckBox>(d, "read_only_box")->setChecked(true);   // Read-only ticked
+            state(d, "readonly", 0, 1);
+        }
+        {   // a FAT16 card
+            Img a(F16);
+            Rig rig;
+            rig.emu.sd_card().mount(a.p, false);
+            Boxes b;
+            SdManagerDialog d(rig.emu, sm::Remembered{{}, {}, hd.string()}, QString::fromStdString(host.string()));
+            wire(d, b);
+            state(d, "fat16", 0, 1);
+        }
+        {   // no card in the slot
+            Rig rig;
+            Boxes b;
+            SdManagerDialog d(rig.emu, sm::Remembered{{}, {}, hd.string()}, QString::fromStdString(host.string()));
+            wire(d, b);
+            state(d, "nocard", 0, 1);
+        }
+        {   // a card operation owns the card
+            Img a(G);
+            Rig rig;
+            rig.emu.sd_card().mount(a.p, false);
+            Boxes b;
+            SdManagerDialog d(rig.emu, sm::Remembered{{}, {}, hd.string()}, QString::fromStdString(host.string()));
+            wire(d, b);
+            d.set_card_busy([] { return true; });
+            d.check_card_change();
+            state(d, "busy", 0, -1);
+        }
+        check("SDMW-59", "each New Folder button is enabled exactly when its pane's New Folder action is: both on a writable card; the card button off (the host one on) with Read-only ticked, on a FAT16 card, with no card in the slot and while a card operation owns the card",
+              all, detail);
+    }
+    // SDMW-60: F7 makes a new folder in the pane that has keyboard focus (QTest::keyClick goes through the
+    // shortcut map; QApplication::sendEvent would bypass it and prove nothing about a WidgetShortcut)
+    {
+        Img a(G);
+        Rig rig;
+        rig.emu.sd_card().mount(a.p, false);
+        Boxes b;
+        const fs::path hd = fresh_dir("f7");
+        SdManagerDialog d(rig.emu, sm::Remembered{{}, {}, hd.string()}, QString::fromStdString(host.string()));
+        wire(d, b);
+        d.show();
+        d.activateWindow();
+        QCoreApplication::processEvents();
+        const bool active = d.isActiveWindow();
+        auto f7 = [&](QWidget* w) {
+            w->setFocus();
+            QTest::keyClick(w, Qt::Key_F7);
+            QCoreApplication::processEvents();
+        };
+        auto* cv = child<QListView>(d, "card_view");
+        auto* hv = child<QListView>(d, "host_view");
+        auto* close = child<QPushButton>(d, "close_button");
+        b.say(QStringLiteral("F7CARD"));
+        f7(cv);
+        const bool card_leg = b.next_name == 1 && on_card(a.p, "/F7CARD") && !fs::exists(hd / "F7CARD");
+        const std::string sha1 = sha_file(a.p);
+        b.say(QStringLiteral("f7host"));
+        f7(hv);
+        const bool host_leg = b.next_name == 1 && fs::is_directory(hd / "f7host") && sha_file(a.p) == sha1;
+        b.say(QStringLiteral("NOPE"));
+        f7(close);
+        const bool outside = b.next_name == 0 && sha_file(a.p) == sha1 && !fs::exists(hd / "NOPE") && !on_card(a.p, "/NOPE");
+        child<QCheckBox>(d, "read_only_box")->setChecked(true);
+        const size_t boxes0 = b.titles.size();
+        b.say(QStringLiteral("ROF7"));
+        f7(cv);
+        const bool readonly = b.next_name == 0 && sha_file(a.p) == sha1 && b.titles.size() == boxes0 && !on_card(a.p, "/ROF7");
+        bool keys = true;
+        for (const char* n : {"card_new_folder", "host_new_folder"}) {
+            auto* act = d.findChild<QAction*>(QString::fromLatin1(n));
+            keys = keys && act && act->shortcut() == QKeySequence(Qt::Key_F7) && act->shortcutContext() == Qt::WidgetShortcut;
+        }
+        check("SDMW-60", "F7 makes a new folder in the pane that has keyboard focus, through the real key path: in the card pane on the card, in the host pane on the host, nothing with focus outside the panes, nothing on a read-only card",
+              active && card_leg && host_leg && outside && readonly && keys,
+              std::string(active ? "active " : "INACTIVE ") + std::to_string(card_leg) + std::to_string(host_leg) + std::to_string(outside) +
+                  std::to_string(readonly) + std::to_string(keys));
     }
     check("SDMW-18", "the fixture cards are real volumes of the types the rows claim (FAT32 partitioned, FAT16 partitioned)", gt == FS_FAT32 && t16 == FS_FAT16);
     sd_write_journal::forget_all_for_test();

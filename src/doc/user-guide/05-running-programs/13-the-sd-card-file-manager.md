@@ -78,7 +78,7 @@ window is open, the selector and the pane show the new card's top folder (or the
 | **Move** instead of copy | Hold **Shift** while you drop (the source is removed when it has been copied) |
 | Rename | Select one item and press **F2**, or use the pane's context menu |
 | Delete | Select items and press **Delete**, or use the context menu |
-| Make a folder | **New Folder** in the pane's context menu |
+| Make a folder | Press **< New Folder** (card) or **New Folder >** (host) between the panes, press **F7** in a pane, or use **New Folder** in the pane's context menu |
 | List the card folder again | **F5**, or **Refresh** in the card pane's context menu |
 
 The context menu (right-click) of each pane also offers **Copy**.
