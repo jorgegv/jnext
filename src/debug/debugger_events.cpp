@@ -1081,13 +1081,11 @@ void Debugger::Impl::service_target_stops() {
         bool by_event = false;
         const uint16_t page = ts.page == PAGE_ANY ? 0xFF : ts.page;   // no accepted filter holds 0xFF
         // The armed step verb's own stop: at one of its temporaries, whatever reason byte the remote
-        // gave (the jnext server says 0 = Temporary; DeZog corrects the others the same way). A Temporary stop is
-        // the verb's whatever its address: a target may land elsewhere than asked (an RST $08 step on dezogif_ng).
+        // gave (the jnext server says 0 = Temporary; DeZog corrects the others the same way).
         if (remote_verb != RemoteVerb::None &&
-            (ts.why == TargetStop::Why::Temporary ||
-             (ts.why == TargetStop::Why::Breakpoint &&
-              std::find(remote_temps.addr.begin(), remote_temps.addr.begin() + remote_temps.count, ts.addr) !=
-                  remote_temps.addr.begin() + remote_temps.count))) {
+            (ts.why == TargetStop::Why::Temporary || ts.why == TargetStop::Why::Breakpoint) &&
+            std::find(remote_temps.addr.begin(), remote_temps.addr.begin() + remote_temps.count, ts.addr) !=
+                remote_temps.addr.begin() + remote_temps.count) {
             // User subscriptions at the landing are delivered for Over, Out and Run to Cursor, as the
             // local gate runs them next to the transient; not for Single Step, whose landing runs no
             // gate (the local step executes one instruction and stops).

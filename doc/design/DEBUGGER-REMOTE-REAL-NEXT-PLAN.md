@@ -88,7 +88,7 @@ are sub-issues of their own; R6 is one placeholder sub-issue, opened only if R5.
 
 - `InstructionStep` and `RunToCursor` are claimed once a debuggee exists. A step's temporaries are client patches in the CMD 13 (D1), so a Pause, a disconnect or a hit leaves no `RST 0` in the program.
 - A continue from a breakpoint steps off it with a one-shot patch on the instruction's successors (never the PC); that stop is absorbed, and a Pause asked meanwhile is honoured as the user's stop.
-- Departures from the sub-issue plan: an `RST $08` at the PC rewrites a step's set (the successors name PC+1 or the ROM's 8) to PC+2 only, but leaves a run to a cursor elsewhere as asked; a Single Step of `RST $08` lands on PC+2 whereas the facade's record of the step's temporaries says 0x0008, so `service_target_stops` now takes any `Temporary` stop as the armed verb's own (row `TGT-06-18`).
+- Departures from the sub-issue plan: an `RST $08` at the PC rewrites a step's set (the successors name PC+1 or the ROM's 8) to PC+2 only, but leaves a run to a cursor elsewhere as asked; a Single Step of `RST $08` lands on PC+2 while the facade's record of the step's temporaries says 0x0008: `service_target_stops` takes that `Temporary` stop through its `Other` arm, but a Step, Over or Out verb reports its own reason first, so `state()` still says Step (read from `Debugger::state()`; a row cannot tell the two apart).
 
 #### Sub-issue 6: instruction stepping by temporary breakpoints
 

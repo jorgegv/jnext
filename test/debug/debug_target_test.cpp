@@ -2162,17 +2162,6 @@ static void tgt06_rows() {
                   st.pause_reason.kind == PauseReason::Kind::Step && st.pause_reason.by == m.a &&
                   m.sl.paused.size() == 1);
     }
-    {   // a target that steps an RST $08 to PC+2 (dezogif_ng: PC+1 is the function byte, 8 is the ROM): its stop is the step's
-        Stepper m;
-        m.code(0x8000, {0xCF, 0x01});   // RST $08 / DEFB 1
-        m.t.on_resume.push_back(Stepper::land(0x8002, 0xA000));
-        const Result r  = m.d.step_into(m.a);
-        const auto   st = m.d.state();
-        check("TGT-06-18", "step_into at RST $08 asks for 0x0008, and a Temporary stop at 0x8002 (where such a target lands) is "
-                           "still the step's: paused as Step at 0x8002, not as an unexplained stop",
-              r == Result::Ok && m.t.resumed_with.size() == 1 && m.t.resumed_with[0].addr[0] == 0x0008 && st.paused &&
-                  st.pause_reason.kind == PauseReason::Kind::Step && m.d.registers().PC == 0x8002);
-    }
     {   // Step Over: async at a CALL, a single step elsewhere
         Stepper m;
         m.code(0x8000, {0xCD, 0x00, 0x90});   // CALL $9000
