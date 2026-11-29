@@ -561,7 +561,9 @@ connects nothing itself.
   `CMD_WRITE_BANK_MEM`), one request each so that a refusal stops the rest; sets the eight slots; writes
   the two bytes of the PC below SP (only at $4000 and above, as a local write below it lands in ROM);
   sets the registers of `NexLoader::entry_state()` (PC last), turns the interrupts off
-  (`CMD_INTERRUPT_ON_OFF`) and attaches the program's sidecars. A failure after the first page names
+  (`CMD_INTERRUPT_ON_OFF`) and attaches the program's sidecars. The pages past the unexpanded 768 KB (page 96 on) are read back after the write, because DZRP
+  cannot tell the target's RAM size and a write to a page it lacks is refused on the target's side only: a NEX that asks for
+  more RAM than the target has fails there, as `--load` refuses it, instead of reporting success with banks missing. A failure after the first page names
   the page and says the target's memory now holds part of the file. Not replicated, because DZRP has
   no verb or the target keeps its own: NextREG resets and CPU speed, loading screens, palette, bar and
   delays, the border, the file handle, the V1.3 command-line buffer, R and MEMPTR. `upload_unavailable()`
