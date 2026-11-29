@@ -4162,6 +4162,15 @@ this profile follows from that.</p>
   and continues. No stop reaches any listener. If a real breakpoint hit raced the pause it is reported as a
   normal stop. If the PC break is dead the edit is only queued, with a warning, and applies at the next
   stop.</li>
+<li><strong>A lost link leaves the patches in the stub.</strong> <code>lose()</code> (and a disconnect that cannot pause the program)
+  records every patch that may be in the program, the recorded ones and those of a CMD 13 whose reply never
+  came (their original byte is unknown), in a process-wide list keyed by the endpoint, and logs each by address and
+  page. The list lives only while jnext runs. The next target to that endpoint answers <code>leftover_count()</code> and
+  <code>leftover_text()</code>; the UI layer asks the user once (<code>DebuggerManager::offer_leftover_</code>, a Yes/No question, No
+  by default) and calls exactly one of <code>restore_leftover()</code> or <code>discard_leftover()</code>. A restore reads each byte through
+  the CPU view and writes it back with one CMD 14 only where it still reads <code>RST 0</code>; a changed byte, an unknown
+  original and a page no slot maps are skipped and logged, and the list is spent either way. Nothing is written
+  without the answer, and with no window the manager only logs the list.</li>
 <li><strong>Disconnecting while the program runs</strong> pauses it first, takes the patches out and lets the client
   write <code>CMD_CLOSE</code>; with the PC break dead nothing is sent and a warning says how many patches stay in the
   program (press the NMI button and reconnect).</li>

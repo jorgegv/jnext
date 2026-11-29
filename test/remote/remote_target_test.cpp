@@ -1711,6 +1711,7 @@ using jnext::dbg::PAGE_ANY;
 struct Dz {
     FakeDezogif                 f;
     CountingLink*               link = nullptr;
+    CountingLink*               link2 = nullptr;   ///< the link of a later session to the same stub
     std::unique_ptr<DzrpTarget> tgt;
     std::unique_ptr<Debugger>   d;
     StopListener                sl;
@@ -2993,6 +2994,80 @@ static void smb_b_rows() {
                             "request may have made and names each by address and page",
               !z.tgt->connected() && log.count("link lost with 2 breakpoint patches") == 1 && log.count("0x8003 (page 4)") == 1 &&
                   log.count("0xA010 (page 5)") == 1);
+    }
+    {
+        // RTG-LFT: what a lost session left in the stub is offered back on the next connect, and written only when asked
+        auto reconnect = [](Dz& z) -> std::unique_ptr<DzrpTarget> {
+            auto cl_link = std::make_unique<CountingLink>(std::make_unique<MemoryLink>(z.f.lsn, LinkKind::Tcp));
+            z.link2      = cl_link.get();
+            auto cl      = std::make_unique<DzrpClient>(std::move(cl_link), cfg());
+            cl->set_wait_hook([&z] { z.f.service(); });
+            cl->start();
+            for (int i = 0; i < 200; ++i) {
+                cl->step();
+                z.f.service();
+                if (cl->state() == SessionState::Ready || cl->state() == SessionState::Failed) break;
+            }
+            if (cl->state() != SessionState::Ready) return nullptr;
+            return std::make_unique<DzrpTarget>(std::move(cl));
+        };
+        bool kept = false, asked_none = false, applied = false, declined = false, only_c7 = false;
+        {   // the link lost in the middle of a Step Over: the list survives the target, is offered, and restores on a yes
+            Dz z(prog_spin_call());
+            z.tgt->discard_leftover();
+            z.d->step_over(z.a);
+            for (int i = 0; i < 3; ++i) z.pump();
+            z.link->close();
+            for (int i = 0; i < 12; ++i) z.pump();
+            const std::uint8_t at = z.f.peek(0x8003);
+            z.f.running           = false;
+            z.d.reset();
+            const bool lost = !z.tgt->connected();
+            z.tgt.reset();
+            auto t2 = reconnect(z);
+            kept    = lost && at == 0xC7 && t2 && t2->leftover_count() == 1 && t2->leftover_text() == "0x8003 (page 4)";
+            if (t2) {
+                z.link2->mark();
+                const int n = t2->restore_leftover();
+                applied     = n == 1 && z.f.peek(0x8003) != 0xC7 && t2->leftover_count() == 0 && z.link2->count_since(CMD_RESTORE_MEM) == 1;
+                t2->discard_leftover();
+            }
+        }
+        {   // an empty list asks nothing, and a No writes nothing and forgets the list
+            Dz z;
+            z.tgt->discard_leftover();
+            asked_none = z.tgt->leftover_count() == 0;
+            DzrpTarget::seed_leftover_for_test(z.tgt->info().link, {DzrpTarget::LeftPatch{0x8003, 4, 0x32, true}});
+            z.f.poke(0x8003, 0xC7);
+            z.link->mark();
+            z.tgt->discard_leftover();
+            declined = z.tgt->leftover_count() == 0 && z.link->count_since(CMD_RESTORE_MEM) == 0 && z.f.peek(0x8003) == 0xC7;
+            z.f.poke(0x8003, 0x32);
+        }
+        {   // only a byte that still reads 0xC7 is written; the changed one is left and the rest of the list is spent
+            LogTap log;
+            Dz     z;
+            const std::string key = z.tgt->info().link;
+            z.f.poke(0x8003, 0x77);
+            z.f.poke(0x8010, 0xC7);
+            DzrpTarget::seed_leftover_for_test(key, {DzrpTarget::LeftPatch{0x8003, 4, 0x32, true},
+                                                      DzrpTarget::LeftPatch{0x8010, 4, 0x55, true},
+                                                      DzrpTarget::LeftPatch{0x8020, 4, 0x00, false}});
+            const int n = z.tgt->restore_leftover();
+            only_c7     = n == 1 && z.f.peek(0x8003) == 0x77 && z.f.peek(0x8010) == 0x55 && z.tgt->leftover_count() == 0 &&
+                      log.count("reads 0x77") == 1 && log.count("never read") == 1;
+        }
+        check("RTG-LFT-01", "a link lost in the middle of a Step Over: the patch survives the target, a new session to the same stub "
+                            "counts it and names it (0x8003, page 4)",
+              kept);
+        check("RTG-LFT-02", "restore_leftover() after that connect puts the original back with one CMD 14 and forgets the list",
+              applied);
+        check("RTG-LFT-03", "an endpoint with no leftover has none to offer, and discard_leftover() writes nothing (no CMD 14, the "
+                            "patch stays) and forgets the list",
+              asked_none && declined);
+        check("RTG-LFT-04", "restore_leftover() writes only a byte that still reads 0xC7: a changed byte and one whose original was "
+                            "never read are left, each logged, and the list is spent",
+              only_c7);
     }
 }
 

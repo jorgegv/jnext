@@ -73,6 +73,22 @@ public:
     DzrpTarget(const DzrpTarget&)            = delete;
     DzrpTarget& operator=(const DzrpTarget&) = delete;
 
+    /// A breakpoint patch a lost session may have left in a dezogif_ng stub's memory (kept only while jnext runs,
+    /// per endpoint). `known` false: the CMD 13 that made it never answered, so its original byte was not read.
+    struct LeftPatch { std::uint16_t addr; std::uint8_t bank; std::uint8_t orig; bool known; };
+    /// How many patches an earlier session of this endpoint left. The owner of the UI asks the user, then calls
+    /// exactly one of the two below: this class never writes to the stub unasked.
+    std::size_t leftover_count() const;
+    /// "0x8003 (page 4), ..." for a question or a log line.
+    std::string leftover_text() const;
+    /// Put each original back where the byte still reads 0xC7 (a changed one, an unknown original and a bank no slot
+    /// maps are skipped and logged), then forget the list. Returns the bytes restored.
+    int  restore_leftover();
+    /// Forget the list, writing nothing.
+    void discard_leftover();
+    static void        seed_leftover_for_test(const std::string& endpoint, const std::vector<LeftPatch>& list);
+    static std::size_t leftover_for_test(const std::string& endpoint);
+
     bool               connected() const;
     const std::string& lost_reason() const { return lost_reason_; }
     DzrpClient&        client() { return *cl_; }
@@ -164,6 +180,9 @@ private:
     /// the gate's refusals leave it standing. Returns true for `Ok`.
     bool good(const Reply& r) const;
     void lose(const std::string& why) const;
+    /// Every patch that may be in the program now (recorded ones, and a CMD 13 in flight), kept for the next connect.
+    std::vector<LeftPatch> leftover_now() const;
+    void remember_leftover() const;
     /// A reply of a fixed length is a protocol error when it is any other.
     bool length_is(const Reply& r, std::size_t n) const;
     void compute_capabilities() const;

@@ -107,6 +107,15 @@ remembers those values. If the link is lost the window stays on that target, gre
 **Reconnect** and **Disconnect**; **Disconnect**, or closing the window, brings the local debugger back.
 With `remote.program` set, the source map and symbols of that program are loaded for the remote.
 
+When the other end is a real Next running the dezogif_ng stub, breakpoints are bytes (`RST 0`) that JNEXT
+writes into the program while it runs and takes out again at every stop. If the link is lost while the program
+runs, or a disconnect cannot pause it, some of those bytes stay in the Next's memory, and JNEXT says how many
+and where in its log. The next time you connect to the same Next from this JNEXT, a question lists them:
+"Restore the original bytes?". **Yes** writes each original back, only where the byte still holds the patch (a
+byte the program has changed since is left alone and logged); **No** writes nothing. JNEXT never writes to the
+Next without that answer, and without a window it only logs what is left. The list is kept only while JNEXT is
+running.
+
 ## `--break-at`: stop somewhere else
 
 `--break-at ADDR|SYMBOL` runs to an address and stops there instead of at the

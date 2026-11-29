@@ -169,27 +169,115 @@ void DzrpTarget::compute_capabilities() const {
     if (reason.empty() && !dzp) validity_.set(RegisterValidity::Field::IM);   // dezogif_ng cannot read IM back
 }
 
+namespace {
+std::map<std::string, std::vector<DzrpTarget::LeftPatch>>& leftover_registry() {
+    static std::map<std::string, std::vector<DzrpTarget::LeftPatch>> r;
+    return r;
+}
+std::string leftover_text_of(const std::vector<DzrpTarget::LeftPatch>& v) {
+    std::string where;
+    for (const auto& x : v) {
+        char t[40];
+        std::snprintf(t, sizeof(t), "%s0x%04X (page %u)", where.empty() ? "" : ", ", x.addr, x.bank);
+        where += t;
+    }
+    return where;
+}
+}  // namespace
+
+std::vector<DzrpTarget::LeftPatch> DzrpTarget::leftover_now() const {
+    std::vector<LeftPatch> all;
+    for (const Patch& x : patches_) all.push_back(LeftPatch{x.addr, x.bank, x.orig, true});
+    for (const Patch& x : inflight_)
+        if (std::none_of(all.begin(), all.end(), [&](const LeftPatch& q) { return q.bank == x.bank && (q.addr & 0x1FFF) == x.off; }))
+            all.push_back(LeftPatch{x.addr, x.bank, 0, false});
+    return all;
+}
+
+void DzrpTarget::remember_leftover() const {
+    auto& mine = leftover_registry()[info_.link];
+    for (const LeftPatch& x : leftover_now())
+        if (std::none_of(mine.begin(), mine.end(), [&](const LeftPatch& q) { return q.bank == x.bank && (q.addr & 0x1FFF) == (x.addr & 0x1FFF); }))
+            mine.push_back(x);
+}
+
+std::size_t DzrpTarget::leftover_count() const {
+    const auto it = leftover_registry().find(info_.link);
+    return it == leftover_registry().end() ? 0 : it->second.size();
+}
+
+std::string DzrpTarget::leftover_text() const {
+    const auto it = leftover_registry().find(info_.link);
+    return it == leftover_registry().end() ? std::string() : leftover_text_of(it->second);
+}
+
+void DzrpTarget::discard_leftover() { leftover_registry().erase(info_.link); }
+
+void DzrpTarget::seed_leftover_for_test(const std::string& endpoint, const std::vector<LeftPatch>& list) {
+    leftover_registry()[endpoint] = list;
+}
+std::size_t DzrpTarget::leftover_for_test(const std::string& endpoint) {
+    const auto it = leftover_registry().find(endpoint);
+    return it == leftover_registry().end() ? 0 : it->second.size();
+}
+
+int DzrpTarget::restore_leftover() {
+    const auto it = leftover_registry().find(info_.link);
+    if (it == leftover_registry().end()) return 0;
+    const std::vector<LeftPatch> list = it->second;
+    leftover_registry().erase(it);   // asked once: whatever happens next, the list is spent
+    if (!dz() || lost_ || dz_running() || !ensure_registers()) {
+        Log::debugger()->warn("dzrp target: the {} bytes left by a lost session could not be restored on this session",
+                              list.size());
+        return 0;
+    }
+    Bytes p;
+    int   n = 0;
+    for (const LeftPatch& x : list) {
+        if (!x.known) {
+            Log::debugger()->info("dzrp target: 0x{:04X} (page {}) left as it is: its original byte was never read", x.addr, x.bank);
+            continue;
+        }
+        int slot = -1;
+        for (int k = 0; k < 8 && slot < 0; ++k) {
+            const int s = (static_cast<int>(x.addr >> 13) + k) & 7;   // its own slot first
+            if (slot_bytes_[static_cast<std::size_t>(s)] == x.bank) slot = s;
+        }
+        if (slot < 0) {
+            Log::debugger()->info("dzrp target: 0x{:04X} (page {}) left as it is: no slot maps that page now", x.addr, x.bank);
+            continue;
+        }
+        std::uint8_t cur = 0;
+        const std::uint16_t a = static_cast<std::uint16_t>((slot << 13) | (x.addr & 0x1FFF));
+        if (read(MemSpace::cpu(), a, 1, &cur).status != Result::Ok) return n;
+        if (cur != 0xC7) {
+            Log::debugger()->info("dzrp target: 0x{:04X} (page {}) left as it is: it reads 0x{:02X}, not the patch", x.addr, x.bank, cur);
+            continue;
+        }
+        put16(p, x.addr);
+        p.push_back(static_cast<std::uint8_t>(x.bank + 1));
+        p.push_back(x.orig);
+        ++n;
+    }
+    if (p.empty()) return 0;
+    const Reply r = call(CMD_RESTORE_MEM, std::move(p));
+    if (!good(r) || !length_is(r, 0)) return 0;
+    drop_cache();
+    return n;
+}
+
 void DzrpTarget::lose(const std::string& why) const {
     if (lost_) return;
     lost_        = true;
     lost_reason_ = why;
     Log::debugger()->error("dzrp target: lost: {}", why);
     if (dz()) {
-        // What may be in the program: the recorded patches and a CMD 13 whose reply never came (it may have gone in).
-        std::vector<Patch> all = patches_;
-        for (const Patch& x : inflight_)
-            if (std::none_of(all.begin(), all.end(), [&](const Patch& q) { return q.bank == x.bank && q.off == x.off; }))
-                all.push_back(x);
+        const std::vector<LeftPatch> all = leftover_now();
         if (!all.empty()) {
-            std::string where;
-            for (const Patch& x : all) {
-                char t[40];
-                std::snprintf(t, sizeof(t), "%s0x%04X (page %u)", where.empty() ? "" : ", ", x.addr, x.bank);
-                where += t;
-            }
+            remember_leftover();
             Log::debugger()->warn("dzrp target: link lost with {} breakpoint patches in the program (step temporaries "
-                                  "and a request in flight included): {}: press the NMI button and reconnect",
-                                  all.size(), where);
+                                  "and a request in flight included): {}: reconnect to be offered the restore, or press "
+                                  "the NMI button", all.size(), leftover_text_of(all));
         }
     }
     drop_cache();
@@ -1361,8 +1449,9 @@ void DzrpTarget::dz_stop_for_cleanup() {
     if (!cl_->running()) return;
     const std::size_t left = patches_.size();
     auto warn = [&] {
+        remember_leftover();
         Log::debugger()->warn("dzrp target: disconnected with {} breakpoint patches in the running program: press "
-                              "the NMI button and reconnect", left);
+                              "the NMI button, or reconnect to be offered the restore", left);
     };
     if (pause_dead_) {
         warn();

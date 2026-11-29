@@ -824,6 +824,41 @@ void rows() {
               wrote && with.first && with.second && without.first && !without.second,
               "with=" + std::to_string(with.second) + " without=" + std::to_string(without.second));
     }
+    // RTD-22 / RTD-23: bytes a lost session left in a stub are offered back on the next connect, never written unasked
+    {
+        using jnext::remote::dzrp::DzrpTarget;
+        Fix fx;
+        RemoteTargetDialog* d = fx.dialog();
+        button(d, "remoteConnectButton")->click();
+        fx.until([&] { return fx.connected(); });
+        fx.settle();
+        const std::string key = fx.mgr->remote_backend()->target_info().link;
+        fx.mgr->disconnect_remote();
+        fx.settle();
+        // RTD-23 first: an empty list asks nothing
+        DzrpTarget::seed_leftover_for_test(key, {});
+        bool asked_empty = false;
+        asked_empty = with_message_box(QMessageBox::No, [&]() {
+            button(d, "remoteConnectButton")->click();
+            fx.until([&] { return fx.connected(); });
+        });
+        const bool up2 = fx.connected();
+        fx.mgr->disconnect_remote();
+        fx.settle();
+        DzrpTarget::seed_leftover_for_test(key, {DzrpTarget::LeftPatch{0x8003, 4, 0x32, true}});
+        fx.sent.clear();
+        bool asked = false;
+        asked = with_message_box(QMessageBox::No, [&]() {
+            button(d, "remoteConnectButton")->click();
+            fx.until([&] { return fx.connected(); });
+        });
+        fx.settle();
+        check("RTD-22", "a connect to an endpoint with bytes left by a lost session asks once; answering No writes nothing (no "
+                        "CMD_RESTORE_MEM) and forgets the list",
+              asked && fx.connected() && DzrpTarget::leftover_for_test(key) == 0 && count_id(fx.sent, CMD_RESTORE_MEM) == 0,
+              "asked=" + std::to_string(asked));
+        check("RTD-23", "a connect with nothing left behind asks nothing", up2 && !asked_empty);
+    }
 }
 
 }  // namespace

@@ -15,6 +15,7 @@
 #include "debugger/audio_panel.h"
 #include "debugger/memory_panel.h"
 #include "debugger/video_panel.h"
+#include "core/log.h"
 #include "debugger/remote_target_dialog.h"
 #include "debugger/capability_gate.h"
 #include "remote/client_link.h"
@@ -668,6 +669,31 @@ void DebuggerManager::finish_connect_() {
         emit remote_settings_used(settings);
     }
     remember_connect_ = false;
+    if (shown_ && shown_->target()) offer_leftover_(*shown_->target());
+}
+
+void DebuggerManager::offer_leftover_(jnext::remote::dzrp::DzrpTarget& target) {
+    const std::size_t n = target.leftover_count();
+    if (n == 0) return;
+    const QString where = QString::fromStdString(target.leftover_text());
+    if (!main_window_) {   // no UI to ask: never write to the Next unasked, say what is left
+        Log::debugger()->warn("remote target: {} bytes left by a lost session stay in the stub's memory: {}", n,
+                              target.leftover_text());
+        return;
+    }
+    const QMessageBox::StandardButton btn = QMessageBox::question(
+        main_window_, tr("Restore bytes left by a lost session?"),
+        tr("The previous connection to this Next ended while %n breakpoint patch(es) were in the running program's memory:\n\n"
+           "%1\n\nRestore the original bytes? Each byte is written back only where it still holds the patch.", "", static_cast<int>(n))
+            .arg(where),
+        QMessageBox::Yes | QMessageBox::No, QMessageBox::No);
+    if (btn != QMessageBox::Yes) {
+        target.discard_leftover();   // nothing is written
+        return;
+    }
+    const int done = target.restore_leftover();
+    if (main_window_->statusBar())
+        main_window_->statusBar()->showMessage(tr("Remote target: restored %1 of %2 bytes").arg(done).arg(n), 8000);
 }
 
 void DebuggerManager::note_lost_() {
