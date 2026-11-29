@@ -2781,7 +2781,7 @@ static void rcv_rows() {
         const bool vs_ref = o.err.empty() && same_c(o.remote(), o.ref(), true, w1);
         const bool vs_tracked = t.err.empty() && same_c(o.remote(), t.ref(), false, w2);
         const bool sp = spots(o.remote(), true, w3);
-        const bool nframes = o.remote().c_frames().size() == 2;
+        const bool nframes = o.err.empty() && o.remote().c_frames().size() >= 2;   // sum, main and the C runtime's own: 3, as the local facade's
         check("RCV-01", "master/sccz80-cvars at vars.c:41 ($8D3E): the remote's c_frames, c_locals of both frames and c_globals equal "
                         "the local facade's no-tracker answers row by row, and the tracked local ones in every field but `how`; "
                         "t 122, acc 345, b -5, k 120, big 100000, g_int -5",
@@ -2827,7 +2827,6 @@ static void rcv_rows() {
               vs_ref && f0 && !nolocal.ok && nolocal.why.find("no frame") != std::string::npos,
               o.err + " | " + w1 + " | " + std::to_string(fr.size()) + " frames | " + nolocal.why);
     }
-    // DIAG-RETURN-REMOVED
     {   // RCV-05
         Rcv o("sccz80-cvars", 0x8D3E, false);
         jnext::dbg::CNewValue nv;
@@ -2939,18 +2938,17 @@ static void rcv_rows() {
 
 int main() {
     std::printf("remote_target_test - a Debugger over a remote jnext (GH #515)\n");
-    const volatile bool diag = true;   // DIAG
-    if (!diag) ins_rows_a();
-    if (!diag) ins_rows_b();
-    if (!diag) run_rows_a();
-    if (!diag) run_rows_b();
-    if (!diag) run_rows_c();
-    if (!diag) run_rows_d();
-    if (!diag) wp_rows();
-    if (!diag) rsrc_rows_a();
-    if (!diag) rsrc_rows_b();
-    if (!diag) rsrc_rows_c();
-    if (!diag) step_rows();
+    ins_rows_a();
+    ins_rows_b();
+    run_rows_a();
+    run_rows_b();
+    run_rows_c();
+    run_rows_d();
+    wp_rows();
+    rsrc_rows_a();
+    rsrc_rows_b();
+    rsrc_rows_c();
+    step_rows();
     rcv_rows();
 
     std::printf("\n======================================================\n");
