@@ -17,6 +17,8 @@ source "$(dirname "${BASH_SOURCE[0]}")/../test-functions.inc"
 # Oracle: the issue's requirement that no test or build step touches the user's card.
 if want sdcard-user-card-func; then
     begin_func sdcard-user-card-func
+    # stub jnexts only: the gate must not fetch the 69 MB zip (tools/sd-distro-fetch.sh) into the checkout
+    export JNEXT_SD_DISTRO_DIR="$RUN_DIR/private/distro-zip" JNEXT_SD_SPECNEXT_URL=file:///nonexistent-no-fetch/sn-emulator.zip
 
     faults=()
     W="$RUN_DIR/private/sdcard-user-card"

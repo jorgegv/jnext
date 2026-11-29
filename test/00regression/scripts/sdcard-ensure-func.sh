@@ -16,6 +16,8 @@ source "$(dirname "${BASH_SOURCE[0]}")/../test-functions.inc"
 # Oracle: the contract above (stale distro or recipe: derived once; current: untouched).
 if want sdcard-ensure-func; then
     begin_func sdcard-ensure-func
+    # stub jnexts only: the gate must not fetch the 69 MB zip (tools/sd-distro-fetch.sh) into the checkout
+    export JNEXT_SD_DISTRO_DIR="$RUN_DIR/private/distro-zip" JNEXT_SD_SPECNEXT_URL=file:///nonexistent-no-fetch/sn-emulator.zip
 
     TOOL="$PROJECT_DIR/tools/sd-master-ensure.sh"
     W="$TMP_DIR/sdensure.$$"

@@ -231,7 +231,7 @@ BADGE_FAIL := $(FG_WHITE)$(BG_FAIL)
 
 .PHONY: default sdl-debug sdl-release clean sdl-debug-clean sdl-release-clean sdl-debug-run sdl-release-run \
        gui-debug gui-release gui-release-non-pgo gui-release-pgo-gen gui-debug-clean gui-release-clean gui-debug-run gui-release-run gui-clean \
-       unit-test-clean unit-test-configure unit-test-build mutant-test unit-test-sdl unit-test-sdl-build unit-test-win unit-test-win-build unit-test-win-run sdcard-image \
+       unit-test-clean unit-test-configure unit-test-build mutant-test unit-test-sdl unit-test-sdl-build unit-test-win unit-test-win-build unit-test-win-run sdcard-image sd-distro-fetch \
        kloc-count kloc-count-detailed regression regression-win regression-package wine-stack-x64 wine-stack-x86 regression-macos regression-rows regression-confirm regression-stamp-check regression-ci-check ci-gate-check ccache-stats fuse-pgo unit-test test-affected test-affected-check test-affected-selftest lint-test-scripts lint-assertions lint-makefile-help lint-thread-detach lint-ascii-text lint-user-docs-card lint-user-docs-card-selftest docs-tree-same-selftest harness-selftest traceability-selftest cmake-guard-selftest traceability-accounting-check regression-doc-check worktree-bootstrap bench bench-hotlatch bench-web \
        docs-man docs-check docs-man-check docs-userguide-check docs-userguide read-userguide cli-check \
        docs-screenshots \
@@ -1152,6 +1152,14 @@ sdcard-image:
 	PATH="$(UNIT_TEST_PATH)" tools/sd-master-ensure.sh $(BUILD_DIR_SDL_UNIT_TEST)/jnext || { \
 		printf "$(BADGE_FAIL) ERROR $(RESET) the SD image could not be provisioned at %s (the reason is above).\n" "$$HOME/.jnext/sdcard/test-suite/sdcard/jnext-sdcard.img"; \
 		exit 1; }
+
+# Fetch the pinned NextZXOS distribution zip into .flatpak-builder/downloads/<sha256>/ (cache, then the CI mirror, then specnext.com), sha256-verified
+sd-distro-fetch:
+	@# CI runs this once per job, with the mirror credentials in the step's env, so the zip
+	@# lands in .flatpak-builder/downloads/<sha256>/ (the cached directory) before the derive. Locally it needs no
+	@# credentials (the mirror is skipped). Best effort by design: when no verified zip can be
+	@# had, jnext's own provisioner makes its attempt at the derive and reports why.
+	@tools/sd-distro-fetch.sh >/dev/null || printf "sd-distro-fetch: no verified zip (see above); the derive will try jnext's own download\n"
 
 # Configure + build the SDL-only test tree (prerequisite for unit-test-sdl)
 unit-test-sdl-build:

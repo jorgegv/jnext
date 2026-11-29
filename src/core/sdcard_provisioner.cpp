@@ -533,6 +533,23 @@ bool download_step(PartialDownload& part, const ProgressFn& progress, uint64_t g
 
 bool default_http_download(const std::string& url, const std::string& dest_path,
                            const ProgressFn& progress, std::string& err) {
+#ifdef _WIN32
+    // WinHTTP cannot read file:// (libcurl, the other backends' engine, can): a local zip, the test
+    // seam and CI's cached distribution (tools/sd-distro-fetch.sh), is copied here. The address is
+    // file:///C:/dir/x.zip, or file:///Z:/home/.. for a Unix path seen from wine (Z: is wine's root).
+    if (url.compare(0, 8, "file:///") == 0) {
+        std::string path = url.substr(8);
+        if (path.size() < 2 || path[1] != ':') path = "/" + path;
+        std::error_code ec;
+        const uint64_t size = std::filesystem::file_size(path, ec);
+        if (ec) { err = "cannot read " + path + ": " + ec.message(); return false; }
+        if (progress && !progress(0, size)) { err = "cancelled by user"; return false; }
+        std::filesystem::copy_file(path, dest_path, std::filesystem::copy_options::overwrite_existing, ec);
+        if (ec) { err = "cannot copy " + path + ": " + ec.message(); return false; }
+        if (progress) progress(size, size);
+        return true;
+    }
+#endif
     return http_download(url, dest_path, progress, err, DownloadTimings{});
 }
 
