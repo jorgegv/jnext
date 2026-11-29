@@ -3083,6 +3083,20 @@ static void rsstep_rows() {
                                       "lands after the DEFB, Into and Over as the local step",
                          code, {}, {{1, 0x8000}, {2, 0x8004}, {3, 0x8005}, {4, 0x8010}}, {"O", "I", "IIIII"}, 0x8000, false});
     }
+    {   // RSSTEP-41: a routine at the start level that pops its return address and stores it again, then jumps
+        Bytes code = pad({0xCD, 0x10, 0x80, 0x00, 0x18, 0xFE}, 0x10);   // CALL 8010 ; NOP ; JR $
+        // 8010: POP HL; POP DE; PUSH HL; LD IX,8019; JP (IX) | 8019: CALL 8030; 801C: NOP; 801D: RET | 8030: NOP; RET
+        const Bytes f = {0xE1, 0xD1, 0xE5, 0xDD, 0x21, 0x19, 0x80, 0xDD, 0xE9, 0xCD, 0x30, 0x80, 0x00, 0xC9};
+        code.insert(code.end(), f.begin(), f.end());
+        code.resize(0x30, 0x00);
+        code.push_back(0x00);
+        code.push_back(0xC9);
+        progs.push_back({"RSSTEP-41", "a routine popping its return address, storing it again and jumping inside the line "
+                                      "(POP HL; POP DE; PUSH HL; JP (IX)) before a call: Over from its first line lands "
+                                      "as the local step (the walk leg's watch on the return slot, then the stored copy)",
+                         code, {}, {{1, 0x8000}, {2, 0x8003}, {3, 0x8004}, {4, 0x8010}, {5, 0x801C}, {6, 0x801D}, {7, 0x8030}, {8, 0x8031}},
+                         {"IO", "IOO"}, 0x8000, false});
+    }
     for (const Prog& g : progs) {
         bool ok = true;
         std::string why;
@@ -3247,7 +3261,7 @@ static void rcs_rows() {
         check("RCS-COST-01", "call_stack() at a stop costs exactly two CMD_READ_MEM_BLOCKS (the stack window, then the bytes "
                              "before every possible return address), no CMD_READ_MEM, at most 5 rounds in all (the C frames' "
                              "own page reads included: measured 25 28 25 25 28), and a second call writes no frame",
-              at && first.size() == 2 && second.size() == 2 && f.p.link->since() == 0 && blocks == 2 && plain == 0 && rounds <= 5,
+              at && first.size() == 2 && second.size() == 2 && f.p.link->since() == 0 && blocks == 2 && plain == 0 && rounds <= 5 && ids == " 25 28 25 25 28",
               "blocks " + std::to_string(blocks) + " plain " + std::to_string(plain) + " rounds " + std::to_string(rounds) + " ids" + ids);
     }
 }

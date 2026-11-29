@@ -2849,7 +2849,13 @@ static void tgt09_rows() {
         m.t.run.paused = false;
         const size_t reads1 = m.t.reads.size();
         const auto running = m.d.call_stack();
-        const bool kept = running.size() == at_stop.size() && m.t.reads.size() == reads1;
+        // a poke while it runs moves the revision: the answer is still the last stop's, read from nothing
+        const uint8_t pv = 0x77;
+        (void)m.d.poke(m.a, MemSpace::cpu(), 0x9000, 1, &pv);
+        const size_t reads_poke = m.t.reads.size();
+        const auto running2 = m.d.call_stack();
+        const bool kept = running.size() == at_stop.size() && m.t.reads.size() == reads1 &&
+                          running2.size() == at_stop.size() && m.t.reads.size() == reads_poke;
         Stepper n;
         two_frames(n);
         n.t.caps = all_but({Capability::Memory});
@@ -2857,7 +2863,7 @@ static void tgt09_rows() {
         const auto none = n.d.call_stack();
         check("TGT-09-03", "while the target runs call_stack() is the last stop's frames with no read; without Memory it "
                            "is empty and nothing is read",
-              kept && at_stop.size() == 2 && none.empty() && n.t.reads.empty());
+              kept && at_stop.size() == 2 && none.empty() && n.t.reads.empty() && n.t.calls.empty());
     }
     {
         Stepper m;
