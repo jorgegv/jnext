@@ -1,8 +1,14 @@
 #pragma once
 
 // ---------------------------------------------------------------------------
-// DzrpTarget: a `jnext::dbg::Target` for a REMOTE JNEXT reached over DZRP (GH #515,
-// epic #486; R2.1, R2.2, R2.3 and R2.7 of doc/design/DEBUGGER-REMOTE-REAL-NEXT-PLAN.md).
+// DzrpTarget: a `jnext::dbg::Target` for a REMOTE JNEXT or a dezogif_ng STUB reached over DZRP (GH #515
+// and #522, epic #486; R2.1, R2.2, R2.3, R2.7, R4.1 and R4.2 of doc/design/DEBUGGER-REMOTE-REAL-NEXT-PLAN.md).
+//
+// The dezogif_ng profile (everything marked `dz` below) is the same class over a very different peer: a
+// stub on a real Next that answers nothing but CMD_PAUSE while the program runs, has no watchpoints and
+// no 40/41 breakpoints, and whose "breakpoints" are RST 0 bytes the CLIENT patches in around every run
+// (CMD 13 / 14). This class owns that patch list (`patches_`): it puts the bytes in before CMD_CONTINUE
+// and takes every one out again at every stop, so memory read at a stop never shows a breakpoint.
 //
 // A `Debugger` built over one of these (`Debugger(Target&)`) is the same facade the
 // local debugger is, over a machine in another process: registers, memory, the slots,
@@ -43,6 +49,7 @@
 // ---------------------------------------------------------------------------
 
 #include <array>
+#include <chrono>
 #include <cstdint>
 #include <map>
 #include <memory>
@@ -128,6 +135,22 @@ private:
     using Line  = std::array<std::uint8_t, 256>;
 
     bool usable() const;
+    // ---- dezogif_ng (dz) ----
+    struct Patch { std::uint8_t bank; std::uint16_t off; std::uint16_t addr; std::uint8_t orig; };
+    struct Ubp   { std::uint16_t addr; std::uint16_t page; };
+    bool dz() const { return cl_->profile() == Profile::DezogifNg; }
+    bool dz_running() const { return dz() && cl_->running(); }
+    std::vector<Patch> dz_wanted_patches();
+    bool dz_send_patches(std::vector<Patch> list);
+    /// Take the given patches out of the program (verify, then CMD 14, newest first). False = lost.
+    bool dz_restore(const std::vector<Patch>& which);
+    jnext::dbg::Result dz_continue();
+    jnext::dbg::Result dz_resume();
+    jnext::dbg::Result dz_pause();
+    void dz_on_pause(const PauseNotification& n);
+    void dz_edit_running(bool add, const Ubp& b);
+    void dz_stop_for_cleanup();
+    void dz_check_debuggee();
     /// A reply that is not `Ok` ends the session when the client says so; `Reentrant` and
     /// the gate's refusals leave it standing. Returns true for `Ok`.
     bool good(const Reply& r) const;
@@ -178,6 +201,17 @@ private:
     mutable bool                           sp_known_ = false;
     mutable uint16_t                       pc_hint_ = 0;
     mutable uint16_t                       sp_hint_ = 0;
+
+    // dezogif_ng: the debuggee, the pause and the patch list
+    bool                                  no_debuggee_ = false;
+    bool                                  set_sp_ = false, set_pc_ = false;
+    std::uint8_t                          slots_set_ = 0;   ///< bit s: slot s written since CMD_INIT
+    bool                                  pause_sent_ = false, pause_dead_ = false, user_pause_ = false;
+    std::chrono::steady_clock::time_point pause_at_{};
+    std::uint32_t                         pause_ticket_ = 0;   ///< the CMD_PAUSE this target sent; 0 = none
+    std::map<uint32_t, Ubp>               ubps_;
+    uint32_t                              next_ubp_ = 1;
+    std::vector<Patch>                    patches_;
 
     // breakpoints and watchpoints
     std::map<uint16_t, std::pair<uint16_t, std::uint8_t>> bps_;   ///< id -> (addr, bank+1)

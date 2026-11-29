@@ -1,6 +1,7 @@
 #include "remote/dzrp/dzrp_target.h"
 
 #include <algorithm>
+#include <cstdio>
 #include <set>
 
 #include "core/log.h"
@@ -87,6 +88,7 @@ std::string version_string(const std::uint8_t v[3]) {
 // ── lifetime, identity ──────────────────────────────────────────────────────
 
 DzrpTarget::DzrpTarget(std::unique_ptr<DzrpClient> client) : cl_(std::move(client)) {
+    no_debuggee_ = cl_->profile() == Profile::DezogifNg;   // CMD_INIT left no program (R1.2)
     info_.kind    = jnext::dbg::TargetKind::Remote;
     info_.name    = cl_->remote().name;
     info_.version = version_string(cl_->remote().version);
@@ -98,11 +100,13 @@ DzrpTarget::DzrpTarget(std::unique_ptr<DzrpClient> client) : cl_(std::move(clien
     compute_capabilities();
 }
 
-DzrpTarget::~DzrpTarget() = default;   // ~DzrpClient writes CMD_CLOSE
+DzrpTarget::~DzrpTarget() {
+    dz_stop_for_cleanup();   // then ~DzrpClient writes CMD_CLOSE
+}
 
 bool DzrpTarget::connected() const { return !lost_ && cl_->state() == SessionState::Ready; }
 
-bool DzrpTarget::usable() const { return !lost_ && cl_->profile() == Profile::Jnext; }
+bool DzrpTarget::usable() const { return !lost_ && cl_->profile() != Profile::None; }
 
 std::string DzrpTarget::why_unavailable(Capability c) const {
     const std::size_t i = static_cast<std::size_t>(c);
@@ -110,19 +114,42 @@ std::string DzrpTarget::why_unavailable(Capability c) const {
     return why_[i];
 }
 
+/// Why dezogif_ng cannot serve a capability whatever its command set says ("" = it can).
+static std::string dz_never(Capability c) {
+    switch (c) {
+        case Capability::Watchpoints:          return "dezogif_ng has no watchpoints";
+        case Capability::CommandsWhileRunning: return "dezogif_ng takes nothing but CMD_PAUSE while the program runs";
+        case Capability::MemoryWhileRunning:
+            return "the stub is not executing while the program runs: reads show the last stop";
+        case Capability::PhysicalMemory:       return "page and ROM views are not available on dezogif_ng";
+        case Capability::SpriteData:           return "the Next cannot read sprite attributes or patterns back";
+        default:                               return std::string();
+    }
+}
+
 void DzrpTarget::compute_capabilities() const {
     caps_     = jnext::dbg::CapabilitySet{};
     validity_ = RegisterValidity{};
     for (auto& w : why_) w.clear();
+    const bool dzp = cl_->profile() == Profile::DezogifNg;
     std::string reason;
     if (lost_)
         reason = "link lost: " + lost_reason_;
-    else if (cl_->profile() != Profile::Jnext)
+    else if (cl_->profile() == Profile::None)
         reason = "this remote's profile is not served yet";
     for (const CapReq& r : capability_table()) {
         std::string why = reason;
+        if (why.empty() && dzp) {
+            why = dz_never(r.capability);
+            if (why.empty() && r.capability == Capability::Run && no_debuggee_)
+                why = "no program loaded: upload one";
+        }
         if (why.empty()) {
-            for (std::uint8_t id : r.commands)
+            // dezogif_ng keeps its breakpoints in the client: CMD 13 and 14, never 40 and 41.
+            std::vector<std::uint8_t> need = r.commands;
+            if (dzp && r.capability == Capability::ExecuteBreakpoints)
+                need = {CMD_SET_BREAKPOINTS, CMD_RESTORE_MEM};
+            for (std::uint8_t id : need)
                 if (!cl_->in_set(id)) {
                     why = "the remote does not serve " + command_name(id);
                     break;
@@ -131,10 +158,14 @@ void DzrpTarget::compute_capabilities() const {
         if (why.empty()) caps_.set(r.capability);
         else why_[static_cast<std::size_t>(r.capability)] = why;
     }
-    if (reason.empty()) {
-        validity_.set(RegisterValidity::Field::Core);
-        validity_.set(RegisterValidity::Field::IM);
+    if (dzp && reason.empty()) {
+        // The step verbs need temporaries the facade does not hand over yet: not claimed.
+        const std::string w = no_debuggee_ ? "no program loaded: upload one" : "stepping is not served yet";
+        why_[static_cast<std::size_t>(Capability::InstructionStep)] = w;
+        why_[static_cast<std::size_t>(Capability::RunToCursor)]     = w;
     }
+    if (reason.empty() && (!dzp || !no_debuggee_)) validity_.set(RegisterValidity::Field::Core);
+    if (reason.empty() && !dzp) validity_.set(RegisterValidity::Field::IM);   // dezogif_ng cannot read IM back
 }
 
 void DzrpTarget::lose(const std::string& why) const {
@@ -169,6 +200,12 @@ Reply DzrpTarget::call(std::uint8_t id, Bytes payload) const {
         r.id = id;
         return r;   // status Aborted
     }
+    if (dz_running() && id != CMD_PAUSE) {   // the stub answers nothing but CMD_PAUSE: never reaches the gate
+        Reply r;
+        r.id     = id;
+        r.status = Status::Refused;
+        return r;
+    }
     return cl_->request(id, std::move(payload));
 }
 
@@ -176,6 +213,14 @@ std::vector<Reply> DzrpTarget::call_all(std::vector<std::pair<std::uint8_t, Byte
     if (lost_) {
         std::vector<Reply> out(burst.size());
         for (std::size_t i = 0; i < burst.size(); ++i) out[i].id = burst[i].first;
+        return out;
+    }
+    if (dz_running()) {
+        std::vector<Reply> out(burst.size());
+        for (std::size_t i = 0; i < burst.size(); ++i) {
+            out[i].id     = burst[i].first;
+            out[i].status = Status::Refused;
+        }
         return out;
     }
     return cl_->request_all(std::move(burst));
@@ -307,7 +352,7 @@ void DzrpTarget::prime() const {
     };
     if (have_hint_) around(pc_hint_ >= 0x10 ? pc_hint_ - 0x10u : 0u, pc_hint_ + 0x40u);
     if (sp_known_) around(sp_hint_, sp_hint_ + 0x20u);
-    fetch(true, std::vector<int>(lines.begin(), lines.end()));
+    fetch(!regs_valid_, std::vector<int>(lines.begin(), lines.end()));
 }
 
 bool DzrpTarget::ensure_registers() const {
@@ -420,12 +465,18 @@ Result DzrpTarget::set_register(RegId reg, uint16_t value) {
     if (!usable()) return Result::Unsupported;
     const int idx = dzrp_index_of(reg);
     if (idx < 0) return Result::Unsupported;   // IFF1 / IFF2: CMD_INTERRUPT_ON_OFF sets both
+    if (dz_running()) return Result::RefusedRunning;
     prime();
     Bytes p = {static_cast<std::uint8_t>(idx)};
     put16(p, value);
     const std::vector<Reply> r = call_all({{CMD_SET_REGISTER, std::move(p)}, {CMD_GET_REGISTERS, {}}});
     if (!good(r[0]) || !good(r[1])) return Result::Unsupported;
     if (!length_is(r[1], kRegisterReply) || !store_registers(r[1].payload)) return Result::Unsupported;
+    if (dz()) {
+        if (reg == RegId::SP) set_sp_ = true;
+        if (reg == RegId::PC) set_pc_ = true;
+        dz_check_debuggee();
+    }
     return Result::Ok;
 }
 
@@ -436,6 +487,12 @@ Expected<size_t> DzrpTarget::read(MemSpace space, uint32_t addr, size_t n, uint8
     if (space.kind == MemSpace::Kind::Page) {
         if (space.index >= 0xE0) return E{Result::InvalidPage, 0};
         if (!usable()) return E{Result::Unsupported, 0};
+        if (dz_running()) {
+            const size_t av = addr < kPageBytes ? std::min<size_t>(n, kPageBytes - addr) : 0;
+            for (size_t l = addr >> 8; av > 0 && l <= (addr + av - 1) >> 8; ++l)
+                if (!lines_.count(0x10000u + static_cast<uint32_t>(space.index) * 32u + static_cast<uint32_t>(l)))
+                    return E{Result::RefusedRunning, 0};
+        }
         const size_t avail = addr < kPageBytes ? std::min<size_t>(n, kPageBytes - addr) : 0;
         if (avail > 0) {
             prime();
@@ -457,6 +514,7 @@ Expected<size_t> DzrpTarget::read(MemSpace space, uint32_t addr, size_t n, uint8
     if (n == 0) return E{Result::Ok, 0};
     prime();
     const std::vector<int> miss = missing_cpu_lines(addr, n);
+    if (!miss.empty() && dz_running()) return E{Result::RefusedRunning, 0};
     if (!miss.empty() && !fetch(false, miss)) return E{Result::Unsupported, 0};
     for (size_t i = 0; i < n; ++i) {
         const uint32_t a = static_cast<uint32_t>((addr + i) & 0xFFFF);
@@ -467,6 +525,7 @@ Expected<size_t> DzrpTarget::read(MemSpace space, uint32_t addr, size_t n, uint8
 
 Expected<size_t> DzrpTarget::write(MemSpace space, uint32_t addr, size_t n, const uint8_t* buf) {
     using E = Expected<size_t>;
+    if (dz_running() && usable()) return E{Result::RefusedRunning, 0};
     if (space.kind == MemSpace::Kind::Page) {
         if (space.index >= 0xE0) return E{Result::InvalidPage, 0};
         if (!usable()) return E{Result::Unsupported, 0};
@@ -575,6 +634,17 @@ std::array<SlotInfo, 8> DzrpTarget::mmu_slots() const {
 
 Result DzrpTarget::set_mmu_slot(int slot, uint8_t page) {
     if (!usable() || slot < 0 || slot > 7) return Result::Unsupported;
+    if (dz()) {
+        if (dz_running()) return Result::RefusedRunning;
+        // Slot 0 must stay ROM (the stub's return path runs in it); 91-94 are the stub's own banks
+        // (94 the stub, 92 and 93 rewritten at every `main`, 91 a loopback buffer); above 223 is no RAM.
+        if (slot == 0) return page == 0xFF ? Result::Ok : Result::RefusedUnavailable;
+        if (page == 0xFF) {
+            if (slot != 1) return Result::RefusedUnavailable;
+        } else if (page > 223 || (page >= 91 && page <= 94)) {
+            return Result::RefusedUnavailable;
+        }
+    }
     prime();
     const std::vector<Reply> r = call_all(
         {{CMD_SET_SLOT, {static_cast<std::uint8_t>(slot), page}}, {CMD_GET_REGISTERS, {}}});
@@ -582,7 +652,12 @@ Result DzrpTarget::set_mmu_slot(int slot, uint8_t page) {
     if (!length_is(r[0], 1) || !length_is(r[1], kRegisterReply)) return Result::Unsupported;
     drop_cache();   // the mapping moved: memory, NextREGs and sprites are all stale
     if (!store_registers(r[1].payload)) return Result::Unsupported;
-    return r[0].payload[0] == 0 ? Result::Ok : Result::RefusedUnavailable;
+    if (r[0].payload[0] != 0) return Result::RefusedUnavailable;
+    if (dz()) {
+        slots_set_ = static_cast<std::uint8_t>(slots_set_ | (1u << slot));
+        dz_check_debuggee();
+    }
+    return Result::Ok;
 }
 
 // ── NextREG and ports ───────────────────────────────────────────────────────
@@ -590,12 +665,17 @@ Result DzrpTarget::set_mmu_slot(int slot, uint8_t page) {
 uint8_t DzrpTarget::nextreg_read(uint8_t reg) const {
     if (!usable()) return 0;
     prime();
+    if (dz() && reg >= 0x50 && reg <= 0x57) {   // the wire says 0x5E for slot 7: the stub's own bank
+        if (!ensure_registers()) return 0;
+        return slot_bytes_[reg - 0x50u];
+    }
     const unsigned line = reg >> 4;
     if (!nr_valid_[line] && !fetch_nr_line(line)) return 0;
     return nr_[reg];
 }
 
 Result DzrpTarget::nextreg_write(uint8_t reg, uint8_t value) {
+    if (dz_running()) return Result::RefusedRunning;
     if (!usable() || !cl_->in_set(CMD_SET_NEXTREGS)) return Result::Unsupported;
     prime();
     const Result r = submit_ack(CMD_SET_NEXTREGS, {reg, value});
@@ -605,6 +685,7 @@ Result DzrpTarget::nextreg_write(uint8_t reg, uint8_t value) {
 
 Expected<uint8_t> DzrpTarget::port_in(uint16_t port) {
     if (!usable()) return make_refused<uint8_t>(Result::Unsupported);
+    if (dz_running()) return make_refused<uint8_t>(Result::RefusedRunning);
     prime();
     Bytes p;
     put16(p, port);
@@ -618,6 +699,7 @@ Expected<uint8_t> DzrpTarget::port_in(uint16_t port) {
 
 Result DzrpTarget::port_out(uint16_t port, uint8_t value) {
     if (!usable()) return Result::Unsupported;
+    if (dz_running()) return Result::RefusedRunning;
     prime();
     Bytes p;
     put16(p, port);
@@ -631,7 +713,7 @@ Result DzrpTarget::port_out(uint16_t port, uint8_t value) {
 
 std::vector<jnext::dbg::SpriteInfo> DzrpTarget::sprites() const {
     std::vector<jnext::dbg::SpriteInfo> out;
-    if (!usable()) return out;
+    if (!usable() || dz()) return out;   // the Next cannot read sprites back
     prime();
     if (!fetch_sprites()) return out;
     out.reserve(jnext::dbg::SPRITE_COUNT);
@@ -642,7 +724,7 @@ std::vector<jnext::dbg::SpriteInfo> DzrpTarget::sprites() const {
 
 Expected<std::array<uint8_t, jnext::dbg::SPRITE_ATTR_BYTES>> DzrpTarget::sprite_attr_raw(uint8_t idx) const {
     using Arr = std::array<uint8_t, jnext::dbg::SPRITE_ATTR_BYTES>;
-    if (!usable()) return make_refused<Arr>(Result::Unsupported);
+    if (!usable() || dz()) return make_refused<Arr>(Result::Unsupported);
     Arr a{};
     if (idx >= jnext::dbg::SPRITE_COUNT) return make_ok<Arr>(a);   // zeros, as the engine answers
     prime();
@@ -652,7 +734,7 @@ Expected<std::array<uint8_t, jnext::dbg::SPRITE_ATTR_BYTES>> DzrpTarget::sprite_
 }
 
 ConstBytes DzrpTarget::pattern_ram() const {
-    if (!usable()) return ConstBytes{};
+    if (!usable() || dz()) return ConstBytes{};
     prime();
     if (!fetch_patterns()) return ConstBytes{};
     return ConstBytes{pat_.data(), pat_.size()};
@@ -676,6 +758,7 @@ jnext::dbg::ClipWindow DzrpTarget::sprite_clip() const {
 // ── run control ─────────────────────────────────────────────────────────────
 
 Result DzrpTarget::resume() {
+    if (dz()) return dz_resume();
     if (!usable() || !caps_.has(Capability::Run)) return Result::Unsupported;
     // Eleven bytes, as DeZog sends them and as dezogif_ng reads them: breakpoint 1 and 2
     // (enable, address) all off, alternate command 0 and its range.
@@ -688,6 +771,7 @@ Result DzrpTarget::resume() {
 }
 
 Result DzrpTarget::pause() {
+    if (dz()) return dz_pause();
     if (!usable() || !caps_.has(Capability::Pause)) return Result::Unsupported;
     const bool was_running = cl_->running();
     const Result r = submit_ack(CMD_PAUSE, {});
@@ -707,6 +791,10 @@ bool DzrpTarget::take_stop(TargetStop& out) {
 }
 
 void DzrpTarget::on_pause_notification(const PauseNotification& n) {
+    if (dz()) {
+        dz_on_pause(n);
+        return;
+    }
     if (owed_ <= 0) {
         Log::debugger()->warn("dzrp target: NTF_PAUSE (reason {}) with none owed - dropped", n.reason);
         return;
@@ -743,11 +831,20 @@ ServiceStep DzrpTarget::service_once(int wait_ms) {
         lose(cl_->error().empty() ? std::string("the session ended") : cl_->error());
         return ServiceStep::Idle;
     }
-    if (cl_->running()) drop_cache();   // read while running: fetched at most once per pump
+    if (cl_->running() && !dz()) drop_cache();   // read while running: fetched at most once per pump
     bool took = false;
     while (auto n = cl_->take_pause()) {
         took = true;
         on_pause_notification(*n);
+    }
+    if (pause_ticket_ != 0 && cl_->done(pause_ticket_)) {
+        cl_->take(pause_ticket_);
+        pause_ticket_ = 0;
+    }
+    if (dz_running() && pause_sent_ && !pause_dead_ && cl_->clock() - pause_at_ >= cl_->response_timeout()) {
+        pause_dead_ = true;
+        Log::debugger()->warn("dzrp target: the program did not stop: the stub's PC break is off or not "
+                              "working; press the Next's NMI button");
     }
     return took ? ServiceStep::Serviced : ServiceStep::Idle;
 }
@@ -758,6 +855,16 @@ Expected<uint32_t> DzrpTarget::add_breakpoint(uint16_t addr, uint16_t page) {
     if (!usable() || !caps_.has(Capability::ExecuteBreakpoints))
         return make_refused<uint32_t>(Result::Unsupported);
     if (page != PAGE_ANY && page > 223) return make_refused<uint32_t>(Result::RefusedUnavailable);
+    if (dz()) {
+        // Slot 0/1 are ROM (the trampoline lives at 0x0000-0x0073); the stub's banks are not the program's.
+        if (page == PAGE_ANY && addr < 0x2000) return make_refused<uint32_t>(Result::RefusedUnavailable);
+        if (page != PAGE_ANY && page >= 91 && page <= 94) return make_refused<uint32_t>(Result::RefusedUnavailable);
+        if (ubps_.size() >= 16381) return make_refused<uint32_t>(Result::RefusedUnavailable);   // N <= 16383, two kept
+        const uint32_t h = next_ubp_++;
+        ubps_[h]         = Ubp{addr, page};
+        if (cl_->running()) dz_edit_running(true, ubps_[h]);
+        return make_ok<uint32_t>(h);
+    }
     const std::uint8_t bank1 = page == PAGE_ANY ? 0 : static_cast<std::uint8_t>(page + 1);
     Bytes p;
     put16(p, addr);
@@ -777,6 +884,14 @@ Expected<uint32_t> DzrpTarget::add_breakpoint(uint16_t addr, uint16_t page) {
 
 Result DzrpTarget::remove_breakpoint(uint32_t handle) {
     if (!usable() || !caps_.has(Capability::ExecuteBreakpoints)) return Result::Unsupported;
+    if (dz()) {
+        const auto d = ubps_.find(handle);
+        if (d == ubps_.end()) return Result::RefusedUnavailable;
+        const Ubp b = d->second;
+        ubps_.erase(d);
+        if (cl_->running()) dz_edit_running(false, b);
+        return Result::Ok;
+    }
     const auto it = bps_.find(static_cast<uint16_t>(handle));
     if (handle > 0xFFFF || it == bps_.end()) return Result::RefusedUnavailable;
     Bytes p;
@@ -820,6 +935,268 @@ Result DzrpTarget::remove_watchpoint(uint32_t handle) {
     put16(p, w.size);
     p.push_back(w.access);
     return submit_ack(CMD_REMOVE_WATCHPOINT, std::move(p));
+}
+
+// ── dezogif_ng: simple-mode breakpoints (CMD 13 / 14), the pause and the debuggee ───────────────
+
+void DzrpTarget::dz_check_debuggee() {
+    if (!no_debuggee_ || !set_sp_ || !set_pc_ || (slots_set_ & 0xFE) != 0xFE) return;
+    no_debuggee_ = false;
+    compute_capabilities();
+}
+
+// The breakpoints this run puts in: every user breakpoint on a RAM page the stub may patch, once per
+// (bank, offset). A breakpoint at the PC is left out (Stage A: there is no step-off yet), with a warning.
+std::vector<DzrpTarget::Patch> DzrpTarget::dz_wanted_patches() {
+    std::vector<Patch> out;
+    std::set<std::pair<int, int>> seen;
+    bool excluded = false;
+    const int pc_bank = slot_bytes_[regs_.PC >> 13];
+    for (const auto& kv : ubps_) {
+        const Ubp& b   = kv.second;
+        const int bank = b.page != PAGE_ANY ? b.page : slot_bytes_[b.addr >> 13];
+        if (bank > 223 || (bank >= 91 && bank <= 94)) {
+            Log::debugger()->warn("dzrp target: breakpoint at 0x{:04X} is not on a RAM page now: left out of this run",
+                                  b.addr);
+            continue;
+        }
+        const int off = b.addr & 0x1FFF;
+        if (!seen.insert({bank, off}).second) continue;
+        if (bank == pc_bank && off == (regs_.PC & 0x1FFF)) {
+            excluded = true;
+            continue;
+        }
+        out.push_back(Patch{static_cast<std::uint8_t>(bank), static_cast<std::uint16_t>(off), b.addr, 0});
+    }
+    if (excluded)
+        Log::debugger()->warn("dzrp target: the breakpoint at 0x{:04X} is not armed until the next stop", regs_.PC);
+    return out;
+}
+
+bool DzrpTarget::dz_send_patches(std::vector<Patch> list) {
+    if (list.empty()) return true;
+    Bytes p;
+    for (const Patch& x : list) {
+        put16(p, x.addr);
+        p.push_back(static_cast<std::uint8_t>(x.bank + 1));
+    }
+    const Reply r = call(CMD_SET_BREAKPOINTS, std::move(p));
+    if (!good(r) || !length_is(r, list.size())) return false;
+    for (std::size_t i = 0; i < list.size(); ++i) {
+        list[i].orig = r.payload[i];
+        if (list[i].orig == 0xC7)
+            Log::debugger()->warn("dzrp target: the byte at 0x{:04X} is already 0xC7: the breakpoint is kept",
+                                  list[i].addr);
+        patches_.push_back(list[i]);
+    }
+    return true;
+}
+
+// Verify, then restore: dezogif_ng's CMD 14 writes whatever it is given, so a byte the program rewrote
+// over a patch (self-modifying code) is checked first and left as written.
+bool DzrpTarget::dz_restore(const std::vector<Patch>& which) {
+    if (which.empty()) return true;
+    std::vector<int> slot_of(which.size(), -1);
+    std::set<int>    need;
+    for (std::size_t i = 0; i < which.size(); ++i) {
+        const Patch& x = which[i];
+        for (int k = 0; k < 8; ++k) {
+            const int s = (static_cast<int>(x.addr >> 13) + k) & 7;   // the patch's own slot first
+            if (slot_bytes_[static_cast<std::size_t>(s)] == x.bank) {
+                slot_of[i] = s;
+                break;
+            }
+        }
+        if (slot_of[i] >= 0) need.insert(((slot_of[i] << 13) | x.off) >> 8);
+    }
+    for (int l : need) lines_.erase(static_cast<uint32_t>(l));
+    if (!need.empty() && !fetch(false, std::vector<int>(need.begin(), need.end()))) return false;
+    Bytes p;
+    std::vector<std::size_t> done;
+    for (std::size_t j = which.size(); j-- > 0;) {
+        const Patch& x = which[j];
+        if (slot_of[j] >= 0) {
+            const uint32_t line = static_cast<uint32_t>(((slot_of[j] << 13) | x.off) >> 8);
+            const uint8_t  cur  = lines_[line][x.off & 0xFF];
+            if (cur != 0xC7) {
+                Log::debugger()->info("dzrp target: breakpoint byte at 0x{:04X} changed by the program: left as written",
+                                      x.addr);
+                continue;
+            }
+        }
+        put16(p, x.addr);
+        p.push_back(static_cast<std::uint8_t>(x.bank + 1));
+        p.push_back(x.orig);
+        done.push_back(j);
+    }
+    if (!p.empty()) {
+        const Reply r = call(CMD_RESTORE_MEM, std::move(p));
+        if (!good(r) || !length_is(r, 0)) return false;
+        for (std::size_t j : done) {
+            const Patch& x = which[j];
+            for (std::size_t s = 0; s < 8; ++s) {
+                if (slot_bytes_[s] != x.bank) continue;
+                const auto it = lines_.find(static_cast<uint32_t>(((s << 13) | x.off) >> 8));
+                if (it != lines_.end()) it->second[x.off & 0xFF] = x.orig;
+            }
+            const auto pg = lines_.find(0x10000u + x.bank * 32u + (x.off >> 8));
+            if (pg != lines_.end()) pg->second[x.off & 0xFF] = x.orig;
+        }
+    }
+    for (const Patch& x : which)
+        patches_.erase(std::remove_if(patches_.begin(), patches_.end(),
+                                      [&](const Patch& q) { return q.bank == x.bank && q.off == x.off; }),
+                       patches_.end());
+    return true;
+}
+
+Result DzrpTarget::dz_continue() {
+    const Reply r = call(CMD_CONTINUE, Bytes(11, 0));   // the stub's own temporaries are never used
+    if (!good(r)) return Result::Unsupported;
+    stop_.reset();
+    owed_       = 1;
+    pause_sent_ = pause_dead_ = user_pause_ = false;
+    return Result::Ok;
+}
+
+Result DzrpTarget::dz_resume() {
+    if (!usable() || !caps_.has(Capability::Run)) return Result::Unsupported;
+    if (cl_->running()) return Result::Ok;
+    if (!ensure_registers()) return Result::Unsupported;
+    if (!dz_send_patches(dz_wanted_patches())) return Result::Unsupported;
+    return dz_continue();
+}
+
+Result DzrpTarget::dz_pause() {
+    if (!usable() || !caps_.has(Capability::Pause)) return Result::Unsupported;
+    if (!cl_->running() || pause_sent_ || pause_dead_) return Result::Ok;   // at most one per run
+    if (cl_->submit(CMD_PAUSE, {}, pause_ticket_) != Status::Ok) return Result::Unsupported;
+    pause_sent_ = user_pause_ = true;
+    pause_at_   = cl_->clock();
+    return Result::Ok;
+}
+
+// A stop: the registers and slots first, every patch out of the program, then the stop is classified
+// by the client's own records (the stub's reason byte cannot tell a breakpoint from a program's RST 0).
+void DzrpTarget::dz_on_pause(const PauseNotification& n) {
+    if (owed_ <= 0) {
+        Log::debugger()->warn("dzrp target: NTF_PAUSE (reason {}) with none owed - dropped", n.reason);
+        return;
+    }
+    --owed_;
+    pause_sent_ = user_pause_ = false;
+    if (pause_ticket_ != 0 && cl_->done(pause_ticket_)) {
+        cl_->take(pause_ticket_);
+        pause_ticket_ = 0;
+    }
+    drop_cache();
+    burst_pending_ = true;
+    if (!fetch(true, {})) return;
+    have_hint_ = true;
+    const std::vector<Patch> was = patches_;
+    if (!dz_restore(was)) return;
+    TargetStop s;
+    if (n.reason == BREAK_MANUAL) {
+        s.why  = TargetStop::Why::Manual;
+        s.addr = regs_.PC;
+    } else {
+        const int bank = slot_bytes_[n.addr >> 13];
+        const Patch* hit = nullptr;
+        for (const Patch& x : was)
+            if (x.bank == bank && x.off == (n.addr & 0x1FFF)) hit = &x;
+        s.addr = n.addr;
+        if (hit) {
+            s.why  = TargetStop::Why::Breakpoint;
+            s.page = hit->bank;
+        } else {
+            char t[64];
+            std::snprintf(t, sizeof(t), "RST 0 at 0x%04X: not a breakpoint of this session", n.addr);
+            s.why  = TargetStop::Why::Other;
+            s.text = t;
+        }
+    }
+    stop_ = std::move(s);
+}
+
+// A breakpoint added or removed while the program runs: the stub answers nothing but CMD_PAUSE, so the
+// program is paused, the one patch changed, and the program continued. The caller sees no stop.
+void DzrpTarget::dz_edit_running(bool add, const Ubp& b) {
+    if (pause_dead_) {
+        Log::debugger()->warn("dzrp target: breakpoint edit at 0x{:04X} queued: applied at the next stop", b.addr);
+        return;
+    }
+    if (user_pause_) return;   // a stop is already on its way: the next resume applies the edit
+    if (!pause_sent_) {
+        if (cl_->submit(CMD_PAUSE, {}, pause_ticket_) != Status::Ok) return;
+        pause_sent_ = true;
+        pause_at_   = cl_->clock();
+    }
+    const auto n = cl_->await_pause();
+    if (!n) {
+        pause_dead_ = true;
+        Log::debugger()->warn("dzrp target: the program did not stop: the stub's PC break is off or not "
+                              "working; press the Next's NMI button");
+        Log::debugger()->warn("dzrp target: breakpoint edit at 0x{:04X} queued: applied at the next stop", b.addr);
+        return;
+    }
+    if (n->reason != BREAK_MANUAL) {   // a real hit raced the pause: a stop like any other
+        dz_on_pause(*n);
+        return;
+    }
+    owed_       = 0;
+    pause_sent_ = false;
+    if (pause_ticket_ != 0 && cl_->done(pause_ticket_)) {
+        cl_->take(pause_ticket_);
+        pause_ticket_ = 0;
+    }
+    if (add) {
+        const int bank = b.page != PAGE_ANY ? b.page : slot_bytes_[b.addr >> 13];
+        const int off  = b.addr & 0x1FFF;
+        const bool have = std::any_of(patches_.begin(), patches_.end(),
+                                      [&](const Patch& q) { return q.bank == bank && q.off == off; });
+        if (!have && !(bank > 223 || (bank >= 91 && bank <= 94)))
+            dz_send_patches({Patch{static_cast<std::uint8_t>(bank), static_cast<std::uint16_t>(off), b.addr, 0}});
+    } else {
+        // Out unless another breakpoint still wants the same byte.
+        std::vector<Patch> gone;
+        for (const Patch& q : patches_) {
+            if (q.addr != b.addr || (b.page != PAGE_ANY && q.bank != b.page)) continue;
+            const bool wanted = std::any_of(ubps_.begin(), ubps_.end(), [&](const auto& kv) {
+                return kv.second.addr == q.addr && (kv.second.page == PAGE_ANY || kv.second.page == q.bank);
+            });
+            if (!wanted) gone.push_back(q);
+        }
+        if (!gone.empty() && fetch(true, {})) {
+            dz_restore(gone);
+            // The verify read also fetched lines that hold OTHER patches: no cached copy may show a 0xC7.
+            for (const Patch& q : patches_)
+                for (std::size_t sl = 0; sl < 8; ++sl)
+                    if (slot_bytes_[sl] == q.bank) lines_.erase(static_cast<uint32_t>(((sl << 13) | q.off) >> 8));
+        }
+    }
+    if (!lost_) dz_continue();
+}
+
+// Destroying the target while the program runs: the patches are still in its memory, and the stub forgets
+// them at its next reset. Pause, take them out, and let ~DzrpClient close the session.
+void DzrpTarget::dz_stop_for_cleanup() {
+    if (!dz() || lost_ || !cl_->running() || cl_->state() != SessionState::Ready) return;
+    const std::size_t left = patches_.size();
+    auto warn = [&] {
+        Log::debugger()->warn("dzrp target: disconnected with {} breakpoint patches in the running program: press "
+                              "the NMI button and reconnect", left);
+    };
+    if (pause_dead_) {
+        warn();
+        return;
+    }
+    if (!pause_sent_ && cl_->submit(CMD_PAUSE, {}, pause_ticket_) != Status::Ok) return;
+    const auto n = cl_->await_pause();
+    if (!n) {
+        warn();
+        return;
+    }
+    if (fetch(true, {})) dz_restore(std::vector<Patch>(patches_));
 }
 
 }  // namespace dzrp
