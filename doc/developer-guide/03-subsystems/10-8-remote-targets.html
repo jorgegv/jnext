@@ -2359,6 +2359,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#what-a-round-trip-costs" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        What a round trip costs
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#tests" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -3277,6 +3288,12 @@ Over, Step Out and Run to Cursor are a <code>CMD_CONTINUE</code> with temporary 
 <code>step_successors()</code> computes for the instruction; Step Out is DeZog's loop of Step Overs, ended by the predicate the
 local Step Out uses. Their divergences from the local step are listed in <a href="09-4-execution-control-and-rewind.html">3.9.4</a>
 (<em>Stepping a target with no Emulator</em>).</p>
+<h2 id="what-a-round-trip-costs">What a round trip costs<a class="headerlink" href="#what-a-round-trip-costs" title="Permanent link">&para;</a></h2>
+<p>Against a headless jnext over loopback TCP a Single Step (the <code>CONTINUE</code>, the stop, the registers and the memory
+around PC and SP) takes about 6 ms, and the slowest verb of the probe scenario, a condition that is false twice
+before it is true, 15 ms: one round trip is far inside one 20 ms Qt tick (<code>doc/testing/REMOTE-TARGET-VALIDATION.md</code>,
+section 3). The cost against a Qt jnext as the target, whose DZRP server is pumped once per tick, is <strong>not measured</strong>:
+a wall-time figure taken on a loaded, shared host would mislead, so none is given.</p>
 <h2 id="tests">Tests<a class="headerlink" href="#tests" title="Permanent link">&para;</a></h2>
 <ul>
 <li><code>remote_target_test</code> runs the whole stack over a memory link against the shipped <code>DzrpServer</code> on a real machine, each

@@ -4869,17 +4869,22 @@ on the local machine:</p>
 <p>With a <strong>Program</strong> set (Preferences, or <code>--set remote.program=FILE</code>), the symbols and the source map that belong to
 that program are loaded into the remote window after the connect, and the usual source-level features work on it.
 A map describes a build, so JNEXT checks it against what the remote actually holds, by reading the memory pages that
-hold the program's code and comparing them with the program file and the map's own binary identity. The result is
-shown on the status bar and in the log:</p>
+hold the program's code and comparing them with the program file and the map's own binary identity. What you see
+depends on the outcome:</p>
 <ul>
-<li><strong>checked</strong>: the code matches, and the map is used;</li>
-<li><strong>mismatch</strong>: a byte differs; the map is refused as a whole, symbols included, and the first difference is named
-  (page, offset, the remote's byte and the file's);</li>
-<li><strong>not checked</strong>: nothing could be compared (for instance the remote shows no program yet, or the page is not
-  readable), with the reason; the map is then used but unverified;</li>
-<li><strong>could not be read</strong>: a page of the remote could not be fetched; it is named and left out of the comparison.</li>
+<li><strong>A match</strong> is written to the log only, ending <code>(the target's code matches 'FILE')</code>.</li>
+<li><strong>A mismatch</strong> is the one outcome shown on the status bar, and it is also in the log. The map is refused as a whole,
+  symbols included, and the first difference is named:
+  <code>source map 'MAP' rejected: the program on the target is not the build these sources describe (P10+$0000: target $00, FILE $F3)</code>
+  (page, offset, the remote's byte, the file's byte).</li>
+<li><strong>Not checked</strong> is written to the log only: <code>... is not checked against the target: REASON</code> (the link was lost, or
+  the program file could not be read). The map is then used, unverified.</li>
+<li>A page of the remote that could not be fetched is named in that text (<code>P14 could not be read</code>) and left out of the
+  comparison.</li>
 </ul>
-<p>A remote with nothing loaded cannot be judged at all: load the program in it and connect again.</p>
+<p>A JNEXT that has nothing loaded is not left unjudged: its memory is compared like any other, and for a program whose
+code sits in banks the bytes differ, so the map is refused as a mismatch. Load the program in the remote first, then
+connect (or reconnect).</p>
 <h2 id="what-it-costs">What it costs<a class="headerlink" href="#what-it-costs" title="Permanent link">&para;</a></h2>
 <p>The remote is on the other side of a network round trip, and JNEXT is one program with one thread:</p>
 <ul>
