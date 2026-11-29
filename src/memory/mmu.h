@@ -899,6 +899,16 @@ public:
 
     // The SRAM port-A data latch (`sram_port_a_dat`): what a read the SRAM
     // does not answer returns. See finish_read_(). Test seam, like the +3 one.
+    /// True when a read answered by `r` loads the latch: it has a byte, and it is not
+    /// a BRAM page or the boot ROM (whose SRAM cycle underneath this does not follow:
+    /// the debugger's predictions are the one caller, and never run on a boot ROM).
+    static bool route_loads_sram_latch(const Route& r) {
+        if (!r.ptr) return false;
+        using K = jnext::dbg::MemSpace::Kind;
+        if (r.space.kind == K::BootRom) return false;
+        if (r.space.kind == K::Page && r.space.index < 16 && ((0x4C00u >> r.space.index) & 1u)) return false;
+        return true;
+    }
     void    set_sram_a_dat(uint8_t v) { sram_a_dat_ = v; }
     uint8_t sram_a_dat() const { return sram_a_dat_; }
 
