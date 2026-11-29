@@ -2522,6 +2522,13 @@ static std::vector<Triples> all_13(const CountingLink& l, std::size_t from = 0) 
     return out;
 }
 
+/// The wire without the memory reads that open a resume: the step-off reads the instruction's own bytes first,
+/// from the cache or, for a line the stop did not fetch, from the stub.
+static std::vector<int> without_lead_reads(std::vector<int> v) {
+    while (!v.empty() && v.front() == CMD_READ_MEM) v.erase(v.begin());
+    return v;
+}
+
 static std::string ids_str(const std::vector<int>& v) {
     std::string s = "ids:";
     for (int i : v) s += " " + std::to_string(i);
@@ -2632,7 +2639,7 @@ static void smb_b_rows() {
         const unsigned a1 = a_reg(*z.d);
         z.link->mark();
         const bool s2  = z.run_to_stop();
-        const auto ids = z.ids_since();
+        const auto ids = without_lead_reads(z.ids_since());
         const auto t13 = all_13(*z.link, z.link->mark_at);
         check("RTG-SMB-03", "continuing from a breakpoint: the first 13 holds the step-off one-shot 0x8006 and not 0x8003; its stop "
                             "is absorbed (3, 8, 14, then a 13 of 0x8003 and a 6) and no listener sees it; the next reported stop "
@@ -2652,7 +2659,7 @@ static void smb_b_rows() {
         const bool s1 = z.run_to_stop();
         z.link->mark();
         const bool s2  = z.run_to_stop();
-        const auto ids = z.ids_since();
+        const auto ids = without_lead_reads(z.ids_since());
         check("RTG-SMB-04", "the step-off lands on another user breakpoint: it is reported as a Breakpoint at 0x8006, not absorbed "
                             "(one 13, one 6, one stop)",
               s1 && s2 && z.d->registers().PC == 0x8006 && z.d->state().pause_reason.kind == PauseReason::Kind::Breakpoint &&
