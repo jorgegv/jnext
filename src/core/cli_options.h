@@ -1079,7 +1079,8 @@ inline constexpr Option OPTIONS[] = {
     { "--remote-target", 1, Doc::Documented, OptId::RemoteTarget,
       "URI",
       "Open the debugger window on another jnext at\n"
-      "tcp:HOST:PORT (its --dzrp-port), connected and paused.\n"
+      "tcp:HOST:PORT (its --dzrp-port), connected; that\n"
+      "jnext is paused by the connection.\n"
       "Sets remote.host and remote.port for this run.\n"
       "The Qt GUI with the debugger only." },
     // GH #26 WP4 — the debugger scripting language (dsl-frontend.md §6.6).

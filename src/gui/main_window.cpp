@@ -486,6 +486,8 @@ void MainWindow::set_emulator(Emulator* emu) {
             d.remote_port = st.spec.port;
             d.remote_connect_timeout_ms = static_cast<int>(st.connect_timeout.count());
             d.remote_response_timeout_ms = static_cast<int>(st.response_timeout.count());
+            remote_ = { d.remote_host, d.remote_port, d.remote_connect_timeout_ms, d.remote_response_timeout_ms,
+                        remote_.program };
             app_config_.save();
         });
         connect(debugger_mgr_, &DebuggerManager::source_dir_save_requested, this,

@@ -663,7 +663,10 @@ void DebuggerManager::finish_connect_() {
         const auto r = remote_backend()->load_program_sidecars(remote_program_.toStdString());
         remote_mgr_->report_sidecars(r);
     }
-    if (remember_connect_) emit remote_settings_used(settings);
+    if (remember_connect_) {
+        remote_settings_ = settings;   // the dialog opens on what the last good connect used
+        emit remote_settings_used(settings);
+    }
     remember_connect_ = false;
 }
 

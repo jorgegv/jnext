@@ -41,6 +41,8 @@
 #include <QDir>
 #include <QFile>
 #include <QLabel>
+#include <QMenu>
+#include <QMenuBar>
 #include <QLineEdit>
 #include <QMainWindow>
 #include <QMessageBox>
@@ -145,6 +147,7 @@ struct Script {
     std::unique_ptr<esp::EspTransport> t;
     FrameParser                        fp;
     std::string                        name = "CSpect v2.19";
+    bool                               silent = false;   // never answers CMD_INIT (a connect that stays pending)
     Script() { lsn.open(0); }
     void service() {
         for (int round = 0; round < 16; ++round) {
@@ -162,7 +165,7 @@ struct Script {
                 off += k;
                 if (fp.ready()) {
                     const Command c = fp.take();
-                    if (c.id == CMD_INIT) {
+                    if (c.id == CMD_INIT && !silent) {
                         Bytes p = {0, 2, 2, 0, 4};
                         p.insert(p.end(), name.begin(), name.end());
                         p.push_back(0);
@@ -301,6 +304,58 @@ bool with_message_box(QMessageBox::StandardButton b, const std::function<void()>
     return seen;
 }
 
+/// A MainWindow over a local machine with a served remote behind the manager's seam.
+struct MwFix {
+    Served           srv;     // first: destroyed last
+    Emulator         emu;
+    std::unique_ptr<Debugger> dbg;
+    std::vector<int> sent;
+    std::unique_ptr<MainWindow> mw;
+    DebuggerManager* mgr = nullptr;
+    MwFix() {
+        EmulatorConfig cfg;
+        cfg.type = MachineType::ZX48K;
+        emu.init(cfg);
+        dbg = std::make_unique<Debugger>(emu);
+        dbg->add_service(srv.dzrp->server());
+        mw = std::make_unique<MainWindow>();
+        mw->set_debugger(dbg.get());
+        mw->set_emulator(&emu);
+        mgr = mw->debugger_manager();
+        RemoteSeams s;
+        s.session_token = TOKEN;
+        s.link = [this](const jnext::remote::LinkSpec&, const jnext::remote::TcpLinkOptions&) -> std::unique_ptr<ClientLink> {
+            return std::make_unique<CountingLink>(std::make_unique<MemoryLink>(*srv.lsn, LinkKind::Tcp), &sent);
+        };
+        mgr->set_remote_seams_for_test(s);
+    }
+    ~MwFix() {
+        if (mgr) mgr->set_enabled(false, false);
+        for (int i = 0; i < 20; ++i) { QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete); QApplication::processEvents(); }
+        mw.reset();
+    }
+    void tick() {
+        if (!dbg->state().paused) emu.run_frame();
+        dbg->pump(PumpBudget{});
+        srv.dbg->pump(PumpBudget{});
+        mgr->check_breakpoint_hit();
+        QApplication::processEvents();
+    }
+    bool until(const std::function<bool()>& pred, int cap = 80) {
+        for (int i = 0; i < cap && !pred(); ++i) tick();
+        return pred();
+    }
+    bool connected() { return mgr->remote_status().kind == DebuggerManager::RemoteStatus::Kind::Connected; }
+};
+
+bool menu_has(QMenuBar* bar, const QString& title_part, QAction* action) {
+    if (!bar || !action) return false;
+    for (QAction* top : bar->actions())
+        if (top->menu() && QString(top->text()).remove(QLatin1Char('&')).contains(title_part))
+            return top->menu()->actions().contains(action);
+    return false;
+}
+
 void rows() {
     // RTD-01
     {
@@ -372,12 +427,13 @@ void rows() {
         const unsigned long long c0 = fx.dbg->time().master_cycle;
         for (int i = 0; i < 5; ++i) fx.tick();
         check("RTD-05", "the server end closes while connected: within 6 ticks the notice names the loss with Reconnect and "
-                        "Disconnect, Debug > Run is greyed, the local machine keeps running and the window stays on the "
-                        "lost target",
+                        "Disconnect, Debug > Run is greyed, the emulator window's status bar says so, the local machine keeps running and "
+                        "the window stays on the lost target",
               w && label && re && dis && label->isVisible() && re->isVisible() && dis->isVisible() &&
                   label->textFormat() == Qt::PlainText && label->text().contains(QLatin1String("lost")) &&
                   run && !run->isEnabled() && fx.mgr->showing_remote() && fx.dbg->time().master_cycle > c0 &&
-                  status_text(d).startsWith(QLatin1String("Connection lost")),
+                  status_text(d).startsWith(QLatin1String("Connection lost")) &&
+                  fx.win->statusBar()->currentMessage().contains(QLatin1String("lost")),
               std::string("label=") + (label ? label->text().toStdString() : "none") + " vis=" +
                   std::to_string(label && label->isVisible()) + " re=" + std::to_string(re && re->isVisible()) +
                   " run=" + (run ? (run->isEnabled() ? "enabled" : "greyed") : "none") + " showing=" +
@@ -459,7 +515,7 @@ void rows() {
             return s.value(QStringLiteral("remote/port"), -1).toInt();
         };
         QFile::remove(g_tmp->filePath(QStringLiteral("jnext.conf")));
-        bool good = false, bad = false;
+        bool good = false, bad = false, reopen = false;
         {
             Served srv;
             Emulator emu;
@@ -494,6 +550,10 @@ void rows() {
                 good = mgr->remote_status().kind == DebuggerManager::RemoteStatus::Kind::Connected && read_port() == 2222;
                 button(d, "remoteDisconnectButton")->click();
                 for (int i = 0; i < 20; ++i) { QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete); QApplication::processEvents(); }
+                // reopened with no session, the dialog shows what the last good connect used
+                d->close();
+                mgr->show_remote_target_dialog();
+                reopen = d->findChild<QSpinBox*>(QStringLiteral("remote.port"))->value() == 2222;
             }
             // a failed connect writes nothing: another port, against a remote that refuses
             Script sc;
@@ -515,8 +575,8 @@ void rows() {
             mgr->set_enabled(false, false);
         }
         check("RTD-09", "a successful dialog connect writes the four remote.* values to jnext.conf (port 2222); a failed "
-                        "one writes nothing (port 3333 never appears)",
-              good && bad, "good=" + std::to_string(good) + " bad=" + std::to_string(bad));
+                        "one writes nothing (port 3333 never appears); the reopened dialog shows the remembered port",
+              good && bad && reopen, "good=" + std::to_string(good) + " bad=" + std::to_string(bad) + " reopen=" + std::to_string(reopen));
     }
     // RTD-10
     {
@@ -664,6 +724,78 @@ void rows() {
         check("RTD-16", "the manager pumps the remote facade every tick: a pause the served machine makes by itself "
                         "reaches a listener of the remote facade within 30 ticks",
               ok, "pauses=" + std::to_string(pauses.n));
+    }
+    // RTD-17
+    {
+        Fix fx;
+        RemoteTargetDialog* d = fx.dialog();
+        button(d, "remoteConnectButton")->click();
+        fx.until([&] { return fx.connected(); });
+        fx.settle();
+        DebuggerWindow* w = fx.rw();
+        check("RTD-17", "the remote window's Debug menu holds the one Remote Target... action (reachable from the remote window)",
+              w && menu_has(w->menuBar(), QStringLiteral("Debug"), fx.mgr->remote_target_action()));
+    }
+    // RTD-18
+    {
+        MwFix mf;
+        check("RTD-18", "the emulator window's Debug menu holds the Remote Target... action once the debugger exists",
+              mf.mgr && menu_has(mf.mw->menuBar(), QStringLiteral("Debug"), mf.mgr->remote_target_action()));
+    }
+    // RTD-19
+    {
+        QFile::remove(g_tmp->filePath(QStringLiteral("jnext.conf")));
+        bool connected = false;
+        {
+            MwFix mf;
+            RemoteSettings st = mf.mgr->remote_settings();
+            st.spec.port = 4444;
+            mf.mgr->set_remote_settings(st);
+            mf.mgr->connect_at_start();
+            connected = mf.until([&] { return mf.connected(); });
+        }
+        QSettings conf(g_tmp->filePath(QStringLiteral("jnext.conf")), QSettings::IniFormat);
+        check("RTD-19", "a --remote-target (start-up) connect does not write the remote.* values to jnext.conf",
+              connected && !conf.contains(QStringLiteral("remote/port")) && !conf.contains(QStringLiteral("remote/host")));
+    }
+    // RTD-20
+    {
+        Fix fx(true);
+        fx.script->silent = true;
+        RemoteTargetDialog* d = fx.dialog();
+        button(d, "remoteConnectButton")->click();
+        for (int i = 0; i < 4; ++i) fx.tick();
+        const bool pending = fx.mgr->remote_busy() && fx.mgr->remote_status().kind == DebuggerManager::RemoteStatus::Kind::Connecting &&
+                             button(d, "remoteDisconnectButton")->isEnabled();
+        button(d, "remoteDisconnectButton")->click();
+        for (int i = 0; i < 10; ++i) fx.tick();
+        check("RTD-20", "Disconnect while connecting cancels the pending connect: no session, \"Not connected\", Connect enabled again",
+              pending && !fx.mgr->remote_busy() && status_text(d) == QLatin1String("Not connected") &&
+                  button(d, "remoteConnectButton")->isEnabled(),
+              status_text(d).toStdString());
+    }
+    // RTD-21
+    {
+        const QString dir = g_tmp->filePath(QStringLiteral("rtd21"));
+        QDir().mkpath(dir);
+        QFile mem(dir + QStringLiteral("/prog.Memory.txt"));
+        bool wrote = mem.open(QIODevice::WriteOnly);
+        if (wrote) mem.write("ACB5: ._FillScreen\n");
+        mem.close();
+        MwFix mf;
+        AppConfigData cfg;   // what --set remote.program (merged) and Preferences Apply hand to apply_startup_config()
+        cfg.remote_program = dir + QStringLiteral("/prog.nex");
+        mf.mw->apply_startup_config(cfg);
+        mf.mgr->show_remote_target_dialog();
+        auto* d = mf.mw->findChild<RemoteTargetDialog*>();
+        if (d) button(d, "remoteConnectButton")->click();
+        mf.until([&] { return mf.connected(); });
+        for (int i = 0; i < 20; ++i) { QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete); QApplication::processEvents(); }
+        jnext::dbg::Debugger* b = mf.mgr->remote_backend();
+        const auto name = b ? b->symbols().lookup(jnext::dbg::MemSpace::cpu(), 0xACB5) : std::nullopt;
+        check("RTD-21", "remote.program reaches the manager through MainWindow::apply_startup_config() (the --set and Preferences "
+                        "route): the symbols beside it load after a dialog connect",
+              wrote && d && mf.connected() && name && *name == "FillScreen");
     }
     // RTD-15
     {
