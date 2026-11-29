@@ -43,6 +43,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "debug/events.h"
@@ -331,6 +332,12 @@ public:
     virtual Expected<uint32_t> add_watchpoint(uint16_t lo, uint16_t hi, uint16_t page,
                                               Access access) = 0;
     virtual Result             remove_watchpoint(uint32_t handle) = 0;
+
+    /// A hint: the caller is about to read these CPU-view ranges (start, length). A target
+    /// that pays a round trip per read fetches every missing piece of them in ONE burst while
+    /// paused and usable, and ignores errors (the read that follows reports them); while the
+    /// machine runs, and on a local target, it does nothing.
+    virtual void prefetch_cpu(const std::vector<std::pair<uint16_t, uint16_t>>& ranges) const = 0;
 };
 
 }  // namespace dbg

@@ -427,9 +427,9 @@ Result Debugger::run_to(ClientId by, uint16_t addr, MemSpace space) {
 }
 
 Result Debugger::run_to_source_line(ClientId by, const std::string& file_line) {
-    if (!impl_->emu) return Result::Unsupported;
     if (const Result nested = impl_->refuse_inside_delivery("run_to_source_line"); nested != Result::Ok)
         return nested;
+    if (!impl_->emu) return impl_->remote_run_to_source_line(by, file_line);
     const Result gate = impl_->execute_gate();
     if (gate != Result::Ok) return gate;
     // Refused with the machine untouched: before the pause, so a running machine

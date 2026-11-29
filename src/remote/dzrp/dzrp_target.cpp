@@ -779,6 +779,19 @@ bool DzrpTarget::wait_stop() {
     return stop_.has_value();
 }
 
+void DzrpTarget::prefetch_cpu(const std::vector<std::pair<uint16_t, uint16_t>>& ranges) const {
+    if (!usable() || cl_->running()) return;
+    prime();
+    std::set<int> miss;
+    for (const auto& r : ranges) {
+        if (r.second == 0) continue;
+        const uint32_t last = std::min<uint32_t>(0xFFFFu, static_cast<uint32_t>(r.first) + r.second - 1);
+        for (uint32_t l = r.first >> 8; l <= (last >> 8); ++l)
+            if (!lines_.count(l)) miss.insert(static_cast<int>(l));
+    }
+    if (!miss.empty()) fetch(false, std::vector<int>(miss.begin(), miss.end()));   // errors: the read that follows reports them
+}
+
 // ── breakpoints and watchpoints ─────────────────────────────────────────────
 
 Expected<uint32_t> DzrpTarget::add_breakpoint(uint16_t addr, uint16_t page) {

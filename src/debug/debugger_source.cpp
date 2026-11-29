@@ -1507,9 +1507,9 @@ bool history_stop_at(const EventTable& events, const TraceEntry& te) {
 }  // namespace
 
 Result Debugger::source_step(ClientId by, SourceStep kind) {
-    if (!impl_->emu) return Result::Unsupported;
     if (const Result nested = impl_->refuse_inside_delivery("source_step"); nested != Result::Ok)
         return nested;
+    if (!impl_->emu) return impl_->remote_source_step(by, kind);
     impl_->recheck();
     if (!impl_->live_sources() || impl_->source_map.empty()) return Result::RefusedUnavailable;
 

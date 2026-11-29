@@ -1,6 +1,7 @@
 #include "debug/stack_walk.h"
 
 #include <algorithm>
+#include <set>
 
 namespace jnext { namespace dbg {
 
@@ -115,6 +116,21 @@ std::vector<CallFrame> walk_stack(const StackWalkInput& in) {
     // 2. The heuristic part, byte by byte, never reading past 0xFFFF.
     if (!w.ended && in.read) {
         const uint32_t last = std::min<uint32_t>(floor + STACK_WALK_SCAN_BYTES - 2, 0xFFFE);
+        if (in.prefetch) {
+            // What the scan will read: the CALL (3 bytes) or RST (1 byte) before every word's value, but
+            // never the callers a ROM check rejects. Read errors only drop a range (the scan reports them).
+            std::set<std::pair<uint16_t, uint16_t>> want;
+            for (uint32_t a = floor; a <= last; ++a) {
+                uint8_t lo = 0, hi = 0;
+                if (!w.slot_ok(static_cast<uint16_t>(a)) || !in.read(static_cast<uint16_t>(a), &lo) ||
+                    !in.read(static_cast<uint16_t>(a + 1), &hi))
+                    continue;
+                const uint16_t v = static_cast<uint16_t>(lo | (hi << 8));
+                if (w.readable_caller(static_cast<uint16_t>(v - 3))) want.insert({static_cast<uint16_t>(v - 3), 3});
+                if (w.readable_caller(static_cast<uint16_t>(v - 1))) want.insert({static_cast<uint16_t>(v - 1), 1});
+            }
+            if (!want.empty()) in.prefetch(std::vector<std::pair<uint16_t, uint16_t>>(want.begin(), want.end()));
+        }
         for (uint32_t a = floor; a <= last && !w.ended && !w.full();) {
             uint16_t ret = 0;
             if (!w.slot_ok(static_cast<uint16_t>(a))) break;

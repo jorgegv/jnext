@@ -14,6 +14,7 @@
 #include <cstdint>
 #include <functional>
 #include <optional>
+#include <utility>
 #include <vector>
 
 namespace jnext { namespace dbg {
@@ -34,6 +35,11 @@ struct StackWalkInput {
     /// The backend's prediction of what supplies the caller's instruction (CallFrame::caller_space);
     /// unset, it stays unrecorded.
     std::function<jnext::dbg::MemSpace(uint16_t caller_pc)> caller_space;
+    /// Optional: called once, before the heuristic scan, with the (start, length) ranges the scan
+    /// is about to read for every word of the window that a ROM check lets through (the bytes
+    /// before each possible return address). Not called when there are none. A hint only: a
+    /// target that pays a round trip per read fetches them in one burst.
+    std::function<void(const std::vector<std::pair<uint16_t, uint16_t>>&)> prefetch;
 };
 
 /// The heuristic scan covers this many bytes from its floor.

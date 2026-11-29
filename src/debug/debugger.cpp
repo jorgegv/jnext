@@ -373,11 +373,14 @@ RunState Debugger::state() const {
             return st;
         }
         // A Run to Cursor stops at its target or earlier, as locally: the PC says which.
+        // A source line has several targets (`armed_targets`): the one reached is the PC.
         if (impl_->armed_reason == PauseReason::Kind::RunTo && impl_->has_target &&
-            impl_->armed_target == st.pc) {
+            (impl_->armed_target == st.pc ||
+             std::find(impl_->armed_targets.begin(), impl_->armed_targets.end(), st.pc) !=
+                 impl_->armed_targets.end())) {
             st.pause_reason.kind = PauseReason::Kind::RunTo;
             st.pause_reason.by   = impl_->armed_by;
-            st.pause_reason.addr = impl_->armed_target;
+            st.pause_reason.addr = impl_->armed_targets.empty() ? impl_->armed_target : st.pc;
             st.pause_reason.id   = impl_->armed_target_id;
             return st;
         }

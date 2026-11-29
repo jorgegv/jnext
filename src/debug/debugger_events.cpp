@@ -1080,6 +1080,21 @@ void Debugger::Impl::service_target_stops() {
         bool stop     = false;
         bool by_event = false;
         const uint16_t page = ts.page == PAGE_ANY ? 0xFF : ts.page;   // no accepted filter holds 0xFF
+        // A source step's leg (R3.3): a stop at one of the addresses the leg armed, or a read of its watch,
+        // is the leg landing. It is recorded for `remote_source_step()` to judge on live registers (the
+        // address only attributes the stop): no delivery and no auto-continue here.
+        if (remote_verb == RemoteVerb::Source) {
+            bool own = false;
+            if (ts.why == TargetStop::Why::Temporary || ts.why == TargetStop::Why::Breakpoint)
+                own = std::find(src_leg_stops.begin(), src_leg_stops.end(), ts.addr) != src_leg_stops.end();
+            else if (ts.why == TargetStop::Why::WatchRead)
+                own = src_watch_on && ts.addr >= src_watch_lo && ts.addr <= src_watch_hi;
+            if (own) {
+                src_landed = true;
+                src_stop   = ts;
+                continue;
+            }
+        }
         // The armed step verb's own stop: at one of its temporaries, whatever reason byte the remote
         // gave (the jnext server says 0 = Temporary; DeZog corrects the others the same way).
         if (remote_verb != RemoteVerb::None &&
