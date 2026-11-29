@@ -91,6 +91,7 @@ export function parseTable(lines: string[]): { head: string[]; rows: string[][] 
 // plus two, in cells) that does not shrink, the last column taking the rest; a bold header and a rule, no pipes.
 function table(Box: ElementConstructor<BoxProps>, Text: ElementConstructor<TextProps>, lines: string[], key: string): RenderNode {
   const { head, rows } = parseTable(lines)
+  const right = (c: number) => c >= 1 && c <= 3
   const widths = head.map((_, c) => Math.max(...[head, ...rows].map(r => (r[c] ?? '').length)) + 2)
   const row = (cells: string[], k: string, header: boolean) => (
     <Box key={k} flexDirection="row" flexWrap="nowrap">
@@ -98,7 +99,7 @@ function table(Box: ElementConstructor<BoxProps>, Text: ElementConstructor<TextP
         const last = c === widths.length - 1
         const text = cells[c] ?? ''
         return (
-          <Box key={`${k}-${c}`} {...(last ? { flexGrow: 1, flexShrink: 1, minWidth: 0 } : { width: w, minWidth: w, flexShrink: 0 })}>
+          <Box key={`${k}-${c}`} {...(last ? { flexGrow: 1, flexShrink: 1, minWidth: 0, paddingLeft: 3 } : { width: w, minWidth: w, flexShrink: 0 })} {...(right(c) ? { justifyContent: 'flex-end' as const, paddingRight: 1 } : {})}>
             {header ? <Text bold>{text}</Text> : rich(Text, text)}
           </Box>
         )
@@ -108,7 +109,7 @@ function table(Box: ElementConstructor<BoxProps>, Text: ElementConstructor<TextP
   return (
     <Box key={key} mono flexDirection="column" paddingLeft={1}>
       {row(head, `${key}-h`, true)}
-      <Text dimColor>{'\u2500'.repeat(widths.reduce((a, b) => a + b, 0))}</Text>
+      <Text dimColor wrap="truncate-end">{'\u2500'.repeat(widths.reduce((a, b) => a + b, 0))}</Text>
       {rows.map((r, i) => row(r, `${key}-r${i}`, false))}
     </Box>
   )
@@ -319,8 +320,8 @@ async function gather($: EngineInterface): Promise<StatusReport> {
   const head = await run($, repo, ['git', 'log', '-1', '--format=%h %s', 'main'], errors)
   const epicBranches = await run($, repo, ['git', 'for-each-ref', '--format=%(refname:short) %(objectname:short)', 'refs/heads/epic*'], errors)
 
-  const load = loadOf((await run($, repo, ['cat', '/proc/loadavg'], errors))?.stdout ?? '') ?? '-'
-  const hostRows = [`| this host | ${load} | ${await localLanes($, repo, dir, errors)} |`]
+  const load = (loadOf((await run($, repo, ['cat', '/proc/loadavg'], errors))?.stdout ?? '') ?? '-').split(' ')
+  const hostRows = [`| this host | ${[load[0] ?? '-', load[1] ?? '-', load[2] ?? '-'].join(' | ')} | ${await localLanes($, repo, dir, errors)} |`]
   for (const host of cfg.hosts) {
     const l = await run($, repo, ['ssh', '-o', 'BatchMode=yes', '-o', 'ClearAllForwardings=yes', '-o', 'ConnectTimeout=5', host, 'cat', '/proc/loadavg'], errors, undefined, true)
     const hostLoad = l !== undefined && l.exitCode === 0 ? loadOf(l.stdout) : undefined
@@ -328,7 +329,7 @@ async function gather($: EngineInterface): Promise<StatusReport> {
     const probe = await run($, repo, [`${repo}/.claude/skills/remote-run/remote-run.sh`, '--probe'], errors,
       { JNEXT_REMOTE_RUN_HOST: host, JNEXT_REMOTE_RUN_DIR: cfg.remoteDir ?? '' }, true)
     const said = probe === undefined ? 'probe failed' : probe.exitCode === 0 ? 'a lane is free' : 'all lanes busy, or unreachable'
-    hostRows.push(`| ${host} | ${hostLoad ?? 'unreachable'} | ${said} |`)
+    hostRows.push(`| ${host} | ${hostLoad === undefined ? 'unreachable |  | ' : hostLoad.split(' ').join(' | ')} | ${said} |`)
   }
 
   const inRun = new Set(rows.flatMap(r => issueNumbers(r.issue)))
@@ -365,7 +366,7 @@ async function gather($: EngineInterface): Promise<StatusReport> {
   const ci = [`- main \`${head?.stdout.trim() ?? '?'}\`, ${ahead?.stdout.trim() ?? '?'} commits not on origin`]
   for (const r of runs) ci.push(`- ${r.databaseId} \`${r.headBranch}\` ${r.headSha.slice(0, 9)}: **${r.status === 'completed' ? r.conclusion : r.status}**`)
   sections.push({ title: 'main and CI', body: ci.join('\n') })
-  const rem = ['| Host | Load | Lanes |', '|---|---|---|', ...hostRows]
+  const rem = ['| Host | Load1 | Load5 | Load15 | Lanes |', '|---|---|---|---|---|', ...hostRows]
   if (cfg.hosts.length === 0) rem.push('', `- remote hosts: ${NOT_CONFIGURED}`)
   sections.push({ title: 'Remotes', body: rem.join('\n') })
   return { at, sections, errors }

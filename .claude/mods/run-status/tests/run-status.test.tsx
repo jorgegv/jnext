@@ -74,7 +74,7 @@ test('a refresh lays out running, waiting, queue and remotes', async ($, on) => 
   expect(await after.find({ type: 'Text', text: /^1\.$/ })).toBeDefined()
   expect(probedHosts).toEqual(['host-a', 'host-b'])
   expect(text).toContain('all lanes busy, or unreachable')
-  expect(text).toContain('3.10 2.00 1.00')
+  expect(text).toContain('3.10')
   await after.unmount()
 })
 
@@ -410,12 +410,13 @@ async function tableOf(ui: { findAll: (q: { type: string }) => Promise<{ key: st
   const boxes = await ui.findAll({ type: 'Box' })
   const tables = boxes.filter(b => /^t-\d+$/.test(b.key ?? ''))
   const cells = boxes.filter(b => /^t-\d+-(h|r\d+)-\d+$/.test(b.key ?? ''))
-  const rows = new Map<string, { text: string; width: unknown; shrink: unknown }[]>()
+  const rows = new Map<string, { text: string; width: unknown; shrink: unknown; align: unknown; padLeft: unknown }[]>()
   for (const c of cells) {
     const k = (c.key ?? '').replace(/-\d+$/, '')
-    rows.set(k, [...(rows.get(k) ?? []), { text: c.text, width: c.props.width, shrink: c.props.flexShrink }])
+    rows.set(k, [...(rows.get(k) ?? []), { text: c.text, width: c.props.width, shrink: c.props.flexShrink, align: c.props.justifyContent, padLeft: c.props.paddingLeft }])
   }
-  return { tables, rows: [...rows.values()] }
+  const rule = (await ui.findAll({ type: 'Text' })).find(t => /^\u2500+$/.test(t.text))
+  return { tables, rows: [...rows.values()], rule }
 }
 
 // The Remotes table: one row for this host, one per remote host, columns Host | Load | Lanes.
@@ -454,17 +455,22 @@ test('Remotes is a Host | Load | Lanes table: this host, then each remote in slo
   const { text, sshArgv, lanesArgv, table, tones } = await remotesText(on, { ssh: h => ({ exitCode: 0, stdout: h === 'host-a' ? '1.10 2.20 3.30 2/90 5' : '4.40 5.50 6.60 1/50 9' }) }, $)
   const cells = table.rows.map(r => r.map(c => c.text))
   expect(cells).toEqual([
-    ['Host', 'Load', 'Lanes'],
-    ['this host', '0.50 0.60 0.70', '1 of 2 free'],
-    ['host-a', '1.10 2.20 3.30', 'a lane is free'],
-    ['host-b', '4.40 5.50 6.60', 'all lanes busy, or unreachable'],
+    ['Host', 'Load1', 'Load5', 'Load15', 'Lanes'],
+    ['this host', '0.50', '0.60', '0.70', '1 of 2 free'],
+    ['host-a', '1.10', '2.20', '3.30', 'a lane is free'],
+    ['host-b', '4.40', '5.50', '6.60', 'all lanes busy, or unreachable'],
   ])
-  // one mono table Box; fixed, non-shrinking column widths (widest cell + 2) equal in every row
+  // one mono table Box; fixed, non-shrinking column widths (widest cell + 2) equal in every row; the load columns right-aligned
   expect(table.tables).toHaveLength(1)
   expect(table.tables[0]?.props.mono).toBe(true)
+
+  expect(table.rule?.props.wrap).toBe('truncate-end')
   expect(tones).toContain('unreachable:error')
-  for (const r of table.rows) expect(r.slice(0, 2).map(c => c.width)).toEqual([11, 16])
-  for (const r of table.rows) expect(r.slice(0, 2).map(c => c.shrink)).toEqual([0, 0])
+  for (const r of table.rows) expect(r.slice(0, 4).map(c => c.width)).toEqual([11, 7, 7, 8])
+  for (const r of table.rows) expect(r.slice(0, 4).map(c => c.align)).toEqual([undefined, 'flex-end', 'flex-end', 'flex-end'])
+  for (const r of table.rows) expect(r.slice(0, 4).map(c => c.shrink)).toEqual([0, 0, 0, 0])
+  // Lanes is set clearly apart from Load15: 3 cells of padding before it, plus the 1 right of the load numbers
+  for (const r of table.rows) expect(r[4]?.padLeft).toBe(3)
   expect(tones).toContain('Host:bold')
   // no raw table syntax is drawn
   expect(text).not.toContain('|')
@@ -477,26 +483,31 @@ test('Remotes is a Host | Load | Lanes table: this host, then each remote in slo
 
 test('an unreachable ssh shows "unreachable" and is recorded as an error', async ($, on) => {
   const { text, table } = await remotesText(on, { ssh: h => (h === 'host-b' ? { exitCode: 255, stdout: '', stderr: 'ssh: connect to host host-b: Connection timed out' } : { exitCode: 0, stdout: '1.00 1.00 1.00 1/1 1' }) }, $)
-  expect(table.rows.map(r => r.map(c => c.text).slice(0, 2))).toEqual([['Host', 'Load'], ['this host', '0.50 0.60 0.70'], ['host-a', '1.00 1.00 1.00'], ['host-b', 'unreachable']])
+  expect(table.rows.map(r => r.map(c => c.text))).toEqual([
+    ['Host', 'Load1', 'Load5', 'Load15', 'Lanes'],
+    ['this host', '0.50', '0.60', '0.70', '1 of 2 free'],
+    ['host-a', '1.00', '1.00', '1.00', 'a lane is free'],
+    ['host-b', 'unreachable', '', '', 'all lanes busy, or unreachable'],
+  ])
   expect(text).toContain('Could not read:')
   expect(text).toContain('ssh host-b cat /proc/loadavg: exit 255 ssh: connect to host host-b: Connection timed out')
 })
 
 test('the local lanes cell: free count, "held by owner" with HOLD-LOCAL, "-" when unreadable', async ($, on) => {
   const free = await remotesText(on, { ssh: () => ({ exitCode: 0, stdout: '1.00 1.00 1.00 1/1 1' }) }, $)
-  expect(free.table.rows[1]?.[2]?.text).toBe('1 of 2 free')
+  expect(free.table.rows[1]?.[4]?.text).toBe('1 of 2 free')
 })
 
 test('the local lanes cell says "held by owner" when HOLD-LOCAL exists', async ($, on) => {
   const held = await remotesText(on, { hold: true, ssh: () => ({ exitCode: 0, stdout: '1.00 1.00 1.00 1/1 1' }) }, $)
-  expect(held.table.rows[1]?.[2]?.text).toBe('1 of 2 free, held by owner')
+  expect(held.table.rows[1]?.[4]?.text).toBe('1 of 2 free, held by owner')
   expect(held.tones).toContain('held by owner:warning')
   expect(held.tones).toContain('free:success')
 })
 
 test('the local lanes cell is "-" when the slot state cannot be read', async ($, on) => {
   const bad = await remotesText(on, { lanes: { exitCode: 1, stdout: '' }, ssh: () => ({ exitCode: 0, stdout: '1.00 1.00 1.00 1/1 1' }) }, $)
-  expect(bad.table.rows[1]?.[2]?.text).toBe('-')
+  expect(bad.table.rows[1]?.[4]?.text).toBe('-')
   expect(bad.text).toContain('/slots: lane state unreadable')
 })
 
