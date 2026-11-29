@@ -3127,8 +3127,8 @@ static void rsstep_rows() {
         RsPair r({0x00});
         for (Machine* m : {&r.p.ref, &r.p.srv}) {
             for (uint32_t a = 0x9000; a < 0x9200; ++a) m->emu.mmu().write(static_cast<uint16_t>(a), 0);
-            for (uint32_t a = 0x8040; a < 0x8300; ++a) m->emu.mmu().write(static_cast<uint16_t>(a), 0);   // 600 bytes of NOP
-            m->emu.mmu().write(0x8300, 0xC9);   // RET
+            for (uint32_t a = 0x8040; a < 0x8940; ++a) m->emu.mmu().write(static_cast<uint16_t>(a), 0);   // 2304 NOPs
+            m->emu.mmu().write(0x8940, 0xC9);   // RET
             const uint8_t prog[] = {0xCD, 0x40, 0x80, 0x00, 0x18, 0xFE};   // at 0xA000: CALL 8040 ; NOP ; JR $
             for (size_t i = 0; i < sizeof prog; ++i) m->emu.mmu().write(static_cast<uint16_t>(0xA000 + i), prog[i]);
         }
@@ -3140,7 +3140,7 @@ static void rsstep_rows() {
         std::string trace;
         const bool a = rs_step(r.p, SS::Into, trace);
         const int cont = r.p.link->count_since(CMD_CONTINUE);
-        check("RSSTEP-34", "Into a line that calls a 0x2C0-byte unmapped routine (past the walk's callee budget) lands on "
+        check("RSSTEP-34", "Into a line that calls a 2304-instruction unmapped routine (past the walk's callee budget and its bound) lands on "
                            "the next line as the local step, with at most 6 CMD_CONTINUE",
               a && cont <= 6, trace + " continues=" + std::to_string(cont));
     }
