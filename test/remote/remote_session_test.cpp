@@ -183,7 +183,7 @@ static RemoteSession::State run_connect(RemoteSession& s, Rig& rig, int cap = 50
 // A scripted peer: accepts, answers CMD_INIT with `name`, and (silent) nothing at all.
 struct Script {
     FakeListener                       lsn;
-    std::unique_ptr<jnext::esp::EspTransport> t;
+    std::unique_ptr<esp::EspTransport> t;
     FrameParser                        fp;
     std::string                        name = "CSpect v2.19";
     bool                               silent = false;
@@ -192,7 +192,7 @@ struct Script {
     Script() { lsn.open(0); }
     void service() {
         for (int round = 0; round < 16; ++round) {
-            if (!t || t->state() != jnext::esp::TransportState::Connected) {
+            if (!t || t->state() != esp::TransportState::Connected) {
                 auto n = lsn.accept();
                 if (n) { t = std::move(n); fp.reset(); }
                 else if (!t) return;
@@ -280,7 +280,7 @@ static void rows() {
         auto release = std::make_shared<std::atomic<bool>>(false);
         RemoteSeams seams;
         seams.session_token = TOKEN;
-        seams.resolver = [release](const std::string&, std::vector<jnext::esp::IpAddress>&, std::string& err) {
+        seams.resolver = [release](const std::string&, std::vector<esp::IpAddress>&, std::string& err) {
             for (int i = 0; i < 2000 && !release->load(); ++i) std::this_thread::sleep_for(milliseconds(1));
             err = "blocked";
             return false;
@@ -323,12 +323,12 @@ static void rows() {
         rig.kill_server();   // the remote goes away
         for (int i = 0; i < 10 && s.state() == RemoteSession::State::Ready; ++i) { remote.pump(PumpBudget{}); s.tick(); }
         uint8_t b = 0;
-        const auto r = remote.read(jnext::dbg::MemSpace::cpu(), 0x8000, 1, &b);
+        const auto r = remote.peek(jnext::dbg::MemSpace::cpu(), 0x8000, 1, &b);
         check("RSN-06", "the server end closes after Ready: Lost with the link-lost reason, the target stays non-null, "
                         "every verb returns at once and the loss is logged once",
               paused_while_connected && s.state() == RemoteSession::State::Lost && s.target() != nullptr &&
                   !s.target()->connected() && s.error().find("the remote closed the connection") != std::string::npos &&
-                  !r && tap.count("remote target: connection to tcp:127.0.0.1:11000 lost") == 1,
+                  r.status != jnext::dbg::Result::Ok && tap.count("remote target: connection to tcp:127.0.0.1:11000 lost") == 1,
               s.error());
     }
     // RSN-07
@@ -379,8 +379,8 @@ static void rows() {
         Debugger remote(*s.target());
         remote.add_service(*s.target());
         uint8_t b[4] = {};
-        const auto r = remote.read(jnext::dbg::MemSpace::cpu(), 0x8000, 4, b);
-        const bool read_ok = static_cast<bool>(r) && b[0] == 0x18 && b[1] == 0xFE;
+        const auto r = remote.peek(jnext::dbg::MemSpace::cpu(), 0x8000, 4, b);
+        const bool read_ok = r.status == jnext::dbg::Result::Ok && b[0] == 0x18 && b[1] == 0xFE;
 
         Rig rig2;
         RemoteSession s2(settings(), {}, rig2.seams());   // no wait hook
@@ -389,9 +389,9 @@ static void rows() {
         Debugger remote2(*s2.target());
         remote2.add_service(*s2.target());
         uint8_t b2[4] = {};
-        const auto r2 = remote2.read(jnext::dbg::MemSpace::cpu(), 0x8000, 4, b2);
+        const auto r2 = remote2.peek(jnext::dbg::MemSpace::cpu(), 0x8000, 4, b2);
         check("RSN-09", "the wait hook serves the in-process server: a remote read completes with it and times out without",
-              read_ok && !static_cast<bool>(r2));
+              read_ok && r2.status != jnext::dbg::Result::Ok);
     }
     // RSN-10
     {

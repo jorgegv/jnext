@@ -2912,6 +2912,20 @@ if(ENABLE_DEBUGGER)
             Qt${JNEXT_QT_MAJOR}::Test)
         target_include_directories(debugger_capabilities_test PRIVATE ${CMAKE_SOURCE_DIR}/src ${CMAKE_SOURCE_DIR}/test)
         add_test(NAME debugger_capabilities_tests COMMAND debugger_capabilities_test)
+
+        # GH #517 (epic #486 R2.5): the Remote Target dialog and the manager's connect machinery, over the shipped
+        # DzrpServer behind a memory link seam and a scripted peer; a MainWindow for the settings a connect remembers.
+        # Offscreen QPA in main().
+        add_executable(remote_target_dialog_test debugger/remote_target_dialog_test.cpp)
+        set_target_properties(remote_target_dialog_test PROPERTIES AUTOMOC ON)
+        target_link_libraries(remote_target_dialog_test PRIVATE
+            jnext_gui jnext_debugger jnext_remote
+            jnext_core jnext_cpu jnext_memory jnext_video
+            jnext_audio jnext_port jnext_peripheral jnext_input
+            jnext_save jnext_debug spdlog::spdlog zot_tzx ZLIB::ZLIB
+            Qt${JNEXT_QT_MAJOR}::Test)
+        target_include_directories(remote_target_dialog_test PRIVATE ${CMAKE_SOURCE_DIR}/src ${CMAKE_SOURCE_DIR}/test)
+        add_test(NAME remote_target_dialog_tests COMMAND remote_target_dialog_test)
     endif()
 endif()
 
