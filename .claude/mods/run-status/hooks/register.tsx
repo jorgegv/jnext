@@ -37,9 +37,9 @@ function plain(line: string): string {
 // Colour for a status word: CI conclusions, lane states, paused or held work.
 const TONE: Record<string, 'success' | 'error' | 'warning' | 'subtle'> = {
   success: 'success', failure: 'error', cancelled: 'warning', in_progress: 'warning', queued: 'warning',
-  free: 'success', busy: 'warning', unreachable: 'error', PAUSED: 'subtle', PARKED: 'subtle', HELD: 'warning',
+  free: 'success', busy: 'warning', unreachable: 'error', PAUSED: 'subtle', PARKED: 'subtle', HELD: 'warning', 'held by owner': 'warning',
 }
-const TOKEN = /(#\d{2,5}|\b(?:success|failure|cancelled|in_progress|queued|free|busy|unreachable|PAUSED|PARKED|HELD)\b)/
+const TOKEN = /(#\d{2,5}|\b(?:success|failure|cancelled|in_progress|queued|free|busy|unreachable|PAUSED|PARKED|HELD)\b|held by owner)/
 
 // One body line as rich text: issue numbers bold in the suggestion colour, status words coloured,
 // the part after the first ": " (the detail) dimmed.
@@ -79,6 +79,52 @@ function item(
       </Box>
     </Box>
   )
+}
+
+// A run of Markdown table lines (`| a | b |`, then `|---|---|`) as cells: the header row, then the data rows.
+export function parseTable(lines: string[]): { head: string[]; rows: string[][] } {
+  const cells = lines.map(l => l.replace(/^\s*\||\|\s*$/g, '').split('|').map(c => plain(c.trim())))
+  return { head: cells[0] ?? [], rows: cells.slice(1).filter(r => !r.every(c => /^-{3,}$/.test(c))) }
+}
+
+// A table drawn on the monospaced cell: one row Box per row, each column a Box of fixed width (widest cell
+// plus two, in cells) that does not shrink, the last column taking the rest; a bold header and a rule, no pipes.
+function table(Box: ElementConstructor<BoxProps>, Text: ElementConstructor<TextProps>, lines: string[], key: string): RenderNode {
+  const { head, rows } = parseTable(lines)
+  const widths = head.map((_, c) => Math.max(...[head, ...rows].map(r => (r[c] ?? '').length)) + 2)
+  const row = (cells: string[], k: string, header: boolean) => (
+    <Box key={k} flexDirection="row" flexWrap="nowrap">
+      {widths.map((w, c) => {
+        const last = c === widths.length - 1
+        const text = cells[c] ?? ''
+        return (
+          <Box key={`${k}-${c}`} {...(last ? { flexGrow: 1, flexShrink: 1, minWidth: 0 } : { width: w, minWidth: w, flexShrink: 0 })}>
+            {header ? <Text bold>{text}</Text> : rich(Text, text)}
+          </Box>
+        )
+      })}
+    </Box>
+  )
+  return (
+    <Box key={key} mono flexDirection="column" paddingLeft={1}>
+      {row(head, `${key}-h`, true)}
+      <Text dimColor>{'\u2500'.repeat(widths.reduce((a, b) => a + b, 0))}</Text>
+      {rows.map((r, i) => row(r, `${key}-r${i}`, false))}
+    </Box>
+  )
+}
+
+// A section body: table lines (starting with `|`) as one table, every other line as a list item.
+function body(Box: ElementConstructor<BoxProps>, Text: ElementConstructor<TextProps>, text: string): RenderNode[] {
+  const lines = text.split('\n')
+  const out: RenderNode[] = []
+  for (let i = 0; i < lines.length; ) {
+    if (!(lines[i] ?? '').startsWith('|')) { out.push(item(Box, Text, lines[i] ?? '', `l-${i}`)); i++; continue }
+    const from = i
+    while (i < lines.length && (lines[i] ?? '').startsWith('|')) i++
+    out.push(table(Box, Text, lines.slice(from, i), `t-${from}`))
+  }
+  return out
 }
 
 function rowsOf(agentsMd: string): Row[] {
@@ -211,21 +257,6 @@ export async function derive($: EngineInterface, errors: string[]): Promise<Sett
 export function loadOf(text: string): string | undefined {
   const m = /^(\d+\.\d+) (\d+\.\d+) (\d+\.\d+)/.exec(text.trim())
   return m === null ? undefined : `${m[1]} ${m[2]} ${m[3]}`
-}
-
-// Pad a Markdown table (consecutive lines starting with `|`) so its columns line up; other lines pass through.
-export function alignTable(body: string): string {
-  const lines = body.split('\n')
-  const out: string[] = []
-  for (let i = 0; i < lines.length; ) {
-    if (!(lines[i] ?? '').startsWith('|')) { out.push(lines[i++] ?? ''); continue }
-    const block: string[][] = []
-    while (i < lines.length && (lines[i] ?? '').startsWith('|')) block.push((lines[i++] ?? '').replace(/^\||\|$/g, '').split('|').map(c => c.trim()))
-    const w = (c: number) => Math.max(...block.map(r => (/^-{3,}$/.test(r[c] ?? '') ? 0 : (r[c] ?? '').length)), 3)
-    const widths = block[0]!.map((_, c) => w(c))
-    for (const r of block) out.push('| ' + widths.map((n, c) => /^-{3,}$/.test(r[c] ?? '') ? '-'.repeat(n) : (r[c] ?? '').padEnd(n)).join(' | ') + ' |')
-  }
-  return out.join('\n')
 }
 
 // This host's lane state from the run's slots dir, without taking a slot: a non-blocking flock on each
@@ -408,7 +439,7 @@ export const register: Register = on => {
               {sec.body.trim() === '' ? (
                 <Text dimColor>Nothing</Text>
               ) : (
-                alignTable(sec.body).split('\n').map((line, i) => item(Box, Text, line, `l-${i}`))
+                body(Box, Text, sec.body)
               )}
             </Box>
           </Box>
