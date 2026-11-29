@@ -249,10 +249,10 @@ public:
             uint16_t hi_page = static_cast<uint16_t>(bank * 2 + 1);
             mmu.set_page(TEMP_SLOT, static_cast<uint8_t>(lo_page));
             for (size_t i = 0; i < 0x2000; ++i)
-                out[p + 3 + i] = mmu.read(static_cast<uint16_t>(SLOT_BASE + i));
+                out[p + 3 + i] = mmu.peek(static_cast<uint16_t>(SLOT_BASE + i));
             mmu.set_page(TEMP_SLOT, static_cast<uint8_t>(hi_page));
             for (size_t i = 0; i < 0x2000; ++i)
-                out[p + 3 + 0x2000 + i] = mmu.read(static_cast<uint16_t>(SLOT_BASE + i));
+                out[p + 3 + 0x2000 + i] = mmu.peek(static_cast<uint16_t>(SLOT_BASE + i));
 
             uint32_t sz = static_cast<uint32_t>(out.size() - p);
             put_u32(hdr + 4, sz);

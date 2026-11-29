@@ -34,6 +34,7 @@
 #include "core/tap_loader.h"
 #include "core/tap_saver.h"
 #include "core/saveable.h"
+#include "save/state_desc_json.h"   // GH #587 (SRL-15)
 #include "core/wav_loader.h"   // Cat 25 BOOT-DECI-03/04 (G37) — compiled into this target
 
 // Cat 25 BOOT-DECI-01/02 (G36) — the vendored ZOT TZX player (pure C,
@@ -7780,6 +7781,31 @@ void test_cat34_sram_latch() {
               "of a program that reads a floating page stays deterministic)",
               dst.mmu.sram_a_dat() == 0xA7 && b == 0xA7,
               fmt("latch 0x%02X floating read 0x%02X", dst.mmu.sram_a_dat(), b));
+    }
+
+    // SRL-15: a `.jns` written before the latch existed has no `sram_a_dat` key: the load
+    // takes the declared default 0xFF (the power-on value), it is not refused (§12.2).
+    {
+        Fixture src;
+        src.fresh();
+        src.mmu.set_sram_a_dat(0xA7);
+        jnext::save::JsonWriteDesc jw;
+        src.mmu.describe_state(jw);
+        std::string doc = jw.str();
+        const size_t at = doc.find("\"sram_a_dat\"");
+        bool renamed = at != std::string::npos;
+        if (renamed) doc.replace(at, std::strlen("\"sram_a_dat\""), "\"zz_older_file\"");
+        Fixture dst;
+        dst.fresh();
+        dst.mmu.set_sram_a_dat(0x11);
+        jnext::save::JsonReadDesc jr(doc);
+        dst.mmu.describe_state(jr);
+        check("SRL-15",
+              "a state document without `sram_a_dat` (a .jns from before the latch) loads, and the "
+              "latch takes the declared default 0xFF rather than keeping 0x11 or refusing -- the "
+              "descriptor's optional-key rule (developer guide, save state)",
+              renamed && !jr.failed() && dst.mmu.sram_a_dat() == 0xFF,
+              fmt("renamed=%d failed=%d latch=0x%02X", int(renamed), int(jr.failed()), dst.mmu.sram_a_dat()));
     }
 
     // SRL-12: the boot ROM gates cpu_di only; the SRAM cycle underneath still runs.

@@ -35,7 +35,7 @@ bool TapSaver::handle_sa_bytes_trap(Emulator& emu) {
     // the ROM's INC IX walk would).
     std::vector<uint8_t> payload(length);
     for (uint16_t i = 0; i < length; ++i)
-        payload[i] = emu.mmu().read(static_cast<uint16_t>(start + i));
+        payload[i] = emu.mmu().peek(static_cast<uint16_t>(start + i));
 
     // A rewind replaying frames re-runs this trap; the block already reached
     // the file when the frame first ran, so only the ROM's exit is repeated
@@ -76,8 +76,8 @@ bool TapSaver::handle_sa_bytes_trap(Emulator& emu) {
     else
         regs.AF &= ~0x0001;  // carry clear — error (host write failed)
 
-    uint16_t ret_lo = emu.mmu().read(regs.SP);
-    uint16_t ret_hi = emu.mmu().read(static_cast<uint16_t>(regs.SP + 1));
+    uint16_t ret_lo = emu.mmu().peek(regs.SP);
+    uint16_t ret_hi = emu.mmu().peek(static_cast<uint16_t>(regs.SP + 1));
     regs.SP += 2;
     regs.PC = static_cast<uint16_t>(ret_lo | (ret_hi << 8));
 

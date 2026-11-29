@@ -4307,6 +4307,27 @@ static void test_srl_cpu_dma() {
               "zxnext_top_issue2.vhd:1370",
               got == 0x40, fmt("copied 0x%02X (want 0x40)", got));
     }
+
+// SRL-16: a HOST-side read of guest memory is not a bus cycle. A snapshot saved
+// while the guest runs (NexSaver::save reads the slots through the Mmu) must not
+// load the SRAM port-A latch, or the next floating read of the program would
+// depend on whether the user saved: no VHDL oracle (the FPGA has no host), the
+// invariant is the one SRL-10 states for the debugger.
+static void test_srl_host_reads() {
+    set_group("SRL SRAM port-A latch (GH #587)");
+    Emulator emu;
+    build_next_emulator(emu);
+    nr_write(emu, 0x55, 0xF3);                           // MMU5 = 0xF3: 0xA000 floats
+    emu.mmu().write(0x9000, 0x5A);
+    (void)emu.mmu().read(0x9000);                        // the guest's last port-A byte: 0x5A
+    auto result = NexSaver::save(emu);                   // reads every mapped 8 KB slot
+    const uint8_t latch = emu.mmu().sram_a_dat();
+    const uint8_t fl = emu.mmu().read(0xA000);
+    check("SRL-16",
+          "saving a .nex (host-side reads of the whole map) leaves the SRAM port-A latch at the "
+          "guest's last byte 0x5A, so the next floating read still returns it",
+          !result.data.empty() && latch == 0x5A && fl == 0x5A,
+          fmt("saved=%zu latch=0x%02X floating read 0x%02X", result.data.size(), latch, fl));
 }
 
 int main() {
@@ -4397,6 +4418,7 @@ int main() {
     std::printf("  Group: FSRC fetch identity (GH #339) - done\n");
 
     test_srl_cpu_dma();
+    test_srl_host_reads();
     std::printf("  Group: SRL SRAM port-A latch (GH #587) - done\n");
 
     std::printf("\n====================================\n");
