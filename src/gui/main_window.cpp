@@ -2002,8 +2002,11 @@ void MainWindow::handle_load_path(const QString& path, bool jns_probed) {
             // rest would have to be. Said, never done: the card is the user's.
             const QString notice = QString::fromStdString(archive.companion_notice(member));
             if (!notice.isEmpty()) {
-                statusBar()->showMessage(notice, 15000);
-                Log::platform()->info("status bar: {}", notice.toStdString());
+                // Beside the trainers message when offer_archive_pok() just showed one.
+                const QString cur = statusBar()->currentMessage();
+                const QString msg = cur.isEmpty() ? notice : cur + QStringLiteral("  |  ") + notice;
+                statusBar()->showMessage(msg, 15000);
+                Log::platform()->info("status bar: {}", msg.toStdString());
             }
         }
         return;
