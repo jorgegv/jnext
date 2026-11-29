@@ -3127,12 +3127,14 @@ static void rcs_rows() {
         const auto first = f.p.remote->call_stack();
         const int blocks = f.p.link->count_since(CMD_READ_MEM_BLOCKS), plain = f.p.link->count_since(CMD_READ_MEM);
         const size_t rounds = f.p.link->rounds;
+        std::string ids;
+        for (size_t i = f.p.link->mark_at; i < f.p.link->frames.size(); ++i) ids += " " + std::to_string(f.p.link->frames[i].first);
         f.p.link->mark();
         const auto second = f.p.remote->call_stack();
         check("RCS-COST-01", "call_stack() at a stop costs a bounded number of rounds (pinned at the measured value), "
                              "and a second call writes no frame",
               at && first.size() == 2 && second.size() == 2 && f.p.link->since() == 0 && rounds <= 4,
-              "blocks " + std::to_string(blocks) + " plain " + std::to_string(plain) + " rounds " + std::to_string(rounds));
+              "blocks " + std::to_string(blocks) + " plain " + std::to_string(plain) + " rounds " + std::to_string(rounds) + " ids" + ids);
     }
 }
 

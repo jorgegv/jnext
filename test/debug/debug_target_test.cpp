@@ -2696,7 +2696,7 @@ static void tgt08_rows() {
                   st.pause_reason.addr == 0x8010 && page_q,
               std::to_string(r == Result::Ok) + std::to_string(asked) + std::to_string(st.paused) + " pc " +
                   std::to_string(st.pc) + " kind " + std::to_string(static_cast<int>(st.pause_reason.kind)) + " addr " +
-                  std::to_string(st.pause_reason.addr) + " page_q " + std::to_string(page_q) + " / " +
+                  std::to_string(st.pause_reason.addr) + " page_q " + std::to_string(page_q) + " calls:" + [&] { std::string c; for (const auto& x : m.t.calls) c += " " + x; return c; }() + " resumes " + std::to_string(m.t.resumed_with.size()) + "/" + std::to_string(resumes_before) + " / " +
                   std::to_string(missing == Result::Unsupported) + std::to_string(none == Result::RefusedUnavailable) +
                   std::to_string(running == Result::RefusedRunning));
     }
