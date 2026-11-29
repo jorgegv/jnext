@@ -15,6 +15,9 @@
 #include "debugger/audio_panel.h"
 #include "debugger/memory_panel.h"
 #include "debugger/video_panel.h"
+#include "debugger/remote_target_dialog.h"
+#include "debugger/capability_gate.h"
+#include "remote/client_link.h"
 #include "toolbar_icons/toolbar_icons.h"
 
 #include <QMainWindow>
@@ -79,9 +82,36 @@ DebuggerManager::DebuggerManager(QMainWindow* main_window, jnext::dbg::Debugger&
     }
 
     if (role_ == Role::Primary) create_debug_toolbar();
+
+    if (role_ == Role::Primary) {
+        // GH #517: Debug > Remote Target..., ONE action shared by every Debug menu.
+        remote_target_action_ = new QAction(tr("Re&mote Target..."), this);
+        remote_target_action_->setToolTip(tr("Open the debugger on another JNEXT over DZRP"));
+        connect(remote_target_action_, &QAction::triggered, this, [this]() { show_remote_target_dialog(); });
+        // Ending a session is ONE rule: every show_local() retires the session on show; its target is destroyed
+        // when the facade that used it is gone (remote_released()), never before.
+        connect(this, &DebuggerManager::target_changed, this, [this](bool remote) {
+            if (remote) return;
+            if (shown_) retiring_.push_back(std::move(shown_));
+            lost_noted_ = false;
+            set_status_(RemoteStatus::Kind::Idle, tr("Not connected"));
+        });
+        connect(this, &DebuggerManager::remote_released, this, [this]() {
+            if (!retiring_.empty()) retiring_.pop_front();
+        });
+    }
 }
 
 DebuggerManager::~DebuggerManager() {
+    // GH #517: a remote window still alive (a quit with no event loop left to run its deleteLater) goes first,
+    // synchronously, and with it the facade; only then the sessions whose targets it used.
+    // oldest ended session first (each release retires the oldest target), the live one last
+    for (const QPointer<QObject>& e : ending_sessions_)
+        if (e) delete e.data();
+    if (remote_session_) delete remote_session_.data();
+    shown_.reset();
+    retiring_.clear();
+    pending_.reset();
     // A manager destroyed with its window open (the app tearing down without a
     // close) must not leave a client attached to a backend that outlives it.
     detach_backend();
@@ -499,6 +529,8 @@ void DebuggerManager::end_remote_(bool show_local_window, bool disable_local) {
     remote_mgr_ = nullptr;     // the tick and every guard see the local machine from here on
     remote_session_ = nullptr;
     mgr->set_enabled(false, /*prompt_on_corrupt=*/false);   // detaches, hides its window
+    ending_sessions_.removeAll(nullptr);
+    ending_sessions_.append(session);
     session->deleteLater();    // window, manager, facade, then remote_released()
     emit target_changed(false);
 
@@ -512,12 +544,159 @@ void DebuggerManager::end_remote_(bool show_local_window, bool disable_local) {
     }
 }
 
+// ---------------------------------------------------------------------------
+// GH #517 (epic #486 R2.5): connecting the debugger to another jnext
+// ---------------------------------------------------------------------------
+
+jnext::dbg::Debugger* DebuggerManager::remote_backend() const {
+    return remote_mgr_ ? &remote_mgr_->backend() : nullptr;
+}
+
+void DebuggerManager::set_status_(RemoteStatus::Kind kind, const QString& text) {
+    status_.kind = kind;
+    status_.text = text;
+    emit remote_status_changed();
+}
+
+bool DebuggerManager::connect_remote(const jnext::remote::dzrp::RemoteSettings& settings, bool remember) {
+    if (role_ != Role::Primary || pending_) return false;
+    remember_connect_ = remember;
+    pending_ = std::make_unique<jnext::remote::dzrp::RemoteSession>(
+        settings, [this]() { dbg_.pump(jnext::dbg::PumpBudget{}); }, remote_seams_);
+    const QString address = QString::fromStdString(pending_->address());
+    set_status_(RemoteStatus::Kind::Connecting, tr("Connecting to %1...").arg(address));
+    if (!pending_->start()) {
+        const QString why = QString::fromStdString(pending_->error());
+        pending_.reset();
+        report_connect_failure_(why);
+    }
+    return true;
+}
+
+void DebuggerManager::connect_at_start() {
+    start_connect_ = true;
+    if (!connect_remote(remote_settings_)) start_connect_ = false;
+}
+
+void DebuggerManager::report_connect_failure_(const QString& why) {
+    const QString shown = jnext::dbggate::display_text(why.toStdString(), jnext::dbggate::kReasonChars);
+    set_status_(RemoteStatus::Kind::Failed, tr("Failed: %1").arg(shown));
+    if (main_window_ && main_window_->statusBar())
+        main_window_->statusBar()->showMessage(tr("Remote target: connect failed: %1").arg(shown), 8000);
+    remember_connect_ = false;
+    if (start_connect_) {
+        start_connect_ = false;
+        show_remote_target_dialog();
+    }
+}
+
+void DebuggerManager::disconnect_remote() {
+    if (pending_) {
+        pending_.reset();
+        start_connect_ = false;
+        remember_connect_ = false;
+        if (!shown_) set_status_(RemoteStatus::Kind::Idle, tr("Not connected"));
+    }
+    if (shown_ && remote_mgr_) {
+        if (jnext::dbg::Debugger* b = remote_backend())
+            if (shown_->target()) b->remove_service(*shown_->target());
+        show_local();
+    }
+}
+
+void DebuggerManager::tick_remote_() {
+    if (in_remote_tick_) return;   // show_remote() can open a modal whose loop runs ticks
+    in_remote_tick_ = true;
+    struct Done { bool& f; ~Done() { f = false; } } done{in_remote_tick_};
+    using State = jnext::remote::dzrp::RemoteSession::State;
+    if (pending_) {
+        const State st = pending_->tick();
+        if (st == State::Failed) {
+            const QString why = QString::fromStdString(pending_->error());
+            pending_.reset();
+            report_connect_failure_(why);
+        } else if (st == State::Ready && !switch_queued_) {
+            switch_queued_ = true;   // never switched inside the tick
+            QMetaObject::invokeMethod(this, [this]() { finish_connect_(); }, Qt::QueuedConnection);
+        }
+    }
+    if (shown_ && remote_mgr_) {
+        if (jnext::dbg::Debugger* b = remote_backend()) b->pump(jnext::dbg::PumpBudget{});
+        if (shown_ && shown_->tick() == State::Lost && !lost_noted_) note_lost_();
+    }
+}
+
+void DebuggerManager::finish_connect_() {
+    switch_queued_ = false;
+    using State = jnext::remote::dzrp::RemoteSession::State;
+    if (!pending_ || pending_->state() != State::Ready) return;
+    std::unique_ptr<jnext::remote::dzrp::RemoteSession> sess = std::move(pending_);
+    const jnext::remote::dzrp::RemoteSettings settings = sess->settings();
+    if (remote_mgr_) {   // a reconnect: the old session goes first (retired on target_changed(false))
+        if (shown_ && shown_->target())
+            if (jnext::dbg::Debugger* b = remote_backend()) b->remove_service(*shown_->target());
+        show_local();
+    }
+    if (!show_remote(*sess->target())) {
+        sess.reset();   // one CMD_CLOSE
+        report_connect_failure_(tr("the local machine could not be released (the resume was declined)"));
+        return;
+    }
+    remote_backend()->add_service(*sess->target());
+    const jnext::dbg::TargetInfo info = sess->target()->info();
+    const QString name = jnext::dbggate::display_text(info.name, jnext::dbggate::kNameChars);
+    const QString version = jnext::dbggate::display_text(info.version, jnext::dbggate::kNameChars);
+    const QString address = QString::fromStdString(sess->address());
+    shown_ = std::move(sess);
+    lost_noted_ = false;
+    start_connect_ = false;
+    set_status_(RemoteStatus::Kind::Connected,
+                tr("Connected to %1 (DZRP %2) at %3").arg(name, version, address));
+    if (DebuggerWindow* rw = remote_mgr_->debugger_window_ptr()) {
+        rw->add_remote_target_action(remote_target_action_);
+        connect(rw, &DebuggerWindow::reconnect_requested, this, [this]() {
+            if (shown_) connect_remote(shown_->settings());
+        });
+        connect(rw, &DebuggerWindow::disconnect_requested, this, &DebuggerManager::disconnect_remote);
+    }
+    if (!remote_program_.isEmpty()) {
+        const auto r = remote_backend()->load_program_sidecars(remote_program_.toStdString());
+        remote_mgr_->report_sidecars(r);
+    }
+    if (remember_connect_) {
+        remote_settings_ = settings;   // the dialog opens on what the last good connect used
+        emit remote_settings_used(settings);
+    }
+    remember_connect_ = false;
+}
+
+void DebuggerManager::note_lost_() {
+    lost_noted_ = true;
+    const QString why = jnext::dbggate::display_text(shown_->error(), jnext::dbggate::kReasonChars);
+    const QString address = QString::fromStdString(shown_->address());
+    set_status_(RemoteStatus::Kind::Lost, tr("Connection lost: %1").arg(why));
+    if (remote_mgr_)
+        if (DebuggerWindow* rw = remote_mgr_->debugger_window_ptr())
+            rw->set_lost_notice(tr("Connection to %1 lost: %2").arg(address, why));
+    if (main_window_ && main_window_->statusBar())
+        main_window_->statusBar()->showMessage(tr("Remote target: connection to %1 lost: %2").arg(address, why), 8000);
+}
+
+void DebuggerManager::show_remote_target_dialog() {
+    if (role_ != Role::Primary) return;
+    if (!remote_dialog_) remote_dialog_ = new RemoteTargetDialog(this, main_window_);
+    remote_dialog_->show();
+    remote_dialog_->raise();
+    remote_dialog_->activateWindow();
+}
+
 void DebuggerManager::ensure_window() {
     if (debugger_window_)
         return;
 
     debugger_window_ = new DebuggerWindow(dbg_, nullptr, attach_override_, physical_override_);
     debugger_window_->set_debugger_manager(this);
+    if (remote_target_action_) debugger_window_->add_remote_target_action(remote_target_action_);   // GH #517
     // GH #1 — BEFORE anything else touches the window. The window is created
     // lazily (the first time the debugger is enabled, from the menu, a magic
     // breakpoint or anywhere else), so a rebind made while it did not exist
@@ -1323,6 +1502,7 @@ void DebuggerManager::refresh_panels() {
 }
 
 void DebuggerManager::check_breakpoint_hit() {
+    if (role_ == Role::Primary) tick_remote_();
     if (remote_mgr_) {   // R1.4: the local machine is released and unarmed while a remote is shown
         remote_mgr_->check_breakpoint_hit();
         return;
