@@ -276,8 +276,9 @@ QString status_text(QWidget* d) {
     return l ? l->text() : QString();
 }
 QAction* run_action(DebuggerWindow* w) {
-    for (QAction* a : w->findChildren<QAction*>())
-        if (a->text().contains(QLatin1String("Run / Continue"))) return a;
+    for (const auto& e : w->gated_for_test())
+        if (auto* a = qobject_cast<QAction*>(e.second))
+            if (QString(a->text()).remove(QLatin1Char('&')) == QLatin1String("Run / Continue")) return a;
     return nullptr;
 }
 
