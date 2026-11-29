@@ -89,6 +89,9 @@
 #include "gui/sdcard_download_dialog.h"
 #include "gui/startup_error_box.h"
 #include "gui/main_window.h"
+#ifdef ENABLE_DEBUGGER
+#include "debugger/debugger_manager.h"   // GH #517: connect_at_start()
+#endif
 #include "gui/app_config.h"
 #include "gui/emulator_widget.h"      // crt_shader_built_in() for --crt
 #include "gui/qt_ctrl_is_command.h"   // GH #417 debugger-key --set
