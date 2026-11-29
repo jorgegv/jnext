@@ -2225,7 +2225,7 @@ void test_entry_source() {
                   cli.regs.bc, h1.regs.ix, h0.regs.ix));
     }
     {
-        NexEntryState delay, bar, pc0;
+        NexEntryState delay, bar, both, pc0;
         nexw::Spec s;
         s.start_delay = 3;
         const bool ok_d = entry_of(s, "entb04a", delay);
@@ -2233,13 +2233,17 @@ void test_entry_source() {
         b.loading_bar = 1;
         b.bar_colour = 0x55;
         const bool ok_b = entry_of(b, "entb04b", bar);
+        nexw::Spec d2 = b;
+        d2.start_delay = 3;
+        const bool ok_2 = entry_of(d2, "entb04d", both);
         nexw::Spec z;
         z.pc = 0;
         const bool ok_z = entry_of(z, "entb04c", pc0);
         check("NEXB-ENTRY-04",
               "V1.2 DE low byte (nexload.asm:575-577, :616-631): start delay 3 -> $00; loading "
-              "bar on, colour $55, no start delay -> $55; header PC 0 -> has_entry false",
-              ok_d && ok_b && ok_z && (delay.regs.de & 0xFF) == 0x00 &&
+              "bar on, colour $55, no start delay -> $55; both -> $00 (the delay counts E down); "
+              "header PC 0 -> has_entry false",
+              ok_d && ok_b && ok_2 && ok_z && (both.regs.de & 0xFF) == 0x00 && (delay.regs.de & 0xFF) == 0x00 &&
               (bar.regs.de & 0xFF) == 0x55 && !pc0.has_entry,
               fmt("delay.de=%04X bar.de=%04X pc0.has_entry=%d", delay.regs.de, bar.regs.de,
                   pc0.has_entry ? 1 : 0));
