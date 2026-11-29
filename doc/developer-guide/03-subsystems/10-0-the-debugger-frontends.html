@@ -1971,6 +1971,8 @@
       
         
       
+        
+      
     
     
     
@@ -2324,6 +2326,34 @@
     
   
     3.10.7 Extending the debug subsystem
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="10-8-remote-targets.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    3.10.8 Remote targets (the debugger as a DZRP client)
   
 
     
@@ -3193,6 +3223,8 @@ others' transitions through its listener.</p>
 <li><strong>detaches</strong> when its session ends, which also releases or hands on a pause it
    owns (<a href="09-3-sessions-the-pump-and-reconstruct.html">3.9.3</a>).</li>
 </ol>
+<p>The other direction exists too: the debugger window can be the client of another jnext's DZRP server, through a
+<code>Debugger</code> built over a <code>DzrpTarget</code> (<a href="10-8-remote-targets.html">3.10.8</a>).</p>
 <p>A socket frontend also implements the transport's <code>Protocol</code> and lets the
 transport's <code>Server</code>, a <code>jnext::dbg::Service</code>, be driven by the loop owner's
 <code>pump()</code> (<a href="10-1-the-socket-transport.html">3.10.1</a>). Its commands therefore run
@@ -3633,6 +3665,8 @@ that distinction drawn cell by cell, is §7.6 of
 <li><a href="13-the-debugger-scripting-language.html">3.10.6 The debugger scripting language</a></li>
 <li><a href="10-7-extending-the-debug-subsystem.html">3.10.7 Extending the debug subsystem</a>:
   adding a frontend, a verb or an event kind, and where the tests go.</li>
+<li><a href="10-8-remote-targets.html">3.10.8 Remote targets</a>: the other direction, the debugger window
+  as a DZRP client of another jnext.</li>
 </ul>
 <p>Chapter 6 of the user guide, <em>The debugger</em>, documents every frontend from the
 user's side: the panels, the remote protocols under its functions, and the
