@@ -2341,9 +2341,9 @@ static void tgt06_rows() {
                             m.d.source_step(m.a, Debugger::SourceStep::Over),
                             m.d.source_step(m.a, Debugger::SourceStep::Out)};
         bool all = true;
-        for (Result x : r) all = all && x == Result::Unsupported;
-        check("TGT-06-13", "run_to_source_line and source_step Into/Over/Out stay Unsupported over a target; the target "
-                           "is not called",
+        for (Result x : r) all = all && x == Result::RefusedUnavailable;
+        check("TGT-06-13", "with no source map run_to_source_line and source_step Into/Over/Out are RefusedUnavailable "
+                           "over a target (the local answer; they were Unsupported until GH #520); the target is not called",
               all && m.t.calls.empty());
     }
     {
