@@ -10,6 +10,7 @@
 
 #include "debug/debugger.h"
 #include "debug/debugger_impl.h"
+#include "debug/page_view.h"
 #include "debug/sld_loader.h"
 #include "debug/source_file.h"
 #include "debug/z88dk_source_map.h"
@@ -239,19 +240,13 @@ std::optional<bool> Debugger::Impl::remote_identity(const SourceMap& map) const 
             const auto r = self->peek(sp, w.lo, n, b.data.data());
             b.ok = r.status == Result::Ok && r.value == n;
         } else if (serves(Capability::MmuSlots) && serves(Capability::Memory)) {
-            const auto& slots = target.mmu_slots();
-            int slot = -1;
-            for (int s = 0; s < 8 && slot < 0; ++s)
-                if (slots[static_cast<size_t>(s)].space == sp) slot = s;
-            if (slot < 0) {
+            if (page_view_slot(*self, sp) < 0) {
                 notes.push_back(space_tag(sp) + " is not mapped now");
                 bufs[page] = std::move(b);
                 continue;
-            } else {
-                const auto r = self->peek(cpu, (static_cast<uint32_t>(slot) << 13) + w.lo, n,
-                                          b.data.data());
-                b.ok = r.status == Result::Ok && r.value == n;
             }
+            const auto r = read_page_view(*self, sp, w.lo, n, b.data.data());
+            b.ok = r.status == Result::Ok && r.value == n;
         }
         if (!b.ok) notes.push_back(space_tag(sp) + " could not be read");
         bufs[page] = std::move(b);

@@ -19,6 +19,7 @@
 #include "core/sha256.h"
 #include "core/rzx_player.h"
 #include "debug/local_target.h"
+#include "debug/page_view.h"
 #include "debug/debug_state.h"
 #include "debug/debugger.h"
 #include "debug/rewind_buffer.h"
@@ -32,6 +33,7 @@
 #include <cstdio>
 #include <cstring>
 #include <filesystem>
+#include <fstream>
 #include <functional>
 #include <map>
 #include <string>
@@ -2398,6 +2400,138 @@ static void tgt06_rows() {
     }
 }
 
+
+// ── TGT-09: a page through the slot that shows it (R3.5, GH #521) ───────────
+//
+// Oracle: the epic's design (R3.5: a target without PhysicalMemory reads a page only through the slot that shows it),
+// the fixture map master/sccz80-cvars-banked (bdata = Page{20}:$C004 = 77, bk_sum at Page{20}:$C005, main $8CC8; the
+// bytes of the build in prog_CODE.bin / prog_PAGE_20.bin), and the NextREG slot map (slot s = CPU $2000*s).
+
+static std::vector<uint8_t> t9_bytes(const std::string& path) {
+    std::ifstream in(path, std::ios::binary);
+    return std::vector<uint8_t>((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+}
+
+/// The banked fixture's map and bytes on a fake: CODE at $8000, page 20 shown by slot 6 (or held by `page_ram`, with PhysicalMemory).
+static std::string t9_load(Remote& m, bool phys) {
+    namespace fs = std::filesystem;
+    const std::string src = std::string(JNEXT_Z88DK_FIXTURE_DIR) + "/master/sccz80-cvars-banked";
+    const std::string dir = jtp::make_temp_dir("t9");
+    t7_copy_dir(src, dir, /*bins=*/false);
+    const auto out = m.d.load_source_map(dir + "/prog.map", false, false, false);
+    fs::remove_all(dir);
+    const auto code = t9_bytes(src + "/prog_CODE.bin");
+    const auto pg = t9_bytes(src + "/prog_PAGE_20.bin");
+    std::memcpy(m.t.ram + 0x8000, code.data(), code.size());
+    if (phys) {
+        std::vector<uint8_t> p(8192, 0);
+        std::memcpy(p.data(), pg.data(), pg.size());
+        m.t.page_ram[20] = p;
+    } else {
+        m.t.caps = all_but({jnext::dbg::Capability::PhysicalMemory});
+        std::memcpy(m.t.ram + 0xC000, pg.data(), pg.size());
+    }
+    m.t.slots[6].nr_page = m.t.slots[6].effective_page = 20;
+    m.t.slots[6].space = MemSpace::page(20);
+    m.t.regs.SP = 0xFF00;
+    m.t.regs.PC = 0x8CC8;
+    m.t.run.pc = 0x8CC8;
+    m.t.reads.clear();
+    m.t.clear();
+    m.rec.clear();
+    return out.error;
+}
+
+static void tgt09_rows() {
+    {   // TGT-09-13
+        Remote m;
+        m.t.caps = all_but({jnext::dbg::Capability::PhysicalMemory});
+        m.t.slots[5].nr_page = m.t.slots[5].effective_page = 30;
+        m.t.slots[5].space = MemSpace::page(30);
+        for (int i = 0; i < 16; ++i) m.t.ram[0xA010 + i] = static_cast<uint8_t>(0x40 + i);
+        uint8_t b[4] = {};
+        m.t.reads.clear();
+        const auto ok = jnext::dbg::read_page_view(m.d, MemSpace::page(30), 0x10, 4, b);
+        const bool one = m.t.reads.size() == 1 && m.t.reads[0].space.kind == MemSpace::Kind::Cpu &&
+                         m.t.reads[0].addr == 0xA010 && m.t.reads[0].n == 4;
+        const bool bytes = b[0] == 0x40 && b[3] == 0x43;
+        m.t.reads.clear();
+        const auto unmapped = jnext::dbg::read_page_view(m.d, MemSpace::page(31), 0, 1, b);
+        const bool none_unmapped = m.t.reads.empty() && unmapped.status == Result::RefusedUnavailable;
+        const auto edge = jnext::dbg::read_page_view(m.d, MemSpace::page(30), 0x1FFE, 2, b);
+        m.t.reads.clear();
+        const auto cross = jnext::dbg::read_page_view(m.d, MemSpace::page(30), 0x1FFE, 3, b);
+        const auto past = jnext::dbg::read_page_view(m.d, MemSpace::page(30), 0x2001, 1, b);
+        const bool none_cross = m.t.reads.empty() && cross.status == Result::RefusedUnavailable &&
+                                past.status == Result::RefusedUnavailable;
+        m.t.slots[2].space = MemSpace::page(224);
+        const auto high = jnext::dbg::read_page_view(m.d, MemSpace::page(224), 0, 1, b);
+        const bool none_high = m.t.reads.empty() && high.status == Result::RefusedUnavailable;
+        Remote p;
+        p.t.reads.clear();
+        const auto phys = jnext::dbg::read_page_view(p.d, MemSpace::page(30), 0x10, 4, b);
+        const bool page_read = p.t.reads.size() == 1 && p.t.reads[0].space == MemSpace::page(30) &&
+                               p.t.reads[0].addr == 0x10 && phys.status == Result::Ok;
+        check("TGT-09-13", "read_page_view without PhysicalMemory: Page{30} shown by slot 5 is ONE CPU read at $A000+off (no Page read); "
+                           "a page no slot shows, a read past the slot's end, and page 224 are refused with no read; the slot's last "
+                           "byte is readable; with PhysicalMemory it is the one Page read, as before",
+              ok.status == Result::Ok && one && bytes && none_unmapped && edge.status == Result::Ok && none_cross && none_high && page_read,
+              std::to_string(m.t.reads.size()) + " reads");
+    }
+    {   // TGT-09-14
+        Remote m;
+        const std::string err = t9_load(m, false);
+        jnext::dbg::CNewValue nv;
+        nv.text = "78";
+        const auto w = m.d.write_c_value(m.a, 0, "bdata", nv);
+        const std::string cpu_write = "write(" + std::to_string(static_cast<int>(MemSpace::Kind::Cpu)) + "," +
+                                      std::to_string(0xC004) + ",1)";
+        int page_writes = 0, cpu_writes = 0;
+        for (const auto& c : m.t.calls) {
+            if (c == cpu_write) ++cpu_writes;
+            else if (c.rfind("write(", 0) == 0) ++page_writes;
+        }
+        const bool landed = w.ok() && m.t.ram[0xC004] == 78 && cpu_writes == 1 && page_writes == 0 && m.rec.mutates().size() == 1 &&
+                            w.value.find("78") != std::string::npos;
+        // unmapped: the slot shows another page now
+        Remote u;
+        (void)t9_load(u, false);
+        u.t.slots[6].nr_page = u.t.slots[6].effective_page = 21;
+        u.t.slots[6].space = MemSpace::page(21);
+        u.t.clear();
+        const auto r = u.d.write_c_value(u.a, 0, "bdata", nv);
+        const bool refused = !r.ok() && u.t.count("write") == 0 && u.rec.mutates().empty() && u.t.ram[0xC004] == 77 &&
+                             r.why.find("page 20 is not mapped now") != std::string::npos;
+        check("TGT-09-14", "write_c_value of a Page{20} global without PhysicalMemory: mapped, one CPU write at the slot address and one "
+                           "MUTATE line; unmapped, refused before any write with the 'not mapped now' text",
+              err.empty() && landed && refused, err + " | " + w.why + " | " + r.why);
+    }
+    {   // TGT-09-15
+        Remote m;
+        const std::string err = t9_load(m, false);
+        m.t.regs.PC = 0xC005;   // bk_sum's entry, in Page{20}
+        m.t.run.pc = 0xC005;
+        const auto fname = [](Remote& r, const Debugger::CFrame& f) {
+            const auto st = r.d.variables();
+            return st && f.function >= 0 ? st->functions()[static_cast<size_t>(f.function)].name : std::string();
+        };
+        const auto frames = m.d.c_frames();
+        int page_reads = 0;
+        for (const auto& r : m.t.reads) page_reads += r.space.kind == MemSpace::Kind::Page;
+        Remote p;
+        (void)t9_load(p, true);
+        p.t.regs.PC = 0xC005;
+        p.t.run.pc = 0xC005;
+        const auto pframes = p.d.c_frames();
+        check("TGT-09-15", "c_frames over a fake with bk_sum's entry in Page{20} shown by slot 6, without PhysicalMemory: frame 0 resolves "
+                           "(Prologue, fp = SP-2) as it does with PhysicalMemory, with no Page read",
+              err.empty() && !frames.empty() && !pframes.empty() && frames[0].function >= 0 && fname(m, frames[0]) == "bk_sum" &&
+                  frames[0].how == Debugger::CFrame::Base::Prologue && frames[0].fp == 0xFEFE && page_reads == 0 &&
+                  pframes[0].function == frames[0].function && pframes[0].how == frames[0].how && pframes[0].fp == frames[0].fp,
+              err + " | " + std::to_string(frames.size()) + " frames");
+    }
+}
+
 int main() {
     loc_poke_rows();
     loc_refusal_rows();
@@ -2412,6 +2546,7 @@ int main() {
     tgt05_rows();
     tgt07_rows();
     tgt06_rows();
+    tgt09_rows();
 
     std::printf("\n======================================================\n");
     std::printf("Total: %4d  Passed: %4d  Failed: %4d  Skipped: %4d\n", g_total, g_pass, g_fail, g_skip);
