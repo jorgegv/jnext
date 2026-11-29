@@ -4687,6 +4687,21 @@ member was quadratic: 12 s for 65534 entries). A member name is untrusted bytes:
 every message that carries one goes through <code>display_name()</code>, which escapes C0, DEL,
 C1 and anything outside well-formed UTF-8 as <code>\xNN</code>, so no consumer can print an
 escape sequence. An archive file over 256 MiB is refused too, before it is read. <code>extraction_name()</code> also prefixes <code>_</code> to a Windows device name (<code>CON.TAP</code>, <code>NUL.Z80</code>, <code>COM1.NEX</code>), on every OS, because Windows 10 refuses to create those files.</p>
+<p><strong>NextBASIC and tapes with companions.</strong> A <code>.bas</code> is not in <code>is_program_ext()</code>: only NextZXOS
+starts a NextBASIC program, so the loaders refuse it with ONE text, <code>nextbasic_refusal()</code>,
+used by the command line (<code>main.cpp</code>, before the machine starts, exit 1) and by
+<code>MainWindow::handle_program_path()</code>. An archive with no program but with <code>.bas</code> members
+gets the same route from <code>ProgramArchive::no_program_why()</code> (at most 3 names, then
+"and N more"; <code>choose()</code> and the window's refusal both read it). A tape (<code>.tap</code>,
+<code>.tzx</code>, <code>.wav</code>) that <code>choose()</code> picked from an archive whose folder (its level and
+below, junk ignored) holds other files loads as before, and
+<code>ProgramArchive::companion_notice()</code> says so once: on the log (<code>main.cpp</code>) and in the
+status bar (<code>handle_load_path()</code>); it counts the files in one pass and names 3. A
+NEX with data keeps its served directory and gets no notice. The texts point at the
+SD card file manager and <code>--sdcard-file-add</code> and at the NextZXOS Browser, and offer to
+copy nothing: <strong>a load never writes to the user's card</strong>, so no load path calls the
+card-writing code (<code>sdcard_file_add</code>). The browser build refuses a <code>.bas</code> and a
+non-NEX archive with its own page text before these are reached.</p>
 <p><strong>A NEX with its data files.</strong> <code>ProgramArchive::choose()</code> is the one rule for
 which program an archive loads (the command line, the browser and, before its
 picker, the window): exactly one program; or exactly one <code>.nex</code> whose every

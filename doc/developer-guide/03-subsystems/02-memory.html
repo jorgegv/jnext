@@ -3158,7 +3158,7 @@ into the binary.</p>
 <code>rebuild_ptr(slot)</code> whenever a mapping changes, so the common case ends in
 <code>ptr[addr &amp; 0x1FFF]</code> with no branching on page numbers at all. A read-only slot
 gets a null write pointer; an unmapped slot gets null on both sides and reads
-back 0xFF, which is the floating bus.</p>
+back the SRAM port-A data latch, which is the floating bus (below).</p>
 <p>That fast path is the <em>last</em> arm of one arbiter, <code>Mmu::route(addr)</code>: the single
 function that decides what supplies a CPU read, transcribing the VHDL decode
 order (<code>zxnext.vhd:2937-2945</code>, the SRAM arbiter <code>zxnext.vhd:3029-3132</code> and the <code>cpu_di</code> mux
@@ -3209,7 +3209,7 @@ a write that landed; <code>read_fetch()</code> (a prefix's inner M1) marks nothi
 <code>Floating</code> route is not memory. The map is keyed by the space the arbiter named,
 so the aliases stay apart; see <a href="09-1-the-backend-api.html">3.9.1</a>.</p>
 <p><code>read()</code> and <code>read_m1()</code> are <code>route()</code> followed by one side-effect tail for every
-source: the byte (0xFF for a null pointer), the +3 floating-bus latch and the
+source: the byte (the SRAM latch for a null pointer), the SRAM latch, the +3 floating-bus latch and the
 READ watchpoint. <code>read_m1()</code> is the opcode fetch of <code>Z80Cpu::execute()</code>; it also
 records what supplied the first opcode byte, readable as <code>last_m1()</code>. That record
 is <code>MemSpace::cpu()</code>, "none recorded", after <code>reset()</code> and <code>load_state()</code> until
@@ -3293,8 +3293,24 @@ functions.</p>
 <p><strong>Layer 2</strong> read-over and write-over are both modelled, driven by NR 0x12/0x13
 and port 0x123B. The enable gate differs per address half exactly as the VHDL
 does, and the <code>layer2_A21_A13(8)</code> corner — where the composed bank lands in the
-inactive range — returns 0xFF on reads and drops writes, rather than aliasing
-into ROM space.</p>
+inactive range — returns the SRAM latch on reads and drops writes, rather than
+aliasing into ROM space.</p>
+<p><strong>The SRAM port-A data latch.</strong> A read the SRAM does not answer (an MMU page
+0xE0 or above in slots 2-7, an inactive Layer 2 page) does not return 0xFF: the
+CPU takes <code>i_RAM_A_DI</code>, the register <code>sram_port_a_dat</code> of the top-level
+(<code>zxnext_top_issue2.vhd:1355-1370</code>, <code>zxnext.vhd:1864-1865</code>), which holds the last
+byte the SRAM gave port A. <code>Mmu::sram_a_dat_</code> models it. It is loaded by every
+read the arbiter serves from external SRAM: opcode, operand and data reads of
+RAM, ROM-in-SRAM, Multiface, DivMMC, alt ROM, config mode and the Layer 2 mapping,
+and the DMA's reads, which share the bus. It is not loaded by a write, by the two
+BRAMs (MMU pages 0x0A, 0x0B, 0x0E), or by the floating read itself. A boot-ROM read
+loads it from the SRAM route underneath (<code>bootrom_en</code> gates only <code>cpu_di</code>). So
+<code>LD B,(IX+6)</code> through a floating page gives 6, the displacement, the last byte
+port A read: the NextDAW player counts its channels that way. The latch has no
+reset term (<code>reset()</code> leaves it), powers on as 0xFF, is saved in the state
+(<code>sram_a_dat</code>, optional in a <code>.jns</code>, default 0xFF) and is not touched by
+<code>peek()</code>. Host-side readers (savers, the esxDOS stand-in, the debugger) use
+<code>peek()</code>, never <code>read()</code>: a host read is not a bus cycle.</p>
 <p><strong>DivMMC</strong> and <strong>Multiface</strong> are non-owning pointers installed by <code>Emulator</code>,
 with the MF window sitting above DivMMC. The automap decision is not made here:
 <code>Emulator</code>'s <code>on_m1_prefetch</code> closure computes the VHDL <code>sram_pre_override</code>

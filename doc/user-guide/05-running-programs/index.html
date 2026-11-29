@@ -4613,6 +4613,12 @@ extension, or none, is taken as one when it starts like a ZIP file.</p>
   out with <code>..</code>. A NEX with its data files is refused as a whole, before anything is unpacked, when any
   member of the archive has such a name, two files differ only in case, a name ends in a dot or a space, a
   path is over 255 characters, or the files add up to over 256 MiB.</li>
+<li><strong>A NextBASIC game, or a tape with data files:</strong> an archive whose only
+  programs are NextBASIC <code>.bas</code> files is refused with a message naming them (at
+  most three) and the Browser route in
+  <a href="#nextbasic-programs-and-tapes-that-read-files">Programs that need NextZXOS</a>. A
+  tape that comes with other files in its folder loads as before, and JNEXT says
+  it loaded the tape alone and how many other files the archive holds.</li>
 <li><strong>A bundled <code>.pok</code></strong> (a cheat list for the game; see
   <a href="11-pok-trainers.html">5.11 POK trainers</a>): when the archive holds one named
   like the program, or the only one, File &gt; Load NEX File… makes it the open trainer list
@@ -4725,6 +4731,28 @@ FAT32, partitioned or not. The man page, under GETTING YOUR FILES OUT, lists the
 the names a computer cannot hold, and what is refused.</p>
 <p>(A NEX file whose header asks to keep its own file open can also read that
 file, and read files next to it, when loaded directly. It cannot write them.)</p>
+<h3 id="nextbasic-programs-and-tapes-that-read-files">NextBASIC programs, and tapes that read files<a class="headerlink" href="#nextbasic-programs-and-tapes-that-read-files" title="Permanent link">&para;</a></h3>
+<p>Two kinds of program cannot be started by loading a file into JNEXT, because only
+NextZXOS can run them:</p>
+<ul>
+<li><strong>A NextBASIC program</strong> (a file ending in <code>.bas</code>, as many Next games are). JNEXT
+  refuses it, from the command line, from <strong>File ▸ Load</strong> and from a ZIP archive that
+  holds one, with a message that names it and says to copy its folder onto the SD card
+  and start it from the NextZXOS Browser.</li>
+<li><strong>A tape that reads other files while it runs</strong> (a game with data files beside its
+  <code>.tap</code>). Loaded directly it runs, but without those files, and it may stop with an
+  error. When the tape comes out of a ZIP archive that also holds other files, JNEXT
+  loads it as usual and says, in the log and in the status bar, that it loaded the tape
+  alone and how many other files the archive holds.</li>
+</ul>
+<p>The way to run either one is the Browser route described above: put the program's
+folder on the card, then start it from the NextZXOS Browser (choose Next mode at the
+tape loader for a tape). Use <strong>File ▸ SD Card File Manager…</strong>
+(<a href="13-the-sd-card-file-manager.html">5.13</a>) or <code>--sdcard-file-add</code> to put the folder on
+the card.</p>
+<p><strong>JNEXT never copies anything onto your SD card by itself.</strong> Loading a file or an
+archive never writes to the card; only you do, with the file manager or
+<code>--sdcard-file-add</code>.</p>
 <h2 id="the-machine-a-nex-file-starts-on">The machine a NEX file starts on<a class="headerlink" href="#the-machine-a-nex-file-starts-on" title="Permanent link">&para;</a></h2>
 <p>Loading a NEX file directly still starts it on a Next that the firmware made.
 There is no option for this and nothing to turn on:</p>
