@@ -2827,6 +2827,7 @@ struct RsSeq {
 
 bool rs_run_seq(const RsSeq& q, std::string& why) {
     Fx f(q.fixture);
+    f.p.run_in_hook = true;   // the served machine runs frames inside the client's waits (a step is synchronous)
     const auto rr = f.p.ref.dbg->load_program_sidecars(f.nex);
     const auto r  = f.p.remote->load_program_sidecars(f.nex);
     f.p.ref.dbg->set_call_stack_enabled(f.p.rc, true);
@@ -3083,16 +3084,20 @@ static void rcs_rows() {
         std::string why;
         bool ok = true;
         {
-            Fx f(c.fixture, true, [&](Emulator& e) {
-                if (!c.iff_off) return;
-                Z80Registers r = e.cpu().get_registers();
-                r.IFF1 = r.IFF2 = 0;
-                e.cpu().set_registers(r);
-            });
+            Fx f(c.fixture);
             f.p.ref.dbg->load_program_sidecars(f.nex);
             f.p.remote->load_program_sidecars(f.nex);
             f.p.ref.dbg->set_call_stack_enabled(f.p.rc, true);
-            for (uint16_t a : c.reach) ok = ok && rs_reach(f.p, a);
+            for (size_t i = 0; i < c.reach.size() && ok; ++i) {
+                ok = rs_reach(f.p, c.reach[i]);
+                if (ok && i == 0 && c.iff_off) {   // as SRCDBG-CVAL-10: no ROM here, so an interrupt would run away
+                    for (Emulator* e : {&f.p.ref.emu, &f.p.srv.emu}) {
+                        Z80Registers r = e->cpu().get_registers();
+                        r.IFF1 = r.IFF2 = 0;
+                        e->cpu().set_registers(r);
+                    }
+                }
+            }
             if (!ok) {
                 why = "never reached a stop";
             } else {

@@ -2684,7 +2684,12 @@ static void tgt08_rows() {
               missing == Result::Unsupported && none == Result::RefusedUnavailable &&
                   running == Result::RefusedRunning && r == Result::Ok && asked && st.paused &&
                   st.pc == 0x8010 && st.pause_reason.kind == PauseReason::Kind::RunTo &&
-                  st.pause_reason.addr == 0x8010 && page_q, std::to_string(m.t.calls.size()));
+                  st.pause_reason.addr == 0x8010 && page_q,
+              std::to_string(r == Result::Ok) + std::to_string(asked) + std::to_string(st.paused) + " pc " +
+                  std::to_string(st.pc) + " kind " + std::to_string(static_cast<int>(st.pause_reason.kind)) + " addr " +
+                  std::to_string(st.pause_reason.addr) + " page_q " + std::to_string(page_q) + " / " +
+                  std::to_string(missing == Result::Unsupported) + std::to_string(none == Result::RefusedUnavailable) +
+                  std::to_string(running == Result::RefusedRunning));
     }
     {   // TGT-08-12: a return slot at $FFFF cannot be watched
         SrcStepper m({0x8000, 0x8003});
