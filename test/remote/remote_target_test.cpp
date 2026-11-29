@@ -954,11 +954,18 @@ static void ins_rows_b() {
         s.d->state();
         const Result r = s.d->run(s.a);
         s.d->pump(PumpBudget{});
-        check("RTG-INS-19", "a dezogif_ng profile: an empty capability set with its reason and no frame sent after the "
-                            "handshake, whatever is asked",
-              s.up && s.tgt->client().profile() == Profile::DezogifNg && s.d->capabilities().bits() == 0 &&
-                  s.d->why_unavailable(Capability::Run) == "this remote's profile is not served yet" &&
-                  r == Result::Unsupported && s.s.ids.size() == before);
+        jnext::dbg::CapabilitySet want;   // RTG-DZG-01's set
+        for (Capability x : {Capability::Pause, Capability::ExecuteBreakpoints, Capability::RegisterWrite, Capability::Memory,
+                             Capability::MmuSlots, Capability::NextRegs, Capability::Ports, Capability::SpritePaletteClip})
+            want.set(x);
+        bool only_reads = true;
+        for (std::size_t i = before; i < s.s.ids.size(); ++i)
+            only_reads = only_reads && (s.s.ids[i] == CMD_GET_REGISTERS || s.s.ids[i] == CMD_GET_TBBLUE_REG);
+        check("RTG-INS-19", "a dezogif_ng profile with no debuggee: the capability set is RTG-DZG-01's, run() is Unsupported, and "
+                            "the only frames after the handshake are the reads asked for (CMD 3, CMD 11), never a CMD 6",
+              s.up && s.tgt->client().profile() == Profile::DezogifNg && s.d->capabilities() == want &&
+                  s.d->why_unavailable(Capability::Run) == "no program loaded: upload one" && r == Result::Unsupported &&
+                  s.s.ids.size() > before && only_reads && s.s.count(CMD_CONTINUE) == 0);
     }
     {
         // a hostile peer: a GET_REGISTERS reply one byte short ends the session
