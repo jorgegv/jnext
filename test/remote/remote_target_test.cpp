@@ -2516,7 +2516,10 @@ static void probe_rows() {
         env.after_step = [&rig](const std::string& step) {
             if (step != "disconnect") return;
             rig.local = rig.p.srv.dbg->attach(Pair::client_info("local")).value;
-            rig.p.srv.dbg->pause(rig.local);   // a pause of its own: the closing client's release does not cover it
+            // The machine is paused by the closing client; make the pause another client's own (resume, pause), so
+            // the release of the closing client's pause does not cover it.
+            rig.p.srv.dbg->run(rig.local);
+            rig.p.srv.dbg->pause(rig.local);
         };
         const RtpRun r = run_rtp(RTP_ARGS, env);
         check("RTP-06", "a target kept paused by another client after the disconnect: resumed-after-disconnect FAILED, exit 1",
