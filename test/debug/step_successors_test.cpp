@@ -2,7 +2,7 @@
 // temporary breakpoints on, and the local Step Over's targets).
 //
 // Oracles, none of them the code under test:
-//   * jnext's Z80Cpu (FUSE 1356/1356, Z80N 85), executed ONCE per case on a flat 64 KB memory with a
+//   * jnext's Z80Cpu (FUSE 1356/1356, Z80N 85), executed once per instruction (a DD/FD chain cut by the core runs on to the boundary, GH #584) on a flat 64 KB memory with a
 //     stub IO: the landing PC must be a member of the set, and for the tight rows exactly the member the
 //     Zilog UM0080 condition-code table names.
 //   * VHDL t80n_mcode.vhd:2419-2451 and zxnext.vhd:2052,2072-2081 for the stackless-NMI return (RETN
@@ -107,6 +107,17 @@ static void load(Rig& g, const Z80Registers& r) {
     g.cpu.set_registers(r);
 }
 
+// One instruction: since GH #584 a run of DD/FD prefixes is cut into slots of 65 prefix M1s, and the
+// slot ends with prefix_pending() set at a PC that is no instruction boundary. A stepper never stops
+// there (its temporary breakpoints are not on it), so the landing is the first boundary: run slots
+// until the prefix is no longer pending (a 200-prefix chain needs 4).
+static void exec_instr(Z80Cpu& cpu) {
+    for (int slots = 0; slots < 8; ++slots) {
+        cpu.execute();
+        if (cpu.prefix_pending() == 0) return;
+    }
+}
+
 static bool in_set(const StepSuccessors& s, uint16_t a) {
     for (uint8_t i = 0; i < s.count; ++i) if (s.addr[i] == a) return true;
     return false;
@@ -166,7 +177,7 @@ static std::string verify(Rig& g, const std::vector<uint8_t>& code, uint16_t pc,
     if (into.count < 1 || into.count > 2) return "count " + std::to_string(into.count);
 
     load(g, r);
-    g.cpu.execute();
+    exec_instr(g.cpu);
     const uint16_t land = g.cpu.pc();
     std::string out;
     if (op == 0x76) {
@@ -674,7 +685,7 @@ static Row ssc_20() {
         if (p + 1 >= c.size()) continue;
         if (c[p] == 0x76) continue;                                      // HALT: its own row
         load(*g, r);
-        g->cpu.execute();
+        exec_instr(g->cpu);
         row.need(in_set(s, g->cpu.pc()), bytes_str(c) + " @" + hx(pc) + " landing " + hx(g->cpu.pc()) + " not in " + set_str(s));
     }
     row.need(ok_cases > 90000, "ok cases " + std::to_string(ok_cases) + " unknowable " + std::to_string(unknowable));
