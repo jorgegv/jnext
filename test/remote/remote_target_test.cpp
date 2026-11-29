@@ -5190,7 +5190,8 @@ static void upl_dz_rows() {
                             "called directly is RefusedRunning with \"running\" and no frame",
               first.ok && window && un.find("running") != std::string::npos && r == Result::RefusedRunning &&
                   why.find("running") != std::string::npos && z.link->since() == 0,
-              un + "|" + why);
+              "first=" + std::to_string(first.ok) + " window=" + std::to_string(window) + " r=" + std::to_string(static_cast<int>(r)) + " since=" +
+                  std::to_string(z.link->since()) + " " + un + "|" + why);
         std::error_code ec;
         fs::remove_all(d, ec);
     }
