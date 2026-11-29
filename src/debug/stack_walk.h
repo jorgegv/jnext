@@ -44,13 +44,12 @@ constexpr size_t STACK_WALK_SCAN_BYTES = 256;
 /// Rules, in order:
 ///  1. `c_slots`: for each slot the word is a return address when a CALL precedes it (CALL tested
 ///     first) or an RST other than $38 does; any other slot yields nothing. With C slots the scan
-///     floor is the oldest slot + 2, else `sp`.
+///     floor is the oldest slot + 2, else `sp`. A slot in ROM (`in_rom`) ends the part, unread.
 ///  2. Scan byte by byte from the floor over STACK_WALK_SCAN_BYTES, never past 0xFFFF. A candidate
 ///     whose caller lies in ROM is rejected unless `pc` does. After an accepted word at `a` the next
-///     candidate is `a + 2`.
+///     candidate is `a + 2`. A slot in ROM ends the scan, unread.
 ///  3. A candidate whose return address lies in the same C function as the newer frame's is stale
-///     and rejected, unless the candidate's own CALL or the newer frame's enters that function
-///     (recursion).
+///     and rejected, unless the candidate's own CALL enters that function (recursion).
 ///  4. The frame whose CALL target is `c_main_entry` is the last one emitted.
 std::vector<CallFrame> walk_stack(const StackWalkInput& in);
 

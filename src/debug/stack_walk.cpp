@@ -32,6 +32,11 @@ struct Walk {
         *w = static_cast<uint16_t>(lo | (hi << 8));
         return true;
     }
+    // A stack word never lives in ROM: a return address cannot be pushed there (SP = $0000 on a
+    // machine with ROM at $0000 is an empty stack, not the ROM's first bytes).
+    bool slot_ok(uint16_t a) const {
+        return !in.in_rom || (!in.in_rom(a) && !in.in_rom(static_cast<uint16_t>(a + 1)));
+    }
     // May the instruction at `caller` be read? ROM callers are rejected unless the PC is in ROM.
     bool readable_caller(uint16_t caller) const {
         if (!in.in_rom) return true;
@@ -72,15 +77,14 @@ struct Walk {
     }
 
     // One live call out of an activation: a return address in the same C function as the newer
-    // frame's is a finished call's leftover, unless that function calls itself.
+    // frame's is a finished call's leftover, unless the candidate's own CALL enters that function.
     bool stale(const CallFrame& cand, uint16_t w) const {
         if (found.empty() || !in.c_function_entry) return false;
         const auto fe = in.c_function_entry(w);
         if (!fe) return false;
-        const CallFrame& newer = found.back();
         const auto fn = in.c_function_entry(newest_ret);
         if (!fn || *fn != *fe) return false;
-        return cand.target_pc != *fe && newer.target_pc != *fe;
+        return cand.target_pc != *fe;
     }
 
     void emit(CallFrame f, uint16_t ret) {
@@ -100,7 +104,7 @@ std::vector<CallFrame> walk_stack(const StackWalkInput& in) {
 
     // 1. The exact C part.
     for (uint16_t slot : in.c_slots) {
-        if (w.ended || w.full()) break;
+        if (w.ended || w.full() || !w.slot_ok(slot)) break;
         uint16_t ret = 0;
         if (!w.word(slot, &ret)) break;
         CallFrame f;
@@ -113,6 +117,7 @@ std::vector<CallFrame> walk_stack(const StackWalkInput& in) {
         const uint32_t last = std::min<uint32_t>(floor + STACK_WALK_SCAN_BYTES - 2, 0xFFFE);
         for (uint32_t a = floor; a <= last && !w.ended && !w.full();) {
             uint16_t ret = 0;
+            if (!w.slot_ok(static_cast<uint16_t>(a))) break;
             if (!w.word(static_cast<uint16_t>(a), &ret)) break;
             CallFrame f;
             if (w.frame_at(ret, static_cast<uint16_t>(a), &f) && !w.stale(f, ret)) {

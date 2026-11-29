@@ -16,7 +16,11 @@ void CallStack::pop_frames_to_sp(uint16_t sp) {
     // exactly the frame an interrupt routine's RET returns into when the
     // interrupted routine had pushed nothing since its CALL, so every ISR
     // emptied the call stack of the routine it interrupted.
-    while (!frames_.empty() && frames_.back().sp_at_call < sp) {
+    // SP is 16-bit and wraps: a CALL made at SP = $0000 stores its return at $FFFE, and the RET
+    // leaves SP = $0000, which is ABOVE that slot on the stack (the signed distance is positive).
+    while (!frames_.empty() &&
+           (frames_.back().sp_at_call < sp ||
+            static_cast<int16_t>(static_cast<uint16_t>(sp - frames_.back().sp_at_call)) > 0)) {
         frames_.pop_back();
     }
 }
@@ -145,7 +149,7 @@ void CallStack::on_instruction_post(uint16_t new_sp, uint16_t new_pc,
         frames_.back().target_space = fetched;
 
     // Detect taken CALLs/RSTs: SP decreased by 2 (return address was pushed)
-    if (new_sp == pre_sp_ - 2) {
+    if (new_sp == static_cast<uint16_t>(pre_sp_ - 2)) {
         uint8_t op = pre_opcode_;
 
         // CALL nn (unconditional + conditional)
@@ -176,7 +180,7 @@ void CallStack::on_instruction_post(uint16_t new_sp, uint16_t new_pc,
     }
 
     // Detect taken RETs: SP increased by 2 (return address was popped)
-    if (new_sp == pre_sp_ + 2) {
+    if (new_sp == static_cast<uint16_t>(pre_sp_ + 2)) {
         uint8_t op = pre_opcode_;
 
         // RET (unconditional + conditional)

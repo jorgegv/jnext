@@ -170,7 +170,9 @@ StepWalk walk_statement(const Z80Registers& live, const DisasmReadFn& code, cons
     }
 
     Walker w{code, data, nextreg, site, observe, limits, {}, {}, {}, 0, false};
-    w.visited.insert(pc);
+    // An indirect instruction at PC is resolved from the live registers; a path back to it, with
+    // other registers, must reach it again so that it becomes a stop.
+    if (!indirect(first.kind)) w.visited.insert(pc);
 
     std::vector<uint16_t> work, fresh;
     // Expand one instruction: the successors that continue the statement go to `work`; in Indirect
@@ -233,9 +235,11 @@ StepWalk walk_statement(const Z80Registers& live, const DisasmReadFn& code, cons
 }
 
 FrameFate frame_fate(uint16_t pc, uint16_t sp, uint16_t slot, uint16_t w0, uint16_t word_at_slot) {
-    if (sp < slot) return FrameFate::Open;
+    // The stack's order, with the 16-bit wrap: a slot at $FFFE is below SP = $0000.
+    const int16_t d = static_cast<int16_t>(static_cast<uint16_t>(sp - slot));
+    if (d < 0) return FrameFate::Open;
     if (pc == w0) return FrameFate::Ended;
-    if (sp > slot) return pc == word_at_slot ? FrameFate::Ended : FrameFate::Consumed;
+    if (d > 0) return pc == word_at_slot ? FrameFate::Ended : FrameFate::Consumed;
     return FrameFate::Open;
 }
 

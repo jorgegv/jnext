@@ -80,6 +80,8 @@ enum class FrameFate : uint8_t { Open, Ended, Consumed };
 
 /// What a stop means for the call frame whose return address was stored at `slot` (and is `w0`),
 /// with the machine at `pc`, `sp`, and `word_at_slot` read from the slot now.
+///  * The stack's order is by the signed 16-bit distance sp - slot, so it wraps: a slot at $FFFE is
+///    below SP = $0000 (a CALL made at SP = 0).
 ///  * sp < slot: Open (a deeper activation, a recursion's own return point included).
 ///  * sp >= slot and pc == w0: Ended (a RET or JP (r) back to the return point).
 ///  * sp > slot and pc == word_at_slot: Ended (a RET read the slot and went where it said).
