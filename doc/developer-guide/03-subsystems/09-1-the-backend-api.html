@@ -4031,7 +4031,7 @@ the remote's text) goes through <code>deliver_to_subscribers()</code>, the code 
 conditions, handlers, <code>once</code>, <code>Log</code> and the hit list are the same. The remote has already
 stopped, so a hit nothing claims (a false condition, a <code>Continue</code> or <code>Log</code> verdict) is
 resumed at once, one round trip per hit, unless a <code>pause()</code> was made since the last resume:
-the last verb wins (a step's temporaries are sent again with that resume). <code>state()</code> reports the armed <code>User</code> verb first, then the stop a
+the last verb wins (a step's temporaries are sent again with that resume). <code>state()</code> reports the armed <code>User</code>, <code>Step</code> or (at its target) <code>RunTo</code> verb first, then the stop a
 subscription made, then a stop that is nobody's verb as <code>User</code> with no owner (and the remote's
 words), so no client's detach resumes it.</p>
 <h2 id="the-remote-jnext-target">The remote jnext target<a class="headerlink" href="#the-remote-jnext-target" title="Permanent link">&para;</a></h2>
