@@ -417,18 +417,19 @@ async function tableOf(ui: { findAll: (q: { type: string }) => Promise<{ key: st
     rows.set(k, [...(rows.get(k) ?? []), { text: c.text, width: c.props.width, shrink: c.props.flexShrink, align: c.props.justifyContent, padLeft: c.props.paddingLeft }])
   }
   const rule = (await ui.findAll({ type: 'Text' })).find(t => /^\u2500+$/.test(t.text))
-  return { tables, frames, rows: [...rows.values()], rule }
+  const lines = boxes.filter(b => /^l-\d+$/.test(b.key ?? '')).map(b => ({ key: b.key ?? '', text: b.text }))
+  return { lines, tables, frames, rows: [...rows.values()], rule }
 }
 
 // The Remotes table: one row for this host, one per remote host, columns Host | Load | Lanes.
-async function remotesText(on: On, opts: { ssh: (host: string) => { exitCode: number; stdout: string; stderr?: string }; lanes?: { exitCode: number; stdout: string }; hold?: boolean; reads?: string[] }, $: any) {
+async function remotesText(on: On, opts: { ssh: (host: string) => { exitCode: number; stdout: string; stderr?: string }; lanes?: { exitCode: number; stdout: string }; hold?: boolean; reads?: string[]; slot?: string }, $: any) {
   const lanesArgv: string[][] = []
   const sshArgv: string[][] = []
   on('clock.now', () => ({ value: 1795700000000 }))
   on('session.cwd', () => ({ value: '/work/proj' }))
   on('env.get', () => ({ value: '/home/u' }))
   on('fs.list', () => ({ value: [{ name: '2026-11-26', kind: 'dir' as const, size: 0, mtimeMs: 0, isLink: false }] }))
-  on('fs.read', (_, e) => { const path = String((e as { path?: string }).path ?? ''); opts.reads?.push(path); return { value: path.endsWith('slot.sh') ? SLOT : '' } })
+  on('fs.read', (_, e) => { const path = String((e as { path?: string }).path ?? ''); opts.reads?.push(path); return { value: path.endsWith('slot.sh') ? (opts.slot ?? SLOT) : '' } })
   on('process.run', (_, e) => {
     const argv = (e as { argv: string[] }).argv
     const out = (r: { exitCode: number; stdout: string; stderr?: string }) => ({ value: { exitCode: r.exitCode, stdout: r.stdout, stderr: r.stderr ?? '', isStdoutTruncated: false, isStderrTruncated: false } })
@@ -528,4 +529,16 @@ test('the lane script tests each slot with a non-blocking flock released at once
   expect(LOCAL_LANES).not.toMatch(/flock (?!-n)/)
   expect(LOCAL_LANES).toContain('[ -e "$d/HOLD-LOCAL" ] && echo HOLD')
   expect(LOCAL_LANES).toContain('"$d/NSLOTS"')
+})
+
+test('with no remote hosts the table is header + this host, and "not configured" is a list line outside it', async ($, on) => {
+  const { table } = await remotesText(on, { slot: '#!/bin/sh\n', ssh: () => ({ exitCode: 0, stdout: '' }) }, $)
+  expect(table.rows.map(r => r.map(c => c.text))).toEqual([
+    ['Host', 'Load1', 'Load5', 'Load15', 'Lanes'],
+    ['this host', '0.50', '0.60', '0.70', '1 of 2 free'],
+  ])
+  expect(table.tables).toHaveLength(1)
+  // an item line (key l-<n>), not a row under the table's t-<n> keys
+  expect(table.lines.filter(l => l.text.includes('remote hosts: not configured'))).toHaveLength(1)
+  for (const c of table.rows.flat()) expect(c.text).not.toContain('not configured')
 })

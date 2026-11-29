@@ -367,7 +367,7 @@ async function gather($: EngineInterface): Promise<StatusReport> {
   for (const r of runs) ci.push(`- ${r.databaseId} \`${r.headBranch}\` ${r.headSha.slice(0, 9)}: **${r.status === 'completed' ? r.conclusion : r.status}**`)
   sections.push({ title: 'main and CI', body: ci.join('\n') })
   const rem = ['| Host | Load1 | Load5 | Load15 | Lanes |', '|---|---|---|---|---|', ...hostRows]
-  if (cfg.hosts.length === 0) rem.push('', `- remote hosts: ${NOT_CONFIGURED}`)
+  if (cfg.hosts.length === 0) rem.push(`- remote hosts: ${NOT_CONFIGURED}`)
   sections.push({ title: 'Remotes', body: rem.join('\n') })
   return { at, sections, errors }
 }
