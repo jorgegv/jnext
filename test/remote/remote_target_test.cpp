@@ -5135,10 +5135,14 @@ static void upl_dz_rows() {
         const Result r3 = c.tgt->write_bank(4, page.data(), w3);
         Dz e(prog_loop(0x9000), false, [](FakeDezogif& f) { f.cmd5_fail_at = 1; f.cmd5_error_text = std::string(300, 'A'); });
         const Result r4 = e.tgt->write_bank(4, page.data(), w4);
+        std::string w5;
+        Dz g(prog_loop(0x9000), false, [](FakeDezogif& f) { f.cmd5_reply_mode = 3; });
+        const Result r5 = g.tgt->write_bank(4, page.data(), w5);
         check("RTG-UPL-24", "dezogif_ng CMD 5 replies: an empty one loses the target; [0, 0] is Ok; [1, 'a', 'b'] with no terminator gives \"ab\"; an error text of "
-                            "300 characters is cut to 80",
+                            "300 characters is cut to 80; [1, 'a', 'b', 0, 'x', 'y'] stops at the terminator (\"ab\")",
               r1 == Result::Unsupported && !a.tgt->connected() && r2 == Result::Ok && r3 == Result::RefusedUnavailable && w3 == "ab" &&
-                  r4 == Result::RefusedUnavailable && w4.size() == 80 && w4 == std::string(80, 'A'),
+                  r4 == Result::RefusedUnavailable && w4.size() == 80 && w4 == std::string(80, 'A') &&
+                  r5 == Result::RefusedUnavailable && w5 == "ab",
               w1 + "|" + w3 + "|" + std::to_string(w4.size()));
     }
     {   // 25
@@ -5165,6 +5169,30 @@ static void upl_dz_rows() {
         const Bytes want(pat.begin(), pat.begin() + 64);
         check("RTG-UPL-39", "dezogif_ng (fake): after write_bank(4) a CPU read of $8000 (slot 4, page 4, read before) shows the new bytes",
               r == Result::Ok && before != want && after == want, why);
+    }
+    {   // 40: a stop read but not yet handled still counts as running
+        const std::string d = Fx::copy("sccz80-debug", true);
+        Dz z(prog_loop(0x9000), false);
+        const UploadOutcome first = upload_program(*z.d, *z.tgt, d + "/prog.nex");
+        z.d->run(z.a);
+        z.f.press_nmi();   // the stub's NTF_PAUSE
+        for (int i = 0; i < 6 && !z.tgt->client().pause_pending(); ++i) {
+            z.f.service();
+            z.tgt->client().step();
+        }
+        const bool window = !z.tgt->client().running() && z.tgt->client().pause_pending();   // read, not handled
+        const std::string un = z.tgt->upload_unavailable();
+        z.link->mark();
+        std::string why;
+        const Bytes page(8192, 0x44);
+        const Result r = z.tgt->write_bank(4, page.data(), why);
+        check("RTG-UPL-40", "dezogif_ng (fake), a stop read but not yet handled: upload_unavailable() says \"running\" (the action is greyed) and write_bank "
+                            "called directly is RefusedRunning with \"running\" and no frame",
+              first.ok && window && un.find("running") != std::string::npos && r == Result::RefusedRunning &&
+                  why.find("running") != std::string::npos && z.link->since() == 0,
+              un + "|" + why);
+        std::error_code ec;
+        fs::remove_all(d, ec);
     }
     {   // 37: the decision on the RAM read-back
         const std::string path = upl::scratch() + "/u37.nex";

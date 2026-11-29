@@ -746,7 +746,7 @@ std::array<SlotInfo, 8> DzrpTarget::mmu_slots() const {
 std::string DzrpTarget::upload_unavailable() const {
     if (lost_) return "link lost: " + lost_reason_;
     if (!usable()) return "this remote's profile is not served";
-    if (cl_->running()) return "the program is running: pause it first";
+    if (cl_->running() || dz_running()) return "the program is running: pause it first";   // dezogif_ng: also a stop read but not yet handled
     return std::string();
 }
 
@@ -1067,7 +1067,7 @@ Expected<uint32_t> DzrpTarget::add_breakpoint(uint16_t addr, uint16_t page) {
     if (dz()) {
         // Slot 0/1 are ROM (the trampoline lives at 0x0000-0x0073); the stub's banks are not the program's.
         if (page == PAGE_ANY && addr < 0x2000) return make_refused<uint32_t>(Result::RefusedUnavailable);
-        if (page != PAGE_ANY && page >= 91 && page <= 94) return make_refused<uint32_t>(Result::RefusedUnavailable);
+        if (page != PAGE_ANY && dezogif_reserved_page(static_cast<std::uint8_t>(page))) return make_refused<uint32_t>(Result::RefusedUnavailable);
         if (ubps_.size() >= 16381) return make_refused<uint32_t>(Result::RefusedUnavailable);   // N <= 16383, two kept
         const uint32_t h = next_ubp_++;
         ubps_[h]         = Ubp{addr, page};

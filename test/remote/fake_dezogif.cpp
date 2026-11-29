@@ -265,6 +265,10 @@ void FakeDezogif::handle(const Command& c) {
                 reply(c.seq, {1, 'a', 'b'});
                 break;
             }
+            if (cmd5_reply_mode == 3) {
+                reply(c.seq, {1, 'a', 'b', 0, 'x', 'y'});
+                break;
+            }
             if (cmd5_fail_at > 0 && static_cast<int>(cmd5_pages.size()) == cmd5_fail_at) {
                 Bytes r = {1};
                 r.insert(r.end(), cmd5_error_text.begin(), cmd5_error_text.end());

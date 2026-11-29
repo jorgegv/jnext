@@ -80,7 +80,7 @@ public:
     std::uint8_t     interrupt_state = 0x04;   ///< backup.interrupt_state: bit 2 = the resume enables interrupts
     int              cmd5_fail_at = 0;         ///< >= 1: the Nth CMD 5 answers error 1 and cmd5_error_text (the stub never does; a client path)
     std::string      cmd5_error_text = "no room";
-    int              cmd5_reply_mode = 0;      ///< 0: [0, 0]; 1: an empty reply; 2: [1, 'a', 'b'] with no terminator
+    int              cmd5_reply_mode = 0;      ///< 0: [0, 0]; 1: an empty reply; 2: [1, 'a', 'b'] with no terminator; 3: [1, 'a', 'b', 0, 'x', 'y']
     std::vector<int> cmd5_pages;               ///< the page of every CMD 5 that was served
 
     // ---- what the peer saw ----
