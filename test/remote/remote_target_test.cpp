@@ -3094,9 +3094,10 @@ static void rsstep_rows() {
                     if (g.id == std::string("RSSTEP-32"))
                         for (uint8_t i = 0; i < 6; ++i) m->emu.mmu().write(static_cast<uint16_t>(0x8030 + i), g.code[0x30 + i]);
                 }
-                r.sld(g.lines);
+                // The stack first: switching the reference's tracker on rebuilds its frames from SP.
                 r.p.ref.dbg->set_register(r.p.rc, RegId::SP, 0x9100);
                 r.p.remote->set_register(r.p.ra, RegId::SP, 0x9100);
+                r.sld(g.lines);
                 r.p.ref.dbg->set_register(r.p.rc, RegId::DE, static_cast<uint16_t>(de));
                 r.p.remote->set_register(r.p.ra, RegId::DE, static_cast<uint16_t>(de));
                 r.pc(g.start);
@@ -3117,9 +3118,9 @@ static void rsstep_rows() {
             const uint8_t prog[] = {0xCD, 0x40, 0x80, 0x00, 0x18, 0xFE};   // at 0xA000: CALL 8040 ; NOP ; JR $
             for (size_t i = 0; i < sizeof prog; ++i) m->emu.mmu().write(static_cast<uint16_t>(0xA000 + i), prog[i]);
         }
-        rs_load_map(r.p, rs_sld(r.p.slot_page(5), {{1, 0xA000}, {2, 0xA003}, {3, 0xA004}}));
         r.p.ref.dbg->set_register(r.p.rc, RegId::SP, 0x9100);
         r.p.remote->set_register(r.p.ra, RegId::SP, 0x9100);
+        rs_load_map(r.p, rs_sld(r.p.slot_page(5), {{1, 0xA000}, {2, 0xA003}, {3, 0xA004}}));
         r.pc(0xA000);
         r.p.link->mark();
         std::string trace;
