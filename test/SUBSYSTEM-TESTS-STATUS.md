@@ -68,7 +68,7 @@ VHDL-derived compliance test suite for the JNEXT ZX Spectrum Next emulator. All 
 | sdcard_forward_test   |       14 |       14 |      0 |       0 |    100% | 🟢 All tests pass. ⚠ TODO: add "sdcard_forward_test" to the label map in refresh-subsystem-status.sh. |
 | SD image lock (POSIX-only rows) |        2 |        2 |      0 |       0 |    100% | 🟢 All tests pass. |
 | sdcard_file_extract_posix_test |        1 |        1 |      0 |       0 |    100% | 🟢 All tests pass. ⚠ TODO: add "sdcard_file_extract_posix_test" to the label map in refresh-subsystem-status.sh. |
-| SD Card Provisioner   |      210 |      210 |      0 |       0 |    100% | 🟢 All tests pass. |
+| SD Card Provisioner   |      213 |      213 |      0 |       0 |    100% | 🟢 All tests pass. |
 | SHA-256 backends (GH #459) |       15 |       15 |      0 |       0 |    100% | 🟢 All tests pass. |
 | Minimal NextZXOS card builder (GH #458) |       43 |       43 |      0 |       0 |    100% | 🟢 All tests pass. |
 | SD Card Provisioner (POSIX-only rows) |        4 |        4 |      0 |       0 |    100% | 🟢 All tests pass. |
@@ -265,6 +265,6 @@ VHDL-derived compliance test suite for the JNEXT ZX Spectrum Next emulator. All 
 | Debugger Verbs (GH #278) |      203 |      203 |      0 |       0 |    100% | 🟢 All tests pass. |
 | Debugger Source panel |      299 |      299 |      0 |       0 |    100% | 🟢 All tests pass. |
 | Debugger Variables panel |       55 |       55 |      0 |       0 |    100% | 🟢 All tests pass. |
-| **Total**             | **18621**| **18621**|  **0** |   **0** | **100%**| 🟢 All tests pass. |
+| **Total**             | **18624**| **18624**|  **0** |   **0** | **100%**| 🟢 All tests pass. |
 
 **SKIP:** A row its suite could not exercise on the host that ran it. A SKIP fails the run (owner, 2026-10-06). A planned row whose feature does not exist yet is PLANNED in its `*-TEST-PLAN-DESIGN.md`, not a SKIP.

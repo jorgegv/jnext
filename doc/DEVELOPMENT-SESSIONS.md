@@ -265,6 +265,6 @@
 |         |      | commands on card 2; #567 TZX pauses and stop blocks; #565 remote mutants; #578 #582 #583.              |
 |         |      | v1.4.4->1.4.15                                                                                         |
 | 28/11   |      | #577 #580 CI fixes; #573 NEX Layer 2 loading screen banks; #585 mutant-test; #571 no card hash on      |
-|         |      | menu open; #584 DD/FD prefix runs; #579 jnext-sdcard.img, .mmc. v1.4.16->1.4.21                        |
-|         |      | vX.Y.Z PUBLIC RELEASE                                                                                  |
+|         |      | menu open; #584 DD/FD prefix runs; #579 jnext-sdcard.img, .mmc; CI SD zip cache + mirror.              |
+|         |      | v1.4.16->1.4.25; v1.4.26 PUBLIC RELEASE                                                                |
 | TOTAL:  | 666h |                                                                                                        |
