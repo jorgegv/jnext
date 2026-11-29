@@ -1376,6 +1376,31 @@ static void wait_rows() {
               inner == Status::Reentrant && outer == Status::Ok && log.count("from inside the wait hook") == 1,
               "inner=" + std::to_string(static_cast<int>(inner)) + " outer=" + std::to_string(static_cast<int>(outer)));
     }
+    {
+        // A dead session answers LinkLost (never NotReady, never a wait): the peer closed the link
+        // (Failed), and the caller closed the session (Closed).
+        Script s;
+        hold(s);
+        auto c = make_client(s);
+        bring_up(*c, s);
+        std::uint32_t t = 0;
+        c->submit(CMD_GET_REGISTERS, {}, t);
+        s.service();
+        s.close();
+        spin(*c, s, [&] { return c->done(t); });
+        const bool   failed = c->state() == SessionState::Failed;
+        const Status st_failed = c->wait_pause();
+        Script s2;
+        auto c2 = make_client(s2);
+        bring_up(*c2, s2);
+        c2->close();
+        s2.service();
+        const bool   closed = c2->state() == SessionState::Closed;
+        const Status st_closed = c2->wait_pause();
+        check("DZC-WP-04", "wait_pause() on a Failed session (the peer closed the link) and on a Closed one is LinkLost, not NotReady",
+              failed && closed && st_failed == Status::LinkLost && st_closed == Status::LinkLost,
+              "failed=" + std::to_string(static_cast<int>(st_failed)) + " closed=" + std::to_string(static_cast<int>(st_closed)));
+    }
 }
 
 // ==============================================================================================

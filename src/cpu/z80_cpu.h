@@ -539,7 +539,7 @@ private:
     // preserves byte-identical FUSE Z80 test behaviour (1356/1356) for tests
     // that instantiate Z80Cpu without an Emulator.
     bool             machine_48_or_p3_ = true;
-    // Set after a stackless NMI acknowledge and consumed by RETN/RETI.
+    // Set after a stackless NMI acknowledge and consumed by RETN (not RETI).
     // During the handler SP remains two below its entry value, exactly as
     // t80n's suppressed NMIACK writes dictate.
     bool             stackless_retn_active_ = false;

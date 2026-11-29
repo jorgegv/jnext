@@ -2360,6 +2360,25 @@ static void temp_rows() {
                   log.count("second temporary") == 1);
     }
     {
+        // The boundary of the case above: a 6-byte CMD_CONTINUE (bp1en, bp1, bp2en, bp2 lo, hi, the
+        // minimum that carries a second address) arms BOTH temporaries, and logs no incomplete one.
+        Rig    rig;
+        LogTap log;
+        Dz     c(rig);
+        c.init();
+        load_loop(rig);
+        c.cmd(CMD_CONTINUE, bytes({1}) + u16s(0x8001) + bytes({1}) + u16s(0x8003));
+        const auto subs = rig.dbg->subscriptions(true);
+        run_until_paused(rig, 3);
+        c.cmd(CMD_PAUSE);
+        const bool both = subs.size() == 2 &&
+                          ((subs[0].filter.lo == 0x8001 && subs[1].filter.lo == 0x8003) ||
+                           (subs[0].filter.lo == 0x8003 && subs[1].filter.lo == 0x8001));
+        check("DZRP-CONT-07", "a 6-byte CMD_CONTINUE with both enable bytes set arms BOTH temporaries "
+                              "(0x8001 and 0x8003) and logs no incomplete second one",
+              both && log.count("second temporary") == 0);
+    }
+    {
         // A stop the BACKEND did not cause (a legacy BreakpointSet PC
         // breakpoint) leaves its transients armed; the adapter removes what is
         // left of the CONTINUE's temporaries itself, or the next CONTINUE —
