@@ -202,8 +202,7 @@ public:
     void set_remote_program(const QString& program) { remote_program_ = program; }
     /// Start a connection (asynchronous: ticks of check_breakpoint_hit() complete it); `remember`: a success
     /// announces remote_settings_used() (the dialog's connect).
-    False, nothing
-    /// started, while one is pending. A session already on show is replaced when this one is ready.
+    /// False, nothing started, while one is pending. A session already on show is replaced when this one is ready.
     bool connect_remote(const jnext::remote::dzrp::RemoteSettings& settings, bool remember = false);
     /// --remote-target: connect with the session settings; a failure opens the dialog with the reason.
     void connect_at_start();
