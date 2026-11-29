@@ -4310,7 +4310,6 @@ static void test_srl_cpu_dma() {
               b0 == 0x77 && b1 == 0x77, fmt("copied 0x%02X 0x%02X (want 0x77 0x77)", b0, b1));
     }
 }
-}
 
 // SRL-16: a HOST-side read of guest memory is not a bus cycle. A snapshot saved
 // while the guest runs (NexSaver::save reads the slots through the Mmu) must not
