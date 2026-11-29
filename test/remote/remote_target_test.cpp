@@ -2314,11 +2314,13 @@ static void step_rows() {
         sp.go();
         sp.p.kill_when_running = true;
         const Result r = sp.p.remote->step_into(sp.p.ra);
+        bool timeout_warned = false;
+        for (const auto& l : sp.p.rl.logs) timeout_warned = timeout_warned || l.find("did not complete") != std::string::npos;
         for (int i = 0; i < 5; ++i) sp.p.srv.dbg->pump(PumpBudget{});
         check("RTG-STEP-25", "the link lost during a remote Single Step: the step is Unsupported, the target is no longer "
-                             "connected, its capabilities are empty with a reason, and no temporary stays armed on the "
-                             "served machine",
-              r == Result::Unsupported && !sp.p.tgt->connected() && !sp.p.remote->capabilities().has(Capability::Run) &&
+                             "connected, its capabilities are empty with a reason, no timeout pause is attempted (nor logged) "
+                             "and no temporary stays armed on the served machine",
+              r == Result::Unsupported && !timeout_warned && sp.p.link->count_since(CMD_PAUSE) == 0 && !sp.p.tgt->connected() && !sp.p.remote->capabilities().has(Capability::Run) &&
                   !sp.p.remote->why_unavailable(Capability::Run).empty() &&
                   sp.p.srv.dbg->subscriptions(true).empty(),
               "r=" + std::to_string(static_cast<int>(r)) + " connected=" + std::to_string(sp.p.tgt->connected()) +

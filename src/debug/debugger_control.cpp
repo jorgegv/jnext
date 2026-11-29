@@ -219,6 +219,7 @@ Result Debugger::Impl::remote_step_into(ClientId by) {
             service_target_stops();
             continue;
         }
+        if (!serves(Capability::Run)) break;   // the wait itself found the link lost: no timeout pause into it
         if (timed_out) break;   // the second wait failed too: the link is lost
         timed_out = true;
         self->log(by, LogLevel::Warn,
