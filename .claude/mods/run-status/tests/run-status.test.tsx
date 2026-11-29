@@ -409,6 +409,7 @@ test('a run row naming two issues keeps both out of Next', async ($, on) => {
 async function tableOf(ui: { findAll: (q: { type: string }) => Promise<{ key: string | undefined; props: Record<string, unknown>; text: string }[]> }) {
   const boxes = await ui.findAll({ type: 'Box' })
   const tables = boxes.filter(b => /^t-\d+$/.test(b.key ?? ''))
+  const frames = boxes.filter(b => /^t-\d+-frame$/.test(b.key ?? ''))
   const cells = boxes.filter(b => /^t-\d+-(h|r\d+)-\d+$/.test(b.key ?? ''))
   const rows = new Map<string, { text: string; width: unknown; shrink: unknown; align: unknown; padLeft: unknown }[]>()
   for (const c of cells) {
@@ -416,7 +417,7 @@ async function tableOf(ui: { findAll: (q: { type: string }) => Promise<{ key: st
     rows.set(k, [...(rows.get(k) ?? []), { text: c.text, width: c.props.width, shrink: c.props.flexShrink, align: c.props.justifyContent, padLeft: c.props.paddingLeft }])
   }
   const rule = (await ui.findAll({ type: 'Text' })).find(t => /^\u2500+$/.test(t.text))
-  return { tables, rows: [...rows.values()], rule }
+  return { tables, frames, rows: [...rows.values()], rule }
 }
 
 // The Remotes table: one row for this host, one per remote host, columns Host | Load | Lanes.
@@ -464,6 +465,10 @@ test('Remotes is a Host | Load | Lanes table: this host, then each remote in slo
   expect(table.tables).toHaveLength(1)
   expect(table.tables[0]?.props.mono).toBe(true)
 
+  // the frame: a rounded border Box around the mono table (a border inside the mono Box would start off the grid)
+  expect(table.frames).toHaveLength(1)
+  expect(table.frames[0]?.props.borderStyle).toBe('round')
+  expect(table.frames[0]?.props.mono).toBeUndefined()
   expect(table.rule?.props.wrap).toBe('truncate-end')
   expect(tones).toContain('unreachable:error')
   for (const r of table.rows) expect(r.slice(0, 4).map(c => c.width)).toEqual([11, 7, 7, 8])

@@ -107,10 +107,12 @@ function table(Box: ElementConstructor<BoxProps>, Text: ElementConstructor<TextP
     </Box>
   )
   return (
-    <Box key={key} mono flexDirection="column" paddingLeft={1}>
-      {row(head, `${key}-h`, true)}
-      <Text dimColor wrap="truncate-end">{'\u2500'.repeat(widths.reduce((a, b) => a + b, 0))}</Text>
-      {rows.map((r, i) => row(r, `${key}-r${i}`, false))}
+    <Box key={`${key}-frame`} borderStyle="round" borderDimColor flexDirection="column">
+      <Box key={key} mono flexDirection="column" paddingX={1}>
+        {row(head, `${key}-h`, true)}
+        <Text dimColor wrap="truncate-end">{'\u2500'.repeat(widths.reduce((a, b) => a + b, 0))}</Text>
+        {rows.map((r, i) => row(r, `${key}-r${i}`, false))}
+      </Box>
     </Box>
   )
 }
