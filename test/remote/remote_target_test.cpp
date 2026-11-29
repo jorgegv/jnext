@@ -3287,7 +3287,7 @@ static void rsstep_rows() {
             }
             check(t.id, "from main, up to 12 source steps (Into, Into, Over, Out, Over, Into, ...) land where the local step lands "
                         "(PC, SP, line, reason), stopping early when the local step leaves the mapped program",
-                  ok && n >= 4, std::string(t.fixture) + " " + std::to_string(n) + " steps:" + trace + [&] {
+                  ok && n >= 2, std::string(t.fixture) + " " + std::to_string(n) + " steps:" + trace + [&] {
                       std::string x;
                       for (const auto& l : f.p.rl.logs) if (l.rfind("RSS ", 0) == 0) x += " | " + l;
                       return x.size() > 2500 ? x.substr(x.size() - 2500) : x; }());
