@@ -48,6 +48,8 @@ StepSuccessors step_successors(const Z80Registers& r, const DisasmReadFn& code, 
 
     // The DD/FD chain: the CPU runs it and its opcode as one instruction, with no length limit.
     // `a` is the opcode; `e` the LAST prefix (the decoders below see one prefix and the opcode).
+    // Behind DD/FD an ED is a bare ED: the prefix is a lone M1 and ED starts afresh (Z80N opcodes
+    // included, t80n_mcode.vhd:231-235), so `e` is the ED byte itself.
     uint16_t a = pc;
     uint32_t prefixes = 0;
     for (;;) {
@@ -56,23 +58,16 @@ StepSuccessors step_successors(const Z80Registers& r, const DisasmReadFn& code, 
         if (++prefixes > 0xFFFF) return unknowable("an endless prefix chain");
         a = static_cast<uint16_t>(a + 1);
     }
-    const uint16_t e   = prefixes ? static_cast<uint16_t>(a - 1) : pc;
     const uint8_t  op  = code(a);
+    const uint16_t e   = !prefixes ? pc : (op == 0xED ? a : static_cast<uint16_t>(a - 1));
     const uint8_t  op2 = code(static_cast<uint16_t>(a + 1));
 
-    // The core recognises a Z80N opcode only behind a bare ED (z80_cpu.cpp tests the first byte), so
-    // behind a DD/FD prefix every ED opcode is a standard one: 4 bytes for LD (nn),rr / LD rr,(nn), else
-    // 2, whatever the disassembler shows for the Z80N form.
-    const bool plain_ed = prefixes && op == 0xED;
-    const uint16_t fall = plain_ed
-        ? static_cast<uint16_t>(a + ((op2 >> 6) == 1 && (op2 & 7) == 3 ? 4 : 2))
-        : static_cast<uint16_t>(e + ::instruction_length(e, code));
+    const uint16_t fall = static_cast<uint16_t>(e + ::instruction_length(e, code));
 
     if (op == 0x76) return make({fall});                                  // HALT
     if (op == 0xED) {
         if (op2 == 0x98) return unknowable("JP (C) jumps to an address read from a port");
         if (is_block_repeat(op2)) {
-            if (plain_ed && (op2 == 0xB4 || op2 == 0xB6 || op2 == 0xB7 || op2 == 0xBC)) return make({fall});
             return make({fall, a});
         }
         if (op2 == 0x4D) return make({u16(data, r.SP)});                  // RETI: always the stack
