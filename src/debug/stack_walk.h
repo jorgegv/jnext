@@ -41,6 +41,8 @@ constexpr size_t STACK_WALK_SCAN_BYTES = 256;
 
 /// Frames OLDEST first, every one `reconstructed`, at most CallStack::MAX_DEPTH (the newest kept).
 /// `sp_at_call` is where the return address lies NOW (a routine that moved it is reported there).
+/// SP = $0000 is an empty stack at the end of memory (stack_order.h's model); a scan from $0000 is the
+/// RAM-at-$0000 heuristic (SWK-09), both stated there.
 /// Rules, in order:
 ///  1. `c_slots`: for each slot the word is a return address when a CALL precedes it (CALL tested
 ///     first) or an RST other than $38 does; any other slot yields nothing. With C slots the scan
