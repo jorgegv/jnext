@@ -50,7 +50,7 @@ def num(n):
     return b"\x0e\x00\x00" + bytes([n & 0xFF, (n >> 8) & 0xFF]) + b"\x00"
 line = b"\xdf" + b"85" + num(85) + b"," + b"199" + num(199) + b"\x0d"
 prog = b"\x00\x0a" + struct.pack("<H", len(line)) + line
-h = bytearray(b"\x00\x00" + b"gh587".ljust(10).encode()[:10])
+h = bytearray(b"\x00\x00" + b"gh587".ljust(10)[:10])
 h += struct.pack("<H", len(prog)) + struct.pack("<H", 10) + struct.pack("<H", len(prog))
 c = 0
 for b in h:
