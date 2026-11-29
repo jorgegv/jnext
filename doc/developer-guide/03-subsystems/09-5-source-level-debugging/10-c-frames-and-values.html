@@ -3441,6 +3441,13 @@ StaticLocal, FileStatic, Global), <code>where</code>, <code>ok</code> with <code
 <li><strong>A global, file static or static local</strong> is read from the page its map symbol was placed in (<code>CStorage::at</code>; the reader is
   <code>space_reader()</code>, <code>debugger_cvalues.cpp:104</code>), whatever the MMU maps there now, and an element or member of it too. A note says
   <code>page 20 is not mapped at $C000 now</code> when it is not mapped. A value that would cross the end of its 8 KB page is refused (<code>the value crosses a page boundary</code>, with no value: a failed read is never <code>0</code>).</li>
+<li><strong>On a target without <code>PhysicalMemory</code></strong> (a DZRP peer that is not jnext, or one that does not advertise the bulk commands) every page read and
+  write above goes through <code>read_page_view()</code> / <code>poke_page_view()</code> (<code>page_view.h</code>): <code>Page{p}</code>, p &lt;= 223, is read or written in the CPU view at
+  the slot that shows it now. A page no slot shows, a request that crosses the slot's end and a page above 223 are refused, and a page is never
+  paged in to be read; the value's <code>why</code> then says <code>page 20 is not mapped now: this target reads pages only through the slots</code>. The same helper
+  reads the entry bytes and <code>__debug_framepointer</code> of <code>c_frames()</code>, the prologue evidence of <code>prologue_is_fastcall()</code> and the read-back and write of
+  <code>write_c_value()</code> (one <code>poke()</code>: one MUTATE line, one revision bump). With <code>PhysicalMemory</code> it is exactly <code>peek()</code> / <code>poke()</code> of the page. Nothing
+  here sends a bulk command: a peer that withholds <code>CMD_READ_BANK_MEM</code>, <code>CMD_WRITE_BANK_MEM</code> and <code>CMD_READ_MEM_BLOCKS</code> is never sent them.</li>
 <li><strong>A stack variable</strong> is at the frame's base <code>fp</code> plus its record's offset, through the CPU view; a negative offset below the frame's
   floor is <code>not allocated</code>.</li>
 <li><strong>A register local</strong> is frame 0's register, with the note that it may be stale; in an older frame it is <code>not available (register,
