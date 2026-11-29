@@ -2669,7 +2669,16 @@ static void tgt08_rows() {
         const Result running = m.d.run_to_source_line(m.a, "x.asm:3");
         m.t.run.paused = true;
         const size_t resumes_before = m.t.resumed_with.size();
-        m.t.on_resume.push_back(Stepper::land(0x8010, 0xC000, Why::Breakpoint));
+        m.t.on_resume.push_back([](FakeTarget& f) {   // the stop names the page behind the address, as DZRP's bank does
+            f.regs.PC = 0x8010;
+            f.regs.SP = 0xC000;
+            f.run.pc  = 0x8010;
+            TargetStop ts;
+            ts.why  = Why::Breakpoint;
+            ts.addr = 0x8010;
+            ts.page = 36;
+            f.stops.push_back(ts);
+        });
         m.t.clear();
         const Result r = m.d.run_to_source_line(m.a, "x.asm:3");
         const bool asked = m.t.count("add_breakpoint") == 2 && m.t.resumed_with.size() == resumes_before + 1 &&

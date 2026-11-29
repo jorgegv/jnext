@@ -3333,6 +3333,7 @@ static void probe_rows() {
 }
 
 int main() {
+    setenv("JNEXT_RSS_TRACE", "1", 1);
     std::printf("remote_target_test - a Debugger over a remote jnext (GH #515)\n");
     ins_rows_a();
     ins_rows_b();
