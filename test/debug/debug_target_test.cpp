@@ -2863,7 +2863,12 @@ static void tgt09_rows() {
         const auto none = n.d.call_stack();
         check("TGT-09-03", "while the target runs call_stack() is the last stop's frames with no read; without Memory it "
                            "is empty and nothing is read",
-              kept && at_stop.size() == 2 && none.empty() && n.t.reads.empty() && n.t.calls.empty());
+              kept && at_stop.size() == 2 && none.empty() && n.t.reads.empty() && n.t.calls.empty(),
+              "kept " + std::to_string(kept) + " at_stop " + std::to_string(at_stop.size()) + " none " +
+                  std::to_string(none.size()) + " reads " + std::to_string(n.t.reads.size()) + " calls " +
+                  std::to_string(n.t.calls.size()) + " running " + std::to_string(running.size()) + "/" +
+                  std::to_string(running2.size()) + " reads1 " + std::to_string(reads1) + "/" +
+                  std::to_string(reads_poke) + "/" + std::to_string(m.t.reads.size()));
     }
     {
         Stepper m;
