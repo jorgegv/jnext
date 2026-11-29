@@ -2,7 +2,7 @@
 
 Test record for the remote-debugging epic: what the DZRP client was observed to do against a real
 ZX Spectrum Next running dezogif_ng. Plan: `doc/design/DEBUGGER-REMOTE-REAL-NEXT-PLAN.md`
-(R0.5, R4.6). Section 1 is R0.5, the early checkpoint of the plan's §2.4. Section 2 is R4.6's.
+(R0.5, R4.6). Section 1 is R0.5, the early checkpoint of the plan's §2.4. Section 2 is R4.6's. Section 3 is the same stub in the emulator (R4.5).
 
 ## 1. R0.5 early hardware checkpoint (GH #512)
 
@@ -282,3 +282,31 @@ exit=0
 Not run yet. R4.6 fills this section: the R4.5 scenario on the KS2 (board issue 4) over WiFi,
 with an uploaded program (section 1.3 B: there is no debuggee before an upload), each record
 naming the board, the core and the dezogif_ng build.
+
+## 3. The emulated rig (R4.5, the regression row `remote-dezogif-wifi-func`)
+
+The same dezogif_ng WiFi build 00.26 (`eb58524`, magic `DeZoGiFnG_WIFI_0026`, the byte-identical
+ROM vendored in `test/fixtures/dezogif_ng/`) run inside an emulated Next: jnext 1.4.26 (the epic
+branch, `build/jnext`), NextZXOS from the test-suite SD master (a private copy), the ROM written
+to `/MACHINES/NEXT/enNextMf.rom` with `--sdcard-file-add`, the NMI pressed at frame 900, jnext's
+ESP-01 server on 127.0.0.1:11000, `dzrp_client_probe` as the client. Recorded 2026-11-29, Linux,
+headless. The row asserts the "emulated" column; a difference from the KS2 is a jnext defect, never an
+edit of the expected values. The first run of the rig found none: the stub came up and answered
+the KS2's values.
+
+| Fact (section 1.2) | KS2 | Emulated stub |
+|---|---|---|
+| `CMD_INIT` reply | `00 02 01 00 04 "dezogif v2.2.1"`, DZRP 2.1.0, machine 4 | same bytes, `profile dezogif_ng` |
+| Slot bytes of `CMD_GET_REGISTERS` | `FF FF 0A 0B 04 05 00 01` | same |
+| NR 0x50-0x57 afterwards | `FF FF 0A 0B 04 05 00 5E` | same |
+| `CMD_READ_MEM` 0x0000 | `18 64 FB ED 92 57 F1 C9 2A 5D 5C 22 5F 5C 18 43` | same 16 bytes |
+| `CMD_READ_MEM` 0x2000 | `0D CD 79 1C CD C3 1F CD 07 23 3E 16 18 10 FE AD` | same (the emulated card's own 48K ROM) |
+| Registers on a fresh entry | all zero | all zero (PC, SP, AF, BC, DE, HL, IX, IY, shadows, R, I, IM) |
+| Unsupported command 24 | no reply in 2000 ms, the stub resets, reconnect + `CMD_INIT` served | same: `no reply within 2000 ms`, then `reconnect + CMD_INIT ... "dezogif v2.2.1" DZRP 2.1.0` |
+
+Round trips of the emulated rig (the probe's summary line; a figure, not a gate): phase 1,
+23 commands, min 45.6 / median 95.6 / max 176.2 ms at a host 1-minute load of 13.6 on 12 CPUs
+(a second run: min 7.4 / median 94.4 / max 167.3 ms); phase 3, 24 commands, min 31.0 / median 107.5 /
+max 241.5 ms. The KS2's median is 7.5 ms (section 1.4): the emulated link is slower. The cause was not
+investigated (the host was busy; dezogif_ng's own bench notes that the emulator's frame rate falls
+while DZRP traffic flows).
