@@ -5154,6 +5154,18 @@ static void upl_dz_rows() {
         std::error_code ec;
         fs::remove_all(d, ec);
     }
+    {   // 39: write_bank drops the cached CPU view on dezogif_ng too
+        Dz z(prog_loop(0x9000), false);
+        Bytes before(64), after(64);
+        z.tgt->read(MemSpace::cpu(), 0x8000, before.size(), before.data());   // slot 4 = page 4, cached
+        const Bytes pat = pattern(8192, 17);
+        std::string why;
+        const Result r = z.tgt->write_bank(4, pat.data(), why);
+        z.tgt->read(MemSpace::cpu(), 0x8000, after.size(), after.data());
+        const Bytes want(pat.begin(), pat.begin() + 64);
+        check("RTG-UPL-39", "dezogif_ng (fake): after write_bank(4) a CPU read of $8000 (slot 4, page 4, read before) shows the new bytes",
+              r == Result::Ok && before != want && after == want, why);
+    }
     {   // 37: the decision on the RAM read-back
         const std::string path = upl::scratch() + "/u37.nex";
         nexw::Spec s;
