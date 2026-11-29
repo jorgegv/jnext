@@ -2352,8 +2352,7 @@ struct RunawayError {};   // a probe wait with no bound: the hook ends it instea
 struct ProbeRig {
     Pair  p{Bytes{0x00}, false};
     long  turns = 0;
-    ClientId local = 0;
-    std::string diag;
+    bool freeze = false;   // the served machine is not given frames (a target nobody resumed)
 
     ProbeEnv env() {
         ProbeEnv e;
@@ -2361,7 +2360,7 @@ struct ProbeRig {
         e.base.clock         = fake_now;
         e.wait_hook          = [this] {
             if (++turns > 40000) throw RunawayError{};
-            if (!p.srv.dbg->state().paused) p.srv.emu.run_frame();
+            if (!freeze && !p.srv.dbg->state().paused) p.srv.emu.run_frame();
             p.srv.dbg->pump(PumpBudget{});
         };
         e.make_link = [this](const jnext::remote::LinkSpec&) {
@@ -2515,23 +2514,13 @@ static void probe_rows() {
         ProbeRig rig;
         ProbeEnv env = rig.env();
         env.after_step = [&rig](const std::string& step) {
-            if (step != "disconnect") return;
-            // Serve the closing client's CMD_CONTINUE and CMD_CLOSE (the machine runs), then pause it as ANOTHER client:
-            // a pause the closed session does not own, and nobody released.
-            for (int i = 0; i < 4; ++i) rig.p.srv.dbg->pump(PumpBudget{});   // one command per pump while running
-            rig.local = rig.p.srv.dbg->attach(Pair::client_info("local")).value;
-            rig.diag = "before pause paused=" + std::to_string((int)rig.p.srv.dbg->state().paused);
-            rig.p.srv.dbg->pause(rig.local);
-            rig.p.srv.dbg->pump(PumpBudget{});
-            rig.diag += " after pause paused=" + std::to_string((int)rig.p.srv.dbg->state().paused) + " reason=" +
-                        std::to_string((int)rig.p.srv.dbg->state().pause_reason.kind) + " by=" +
-                        std::to_string((unsigned)rig.p.srv.dbg->state().pause_reason.by) + " local=" + std::to_string((unsigned)rig.local);
+            if (step == "run-pause") rig.freeze = true;   // from here the served machine never runs again: nobody resumed it
         };
         const RtpRun r = run_rtp(RTP_ARGS, env);
-        check("RTP-06", "a target kept paused by another client after the disconnect: resumed-after-disconnect FAILED, exit 1",
+        check("RTP-06", "a target that does not run after the disconnect: resumed-after-disconnect FAILED \"not resumed\", exit 1",
               !r.runaway && r.rc == 1 && rtp_lines(r.out, "FAILED") == std::vector<std::string>{"resumed-after-disconnect"} &&
                   out_has(r.out, "not resumed"),
-              rig.diag + " " + std::string(r.runaway ? "RUNAWAY " : "") + "rc " + std::to_string(r.rc) + " " + flat(r.out));
+              std::string(r.runaway ? "RUNAWAY " : "") + "rc " + std::to_string(r.rc) + " " + flat(r.out));
     }
     {   // RTP-07: wrong identity, hostile name
         Script sc;
