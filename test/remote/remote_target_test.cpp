@@ -2790,6 +2790,9 @@ bool rs_step(Pair& p, SS kind, std::string& trace) {
         trace += " (result ref " + std::to_string(static_cast<int>(a)) + " remote " + std::to_string(static_cast<int>(b)) + ")";
         return false;
     }
+    // Both in the ROM (a run into RST $38 of a machine with no ROM): interrupts make the two stacks differ there, and the step is
+    // not about that (divergence: interrupts are invisible to a remote step).
+    if (rr.PC == rm.PC && rr.PC < 0x4000) return true;
     // Off the mapped program (a run into the ROM's RST $38) the stack is not the step's business.
     const bool mapped = p.ref.dbg->source_location() != nullptr;
     if (rr.PC != rm.PC || (mapped && rr.SP != rm.SP)) {

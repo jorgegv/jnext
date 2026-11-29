@@ -3900,11 +3900,11 @@ supplies the code, filled by a format adapter and replaced only by a complete, s
 </tr>
 <tr>
 <td><code>run_to_source_line(by, "file:line")</code></td>
-<td>resume until any start of the line is reached (every start is armed; the first one reached stops the machine) (CAP-CTL, above)</td>
+<td>resume until any start of the line is reached (every start is armed; the first one reached stops the machine) (CAP-CTL, above); over a target the starts are page-qualified breakpoints</td>
 </tr>
 <tr>
 <td><code>source_step(by, kind)</code></td>
-<td>steps by statement: <code>Into</code>, <code>Over</code>, <code>Out</code>, <code>Back</code>, <code>ReverseContinue</code>; limits <code>SOURCE_STEP_LIMIT</code> and <code>SOURCE_STEP_FRAME_LIMIT</code></td>
+<td>steps by statement: <code>Into</code>, <code>Over</code>, <code>Out</code>, <code>Back</code>, <code>ReverseContinue</code>; limits <code>SOURCE_STEP_LIMIT</code> and <code>SOURCE_STEP_FRAME_LIMIT</code>. Over a target: legs of <code>CMD_CONTINUE</code> to the addresses where the statement can end, synchronous (Back and Reverse Continue are <code>Unsupported</code>)</td>
 </tr>
 <tr>
 <td><code>executed_source_lines(file)</code></td>
