@@ -188,7 +188,8 @@ that one place. Every verb refuses a missing capability (`Unsupported`, the targ
 - **Single Step** is synchronous, as locally: one `CMD_CONTINUE` to the instruction's `Into` set (both members for a
   conditional), waited for through `wait_stop()`. A stop that does not come within the target's response
   timeout (`DI : HALT`) is ended with a pause and lands on the HALT, as the local step does. `JP (C)`, whose target
-  is read from a port, is refused (`RefusedUnavailable`, a `STEP REFUSED` log line).
+  is read from a port, is refused (`RefusedUnavailable`, a `STEP REFUSED` log line). When the stepped instruction
+  itself stops the machine (a watchpoint it hit), that stop is the reason, as locally, not `Step`.
 - **Step Over** at a CALL, RST or DJNZ is one asynchronous `CMD_CONTINUE` to the `Over` set; anywhere else it is a
   Single Step. **Run to Cursor** is one `CMD_CONTINUE` to the address (the CPU space only).
 - **Step Out** is DeZog's loop: one Step Over per iteration, until an instruction popped past the SP it was armed at
@@ -203,6 +204,10 @@ Divergences from the local step, each pinned by a row on both sides:
 - An interrupt taken during a remote step runs its handler to completion before the temporary is reached; the local
   step can land on the handler's first instruction. A HALT with interrupts enabled therefore lands after the HALT
   remotely, while the local step first enters the halt and the next one lands on the handler.
+- A Single Step on a paused local machine pushes no `Paused` (the machine never leaves the paused state and its
+  resume generation does not move); the remote one pushes one. Over, Out and Run to Cursor push one on both. The Qt
+  window redraws its panels on a change of the paused stamp (master cycle and registers), so it is current after
+  either.
 - A run of DD/FD prefixes longer than the core's 65-prefix slot: the local Single Step stops at the end of each slot,
   the remote lands after the whole instruction.
 - DZRP cannot say that a remote was paused in the middle of such a chain, with a prefix pending. A step started

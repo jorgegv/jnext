@@ -289,6 +289,8 @@ struct Pair {
     /// the served machine runs frames inside the client's waits (a synchronous step needs it).
     ClientConfig ccfg = cfg();
     bool         run_in_hook = false;
+    /// The served machine is running at the client's next wait: drop the link (a link lost mid-step).
+    bool         kill_when_running = false;
 
     explicit Pair(const Bytes& code = prog_loop(0x9000), bool connect = true,
                   MachineType type = MachineType::ZXN_ISSUE2, bool esxdos = false) {
@@ -315,6 +317,11 @@ struct Pair {
         link         = cl_link.get();
         auto cl = std::make_unique<DzrpClient>(std::move(cl_link), ccfg);
         cl->set_wait_hook([this] {
+            if (kill_when_running && !srv.dbg->state().paused) {
+                link->close();
+                kill_when_running = false;
+                return;
+            }
             if (run_in_hook && !srv.dbg->state().paused) srv.emu.run_frame();
             srv.dbg->pump(PumpBudget{});
         });
@@ -332,6 +339,7 @@ struct Pair {
         remote->pump(PumpBudget{});   // primes the edge detector on the paused target
         // The reference mirrors CMD_INIT's pause of a running machine.
         ref.dbg->pause(rc);
+        ref.dbg->pump(PumpBudget{});   // primes the reference's edge detector, as the remote's above
         link->mark();
     }
     ~Pair() { disconnect(); }
@@ -1959,7 +1967,9 @@ static void step_rows() {
         ok = ok && a.status == Result::Ok && b.status == Result::Ok && step_both(sp.p, V_OVER, why) &&
              same_state(sp.p, why) && sp.p.remote->registers().PC == 0x8103;
         const bool named = !sp.p.rl.paused.empty() && sp.p.rl.paused.back().matched.size() == 1 &&
-                           sp.p.rl.paused.back().matched[0].event_id == a.value;
+                           sp.p.rl.paused.back().matched[0].event_id == a.value && !sp.p.refl.paused.empty() &&
+                           sp.p.refl.paused.back().matched.size() == 1 &&
+                           sp.p.refl.paused.back().matched[0].event_id == b.value;
         sp.p.remote->unsubscribe(sp.p.ra, a.value);
         sp.p.ref.dbg->unsubscribe(sp.p.rc, b.value);
         const bool quiet = sp.p.both_run_quiet(40);   // the old step target (0x8018) stops neither
@@ -2123,12 +2133,17 @@ static void step_rows() {
         bool ok = true;
         auto verb = [&](StepVerb v, std::uint16_t addr) {
             const std::size_t before = sp.p.rl.paused.size();
+            const std::size_t fbefore = sp.p.refl.paused.size();
             ok = ok && step_both(sp.p, v, why, addr);
             sp.p.tick();
             sp.p.ref_tick();
-            ok = ok && sp.p.rl.paused.size() - before == 1;
+            // The remote pushes exactly one Paused per verb; the reference pushes one for Over, Out and Run to
+            // Cursor (a local Single Step pushes none: RTG-STEP-19).
+            const std::size_t want_ref = v == V_INTO ? 0 : 1;
+            ok = ok && sp.p.rl.paused.size() - before == 1 && sp.p.refl.paused.size() - fbefore == want_ref;
             if (!ok) why += " verb " + std::to_string(static_cast<int>(v)) + " paused delta " +
-                            std::to_string(sp.p.rl.paused.size() - before);
+                            std::to_string(sp.p.rl.paused.size() - before) + " ref " +
+                            std::to_string(sp.p.refl.paused.size() - fbefore);
         };
         verb(V_INTO, 0);
         ok = ok && goto_pc(sp.p, 0x8015, why);
@@ -2136,8 +2151,8 @@ static void step_rows() {
         ok = ok && goto_pc(sp.p, 0x8140, why);
         verb(V_OUT, 0);
         verb(V_RUNTO, 0x8063);
-        check("RTG-STEP-15", "every completed remote step (Single Step, Step Over, Step Out over several iterations, Run to "
-                             "Cursor) pushes exactly one Paused to the facade's client",
+        check("RTG-STEP-15", "every completed step pushes exactly one Paused to the remote facade's client, and the same count "
+                             "as the reference for Step Over, Step Out (over several iterations) and Run to Cursor",
               ok, why);
     }
     {   // a false-condition user breakpoint inside a stepped-over CALL
@@ -2171,6 +2186,137 @@ static void step_rows() {
               ok && sp.p.remote->registers().PC == 0x8049 && sp.p.ref.dbg->registers().PC == 0x8041,
               why + " remote " + std::to_string(sp.p.remote->registers().PC) + " ref " +
                   std::to_string(sp.p.ref.dbg->registers().PC));
+    }
+    {   // a watchpoint hit by the stepped instruction
+        bool ok = true;
+        std::string why;
+        bool watch_both = true;
+        for (int use_over = 0; use_over < 2; ++use_over) {
+            StepPair sp({0x3E, 0x2A, 0x32, 0x00, 0x90, 0x18, 0xFE});   // LD A,42 : LD (9000),A : JR $
+            sp.go();
+            sp.p.remote->subscribe(sp.p.ra, mem_sub(0x9000, 0x9000, Access::Write));
+            sp.p.ref.dbg->subscribe(sp.p.rc, mem_sub(0x9000, 0x9000, Access::Write));
+            ok = ok && step_both(sp.p, V_INTO, why) && same_state(sp.p, why);
+            ok = ok && step_both(sp.p, use_over ? V_OVER : V_INTO, why) && same_state(sp.p, why);
+            watch_both = watch_both && sp.p.remote->state().pause_reason.kind == PauseReason::Kind::Watch &&
+                         sp.p.ref.dbg->state().pause_reason.kind == PauseReason::Kind::Watch;
+        }
+        StepPair sq({0xCD, 0x10, 0x80, 0x18, 0xFE, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0x3E, 0x2A, 0x32, 0x00, 0x90, 0xC9});
+        sq.go();
+        sq.p.remote->subscribe(sq.p.ra, mem_sub(0x9000, 0x9000, Access::Write));
+        sq.p.ref.dbg->subscribe(sq.p.rc, mem_sub(0x9000, 0x9000, Access::Write));
+        ok = ok && step_both(sq.p, V_OVER, why) && same_state(sq.p, why);
+        check("RTG-STEP-18", "a watchpoint hit by the stepped instruction: a Single Step and a non-call Step Over report Watch on "
+                             "both sides, and a Step Over of a CALL whose body hits it reports the same kind on both",
+              ok && watch_both, why);
+    }
+    {   // the one notification difference: a local Single Step on a paused machine pushes no Paused
+        StepPair sp;
+        load_step_fixture(sp.p);
+        sp.go();
+        std::string why;
+        const std::size_t r0 = sp.p.rl.paused.size(), f0 = sp.p.refl.paused.size();
+        const bool ok = step_both(sp.p, V_INTO, why);
+        sp.p.tick();
+        sp.p.ref_tick();
+        check("RTG-STEP-19", "pinned divergence: a remote Single Step pushes one Paused, the local Single Step on a paused "
+                             "machine pushes none (no paused edge, no resume generation)",
+              ok && sp.p.rl.paused.size() - r0 == 1 && sp.p.refl.paused.size() - f0 == 0, why);
+    }
+    {   // a user breakpoint at a Step Out iteration's landing ends the Step Out
+        StepPair sp;
+        load_step_fixture(sp.p);
+        sp.go();
+        std::string why;
+        bool ok = goto_pc(sp.p, 0x8100, why);
+        const auto a = sp.p.remote->subscribe(sp.p.ra, exec_sub(0x8103));
+        const auto b = sp.p.ref.dbg->subscribe(sp.p.rc, exec_sub(0x8103));
+        ok = ok && a.status == Result::Ok && b.status == Result::Ok && step_both(sp.p, V_OUT, why) &&
+             same_state(sp.p, why);
+        check("RTG-STEP-20", "a user breakpoint at the landing of a Step Out iteration (inside the routine) ends the Step Out "
+                             "there on both sides",
+              ok && sp.p.remote->registers().PC == 0x8103 && sp.p.ref.dbg->registers().PC == 0x8103, why);
+    }
+    {   // the Paused of a remote stop carries the landing, with no register read before it
+        StepPair sp;
+        load_step_fixture(sp.p);
+        sp.go();
+        sp.p.remote->run_to(sp.p.ra, 0x8008);
+        const bool stopped = settle_remote(sp.p);
+        const auto& rp = sp.p.rl.paused;
+        const bool run_to_ok = stopped && !rp.empty() && rp.back().reason.kind == PauseReason::Kind::RunTo &&
+                               rp.back().reason.addr == 0x8008 && rp.back().pc == 0x8008;
+        StepPair sq;
+        load_step_fixture(sq.p);
+        sq.go();
+        const std::size_t before = sq.p.rl.paused.size();
+        sq.p.remote->step_into(sq.p.ra);
+        sq.p.tick();
+        const auto& rq = sq.p.rl.paused;
+        const bool step_ok = rq.size() - before == 1 && rq.back().pc == 0x8002 &&
+                             rq.back().reason.kind == PauseReason::Kind::Step;
+        check("RTG-STEP-21", "the Paused pushed at the end of a remote Run to Cursor and of a remote Single Step carries the "
+                             "landing's PC and the verb's reason (RunTo at its address, Step), with no register read before it",
+              run_to_ok && step_ok);
+    }
+    {   // a stackless-NMI RETN is stepped to NR 0xC3:0xC2
+        StepPair sp({0xED, 0x45, 0x18, 0xFE});
+        for (Machine* m : {&sp.p.ref, &sp.p.srv}) {
+            m->emu.nextreg().write(0xC0, 0x08);
+            m->emu.nextreg().write(0xC2, 0x00);
+            m->emu.nextreg().write(0xC3, 0x82);
+            m->emu.cpu().set_stackless_retn_active_for_load(true);
+        }
+        sp.go();
+        std::string why;
+        const bool ok = step_both(sp.p, V_INTO, why) && same_state(sp.p, why);
+        check("RTG-STEP-22", "a RETN with the stackless-NMI latch active is stepped remotely to NR 0xC3:0xC2 (0x8200), as the "
+                             "reference lands",
+              ok && sp.p.remote->registers().PC == 0x8200 && sp.p.ref.dbg->registers().PC == 0x8200, why);
+    }
+    {   // SES-01 pause ownership across a remote step
+        StepPair sp;
+        load_step_fixture(sp.p);
+        sp.go();
+        sp.p.remote->pause(sp.p.ra);
+        sp.p.ref.dbg->pause(sp.p.rc);
+        const ClientId rb = sp.p.remote->attach(Pair::client_info("B")).value;
+        const ClientId fb = sp.p.ref.dbg->attach(Pair::client_info("B")).value;
+        const Result r1 = sp.p.remote->step_into(rb);
+        const Result r2 = sp.p.ref.dbg->step_into(fb);
+        sp.p.remote->detach(rb);
+        sp.p.ref.dbg->detach(fb);
+        sp.p.tick();
+        sp.p.ref_tick();
+        const auto rs = sp.p.remote->state();
+        const auto fs = sp.p.ref.dbg->state();
+        check("RTG-STEP-23", "client A pauses, client B single-steps and detaches: the machine stays paused and owned by A, on the "
+                             "remote as on the reference",
+              r1 == Result::Ok && r2 == Result::Ok && rs.paused && fs.paused && rs.pause_reason.by == sp.p.ra &&
+                  fs.pause_reason.by == sp.p.rc);
+    }
+    {   // the capability table needs CMD_PAUSE for the two step capabilities
+        Scripted s([](Script& sc) { sc.bitfield = bitfield_of(jnext_ids_without({7})); });
+        check("RTG-STEP-24", "a remote that does not serve CMD_PAUSE gets no InstructionStep and no RunToCursor, each with the "
+                             "command named; Run is still served",
+              !s.d->capabilities().has(Capability::InstructionStep) && !s.d->capabilities().has(Capability::RunToCursor) &&
+                  s.d->why_unavailable(Capability::InstructionStep) == "the remote does not serve CMD_PAUSE" &&
+                  s.d->why_unavailable(Capability::RunToCursor) == "the remote does not serve CMD_PAUSE" &&
+                  s.d->capabilities().has(Capability::Run));
+    }
+    {   // the link is lost during a Single Step
+        StepPair sp;
+        load_step_fixture(sp.p);
+        sp.go();
+        sp.p.kill_when_running = true;
+        const Result r = sp.p.remote->step_into(sp.p.ra);
+        for (int i = 0; i < 5; ++i) sp.p.srv.dbg->pump(PumpBudget{});
+        check("RTG-STEP-25", "the link lost during a remote Single Step: the step is Unsupported, the target is no longer "
+                             "connected, its capabilities are empty with a reason, and no temporary stays armed on the "
+                             "served machine",
+              r == Result::Unsupported && !sp.p.tgt->connected() && !sp.p.remote->capabilities().has(Capability::Run) &&
+                  !sp.p.remote->why_unavailable(Capability::Run).empty() &&
+                  sp.p.srv.dbg->subscriptions(true).empty());
     }
 }
 

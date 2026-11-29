@@ -229,6 +229,10 @@ Result Debugger::Impl::remote_step_into(ClientId by) {
         remote_temps = Temporaries{};
         return Result::Unsupported;
     }
+    // The step's OWN stop, if it had one, is the reason, as locally (REQ-zrcp-05): a subscription's
+    // `Stop` or a watch the stepped instruction hit was latched by the stop; `state()` reads those
+    // only when no verb is armed, so the armed `Step` steps aside.
+    if (event_stop_latched && event_stop_gen == remote_resume_gen) armed_reason = PauseReason::Kind::None;
     return Result::Ok;
 }
 

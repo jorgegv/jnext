@@ -497,7 +497,7 @@ the remote's text) goes through `deliver_to_subscribers()`, the code a local sto
 conditions, handlers, `once`, `Log` and the hit list are the same. The remote has already
 stopped, so a hit nothing claims (a false condition, a `Continue` or `Log` verdict) is
 resumed at once, one round trip per hit, unless a `pause()` was made since the last resume:
-the last verb wins (a step's temporaries are sent again with that resume). `state()` reports the armed `User` verb first, then the stop a
+the last verb wins (a step's temporaries are sent again with that resume). `state()` reports the armed `User`, `Step` or (at its target) `RunTo` verb first, then the stop a
 subscription made, then a stop that is nobody's verb as `User` with no owner (and the remote's
 words), so no client's detach resumes it.
 

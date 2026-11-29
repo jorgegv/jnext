@@ -1866,6 +1866,25 @@ static void tgt06_rows() {
                            "temporaries",
               plain && m.t.resumed_with[0].count == 1, std::to_string(m.t.resumed_with.size()));
     }
+    {   // the step's own stop is a watchpoint the instruction hit
+        Stepper m;
+        m.code(0x8000, {0x32, 0x00, 0x90});   // LD (9000),A
+        m.d.subscribe(m.a, mem_sub(0x9000, 0x9000, jnext::dbg::Access::Write));
+        m.t.on_resume.push_back([](FakeTarget& f) {
+            f.regs.PC = 0x8003;
+            f.run.pc  = 0x8003;
+            TargetStop ts;
+            ts.why  = Why::WatchWrite;
+            ts.addr = 0x9000;
+            f.stops.push_back(ts);
+        });
+        const Result r = m.d.step_into(m.a);
+        const auto st = m.d.state();
+        check("TGT-06-17", "a Single Step whose instruction hits a write watch ends with state() Watch at the watched address, "
+                           "not Step (the step's own stop is the reason, as locally)",
+              r == Result::Ok && st.paused && st.pause_reason.kind == PauseReason::Kind::Watch &&
+                  st.pause_reason.addr == 0x9000);
+    }
     {   // a remote paused in the middle of a DD/FD chain reports a PC with the prefix still pending
         Stepper m;
         m.code(0x8000, {0xE9});   // JP (HL), or JP (IX) when a DD sits pending before it
