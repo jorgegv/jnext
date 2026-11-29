@@ -22,6 +22,9 @@ not relicensed (MIT is compatible with jnext's GPLv3).
 | sha256 | `d79d39b856f50108085fa49bb9332a73b694ecb84ee500742965c36e79acd838` |
 | Size | 8192 bytes |
 
+Publishing: the owner approved committing this ROM, with dezogif_ng's `LICENSE` and
+`NOTICE` copied verbatim beside it, on 2026-11-29.
+
 This is the build the owner's Next (issue 4 board) runs; see
 `doc/testing/REMOTE-TARGET-VALIDATION.md`.
 
