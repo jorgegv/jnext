@@ -230,7 +230,7 @@ export function alignTable(body: string): string {
 
 // This host's lane state from the run's slots dir, without taking a slot: a non-blocking flock on each
 // slot<N> (N up to NSLOTS, default 2) that is released at once. "-" when it cannot be read.
-const LOCAL_LANES = 'd=$1; [ -d "$d" ] || exit 1; n=$(cat "$d/NSLOTS" 2>/dev/null | tr -d " \\t\\r\\n"); case $n in [1-8]) ;; *) n=2;; esac; f=0; for i in $(seq 1 $n); do if [ ! -e "$d/slot$i" ] || flock -n "$d/slot$i" true; then f=$((f+1)); fi; done; echo "$f $n"; [ -e "$d/HOLD-LOCAL" ] && echo HOLD; exit 0'
+export const LOCAL_LANES = 'd=$1; [ -d "$d" ] || exit 1; n=$(cat "$d/NSLOTS" 2>/dev/null | tr -d " \\t\\r\\n"); case $n in [1-8]) ;; *) n=2;; esac; f=0; for i in $(seq 1 $n); do if [ ! -e "$d/slot$i" ] || flock -n "$d/slot$i" true; then f=$((f+1)); fi; done; echo "$f $n"; [ -e "$d/HOLD-LOCAL" ] && echo HOLD; exit 0'
 export async function localLanes($: EngineInterface, repo: string, runDir: string | undefined, errors: string[]): Promise<string> {
   if (runDir === undefined) return '-'
   const r = await run($, repo, ['bash', '-c', LOCAL_LANES, 'lanes', `${runDir}/slots`], errors, undefined, true)

@@ -1,5 +1,6 @@
 import type { On } from 'claude-code'
 import { expect, mock, test } from 'claude-code/testing'
+import { LOCAL_LANES } from '../hooks/register'
 
 const PANE = {
   plugin: 'run-status',
@@ -482,4 +483,12 @@ test('"last admissions" is gone, and the admissions log is never read', async ($
   const { text } = await remotesText(on, { reads, ssh: () => ({ exitCode: 0, stdout: '1.00 1.00 1.00 1/1 1' }) }, $)
   expect(text).not.toMatch(/admission/i)
   expect(reads.filter(p => p.includes('admissions'))).toEqual([])
+})
+
+// The sandbox cannot spawn a shell, so the script is pinned by its text: a released non-blocking flock per slot, never a held one.
+test('the lane script tests each slot with a non-blocking flock released at once, and reads HOLD-LOCAL', async () => {
+  expect(LOCAL_LANES).toContain('flock -n "$d/slot$i" true')
+  expect(LOCAL_LANES).not.toMatch(/flock (?!-n)/)
+  expect(LOCAL_LANES).toContain('[ -e "$d/HOLD-LOCAL" ] && echo HOLD')
+  expect(LOCAL_LANES).toContain('"$d/NSLOTS"')
 })
