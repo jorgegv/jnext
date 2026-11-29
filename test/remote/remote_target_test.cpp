@@ -2853,6 +2853,8 @@ bool rs_run_seq(const RsSeq& q, std::string& why) {
         ++c;
         if (!rs_step(f.p, k, trace)) {
             why = std::string(q.fixture) + "@" + std::to_string(q.start) + " after" + trace;
+            for (size_t i = f.p.rl.logs.size() > 4 ? f.p.rl.logs.size() - 4 : 0; i < f.p.rl.logs.size(); ++i)
+                why += " | " + f.p.rl.logs[i];
             return false;
         }
     }

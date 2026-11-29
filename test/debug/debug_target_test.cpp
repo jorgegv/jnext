@@ -2676,13 +2676,15 @@ static void tgt08_rows() {
                            m.t.resumed_with.back().count == 0;
         m.pump();
         const auto st = m.d.state();
+        bool page_q = false;
+        for (const auto& c : m.t.calls) page_q = page_q || c.find("add_breakpoint(32768,36)") != std::string::npos;
         check("TGT-08-11", "run_to_source_line: RunToCursor missing Unsupported, no starts RefusedUnavailable, a running "
                            "target RefusedRunning; a line with two starts adds two page-qualified breakpoints and ONE "
                            "resume with no temporaries; a stop at the SECOND start reports RunTo at it",
               missing == Result::Unsupported && none == Result::RefusedUnavailable &&
                   running == Result::RefusedRunning && r == Result::Ok && asked && st.paused &&
                   st.pc == 0x8010 && st.pause_reason.kind == PauseReason::Kind::RunTo &&
-                  st.pause_reason.addr == 0x8010 && m.t.calls[0].find(",36)") != std::string::npos);
+                  st.pause_reason.addr == 0x8010 && page_q, std::to_string(m.t.calls.size()));
     }
     {   // TGT-08-12: a return slot at $FFFF cannot be watched
         SrcStepper m({0x8000, 0x8003});
