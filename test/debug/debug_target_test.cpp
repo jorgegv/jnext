@@ -2773,7 +2773,13 @@ static void tgt08_rows() {
               r == Result::Ok && m.t.resumed_with.size() >= 1 && m.t.resumed_with[0].count == 2 &&
                   ((m.t.resumed_with[0].addr[0] == 0x0008 && m.t.resumed_with[0].addr[1] == 0x8002) ||
                    (m.t.resumed_with[0].addr[1] == 0x0008 && m.t.resumed_with[0].addr[0] == 0x8002)) &&
-                  m.d.state().pc == 0x8002);
+                  m.d.state().pc == 0x8002,
+              "r=" + std::to_string(static_cast<int>(r)) + " n=" + std::to_string(m.t.resumed_with.size()) +
+                  (m.t.resumed_with.empty() ? std::string()
+                                            : " c=" + std::to_string(m.t.resumed_with[0].count) + " a0=" +
+                                                  std::to_string(m.t.resumed_with[0].addr[0]) + " a1=" +
+                                                  std::to_string(m.t.resumed_with[0].addr[1])) +
+                  " pc=" + std::to_string(m.d.state().pc));
     }
 }
 
