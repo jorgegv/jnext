@@ -106,6 +106,9 @@ DebuggerManager::DebuggerManager(QMainWindow* main_window, jnext::dbg::Debugger&
 DebuggerManager::~DebuggerManager() {
     // GH #517: a remote window still alive (a quit with no event loop left to run its deleteLater) goes first,
     // synchronously, and with it the facade; only then the sessions whose targets it used.
+    // oldest ended session first (each release retires the oldest target), the live one last
+    for (const QPointer<QObject>& e : ending_sessions_)
+        if (e) delete e.data();
     if (remote_session_) delete remote_session_.data();
     shown_.reset();
     retiring_.clear();
@@ -527,6 +530,8 @@ void DebuggerManager::end_remote_(bool show_local_window, bool disable_local) {
     remote_mgr_ = nullptr;     // the tick and every guard see the local machine from here on
     remote_session_ = nullptr;
     mgr->set_enabled(false, /*prompt_on_corrupt=*/false);   // detaches, hides its window
+    ending_sessions_.removeAll(nullptr);
+    ending_sessions_.append(session);
     session->deleteLater();    // window, manager, facade, then remote_released()
     emit target_changed(false);
 

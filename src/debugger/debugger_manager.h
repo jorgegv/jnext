@@ -1,6 +1,7 @@
 #pragma once
 
 #include <optional>
+#include <QList>
 #include <QStringList>
 #include <QObject>
 #include <QAction>
@@ -322,6 +323,8 @@ private:
     // Epic #486 R1.4: the one remote session, if any. `remote_session_` owns the facade, the session manager
     // and its window; `remote_mgr_` is that manager.
     QPointer<QObject> remote_session_;
+    /// Sessions end_remote_() handed to deleteLater(): ~DebuggerManager destroys the ones whose turn never came.
+    QList<QPointer<QObject>> ending_sessions_;
     QPointer<DebuggerManager> remote_mgr_;
     bool switching_ = false;   ///< show_remote() / the end of a session is running: no re-entry
 
