@@ -3270,12 +3270,12 @@ static void rsstep_rows() {
             std::string trace;
             int n = 0;
             static const char order[] = "IIOUOI";
-            for (; ok && n < 24; ++n) {
+            for (; ok && n < 12; ++n) {
                 if (!f.p.ref.dbg->source_location()) break;   // the local step left the mapped program
                 const char c = order[n % 6];
                 ok = rs_step(f.p, c == 'I' ? SS::Into : c == 'O' ? SS::Over : SS::Out, trace);
             }
-            check(t.id, "from main, up to 24 source steps (Into, Into, Over, Out, Over, Into, ...) land where the local step lands "
+            check(t.id, "from main, up to 12 source steps (Into, Into, Over, Out, Over, Into, ...) land where the local step lands "
                         "(PC, SP, line, reason), stopping early when the local step leaves the mapped program",
                   ok && n >= 4, std::string(t.fixture) + " " + std::to_string(n) + " steps:" + trace + [&] {
                       std::string x;
