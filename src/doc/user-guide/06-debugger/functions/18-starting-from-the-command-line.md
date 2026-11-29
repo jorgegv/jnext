@@ -100,6 +100,13 @@ A bad address is refused at startup. So is the option together with `--debugger`
 (each says what the window opens on, and a window has one target), with `--headless`, and in a
 build without the Qt debugger window.
 
+Without the option, **Debug > Remote Target...** does the same from the window: it asks for the host, the
+port and the two timeouts, shows "Connecting...", then "Connected to ..." or "Failed: ..." with the
+reason, and opens the debugger on the other JNEXT, which stays paused. A connect that succeeded
+remembers those values. If the link is lost the window stays on that target, greyed, with a notice offering
+**Reconnect** and **Disconnect**; **Disconnect**, or closing the window, brings the local debugger back.
+With `remote.program` set, the source map and symbols of that program are loaded for the remote.
+
 ## `--break-at`: stop somewhere else
 
 `--break-at ADDR|SYMBOL` runs to an address and stops there instead of at the

@@ -711,6 +711,29 @@ label (`Remote: <name> <version> at <link>`, each field through `display_text()`
 lost link does not end the session: the window stays on the target with its actions greyed and its panels showing the
 reason, until the user disconnects.
 
+### Connecting to a remote (Debug > Remote Target)
+
+`DebuggerManager::connect_remote()` builds a `RemoteSession` (`src/remote/dzrp/remote_session.h`, Qt-free) from the
+session copy of the `remote.*` settings (`set_remote_settings()`; MainWindow hands it the saved values under the
+command line's) and starts it. Nothing blocks: the client takes one step per tick, and a connect or a `CMD_INIT` that
+nothing answers ends at the connect or reply timeout (`Failed`, with the reason, which the dialog, the emulator
+window's status bar and the log show). `check_breakpoint_hit()` runs `tick_remote_()` first, once per tick and never
+re-entered (the corruption modal of `show_remote()` runs a nested loop): it steps the pending session and, at the
+Ready edge, queues the switch (`finish_connect_()`) instead of making it inside the tick. A reconnect ends the session
+on show first. `show_remote()` refusing (the resume declined) drops the new session with one `CMD_CLOSE`.
+
+Three session slots keep a target alive as long as its facade: `pending_` (connecting), `shown_` (its target is on show;
+its remote facade is pumped here every tick, since neither the local pump nor the target does it) and `retiring_`
+(sessions whose window is going). Ending a session is one rule: every `show_local()` emits `target_changed(false)`,
+which moves `shown_` to `retiring_`, and each `remote_released()` destroys the oldest one, so a target is destroyed only
+after the facade that used it. `~DebuggerManager` destroys a remote window still alive synchronously before them. A lost link
+(`RemoteSession::State::Lost`, noticed from the target) does not call `show_local()`: the window shows a notice in its
+status bar, `set_lost_notice()`, with Reconnect and Disconnect buttons. The dialog (`RemoteTargetDialog`) is modeless,
+one per manager, reads and writes nothing but the manager's settings and status; each input widget is named for the
+`remote.*` key it edits. A connect started from the dialog remembers its values (`remote_settings_used()`, which MainWindow
+saves), one started by `--remote-target` does not. The suites are `remote_session_test` (RSN) and
+`remote_target_dialog_test` (RTD), and the regression row `remote-qt-func` runs the command-line route against a second jnext.
+
 ## Tests
 
 The Qt suites are gated on a Qt + debugger build and run in `make unit-test`:

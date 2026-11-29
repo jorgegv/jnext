@@ -555,10 +555,9 @@ void DebuggerManager::set_status_(RemoteStatus::Kind kind, const QString& text) 
 }
 
 bool DebuggerManager::connect_remote(const jnext::remote::dzrp::RemoteSettings& settings, bool remember) {
-    using namespace jnext::remote::dzrp;
     if (role_ != Role::Primary || pending_) return false;
     remember_connect_ = remember;
-    pending_ = std::make_unique<RemoteSession>(
+    pending_ = std::make_unique<jnext::remote::dzrp::RemoteSession>(
         settings, [this]() { dbg_.pump(jnext::dbg::PumpBudget{}); }, remote_seams_);
     const QString address = QString::fromStdString(pending_->address());
     set_status_(RemoteStatus::Kind::Connecting, tr("Connecting to %1...").arg(address));

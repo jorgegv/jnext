@@ -1371,7 +1371,7 @@ naming the option and the value, and exits with status 1.
 **\--remote-target** *URI*
 :   Open the debugger window on another jnext, at *URI* = `tcp:`*HOST*`:`*PORT*
     (*PORT* is that jnext's **\--dzrp-port**; an IPv6 address is written in
-    brackets, `tcp:[::1]:11000`), connected and paused. It sets `remote.host`
+    brackets, `tcp:[::1]:11000`), connected, with the other jnext paused. It sets `remote.host`
     and `remote.port` for this run: the later of this option and a **\--set**
     of those keys wins, and nothing reaches the configuration file. A bad
     address is refused at startup with exit status 1, as is the option with
@@ -3249,6 +3249,20 @@ scrolls rather than clipping, and the control toolbar along the bottom stays
 visible, with any buttons that no longer fit reachable from its overflow menu.
 Its size is remembered between sessions and clamped to the screen it reopens
 on.
+
+**Debug > Remote Target...** (also in the emulator window's Debug menu) opens the
+debugger on another jnext whose DZRP server runs at a host and port you give
+(**\--dzrp-port** there): the **Host**, **Port**, **Connect timeout** and **Reply timeout** of
+`remote.host`, `remote.port`, `remote.connect_timeout_ms` and `remote.response_timeout_ms`.
+The connection never stops the window; **Connect** shows "Connecting..." and then either
+"Connected to ..." or "Failed: ..." with the reason (also in the emulator window's status bar and
+the log). On a connection the debugger window shows the other jnext, which is paused, and the
+local machine runs on, out of the debugger's hands; a window has one target. If the link is lost
+the window stays on that target with everything greyed, and a notice in its status bar
+offers **Reconnect** and **Disconnect**. **Disconnect**, or closing the window, ends the
+connection and brings the local debugger back. A connect that succeeded remembers its four values.
+DZRP has no authentication: the remote's **\--debug-listen-address** decides who may connect.
+With `remote.program` set, the source map and symbols of that program are loaded for the remote.
 
 # REMOTE DEBUGGING (DEZOG)
 
