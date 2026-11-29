@@ -3576,20 +3576,20 @@ static void upl_review_rows() {
         check("RTG-UPL-35", "upload_program of a V1.3 file with allow_v13 false (the GUI's call): refused \"experimental\", zero frames",
               !o.ok && upl::has(o.error, "experimental") && p.link->since() == 0, o.error);
     }
-    {   // 36: a target without the RAM the NEX asks for
+    {   // 36: a target that does not keep the pages the NEX asks for past 768 KB
         const std::string d = upl::scratch() + "/u36.nex";
         nexw::Spec s;
         s.banks = {2, 50};
         s.ram_required = 2;   // 2048 KB
         nexw::write(d, s);
-        Pair small(prog_loop(0x9000), true, MachineType::ZX48K);
-        small.link->mark();
-        const UploadOutcome o = upload_program(*small.remote, *small.tgt, d);
+        Scripted drop;   // a peer whose reads of a bank are not what was written: it keeps nothing
+        const UploadOutcome o = upload_program(*drop.d, *drop.tgt, d);
         Pair big;
         const UploadOutcome o2 = upload_program(*big.remote, *big.tgt, d);
-        check("RTG-UPL-36", "a NEX asking for 2048 KB uploaded to a target without that RAM (a 48K machine): refused at page 100, \"did not keep it\", "
-                            "never reported as uploaded; the same file on a Next with the RAM uploads",
-              !o.ok && upl::has(o.error, "page 100") && upl::has(o.error, "did not keep it") && o2.ok && o2.pages == 4,
+        check("RTG-UPL-36", "a NEX asking for 2048 KB uploaded to a target that does not keep page 100 (a scripted peer): refused at page 100, \"did not keep it\", "
+                            "never reported as uploaded; the same file on a Next with the RAM uploads, 4 pages",
+              !o.ok && upl::has(o.error, "page 100") && upl::has(o.error, "did not keep it") && upl::has(o.error, "2048 KB") && drop.s.count(CMD_SET_SLOT) == 0 &&
+                  o2.ok && o2.pages == 4,
               o.error + " | " + o2.error);
     }
 }

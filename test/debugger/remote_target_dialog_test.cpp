@@ -921,7 +921,9 @@ void rows() {
     {
         const QString dir = g_tmp->filePath(QStringLiteral("rtd34"));
         QDir().mkpath(dir);
-        QDir().mkpath(dir + QStringLiteral("/prog.Memory.txt"));   // a symbols sidecar that is a directory: rejected
+        QFile sld(dir + QStringLiteral("/prog.sld"));   // a source map that is not one: rejected
+        if (sld.open(QIODevice::WriteOnly)) sld.write("this is not an SLD file\n");
+        sld.close();
         nexw::Spec spec;
         const bool wrote = nexw::write((dir + QStringLiteral("/prog.nex")).toStdString(), spec);
         Fix fx;
@@ -931,7 +933,7 @@ void rows() {
         fx.settle();
         const bool up = fx.mgr->upload_remote_program(dir + QStringLiteral("/prog.nex"));
         const QString msg = fx.win->statusBar() ? fx.win->statusBar()->currentMessage() : QString();
-        check("RTD-34", "an upload whose symbols sidecar is rejected: the upload succeeds and the status bar then shows the sidecar's problem "
+        check("RTD-34", "an upload whose source-map sidecar is rejected: the upload succeeds and the status bar then shows the sidecar's problem "
                         "(the report reaches the user)",
               wrote && up && msg.contains(QLatin1String("rejected")), msg.toStdString());
     }
