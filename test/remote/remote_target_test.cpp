@@ -2517,7 +2517,7 @@ static void probe_rows() {
             if (step != "disconnect") return;
             // Serve the closing client's CMD_CONTINUE and CMD_CLOSE (the machine runs), then pause it as ANOTHER client:
             // a pause the closed session does not own, and nobody released.
-            rig.p.srv.dbg->pump(PumpBudget{});
+            for (int i = 0; i < 4; ++i) rig.p.srv.dbg->pump(PumpBudget{});   // one command per pump while running
             rig.local = rig.p.srv.dbg->attach(Pair::client_info("local")).value;
             rig.p.srv.dbg->pause(rig.local);
             rig.p.srv.dbg->pump(PumpBudget{});
