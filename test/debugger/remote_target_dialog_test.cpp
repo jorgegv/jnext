@@ -19,6 +19,7 @@
 #include "core/emulator_config.h"
 #include "core/saveable.h"
 #include "debug/debugger.h"
+#include "debugger/breakpoint_model.h"
 #include "debugger/debugger_manager.h"
 #include "debugger/debugger_window.h"
 #include "debugger/remote_target_dialog.h"
