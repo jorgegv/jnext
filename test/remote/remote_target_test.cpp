@@ -2519,8 +2519,11 @@ static void probe_rows() {
             // a pause the closed session does not own, and nobody released.
             for (int i = 0; i < 4; ++i) rig.p.srv.dbg->pump(PumpBudget{});   // one command per pump while running
             rig.local = rig.p.srv.dbg->attach(Pair::client_info("local")).value;
+            std::fprintf(stderr, "DIAG before pause: paused=%d\n", (int)rig.p.srv.dbg->state().paused);
             rig.p.srv.dbg->pause(rig.local);
             rig.p.srv.dbg->pump(PumpBudget{});
+            std::fprintf(stderr, "DIAG after pause: paused=%d reason=%d by=%u local=%u\n", (int)rig.p.srv.dbg->state().paused,
+                         (int)rig.p.srv.dbg->state().pause_reason.kind, (unsigned)rig.p.srv.dbg->state().pause_reason.by, (unsigned)rig.local);
         };
         const RtpRun r = run_rtp(RTP_ARGS, env);
         check("RTP-06", "a target kept paused by another client after the disconnect: resumed-after-disconnect FAILED, exit 1",
