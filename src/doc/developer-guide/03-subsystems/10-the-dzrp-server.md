@@ -246,6 +246,9 @@ profile's set past the gate, reports whether the remote answered, then reconnect
 to show whether it serves a fresh session. `--help` lists the rest. Exit status
 0 means every step ran, 1 a step failed, 2 a usage error.
 
+`build/test/remote_target_probe` is its sibling one layer up: it drives the whole client stack (`RemoteSession`,
+`DzrpTarget`, a `Debugger`) instead of raw frames ([3.10.8](10-8-remote-targets.md)).
+
 ## Tests
 
 - `dzrp_adapter_test` runs the production `DzrpServer` and `Server`

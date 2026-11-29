@@ -1,0 +1,119 @@
+# 3.10.8 Remote targets (the debugger as a DZRP client)
+
+Every other frontend of this chapter is a server: it lets someone else debug THIS machine. A remote target is the
+other direction: the debugger window, or any code with a `Debugger`, debugs ANOTHER jnext that serves DZRP
+([3.10.3](10-the-dzrp-server.md)). It is one more facade, not a second debugger: the same
+`jnext::dbg::Debugger` class, built over a `DzrpTarget` instead of an `Emulator`.
+
+![A debugger window over another jnext](../img/remote-targets.svg)
+
+## The seam
+
+`Debugger(Target&)` serves the sixteen capabilities a target can carry ([3.9.1](09-1-the-backend-api.md), *The
+target seam*; the stepping verbs are in [3.9.4](09-4-execution-control-and-rewind.md)). The facade keeps what is
+about the DEBUGGER and never travels: the subscription table, conditions, handlers and `once`, hit counts,
+the listener and client bookkeeping, labels, source maps, annotations and the call-stack reconstruction. The target
+keeps what is about the MACHINE: registers, memory, slots, NextREGs, sprites, run state and the breakpoints the remote
+holds. A window needs no knowledge of which it is talking to, only of the capabilities the facade reports: greying and
+the one-session-per-facade rule are [3.10.2](10-2-the-qt-debugger.md) (*Capabilities and the target*, *Retargeting*,
+*Connecting to a remote*).
+
+The pieces, from the window down:
+
+| Piece | Where | Job |
+|---|---|---|
+| `RemoteSession` | `src/remote/dzrp/remote_session.*` | one connection, from `start()` to a lost link: builds the link and the `DzrpClient`, steps the connect without blocking, hands a Ready client to a `DzrpTarget`; Qt-free, so the probe and the unit suites use it too |
+| `DzrpTarget` | `src/remote/dzrp/dzrp_target.*` | the `Target` over DZRP: the cache, the capability table, run control, breakpoints and watchpoints |
+| `DzrpClient` | `src/remote/dzrp/dzrp_client.*` | the session (`CMD_INIT`, the profile, the command probe), the send gate, `request()`, `request_all()`, `wait_pause()` |
+| `ClientLink` | `src/remote/client_link.h`, `tcp_link.*`, `memory_link.*` | the byte pipe: a real socket, or an in-memory pair for the suites |
+
+## The session and the profiles
+
+The connect is asynchronous: `RemoteSession::tick()` takes one non-blocking step of the client (connect, `CMD_INIT`,
+and for a jnext `CMD_GET_SUPPORTED_COMMANDS`), bounded by the connect and reply timeouts, and at the Ready edge builds
+the target. `CMD_INIT` pauses the remote (DeZog assumes a stopped remote after it). The client's program name carries
+the process's session token, which is how a server recognises a session with itself and refuses it: the client reports
+"this is this jnext's own DZRP server" (the loopback suites give their clients a distinct token instead).
+
+What the remote is decides what may be sent. One function, `select_profile()`, maps `CMD_INIT`'s name, version and
+machine type:
+
+| Remote | Profile | Served |
+|---|---|---|
+| `jnext v...`, DZRP 2.2 or later, machine ZXNEXT | `Jnext` | everything `GET_SUPPORTED_COMMANDS` names; window 15 |
+| `dezogif v...`, DZRP 2.1, over TCP | `DezogifNg` | recognised; the target serves nothing yet ("this remote's profile is not served yet") |
+| any other `dezogif` (2.2.0 or later, or 2.1 over another link) | refused, with the WiFi dezogif_ng reason | none |
+| anything else | refused | none |
+
+The send gate is in front of every command: the session must be Ready, the id must be in the profile's set, and on a
+dezogif profile nothing but `CMD_PAUSE` goes while the program runs. A refusal writes no bytes and logs a client bug.
+
+## The wait hook
+
+jnext is one thread. A remote request therefore blocks the emulation loop while it waits for the reply, and the same loop
+owes service to this process's OWN servers (a DeZog attached to the local machine, the GDB server) and to a loopback
+peer in the same process. `DzrpClient` waits in a loop that polls the link and calls a *wait hook* each turn; the
+product installs the LOCAL facade's `pump()`. Three rules follow:
+
+- The hook is installed by whoever builds the client (`RemoteSession`'s constructor takes it); `DzrpTarget` does not
+  install it.
+- It must never be called from `run_frame()` or from inside an event delivery: `pump()` refuses there, and a wait made
+  inside the hook is refused (`Reentrant`) rather than recursing.
+- A wait is bounded by the response timeout, and a timeout ends the session: the target is lost, every verb returns
+  `Unsupported`, and the window shows a notice. A slow remote therefore stalls the local machine for at most that long.
+
+## The snapshot cache
+
+Each read is a round trip, so `DzrpTarget` answers from a cache: CPU memory and pages in 256-byte lines, NextREGs in
+lines of 16, sprites, patterns, palettes and the clip window whole. The first read after a stop sends the registers and
+the memory around PC and SP in ONE round trip (`CMD_READ_MEM_BLOCKS` when the remote has it); a miss fetches every line
+the request lacks in one burst. The cache is dropped at every resume, at every `service_once()` while the target runs
+(so a read while running costs at most one fetch per remote pump) and after any write that can move memory; a write is
+pipelined with the re-read of the lines it touched, so the next read shows what the remote holds, not what was sent.
+The rules and their reasons are in [3.9.1](09-1-the-backend-api.md), *The remote jnext target*.
+
+## Run control
+
+The facade reconciles the subscription table with the remote's breakpoints whenever it changes
+(`gates_changed()`): execute breakpoints become `CMD_ADD_BREAKPOINT` (one object per distinct address and page, shared by the entries that
+have it) and watchpoints `CMD_ADD_WATCHPOINT`; a disabled entry is removed from the remote. A stop is delivered by the remote facade's `pump()` as `on_paused`; a condition
+is evaluated THIS side, at each hit, with auto-continue when it is false (`once` is honoured the same way), so a
+conditional breakpoint costs a round trip per hit. One `NTF_PAUSE` is owed per `CMD_CONTINUE` sent. Single Step, Step
+Over, Step Out and Run to Cursor are a `CMD_CONTINUE` with temporary breakpoints at the addresses
+`step_successors()` computes for the instruction; Step Out is DeZog's loop of Step Overs, ended by the predicate the
+local Step Out uses. Their divergences from the local step are listed in [3.9.4](09-4-execution-control-and-rewind.md)
+(*Stepping a target with no Emulator*).
+
+## Tests
+
+- `remote_target_test` runs the whole stack over a memory link against the shipped `DzrpServer` on a real machine, each
+  scenario also on a reference machine through the local facade: `RTG-INS`, `RTG-RUN`, `RTG-WP` and `RTG-STEP` are the
+  parity rows, `RTP` the probe's own (below).
+- `step_successors_test` pins the successor function against jnext's Z80 core, `remote_session_test` the session
+  (`RSN`), `remote_target_dialog_test` the dialog (`RTD`), `debugger_capabilities_test` the greying (`RTQ`).
+- **The probe**, `build/test/remote_target_probe`, is a test-support binary (never packaged, not a test, not built for
+  WebAssembly). It builds the stack the window builds, with `RemoteSession`, `DzrpTarget` and a `Debugger` over it,
+  against a real second jnext, and runs a named scenario. The scenario `jnext` writes a 19-byte Z80 program into the
+  remote and checks every landing against the instruction encodings, not against the remote's own answers:
+
+  ```console
+  $ build/jnext --headless --dzrp-port 11000 &
+  $ build/test/remote_target_probe --scenario jnext tcp:127.0.0.1:11000
+  RTP connect ok  3.1 ms  "jnext v1.4.26" DZRP 2.2.0 profile jnext
+  ...
+  remote_target_probe: scenario jnext: 17 steps, 0 failed
+  ```
+
+  The steps are connect, capabilities, paused-at-connect, slots, load, breakpoint, step-into-call, step-into, step-out,
+  step-into-jr, step-over, run-to-cursor, condition, watchpoint, run-pause, disconnect and
+  resumed-after-disconnect. The first failed step ends the scenario, the session is still closed, and the exit status
+  is 0 (all passed), 1 (a step failed or the connect did) or 2 (usage). `--timeout-ms`, `--connect-timeout-ms` and
+  `--stop-timeout-ms` bound the waits; nothing in it waits without a bound.
+- The probe's logic is `test/remote/remote_probe.*`, so `remote_target_test` runs it in-process (`RTP-01..07`): the
+  honest scenario, usage errors, a refused connect, a wrong landing, a target that never stops, a target kept paused
+  after the disconnect and a remote with a hostile name, each against a KNOWN answer, so a pass of the real run means
+  something.
+- Regression rows: `remote-jnext-func` runs the probe over real TCP against a headless jnext on all three OSes;
+  `remote-qt-func` starts the Qt GUI offscreen with `--remote-target` against a second jnext paused at a NEX's entry, and
+  checks the connect, that the window is on the remote at that PC, the lost link, and that the GUI's own DZRP server still
+  serves afterwards (Linux).
