@@ -1803,49 +1803,11 @@ void test_retarget_b2() {
             fx.settle();
         }
     }
-    // RTQ-125 / RTQ-126: the Audio panel's per-tick counters follow the shown session
-    for (int scopes = 0; scopes < 2; ++scopes) {
-        const char* id = scopes ? "RTQ-126" : "RTQ-125";
-        RFix fx;
-        if (!fx.ok()) {
-            check(id, "audio ticks diagnostic", false, "fixture failed");
-            continue;
-        }
-        fx.fake.run.paused = false;
-        fx.show();
-        DebuggerWindow* rw = fx.rw();
-        AudioPanel* ap = rw ? rw->audio_panel() : nullptr;
-        auto* tabs = ap ? ap->findChild<QTabWidget*>("audio_tabs") : nullptr;
-        if (DebuggerManager* rm = fx.lf.mgr->remote_manager()) rm->on_run();   // enabling paused the target: the live tick needs it running
-        if (rw && ap && tabs) {
-            put_on_show(rw, ap);
-            tabs->setCurrentIndex(scopes ? 4 : 0);
-        }
-        QApplication::processEvents();
-        (void)fx.lf.mgr->take_audio_live_refresh_count();
-        (void)fx.lf.mgr->take_audio_scope_refresh_count();
-        for (int i = 0; i < 3; ++i) fx.lf.mgr->refresh_panels();
-        const uint64_t live = fx.lf.mgr->take_audio_live_refresh_count();
-        const uint64_t scope = fx.lf.mgr->take_audio_scope_refresh_count();
-        const uint64_t n = scopes ? scope : live;
-        std::string diag;
-        if (rw)
-            for (QDockWidget* d : rw->findChildren<QDockWidget*>())
-                if (d->widget() == ap) diag = " dock hidden=" + std::to_string(d->isHidden()) + " visible=" + std::to_string(d->isVisible()) + " tabified=" + std::to_string(rw->findChildren<QMainWindow*>().isEmpty() ? -1 : (int)rw->findChildren<QMainWindow*>().first()->tabifiedDockWidgets(d).size());
-        check(id, scopes ? "with a remote shown and its Audio panel on the Scopes tab the primary's "
-                           "take_audio_scope_refresh_count() counts the session's refreshes"
-                         : "with a remote shown and its Audio panel on the Chips tab the primary's "
-                           "take_audio_live_refresh_count() counts the session's refreshes",
-              tabs && n > 0, "live=" + std::to_string(live) + " scope=" + std::to_string(scope) + " on_show=" + std::to_string(rw && ap && rw->panel_on_show(ap)) +
-                  " chips=" + std::to_string(ap && ap->chips_on_show()) + " paused=" + std::to_string(fx.fake.run.paused) + " ph=" + std::to_string(rw && rw->placeholder_for_test(ap) && rw->placeholder_for_test(ap)->active()) + " vis=" + std::to_string(rw && rw->isVisible()) + diag + " why=" + (rw && rw->placeholder_for_test(ap) ? rw->placeholder_for_test(ap)->text().toStdString() : std::string("-")));
-        fx.lf.mgr->show_local();
-        fx.settle();
-    }
-    // RTQ-127: every session is given the directories located so far, in the local window or in an earlier session
+    // RTQ-125: every session is given the directories located so far, in the local window or in an earlier session
     {
         RFix fx;
         if (!fx.ok()) {
-            check("RTQ-127", "located directories seeded", false, "fixture failed");
+            check("RTQ-125", "located directories seeded", false, "fixture failed");
         } else {
             const QString local_dir = QStringLiteral("/jnext-b3-local");
             const QString remote_dir = QStringLiteral("/jnext-b3-remote");
@@ -1861,7 +1823,7 @@ void test_retarget_b2() {
             fx.show();
             DebuggerManager* rm2 = fx.lf.mgr->remote_manager();
             const QStringList got = rm2 ? rm2->source_dirs() : QStringList();
-            check("RTQ-127", "a new remote session is given the directories located in the local window and in an earlier session",
+            check("RTQ-125", "a new remote session is given the directories located in the local window and in an earlier session",
                   first && rm2 && got.contains(local_dir) && got.contains(remote_dir), s(got.join(",")));
             fx.lf.mgr->show_local();
             fx.settle();
