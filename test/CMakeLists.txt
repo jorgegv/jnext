@@ -2041,7 +2041,7 @@ add_test(NAME dzrp_client_tests COMMAND dzrp_client_test)
 # the shipped DzrpServer on a real machine (and a scripted peer for the hostile rows), each scenario also
 # run on a reference machine through the local facade. No socket anywhere, so it runs in every
 # configuration, WebAssembly under node included.
-add_executable(remote_target_test remote/remote_target_test.cpp)
+add_executable(remote_target_test remote/remote_target_test.cpp remote/fake_dezogif.cpp)
 target_link_libraries(remote_target_test PRIVATE
     jnext_remote
     jnext_core jnext_cpu jnext_memory jnext_video
