@@ -561,15 +561,15 @@ this profile follows from that.
 
 - **Capabilities**: `Pause`, `ExecuteBreakpoints` (which needs 13 and 14, not 40 and 41),
   `RegisterWrite`, `Memory`, `MmuSlots`, `NextRegs`, `Ports` and `SpritePaletteClip`, plus `Run` once
-  the program exists. Each missing one has its own reason: no watchpoints; nothing but `CMD_PAUSE`
+  the program exists, and `InstructionStep` and `RunToCursor` (a step is a run to temporary breakpoints, below).
+  Each missing one has its own reason: no watchpoints; nothing but `CMD_PAUSE`
   while the program runs; the stub is not executing while it runs, so reads show the last stop;
-  no page or ROM views; the Next cannot read sprites back. The step capabilities are not claimed yet
-  ("stepping is not served yet"). Validity is `Core` once the program exists, never `IM` (the stub
+  no page or ROM views; the Next cannot read sprites back. Validity is `Core` once the program exists, never `IM` (the stub
   reports only what `CMD_SET_REGISTER` last wrote), never the flags.
 - **No program yet**: `CMD_INIT` leaves none. The target clears that state only when SP and PC and
   every one of slots 1 to 7 have been written since `CMD_INIT` (the slots it rewrote), never by
-  looking at register values. Until then `Run` is absent ("no program loaded: upload one") and
-  `resume()` sends nothing.
+  looking at register values. Until then `Run` and both step capabilities are absent ("no program loaded:
+  upload one") and `resume()` sends nothing.
 - **Slots**: `mmu_slots()` and NextREG 0x50 to 0x57 answer from `CMD_GET_REGISTERS` (the wire's NextREG 0x57
   is the stub's own bank, not the program's slot 7). `set_mmu_slot` refuses, sending nothing, any RAM in
   slot 0 (the stub's return path runs there), pages 91 to 94 (the stub's own banks), ROM in slots 2 to 7 and
@@ -595,8 +595,22 @@ this profile follows from that.
   a user breakpoint, and a program's own `RST 0` looks like a hit): a patch hit is a `Breakpoint` with
   the patch's bank as its page, a manual break is `Manual`, anything else is `Other` ("RST 0 at ...: not a
   breakpoint of this session"). The stub's reported bank byte is never used (it says 0x5F for slot 7).
-- **A breakpoint at the PC** is not armed for the next run and a warning says so; stepping off it is
-  not implemented yet.
+- **Stepping is a run to temporaries, and the temporaries are patches too.** `resume(Temporaries)` puts the
+  step's one or two addresses into the same CMD 13 as the user breakpoints, never into the stub's own two
+  temporary slots (the stub's manual-break path does not clear those, so a Pause during a step would leave
+  `RST 0` bytes behind). Every stop takes them out like any other patch, whatever ended it: the target
+  hit, a Pause, a disconnect during the step. An address the stub cannot patch (ROM, slot 0, the reserved
+  pages) refuses the whole run, sending nothing. Two rules follow DeZog: an `RST $08` at the PC steps to
+  PC+2 only (PC+1 is its function byte, and a patch there would corrupt it), and a step whose set holds the
+  PC (`DJNZ $`, a block repeat) arms the other address only, so the instruction runs to its end. A step
+  of `JR $` has nowhere to go and is refused.
+- **Leaving a breakpoint** (a run or a step that starts on an address the target is about to patch): a patch
+  at the PC would trap at once, so the first run carries a one-shot patch on where the instruction goes
+  (its successors, never the PC) and leaves the PC's own patch out. That stop is absorbed: the breakpoints and
+  the run's temporaries go in, and the program continues. A listener never sees it, unless the stop
+  is one of the run's own temporaries or a user breakpoint (reported as such), or a Pause asked meanwhile (the
+  user's stop). When the instruction cannot be stepped off (it only branches to itself, or somewhere the stub
+  cannot patch), a plain run goes without the PC's breakpoint and a warning says so, and a step is refused.
 - **Editing breakpoints while the program runs**: the stub reads nothing else, so the target pauses the
   program (one `CMD_PAUSE`), changes the one patch (13 for an add; 3, the verify and 14 for a remove),
   and continues. No stop reaches any listener. If a real breakpoint hit raced the pause it is reported as a

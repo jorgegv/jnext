@@ -84,7 +84,11 @@ are sub-issues of their own; R6 is one placeholder sub-issue, opened only if R5.
 - The gate's set stays 1-23, 40, 41 (D5, DZC-ID-03 unchanged); the target's own use set is 1, 2, 3, 4, 6, 7, 8, 9, 10, 11, 13, 14, 16, 17 (and 20/21 for a port verb).
 - A `CMD_PAUSE` sent while the program runs is open-ended on the client (D6): retired at a drain stop, or a response timeout after a manual one; one late empty reply is dropped.
 - An edit while running is an absorbed pause that applies only the edit's delta (D7); with the PC break dead the edit is queued and "pending" is a warning line (D8). Reserved pages are 91-94 (D9: 93 is rewritten by `copy_modify_altrom` like 92); slot 0 must stay ROM (D10). ROM breakpoints stay refused although the stub can patch the Alt ROM (D11); no port guard, documented in the developer guide (D12). No debuggee clears on SP, PC and slots 1-7 written this session (D13). Disconnect while running pauses, restores, closes (D14); the snapshot stays while running (D15); a patch at the interrupted PC is kept at an absorbed pause (D16).
-- Departure from the sub-issue plan: `InstructionStep` and `RunToCursor` are NOT claimed on this profile yet (they need the temporaries of R2.4): "stepping is not served yet". Stage A also leaves a continue from a breakpoint to run with that breakpoint unarmed (warned) until the step-off lands.
+**Delivered (#522, Stage B)** (temporaries, the step-off, the step rules; rows `RTG-DZG-08`, `-14`, `RTG-SMB-03`, `-04`, `-11`, `-15`, `-16`, `-19`, `-20`, `-21`, `-28` to `-30`):
+
+- `InstructionStep` and `RunToCursor` are claimed once a debuggee exists. A step's temporaries are client patches in the CMD 13 (D1), so a Pause, a disconnect or a hit leaves no `RST 0` in the program.
+- A continue from a breakpoint steps off it with a one-shot patch on the instruction's successors (never the PC); that stop is absorbed, and a Pause asked meanwhile is honoured as the user's stop.
+- Departures from the sub-issue plan: an `RST $08` at the PC rewrites a step's set (the successors name PC+1 or the ROM's 8) to PC+2 only, but leaves a run to a cursor elsewhere as asked; a Single Step of `RST $08` lands on PC+2 whereas the facade's record of the step's temporaries says 0x0008, so the facade reports that stop as an `Other` one (read from `service_target_stops`; not covered by a row, the fake cannot return from an RST 8).
 
 #### Sub-issue 6: instruction stepping by temporary breakpoints
 
@@ -133,7 +137,7 @@ are sub-issues of their own; R6 is one placeholder sub-issue, opened only if R5.
 #### Sub-issue 12: dezogif_ng profile and simple-mode breakpoints
 
 - [x] **R4.1** dezogif_ng profile: identity rule, static command set, never-unsupported and running-state send rules, IM and IFF unknown, reserved banks, bank views greyed (Q7)
-- [ ] **R4.2** Simple-mode breakpoints (CMD 13/14): set before continue, restore at stop, continue off a breakpoint, forbidden addresses, edits while running (Stage A delivered: everything but continue off a breakpoint and the step temporaries, which wait for R2.4)
+- [x] **R4.2** Simple-mode breakpoints (CMD 13/14): set before continue, restore at stop, continue off a breakpoint, forbidden addresses, edits while running
 
 #### Sub-issue 13: program upload
 
