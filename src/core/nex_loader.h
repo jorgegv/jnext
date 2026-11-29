@@ -234,14 +234,14 @@ struct NexEntryRegs {
     uint8_t  i = 0, im = 0;
 };
 
-/// The entry state of a loaded NEX. `slots` are the MMU slots 0-7 (8K pages,
+/// The entry state of a loaded NEX. `slot_pages` are the MMU slots 0-7 (8K pages,
 /// 0xFF = ROM) of a machine in the 128K layout (a reset machine, or NextZXOS
 /// at its command line); a V1.3 file with DONTRESETNEXTREGS leaves slots 0-5
 /// as they were, which on either is this table.
 struct NexEntryState {
     bool                   has_entry = false;   // header PC != 0 (PC 0 = load only)
     NexEntryRegs           regs;
-    std::array<uint8_t, 8> slots{};
+    std::array<uint8_t, 8> slot_pages{};   // not `slots`: a Qt keyword macro
 };
 
 class NexLoader {

@@ -741,7 +741,7 @@ NexEntryState NexLoader::entry_state() const
 
     // Slots 2-5 are what both loaders' prologue sets (bank 5 at $4000, bank 2
     // at $8000); 0/1 are ROM; 6/7 the entry bank (uint8_t arithmetic).
-    st.slots = {0xFF, 0xFF, 5 * 2, 5 * 2 + 1, 2 * 2, 2 * 2 + 1,
+    st.slot_pages = {0xFF, 0xFF, 5 * 2, 5 * 2 + 1, 2 * 2, 2 * 2 + 1,
                 static_cast<uint8_t>(header_.entry_bank * 2),
                 static_cast<uint8_t>(header_.entry_bank * 2 + 1)};
     return st;
@@ -890,14 +890,14 @@ bool NexLoader::apply(Emulator& emu) const
     // 0,1 here would replace that with the loader's scratch value and make
     // the load-only path LESS faithful, not more.
     if (nexload_prologue || reset_nextregs) {
-        nr.write(0x52, entry.slots[2]);   // $4000-$5FFF = bank 5 low
-        nr.write(0x53, entry.slots[3]);   // $6000-$7FFF = bank 5 high
-        nr.write(0x54, entry.slots[4]);   // $8000-$9FFF = bank 2 low
-        nr.write(0x55, entry.slots[5]);   // $A000-$BFFF = bank 2 high
+        nr.write(0x52, entry.slot_pages[2]);   // $4000-$5FFF = bank 5 low
+        nr.write(0x53, entry.slot_pages[3]);   // $6000-$7FFF = bank 5 high
+        nr.write(0x54, entry.slot_pages[4]);   // $8000-$9FFF = bank 2 low
+        nr.write(0x55, entry.slot_pages[5]);   // $A000-$BFFF = bank 2 high
     }
     if (reset_nextregs) {
-        nr.write(0x50, entry.slots[0]);   // $0000-$1FFF = ROM
-        nr.write(0x51, entry.slots[1]);   // $2000-$3FFF = ROM
+        nr.write(0x50, entry.slot_pages[0]);   // $0000-$1FFF = ROM
+        nr.write(0x51, entry.slot_pages[1]);   // $2000-$3FFF = ROM
     }
 
     if (reset_nextregs) {
@@ -1722,8 +1722,8 @@ bool NexLoader::apply(Emulator& emu) const
     const uint8_t pre_entry_slot6 = mmu.get_page(6);
     const uint8_t pre_entry_slot7 = mmu.get_page(7);
 
-    const uint8_t page_slot6 = entry.slots[6];
-    const uint8_t page_slot7 = entry.slots[7];
+    const uint8_t page_slot6 = entry.slot_pages[6];
+    const uint8_t page_slot7 = entry.slot_pages[7];
     mmu.set_page(6, page_slot6);
     mmu.set_page(7, page_slot7);
     Log::emulator()->debug("NEX: entry_bank {} mapped to slots 6,7 (pages {}, {})",

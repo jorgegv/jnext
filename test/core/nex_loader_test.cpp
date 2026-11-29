@@ -2152,7 +2152,7 @@ bool entry_of_file(const std::string& path, NexEntryState& out) {
 
 std::string slots_str(const NexEntryState& e) {
     std::string s;
-    for (uint8_t v : e.slots) s += fmt("%02X ", v);
+    for (uint8_t v : e.slot_pages) s += fmt("%02X ", v);
     return s;
 }
 
@@ -2178,7 +2178,7 @@ void test_entry_source() {
               r.af == 0x0044 && r.bc == 0x0000 && r.de == 0x6FA3 && r.ix == 0x8000 &&
               r.iy == 0x5C3A && r.i == 0x09 && r.im == 1 && r.af2 == 0x0149 &&
               r.bc2 == 0x0B00 && r.de2 == 0x369B && r.hl2 == 0x339B &&
-              e.slots == std::array<uint8_t, 8>{0xFF, 0xFF, 0x0A, 0x0B, 0x04, 0x05, 0x00, 0x01},
+              e.slot_pages == std::array<uint8_t, 8>{0xFF, 0xFF, 0x0A, 0x0B, 0x04, 0x05, 0x00, 0x01},
               ok ? slots_str(e) + fmt("pc=%04X sp=%04X de=%04X ix=%04X", r.pc, r.sp, r.de, r.ix)
                  : "load failed");
     }
@@ -2195,10 +2195,10 @@ void test_entry_source() {
               "z88dk sdcc-banked-run (banks 2, 10): IX=$C000 (last bank loaded is 10); slots 6/7 "
               "= 2*entry_bank, +1 as uint8_t: entry bank 10 -> $14 $15, entry bank 200 -> $90 $91",
               ok_fx && ok_a && ok_b && fx.regs.ix == 0xC000 &&
-              a.slots[6] == 0x14 && a.slots[7] == 0x15 &&
-              b.slots[6] == 0x90 && b.slots[7] == 0x91,
-              fmt("ix=%04X a=%02X/%02X b=%02X/%02X", fx.regs.ix, a.slots[6], a.slots[7],
-                  b.slots[6], b.slots[7]));
+              a.slot_pages[6] == 0x14 && a.slot_pages[7] == 0x15 &&
+              b.slot_pages[6] == 0x90 && b.slot_pages[7] == 0x91,
+              fmt("ix=%04X a=%02X/%02X b=%02X/%02X", fx.regs.ix, a.slot_pages[6], a.slot_pages[7],
+                  b.slot_pages[6], b.slot_pages[7]));
     }
     {
         NexEntryState cli, h1, h0;
