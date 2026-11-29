@@ -367,7 +367,10 @@ private:
     bool stop_kind(PauseReason::Kind k, std::string& d) const {
         const auto& r = lis_.paused.back().reason;
         if (r.kind != k) {
-            d = "stop reason " + std::to_string(static_cast<int>(r.kind)) + ", want " + std::to_string(static_cast<int>(k));
+            d = "stop reason " + std::to_string(static_cast<int>(r.kind)) + ", want " + std::to_string(static_cast<int>(k)) +
+                " (by client " + std::to_string(r.by) + ", this one is " + std::to_string(cid_) + "; event " +
+                std::to_string(r.id) + ", " + std::to_string(lis_.paused.back().matched.size()) + " matched, text \"" +
+                one_line(r.text) + "\", PC " + hex(lis_.paused.back().pc) + ")";
             return false;
         }
         return true;
