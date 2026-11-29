@@ -2928,16 +2928,18 @@ static void rcv_rows() {
 
 int main() {
     std::printf("remote_target_test - a Debugger over a remote jnext (GH #515)\n");
-    // DIAG ins_rows_a();
-    // DIAG ins_rows_b();
-    // DIAG run_rows_a();
-    // DIAG run_rows_b();
-    // DIAG run_rows_c();
-    // DIAG run_rows_d();
-    // DIAG wp_rows();
-    // DIAG rsrc_rows_a();
-    // DIAG rsrc_rows_b();
-    // DIAG rsrc_rows_c();
+    const volatile bool diag = true;   // DIAG
+    if (!diag) ins_rows_a();
+    if (!diag) ins_rows_b();
+    if (!diag) run_rows_a();
+    if (!diag) run_rows_b();
+    if (!diag) run_rows_c();
+    if (!diag) run_rows_d();
+    if (!diag) wp_rows();
+    if (!diag) rsrc_rows_a();
+    if (!diag) rsrc_rows_b();
+    if (!diag) rsrc_rows_c();
+    if (!diag) step_rows();
     rcv_rows();
 
     std::printf("\n======================================================\n");
