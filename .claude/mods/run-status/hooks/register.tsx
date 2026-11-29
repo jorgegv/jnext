@@ -207,6 +207,38 @@ export async function derive($: EngineInterface, errors: string[]): Promise<Sett
   return settings
 }
 
+// The three load averages out of /proc/loadavg text; undefined when it is not that.
+export function loadOf(text: string): string | undefined {
+  const m = /^(\d+\.\d+) (\d+\.\d+) (\d+\.\d+)/.exec(text.trim())
+  return m === null ? undefined : `${m[1]} ${m[2]} ${m[3]}`
+}
+
+// Pad a Markdown table (consecutive lines starting with `|`) so its columns line up; other lines pass through.
+export function alignTable(body: string): string {
+  const lines = body.split('\n')
+  const out: string[] = []
+  for (let i = 0; i < lines.length; ) {
+    if (!(lines[i] ?? '').startsWith('|')) { out.push(lines[i++] ?? ''); continue }
+    const block: string[][] = []
+    while (i < lines.length && (lines[i] ?? '').startsWith('|')) block.push((lines[i++] ?? '').replace(/^\||\|$/g, '').split('|').map(c => c.trim()))
+    const w = (c: number) => Math.max(...block.map(r => (/^-{3,}$/.test(r[c] ?? '') ? 0 : (r[c] ?? '').length)), 3)
+    const widths = block[0]!.map((_, c) => w(c))
+    for (const r of block) out.push('| ' + widths.map((n, c) => /^-{3,}$/.test(r[c] ?? '') ? '-'.repeat(n) : (r[c] ?? '').padEnd(n)).join(' | ') + ' |')
+  }
+  return out.join('\n')
+}
+
+// This host's lane state from the run's slots dir, without taking a slot: a non-blocking flock on each
+// slot<N> (N up to NSLOTS, default 2) that is released at once. "-" when it cannot be read.
+const LOCAL_LANES = 'd=$1; [ -d "$d" ] || exit 1; n=$(cat "$d/NSLOTS" 2>/dev/null | tr -d " \\t\\r\\n"); case $n in [1-8]) ;; *) n=2;; esac; f=0; for i in $(seq 1 $n); do if [ ! -e "$d/slot$i" ] || flock -n "$d/slot$i" true; then f=$((f+1)); fi; done; echo "$f $n"; [ -e "$d/HOLD-LOCAL" ] && echo HOLD; exit 0'
+export async function localLanes($: EngineInterface, repo: string, runDir: string | undefined, errors: string[]): Promise<string> {
+  if (runDir === undefined) return '-'
+  const r = await run($, repo, ['bash', '-c', LOCAL_LANES, 'lanes', `${runDir}/slots`], errors, undefined, true)
+  const m = r === undefined || r.exitCode !== 0 ? null : /^(\d+) (\d+)(\nHOLD)?/.exec(r.stdout.trim())
+  if (m === null) errors.push(`${runDir}/slots: lane state unreadable`)
+  return m === null ? '-' : `${m[1]} of ${m[2]} free${m[3] === undefined ? '' : ', held by owner'}`
+}
+
 // Every `#N` in an issue column (`#575 #576` is two issues).
 export function issueNumbers(issue: string): number[] {
   return [...issue.matchAll(/#(\d+)/g)].map(m => Number(m[1]))
@@ -256,16 +288,17 @@ async function gather($: EngineInterface): Promise<StatusReport> {
   const head = await run($, repo, ['git', 'log', '-1', '--format=%h %s', 'main'], errors)
   const epicBranches = await run($, repo, ['git', 'for-each-ref', '--format=%(refname:short) %(objectname:short)', 'refs/heads/epic*'], errors)
 
-  const load = ((await run($, repo, ['cat', '/proc/loadavg'], errors))?.stdout ?? '').split(' ').slice(0, 3).join(' ')
-  const remotes: string[] = []
+  const load = loadOf((await run($, repo, ['cat', '/proc/loadavg'], errors))?.stdout ?? '') ?? '-'
+  const hostRows = [`| this host | ${load} | ${await localLanes($, repo, dir, errors)} |`]
   for (const host of cfg.hosts) {
+    const l = await run($, repo, ['ssh', '-o', 'BatchMode=yes', '-o', 'ClearAllForwardings=yes', '-o', 'ConnectTimeout=5', host, 'cat', '/proc/loadavg'], errors, undefined, true)
+    const hostLoad = l !== undefined && l.exitCode === 0 ? loadOf(l.stdout) : undefined
+    if (l !== undefined && hostLoad === undefined) errors.push(`ssh ${host} cat /proc/loadavg: ${l.exitCode === 0 ? 'unreadable output' : `exit ${l.exitCode} ${l.stderr.trim().split('\n')[0] ?? ''}`}`)
     const probe = await run($, repo, [`${repo}/.claude/skills/remote-run/remote-run.sh`, '--probe'], errors,
       { JNEXT_REMOTE_RUN_HOST: host, JNEXT_REMOTE_RUN_DIR: cfg.remoteDir ?? '' }, true)
     const said = probe === undefined ? 'probe failed' : probe.exitCode === 0 ? 'a lane is free' : 'all lanes busy, or unreachable'
-    remotes.push(`${host}: ${said}`)
+    hostRows.push(`| ${host} | ${hostLoad ?? 'unreachable'} | ${said} |`)
   }
-  const admissions = dir === undefined ? '' : await readText($, `${dir}/slots/admissions.log`, errors, true)
-  const lastAdmissions = admissions.trim().split('\n').filter(Boolean).slice(-3)
 
   const inRun = new Set(rows.flatMap(r => issueNumbers(r.issue)))
   const isEpic = (i: Issue) => i.labels.some(l => l.name === EPIC_LABEL)
@@ -301,12 +334,8 @@ async function gather($: EngineInterface): Promise<StatusReport> {
   const ci = [`- main \`${head?.stdout.trim() ?? '?'}\`, ${ahead?.stdout.trim() ?? '?'} commits not on origin`]
   for (const r of runs) ci.push(`- ${r.databaseId} \`${r.headBranch}\` ${r.headSha.slice(0, 9)}: **${r.status === 'completed' ? r.conclusion : r.status}**`)
   sections.push({ title: 'main and CI', body: ci.join('\n') })
-  const rem = [`- this host: load ${load}`, ...remotes.map(r => `- ${r}`)]
-  if (cfg.hosts.length === 0) rem.push(`- remote hosts: ${NOT_CONFIGURED}`)
-  if (lastAdmissions.length > 0) {
-    rem.push('- last admissions:')
-    for (const a of lastAdmissions) rem.push(`  - ${a.length > 160 ? a.slice(0, 160) + '...' : a}`)
-  }
+  const rem = ['| Host | Load | Lanes |', '|---|---|---|', ...hostRows]
+  if (cfg.hosts.length === 0) rem.push('', `- remote hosts: ${NOT_CONFIGURED}`)
   sections.push({ title: 'Remotes', body: rem.join('\n') })
   return { at, sections, errors }
 }
@@ -379,7 +408,7 @@ export const register: Register = on => {
               {sec.body.trim() === '' ? (
                 <Text dimColor>Nothing</Text>
               ) : (
-                sec.body.split('\n').map((line, i) => item(Box, Text, line, `l-${i}`))
+                alignTable(sec.body).split('\n').map((line, i) => item(Box, Text, line, `l-${i}`))
               )}
             </Box>
           </Box>

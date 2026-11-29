@@ -72,8 +72,8 @@ test('a refresh lays out running, waiting, queue and remotes', async ($, on) => 
   expect(text).toContain('#590 A user bug')
   expect(await after.find({ type: 'Text', text: /^1\.$/ })).toBeDefined()
   expect(probedHosts).toEqual(['host-a', 'host-b'])
-  expect(text).toContain('host-a: all lanes busy')
-  expect(text).toContain('load 3.10 2.00 1.00')
+  expect(text).toMatch(/\| host-a\s+\| unreachable\s+\| all lanes busy, or unreachable\s+\|/)
+  expect(text).toContain('3.10 2.00 1.00')
   await after.unmount()
 })
 
@@ -150,7 +150,7 @@ test('the settings are derived from the environment, the repo, the run dir, slot
   expect(probeArgv0).toEqual(['/work/wt/gh1/.claude/skills/remote-run/remote-run.sh'])
   expect(github).toBe(2)
   expect(probed).toEqual([{ host: 'solo', dir: '~/rr/' }])
-  expect(text).toContain('solo: a lane is free')
+  expect(text).toMatch(/\| solo\s+\| unreachable\s+\| a lane is free\s+\|/)
   // the maintainer's feature (author = repo owner) ranks after the outside one
   expect(text.indexOf('#6 Outside feature')).toBeLessThan(text.indexOf('#5 Maintainer feature'))
   await after.press({ key: 'refresh' })
@@ -402,4 +402,84 @@ test('a run row naming two issues keeps both out of Next', async ($, on) => {
   expect(text).toContain('#602 Unrelated bug')
   expect(text).not.toContain('#601 Second of the pair')
   await after.unmount()
+})
+
+// The Remotes table: one row for this host, one per remote host, columns Host | Load | Lanes.
+async function remotesText(on: On, opts: { ssh: (host: string) => { exitCode: number; stdout: string; stderr?: string }; lanes?: { exitCode: number; stdout: string }; hold?: boolean; reads?: string[] }, $: any) {
+  const lanesArgv: string[][] = []
+  const sshArgv: string[][] = []
+  on('clock.now', () => ({ value: 1795700000000 }))
+  on('session.cwd', () => ({ value: '/work/proj' }))
+  on('env.get', () => ({ value: '/home/u' }))
+  on('fs.list', () => ({ value: [{ name: '2026-11-26', kind: 'dir' as const, size: 0, mtimeMs: 0, isLink: false }] }))
+  on('fs.read', (_, e) => { const path = String((e as { path?: string }).path ?? ''); opts.reads?.push(path); return { value: path.endsWith('slot.sh') ? SLOT : '' } })
+  on('process.run', (_, e) => {
+    const argv = (e as { argv: string[] }).argv
+    const out = (r: { exitCode: number; stdout: string; stderr?: string }) => ({ value: { exitCode: r.exitCode, stdout: r.stdout, stderr: r.stderr ?? '', isStdoutTruncated: false, isStderrTruncated: false } })
+    if (argv[0] === 'ssh') { sshArgv.push(argv); return out(opts.ssh(argv[argv.indexOf('cat') - 1] ?? '')) }
+    if (argv[0] === 'bash') { lanesArgv.push(argv); return out(opts.lanes ?? { exitCode: 0, stdout: `1 2\n${opts.hold ? 'HOLD\n' : ''}` }) }
+    if (argv[0].endsWith('remote-run.sh')) return out({ exitCode: argv.length > 0 && (e as { init?: { env?: Record<string, string> } }).init?.env?.JNEXT_REMOTE_RUN_HOST === 'host-a' ? 0 : 75, stdout: '' })
+    if (argv[0] === 'cat') return out({ exitCode: 0, stdout: '0.50 0.60 0.70 1/100 1' })
+    if (argv[0] === 'gh' && argv[1] === 'api') return out({ exitCode: 0, stdout: '[]' })
+    return out({ exitCode: 0, stdout: argv[0] === 'gh' ? '[]' : '' })
+  })
+  const ui = await $.ui.mount({ ...PANE, surface: 'vscode' })
+  await ui.press({ key: 'refresh' })
+  await ui.unmount()
+  const after = await $.ui.mount({ ...PANE, surface: 'vscode' })
+  const text = (await after.findAll({ type: 'Text' })).map((m: { text: string }) => m.text).join('\n')
+  await after.unmount()
+  return { text, lanesArgv, sshArgv }
+}
+
+test('Remotes is a Host | Load | Lanes table: this host, then each remote in slot.sh order', async ($, on) => {
+  const { text, sshArgv, lanesArgv } = await remotesText(on, { ssh: h => ({ exitCode: 0, stdout: h === 'host-a' ? '1.10 2.20 3.30 2/90 5' : '4.40 5.50 6.60 1/50 9' }) }, $)
+  const rows = text.split('\n').filter(l => l.startsWith('| '))
+  expect(rows[0]).toMatch(/^\| Host\s+\| Load\s+\| Lanes\s+\|$/)
+  expect(rows[1]).toMatch(/^\| -+ \| -+ \| -+ \|$/)
+  expect(rows[2]).toMatch(/^\| this host\s+\| 0\.50 0\.60 0\.70\s+\| 1 of 2 free\s+\|$/)
+  expect(rows[3]).toMatch(/^\| host-a\s+\| 1\.10 2\.20 3\.30\s+\| a lane is free\s+\|$/)
+  expect(rows[4]).toMatch(/^\| host-b\s+\| 4\.40 5\.50 6\.60\s+\| all lanes busy, or unreachable\s+\|$/)
+  expect(rows).toHaveLength(5)
+  // columns are aligned: every row has the pipes in the same places
+  const pipes = (l: string) => [...l].flatMap((c, i) => (c === '|' ? [i] : []))
+  for (const r of rows) expect(pipes(r)).toEqual(pipes(rows[0]!))
+  // the ssh form remote-run.sh uses (BatchMode), bounded by ConnectTimeout
+  expect(sshArgv[0]).toEqual(['ssh', '-o', 'BatchMode=yes', '-o', 'ClearAllForwardings=yes', '-o', 'ConnectTimeout=5', 'host-a', 'cat', '/proc/loadavg'])
+  expect(sshArgv.map(a => a[7])).toEqual(['host-a', 'host-b'])
+  // the local probe reads the run's slots dir
+  expect(lanesArgv[0]?.[4]).toBe('/home/u/tmp/autorun/proj/2026-11-26/slots')
+  expect(text).not.toContain('Could not read')
+})
+
+test('an unreachable ssh shows "unreachable" and is recorded as an error', async ($, on) => {
+  const { text } = await remotesText(on, { ssh: h => (h === 'host-b' ? { exitCode: 255, stdout: '', stderr: 'ssh: connect to host host-b: Connection timed out' } : { exitCode: 0, stdout: '1.00 1.00 1.00 1/1 1' }) }, $)
+  expect(text).toMatch(/\| host-b\s+\| unreachable\s+\|/)
+  expect(text).toMatch(/\| host-a\s+\| 1\.00 1\.00 1\.00\s+\|/)
+  expect(text).toContain('Could not read:')
+  expect(text).toContain('ssh host-b cat /proc/loadavg: exit 255 ssh: connect to host host-b: Connection timed out')
+})
+
+test('the local lanes cell: free count, "held by owner" with HOLD-LOCAL, "-" when unreadable', async ($, on) => {
+  const free = await remotesText(on, { ssh: () => ({ exitCode: 0, stdout: '1.00 1.00 1.00 1/1 1' }) }, $)
+  expect(free.text).toMatch(/\| this host\s+\| 0\.50 0\.60 0\.70\s+\| 1 of 2 free\s+\|/)
+  expect(free.text).not.toContain('held by owner')
+})
+
+test('the local lanes cell says "held by owner" when HOLD-LOCAL exists', async ($, on) => {
+  const held = await remotesText(on, { hold: true, ssh: () => ({ exitCode: 0, stdout: '1.00 1.00 1.00 1/1 1' }) }, $)
+  expect(held.text).toMatch(/\| this host\s+\| 0\.50 0\.60 0\.70\s+\| 1 of 2 free, held by owner\s+\|/)
+})
+
+test('the local lanes cell is "-" when the slot state cannot be read', async ($, on) => {
+  const bad = await remotesText(on, { lanes: { exitCode: 1, stdout: '' }, ssh: () => ({ exitCode: 0, stdout: '1.00 1.00 1.00 1/1 1' }) }, $)
+  expect(bad.text).toMatch(/\| this host\s+\| 0\.50 0\.60 0\.70\s+\| -\s+\|/)
+  expect(bad.text).toContain('/slots: lane state unreadable')
+})
+
+test('"last admissions" is gone, and the admissions log is never read', async ($, on) => {
+  const reads: string[] = []
+  const { text } = await remotesText(on, { reads, ssh: () => ({ exitCode: 0, stdout: '1.00 1.00 1.00 1/1 1' }) }, $)
+  expect(text).not.toMatch(/admission/i)
+  expect(reads.filter(p => p.includes('admissions'))).toEqual([])
 })
