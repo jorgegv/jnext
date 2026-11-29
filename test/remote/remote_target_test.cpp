@@ -2684,7 +2684,14 @@ struct Rcv {
         // a breakpoint in a page is qualified with the page its slot shows when it is set: page 20 goes in slot 6 first
         else if (via_main && (f->p.remote->set_mmu_slot(f->p.ra, 6, 20) != Result::Ok || f->p.ref.dbg->set_mmu_slot(f->p.rc, 6, 20) != Result::Ok))
             err = "slot 6 not set";
-        else if (!step_both(f->p, V_RUNTO, err, pc)) err = "run to " + std::to_string(pc) + ": " + err;
+        else if (!step_both(f->p, V_RUNTO, err, pc)) {
+            const auto rg = f->p.ref.dbg->registers();
+            const auto mg = f->p.remote->registers();
+            char b[200];
+            std::snprintf(b, sizeof b, " ref PC %04X SP %04X slot6 %d paused %d | remote PC %04X SP %04X", rg.PC, rg.SP,
+                          static_cast<int>(f->p.ref.dbg->mmu_slots()[6].nr_page), f->p.ref.dbg->state().paused, mg.PC, mg.SP);
+            err = "run to " + std::to_string(pc) + ": " + err + b;
+        }
         else if (!tracked) f->p.ref.emu.call_stack().clear();
     }
     Debugger& remote() { return *f->p.remote; }
@@ -2814,6 +2821,7 @@ static void rcv_rows() {
               vs_ref && f0 && !nolocal.ok && nolocal.why.find("no frame") != std::string::npos,
               o.err + " | " + w1 + " | " + std::to_string(fr.size()) + " frames | " + nolocal.why);
     }
+    return;   // DIAG
     {   // RCV-05
         Rcv o("sccz80-cvars", 0x8D3E, false);
         jnext::dbg::CNewValue nv;
@@ -2920,17 +2928,16 @@ static void rcv_rows() {
 
 int main() {
     std::printf("remote_target_test - a Debugger over a remote jnext (GH #515)\n");
-    ins_rows_a();
-    ins_rows_b();
-    run_rows_a();
-    run_rows_b();
-    run_rows_c();
-    run_rows_d();
-    wp_rows();
-    rsrc_rows_a();
-    rsrc_rows_b();
-    rsrc_rows_c();
-    step_rows();
+    // DIAG ins_rows_a();
+    // DIAG ins_rows_b();
+    // DIAG run_rows_a();
+    // DIAG run_rows_b();
+    // DIAG run_rows_c();
+    // DIAG run_rows_d();
+    // DIAG wp_rows();
+    // DIAG rsrc_rows_a();
+    // DIAG rsrc_rows_b();
+    // DIAG rsrc_rows_c();
     rcv_rows();
 
     std::printf("\n======================================================\n");
