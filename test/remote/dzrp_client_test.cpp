@@ -1304,6 +1304,19 @@ static std::unique_ptr<DzrpClient> dz_running(Script& s) {
 static const Bytes NTF_RST0 = {NTF_PAUSE, BREAK_BP, 0x03, 0x80, 0x05, 0};
 static const Bytes NTF_BTN  = {NTF_PAUSE, BREAK_MANUAL, 0, 0, 0, 0};
 
+/// A request that cannot hang: a command a stuck window never sends comes back Aborted after the cap.
+static Reply req_bounded(DzrpClient& c, Script& s, std::uint8_t id) {
+    std::uint32_t t = 0;
+    Reply         r;
+    r.id = id;
+    if (c.submit(id, {}, t) != Status::Ok) {
+        r.status = Status::Refused;
+        return r;
+    }
+    spin(c, s, [&] { return c.done(t); }, 200);
+    return c.done(t) ? c.take(t) : r;
+}
+
 static void pause_rows() {
     AutoMs exact(0);
     const long T = 2000;   // ClientConfig::response_timeout
@@ -1334,7 +1347,7 @@ static void pause_rows() {
         c->poll(0);
         const bool done = c->done(t);
         const Reply pr  = c->take(t);
-        const Reply r3  = c->request(CMD_GET_REGISTERS);
+        const Reply r3  = req_bounded(*c, s, CMD_GET_REGISTERS);
         check("DZC-PAU-02", "then an NTF_PAUSE of reason 2 retires it at once (Ok, empty payload); a CMD 3 submitted next goes "
                             "out and is answered",
               done && pr.status == Status::Ok && pr.payload.empty() && !c->running() && r3.status == Status::Ok &&
@@ -1352,7 +1365,7 @@ static void pause_rows() {
         c->poll(0);
         const bool done = c->done(t);
         const Reply pr  = c->take(t);
-        const Reply r3  = c->request(CMD_GET_REGISTERS);
+        const Reply r3  = req_bounded(*c, s, CMD_GET_REGISTERS);
         check("DZC-PAU-03", "NTF reason 1 followed by the reply: the ticket completes on the reply and a following CMD 3 is answered",
               done && pr.status == Status::Ok && r3.status == Status::Ok && c->state() == SessionState::Ready);
     }
@@ -1371,7 +1384,7 @@ static void pause_rows() {
         c->poll(0);
         const bool late = c->done(t);
         const Reply pr  = c->take(t);
-        const Reply r3  = c->request(CMD_GET_REGISTERS);
+        const Reply r3  = req_bounded(*c, s, CMD_GET_REGISTERS);
         check("DZC-PAU-04", "NTF reason 1 and no reply: one tick before the response timeout the ticket is open; at exactly the "
                             "timeout it is retired (Ok), the state is Ready and a following CMD 3 is answered",
               !early && late && pr.status == Status::Ok && r3.status == Status::Ok && c->state() == SessionState::Ready);
@@ -1468,7 +1481,7 @@ static void pause_rows() {
         const auto n2   = c->take_pause();
         advance(3 * T);
         c->poll(0);
-        const Reply r3 = c->request(CMD_GET_REGISTERS);
+        const Reply r3 = req_bounded(*c, s, CMD_GET_REGISTERS);
         check("DZC-PAU-07", "the spec's order (reply, then NTF) on DezogifNg: the ticket completes on the reply, one pause is "
                             "queued, nothing is retired or dropped and the session stays Ready",
               done && pr.status == Status::Ok && n1 && !n2 && r3.status == Status::Ok && c->state() == SessionState::Ready);
