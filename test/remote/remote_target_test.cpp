@@ -2316,7 +2316,10 @@ static void step_rows() {
                              "served machine",
               r == Result::Unsupported && !sp.p.tgt->connected() && !sp.p.remote->capabilities().has(Capability::Run) &&
                   !sp.p.remote->why_unavailable(Capability::Run).empty() &&
-                  sp.p.srv.dbg->subscriptions(true).empty());
+                  sp.p.srv.dbg->subscriptions(true).empty(),
+              "r=" + std::to_string(static_cast<int>(r)) + " connected=" + std::to_string(sp.p.tgt->connected()) +
+                  " run=" + std::to_string(sp.p.remote->capabilities().has(Capability::Run)) + " subs=" +
+                  std::to_string(sp.p.srv.dbg->subscriptions(true).size()));
     }
 }
 
