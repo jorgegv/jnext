@@ -994,6 +994,11 @@ protocol path against the real stub running in jnext.
   (R3.2) passes; a NEX touching banks 91, 92 or 94 is refused before any byte is sent to
   dezogif_ng.
 - **Depends on.** R4.1; R3.2 for the build-match part of the acceptance.
+- **Delivered, Stage A (#523, jnext profile).** The full entry register set of `NexLoader::entry_state()` (not SP and PC
+  only), the two bytes of the PC below SP, `CMD_INTERRUPT_ON_OFF` [0] and PC last; pages by `CMD_WRITE_BANK_MEM`, one request
+  each; refusal at 16K granularity (banks 45-47 on dezogif_ng, in the plan), PC 0, an entry bank of 112 or more and V1.3;
+  no border (the local loader writes it only with a loading screen); no "upload at connect" key (D-523-9); Debug > Upload
+  Program... in the remote window. The dezogif_ng half (CMD 5, CMD 23 serving, RTG-UPL-20..25) waits for #522.
 
 ### R4.5 Emulated-rig rows
 

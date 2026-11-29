@@ -3389,6 +3389,10 @@ socket call of its own.</p>
 <td><code>RemoteSession</code>: one connection from <code>start()</code> to a lost link: the TCP link, the client stepped once per <code>tick()</code>, the <code>DzrpTarget</code> built at the Ready edge (Qt-free; the debugger window's connect machinery drives it)</td>
 </tr>
 <tr>
+<td><code>nex_upload.{h,cpp}</code></td>
+<td><code>plan_nex_upload</code> and <code>upload_program</code>: a NEX onto a remote through <code>DzrpTarget</code> (<code>CMD_WRITE_BANK_MEM</code> per page, <code>CMD_SET_SLOT</code>, <code>CMD_WRITE_MEM</code>, <code>CMD_SET_REGISTER</code> with PC last, <code>CMD_INTERRUPT_ON_OFF</code>)</td>
+</tr>
+<tr>
 <td><code>src/remote/client_link.{h,cpp}</code></td>
 <td><code>ClientLink</code>, the byte pipe a client talks over, and <code>parse_link_uri</code> (<code>tcp:HOST:PORT</code>, IPv6 in brackets)</td>
 </tr>

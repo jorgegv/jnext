@@ -3999,6 +3999,12 @@ one per manager, reads and writes nothing but the manager's settings and status;
 <code>remote.*</code> key it edits. A connect started from the dialog remembers its values (<code>remote_settings_used()</code>, which MainWindow
 saves), one started by <code>--remote-target</code> does not. The suites are <code>remote_session_test</code> (RSN) and
 <code>remote_target_dialog_test</code> (RTD), and the regression row <code>remote-qt-func</code> runs the command-line route against a second jnext.</p>
+<p><strong>Debug &gt; Upload Program...</strong> (<code>remoteUploadAction</code>, in the remote window's Debug menu only) asks for a <code>.nex</code> and
+calls <code>DebuggerManager::upload_remote_program()</code>, which runs <code>upload_program()</code> synchronously under a wait cursor
+(no progress dialog: its event loop would re-enter <code>tick_remote_()</code>). The action's enabled state and tooltip follow
+<code>DzrpTarget::upload_unavailable()</code>, refreshed each remote tick. Success shows "Uploaded <file> (N pages)" in the status
+bars and reports the sidecars; a failure shows "Upload failed: <reason>". There is no setting: <code>remote.program</code> still
+only names a program already on the target.</p>
 <h2 id="tests">Tests<a class="headerlink" href="#tests" title="Permanent link">&para;</a></h2>
 <p>The Qt suites are gated on a Qt + debugger build and run in <code>make unit-test</code>:
 <code>debugger_verbs_test</code> (the verbs, the pause edge and the rewind, trace and MAP

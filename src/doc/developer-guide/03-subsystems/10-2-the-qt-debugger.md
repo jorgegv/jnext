@@ -734,6 +734,13 @@ one per manager, reads and writes nothing but the manager's settings and status;
 saves), one started by `--remote-target` does not. The suites are `remote_session_test` (RSN) and
 `remote_target_dialog_test` (RTD), and the regression row `remote-qt-func` runs the command-line route against a second jnext.
 
+**Debug > Upload Program...** (`remoteUploadAction`, in the remote window's Debug menu only) asks for a `.nex` and
+calls `DebuggerManager::upload_remote_program()`, which runs `upload_program()` synchronously under a wait cursor
+(no progress dialog: its event loop would re-enter `tick_remote_()`). The action's enabled state and tooltip follow
+`DzrpTarget::upload_unavailable()`, refreshed each remote tick. Success shows "Uploaded <file> (N pages)" in the status
+bars and reports the sidecars; a failure shows "Upload failed: <reason>". There is no setting: `remote.program` still
+only names a program already on the target.
+
 ## Tests
 
 The Qt suites are gated on a Qt + debugger build and run in `make unit-test`:

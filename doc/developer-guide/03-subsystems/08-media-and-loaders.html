@@ -3658,8 +3658,11 @@ the in-memory file.</p>
 loaders disagree on what <code>BC</code> holds at entry, and <code>load_nex()</code> follows the one
 that really runs the file: <code>$00FF</code> ("no handle") for V1.3 (<code>nexload2.asm:407</code>),
 <code>$0000</code> for V1.0–V1.2 (<code>nexload.asm:582-585</code>).</p>
-<p>The rest of the entry state is <code>NexLoader::apply()</code>'s, and the comment there
-tabulates it. Both loaders jump through the NextZXOS DivMMC ROM's <code>RST $20</code>,
+<p>The entry state is <code>NexLoader::entry_state()</code>'s, the one source: the registers, the
+no-handle <code>BC</code> above, and the eight MMU slot pages (<code>FF FF 0A 0B 04 05</code> and the entry bank's
+two pages). <code>apply()</code> and <code>load_nex()</code> read it, and so does the program upload to a remote
+target (see the remote jnext target in the backend API chapter), so the three cannot disagree.
+The comment in <code>NexLoader::apply()</code> tabulates it. Both loaders jump through the NextZXOS DivMMC ROM's <code>RST $20</code>,
 which leaves <code>AF=$0044</code>, <code>HL</code> = PC, and the entry PC in the word just below
 <code>SP</code> (its <code>push hl : ret</code>; <code>load_nex()</code> writes it). <code>DE</code> and <code>IX</code> are what each loader's
 own last instructions leave: for V1.0–V1.2, <code>DE=$6Fxx</code> from the bank loop and

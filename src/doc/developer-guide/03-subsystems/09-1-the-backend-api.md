@@ -551,6 +551,21 @@ connects nothing itself.
   session. The target is then lost: its capabilities are empty with "link lost: ...", every
   verb is `Unsupported` (not `RefusedUnavailable`, under which the facade would log a `MUTATE`
   for a short page write), and `connected()` and `lost_reason()` say so.
+- **Program upload** (`src/remote/dzrp/nex_upload.{h,cpp}`): `upload_program()` puts a NEX on the
+  target and leaves it stopped at the entry point, in the state `--load` leaves a local machine in.
+  `plan_nex_upload()` is the pure half: it reads only the `NexLoader` and refuses a V1.3 file
+  (experimental, an opt-in the Qt action does not give), PC 0, an entry bank of 112 or more and, for
+  the dezogif_ng profile, banks 45-47 (pages 90-95 hold its own pages); it warns of a file handle, a
+  V1.3 command-line buffer and, on dezogif_ng, banks of 48 or more (an expanded Next). The sequence
+  sends nothing until every check has passed, then writes the pages (`DzrpTarget::write_bank()`,
+  `CMD_WRITE_BANK_MEM`), one request each so that a refusal stops the rest; sets the eight slots; writes
+  the two bytes of the PC below SP (only at $4000 and above, as a local write below it lands in ROM);
+  sets the registers of `NexLoader::entry_state()` (PC last), turns the interrupts off
+  (`CMD_INTERRUPT_ON_OFF`) and attaches the program's sidecars. A failure after the first page names
+  the page and says the target's memory now holds part of the file. Not replicated, because DZRP has
+  no verb or the target keeps its own: NextREG resets and CPU speed, loading screens, palette, bar and
+  delays, the border, the file handle, the V1.3 command-line buffer, R and MEMPTR. `upload_unavailable()`
+  answers without I/O why an upload cannot start (a lost link, an unserved profile, a running program).
 
 A target's answers are untrusted, since a remote target feeds them from a network.
 The facade clamps every byte count to the request, returns exactly `SPRITE_COUNT`

@@ -107,6 +107,13 @@ remembers those values. If the link is lost the window stays on that target, gre
 **Reconnect** and **Disconnect**; **Disconnect**, or closing the window, brings the local debugger back.
 With `remote.program` set, the source map and symbols of that program are loaded for the remote.
 
+**Debug > Upload Program...** (in the remote window) puts a `.nex` program on the other JNEXT and stops at its entry
+point, with the memory, the paging, the registers and the interrupts off as `--load` would leave them; the symbols and
+source map beside the file are loaded for it. The window waits while the pages are sent. The item is greyed, with the
+reason as its tooltip, while the program runs (pause it first) or the link is lost. Only NEX files are uploaded, and a
+V1.3 file (experimental) is refused, as is a file with no start address. Not set on the other machine: the loading
+screen, palette and border, the file handle and the V1.3 command-line buffer.
+
 ## `--break-at`: stop somewhere else
 
 `--break-at ADDR|SYMBOL` runs to an address and stops there instead of at the
