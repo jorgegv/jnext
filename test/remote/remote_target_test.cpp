@@ -15,6 +15,7 @@
 //              cache and the cheap reads, failure and the profiles.
 //   RTG-RUN-*  run control and execute breakpoints (R2.2).
 //   RTG-WP-*   watchpoints (R2.3).
+//   RTG-STEP-* instruction stepping by temporary breakpoints (R2.4, GH #516).
 //
 // No socket anywhere; EVERY WAIT IS BOUNDED: the client's clock is a fake one that advances
 // on every read, and every loop has an iteration cap.
@@ -198,9 +199,10 @@ static Bytes prog_djnz() { return {0x06, 0x07, 0x00, 0x10, 0xFD, 0x18, 0xFE}; }
 struct Machine {
     Emulator                  emu;
     std::unique_ptr<Debugger> dbg;
-    void init(MachineType type, const Bytes& code) {
+    void init(MachineType type, const Bytes& code, bool esxdos = false) {
         EmulatorConfig ec;
-        ec.type = type;
+        ec.type        = type;
+        ec.esxdos_stub = esxdos;
         emu.init(ec);
         // Memory the reads can tell apart, around the program and its data cell.
         for (uint32_t a = 0x4000; a < 0x10000; ++a) {
@@ -281,10 +283,15 @@ struct Pair {
     ClientId                    ra = 0;   // client of the remote facade
     ClientId                    rc = 0;   // client of the reference facade
 
+    /// The client's config (a row shortens `response_timeout` before `connect_remote()`), and whether
+    /// the served machine runs frames inside the client's waits (a synchronous step needs it).
+    ClientConfig ccfg = cfg();
+    bool         run_in_hook = false;
+
     explicit Pair(const Bytes& code = prog_loop(0x9000), bool connect = true,
-                  MachineType type = MachineType::ZXN_ISSUE2) {
-        ref.init(type, code);
-        srv.init(type, code);
+                  MachineType type = MachineType::ZXN_ISSUE2, bool esxdos = false) {
+        ref.init(type, code, esxdos);
+        srv.init(type, code, esxdos);
         server = std::make_unique<DzrpServer>(*srv.dbg, server_clock);
         auto l = std::make_unique<FakeListener>();
         lsn    = l.get();
@@ -304,8 +311,11 @@ struct Pair {
     void connect_remote() {
         auto cl_link = std::make_unique<CountingLink>(std::make_unique<MemoryLink>(*lsn, LinkKind::Tcp));
         link         = cl_link.get();
-        auto cl = std::make_unique<DzrpClient>(std::move(cl_link), cfg());
-        cl->set_wait_hook([this] { srv.dbg->pump(PumpBudget{}); });
+        auto cl = std::make_unique<DzrpClient>(std::move(cl_link), ccfg);
+        cl->set_wait_hook([this] {
+            if (run_in_hook && !srv.dbg->state().paused) srv.emu.run_frame();
+            srv.dbg->pump(PumpBudget{});
+        });
         cl->start();
         for (int i = 0; i < 200; ++i) {
             cl->step();
@@ -1639,6 +1649,503 @@ static void wp_rows() {
     }
 }
 
+// ==============================================================================================
+// RTG-STEP - instruction stepping over a remote jnext by temporary breakpoints (GH #516, R2.4)
+// ==============================================================================================
+//
+// Oracle: the same verbs on the REFERENCE machine through its LOCAL facade (two identical
+// machines, DI, the same fixture). Every row compares, after each step, all Core registers, the
+// fixture's RAM, the stack page, the eight slots and the pause reason's kind.
+
+static constexpr std::uint16_t STEP_END = 0x807A;   // the fixture's closing `JR $`
+
+/// Both machines get the bytes (before the target connects).
+static void put(Pair& p, std::uint16_t addr, std::initializer_list<std::uint8_t> b) {
+    std::uint16_t a = addr;
+    for (std::uint8_t v : b) {
+        p.ref.emu.mmu().write(a, v);
+        p.srv.emu.mmu().write(a, v);
+        ++a;
+    }
+}
+
+/// The step fixture: every instruction class a step must land after, in one straight path.
+static void load_step_fixture(Pair& p) {
+    put(p, 0x8000, {0x3E, 0x05, 0xC6, 0x03, 0x06, 0x03, 0x10, 0xFE});               // LD A,5 / ADD A,3 / LD B,3 / DJNZ $
+    put(p, 0x8008, {0xAF, 0x20, 0x05, 0x28, 0x02, 0x00, 0x00});                      // XOR A / JR NZ (no) / JR Z (yes)
+    put(p, 0x800F, {0xC2, 0x00, 0x81, 0xCA, 0x15, 0x80});                            // JP NZ (no) / JP Z (yes)
+    put(p, 0x8015, {0xCD, 0x00, 0x81, 0xC4, 0x00, 0x81, 0xCC, 0x00, 0x81});          // CALL / CALL NZ / CALL Z
+    put(p, 0x801E, {0x21, 0x30, 0x80, 0xE9});                                        // LD HL,8030 / JP (HL)
+    put(p, 0x8030, {0xDD, 0x21, 0x38, 0x80, 0xDD, 0xE9});                            // LD IX,8038 / JP (IX)
+    put(p, 0x8038, {0xFD, 0x21, 0x3E, 0x80, 0xFD, 0xE9});                            // LD IY,803E / JP (IY)
+    put(p, 0x803E, {0x21, 0x00, 0x90, 0x11, 0x10, 0x90, 0x01, 0x04, 0x00, 0xED, 0xB0});   // LDIR, BC=4
+    put(p, 0x8049, {0x01, 0x08, 0x00, 0x21, 0x00, 0x90, 0x3E, 0x77, 0xED, 0xB1});    // CPIR (A=0x77 at 0x9003)
+    put(p, 0x8053, {0xC5, 0xE5, 0xE3, 0xE1, 0xD1});                                  // PUSH BC / PUSH HL / EX (SP),HL / POP HL / POP DE
+    put(p, 0x8058, {0xCD, 0x20, 0x81});                                              // CALL 8120 (DD C9)
+    put(p, 0x805B, {0xAF, 0xCD, 0x30, 0x81});                                        // XOR A / CALL 8130 (RET NZ, RET Z)
+    put(p, 0x805F, {0xED, 0x91, 0x14, 0xE3, 0xED, 0x30, 0xED, 0x8A, 0x12, 0x34, 0xC1, 0xED, 0x27, 0x0F});   // NEXTREG, MUL, PUSH nn, POP, TEST
+    put(p, 0x806D, {0xED, 0x91, 0x50, 0x0A, 0x21, 0x10, 0x00, 0x36, 0x3C, 0x23, 0x36, 0xC9});   // RAM in slot 0; handler INC A : RET
+    put(p, 0x8079, {0xD7, 0x18, 0xFE});                                              // RST 10 / JR $
+    // 0x807A is `JR $` (the END): the RST above sits at 0x8079
+    put(p, 0x8100, {0xCD, 0x40, 0x81, 0x3C, 0xC9});                                  // sub: CALL 8140 / INC A / RET
+    put(p, 0x8120, {0xDD, 0xC9});                                                    // DD RET
+    put(p, 0x8130, {0xC0, 0xC8});                                                    // RET NZ / RET Z
+    put(p, 0x8140, {0x04, 0xC9});                                                    // nested: INC B / RET
+    put(p, 0x9003, {0x77});
+}
+
+/// Constructed with a short response timeout and frames inside the waits.
+struct StepPair {
+    Pair p;
+    explicit StepPair(const Bytes& code = {0x00}, bool esxdos = false, int timeout_ms = 400)
+        : p(code, false, MachineType::ZXN_ISSUE2, esxdos) {
+        p.run_in_hook = true;
+        p.ccfg.response_timeout = milliseconds(timeout_ms);
+    }
+    void go() { p.connect_remote(); }
+};
+
+static bool settle_remote(Pair& p, int max = 3000) {
+    for (int i = 0; i < max; ++i) {
+        if (p.remote->state().paused) return true;
+        p.tick();
+    }
+    return p.remote->state().paused;
+}
+static bool settle_ref(Pair& p, int max = 3000) {
+    for (int i = 0; i < max; ++i) {
+        if (p.ref.dbg->state().paused) return true;
+        p.ref_tick();
+    }
+    return p.ref.dbg->state().paused;
+}
+
+enum StepVerb { V_INTO, V_OVER, V_OUT, V_RUNTO };
+
+/// One verb on both sides, settled; Ok on both and both stopped.
+static bool step_both(Pair& p, StepVerb v, std::string& why, std::uint16_t addr = 0) {
+    Result a = Result::Ok, b = Result::Ok;
+    switch (v) {
+        case V_INTO: a = p.remote->step_into(p.ra); b = p.ref.dbg->step_into(p.rc); break;
+        case V_OVER: a = p.remote->step_over(p.ra); b = p.ref.dbg->step_over(p.rc); break;
+        case V_OUT:  a = p.remote->step_out(p.ra);  b = p.ref.dbg->step_out(p.rc);  break;
+        case V_RUNTO: a = p.remote->run_to(p.ra, addr); b = p.ref.dbg->run_to(p.rc, addr); break;
+    }
+    if (a != Result::Ok || b != Result::Ok) {
+        why = "remote " + std::to_string(static_cast<int>(a)) + " ref " + std::to_string(static_cast<int>(b));
+        return false;
+    }
+    if (!settle_remote(p) || !settle_ref(p)) {
+        why = "did not stop";
+        return false;
+    }
+    return true;
+}
+
+/// Registers, RAM of the fixture and the stack page, the slots and the reason's kind: equal.
+static bool same_state(Pair& p, std::string& why) {
+    if (!regs_equal(p.remote->registers(), p.ref.dbg->registers())) {
+        char b[96];
+        std::snprintf(b, sizeof b, "registers: remote PC %04X SP %04X, ref PC %04X SP %04X",
+                      p.remote->registers().PC, p.remote->registers().SP, p.ref.dbg->registers().PC,
+                      p.ref.dbg->registers().SP);
+        why = b;
+        return false;
+    }
+    static const std::pair<std::uint16_t, std::size_t> regions[] = {{0x8000, 0x180}, {0x9000, 0x40}, {0xFE00, 0x200}};
+    for (const auto& r : regions) {
+        std::vector<std::uint8_t> a(r.second), b(r.second);
+        p.remote->peek(MemSpace::cpu(), r.first, r.second, a.data());
+        p.ref.dbg->peek(MemSpace::cpu(), r.first, r.second, b.data());
+        if (a != b) {
+            why = "memory at " + std::to_string(r.first);
+            return false;
+        }
+    }
+    const auto rs = p.remote->mmu_slots();
+    const auto fs = p.ref.dbg->mmu_slots();
+    for (std::size_t i = 0; i < 8; ++i)
+        if (rs[i].nr_page != fs[i].nr_page) {
+            why = "slot " + std::to_string(i);
+            return false;
+        }
+    if (p.remote->state().pause_reason.kind != p.ref.dbg->state().pause_reason.kind) {
+        why = "reason " + std::to_string(static_cast<int>(p.remote->state().pause_reason.kind)) + " vs " +
+              std::to_string(static_cast<int>(p.ref.dbg->state().pause_reason.kind));
+        return false;
+    }
+    return true;
+}
+
+/// Single Step both until the PC reaches `pc` (or the step budget runs out).
+static bool goto_pc(Pair& p, std::uint16_t pc, std::string& why) {
+    for (int i = 0; i < 400; ++i) {
+        if (p.remote->registers().PC == pc && p.ref.dbg->registers().PC == pc) return true;
+        if (!step_both(p, V_INTO, why)) return false;
+    }
+    why = "never reached " + std::to_string(pc);
+    return false;
+}
+
+/// The fixture's classes, each a PC a step must have been taken at.
+static const std::uint16_t STEP_CLASSES[] = {
+    0x8000,   // LD
+    0x8002,   // ALU
+    0x8006,   // DJNZ
+    0x8009,   // JR cc not taken
+    0x800B,   // JR cc taken
+    0x800F,   // JP cc not taken
+    0x8012,   // JP cc taken
+    0x8015,   // CALL nn
+    0x8104,   // RET
+    0x8018,   // CALL cc (one way)
+    0x801B,   // CALL cc (the other)
+    0x8021,   // JP (HL)
+    0x8034,   // JP (IX)
+    0x803C,   // JP (IY)
+    0x8047,   // LDIR
+    0x8051,   // CPIR
+    0x8053,   // PUSH
+    0x8055,   // EX (SP),HL
+    0x8057,   // POP
+    0x8120,   // DD-prefixed RET
+    0x8130,   // RET cc not taken
+    0x8131,   // RET cc taken
+    0x805F,   // NEXTREG
+    0x8063,   // MUL
+    0x8065,   // PUSH nn
+    0x806A,   // TEST
+    0x8079,   // RST to a RAM handler
+};
+
+static void step_rows() {
+    {   // Single Step over the whole fixture
+        StepPair sp;
+        load_step_fixture(sp.p);
+        sp.go();
+        std::string why;
+        bool ok = true;
+        std::vector<std::uint16_t> seen;
+        for (int i = 0; i < 400 && ok; ++i) {
+            const std::uint16_t pc = sp.p.ref.dbg->registers().PC;
+            seen.push_back(pc);
+            if (pc == STEP_END) break;
+            ok = step_both(sp.p, V_INTO, why) && same_state(sp.p, why);
+        }
+        std::size_t covered = 0, wanted = 0;
+        for (std::uint16_t c : STEP_CLASSES) {
+            ++wanted;
+            if (std::find(seen.begin(), seen.end(), c) != seen.end()) ++covered;
+        }
+        check("RTG-STEP-01", "Single Step over the whole fixture (every class in the coverage list): registers, RAM, stack, "
+                             "slots and reason equal to the local step after every instruction",
+              ok && sp.p.remote->registers().PC == STEP_END && covered == wanted,
+              why + " covered " + std::to_string(covered) + "/" + std::to_string(wanted) + " steps " +
+                  std::to_string(seen.size()));
+    }
+    {   // Step Over at every instruction
+        StepPair sp;
+        load_step_fixture(sp.p);
+        sp.go();
+        std::string why;
+        bool ok = true;
+        int n = 0;
+        for (; n < 400 && ok; ++n) {
+            if (sp.p.ref.dbg->registers().PC == STEP_END) break;
+            ok = step_both(sp.p, V_OVER, why) && same_state(sp.p, why);
+        }
+        check("RTG-STEP-02", "Step Over at every instruction (a CALL runs its subroutine, DJNZ its loop, the rest is a Single "
+                             "Step): equal to the local step after every one",
+              ok && sp.p.remote->registers().PC == STEP_END, why + " n=" + std::to_string(n));
+    }
+    {   // Step Out
+        StepPair sp;
+        load_step_fixture(sp.p);
+        sp.go();
+        std::string why;
+        bool ok = goto_pc(sp.p, 0x8140, why);
+        ok = ok && step_both(sp.p, V_OUT, why) && same_state(sp.p, why);
+        const std::uint16_t first = sp.p.remote->registers().PC;
+        ok = ok && step_both(sp.p, V_OUT, why) && same_state(sp.p, why);
+        const std::uint16_t second = sp.p.remote->registers().PC;
+        check("RTG-STEP-03", "Step Out from inside the nested subroutine and from the outer one: both land on the return "
+                             "address (0x8103, then 0x8018) with Step, as the local Step Out does",
+              ok && first == 0x8103 && second == 0x8018 &&
+                  sp.p.remote->state().pause_reason.kind == PauseReason::Kind::Step,
+              why + " first " + std::to_string(first) + " second " + std::to_string(second));
+    }
+    {   // Run to Cursor
+        StepPair sp;
+        load_step_fixture(sp.p);
+        sp.go();
+        std::string why;
+        bool ok = true;
+        bool kinds = true;
+        for (std::uint16_t a : {std::uint16_t(0x8008), std::uint16_t(0x8100), std::uint16_t(0x8061)}) {
+            ok = ok && step_both(sp.p, V_RUNTO, why, a) && same_state(sp.p, why);
+            const auto st = sp.p.remote->state();
+            kinds = kinds && st.pause_reason.kind == PauseReason::Kind::RunTo && st.pause_reason.addr == a &&
+                    sp.p.remote->registers().PC == a;
+        }
+        check("RTG-STEP-04", "Run to Cursor to three addresses (after the DJNZ loop, inside a subroutine, further on): RunTo "
+                             "at that address on both, state equal",
+              ok && kinds, why);
+    }
+    {   // a user breakpoint at the successor
+        int into_remote = 0, into_ref = 0, over_remote = 0, over_ref = 0;
+        std::string why;
+        bool ok = true;
+        {
+            StepPair sp;
+            load_step_fixture(sp.p);
+            sp.go();
+            jnext::dbg::Subscription s = exec_sub(0x8002);
+            s.condition = [&](const jnext::dbg::Event&, const Debugger&) { ++into_remote; return false; };
+            sp.p.remote->subscribe(sp.p.ra, s);
+            s.condition = [&](const jnext::dbg::Event&, const Debugger&) { ++into_ref; return false; };
+            sp.p.ref.dbg->subscribe(sp.p.rc, s);
+            ok = step_both(sp.p, V_INTO, why) && same_state(sp.p, why) &&
+                 sp.p.remote->state().pause_reason.kind == PauseReason::Kind::Step;
+        }
+        {
+            StepPair sp;
+            load_step_fixture(sp.p);
+            sp.go();
+            ok = ok && goto_pc(sp.p, 0x8015, why);
+            jnext::dbg::Subscription s = exec_sub(0x8018);
+            s.condition = [&](const jnext::dbg::Event&, const Debugger&) { ++over_remote; return false; };
+            sp.p.remote->subscribe(sp.p.ra, s);
+            s.condition = [&](const jnext::dbg::Event&, const Debugger&) { ++over_ref; return false; };
+            sp.p.ref.dbg->subscribe(sp.p.rc, s);
+            ok = ok && step_both(sp.p, V_OVER, why) && same_state(sp.p, why) &&
+                 sp.p.remote->state().pause_reason.kind == PauseReason::Kind::Step;
+        }
+        check("RTG-STEP-05", "a user breakpoint at the successor: Step on both; its condition is evaluated 0 times by a Single "
+                             "Step and once by a Step Over, on the remote exactly as on the reference",
+              ok && into_remote == 0 && into_ref == 0 && over_remote == 1 && over_ref == 1,
+              why + " " + std::to_string(into_remote) + std::to_string(into_ref) + std::to_string(over_remote) +
+                  std::to_string(over_ref));
+    }
+    {   // a user breakpoint inside a stepped-over CALL
+        StepPair sp;
+        load_step_fixture(sp.p);
+        sp.go();
+        std::string why;
+        bool ok = goto_pc(sp.p, 0x8015, why);
+        const auto a = sp.p.remote->subscribe(sp.p.ra, exec_sub(0x8103));
+        const auto b = sp.p.ref.dbg->subscribe(sp.p.rc, exec_sub(0x8103));
+        ok = ok && a.status == Result::Ok && b.status == Result::Ok && step_both(sp.p, V_OVER, why) &&
+             same_state(sp.p, why) && sp.p.remote->registers().PC == 0x8103;
+        const bool named = !sp.p.rl.paused.empty() && !sp.p.refl.paused.empty() &&
+                           sp.p.rl.paused.back().matched.size() == 1 && sp.p.refl.paused.back().matched.size() == 1 &&
+                           sp.p.rl.paused.back().matched[0].event_id == a.value &&
+                           sp.p.refl.paused.back().matched[0].event_id == b.value;
+        sp.p.remote->unsubscribe(sp.p.ra, a.value);
+        sp.p.ref.dbg->unsubscribe(sp.p.rc, b.value);
+        const bool quiet = sp.p.both_run_quiet(40);   // the old step target (0x8018) stops neither
+        check("RTG-STEP-06", "a user breakpoint inside a stepped-over CALL stops both there, equal state, naming the "
+                             "subscription; the next Run does not stop at the old step target",
+              ok && named && quiet, why);
+    }
+    {   // stepping from a PC with a breakpoint
+        StepPair sp;
+        load_step_fixture(sp.p);
+        sp.go();
+        std::string why;
+        sp.p.remote->subscribe(sp.p.ra, exec_sub(0x8000));
+        sp.p.ref.dbg->subscribe(sp.p.rc, exec_sub(0x8000));
+        bool ok = step_both(sp.p, V_INTO, why) && same_state(sp.p, why) && sp.p.remote->registers().PC == 0x8002;
+        StepPair sq;
+        load_step_fixture(sq.p);
+        sq.go();
+        sq.p.remote->subscribe(sq.p.ra, exec_sub(0x8000));
+        sq.p.ref.dbg->subscribe(sq.p.rc, exec_sub(0x8000));
+        ok = ok && step_both(sq.p, V_OVER, why) && same_state(sq.p, why) && sq.p.remote->registers().PC == 0x8002;
+        check("RTG-STEP-07", "stepping from a PC that holds a user breakpoint advances one instruction on both (Single Step and "
+                             "Step Over)",
+              ok, why);
+    }
+    {   // the wire
+        StepPair sp;
+        load_step_fixture(sp.p);
+        sp.go();
+        std::string why;
+        bool ok = goto_pc(sp.p, 0x8009, why);
+        sp.p.link->mark();
+        const Result r1 = sp.p.remote->step_into(sp.p.ra);
+        const int c1 = sp.p.link->count_since(CMD_CONTINUE);
+        const auto q1 = sp.p.link->last_payload(CMD_CONTINUE);
+        const Bytes pay1 = q1 ? *q1 : Bytes{};
+        const int bp1 = sp.p.link->count_since(CMD_ADD_BREAKPOINT);
+        settle_remote(sp.p);
+        sp.p.ref.dbg->step_into(sp.p.rc);
+        ok = ok && goto_pc(sp.p, 0x8015, why);
+        sp.p.link->mark();
+        const Result r2 = sp.p.remote->step_over(sp.p.ra);
+        const int c2 = sp.p.link->count_since(CMD_CONTINUE);
+        const auto q2 = sp.p.link->last_payload(CMD_CONTINUE);
+        const Bytes pay2 = q2 ? *q2 : Bytes{};
+        const int bp2 = sp.p.link->count_since(CMD_ADD_BREAKPOINT);
+        const bool w1 = r1 == Result::Ok && c1 == 1 && pay1.size() == 11 && pay1[0] == 1 && pay1[1] == 0x0B &&
+                        pay1[2] == 0x80 && pay1[3] == 1 && pay1[4] == 0x10 && pay1[5] == 0x80 && bp1 == 0;
+        const bool w2 = r2 == Result::Ok && c2 == 1 && pay2.size() == 11 && pay2[0] == 1 && pay2[1] == 0x18 &&
+                        pay2[2] == 0x80 && pay2[3] == 0 && bp2 == 0;
+        check("RTG-STEP-08", "the wire: a Single Step at JR NZ,+5 writes exactly one CMD_CONTINUE of 11 bytes carrying both "
+                             "temporaries (0x800B, 0x8010); a Step Over at CALL one with bp1 = pc+3 and bp2 off; no "
+                             "CMD_ADD_BREAKPOINT for either",
+              ok && w1 && w2, why + " c1=" + std::to_string(c1) + " n1=" + std::to_string(pay1.size()) + " c2=" +
+                                  std::to_string(c2) + " n2=" + std::to_string(pay2.size()));
+    }
+    {   // DI : HALT
+        StepPair sp({0xF3, 0x76, 0x18, 0xFE}, false, 100);
+        sp.go();
+        std::string why;
+        bool ok = step_both(sp.p, V_INTO, why);            // DI
+        ok = ok && sp.p.remote->registers().PC == 0x8001;
+        ok = ok && step_both(sp.p, V_INTO, why);            // HALT: the remote waits, times out, pauses
+        const auto st = sp.p.remote->state();
+        bool warned = false;
+        for (const auto& l : sp.p.rl.logs) warned = warned || l.find("did not complete") != std::string::npos;
+        check("RTG-STEP-09", "DI : HALT: the remote Single Step times out, sends CMD_PAUSE and lands on the HALT with Step, "
+                             "where the local step lands",
+              ok && sp.p.remote->registers().PC == 0x8001 && sp.p.ref.dbg->registers().PC == 0x8001 &&
+                  st.pause_reason.kind == PauseReason::Kind::Step && warned && sp.p.link->count(CMD_PAUSE) >= 1,
+              why);
+    }
+    {   // EI : HALT, the documented divergence: the handler runs before the remote step ends
+        StepPair sp({0xED, 0x91, 0x50, 0x0A, 0x3E, 0x04, 0x32, 0x38, 0x00, 0x3E, 0xC9, 0x32, 0x39, 0x00, 0xED, 0x56,
+                     0xFB, 0x76, 0x18, 0xFE});
+        sp.go();
+        std::string why;
+        bool ok = goto_pc(sp.p, 0x8011, why);
+        const unsigned b0 = sp.p.remote->registers().BC >> 8;
+        ok = ok && step_both(sp.p, V_INTO, why);   // HALT
+        const unsigned b_remote = sp.p.remote->registers().BC >> 8;
+        const unsigned b_ref    = sp.p.ref.dbg->registers().BC >> 8;
+        check("RTG-STEP-10", "EI : HALT with an IM 1 handler in RAM (INC B : RET): the documented divergence, both sides "
+                             "pinned: the local step lands on the handler's first instruction (0x0038), the remote runs the "
+                             "handler to completion and lands on the byte after the HALT",
+              ok && sp.p.ref.dbg->registers().PC == 0x0038 && sp.p.remote->registers().PC == 0x8012 &&
+                  b_remote == b0 + 1 && b_ref == b0,
+              why + " ref PC " + std::to_string(sp.p.ref.dbg->registers().PC) + " remote PC " +
+                  std::to_string(sp.p.remote->registers().PC));
+    }
+    {   // JP (C)
+        StepPair sp({0xED, 0x98, 0x18, 0xFE});
+        sp.go();
+        sp.p.link->mark();
+        const Result r = sp.p.remote->step_into(sp.p.ra);
+        const int sent = sp.p.link->count_since(CMD_CONTINUE);
+        const Result l = sp.p.ref.dbg->step_into(sp.p.rc);
+        bool refused_logged = false;
+        for (const auto& x : sp.p.rl.logs) refused_logged = refused_logged || x.find("STEP REFUSED") != std::string::npos;
+        check("RTG-STEP-11", "JP (C): the remote step is RefusedUnavailable and no CMD_CONTINUE is written; the local step "
+                             "executes it",
+              r == Result::RefusedUnavailable && sent == 0 && l == Result::Ok && refused_logged &&
+                  sp.p.remote->state().paused);
+    }
+    {   // Step Out over a subroutine that never returns
+        StepPair sp({0xCD, 0x10, 0x80, 0x18, 0xFE, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0x18, 0xFE});
+        sp.go();
+        std::string why;
+        bool ok = goto_pc(sp.p, 0x8010, why);
+        sp.p.link->mark();
+        const Result r = sp.p.remote->step_out(sp.p.ra);
+        for (int i = 0; i < 30; ++i) sp.p.tick();
+        const bool iterating = !sp.p.remote->state().paused && sp.p.link->count_since(CMD_CONTINUE) >= 3;
+        sp.p.remote->pause(sp.p.ra);
+        for (int i = 0; i < 20 && !sp.p.remote->state().paused; ++i) sp.p.tick();
+        for (int i = 0; i < 5; ++i) sp.p.tick();
+        sp.p.link->mark();
+        for (int i = 0; i < 10; ++i) sp.p.tick();
+        check("RTG-STEP-12", "Step Out over a subroutine that never returns keeps iterating; pause() ends it with User and no "
+                             "CMD_CONTINUE is written after the stop",
+              ok && r == Result::Ok && iterating && sp.p.remote->state().paused &&
+                  sp.p.remote->state().pause_reason.kind == PauseReason::Kind::User &&
+                  sp.p.link->count_since(CMD_CONTINUE) == 0,
+              why);
+    }
+    {   // the verbs on a running remote
+        StepPair sp;
+        sp.go();
+        sp.p.remote->run(sp.p.ra);
+        sp.p.tick();
+        sp.p.link->mark();
+        const Result r[] = {sp.p.remote->step_into(sp.p.ra), sp.p.remote->step_over(sp.p.ra),
+                            sp.p.remote->step_out(sp.p.ra), sp.p.remote->run_to(sp.p.ra, 0x9000)};
+        check("RTG-STEP-13", "the four verbs on a running remote: RefusedRunning and nothing written",
+              r[0] == Result::RefusedRunning && r[1] == Result::RefusedRunning && r[2] == Result::RefusedRunning &&
+                  r[3] == Result::RefusedRunning && sp.p.link->since() == 0);
+    }
+    {   // esxDOS RST $08
+        StepPair sp({0xCF, 0x9A, 0x00, 0x18, 0xFE}, true);
+        sp.go();
+        std::string why;
+        const bool ok = step_both(sp.p, V_OVER, why) && same_state(sp.p, why);
+        check("RTG-STEP-14", "Step Over of RST $08 : DEFB $9A (the esxDOS stand-in armed on both): both land on pc+2, after the "
+                             "function byte",
+              ok && sp.p.remote->registers().PC == 0x8002 && sp.p.ref.dbg->registers().PC == 0x8002, why);
+    }
+    {   // notifications
+        StepPair sp;
+        load_step_fixture(sp.p);
+        sp.go();
+        std::string why;
+        bool ok = true;
+        struct Seen { size_t rp, rr, fp, fr; };
+        auto mark = [&] { return Seen{sp.p.rl.paused.size(), static_cast<size_t>(sp.p.rl.resumed), sp.p.refl.paused.size(),
+                                      static_cast<size_t>(sp.p.refl.resumed)}; };
+        auto verb = [&](StepVerb v, std::uint16_t addr) {
+            const Seen a = mark();
+            ok = ok && step_both(sp.p, v, why, addr);
+            sp.p.tick();
+            sp.p.ref_tick();
+            const Seen b = mark();
+            ok = ok && b.rp - a.rp == 1 && b.fp - a.fp == 1 && b.rr - a.rr == b.fr - a.fr;
+        };
+        verb(V_INTO, 0);
+        ok = ok && goto_pc(sp.p, 0x8015, why);
+        verb(V_OVER, 0);
+        ok = ok && goto_pc(sp.p, 0x8140, why);
+        verb(V_OUT, 0);
+        verb(V_RUNTO, 0x8061);
+        check("RTG-STEP-15", "every completed remote step gives exactly one Paused, and the Resumed edge count equals the "
+                             "reference's for the same verb; a Step Out iteration pushes no Paused",
+              ok, why);
+    }
+    {   // a false-condition user breakpoint inside a stepped-over CALL
+        int remote_evals = 0, ref_evals = 0;
+        StepPair sp;
+        load_step_fixture(sp.p);
+        sp.go();
+        std::string why;
+        bool ok = goto_pc(sp.p, 0x8015, why);
+        jnext::dbg::Subscription s = exec_sub(0x8103);
+        s.condition = [&](const jnext::dbg::Event&, const Debugger&) { ++remote_evals; return false; };
+        sp.p.remote->subscribe(sp.p.ra, s);
+        s.condition = [&](const jnext::dbg::Event&, const Debugger&) { ++ref_evals; return false; };
+        sp.p.ref.dbg->subscribe(sp.p.rc, s);
+        ok = ok && step_both(sp.p, V_OVER, why) && same_state(sp.p, why);
+        check("RTG-STEP-16", "a false-condition user breakpoint inside a stepped-over CALL: both land after the CALL, and the "
+                             "condition was evaluated the same number of times",
+              ok && sp.p.remote->registers().PC == 0x8018 && remote_evals == ref_evals && remote_evals == 1,
+              why + " " + std::to_string(remote_evals) + "/" + std::to_string(ref_evals));
+    }
+    {   // the divergence of a long prefix chain: the local step stops at each slot, the remote lands at the end
+        Bytes code(70, 0xDD);
+        code.insert(code.end(), {0x21, 0x34, 0x12, 0x18, 0xFE});
+        StepPair sp(code);
+        sp.go();
+        std::string why;
+        const bool ok = step_both(sp.p, V_INTO, why);
+        check("RTG-STEP-17", "a chain of 70 DD prefixes before LD IX,nn: the remote Single Step lands after the whole "
+                             "instruction (0x8049), the local one at the end of the core's first slot (0x8041); both pinned",
+              ok && sp.p.remote->registers().PC == 0x8049 && sp.p.ref.dbg->registers().PC == 0x8041,
+              why + " remote " + std::to_string(sp.p.remote->registers().PC) + " ref " +
+                  std::to_string(sp.p.ref.dbg->registers().PC));
+    }
+}
+
 int main() {
     std::printf("remote_target_test - a Debugger over a remote jnext (GH #515)\n");
     ins_rows_a();
@@ -1648,6 +2155,7 @@ int main() {
     run_rows_c();
     run_rows_d();
     wp_rows();
+    step_rows();
 
     std::printf("\n======================================================\n");
     std::printf("Total: %4d  Passed: %4d  Failed: %4d  Skipped: %4d\n", g_total, g_pass, g_fail, g_skip);
