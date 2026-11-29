@@ -408,7 +408,7 @@ int main() {
               emu.debug_state().paused() && emu.cpu().get_registers().PC == 0x8003);
     }
 
-    // STPOUT-W09 -- a routine CALLed at SP = 0 (an `ld sp,0` program): Step Out stops at the return point.
+    // STPOUT-W15 -- a routine CALLed at SP = 0 (an `ld sp,0` program): Step Out stops at the return point.
     {
         Emulator emu;
         build(emu, { 0x00, 0xC9 });
@@ -417,7 +417,7 @@ int main() {
         emu.cpu().set_registers(r);
         enter_sub_and_arm(emu);
         run_until_paused(emu);
-        check("STPOUT-W09", "Step Out from a routine called at SP=0 stops at 0x8003",
+        check("STPOUT-W15", "Step Out from a routine called at SP=0 stops at 0x8003",
               emu.debug_state().paused() && emu.cpu().get_registers().PC == 0x8003);
     }
 
