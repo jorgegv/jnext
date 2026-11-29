@@ -214,6 +214,7 @@ Result Debugger::Impl::remote_step_into(ClientId by) {
     remote_temps = t;
     bool timed_out = false;
     while (!paused_now()) {
+        if (!serves(Capability::Run)) break;   // the link was lost: a lost target reports itself paused
         if (target.wait_stop()) {
             service_target_stops();
             continue;
@@ -224,7 +225,7 @@ Result Debugger::Impl::remote_step_into(ClientId by) {
                   "the single step did not complete within the target's response timeout: paused");
         if (target.pause() != Result::Ok) break;
     }
-    if (!paused_now()) {
+    if (!paused_now() || !serves(Capability::Run)) {
         remote_verb  = RemoteVerb::None;
         remote_temps = Temporaries{};
         return Result::Unsupported;
