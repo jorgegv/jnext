@@ -2849,12 +2849,13 @@ static void tgt09_rows() {
         m.t.run.paused = false;
         const size_t reads1 = m.t.reads.size();
         const auto running = m.d.call_stack();
+        const size_t reads_run1 = m.t.reads.size();
         // a poke while it runs moves the revision: the answer is still the last stop's, read from nothing
         const uint8_t pv = 0x77;
         (void)m.d.poke(m.a, MemSpace::cpu(), 0x9000, 1, &pv);
         const size_t reads_poke = m.t.reads.size();
         const auto running2 = m.d.call_stack();
-        const bool kept = running.size() == at_stop.size() && m.t.reads.size() == reads1 &&
+        const bool kept = running.size() == at_stop.size() && reads_run1 == reads1 &&
                           running2.size() == at_stop.size() && m.t.reads.size() == reads_poke;
         Stepper n;
         two_frames(n);
