@@ -96,7 +96,33 @@ lookup instead, and the suite provisions that image for itself in the
   before anything reads it, under the same lock; a current master is not
   touched. A derive that fails prints jnext's own reason (each failed download
   attempt and the final error), not a guess; `sdcard-ensure-func` tests the tool.
-  The master is **never the user's own card**, the `cspect-next-1gb-fixed.img`
+  The derive does not download the distribution itself when it can avoid it:
+  `tools/sd-distro-fetch.sh` first puts the pinned zip (name and sha256 read from
+  `minimal_card::kDistribution`, the one place they are written) in
+  `.flatpak-builder/downloads/<sha256>/`, and the derive hands jnext that file as
+  `JNEXT_SDCARD_DISTRO_URL=file://...`. The script takes the first source that works: a
+  zip already there (a CI cache hit; no network), then the project's mirror (its address is `JNEXT_SD_MIRROR_URL`, a CI secret that is never printed;
+  there is no default), only when it and
+  `JNEXT_SD_MIRROR_USER` and `JNEXT_SD_MIRROR_PASSWORD` are all set (CI secrets; a fork, a pull
+  request or a local run has none, so it is skipped), then specnext.com. Every candidate
+  must hash to the pin: a mirror file that does not is reported with both hashes and
+  discarded. The credentials travel on curl's standard input only. CI caches that one 69 MB
+  zip under `flatpak-source-<zip name>-<sha256>` (the Flatpak job's entry, shared by every
+  job and OS) instead of each job's ~1 GB derived card, and each job derives its own card
+  from it (`tools/pgo-train.sh`'s macOS and wine paths too: they hand jnext the same file as
+  `file://`, or `file:///Z:...` under wine, whose WinHTTP backend copies a `file://` zip itself);
+  `make sd-distro-fetch` runs the script, and
+  `test/packaging/sd-distro-fetch-test.sh` tests it with a fake curl. The zip must never be
+  committed or uploaded: the directory is git-ignored and no artifact step may carry it.
+  Every script that sources the library reads the card's file name from
+  `$SD_CARD_NAME`, which `sd_card_name` takes from its one definition,
+  `kFixedImageFileName` in `src/core/sdcard_provisioner.cpp` (`HS-206`); the
+  few files that cannot source it carry the same literal.
+  The master is found by the product's rule too (`sd_card_name_in`: the new
+  name if that file exists, else the old one), so a host that still holds the
+  old-named master keeps working, and a master the gate replaces loses the
+  files of both names.
+  The master is **never the user's own card**, the `jnext-sdcard.img`
   directly under `~/.jnext/sdcard/`: the gate deletes and re-derives its card
   whenever the distribution or the recipe moves, and a developer's saved files
   must not go with it. `sd_test_state_dir` (shell) and `test/test_sd_image.h`
@@ -196,7 +222,7 @@ the same tree twice (the same non-PGO `jnext`, master A = the default, master B
    ```
 
    The state directory then holds `sdcard/cspect-next-1gb.img` (the raw card),
-   its `.sha256` sidecar and `cspect-next-1gb-fixed.img` (the patched card).
+   its `.sha256` sidecar and `jnext-sdcard.img` (the patched card).
    Never run it without `JNEXT_CONFIG_DIR`: a forced download would replace the
    shared master.
 2. **Say what differs**, with the read-only inventory tool. It prints the MBR
@@ -244,7 +270,7 @@ the same tree twice (the same non-PGO `jnext`, master A = the default, master B
    The `[sdcard-provision]` row names the master in use.
 
    **What the seam directory must hold.** A candidate card is never deleted
-   unless a verified raw rebuilds it, and never replaced by a download. `sdcard/cspect-next-1gb-fixed.img` is the
+   unless a verified raw rebuilds it, and never replaced by a download. `sdcard/jnext-sdcard.img` is the
    card under test. With no witness beside it, the card is used as it is and a
    witness is written. If the card is missing, or no longer matches its
    witness, the row can only rebuild it from `sdcard/cspect-next-1gb.img` plus
