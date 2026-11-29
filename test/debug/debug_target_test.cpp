@@ -1847,6 +1847,25 @@ static void tgt06_rows() {
         check("TGT-06-14", "a LocalTarget answers resume(temporaries) Unsupported and wait_stop() false",
               lt.resume(t) == Result::Unsupported && !lt.wait_stop());
     }
+    {   // a finished step leaves no temporaries behind
+        Stepper m;
+        m.code(0x8000, {0xCD, 0x00, 0x90});
+        m.t.on_resume.push_back(Stepper::land(0x8003, 0xA000));
+        m.d.step_over(m.a);
+        m.pump();
+        jnext::dbg::Subscription s = exec_sub(0x9001);
+        s.condition = [](const jnext::dbg::Event&, const Debugger&) { return false; };
+        m.d.subscribe(m.a, s);
+        m.d.run(m.a);
+        m.t.stops.push_back([] { TargetStop ts; ts.why = Why::Breakpoint; ts.addr = 0x9001; return ts; }());
+        m.pump();
+        // run() resumed plain; the unclaimed stop was resumed plain again: no temporary survived the step
+        bool plain = m.t.resumed_with.size() == 3;
+        for (size_t i = 1; i < m.t.resumed_with.size(); ++i) plain = plain && m.t.resumed_with[i].count == 0;
+        check("TGT-06-16", "once a step has ended, a later Run and the auto-continue of an unclaimed stop resume with NO "
+                           "temporaries",
+              plain && m.t.resumed_with[0].count == 1, std::to_string(m.t.resumed_with.size()));
+    }
     {   // a remote paused in the middle of a DD/FD chain reports a PC with the prefix still pending
         Stepper m;
         m.code(0x8000, {0xE9});   // JP (HL), or JP (IX) when a DD sits pending before it
