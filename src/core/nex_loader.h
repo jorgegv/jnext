@@ -328,6 +328,10 @@ public:
     /// Valid until the next load().
     const uint8_t* bank_data(int bank) const;
 
+    /// The bank the loaders read at position `i` (0..111) of a NEX file's bank
+    /// data: 5, 2, 0, 1, 3, 4, 6, 7, 8 ... 111.
+    static int bank_order(int i) { return kBankOrder[i]; }
+
     /// Result of the optional V1.3 CRC-32C verification.
     NexChecksum checksum_status() const { return checksum_status_; }
 

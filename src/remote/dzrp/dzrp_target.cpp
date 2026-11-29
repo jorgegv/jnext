@@ -577,6 +577,46 @@ std::array<SlotInfo, 8> DzrpTarget::mmu_slots() const {
     return out;
 }
 
+std::string DzrpTarget::upload_unavailable() const {
+    if (lost_) return "link lost: " + lost_reason_;
+    if (!usable()) return "this remote's profile is not served";
+    if (cl_->running()) return "the program is running: pause it first";
+    return std::string();
+}
+
+Result DzrpTarget::write_bank(std::uint8_t page, const std::uint8_t* data8k, std::string& why) {
+    if (!usable()) {
+        why = upload_unavailable();
+        return Result::Unsupported;
+    }
+    if (page > 223) {
+        why = "page " + std::to_string(page) + " is not RAM";
+        return Result::RefusedUnavailable;
+    }
+    if (!cl_->in_set(CMD_WRITE_BANK_MEM)) {
+        why = "the remote does not serve " + command_name(CMD_WRITE_BANK_MEM);
+        return Result::Unsupported;
+    }
+    Bytes p = {page, 0, 0};
+    p.insert(p.end(), data8k, data8k + kPageBytes);
+    const Reply r = call(CMD_WRITE_BANK_MEM, std::move(p));
+    if (!good(r) || !length_is(r, 0)) {
+        why = lost_ ? "link lost: " + lost_reason_ : std::string("no reply");
+        return Result::Unsupported;
+    }
+    for (unsigned l = 0; l < 32; ++l) lines_.erase(0x10000u + page * 32u + l);
+    drop_cpu_lines();   // a slot may map this page
+    return Result::Ok;
+}
+
+Result DzrpTarget::set_interrupts(bool on) {
+    if (!usable() || !cl_->in_set(CMD_INTERRUPT_ON_OFF)) return Result::Unsupported;
+    const Reply r = call(CMD_INTERRUPT_ON_OFF, {static_cast<std::uint8_t>(on ? 1 : 0)});
+    if (!good(r) || !length_is(r, 0)) return Result::Unsupported;
+    regs_valid_ = false;   // the cached registers hold the old IFF
+    return Result::Ok;
+}
+
 Result DzrpTarget::set_mmu_slot(int slot, uint8_t page) {
     if (!usable() || slot < 0 || slot > 7) return Result::Unsupported;
     prime();

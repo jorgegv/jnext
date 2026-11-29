@@ -58,6 +58,11 @@ namespace jnext {
 namespace remote {
 namespace dzrp {
 
+/// 8K pages dezogif_ng owns (D9 of the remote-target plan): 91 (CMD_LOOPBACK's scratch), 92 and 93
+/// (its TMP pair, wiped at every stub entry), 94 (the stub itself; a write to it resets the session).
+/// One source for every consumer that decides what may be written to such a remote.
+constexpr bool dezogif_reserved_page(std::uint8_t page) { return page >= 91 && page <= 94; }
+
 class DzrpTarget final : public jnext::dbg::Target, public jnext::dbg::Service {
 public:
     /// `client` must be `Ready`; anything else makes the target lost at once.
@@ -118,6 +123,15 @@ public:
     jnext::dbg::Expected<uint32_t> add_watchpoint(uint16_t lo, uint16_t hi, uint16_t page,
                                                   jnext::dbg::Access access) override;
     jnext::dbg::Result             remove_watchpoint(uint32_t handle) override;
+
+    // ---- program upload (GH #523; the sequence is nex_upload.h's) ------------------------
+    /// Why an upload cannot start now, "" when it can. NO I/O.
+    std::string upload_unavailable() const;
+    /// Write the 8 KB `data8k` to 8K page `page` (CMD_WRITE_BANK_MEM, jnext profile). `why` is set on a
+    /// refusal. Drops the cached lines of that page and of the CPU view.
+    jnext::dbg::Result write_bank(std::uint8_t page, const std::uint8_t* data8k, std::string& why);
+    /// CMD_INTERRUPT_ON_OFF: IFF1 = IFF2 = `on`.
+    jnext::dbg::Result set_interrupts(bool on);
 
     // ---- jnext::dbg::Service -----------------------------------------------
     jnext::dbg::ServiceStep service_once(int wait_ms) override;

@@ -214,8 +214,13 @@ public:
     jnext::dbg::Debugger* remote_backend() const;
     /// Debug > Remote Target... (one QAction, in the main window's and both debugger windows' Debug menus).
     QAction* remote_target_action() const { return remote_target_action_; }
+    /// Debug > Upload Program... (the remote window's menu only; null for a secondary manager).
+    QAction* upload_action() const { return upload_action_; }
     /// Raise the dialog (created on first use).
     void show_remote_target_dialog();
+    /// Upload the NEX at `path` to the remote on show and leave it stopped at the entry point (GH #523);
+    /// the action's file dialog calls this. False, with the reason in the status bar, when it did not.
+    bool upload_remote_program(const QString& path);
     /// Test seams for the connect (memory link, token, resolver, clock); empty = the product path.
     void set_remote_seams_for_test(const jnext::remote::dzrp::RemoteSeams& seams) { remote_seams_ = seams; }
     bool remote_busy() const { return pending_ != nullptr || shown_ != nullptr; }
@@ -344,6 +349,8 @@ private:
     std::deque<std::unique_ptr<jnext::remote::dzrp::RemoteSession>> retiring_;
     RemoteStatus status_;
     QAction*     remote_target_action_ = nullptr;
+    QAction*     upload_action_ = nullptr;
+    void refresh_upload_action_();
     QPointer<QWidget> remote_dialog_;
     bool in_remote_tick_ = false;
     bool switch_queued_ = false;
