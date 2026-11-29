@@ -229,12 +229,20 @@ struct TargetStop {
         Breakpoint,   ///< an execute breakpoint, at `addr`
         WatchRead,    ///< a watchpoint on a read; `addr` is the ACCESS address
         WatchWrite,   ///< a watchpoint on a write; `addr` is the ACCESS address
-        Other         ///< anything else; `text` is the remote's own words
+        Other,        ///< anything else; `text` is the remote's own words
+        Temporary     ///< a temporary breakpoint of the last `resume()` (DZRP reason 0), at `addr`
     };
     Why         why  = Why::Other;
     uint16_t    addr = 0;           ///< the PC, or the ACCESS address of a watch stop
     uint16_t    page = PAGE_ANY;    ///< the RAM page behind `addr`; PAGE_ANY = not known (a ROM slot)
     std::string text;               ///< Other: the remote's own words
+};
+
+/// TGT-05 - the temporary breakpoints one `resume()` carries: `count` (0 to 2) addresses of
+/// the 64K CPU view, distinct.
+struct Temporaries {
+    uint8_t                 count = 0;
+    std::array<uint16_t, 2> addr{};
 };
 
 // ---------------------------------------------------------------------------
@@ -301,12 +309,20 @@ public:
     // The local facade never calls these (its stop machinery is `DebugState`'s);
     // `LocalTarget` answers `Unsupported` / false. A remote target maps them to its
     // protocol's continue, pause and breakpoint commands.
-    /// Run the machine; no temporaries (a later sub-issue adds them).
-    virtual Result resume() = 0;
+    /// Run the machine, with up to two TEMPORARY breakpoints (DZRP's two per CMD_CONTINUE):
+    /// the machine stops at the first one reached, reported as `Why::Temporary`, and the
+    /// target drops both at that stop. The one primitive for a plain run (`{}`), a step and
+    /// a run to cursor.
+    virtual Result resume(const Temporaries& t) = 0;
     /// Ask a running machine to stop; its `TargetStop` arrives through `take_stop()`.
     virtual Result pause() = 0;
     /// The next pending stop, non-blocking and I/O free; false = none.
     virtual bool   take_stop(TargetStop& out) = 0;
+    /// Block until a stop is pending for `take_stop()`, or until the target's own response
+    /// timeout passes: true = one is pending. NOT one of the cheap reads: it does I/O and
+    /// waits (it serves the host's own sockets meanwhile), so only a synchronous verb (a
+    /// single step) calls it. A lost link answers false.
+    virtual bool   wait_stop() = 0;
     /// An execute breakpoint at `addr`, in RAM page `page` (`PAGE_ANY`: whatever is
     /// mapped there). The handle names it for `remove_breakpoint()`.
     virtual Expected<uint32_t> add_breakpoint(uint16_t addr, uint16_t page) = 0;
