@@ -328,7 +328,12 @@ async function waitingText($: Parameters<Parameters<typeof test>[1]>[0], on: On,
     const out = (stdout: string, exitCode = 0) => ({ value: { exitCode, stdout, stderr: '', isStdoutTruncated: false, isStderrTruncated: false } })
     if (argv[0] === 'gh' && argv[1] === 'issue' && argv.includes('--search')) {
       asks.push(argv)
-      return states === null ? out('', 1) : out(JSON.stringify(states))
+      if (states === null) return out('', 1)
+      // behave like gh: closed issues only with `--state all`, and `state` only when `--json` asks for it
+      const flag = (f: string) => argv[argv.indexOf(f) + 1] ?? ''
+      const shown = states.filter(i => flag('--state') === 'all' || i.state !== 'CLOSED')
+      const fields = flag('--json').split(',')
+      return out(JSON.stringify(shown.map(i => (fields.includes('state') ? i : { number: i.number }))))
     }
     return out(argv[0] === 'gh' ? '[]' : '')
   })
@@ -368,4 +373,33 @@ test('Waiting keeps every numbered row when gh fails, and says so', async ($, on
   expect(text).toContain('#394: paused')
   expect(text).toContain('#575 #576: two-part fix')
   expect(text).toContain('gh issue list')
+})
+
+test('a run row naming two issues keeps both out of Next', async ($, on) => {
+  const AG = ['| slot | agent | role | issue | worktree | state |', '|---|---|---|---|---|---|',
+    '| s1 | impl-600 | implementer | #600 #601 | - | working |'].join('\n')
+  on('clock.now', () => ({ value: 1795700000000 }))
+  on('session.cwd', () => ({ value: '/work/w5' }))
+  on('env.get', () => ({ value: '/home/u' }))
+  on('fs.list', () => ({ value: [{ name: '2026-11-26', kind: 'dir' as const, size: 0, mtimeMs: 0, isLink: false }] }))
+  on('fs.read', (_, e) => ({ value: String((e as { path?: string }).path ?? '').endsWith('agents.md') ? AG : '' }))
+  on('process.run', (_, e) => {
+    const argv = (e as { argv: string[] }).argv
+    const out = (stdout: string, exitCode = 0) => ({ value: { exitCode, stdout, stderr: '', isStdoutTruncated: false, isStderrTruncated: false } })
+    if (argv[0] === 'gh' && argv[1] === 'api') return out('[{"number":7,"title":"v1.5"}]')
+    if (argv[0] === 'gh' && argv[1] === 'issue')
+      return out(JSON.stringify([
+        { number: 601, title: 'Second of the pair', labels: [{ name: 'bug' }], author: { login: 'x' } },
+        { number: 602, title: 'Unrelated bug', labels: [{ name: 'bug' }], author: { login: 'x' } },
+      ]))
+    return out(argv[0] === 'gh' ? '[]' : '')
+  })
+  const ui = await $.ui.mount({ ...PANE, surface: 'vscode' })
+  await ui.press({ key: 'refresh' })
+  await ui.unmount()
+  const after = await $.ui.mount({ ...PANE, surface: 'vscode' })
+  const text = (await after.findAll({ type: 'Text' })).map(m => m.text).join('\n')
+  expect(text).toContain('#602 Unrelated bug')
+  expect(text).not.toContain('#601 Second of the pair')
+  await after.unmount()
 })
