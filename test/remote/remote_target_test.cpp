@@ -1458,7 +1458,7 @@ static void run_rows_c() {
     std::string why;
     auto stop = [&](std::uint8_t reason, std::uint16_t addr, std::uint8_t bank1, const char* text) {
         s.tgt->client().poll(0);   // nothing owed yet: a CONTINUE makes the stop expected
-        s.tgt->resume();
+        s.tgt->resume(jnext::dbg::Temporaries{});
         s.s.ntf_pause(reason, addr, bank1, text);
         s.s.service();
         s.tgt->service_once(0);

@@ -111,7 +111,7 @@ Result Debugger::Impl::run_verb(ClientId by) {
         // nothing is sent. No corruption gate: that is the local machine's.
         if (!serves(Capability::Run)) return Result::Unsupported;
         if (!paused_now()) return Result::Ok;
-        const Result r = target.resume();
+        const Result r = target.resume(Temporaries{});
         if (r != Result::Ok) return r;
         ++remote_resume_gen;
         arm(PauseReason::Kind::None, by);
@@ -151,10 +151,94 @@ Result Debugger::Impl::run_verb(ClientId by) {
 // CTL-03 / CTL-04 / CTL-05 — the three steps
 // ---------------------------------------------------------------------------
 
+// The non-local stepping helpers (TGT-06). Every verb gates in this order: the capability
+// (`Unsupported`: the target's own reason is `why_unavailable()`, and a target with no
+// debuggee lacks both bits), then the target running (`RefusedRunning`: a second CMD_CONTINUE
+// while one is out would break the one-notification-per-CONTINUE bookkeeping).
+Result Debugger::Impl::remote_gate(Capability c) const {
+    if (!serves(c)) return Result::Unsupported;
+    if (!paused_now()) return Result::RefusedRunning;
+    return Result::Ok;
+}
+
+bool Debugger::Impl::remote_successors(StepKind kind, Temporaries& out, std::string& why) {
+    const StepSuccessors s = step_successors(
+        target.registers(), self->memory_reader(), self->operand_reader(), kind,
+        [this](uint8_t reg) { return target.nextreg_read(reg); });
+    if (s.status != StepSuccessors::Status::Ok) {
+        why = s.why;
+        return false;
+    }
+    out.count = s.count;
+    out.addr  = s.addr;
+    return true;
+}
+
+bool Debugger::Impl::remote_out_iteration(std::string& why) {
+    const Z80Registers r  = target.registers();
+    const DisasmReadFn rd = self->memory_reader();
+    Temporaries t;
+    if (!remote_successors(StepKind::Over, t, why)) return false;
+    const Result res = target.resume(t);
+    if (res != Result::Ok) {
+        why = std::string("the target refused to resume: ") + result_name(res);
+        return false;
+    }
+    out_prev_sp  = r.SP;
+    out_prev_op  = rd(r.PC);
+    out_prev_op2 = rd(static_cast<uint16_t>(r.PC + 1));
+    remote_temps = t;
+    ++remote_resume_gen;
+    return true;
+}
+
+// Single Step over a target: ONE CMD_CONTINUE to the instruction's successors, waited for here
+// (CTL-03's contract holds on both facades: the step is done when this returns). A stop that does
+// not come within the target's response timeout (`DI : HALT`, which never reaches a successor) is
+// ended with a pause, and lands where the local step lands: on the HALT.
+Result Debugger::Impl::remote_step_into(ClientId by) {
+    Temporaries t;
+    std::string why;
+    if (!remote_successors(StepKind::Into, t, why)) {
+        self->log(by, LogLevel::Warn, "STEP REFUSED: Single Step refused: " + why);
+        return Result::RefusedUnavailable;
+    }
+    // SES-01 pause ownership, as locally: stepping a paused machine continues its paused stretch.
+    const ClientId origin = pause_origin != CLIENT_NONE ? pause_origin : self->state().pause_reason.by;
+    const Result r = target.resume(t);
+    if (r != Result::Ok) return r;
+    ++remote_resume_gen;
+    arm(PauseReason::Kind::Step, by);
+    pause_origin = origin;
+    remote_verb  = RemoteVerb::Into;
+    remote_temps = t;
+    bool timed_out = false;
+    while (!paused_now()) {
+        if (target.wait_stop()) {
+            service_target_stops();
+            continue;
+        }
+        if (timed_out) break;   // the second wait failed too: the link is lost
+        timed_out = true;
+        self->log(by, LogLevel::Warn,
+                  "the single step did not complete within the target's response timeout: paused");
+        if (target.pause() != Result::Ok) break;
+    }
+    if (!paused_now()) {
+        remote_verb  = RemoteVerb::None;
+        remote_temps = Temporaries{};
+        return Result::Unsupported;
+    }
+    return Result::Ok;
+}
+
 Result Debugger::step_into(ClientId by) {
-    if (!impl_->emu) return Result::Unsupported;
     if (const Result nested = impl_->refuse_inside_delivery("step_into"); nested != Result::Ok)
         return nested;
+    if (!impl_->emu) {
+        if (const Result g = impl_->remote_gate(Capability::InstructionStep); g != Result::Ok) return g;
+        return impl_->remote_step_into(by);
+    }
     const Result gate = impl_->execute_gate();
     if (gate != Result::Ok) return gate;
 
@@ -199,9 +283,28 @@ Result Debugger::step_into(ClientId by) {
 }
 
 Result Debugger::step_over(ClientId by) {
-    if (!impl_->emu) return Result::Unsupported;
     if (const Result nested = impl_->refuse_inside_delivery("step_over"); nested != Result::Ok)
         return nested;
+    if (!impl_->emu) {
+        if (const Result g = impl_->remote_gate(Capability::InstructionStep); g != Result::Ok) return g;
+        // Not call-like: a Single Step, as locally. Call-like: one CONTINUE to the instruction(s)
+        // after it (two for `RST $08`), asynchronous.
+        if (!::is_call_like(impl_->target.registers().PC, memory_reader()))
+            return impl_->remote_step_into(by);
+        Temporaries t;
+        std::string why;
+        if (!impl_->remote_successors(StepKind::Over, t, why)) {
+            log(by, LogLevel::Warn, "STEP REFUSED: Step Over refused: " + why);
+            return Result::RefusedUnavailable;
+        }
+        const Result r = impl_->target.resume(t);
+        if (r != Result::Ok) return r;
+        ++impl_->remote_resume_gen;
+        impl_->arm(PauseReason::Kind::Step, by);
+        impl_->remote_verb  = Impl::RemoteVerb::Over;
+        impl_->remote_temps = t;
+        return Result::Ok;
+    }
     const Result gate = impl_->execute_gate();
     if (gate != Result::Ok) return gate;
 
@@ -248,9 +351,22 @@ Result Debugger::step_over(ClientId by) {
 }
 
 Result Debugger::step_out(ClientId by) {
-    if (!impl_->emu) return Result::Unsupported;
     if (const Result nested = impl_->refuse_inside_delivery("step_out"); nested != Result::Ok)
         return nested;
+    if (!impl_->emu) {
+        if (const Result g = impl_->remote_gate(Capability::InstructionStep); g != Result::Ok) return g;
+        // DeZog's loop: one Step Over per iteration until a return pops past the SP armed here
+        // (`step_out_returned()`, the local predicate); `service_target_stops()` runs the loop.
+        impl_->out_armed_sp = impl_->target.registers().SP;
+        std::string why;
+        if (!impl_->remote_out_iteration(why)) {
+            log(by, LogLevel::Warn, "STEP REFUSED: Step Out refused: " + why);
+            return Result::RefusedUnavailable;
+        }
+        impl_->arm(PauseReason::Kind::Step, by);
+        impl_->remote_verb = Impl::RemoteVerb::Out;
+        return Result::Ok;
+    }
     const Result gate = impl_->execute_gate();
     if (gate != Result::Ok) return gate;
 
@@ -266,9 +382,23 @@ Result Debugger::step_out(ClientId by) {
 // ---------------------------------------------------------------------------
 
 Result Debugger::run_to(ClientId by, uint16_t addr, MemSpace space) {
-    if (!impl_->emu) return Result::Unsupported;
     if (const Result nested = impl_->refuse_inside_delivery("run_to"); nested != Result::Ok)
         return nested;
+    if (!impl_->emu) {
+        // CMD_CONTINUE's temporaries carry a 64K address only.
+        if (space.kind != MemSpace::Kind::Cpu) return Result::Unsupported;
+        if (const Result g = impl_->remote_gate(Capability::RunToCursor); g != Result::Ok) return g;
+        Temporaries t;
+        t.count   = 1;
+        t.addr[0] = addr;
+        const Result r = impl_->target.resume(t);
+        if (r != Result::Ok) return r;
+        ++impl_->remote_resume_gen;
+        impl_->arm_target(PauseReason::Kind::RunTo, by, addr, EVENT_NONE);
+        impl_->remote_verb  = Impl::RemoteVerb::RunTo;
+        impl_->remote_temps = t;
+        return Result::Ok;
+    }
     const Result gate = impl_->execute_gate();
     if (gate != Result::Ok) return gate;
 

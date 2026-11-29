@@ -44,6 +44,10 @@ const std::vector<CapReq>& capability_table() {
     static const std::vector<CapReq> t = {
         {Capability::Run, {CMD_CONTINUE}},
         {Capability::Pause, {CMD_PAUSE}},
+        // A step and a run to cursor are CMD_CONTINUE with temporaries, and a step that has not
+        // finished in time is ended with CMD_PAUSE.
+        {Capability::InstructionStep, {CMD_CONTINUE, CMD_PAUSE}},
+        {Capability::RunToCursor, {CMD_CONTINUE, CMD_PAUSE}},
         {Capability::ExecuteBreakpoints, {CMD_ADD_BREAKPOINT, CMD_REMOVE_BREAKPOINT}},
         {Capability::Watchpoints, {CMD_ADD_WATCHPOINT, CMD_REMOVE_WATCHPOINT}},
         {Capability::CommandsWhileRunning, {}},
@@ -675,11 +679,18 @@ jnext::dbg::ClipWindow DzrpTarget::sprite_clip() const {
 
 // ── run control ─────────────────────────────────────────────────────────────
 
-Result DzrpTarget::resume() {
+Result DzrpTarget::resume(const Temporaries& t) {
     if (!usable() || !caps_.has(Capability::Run)) return Result::Unsupported;
     // Eleven bytes, as DeZog sends them and as dezogif_ng reads them: breakpoint 1 and 2
-    // (enable, address) all off, alternate command 0 and its range.
-    const Result r = submit_ack(CMD_CONTINUE, Bytes(11, 0));
+    // (enable, address), alternate command 0 and its range. A temporary beyond `count` is off.
+    Bytes p;
+    for (int i = 0; i < 2; ++i) {
+        const bool on = i < t.count && i < 2;
+        p.push_back(on ? 1 : 0);
+        put16(p, on ? t.addr[static_cast<std::size_t>(i)] : 0);
+    }
+    p.insert(p.end(), 5, 0);
+    const Result r = submit_ack(CMD_CONTINUE, std::move(p));
     if (r != Result::Ok) return r;
     drop_cache();
     stop_.reset();
@@ -721,16 +732,15 @@ void DzrpTarget::on_pause_notification(const PauseNotification& n) {
         case BREAK_WP_READ:  s.why = TargetStop::Why::WatchRead; break;
         case BREAK_WP_WRITE: s.why = TargetStop::Why::WatchWrite; break;
         case BREAK_OTHER:    s.why = TargetStop::Why::Other; s.text = n.text; break;
+        case BREAK_NONE:     s.why = TargetStop::Why::Temporary; break;
         default:
-            // No temporary breakpoint is ever sent from here, so a reason 0 is as unknown
-            // as any other value.
             s.why  = TargetStop::Why::Other;
             s.text = "stop reason " + std::to_string(n.reason) + (n.text.empty() ? "" : ": " + n.text);
             break;
     }
     drop_cache();
     burst_pending_ = true;
-    have_hint_     = s.why == TargetStop::Why::Breakpoint;
+    have_hint_     = s.why == TargetStop::Why::Breakpoint || s.why == TargetStop::Why::Temporary;
     if (have_hint_) pc_hint_ = s.addr;
     stop_ = std::move(s);
 }
@@ -744,12 +754,26 @@ ServiceStep DzrpTarget::service_once(int wait_ms) {
         return ServiceStep::Idle;
     }
     if (cl_->running()) drop_cache();   // read while running: fetched at most once per pump
+    return take_pauses() ? ServiceStep::Serviced : ServiceStep::Idle;
+}
+
+bool DzrpTarget::take_pauses() {
     bool took = false;
     while (auto n = cl_->take_pause()) {
         took = true;
         on_pause_notification(*n);
     }
-    return took ? ServiceStep::Serviced : ServiceStep::Idle;
+    return took;
+}
+
+bool DzrpTarget::wait_stop() {
+    if (stop_) return true;
+    if (lost_) return false;
+    const Status st = cl_->wait_pause();
+    if (st == Status::Ok) take_pauses();
+    else if (st == Status::LinkLost)
+        lose(cl_->error().empty() ? std::string("the session ended") : cl_->error());
+    return stop_.has_value();
 }
 
 // ── breakpoints and watchpoints ─────────────────────────────────────────────

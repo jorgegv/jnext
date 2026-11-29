@@ -29,6 +29,7 @@
 // channel here would be a second one to retire.
 // ---------------------------------------------------------------------------
 
+#include <algorithm>
 #include <cstring>
 #include <set>
 
@@ -809,6 +810,11 @@ bool Debugger::Impl::execute_gate(uint16_t pc) {
 // leaves a transient armed — which is exactly what today's single one-shot does,
 // so the Step Over / Run to Here behaviour is unchanged by the replacement.
 void Debugger::Impl::apply_stop(bool from_event) {
+    // A non-local facade's step verb ends at every stop: its temporaries are dropped by the target.
+    if (!emu) {
+        remote_verb  = RemoteVerb::None;
+        remote_temps = Temporaries{};
+    }
     if (events.clear_transient()) gates_changed();
     if (!from_event) return;
 
@@ -1037,6 +1043,32 @@ void Debugger::Impl::service_target_stops() {
         bool stop     = false;
         bool by_event = false;
         const uint16_t page = ts.page == PAGE_ANY ? 0xFF : ts.page;   // no accepted filter holds 0xFF
+        // The armed step verb's own stop: at one of its temporaries, whatever reason byte the remote
+        // gave (the jnext server says 0 = Temporary; DeZog corrects the others the same way).
+        if (remote_verb != RemoteVerb::None &&
+            (ts.why == TargetStop::Why::Temporary || ts.why == TargetStop::Why::Breakpoint) &&
+            std::find(remote_temps.addr.begin(), remote_temps.addr.begin() + remote_temps.count, ts.addr) !=
+                remote_temps.addr.begin() + remote_temps.count) {
+            // User subscriptions at the landing are delivered for Over, Out and Run to Cursor, as the
+            // local gate runs them next to the transient; not for Single Step, whose landing runs no
+            // gate (the local step executes one instruction and stops).
+            bool user_stop = false;
+            if (remote_verb != RemoteVerb::Into) {
+                Event ev;
+                ev.kind      = EventKind::Execute;
+                ev.pc        = ts.addr;
+                ev.phys_page = page;
+                deliver_to_subscribers(ev, user_stop, CLIENT_NONE);
+            }
+            if (remote_verb == RemoteVerb::Out && !user_stop &&
+                !step_out_returned(out_armed_sp, out_prev_sp, target.registers().SP, out_prev_op, out_prev_op2)) {
+                std::string why;
+                if (remote_out_iteration(why)) continue;   // the next iteration: no stop, nothing to deliver
+                Log::debugger()->warn("target: Step Out stopped: {}", why);
+            }
+            apply_stop(user_stop);
+            continue;
+        }
         switch (ts.why) {
             case TargetStop::Why::Breakpoint: {
                 Event ev;
@@ -1063,6 +1095,7 @@ void Debugger::Impl::service_target_stops() {
             case TargetStop::Why::Manual:
                 stop = true;
                 break;
+            case TargetStop::Why::Temporary:   // a temporary nobody has armed any more (a pause came first)
             case TargetStop::Why::Other:
                 stop              = true;
                 remote_other_stop = true;
@@ -1076,7 +1109,7 @@ void Debugger::Impl::service_target_stops() {
         }
         if (armed_reason == PauseReason::Kind::User) continue;   // a pause() since the last resume wins
         if (!serves(Capability::Run)) continue;
-        const Result r = target.resume();
+        const Result r = target.resume(remote_temps);   // a step's temporaries came back with it
         if (r != Result::Ok) {
             Log::debugger()->warn("target: resuming after a stop nobody claimed failed: {}",
                                   result_name(r));
