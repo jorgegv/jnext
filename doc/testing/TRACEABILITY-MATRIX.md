@@ -50,7 +50,7 @@ mentions them, so a test can no longer be absent from this document.
 | Raster State                               |    86 |   86 |    0 |    0 |       0 |          0 |
 | Debugger Graphics decoders                 |    19 |   19 |    0 |    0 |       0 |          0 |
 | CPU interrupt pulse                        |    11 |   11 |    0 |    0 |       0 |          0 |
-| CPU/Z80N/IM2 regressions                   |    82 |   82 |    0 |    0 |       0 |          0 |
+| CPU/Z80N/IM2 regressions                   |    83 |   83 |    0 |    0 |       0 |          0 |
 | ESP-01 socket transport                    |   248 |  248 |    0 |    0 |       0 |          0 |
 | Companion: esp_sigpipe_test                |     2 |    2 |    0 |    0 |       0 |          0 |
 | ESP-01 AT engine                           |   499 |  499 |    0 |    0 |       0 |          0 |
@@ -71,9 +71,9 @@ mentions them, so a test can no longer be absent from this document.
 | Companion: uart_integration_native_test    |     4 |    4 |    0 |    0 |       0 |          0 |
 | Companion: uart_posix_test                 |    51 |   51 |    0 |    0 |       0 |          0 |
 | Companion: nextpi_test                     |   103 |  103 |    0 |    0 |       0 |          0 |
-| **Total**                                  |  6727 | 6727 |    0 |    0 |       0 |          0 |
+| **Total**                                  |  6728 | 6728 |    0 |    0 |       0 |          0 |
 
-Rows the sections above carry: **6727**. Distinct row IDs recorded anywhere in this document (every table, including "Extra coverage"): **6198**. Rows the 265 suites declared in `test/unit-tests.conf` run live: **19047**.
+Rows the sections above carry: **6728**. Distinct row IDs recorded anywhere in this document (every table, including "Extra coverage"): **6199**. Rows the 266 suites declared in `test/unit-tests.conf` run live: **19129**.
 
 The `Rows` column counts rows that publish a **`Status`**, so it equals pass+fail+skip+missing by construction. A further **0** rows live in the 4-column "Extra coverage (not in plan)" tables, which have no `Status` column: their `VHDL file:line` and `Test file:line` ARE recomputed on every run (they were not, for two years — GH #192), and a row asserted nowhere reads `missing` in the location column exactly as it would in a main table. A further **0** rows sit in **0** tables that carry neither column and are therefore not refreshed at all; each says so above itself.
 
@@ -85,13 +85,14 @@ The `Rows` column counts rows that publish a **`Status`**, so it equals pass+fai
 
 Every suite `test/unit-tests.conf` declares is accounted for: it is either traced by a section above or listed below with the authority it is actually written against. **Anything else is a hard failure** — `test/refresh-traceability-matrix.pl` refuses to run (exit 2) and rewrites nothing, in the manner of `test/run-unit-tests.sh` refusing when its manifest and CMake disagree. That refusal is the anti-drift mechanism: the traced-suite count sat at 28 for the whole v0.98 series while the manifest grew 49 → 80, because each of the ~31 additions arrived as one more name on a warning line that already listed fifty.
 
-These 212 suites (12933 live rows) have no VHDL-derived plan row to map, so they have no section here. They are still declared, counted and run; their runtime view is `test/SUBSYSTEM-TESTS-STATUS.md`.
+These 213 suites (13014 live rows) have no VHDL-derived plan row to map, so they have no section here. They are still declared, counted and run; their runtime view is `test/SUBSYSTEM-TESTS-STATUS.md`.
 
 | Suite | Rows | Authority it is written against |
 |-------|-----:|---------------------------------|
 | `fuse_z80_test` | 1356 | data-driven FUSE runner, no per-row IDs |
 | `z80n_test` | 85 | data-driven FUSE-style runner, opcode names not row IDs |
 | `disasm_hint_test` | 51 | debugger PC-line hint decoder (Z80 semantics, FUSE oracle; no VHDL oracle) |
+| `step_successors_test` | 21 | debugger step-successor function (Z80Cpu sweeps as oracle; VHDL only for the stackless RETN/RETI rows) |
 | `mem_tools_test` | 15 | debugger Memory panel find/fill/block-split helper (host UI policy; no VHDL oracle) |
 | `cpu_runtime_binding_test` | 18 | two machines in one process each run as they do alone (GH #551, jnext-internal: the oracle is the same fixture run alone); no FPGA counterpart |
 | `rewind_call_stack_test` | 22 | debugger call-stack tracker restored by rewind, emptied by a state load or reset (jnext-internal); the T80N core has no debugger |
@@ -225,8 +226,8 @@ These 212 suites (12933 live rows) have no VHDL-derived plan row to map, so they
 | `c_value_test` | 125 | C value formatting, type lookup, paths, visible locals (pure; jnext-internal); the T80N core has no debugger |
 | `source_debug_test` | 539 | debugger source-level stepping and source map store (CAP-SRC, jnext-internal); the T80N core has no debugger |
 | `source_debug_posix_test` | 11 | source-map sidecars that are POSIX file types (jnext-internal); the T80N core has no debugger |
-| `debugger_backend_test` | 1605 | debugger backend facade (GH #276, jnext-internal); the T80N core has no debugger |
-| `debug_target_test` | 90 | debugger target seam (epic #486, jnext-internal); the T80N core has no debugger |
+| `debugger_backend_test` | 1607 | debugger backend facade (GH #276, jnext-internal); the T80N core has no debugger |
+| `debug_target_test` | 107 | debugger target seam (epic #486, jnext-internal); the T80N core has no debugger |
 | `startup_stop_test` | 48 | the --debugger / --break-at startup stop (host side): its stop points are the file formats' own entry PCs and the Breakpoints panel's address rules |
 | `startup_report_test` | 13 | start-up error box policy (GH #555): stderr bytes kept, when a box shows, its text; the design in the issue as oracle (host UI policy, no core counterpart) |
 | `persistent_bp_test` | 22 | debugger breakpoint arming policy (GH #219, jnext-internal); the T80N core has no debugger |
@@ -235,9 +236,9 @@ These 212 suites (12933 live rows) have no VHDL-derived plan row to map, so they
 | `resume_step_off_test` | 19 | debugger resume/step-off execution control (GH #221, jnext-internal); the T80N core has no debugger |
 | `remote_transport_test` | 87 | debugger socket transport (GH #287, jnext-internal host sockets); the T80N core has no debugger |
 | `remote_pipe_test` | 16 | browser page debug channel (GH #545, jnext-internal host byte channel); the T80N core has no debugger |
-| `dzrp_adapter_test` | 168 | DZRP remote-debugger adapter (GH #12; DeZog protocol spec, jnext-internal); the T80N core has no debugger |
-| `dzrp_client_test` | 77 | DZRP remote-debugger client (epic #486; DeZog protocol spec, cross-checked against jnext's own DzrpServer; jnext-internal); the T80N core has no debugger |
-| `remote_target_test` | 80 | DzrpTarget, a debugger over a remote jnext (epic #486; the same scenarios on a reference jnext through its local facade, and DeZog's DZRP protocol as jnext's own DzrpServer implements it; jnext-internal); the T80N core has no debugger |
+| `dzrp_adapter_test` | 170 | DZRP remote-debugger adapter (GH #12; DeZog protocol spec, jnext-internal); the T80N core has no debugger |
+| `dzrp_client_test` | 83 | DZRP remote-debugger client (epic #486; DeZog protocol spec, cross-checked against jnext's own DzrpServer; jnext-internal); the T80N core has no debugger |
+| `remote_target_test` | 113 | DzrpTarget, a debugger over a remote jnext (epic #486; the same scenarios on a reference jnext through its local facade, and DeZog's DZRP protocol as jnext's own DzrpServer implements it; jnext-internal); the T80N core has no debugger |
 | `remote_session_test` | 10 | RemoteSession, one connection from start() to a lost link (epic #486 GH #517: memory links against the shipped DzrpServer and a scripted peer; jnext-internal); the T80N core has no debugger client |
 | `gdb_rsp_test` | 126 | GDB RSP remote-debugger adapter (GH #281; GDB remote protocol + z88dk-gdb, jnext-internal); the T80N core has no debugger |
 | `script_parse_test` | 292 | debugger scripting language front end (GH #26, jnext-internal); the T80N core has no debugger |
@@ -5439,24 +5440,25 @@ Notes and rationale: [NMI-PIPELINE-TEST-PLAN-DESIGN.md](NMI-PIPELINE-TEST-PLAN-D
 | PERF-SLNMI-02-ENABLE-CB-POLLED-WHILE-LATCH-SET | stackless-NMI enable callback is polled once per instruction while the RETN latch is set (zxnext.vhd:2072-2081) | zxnext.vhd:2072-2081 | pass | test/cpu/cpu_z80n_im2_regressions_test.cpp:3461 |
 | PERF-SLNMI-03-CLEARING-ENABLE-MIDHANDLER-ABANDONS-LATCH | clearing NR 0xC0 bit 3 during the handler abandons the RETN latch and the RETN pops the real stack (zxnext.vhd:2074-2075) | zxnext.vhd:2074-2075 | pass | test/cpu/cpu_z80n_im2_regressions_test.cpp:3513 |
 | PERF-SLNMI-04-STATE-LOAD-CLEARING-LATCH-DISARMS-FUSE | a state load that clears the RETN latch also disarms the FUSE-side latch, so the next RETN is an ordinary stack return (zxnext.vhd:2072-2081) | zxnext.vhd:2072-2081 | pass | test/cpu/cpu_z80n_im2_regressions_test.cpp:3562 |
-| V22-IM2-01-ON-RETI-CLEARS-IM2-INT-REQ-LATCH-VHDL-175 | v22 im2 01 on reti clears im2 int req latch | — | pass | test/cpu/cpu_z80n_im2_regressions_test.cpp:3634 |
-| PFXCH-01 | 64 KB of DD: one execute returns after 65 prefix M1s (260 T, PC+65, R+65) | — | pass | test/cpu/cpu_z80n_im2_regressions_test.cpp:3693 |
-| PFXCH-02 | 2000 more slots of an endless DD chain: each 260 T, PC wraps, prefix stays pending | — | pass | test/cpu/cpu_z80n_im2_regressions_test.cpp:3703 |
-| PFXCH-03 | L DD/FD bytes then LD IX/IY,nn (L=1,2,63,64): one execute, 4L+10 T, last prefix picks the register | — | pass | test/cpu/cpu_z80n_im2_regressions_test.cpp:3735 |
-| PFXCH-04 | L=65..200 DD/FD bytes then LD IX/IY,nn: same T, R, PC and register as a short run, over 2-4 slots | — | pass | test/cpu/cpu_z80n_im2_regressions_test.cpp:3773 |
-| PFXCH-05 | HALT, DJNZ, INC BC, DEC BC behind 65 and 70 DD: halt, PC, BC, IncDecZ as behind one DD | — | pass | test/cpu/cpu_z80n_im2_regressions_test.cpp:3812 |
-| PFXCH-06 | INT window open across 6 cut boundaries of a 400 DD chain: taken only after the chain's NOP | — | pass | test/cpu/cpu_z80n_im2_regressions_test.cpp:3859 |
-| PFXCH-07 | INT window that ends inside a DD chain: dropped, never accepted | — | pass | test/cpu/cpu_z80n_im2_regressions_test.cpp:3862 |
-| PFXCH-08 | NMI raised inside a 300 DD chain: waits (still pending), taken at the boundary after the NOP | — | pass | test/cpu/cpu_z80n_im2_regressions_test.cpp:3896 |
-| PFXCH-09 | DD ED 27 3C runs TEST $3C (A stays 0x0F), as plain ED 27 3C plus one M1 | — | pass | test/cpu/cpu_z80n_im2_regressions_test.cpp:3950 |
-| PFXCH-10 | Z80N opcodes behind DD/FD (SWAPNIB, ADD HL,nn, NEXTREG, LDIRX) run: plain result plus 4 T, R+1 per prefix | — | pass | test/cpu/cpu_z80n_im2_regressions_test.cpp:3980 |
-| PFXCH-11 | DD ED A0 (LDI) and DD DD ED 4D (RETI): as the plain instructions plus the prefix M1s | — | pass | test/cpu/cpu_z80n_im2_regressions_test.cpp:4008 |
-| PFXCH-12 | 70 DD then NOP: on_m1_prefetch and on_m1_cycle fire once per M1 byte, in order, 71 times | — | pass | test/cpu/cpu_z80n_im2_regressions_test.cpp:4034 |
-| PFXCH-17 | the esxdos stand-in answers a fresh slot at $0008 but not a slot resumed there inside a DD run | — | pass | test/cpu/cpu_z80n_im2_regressions_test.cpp:4070 |
-| PFXCH-14 | magic FD 00 and ED FF fire; DD FD 00, FD FD 00 and DD ED FF stay non-magic (keyed on the first byte) | — | pass | test/cpu/cpu_z80n_im2_regressions_test.cpp:4126 |
-| PFXCH-15 | set_registers with a new PC clears the pending prefix, the same PC keeps it, reset clears it | — | pass | test/cpu/cpu_z80n_im2_regressions_test.cpp:4152 |
-| PFXCH-18 | 65 DD then CB 06 06 (RLC (IX+6)): 66 prefetch and 66 cycle hooks, in order; d and op are data, not M1s | — | pass | test/cpu/cpu_z80n_im2_regressions_test.cpp:4276 |
-| PFXCH-19 | 65 DD then ED 27 3C: 67 prefetch and 67 cycle hooks, in order (the ED after the cut prefix starts a fresh chain); TEST runs, A unchanged | — | pass | test/cpu/cpu_z80n_im2_regressions_test.cpp:4279 |
+| SLNMI-RETI-01 | RETI pops the real stack word and leaves the stackless latch set; only RETN takes C3:C2 (t80n_mcode.vhd:2419-2451, zxnext.vhd:2052,2072-2081) | t80n_mcode.vhd:2419-2451, zxnext.vhd:2052,2072-2081 | pass | test/cpu/cpu_z80n_im2_regressions_test.cpp:3608 |
+| V22-IM2-01-ON-RETI-CLEARS-IM2-INT-REQ-LATCH-VHDL-175 | v22 im2 01 on reti clears im2 int req latch | — | pass | test/cpu/cpu_z80n_im2_regressions_test.cpp:3679 |
+| PFXCH-01 | 64 KB of DD: one execute returns after 65 prefix M1s (260 T, PC+65, R+65) | — | pass | test/cpu/cpu_z80n_im2_regressions_test.cpp:3738 |
+| PFXCH-02 | 2000 more slots of an endless DD chain: each 260 T, PC wraps, prefix stays pending | — | pass | test/cpu/cpu_z80n_im2_regressions_test.cpp:3748 |
+| PFXCH-03 | L DD/FD bytes then LD IX/IY,nn (L=1,2,63,64): one execute, 4L+10 T, last prefix picks the register | — | pass | test/cpu/cpu_z80n_im2_regressions_test.cpp:3780 |
+| PFXCH-04 | L=65..200 DD/FD bytes then LD IX/IY,nn: same T, R, PC and register as a short run, over 2-4 slots | — | pass | test/cpu/cpu_z80n_im2_regressions_test.cpp:3818 |
+| PFXCH-05 | HALT, DJNZ, INC BC, DEC BC behind 65 and 70 DD: halt, PC, BC, IncDecZ as behind one DD | — | pass | test/cpu/cpu_z80n_im2_regressions_test.cpp:3857 |
+| PFXCH-06 | INT window open across 6 cut boundaries of a 400 DD chain: taken only after the chain's NOP | — | pass | test/cpu/cpu_z80n_im2_regressions_test.cpp:3904 |
+| PFXCH-07 | INT window that ends inside a DD chain: dropped, never accepted | — | pass | test/cpu/cpu_z80n_im2_regressions_test.cpp:3907 |
+| PFXCH-08 | NMI raised inside a 300 DD chain: waits (still pending), taken at the boundary after the NOP | — | pass | test/cpu/cpu_z80n_im2_regressions_test.cpp:3941 |
+| PFXCH-09 | DD ED 27 3C runs TEST $3C (A stays 0x0F), as plain ED 27 3C plus one M1 | — | pass | test/cpu/cpu_z80n_im2_regressions_test.cpp:3995 |
+| PFXCH-10 | Z80N opcodes behind DD/FD (SWAPNIB, ADD HL,nn, NEXTREG, LDIRX) run: plain result plus 4 T, R+1 per prefix | — | pass | test/cpu/cpu_z80n_im2_regressions_test.cpp:4025 |
+| PFXCH-11 | DD ED A0 (LDI) and DD DD ED 4D (RETI): as the plain instructions plus the prefix M1s | — | pass | test/cpu/cpu_z80n_im2_regressions_test.cpp:4053 |
+| PFXCH-12 | 70 DD then NOP: on_m1_prefetch and on_m1_cycle fire once per M1 byte, in order, 71 times | — | pass | test/cpu/cpu_z80n_im2_regressions_test.cpp:4079 |
+| PFXCH-17 | the esxdos stand-in answers a fresh slot at $0008 but not a slot resumed there inside a DD run | — | pass | test/cpu/cpu_z80n_im2_regressions_test.cpp:4115 |
+| PFXCH-14 | magic FD 00 and ED FF fire; DD FD 00, FD FD 00 and DD ED FF stay non-magic (keyed on the first byte) | — | pass | test/cpu/cpu_z80n_im2_regressions_test.cpp:4171 |
+| PFXCH-15 | set_registers with a new PC clears the pending prefix, the same PC keeps it, reset clears it | — | pass | test/cpu/cpu_z80n_im2_regressions_test.cpp:4197 |
+| PFXCH-18 | 65 DD then CB 06 06 (RLC (IX+6)): 66 prefetch and 66 cycle hooks, in order; d and op are data, not M1s | — | pass | test/cpu/cpu_z80n_im2_regressions_test.cpp:4321 |
+| PFXCH-19 | 65 DD then ED 27 3C: 67 prefetch and 67 cycle hooks, in order (the ED after the cut prefix starts a fresh chain); TEST runs, A unchanged | — | pass | test/cpu/cpu_z80n_im2_regressions_test.cpp:4324 |
 
 ## ESP-01 socket transport — `src/esp01/test/esp_socket_test.cpp`
 
