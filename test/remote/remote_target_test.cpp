@@ -3022,7 +3022,7 @@ static void upl_parity_rows() {
         UplRun r("sccz80-debug");
         std::string why;
         bool c = r.common_ok(why);
-        c = c && upl::slots_equal(r.ref.emu, r.p.srv.emu) && r.p.srv.emu.mmu().read(0xFF57) == 0x8C &&
+        c = c && upl::slots_equal(r.ref.emu, r.p.srv.emu) && r.p.srv.emu.mmu().read(0xFF57) == 0x80 && r.p.srv.emu.mmu().read(0xFF56) == 0x00 &&
             r.ref.emu.mmu().read(0xFF56) == r.p.srv.emu.mmu().read(0xFF56) &&
             r.ref.emu.mmu().read(0xFF57) == r.p.srv.emu.mmu().read(0xFF57);
         check("RTG-UPL-14", "parity on z88dk sccz80-debug (entry SP $FF58, one bank): as RTG-UPL-13 for pages, registers and slots, and the "

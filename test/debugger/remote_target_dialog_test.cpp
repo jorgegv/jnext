@@ -34,6 +34,7 @@
 #include "remote/memory_link.h"
 
 #include "../row_id.h"
+#include "../nex_writer.h"
 
 #include <QAction>
 #include <QApplication>
@@ -823,6 +824,79 @@ void rows() {
                         "connect; with no program none are loaded",
               wrote && with.first && with.second && without.first && !without.second,
               "with=" + std::to_string(with.second) + " without=" + std::to_string(without.second));
+    }
+    // RTD-22
+    {
+        Fix fx;
+        RemoteTargetDialog* d = fx.dialog();
+        button(d, "remoteConnectButton")->click();
+        fx.until([&] { return fx.connected(); });
+        fx.settle();
+        DebuggerWindow* w = fx.rw();
+        QAction* act = fx.mgr->upload_action();
+        fx.tick();
+        const bool menu = w && act && menu_has(w->menuBar(), QStringLiteral("Debug"), act) && act->objectName() == QLatin1String("remoteUploadAction");
+        const bool enabled = act && act->isEnabled();
+        DebuggerWindow* local = fx.mgr->debugger_window_ptr();
+        const bool not_local = !menu_has(fx.win->menuBar(), QStringLiteral("Debug"), act) &&
+                               (!local || local == w || !menu_has(local->menuBar(), QStringLiteral("Debug"), act));
+        fx.mgr->remote_manager()->on_run();
+        fx.until([&] { return act && !act->isEnabled(); }, 20);
+        const bool running = act && !act->isEnabled() && act->toolTip() == QLatin1String("the program is running: pause it first");
+        fx.kill_server();
+        fx.until([&] { return act && act->toolTip().startsWith(QLatin1String("link lost:")); }, 200);
+        const bool lost = act && !act->isEnabled() && act->toolTip().startsWith(QLatin1String("link lost:"));
+        check("RTD-22", "connected: the remote window's Debug menu holds remoteUploadAction, enabled; while the remote runs it is disabled with "
+                        "the tooltip \"the program is running: pause it first\"; after the server end closes it is disabled with a "
+                        "\"link lost:\" tooltip; the local windows' menus do not hold it",
+              menu && enabled && not_local && running && lost,
+              std::string("menu=") + std::to_string(menu) + " en=" + std::to_string(enabled) + " notlocal=" + std::to_string(not_local) +
+                  " run=" + std::to_string(running) + " lost=" + std::to_string(lost) + " tip=" + (act ? act->toolTip().toStdString() : ""));
+    }
+    // RTD-23
+    {
+        const QString dir = g_tmp->filePath(QStringLiteral("rtd23"));
+        QDir().mkpath(dir);
+        QFile mem(dir + QStringLiteral("/prog.Memory.txt"));
+        bool wrote = mem.open(QIODevice::WriteOnly);
+        if (wrote) mem.write("8005: ._UploadedSymbol\n");
+        mem.close();
+        nexw::Spec spec;
+        spec.pc = 0x8000;
+        wrote = wrote && nexw::write((dir + QStringLiteral("/prog.nex")).toStdString(), spec);
+        Fix fx;
+        RemoteTargetDialog* d = fx.dialog();
+        button(d, "remoteConnectButton")->click();
+        fx.until([&] { return fx.connected(); });
+        fx.settle();
+        const bool up = fx.mgr->upload_remote_program(dir + QStringLiteral("/prog.nex"));
+        jnext::dbg::Debugger* b = fx.mgr->remote_backend();
+        const auto name = b ? b->symbols().lookup(jnext::dbg::MemSpace::cpu(), 0x8005) : std::nullopt;
+        const QString msg = fx.win->statusBar() ? fx.win->statusBar()->currentMessage() : QString();
+        check("RTD-23", "upload_remote_program() of a synthesised NEX (bank 2, PC $8000) with prog.Memory.txt beside it: true, the remote "
+                        "facade's PC is $8000, a symbol of the Memory.txt resolves in the remote backend, the status bar starts \"Uploaded\"",
+              wrote && up && b && b->registers().PC == 0x8000 && name && *name == "UploadedSymbol" && msg.startsWith(QLatin1String("Uploaded")),
+              "up=" + std::to_string(up) + " pc=" + std::to_string(b ? b->registers().PC : 0) + " msg=" + msg.toStdString());
+    }
+    // RTD-24
+    {
+        const QString path = g_tmp->filePath(QStringLiteral("rtd24.nex"));
+        nexw::Spec spec;
+        spec.pc = 0;
+        const bool wrote = nexw::write(path.toStdString(), spec);
+        Fix fx;
+        RemoteTargetDialog* d = fx.dialog();
+        button(d, "remoteConnectButton")->click();
+        fx.until([&] { return fx.connected(); });
+        fx.settle();
+        const std::size_t before = fx.sent.size();
+        const bool up = fx.mgr->upload_remote_program(path);
+        const QString msg = fx.win->statusBar() ? fx.win->statusBar()->currentMessage() : QString();
+        check("RTD-24", "upload_remote_program() of a NEX whose PC is 0: false, no frame is sent, the status bar starts \"Upload failed:\" "
+                        "and names \"no entry point\"",
+              wrote && !up && fx.sent.size() == before && msg.startsWith(QLatin1String("Upload failed:")) &&
+                  msg.contains(QLatin1String("no entry point")),
+              msg.toStdString());
     }
 }
 
