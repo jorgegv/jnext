@@ -2160,7 +2160,7 @@ static void step_rows() {
     }
     {   // the divergence of a long prefix chain: the local step stops at each slot, the remote lands at the end
         Bytes code(70, 0xDD);
-        code.insert(code.end(), {0x21, 0x34, 0x12, 0x18, 0xFE});
+        for (std::uint8_t b : {0x21, 0x34, 0x12, 0x18, 0xFE}) code.push_back(b);
         StepPair sp(code);
         sp.go();
         std::string why;
