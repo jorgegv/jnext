@@ -38,6 +38,8 @@
 #include <QAction>
 #include <QApplication>
 #include <QDialogButtonBox>
+#include <QDir>
+#include <QFile>
 #include <QLabel>
 #include <QLineEdit>
 #include <QMainWindow>
@@ -622,6 +624,33 @@ void rows() {
               d && d->isVisible() && host && host->text() == QLatin1String("10.1.2.3") &&
                   status_text(d).startsWith(QLatin1String("Failed: ")) && !fx.dbg->state().paused &&
                   fx.dbg->time().master_cycle > c0);
+    }
+    // RTD-15
+    {
+        const QString dir = g_tmp->filePath(QStringLiteral("rtd15"));
+        QDir().mkpath(dir);
+        QFile mem(dir + QStringLiteral("/prog.Memory.txt"));
+        bool wrote = mem.open(QIODevice::WriteOnly);
+        if (wrote) mem.write("ACB5: ._FillScreen\n7320: .core.__START_PROGRAM\n");
+        mem.close();
+        auto connect_with = [&](const QString& program) {
+            Fix fx;
+            fx.mgr->set_remote_program(program);
+            RemoteTargetDialog* d = fx.dialog();
+            button(d, "remoteConnectButton")->click();
+            fx.until([&] { return fx.connected(); });
+            fx.settle();
+            jnext::dbg::Debugger* b = fx.mgr->remote_backend();
+            const auto name = b ? b->symbols().lookup(jnext::dbg::MemSpace::cpu(), 0xACB5) : std::nullopt;
+            const bool got = name && *name == "FillScreen";
+            return std::make_pair(fx.connected(), got);
+        };
+        const auto with = connect_with(dir + QStringLiteral("/prog.nex"));
+        const auto without = connect_with(QString());
+        check("RTD-15", "remote.program: the symbols beside that program load into the remote window's backend after a "
+                        "connect; with no program none are loaded",
+              wrote && with.first && with.second && without.first && !without.second,
+              "with=" + std::to_string(with.second) + " without=" + std::to_string(without.second));
     }
 }
 

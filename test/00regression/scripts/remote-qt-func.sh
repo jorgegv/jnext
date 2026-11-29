@@ -16,18 +16,21 @@ source "$(dirname "${BASH_SOURCE[0]}")/../dzrp-functions.inc"
 #   2. the target is killed: the GUI log says the connection to it was lost;
 #   3. the GUI jnext keeps running and exits 0 at its own --delayed-automatic-exit (the local machine is
 #      untouched by the loss, the issue's acceptance).
-# Both jnexts open the card read-only (one card, two jnexts).
+# One card, one jnext: the GUI gets a private copy of the run's card (the target keeps the run's own).
 if want remote-qt-func; then
     begin_func remote-qt-func
     tlog="$TMP_DIR/remote-qt-target.log"
     glog="$TMP_DIR/remote-qt-gui.log"
     gpid=""
-    if ! dzrp_launch "$tlog" --sdcard-readonly; then
+    gcard="$TMP_DIR/remote-qt-gui.img"
+    if ! cp --reflink=auto "$RUN_DIR/sdcard/${SD_CARD_NAME}" "$gcard"; then
+        fail_row " (no private copy of the run's SD card: $RUN_DIR/sdcard/${SD_CARD_NAME})"
+    elif ! dzrp_launch "$tlog"; then
         dzrp_stop
         fail_row " (the target never logged 'dzrp: listening on': $(tail -n 3 "$tlog" | tr '\n' ' '))"
     else
         LANG=C timeout --foreground --kill-after=5s 90s env QT_QPA_PLATFORM=offscreen SDL_AUDIODRIVER=dummy \
-            "$JNEXT" "${SD_CARD_ARGS[@]}" --sdcard-readonly --silent --machine 48k --rewind-buffer-size 0 \
+            "$JNEXT" --sdcard "$gcard" --silent --machine 48k --rewind-buffer-size 0 \
             --remote-target tcp:127.0.0.1:1 --set "remote.port=$DZRP_PORT" \
             --delayed-automatic-exit 14 >"$glog" 2>&1 &
         gpid=$!
