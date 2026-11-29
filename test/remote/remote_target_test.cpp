@@ -2278,8 +2278,12 @@ static void step_rows() {
         StepPair sp;
         load_step_fixture(sp.p);
         sp.go();
-        sp.p.remote->pause(sp.p.ra);
-        sp.p.ref.dbg->pause(sp.p.rc);
+        // The pausing client (A2) is not the earliest attached one, so the heir the detach picks tells
+        // "the pause's origin" from "the first client".
+        const ClientId ra2 = sp.p.remote->attach(Pair::client_info("A2")).value;
+        const ClientId fa2 = sp.p.ref.dbg->attach(Pair::client_info("A2")).value;
+        sp.p.remote->pause(ra2);
+        sp.p.ref.dbg->pause(fa2);
         const ClientId rb = sp.p.remote->attach(Pair::client_info("B")).value;
         const ClientId fb = sp.p.ref.dbg->attach(Pair::client_info("B")).value;
         const Result r1 = sp.p.remote->step_into(rb);
@@ -2290,10 +2294,10 @@ static void step_rows() {
         sp.p.ref_tick();
         const auto rs = sp.p.remote->state();
         const auto fs = sp.p.ref.dbg->state();
-        check("RTG-STEP-23", "client A pauses, client B single-steps and detaches: the machine stays paused and owned by A, on the "
-                             "remote as on the reference",
-              r1 == Result::Ok && r2 == Result::Ok && rs.paused && fs.paused && rs.pause_reason.by == sp.p.ra &&
-                  fs.pause_reason.by == sp.p.rc);
+        check("RTG-STEP-23", "client A2 pauses, client B single-steps and detaches: the machine stays paused and passes to A2 (the "
+                             "pause's origin, not the first client), on the remote as on the reference",
+              r1 == Result::Ok && r2 == Result::Ok && rs.paused && fs.paused && rs.pause_reason.by == ra2 &&
+                  fs.pause_reason.by == fa2 && ra2 != sp.p.ra);
     }
     {   // the capability table needs CMD_PAUSE for the two step capabilities
         Scripted s([](Script& sc) { sc.bitfield = bitfield_of(jnext_ids_without({7})); });
