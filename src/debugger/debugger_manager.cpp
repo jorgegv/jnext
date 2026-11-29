@@ -647,7 +647,7 @@ void DebuggerManager::finish_connect_() {
     const QString name = jnext::dbggate::display_text(info.name, jnext::dbggate::kNameChars);
     const QString version = jnext::dbggate::display_text(info.version, jnext::dbggate::kNameChars);
     const QString address = QString::fromStdString(sess->address());
-    shown_ = std::move(sess);
+    shown_ = std::move(sess); ++remote_gen_;   // GH #522: a new session is a new generation
     lost_noted_ = false;
     start_connect_ = false;
     set_status_(RemoteStatus::Kind::Connected,
@@ -670,7 +670,7 @@ void DebuggerManager::finish_connect_() {
     remember_connect_ = false;
     if (shown_ && shown_->target()) {   // GH #522: bytes a lost session left in a dezogif_ng stub
         jnext::remote::dzrp::DzrpTarget* const t = shown_->target();
-        offer_leftover(main_window_, *t, [this, t] { return shown_ && shown_->target() == t; });
+        offer_leftover(main_window_, *t, [this, gen = remote_gen_] { return shown_ && remote_gen_ == gen; });
     }
 }
 

@@ -186,6 +186,7 @@ struct Fix {
     std::unique_ptr<Debugger> dbg;
     std::vector<int>          sent;     // every command a session's link wrote
     std::unique_ptr<Script>   script;   // set: the link goes to the script, not to `srv`
+    jnext::remote::test::FakeDezogif* stub = nullptr;   // set (before the connect): the link goes to this dezogif_ng stub
     const char*               token = TOKEN;
     std::unique_ptr<QMainWindow> win;
     DebuggerManager*          mgr = nullptr;
@@ -227,7 +228,7 @@ struct Fix {
         RemoteSeams s;
         s.session_token = token;
         s.link = [this](const jnext::remote::LinkSpec&, const jnext::remote::TcpLinkOptions&) -> std::unique_ptr<ClientLink> {
-            FakeListener& l = script ? script->lsn : *srv->lsn;
+            FakeListener& l = stub ? stub->lsn : (script ? script->lsn : *srv->lsn);
             return std::make_unique<CountingLink>(std::make_unique<MemoryLink>(l, LinkKind::Tcp), &sent);
         };
         mgr->set_remote_seams_for_test(s);
@@ -275,6 +276,18 @@ struct Fix {
     DebuggerWindow* rw() {
         return mgr->remote_manager() ? mgr->remote_manager()->debugger_window_ptr() : nullptr;
     }
+};
+
+/// The stub served from the LOCAL facade's pump, which is what a request waits on while a manager's session is up.
+struct StubService final : jnext::dbg::Service {
+    jnext::remote::test::FakeDezogif* f;
+    explicit StubService(jnext::remote::test::FakeDezogif* x) : f(x) {}
+    jnext::dbg::ServiceStep service_once(int) override {
+        f->service();
+        return jnext::dbg::ServiceStep::Idle;
+    }
+    void flush_notifications() override {}
+    bool peer_connected() const override { return true; }
 };
 
 /// A dezogif_ng stub (the Stage A fake over a real machine) behind a RemoteSession on a memory link.
@@ -913,6 +926,66 @@ void rows() {
                   asked && st.f.peek(0x8003) == 0xC7 && count_id(st.sent, CMD_RESTORE_MEM) == 0 &&
                       DzrpTarget::leftover_for_test(key) == 1);
             DzrpTarget::seed_leftover_for_test(key, {});
+        }
+        {   // RTD-28 / RTD-29: the same question through the MANAGER's connect path, over a stub behind a memory link
+            jnext::remote::test::FakeDezogif f;
+            Fix                              fx(true);
+            StubService                      svc(&f);
+            fx.stub = &f;
+            fx.dbg->add_service(svc);
+            RemoteTargetDialog* d = fx.dialog();
+            button(d, "remoteConnectButton")->click();
+            fx.until([&] { return fx.connected(); });
+            fx.settle();
+            const std::string key = fx.mgr->remote_backend()->target_info().link;
+            fx.mgr->disconnect_remote();
+            fx.settle();
+            auto connect_answering = [&](QMessageBox::StandardButton b, const std::function<void()>& in_box, int& boxes) {
+                QTimer timer;
+                bool   done = false;
+                QObject::connect(&timer, &QTimer::timeout, [&]() {
+                    auto* mb = qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
+                    if (!mb) return;
+                    ++boxes;
+                    if (in_box && !done) in_box();
+                    done = true;
+                    if (QAbstractButton* bt = mb->button(b)) bt->click(); else mb->done(b);
+                });
+                timer.start(1);
+                button(d, "remoteConnectButton")->click();
+                fx.until([&] { return fx.connected() || boxes > 0; });
+                fx.settle();
+                timer.stop();
+            };
+            // RTD-28: Yes through the manager puts the byte back with exactly one CMD_RESTORE_MEM
+            DzrpTarget::seed_leftover_for_test(key, {lp});
+            f.poke(0x8003, 0xC7);
+            fx.sent.clear();
+            int boxes = 0;
+            connect_answering(QMessageBox::Yes, nullptr, boxes);
+            check("RTD-28", "a connect through the manager to a dezogif_ng stub that holds bytes a lost session left asks once; Yes "
+                            "puts the original back with exactly one CMD_RESTORE_MEM and the status bar says restored 1 of 1",
+                  boxes == 1 && fx.connected() && f.peek(0x8003) == 0x32 && count_id(fx.sent, CMD_RESTORE_MEM) == 1 &&
+                      DzrpTarget::leftover_for_test(key) == 0 &&
+                      fx.win->statusBar()->currentMessage().contains(QLatin1String("restored 1 of 1")),
+                  "boxes=" + std::to_string(boxes) + " " + fx.win->statusBar()->currentMessage().toStdString());
+            // RTD-29: the session is ended while the box is open: the Yes writes nothing and the list is kept
+            fx.mgr->disconnect_remote();
+            fx.settle();
+            DzrpTarget::seed_leftover_for_test(key, {lp});
+            f.poke(0x8003, 0xC7);
+            fx.sent.clear();
+            int boxes2 = 0;
+            connect_answering(QMessageBox::Yes, [&]() { fx.mgr->disconnect_remote(); }, boxes2);
+            check("RTD-29", "the session ended while the question was open: the Yes writes nothing (no CMD_RESTORE_MEM, the byte "
+                            "still reads 0xC7) and the list is kept",
+                  boxes2 == 1 && f.peek(0x8003) == 0xC7 && count_id(fx.sent, CMD_RESTORE_MEM) == 0 &&
+                      DzrpTarget::leftover_for_test(key) == 1,
+                  "boxes=" + std::to_string(boxes2));
+            DzrpTarget::seed_leftover_for_test(key, {});
+            fx.mgr->disconnect_remote();
+            fx.settle();
+            fx.dbg->remove_service(svc);
         }
         {   // RTD-23 and RTD-26: a connect to a jnext asks nothing, with an empty list and with a stale one (which is kept)
             Fix fx;
