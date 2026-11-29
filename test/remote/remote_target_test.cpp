@@ -2197,11 +2197,13 @@ static void smb_rows() {
         const auto h = z.d->subscribe(z.a, exec_sub(0x8003));
         const auto add_ids = z.ids_since();
         const bool a_mem = z.f.peek(0x8003) == 0xC7;
+        for (int i = 0; i < 4; ++i) z.pump();   // a stop the edit left behind would surface here
         const bool a_state = !z.d->state().paused && z.sl.paused.empty() && z.f.running;
         z.link->mark();
         z.d->unsubscribe(z.a, h.value);
         const auto rm_ids = z.ids_since();
         const bool r_mem = z.f.peek(0x8003) != 0xC7;
+        for (int i = 0; i < 4; ++i) z.pump();
         check("RTG-SMB-12", "edits while running with the break working: an add is CMD 7, 13 (one patch), 6; a remove is CMD 7, 3, "
                             "8, 14, 6; no Paused reaches any listener, the facade stays running and the stub's memory "
                             "follows each edit",
