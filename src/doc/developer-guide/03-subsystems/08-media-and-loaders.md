@@ -1432,6 +1432,22 @@ every message that carries one goes through `display_name()`, which escapes C0, 
 C1 and anything outside well-formed UTF-8 as `\xNN`, so no consumer can print an
 escape sequence. An archive file over 256 MiB is refused too, before it is read. `extraction_name()` also prefixes `_` to a Windows device name (`CON.TAP`, `NUL.Z80`, `COM1.NEX`), on every OS, because Windows 10 refuses to create those files.
 
+**NextBASIC and tapes with companions.** A `.bas` is not in `is_program_ext()`: only NextZXOS
+starts a NextBASIC program, so the loaders refuse it with ONE text, `nextbasic_refusal()`,
+used by the command line (`main.cpp`, before the machine starts, exit 1) and by
+`MainWindow::handle_program_path()`. An archive with no program but with `.bas` members
+gets the same route from `ProgramArchive::no_program_why()` (at most 3 names, then
+"and N more"; `choose()` and the window's refusal both read it). A tape (`.tap`,
+`.tzx`, `.wav`) that `choose()` picked from an archive whose folder (its level and
+below, junk ignored) holds other files loads as before, and
+`ProgramArchive::companion_notice()` says so once: on the log (`main.cpp`) and in the
+status bar (`handle_load_path()`); it counts the files in one pass and names 3. A
+NEX with data keeps its served directory and gets no notice. The texts point at the
+SD card file manager and `--sdcard-file-add` and at the NextZXOS Browser, and offer to
+copy nothing: **a load never writes to the user's card**, so no load path calls the
+card-writing code (`sdcard_file_add`). The browser build refuses a `.bas` and a
+non-NEX archive with its own page text before these are reached.
+
 **A NEX with its data files.** `ProgramArchive::choose()` is the one rule for
 which program an archive loads (the command line, the browser and, before its
 picker, the window): exactly one program; or exactly one `.nex` whose every

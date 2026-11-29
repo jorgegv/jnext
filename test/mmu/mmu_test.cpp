@@ -7808,6 +7808,40 @@ void test_cat34_sram_latch() {
               fmt("renamed=%d failed=%d latch=0x%02X", int(renamed), int(jr.failed()), dst.mmu.sram_a_dat()));
     }
 
+    // SRL-17: the opcode fetch is a port-A read like any other (the M1 cycle has sram_req,
+    // zxnext.vhd:3140,3155): both fetch entry points load the latch.
+    {
+        RouteFx f;
+        f.mmu.set_page(4, 0x10);
+        f.mmu.set_page(5, 0xF3);
+        seed(f.mmu, 0x8000, 0x5A);
+        seed(f.mmu, 0x8001, 0xA5);
+        (void)f.mmu.read_m1(0x8000);
+        const uint8_t a = f.mmu.read(0xA000);
+        (void)f.mmu.read_fetch(0x8001);
+        const uint8_t b = f.mmu.read(0xA000);
+        check("SRL-17",
+              "read_m1() and read_fetch() (the opcode fetch cycles) load the latch: the floating read "
+              "after them returns 0x5A, then 0xA5 -- VHDL zxnext.vhd:3140, 3155 (sram_memcycle covers "
+              "the M1 cycle), zxnext_top_issue2.vhd:1355-1366",
+              a == 0x5A && b == 0xA5, fmt("floating after M1 0x%02X, after fetch 0x%02X", a, b));
+    }
+
+    // SRL-18: no reset term (the register has none): a soft and a hard reset keep the latch.
+    {
+        RouteFx f;
+        f.mmu.set_sram_a_dat(0x5A);
+        f.mmu.reset(false);
+        const uint8_t soft = f.mmu.sram_a_dat();
+        f.mmu.reset(true);
+        const uint8_t hard = f.mmu.sram_a_dat();
+        check("SRL-18",
+              "Mmu::reset(false) and reset(true) leave the latch at 0x5A -- VHDL zxnext_top_issue2.vhd:"
+              "1326-1329 (the reset branch clears sram_oe_n_active and the port-active flags, never "
+              "sram_port_a_dat)",
+              soft == 0x5A && hard == 0x5A, fmt("after soft 0x%02X, after hard 0x%02X", soft, hard));
+    }
+
     // SRL-12: the boot ROM gates cpu_di only; the SRAM cycle underneath still runs.
     {
         RouteFx f;

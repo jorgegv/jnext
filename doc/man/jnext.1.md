@@ -2167,6 +2167,14 @@ format is detected from the extension:
     the window, a `.pok` file in the archive (the one named like the program,
     else the only one) is offered under **Machine > POK Trainers...**.
 
+    **NextBASIC programs and tapes that read files.** A `.bas` (NextBASIC) program, given
+    on its own or as the only program of an archive, is refused (exit status 1) with a
+    message that names it and says to copy its folder onto the SD card (**File > SD Card
+    File Manager**, or **\--sdcard-file-add**) and start it from the NextZXOS Browser. A
+    tape (`.tap`, `.tzx`, `.wav`) from an archive that also holds other files in its
+    folder loads as usual and the log says it loaded alone and how many files it left
+    behind. **jnext** never writes to the SD card because of a load.
+
     **A NEX with its data files.** When the program is a `.nex` and the
     directory it is in inside the archive (the archive's top level, or a folder
     such as `game/`) holds other files, that directory is extracted whole, with
