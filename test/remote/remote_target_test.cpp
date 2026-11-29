@@ -1513,6 +1513,21 @@ static void run_rows_d() {
                   std::to_string(running_after_first) + " paused " + std::to_string(s.sl.paused.size()) + " evals " +
                   std::to_string(evals) + " continues " + std::to_string(s.s.count(CMD_CONTINUE)));
     }
+    {
+        // A `once` breakpoint is spent at its first accepted hit and then removed from the REMOTE too: a spent entry that
+        // stayed there would cost a stop and a round trip at every later pass.
+        Pair p;
+        jnext::dbg::Subscription j = exec_sub(0x8006);
+        j.once = true;
+        p.remote->subscribe(p.ra, j);
+        p.link->mark();
+        const bool stopped = p.remote_run_to_stop();
+        for (int i = 0; i < 3; ++i) p.tick();
+        check("RTG-RUN-25", "a once breakpoint that hit: the remote is told to remove it (one CMD_REMOVE_BREAKPOINT after its one CMD_ADD_BREAKPOINT)",
+              stopped && p.link->count_since(CMD_ADD_BREAKPOINT) == 1 && p.link->count_since(CMD_REMOVE_BREAKPOINT) == 1,
+              "stopped " + std::to_string(stopped) + " adds " + std::to_string(p.link->count_since(CMD_ADD_BREAKPOINT)) + " removes " +
+                  std::to_string(p.link->count_since(CMD_REMOVE_BREAKPOINT)));
+    }
 }
 
 static void run_rows_c() {
