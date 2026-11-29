@@ -14,8 +14,6 @@
 #include "debug/step_successors.h"
 
 #include <algorithm>
-#include <cstdio>
-#include <cstdlib>
 #include <map>
 #include <set>
 
@@ -388,13 +386,6 @@ Result Debugger::Impl::remote_source_step(ClientId by, Debugger::SourceStep kind
             return finish(Result::Ok);
         }
 
-        {
-            char tb[220];
-            std::snprintf(tb, sizeof tb, "RSS leg %d pc=%04X sp=%04X d=%zu d0=%zu op=%d ob=%d cons=%d slot=%04X w0=%04X -> pc=%04X sp=%04X why=%d a=%04X",
-                         legs, r.PC, r.SP, d, d0, opaque, was_observe, newest_consumed, slot, w0,
-                         target.registers().PC, target.registers().SP, int(src_stop.why), src_stop.addr);
-            self->log(by, LogLevel::Info, tb);
-        }
         // ── A leg landed: what did it do to the frames, and is the step over? ──
         const TargetStop ts = src_stop;
         const Z80Registers r1 = target.registers();

@@ -2716,6 +2716,65 @@ static void tgt08_rows() {
               r == Result::Ok && m.t.count("add_watchpoint") == 0 && m.t.resumed_with.size() == 2 &&
                   m.d.state().pc == 0x8003);
     }
+    {   // TGT-08-13: the boundary is judged before the user's breakpoints are delivered
+        SrcStepper m({0x8000, 0x8002, 0x8010});
+        m.bytes(0x8000, {0x00, 0x00, 0x00});
+        m.at_pc(0x8000);
+        jnext::dbg::Subscription s;
+        s.kind        = jnext::dbg::EventKind::Execute;
+        s.filter.lo   = s.filter.hi = 0x8002;
+        s.action      = jnext::dbg::Action::Stop;
+        (void)m.d.subscribe(m.a, s);
+        m.t.on_resume.push_back(Stepper::land(0x8002, 0xC000, Why::Breakpoint));
+        m.t.clear();
+        const Result r = m.d.source_step(m.a, SS::Over);
+        const auto st  = m.d.state();
+        // the same breakpoint at a landing that is NOT the boundary (a callee's first instruction) is delivered
+        SrcStepper n({0x8000, 0x8003});
+        n.bytes(0x8000, {0xCD, 0x00, 0xA0});
+        n.bytes(0xA000, {0xC9});
+        n.at_pc(0x8000);
+        n.word(0xBFFE, 0x8003);
+        jnext::dbg::Subscription s2 = s;
+        s2.filter.lo = s2.filter.hi = 0xA000;
+        (void)n.d.subscribe(n.a, s2);
+        n.t.on_resume.push_back(Stepper::land(0xA000, 0xBFFE, Why::Breakpoint));
+        n.t.clear();
+        const Result r2 = n.d.source_step(n.a, SS::Over);
+        const auto st2  = n.d.state();
+        check("TGT-08-13", "a user breakpoint on the step's own boundary does not stop it (the boundary is judged before "
+                           "the delivery: Step, not Breakpoint); the same breakpoint at a landing that is not the "
+                           "boundary (a callee's first instruction) stops the step with Breakpoint",
+              r == Result::Ok && st.paused && st.pc == 0x8002 && st.pause_reason.kind == PauseReason::Kind::Step &&
+                  r2 == Result::Ok && st2.paused && st2.pc == 0xA000 &&
+                  st2.pause_reason.kind == PauseReason::Kind::Breakpoint);
+    }
+    {   // TGT-08-14: Out with nothing to step out of is one instruction
+        SrcStepper m({0x8000, 0x8001});
+        m.bytes(0x8000, {0x00, 0x00});
+        m.at_pc(0x8000);
+        m.t.on_resume.push_back(Stepper::land(0x8001, 0xC000));
+        const Result r = m.d.source_step(m.a, SS::Out);
+        check("TGT-08-14", "Out with an empty call stack is ONE single step (one resume to the successor 0x8001, no "
+                           "watch, no breakpoint), as the local step",
+              r == Result::Ok && m.t.resumed_with.size() == 1 && m.t.resumed_with[0].count == 1 &&
+                  m.t.resumed_with[0].addr[0] == 0x8001 && m.t.count("add_watchpoint") == 0 &&
+                  m.t.count("add_breakpoint") == 0 && m.d.state().pc == 0x8001);
+    }
+    {   // TGT-08-15: RST $08 returns past its function byte
+        SrcStepper m({0x8000, 0x8003});
+        m.bytes(0x8000, {0xCF, 0x9A, 0x00});   // RST $08 : DEFB $9A
+        m.at_pc(0x8000);
+        m.t.on_resume.push_back(Stepper::land(0x8002, 0xC000));
+        const Result r = m.d.source_step(m.a, SS::Over);
+        m.t.on_resume.push_back(Stepper::land(0x8002, 0xC000));
+        check("TGT-08-15", "RST $08 (the esxDOS call): the single step asks for BOTH $0008 and the byte after its "
+                           "function byte (0x8002), and the step lands there with the frame never opened",
+              r == Result::Ok && m.t.resumed_with.size() >= 1 && m.t.resumed_with[0].count == 2 &&
+                  ((m.t.resumed_with[0].addr[0] == 0x0008 && m.t.resumed_with[0].addr[1] == 0x8002) ||
+                   (m.t.resumed_with[0].addr[1] == 0x0008 && m.t.resumed_with[0].addr[0] == 0x8002)) &&
+                  m.d.state().pc == 0x8002);
+    }
 }
 
 // ---------------------------------------------------------------------------
