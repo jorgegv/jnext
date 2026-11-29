@@ -207,6 +207,17 @@ export async function derive($: EngineInterface, errors: string[]): Promise<Sett
   return settings
 }
 
+// Every `#N` in an issue column (`#575 #576` is two issues).
+export function issueNumbers(issue: string): number[] {
+  return [...issue.matchAll(/#(\d+)/g)].map(m => Number(m[1]))
+}
+
+// A row stays in Waiting while one of its issues is not closed; a row with no issue number stays unless its state says it is finished.
+export function stillWaiting(r: { issue: string; state: string }, closed: Set<number>): boolean {
+  const nums = issueNumbers(r.issue)
+  return nums.length > 0 ? nums.some(n => !closed.has(n)) : !/\b(done|merged|closed|landed)\b/i.test(r.state)
+}
+
 async function gather($: EngineInterface): Promise<StatusReport> {
   const errors: string[] = []
   const at = await $.clock.now()
@@ -217,7 +228,17 @@ async function gather($: EngineInterface): Promise<StatusReport> {
   const blocked = dir === undefined ? '' : (await readText($, `${dir}/blocked.md`, errors, true)).trim()
 
   const running = rows.filter(r => r.agent !== '' && r.agent !== '-')
-  const waiting = rows.filter(r => r.agent === '-' || r.agent === '')
+  const idle = rows.filter(r => r.agent === '-' || r.agent === '')
+  // Waiting is open work only: a row whose issues are all closed on GitHub, or a number-less row whose state says it is finished, is history.
+  const asked = [...new Set(idle.flatMap(r => issueNumbers(r.issue)))]
+  const closed = new Set<number>()
+  if (asked.length > 0) {
+    const out = await run($, repo, ['gh', 'issue', 'list', '--state', 'all', '--search', asked.join(' '), '--limit', '200', '--json', 'number,state'], errors)
+    if (out !== undefined && out.exitCode === 0) {
+      try { for (const i of JSON.parse(out.stdout) as { number: number; state: string }[]) if (i.state === 'CLOSED') closed.add(i.number) } catch { errors.push('gh issue list (states): unreadable JSON') }
+    }
+  }
+  const waiting = idle.filter(r => stillWaiting(r, closed))
 
   type Issue = { number: number; title: string; labels: { name: string }[]; author: { login: string } }
   const issuesOut = cfg.milestone === undefined ? undefined : await run($, repo, ['gh', 'issue', 'list', '--milestone', cfg.milestone, '--state', 'open', '--limit', '200',
@@ -246,7 +267,7 @@ async function gather($: EngineInterface): Promise<StatusReport> {
   const admissions = dir === undefined ? '' : await readText($, `${dir}/slots/admissions.log`, errors, true)
   const lastAdmissions = admissions.trim().split('\n').filter(Boolean).slice(-3)
 
-  const inRun = new Set(rows.map(r => r.issue.replace(/[^0-9]/g, '')).filter(Boolean).map(Number))
+  const inRun = new Set(rows.flatMap(r => issueNumbers(r.issue)))
   const isEpic = (i: Issue) => i.labels.some(l => l.name === EPIC_LABEL)
   const rank = (i: Issue) => {
     const has = (n: string) => i.labels.some(l => l.name === n)
