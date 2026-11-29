@@ -1474,6 +1474,36 @@ static void run_rows_d() {
               p.srv.dbg->state().paused && regs_equal(p.remote->registers(), p.srv.dbg->registers()) &&
                   now[0] == p.srv.emu.mmu().peek(0x9000) && now[0] != stale[0]);
     }
+    {
+        // A fast remote: the next hit's NTF_PAUSE is on the heels of the CONTINUE's ack, so the client routes it while the
+        // facade still waits for the ack, before the facade has taken the stop. The facade must not report that stop as
+        // a pause (its verdict, a false condition resuming at once, is still to come): no Paused for the auto-continued hit.
+        Scripted s([](Script& sc) {
+            sc.custom = [](Script& me, const Command& c) {
+                if (c.id != CMD_CONTINUE) return false;
+                me.reply(c.seq);
+                me.ntf_pause(2, 0x8005, 0xFF);
+                return true;
+            };
+        });
+        int evals = 0;
+        jnext::dbg::Subscription j = exec_sub(0x8005);
+        j.condition = [&evals](const jnext::dbg::Event&, const Debugger&) { return ++evals >= 2; };
+        s.d->subscribe(s.a, j);
+        s.d->run(s.a);
+        const bool running_before_pump = !s.d->state().paused;   // the NTF is routed but not taken
+        s.pump();                                                // hit 1: false, resumed at once; hit 2's NTF is queued behind it
+        const std::size_t after_first = s.sl.paused.size();
+        const bool running_after_first = !s.d->state().paused;
+        s.pump();                                                // hit 2: true
+        check("RTG-RUN-24", "a stop whose NTF_PAUSE the client routed during the CONTINUE's ack is not a pause until the "
+                            "facade has taken it: no Paused for a hit whose condition resumes it, one Paused (Breakpoint) for the hit that stops",
+              running_before_pump && after_first == 0 && running_after_first && s.sl.paused.size() == 1 &&
+                  s.sl.paused.back().reason.kind == PauseReason::Kind::Breakpoint && evals == 2 && s.s.count(CMD_CONTINUE) == 2,
+              "before " + std::to_string(running_before_pump) + " first " + std::to_string(after_first) + " running " +
+                  std::to_string(running_after_first) + " paused " + std::to_string(s.sl.paused.size()) + " evals " +
+                  std::to_string(evals) + " continues " + std::to_string(s.s.count(CMD_CONTINUE)));
+    }
 }
 
 static void run_rows_c() {

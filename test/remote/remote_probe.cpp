@@ -607,7 +607,10 @@ private:
             d = "the condition produced " + std::to_string(lis_.paused.size() - before) + " stops, want 1";
             return false;
         }
-        if (!stop_kind(PauseReason::Kind::Breakpoint, d) || !landed(0x8005, d)) return false;
+        if (!stop_kind(PauseReason::Kind::Breakpoint, d) || !landed(0x8005, d)) {
+            d += " [evaluations " + std::to_string(evals_) + ", A=" + std::to_string(byte_at(0x9000)) + "]";
+            return false;
+        }
         if (byte_at(0x9000) != 6) {
             d = "stopped with counter A " + std::to_string(byte_at(0x9000)) + ", want 6";
             return false;
