@@ -2413,11 +2413,13 @@ static std::vector<uint8_t> t9_bytes(const std::string& path) {
 }
 
 /// The banked fixture's map and bytes on a fake: CODE at $8000, page 20 shown by slot 6 (or held by `page_ram`, with PhysicalMemory).
-static std::string t9_load(Remote& m, bool phys) {
+static std::string t9_load(Remote& m, bool phys, bool lis = true) {
     namespace fs = std::filesystem;
     const std::string src = std::string(JNEXT_Z88DK_FIXTURE_DIR) + "/master/sccz80-cvars-banked";
     const std::string dir = jtp::make_temp_dir("t9");
     t7_copy_dir(src, dir, /*bins=*/false);
+    if (!lis)   // no listing beside the map: nothing names bk_sum's calling convention, its entry bytes decide
+        for (const char* l : {"bk.c.lis", "bkmain.c.lis"}) fs::remove(dir + "/" + l);
     const auto out = m.d.load_source_map(dir + "/prog.map", false, false, false);
     fs::remove_all(dir);
     const auto code = t9_bytes(src + "/prog_CODE.bin");
@@ -2529,6 +2531,26 @@ static void tgt09_rows() {
                   frames[0].how == Debugger::CFrame::Base::Prologue && frames[0].fp == 0xFEFE && page_reads == 0 &&
                   pframes[0].function == frames[0].function && pframes[0].how == frames[0].how && pframes[0].fp == frames[0].fp,
               err + " | " + std::to_string(frames.size()) + " frames");
+    }
+    {   // TGT-09-16
+        // bk_sum's entry is in Page{20}, shown only by slot 6; `CD <l_debug_push_frame> E5` there is sccz80's __z88dk_fastcall prologue
+        // (the build's own bytes are `... C5`, push bc: not fastcall), so a parameter is refused (z88dk U1) only if the entry is READ.
+        const auto read_a = [](bool plant, std::string& err) {
+            Remote m;
+            err = t9_load(m, false, /*lis=*/false);
+            if (plant) m.t.ram[0xC008] = 0xE5;
+            m.t.regs.PC = 0xC005;
+            m.t.run.pc = 0xC005;
+            return m.d.read_c_value(0, "a");
+        };
+        std::string e1, e2;
+        const auto fast = read_a(true, e1);
+        const auto plain = read_a(false, e2);
+        check("TGT-09-16", "no PhysicalMemory, no listing: a function whose entry (CD <l_debug_push_frame> E5) is in Page{20} shown by slot 6 "
+                           "is a fastcall one, so its parameter is refused with the U1 text; with the build's own entry bytes (push bc) the "
+                           "parameter reads",
+              e1.empty() && e2.empty() && !fast.ok && fast.why.find("z88dk U1") != std::string::npos && plain.ok,
+              e1 + e2 + " | " + fast.why + " | " + plain.why);
     }
 }
 
