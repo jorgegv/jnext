@@ -239,6 +239,7 @@ struct Fix {
     }
     void tick() {
         if (!dbg->state().paused) emu.run_frame();
+        if (srv && srv->dbg && !srv->dbg->state().paused) srv->emu.run_frame();
         dbg->pump(PumpBudget{});
         if (srv && srv->dbg) srv->dbg->pump(PumpBudget{});
         if (script) script->service();
@@ -624,6 +625,45 @@ void rows() {
               d && d->isVisible() && host && host->text() == QLatin1String("10.1.2.3") &&
                   status_text(d).startsWith(QLatin1String("Failed: ")) && !fx.dbg->state().paused &&
                   fx.dbg->time().master_cycle > c0);
+    }
+    // RTD-16
+    {
+        struct Pauses : jnext::dbg::Listener {
+            int n = 0;
+            void on_paused(const jnext::dbg::PausedInfo&) override { ++n; }
+            void on_resumed(jnext::dbg::ClientId) override {}
+            void on_reset(jnext::dbg::ResetKind) override {}
+            void on_frame_ended(uint32_t) override {}
+            void on_subscriptions_changed(jnext::dbg::EventKindMask) override {}
+            void on_exit_requested(int) override {}
+            void on_log(jnext::dbg::LogLevel, const std::string&) override {}
+        } pauses;
+        Fix fx;
+        RemoteTargetDialog* d = fx.dialog();
+        button(d, "remoteConnectButton")->click();
+        fx.until([&] { return fx.connected(); });
+        fx.settle();
+        DebuggerManager* rm = fx.mgr->remote_manager();
+        bool ok = rm != nullptr;
+        if (ok) {
+            jnext::dbg::ClientInfo ci;
+            ci.name = "rtd16";
+            ci.kind = jnext::dbg::ClientKind::Test;
+            const jnext::dbg::ClientId id = rm->backend().attach(ci).value;
+            rm->backend().set_listener(id, &pauses);
+            rm->on_run();                      // the remote runs (CMD_CONTINUE)
+            for (int i = 0; i < 4; ++i) fx.tick();
+            jnext::dbg::ClientInfo si;
+            si.name = "server-side";
+            si.kind = jnext::dbg::ClientKind::Test;
+            const jnext::dbg::ClientId sid = fx.srv->dbg->attach(si).value;
+            fx.srv->dbg->pause(sid);           // the served machine stops by itself
+            fx.until([&] { return pauses.n > 0; }, 30);
+            ok = pauses.n > 0;
+        }
+        check("RTD-16", "the manager pumps the remote facade every tick: a pause the served machine makes by itself "
+                        "reaches a listener of the remote facade within 30 ticks",
+              ok, "pauses=" + std::to_string(pauses.n));
     }
     // RTD-15
     {
