@@ -2692,7 +2692,7 @@ struct ProbeRig {
         e.base.session_token = TOKEN;
         e.base.clock         = fake_now;
         e.wait_hook          = [this] {
-            if (++turns > 40000) throw RunawayError{};
+            if (++turns > 8000) throw RunawayError{};
             if (!freeze && !p.srv.dbg->state().paused) p.srv.emu.run_frame();
             p.srv.dbg->pump(PumpBudget{});
         };
