@@ -353,6 +353,15 @@ static Row swk_09() {
         r.call(0x8000, 0x9000, 0x0000);
         const auto g = walk_stack(r.input(0x0000, 0x8100));            // RAM at 0: no in_rom
         row.need(g.size() == 1 && is(g[0], CallType::CALL, 0x8000, 0x9000, 0x0000), "SP=0 with RAM at 0 is scanned as before: " + show(g));
+        Mem w;                                                         // a word at $FFFF straddles into the ROM at $0000
+        w.ram[0x8000] = 0xCD;
+        w.word(0x8001, 0x9000);
+        w.ram[0xFFFF] = 0x03;
+        w.ram[0x0000] = 0x80;
+        StackWalkInput ws = w.input(0xFFFF, 0x8100);
+        ws.in_rom = rom;
+        ws.c_slots = {0xFFFF};
+        row.need(walk_stack(ws).empty() && !w.read_at.count(0x0000), "a word whose high byte is in ROM is no return slot");
     }
     return row;
 }
