@@ -1,4 +1,5 @@
 #include "debug/source_step_walk.h"
+#include "debug/stack_order.h"
 
 #include <algorithm>
 #include <set>
@@ -235,11 +236,11 @@ StepWalk walk_statement(const Z80Registers& live, const DisasmReadFn& code, cons
 }
 
 FrameFate frame_fate(uint16_t pc, uint16_t sp, uint16_t slot, uint16_t w0, uint16_t word_at_slot) {
-    // The stack's order, with the 16-bit wrap: a slot at $FFFE is below SP = $0000.
-    const int16_t d = static_cast<int16_t>(static_cast<uint16_t>(sp - slot));
-    if (d < 0) return FrameFate::Open;
+    // The stack's order (stack_order.h): SP = $0000 is above a slot at $FFFE.
+    const uint32_t at = stack_pos(sp);
+    if (at < slot) return FrameFate::Open;
     if (pc == w0) return FrameFate::Ended;
-    if (d > 0) return pc == word_at_slot ? FrameFate::Ended : FrameFate::Consumed;
+    if (at > slot) return pc == word_at_slot ? FrameFate::Ended : FrameFate::Consumed;
     return FrameFate::Open;
 }
 

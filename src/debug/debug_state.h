@@ -1,6 +1,7 @@
 #pragma once
 
 #include "debug/breakpoints.h"
+#include "debug/stack_order.h"
 #include <bitset>
 #include <cstdint>
 #include <functional>
@@ -21,9 +22,9 @@ enum class StepMode { NONE, INTO, OVER, OUT, RUN_TO_CYCLE, STEP_BACK, RUN_BACK_T
 ///      first two bytes at its PC), not a bare `POP rr`;
 ///   3. the pop went STRICTLY past the arming point (`sp_after > armed_sp`): a nested call's own RET
 ///      lands exactly on it and does not end the step.
-/// 16-bit wrap is not modelled, as before.
+/// The one wrap modelled is SP = $0000 (a call made at SP = 0 armed at $FFFE): stack_pos().
 inline bool step_out_sp_past(uint16_t armed_sp, uint16_t sp_before, uint16_t sp_after) {
-    return sp_after == static_cast<uint16_t>(sp_before + 2) && sp_after > armed_sp;   // conditions 1 and 3
+    return sp_after == static_cast<uint16_t>(sp_before + 2) && stack_pos(sp_after) > armed_sp;   // conditions 1 and 3
 }
 inline bool step_out_returned(uint16_t armed_sp, uint16_t sp_before, uint16_t sp_after, uint8_t op, uint8_t op2) {
     return step_out_sp_past(armed_sp, sp_before, sp_after) &&

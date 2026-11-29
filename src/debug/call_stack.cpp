@@ -1,4 +1,5 @@
 #include "debug/call_stack.h"
+#include "debug/stack_order.h"
 
 void CallStack::push_frame(uint16_t caller, uint16_t target, uint16_t sp, CallType type,
                            jnext::dbg::MemSpace caller_space) {
@@ -15,8 +16,8 @@ void CallStack::pop_frames_to_sp(uint16_t sp) {
     // its return address on the stack. GH #278: `<=` popped it — which is
     // exactly the frame an interrupt routine's RET returns into when the
     // interrupted routine had pushed nothing since its CALL, so every ISR
-    // emptied the call stack of the routine it interrupted. SP wraps: a slot at $FFFE is below SP $0000.
-    while (!frames_.empty() && (frames_.back().sp_at_call < sp || static_cast<int16_t>(sp - frames_.back().sp_at_call) > 0)) {
+    // emptied the call stack of the routine it interrupted. SP = $0000 is $10000 (stack_pos).
+    while (!frames_.empty() && frames_.back().sp_at_call < stack_pos(sp)) {
         frames_.pop_back();
     }
 }
@@ -59,7 +60,7 @@ uint16_t CallStack::peek16_(uint16_t addr) const {
 void CallStack::note_stack_store_(uint16_t new_sp) {
     if (!peek_ || frames_.empty()) return;
     CallFrame& f = frames_.back();
-    if (f.type != CallType::CALL || new_sp <= f.sp_at_call) return;
+    if (f.type != CallType::CALL || new_sp <= f.sp_at_call) return;   // a stack CELL, never the $10000 top: plain unsigned
     if (peek16_(new_sp) != static_cast<uint16_t>(f.caller_pc + 3)) return;
     f.ret_stored = true;
     f.ret_stored_at = new_sp;
@@ -67,7 +68,7 @@ void CallStack::note_stack_store_(uint16_t new_sp) {
 
 // The stored copy is live while it sits at or above SP and still holds the return address.
 bool CallStack::ret_copy_live_(const CallFrame& f, uint16_t sp) const {
-    return peek_ && f.ret_stored && f.ret_stored_at >= sp &&
+    return peek_ && f.ret_stored && f.ret_stored_at >= stack_pos(sp) &&
            peek16_(f.ret_stored_at) == static_cast<uint16_t>(f.caller_pc + 3);
 }
 
@@ -98,7 +99,7 @@ void CallStack::indirect_jump_to(uint16_t sp, uint16_t pc) {
     const CallFrame& f = frames_.back();
     if (f.type != CallType::CALL) return;
     const bool to_return_point = static_cast<uint16_t>(f.caller_pc + 3) == pc;
-    const bool slot_consumed   = sp > f.sp_at_call && !ret_copy_live_(f, sp);
+    const bool slot_consumed   = stack_pos(sp) > f.sp_at_call && !ret_copy_live_(f, sp);
     if (!to_return_point && !slot_consumed) return;
     frames_.pop_back();
     pop_frames_to_sp(sp);
