@@ -372,6 +372,15 @@ RunState Debugger::state() const {
             st.pause_reason.by   = impl_->armed_by;
             return st;
         }
+        // A Run to Cursor stops at its target or earlier, as locally: the PC says which.
+        if (impl_->armed_reason == PauseReason::Kind::RunTo && impl_->has_target &&
+            impl_->armed_target == st.pc) {
+            st.pause_reason.kind = PauseReason::Kind::RunTo;
+            st.pause_reason.by   = impl_->armed_by;
+            st.pause_reason.addr = impl_->armed_target;
+            st.pause_reason.id   = impl_->armed_target_id;
+            return st;
+        }
         if (impl_->event_stop_latched && impl_->event_stop_gen == impl_->remote_resume_gen) {
             st.pause_reason = impl_->event_stop;
             return st;
@@ -651,12 +660,13 @@ Result Debugger::resize_rewind_buffer(size_t frames) {
 namespace {
 
 /// What a facade over a `Target` serves in this build: the machine primitives of
-/// `Target` itself, run control, execute breakpoints and watchpoints (TGT-05). The
-/// instruction steps and run-to-cursor join it when a later sub-issue (R2.4)
-/// implements those verbs over a target.
+/// `Target` itself, run control, the instruction steps and run to cursor (temporary
+/// breakpoints on a CONTINUE, TGT-06), execute breakpoints and watchpoints (TGT-05): the
+/// whole first group of `Capability`.
 constexpr CapabilitySet make_non_local_served() {
     CapabilitySet s;
-    s.set(Capability::Run).set(Capability::Pause).set(Capability::ExecuteBreakpoints)
+    s.set(Capability::Run).set(Capability::Pause).set(Capability::InstructionStep)
+        .set(Capability::RunToCursor).set(Capability::ExecuteBreakpoints)
         .set(Capability::Watchpoints).set(Capability::CommandsWhileRunning)
         .set(Capability::RegisterWrite).set(Capability::Memory)
         .set(Capability::MemoryWhileRunning).set(Capability::PhysicalMemory)
@@ -671,6 +681,16 @@ constexpr CapabilitySet kNonLocalServed = make_non_local_served();
 constexpr bool remote_may_serve(Capability c) {
     return static_cast<size_t>(c) <= static_cast<size_t>(Capability::SpritePaletteClip);
 }
+
+constexpr CapabilitySet first_group() {
+    CapabilitySet s;
+    for (size_t i = 0; i <= static_cast<size_t>(Capability::SpritePaletteClip); ++i)
+        s.set(static_cast<Capability>(i));
+    return s;
+}
+// Every capability a remote may serve is served over a target: a claimed bit of the first group
+// is never turned away for being unserved, so `why_unavailable()` has no such answer.
+static_assert(kNonLocalServed == first_group(), "a first-group capability is not served over a target");
 
 /// Plan section 11, "When unavailable", for a local-only capability.
 const char* local_only_reason(Capability c) {
@@ -712,7 +732,7 @@ const char* local_only_reason(Capability c) {
 
 CapabilitySet Debugger::capabilities() const {
     // The target's claim, cut down to what this facade serves: every bit locally, the
-    // fourteen of `kNonLocalServed` over a target, so a claimed bit the facade cannot
+    // sixteen of `kNonLocalServed` over a target, so a claimed bit the facade cannot
     // serve is never true.
     return impl_->target.capabilities() & (impl_->emu ? CapabilitySet::all() : kNonLocalServed);
 }
@@ -721,14 +741,10 @@ std::string Debugger::why_unavailable(Capability c) const {
     if (capabilities().has(c)) return std::string();
     if (static_cast<size_t>(c) >= CAPABILITY_COUNT) return "not a capability";
     if (!remote_may_serve(c)) return local_only_reason(c);
-    // A capability a remote may serve, missing here: either the target lacks it (its
-    // own reason, e.g. "no program loaded: upload one" for D24's no debuggee) or the
-    // target has it and this jnext does not serve it over a target yet.
-    if (!impl_->target.capabilities().has(c)) {
-        std::string why = impl_->target.why_unavailable(c);
-        return why.empty() ? std::string("not available on this target") : why;
-    }
-    return "not served over a remote target by this jnext";
+    // A capability a remote may serve, missing here: the target lacks it (its own reason,
+    // e.g. "no program loaded: upload one" for D24's no debuggee).
+    std::string why = impl_->target.why_unavailable(c);
+    return why.empty() ? std::string("not available on this target") : why;
 }
 
 TargetInfo Debugger::target_info() const { return impl_->target.info(); }

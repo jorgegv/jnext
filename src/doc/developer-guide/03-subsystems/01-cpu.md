@@ -277,7 +277,7 @@ that never happens. The vector comes from
 `on_int_ack()` when one is installed, and from `int_vector_` otherwise. NMI has
 a path of its own, including the Next's stackless mode (NR 0xC0 bit 3), which
 suppresses the stack writes and substitutes the live NR 0xC3:0xC2 pair on the
-matching RETN/RETI.
+matching RETN (RETI pops the real stack and leaves the latch set).
 
 The core has no NMOS `LD A,I` / `LD A,R` race (an interrupt accepted straight after
 either instruction clearing P/V). The T80N writes P/V from IFF2 at T3 of the instruction

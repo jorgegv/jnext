@@ -4001,13 +4001,17 @@ machine in place.</p>
 <p>A non-local facade installs no hook anywhere: its <code>pump()</code> runs the registered
 services, hands the target's reported stops to the event delivery and compacts the
 event table. <code>pause()</code> and <code>run()</code> reach the target, <code>subscribe()</code> accepts <code>Execute</code> and
-<code>Mem</code> (any other kind is <code>Unsupported</code>), and the steps and the run-to family stay
-<code>Unsupported</code>. <code>state()</code> is the target's <code>run_state()</code> with a pause reason composed from
+<code>Mem</code> (any other kind is <code>Unsupported</code>), and the source-level steps and run to source line stay
+<code>Unsupported</code>; the instruction steps and Run to Cursor are served (3.9.4). <code>state()</code> is the target's <code>run_state()</code> with a pause reason composed from
 the armed verb and the reported stop (below), and <code>source_page()</code> and <code>effective_page()</code>
 come from the target's slots, there being no fetch prediction.</p>
 <h3 id="run-control-breakpoints-and-watchpoints-over-a-target">Run control, breakpoints and watchpoints over a target<a class="headerlink" href="#run-control-breakpoints-and-watchpoints-over-a-target" title="Permanent link">&para;</a></h3>
-<p><code>Target</code> carries seven primitives for this: <code>resume()</code>, <code>pause()</code>, <code>take_stop()</code>,
-<code>add_breakpoint()</code> / <code>remove_breakpoint()</code> and <code>add_watchpoint()</code> / <code>remove_watchpoint()</code>.
+<p><code>Target</code> carries eight primitives for this: <code>resume(Temporaries)</code>, <code>pause()</code>, <code>take_stop()</code>,
+<code>wait_stop()</code>, <code>add_breakpoint()</code> / <code>remove_breakpoint()</code> and <code>add_watchpoint()</code> / <code>remove_watchpoint()</code>.
+<code>resume()</code> takes up to two temporary breakpoints (DZRP's two per <code>CMD_CONTINUE</code>; <code>{}</code> for a plain run), and a
+stop at one is reported as <code>TargetStop::Why::Temporary</code>. <code>wait_stop()</code> blocks, for at most the target's own
+response timeout, until a stop is pending: unlike <code>take_stop()</code> it is NOT a cheap read, and only a
+synchronous verb (a single step) calls it.
 <code>LocalTarget</code> answers <code>Unsupported</code> (or false): the local facade has its own stop machinery
 and never calls them. <code>info()</code>, <code>capabilities()</code>, <code>why_unavailable()</code>, <code>register_validity()</code>,
 <code>run_state()</code> and <code>take_stop()</code> are cheap reads of state the target already holds, with no I/O:
@@ -4027,7 +4031,7 @@ the remote's text) goes through <code>deliver_to_subscribers()</code>, the code 
 conditions, handlers, <code>once</code>, <code>Log</code> and the hit list are the same. The remote has already
 stopped, so a hit nothing claims (a false condition, a <code>Continue</code> or <code>Log</code> verdict) is
 resumed at once, one round trip per hit, unless a <code>pause()</code> was made since the last resume:
-the last verb wins. <code>state()</code> reports the armed <code>User</code> verb first, then the stop a
+the last verb wins (a step's temporaries are sent again with that resume). <code>state()</code> reports the armed <code>User</code>, <code>Step</code> or (at its target) <code>RunTo</code> verb first, then the stop a
 subscription made, then a stop that is nobody's verb as <code>User</code> with no owner (and the remote's
 words), so no client's detach resumes it.</p>
 <h2 id="the-remote-jnext-target">The remote jnext target<a class="headerlink" href="#the-remote-jnext-target" title="Permanent link">&para;</a></h2>
@@ -4078,11 +4082,11 @@ status, with no <code>MUTATE</code> line and no revision bump.</p>
 <h2 id="the-capability-model">The capability model<a class="headerlink" href="#the-capability-model" title="Permanent link">&para;</a></h2>
 <p><code>Debugger::capabilities()</code> says which verbs a facade serves. A local facade has every
 <code>Capability</code> (36 bits, in two groups: what a remote may serve, then what is local-only). A
-non-local facade has the target's set intersected with the fourteen capabilities the facade serves
-over a target (<code>Run</code>, <code>Pause</code>, <code>ExecuteBreakpoints</code>, <code>Watchpoints</code>, <code>CommandsWhileRunning</code>,
+non-local facade has the target's set intersected with the sixteen capabilities the facade serves (the whole first group)
+over a target (<code>Run</code>, <code>Pause</code>, <code>InstructionStep</code>, <code>RunToCursor</code>, <code>ExecuteBreakpoints</code>, <code>Watchpoints</code>, <code>CommandsWhileRunning</code>,
 <code>RegisterWrite</code>, <code>Memory</code>, <code>MemoryWhileRunning</code>, <code>PhysicalMemory</code>, <code>MmuSlots</code>, <code>NextRegs</code>, <code>Ports</code>,
-<code>SpriteData</code>, <code>SpritePaletteClip</code>); a target that claims more gets no more. Instruction steps and
-run-to-cursor are not served over a target yet.</p>
+<code>SpriteData</code>, <code>SpritePaletteClip</code>); a target that claims more gets no more, and a bit of that group
+the target lacks is explained by the target's own reason (for a debuggee-less remote, "no program loaded: upload one").</p>
 <p>Every served machine verb checks its capability through one function, after its argument
 checks, the RZX refusal and the read-only refusals (so a null buffer or <code>poke(Rom)</code> keeps its own
 answer), and refuses with <code>Unsupported</code> without calling the target when it is missing. A direct-value query without its
