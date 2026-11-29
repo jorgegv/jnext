@@ -1,0 +1,53 @@
+// A debugger window over another jnext: chapter 3.10.8.
+//
+// Rendered by `make docs-devguide-diagrams` into ../img/remote-targets.svg,
+// which is COMMITTED. Edit this file, never the SVG.
+//
+// Left column: this process. The Qt window talks to a second Debugger facade built over a DzrpTarget
+// (not over an Emulator); the target owns a DzrpClient, which writes DZRP frames through a ClientLink
+// (TcpLink in the product, MemoryLink in the unit suites). Right column: the other jnext, whose DzrpServer
+// is a Service of ITS Debugger, pumped by ITS loop owner. The dashed edge is the wait hook: while the
+// client waits for a reply it calls this process's LOCAL facade's pump(), so the local servers stay served.
+//
+// Palette: the page theme's pastel dark red family (see css/theme.css), as the other figures.
+digraph remote_targets {
+    bgcolor="transparent";
+    rankdir=TB;
+    fontname="Helvetica";
+    ranksep=0.35;
+    nodesep=0.5;
+    newrank=true;
+    node [shape=box, style="filled,rounded", fontname="Helvetica", fontsize=10,
+          fillcolor="#f7eef0", color="#8c6b70", fontcolor="#2e1c1f", margin="0.14,0.08"];
+    edge [color="#8c6b70", fontname="Helvetica", fontsize=9, fontcolor="#5a3f43"];
+
+    subgraph cluster_here {
+        label="this jnext (the debugger window)";
+        fontname="Helvetica"; fontsize=10; fontcolor="#5a3f43";
+        color="#d3bdc0"; style="rounded";
+        window [label="DebuggerWindow + panels\l(a session's own DebuggerManager)\l"];
+        facade [label="Debugger(Target&)\lthe remote facade: conditions, once,\lsubscriptions, step verbs\l", fillcolor="#e9d3d6"];
+        target [label="DzrpTarget\lcache, capabilities, run control,\ltemporary breakpoints\l"];
+        client [label="DzrpClient\lsession, profile, send gate,\lrequest / request_all / wait_pause\l"];
+        link   [label="ClientLink\lTcpLink (product) | MemoryLink (unit suites)\l"];
+        local  [label="local Debugger(Emulator&)\lthe local machine's facade;\lits pump() serves this jnext's own servers\l"];
+        window -> facade [label="verbs, queries"];
+        facade -> target [label="Target API"];
+        target -> client [label="DZRP commands"];
+        client -> link   [label="frames"];
+        client -> local  [label="wait hook:\lpump() each turn", style=dashed];
+    }
+
+    subgraph cluster_there {
+        label="the remote jnext (started with --dzrp-port)";
+        fontname="Helvetica"; fontsize=10; fontcolor="#5a3f43";
+        color="#d3bdc0"; style="rounded";
+        server  [label="DzrpServer\ra Service of the remote's Debugger\r", fillcolor="#e9d3d6"];
+        rfacade [label="Debugger(Emulator&)\lits own loop owner pumps it\l"];
+        machine [label="Emulator\l"];
+        server -> rfacade [label="verbs"];
+        rfacade -> machine;
+    }
+
+    link -> server [label="tcp:HOST:PORT\lCMD_INIT ... CMD_CLOSE\l, NTF_PAUSE back", dir=both];
+}

@@ -192,7 +192,10 @@ Result DzrpTarget::submit_ack(std::uint8_t id, Bytes payload) {
 
 jnext::dbg::RunState DzrpTarget::run_state() const {
     jnext::dbg::RunState st;
-    st.paused = lost_ || !cl_->running();
+    // A stop the client has routed but the facade has not taken yet (it arrived during the ack of a
+    // CONTINUE, or in another request's wait) is not a stop the facade can report: its verdict (a false
+    // condition resumes at once) is still to come, so the target still counts as running.
+    st.paused = lost_ || (!cl_->running() && !cl_->pause_pending() && !stop_);
     st.pc     = regs_valid_ ? regs_.PC : pc_hint_;
     return st;
 }

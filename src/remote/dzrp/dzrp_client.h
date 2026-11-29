@@ -162,6 +162,8 @@ public:
     /// Send what the window allows, move bytes, route replies and notifications, check timeouts.
     void poll(int wait_ms = 0);
     std::optional<PauseNotification> take_pause();
+    /// An `NTF_PAUSE` is queued and `take_pause()` has not taken it yet.
+    bool                    pause_pending() const { return !pauses_.empty(); }
     /// Block until a NTF_PAUSE is queued (then take_pause() has it): Ok. Polls the link and calls the wait
     /// hook each turn, for at most `response_timeout` on the config clock: Timeout, which is NOT a session
     /// failure (a CMD_CONTINUE may run for ever). LinkLost when the session is dead, NotReady before it is

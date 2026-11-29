@@ -1971,6 +1971,8 @@
       
         
       
+        
+      
     
     
     
@@ -2357,6 +2359,34 @@
     
   
     3.10.7 Extending the debug subsystem
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="10-8-remote-targets.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    3.10.8 Remote targets (the debugger as a DZRP client)
   
 
     
@@ -3491,6 +3521,8 @@ and a summary. <code>--send-unsupported ID</code> sends, last and once, a comman
 profile's set past the gate, reports whether the remote answered, then reconnects
 to show whether it serves a fresh session. <code>--help</code> lists the rest. Exit status
 0 means every step ran, 1 a step failed, 2 a usage error.</p>
+<p><code>build/test/remote_target_probe</code> is its sibling one layer up: it drives the whole client stack (<code>RemoteSession</code>,
+<code>DzrpTarget</code>, a <code>Debugger</code>) instead of raw frames (<a href="10-8-remote-targets.html">3.10.8</a>).</p>
 <h2 id="tests">Tests<a class="headerlink" href="#tests" title="Permanent link">&para;</a></h2>
 <ul>
 <li><code>dzrp_adapter_test</code> runs the production <code>DzrpServer</code> and <code>Server</code>

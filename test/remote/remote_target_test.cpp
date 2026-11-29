@@ -17,6 +17,9 @@
 //   RTG-WP-*   watchpoints (R2.3).
 //   RTG-STEP-* instruction stepping by temporary breakpoints (R2.4, GH #516).
 //   RTG-UPL-*  program upload, jnext profile (R4.3, GH #523): the plan, the refusals, the wire, parity with --load.
+//   RTP-*      the remote-target probe (test/remote/remote_probe.*, GH #518): its scenario against the
+//              honest served jnext, and each of its verdicts against a KNOWN fault (the oracle is the
+//              Z80 encodings of its 19-byte program, Zilog UM0080, and the DZRP session rule).
 //
 // No socket anywhere; EVERY WAIT IS BOUNDED: the client's clock is a fake one that advances
 // on every read, and every loop has an iteration cap.
@@ -31,6 +34,7 @@
 #include "remote/dzrp/nex_upload.h"
 #include "remote/fake_transport.h"
 #include "remote/memory_link.h"
+#include "remote_probe.h"
 
 #include "core/emulator.h"
 #include "core/emulator_config.h"
@@ -1488,6 +1492,68 @@ static void run_rows_d() {
               p.srv.dbg->state().paused && regs_equal(p.remote->registers(), p.srv.dbg->registers()) &&
                   now[0] == p.srv.emu.mmu().peek(0x9000) && now[0] != stale[0]);
     }
+    {
+        // A fast remote: the next hit's NTF_PAUSE is on the heels of the CONTINUE's ack, so the client routes it while the
+        // facade still waits for the ack, before the facade has taken the stop. The facade must not report that stop as
+        // a pause (its verdict, a false condition resuming at once, is still to come): no Paused for the auto-continued hit.
+        Scripted s([](Script& sc) {
+            sc.custom = [](Script& me, const Command& c) {
+                if (c.id != CMD_CONTINUE) return false;
+                me.reply(c.seq);
+                me.ntf_pause(2, 0x8005, 0xFF);
+                return true;
+            };
+        });
+        int evals = 0;
+        jnext::dbg::Subscription j = exec_sub(0x8005);
+        j.condition = [&evals](const jnext::dbg::Event&, const Debugger&) { return ++evals >= 2; };
+        s.d->subscribe(s.a, j);
+        s.d->run(s.a);
+        const bool running_before_pump = !s.d->state().paused;   // the NTF is routed but not taken
+        s.pump();                                                // hit 1: false, resumed at once; hit 2's NTF is queued behind it
+        const std::size_t after_first = s.sl.paused.size();
+        const bool running_after_first = !s.d->state().paused;
+        s.pump();                                                // hit 2: true
+        check("RTG-RUN-24", "a stop whose NTF_PAUSE the client routed during the CONTINUE's ack is not a pause until the "
+                            "facade has taken it: no Paused for a hit whose condition resumes it, one Paused (Breakpoint) for the hit that stops",
+              running_before_pump && after_first == 0 && running_after_first && s.sl.paused.size() == 1 &&
+                  s.sl.paused.back().reason.kind == PauseReason::Kind::Breakpoint && evals == 2 && s.s.count(CMD_CONTINUE) == 2,
+              "before " + std::to_string(running_before_pump) + " first " + std::to_string(after_first) + " running " +
+                  std::to_string(running_after_first) + " paused " + std::to_string(s.sl.paused.size()) + " evals " +
+                  std::to_string(evals) + " continues " + std::to_string(s.s.count(CMD_CONTINUE)));
+    }
+    {
+        // A `once` breakpoint is spent at its first accepted hit and then removed from the REMOTE too: a spent entry that
+        // stayed there would cost a stop and a round trip at every later pass.
+        Pair p;
+        jnext::dbg::Subscription j = exec_sub(0x8006);
+        j.once = true;
+        p.link->mark();
+        p.remote->subscribe(p.ra, j);
+        const bool stopped = p.remote_run_to_stop();
+        for (int i = 0; i < 3; ++i) p.tick();
+        check("RTG-RUN-25", "a once breakpoint that hit: the remote is told to remove it (one CMD_REMOVE_BREAKPOINT after its one CMD_ADD_BREAKPOINT)",
+              stopped && p.link->count_since(CMD_ADD_BREAKPOINT) == 1 && p.link->count_since(CMD_REMOVE_BREAKPOINT) == 1,
+              "stopped " + std::to_string(stopped) + " adds " + std::to_string(p.link->count_since(CMD_ADD_BREAKPOINT)) + " removes " +
+                  std::to_string(p.link->count_since(CMD_REMOVE_BREAKPOINT)));
+    }
+    {
+        // REVIEW: a spent once breakpoint that its client re-enables stays spent (event_table.h once_fired): the
+        // remote must not be told to add it again.
+        Pair p;
+        jnext::dbg::Subscription j = exec_sub(0x8006);
+        j.once = true;
+        const auto e = p.remote->subscribe(p.ra, j);
+        const bool stopped = p.remote_run_to_stop();
+        for (int i = 0; i < 3; ++i) p.tick();
+        p.link->mark();
+        const auto r = p.remote->set_enabled(p.ra, e.value, true);
+        for (int i = 0; i < 3; ++i) p.tick();
+        check("RTG-RUN-26", "a spent once breakpoint re-enabled by its client is not added to the remote again",
+              stopped && r == Result::Ok && p.link->count_since(CMD_ADD_BREAKPOINT) == 0,
+              "stopped " + std::to_string(stopped) + " r " + std::to_string(static_cast<int>(r)) + " adds " +
+                  std::to_string(p.link->count_since(CMD_ADD_BREAKPOINT)));
+    }
 }
 
 static void run_rows_c() {
@@ -2659,6 +2725,9 @@ static void step_rows() {
 // format (nexload.asm / nexload2.asm for the entry state, as pinned by nex_loader_test NEXB-ENTRY-*).
 // Files: the committed z88dk fixtures (JNEXT_Z88DK_FIXTURE_DIR) and nexw::build() output only.
 // "Zero frames" = the CountingLink saw no frame since mark().
+// =======================================================================================    }
+}
+
 // ==============================================================================================
 
 namespace {
@@ -3205,6 +3274,203 @@ static void upl_wire_rows() {
               o.error);
         std::error_code ec;
         std::filesystem::remove_all(d, ec);
+=======
+// RTP - the remote-target probe over the same rig (GH #518)
+// ==============================================================================================
+
+struct RunawayError {};   // a probe wait with no bound: the hook ends it instead of hanging the suite
+
+struct ProbeRig {
+    Pair  p{Bytes{0x00}, false};
+    long  turns = 0;
+    bool freeze = false;   // the served machine is not given frames (a target nobody resumed)
+
+    ProbeEnv env() {
+        ProbeEnv e;
+        e.base.session_token = TOKEN;
+        e.base.clock         = fake_now;
+        e.wait_hook          = [this] {
+            if (++turns > 8000) throw RunawayError{};
+            if (!freeze && !p.srv.dbg->state().paused) p.srv.emu.run_frame();
+            p.srv.dbg->pump(PumpBudget{});
+        };
+        e.make_link = [this](const jnext::remote::LinkSpec&) {
+            return std::unique_ptr<ClientLink>(new MemoryLink(*p.lsn, LinkKind::Tcp));
+        };
+        return e;
+    }
+};
+
+struct RtpRun {
+    std::string out;
+    int         rc = -1;
+    bool        runaway = false;
+};
+
+static RtpRun run_rtp(std::vector<std::string> args, const ProbeEnv& env) {
+    RtpRun r;
+    std::vector<std::string> store = {"remote_target_probe"};
+    store.insert(store.end(), args.begin(), args.end());
+    std::vector<char*> argv;
+    for (auto& a : store) argv.push_back(&a[0]);
+    try {
+        r.out = run_remote_probe_captured(static_cast<int>(argv.size()), argv.data(), env, r.rc);
+    } catch (const RunawayError&) {
+        r.runaway = true;
+    }
+    return r;
+}
+
+static const std::vector<std::string> RTP_ARGS = {"--scenario", "jnext", "--timeout-ms", "300", "--stop-timeout-ms", "1500",
+                                                  "tcp:1.2.3.4:5"};
+
+static std::vector<std::string> rtp_lines(const std::string& out, const std::string& status) {
+    std::vector<std::string> names;
+    std::size_t at = 0;
+    while (at < out.size()) {
+        std::size_t e = out.find('\n', at);
+        if (e == std::string::npos) e = out.size();
+        const std::string line = out.substr(at, e - at);
+        at = e + 1;
+        if (line.compare(0, 4, "RTP ") != 0) continue;
+        const std::size_t sp = line.find(' ', 4);
+        if (sp == std::string::npos) continue;
+        std::size_t st = sp;
+        while (st < line.size() && line[st] == ' ') ++st;
+        if (line.compare(st, status.size(), status) == 0) names.push_back(line.substr(4, sp - 4));
+    }
+    return names;
+}
+
+/// The probe's output on one line (a row's detail is printed as one).
+static std::string flat(std::string t) {
+    for (char& c : t)
+        if (c == '\n') c = '|';
+    return t;
+}
+
+static bool out_has(const std::string& out, const std::string& needle) { return out.find(needle) != std::string::npos; }
+
+static std::string join_names(const std::vector<std::string>& v) {
+    std::string r;
+    for (const auto& n : v) r += (r.empty() ? "" : ",") + n;
+    return r;
+}
+
+static void probe_rows() {
+    static const char* const NAMES[] = {"connect", "capabilities", "paused-at-connect", "slots", "load", "breakpoint",
+                                        "step-into-call", "step-into", "step-out", "step-into-jr", "step-over",
+                                        "run-to-cursor", "condition", "watchpoint", "run-pause", "disconnect",
+                                        "resumed-after-disconnect"};
+    {   // RTP-01: the honest served jnext
+        ProbeRig rig;
+        const RtpRun r = run_rtp(RTP_ARGS, rig.env());
+        const auto ok = rtp_lines(r.out, "ok");
+        std::vector<std::string> want(std::begin(NAMES), std::end(NAMES));
+        check("RTP-01", "the scenario against the honest served jnext: exit 0, the 17 steps in order, every one ok, \"17 steps, 0 failed\"",
+              !r.runaway && r.rc == 0 && ok == want && out_has(r.out, "scenario jnext: 17 steps, 0 failed") &&
+                  rtp_lines(r.out, "FAILED").empty(),
+              std::string(r.runaway ? "RUNAWAY " : "") + "rc " + std::to_string(r.rc) + " ok=" + join_names(ok) + " " + flat(r.out));
+    }
+    {   // RTP-02: usage
+        const ProbeEnv none;
+        struct Case { std::vector<std::string> args; int rc; };
+        const std::vector<Case> cases = {
+            {{"--scenario", "jnext"}, 2},
+            {{"--scenario", "jnext", "tcp:1.2.3.4:5", "tcp:1.2.3.4:6"}, 2},
+            {{"tcp:1.2.3.4:5"}, 2},
+            {{"--scenario", "nope", "tcp:1.2.3.4:5"}, 2},
+            {{"--scenario", "jnext", "--timeout-ms", "12x", "tcp:1.2.3.4:5"}, 2},
+            {{"--scenario", "jnext", "--bogus", "tcp:1.2.3.4:5"}, 2},
+            {{"--help"}, 0},
+        };
+        bool ok = true;
+        std::string why;
+        for (const Case& c : cases) {
+            const RtpRun r = run_rtp(c.args, none);
+            const bool usage = out_has(r.out, "usage: remote_target_probe");
+            if (r.rc != c.rc || !usage || !rtp_lines(r.out, "ok").empty()) {
+                ok = false;
+                why += " [" + (c.args.empty() ? std::string("-") : c.args.back()) + " rc " + std::to_string(r.rc) + "]";
+            }
+        }
+        check("RTP-02", "usage errors (no address, two addresses, no --scenario, unknown scenario, bad number, unknown option) exit 2 with the usage text; --help exits 0",
+              ok, why);
+    }
+    {   // RTP-03: connect refused at once
+        FakeListener closed;
+        ProbeEnv env;
+        env.base.session_token = TOKEN;
+        env.base.clock         = fake_now;
+        env.make_link          = [&closed](const jnext::remote::LinkSpec&) {
+            return std::unique_ptr<ClientLink>(new MemoryLink(closed, LinkKind::Tcp));
+        };
+        const RtpRun r = run_rtp(RTP_ARGS, env);
+        const auto failed = rtp_lines(r.out, "FAILED");
+        check("RTP-03", "a connect that is refused: exit 1, \"RTP connect FAILED\", no other step line, \"1 steps, 1 failed\"",
+              !r.runaway && r.rc == 1 && failed == std::vector<std::string>{"connect"} && rtp_lines(r.out, "ok").empty() &&
+                  out_has(r.out, "scenario jnext: 1 steps, 1 failed"),
+              "rc " + std::to_string(r.rc) + " " + flat(r.out));
+    }
+    {   // RTP-04: a wrong landing
+        ProbeRig rig;
+        ProbeEnv env = rig.env();
+        env.after_step = [&rig](const std::string& step) {
+            if (step == "load") rig.p.srv.emu.mmu().write(0x8006, 0x11);   // CALL 0x8011 instead of CALL 0x8010
+        };
+        const RtpRun r = run_rtp(RTP_ARGS, env);
+        check("RTP-04", "a CALL that lands on 8011 instead of 8010: step-into-call FAILED naming PC 8011 and want 8010, exit 1, no later step but disconnect",
+              !r.runaway && r.rc == 1 && rtp_lines(r.out, "FAILED") == std::vector<std::string>{"step-into-call"} &&
+                  out_has(r.out, "PC 8011, want 8010") && !out_has(r.out, "RTP step-into ") &&
+                  !out_has(r.out, "RTP resumed-after-disconnect") && out_has(r.out, "RTP disconnect ok") &&
+                  out_has(r.out, "scenario jnext: 8 steps, 1 failed"),
+              std::string(r.runaway ? "RUNAWAY " : "") + "rc " + std::to_string(r.rc) + " " + flat(r.out));
+    }
+    {   // RTP-05: no stop, bounded
+        ProbeRig rig;
+        ProbeEnv env = rig.env();
+        env.after_step = [&rig](const std::string& step) {
+            if (step == "load") {   // JR $ at 8001: the breakpoint at 8005 is never reached
+                rig.p.srv.emu.mmu().write(0x8001, 0x18);
+                rig.p.srv.emu.mmu().write(0x8002, 0xFE);
+            }
+        };
+        const RtpRun r = run_rtp(RTP_ARGS, env);
+        check("RTP-05", "a target that never reaches the breakpoint: breakpoint FAILED \"no stop within\", exit 1, bounded (no runaway), disconnect still runs",
+              !r.runaway && r.rc == 1 && rtp_lines(r.out, "FAILED") == std::vector<std::string>{"breakpoint"} &&
+                  out_has(r.out, "no stop within") && out_has(r.out, "RTP disconnect ok"),
+              std::string(r.runaway ? "RUNAWAY " : "") + "rc " + std::to_string(r.rc) + " " + flat(r.out));
+    }
+    {   // RTP-06: not resumed after the disconnect
+        ProbeRig rig;
+        ProbeEnv env = rig.env();
+        env.after_step = [&rig](const std::string& step) {
+            if (step == "run-pause") rig.freeze = true;   // from here the served machine never runs again: nobody resumed it
+        };
+        const RtpRun r = run_rtp(RTP_ARGS, env);
+        check("RTP-06", "a target that does not run after the disconnect: resumed-after-disconnect FAILED \"not resumed\", exit 1",
+              !r.runaway && r.rc == 1 && rtp_lines(r.out, "FAILED") == std::vector<std::string>{"resumed-after-disconnect"} &&
+                  out_has(r.out, "not resumed"),
+              std::string(r.runaway ? "RUNAWAY " : "") + "rc " + std::to_string(r.rc) + " " + flat(r.out));
+    }
+    {   // RTP-07: wrong identity, hostile name
+        Script sc;
+        sc.name = std::string("jnext v0.0.1\n\x1b[31m");
+        ProbeEnv env;
+        env.base.session_token = TOKEN;
+        env.base.clock         = fake_now;
+        env.wait_hook          = [&sc] { sc.service(); };
+        env.make_link          = [&sc](const jnext::remote::LinkSpec&) {
+            return std::unique_ptr<ClientLink>(new MemoryLink(sc.lsn, LinkKind::Tcp));
+        };
+        const RtpRun r = run_rtp(RTP_ARGS, env);
+        int failed_lines = 0;
+        for (std::size_t at = 0; (at = r.out.find("RTP connect FAILED", at)) != std::string::npos; ++at) ++failed_lines;
+        check("RTP-07", "a remote that says it is another program (name with a newline and an ESC): connect FAILED on ONE line naming the remote and the expected name, no control character in the output, exit 1",
+              !r.runaway && r.rc == 1 && failed_lines == 1 && out_has(r.out, "expected \"jnext v") &&
+                  out_has(r.out, "jnext v0.0.1") && r.out.find('\x1b') == std::string::npos &&
+                  rtp_lines(r.out, "ok") == std::vector<std::string>{"disconnect"},
+              std::string(r.runaway ? "RUNAWAY " : "") + "rc " + std::to_string(r.rc) + " " + flat(r.out));
     }
 }
 
@@ -3224,6 +3490,7 @@ int main() {
     upl_plan_rows();
     upl_wire_rows();
     upl_parity_rows();
+    probe_rows();
 
     std::printf("\n======================================================\n");
     std::printf("Total: %4d  Passed: %4d  Failed: %4d  Skipped: %4d\n", g_total, g_pass, g_fail, g_skip);

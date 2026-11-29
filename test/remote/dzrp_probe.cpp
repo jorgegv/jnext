@@ -15,23 +15,7 @@ namespace jnext {
 namespace remote {
 namespace dzrp {
 
-namespace {
-
-using Clock = std::chrono::steady_clock;
-
-struct Options {
-    std::string uri;
-    int  timeout_ms           = 2000;
-    int  connect_timeout_ms   = 5000;
-    int  reconnect_delay_ms   = 1000;
-    bool hex                  = false;
-    bool send_unsupported     = false;
-    int  unsupported_id       = 0;
-    std::vector<std::pair<std::uint16_t, std::uint16_t>> reads;
-    std::vector<std::uint8_t> nextregs;
-};
-
-// ── Strict number parsers (a typo is a usage error, never a silent 0) ───────
+// -- Strict number parsers (a typo is a usage error, never a silent 0); shared with remote_probe.cpp --
 
 bool parse_number(const std::string& s, int base, unsigned long max, unsigned long& out) {
     if (s.empty() || s.size() > 12) return false;
@@ -53,6 +37,22 @@ bool parse_number(const std::string& s, int base, unsigned long max, unsigned lo
 std::string strip_0x(const std::string& s) {
     return s.size() > 2 && s[0] == '0' && (s[1] == 'x' || s[1] == 'X') ? s.substr(2) : s;
 }
+
+namespace {
+
+using Clock = std::chrono::steady_clock;
+
+struct Options {
+    std::string uri;
+    int  timeout_ms           = 2000;
+    int  connect_timeout_ms   = 5000;
+    int  reconnect_delay_ms   = 1000;
+    bool hex                  = false;
+    bool send_unsupported     = false;
+    int  unsupported_id       = 0;
+    std::vector<std::pair<std::uint16_t, std::uint16_t>> reads;
+    std::vector<std::uint8_t> nextregs;
+};
 
 void usage(std::FILE* out) {
     std::fputs(

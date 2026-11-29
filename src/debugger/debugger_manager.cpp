@@ -689,6 +689,7 @@ void DebuggerManager::finish_connect_() {
         return;
     }
     remote_backend()->add_service(*sess->target());
+    sess->note_shown(remote_backend()->state().paused, remote_backend()->registers().PC);
     const jnext::dbg::TargetInfo info = sess->target()->info();
     const QString name = jnext::dbggate::display_text(info.name, jnext::dbggate::kNameChars);
     const QString version = jnext::dbggate::display_text(info.version, jnext::dbggate::kNameChars);
