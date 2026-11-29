@@ -184,6 +184,27 @@ static Row ssw_04() {
         const StepWalk w = c.run(WalkObserve::Indirect);
         row.need(w.status == StepWalk::Status::Unknowable && w.why && *w.why, "JP (C) at PC is Unknowable with a reason");
     }
+    {
+        Case c;                                                        // JP (HL) at PC, the statement loops back to it
+        c.mem.put(0x8000, {0xE9});
+        c.mem.put(0x8010, {0x21, 0x00, 0x70});                         // LD HL,$7000
+        c.mem.put(0x8013, {0xC3, 0x00, 0x80});                         // JP $8000
+        c.live.HL = 0x8010;
+        c.boundary = {0x7000};
+        const StepWalk w = c.run(WalkObserve::Indirect);
+        row.need(w.status == StepWalk::Status::Ok && eq(w.stops, {0x8000}),
+                 "PC re-entered with other registers: the JP (HL) is a stop: " + list(w.stops));
+    }
+    {
+        Case c;                                                        // RET Z at PC, a path back to it
+        c.mem.put(0x8000, {0xC8});
+        c.mem.put(0x9000, {0x10, 0x80});                               // the stack word: $8010
+        c.mem.put(0x8010, {0xC3, 0x00, 0x80});                         // JP $8000
+        c.boundary = {0x8001};
+        const StepWalk w = c.run(WalkObserve::Indirect);
+        row.need(w.status == StepWalk::Status::Ok && eq(w.stops, {0x8000, 0x8001}),
+                 "PC re-entered, RET Z: the RET Z is a stop beside the next: " + list(w.stops));
+    }
     return row;
 }
 
@@ -327,6 +348,26 @@ static Row ssw_08() {
         row.need(w.status == StepWalk::Status::ObserveAtPc && eq(w.opaque_calls, {0x8000}) && w.stops.empty(),
                  "an opaque CALL at PC is ObserveAtPc and the opaque call");
     }
+    {
+        Case c;                                                        // stops found before an over-budget CALL survive
+        c.mem.put(0x8000, {0x28, rel(0x8000, 0x8010)});                // JR Z,boundary
+        c.mem.put(0x8002, {0xCD, 0x00, 0x90});                         // CALL big
+        c.mem.put(0x9000 + 600, {0xC9});
+        c.boundary = {0x8010};
+        const StepWalk w = c.run(WalkObserve::Indirect);
+        row.need(w.status == StepWalk::Status::Ok && eq(w.stops, {0x8002, 0x8010}) && eq(w.opaque_calls, {0x8002}),
+                 "the boundary stop found before the over-budget CALL is kept: " + list(w.stops));
+    }
+    {
+        Case c;                                                        // a second CALL to the same over-budget callee
+        c.mem.put(0x8000, {0x28, rel(0x8000, 0x8005)});                // JR Z,l2
+        c.mem.put(0x8002, {0xCD, 0x00, 0x90});                         // CALL big
+        c.mem.put(0x8005, {0xCD, 0x00, 0x90});                         // l2: CALL big
+        c.mem.put(0x9000 + 600, {0xC9});
+        const StepWalk w = c.run(WalkObserve::Indirect);
+        row.need(w.status == StepWalk::Status::Ok && eq(w.stops, {0x8002, 0x8005}) && eq(w.opaque_calls, {0x8002, 0x8005}),
+                 "both CALLs to the over-budget callee are stops and opaque: " + list(w.stops) + " " + list(w.opaque_calls));
+    }
     return row;
 }
 
@@ -421,6 +462,18 @@ static Row ssw_11() {
     };
     for (const T& t : table)
         row.need(frame_fate(t.pc, t.sp, slot, w0, word) == t.want, t.what);
+    // The stack's order wraps: a CALL at SP = 0 stores its return at $FFFE and the RET leaves SP = $0000.
+    const T wrap[] = {
+        {w0,      0x0000, FrameFate::Ended,    "slot FFFE, SP wrapped to 0000, pc == w0: a RET"},
+        {word,    0x0000, FrameFate::Ended,    "slot FFFE, SP wrapped to 0000, pc == the word: a RET read it"},
+        {0x7000,  0x0000, FrameFate::Consumed, "slot FFFE, SP wrapped to 0000, pc neither: a POP"},
+        {0x7000,  0xFFFC, FrameFate::Open,     "slot FFFE, SP FFFC: a deeper level"},
+        {w0,      0xFFFC, FrameFate::Open,     "slot FFFE, SP FFFC, pc == w0: a recursion's own return point"},
+        {0x7000,  0xFFFE, FrameFate::Open,     "slot FFFE, SP == slot: still open"},
+        {w0,      0x0002, FrameFate::Ended,    "slot FFFE, SP past the wrap at 0002"},
+    };
+    for (const T& t : wrap)
+        row.need(frame_fate(t.pc, t.sp, 0xFFFE, w0, word) == t.want, t.what);
     return row;
 }
 

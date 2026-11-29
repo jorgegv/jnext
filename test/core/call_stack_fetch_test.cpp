@@ -376,6 +376,39 @@ void csf_12() {
               std::to_string(inside) + " after=" + std::to_string(after));
 }
 
+void csf_13_14() {
+    // The Z80's SP is 16-bit and wraps: a program that did LD SP,0 pushes to $FFFE and a RET leaves SP = $0000.
+    {   // CSF-13: CALL at SP = 0 opens a frame whose slot is $FFFE; its RET ends it.
+        Rig r;
+        r.poke(kMain, {0xCD, kSub & 0xFF, kSub >> 8});
+        r.poke(kSub, {0xC9});
+        r.start(kMain, 0x0000);
+        r.step();
+        const auto& f = r.frames();
+        const bool opened = f.size() == 1 && f[0].type == CallType::CALL && f[0].caller_pc == kMain &&
+                            f[0].target_pc == kSub && f[0].sp_at_call == 0xFFFE;
+        const std::string d1 = describe(f);
+        r.step();
+        check("CSF-13", "CALL at SP=0: one frame at slot FFFE; its RET (SP wraps back to 0) ends it",
+              opened && r.frames().empty(), d1 + " then " + describe(r.frames()));
+    }
+    {   // CSF-14: RST $10 at SP = 0, then a RET: the RST frame (no lands rule) is popped by the SP rule across the wrap.
+        Rig r;
+        r.poke(kMain, {0xD7});
+        r.poke(kSub, {0xC9});
+        r.start(kMain, 0x0000);
+        r.step();
+        const auto& f = r.frames();
+        const bool opened = f.size() == 1 && f[0].type == CallType::RST && f[0].target_pc == 0x10 &&
+                            f[0].sp_at_call == 0xFFFE;
+        const std::string d1 = describe(f);
+        r.start(kSub, 0xFFFE);   // the routine at the vector, SP as the RST left it
+        r.step();
+        check("CSF-14", "RST $10 at SP=0, then RET: the RST frame at slot FFFE is gone once SP wraps to 0",
+              opened && r.frames().empty(), d1 + " then " + describe(r.frames()));
+    }
+}
+
 }  // namespace
 
 int main() {
@@ -387,6 +420,7 @@ int main() {
     csf_10();
     csf_11();
     csf_12();
+    csf_13_14();
     std::printf("\n===============================================\n");
     std::printf("Total: %4d  Passed: %4d  Failed: %4d  Skipped: %4d\n", g_total, g_pass, g_fail, 0);
     return g_fail == 0 ? 0 : 1;

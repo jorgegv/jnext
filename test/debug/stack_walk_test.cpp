@@ -135,6 +135,12 @@ static Row swk_03() {
         const auto f = walk_stack(m.input(0xFF00));
         row.need(f.empty(), "a look-alike " + hx(op) + " is not a call: " + show(f));
     }
+    for (uint16_t target : {0xC700, 0xDF00, 0xF700}) {                 // the operand's high byte is an RST opcode
+        Mem m;
+        m.call(0x8000, target, 0xFF00);
+        const auto f = walk_stack(m.input(0xFF00));
+        row.need(f.size() == 1 && is(f[0], CallType::CALL, 0x8000, target, 0xFF00), "CALL to " + hx(target) + " is a CALL, not an RST: " + show(f));
+    }
     return row;
 }
 
@@ -260,6 +266,17 @@ static Row swk_07() {
         in.c_function_entry = fn_of;
         row.need(walk_stack(in).size() == 2, "a call into f's own entry is a recursion level");
     }
+    {
+        Mem m;                                                         // a finished helper's leftover between two live f->f frames
+        m.call(0x8100, 0x8000, 0xFF00);
+        m.call(0x8200, 0x9100, 0xFF04);
+        m.call(0x8300, 0x8000, 0xFF08);
+        StackWalkInput in = m.input(0xFF00);
+        in.c_function_entry = fn_of;
+        const auto f = walk_stack(in);
+        row.need(f.size() == 2 && is(f[0], CallType::CALL, 0x8300, 0x8000, 0xFF08) && is(f[1], CallType::CALL, 0x8100, 0x8000, 0xFF00),
+                 "the leftover between two recursion frames is dropped: " + show(f));
+    }
     return row;
 }
 
@@ -314,6 +331,28 @@ static Row swk_09() {
         const auto f = walk_stack(in);
         row.need(f.size() == CallStack::MAX_DEPTH, "MAX_DEPTH frames: " + std::to_string(f.size()));
         row.need(!f.empty() && f.back().sp_at_call == 0xA000 && f.front().sp_at_call == 0xA000 + 2 * 255, "the newest are kept");
+    }
+    {
+        auto rom = [](uint16_t a) { return a < 0x4000; };
+        Mem m;                                                         // SP = $0000: an empty stack at the top of memory
+        m.call(0x8000, 0x9000, 0x0000);                                // the ROM word at $0000 looks like a return address
+        StackWalkInput in = m.input(0x0000, 0x8100);
+        in.in_rom = rom;
+        const auto f = walk_stack(in);
+        row.need(f.empty(), "SP=0 with ROM at 0: a ROM word is no return slot: " + show(f));
+        bool low = false;
+        for (uint16_t a = 0; a < 0x100; ++a) low = low || m.read_at.count(a);
+        row.need(!low, "and the ROM is never read as stack");
+        Mem c;
+        c.call(0x8000, 0x9000, 0x0000);
+        StackWalkInput cs = c.input(0x0000, 0x8100);
+        cs.in_rom = rom;
+        cs.c_slots = {0x0000};
+        row.need(walk_stack(cs).empty() && !c.read_at.count(0x0000), "a C slot in ROM is no frame and is unread");
+        Mem r;
+        r.call(0x8000, 0x9000, 0x0000);
+        const auto g = walk_stack(r.input(0x0000, 0x8100));            // RAM at 0: no in_rom
+        row.need(g.size() == 1 && is(g[0], CallType::CALL, 0x8000, 0x9000, 0x0000), "SP=0 with RAM at 0 is scanned as before: " + show(g));
     }
     return row;
 }
