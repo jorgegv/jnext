@@ -3175,6 +3175,22 @@ static void upl_wire_rows() {
               un == "the program is running: pause it first" && !o.ok && o.error == un && quiet && lost.rfind("link lost:", 0) == 0,
               un + "|" + o.error + "|" + lost);
     }
+    {   // 26
+        Pair p;
+        Bytes before(8192), after(8192);
+        p.remote->peek(MemSpace::page(4), 0, 8192, before.data());   // the page's lines are cached
+        const Bytes pat = pattern(8192, 77);
+        std::string why, why2;
+        const Result r = p.tgt->write_bank(4, pat.data(), why);
+        p.remote->peek(MemSpace::page(4), 0, 8192, after.data());
+        p.link->mark();
+        const Result bad = p.tgt->write_bank(224, pat.data(), why2);
+        check("RTG-UPL-26", "DzrpTarget::write_bank: a page written is read back as written (the cached lines were dropped); page 224 is "
+                            "RefusedUnavailable with a reason and sends no frame",
+              r == Result::Ok && before != pat && after == pat && bad == Result::RefusedUnavailable && !why2.empty() &&
+                  p.link->since() == 0,
+              why + "|" + why2);
+    }
     {   // 18
         const std::string d = Fx::copy("sdcc-banked-run", true);
         Pair p;
