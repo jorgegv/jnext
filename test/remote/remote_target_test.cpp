@@ -2826,7 +2826,7 @@ static void rcv_rows() {
               vs_ref && f0 && !nolocal.ok && nolocal.why.find("no frame") != std::string::npos,
               o.err + " | " + w1 + " | " + std::to_string(fr.size()) + " frames | " + nolocal.why);
     }
-    return;   // DIAG
+    // DIAG-RETURN-REMOVED
     {   // RCV-05
         Rcv o("sccz80-cvars", 0x8D3E, false);
         jnext::dbg::CNewValue nv;
