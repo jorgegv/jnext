@@ -3885,7 +3885,7 @@ Capture Layer 2 on its own, then the ULA and sprites together:
     unrecognised value keeps the default rather than changing how the emulator
     degrades.
     The Remote target is stored under `[remote]`, edited under **Settings >
-    Preferences > Debugger**: `host`, `port`, `connect_timeout_ms` and
+    Preferences > Debugger**: `host`, `port`, `connect_timeout_ms`,
     `response_timeout_ms` and `program`, the persistent forms of **\--remote-target** and the
     `remote.*` set entries. A value that is not valid keeps its default.
     The emulated ESP-01 is stored under `[esp]` as `enabled` (`true`/`false`,

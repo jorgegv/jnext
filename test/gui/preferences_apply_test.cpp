@@ -1980,8 +1980,8 @@ void test_remote_target_passthrough()
 {
     AppConfigData initial;
     initial.remote_host = "::1";
-    initial.remote_port = 1;
-    initial.remote_connect_timeout_ms = 100;
+    initial.remote_port = 2222;   // off the spins' range minimums: a constructor that never fills them is seen
+    initial.remote_connect_timeout_ms = 3000;
     initial.remote_response_timeout_ms = 60000;
     initial.remote_program = QStringLiteral("/p/prog.nex");
     PreferencesDialog dlg(initial);
@@ -1992,8 +1992,8 @@ void test_remote_target_passthrough()
     auto* buttons = dlg.findChild<QDialogButtonBox*>();
     auto* apply = buttons ? buttons->button(QDialogButtonBox::Apply) : nullptr;
     if (apply) apply->click();
-    const bool kept = emitted && got.remote_host == "::1" && got.remote_port == 1 &&
-                      got.remote_connect_timeout_ms == 100 && got.remote_response_timeout_ms == 60000 &&
+    const bool kept = emitted && got.remote_host == "::1" && got.remote_port == 2222 &&
+                      got.remote_connect_timeout_ms == 3000 && got.remote_response_timeout_ms == 60000 &&
                       got.remote_program == QLatin1String("/p/prog.nex");
 
     // With the controls (a debugger build): filled from the config, and an edit is collected.
@@ -2003,8 +2003,8 @@ void test_remote_target_passthrough()
         auto* ct = dlg.findChild<QSpinBox*>(QStringLiteral("remoteConnectTimeoutSpin"));
         auto* rt = dlg.findChild<QSpinBox*>(QStringLiteral("remoteResponseTimeoutSpin"));
         auto* prog = dlg.findChild<QLineEdit*>(QStringLiteral("remoteProgramEdit"));
-        edited = port && ct && rt && prog && prog->text() == QLatin1String("/p/prog.nex") && host->text() == QLatin1String("::1") && port->value() == 1 &&
-                 ct->value() == 100 && rt->value() == 60000;
+        edited = port && ct && rt && prog && prog->text() == QLatin1String("/p/prog.nex") && host->text() == QLatin1String("::1") && port->value() == 2222 &&
+                 ct->value() == 3000 && rt->value() == 60000;
         if (edited) {
             host->setText(QStringLiteral(" my-next.local "));
             port->setValue(65535);

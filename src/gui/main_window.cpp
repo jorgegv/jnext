@@ -474,6 +474,20 @@ void MainWindow::set_emulator(Emulator* emu) {
         });
         push_source_dirs();
         push_source_scheme();
+        // GH #517 - Debug > Remote Target...: the manager's one action, here beside Debugger. A dialog connect
+        // that succeeds remembers its values, as paths.last_load_dir is.
+        if (debug_menu_ && debugger_mgr_->remote_target_action())
+            debug_menu_->addAction(debugger_mgr_->remote_target_action());
+        push_remote_settings();
+        connect(debugger_mgr_, &DebuggerManager::remote_settings_used, this,
+                [this](const jnext::remote::dzrp::RemoteSettings& st) {
+            AppConfigData& d = app_config_.data();
+            d.remote_host = st.spec.host;
+            d.remote_port = st.spec.port;
+            d.remote_connect_timeout_ms = static_cast<int>(st.connect_timeout.count());
+            d.remote_response_timeout_ms = static_cast<int>(st.response_timeout.count());
+            app_config_.save();
+        });
         connect(debugger_mgr_, &DebuggerManager::source_dir_save_requested, this,
                 [this](const QString& dir) {
             // Only the saved list: the located directory is in force through the manager's
@@ -1387,6 +1401,7 @@ void MainWindow::create_menus() {
     // shortcut (#115). Alt+D was ALSO the reason keyboard.cpp could not give
     // the guest Alt+D — that constraint is unchanged, only its owner moved.
     QMenu* debug_menu = menuBar()->addMenu(tr("De&bug"));
+    debug_menu_ = debug_menu;
 
     magic_bp_action_ = debug_menu->addAction(tr("Magic &Breakpoint"));
     magic_bp_action_->setCheckable(true);
@@ -3364,6 +3379,9 @@ void MainWindow::apply_startup_config(const AppConfigData& cfg, bool program_cpu
     push_source_dirs();
     source_scheme_ = cfg.source_scheme;   // GH #422 stage 2
     push_source_scheme();
+    remote_ = { cfg.remote_host, cfg.remote_port, cfg.remote_connect_timeout_ms, cfg.remote_response_timeout_ms,
+                cfg.remote_program };   // GH #517
+    push_remote_settings();
     // Machine type and silent are deliberately NOT applied here: main.cpp
     // already merged them into the EmulatorConfig used for Emulator::init()
     // (CLI wins when given), so re-applying the raw AppConfigData value here
@@ -3586,6 +3604,19 @@ void MainWindow::set_debugger_physical_override(bool physical) {
 void MainWindow::push_source_dirs() {
 #ifdef ENABLE_DEBUGGER
     if (debugger_mgr_) debugger_mgr_->set_source_dirs(source_dirs_);
+#endif
+}
+
+void MainWindow::push_remote_settings() {
+#ifdef ENABLE_DEBUGGER
+    if (!debugger_mgr_) return;
+    jnext::remote::dzrp::RemoteSettings st;
+    st.spec.host = remote_.host;
+    st.spec.port = static_cast<std::uint16_t>(remote_.port);
+    st.connect_timeout = std::chrono::milliseconds(remote_.connect_timeout_ms);
+    st.response_timeout = std::chrono::milliseconds(remote_.response_timeout_ms);
+    debugger_mgr_->set_remote_settings(st);
+    debugger_mgr_->set_remote_program(remote_.program);
 #endif
 }
 

@@ -3610,6 +3610,9 @@ static int run_main(int argc, char* argv[]) {
 #ifdef ENABLE_DEBUGGER
                 if (debugger_attached_opt) mw->set_debugger_attach_override(*debugger_attached_opt);
                 if (debugger_physical_opt) mw->set_debugger_physical_override(*debugger_physical_opt);
+                // GH #517 - --remote-target: the debugger window opens on the other jnext, connected
+                // and paused; a failure opens the Remote Target dialog with the reason.
+                if (remote_target_start && mw->debugger_manager()) mw->debugger_manager()->connect_at_start();
 #endif
             }
         }
