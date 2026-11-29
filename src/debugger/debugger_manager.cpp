@@ -17,7 +17,6 @@
 #include "debugger/video_panel.h"
 #include "debugger/remote_target_dialog.h"
 #include "debugger/capability_gate.h"
-#include "core/log.h"
 #include "remote/client_link.h"
 #include "toolbar_icons/toolbar_icons.h"
 
