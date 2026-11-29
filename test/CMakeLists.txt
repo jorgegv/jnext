@@ -2049,7 +2049,7 @@ add_test(NAME dzrp_client_tests COMMAND dzrp_client_test)
 # run on a reference machine through the local facade. No socket anywhere, so it runs in every
 # configuration, WebAssembly under node included. GH #522: fake_dezogif.cpp is the dezogif_ng test peer
 # (a real jnext machine behind an in-memory listener: no socket, so no os gate).
-add_executable(remote_target_test remote/remote_target_test.cpp remote/fake_dezogif.cpp)
+add_executable(remote_target_test remote/remote_target_test.cpp remote/fake_dezogif.cpp remote/remote_probe.cpp remote/dzrp_probe.cpp)
 target_link_libraries(remote_target_test PRIVATE
     jnext_platform
     jnext_remote
@@ -2080,6 +2080,19 @@ if(NOT EMSCRIPTEN)
     add_executable(dzrp_client_probe remote/dzrp_client_probe.cpp remote/dzrp_probe.cpp)
     target_link_libraries(dzrp_client_probe PRIVATE jnext_remote spdlog::spdlog)
     target_include_directories(dzrp_client_probe PRIVATE ${CMAKE_SOURCE_DIR}/src)
+endif()
+# remote_target_probe - test-support BINARY (GH #518), the end-to-end driver of the debugger's remote stack
+# (RemoteSession, DzrpTarget, Debugger) against another jnext: run by `remote-jnext-func`, not an add_test(),
+# invisible to test/unit-tests.conf, not packaged, not built for WebAssembly. Its logic runs in-process in
+# remote_target_test (RTP rows).
+if(NOT EMSCRIPTEN)
+    add_executable(remote_target_probe remote/remote_target_probe.cpp remote/remote_probe.cpp remote/dzrp_probe.cpp)
+    target_link_libraries(remote_target_probe PRIVATE
+        jnext_remote
+        jnext_core jnext_cpu jnext_memory jnext_video
+        jnext_audio jnext_port jnext_peripheral jnext_input
+        jnext_save jnext_debug spdlog::spdlog zot_tzx ZLIB::ZLIB)
+    target_include_directories(remote_target_probe PRIVATE ${CMAKE_SOURCE_DIR}/src)
 endif()
 # GH #545 - the browser page's debug channel: remote::PipeChannel (the second esp::EspListener,
 # fed by the host) through the real Server, and DebugServers serving DZRP / ZRCP / GDB over it.

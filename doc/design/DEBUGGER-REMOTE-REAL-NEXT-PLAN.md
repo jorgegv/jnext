@@ -103,8 +103,18 @@ are sub-issues of their own; R6 is one placeholder sub-issue, opened only if R5.
 
 #### Sub-issue 8: remote jnext end to end: functional rows and docs
 
-- [ ] **R2.8** Functional rows: `remote-jnext-func` (test probe over TCP) and `remote-qt-func` (GUI started with `--remote-target`)
-- [ ] **R2.9** Docs: user guide page, developer guide chapter, FEATURES.md
+- [x] **R2.8** Functional rows: `remote-jnext-func` (test probe over TCP) and `remote-qt-func` (GUI started with `--remote-target`)
+- [x] **R2.9** Docs: user guide page, developer guide chapter, FEATURES.md
+
+**Delivered (#518)** (`test/remote/remote_target_probe`, `remote_probe.{h,cpp}`, `RTP-01..07` in `remote_target_test`; rows `remote-jnext-func`, `remote-qt-func`; user guide page 19, developer guide 3.10.8). Deviations from the design text above:
+
+- The user guide page is `19-debugging-a-remote-target.md`: page 18 was taken by "Starting from the command line".
+- `remote-qt-func` was written by #517 (the `--remote-target` wiring, later-wins order, loss and exit 0) and is EXTENDED here, under `QT_QPA_PLATFORM=offscreen` and not `xvfb-run -d`: the row reads log lines and DZRP traffic and needs no X, so it is `os=linux` as #517 declared it (the probe row is the one that runs on all three OSes). Its target is a jnext on a NEX with no SD card (`--no-sdcard --debugger --load`, held at the NEX entry): a second jnext on the same card is refused by the card lock, even read-only. The row now also asserts that the GUI's log says its window is on the remote at the NEX header's entry PC, and that the GUI's own DZRP server still serves a client after the loss.
+- The probe builds on `RemoteSession` (#517), not on its own connect loop, and shares only `dzrp_probe`'s strict number parsers with the R0.5 tool. The scenario `jnext` has 17 steps; the first failed step ends it and the session is still closed. `RTP-01..07` run its logic in-process against a known fault each.
+- One log line, `remote target: window on "NAME" at ADDR, paused at $XXXX`, comes from `RemoteSession::note_shown()` (the debugger layer may not include `core/log.h`), called by the manager when the switch has succeeded.
+- A `once` breakpoint is disabled after its hit, not removed from the subscription list: the probe checks that it is no longer live, and that the Step Over that lands on its address is not stopped by it.
+- Finding fixed on the way: a stop whose `NTF_PAUSE` the client routed during the ack of a `CONTINUE` was reported as a pause before the facade had taken it, so a false condition (and every Step Out iteration) pushed a spurious `Paused`; over a real socket the first push ended the probe's wait early. `DzrpTarget::run_state()` now counts a queued or untaken stop as running (`RTG-RUN-24`).
+- The loopback timing (section 12's "measure in R2.8") is in `doc/testing/REMOTE-TARGET-VALIDATION.md`, section 3.
 
 ### Phase R3: source-level debugging on a remote target
 

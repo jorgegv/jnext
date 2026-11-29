@@ -34,6 +34,9 @@ A frontend, whatever it speaks:
 5. **detaches** when its session ends, which also releases or hands on a pause it
    owns ([3.9.3](09-3-sessions-the-pump-and-reconstruct.md)).
 
+The other direction exists too: the debugger window can be the client of another jnext's DZRP server, through a
+`Debugger` built over a `DzrpTarget` ([3.10.8](10-8-remote-targets.md)).
+
 A socket frontend also implements the transport's `Protocol` and lets the
 transport's `Server`, a `jnext::dbg::Service`, be driven by the loop owner's
 `pump()` ([3.10.1](10-1-the-socket-transport.md)). Its commands therefore run
@@ -178,6 +181,8 @@ that distinction drawn cell by cell, is §7.6 of
 - [3.10.6 The debugger scripting language](13-the-debugger-scripting-language.md)
 - [3.10.7 Extending the debug subsystem](10-7-extending-the-debug-subsystem.md):
   adding a frontend, a verb or an event kind, and where the tests go.
+- [3.10.8 Remote targets](10-8-remote-targets.md): the other direction, the debugger window
+  as a DZRP client of another jnext.
 
 Chapter 6 of the user guide, *The debugger*, documents every frontend from the
 user's side: the panels, the remote protocols under its functions, and the

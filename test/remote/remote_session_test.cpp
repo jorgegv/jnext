@@ -418,6 +418,24 @@ static void rows() {
               !started && s.state() == RemoteSession::State::Failed && s.target() == nullptr &&
                   s.error() == "no route to the test", s.error());
     }
+    // RSN-11
+    {
+        Rig rig;
+        LogTap tap;
+        RemoteSession s(settings(), [&rig] { rig.pump(); }, rig.seams());
+        s.start();
+        s.note_shown(true, 0x8000);   // not Ready: nothing to say
+        const int before = tap.count("remote target: window on");
+        run_connect(s, rig);
+        s.note_shown(true, 0x80AB);
+        s.note_shown(false, 0);
+        check("RSN-11", "note_shown() says nothing before Ready; after it ONE info line each: the remote's name, its address and "
+                        "\"paused at $80AB\" (the PC as four upper-case hex digits), or \"running\"",
+              before == 0 && tap.count("remote target: window on \"jnext v") == 2 &&
+                  tap.count("at tcp:127.0.0.1:11000, paused at $80AB") == 1 &&
+                  tap.count("at tcp:127.0.0.1:11000, running") == 1,
+              std::to_string(tap.count("remote target: window on")));
+    }
 }
 
 int main() {

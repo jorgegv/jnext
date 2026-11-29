@@ -341,8 +341,10 @@ Result DzrpTarget::submit_ack(std::uint8_t id, Bytes payload) {
 jnext::dbg::RunState DzrpTarget::run_state() const {
     jnext::dbg::RunState st;
     // dezogif_ng: a stop serviced but not yet taken by the facade still counts as running, so a second Run
-    // issued in that gap is the no-op it should be and cannot discard the stop.
-    st.paused = lost_ || !(dz() ? (dz_running() || stop_.has_value()) : cl_->running());
+    // issued in that gap is the no-op it should be and cannot discard the stop. jnext: a stop the client has routed
+    // but the facade has not taken yet (it arrived during the ack of a CONTINUE, or in another request's wait) is not
+    // a stop the facade can report: its verdict (a false condition resumes at once) is still to come.
+    st.paused = lost_ || !(dz() ? (dz_running() || stop_.has_value()) : (cl_->running() || cl_->pause_pending() || stop_.has_value()));
     st.pc     = regs_valid_ ? regs_.PC : pc_hint_;
     return st;
 }
