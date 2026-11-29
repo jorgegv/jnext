@@ -2047,8 +2047,9 @@ add_test(NAME dzrp_client_tests COMMAND dzrp_client_test)
 # GH #515 (epic #486) - DzrpTarget: a Debugger over a remote jnext, end to end over a memory link against
 # the shipped DzrpServer on a real machine (and a scripted peer for the hostile rows), each scenario also
 # run on a reference machine through the local facade. No socket anywhere, so it runs in every
-# configuration, WebAssembly under node included.
-add_executable(remote_target_test remote/remote_target_test.cpp remote/remote_probe.cpp remote/dzrp_probe.cpp)
+# configuration, WebAssembly under node included. GH #522: fake_dezogif.cpp is the dezogif_ng test peer
+# (a real jnext machine behind an in-memory listener: no socket, so no os gate).
+add_executable(remote_target_test remote/remote_target_test.cpp remote/fake_dezogif.cpp remote/remote_probe.cpp remote/dzrp_probe.cpp)
 target_link_libraries(remote_target_test PRIVATE
     jnext_platform
     jnext_remote
@@ -2941,7 +2942,7 @@ if(ENABLE_DEBUGGER)
         # GH #517 (epic #486 R2.5): the Remote Target dialog and the manager's connect machinery, over the shipped
         # DzrpServer behind a memory link seam and a scripted peer; a MainWindow for the settings a connect remembers.
         # Offscreen QPA in main().
-        add_executable(remote_target_dialog_test debugger/remote_target_dialog_test.cpp)
+        add_executable(remote_target_dialog_test debugger/remote_target_dialog_test.cpp remote/fake_dezogif.cpp)
         set_target_properties(remote_target_dialog_test PROPERTIES AUTOMOC ON)
         target_link_libraries(remote_target_dialog_test PRIVATE
             jnext_gui jnext_debugger jnext_remote

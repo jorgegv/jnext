@@ -275,6 +275,7 @@ void DzrpClient::send_more() {
             return;
         }
         c.seq  = next_seq_;
+        c.open_ended = is_dezogif(profile_) && running_ && c.id == CMD_PAUSE && c.internal == Internal::None;
         next_seq_ = next_seq_ == 15 ? 1 : static_cast<std::uint8_t>(next_seq_ + 1);
         c.sent = now();
         outstanding_.push_back(std::move(c));
@@ -452,6 +453,16 @@ void DzrpClient::on_notification(const Response& r) {
         std::size_t e = 5;
         while (e < p.size() && p[e] != 0) ++e;
         n.text = sanitise_text(p.data() + 5, e - 5, NAME_DISPLAY_MAX);
+        if (!outstanding_.empty() && outstanding_.front().open_ended) {
+            // reason 0 / 2: an RST 0 entry drained the link, so nothing will answer the pause;
+            // anything else (a manual break) may answer it right after, so it gets a deadline now.
+            if (n.reason == BREAK_NONE || n.reason == BREAK_BP) {
+                retire_pause();
+            } else {
+                outstanding_.front().armed    = true;
+                outstanding_.front().deadline = now() + cfg_.response_timeout;
+            }
+        }
         pauses_.push_back(std::move(n));
         running_ = false;
     } else if (p[0] == NTF_LOG) {
@@ -461,7 +472,26 @@ void DzrpClient::on_notification(const Response& r) {
     }
 }
 
+void DzrpClient::retire_pause() {
+    Cmd c = std::move(outstanding_.front());
+    outstanding_.pop_front();
+    Reply rep;
+    rep.status      = Status::Ok;
+    rep.seq         = c.seq;
+    rep.id          = c.id;
+    rep.rtt         = std::chrono::duration_cast<std::chrono::microseconds>(now() - c.sent);
+    done_[c.ticket] = std::move(rep);
+    retired_seq_    = c.seq;
+}
+
 void DzrpClient::on_reply(const Response& r) {
+    if (retired_seq_ && *retired_seq_ == r.seq &&
+        (outstanding_.empty() || outstanding_.front().seq != r.seq) && r.payload.empty()) {
+        Log::debugger()->debug("dzrp client: dropped the late reply of a retired CMD_PAUSE (seq {})", r.seq);
+        retired_seq_.reset();
+        return;
+    }
+    if (retired_seq_ && !outstanding_.empty() && outstanding_.front().seq == r.seq) retired_seq_.reset();
     if (outstanding_.empty()) {
         teardown(SessionState::Failed, Status::ProtocolError, Status::ProtocolError,
                  "protocol error: unsolicited reply (seq " + std::to_string(r.seq) + ")");
@@ -559,6 +589,17 @@ void DzrpClient::check_timeouts() {
         state_ != SessionState::Ready)
         return;
     const Cmd& c = outstanding_.front();
+    if (c.open_ended) {
+        // Open-ended only while the program runs: once it does not (a stop that did not arm this pause, a
+        // window wider than 1), it gets the ordinary bound from that moment, so nothing can wait for ever.
+        Cmd& oc = outstanding_.front();
+        if (!oc.armed && !running_) {
+            oc.armed    = true;
+            oc.deadline = now() + cfg_.response_timeout;
+        }
+        if (oc.armed && now() >= oc.deadline) retire_pause();
+        return;
+    }
     if (now() - c.sent < cfg_.response_timeout) return;
     std::string why = "no reply to " + command_name(c.id) + " (seq " + std::to_string(c.seq) +
                       ") within " + std::to_string(cfg_.response_timeout.count()) + " ms";
@@ -610,6 +651,7 @@ void DzrpClient::teardown(SessionState to, Status failure, Status oldest, const 
     }
     outstanding_.clear();
     pending_.clear();
+    retired_seq_.reset();
     if (link_) link_->close();
 }
 
@@ -618,6 +660,24 @@ std::optional<PauseNotification> DzrpClient::take_pause() {
     PauseNotification n = std::move(pauses_.front());
     pauses_.pop_front();
     return n;
+}
+
+std::optional<PauseNotification> DzrpClient::await_pause() {
+    if (in_hook_) return std::nullopt;
+    const auto limit = now() + cfg_.response_timeout;
+    while (true) {
+        if (auto n = take_pause()) return n;
+        if (state_ != SessionState::Ready || now() >= limit) return std::nullopt;
+        poll(1);
+        if (hook_) {
+            struct HookScope {
+                bool& f;
+                explicit HookScope(bool& flag) : f(flag) { f = true; }
+                ~HookScope() { f = false; }
+            } scope(in_hook_);
+            hook_();
+        }
+    }
 }
 
 void DzrpClient::close() {

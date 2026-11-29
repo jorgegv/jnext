@@ -75,6 +75,21 @@ are sub-issues of their own; R6 is one placeholder sub-issue, opened only if R5.
 - A lost link, a timeout or a reply of the wrong length makes every verb `Unsupported` (never `RefusedUnavailable`) and empties the capabilities with "link lost: ...". IFF1/IFF2 and sprite writes are `Unsupported` (CMD_INTERRUPT_ON_OFF sets both flags; no command writes sprites). A non-jnext profile gets an empty capability set until the dezogif_ng profile sub-issue.
 - A NextREG line of 16 is fetched with 16 pipelined frames, so with the jnext window of 15 the first reply arrives after 15 of them.
 
+**Delivered (#522, Stage A)** (`DzrpTarget`'s dezogif_ng profile, `DzrpClient`'s open-ended `CMD_PAUSE`, `test/remote/fake_dezogif.{h,cpp}`; rows `DZC-PAU`, `RTG-DZG`, `RTG-SMB`). Deviations from the design text and corrections to section 2.4, read from dezogif_ng @ eb58524:
+
+- Patches are client-owned, temporaries included (D1): `CMD_CONTINUE` always carries eleven zero bytes, so the stub's own temporary records are never used. The stub's MANUAL break path (`mf.asm`) does not clear them, and `set_tmp_breakpoint` keeps a stale record when the byte is already 0xC7.
+- Every patch is sent as a long address (`addr`, `bank + 1`), never a 64K one (D2), and restored by the same long address, so a program that remaps the slot cannot send the restore to the wrong bank.
+- CMD 14 writes UNCONDITIONALLY (the spec's "only if 0xC7" is not implemented): the client reads the byte first and leaves a rewritten one (D3).
+- The stop is classified from the client's patch records; the reason byte is trusted only for MANUAL (D4). NTF_PAUSE's bank byte is read from the live MMU and says 0x5F for slot 7: the page comes from the patch.
+- The gate's set stays 1-23, 40, 41 (D5, DZC-ID-03 unchanged); the target's own use set is 1, 2, 3, 4, 6, 7, 8, 9, 10, 11, 13, 14, 16, 17 (and 20/21 for a port verb).
+- A `CMD_PAUSE` sent while the program runs is open-ended on the client (D6): retired at a drain stop, or a response timeout after a manual one; one late empty reply is dropped.
+- An edit while running is an absorbed pause that applies only the edit's delta (D7); with the PC break dead the edit is queued and "pending" is a warning line (D8). Reserved pages are 91-94 (D9: 93 is rewritten by `copy_modify_altrom` like 92); slot 0 must stay ROM (D10). ROM breakpoints stay refused although the stub can patch the Alt ROM (D11); no port guard, documented in the developer guide (D12). No debuggee clears on SP, PC and slots 1-7 written this session (D13). Disconnect while running pauses, restores, closes (D14); the snapshot stays while running (D15); a patch at the interrupted PC is kept at an absorbed pause (D16).
+**Delivered (#522, Stage B)** (temporaries, the step-off, the step rules; rows `RTG-DZG-08`, `-14`, `RTG-SMB-03`, `-04`, `-11`, `-15`, `-16`, `-19`, `-20`, `-21`, `-28` to `-32`):
+
+- `InstructionStep` and `RunToCursor` are claimed once a debuggee exists. A step's temporaries are client patches in the CMD 13 (D1), so a Pause, a disconnect or a hit leaves no `RST 0` in the program.
+- A continue from a breakpoint steps off it with a one-shot patch on the instruction's successors (never the PC); that stop is absorbed, and a Pause asked meanwhile is honoured as the user's stop.
+- Departures from the sub-issue plan: an `RST $08` at the PC rewrites a step's set (the successors name PC+1 or the ROM's 8) to PC+2 only, but leaves a run to a cursor elsewhere as asked; a Single Step of `RST $08` lands on PC+2 while the facade's record of the step's temporaries says 0x0008: `service_target_stops` takes that `Temporary` stop through its `Other` arm, but a Step, Over or Out verb reports its own reason first, so `state()` still says Step (read from `Debugger::state()`; a row cannot tell the two apart).
+
 #### Sub-issue 6: instruction stepping by temporary breakpoints
 
 - [x] **R2.4** One successor function, oracle-tested against jnext's Z80 core, and Step Into / Over / Out / Run to Cursor on a remote target
@@ -131,8 +146,8 @@ are sub-issues of their own; R6 is one placeholder sub-issue, opened only if R5.
 
 #### Sub-issue 12: dezogif_ng profile and simple-mode breakpoints
 
-- [ ] **R4.1** dezogif_ng profile: identity rule, static command set, never-unsupported and running-state send rules, IM and IFF unknown, reserved banks, bank views greyed (Q7)
-- [ ] **R4.2** Simple-mode breakpoints (CMD 13/14): set before continue, restore at stop, continue off a breakpoint, forbidden addresses, edits while running
+- [x] **R4.1** dezogif_ng profile: identity rule, static command set, never-unsupported and running-state send rules, IM and IFF unknown, reserved banks, bank views greyed (Q7)
+- [x] **R4.2** Simple-mode breakpoints (CMD 13/14): set before continue, restore at stop, continue off a breakpoint, forbidden addresses, edits while running
 
 #### Sub-issue 13: program upload
 
@@ -305,7 +320,7 @@ nobody has measured are marked **(unmeasured)**.
 | Serves commands **1 to 23** only through its jump table, plus 40 (answers id 0 = refused) and 41 (acknowledged) | `commands.asm` `cmd_jump_table` (`:41-65`), `get_cmd_pointer.not_supported` (`:117-126`), `cmd_add_breakpoint` |
 | **No** 24 (`GET_SUPPORTED_COMMANDS`), 25/26 (bank memory), 27/28, 39, 42/43 (watchpoints), 50/51 (state) | same; `:74-77` "not supported, and silent" |
 | **An unsupported command ends the session**: `cmd_not_supported` sends no reply and jumps to `drain_main`, which falls into `main`, which "RE-INITIALISE[S] THE DEBUGGEE'S SAVED STATE": only `prgm_state` (to `PRGM_IDLE`), the clock speed, the interrupt state, the layer 2 port and the slot 0 backup; PC, SP and the general registers are left as they were | `commands.asm` `cmd_not_supported`; `src/main.asm:117-147` |
-| Breakpoints are client-owned `RST 0` patches: CMD 13 sets a list and returns the original bytes, CMD 14 restores them (only where the byte is still 0xC7, spec) | `cmd_set_breakpoints`, `cmd_restore_mem`; `doc/DEZOG-BREAKPOINTS-DESIGN.md` §1, §3 |
+| Breakpoints are client-owned `RST 0` patches: CMD 13 sets a list and returns the original bytes, CMD 14 restores them (the spec says only where the byte is still 0xC7; **dezogif_ng writes unconditionally**, so the client verifies first, #522) | `cmd_set_breakpoints`, `cmd_restore_mem`; `doc/DEZOG-BREAKPOINTS-DESIGN.md` §1, §3 |
 | CMD_CONTINUE takes up to two temporary breakpoints, patched by the stub | `cmd_continue` |
 | `CMD_PAUSE` only acknowledges; the stop itself comes from the Copper-NMI poll while running | `cmd_pause` banner |
 | **While the program runs, any received byte is a break or nothing.** With the async break armed, the per-frame poll breaks on ANY byte (reason `MANUAL_BREAK`; it cannot tell a `CMD_PAUSE` from the ESP-01's unsolicited `CONNECT`/`CLOSED` lines), and only then is the command read; with the break off (a Copper-using program without the two instructions, the "C" key) nothing reads the link and the command times out | `doc/ASYNCHRONOUS-BREAK-DESIGN.md` "BREAK ON ANY BYTE"; README (doc) |
@@ -1163,7 +1178,7 @@ valid exactly when the `MachineTime` capability is.
 | Latency: synchronous panels over a 6.6 ms (WiFi, doc) or 20 ms (a Qt jnext tick) round trip | a slow or stalling window | the stop-time pipelined burst; misses at 256-byte granularity; measure in R4.6 and R2.8; widen the burst before making panels asynchronous |
 | One unsupported command resets dezogif_ng's session (verified, `main.asm:117-147`) | a client bug loses the user's session | the send gate (R0.3) and its rows; the emulated-rig mutation row (R4.5) |
 | A patched 0xC7 reaches the disassembler | wrong instruction lengths, wrong step breakpoints | restore before the cache is filled (R4.2), asserted by a row |
-| Self-modifying code over a breakpoint | CMD 14 leaves a changed byte alone (spec); a breakpoint silently disappears | documented in the user guide; the breakpoint panel re-reads the byte at the next stop |
+| Self-modifying code over a breakpoint | the premise (CMD 14 leaves a changed byte alone, spec) is false for dezogif_ng: the CLIENT verifies each byte is still 0xC7 before restoring (#522); a breakpoint the program overwrote disappears | documented in the user guide; the breakpoint panel re-reads the byte at the next stop |
 | A wrong successor sends a step running away | lost stop; on dezogif the program runs free | the opcode-table oracle suite (R2.4); Pause where available |
 | `JP (C)` and unknowable indirect transfers | no static successor | stop at the instruction and single-step it |
 | Stack-walk heuristic finds data that looks like a return address | a wrong frame in the Call Stack | labelled "reconstructed"; C frames use frame pointers |
