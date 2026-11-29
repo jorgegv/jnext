@@ -18,9 +18,9 @@ not relicensed (MIT is compatible with jnext's GPLv3).
 | | |
 |---|---|
 | Repository | <https://github.com/jorgegv/dezogif_ng> |
-| Commit | `eb585244a19bd9693486ada82014d47886d4f53d` (the CHANGELOG commit that records the MIT relicensing of `4f988b9`) |
-| Build | 00.26, WiFi transport, magic `DeZoGiFnG_WIFI_0026`, `dezogif v2.2.1`, DZRP 2.1.0 |
-| sha256 | `d79d39b856f50108085fa49bb9332a73b694ecb84ee500742965c36e79acd838` |
+| Commit | `2b19ddbeeed5e29e658d3dcc45f89745a474805b` ("bump: 00.27", origin/main on 2026-11-29; MIT since `4f988b9`) |
+| Build | 00.27, WiFi transport, magic `DeZoGiFnG_WIFI_0027`, `dezogif v2.2.1`, DZRP 2.1.0 |
+| sha256 | `7956351a37b6fff2458d19bff193d9a4c3930a322bf328f88df4fb4662ca68d5` |
 | Size | 8192 bytes |
 
 Publishing: the owner approved committing this ROM, with dezogif_ng's `LICENSE` and
@@ -31,16 +31,17 @@ This is the build the owner's Next (issue 4 board) runs; see
 
 ## Reproducing it
 
-The build time is stamped into the ROM, so it has to be pinned:
+The build time is stamped into the ROM, so it has to be pinned. `1795972356` is that
+commit's committer timestamp (2026-11-29 18:12:36 +0100):
 
 ```
-git checkout eb585244a19bd9693486ada82014d47886d4f53d
-make TRANSPORT=wifi BUILD_TIME=1786817488 mf-rom
+git checkout 2b19ddbeeed5e29e658d3dcc45f89745a474805b
+make TRANSPORT=wifi BUILD_TIME=1795972356 mf-rom
 sha256sum build/enNextMf-wifi.rom
 ```
 
-With SjASMPlus v1.23.1 this gives the sha256 above (checked on 2026-11-29 in a
-fresh clone). `SHA256SUMS` lists `LICENSE`, `NOTICE` and the ROM; the row
+With SjASMPlus v1.23.1 this gives the sha256 above (built twice on 2026-11-29 in a
+fresh clone, same sha256 both times). `SHA256SUMS` lists `LICENSE`, `NOTICE` and the ROM; the row
 verifies it (`sha256sum -c --strict`) before booting anything.
 
 ## Updating it

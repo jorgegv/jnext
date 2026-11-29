@@ -286,7 +286,8 @@ naming the board, the core and the dezogif_ng build.
 ## 3. The emulated rig (R4.5, the regression row `remote-dezogif-wifi-func`)
 
 The same dezogif_ng WiFi build 00.26 (`eb58524`, magic `DeZoGiFnG_WIFI_0026`, the byte-identical
-ROM vendored in `test/fixtures/dezogif_ng/`) run inside an emulated Next: jnext 1.4.26 (the epic
+ROM that was then vendored in `test/fixtures/dezogif_ng/`; the fixture is build 00.27 now and this
+section is re-recorded with it later) run inside an emulated Next: jnext 1.4.26 (the epic
 branch, `build/jnext`), NextZXOS from the test-suite SD master (a private copy), the ROM written
 to `/MACHINES/NEXT/enNextMf.rom` with `--sdcard-file-add`, the NMI pressed at frame 900, jnext's
 ESP-01 server on 127.0.0.1:11000, `dzrp_client_probe` as the client. Recorded 2026-11-29, Linux,

@@ -84,7 +84,7 @@ Cited by tool, version and file path in [SOURCE-LEVEL-DEBUGGING.md](design/SOURC
 
 | Reference | URL |
 |-----------|-----|
-| dezogif_ng at commit `eb585244a19bd9693486ada82014d47886d4f53d` (build 00.26, MIT), the debug stub whose WiFi ROM is vendored as the test fixture `test/fixtures/dezogif_ng/` (GH #524) | <https://github.com/jorgegv/dezogif_ng/tree/eb585244a19bd9693486ada82014d47886d4f53d> |
+| dezogif_ng at commit `2b19ddbeeed5e29e658d3dcc45f89745a474805b` (build 00.27, MIT), the debug stub whose WiFi ROM is vendored as the test fixture `test/fixtures/dezogif_ng/` (GH #524) | <https://github.com/jorgegv/dezogif_ng/tree/2b19ddbeeed5e29e658d3dcc45f89745a474805b> |
 
 ## Emulators used as oracles / comparison
 
