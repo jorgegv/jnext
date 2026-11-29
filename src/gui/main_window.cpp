@@ -1996,8 +1996,16 @@ void MainWindow::handle_load_path(const QString& path, bool jns_probed) {
             refuse_jns(shown, QString::fromStdString(tail));
             return;
         }
-        if (handle_program_path(QString::fromStdString(extracted), shown, jns_probed))
+        if (handle_program_path(QString::fromStdString(extracted), shown, jns_probed)) {
             offer_archive_pok(archive, member, file);
+            // A tape that loaded ALONE from an archive holding other files: say where the
+            // rest would have to be. Said, never done: the card is the user's.
+            const QString notice = QString::fromStdString(archive.companion_notice(member));
+            if (!notice.isEmpty()) {
+                statusBar()->showMessage(notice, 15000);
+                Log::platform()->info("status bar: {}", notice.toStdString());
+            }
+        }
         return;
     }
     handle_program_path(path, QString(), jns_probed);
@@ -2023,6 +2031,13 @@ bool MainWindow::handle_program_path(const QString& path, const QString& shown,
     // and only then failed to load it.
     if (jnext::pok::is_pok_path(file)) {
         open_pok_file(path);
+        return false;
+    }
+
+    // A NextBASIC program is started by NextZXOS, not by a JNEXT loader: say what works.
+    if (program_archive::is_nextbasic_ext(file)) {
+        refuse_jns(name, QString::fromStdString(program_archive::nextbasic_refusal(
+                             file.substr(file.find_last_of("/\\") + 1))));
         return false;
     }
 

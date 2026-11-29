@@ -4241,6 +4241,74 @@ static void test_fsrc16_none_recorded() {
               unsigned(recorded.index), nmi_slot, kept_over_nmi, set_again, loaded, cleared_by_load));
 }
 
+// ── GH #587: the SRAM port-A data latch, seen from the CPU and the DMA ─────
+//
+// A floating read (an MMU page >= 0xE0 in slots 2-7) returns `sram_port_a_dat`,
+// the last byte any port-A SRAM read gave, whoever asked: VHDL
+// zxnext_top_issue2.vhd:1355-1370, zxnext.vhd:1864-1865, 3060-3061. The Z80's
+// bus order is the standard one: opcode, displacement, then the data cycle.
+static void test_srl_cpu_dma() {
+    set_group("SRL SRAM port-A latch (GH #587)");
+
+    // SRL-13: `LD B,(IX+6)` through a floating page. The displacement byte 0x06
+    // is the last port-A read before the data cycle, so B = 6 (what the
+    // hardware gives the NextDAW player's channel count), whatever the earlier
+    // data read left: here 0x5A, from `LD A,(0x9000)`.
+    {
+        Emulator emu;
+        build_next_emulator(emu);
+        nr_write(emu, 0x55, 0xF3);                           // MMU5 = 0xF3: 0xA000 floats
+        const uint8_t code[] = {0x3A, 0x00, 0x90,            // LD A,(0x9000)
+                                0xDD, 0x21, 0x00, 0xA0,      // LD IX,0xA000
+                                0xDD, 0x46, 0x06,            // LD B,(IX+6)
+                                0x18, 0xFE};                 // JR $
+        for (size_t i = 0; i < sizeof(code); ++i)
+            emu.mmu().write(static_cast<uint16_t>(0x8000 + i), code[i]);
+        emu.mmu().write(0x9000, 0x5A);
+        auto regs = emu.cpu().get_registers();
+        regs.PC = 0x8000; regs.SP = 0xFF00; regs.IFF1 = 0; regs.IFF2 = 0;
+        emu.cpu().set_registers(regs);
+        for (int i = 0; i < 3; ++i) emu.execute_single_instruction();
+        regs = emu.cpu().get_registers();
+        const uint8_t b = static_cast<uint8_t>(regs.BC >> 8);
+        const uint8_t a = static_cast<uint8_t>(regs.AF >> 8);
+        check("SRL-13",
+              "LD B,(IX+6) through a floating page loads B with the displacement byte 0x06, the last "
+              "port-A read before the data cycle (the opcode fetch, the operand and the earlier data "
+              "read 0x5A all load the latch) -- VHDL zxnext_top_issue2.vhd:1355-1370, zxnext.vhd:"
+              "1864-1865, 3155",
+              a == 0x5A && b == 0x06, fmt("A=0x%02X B=0x%02X (want 0x5A, 0x06)", a, b));
+    }
+
+    // SRL-14: the DMA reads through the same port A: a memory-to-memory copy
+    // from a floating address moves the latch. The CPU parks on LD B,B (0x40),
+    // so the last byte fetched, and the latch, is 0x40.
+    {
+        Emulator emu;
+        build_next_emulator(emu);
+        nr_write(emu, 0x55, 0xF3);
+        for (uint16_t a = 0x8000; a < 0x8010; ++a) emu.mmu().write(a, 0x40);   // LD B,B
+        emu.mmu().write(0x9100, 0x00);
+        auto regs = emu.cpu().get_registers();
+        regs.PC = 0x8000; regs.SP = 0xFF00; regs.IFF1 = 0; regs.IFF2 = 0;
+        emu.cpu().set_registers(regs);
+        (void)emu.mmu().read(0x8000);                        // the latch = 0x40
+        Dma& d = emu.dma();
+        auto w = [&](uint8_t v) { d.write(v, false); };
+        w(0x7D); w(0x00); w(0xA0); w(0x01); w(0x00);         // R0: A = 0xA000 (floating), len 1
+        w(0x14); w(0x10);                                    // R1/R2: memory, increment
+        w(0xAD); w(0x00); w(0x91);                           // R4: continuous, B = 0x9100
+        w(0xCF); w(0x87);                                    // LOAD, ENABLE
+        emu.execute_single_instruction();
+        const uint8_t got = emu.mmu().read(0x9100);
+        check("SRL-14",
+              "a DMA memory-to-memory copy from a floating address (MMU5 = 0xF3) copies the latch "
+              "0x40, not 0xFF -- VHDL zxnext.vhd:1864-1865 (cpu_di on the shared bus), "
+              "zxnext_top_issue2.vhd:1370",
+              got == 0x40, fmt("copied 0x%02X (want 0x40)", got));
+    }
+}
+
 int main() {
     std::printf("MMU Integration Tests (full-Emulator + port-dispatch)\n");
     std::printf("====================================================\n\n");
@@ -4327,6 +4395,9 @@ int main() {
     test_fsrc10_recorded_fetch();
     test_fsrc16_none_recorded();
     std::printf("  Group: FSRC fetch identity (GH #339) - done\n");
+
+    test_srl_cpu_dma();
+    std::printf("  Group: SRL SRAM port-A latch (GH #587) - done\n");
 
     std::printf("\n====================================\n");
     std::printf("Total: %d Passed: %d Failed: %d Skipped: %zu\n",

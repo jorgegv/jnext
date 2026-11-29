@@ -91,7 +91,27 @@ bool below(const std::vector<std::string>& c, const std::vector<std::string>& di
                       [](const std::string& a, const std::string& b) { return lower(a) == lower(b); });
 }
 
+/// The route that works for a NextBASIC program or a tape that reads its data
+/// files: NextZXOS, from the SD card. JNEXT never copies anything onto the card
+/// by itself, so this only POINTS at the two ways the user can.
+const char* const kSdRoute = "(File > SD Card File Manager, or --sdcard-file-add)";
+
+/// At most 3 names (display_name()), then "and N more": one pass, no search.
+std::string few_names(const std::vector<std::string>& v) {
+    std::string s;
+    for (size_t i = 0; i < v.size() && i < 3; ++i) s += (i ? ", " : "") + display_name(v[i]);
+    if (v.size() > 3) s += " and " + std::to_string(v.size() - 3) + " more";
+    return s;
+}
+
 }  // namespace
+
+bool is_nextbasic_ext(const std::string& path) { return ext_of(path) == ".bas"; }
+
+std::string nextbasic_refusal(const std::string& name) {
+    return display_name(name) + " is a NextBASIC program, which only NextZXOS can start; copy its "
+           "folder onto the SD card " + kSdRoute + ", then start it from the NextZXOS Browser";
+}
 
 bool is_windows_reserved_name(const std::string& base) {
     // A DOS device name is reserved with any extension, any case, and trailing
@@ -252,6 +272,7 @@ bool extracted_from(const std::string& path, std::string& archive, std::string& 
 
 bool ProgramArchive::open(const std::string& path, std::string& why, uint64_t max_archive) {
     programs_.clear();
+    basic_.clear();
     data_.clear();
     path_.clear();
     std::error_code ec;
@@ -277,6 +298,7 @@ bool ProgramArchive::open(const std::string& path, std::string& why, uint64_t ma
         if (e.is_directory()) continue;
         const std::string b = base_of(e.name);
         if (e.name.rfind("__MACOSX/", 0) == 0 || b.rfind("._", 0) == 0) continue;
+        if (is_nextbasic_ext(b)) basic_.push_back(e.name);
         if (!is_program_ext(b)) continue;
         if (!seen.insert(e.name).second) {
             why = "holds two members named " + display_name(e.name);
@@ -297,6 +319,14 @@ std::vector<std::string> ProgramArchive::member_names() const {
 }
 
 std::string ProgramArchive::no_program_why() const {
+    if (!basic_.empty()) {
+        const bool one = basic_.size() == 1;
+        return std::string("holds ") +
+               (one ? "the NextBASIC program " : std::to_string(basic_.size()) + " NextBASIC programs: ") +
+               few_names(basic_) + ", which only NextZXOS can start; copy " +
+               (one ? "its" : "their") + " folder" + (one ? "" : "s") + " onto the SD card " + kSdRoute +
+               ", then start " + (one ? "it" : "one") + " from the NextZXOS Browser";
+    }
     const auto n = member_names();
     return "holds no program JNEXT loads (.nex, .jns, .sna, .szx, .z80, .tap, .tzx, .wav, .rzx); it holds: " +
            (n.empty() ? std::string("nothing") : join_names(n));
@@ -392,6 +422,30 @@ bool ProgramArchive::has_data_files(const std::string& member) const {
         if (below(components_of(e.name), dir, false)) return true;
     }
     return false;
+}
+
+std::string ProgramArchive::companion_notice(const std::string& member) const {
+    const std::string e = ext_of(base_of(member));
+    if (e != ".tap" && e != ".tzx" && e != ".wav") return {};
+    auto dir = components_of(member);
+    if (dir.empty()) return {};
+    dir.pop_back();
+    std::vector<std::string> others;
+    size_t count = 0;
+    for (const auto& en : reader_.entries()) {
+        if (en.is_directory() || is_junk(en.name) || en.name == member) continue;
+        if (!dir.empty() && !below(components_of(en.name), dir, false)) continue;
+        ++count;
+        if (others.size() < 3) others.push_back(en.name);   // names the first 3, counts the rest
+    }
+    if (!count) return {};
+    std::string names;
+    for (size_t i = 0; i < others.size(); ++i) names += (i ? ", " : "") + display_name(others[i]);
+    if (count > others.size()) names += " and " + std::to_string(count - others.size()) + " more";
+    return "loaded " + display_name(member) + " alone; the archive holds " + std::to_string(count) +
+           " other file" + (count == 1 ? "" : "s") + " beside it (" + names +
+           "). If the program reads them, copy its folder onto the SD card " + kSdRoute +
+           " and start the tape from the NextZXOS Browser";
 }
 
 bool ProgramArchive::extract_program(const std::string& member, ScratchDir& scratch,
@@ -536,12 +590,13 @@ std::string ProgramArchive::matching_pok(const std::string& program) const {
 }
 
 bool extract_single_program(const std::string& archive, std::string& out_path,
-                            std::string& why, std::string* member) {
+                            std::string& why, std::string* member, std::string* notice) {
     ProgramArchive a;
     if (!a.open(archive, why)) return false;
     std::string chosen;
     if (!a.choose(chosen, why)) return false;
     if (member) *member = chosen;
+    if (notice) *notice = a.companion_notice(chosen);
     return a.extract_program(chosen, out_path, why);
 }
 

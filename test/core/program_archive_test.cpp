@@ -475,6 +475,134 @@ size_t count_named(const fs::path& root, const std::string& name) {
     }
 }
 
+// GH #587: the NextBASIC refusal and the tape-companion notice. Apart from main() for the same
+// reason as run_data_archive_rows(). No VHDL oracle (host-side messages); the oracle is the rule
+// the owner set: JNEXT says where the program has to go and never copies anything itself.
+[[gnu::noinline]] static void run_nextbasic_rows(const std::string& root) {
+    namespace pa = program_archive;
+    const std::string dd = root + "/zbas";
+    fs::create_directories(dd);
+    int zn = 0;
+    auto open_zip = [&](pa::ProgramArchive& a, const std::vector<Member>& ms, std::string& why) {
+        const std::string f = dd + "/z" + std::to_string(++zn) + ".zip";
+        spit(f, zipfx::build(ms));
+        return a.open(f, why);
+    };
+    const Bytes tap = pattern(40), bas = pattern(30), dat = pattern(21);
+    // The two ways the text points at, and nothing that offers to do the copy itself.
+    auto points_right = [](const std::string& t) {
+        return has(t, "NextZXOS") && has(t, "File > SD Card File Manager") && has(t, "--sdcard-file-add") &&
+               has(t, "Browser") && !has(t, "I will") && !has(t, "copying") && !has(t, "copied") &&
+               !has(t, "automatically");
+    };
+    {
+        const std::string t = pa::nextbasic_refusal("Eldritch Force.bas");
+        check("PAN-01", "a lone .bas is refused with its name, that only NextZXOS starts it, and the two ways to put its folder on the card; no offer to copy",
+              has(t, "Eldritch Force.bas is a NextBASIC program") && points_right(t) && !t.empty() && t.back() != '.', t);
+    }
+    {
+        check("PAN-02", ".bas, .BAS and .Bas are NextBASIC; .bass, .ba and a .nex are not",
+              pa::is_nextbasic_ext("a.bas") && pa::is_nextbasic_ext("DIR/A.BAS") && pa::is_nextbasic_ext("x.Bas") &&
+                  !pa::is_nextbasic_ext("a.bass") && !pa::is_nextbasic_ext("a.ba") && !pa::is_nextbasic_ext("bas") &&
+                  !pa::is_nextbasic_ext("a.nex") && !pa::is_program_ext("a.bas"));
+    }
+    {
+        pa::ProgramArchive a; std::string why, m;
+        const bool ok = open_zip(a, {mem("G/X.bas", bas), mem("G/data/a.bin", dat)}, why);
+        const bool ch = ok && a.choose(m, why);
+        check("PAN-03", "a zip with G/X.bas and G/data/a.bin and no loadable program: choose() refuses with the NextBASIC text naming G/X.bas, not the member list",
+              ok && !ch && m.empty() && why == a.no_program_why() && has(why, "the NextBASIC program G/X.bas") &&
+                  points_right(why) && !has(why, "data/a.bin") && !has(why, "holds no program"),
+              why);
+    }
+    {
+        pa::ProgramArchive a; std::string why, m;
+        const bool ok = open_zip(a, {mem("G/X.TAP", tap), mem("G/0.XMB", dat), mem("G/001.NXT", dat)}, why);
+        const bool ch = ok && a.choose(m, why);
+        const std::string n = ch ? a.companion_notice(m) : std::string();
+        check("PAN-04", "a zip with G/X.TAP, G/0.XMB and G/001.NXT: the TAP is chosen as before and the notice says it loads alone, counts 2 other files and names them",
+              ch && m == "G/X.TAP" && has(n, "loaded G/X.TAP alone") && has(n, "holds 2 other files") &&
+                  has(n, "G/0.XMB") && has(n, "G/001.NXT") && points_right(n) && !has(n, "and 0 more"),
+              n + " | " + why);
+    }
+    {
+        pa::ProgramArchive a, b; std::string w1, w2, m1, m2;
+        const bool o1 = open_zip(a, {mem("X.TAP", tap), mem("__MACOSX/._X.TAP", dat), mem("._junk", dat)}, w1);
+        const bool o2 = open_zip(b, {mem("X.TAP", tap)}, w2);
+        const bool c1 = o1 && a.choose(m1, w1);
+        const bool c2 = o2 && b.choose(m2, w2);
+        check("PAN-05", "a tape with only macOS junk beside it, and a tape alone, get no notice",
+              c1 && c2 && a.companion_notice(m1).empty() && b.companion_notice(m2).empty(), w1 + " | " + w2);
+    }
+    {
+        pa::ProgramArchive a, b, c; std::string w1, w2, w3, m1, m2, m3;
+        const bool o1 = open_zip(a, {mem("G/X.nex", tap), mem("G/data/a.bin", dat)}, w1);
+        const bool o2 = open_zip(b, {mem("G/X.tap", tap), mem("H/other.bin", dat)}, w2);
+        const bool o3 = open_zip(c, {mem("G/X.tap", tap), mem("other.bin", dat)}, w3);
+        const bool c1 = o1 && a.choose(m1, w1);
+        const bool c2 = o2 && b.choose(m2, w2);
+        const bool c3 = o3 && c.choose(m3, w3);
+        check("PAN-06", "a NEX with data keeps its served directory and gets no notice; a tape's notice counts its own folder and below, not a sibling folder or the archive root above it",
+              c1 && c2 && c3 && a.has_data_files(m1) && a.companion_notice(m1).empty() &&
+                  b.companion_notice(m2).empty() && c.companion_notice(m3).empty(),
+              w1 + " | " + w2 + " | " + w3);
+    }
+    {
+        std::vector<Member> ms{mem("G/X.TAP", tap)};
+        for (int i = 0; i < 70; ++i) {
+            char nm[40];
+            std::snprintf(nm, sizeof nm, "G/%03d.NXT", i);
+            ms.push_back(mem(nm, dat));
+        }
+        pa::ProgramArchive a; std::string why, m;
+        const bool ok = open_zip(a, ms, why);
+        const bool ch = ok && a.choose(m, why);
+        const std::string n = ch ? a.companion_notice(m) : std::string();
+        check("PAN-07", "70 companion files: the notice counts 70, names the first 3 and says 'and 67 more'",
+              ch && has(n, "holds 70 other files") && has(n, "G/000.NXT, G/001.NXT, G/002.NXT and 67 more") &&
+                  !has(n, "G/003.NXT"),
+              n);
+    }
+    {
+        pa::ProgramArchive a, b; std::string w1, w2, m1, m2;
+        const bool o1 = open_zip(a, {mem("G/X.TAP", tap), mem("G/\x1b[31m.bin", dat), mem("G/bad\xC3\x28.bin", dat)}, w1);
+        const bool o2 = open_zip(b, {mem("G/\x1b[2J.bas", bas)}, w2);
+        const bool c1 = o1 && a.choose(m1, w1);
+        const bool c2 = o2 && !b.choose(m2, w2);
+        const std::string n = c1 ? a.companion_notice(m1) : std::string();
+        auto clean = [](const std::string& t) {
+            for (unsigned char c : t) if (c < 0x20 || c == 0x7F) return false;
+            return true;
+        };
+        check("PAN-08", "a companion or .bas member named with an ESC byte or invalid UTF-8 is printed escaped (\\xNN) in both texts: no control byte survives",
+              c1 && c2 && clean(n) && clean(w2) && has(n, "\\x1B[31m.bin") && has(n, "bad\\xC3(.bin") &&
+                  has(w2, "\\x1B[2J.bas"),
+              n + " | " + w2);
+    }
+    {
+        pa::ProgramArchive a, b; std::string w1, w2, m;
+        const bool o1 = open_zip(a, {mem("a/1.bas", bas), mem("a/2.BAS", bas), mem("b/3.Bas", bas)}, w1);
+        const bool o2 = open_zip(b, {mem("1.bas", bas), mem("2.bas", bas), mem("3.bas", bas), mem("4.bas", bas),
+                                     mem("5.bas", bas), mem("__MACOSX/6.bas", bas), mem("._7.bas", bas)}, w2);
+        const bool c1 = o1 && !a.choose(m, w1);
+        const bool c2 = o2 && !b.choose(m, w2);
+        check("PAN-09", "three .bas members are all named; five name 3 and 'and 2 more' (junk .bas not counted)",
+              c1 && c2 && has(w1, "3 NextBASIC programs: a/1.bas, a/2.BAS, b/3.Bas") && !has(w1, "more") &&
+                  has(w2, "5 NextBASIC programs: 1.bas, 2.bas, 3.bas and 2 more") && !has(w2, "4.bas") &&
+                  points_right(w1) && points_right(w2),
+              w1 + " | " + w2);
+    }
+    {
+        // A program beside the .bas wins: the archive loads it, and the notice names the .bas.
+        pa::ProgramArchive a; std::string why, m;
+        const bool ok = open_zip(a, {mem("G/X.bas", bas), mem("G/X.TAP", tap)}, why);
+        const bool ch = ok && a.choose(m, why);
+        check("PAN-10", "an archive with a TAP and a .bas loads the TAP (the .bas is no program) and the notice counts the .bas as a companion",
+              ch && m == "G/X.TAP" && has(a.companion_notice(m), "holds 1 other file beside it (G/X.bas)"),
+              why + " | " + a.companion_notice(m));
+    }
+}
+
 int main() {
     std::error_code ec;
     const std::string root = jtp::make_temp_dir("jnext-zip-");
@@ -1252,6 +1380,7 @@ int main() {
     }
 
     run_data_archive_rows(root, lores);
+    run_nextbasic_rows(root);
 
     fs::remove_all(root, ec);
     std::printf("\n===============================================\n");
