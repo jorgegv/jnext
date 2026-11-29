@@ -3134,7 +3134,7 @@ static void rsstep_rows() {
                      {0x00, 0x00, 0x00, 0x18, 0xFE}, {}, {{1, 0x8000}, {2, 0x8003}}, {"I", "O"}, 0x8001, false});
     progs.push_back({"RSSTEP-12", "a 200-byte DD run is one instruction: no stop inside it, a record inside it is no boundary "
                                   "(SRCDBG-STEP-PFX-02)",
-                     [&] { Bytes c(200, 0xDD); for (uint8_t v : {0x00, 0x18, 0xFE}) c.push_back(v); return c; }(), {},
+                     [&] { Bytes c(203, 0xDD); c[200] = 0x00; c[201] = 0x18; c[202] = 0xFE; return c; }(), {},
                      {{1, 0x8000}, {9, 0x8064}, {2, 0x80C8}, {3, 0x80C9}}, {"I", "O"}, 0x8000, false});
     progs.push_back({"RSSTEP-13", "DI : HALT: the step ends at the HALT, as the local step (SRCDBG-HALT-01)",
                      {0xF3, 0x76, 0x00}, {}, {{1, 0x8000}, {2, 0x8002}}, {"O"}, 0x8000, false, 0, 0, 0, false, 300});
