@@ -7,6 +7,7 @@
 #include <vector>
 
 #include "debug/mem_space.h"
+#include "debug/stack_order.h"
 
 /// Type of call that created a call stack entry.
 enum class CallType : uint8_t {

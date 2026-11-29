@@ -1,5 +1,4 @@
 #include "debug/call_stack.h"
-#include "debug/stack_order.h"
 
 void CallStack::push_frame(uint16_t caller, uint16_t target, uint16_t sp, CallType type,
                            jnext::dbg::MemSpace caller_space) {
