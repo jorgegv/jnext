@@ -42,6 +42,7 @@ class QDockWidget;
 class QPushButton;
 class QSlider;
 class QLabel;
+class QMenu;
 class QToolBar;
 
 /// Separate window that hosts all debugger panels.
@@ -165,8 +166,17 @@ public:
     /// window open)? NOT QWidget::isVisible(): a tabbed-away dock is still isVisible() (GH #377).
     bool panel_on_show(const QWidget* panel) const;
 
+    /// GH #517 - Debug > Remote Target... : the manager's one QAction, added to this window's Debug menu.
+    void add_remote_target_action(QAction* action);
+    /// GH #517 - the notice of a lost remote link, in the status bar beside the target label: the text, and
+    /// the Reconnect and Disconnect buttons. Everything is plain text. An empty text removes it.
+    void set_lost_notice(const QString& text);
+
 signals:
     void window_closed();
+    /// GH #517 - the lost-link notice's buttons.
+    void reconnect_requested();
+    void disconnect_requested();
     /// GH #498 - some panel_on_show() answer may have changed. Emitted once per tab switch of a group
     /// (by the dock that became visible), per close and reopen, and per change of floating.
     void panels_on_show_changed();
@@ -204,6 +214,9 @@ private:
     /// field through display_text()); a local window is left as it always was.
     void update_target_banner_();
     QLabel* target_label_ = nullptr;
+    QMenu*  debug_menu_ = nullptr;
+    QWidget* lost_box_ = nullptr;   ///< GH #517: the lost-link notice (label + two buttons), null until first used
+    QLabel*  lost_label_ = nullptr;
     std::vector<Gated> gated_;
     jnext::dbggate::CapabilityView view_;
     bool view_applied_ = false;

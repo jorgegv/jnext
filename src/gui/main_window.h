@@ -409,6 +409,9 @@ public:
 
     /// GH #422 stage 2 - the same for the Source tab's colour scheme (source_scheme_).
     void push_source_scheme();
+    /// GH #517 - the remote.* settings in effect (the command line's over the saved ones) for the debugger's
+    /// Remote Target dialog and --remote-target.
+    void push_remote_settings();
 
     /// Update status bar information.  Called once per second from the frame timer.
     /// Refresh the status bar. `fps` is the EMULATED frame rate (run_frame()
@@ -828,6 +831,12 @@ private:
     // the saved list; Preferences takes over). Not app_config_'s, for the same reason
     // as session_ below: a command-line list must never reach jnext.conf.
     QStringList source_dirs_;
+    struct RemoteSession_ {   // GH #517: remote.* IN EFFECT (what the dialog opens with)
+        std::string host = "127.0.0.1";
+        int port = 11000, connect_timeout_ms = 5000, response_timeout_ms = 2000;
+        QString program;
+    } remote_;
+    QMenu* debug_menu_ = nullptr;   // GH #517: the Debug menu, which Debug > Remote Target... joins
     SourceScheme source_scheme_ = SourceScheme::Auto;   // GH #422 stage 2: IN EFFECT (the command line's, else saved)
 
     // GH #417 - the four paths/format settings this session reads LIVE, kept apart

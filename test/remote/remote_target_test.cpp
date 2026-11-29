@@ -49,6 +49,7 @@
 #include <filesystem>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -267,10 +268,11 @@ struct CountingLink final : ClientLink {
         for (std::size_t i = mark_at; i < frames.size(); ++i) n += frames[i].first == id ? 1 : 0;
         return n;
     }
-    const Bytes* last_payload(int id) const {
+    // A copy, never a pointer: `frames` reallocates on every later write().
+    std::optional<Bytes> last_payload(int id) const {
         for (std::size_t i = frames.size(); i-- > 0;)
-            if (frames[i].first == id) return &frames[i].second;
-        return nullptr;
+            if (frames[i].first == id) return frames[i].second;
+        return std::nullopt;
     }
 };
 
@@ -1599,21 +1601,35 @@ static void wp_rows() {
         const auto a = p.remote->subscribe(p.ra, mem_sub(0x9000, 0x900F, Access::ReadWrite));
         const auto b = p.remote->subscribe(p.ra, mem_sub(0x9000, 0x900F, Access::ReadWrite));
         const int adds = p.link->count(CMD_ADD_WATCHPOINT);
-        const Bytes* add_frame  = p.link->last_payload(CMD_ADD_WATCHPOINT);
-        const Bytes  add_payload = add_frame ? *add_frame : Bytes();
+        const std::optional<Bytes> add_frame = p.link->last_payload(CMD_ADD_WATCHPOINT);
+        const Bytes add_payload = add_frame.value_or(Bytes());
         p.remote->unsubscribe(p.ra, a.value);
         const int mid = p.link->count(CMD_REMOVE_WATCHPOINT);
         p.remote->unsubscribe(p.ra, b.value);
-        const Bytes* rm = p.link->last_payload(CMD_REMOVE_WATCHPOINT);
+        const std::optional<Bytes> rm = p.link->last_payload(CMD_REMOVE_WATCHPOINT);
         const bool quiet = [&] {
             p.remote->run(p.ra);
             for (int i = 0; i < 8; ++i) p.tick();
             return !p.remote->state().paused;
         }();
+        const int rm43 = p.link->count(CMD_REMOVE_WATCHPOINT);
+        const auto hex = [](const Bytes& b) {
+            std::string r;
+            char t[4];
+            for (const auto v : b) {
+                std::snprintf(t, sizeof t, "%02x ", v);
+                r += t;
+            }
+            return r.empty() ? r : r.substr(0, r.size() - 1);
+        };
+        const std::string wp06 = "adds=" + std::to_string(adds) + " mid=" + std::to_string(mid) +
+                                 " rm43=" + std::to_string(rm43) + " rm=" + (rm ? hex(*rm) : std::string("none")) +
+                                 " add=" + hex(add_payload) + " quiet=" + std::to_string(quiet ? 1 : 0);
         check("RTG-WP-06", "removal: two identical subscriptions share one CMD 42; the last removal sends one CMD 43 carrying "
                            "the add's exact tuple; no stop follows",
-              adds == 1 && mid == 0 && p.link->count(CMD_REMOVE_WATCHPOINT) == 1 && rm && *rm == add_payload &&
-                  add_payload == Bytes({0x00, 0x90, 0x00, 0x10, 0x00, 0x03}) && quiet);
+              adds == 1 && mid == 0 && rm43 == 1 && rm && *rm == add_payload &&
+                  add_payload == Bytes({0x00, 0x90, 0x00, 0x10, 0x00, 0x03}) && quiet,
+              wp06);
     }
     {
         Pair p;

@@ -1368,6 +1368,18 @@ naming the option and the value, and exits with status 1.
     is given too: an address for servers that are all off would configure
     nothing.
 
+**\--remote-target** *URI*
+:   Open the debugger window on another jnext, at *URI* = `tcp:`*HOST*`:`*PORT*
+    (*PORT* is that jnext's **\--dzrp-port**; an IPv6 address is written in
+    brackets, `tcp:[::1]:11000`), connected, with the other jnext paused. It sets `remote.host`
+    and `remote.port` for this run: the later of this option and a **\--set**
+    of those keys wins, and nothing reaches the configuration file. A bad
+    address is refused at startup with exit status 1, as is the option with
+    **\--debugger** or **\--break-at** (both choose what the window opens on:
+    one target per window), with **\--headless**, or in a build without the Qt
+    debugger window. Only TCP links exist: `serial:` is refused. The Qt window
+    with the debugger.
+
 **\--script** *FILE*
 :   Load a debugger script (`.jds`); see **SCRIPTING**. Repeatable: the
     scripts load, and their rules run, in the order given. A script that
@@ -1700,6 +1712,26 @@ The entries say which frontends use the key: the Qt window, the SDL-only build
     Debugger tab: `auto` (the default) is light or dark after the application,
     `borland` is Borland C++ 3.1 (yellow on blue). The Qt window with the
     debugger.
+
+`remote.host` *HOST*
+:   The host of the jnext the debugger connects to: a name, an IPv4 address or
+    an IPv6 address without brackets (the same grammar as the host of
+    **\--remote-target**); surrounding blanks are removed. Default `127.0.0.1`.
+    Read at the next connect. The Qt window
+    with the debugger.
+
+`remote.port` *1..65535*
+:   The TCP port of that jnext's DZRP server (its **\--dzrp-port**). Default
+    `11000`. The Qt window with the debugger.
+
+`remote.connect_timeout_ms`, `remote.response_timeout_ms` *100..60000*
+:   Milliseconds to wait for the connection, and for each reply once connected.
+    Defaults `5000` and `2000`. The Qt window with the debugger.
+
+`remote.program` *FILE*
+:   The program of the remote jnext whose source map and symbols the debugger
+    loads for the remote target; empty (the default) loads none. The Qt window
+    with the debugger.
 
 `esp.enabled` *true|false*
 :   The emulated ESP-01 WiFi module; **\--esp** and **\--no-esp**. All
@@ -3218,6 +3250,20 @@ visible, with any buttons that no longer fit reachable from its overflow menu.
 Its size is remembered between sessions and clamped to the screen it reopens
 on.
 
+**Debug > Remote Target...** (also in the emulator window's Debug menu) opens the
+debugger on another jnext whose DZRP server runs at a host and port you give
+(**\--dzrp-port** there): the **Host**, **Port**, **Connect timeout** and **Reply timeout** of
+`remote.host`, `remote.port`, `remote.connect_timeout_ms` and `remote.response_timeout_ms`.
+The connection never stops the window; **Connect** shows "Connecting..." and then either
+"Connected to ..." or "Failed: ..." with the reason (also in the emulator window's status bar and
+the log). On a connection the debugger window shows the other jnext, which is paused, and the
+local machine runs on, out of the debugger's hands; a window has one target. If the link is lost
+the window stays on that target with everything greyed, and a notice in its status bar
+offers **Reconnect** and **Disconnect**. **Disconnect**, or closing the window, ends the
+connection and brings the local debugger back. A connect that succeeded remembers its four values.
+DZRP has no authentication: the remote's **\--debug-listen-address** decides who may connect.
+With `remote.program` set, the source map and symbols of that program are loaded for the remote.
+
 # REMOTE DEBUGGING (DEZOG)
 
 With **\--dzrp-port** *PORT*, jnext serves the DeZog Remote Protocol (DZRP,
@@ -3852,6 +3898,10 @@ Capture Layer 2 on its own, then the ULA and sprites together:
     (`audio` or `video`, the persistent form of **\--when-slow-prefer**); an
     unrecognised value keeps the default rather than changing how the emulator
     degrades.
+    The Remote target is stored under `[remote]`, edited under **Settings >
+    Preferences > Debugger**: `host`, `port`, `connect_timeout_ms`,
+    `response_timeout_ms` and `program`, the persistent forms of **\--remote-target** and the
+    `remote.*` set entries. A value that is not valid keeps its default.
     The emulated ESP-01 is stored under `[esp]` as `enabled` (`true`/`false`,
     the persistent form of **\--esp**) and `allowed_hosts` (a comma-separated
     list, the persistent form of **\--esp-allow**), both edited under
