@@ -2684,6 +2684,9 @@ struct Rcv {
         // a breakpoint in a page is qualified with the page its slot shows when it is set: page 20 goes in slot 6 first
         else if (via_main && (f->p.remote->set_mmu_slot(f->p.ra, 6, 20) != Result::Ok || f->p.ref.dbg->set_mmu_slot(f->p.rc, 6, 20) != Result::Ok))
             err = "slot 6 not set";
+        // the banked trampoline turns interrupts on and this machine has no ROM: a RST 38 would run away (SRCDBG-CVAL-37 clears them at the entry)
+        else if (via_main && !step_both(f->p, V_RUNTO, err, 0xC005)) err = "run to bk_sum: " + err;
+        else if (via_main && (clear_ints(f->p.srv.emu), clear_ints(f->p.ref.emu), false)) {}
         else if (!step_both(f->p, V_RUNTO, err, pc)) {
             const auto rg = f->p.ref.dbg->registers();
             const auto mg = f->p.remote->registers();
@@ -2726,7 +2729,10 @@ static bool same_c(Debugger& a, Debugger& b, bool strict, std::string& why) {
         const auto& y = fb[i];
         const bool line = x.line.has_value() == y.line.has_value() &&
                           (!x.line || (x.line->file == y.line->file && x.line->line == y.line->line));
-        if (x.function != y.function || !(x.pc.space == y.pc.space) || x.pc.address != y.pc.address || x.fp != y.fp ||
+        // an older frame's pc: the tracker keeps the CALL's address, the stack chain the return address - 1 (inside the call)
+        const bool pc_ok = strict || i == 0 ? x.pc.address == y.pc.address
+                                            : x.pc.address >= y.pc.address && x.pc.address - y.pc.address <= 2;
+        if (x.function != y.function || !(x.pc.space == y.pc.space) || !pc_ok || x.fp != y.fp ||
             x.floor != y.floor || !line || (strict && (x.how != y.how || x.note != y.note))) {
             char b[200];
             std::snprintf(b, sizeof b, "frame %zu: fn %d/%d pc %04X/%04X fp %04X/%04X floor %04X/%04X line %d/%d how %d/%d", i, x.function,
@@ -2754,14 +2760,13 @@ static std::string row_value(const std::vector<Debugger::CValueRow>& rows, const
     return "?";
 }
 
-/// `all`: sum's acc and k as well (zsdcc keeps acc in a register it reports as optimised out).
+/// `all`: sum's acc and k and main's big as well (zsdcc keeps them in registers it reports as optimised out).
 static bool spots(Debugger& d, bool all, std::string& why) {
     const auto l = d.c_locals(0).rows;
     const auto m = d.c_locals(1).rows;
     const auto g = d.c_globals();
     const bool ok = row_value(l, "t") == "122" && row_value(l, "b") == "-5" && row_value(g, "g_int") == "-5" &&
-                    row_value(m, "big") == "100000" &&
-                    (!all || (row_value(l, "acc") == "345" && row_value(l, "k") == "120 'x'"));
+                    (!all || (row_value(m, "big") == "100000" && row_value(l, "acc") == "345" && row_value(l, "k") == "120 'x'"));
     if (!ok)
         why = "t " + row_value(l, "t") + " acc " + row_value(l, "acc") + " b " + row_value(l, "b") + " k " + row_value(l, "k") +
               " big " + row_value(m, "big") + " g_int " + row_value(g, "g_int");
