@@ -2,6 +2,7 @@
 
 #include "memory/mmu.h"
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
@@ -224,6 +225,25 @@ inline NexScreenDisplay nex_loading_screen_display(NexScreenKind kind, uint8_t h
 ///   if (loader.load("game.nex")) {
 ///       loader.apply(emulator);
 ///   }
+/// The Z80 registers a NEX enters with (IFF1 = IFF2 = 0 by construction; R
+/// and MEMPTR are not part of it). One source for `--load` (NexLoader::apply)
+/// and for anything that starts the same program elsewhere.
+struct NexEntryRegs {
+    uint16_t pc = 0, sp = 0, af = 0, bc = 0, de = 0, hl = 0, ix = 0, iy = 0;
+    uint16_t af2 = 0, bc2 = 0, de2 = 0, hl2 = 0;
+    uint8_t  i = 0, im = 0;
+};
+
+/// The entry state of a loaded NEX. `slots` are the MMU slots 0-7 (8K pages,
+/// 0xFF = ROM) of a machine in the 128K layout (a reset machine, or NextZXOS
+/// at its command line); a V1.3 file with DONTRESETNEXTREGS leaves slots 0-5
+/// as they were, which on either is this table.
+struct NexEntryState {
+    bool                   has_entry = false;   // header PC != 0 (PC 0 = load only)
+    NexEntryRegs           regs;
+    std::array<uint8_t, 8> slots{};
+};
+
 class NexLoader {
 public:
     /// Parse and validate a NEX file, reading only its header-described
@@ -260,6 +280,12 @@ public:
     bool delivers_handle_in_bc() const {
         return keeps_file_open() && header_.file_handle < 0x4000;
     }
+
+    /// The registers and MMU slots the loaded program is entered with. `regs.bc`
+    /// is the no-handle value (V1.3: $00FF, else $0000): a file handle, when
+    /// delivered in BC (delivers_handle_in_bc()), replaces it. Valid after a
+    /// successful load().
+    NexEntryState entry_state() const;
 
     /// True when the header's version string is exactly "V1.3".
     bool is_v13() const { return std::memcmp(header_.version, "V1.3", 4) == 0; }
