@@ -2762,12 +2762,11 @@ static void tgt08_rows() {
                   m.t.count("add_breakpoint") == 0 && m.d.state().pc == 0x8001);
     }
     {   // TGT-08-15: RST $08 returns past its function byte
-        SrcStepper m({0x8000, 0x8003});
+        SrcStepper m({0x8000, 0x8002});
         m.bytes(0x8000, {0xCF, 0x9A, 0x00});   // RST $08 : DEFB $9A
         m.at_pc(0x8000);
         m.t.on_resume.push_back(Stepper::land(0x8002, 0xC000));
         const Result r = m.d.source_step(m.a, SS::Over);
-        m.t.on_resume.push_back(Stepper::land(0x8002, 0xC000));
         check("TGT-08-15", "RST $08 (the esxDOS call): the single step asks for BOTH $0008 and the byte after its "
                            "function byte (0x8002), and the step lands there with the frame never opened",
               r == Result::Ok && m.t.resumed_with.size() >= 1 && m.t.resumed_with[0].count == 2 &&
