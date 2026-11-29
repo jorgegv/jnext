@@ -1803,6 +1803,64 @@ void test_retarget_b2() {
             fx.settle();
         }
     }
+    // RTQ-125 / RTQ-126: the Audio panel's per-tick counters follow the shown session
+    for (int scopes = 0; scopes < 2; ++scopes) {
+        const char* id = scopes ? "RTQ-126" : "RTQ-125";
+        RFix fx;
+        if (!fx.ok()) {
+            check(id, "audio ticks diagnostic", false, "fixture failed");
+            continue;
+        }
+        fx.fake.run.paused = false;
+        fx.show();
+        DebuggerWindow* rw = fx.rw();
+        AudioPanel* ap = rw ? rw->audio_panel() : nullptr;
+        auto* tabs = ap ? ap->findChild<QTabWidget*>("audio_tabs") : nullptr;
+        if (rw && ap && tabs) {
+            rw->raise_panel(ap);
+            tabs->setCurrentIndex(scopes ? 4 : 0);
+        }
+        QApplication::processEvents();
+        (void)fx.lf.mgr->take_audio_live_refresh_count();
+        (void)fx.lf.mgr->take_audio_scope_refresh_count();
+        for (int i = 0; i < 3; ++i) fx.lf.mgr->refresh_panels();
+        const uint64_t live = fx.lf.mgr->take_audio_live_refresh_count();
+        const uint64_t scope = fx.lf.mgr->take_audio_scope_refresh_count();
+        const uint64_t n = scopes ? scope : live;
+        check(id, scopes ? "with a remote shown and its Audio panel on the Scopes tab the primary's "
+                           "take_audio_scope_refresh_count() counts the session's refreshes"
+                         : "with a remote shown and its Audio panel on the Chips tab the primary's "
+                           "take_audio_live_refresh_count() counts the session's refreshes",
+              tabs && n > 0, "live=" + std::to_string(live) + " scope=" + std::to_string(scope));
+        fx.lf.mgr->show_local();
+        fx.settle();
+    }
+    // RTQ-127: every session is given the directories located so far, in the local window or in an earlier session
+    {
+        RFix fx;
+        if (!fx.ok()) {
+            check("RTQ-127", "located directories seeded", false, "fixture failed");
+        } else {
+            const QString local_dir = QStringLiteral("/jnext-b3-local");
+            const QString remote_dir = QStringLiteral("/jnext-b3-remote");
+            fx.lf.mgr->on_source_dir_located(local_dir);
+            fx.show();
+            DebuggerManager* rm1 = fx.lf.mgr->remote_manager();
+            const bool first = rm1 && rm1->source_dirs().contains(local_dir);
+            if (DebuggerWindow* rw = fx.rw())
+                if (rw->source_panel()) emit rw->source_panel()->source_dir_located(remote_dir);
+            fx.lf.mgr->show_local();
+            fx.settle();
+            fx.released = false;
+            fx.show();
+            DebuggerManager* rm2 = fx.lf.mgr->remote_manager();
+            const QStringList got = rm2 ? rm2->source_dirs() : QStringList();
+            check("RTQ-127", "a new remote session is given the directories located in the local window and in an earlier session",
+                  first && rm2 && got.contains(local_dir) && got.contains(remote_dir), s(got.join(",")));
+            fx.lf.mgr->show_local();
+            fx.settle();
+        }
+    }
     // RTQ-124: a directory the remote window's Source tab locates reaches the primary, with its save
     {
         RFix fx;

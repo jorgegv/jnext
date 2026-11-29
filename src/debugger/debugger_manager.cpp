@@ -473,6 +473,8 @@ bool DebuggerManager::show_remote(jnext::dbg::Target& target) {
         emit enabled_changed(true);
     }
     mgr->set_enabled(true);
+    // The directories the user located so far are part of the search path the session is given.
+    for (const QString& d : located_source_dirs_) mgr->on_source_dir_located(d);
     // What the session's Source tab finds belongs to the user's global search path: a located directory is handed
     // back to this manager (it outlives the session), and "keep it" reaches MainWindow's save through ours.
     if (DebuggerWindow* rw = mgr->debugger_window_ptr())

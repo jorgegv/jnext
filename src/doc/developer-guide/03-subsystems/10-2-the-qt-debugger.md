@@ -690,7 +690,7 @@ and the attached client are per target by construction. The local window is hidd
 history and Source tab file are there when it comes back. Global settings are copied into a session when it starts: the keymap, the source search path and scheme are also
 forwarded while it lasts, the attach and address overrides (which MainWindow sets once, at start-up) are only copied. A
 directory the session's Source tab locates is handed back to the local manager, and the answer "keep it" reaches the
-same save as in the local window, so the search path survives the session. The script host and the emulator window's
+same save as in the local window, and every later session is given the directories located so far. The script host and the emulator window's
 Reload Last File stay with the local manager. While a remote is shown, the manager's per-tick counters
 (`take_panel_refresh_count()` and the two audio ones) report the session's.
 
