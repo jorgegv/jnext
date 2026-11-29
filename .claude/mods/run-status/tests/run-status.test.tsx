@@ -465,10 +465,8 @@ test('Remotes is a Host | Load | Lanes table: this host, then each remote in slo
   expect(table.tables).toHaveLength(1)
   expect(table.tables[0]?.props.mono).toBe(true)
 
-  // the frame: a rounded border Box around the mono table (a border inside the mono Box would start off the grid)
-  expect(table.frames).toHaveLength(1)
-  expect(table.frames[0]?.props.borderStyle).toBe('round')
-  expect(table.frames[0]?.props.mono).toBeUndefined()
+  // no border around the table, and none inside the mono Box (it would start off the grid)
+  expect(table.frames).toHaveLength(0)
   expect(table.tables[0]?.props.borderStyle).toBeUndefined()
   expect(table.rule?.props.wrap).toBe('truncate-end')
   expect(tones).toContain('unreachable:error')
