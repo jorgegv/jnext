@@ -2876,6 +2876,17 @@ static void smb_b_rows() {
               add_ids == std::vector<int>({CMD_PAUSE, CMD_CONTINUE}) && rm_ids == std::vector<int>({CMD_PAUSE, CMD_CONTINUE}) &&
                   add_ok && rm_ok && stopped && q.size() == 1 && has_triple(q, 0x8003, 5) && z.f.count_c7() == 0);
     }
+    {
+        // a continue from a breakpoint on a CALL into the ROM: the step-off cannot patch the ROM, so it goes after the CALL
+        Dz z({0xCD, 0x38, 0x00, 0x18, 0xFE});
+        z.tgt->add_breakpoint(0x8000, PAGE_ANY);
+        z.link->mark();
+        const Result r = z.tgt->resume(jnext::dbg::Temporaries{});
+        const auto   t = all_13_early(*z.link, z.link->mark_at);
+        check("RTG-SMB-32", "a run from a breakpoint on CALL 0x0038: the step-off's one-shot is the instruction after the CALL (0x8003), "
+                            "never the ROM address and never the breakpoint itself",
+              r == Result::Ok && t == Triples({{0x8003, 5}}));
+    }
 }
 
 // ==============================================================================================
