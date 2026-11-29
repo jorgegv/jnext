@@ -28,6 +28,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <filesystem>
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -1563,6 +1564,291 @@ static void tgt05_rows() {
     }
 }
 
+// ── TGT-06: instruction stepping over a target (temporary breakpoints) ──────
+//
+// Oracle: the LOCAL facade's documented semantics (debugger_control.cpp CTL-03/04/05/06,
+// debugger_events.cpp's gate, Debugger::state() CTL-13), and DeZog's calcStepBp for the SHAPE of
+// the temporaries (src/remotes/remotebase.ts:1545-1672). There is no VHDL counterpart.
+
+struct LogStopListener : StopListener {
+    std::vector<std::string> logs;
+    void on_log(jnext::dbg::LogLevel, const std::string& t) override { logs.push_back(t); }
+    bool has(const char* needle) const {
+        for (const auto& l : logs)
+            if (l.find(needle) != std::string::npos) return true;
+        return false;
+    }
+};
+
+/// A paused fake with code in its RAM and an `on_resume` script: each scripted landing sets PC and
+/// SP and queues the stop the remote would report.
+struct Stepper {
+    FakeTarget      t;
+    Debugger        d;
+    LogStopListener sl;
+    ClientId        a = 0;
+    Stepper() : d(t) {
+        a = d.attach(client("A")).value;
+        d.set_listener(a, &sl);
+        d.pump(jnext::dbg::PumpBudget{});   // primes the edge detector on the paused fake
+        t.regs.SP = 0xA000;
+        t.clear();
+    }
+    void code(uint16_t pc, std::initializer_list<uint8_t> b) {
+        size_t i = 0;
+        for (uint8_t v : b) t.ram[(pc + i++) & 0xFFFF] = v;
+        t.regs.PC = pc;
+        t.run.pc  = pc;
+    }
+    void word(uint16_t addr, uint16_t v) {
+        t.ram[addr]                            = static_cast<uint8_t>(v & 0xFF);
+        t.ram[static_cast<uint16_t>(addr + 1)] = static_cast<uint8_t>(v >> 8);
+    }
+    static std::function<void(FakeTarget&)> land(uint16_t pc, uint16_t sp,
+                                                 jnext::dbg::TargetStop::Why why = jnext::dbg::TargetStop::Why::Temporary) {
+        return [pc, sp, why](FakeTarget& f) {
+            f.regs.PC = pc;
+            f.regs.SP = sp;
+            f.run.pc  = pc;
+            jnext::dbg::TargetStop ts;
+            ts.why  = why;
+            ts.addr = pc;
+            f.stops.push_back(ts);
+        };
+    }
+    void pump() { d.pump(jnext::dbg::PumpBudget{}); }
+};
+
+static void tgt06_rows() {
+    using jnext::dbg::Capability;
+    using jnext::dbg::PauseReason;
+    using jnext::dbg::TargetStop;
+    using Why = TargetStop::Why;
+    {   // D24: no debuggee, the verbs say so and send nothing
+        Stepper m;
+        m.t.caps     = all_but({Capability::InstructionStep});
+        m.t.why_text = "no program loaded: upload one";
+        m.code(0x8000, {0x00});
+        const Result r[] = {m.d.step_into(m.a), m.d.step_over(m.a), m.d.step_out(m.a)};
+        check("TGT-06-01", "no debuggee (the target lacks InstructionStep, 'no program loaded: upload one'): "
+                           "step_into, step_over and step_out are Unsupported, why_unavailable() says why, "
+                           "no resume",
+              r[0] == Result::Unsupported && r[1] == Result::Unsupported && r[2] == Result::Unsupported &&
+                  m.d.why_unavailable(Capability::InstructionStep) == "no program loaded: upload one" &&
+                  m.t.count("resume") == 0);
+    }
+    {
+        Stepper m;
+        m.t.caps     = all_but({Capability::RunToCursor});
+        m.t.why_text = "no program loaded: upload one";
+        const Result r = m.d.run_to(m.a, 0x9000);
+        check("TGT-06-02", "no debuggee: run_to is Unsupported with the target's reason, no resume",
+              r == Result::Unsupported &&
+                  m.d.why_unavailable(Capability::RunToCursor) == "no program loaded: upload one" &&
+                  m.t.count("resume") == 0);
+    }
+    {   // Single Step at a conditional: both successors, then one wait
+        Stepper m;
+        m.code(0x8000, {0x20, 0x05});   // JR NZ,+5
+        m.t.on_resume.push_back(Stepper::land(0x8007, 0xA000));
+        const Result r = m.d.step_into(m.a);
+        m.pump();
+        const auto st = m.d.state();
+        check("TGT-06-03", "step_into at JR NZ,+5: Ok, one resume with BOTH successors (0x8002, 0x8007), one wait, "
+                           "paused as Step by the caller, exactly one Paused",
+              r == Result::Ok && m.t.count("resume") == 1 && m.t.resumed_with.size() == 1 &&
+                  m.t.resumed_with[0].count == 2 && m.t.resumed_with[0].addr[0] == 0x8002 &&
+                  m.t.resumed_with[0].addr[1] == 0x8007 && m.t.count("wait_stop") == 1 && st.paused &&
+                  st.pause_reason.kind == PauseReason::Kind::Step && st.pause_reason.by == m.a &&
+                  m.sl.paused.size() == 1);
+    }
+    {   // Step Over: async at a CALL, a single step elsewhere
+        Stepper m;
+        m.code(0x8000, {0xCD, 0x00, 0x90});   // CALL $9000
+        m.t.on_resume.push_back(Stepper::land(0x8003, 0xA000));
+        const Result r = m.d.step_over(m.a);
+        const bool returned_running = !m.d.state().paused && m.t.count("wait_stop") == 0;
+        m.pump();
+        const auto st = m.d.state();
+        Stepper n;
+        n.code(0x8000, {0x00});
+        n.t.on_resume.push_back(Stepper::land(0x8001, 0xA000));
+        const Result r2 = n.d.step_over(n.a);
+        check("TGT-06-04", "step_over at CALL $9000: ONE resume to 0x8003 and no wait (asynchronous), the stop arrives "
+                           "through pump() as Step; at a NOP it is the same calls as step_into (resume 0x8001, one wait)",
+              r == Result::Ok && returned_running && m.t.resumed_with.size() == 1 &&
+                  m.t.resumed_with[0].count == 1 && m.t.resumed_with[0].addr[0] == 0x8003 && st.paused &&
+                  st.pause_reason.kind == PauseReason::Kind::Step && r2 == Result::Ok &&
+                  n.t.resumed_with.size() == 1 && n.t.resumed_with[0].count == 1 &&
+                  n.t.resumed_with[0].addr[0] == 0x8001 && n.t.count("wait_stop") == 1);
+    }
+    {
+        Stepper m;
+        m.code(0x8000, {0x00});
+        m.t.on_resume.push_back(Stepper::land(0x9000, 0xA000));
+        const Result r = m.d.run_to(m.a, 0x9000);
+        m.pump();
+        const auto st   = m.d.state();
+        const Result r2 = m.d.run_to(m.a, 0x9000, jnext::dbg::MemSpace::page(10));
+        check("TGT-06-05", "run_to(0x9000): one resume to 0x9000, no wait, RunTo at that address after the stop; a Page "
+                           "space is Unsupported with no call",
+              r == Result::Ok && m.t.resumed_with.size() == 1 && m.t.resumed_with[0].count == 1 &&
+                  m.t.resumed_with[0].addr[0] == 0x9000 && m.t.count("wait_stop") == 0 && st.paused &&
+                  st.pause_reason.kind == PauseReason::Kind::RunTo && st.pause_reason.addr == 0x9000 &&
+                  r2 == Result::Unsupported && m.t.resumed_with.size() == 1);
+    }
+    {   // the attribution
+        Stepper m;
+        m.code(0x8000, {0xCD, 0x00, 0x90});
+        m.t.on_resume.push_back(Stepper::land(0x8003, 0xA000, Why::Breakpoint));
+        m.d.step_over(m.a);
+        m.pump();
+        const auto st = m.d.state();
+        Stepper n;
+        n.code(0x8000, {0xCD, 0x00, 0x90});
+        const auto id = n.d.subscribe(n.a, exec_sub(0x9001));
+        n.t.on_resume.push_back(Stepper::land(0x9001, 0x9FFE, Why::Breakpoint));
+        n.d.step_over(n.a);
+        n.pump();
+        const auto st2 = n.d.state();
+        check("TGT-06-06", "a stop at a temporary reported as Breakpoint is the step's: state() Step; a Breakpoint stop "
+                           "outside the temporaries is the user's: one Paused naming its subscription, the verb ended",
+              st.paused && st.pause_reason.kind == PauseReason::Kind::Step && m.sl.paused.size() == 1 &&
+                  m.sl.paused[0].matched.empty() && id.status == Result::Ok && st2.paused &&
+                  n.sl.paused.size() == 1 && n.sl.paused[0].matched.size() == 1 &&
+                  n.sl.paused[0].matched[0].event_id == id.value && n.t.count("resume") == 1);
+    }
+    {   // delivery at the landing: Into none, Over one
+        int into_evals = 0, over_evals = 0;
+        Stepper m;
+        m.code(0x8000, {0x00});
+        jnext::dbg::Subscription s = exec_sub(0x8001);
+        s.condition = [&](const jnext::dbg::Event&, const Debugger&) { ++into_evals; return false; };
+        m.d.subscribe(m.a, s);
+        m.t.on_resume.push_back(Stepper::land(0x8001, 0xA000));
+        m.d.step_into(m.a);
+        Stepper n;
+        n.code(0x8000, {0xCD, 0x00, 0x90});
+        jnext::dbg::Subscription s2 = exec_sub(0x8003);
+        s2.condition = [&](const jnext::dbg::Event&, const Debugger&) { ++over_evals; return false; };
+        n.d.subscribe(n.a, s2);
+        n.t.on_resume.push_back(Stepper::land(0x8003, 0xA000));
+        n.d.step_over(n.a);
+        n.pump();
+        check("TGT-06-07", "the landing of a Single Step delivers nothing to a user breakpoint there (its condition is not "
+                           "evaluated); the landing of a Step Over delivers once, as the local gate does",
+              into_evals == 0 && over_evals == 1 && m.d.state().paused && n.d.state().paused &&
+                  m.d.state().pause_reason.kind == PauseReason::Kind::Step &&
+                  n.d.state().pause_reason.kind == PauseReason::Kind::Step);
+    }
+    {   // the timeout pause
+        Stepper m;
+        m.code(0x8000, {0x00});
+        m.t.pause_queues_manual = true;   // no on_resume landing: the first wait finds nothing
+        const Result r = m.d.step_into(m.a);
+        const auto st = m.d.state();
+        Stepper n;
+        n.code(0x8000, {0x00});
+        n.t.pause_keeps_running = true;
+        const Result r2 = n.d.step_into(n.a);   // no landing and no Manual stop either: the link is lost
+        check("TGT-06-08", "no stop within the response timeout: the target is paused once and the step ends Ok as Step "
+                           "(a warning is logged); with no stop even then the verb answers Unsupported after exactly "
+                           "two waits",
+              r == Result::Ok && m.t.count("pause") == 1 && m.t.count("wait_stop") == 2 && st.paused &&
+                  st.pause_reason.kind == PauseReason::Kind::Step && m.sl.has("did not complete") &&
+                  r2 == Result::Unsupported && n.t.count("wait_stop") == 2 && n.t.count("pause") == 1);
+    }
+    {   // running
+        Stepper m;
+        m.t.run.paused = false;
+        const Result r[] = {m.d.step_into(m.a), m.d.step_over(m.a), m.d.step_out(m.a), m.d.run_to(m.a, 0x9000)};
+        check("TGT-06-09", "the four verbs on a running target: RefusedRunning and the target is not called",
+              r[0] == Result::RefusedRunning && r[1] == Result::RefusedRunning && r[2] == Result::RefusedRunning &&
+                  r[3] == Result::RefusedRunning && m.t.calls.empty());
+    }
+    {   // JP (C)
+        Stepper m;
+        m.code(0x8000, {0xED, 0x98});
+        const Result r = m.d.step_into(m.a);
+        check("TGT-06-10", "step_into at JP (C): RefusedUnavailable, a 'STEP REFUSED' line says why, nothing is resumed",
+              r == Result::RefusedUnavailable && m.t.count("resume") == 0 && m.sl.has("STEP REFUSED") &&
+                  m.sl.has("JP (C)"));
+    }
+    {   // auto-continue keeps the temporaries
+        Stepper m;
+        m.code(0x8000, {0xCD, 0x00, 0x90});
+        jnext::dbg::Subscription s = exec_sub(0x9001);
+        s.condition = [](const jnext::dbg::Event&, const Debugger&) { return false; };
+        m.d.subscribe(m.a, s);
+        m.t.on_resume.push_back(Stepper::land(0x9001, 0x9FFE, Why::Breakpoint));
+        m.t.on_resume.push_back(Stepper::land(0x8003, 0xA000));
+        m.d.step_over(m.a);
+        m.pump();
+        check("TGT-06-11", "a Breakpoint stop inside a stepped-over CALL whose condition is false is resumed at once WITH the "
+                           "step's temporary (resume 0x8003 twice), no Paused until the step completes",
+              m.t.count("resume") == 2 && m.t.resumed_with.size() == 2 && m.t.resumed_with[1].count == 1 &&
+                  m.t.resumed_with[1].addr[0] == 0x8003 && m.sl.paused.size() == 1 &&
+                  m.d.state().pause_reason.kind == PauseReason::Kind::Step);
+    }
+    {   // Step Out's loop
+        Stepper m;
+        m.code(0x9000, {0xC5, 0xC9, 0xC9});   // PUSH BC : RET : RET
+        m.word(0x9FFE, 0x9002);               // what PUSH BC pushes
+        m.word(0xA000, 0x8003);               // the return address
+        m.t.regs.SP = 0xA000;
+        m.t.on_resume.push_back(Stepper::land(0x9001, 0x9FFE));
+        m.t.on_resume.push_back(Stepper::land(0x9002, 0xA000));   // the RET back to SP == armed: NOT past it
+        m.t.on_resume.push_back(Stepper::land(0x8003, 0xA002));   // the RET past it
+        const Result r = m.d.step_out(m.a);
+        m.pump();
+        const auto st = m.d.state();
+        Stepper n;
+        n.code(0x9000, {0xC5, 0xC9});
+        n.word(0x9FFE, 0x9002);
+        n.t.regs.SP = 0xA000;
+        n.t.on_resume.push_back(Stepper::land(0x9001, 0x9FFE));
+        n.d.step_out(n.a);
+        n.pump();
+        const size_t resumes_before = n.t.resumed_with.size();
+        n.d.pause(n.a);
+        TargetStop late;
+        late.why  = Why::Temporary;
+        late.addr = 0x9002;
+        n.t.stops.push_back(late);
+        n.pump();
+        const auto st2 = n.d.state();
+        check("TGT-06-12", "step_out is a loop of step-over iterations: it ends only at a return that pops PAST the armed SP "
+                           "(the RET back to the armed SP does not end it); a pause() mid-loop ends it as User and no "
+                           "further resume is sent",
+              r == Result::Ok && m.t.resumed_with.size() == 3 && m.t.resumed_with[0].addr[0] == 0x9001 &&
+                  m.t.resumed_with[1].addr[0] == 0x9002 && m.t.resumed_with[2].addr[0] == 0x8003 && st.paused &&
+                  st.pause_reason.kind == PauseReason::Kind::Step && m.sl.paused.size() == 1 &&
+                  resumes_before == 2 && n.t.resumed_with.size() == 2 && st2.paused &&
+                  st2.pause_reason.kind == PauseReason::Kind::User);
+    }
+    {
+        Stepper m;
+        const Result r[] = {m.d.run_to_source_line(m.a, "x.c:1"),
+                            m.d.source_step(m.a, Debugger::SourceStep::Into),
+                            m.d.source_step(m.a, Debugger::SourceStep::Over),
+                            m.d.source_step(m.a, Debugger::SourceStep::Out)};
+        bool all = true;
+        for (Result x : r) all = all && x == Result::Unsupported;
+        check("TGT-06-13", "run_to_source_line and source_step Into/Over/Out stay Unsupported over a target; the target "
+                           "is not called",
+              all && m.t.calls.empty());
+    }
+    {
+        Local m;
+        jnext::dbg::LocalTarget lt(m.emu);
+        jnext::dbg::Temporaries t;
+        t.count   = 1;
+        t.addr[0] = 0x8000;
+        check("TGT-06-14", "a LocalTarget answers resume(temporaries) Unsupported and wait_stop() false",
+              lt.resume(t) == Result::Unsupported && !lt.wait_stop());
+    }
+}
+
 int main() {
     loc_poke_rows();
     loc_refusal_rows();
@@ -1575,6 +1861,7 @@ int main() {
     tgt01_source_rows();
     tgt02_rows();
     tgt05_rows();
+    tgt06_rows();
 
     std::printf("\n======================================================\n");
     std::printf("Total: %4d  Passed: %4d  Failed: %4d  Skipped: %4d\n", g_total, g_pass, g_fail, g_skip);
