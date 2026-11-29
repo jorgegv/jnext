@@ -297,8 +297,8 @@ static Row ssw_08() {
         Case c;
         for (uint16_t i = 0; i < 20; ++i) {                            // 20 JR Z to 20 boundaries
             const uint16_t at = static_cast<uint16_t>(0x8000 + 2 * i);
-            c.mem.put(at, {0x28, rel(at, static_cast<uint16_t>(0x8100 + i))});
-            c.boundary.insert(static_cast<uint16_t>(0x8100 + i));
+            c.mem.put(at, {0x28, rel(at, static_cast<uint16_t>(0x8040 + i))});
+            c.boundary.insert(static_cast<uint16_t>(0x8040 + i));
         }
         c.mem.put(0x8028, {0x00});
         c.boundary.insert(0x8029);
