@@ -1775,7 +1775,11 @@ struct Fx {
                             .string();
         fs::remove_all(d);
         fs::create_directories(d);
-        for (const auto& e : fs::directory_iterator(fixture_dir() + name)) {
+        // A name with a '/' carries its version directory ("v2.4/sccz80-debug"); a bare one is under master/.
+        const std::string src = std::string(name).find('/') != std::string::npos
+                                    ? std::string(JNEXT_Z88DK_FIXTURE_DIR) + "/" + name
+                                    : fixture_dir() + name;
+        for (const auto& e : fs::directory_iterator(src)) {
             if (!bins && e.path().extension() == ".bin") continue;
             fs::copy_file(e.path(), fs::path(d) / e.path().filename());
         }
@@ -2712,6 +2716,419 @@ static void step_rows() {
 // RTP - the remote-target probe over the same rig (GH #518)
 // ==============================================================================================
 
+// ---------------------------------------------------------------------------
+// RSSTEP - source line stepping over the wire (epic #486 R3.3). The oracle is the reference machine's
+// LOCAL source_step() on the same program; each row compares the landing (PC, SP, file:line, reason, Result)
+// after every step, and the cost rows pin what the link carries.
+// ---------------------------------------------------------------------------
+
+namespace {
+
+using SS = Debugger::SourceStep;
+
+const char* const kNextDeviceRs =
+    "|-1|-1|Z|pages.size:8192,pages.count:224,slots.count:8,"
+    "slots.adr:0,8192,16384,24576,32768,40960,49152,57344\n";
+
+/// One SLD of x.asm over the page at slot 4 (the program's), one record per address, numbered by `lines`
+/// (parallel to `at`).
+std::string rs_sld(unsigned page, const std::vector<std::pair<int, uint16_t>>& at) {
+    std::string s = std::string("|SLD.data.version|1\n") + "x.asm|1||0" + kNextDeviceRs;
+    for (const auto& la : at)
+        s += "x.asm|" + std::to_string(la.first) + "||0|" + std::to_string(page) + "|" + std::to_string(la.second) +
+             "|T|\n";
+    return s;
+}
+
+void rs_load_map(Pair& p, const std::string& sld) {
+    const std::string dir = (fs::temp_directory_path() / ("jnext_rsstep_" + std::to_string(::getpid()) + "_" +
+                                                           std::to_string(Fx::counter()++)))
+                                .string();
+    fs::create_directories(dir);
+    {
+        FILE* f = std::fopen((dir + "/x.sld").c_str(), "wb");
+        if (f) {
+            std::fwrite(sld.data(), 1, sld.size(), f);
+            std::fclose(f);
+        }
+    }
+    p.ref.dbg->load_source_map(dir + "/x.sld", true, false, false);
+    p.remote->load_source_map(dir + "/x.sld", true, false, false);
+    p.ref.dbg->set_call_stack_enabled(p.rc, true);
+    std::error_code ec;
+    fs::remove_all(dir, ec);
+}
+
+struct RsPair {
+    Pair p;
+    explicit RsPair(const Bytes& code, bool esxdos = false, int timeout_ms = 2000)
+        : p(code, false, MachineType::ZXN_ISSUE2, esxdos) {
+        p.run_in_hook = true;
+        p.ccfg.response_timeout = milliseconds(timeout_ms);
+        p.connect_remote();
+    }
+    void sld(const std::vector<std::pair<int, uint16_t>>& at) { rs_load_map(p, rs_sld(p.slot_page(4), at)); }
+    void pc(uint16_t v) {
+        p.ref.dbg->set_register(p.rc, RegId::PC, v);
+        p.remote->set_register(p.ra, RegId::PC, v);
+    }
+    void a_reg(uint8_t v) {
+        p.ref.dbg->set_register(p.rc, RegId::A, v);
+        p.remote->set_register(p.ra, RegId::A, v);
+    }
+};
+
+/// One source step on both sides; the landing compared. `trace` collects the PCs; false = the first difference.
+bool rs_step(Pair& p, SS kind, std::string& trace) {
+    const Result a = p.ref.dbg->source_step(p.rc, kind);
+    const Result b = p.remote->source_step(p.ra, kind);
+    char buf[160];
+    const auto rr = p.ref.dbg->registers(), rm = p.remote->registers();
+    std::snprintf(buf, sizeof buf, " %04X", rm.PC);
+    trace += buf;
+    if (a != b) {
+        trace += " (result ref " + std::to_string(static_cast<int>(a)) + " remote " + std::to_string(static_cast<int>(b)) + ")";
+        return false;
+    }
+    if (rr.PC != rm.PC || rr.SP != rm.SP) {
+        std::snprintf(buf, sizeof buf, " (ref PC %04X SP %04X, remote PC %04X SP %04X)", rr.PC, rr.SP, rm.PC, rm.SP);
+        trace += buf;
+        return false;
+    }
+    if (where(*p.ref.dbg, rr.PC) != where(*p.remote, rm.PC)) {
+        trace += " (line " + where(*p.ref.dbg, rr.PC) + " vs " + where(*p.remote, rm.PC) + ")";
+        return false;
+    }
+    if (!p.remote->state().paused || !p.ref.dbg->state().paused ||
+        p.remote->state().pause_reason.kind != p.ref.dbg->state().pause_reason.kind) {
+        trace += " (state)";
+        return false;
+    }
+    return true;
+}
+
+/// Run both to `addr` (an Execute Stop that is removed again).
+bool rs_reach(Pair& p, uint16_t addr) {
+    const auto ri = p.ref.dbg->subscribe(p.rc, exec_sub(addr)).value;
+    const auto mi = p.remote->subscribe(p.ra, exec_sub(addr)).value;
+    const bool a  = p.ref_run_to_stop();
+    const bool b  = p.remote_run_to_stop();
+    p.ref.dbg->unsubscribe(p.rc, ri);
+    p.remote->unsubscribe(p.ra, mi);
+    return a && b && p.ref.dbg->registers().PC == addr && p.remote->registers().PC == addr;
+}
+
+/// A step sequence: 'I' Into, 'O' Over, 'U' Out, "R<hex>" run to that address on both.
+struct RsSeq {
+    const char* fixture;
+    uint16_t    start;
+    const char* steps;
+};
+
+bool rs_run_seq(const RsSeq& q, std::string& why) {
+    Fx f(q.fixture);
+    const auto rr = f.p.ref.dbg->load_program_sidecars(f.nex);
+    const auto r  = f.p.remote->load_program_sidecars(f.nex);
+    f.p.ref.dbg->set_call_stack_enabled(f.p.rc, true);
+    if (r.sources <= 0 || rr.sources <= 0) {
+        why = std::string(q.fixture) + ": no sources (" + std::to_string(r.sources) + "/" + std::to_string(rr.sources) + ")";
+        return false;
+    }
+    if (!rs_reach(f.p, q.start)) {
+        why = std::string(q.fixture) + ": never reached " + std::to_string(q.start);
+        return false;
+    }
+    std::string trace;
+    const char* c = q.steps;
+    while (*c) {
+        if (*c == 'R') {
+            unsigned long v = std::strtoul(c + 1, const_cast<char**>(&c), 16);
+            if (!rs_reach(f.p, static_cast<uint16_t>(v))) {
+                why = std::string(q.fixture) + ": never reached " + std::to_string(v) + " after" + trace;
+                return false;
+            }
+            continue;
+        }
+        const SS k = *c == 'I' ? SS::Into : *c == 'O' ? SS::Over : SS::Out;
+        ++c;
+        if (!rs_step(f.p, k, trace)) {
+            why = std::string(q.fixture) + "@" + std::to_string(q.start) + " after" + trace;
+            return false;
+        }
+    }
+    return true;
+}
+
+}  // namespace
+
+static void rsstep_rows() {
+    // The mirrors of source_debug_test's SRCSTEP rows on z88dk fixtures: the same start (reached by running to a
+    // breakpoint) and the same step sequence, on a reference machine's local step and over the wire.
+    struct Row {
+        const char*        id;
+        const char*        desc;
+        std::vector<RsSeq> seqs;
+    };
+    const std::vector<Row> rows = {
+        {"RSSTEP-15", "sdcc __banked (SRCSTEP-01/02/03): Over, Into and Into, Into, Out through banked_call land as the local step",
+         {{"master/sdcc-banked-run", 0x8CAE, "O"}, {"master/sdcc-banked-run", 0x8CAE, "I"},
+          {"master/sdcc-banked-run", 0x8CAE, "IIU"}}},
+        {"RSSTEP-16", "sccz80 __banked (SRCSTEP-11/12): Into, Into, Out and Over land as the local step",
+         {{"v2.4/sccz80-banked-run", 0x8CCB, "IIU"}, {"v2.4/sccz80-banked-run", 0x8CCB, "O"}}},
+        {"RSSTEP-17", "sccz80 -debug (SRCSTEP-04/05/06/09/10): Into, Over, Out across the -debug frame helpers land as the local step",
+         {{"v2.4/sccz80-debug", 0x8CBE, "II"}, {"v2.4/sccz80-debug", 0x8CB5, "OO"}, {"v2.4/sccz80-debug", 0x8CBE, "IIU"},
+          {"v2.4/sccz80-debug", 0x8CBE, "IO"}, {"v2.4/sccz80-debug", 0x8CBE, "IIO"}}},
+        {"RSSTEP-18", "Over a line calling l_gintspsp (EX (SP),HL; JP (HL)) on three compilers (SRCSTEP-14/15/16)",
+         {{"v2.4/sccz80-intarg", 0x8C6E, "O"}, {"master/sccz80-intarg", 0x8C6E, "O"}, {"master/80cc-intarg", 0x8C66, "O"}}},
+        {"RSSTEP-19", "Out of accum one level up, and Over main's line 12 (SRCSTEP-17/18/21)",
+         {{"v2.4/sccz80-intarg", 0x8C6E, "U"}, {"master/sccz80-intarg", 0x8C6E, "U"}, {"master/sccz80-intarg", 0x8C9D, "O"}}},
+        {"RSSTEP-20", "Over a line calling l_long_sub (POP IX ... JP (IX)) on three compilers (SRCSTEP-22/23/24)",
+         {{"v2.4/sccz80-longsw", 0x8CC8, "O"}, {"master/sccz80-longsw", 0x8CC8, "O"}, {"master/80cc-longsw", 0x8C83, "O"}}},
+        {"RSSTEP-21", "Out of lsub one level up (SRCSTEP-25/26)",
+         {{"v2.4/sccz80-longsw", 0x8CC8, "U"}, {"master/sccz80-longsw", 0x8CC8, "U"}}},
+        {"RSSTEP-22", "Over a switch through l_case (POP HL; JP (HL) into the case body) on three compilers (SRCSTEP-29/30/31)",
+         {{"v2.4/sccz80-longsw", 0x8CF4, "O"}, {"master/sccz80-longsw", 0x8CF4, "O"}, {"master/80cc-longsw", 0x8CB4, "O"}}},
+        {"RSSTEP-23", "Out of sw from a case body (SRCSTEP-34/35)",
+         {{"v2.4/sccz80-longsw", 0x8D20, "U"}, {"master/sccz80-longsw", 0x8D20, "U"}}},
+        {"RSSTEP-25", "a __z88dk_callee routine with an internal JP (HL): Over it, and Out from its stage2 (SRCSTEP-41/42/45/46)",
+         {{"v2.4/sccz80-calleejp", 0x8C7F, "O"}, {"master/sccz80-calleejp", 0x8C75, "O"},
+          {"v2.4/sccz80-calleejp", 0x8C7F, "R8CD6U"}, {"master/sccz80-calleejp", 0x8C75, "R8CC8U"}}},
+    };
+    for (const Row& r : rows) {
+        std::string why;
+        bool ok = true;
+        for (const RsSeq& q : r.seqs) {
+            std::string w;
+            if (!rs_run_seq(q, w)) {
+                ok = false;
+                why += w + "; ";
+            }
+        }
+        check(r.id, r.desc, ok, why);
+    }
+
+    // ---- synthetic programs (bytes at 0x8000..0x803F or 0x9000..0x901F, which the rig leaves clean) ----
+    {   // RSSTEP-30: more than two exits
+        Bytes code = {0xFE, 0x01, 0x28, 0x0E, 0xFE, 0x02, 0x28, 0x0E, 0xFE, 0x03, 0xCA, 0x20, 0x80};
+        code.resize(0x30, 0x00);
+        bool ok = true;
+        std::string why;
+        int continues_ok = 0, adds_ok = 0, removes_ok = 0, runs = 0;
+        for (SS kind : {SS::Into, SS::Over}) {
+            for (uint8_t a : {1, 2, 3, 0}) {
+                RsPair r(code);
+                r.sld({{1, 0x8000}, {2, 0x800D}, {3, 0x8012}, {4, 0x8016}, {5, 0x8020}});
+                r.a_reg(a);
+                r.pc(0x8000);
+                r.p.link->mark();
+                std::string trace;
+                const bool same = rs_step(r.p, kind, trace);
+                ++runs;
+                ok = ok && same;
+                if (!same) why += "A=" + std::to_string(a) + " after" + trace + "; ";
+                continues_ok += r.p.link->count_since(CMD_CONTINUE) == 1;
+                adds_ok += r.p.link->count_since(CMD_ADD_BREAKPOINT) == 2;
+                removes_ok += r.p.link->count_since(CMD_REMOVE_BREAKPOINT) == 2;
+            }
+        }
+        check("RSSTEP-30", "a statement with four exits (CP/JR Z/JP Z), A = 1, 2, 3, 0: Into and Over land as the local "
+                           "step, and each step is ONE CMD_CONTINUE with exactly two CMD_ADD_BREAKPOINT and two "
+                           "CMD_REMOVE_BREAKPOINT",
+              ok && runs == 8 && continues_ok == 8 && adds_ok == 8 && removes_ok == 8,
+              why + std::to_string(continues_ok) + "/" + std::to_string(adds_ok) + "/" + std::to_string(removes_ok));
+    }
+    {   // RSSTEP-31: recursion
+        // LD A,4 / CALL f / JR $ ; f: DEC A / JR Z,done / CALL f / NOP / done: RET
+        Bytes code = {0x3E, 0x04, 0xCD, 0x10, 0x80, 0x18, 0xFE};
+        code.resize(0x10, 0x00);
+        const Bytes f = {0x3D, 0x28, 0x05, 0xCD, 0x10, 0x80, 0x00, 0x00, 0xC9};
+        code.insert(code.end(), f.begin(), f.end());   // f at 0x8010: DEC A; JR Z,+5 -> 0x8018; CALL 8010 at 8013; NOP at 8016
+        RsPair r(code);
+        r.sld({{1, 0x8000}, {2, 0x8002}, {3, 0x8005}, {4, 0x8010}, {5, 0x8011}, {6, 0x8013}, {7, 0x8016}, {8, 0x8018}});
+        std::string trace;
+        bool ok = true;
+        const char* seq = "IIIIIIOIOOOUIUIO";   // 12+ steps; stops when a step differs
+        int n = 0;
+        for (const char* c = seq; *c && ok; ++c, ++n) {
+            const SS k = *c == 'I' ? SS::Into : *c == 'O' ? SS::Over : SS::Out;
+            if (r.p.ref.dbg->registers().PC == 0x8005) break;   // JR $ never ends: the sequence is over
+            ok = rs_step(r.p, k, trace);
+        }
+        check("RSSTEP-31", "recursion (f calls itself to depth 4): a sequence of Into, Over and Out steps lands as the "
+                           "local step at every step, Over of the outermost CALL f among them (its return point is hit "
+                           "three times deeper first)",
+              ok && n >= 12, std::to_string(n) + " steps:" + trace);
+    }
+    {   // RSSTEP-COST-01 / -02, RSSTEP-08
+        RsPair r({0x00, 0x00, 0x00, 0x00});
+        r.sld({{1, 0x8000}, {2, 0x8002}});
+        r.p.link->mark();
+        std::string trace;
+        const bool a = rs_step(r.p, SS::Over, trace);
+        const int c1 = r.p.link->count_since(CMD_CONTINUE), b1 = r.p.link->count_since(CMD_ADD_BREAKPOINT);
+        r.pc(0x8000);
+        r.p.link->mark();
+        const bool b = rs_step(r.p, SS::Into, trace);
+        const int c2 = r.p.link->count_since(CMD_CONTINUE), b2 = r.p.link->count_since(CMD_ADD_BREAKPOINT);
+        check("RSSTEP-COST-01", "Into and Over of a call-free statement with a single exit: exactly one CMD_CONTINUE "
+                                "and no CMD_ADD_BREAKPOINT each",
+              a && b && c1 == 1 && b1 == 0 && c2 == 1 && b2 == 0, trace);
+    }
+    {
+        // CALL f; NOP ... f at 0x9000: NOP / RET
+        Bytes code = {0xCD, 0x00, 0x90, 0x00};
+        code.resize(0x30, 0x00);
+        code.resize(0x1000 + 0x2, 0x00);   // up to 0x9002 relative to 0x8000
+        code[0x1000] = 0x00;
+        code[0x1001] = 0xC9;
+        RsPair r(code);
+        r.sld({{1, 0x8000}, {2, 0x8003}});
+        r.p.link->mark();
+        std::string trace;
+        const bool a = rs_step(r.p, SS::Over, trace);
+        const int cont = r.p.link->count_since(CMD_CONTINUE);
+        const int adds = r.p.link->count_since(CMD_ADD_WATCHPOINT), rems = r.p.link->count_since(CMD_REMOVE_WATCHPOINT);
+        check("RSSTEP-COST-02", "Over a line with one call: lands as the local step; CMD_CONTINUE count pinned at 2 (the "
+                                "CALL single-stepped, then the callee's leg to its return point, which is the boundary), "
+                                "and every CMD 42 has its CMD 43",
+              a && cont == 2 && adds >= 1 && adds == rems, trace + " continues=" + std::to_string(cont) + " watches=" +
+                                                                std::to_string(adds) + "/" + std::to_string(rems));
+    }
+    {   // RSSTEP-08: JR $
+        RsPair r({0x18, 0xFE, 0x00, 0x00}, false, 300);
+        r.sld({{1, 0x8000}, {2, 0x8002}});
+        const Result a = r.p.ref.dbg->source_step(r.p.rc, SS::Over);
+        const Result b = r.p.remote->source_step(r.p.ra, SS::Over);
+        bool warned = false;
+        for (const auto& l : r.p.rl.logs) warned = warned || l.find("no stop within the target's response timeout") != std::string::npos;
+        check("RSSTEP-08", "JR $: the remote step ends at the response timeout, paused, Ok, with the warning, at the PC "
+                           "the local step also ends at",
+              a == Result::Ok && b == Result::Ok && r.p.remote->state().paused && warned &&
+                  r.p.remote->registers().PC == r.p.ref.dbg->registers().PC &&
+                  r.p.remote->state().pause_reason.kind == PauseReason::Kind::Step);
+    }
+    {   // RSSTEP-40: run_to_source_line on a line with two starts
+        Bytes code = {0x18, 0x0E};   // JR 0x8010
+        code.resize(0x10, 0x00);
+        code.push_back(0x00);
+        RsPair r(code);
+        r.sld({{1, 0x8000}, {3, 0x8002}, {4, 0x8008}, {3, 0x8010}});
+        const Result a = r.p.ref.dbg->run_to_source_line(r.p.rc, "x.asm:3");
+        const Result b = r.p.remote->run_to_source_line(r.p.ra, "x.asm:3");
+        bool refd = false, remd = false;
+        for (int i = 0; i < 400 && !refd; ++i) {
+            r.p.ref_tick();
+            refd = r.p.ref.dbg->state().paused;
+        }
+        for (int i = 0; i < 400 && !remd; ++i) {
+            r.p.tick();
+            remd = r.p.remote->state().paused;
+        }
+        const auto sa = r.p.ref.dbg->state(), sb = r.p.remote->state();
+        check("RSSTEP-40", "run_to_source_line on a line with two starts (the program reaches the second): both stop at "
+                           "0x8010 with RunTo, at that address",
+              a == Result::Ok && b == Result::Ok && sa.paused && sb.paused && sa.pc == 0x8010 && sb.pc == 0x8010 &&
+                  sa.pause_reason.kind == PauseReason::Kind::RunTo && sb.pause_reason.kind == PauseReason::Kind::RunTo &&
+                  sa.pause_reason.addr == sb.pause_reason.addr,
+              std::to_string(refd) + std::to_string(remd));
+    }
+}
+
+// RCS - the remote call_stack() (R3.4) against the reference machine's tracked one, at stops measured on z88dk
+// fixtures. Each frame is "C<caller>><target>@<slot>" (R for an RST), oldest first.
+namespace {
+
+std::string rs_frames(const std::vector<jnext::dbg::CallFrame>& f) {
+    std::string out;
+    for (const auto& x : f) {
+        char b[40];
+        std::snprintf(b, sizeof b, "%s%c%04X>%04X@%04X", out.empty() ? "" : " ",
+                      x.type == jnext::dbg::CallType::RST ? 'R' : 'C', x.caller_pc, x.target_pc, x.sp_at_call);
+        out += b;
+    }
+    return out;
+}
+
+struct RcsCase {
+    const char*              id;
+    const char*              fixture;
+    std::vector<uint16_t>    reach;
+    const char*              remote;     // the remote's frames, all of them ("" = only the newest is pinned: see `newest`)
+    const char*              newest;     // the newest frame only, when `remote` is empty
+    bool                     same_as_ref;
+    bool                     iff_off;
+};
+
+}  // namespace
+
+static void rcs_rows() {
+    const std::vector<RcsCase> cases = {
+        {"RCS-01", "master/sccz80-cvars", {0x8D3E}, "C8032>8D54@FF56 C8DD6>8CB9@FF33", "", true, false},
+        {"RCS-02", "master/sdcc-cvars", {0x8C97}, "C8032>8C9F@FF56 C8CE3>8C48@FF3B", "", true, false},
+        {"RCS-03", "master/80cc-cvars", {0x8DC6}, "C8032>8CD9@FF56 C8D98>8DB0@FF39", "", true, false},
+        {"RCS-04", "v2.4/sccz80-debug", {0x8CBE, 0x8C78}, "C8032>8C92@FF56 C8CC6>8C78@FF4D", "", true, false},
+        {"RCS-05", "v2.4/sccz80-intarg", {0x8C6E, 0x8C75}, "C8032>8C8B@FF56 C8C97>8C6B@FF4C", "", true, false},
+        {"RCS-06", "master/sccz80-intarg", {0x8C75}, "C8032>8C8B@FF56 C8C96>8C6B@FF4C", "", true, false},
+        {"RCS-07", "v2.4/sccz80-longsw", {0x8CC8, 0x8CE0}, "C8032>8D57@FF56 C8D72>8CC5@FF42", "", true, false},
+        {"RCS-08", "v2.4/sccz80-longsw", {0x8CF4, 0x8D20}, "C8032>8D57@FF56 C8D81>8CF1@FF4A", "", true, false},
+        {"RCS-09", "v2.4/sccz80-calleejp", {0x8C7F, 0x8CD6}, "", "C8C87>8CCD@FF48", false, false},
+        {"RCS-10", "v2.4/sccz80-calleejp", {0x8C9B, 0x8BD3}, "", "C8CA3>8B8C@FF4C", false, false},
+        {"RCS-11", "master/sdcc-banked-run", {0x8CAE, 0xC000}, "C8048>8CAE@BF9A C8080>8BC6@BF96", "", false, false},
+        {"RCS-12", "master/sdcc-banked-run", {0x8CAE, 0x809F}, "C8048>8CAE@BF9A C807B>809F@BF96", "", false, false},
+        {"RCS-13", "master/sccz80-cvars-banked", {0xC005, 0xC04C}, "C8048>8CC8@BF9A C8080>8BDF@BF91", "", false, true},
+    };
+    for (const RcsCase& c : cases) {
+        std::string why;
+        bool ok = true;
+        {
+            Fx f(c.fixture, true, [&](Emulator& e) {
+                if (!c.iff_off) return;
+                Z80Registers r = e.cpu().get_registers();
+                r.IFF1 = r.IFF2 = 0;
+                e.cpu().set_registers(r);
+            });
+            f.p.ref.dbg->load_program_sidecars(f.nex);
+            f.p.remote->load_program_sidecars(f.nex);
+            f.p.ref.dbg->set_call_stack_enabled(f.p.rc, true);
+            for (uint16_t a : c.reach) ok = ok && rs_reach(f.p, a);
+            if (!ok) {
+                why = "never reached a stop";
+            } else {
+                const std::string rem = rs_frames(f.p.remote->call_stack());
+                const std::string ref = rs_frames(f.p.ref.dbg->call_stack());
+                bool all_rec = true;
+                for (const auto& x : f.p.remote->call_stack()) all_rec = all_rec && x.reconstructed;
+                const auto fr = f.p.remote->call_stack();
+                const std::string newest = fr.empty() ? std::string() : rs_frames({fr.back()});
+                if (*c.remote) ok = ok && rem == c.remote;
+                else ok = ok && newest == c.newest;
+                if (c.same_as_ref) ok = ok && rem == ref;
+                ok = ok && all_rec;
+                why = "remote [" + rem + "] ref [" + ref + "]";
+            }
+        }
+        check(c.id, "the remote call_stack() at a measured stop is the frames the walk finds (all reconstructed), "
+                    "and the reference machine's tracked ones where the two agree",
+              ok, why);
+    }
+    {   // RCS-COST-01
+        Fx f("master/sccz80-cvars");
+        f.p.ref.dbg->load_program_sidecars(f.nex);
+        f.p.remote->load_program_sidecars(f.nex);
+        const bool at = rs_reach(f.p, 0x8D3E);
+        f.p.link->mark();
+        const auto first = f.p.remote->call_stack();
+        const int blocks = f.p.link->count_since(CMD_READ_MEM_BLOCKS), plain = f.p.link->count_since(CMD_READ_MEM);
+        const size_t rounds = f.p.link->rounds;
+        f.p.link->mark();
+        const auto second = f.p.remote->call_stack();
+        check("RCS-COST-01", "call_stack() at a stop costs a bounded number of rounds (pinned at the measured value), "
+                             "and a second call writes no frame",
+              at && first.size() == 2 && second.size() == 2 && f.p.link->since() == 0 && rounds <= 4,
+              "blocks " + std::to_string(blocks) + " plain " + std::to_string(plain) + " rounds " + std::to_string(rounds));
+    }
+}
+
 struct RunawayError {};   // a probe wait with no bound: the hook ends it instead of hanging the suite
 
 struct ProbeRig {
@@ -2921,6 +3338,8 @@ int main() {
     rsrc_rows_b();
     rsrc_rows_c();
     step_rows();
+    rsstep_rows();
+    rcs_rows();
     probe_rows();
 
     std::printf("\n======================================================\n");

@@ -470,8 +470,11 @@ int main() {
         emu.debug_state().pause();
         emu.debug_state().step_out(0x0000);
         for (int i = 0; i < 3; ++i) emu.run_frame();
+        // PC = 0x8003 is the main loop's JR $ after the CALL: the nested RET ran (it landed on the arming
+        // point) and the step did not end there.
         check("STPOUT-W16", "Step Out armed at SP=0 keeps running past a nested CALL's RET",
-              !emu.debug_state().paused() && emu.debug_state().step_mode() == StepMode::OUT);
+              !emu.debug_state().paused() && emu.debug_state().step_mode() == StepMode::OUT &&
+                  emu.cpu().get_registers().PC == 0x8003);
     }
 
     // STPOUT-W09 — a PC breakpoint inside the subroutine still wins while the
