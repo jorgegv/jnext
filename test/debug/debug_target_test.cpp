@@ -2716,6 +2716,24 @@ static void tgt08_rows() {
               r == Result::Ok && m.t.count("add_watchpoint") == 0 && m.t.resumed_with.size() == 2 &&
                   m.d.state().pc == 0x8003);
     }
+    {   // RSSTEP-38: no Watchpoints, a callee that consumes its return slot (l_case shape: POP HL ... JP (HL))
+        SrcStepper m({0x8000, 0x8003, 0x8010});
+        m.bytes(0x8000, {0xCD, 0x00, 0xA0});   // CALL $A000 (unmapped)
+        m.bytes(0xA000, {0xE1, 0xE9});         // POP HL ; JP (HL)
+        m.at_pc(0x8000);
+        m.word(0xBFFE, 0x8003);
+        m.t.regs.HL = 0x8010;                  // where the JP (HL) goes: a mapped case label
+        m.t.caps = all_but({Capability::Watchpoints});
+        m.t.on_resume.push_back(Stepper::land(0xA000, 0xBFFE));   // the CALL
+        m.t.on_resume.push_back(Stepper::land(0xA001, 0xC000));   // up to the JP (HL), the POP having run
+        m.t.on_resume.push_back(Stepper::land(0x8010, 0xC000));   // the JP (HL) itself
+        const Result r = m.d.source_step(m.a, SS::Over);
+        check("RSSTEP-38", "without Watchpoints Over a call into a callee that pops its return address and jumps to a case "
+                           "label (l_case) stays exact: three observed legs, no watch, the frame ends at the JP (HL) and "
+                           "the step lands on the case label",
+              r == Result::Ok && m.t.count("add_watchpoint") == 0 && m.t.resumed_with.size() == 3 &&
+                  m.d.state().pc == 0x8010 && m.d.state().paused);
+    }
     {   // TGT-08-13: the boundary is judged before the user's breakpoints are delivered
         SrcStepper m({0x8000, 0x8002, 0x8010});
         m.bytes(0x8000, {0x00, 0x00, 0x00});
