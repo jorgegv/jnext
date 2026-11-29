@@ -4,11 +4,16 @@
 #include "debugger/debugger_manager.h"
 #include "platform/config_keys.h"
 #include "remote/client_link.h"
+#include "remote/dzrp/dzrp_target.h"
 
+#include <QDebug>
 #include <QFormLayout>
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QLineEdit>
+#include <QMainWindow>
+#include <QMessageBox>
+#include <QStatusBar>
 #include <QPushButton>
 #include <QSpinBox>
 #include <QVBoxLayout>
@@ -115,4 +120,28 @@ void RemoteTargetDialog::on_connect() {
     s.connect_timeout = std::chrono::milliseconds(connect_timeout_spin_->value());
     s.response_timeout = std::chrono::milliseconds(response_timeout_spin_->value());
     mgr_->connect_remote(s, /*remember=*/true);
+}
+
+void offer_leftover(QWidget* parent, jnext::remote::dzrp::DzrpTarget& target) {
+    const std::size_t n = target.leftover_count();
+    if (n == 0) return;
+    const QString where = QString::fromStdString(target.leftover_text());
+    if (!parent) {   // no UI to ask: never write to the Next unasked, say what is left
+        qWarning().noquote() << "remote target:" << n << "bytes left by a lost session stay in the stub's memory:" << where;
+        return;
+    }
+    const QMessageBox::StandardButton btn = QMessageBox::question(
+        parent, QObject::tr("Restore bytes left by a lost session?"),
+        QObject::tr("The previous connection to this Next ended while %n breakpoint patch(es) were in the running "
+                    "program's memory:\n\n%1\n\nRestore the original bytes? Each byte is written back only where it "
+                    "still holds the patch.", "", static_cast<int>(n)).arg(where),
+        QMessageBox::Yes | QMessageBox::No, QMessageBox::No);
+    if (btn != QMessageBox::Yes) {
+        target.discard_leftover();   // nothing is written
+        return;
+    }
+    const int done = target.restore_leftover();
+    if (auto* mw = qobject_cast<QMainWindow*>(parent))
+        if (mw->statusBar())
+            mw->statusBar()->showMessage(QObject::tr("Remote target: restored %1 of %2 bytes").arg(done).arg(n), 8000);
 }

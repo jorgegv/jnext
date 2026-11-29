@@ -336,8 +336,6 @@ private:
     void set_status_(RemoteStatus::Kind kind, const QString& text);
     void report_connect_failure_(const QString& why);
     void note_lost_();
-    /// A dezogif_ng stub may hold patches a lost session left: ask once, write only on a Yes (GH #522).
-    void offer_leftover_(jnext::remote::dzrp::DzrpTarget& target);
     jnext::remote::dzrp::RemoteSettings remote_settings_;
     jnext::remote::dzrp::RemoteSeams    remote_seams_;
     QString                             remote_program_;
