@@ -2520,6 +2520,7 @@ static void probe_rows() {
             // the release of the closing client's pause does not cover it.
             rig.p.srv.dbg->run(rig.local);
             rig.p.srv.dbg->pause(rig.local);
+            rig.p.srv.dbg->pump(PumpBudget{});   // the pause lands before another frame runs
         };
         const RtpRun r = run_rtp(RTP_ARGS, env);
         check("RTP-06", "a target kept paused by another client after the disconnect: resumed-after-disconnect FAILED, exit 1",
