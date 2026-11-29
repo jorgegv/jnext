@@ -15,7 +15,6 @@
 #include "debug/source_step_walk.h"
 #include "debug/z88dk_source_map.h"
 #include "debug/z88dk_space.h"
-
 #include "core/log.h"
 #include "core/nex_loader.h"
 #include "core/program_archive.h"
