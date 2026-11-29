@@ -297,6 +297,16 @@ int main() {
               ds.step_mode() == StepMode::NONE && !ret_from(ds, 0xFF00, 0xC9));
     }
 
+    // STPOUT-P17 -- SP = $0000: a routine called at SP=0 is armed at $FFFE, and its RET leaves SP = $0000,
+    // which is above the arming point ($10000). The same predicate serves the remote Step Out loop.
+    {
+        DebugState ds = armed_at(0xFFFE);
+        check("STPOUT-P17a", "RET at SP FFFE leaving SP 0000 satisfies Step Out armed at FFFE",
+              ret_from(ds, 0xFFFE, 0xC9));
+        check("STPOUT-P17b", "step_out_returned() (the remote loop's predicate) agrees",
+              step_out_returned(0xFFFE, 0xFFFE, 0x0000, 0xC9, 0x00));
+    }
+
     // ────────────────────────── Wiring ────────────────────────────────
 
     // STPOUT-W01 — the headline defect. Arm F8 inside a subroutine, free-run,
@@ -395,6 +405,19 @@ int main() {
         enter_sub_and_arm(emu);
         run_until_paused(emu);
         check("STPOUT-W06", "POP HL past the armed SP does not end the step",
+              emu.debug_state().paused() && emu.cpu().get_registers().PC == 0x8003);
+    }
+
+    // STPOUT-W09 -- a routine CALLed at SP = 0 (an `ld sp,0` program): Step Out stops at the return point.
+    {
+        Emulator emu;
+        build(emu, { 0x00, 0xC9 });
+        Z80Registers r = emu.cpu().get_registers();
+        r.SP = 0x0000;
+        emu.cpu().set_registers(r);
+        enter_sub_and_arm(emu);
+        run_until_paused(emu);
+        check("STPOUT-W09", "Step Out from a routine called at SP=0 stops at 0x8003",
               emu.debug_state().paused() && emu.cpu().get_registers().PC == 0x8003);
     }
 

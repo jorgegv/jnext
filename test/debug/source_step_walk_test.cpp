@@ -470,10 +470,14 @@ static Row ssw_11() {
         {0x7000,  0xFFFC, FrameFate::Open,     "slot FFFE, SP FFFC: a deeper level"},
         {w0,      0xFFFC, FrameFate::Open,     "slot FFFE, SP FFFC, pc == w0: a recursion's own return point"},
         {0x7000,  0xFFFE, FrameFate::Open,     "slot FFFE, SP == slot: still open"},
-        {w0,      0x0002, FrameFate::Ended,    "slot FFFE, SP past the wrap at 0002"},
+        {w0,      0x0002, FrameFate::Open,     "slot FFFE, SP 0002: not a stack position above the slot (no stack straddles the top)"},
     };
     for (const T& t : wrap)
         row.need(frame_fate(t.pc, t.sp, 0xFFFE, w0, word) == t.want, t.what);
+    // A far stack switch keeps the plain unsigned order, in both directions.
+    row.need(frame_fate(0x7000, 0x6000, 0xFEFE, w0, word) == FrameFate::Open, "main stack slot FEFE, SP on a stack at 6000: Open, not Consumed");
+    row.need(frame_fate(w0, 0x6000, 0xFEFE, w0, word) == FrameFate::Open, "the same with pc == w0: Open");
+    row.need(frame_fate(0x7000, 0xFF00, 0x5FFE, w0, word) == FrameFate::Consumed, "a slot on the low stack, SP back on the main stack: Consumed");
     return row;
 }
 
