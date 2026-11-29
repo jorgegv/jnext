@@ -1828,12 +1828,16 @@ void test_retarget_b2() {
         const uint64_t live = fx.lf.mgr->take_audio_live_refresh_count();
         const uint64_t scope = fx.lf.mgr->take_audio_scope_refresh_count();
         const uint64_t n = scopes ? scope : live;
+        std::string diag;
+        if (rw)
+            for (QDockWidget* d : rw->findChildren<QDockWidget*>())
+                if (d->widget() == ap) diag = " dock hidden=" + std::to_string(d->isHidden()) + " visible=" + std::to_string(d->isVisible()) + " tabified=" + std::to_string(rw->findChildren<QMainWindow*>().isEmpty() ? -1 : (int)rw->findChildren<QMainWindow*>().first()->tabifiedDockWidgets(d).size());
         check(id, scopes ? "with a remote shown and its Audio panel on the Scopes tab the primary's "
                            "take_audio_scope_refresh_count() counts the session's refreshes"
                          : "with a remote shown and its Audio panel on the Chips tab the primary's "
                            "take_audio_live_refresh_count() counts the session's refreshes",
               tabs && n > 0, "live=" + std::to_string(live) + " scope=" + std::to_string(scope) + " on_show=" + std::to_string(rw && ap && rw->panel_on_show(ap)) +
-                  " chips=" + std::to_string(ap && ap->chips_on_show()) + " paused=" + std::to_string(fx.fake.run.paused));
+                  " chips=" + std::to_string(ap && ap->chips_on_show()) + " paused=" + std::to_string(fx.fake.run.paused) + " ph=" + std::to_string(rw && rw->placeholder_for_test(ap) && rw->placeholder_for_test(ap)->active()) + " vis=" + std::to_string(rw && rw->isVisible()) + diag);
         fx.lf.mgr->show_local();
         fx.settle();
     }
