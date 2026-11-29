@@ -31,3 +31,7 @@ zesarux_*.idx
 # rather than the places it has bitten so far.
 __pycache__/
 
+
+# flatpak-builder state, and the verified NextZXOS distribution zip tools/sd-distro-fetch.sh keeps in its downloads/
+# (copyrighted: never commit it)
+.flatpak-builder/
