@@ -15,12 +15,8 @@ void CallStack::pop_frames_to_sp(uint16_t sp) {
     // its return address on the stack. GH #278: `<=` popped it — which is
     // exactly the frame an interrupt routine's RET returns into when the
     // interrupted routine had pushed nothing since its CALL, so every ISR
-    // emptied the call stack of the routine it interrupted.
-    // SP is 16-bit and wraps: a CALL made at SP = $0000 stores its return at $FFFE, and the RET
-    // leaves SP = $0000, which is ABOVE that slot on the stack (the signed distance is positive).
-    while (!frames_.empty() &&
-           (frames_.back().sp_at_call < sp ||
-            static_cast<int16_t>(static_cast<uint16_t>(sp - frames_.back().sp_at_call)) > 0)) {
+    // emptied the call stack of the routine it interrupted. SP wraps: a slot at $FFFE is below SP $0000.
+    while (!frames_.empty() && (frames_.back().sp_at_call < sp || static_cast<int16_t>(sp - frames_.back().sp_at_call) > 0)) {
         frames_.pop_back();
     }
 }
