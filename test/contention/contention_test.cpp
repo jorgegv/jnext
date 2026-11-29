@@ -4116,7 +4116,11 @@ static void test_sw28_sram_read_wait() {
 
     // CT-SW28-15 — inactive page: MMU slot 2..7 mapped ≥0xE0 →
     // mmu_A21_A13(8)='1' → sram_pre_active='0' (zxnext.vhd:2964+:3061);
-    // no sram_req, no wait; the read returns the undriven bus (0xFF).
+    // no sram_req, no wait; cpu_di falls through to i_RAM_A_DI, the SRAM port-A
+    // data latch (zxnext.vhd:1864-1865; register loaded by the last port-A read,
+    // zxnext_top_issue2.vhd:1355-1370). LD A,(HL) has no operand, so the last
+    // byte port A gave is the opcode fetch 0x7E: A = 0x7E (owner approved this
+    // expected-value change, GH #587; it was 0xFF under the undriven-bus model).
     {
         Emulator emu;
         if (!make_emu(emu, MachineType::ZXN_ISSUE2)) {
@@ -4130,11 +4134,13 @@ static void test_sw28_sram_read_wait() {
                 emu.cpu().get_registers().AF >> 8);
             check("CT-SW28-15",
                   "LD A,(HL) from an inactive page (NR 0x52=0xE5) at "
-                  "28 MHz = 8 T (fetch +1 only) returning 0xFF — "
-                  "mmu_A21_A13(8)='1' suppresses sram_pre_active "
-                  "(zxnext.vhd:2964,3061), so sram_req never fires",
-                  t == 8 && a == 0xFF,
-                  fmt("t=%llu expected=8 A=0x%02X expected=0xFF",
+                  "28 MHz = 8 T (fetch +1 only) returning the SRAM port-A "
+                  "latch, the opcode byte 0x7E — mmu_A21_A13(8)='1' "
+                  "suppresses sram_pre_active (zxnext.vhd:2964,3061), so "
+                  "sram_req never fires and cpu_di <= i_RAM_A_DI "
+                  "(zxnext.vhd:1864-1865)",
+                  t == 8 && a == 0x7E,
+                  fmt("t=%llu expected=8 A=0x%02X expected=0x7E",
                       static_cast<unsigned long long>(t), a));
         }
     }
