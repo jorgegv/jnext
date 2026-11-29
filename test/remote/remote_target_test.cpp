@@ -1995,6 +1995,7 @@ static void step_rows() {
         sp.p.link->mark();
         const Result r1 = sp.p.remote->step_into(sp.p.ra);
         const int c1 = sp.p.link->count_since(CMD_CONTINUE);
+        const int pz1 = sp.p.link->count_since(CMD_PAUSE);   // a step that completes needs no timeout pause
         const auto q1 = sp.p.link->last_payload(CMD_CONTINUE);
         const Bytes pay1 = q1 ? *q1 : Bytes{};
         const int bp1 = sp.p.link->count_since(CMD_ADD_BREAKPOINT);
@@ -2008,12 +2009,12 @@ static void step_rows() {
         const Bytes pay2 = q2 ? *q2 : Bytes{};
         const int bp2 = sp.p.link->count_since(CMD_ADD_BREAKPOINT);
         const bool w1 = r1 == Result::Ok && c1 == 1 && pay1.size() == 11 && pay1[0] == 1 && pay1[1] == 0x0B &&
-                        pay1[2] == 0x80 && pay1[3] == 1 && pay1[4] == 0x10 && pay1[5] == 0x80 && bp1 == 0;
+                        pay1[2] == 0x80 && pay1[3] == 1 && pay1[4] == 0x10 && pay1[5] == 0x80 && bp1 == 0 && pz1 == 0;
         const bool w2 = r2 == Result::Ok && c2 == 1 && pay2.size() == 11 && pay2[0] == 1 && pay2[1] == 0x18 &&
                         pay2[2] == 0x80 && pay2[3] == 0 && bp2 == 0;
         check("RTG-STEP-08", "the wire: a Single Step at JR NZ,+5 writes exactly one CMD_CONTINUE of 11 bytes carrying both "
                              "temporaries (0x800B, 0x8010); a Step Over at CALL one with bp1 = pc+3 and bp2 off; no "
-                             "CMD_ADD_BREAKPOINT for either",
+                             "CMD_ADD_BREAKPOINT for either, and a completed Single Step sends no CMD_PAUSE",
               ok && w1 && w2, why + " c1=" + std::to_string(c1) + " n1=" + std::to_string(pay1.size()) + " c2=" +
                                   std::to_string(c2) + " n2=" + std::to_string(pay2.size()));
     }
