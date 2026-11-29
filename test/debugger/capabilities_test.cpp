@@ -1821,6 +1821,7 @@ void test_retarget_b2() {
                 if (auto* dk = qobject_cast<QDockWidget*>(w)) { dk->show(); dk->raise(); break; }
             tabs->setCurrentIndex(scopes ? 4 : 0);
         }
+        if (DebuggerManager* rm = fx.lf.mgr->remote_manager()) rm->on_run();   // enabling paused the target: the live tick needs it running
         QApplication::processEvents();
         (void)fx.lf.mgr->take_audio_live_refresh_count();
         (void)fx.lf.mgr->take_audio_scope_refresh_count();
@@ -1832,7 +1833,8 @@ void test_retarget_b2() {
                            "take_audio_scope_refresh_count() counts the session's refreshes"
                          : "with a remote shown and its Audio panel on the Chips tab the primary's "
                            "take_audio_live_refresh_count() counts the session's refreshes",
-              tabs && n > 0, "live=" + std::to_string(live) + " scope=" + std::to_string(scope));
+              tabs && n > 0, "live=" + std::to_string(live) + " scope=" + std::to_string(scope) + " on_show=" + std::to_string(rw && ap && rw->panel_on_show(ap)) +
+                  " chips=" + std::to_string(ap && ap->chips_on_show()) + " paused=" + std::to_string(fx.fake.run.paused));
         fx.lf.mgr->show_local();
         fx.settle();
     }
