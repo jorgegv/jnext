@@ -869,16 +869,11 @@ bool DzrpTarget::take_pauses() {
 bool DzrpTarget::wait_stop() {
     if (stop_) return true;
     if (lost_) return false;
-    for (;;) {
-        absorbed_       = false;
-        const Status st = cl_->wait_pause();
-        if (st == Status::Ok) take_pauses();
-        else if (st == Status::LinkLost)
-            lose(cl_->error().empty() ? std::string("the session ended") : cl_->error());
-        // dezogif_ng: a stop that was only the step-off of a breakpoint is not the one this wait is for
-        if (!stop_ && absorbed_ && !lost_) continue;
-        return stop_.has_value();
-    }
+    const Status st = cl_->wait_pause();
+    if (st == Status::Ok) take_pauses();
+    else if (st == Status::LinkLost)
+        lose(cl_->error().empty() ? std::string("the session ended") : cl_->error());
+    return stop_.has_value();
 }
 
 // ── breakpoints and watchpoints ─────────────────────────────────────────────
@@ -1263,8 +1258,7 @@ void DzrpTarget::dz_on_pause(const PauseNotification& n) {
     if (absorb) {
         // Only the one-shot that stepped off the breakpoint: out of memory already, nothing to report. The
         // breakpoints and the run's temporaries go in now, and the program continues.
-        phase_    = Phase::Final;
-        absorbed_ = true;
+        phase_ = Phase::Final;
         if (dz_send_patches(dz_collect(tmp, false))) dz_continue();
         return;
     }

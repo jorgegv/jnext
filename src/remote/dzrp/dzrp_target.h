@@ -226,7 +226,6 @@ private:
     std::vector<Patch>                    patches_;
     Phase                                 phase_ = Phase::None;   ///< StepOff: the one-shot step off a breakpoint is out
     jnext::dbg::Temporaries               step_temps_{};          ///< the temporaries of the run in flight
-    bool                                  absorbed_ = false;      ///< the last NTF_PAUSE was the step-off's: no stop
 
     // breakpoints and watchpoints
     std::map<uint16_t, std::pair<uint16_t, std::uint8_t>> bps_;   ///< id -> (addr, bank+1)

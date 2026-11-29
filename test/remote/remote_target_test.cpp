@@ -52,6 +52,7 @@
 #include <functional>
 #include <memory>
 #include <optional>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -1851,11 +1852,14 @@ static void dzg_rows() {
         z.tgt->set_mmu_slot(7, 1);
         const auto v = z.d->register_validity();
         check("RTG-DZG-02", "the no-debuggee state clears only when SP, PC and slots 1-7 were all written since CMD_INIT: Run "
-                            "is absent after SP+PC and after slots 1-6, present after slot 7 (stepping is still not "
-                            "claimed); validity then has Core and still not IM",
+                            "is absent after SP+PC and after slots 1-6, present after slot 7 together with the step "
+                            "and run-to-cursor capabilities (no reason left for any of them); validity then has Core and still "
+                            "not IM",
               after_regs && after_six && z.d->capabilities().has(Capability::Run) &&
-                  !z.d->capabilities().has(Capability::InstructionStep) &&
-                  z.d->why_unavailable(Capability::InstructionStep) == "stepping is not served yet" &&
+                  z.d->capabilities().has(Capability::InstructionStep) &&
+                  z.d->capabilities().has(Capability::RunToCursor) &&
+                  z.d->why_unavailable(Capability::InstructionStep).empty() &&
+                  z.d->why_unavailable(Capability::RunToCursor).empty() &&
                   v.valid(RegisterValidity::Field::Core) && !v.valid(RegisterValidity::Field::IM));
     }
     {
@@ -2091,10 +2095,12 @@ static void smb_rows() {
         const auto t13 = triples_of(z.link->last_payload(CMD_SET_BREAKPOINTS));
         check("RTG-SMB-02", "the hit: after the NTF the wire is CMD 3, 8 (one line per patch), 14 and nothing else; the stub's "
                             "memory and a read show the originals; the stop is a Breakpoint at 0x8003 on page 4; the first "
-                            "read sends lines only (no second CMD 3); continuing from it sends a 13 without 0x8003",
+                            "read sends lines only (no second CMD 3); continuing from it sends a 13 without 0x8003 and with the one-shot "
+                            "that steps off it, 0x8006",
               hit && run_ok && ids == std::vector<int>({CMD_GET_REGISTERS, CMD_READ_MEM, CMD_READ_MEM, CMD_RESTORE_MEM}) && orig &&
                   ts.why == TargetStop::Why::Breakpoint && ts.addr == 0x8003 && ts.page == 4 && b[0] != 0xC7 && c[0] == o2 &&
-                  no_second_regs && t13.size() == 1 && has_triple(t13, 0xA010, 6));
+                  no_second_regs && t13.size() == 2 && has_triple(t13, 0xA010, 6) && has_triple(t13, 0x8006, 5) &&
+                  !has_triple(t13, 0x8003, 5));
     }
     {
         // (a) the reason byte lies: a user patch reported as reason 0
@@ -2294,9 +2300,9 @@ static void smb_rows() {
         z.tgt->resume(jnext::dbg::Temporaries{});
         const auto t13 = triples_of(z.link->last_payload(CMD_SET_BREAKPOINTS));
         check("RTG-SMB-14", "the absorbed pause meets a real hit (reason 2): it is reported as a Breakpoint, every patch is "
-                            "restored and the edit is in the next 13",
+                            "restored and the edit is in the next 13 (with the one-shot that steps off the hit)",
               hit && prompt && sent13 == 1 && ts.why == TargetStop::Why::Breakpoint && ts.addr == 0x8003 && z.f.peek(0x8003) != 0xC7 &&
-                  t13.size() == 1 && has_triple(t13, 0xA010, 6));
+                  t13.size() == 2 && has_triple(t13, 0xA010, 6) && has_triple(t13, 0x8006, 5));
     }
     {
         Dz z;
@@ -2356,14 +2362,13 @@ static void a2_rows() {
     {
         // the poll that reads CMD 6's reply also reads the NTF of an immediate hit; the target is then destroyed
         std::vector<int> wire;
-        bool queued = false, clean = false, quiet = false;
+        bool queued = false, clean = false;
         {
             Dz z;
             z.tgt->add_breakpoint(0x8003, PAGE_ANY);
             const std::size_t n = z.f.ids.size();
             z.tgt->resume(jnext::dbg::Temporaries{});
             queued = !z.tgt->client().running();   // the stub has already stopped when resume() returns
-            quiet  = true;
             z.d.reset();
             z.tgt.reset();
             z.f.service();
@@ -2371,8 +2376,8 @@ static void a2_rows() {
             clean = z.f.peek(0x8003) != 0xC7 && z.f.count_c7() == 0;
         }
         check("RTG-DZG-15", "a hit inside resume()'s own wait, then the target destroyed: the stop is serviced first, so the wire is "
-                            "CMD 3, 8, 14, 2 and no 0xC7 is left in the program",
-              queued && quiet && wire == std::vector<int>({CMD_SET_BREAKPOINTS, CMD_CONTINUE, CMD_GET_REGISTERS, CMD_READ_MEM, CMD_RESTORE_MEM, CMD_CLOSE}) && clean);
+                            "CMD 13, 6 (the resume), 3, 8, 14 and 2 (the close), and no 0xC7 is left in the program",
+              queued && wire == std::vector<int>({CMD_SET_BREAKPOINTS, CMD_CONTINUE, CMD_GET_REGISTERS, CMD_READ_MEM, CMD_RESTORE_MEM, CMD_CLOSE}) && clean);
     }
     {
         Dz z;
@@ -2470,6 +2475,366 @@ static void a2_rows() {
         z.tgt->read(MemSpace::cpu(), 0x9000, 1, &v2);
         check("RTG-SMB-27", "the cache is dropped at every stop: the program's write between two stops reads its new value at the second",
               h1 && h2 && v1 != v2 && v2 == z.f.peek(0x9000));
+    }
+}
+
+// ==============================================================================================
+// Stage B (GH #522): a step's temporaries as client patches, stepping off a breakpoint, the step rules
+// ==============================================================================================
+//
+// ORACLE. DeZog's `dzrpsimplemode.ts` (`dzrpContinue`: the breakpoint at the PC is stepped off first, every
+// stop restores everything; `calcStepBp`: a DJNZ or block repeat keeps only the next instruction, an RST $08
+// steps to PC+2) as the plan (section 1.2 rules 3 and 4) writes it down, over the `FakeDezogif` of the Stage A
+// rows. The local facade is the oracle for the reason a stop reports (SMB-20).
+
+/// 8000 LD A,0 / 8002 INC A / 8003 LD (9000),A / 8006 CALL 8020 / 8009 JR 8002 ... 8020 INC A / 8021 RET
+static Bytes prog_call() {
+    Bytes b(0x22, 0x00);
+    const Bytes head = {0x3E, 0x00, 0x3C, 0x32, 0x00, 0x90, 0xCD, 0x20, 0x80, 0x18, 0xF7};
+    std::copy(head.begin(), head.end(), b.begin());
+    b[0x20] = 0x3C;
+    b[0x21] = 0xC9;
+    return b;
+}
+/// 8000 CALL 8020 / 8003 JR $ ... 8020 JR $: the callee never returns
+static Bytes prog_spin_call() {
+    Bytes b(0x22, 0x00);
+    const Bytes head = {0xCD, 0x20, 0x80, 0x18, 0xFE};
+    std::copy(head.begin(), head.end(), b.begin());
+    b[0x20] = 0x18;
+    b[0x21] = 0xFE;
+    return b;
+}
+
+/// Every CMD 13 the client sent from frame `from` on, one (addr, bank+1) list per frame.
+static std::vector<Triples> all_13(const CountingLink& l, std::size_t from = 0) {
+    std::vector<Triples> out;
+    for (std::size_t i = from; i < l.frames.size(); ++i)
+        if (l.frames[i].first == CMD_SET_BREAKPOINTS) out.push_back(triples_of(std::optional<Bytes>(l.frames[i].second)));
+    return out;
+}
+
+/// Pump until the facade is paused.
+static bool settle(Dz& z, int max = 800) {
+    for (int i = 0; i < max; ++i) {
+        z.pump();
+        if (z.d->state().paused) return true;
+    }
+    return false;
+}
+
+static void smb_b_rows() {
+    {
+        Dz z(prog_call(), false);
+        const Result a = z.d->step_into(z.a), b = z.d->step_over(z.a), c = z.d->step_out(z.a),
+                     d = z.d->run_to(z.a, 0x8003, MemSpace::cpu());
+        z.f.service();
+        check("RTG-DZG-14", "no debuggee: step_into, step_over, step_out and run_to are Unsupported and the stub never receives "
+                            "CMD 6",
+              a == Result::Unsupported && b == Result::Unsupported && c == Result::Unsupported && d == Result::Unsupported &&
+                  z.f.count(CMD_CONTINUE) == 0 && z.link->count(CMD_CONTINUE) == 0 &&
+                  !z.d->capabilities().has(Capability::InstructionStep));
+    }
+    {
+        // a whole session; after every stop every address ever patched reads its original (RTG-SMB-16)
+        Dz z(prog_call());
+        std::vector<std::uint8_t> snap;
+        for (std::uint32_t a = 0x8000; a < 0x8100; ++a) snap.push_back(z.f.peek(static_cast<std::uint16_t>(a)));
+        int  checks = 0;
+        bool inv    = true;
+        auto invariant = [&] {
+            ++checks;
+            inv = inv && z.f.count_c7() == 0;
+            for (const Triples& t : all_13(*z.link))
+                for (const auto& e : t) {
+                    if (e.first < 0x8000 || e.first >= 0x8100) {
+                        inv = false;
+                        continue;
+                    }
+                    std::uint8_t b = 0xEE;
+                    z.d->peek(MemSpace::cpu(), e.first, 1, &b);
+                    inv = inv && z.f.peek(e.first) == snap[e.first - 0x8000] && b == snap[e.first - 0x8000];
+                }
+        };
+        const Z80Registers r0     = z.d->registers();
+        std::uint8_t       m0[16] = {};
+        const bool         rd     = z.d->peek(MemSpace::cpu(), 0x8000, 16, m0).status == Result::Ok;
+        const std::uint8_t wv     = 0x5A;
+        const bool         wr = z.d->poke(z.a, MemSpace::cpu(), 0x9100, 1, &wv).status == Result::Ok && z.f.peek(0x9100) == wv;
+        z.d->subscribe(z.a, exec_sub(0x8003));
+        const bool s1 = z.run_to_stop() && z.d->registers().PC == 0x8003;
+        invariant();
+        const bool s2 = z.d->step_into(z.a) == Result::Ok && z.d->state().paused && z.d->registers().PC == 0x8006;
+        invariant();
+        const bool s3 = z.d->step_over(z.a) == Result::Ok && settle(z) && z.d->registers().PC == 0x8009;
+        invariant();
+        const bool s4 = z.d->run_to(z.a, 0x8002, MemSpace::cpu()) == Result::Ok && settle(z) && z.d->registers().PC == 0x8002;
+        invariant();
+        const bool s5 = z.d->step_into(z.a) == Result::Ok && z.d->registers().PC == 0x8003;
+        invariant();
+        const bool s6 = z.d->step_into(z.a) == Result::Ok && z.d->registers().PC == 0x8006;
+        invariant();
+        const bool s7 = z.d->step_into(z.a) == Result::Ok && z.d->registers().PC == 0x8020;
+        invariant();
+        const bool s8 = z.d->step_out(z.a) == Result::Ok && settle(z) && z.d->registers().PC == 0x8009;
+        invariant();
+        // an edit while the program runs, then Pause
+        z.f.steps = 0;
+        z.d->run(z.a);
+        for (int i = 0; i < 3; ++i) z.pump();
+        z.d->subscribe(z.a, exec_sub(0x8021));
+        z.d->pause(z.a);
+        const bool s9 = settle(z) && z.d->state().pause_reason.kind == PauseReason::Kind::User;
+        invariant();
+        z.f.steps = 400;
+        z.d.reset();
+        z.tgt.reset();
+        z.f.service();
+        const std::set<int> use = {CMD_INIT,           CMD_CLOSE,        CMD_GET_REGISTERS,
+                                   CMD_SET_REGISTER,   CMD_CONTINUE,     CMD_PAUSE,
+                                   CMD_READ_MEM,       CMD_WRITE_MEM,    CMD_SET_SLOT,
+                                   CMD_GET_TBBLUE_REG, CMD_SET_BREAKPOINTS, CMD_RESTORE_MEM,
+                                   CMD_GET_SPRITES_PALETTE, CMD_GET_SPRITES_CLIP_WINDOW_AND_CONTROL};
+        bool                in_use = true, running_ok = true;
+        for (std::size_t i = 0; i < z.f.ids.size(); ++i) {
+            in_use     = in_use && use.count(z.f.ids[i]) == 1;
+            running_ok = running_ok && (!z.f.while_running[i] || z.f.ids[i] == CMD_PAUSE);
+        }
+        check("RTG-DZG-08", "a whole session (connect, SP/PC/slots, registers, a read and a write, a breakpoint, run, a hit, "
+                            "Single Step, Step Over a CALL, Run to Cursor, a step off a breakpoint, Step Out, an edit while "
+                            "running, Pause, disconnect): every command the stub received is in the use set, every one that "
+                            "arrived while the program ran is CMD_PAUSE and the stub was never reset",
+              rd && wr && s1 && s2 && s3 && s4 && s5 && s6 && s7 && s8 && s9 && in_use && running_ok && z.f.resets == 0 &&
+                  r0.PC == 0x8000);
+        check("RTG-SMB-16", "after every reported stop of that session every address that was ever patched (breakpoints, temporaries "
+                            "and step-off one-shots) reads its original through the facade and in the stub's memory, and no 0xC7 "
+                            "is left anywhere in it",
+              inv && checks == 9 && z.f.count_c7() == 0);
+    }
+    {
+        Dz z;
+        z.d->subscribe(z.a, exec_sub(0x8003));
+        const bool     s1 = z.run_to_stop();
+        const unsigned a1 = a_reg(*z.d);
+        z.link->mark();
+        const bool s2  = z.run_to_stop();
+        const auto ids = z.ids_since();
+        const auto t13 = all_13(*z.link, z.link->mark_at);
+        check("RTG-SMB-03", "continuing from a breakpoint: the first 13 holds the step-off one-shot 0x8006 and not 0x8003; its stop "
+                            "is absorbed (3, 8, 14, then a 13 of 0x8003 and a 6) and no listener sees it; the next reported stop "
+                            "is 0x8003 with A one higher and no 0xC7 is left",
+              s1 && s2 && a1 == 1 && a_reg(*z.d) == 2 && z.d->registers().PC == 0x8003 && z.sl.paused.size() == 2 &&
+                  ids == std::vector<int>({CMD_SET_BREAKPOINTS, CMD_CONTINUE, CMD_GET_REGISTERS, CMD_READ_MEM, CMD_RESTORE_MEM,
+                                           CMD_SET_BREAKPOINTS, CMD_CONTINUE, CMD_GET_REGISTERS, CMD_READ_MEM, CMD_RESTORE_MEM}) &&
+                  t13.size() == 2 && t13[0] == Triples({{0x8006, 5}}) && t13[1] == Triples({{0x8003, 5}}) &&
+                  z.f.count_c7() == 0);
+    }
+    {
+        Dz z;
+        z.d->subscribe(z.a, exec_sub(0x8003));
+        z.d->subscribe(z.a, exec_sub(0x8006));
+        const bool s1 = z.run_to_stop();
+        z.link->mark();
+        const bool s2  = z.run_to_stop();
+        const auto ids = z.ids_since();
+        check("RTG-SMB-04", "the step-off lands on another user breakpoint: it is reported as a Breakpoint at 0x8006, not absorbed "
+                            "(one 13, one 6, one stop)",
+              s1 && s2 && z.d->registers().PC == 0x8006 && z.d->state().pause_reason.kind == PauseReason::Kind::Breakpoint &&
+                  z.sl.paused.size() == 2 &&
+                  ids == std::vector<int>({CMD_SET_BREAKPOINTS, CMD_CONTINUE, CMD_GET_REGISTERS, CMD_READ_MEM, CMD_RESTORE_MEM}) &&
+                  z.f.count_c7() == 0);
+    }
+    {
+        // (a) DJNZ $ with B = 3 keeps the next instruction only
+        Dz         a({0x06, 0x03, 0x10, 0xFE, 0x18, 0xFE});
+        const bool a0 = a.d->step_into(a.a) == Result::Ok && a.d->registers().PC == 0x8002;
+        a.link->mark();
+        const bool a1   = a.d->step_into(a.a) == Result::Ok;
+        const auto ta   = all_13(*a.link, a.link->mark_at);
+        const bool a_ok = a0 && a1 && ta.size() == 1 && ta[0] == Triples({{0x8004, 5}}) && a.d->registers().PC == 0x8004 &&
+                          (a.d->registers().BC >> 8) == 0;
+        // (b) LDIR: the next instruction only
+        Dz   b({0x21, 0x00, 0x90, 0x11, 0x00, 0x91, 0x01, 0x04, 0x00, 0xED, 0xB0, 0x18, 0xFE});
+        bool b0 = true;
+        for (int i = 0; i < 3; ++i) b0 = b0 && b.d->step_into(b.a) == Result::Ok;
+        b0 = b0 && b.d->registers().PC == 0x8009;
+        b.link->mark();
+        const bool b1   = b.d->step_into(b.a) == Result::Ok;
+        const auto tb   = all_13(*b.link, b.link->mark_at);
+        const bool b_ok = b0 && b1 && tb.size() == 1 && tb[0] == Triples({{0x800B, 5}}) && b.d->registers().PC == 0x800B &&
+                          b.d->registers().BC == 0;
+        // (c) JR $ has nowhere to go
+        Dz c({0x18, 0xFE});
+        c.link->mark();
+        const Result rc   = c.d->step_into(c.a);
+        const bool   c_ok = rc == Result::RefusedUnavailable && c.link->count_since(CMD_SET_BREAKPOINTS) == 0 &&
+                          c.link->count_since(CMD_CONTINUE) == 0;
+        // (d) RST $08: PC+2 only, for Into and for Over; a run to a cursor elsewhere is left as asked
+        bool        d_ok = true;
+        const Bytes rst  = {0xCF, 0x01, 0x00, 0x18, 0xFE};
+        auto        rst_case = [&](std::initializer_list<std::uint16_t> temps, const Triples& want) {
+            Dz y(rst);
+            jnext::dbg::Temporaries t;
+            for (std::uint16_t ad : temps) t.addr[t.count++] = ad;
+            y.link->mark();
+            const Result r  = y.tgt->resume(t);
+            const auto   ty = all_13(*y.link, y.link->mark_at);
+            d_ok            = d_ok && r == Result::Ok && ty.size() == 1 && ty[0] == want;
+        };
+        rst_case({0x0008}, Triples({{0x8002, 5}}));
+        rst_case({0x8001, 0x8002}, Triples({{0x8002, 5}}));
+        rst_case({0x8100}, Triples({{0x8100, 5}}));
+        // (e) a CALL into the ROM and (f) a run to a ROM address: refused, nothing sent
+        Dz e({0xCD, 0x38, 0x00});
+        e.link->mark();
+        const Result re = e.d->step_into(e.a);
+        Dz           f;
+        f.link->mark();
+        const Result rf    = f.d->run_to(f.a, 0x0100, MemSpace::cpu());
+        const bool   ef_ok = re == Result::RefusedUnavailable && e.link->count_since(CMD_SET_BREAKPOINTS) == 0 &&
+                           e.link->count_since(CMD_CONTINUE) == 0 && rf == Result::RefusedUnavailable &&
+                           f.link->count_since(CMD_SET_BREAKPOINTS) == 0 && f.link->count_since(CMD_CONTINUE) == 0;
+        check("RTG-SMB-11", "the step rules: Single Step of DJNZ $ (B=3) and of LDIR send the next instruction only (13 of one "
+                            "address) and land on it; of JR $ is RefusedUnavailable with nothing sent; an RST $08 sends PC+2 only "
+                            "for Into and for Over, never PC+1, and a run to a cursor elsewhere is left as asked; Step Into "
+                            "CALL 0x0038 and Run to Cursor 0x0100 (ROM) are refused with nothing sent",
+              a_ok && b_ok && c_ok && d_ok && ef_ok);
+    }
+    {
+        Dz z(prog_spin_call());
+        z.d->step_over(z.a);
+        for (int i = 0; i < 4; ++i) z.pump();
+        const bool armed = z.f.peek(0x8003) == 0xC7 && z.f.running;
+        z.link->mark();
+        z.d->pause(z.a);
+        const bool stopped = settle(z, 200);
+        const auto ids     = z.ids_since();
+        const auto q       = quads_of(z.link->last_payload(CMD_RESTORE_MEM));
+        check("RTG-SMB-15", "Pause during a Step Over in flight: the manual stop's 14 holds the step's temporary (0x8003) and no 0xC7 "
+                            "is left in the program, in the stub or through a read",
+              armed && stopped && ids == std::vector<int>({CMD_PAUSE, CMD_GET_REGISTERS, CMD_READ_MEM, CMD_RESTORE_MEM}) &&
+                  has_triple(q, 0x8003, 5) && z.f.peek(0x8003) != 0xC7 && z.f.count_c7() == 0 &&
+                  z.d->state().pause_reason.kind == PauseReason::Kind::User && z.d->registers().PC >= 0x8020);
+    }
+    {
+        std::vector<unsigned>      seen;
+        Dz                         z;
+        jnext::dbg::Subscription   s = exec_sub(0x8003);
+        s.condition = [&seen](const jnext::dbg::Event&, const Debugger& d) {
+            std::uint8_t b = 0;
+            d.peek(MemSpace::cpu(), 0x8003, 1, &b);
+            seen.push_back(b);
+            return seen.size() >= 3;
+        };
+        z.d->subscribe(z.a, s);
+        const bool stopped = z.run_to_stop();
+        bool       orig    = !seen.empty();
+        for (unsigned b : seen) orig = orig && b == 0x32;
+        check("RTG-SMB-19", "a breakpoint whose condition is false reads its own address and sees the original byte, never 0xC7; "
+                            "each false hit is resumed through the step-off with no listener seeing a stop; the third hit stops",
+              stopped && seen.size() == 3 && orig && z.sl.paused.size() == 1 && a_reg(*z.d) == 3 &&
+                  z.d->registers().PC == 0x8003 && z.f.count(CMD_CONTINUE) == 5 && z.f.count_c7() == 0);
+    }
+    {
+        // Run to Cursor to an address that is also a user breakpoint: one patch, the cursor's stop, the subscription delivered too
+        Dz z;
+        z.d->subscribe(z.a, exec_sub(0x8003));
+        z.link->mark();
+        z.d->run_to(z.a, 0x8003, MemSpace::cpu());
+        const bool stopped = settle(z);
+        const auto t13     = all_13(*z.link, z.link->mark_at);
+        Machine    m;
+        m.init(MachineType::ZXN_ISSUE2, prog_loop(0x9000));
+        const ClientId mc = m.dbg->attach(Pair::client_info("ref")).value;
+        m.dbg->subscribe(mc, exec_sub(0x8003));
+        m.dbg->pause(mc);
+        m.dbg->run_to(mc, 0x8003, MemSpace::cpu());
+        for (int i = 0; i < 400 && !m.dbg->state().paused; ++i) {
+            m.emu.run_frame();
+            m.dbg->pump(PumpBudget{});
+        }
+        const auto want = m.dbg->state().pause_reason.kind;
+        Dz         y;
+        y.tgt->add_breakpoint(0x8003, PAGE_ANY);
+        jnext::dbg::Temporaries t;
+        t.count   = 1;
+        t.addr[0] = 0x8003;
+        y.tgt->resume(t);
+        TargetStop ts;
+        const bool hit = y.next_stop(ts);
+        check("RTG-SMB-20", "Run to Cursor to an address that is also a user breakpoint: one patch in the 13; the target reports a "
+                            "Temporary there (page 4); the facade's reason is the local facade's for the same program and the "
+                            "user subscription is delivered too",
+              stopped && t13.size() == 1 && t13[0] == Triples({{0x8003, 5}}) && z.d->state().pause_reason.kind == want &&
+                  z.sl.paused.size() == 1 && z.sl.paused[0].matched.size() == 1 && hit && ts.why == TargetStop::Why::Temporary &&
+                  ts.page == 4 && ts.addr == 0x8003);
+    }
+    {
+        LogTap log;
+        Dz     z(prog_loop(0x9000), true, [](FakeDezogif& f) { f.async_break = false; f.steps = 0; });
+        const auto h = z.d->subscribe(z.a, exec_sub(0x8003));
+        z.d->run(z.a);
+        for (int i = 0; i < 3; ++i) z.pump();
+        z.d->unsubscribe(z.a, h.value);   // the stub does not answer the pause: the removal is queued
+        const bool queued = log.count("queued") == 1 && z.f.peek(0x8003) == 0xC7 && z.f.running;
+        z.f.steps         = 400;
+        for (int i = 0; i < 300; ++i) z.pump();
+        check("RTG-SMB-21", "a removal queued while the program runs whose patch fires before the next stop: a Breakpoint stop no "
+                            "subscription claims is resumed at once, the facade stays running with no stop reported and the "
+                            "second CONTINUE sends no 13",
+              queued && z.f.count(CMD_CONTINUE) == 2 && z.f.count(CMD_SET_BREAKPOINTS) == 1 && !z.d->state().paused &&
+                  z.sl.paused.empty() && z.f.running && z.f.peek(0x8003) != 0xC7);
+    }
+    {
+        // the link is lost in the middle of a Step Over: the patches cannot be taken out, and the log says how many
+        LogTap log;
+        Dz     z(prog_spin_call());
+        z.d->step_over(z.a);
+        for (int i = 0; i < 3; ++i) z.pump();
+        z.link->close();
+        z.link->mark();
+        for (int i = 0; i < 12; ++i) z.pump();
+        check("RTG-SMB-28", "the link lost during a Step Over: the target is lost, nothing more is sent, and one warning counts the "
+                            "patch (the step's temporary) that stays in the program",
+              !z.tgt->connected() && z.link->since() == 0 && log.count("link lost with 1 breakpoint patches") == 1);
+    }
+    {
+        std::vector<int> wire;
+        bool             patched = false, clean = false;
+        {
+            Dz z(prog_spin_call());
+            z.d->step_over(z.a);
+            for (int i = 0; i < 3; ++i) z.pump();
+            patched             = z.f.peek(0x8003) == 0xC7;
+            const std::size_t n = z.f.ids.size();
+            z.d.reset();
+            z.tgt.reset();
+            z.f.service();
+            wire  = std::vector<int>(z.f.ids.begin() + static_cast<long>(n), z.f.ids.end());
+            clean = z.f.count_c7() == 0;
+        }
+        check("RTG-SMB-29", "disconnecting during a Step Over: the wire is CMD 7, 3, 8, 14 and the close, and the step's temporary is "
+                            "out of the program",
+              patched && wire == std::vector<int>({CMD_PAUSE, CMD_GET_REGISTERS, CMD_READ_MEM, CMD_RESTORE_MEM, CMD_CLOSE}) && clean);
+    }
+    {
+        // Pause asked while the step-off runs, and the step-off's hit arrives first: the stop is the user's
+        Dz z;
+        z.d->subscribe(z.a, exec_sub(0x8003));
+        z.run_to_stop();
+        z.f.steps = 0;
+        z.d->run(z.a);
+        z.link->mark();
+        z.d->pause(z.a);
+        z.f.steps          = 400;
+        z.f.run_first      = true;
+        const bool stopped = settle(z, 200);
+        z.f.run_first      = false;
+        check("RTG-SMB-30", "a Pause asked while the step off a breakpoint runs, whose one-shot is hit first: the program stops there "
+                            "as the user's stop (no second 13, no second CONTINUE) and nothing is left patched",
+              stopped && z.d->state().pause_reason.kind == PauseReason::Kind::User && z.d->registers().PC == 0x8006 &&
+                  z.link->count_since(CMD_SET_BREAKPOINTS) == 0 && z.link->count_since(CMD_CONTINUE) == 0 &&
+                  z.f.count_c7() == 0);
     }
 }
 
@@ -3449,6 +3814,7 @@ int main() {
     dzg_rows();
     smb_rows();
     a2_rows();
+    smb_b_rows();
 
     std::printf("\n======================================================\n");
     std::printf("Total: %4d  Passed: %4d  Failed: %4d  Skipped: %4d\n", g_total, g_pass, g_fail, g_skip);
