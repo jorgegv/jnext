@@ -37,6 +37,7 @@
 // ---------------------------------------------------------------------------
 
 #include "debug/debugger_impl.h"
+#include "debug/page_view.h"
 
 #include <algorithm>
 #include <cstdio>

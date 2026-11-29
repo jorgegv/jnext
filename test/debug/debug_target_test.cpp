@@ -2480,6 +2480,66 @@ static void tgt09_rows() {
               ok.status == Result::Ok && one && bytes && none_unmapped && edge.status == Result::Ok && none_cross && none_high && page_read,
               std::to_string(m.t.reads.size()) + " reads");
     }
+    {   // TGT-09-17
+        const auto cpu_k = static_cast<int>(MemSpace::Kind::Cpu);
+        const auto page_k = static_cast<int>(MemSpace::Kind::Page);
+        Remote m;
+        m.t.caps = all_but({jnext::dbg::Capability::PhysicalMemory});
+        m.t.slots[5].nr_page = m.t.slots[5].effective_page = 30;
+        m.t.slots[5].space = MemSpace::page(30);
+        const uint8_t v[4] = {1, 2, 3, 4};
+        const auto ok = jnext::dbg::poke_page_view(m.d, m.a, MemSpace::page(30), 0x10, 4, v);
+        const bool landed = ok.status == Result::Ok && m.t.count(("write(" + std::to_string(cpu_k) + "," + std::to_string(0xA010) + ",4)").c_str()) == 1 &&
+                            m.t.ram[0xA010] == 1 && m.t.ram[0xA013] == 4;
+        int writes = m.t.count("write");
+        const auto unmapped = jnext::dbg::poke_page_view(m.d, m.a, MemSpace::page(31), 0, 1, v);
+        const auto cross = jnext::dbg::poke_page_view(m.d, m.a, MemSpace::page(30), 0x1FFE, 3, v);
+        const auto past = jnext::dbg::poke_page_view(m.d, m.a, MemSpace::page(30), 0x2001, 1, v);
+        const auto edge = jnext::dbg::poke_page_view(m.d, m.a, MemSpace::page(30), 0x1FFE, 2, v);
+        const bool refused = unmapped.status == Result::RefusedUnavailable && cross.status == Result::RefusedUnavailable &&
+                             past.status == Result::RefusedUnavailable && edge.status == Result::Ok && m.t.count("write") == writes + 1;
+        m.t.slots[2].space = MemSpace::page(224);
+        const auto high = jnext::dbg::poke_page_view(m.d, m.a, MemSpace::page(224), 0, 1, v);
+        const bool none_high = high.status == Result::RefusedUnavailable && m.t.count("write") == writes + 1;
+        Remote p;
+        p.t.page_ram[30] = std::vector<uint8_t>(8192, 0);
+        const auto phys = jnext::dbg::poke_page_view(p.d, p.a, MemSpace::page(30), 0x10, 4, v);
+        const bool page_write = phys.status == Result::Ok &&
+                                p.t.count(("write(" + std::to_string(page_k) + "," + std::to_string(0x10) + ",4)").c_str()) == 1;
+        check("TGT-09-17", "poke_page_view without PhysicalMemory: Page{30} shown by slot 5 is ONE CPU write at $A000+off (no Page write); "
+                           "a page no slot shows, a write past the slot's end and page 224 are refused with no write, the slot's last "
+                           "bytes are writable; with PhysicalMemory it is the one Page write",
+              landed && refused && none_high && page_write, std::to_string(m.t.count("write")) + " writes");
+    }
+    {   // TGT-09-18
+        Remote m;
+        m.t.caps = all_but({jnext::dbg::Capability::PhysicalMemory});
+        for (int s : {3, 5}) {
+            m.t.slots[static_cast<size_t>(s)].nr_page = m.t.slots[static_cast<size_t>(s)].effective_page = 30;
+            m.t.slots[static_cast<size_t>(s)].space = MemSpace::page(30);
+        }
+        uint8_t b[2] = {};
+        m.t.reads.clear();
+        const auto r = jnext::dbg::read_page_view(m.d, MemSpace::page(30), 0x10, 2, b);
+        check("TGT-09-18", "a page shown by two slots (3 and 5) is read in the lowest one: one CPU read at $6000+off",
+              r.status == Result::Ok && m.t.reads.size() == 1 && m.t.reads[0].space.kind == MemSpace::Kind::Cpu &&
+                  m.t.reads[0].addr == 0x6010,
+              std::to_string(m.t.reads.size()) + " reads");
+    }
+    {   // TGT-09-19
+        Remote m;
+        m.t.caps = all_but({jnext::dbg::Capability::PhysicalMemory, jnext::dbg::Capability::MmuSlots});
+        uint8_t b[2] = {};
+        const uint8_t v[1] = {1};
+        m.t.reads.clear();
+        m.t.clear();
+        const auto r = jnext::dbg::read_page_view(m.d, MemSpace::page(30), 0, 1, b);
+        const auto w = jnext::dbg::poke_page_view(m.d, m.a, MemSpace::page(30), 0, 1, v);
+        check("TGT-09-19", "no PhysicalMemory and no MmuSlots: read_page_view and poke_page_view give peek()/poke()'s own Unsupported "
+                           "(there are no slots to go through), with no read and no write",
+              r.status == Result::Unsupported && w.status == Result::Unsupported && m.t.reads.empty() && m.t.count("write") == 0,
+              std::to_string(m.t.reads.size()) + " reads");
+    }
     {   // TGT-09-14
         Remote m;
         const std::string err = t9_load(m, false);

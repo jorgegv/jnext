@@ -2016,20 +2016,20 @@ static void load_step_fixture(Pair& p) {
     put(p, 0x8000, {0x3E, 0x05, 0xC6, 0x03, 0x06, 0x03, 0x10, 0xFE});               // LD A,5 / ADD A,3 / LD B,3 / DJNZ $
     put(p, 0x8008, {0xAF, 0x20, 0x05, 0x28, 0x02, 0x00, 0x00});                      // XOR A / JR NZ (no) / JR Z (yes)
     put(p, 0x800F, {0xC2, 0x00, 0x81, 0xCA, 0x15, 0x80});                            // JP NZ (no) / JP Z (yes)
-    put(p, 0x8015, {0xCD, 0x00, 0x81, 0xC4, 0x00, 0x81, 0xCC, 0x00, 0x81});          // Ctrue / Ctrue NZ / Ctrue Z
+    put(p, 0x8015, {0xCD, 0x00, 0x81, 0xC4, 0x00, 0x81, 0xCC, 0x00, 0x81});          // CALL / CALL NZ / CALL Z
     put(p, 0x801E, {0x21, 0x30, 0x80, 0xE9});                                        // LD HL,8030 / JP (HL)
     put(p, 0x8030, {0xDD, 0x21, 0x38, 0x80, 0xDD, 0xE9});                            // LD IX,8038 / JP (IX)
     put(p, 0x8038, {0xFD, 0x21, 0x3E, 0x80, 0xFD, 0xE9});                            // LD IY,803E / JP (IY)
     put(p, 0x803E, {0x21, 0x00, 0x90, 0x11, 0x10, 0x90, 0x01, 0x04, 0x00, 0xED, 0xB0});   // LDIR, BC=4
     put(p, 0x8049, {0x01, 0x08, 0x00, 0x21, 0x00, 0x90, 0x3E, 0x77, 0xED, 0xB1});    // CPIR (A=0x77 at 0x9003)
     put(p, 0x8053, {0xC5, 0xE5, 0xE3, 0xE1, 0xD1});                                  // PUSH BC / PUSH HL / EX (SP),HL / POP HL / POP DE
-    put(p, 0x8058, {0xCD, 0x20, 0x81});                                              // Ctrue 8120 (DD C9)
-    put(p, 0x805B, {0xAF, 0xCD, 0x30, 0x81});                                        // XOR A / Ctrue 8130 (RET NZ, RET Z)
+    put(p, 0x8058, {0xCD, 0x20, 0x81});                                              // CALL 8120 (DD C9)
+    put(p, 0x805B, {0xAF, 0xCD, 0x30, 0x81});                                        // XOR A / CALL 8130 (RET NZ, RET Z)
     put(p, 0x805F, {0xED, 0x91, 0x14, 0xE3, 0xED, 0x30, 0xED, 0x8A, 0x12, 0x34, 0xC1, 0xED, 0x27, 0x0F});   // NEXTREG, MUL, PUSH nn, POP, TEST
     put(p, 0x806D, {0xED, 0x91, 0x50, 0x0A, 0x21, 0x10, 0x00, 0x36, 0x3C, 0x23, 0x36, 0xC9});   // RAM in slot 0; handler INC A : RET
     put(p, 0x8079, {0xD7, 0x18, 0xFE});                                              // RST 10 / JR $
     // 0x807A is `JR $` (the END): the RST above sits at 0x8079
-    put(p, 0x8100, {0xCD, 0x40, 0x81, 0x3C, 0xC9});                                  // sub: Ctrue 8140 / INC A / RET
+    put(p, 0x8100, {0xCD, 0x40, 0x81, 0x3C, 0xC9});                                  // sub: CALL 8140 / INC A / RET
     put(p, 0x8120, {0xDD, 0xC9});                                                    // DD RET
     put(p, 0x8130, {0xC0, 0xC8});                                                    // RET NZ / RET Z
     put(p, 0x8140, {0x04, 0xC9});                                                    // nested: INC B / RET
@@ -2153,10 +2153,10 @@ static const std::uint16_t STEP_CLASSES[] = {
     0x800B,   // JR cc taken
     0x800F,   // JP cc not taken
     0x8012,   // JP cc taken
-    0x8015,   // Ctrue nn
+    0x8015,   // CALL nn
     0x8104,   // RET
-    0x8018,   // Ctrue cc (one way)
-    0x801B,   // Ctrue cc (the other)
+    0x8018,   // CALL cc (one way)
+    0x801B,   // CALL cc (the other)
     0x8021,   // JP (HL)
     0x8034,   // JP (IX)
     0x803C,   // JP (IY)
@@ -2211,7 +2211,7 @@ static void step_rows() {
             if (sp.p.ref.dbg->registers().PC == STEP_END) break;
             ok = step_both(sp.p, V_OVER, why) && same_state(sp.p, why);
         }
-        check("RTG-STEP-02", "Step Over at every instruction (a Ctrue runs its subroutine, DJNZ its loop, the rest is a Single "
+        check("RTG-STEP-02", "Step Over at every instruction (a CALL runs its subroutine, DJNZ its loop, the rest is a Single "
                              "Step): equal to the local step after every one",
               ok && sp.p.remote->registers().PC == STEP_END, why + " n=" + std::to_string(n));
     }
@@ -2283,7 +2283,7 @@ static void step_rows() {
               why + " " + std::to_string(into_remote) + std::to_string(into_ref) + std::to_string(over_remote) +
                   std::to_string(over_ref));
     }
-    {   // a user breakpoint inside a stepped-over Ctrue
+    {   // a user breakpoint inside a stepped-over CALL
         StepPair sp;
         load_step_fixture(sp.p);
         sp.go();
@@ -2300,7 +2300,7 @@ static void step_rows() {
         sp.p.remote->unsubscribe(sp.p.ra, a.value);
         sp.p.ref.dbg->unsubscribe(sp.p.rc, b.value);
         const bool quiet = sp.p.both_run_quiet(40);   // the old step target (0x8018) stops neither
-        check("RTG-STEP-06", "a user breakpoint inside a stepped-over Ctrue stops both there, equal state, naming the "
+        check("RTG-STEP-06", "a user breakpoint inside a stepped-over CALL stops both there, equal state, naming the "
                              "subscription; the next Run does not stop at the old step target",
               ok && named && quiet, why + " ok=" + std::to_string(ok) + " named=" + std::to_string(named) +
                                         " quiet=" + std::to_string(quiet));
@@ -2350,7 +2350,7 @@ static void step_rows() {
         const bool w2 = r2 == Result::Ok && c2 == 1 && pay2.size() == 11 && pay2[0] == 1 && pay2[1] == 0x18 &&
                         pay2[2] == 0x80 && pay2[3] == 0 && bp2 == 0;
         check("RTG-STEP-08", "the wire: a Single Step at JR NZ,+5 writes exactly one CMD_CONTINUE of 11 bytes carrying both "
-                             "temporaries (0x800B, 0x8010); a Step Over at Ctrue one with bp1 = pc+3 and bp2 off; no "
+                             "temporaries (0x800B, 0x8010); a Step Over at CALL one with bp1 = pc+3 and bp2 off; no "
                              "CMD_ADD_BREAKPOINT for either, and a completed Single Step sends no CMD_PAUSE",
               ok && w1 && w2, why + " c1=" + std::to_string(c1) + " n1=" + std::to_string(pay1.size()) + " c2=" +
                                   std::to_string(c2) + " n2=" + std::to_string(pay2.size()));
@@ -2482,7 +2482,7 @@ static void step_rows() {
                              "as the reference for Step Over, Step Out (over several iterations) and Run to Cursor",
               ok, why);
     }
-    {   // a false-condition user breakpoint inside a stepped-over Ctrue
+    {   // a false-condition user breakpoint inside a stepped-over CALL
         int remote_evals = 0, ref_evals = 0;
         StepPair sp;
         load_step_fixture(sp.p);
@@ -2495,7 +2495,7 @@ static void step_rows() {
         s.condition = [&](const jnext::dbg::Event&, const Debugger&) { ++ref_evals; return false; };
         sp.p.ref.dbg->subscribe(sp.p.rc, s);
         ok = ok && step_both(sp.p, V_OVER, why) && same_state(sp.p, why);
-        check("RTG-STEP-16", "a false-condition user breakpoint inside a stepped-over Ctrue: both land after the Ctrue, and the "
+        check("RTG-STEP-16", "a false-condition user breakpoint inside a stepped-over CALL: both land after the CALL, and the "
                              "condition was evaluated the same number of times",
               ok && sp.p.remote->registers().PC == 0x8018 && remote_evals == ref_evals && remote_evals == 1,
               why + " " + std::to_string(remote_evals) + "/" + std::to_string(ref_evals));
@@ -2534,7 +2534,7 @@ static void step_rows() {
         sq.p.ref.dbg->subscribe(sq.p.rc, mem_sub(0x9000, 0x9000, Access::Write));
         ok = ok && step_both(sq.p, V_OVER, why) && same_state(sq.p, why);
         check("RTG-STEP-18", "a watchpoint hit by the stepped instruction: a Single Step and a non-call Step Over report Watch on "
-                             "both sides, and a Step Over of a Ctrue whose body hits it reports the same kind on both",
+                             "both sides, and a Step Over of a CALL whose body hits it reports the same kind on both",
               ok && watch_both, why);
     }
     {   // the one notification difference: a local Single Step on a paused machine pushes no Paused
@@ -2805,7 +2805,11 @@ static void rcv_rows() {
         // the tracked local facade knows main's frame; the style change (80cc) leaves it Unknown on the no-tracker path
         const auto tf = t.err.empty() ? t.ref().c_frames() : std::vector<Debugger::CFrame>{};
         const auto rf = o.err.empty() ? o.remote().c_frames() : std::vector<Debugger::CFrame>{};
-        const bool diverges = !tf.empty() && !rf.empty() && rf.size() >= 2 && rf[1].how == Debugger::CFrame::Base::Unknown &&
+        const auto tst = t.err.empty() ? t.ref().variables() : nullptr;
+        const bool tracked_main = tst && tf.size() >= 2 && tf[1].function >= 0 &&
+                                  tst->functions()[static_cast<size_t>(tf[1].function)].name == "main" &&
+                                  tf[1].how == Debugger::CFrame::Base::Tracked && t.ref().c_locals(1).ok;
+        const bool diverges = tracked_main && !rf.empty() && rf.size() >= 2 && rf[1].how == Debugger::CFrame::Base::Unknown &&
                               rf[1].note.find("keeps its frame differently") != std::string::npos && !o.remote().c_locals(1).ok;
         check("RCV-03", "master/80cc-cvars at $8DC6: frames and values equal the no-tracker local answers; frame 1 (main) is Unknown "
                         "with the 80cc style-change note and its locals are refused (the documented divergence from the tracked facade)",
@@ -2814,6 +2818,7 @@ static void rcv_rows() {
     }
     {   // RCV-04
         Rcv o("sccz80-cvars-banked", 0xC04C, false, {}, true);
+        Rcv t("sccz80-cvars-banked", 0xC04C, true, {}, true);
         std::string w1;
         const bool vs_ref = o.err.empty() && same_c(o.remote(), o.ref(), true, w1);
         const auto fr = o.err.empty() ? o.remote().c_frames() : std::vector<Debugger::CFrame>{};
@@ -2821,11 +2826,20 @@ static void rcv_rows() {
         const bool f0 = !fr.empty() && st && fr[0].function >= 0 &&
                         st->functions()[static_cast<size_t>(fr[0].function)].name == "bk_sum" &&
                         fr[0].pc.space == MemSpace::page(20);
-        const auto nolocal = o.err.empty() ? o.remote().c_locals(fr.size()) : Debugger::CLocalsResult{};
+        // divergence 4: the tracked facade knows main (it saw the banked call); the remote's chain stops at the trampoline
+        const auto tf = t.err.empty() ? t.ref().c_frames() : std::vector<Debugger::CFrame>{};
+        const auto tst = t.err.empty() ? t.ref().variables() : nullptr;
+        size_t mi = tf.size();
+        for (size_t i = 0; i < tf.size() && tst; ++i)
+            if (tf[i].function >= 0 && tst->functions()[static_cast<size_t>(tf[i].function)].name == "main") mi = i;
+        const auto nolocal = o.err.empty() && mi < tf.size() ? o.remote().c_locals(mi) : Debugger::CLocalsResult{};
         check("RCV-04", "master/sccz80-cvars-banked at $C04C: frame 0 is bk_sum in Page{20}, its locals and the globals equal the "
-                        "no-tracker local answers, and there is no frame past the chain",
-              vs_ref && f0 && !nolocal.ok && nolocal.why.find("no frame") != std::string::npos,
-              o.err + " | " + w1 + " | " + std::to_string(fr.size()) + " frames | " + nolocal.why);
+                        "no-tracker local answers; the tracked local facade has main in a frame the remote does not reach, and the "
+                        "remote's c_locals of that index says there is no such frame",
+              vs_ref && f0 && mi < tf.size() && mi >= fr.size() && !nolocal.ok &&
+                  nolocal.why.find("no frame " + std::to_string(mi)) != std::string::npos,
+              o.err + t.err + " | " + w1 + " | remote " + std::to_string(fr.size()) + " frames, tracked " + std::to_string(tf.size()) +
+                  ", main at " + std::to_string(mi) + " | " + nolocal.why);
     }
     {   // RCV-05
         Rcv o("sccz80-cvars", 0x8D3E, false);
