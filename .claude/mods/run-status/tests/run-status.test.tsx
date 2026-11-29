@@ -469,6 +469,7 @@ test('Remotes is a Host | Load | Lanes table: this host, then each remote in slo
   expect(table.frames).toHaveLength(1)
   expect(table.frames[0]?.props.borderStyle).toBe('round')
   expect(table.frames[0]?.props.mono).toBeUndefined()
+  expect(table.tables[0]?.props.borderStyle).toBeUndefined()
   expect(table.rule?.props.wrap).toBe('truncate-end')
   expect(tones).toContain('unreachable:error')
   for (const r of table.rows) expect(r.slice(0, 4).map(c => c.width)).toEqual([11, 7, 7, 8])
