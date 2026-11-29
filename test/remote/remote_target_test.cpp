@@ -2942,8 +2942,8 @@ static void rcv_rows() {
         const auto& lo = *o.f->p.link;
         const auto& lm = *m.f->p.link;
         check("RCV-COST-01", "RCV-01's stop: c_locals(0) + c_locals(1) + c_globals() cost at most the measured 7 rounds of the link; "
-                             "with commands 25, 26 and 28 withheld the same reads cost at most 7 rounds and send none of them",
-              o.err.empty() && m.err.empty() && ok_o && ok_m && lo.rounds <= 7 && lm.rounds == 99 && lm.count_since(CMD_READ_BANK_MEM) == 0 &&
+                             "with commands 25, 26 and 28 withheld the same reads cost at most the measured 4 rounds and send none of them",
+              o.err.empty() && m.err.empty() && ok_o && ok_m && lo.rounds <= 7 && lm.rounds <= 4 && lm.count_since(CMD_READ_BANK_MEM) == 0 &&
                   lm.count_since(CMD_READ_MEM_BLOCKS) == 0,
               o.err + m.err + " | rounds " + std::to_string(lo.rounds) + "/" + std::to_string(lm.rounds) + " frames " +
                   std::to_string(lo.since()) + "/" + std::to_string(lm.since()));

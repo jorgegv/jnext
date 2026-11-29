@@ -3447,7 +3447,7 @@ StaticLocal, FileStatic, Global), <code>where</code>, <code>ok</code> with <code
   paged in to be read; the value's <code>why</code> then says <code>page 20 is not mapped now: this target reads pages only through the slots</code>. The same helper
   reads the entry bytes and <code>__debug_framepointer</code> of <code>c_frames()</code>, the prologue evidence of <code>prologue_is_fastcall()</code> and the read-back and write of
   <code>write_c_value()</code> (one <code>poke()</code>: one MUTATE line, one revision bump). With <code>PhysicalMemory</code> it is exactly <code>peek()</code> / <code>poke()</code> of the page. Nothing
-  here sends a bulk command: a peer that withholds <code>CMD_READ_BANK_MEM</code>, <code>CMD_WRITE_BANK_MEM</code> and <code>CMD_READ_MEM_BLOCKS</code> is never sent them.</li>
+  here sends a bulk command: a peer that withholds <code>CMD_READ_BANK_MEM</code>, <code>CMD_WRITE_BANK_MEM</code> and <code>CMD_READ_MEM_BLOCKS</code> is never sent them. What the CPU view shows is not always the MMU page: on a real Next a slot under DivMMC automap, the alternate ROM or Layer 2 read-mapping shows other bytes than its page, and <code>read_page_view()</code> (like the build match) reads what the CPU sees there.</li>
 <li><strong>A stack variable</strong> is at the frame's base <code>fp</code> plus its record's offset, through the CPU view; a negative offset below the frame's
   floor is <code>not allocated</code>.</li>
 <li><strong>A register local</strong> is frame 0's register, with the note that it may be stale; in an older frame it is <code>not available (register,
