@@ -290,19 +290,20 @@ ROM vendored in `test/fixtures/dezogif_ng/`) run inside an emulated Next: jnext 
 branch, `build/jnext`), NextZXOS from the test-suite SD master (a private copy), the ROM written
 to `/MACHINES/NEXT/enNextMf.rom` with `--sdcard-file-add`, the NMI pressed at frame 900, jnext's
 ESP-01 server on 127.0.0.1:11000, `dzrp_client_probe` as the client. Recorded 2026-11-29, Linux,
-headless. The row asserts the "emulated" column; a difference from the KS2 is a jnext defect, never an
+headless. The row asserts the cells marked (A) below and nothing else; the others were observed on the recorded run only. A difference from the KS2 in an asserted cell is a jnext defect, never an
 edit of the expected values. The first run of the rig found none: the stub came up and answered
 the KS2's values.
 
 | Fact (section 1.2) | KS2 | Emulated stub |
 |---|---|---|
-| `CMD_INIT` reply | `00 02 01 00 04 "dezogif v2.2.1"`, DZRP 2.1.0, machine 4 | same bytes, `profile dezogif_ng` |
-| Slot bytes of `CMD_GET_REGISTERS` | `FF FF 0A 0B 04 05 00 01` | same |
-| NR 0x50-0x57 afterwards | `FF FF 0A 0B 04 05 00 5E` | same |
-| `CMD_READ_MEM` 0x0000 | `18 64 FB ED 92 57 F1 C9 2A 5D 5C 22 5F 5C 18 43` | same 16 bytes |
-| `CMD_READ_MEM` 0x2000 | `0D CD 79 1C CD C3 1F CD 07 23 3E 16 18 10 FE AD` | same (the emulated card's own 48K ROM) |
-| Registers on a fresh entry | all zero | all zero (PC, SP, AF, BC, DE, HL, IX, IY, shadows, R, I, IM) |
-| Unsupported command 24 | no reply in 2000 ms, the stub resets, reconnect + `CMD_INIT` served | same: `no reply within 2000 ms`, then `reconnect + CMD_INIT ... "dezogif v2.2.1" DZRP 2.1.0` |
+| `CMD_INIT` reply | `00 02 01 00 04 "dezogif v2.2.1"`, DZRP 2.1.0, machine 4 | same bytes, `profile dezogif_ng` (A: reply bytes, name, DZRP version, machine, profile) |
+| Slot bytes of `CMD_GET_REGISTERS` | `FF FF 0A 0B 04 05 00 01` | same (A) |
+| NR 0x50-0x57 afterwards | `FF FF 0A 0B 04 05 00 5E` | same (A) |
+| `CMD_READ_MEM` 0x0000 | `18 64 FB ED 92 57 F1 C9 2A 5D 5C 22 5F 5C 18 43` | same 16 bytes (A: the first 8 bytes only) |
+| `CMD_READ_MEM` 0x2000 | `0D CD 79 1C CD C3 1F CD 07 23 3E 16 18 10 FE AD` | same (the emulated card's own 48K ROM; observed, not asserted) |
+| `CMD_READ_MEM` 0x4000-0xFFFF | 16 bytes of zeros in each slot | zeros except 0x8000 (`20 63 68 6F 6F 73 65 20 ...`) and 0xA000 (`73 6F 66 74 77 61 72 65 ...`): NextZXOS's own text in bank 2; not a check, as in 1.2 |
+| Registers on a fresh entry | all zero | all zero (A: PC, SP, AF, BC, DE, HL, IX, IY, shadows, R, I, IM) |
+| Unsupported command 24 | no reply in 2000 ms, the stub resets, reconnect + `CMD_INIT` served | same (A): `no reply within`, then `reconnect + CMD_INIT ... "dezogif v2.2.1" DZRP 2.1.0` |
 
 Round trips of the emulated rig (the probe's summary line; a figure, not a gate). On a busy
 development host (1-minute load 13.6 on 12 CPUs) phase 1 gave min 45.6 / median 95.6 / max 176.2 ms

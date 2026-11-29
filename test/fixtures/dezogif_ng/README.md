@@ -4,7 +4,8 @@
 Multiface ROM a real ZX Spectrum Next runs, entered with the NMI button, to be
 debugged over WiFi (DZRP over TCP port 11000). jnext's regression row
 `remote-dezogif-wifi-func` runs it inside an emulated Next. It is not built
-into, linked into or shipped with any jnext binary or package.
+into or linked into any jnext binary and is in no binary package; the source tarball
+(`make package-src`, a `git archive`) carries it with its LICENSE and NOTICE.
 
 ## Licence
 
@@ -17,7 +18,7 @@ not relicensed (MIT is compatible with jnext's GPLv3).
 | | |
 |---|---|
 | Repository | <https://github.com/jorgegv/dezogif_ng> |
-| Commit | `eb585244a19bd9693486ada82014d47886d4f53d` (the MIT relicensing commit) |
+| Commit | `eb585244a19bd9693486ada82014d47886d4f53d` (the CHANGELOG commit that records the MIT relicensing of `4f988b9`) |
 | Build | 00.26, WiFi transport, magic `DeZoGiFnG_WIFI_0026`, `dezogif v2.2.1`, DZRP 2.1.0 |
 | sha256 | `d79d39b856f50108085fa49bb9332a73b694ecb84ee500742965c36e79acd838` |
 | Size | 8192 bytes |

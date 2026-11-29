@@ -24,7 +24,7 @@ source "$(dirname "${BASH_SOURCE[0]}")/../test-functions.inc"
 # (Phase 2 is the facade scenario, added by a later stage.) Phase 3 comes last because it resets
 # the stub.
 #
-# `serial`: the guest's listening port 11000 is fixed (as debugger-default-port-func). `private-sd`:
+# `serial`: the guest's listening port 11000 is fixed (as debugger-default-port-func); the row picks a free loopback ADDRESS (a random 127.x.y.z, else 127.0.0.1) so another run's holder of 127.0.0.1:11000 does not matter. `private-sd`:
 # the ROM is written into the row's own card with jnext's own --sdcard-file-add (no --sdcard: the
 # default-location image, which is the row's copy), so the host's copy of the Multiface ROM and the
 # firmware's agree; a --sdcard-writes overlay would not be seen by the host reader.
@@ -74,22 +74,35 @@ if want remote-dezogif-wifi-func; then
         fail_row " ($probe is not built: make unit-test-build)"
     elif ! command -v python3 >/dev/null 2>&1; then
         fail_row " (python3 is needed to test that port 11000 is free)"
-    elif ! LANG=C python3 -c '
-import socket, sys
-s = socket.socket()
-try:
-    s.bind(("127.0.0.1", 11000))
-except OSError:
-    sys.exit(1)
-' 2>/dev/null; then
-        fail_row " (port 11000 is taken on this host)"
+    elif ! addr=$(LANG=C python3 -c '
+import random, socket, sys
+# The guest fixes the port (AT+CIPSERVER=1,11000) but the ADDRESS is ours to choose: another run on this
+# host (debugger-default-port-func, a DeZog session, the dezogif_ng bench) may hold 127.0.0.1:11000.
+# A few random 127.x.y.z first, 127.0.0.1 last (macOS configures only 127.0.0.1 on lo0). SO_REUSEADDR
+# as jnext sets it, so a foreign TIME_WAIT is not "taken".
+cands = ["127.%d.%d.%d" % (random.randint(1, 254), random.randint(0, 255), random.randint(1, 254)) for _ in range(4)]
+cands.append("127.0.0.1")
+for a in cands:
+    s = socket.socket()
+    s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    try:
+        s.bind((a, 11000))
+    except OSError:
+        continue
+    finally:
+        s.close()
+    print(a)
+    sys.exit(0)
+sys.exit(1)
+' 2>/dev/null) || [[ -z "$addr" ]]; then
+        fail_row " (no loopback address with port 11000 free on this host: tried 4 random 127.x.y.z and 127.0.0.1)"
     elif ! LANG=C timeout --foreground --kill-after=5s 120s "$JNEXT" \
             --sdcard-file-add "$fixture/enNextMf-wifi.rom" \
             --sdcard-file-dest /MACHINES/NEXT/enNextMf.rom --sdcard-file-force >"$add_log" 2>&1; then
         fail_row " (--sdcard-file-add of the WiFi ROM failed: $(tail -n 3 "$add_log" | tr '\n' ' '))"
     else
         LANG=C timeout --kill-after=5s 300s "$JNEXT" --headless --machine next \
-            --rtc "2026-01-01 12:00:00" --esp --esp-listen-address 127.0.0.1 \
+            --rtc "2026-01-01 12:00:00" --esp --esp-listen-address "$addr" \
             --delayed-nmi-frames 900 nmi \
             --log-level "warn,esp01=debug,platform=info,emulator=info" >"$jlog" 2>&1 &
         jpid=$!
@@ -99,7 +112,7 @@ except OSError:
                    "AT+CIPSERVER=1,11000 - listening" \
                    'AT <- "AT+CIFSR"'; do
             if ! wait_log "$pat" 120; then
-                fails+=("no '$pat' in the jnext log: $(tail -n 3 "$jlog" | tr '\n' ' ')")
+                fails+=("no '$pat' in the jnext log (address $addr): $(tail -n 3 "$jlog" | tr '\n' ' ' || true)")
                 up=0
                 break
             fi
@@ -108,10 +121,10 @@ except OSError:
             sleep 2   # the bench's measured settle for the stub's AT+CIFSR scan
             # --- phase 1: R0.5 parity ---
             rc=0
-            LANG=C timeout --foreground --kill-after=5s 60s "$probe" --hex tcp:127.0.0.1:11000 >"$p1" 2>&1 || rc=$?
-            (( rc == 0 )) || fails+=("phase 1: probe exit $rc: $(grep -a -m1 FAILED "$p1" | tr '\n' ' ')")
+            LANG=C timeout --foreground --kill-after=5s 60s "$probe" --hex tcp:$addr:11000 >"$p1" 2>&1 || rc=$?
+            (( rc == 0 )) || fails+=("phase 1: probe exit $rc: $(grep -a -m1 FAILED "$p1" | tr '\n' ' ' || true)")
             has "$p1" 'remote "dezogif v2.2.1"  DZRP 2.1.0  machine 4 (ZXNEXT)  profile dezogif_ng' ||
-                fails+=("phase 1: CMD_INIT identity differs: $(grep -a -m1 'remote "' "$p1")")
+                fails+=("phase 1: CMD_INIT identity differs: $(grep -a -m1 'remote "' "$p1" || true)")
             has "$p1" 'reply 00 02 01 00 04' || fails+=("phase 1: CMD_INIT reply bytes differ")
             has "$p1" 'slots 0:FF 1:FF 2:0A 3:0B 4:04 5:05 6:00 7:01' || fails+=("phase 1: slot bytes differ")
             has "$p1" 'PC=0000 SP=0000 AF=0000 BC=0000 DE=0000 HL=0000 IX=0000 IY=0000' || fails+=("phase 1: registers not all zero")
@@ -124,19 +137,19 @@ except OSError:
                 fails+=("phase 1: the first CMD_READ_MEM (PC=0) is not the trampoline 18 64 FB ED 92 57 F1 C9")
             # --- phase 3: the reset premise ---
             rc=0
-            LANG=C timeout --foreground --kill-after=5s 60s "$probe" --send-unsupported 24 tcp:127.0.0.1:11000 >"$p3" 2>&1 || rc=$?
-            (( rc == 0 )) || fails+=("phase 3: probe exit $rc: $(grep -a -m1 FAILED "$p3" | tr '\n' ' ')")
+            LANG=C timeout --foreground --kill-after=5s 60s "$probe" --send-unsupported 24 tcp:$addr:11000 >"$p3" 2>&1 || rc=$?
+            (( rc == 0 )) || fails+=("phase 3: probe exit $rc: $(grep -a -m1 FAILED "$p3" | tr '\n' ' ' || true)")
             has "$p3" 'no reply within' || fails+=("phase 3: command 24 was answered (the stub did not reset)")
             has "$p3" 'reconnect + CMD_INIT' && has "$p3" '"dezogif v2.2.1" DZRP 2.1.0' ||
-                fails+=("phase 3: no served reconnect + CMD_INIT: $(grep -a 'reconnect' "$p3" | tr '\n' ' ')")
+                fails+=("phase 3: no served reconnect + CMD_INIT: $(grep -a 'reconnect' "$p3" | tr '\n' ' ' || true)")
             kill -0 "$jpid" 2>/dev/null || fails+=("jnext died during the phases")
         fi
         kill -TERM "$jpid" 2>/dev/null || true
         wait "$jpid" 2>/dev/null || true
         if (( ${#fails[@]} == 0 )); then
-            pass_row " (the WiFi stub: KS2 facts at CMD_INIT/registers/slots/NR 0x50-0x57/0x0000, command 24 unanswered, reconnect served; $(grep -a '^summary:' "$p1" | tr '\n' ' '))"
+            pass_row " (the WiFi stub: KS2 facts at CMD_INIT/registers/slots/NR 0x50-0x57/0x0000, command 24 unanswered, reconnect served; $(grep -a '^summary:' "$p1" | tr '\n' ' ' || true))"
         else
-            fail_row " (${fails[*]})"
+            fail_row " (loopback address $addr: ${fails[*]})"
         fi
     fi
 fi
