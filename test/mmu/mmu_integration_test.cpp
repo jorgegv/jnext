@@ -4280,33 +4280,36 @@ static void test_srl_cpu_dma() {
               a == 0x5A && b == 0x06, fmt("A=0x%02X B=0x%02X (want 0x5A, 0x06)", a, b));
     }
 
-    // SRL-14: the DMA reads through the same port A: a memory-to-memory copy
-    // from a floating address moves the latch. The CPU parks on LD B,B (0x40),
-    // so the last byte fetched, and the latch, is 0x40.
+    // SRL-14: the DMA reads through the same port A. A memory-to-memory copy of two bytes
+    // from 0x9FFF (an SRAM byte, 0x77) and 0xA000 (floating, MMU5 = 0xF3) moves the SRAM byte
+    // twice: the second read returns what the DMA's own first read left in the latch. The
+    // CPU's fetches are not in play, so the order of the DMA and the CPU does not matter.
     {
         Emulator emu;
         build_next_emulator(emu);
         nr_write(emu, 0x55, 0xF3);
         for (uint16_t a = 0x8000; a < 0x8010; ++a) emu.mmu().write(a, 0x40);   // LD B,B
+        emu.mmu().write(0x9FFF, 0x77);
         emu.mmu().write(0x9100, 0x00);
+        emu.mmu().write(0x9101, 0x00);
         auto regs = emu.cpu().get_registers();
         regs.PC = 0x8000; regs.SP = 0xFF00; regs.IFF1 = 0; regs.IFF2 = 0;
         emu.cpu().set_registers(regs);
-        (void)emu.mmu().read(0x8000);                        // the latch = 0x40
         Dma& d = emu.dma();
         auto w = [&](uint8_t v) { d.write(v, false); };
-        w(0x7D); w(0x00); w(0xA0); w(0x01); w(0x00);         // R0: A = 0xA000 (floating), len 1
+        w(0x7D); w(0xFF); w(0x9F); w(0x02); w(0x00);         // R0: A = 0x9FFF, len 2
         w(0x14); w(0x10);                                    // R1/R2: memory, increment
         w(0xAD); w(0x00); w(0x91);                           // R4: continuous, B = 0x9100
         w(0xCF); w(0x87);                                    // LOAD, ENABLE
         emu.execute_single_instruction();
-        const uint8_t got = emu.mmu().read(0x9100);
+        const uint8_t b0 = emu.mmu().peek(0x9100), b1 = emu.mmu().peek(0x9101);
         check("SRL-14",
-              "a DMA memory-to-memory copy from a floating address (MMU5 = 0xF3) copies the latch "
-              "0x40, not 0xFF -- VHDL zxnext.vhd:1864-1865 (cpu_di on the shared bus), "
-              "zxnext_top_issue2.vhd:1370",
-              got == 0x40, fmt("copied 0x%02X (want 0x40)", got));
+              "a DMA copy of 0x9FFF (SRAM, 0x77) and 0xA000 (floating, MMU5 = 0xF3) moves 0x77 twice: "
+              "the DMA's SRAM read loads the latch and its floating read returns it, not 0xFF -- VHDL "
+              "zxnext.vhd:1864-1865 (cpu_di on the shared bus), zxnext_top_issue2.vhd:1355-1370",
+              b0 == 0x77 && b1 == 0x77, fmt("copied 0x%02X 0x%02X (want 0x77 0x77)", b0, b1));
     }
+}
 }
 
 // SRL-16: a HOST-side read of guest memory is not a bus cycle. A snapshot saved
