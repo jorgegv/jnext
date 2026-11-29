@@ -2785,7 +2785,8 @@ static void rcv_rows() {
         check("RCV-01", "master/sccz80-cvars at vars.c:41 ($8D3E): the remote's c_frames, c_locals of both frames and c_globals equal "
                         "the local facade's no-tracker answers row by row, and the tracked local ones in every field but `how`; "
                         "t 122, acc 345, b -5, k 120, big 100000, g_int -5",
-              vs_ref && vs_tracked && sp && nframes, o.err + t.err + " | " + w1 + " | " + w2 + " | " + w3);
+              vs_ref && vs_tracked && sp && nframes,
+              o.err + t.err + " | " + w1 + " | " + w2 + " | " + w3 + " | frames " + std::to_string(o.err.empty() ? o.remote().c_frames().size() : 0));
     }
     {   // RCV-02
         Rcv o("sdcc-cvars", 0x8C97, false);
@@ -2914,20 +2915,25 @@ static void rcv_rows() {
     }
     {   // RCV-COST-01
         Rcv o("sccz80-cvars", 0x8D3E, false);
-        std::string w;
-        o.f->p.link->mark();
-        const auto l0 = o.err.empty() ? o.remote().c_locals(0) : Debugger::CLocalsResult{};
-        const auto l1 = o.err.empty() ? o.remote().c_locals(1) : Debugger::CLocalsResult{};
-        const auto g = o.err.empty() ? o.remote().c_globals() : std::vector<Debugger::CValueRow>{};
-        const auto& l = *o.f->p.link;
-        check("RCV-COST-01", "RCV-01's stop: c_locals(0) + c_locals(1) + c_globals() cost at most the measured 7 rounds of the link, and no "
-                             "CMD_READ_BANK_MEM (the globals' pages are mapped, so they come from the CPU lines)",
-              o.err.empty() && l0.ok && l1.ok && !g.empty() && l.rounds <= 7 && l.count_since(CMD_READ_BANK_MEM) == 0,
-              o.err + " | rounds " + std::to_string(l.rounds) + " frames " + std::to_string(l.since()) + " ids " + [&] {
-                      std::string ids;
-                      for (size_t i = l.mark_at; i < l.frames.size(); ++i) ids += std::to_string(l.frames[i].first) + ",";
-                      return ids;
-                  }());
+        Rcv m("sccz80-cvars", 0x8D3E, false, {CMD_READ_BANK_MEM, CMD_WRITE_BANK_MEM, CMD_READ_MEM_BLOCKS});
+        const auto cost = [](Rcv& r, bool& ok) {
+            r.f->p.link->mark();
+            const auto l0 = r.remote().c_locals(0);
+            const auto l1 = r.remote().c_locals(1);
+            const auto g = r.remote().c_globals();
+            ok = l0.ok && l1.ok && !g.empty();
+        };
+        bool ok_o = false, ok_m = false;
+        if (o.err.empty()) cost(o, ok_o);
+        if (m.err.empty()) cost(m, ok_m);
+        const auto& lo = *o.f->p.link;
+        const auto& lm = *m.f->p.link;
+        check("RCV-COST-01", "RCV-01's stop: c_locals(0) + c_locals(1) + c_globals() cost at most the measured 7 rounds of the link; "
+                             "with commands 25, 26 and 28 withheld the same reads cost at most 7 rounds and send none of them",
+              o.err.empty() && m.err.empty() && ok_o && ok_m && lo.rounds <= 7 && lm.rounds <= 7 && lm.count_since(CMD_READ_BANK_MEM) == 0 &&
+                  lm.count_since(CMD_READ_MEM_BLOCKS) == 0,
+              o.err + m.err + " | rounds " + std::to_string(lo.rounds) + "/" + std::to_string(lm.rounds) + " frames " +
+                  std::to_string(lo.since()) + "/" + std::to_string(lm.since()));
     }
 }
 
