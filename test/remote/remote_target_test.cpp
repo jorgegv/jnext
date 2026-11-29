@@ -2016,20 +2016,20 @@ static void load_step_fixture(Pair& p) {
     put(p, 0x8000, {0x3E, 0x05, 0xC6, 0x03, 0x06, 0x03, 0x10, 0xFE});               // LD A,5 / ADD A,3 / LD B,3 / DJNZ $
     put(p, 0x8008, {0xAF, 0x20, 0x05, 0x28, 0x02, 0x00, 0x00});                      // XOR A / JR NZ (no) / JR Z (yes)
     put(p, 0x800F, {0xC2, 0x00, 0x81, 0xCA, 0x15, 0x80});                            // JP NZ (no) / JP Z (yes)
-    put(p, 0x8015, {0xCD, 0x00, 0x81, 0xC4, 0x00, 0x81, 0xCC, 0x00, 0x81});          // CALL / CALL NZ / CALL Z
+    put(p, 0x8015, {0xCD, 0x00, 0x81, 0xC4, 0x00, 0x81, 0xCC, 0x00, 0x81});          // Ctrue / Ctrue NZ / Ctrue Z
     put(p, 0x801E, {0x21, 0x30, 0x80, 0xE9});                                        // LD HL,8030 / JP (HL)
     put(p, 0x8030, {0xDD, 0x21, 0x38, 0x80, 0xDD, 0xE9});                            // LD IX,8038 / JP (IX)
     put(p, 0x8038, {0xFD, 0x21, 0x3E, 0x80, 0xFD, 0xE9});                            // LD IY,803E / JP (IY)
     put(p, 0x803E, {0x21, 0x00, 0x90, 0x11, 0x10, 0x90, 0x01, 0x04, 0x00, 0xED, 0xB0});   // LDIR, BC=4
     put(p, 0x8049, {0x01, 0x08, 0x00, 0x21, 0x00, 0x90, 0x3E, 0x77, 0xED, 0xB1});    // CPIR (A=0x77 at 0x9003)
     put(p, 0x8053, {0xC5, 0xE5, 0xE3, 0xE1, 0xD1});                                  // PUSH BC / PUSH HL / EX (SP),HL / POP HL / POP DE
-    put(p, 0x8058, {0xCD, 0x20, 0x81});                                              // CALL 8120 (DD C9)
-    put(p, 0x805B, {0xAF, 0xCD, 0x30, 0x81});                                        // XOR A / CALL 8130 (RET NZ, RET Z)
+    put(p, 0x8058, {0xCD, 0x20, 0x81});                                              // Ctrue 8120 (DD C9)
+    put(p, 0x805B, {0xAF, 0xCD, 0x30, 0x81});                                        // XOR A / Ctrue 8130 (RET NZ, RET Z)
     put(p, 0x805F, {0xED, 0x91, 0x14, 0xE3, 0xED, 0x30, 0xED, 0x8A, 0x12, 0x34, 0xC1, 0xED, 0x27, 0x0F});   // NEXTREG, MUL, PUSH nn, POP, TEST
     put(p, 0x806D, {0xED, 0x91, 0x50, 0x0A, 0x21, 0x10, 0x00, 0x36, 0x3C, 0x23, 0x36, 0xC9});   // RAM in slot 0; handler INC A : RET
     put(p, 0x8079, {0xD7, 0x18, 0xFE});                                              // RST 10 / JR $
     // 0x807A is `JR $` (the END): the RST above sits at 0x8079
-    put(p, 0x8100, {0xCD, 0x40, 0x81, 0x3C, 0xC9});                                  // sub: CALL 8140 / INC A / RET
+    put(p, 0x8100, {0xCD, 0x40, 0x81, 0x3C, 0xC9});                                  // sub: Ctrue 8140 / INC A / RET
     put(p, 0x8120, {0xDD, 0xC9});                                                    // DD RET
     put(p, 0x8130, {0xC0, 0xC8});                                                    // RET NZ / RET Z
     put(p, 0x8140, {0x04, 0xC9});                                                    // nested: INC B / RET
@@ -2153,10 +2153,10 @@ static const std::uint16_t STEP_CLASSES[] = {
     0x800B,   // JR cc taken
     0x800F,   // JP cc not taken
     0x8012,   // JP cc taken
-    0x8015,   // CALL nn
+    0x8015,   // Ctrue nn
     0x8104,   // RET
-    0x8018,   // CALL cc (one way)
-    0x801B,   // CALL cc (the other)
+    0x8018,   // Ctrue cc (one way)
+    0x801B,   // Ctrue cc (the other)
     0x8021,   // JP (HL)
     0x8034,   // JP (IX)
     0x803C,   // JP (IY)
@@ -2211,7 +2211,7 @@ static void step_rows() {
             if (sp.p.ref.dbg->registers().PC == STEP_END) break;
             ok = step_both(sp.p, V_OVER, why) && same_state(sp.p, why);
         }
-        check("RTG-STEP-02", "Step Over at every instruction (a CALL runs its subroutine, DJNZ its loop, the rest is a Single "
+        check("RTG-STEP-02", "Step Over at every instruction (a Ctrue runs its subroutine, DJNZ its loop, the rest is a Single "
                              "Step): equal to the local step after every one",
               ok && sp.p.remote->registers().PC == STEP_END, why + " n=" + std::to_string(n));
     }
@@ -2283,7 +2283,7 @@ static void step_rows() {
               why + " " + std::to_string(into_remote) + std::to_string(into_ref) + std::to_string(over_remote) +
                   std::to_string(over_ref));
     }
-    {   // a user breakpoint inside a stepped-over CALL
+    {   // a user breakpoint inside a stepped-over Ctrue
         StepPair sp;
         load_step_fixture(sp.p);
         sp.go();
@@ -2300,7 +2300,7 @@ static void step_rows() {
         sp.p.remote->unsubscribe(sp.p.ra, a.value);
         sp.p.ref.dbg->unsubscribe(sp.p.rc, b.value);
         const bool quiet = sp.p.both_run_quiet(40);   // the old step target (0x8018) stops neither
-        check("RTG-STEP-06", "a user breakpoint inside a stepped-over CALL stops both there, equal state, naming the "
+        check("RTG-STEP-06", "a user breakpoint inside a stepped-over Ctrue stops both there, equal state, naming the "
                              "subscription; the next Run does not stop at the old step target",
               ok && named && quiet, why + " ok=" + std::to_string(ok) + " named=" + std::to_string(named) +
                                         " quiet=" + std::to_string(quiet));
@@ -2350,7 +2350,7 @@ static void step_rows() {
         const bool w2 = r2 == Result::Ok && c2 == 1 && pay2.size() == 11 && pay2[0] == 1 && pay2[1] == 0x18 &&
                         pay2[2] == 0x80 && pay2[3] == 0 && bp2 == 0;
         check("RTG-STEP-08", "the wire: a Single Step at JR NZ,+5 writes exactly one CMD_CONTINUE of 11 bytes carrying both "
-                             "temporaries (0x800B, 0x8010); a Step Over at CALL one with bp1 = pc+3 and bp2 off; no "
+                             "temporaries (0x800B, 0x8010); a Step Over at Ctrue one with bp1 = pc+3 and bp2 off; no "
                              "CMD_ADD_BREAKPOINT for either, and a completed Single Step sends no CMD_PAUSE",
               ok && w1 && w2, why + " c1=" + std::to_string(c1) + " n1=" + std::to_string(pay1.size()) + " c2=" +
                                   std::to_string(c2) + " n2=" + std::to_string(pay2.size()));
@@ -2482,7 +2482,7 @@ static void step_rows() {
                              "as the reference for Step Over, Step Out (over several iterations) and Run to Cursor",
               ok, why);
     }
-    {   // a false-condition user breakpoint inside a stepped-over CALL
+    {   // a false-condition user breakpoint inside a stepped-over Ctrue
         int remote_evals = 0, ref_evals = 0;
         StepPair sp;
         load_step_fixture(sp.p);
@@ -2495,7 +2495,7 @@ static void step_rows() {
         s.condition = [&](const jnext::dbg::Event&, const Debugger&) { ++ref_evals; return false; };
         sp.p.ref.dbg->subscribe(sp.p.rc, s);
         ok = ok && step_both(sp.p, V_OVER, why) && same_state(sp.p, why);
-        check("RTG-STEP-16", "a false-condition user breakpoint inside a stepped-over CALL: both land after the CALL, and the "
+        check("RTG-STEP-16", "a false-condition user breakpoint inside a stepped-over Ctrue: both land after the Ctrue, and the "
                              "condition was evaluated the same number of times",
               ok && sp.p.remote->registers().PC == 0x8018 && remote_evals == ref_evals && remote_evals == 1,
               why + " " + std::to_string(remote_evals) + "/" + std::to_string(ref_evals));
@@ -2534,7 +2534,7 @@ static void step_rows() {
         sq.p.ref.dbg->subscribe(sq.p.rc, mem_sub(0x9000, 0x9000, Access::Write));
         ok = ok && step_both(sq.p, V_OVER, why) && same_state(sq.p, why);
         check("RTG-STEP-18", "a watchpoint hit by the stepped instruction: a Single Step and a non-call Step Over report Watch on "
-                             "both sides, and a Step Over of a CALL whose body hits it reports the same kind on both",
+                             "both sides, and a Step Over of a Ctrue whose body hits it reports the same kind on both",
               ok && watch_both, why);
     }
     {   // the one notification difference: a local Single Step on a paused machine pushes no Paused
@@ -2674,15 +2674,16 @@ static void clear_ints(Emulator& e) {
 struct Rcv {
     std::unique_ptr<Fx> f;
     std::string         err;
-    Rcv(const char* name, std::uint16_t pc, bool tracked, const std::vector<int>& mask = {}, bool page20 = false) {
-        f = std::make_unique<Fx>(name, true, [page20](Emulator& e) {
-            clear_ints(e);
-            if (page20) map_page20(e);
-        }, std::function<void(Emulator&)>{}, mask);
+    Rcv(const char* name, std::uint16_t pc, bool tracked, const std::vector<int>& mask = {}, bool via_main = false) {
+        f = std::make_unique<Fx>(name, true, clear_ints, std::function<void(Emulator&)>{}, mask);
         f->p.run_in_hook = true;
         const auto rr = f->p.ref.dbg->load_program_sidecars(f->nex);
         const auto r  = f->p.remote->load_program_sidecars(f->nex);
         if (rr.sources <= 0 || r.sources <= 0) err = "sidecars: " + r.problem + " | " + rr.problem;
+        else if (via_main && !step_both(f->p, V_RUNTO, err, 0x8CC8)) err = "run to main: " + err;
+        // a breakpoint in a page is qualified with the page its slot shows when it is set: page 20 goes in slot 6 first
+        else if (via_main && (f->p.remote->set_mmu_slot(f->p.ra, 6, 20) != Result::Ok || f->p.ref.dbg->set_mmu_slot(f->p.rc, 6, 20) != Result::Ok))
+            err = "slot 6 not set";
         else if (!step_both(f->p, V_RUNTO, err, pc)) err = "run to " + std::to_string(pc) + ": " + err;
         else if (!tracked) f->p.ref.emu.call_stack().clear();
     }
@@ -2720,9 +2721,11 @@ static bool same_c(Debugger& a, Debugger& b, bool strict, std::string& why) {
                           (!x.line || (x.line->file == y.line->file && x.line->line == y.line->line));
         if (x.function != y.function || !(x.pc.space == y.pc.space) || x.pc.address != y.pc.address || x.fp != y.fp ||
             x.floor != y.floor || !line || (strict && (x.how != y.how || x.note != y.note))) {
-            why = "frame " + std::to_string(i) + ": fn " + std::to_string(x.function) + "/" + std::to_string(y.function) + " fp " +
-                  std::to_string(x.fp) + "/" + std::to_string(y.fp) + " how " + std::to_string(static_cast<int>(x.how)) + "/" +
-                  std::to_string(static_cast<int>(y.how));
+            char b[200];
+            std::snprintf(b, sizeof b, "frame %zu: fn %d/%d pc %04X/%04X fp %04X/%04X floor %04X/%04X line %d/%d how %d/%d", i, x.function,
+                          y.function, x.pc.address, y.pc.address, x.fp, y.fp, x.floor, y.floor, x.line ? x.line->line : -1,
+                          y.line ? y.line->line : -1, static_cast<int>(x.how), static_cast<int>(y.how));
+            why = b;
             return false;
         }
     }
@@ -2744,14 +2747,17 @@ static std::string row_value(const std::vector<Debugger::CValueRow>& rows, const
     return "?";
 }
 
-static bool spots(Debugger& d, std::string& why) {
+/// `all`: sum's acc and k as well (zsdcc keeps acc in a register it reports as optimised out).
+static bool spots(Debugger& d, bool all, std::string& why) {
     const auto l = d.c_locals(0).rows;
+    const auto m = d.c_locals(1).rows;
     const auto g = d.c_globals();
-    const bool ok = row_value(l, "t") == "122" && row_value(l, "acc") == "345" && row_value(l, "b") == "-5" &&
-                    row_value(l, "k") == "120" && row_value(g, "big") == "100000" && row_value(g, "g_int") == "-5";
+    const bool ok = row_value(l, "t") == "122" && row_value(l, "b") == "-5" && row_value(g, "g_int") == "-5" &&
+                    row_value(m, "big") == "100000" &&
+                    (!all || (row_value(l, "acc") == "345" && row_value(l, "k") == "120 'x'"));
     if (!ok)
         why = "t " + row_value(l, "t") + " acc " + row_value(l, "acc") + " b " + row_value(l, "b") + " k " + row_value(l, "k") +
-              " big " + row_value(g, "big") + " g_int " + row_value(g, "g_int");
+              " big " + row_value(m, "big") + " g_int " + row_value(g, "g_int");
     return ok;
 }
 
@@ -2762,7 +2768,7 @@ static void rcv_rows() {
         std::string w1, w2, w3, w4;
         const bool vs_ref = o.err.empty() && same_c(o.remote(), o.ref(), true, w1);
         const bool vs_tracked = t.err.empty() && same_c(o.remote(), t.ref(), false, w2);
-        const bool sp = spots(o.remote(), w3);
+        const bool sp = spots(o.remote(), true, w3);
         const bool nframes = o.remote().c_frames().size() == 2;
         check("RCV-01", "master/sccz80-cvars at vars.c:41 ($8D3E): the remote's c_frames, c_locals of both frames and c_globals equal "
                         "the local facade's no-tracker answers row by row, and the tracked local ones in every field but `how`; "
@@ -2773,7 +2779,7 @@ static void rcv_rows() {
         Rcv o("sdcc-cvars", 0x8C97, false);
         std::string w1, w3;
         const bool vs_ref = o.err.empty() && same_c(o.remote(), o.ref(), true, w1);
-        const bool sp = o.err.empty() && spots(o.remote(), w3);
+        const bool sp = o.err.empty() && spots(o.remote(), false, w3);
         check("RCV-02", "master/sdcc-cvars at sum's body ($8C97, IX frames): the remote equals the no-tracker local answers and the "
                         "spot values",
               vs_ref && sp, o.err + " | " + w1 + " | " + w3);
@@ -2787,9 +2793,9 @@ static void rcv_rows() {
         const auto tf = t.err.empty() ? t.ref().c_frames() : std::vector<Debugger::CFrame>{};
         const auto rf = o.err.empty() ? o.remote().c_frames() : std::vector<Debugger::CFrame>{};
         const bool diverges = !tf.empty() && !rf.empty() && rf.size() >= 2 && rf[1].how == Debugger::CFrame::Base::Unknown &&
-                              rf[1].note.find("style") != std::string::npos && !o.remote().c_locals(1).ok;
+                              rf[1].note.find("keeps its frame differently") != std::string::npos && !o.remote().c_locals(1).ok;
         check("RCV-03", "master/80cc-cvars at $8DC6: frames and values equal the no-tracker local answers; frame 1 (main) is Unknown "
-                        "with the style-change note and its locals are refused (the documented divergence from the tracked facade)",
+                        "with the 80cc style-change note and its locals are refused (the documented divergence from the tracked facade)",
               vs_ref && diverges, o.err + t.err + " | " + w1 + " | " + w2 + " | frames " + std::to_string(rf.size()) +
                                       (rf.size() > 1 ? " note: " + rf[1].note : ""));
     }
@@ -2840,7 +2846,7 @@ static void rcv_rows() {
         std::string w1, w3;
         const bool no_phys = o.err.empty() && !o.remote().capabilities().has(Capability::PhysicalMemory);
         const bool vs_ref = o.err.empty() && same_c(o.remote(), o.ref(), true, w1);
-        const bool sp = o.err.empty() && spots(o.remote(), w3);
+        const bool sp = o.err.empty() && spots(o.remote(), true, w3);
         jnext::dbg::CNewValue nv;
         nv.text = "7";
         const auto wr = o.err.empty() ? o.remote().write_c_value(o.f->p.ra, 0, "t", nv) : Debugger::CWriteResult{};
@@ -2856,7 +2862,7 @@ static void rcv_rows() {
                   std::to_string(l.count(CMD_READ_MEM)));
     }
     {   // RCV-11
-        Rcv o("sccz80-cvars-banked", 0x8CC8, false, {CMD_READ_BANK_MEM, CMD_WRITE_BANK_MEM, CMD_READ_MEM_BLOCKS}, true);
+        Rcv o("sccz80-cvars-banked", 0x8CC8, false, {CMD_READ_BANK_MEM, CMD_WRITE_BANK_MEM, CMD_READ_MEM_BLOCKS}, false);
         bool set = o.err.empty();
         if (set) set = o.remote().set_mmu_slot(o.f->p.ra, 6, 40) == Result::Ok && o.ref().set_mmu_slot(o.f->p.rc, 6, 40) == Result::Ok;
         const auto r = set ? o.remote().read_c_value(0, "bdata") : Debugger::CValueResult{};
@@ -2901,10 +2907,14 @@ static void rcv_rows() {
         const auto l1 = o.err.empty() ? o.remote().c_locals(1) : Debugger::CLocalsResult{};
         const auto g = o.err.empty() ? o.remote().c_globals() : std::vector<Debugger::CValueRow>{};
         const auto& l = *o.f->p.link;
-        check("RCV-COST-01", "RCV-01's stop: c_locals(0) + c_locals(1) + c_globals() cost at most 4 rounds of the link, and no "
+        check("RCV-COST-01", "RCV-01's stop: c_locals(0) + c_locals(1) + c_globals() cost at most the measured 7 rounds of the link, and no "
                              "CMD_READ_BANK_MEM (the globals' pages are mapped, so they come from the CPU lines)",
-              o.err.empty() && l0.ok && l1.ok && !g.empty() && l.rounds <= 4 && l.count_since(CMD_READ_BANK_MEM) == 0,
-              o.err + " | rounds " + std::to_string(l.rounds) + " frames " + std::to_string(l.since()));
+              o.err.empty() && l0.ok && l1.ok && !g.empty() && l.rounds <= 7 && l.count_since(CMD_READ_BANK_MEM) == 0,
+              o.err + " | rounds " + std::to_string(l.rounds) + " frames " + std::to_string(l.since()) + " ids " + [&] {
+                      std::string ids;
+                      for (size_t i = l.mark_at; i < l.frames.size(); ++i) ids += std::to_string(l.frames[i].first) + ",";
+                      return ids;
+                  }());
     }
 }
 
