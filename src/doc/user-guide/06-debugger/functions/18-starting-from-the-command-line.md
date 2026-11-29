@@ -114,6 +114,11 @@ reason as its tooltip, while the program runs (pause it first) or the link is lo
 V1.3 file (experimental) is refused, as is a file with no start address. A NEX that asks for more RAM than the other
 machine has (an expanded Next) is refused too, after the pages that fit are written.
 
+Against a real Next running the dezogif_ng stub, the same item is how a session gets a program to debug (the stub has
+nothing to attach to until one is uploaded). A NEX that uses the banks the stub keeps for itself (16K banks 45 to 47,
+also as its entry bank) is refused, and a bank of 48 or more is warned about in the log, because the stub cannot say
+how much RAM the Next has.
+
 The other machine is **not reset** (the debugger protocol has no reset), so it keeps its own NextREG state: the video layers
 and their settings, the palette, the CPU speed (`--load` sets 28 MHz), the loading screen and border. The file handle and the
 V1.3 command-line buffer are not set either. A program that depends on any of those starts with what the machine already had.

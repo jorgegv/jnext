@@ -564,7 +564,13 @@ connects nothing itself.
   (`CMD_INTERRUPT_ON_OFF`) and attaches the program's sidecars. The pages past the unexpanded 768 KB (page 96 on) are read back after the write, because DZRP
   cannot tell the target's RAM size and a write to a page it lacks is refused on the target's side only: a NEX that asks for
   more RAM than the target has fails there, as `--load` refuses it, instead of reporting success with banks missing. A failure after the first page names
-  the page and says the target's memory now holds part of the file. Not replicated, because DZRP has
+  the page and says the target's memory now holds part of the file.
+  On a dezogif_ng remote the pages go by `CMD_WRITE_BANK` (a page byte and the 8 KB): its reply is an error byte and a text
+  (kept to 80 printable characters), and an empty reply ends the session. Pages 91-94 (`dezogif_reserved_page()`, the stub's
+  own, shared with the slot checks) are refused before any frame, and a NEX holding banks 45-47 or entering in one is
+  refused by the plan. The stub serves no page read, so there is no read-back: a bank of 48 or more is a warning, as it
+  cannot be confirmed. `CMD_INTERRUPT_ON_OFF` sets the bit of the stub's interrupt state its resume uses, and setting
+  SP, PC and the slots is what gives the session a program to run. Not replicated, because DZRP has
   no verb or the target keeps its own: NextREG resets and CPU speed, loading screens, palette, bar and
   delays, the border, the file handle, the V1.3 command-line buffer, R and MEMPTR. `upload_unavailable()`
   answers without I/O why an upload cannot start (a lost link, an unserved profile, a running program).
