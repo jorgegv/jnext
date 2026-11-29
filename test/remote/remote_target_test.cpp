@@ -2353,6 +2353,7 @@ struct ProbeRig {
     Pair  p{Bytes{0x00}, false};
     long  turns = 0;
     ClientId local = 0;
+    std::string diag;
 
     ProbeEnv env() {
         ProbeEnv e;
@@ -2519,17 +2520,18 @@ static void probe_rows() {
             // a pause the closed session does not own, and nobody released.
             for (int i = 0; i < 4; ++i) rig.p.srv.dbg->pump(PumpBudget{});   // one command per pump while running
             rig.local = rig.p.srv.dbg->attach(Pair::client_info("local")).value;
-            std::fprintf(stderr, "DIAG before pause: paused=%d\n", (int)rig.p.srv.dbg->state().paused);
+            rig.diag = "before pause paused=" + std::to_string((int)rig.p.srv.dbg->state().paused);
             rig.p.srv.dbg->pause(rig.local);
             rig.p.srv.dbg->pump(PumpBudget{});
-            std::fprintf(stderr, "DIAG after pause: paused=%d reason=%d by=%u local=%u\n", (int)rig.p.srv.dbg->state().paused,
-                         (int)rig.p.srv.dbg->state().pause_reason.kind, (unsigned)rig.p.srv.dbg->state().pause_reason.by, (unsigned)rig.local);
+            rig.diag += " after pause paused=" + std::to_string((int)rig.p.srv.dbg->state().paused) + " reason=" +
+                        std::to_string((int)rig.p.srv.dbg->state().pause_reason.kind) + " by=" +
+                        std::to_string((unsigned)rig.p.srv.dbg->state().pause_reason.by) + " local=" + std::to_string((unsigned)rig.local);
         };
         const RtpRun r = run_rtp(RTP_ARGS, env);
         check("RTP-06", "a target kept paused by another client after the disconnect: resumed-after-disconnect FAILED, exit 1",
               !r.runaway && r.rc == 1 && rtp_lines(r.out, "FAILED") == std::vector<std::string>{"resumed-after-disconnect"} &&
                   out_has(r.out, "not resumed"),
-              std::string(r.runaway ? "RUNAWAY " : "") + "rc " + std::to_string(r.rc) + " " + flat(r.out));
+              rig.diag + " " + std::string(r.runaway ? "RUNAWAY " : "") + "rc " + std::to_string(r.rc) + " " + flat(r.out));
     }
     {   // RTP-07: wrong identity, hostile name
         Script sc;
