@@ -37,7 +37,7 @@ if want remote-jnext-func; then
         inits=$(grep -ac 'dzrp: CMD_INIT from "jnext v' "$tlog" || true)
         # Two sessions, plus one more per retry of the last step: its counters coincide with the old ones some of the time.
         if [[ $prc -eq 0 && "$summary" == "remote_target_probe: scenario jnext: 17 steps, 0 failed" &&
-              $inits -ge 2 && $inits -le 8 && $alive -eq 1 ]]; then
+              $inits -ge 2 && $inits -le 7 && $alive -eq 1 ]]; then
             pass_row " (17 steps over TCP: $(grep -a '^RTP resumed-after-disconnect' "$pout" | sed 's/^RTP //'); $(grep -a 'remote_target_probe: timing' "$pout" | sed 's/^remote_target_probe: //'))"
         else
             fail_row " (probe exit $prc, target alive=$alive, CMD_INITs=$inits: ${summary:-no summary line}; $(grep -a '^RTP .* FAILED' "$pout" | head -n 1); $(grep -a '^RTP resumed-after-disconnect' "$pout" | head -n 1))"

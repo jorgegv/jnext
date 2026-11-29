@@ -37,7 +37,7 @@ File list's cached items (`combo_files_`) and the reason `report_sidecars()` gav
 `SourcePanel::refresh_()` (`source_panel.cpp:651`) runs while the machine is paused,
 whenever the window's paused stamp changed ([3.10.2](../10-2-the-qt-debugger.md):
 the stamp carries a flag for "the loaded file changed on disk",
-`DebuggerManager::paused_stamp()`, `debugger_manager.cpp:1440`; the flag is
+`DebuggerManager::paused_stamp()`, `debugger_manager.cpp:1444`; the flag is
 `SourcePanel::file_changed_on_disk()`, `source_panel.cpp:610`). In order:
 
 1. `update_buttons(paused)` (`source_panel.cpp:521`): the forward steps need a paused machine and a

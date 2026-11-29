@@ -1528,6 +1528,23 @@ static void run_rows_d() {
               "stopped " + std::to_string(stopped) + " adds " + std::to_string(p.link->count_since(CMD_ADD_BREAKPOINT)) + " removes " +
                   std::to_string(p.link->count_since(CMD_REMOVE_BREAKPOINT)));
     }
+    {
+        // REVIEW: a spent once breakpoint that its client re-enables stays spent (event_table.h once_fired): the
+        // remote must not be told to add it again.
+        Pair p;
+        jnext::dbg::Subscription j = exec_sub(0x8006);
+        j.once = true;
+        const auto e = p.remote->subscribe(p.ra, j);
+        const bool stopped = p.remote_run_to_stop();
+        for (int i = 0; i < 3; ++i) p.tick();
+        p.link->mark();
+        const auto r = p.remote->set_enabled(p.ra, e.value, true);
+        for (int i = 0; i < 3; ++i) p.tick();
+        check("RTG-RUN-26", "a spent once breakpoint re-enabled by its client is not added to the remote again",
+              stopped && r == Result::Ok && p.link->count_since(CMD_ADD_BREAKPOINT) == 0,
+              "stopped " + std::to_string(stopped) + " r " + std::to_string(static_cast<int>(r)) + " adds " +
+                  std::to_string(p.link->count_since(CMD_ADD_BREAKPOINT)));
+    }
 }
 
 static void run_rows_c() {

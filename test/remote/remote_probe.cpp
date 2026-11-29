@@ -742,7 +742,7 @@ private:
                 else std::this_thread::sleep_for(Ms(1));
             }
         }
-        d = "the target was not resumed after the disconnect: the counters are those of the last stop in four sessions";
+        d = "the target was not resumed after the disconnect: the counters are those of the last stop in six sessions";
         return false;
     }
 };

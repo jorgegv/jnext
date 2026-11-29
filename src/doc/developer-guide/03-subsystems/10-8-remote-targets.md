@@ -84,6 +84,14 @@ Over, Step Out and Run to Cursor are a `CMD_CONTINUE` with temporary breakpoints
 local Step Out uses. Their divergences from the local step are listed in [3.9.4](09-4-execution-control-and-rewind.md)
 (*Stepping a target with no Emulator*).
 
+## What a round trip costs
+
+Against a headless jnext over loopback TCP a Single Step (the `CONTINUE`, the stop, the registers and the memory
+around PC and SP) takes about 6 ms, and the slowest verb of the probe scenario, a condition that is false twice
+before it is true, 15 ms: one round trip is far inside one 20 ms Qt tick (`doc/testing/REMOTE-TARGET-VALIDATION.md`,
+section 3). The cost against a Qt jnext as the target, whose DZRP server is pumped once per tick, is **not measured**:
+a wall-time figure taken on a loaded, shared host would mislead, so none is given.
+
 ## Tests
 
 - `remote_target_test` runs the whole stack over a memory link against the shipped `DzrpServer` on a real machine, each

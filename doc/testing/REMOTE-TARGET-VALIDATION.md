@@ -306,5 +306,5 @@ longest wait for a stop was 12 ms. `resumed-after-disconnect` waits 50 ms or mor
 left out of these figures.
 
 This answers the plan's section 12 risk for a headless target: a stop refresh and a step are one
-round trip, far inside one 20 ms Qt tick. A figure, not a gate. A Qt jnext as the target (its DZRP
-server is pumped once per tick, so a step is expected to cost one to two ticks) was not measured.
+round trip, far inside one 20 ms Qt tick. A figure, not a gate. A Qt jnext as the target (its DZRP server is pumped once per tick, so a step is expected to cost one to two ticks)
+is NOT measured, deliberately: a wall-time figure taken on a loaded, shared host would mislead.
