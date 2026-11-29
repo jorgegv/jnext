@@ -111,8 +111,12 @@ With `remote.program` set, the source map and symbols of that program are loaded
 point, with the memory, the paging, the registers and the interrupts off as `--load` would leave them; the symbols and
 source map beside the file are loaded for it. The window waits while the pages are sent. The item is greyed, with the
 reason as its tooltip, while the program runs (pause it first) or the link is lost. Only NEX files are uploaded, and a
-V1.3 file (experimental) is refused, as is a file with no start address. Not set on the other machine: the loading
-screen, palette and border, the file handle and the V1.3 command-line buffer.
+V1.3 file (experimental) is refused, as is a file with no start address. A NEX that asks for more RAM than the other
+machine has (an expanded Next) is refused too, after the pages that fit are written.
+
+The other machine is **not reset** (the debugger protocol has no reset), so it keeps its own NextREG state: the video layers
+and their settings, the palette, the CPU speed (`--load` sets 28 MHz), the loading screen and border. The file handle and the
+V1.3 command-line buffer are not set either. A program that depends on any of those starts with what the machine already had.
 
 ## `--break-at`: stop somewhere else
 

@@ -757,8 +757,8 @@ NexEntryState NexLoader::entry_state() const
     // Slots 2-5 are what both loaders' prologue sets (bank 5 at $4000, bank 2
     // at $8000); 0/1 are ROM; 6/7 the entry bank (uint8_t arithmetic).
     st.slot_pages = {0xFF, 0xFF, 5 * 2, 5 * 2 + 1, 2 * 2, 2 * 2 + 1,
-                       static_cast<uint8_t>(header_.entry_bank * 2),
-                       static_cast<uint8_t>(header_.entry_bank * 2 + 1)};
+                     static_cast<uint8_t>(header_.entry_bank * 2),
+                     static_cast<uint8_t>(header_.entry_bank * 2 + 1)};
     return st;
 }
 

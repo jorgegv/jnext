@@ -234,7 +234,7 @@ struct NexEntryRegs {
 struct NexEntryState {
     bool                   has_entry = false;   // header PC != 0 (PC 0 = load only)
     NexEntryRegs           regs;
-    std::array<uint8_t, 8> slot_pages{};          // not `slots`: a Qt keyword macro
+    std::array<uint8_t, 8> slot_pages{};        // not `slots`: a Qt keyword macro
 };
 
 /// NEX file loader for the ZX Spectrum Next emulator.

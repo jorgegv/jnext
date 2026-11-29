@@ -91,7 +91,7 @@ DebuggerManager::DebuggerManager(QMainWindow* main_window, jnext::dbg::Debugger&
         remote_target_action_->setToolTip(tr("Open the debugger on another JNEXT over DZRP"));
         connect(remote_target_action_, &QAction::triggered, this, [this]() { show_remote_target_dialog(); });
         // GH #523: Debug > Upload Program..., in the REMOTE window's Debug menu (added at connect).
-        upload_action_ = new QAction(tr("&Upload Program..."), this);
+        upload_action_ = new QAction(tr("Upload Pro&gram..."), this);
         upload_action_->setObjectName(QStringLiteral("remoteUploadAction"));
         upload_action_->setEnabled(false);
         connect(upload_action_, &QAction::triggered, this, [this]() {

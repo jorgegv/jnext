@@ -3474,6 +3474,126 @@ static void probe_rows() {
     }
 }
 
+// RTG-UPL-27..36: the review round's rows (each kills a mutant the first rows left alive).
+static void upl_review_rows() {
+    namespace fs = std::filesystem;
+    {   // 27: write_bank drops the CPU-view lines too
+        Pair p;
+        Bytes before(64), after(64);
+        p.remote->peek(MemSpace::cpu(), 0x8000, before.size(), before.data());   // slot 4 = page 4, cached
+        const Bytes pat = pattern(8192, 91);
+        std::string why;
+        const Result r = p.tgt->write_bank(4, pat.data(), why);
+        p.remote->peek(MemSpace::cpu(), 0x8000, after.size(), after.data());
+        check("RTG-UPL-27", "write_bank(4) after $8000 (slot 4, page 4) was read through the CPU view: the next CPU read shows the new bytes",
+              r == Result::Ok && before != Bytes(pat.begin(), pat.begin() + 64) && after == Bytes(pat.begin(), pat.begin() + 64), why);
+    }
+    const std::string nex = upl::fixture_nex("sccz80-debug");
+    {   // 28: a CMD_WRITE_BANK_MEM reply with a payload is a protocol error
+        Scripted s([](Script& sc) {
+            sc.custom = [](Script& me, const Command& c) {
+                if (c.id == CMD_WRITE_BANK_MEM) { me.reply(c.seq, {0x55}); return true; }
+                if (c.id == CMD_SET_SLOT) { me.reply(c.seq, {0}); return true; }
+                return false;
+            };
+        });
+        const UploadOutcome o = upload_program(*s.d, *s.tgt, nex);
+        check("RTG-UPL-28", "a peer answering CMD_WRITE_BANK_MEM with a byte: the target is lost, the upload is not ok and no CMD_SET_SLOT was sent",
+              !o.ok && !s.tgt->connected() && s.s.count(CMD_SET_SLOT) == 0, o.error);
+    }
+    {   // 29: the same for CMD_INTERRUPT_ON_OFF
+        Scripted s([](Script& sc) {
+            sc.custom = [](Script& me, const Command& c) {
+                if (c.id == CMD_INTERRUPT_ON_OFF) { me.reply(c.seq, {0x55}); return true; }
+                if (c.id == CMD_SET_SLOT) { me.reply(c.seq, {0}); return true; }
+                return false;
+            };
+        });
+        const UploadOutcome o = upload_program(*s.d, *s.tgt, nex);
+        int pc_sets = 0;
+        for (const Command& c : s.s.cmds)
+            if (c.id == CMD_SET_REGISTER && !c.payload.empty() && c.payload[0] == 0) ++pc_sets;
+        check("RTG-UPL-29", "a peer answering CMD_INTERRUPT_ON_OFF with a byte: the target is lost, the upload names \"interrupts off\" and PC is never set",
+              !o.ok && !s.tgt->connected() && o.error.find("interrupts off") != std::string::npos && pc_sets == 0, o.error);
+    }
+    {   // 30: set_interrupts drops the cached registers
+        Pair p;
+        p.remote->registers();   // cached
+        p.link->mark();
+        const Result r = p.tgt->set_interrupts(false);
+        p.remote->registers();
+        check("RTG-UPL-30", "set_interrupts(false): the next register read is fetched again (the cached registers held the old interrupt state)",
+              r == Result::Ok && p.link->count_since(CMD_GET_REGISTERS) >= 1);
+    }
+    {   // 31: the refusal of a path that is not a regular file names the file and the reason
+        const std::string d = upl::scratch() + "/x31.nex";
+        fs::create_directories(d);
+        Pair p;
+        p.link->mark();
+        const UploadOutcome o = upload_program(*p.remote, *p.tgt, d);
+        check("RTG-UPL-31", "upload_program of a directory: refused with the helper's reason, \"not a regular file\", naming x31.nex, zero frames",
+              !o.ok && o.error.find("not a regular file") != std::string::npos && o.error.find("x31.nex") != std::string::npos &&
+                  p.link->since() == 0,
+              o.error);
+    }
+    {   // 32: the expanded-RAM warning starts at bank 48
+        nexw::Spec s;
+        s.banks = {2, 48};
+        NexUploadPlan a;
+        const std::string w = upl::plan_of(s, Profile::DezogifNg, false, a, "u32");
+        int n = 0;
+        for (const auto& x : a.warnings) n += upl::has(x, "expanded") ? 1 : 0;
+        check("RTG-UPL-32", "plan, dezogif_ng: banks 2 and 48 give exactly one expanded-RAM warning (48 is the first bank past 768 KB)",
+              w.empty() && n == 1, w);
+    }
+    {   // 33 and 34: the outcome carries the plan's warnings and the page count
+        const std::string d = upl::scratch() + "/u33.nex";
+        nexw::Spec s;
+        s.file_handle = 1;
+        nexw::write(d, s);
+        Pair p;
+        const UploadOutcome o = upload_program(*p.remote, *p.tgt, d);
+        bool warned = false;
+        for (const auto& w : o.warnings) warned = warned || upl::has(w, "file handle");
+        check("RTG-UPL-33", "upload_program of a NEX with a file handle: ok, and the outcome (what the Qt action logs) carries the file-handle warning",
+              o.ok && warned, o.error);
+        const std::string d2 = Fx::copy("sdcc-banked-run", true);
+        Pair q;
+        const UploadOutcome o2 = upload_program(*q.remote, *q.tgt, d2 + "/prog.nex");
+        check("RTG-UPL-34", "upload_program of z88dk sdcc-banked-run: pages written = 4 (the count the status bar shows)",
+              o2.ok && o2.pages == 4, std::to_string(o2.pages) + " " + o2.error);
+        std::error_code ec;
+        fs::remove_all(d2, ec);
+    }
+    {   // 35: a V1.3 file without the opt-in is refused by the sequence, before any frame
+        const std::string d = upl::scratch() + "/u35.nex";
+        nexw::Spec s;
+        s.version = "V1.3";
+        nexw::write(d, s);
+        Pair p;
+        p.link->mark();
+        const UploadOutcome o = upload_program(*p.remote, *p.tgt, d, false);
+        check("RTG-UPL-35", "upload_program of a V1.3 file with allow_v13 false (the GUI's call): refused \"experimental\", zero frames",
+              !o.ok && upl::has(o.error, "experimental") && p.link->since() == 0, o.error);
+    }
+    {   // 36: a target without the RAM the NEX asks for
+        const std::string d = upl::scratch() + "/u36.nex";
+        nexw::Spec s;
+        s.banks = {2, 50};
+        s.ram_required = 2;   // 2048 KB
+        nexw::write(d, s);
+        Pair small(prog_loop(0x9000), true, MachineType::ZX48K);
+        small.link->mark();
+        const UploadOutcome o = upload_program(*small.remote, *small.tgt, d);
+        Pair big;
+        const UploadOutcome o2 = upload_program(*big.remote, *big.tgt, d);
+        check("RTG-UPL-36", "a NEX asking for 2048 KB uploaded to a target without that RAM (a 48K machine): refused at page 100, \"did not keep it\", "
+                            "never reported as uploaded; the same file on a Next with the RAM uploads",
+              !o.ok && upl::has(o.error, "page 100") && upl::has(o.error, "did not keep it") && o2.ok && o2.pages == 4,
+              o.error + " | " + o2.error);
+    }
+}
+
 int main() {
     std::printf("remote_target_test - a Debugger over a remote jnext (GH #515)\n");
     ins_rows_a();
@@ -3490,6 +3610,7 @@ int main() {
     upl_plan_rows();
     upl_wire_rows();
     upl_parity_rows();
+    upl_review_rows();
     probe_rows();
 
     std::printf("\n======================================================\n");

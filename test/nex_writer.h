@@ -23,6 +23,7 @@ struct Spec {
     std::vector<int> banks = {2};          // present 16K banks (bitmap bits)
     uint16_t pc = 0x8000;
     uint16_t sp = 0xBFF0;
+    uint8_t  ram_required = 0;            // header byte 8: 0 = 768 KB, 1 = 1792 KB, 2 = 2048 KB
     uint8_t  entry_bank = 0;
     uint16_t file_handle = 0;
     uint8_t  screen_flags = 0;
@@ -47,6 +48,7 @@ inline std::vector<uint8_t> build(const Spec& o) {
     std::vector<uint8_t> f(512, 0x00);
     std::memcpy(f.data(), "Next", 4);
     std::memcpy(f.data() + 4, o.version, 4);
+    f[8]  = o.ram_required;
     f[9]  = static_cast<uint8_t>(o.num_banks >= 0 ? o.num_banks : static_cast<int>(o.banks.size()));
     f[10] = o.screen_flags;
     f[11] = o.border;

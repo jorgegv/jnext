@@ -1,6 +1,7 @@
 #include "remote/dzrp/nex_upload.h"
 
 #include <cstdio>
+#include <cstring>
 #include <filesystem>
 
 #include "debug/mem_space.h"
@@ -86,7 +87,7 @@ UploadOutcome upload_program(jnext::dbg::Debugger& remote, DzrpTarget& t, const 
     // Everything up to the first frame is a check: nothing is sent until all of it has passed.
     if (const std::string why = t.upload_unavailable(); !why.empty()) return fail(why);
     if (const std::string why = source_file_problem(path); !why.empty())
-        return fail("'" + name + "' is not a regular file");
+        return fail("'" + name + "' cannot be uploaded: " + why);
     NexLoader nex;
     if (!nex.load(path)) return fail("'" + name + "' is not a NEX jnext can load (the log says why)");
     NexUploadPlan plan;
@@ -98,6 +99,19 @@ UploadOutcome upload_program(jnext::dbg::Debugger& remote, DzrpTarget& t, const 
         if (t.write_bank(pg.first, pg.second, why) != Result::Ok)
             return fail("upload of '" + name + "' stopped at page " + std::to_string(pg.first) + ": " + why +
                         "; the target's memory now holds part of it");
+        // DZRP cannot tell how much RAM the target has, and a CMD_WRITE_BANK_MEM to a page it lacks is refused
+        // on the target's side only. The pages past the unexpanded 768 KB (page 96 on) are read back, so a
+        // NEX that needs more RAM than the target has is refused here as `--load` refuses it, not reported as
+        // uploaded with banks missing.
+        if (pg.first >= 96) {
+            std::vector<std::uint8_t> back(8192);
+            const auto r = t.read(MemSpace::page(pg.first), 0, back.size(), back.data());
+            if (r.status != Result::Ok || r.value != back.size() || std::memcmp(back.data(), pg.second, back.size()) != 0)
+                return fail("upload of '" + name + "' stopped at page " + std::to_string(pg.first) +
+                            ": the target did not keep it (no RAM there; the NEX asks for " +
+                            std::to_string(NexLoader::ram_required_kb(nex.header().ram_required)) +
+                            " KB); the target's memory now holds part of it");
+        }
         ++o.pages;
     }
     auto stopped = [&](const std::string& what) {

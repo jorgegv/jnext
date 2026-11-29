@@ -35,6 +35,7 @@
 
 #include "../row_id.h"
 #include "../nex_writer.h"
+#include "../menu_accel.h"
 
 #include <QAction>
 #include <QApplication>
@@ -897,6 +898,58 @@ void rows() {
               wrote && !up && fx.sent.size() == before && msg.startsWith(QLatin1String("Upload failed:")) &&
                   msg.contains(QLatin1String("no entry point")),
               msg.toStdString());
+    }
+    // RTD-33
+    {
+        Fix fx;
+        RemoteTargetDialog* d = fx.dialog();
+        button(d, "remoteConnectButton")->click();
+        fx.until([&] { return fx.connected(); });
+        fx.settle();
+        DebuggerWindow* w = fx.rw();
+        std::vector<accel::Accel> all;
+        std::set<QString> scopes;
+        if (w) accel::harvest_menu_bar(w->menuBar(), all, scopes);
+        bool has_upload = false;
+        for (const accel::Accel& a : all) has_upload = has_upload || (a.scope == QLatin1String("Debug") && accel::visible(a.label) == QLatin1String("Upload Program..."));
+        const std::string bad = accel::collisions(all);
+        check("RTD-33", "the remote window's menus after a connect (Upload Program... and Remote Target... added): no mnemonic is claimed twice "
+                        "in any menu scope, and Upload Program... carries one",
+              w && has_upload && bad.empty() && !scopes.empty(), bad);
+    }
+    // RTD-34
+    {
+        const QString dir = g_tmp->filePath(QStringLiteral("rtd34"));
+        QDir().mkpath(dir);
+        QDir().mkpath(dir + QStringLiteral("/prog.Memory.txt"));   // a symbols sidecar that is a directory: rejected
+        nexw::Spec spec;
+        const bool wrote = nexw::write((dir + QStringLiteral("/prog.nex")).toStdString(), spec);
+        Fix fx;
+        RemoteTargetDialog* d = fx.dialog();
+        button(d, "remoteConnectButton")->click();
+        fx.until([&] { return fx.connected(); });
+        fx.settle();
+        const bool up = fx.mgr->upload_remote_program(dir + QStringLiteral("/prog.nex"));
+        const QString msg = fx.win->statusBar() ? fx.win->statusBar()->currentMessage() : QString();
+        check("RTD-34", "an upload whose symbols sidecar is rejected: the upload succeeds and the status bar then shows the sidecar's problem "
+                        "(the report reaches the user)",
+              wrote && up && msg.contains(QLatin1String("rejected")), msg.toStdString());
+    }
+    // RTD-35
+    {
+        const QString dir = g_tmp->filePath(QStringLiteral("rtd35"));
+        QDir().mkpath(dir);
+        nexw::Spec spec;
+        const bool wrote = nexw::write((dir + QStringLiteral("/prog.nex")).toStdString(), spec);
+        Fix fx;
+        RemoteTargetDialog* d = fx.dialog();
+        button(d, "remoteConnectButton")->click();
+        fx.until([&] { return fx.connected(); });
+        fx.settle();
+        const bool up = fx.mgr->upload_remote_program(dir + QStringLiteral("/prog.nex"));
+        const QString msg = fx.win->statusBar() ? fx.win->statusBar()->currentMessage() : QString();
+        check("RTD-35", "the success message names the file and the pages written: \"Uploaded prog.nex (2 pages)\" for one 16K bank",
+              wrote && up && msg == QLatin1String("Uploaded prog.nex (2 pages)"), msg.toStdString());
     }
 }
 
