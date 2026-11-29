@@ -12,6 +12,7 @@
 #include "debug/debugger_impl.h"
 #include "debug/sld_loader.h"
 #include "debug/source_file.h"
+#include "debug/source_step_walk.h"
 #include "debug/z88dk_source_map.h"
 #include "debug/z88dk_space.h"
 
@@ -1322,17 +1323,8 @@ Result Debugger::source_step(ClientId by, SourceStep kind) {
 
     // Has the step reached its boundary, with the machine where it is now?
     auto reached = [&]() {
-        const SourceLocation* now = source_location();
-        const size_t depth = impl_->emu->call_stack().frames().size();
-        const bool moved = now && !SourceMap::same_position(*start, *now);
-        switch (kind) {
-            case SourceStep::Into: return moved;
-            case SourceStep::Over: return moved && depth <= start_depth;
-            case SourceStep::Out:  return now != nullptr && depth < start_depth;
-            case SourceStep::Back:
-            case SourceStep::ReverseContinue: break;   // handled above
-        }
-        return false;
+        return source_step_reached(kind, *start, source_location(),
+                                   impl_->emu->call_stack().frames().size(), start_depth);
     };
 
     const uint64_t start_cycle = impl_->emu->clock().get();

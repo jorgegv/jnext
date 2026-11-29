@@ -98,6 +98,19 @@ target_link_libraries(step_successors_test PRIVATE jnext_debug jnext_cpu)
 target_include_directories(step_successors_test PRIVATE ${CMAKE_SOURCE_DIR}/src)
 add_test(NAME step_successors_tests COMMAND step_successors_test)
 
+# GH #520 - the pure half of a remote source step: the static walk, a call frame's fate, the shared
+# boundary test. Links jnext_debug + jnext_cpu only, so it runs in every configuration.
+add_executable(source_step_walk_test debug/source_step_walk_test.cpp)
+target_link_libraries(source_step_walk_test PRIVATE jnext_debug jnext_cpu)
+target_include_directories(source_step_walk_test PRIVATE ${CMAKE_SOURCE_DIR}/src)
+add_test(NAME source_step_walk_tests COMMAND source_step_walk_test)
+
+# GH #520 - walk_stack(): the call stack of a machine not watched run, found by walking the stack.
+add_executable(stack_walk_test debug/stack_walk_test.cpp)
+target_link_libraries(stack_walk_test PRIVATE jnext_debug jnext_cpu)
+target_include_directories(stack_walk_test PRIVATE ${CMAKE_SOURCE_DIR}/src)
+add_test(NAME stack_walk_tests COMMAND stack_walk_test)
+
 # GH #370 - the Memory panel's find / fill / block-split helper (Qt-free, no file I/O).
 add_executable(mem_tools_test debug/mem_tools_test.cpp)
 target_link_libraries(mem_tools_test PRIVATE jnext_debug)
