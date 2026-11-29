@@ -536,14 +536,14 @@ static void tgt01_refusal_rows() {
         const Result pr = m.d.pause(m.a);
         const Result rr = m.d.run(m.a);
         const Result r[] = {
-            m.d.step_into(m.a), m.d.step_over(m.a), m.d.step_out(m.a),
-            m.d.run_to(m.a, 0x8000), m.d.run_to_source_line(m.a, "x.c:1"),
+            m.d.run_to_source_line(m.a, "x.c:1"),
             m.d.source_step(m.a, Debugger::SourceStep::Into), m.d.source_step(m.a, Debugger::SourceStep::Over),
             m.d.source_step(m.a, Debugger::SourceStep::Out)};
         bool all = true;
         for (Result x : r) all = all && x == Result::Unsupported;
-        check("TGT-01-14", "pause and run reach the target (one call each); the steps, run_to, run_to_source_line "
-                           "and source_step Into/Over/Out are Unsupported; step_instruction is never called",
+        check("TGT-01-14", "pause and run reach the target (one call each); run_to_source_line and source_step "
+                           "Into/Over/Out are Unsupported; step_instruction is never called (the steps and run_to are "
+                           "TGT-06)",
               pr == Result::Ok && rr == Result::Ok && all && !m.t.called("step_instruction") &&
                   m.t.calls.size() == 2 && m.t.calls[0] == "pause" && m.t.calls[1] == "resume");
     }
@@ -909,8 +909,8 @@ static CapabilitySet all_but(std::initializer_list<jnext::dbg::Capability> lack)
 static CapabilitySet served_set() {
     using jnext::dbg::Capability;
     CapabilitySet s;
-    for (auto c : {Capability::Run, Capability::Pause, Capability::ExecuteBreakpoints,
-                   Capability::Watchpoints, Capability::CommandsWhileRunning,
+    for (auto c : {Capability::Run, Capability::Pause, Capability::InstructionStep, Capability::RunToCursor,
+                   Capability::ExecuteBreakpoints, Capability::Watchpoints, Capability::CommandsWhileRunning,
                    Capability::RegisterWrite, Capability::Memory, Capability::MemoryWhileRunning,
                    Capability::PhysicalMemory, Capability::MmuSlots, Capability::NextRegs,
                    Capability::Ports, Capability::SpriteData, Capability::SpritePaletteClip})
@@ -965,7 +965,7 @@ static void tgt02_rows() {
     }
     {
         Remote m;   // the fake claims every capability
-        check("TGT-02-02", "a target claiming every capability gets exactly the fourteen the facade serves over a target",
+        check("TGT-02-02", "a target claiming every capability gets exactly the sixteen the facade serves over a target (the whole first group)",
               m.d.capabilities() == served_set() && m.d.capabilities().bits() == served_set().bits());
     }
     {
@@ -1160,13 +1160,19 @@ static void tgt02_rows() {
                   is_ok(r.poke_cpu) && is_ok(r.port_in) && m.d.capabilities().has(Capability::MmuSlots));
     }
     {
-        // A capability the target has but this facade does not serve yet, and a missing one with no reason.
+        // Every first-group bit a target claims is served (no "not served" answer exists), and a
+        // missing one with no reason from the target says so.
         Remote m;
         m.t.caps = all_but({Capability::Pause});
-        check("TGT-02-16", "InstructionStep claimed by the target but not served: 'not served over a remote target by this "
-                           "jnext'; Pause missing with no reason from the target: 'not available on this target'",
-              !m.d.capabilities().has(Capability::InstructionStep) &&
-                  m.d.why_unavailable(Capability::InstructionStep) == "not served over a remote target by this jnext" &&
+        bool all_served = true;
+        for (size_t c = 0; c <= static_cast<size_t>(Capability::SpritePaletteClip); ++c) {
+            const auto cap = static_cast<Capability>(c);
+            if (cap == Capability::Pause) continue;
+            all_served = all_served && m.d.capabilities().has(cap) && m.d.why_unavailable(cap).empty();
+        }
+        check("TGT-02-16", "every first-group capability the target claims is served (InstructionStep and RunToCursor "
+                           "included); Pause missing with no reason from the target: 'not available on this target'",
+              all_served && !m.d.capabilities().has(Capability::Pause) &&
                   m.d.why_unavailable(Capability::Pause) == "not available on this target");
     }
     {

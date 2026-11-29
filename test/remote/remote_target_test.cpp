@@ -854,17 +854,19 @@ static void ins_rows_b() {
     {
         Pair p;
         jnext::dbg::CapabilitySet want;
-        for (auto c : {Capability::Run, Capability::Pause, Capability::ExecuteBreakpoints, Capability::Watchpoints,
+        for (auto c : {Capability::Run, Capability::Pause, Capability::InstructionStep, Capability::RunToCursor,
+                       Capability::ExecuteBreakpoints, Capability::Watchpoints,
                        Capability::CommandsWhileRunning, Capability::RegisterWrite, Capability::Memory,
                        Capability::MemoryWhileRunning, Capability::PhysicalMemory, Capability::MmuSlots,
                        Capability::NextRegs, Capability::Ports, Capability::SpriteData, Capability::SpritePaletteClip})
             want.set(c);
-        check("RTG-INS-15", "capabilities() are exactly the fourteen; InstructionStep and RunToCursor are absent with a "
-                            "reason; right after connect Core is valid and Run is available (a jnext peer is never 'no "
-                            "debuggee')",
-              p.remote->capabilities() == want && !p.remote->capabilities().has(Capability::InstructionStep) &&
-                  !p.remote->why_unavailable(Capability::InstructionStep).empty() &&
-                  !p.remote->why_unavailable(Capability::RunToCursor).empty() &&
+        check("RTG-INS-15", "capabilities() are exactly the sixteen (the whole first group); InstructionStep and "
+                            "RunToCursor are present; right after connect Core is valid and Run is available (a jnext "
+                            "peer is never 'no debuggee')",
+              p.remote->capabilities() == want && p.remote->capabilities().has(Capability::InstructionStep) &&
+                  p.remote->capabilities().has(Capability::RunToCursor) &&
+                  p.remote->why_unavailable(Capability::InstructionStep).empty() &&
+                  p.remote->why_unavailable(Capability::RunToCursor).empty() &&
                   p.remote->register_validity().valid(RegisterValidity::Field::Core) &&
                   p.remote->why_unavailable(Capability::Run).empty());
     }
@@ -1484,7 +1486,8 @@ static void run_rows_c() {
         {4, 0x9001, 1, "", W::WatchWrite, 0, ""},
         {255, 0x8005, 0, "other", W::Other, jnext::dbg::PAGE_ANY, "other"},
         {9, 0x8006, 0, "odd", W::Other, jnext::dbg::PAGE_ANY, "stop reason 9: odd"},
-        {0, 0x8007, 0, "", W::Other, jnext::dbg::PAGE_ANY, "stop reason 0"},
+        {0, 0x8007, 0, "", W::Temporary, jnext::dbg::PAGE_ANY, ""},     // a temporary of the last CONTINUE
+        {7, 0x8008, 0, "", W::Other, jnext::dbg::PAGE_ANY, "stop reason 7"},
     };
     int n = 0;
     for (const Case& c : cases) {
@@ -1496,7 +1499,7 @@ static void run_rows_c() {
             break;
         }
     }
-    check("RTG-RUN-21", "an NTF_PAUSE becomes a TargetStop: reasons 1 to 4 and 255 by name, any other reason (0 included) "
+    check("RTG-RUN-21", "an NTF_PAUSE becomes a TargetStop: reasons 1 to 4 and 255 by name, 0 a Temporary, any other reason "
                         "an Other stop saying so, and bank+1 names a RAM page only in 1..224 (0 and 0xFF are ROM, "
                         "225 and up no page)",
           all, why);
