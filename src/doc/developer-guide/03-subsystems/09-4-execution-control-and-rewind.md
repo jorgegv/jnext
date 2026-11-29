@@ -175,6 +175,39 @@ enough to wrap the trace buffer, while Step Back still undoes raw instructions.
 The primitive keeps its frame-agnostic behaviour deliberately, because many
 suites advance a machine whose frames they drive themselves.
 
+## Stepping a target with no Emulator
+
+A facade over a `Target` has no `DebugState` and no way to execute one instruction, so Single Step, Step
+Over, Step Out and Run to Cursor are a `CMD_CONTINUE` with up to two temporary breakpoints
+(`Target::resume(Temporaries)`) placed by `step_successors()` at every address the PC can hold after the
+instruction. The facade keeps the verb in flight (`Impl::remote_verb`, `remote_temps`); a stop, an explicit
+`pause()` and every auto-continue (a hit nobody claimed is resumed WITH the step's temporaries) go through
+that one place. Every verb refuses a missing capability (`Unsupported`, the target's own reason through
+`why_unavailable()`) and then a running target (`RefusedRunning`, nothing sent).
+
+- **Single Step** is synchronous, as locally: one `CMD_CONTINUE` to the instruction's `Into` set (both members for a
+  conditional), waited for through `wait_stop()`. A stop that does not come within the target's response
+  timeout (`DI : HALT`) is ended with a pause and lands on the HALT, as the local step does. `JP (C)`, whose target
+  is read from a port, is refused (`RefusedUnavailable`, a `STEP REFUSED` log line).
+- **Step Over** at a CALL, RST or DJNZ is one asynchronous `CMD_CONTINUE` to the `Over` set; anywhere else it is a
+  Single Step. **Run to Cursor** is one `CMD_CONTINUE` to the address (the CPU space only).
+- **Step Out** is DeZog's loop: one Step Over per iteration, until an instruction popped past the SP it was armed at
+  (`step_out_returned()`, the predicate the local Step Out uses). Iterations push no `Paused`; `pause()` ends the
+  loop.
+- A stop at a temporary is the verb's stop whatever reason byte the remote gave. User breakpoints at that address are
+  delivered for Step Over, Step Out and Run to Cursor, as the local gate runs them beside the transient, and not for a
+  Single Step, whose landing runs no gate.
+
+Divergences from the local step, each pinned by a row on both sides:
+
+- An interrupt taken during a remote step runs its handler to completion before the temporary is reached; the local
+  step can land on the handler's first instruction. A HALT with interrupts enabled therefore lands after the HALT
+  remotely, while the local step first enters the halt and the next one lands on the handler.
+- A run of DD/FD prefixes longer than the core's 65-prefix slot: the local Single Step stops at the end of each slot,
+  the remote lands after the whole instruction.
+- DZRP cannot say that a remote was paused in the middle of such a chain, with a prefix pending. A step started
+  from that PC is computed from the bytes at it alone: with `E9` at the PC it is `JP (HL)`, not `JP (IX)`.
+
 ## The legacy breakpoint store
 
 `BreakpointSet` (`src/debug/breakpoints.*`) is the core's own PC-breakpoint and
