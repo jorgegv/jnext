@@ -122,7 +122,8 @@ void RemoteTargetDialog::on_connect() {
     mgr_->connect_remote(s, /*remember=*/true);
 }
 
-void offer_leftover(QWidget* parent, jnext::remote::dzrp::DzrpTarget& target) {
+void offer_leftover(QWidget* parent, jnext::remote::dzrp::DzrpTarget& target, const std::function<bool()>& still_current) {
+    if (!target.is_stub()) return;   // a jnext at the address a stub used to have: nothing of ours is in its memory; the list stays
     const std::size_t n = target.leftover_count();
     if (n == 0) return;
     const QString where = QString::fromStdString(target.leftover_text());
@@ -136,6 +137,7 @@ void offer_leftover(QWidget* parent, jnext::remote::dzrp::DzrpTarget& target) {
                     "program's memory:\n\n%1\n\nRestore the original bytes? Each byte is written back only where it "
                     "still holds the patch.", "", static_cast<int>(n)).arg(where),
         QMessageBox::Yes | QMessageBox::No, QMessageBox::No);
+    if (still_current && !still_current()) return;   // the session was replaced while the box was open: act on nothing
     if (btn != QMessageBox::Yes) {
         target.discard_leftover();   // nothing is written
         return;

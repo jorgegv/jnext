@@ -78,6 +78,8 @@ public:
     struct LeftPatch { std::uint16_t addr; std::uint8_t bank; std::uint8_t orig; bool known; };
     /// How many patches an earlier session of this endpoint left. The owner of the UI asks the user, then calls
     /// exactly one of the two below: this class never writes to the stub unasked.
+    /// True for a dezogif_ng stub: the only peer whose memory a lost session can leave patches in.
+    bool is_stub() const { return dz(); }
     std::size_t leftover_count() const;
     /// "0x8003 (page 4), ..." for a question or a log line.
     std::string leftover_text() const;

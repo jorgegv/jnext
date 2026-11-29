@@ -32,6 +32,7 @@
 #include "remote/dzrp/remote_session.h"
 #include "remote/fake_transport.h"
 #include "remote/memory_link.h"
+#include "remote/fake_dezogif.h"
 
 #include "../row_id.h"
 
@@ -274,6 +275,30 @@ struct Fix {
     DebuggerWindow* rw() {
         return mgr->remote_manager() ? mgr->remote_manager()->debugger_window_ptr() : nullptr;
     }
+};
+
+/// A dezogif_ng stub (the Stage A fake over a real machine) behind a RemoteSession on a memory link.
+struct StubFix {
+    jnext::remote::test::FakeDezogif f;
+    std::vector<int>                 sent;
+    std::unique_ptr<RemoteSession>   s;
+    StubFix() {
+        RemoteSeams sm;
+        sm.session_token = TOKEN;
+        sm.link = [this](const jnext::remote::LinkSpec&, const jnext::remote::TcpLinkOptions&) -> std::unique_ptr<ClientLink> {
+            return std::make_unique<CountingLink>(std::make_unique<MemoryLink>(f.lsn, LinkKind::Tcp), &sent);
+        };
+        RemoteSettings st;
+        st.spec.host = "127.0.0.1";
+        st.spec.port = 11001;
+        s            = std::make_unique<RemoteSession>(st, [this] { f.service(); }, sm);
+        s->start();
+        for (int i = 0; i < 400 && s->state() == RemoteSession::State::Connecting; ++i) {
+            s->tick();
+            f.service();
+        }
+    }
+    DzrpTarget* t() { return s->state() == RemoteSession::State::Ready ? s->target() : nullptr; }
 };
 
 QPushButton* button(QWidget* d, const char* name) { return d->findChild<QPushButton*>(QString::fromLatin1(name)); }
@@ -824,56 +849,99 @@ void rows() {
               wrote && with.first && with.second && without.first && !without.second,
               "with=" + std::to_string(with.second) + " without=" + std::to_string(without.second));
     }
-    // RTD-22 / RTD-23: bytes a lost session left in a stub are offered back on the next connect, never written unasked
+    // RTD-22..26: bytes a lost session left in a dezogif_ng stub are offered back on the next connect, never written unasked
     {
         using jnext::remote::dzrp::DzrpTarget;
-        Fix fx;
-        RemoteTargetDialog* d = fx.dialog();
-        button(d, "remoteConnectButton")->click();
-        fx.until([&] { return fx.connected(); });
-        fx.settle();
-        const std::string key = fx.mgr->remote_backend()->target_info().link;
-        fx.mgr->disconnect_remote();
-        fx.settle();
-        // RTD-23 first: an empty list asks nothing
-        DzrpTarget::seed_leftover_for_test(key, {});
-        bool asked_empty = false;
-        asked_empty = with_message_box(QMessageBox::No, [&]() {
+        const DzrpTarget::LeftPatch lp{0x8003, 4, 0x32, true};
+        // the stub: a scripted dezogif_ng over a real machine (the Stage A fake), reached through a RemoteSession
+        auto seed = [&](StubFix& st) {
+            DzrpTarget::seed_leftover_for_test(st.t()->info().link, {lp});
+            st.f.poke(0x8003, 0xC7);
+            st.sent.clear();
+        };
+        {   // RTD-22: No writes nothing and forgets the list
+            StubFix st;
+            QMainWindow win;
+            seed(st);
+            const std::string key = st.t()->info().link;
+            const bool asked = with_message_box(QMessageBox::No, [&]() { offer_leftover(&win, *st.t()); });
+            check("RTD-22", "the question about bytes a lost session left in a dezogif_ng stub appears; answering No writes "
+                            "nothing (no CMD_RESTORE_MEM, the byte still reads 0xC7), says nothing was restored and forgets the list",
+                  asked && st.f.peek(0x8003) == 0xC7 && count_id(st.sent, CMD_RESTORE_MEM) == 0 &&
+                      DzrpTarget::leftover_for_test(key) == 0 &&
+                      !win.statusBar()->currentMessage().contains(QLatin1String("restored")),
+                  "asked=" + std::to_string(asked));
+        }
+        {   // RTD-24: Yes writes the original back with one CMD 14, says so, and spends the list
+            StubFix st;
+            QMainWindow win;
+            seed(st);
+            const std::string key = st.t()->info().link;
+            const bool asked = with_message_box(QMessageBox::Yes, [&]() { offer_leftover(&win, *st.t()); });
+            check("RTD-24", "answering Yes puts the original byte back with one CMD_RESTORE_MEM, the status bar says restored 1 of 1 "
+                            "and the list is spent",
+                  asked && st.f.peek(0x8003) == 0x32 && count_id(st.sent, CMD_RESTORE_MEM) == 1 &&
+                      DzrpTarget::leftover_for_test(key) == 0 &&
+                      win.statusBar()->currentMessage().contains(QLatin1String("restored 1 of 1")),
+                  win.statusBar()->currentMessage().toStdString());
+        }
+        {   // RTD-25: with no window nothing is restored: the bytes are named in the log and the list is kept
+            StubFix st;
+            seed(st);
+            const std::string key = st.t()->info().link;
+            static QStringList warned;
+            warned.clear();
+            const QtMessageHandler old = qInstallMessageHandler(
+                [](QtMsgType, const QMessageLogContext&, const QString& m) { warned << m; });
+            offer_leftover(nullptr, *st.t());
+            qInstallMessageHandler(old);
+            check("RTD-25", "with no window the leftover bytes are never restored: no CMD_RESTORE_MEM, the byte still reads 0xC7, "
+                            "the list is kept and the warning names the byte",
+                  count_id(st.sent, CMD_RESTORE_MEM) == 0 && st.f.peek(0x8003) == 0xC7 &&
+                      DzrpTarget::leftover_for_test(key) == 1 && warned.join(QLatin1Char('\n')).contains(QLatin1String("0x8003 (page 4)")),
+                  warned.join(QLatin1Char('|')).toStdString());
+            DzrpTarget::seed_leftover_for_test(key, {});
+        }
+        {   // RTD-27: the session was replaced while the box was open: the answer is dropped, nothing is written
+            StubFix st;
+            QMainWindow win;
+            seed(st);
+            const std::string key = st.t()->info().link;
+            const bool asked = with_message_box(QMessageBox::Yes, [&]() { offer_leftover(&win, *st.t(), [] { return false; }); });
+            check("RTD-27", "a Yes given after the session was replaced (the callback says it is no longer current) writes nothing "
+                            "and keeps the list",
+                  asked && st.f.peek(0x8003) == 0xC7 && count_id(st.sent, CMD_RESTORE_MEM) == 0 &&
+                      DzrpTarget::leftover_for_test(key) == 1);
+            DzrpTarget::seed_leftover_for_test(key, {});
+        }
+        {   // RTD-23 and RTD-26: a connect to a jnext asks nothing, with an empty list and with a stale one (which is kept)
+            Fix fx;
+            RemoteTargetDialog* d = fx.dialog();
             button(d, "remoteConnectButton")->click();
             fx.until([&] { return fx.connected(); });
-        });
-        const bool up2 = fx.connected();
-        fx.mgr->disconnect_remote();
-        fx.settle();
-        DzrpTarget::seed_leftover_for_test(key, {DzrpTarget::LeftPatch{0x8003, 4, 0x32, true}});
-        fx.sent.clear();
-        bool asked = false;
-        asked = with_message_box(QMessageBox::No, [&]() {
-            button(d, "remoteConnectButton")->click();
-            fx.until([&] { return fx.connected(); });
-        });
-        fx.settle();
-        check("RTD-22", "a connect to an endpoint with bytes left by a lost session asks once; answering No writes nothing (no "
-                        "CMD_RESTORE_MEM) and forgets the list",
-              asked && fx.connected() && DzrpTarget::leftover_for_test(key) == 0 && count_id(fx.sent, CMD_RESTORE_MEM) == 0 &&
-                  !fx.win->statusBar()->currentMessage().contains(QLatin1String("restored")),
-              "asked=" + std::to_string(asked));
-        check("RTD-23", "a connect with nothing left behind asks nothing", up2 && !asked_empty);
-        // RTD-24: a Yes runs the restore (the status bar says how many bytes) and spends the list
-        fx.mgr->disconnect_remote();
-        fx.settle();
-        DzrpTarget::seed_leftover_for_test(key, {DzrpTarget::LeftPatch{0x8003, 4, 0x32, true}});
-        bool asked_yes = false;
-        asked_yes = with_message_box(QMessageBox::Yes, [&]() {
-            button(d, "remoteConnectButton")->click();
-            fx.until([&] { return fx.connected(); });
-        });
-        fx.settle();
-        check("RTD-24", "answering Yes to the question runs the restore (status bar: restored 0 of 1 bytes; the served machine is "
-                        "not a dezogif_ng stub, so nothing is written) and spends the list",
-              asked_yes && fx.connected() && DzrpTarget::leftover_for_test(key) == 0 &&
-                  fx.win->statusBar()->currentMessage().contains(QLatin1String("restored 0 of 1")),
-              fx.win->statusBar()->currentMessage().toStdString());
+            fx.settle();
+            const std::string key = fx.mgr->remote_backend()->target_info().link;
+            fx.mgr->disconnect_remote();
+            fx.settle();
+            DzrpTarget::seed_leftover_for_test(key, {});
+            const bool asked_empty = with_message_box(QMessageBox::No, [&]() {
+                button(d, "remoteConnectButton")->click();
+                fx.until([&] { return fx.connected(); });
+            });
+            const bool up2 = fx.connected();
+            fx.mgr->disconnect_remote();
+            fx.settle();
+            DzrpTarget::seed_leftover_for_test(key, {lp});
+            const bool asked_stale = with_message_box(QMessageBox::No, [&]() {
+                button(d, "remoteConnectButton")->click();
+                fx.until([&] { return fx.connected(); });
+            });
+            fx.settle();
+            check("RTD-23", "a connect with nothing left behind asks nothing", up2 && !asked_empty);
+            check("RTD-26", "a jnext served at an address where a stub left bytes gets no question and the list is kept",
+                  fx.connected() && !asked_stale && DzrpTarget::leftover_for_test(key) == 1);
+            DzrpTarget::seed_leftover_for_test(key, {});
+        }
     }
 }
 

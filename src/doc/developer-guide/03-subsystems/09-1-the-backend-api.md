@@ -624,7 +624,7 @@ this profile follows from that.
   by default) and calls exactly one of `restore_leftover()` or `discard_leftover()`. A restore reads each byte through
   the CPU view and writes it back with one CMD 14 only where it still reads `RST 0`; a changed byte, an unknown
   original and a page no slot maps are skipped and logged, and the list is spent either way. Nothing is written
-  without the answer, and with no window it only logs the list.
+  without the answer, and with no window it only logs the list. The offer is made only when the new target is a stub (`is_stub()`): a jnext at that address gets no question and the list stays; the callback of `offer_leftover()` lets the manager drop the answer if the session was replaced while the box was open.
 - **Disconnecting while the program runs** pauses it first, takes the patches out and lets the client
   write `CMD_CLOSE`; with the PC break dead nothing is sent and a warning says how many patches stay in the
   program (press the NMI button and reconnect).

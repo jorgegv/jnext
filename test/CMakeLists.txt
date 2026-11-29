@@ -2929,7 +2929,7 @@ if(ENABLE_DEBUGGER)
         # GH #517 (epic #486 R2.5): the Remote Target dialog and the manager's connect machinery, over the shipped
         # DzrpServer behind a memory link seam and a scripted peer; a MainWindow for the settings a connect remembers.
         # Offscreen QPA in main().
-        add_executable(remote_target_dialog_test debugger/remote_target_dialog_test.cpp)
+        add_executable(remote_target_dialog_test debugger/remote_target_dialog_test.cpp remote/fake_dezogif.cpp)
         set_target_properties(remote_target_dialog_test PROPERTIES AUTOMOC ON)
         target_link_libraries(remote_target_dialog_test PRIVATE
             jnext_gui jnext_debugger jnext_remote

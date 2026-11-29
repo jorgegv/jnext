@@ -2548,6 +2548,23 @@ static bool settle(Dz& z, int max = 800) {
     return false;
 }
 
+/// A new session to the same stub as `z` (its program stopped first, as a user who pressed the NMI button leaves it).
+static std::unique_ptr<DzrpTarget> dz_reconnect(Dz& z) {
+    z.f.running = false;
+    auto cl_link = std::make_unique<CountingLink>(std::make_unique<MemoryLink>(z.f.lsn, LinkKind::Tcp));
+    z.link2      = cl_link.get();
+    auto cl      = std::make_unique<DzrpClient>(std::move(cl_link), cfg());
+    cl->set_wait_hook([&z] { z.f.service(); });
+    cl->start();
+    for (int i = 0; i < 200; ++i) {
+        cl->step();
+        z.f.service();
+        if (cl->state() == SessionState::Ready || cl->state() == SessionState::Failed) break;
+    }
+    if (cl->state() != SessionState::Ready) return nullptr;
+    return std::make_unique<DzrpTarget>(std::move(cl));
+}
+
 static void smb_b_rows() {
     {
         Dz z(prog_call(), false);
@@ -2997,20 +3014,7 @@ static void smb_b_rows() {
     }
     {
         // RTG-LFT: what a lost session left in the stub is offered back on the next connect, and written only when asked
-        auto reconnect = [](Dz& z) -> std::unique_ptr<DzrpTarget> {
-            auto cl_link = std::make_unique<CountingLink>(std::make_unique<MemoryLink>(z.f.lsn, LinkKind::Tcp));
-            z.link2      = cl_link.get();
-            auto cl      = std::make_unique<DzrpClient>(std::move(cl_link), cfg());
-            cl->set_wait_hook([&z] { z.f.service(); });
-            cl->start();
-            for (int i = 0; i < 200; ++i) {
-                cl->step();
-                z.f.service();
-                if (cl->state() == SessionState::Ready || cl->state() == SessionState::Failed) break;
-            }
-            if (cl->state() != SessionState::Ready) return nullptr;
-            return std::make_unique<DzrpTarget>(std::move(cl));
-        };
+        auto reconnect = [](Dz& z) { return dz_reconnect(z); };
         bool kept = false, asked_none = false, applied = false, declined = false, only_c7 = false;
         {   // the link lost in the middle of a Step Over: the list survives the target, is offered, and restores on a yes
             Dz z(prog_spin_call());
@@ -3050,12 +3054,19 @@ static void smb_b_rows() {
             const std::string key = z.tgt->info().link;
             z.f.poke(0x8003, 0x77);
             z.f.poke(0x8010, 0xC7);
+            z.f.poke(0x8020, 0xC7);               // an entry whose original was never read: it must stay a patch
+            z.f.poke_page(20, 0x0030, 0xC7);       // page 20 is mapped by no slot of the new session (FF FF 0A 0B 04 05 00 01)
             DzrpTarget::seed_leftover_for_test(key, {DzrpTarget::LeftPatch{0x8003, 4, 0x32, true},
                                                       DzrpTarget::LeftPatch{0x8010, 4, 0x55, true},
-                                                      DzrpTarget::LeftPatch{0x8020, 4, 0x00, false}});
+                                                      DzrpTarget::LeftPatch{0x8020, 4, 0x00, false},
+                                                      DzrpTarget::LeftPatch{0x8030, 20, 0x11, true}});
+            z.link->mark();
             const int n = z.tgt->restore_leftover();
-            only_c7     = n == 1 && z.f.peek(0x8003) == 0x77 && z.f.peek(0x8010) == 0x55 && z.tgt->leftover_count() == 0 &&
-                      log.count("reads 0x77") == 1 && log.count("never read") == 1;
+            const auto q = quads_of(z.link->last_payload(CMD_RESTORE_MEM));
+            only_c7     = n == 1 && z.f.peek(0x8003) == 0x77 && z.f.peek(0x8010) == 0x55 && z.f.peek(0x8020) == 0xC7 &&
+                      z.f.peek_page(20, 0x0030) == 0xC7 && q.size() == 1 && has_triple(q, 0x8010, 5) &&
+                      z.tgt->leftover_count() == 0 && log.count("reads 0x77") == 1 && log.count("never read") == 1 &&
+                      log.count("no slot maps that page") == 1;
         }
         check("RTG-LFT-01", "a link lost in the middle of a Step Over: the patch survives the target, a new session to the same stub "
                             "counts it and names it (0x8003, page 4)",
@@ -3065,9 +3076,33 @@ static void smb_b_rows() {
         check("RTG-LFT-03", "an endpoint with no leftover has none to offer, and discard_leftover() writes nothing (no CMD 14, the "
                             "patch stays) and forgets the list",
               asked_none && declined);
-        check("RTG-LFT-04", "restore_leftover() writes only a byte that still reads 0xC7: a changed byte and one whose original was "
-                            "never read are left, each logged, and the list is spent",
+        check("RTG-LFT-04", "restore_leftover() writes only a byte that still reads 0xC7 in a page a slot maps: a changed byte, one "
+                            "whose original was never read (still 0xC7) and one in an unmapped page (still 0xC7) are left, each "
+                            "logged, the CMD 14 names the one byte, and the list is spent",
               only_c7);
+    }
+    {
+        // RTG-LFT-05: a disconnect that cannot pause the program (the stub's PC break is dead) keeps the list too
+        LogTap log;
+        bool   kept = false;
+        {
+            Dz z(prog_loop(0x9000), true, [](FakeDezogif& f) { f.async_break = false; f.steps = 0; });
+            z.tgt->discard_leftover();
+            z.tgt->add_breakpoint(0xA010, 5);
+            z.tgt->resume(jnext::dbg::Temporaries{});
+            z.tgt->pause();
+            for (int i = 0; i < 2600; ++i) z.pump();
+            z.d.reset();
+            z.tgt.reset();   // pause_dead_: nothing is sent, the patch stays in the program
+            z.f.async_break = true;
+            auto t2         = dz_reconnect(z);
+            kept            = t2 && t2->leftover_count() == 1 && t2->leftover_text() == "0xA010 (page 5)" &&
+                   log.count("disconnected with 1 breakpoint patches") == 1;
+            if (t2) t2->discard_leftover();
+        }
+        check("RTG-LFT-05", "a disconnect with the stub's PC break dead leaves the patch in the program and keeps it for the next "
+                            "connect: a new session to the same stub counts one and names it (0xA010, page 5)",
+              kept);
     }
 }
 

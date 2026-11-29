@@ -667,7 +667,11 @@ void DebuggerManager::finish_connect_() {
         remote_settings_ = settings;   // the dialog opens on what the last good connect used
         emit remote_settings_used(settings);
     }
-    remember_connect_ = false;   if (shown_ && shown_->target()) offer_leftover(main_window_, *shown_->target());   // GH #522
+    remember_connect_ = false;
+    if (shown_ && shown_->target()) {   // GH #522: bytes a lost session left in a dezogif_ng stub
+        jnext::remote::dzrp::DzrpTarget* const t = shown_->target();
+        offer_leftover(main_window_, *t, [this, t] { return shown_ && shown_->target() == t; });
+    }
 }
 
 void DebuggerManager::note_lost_() {
