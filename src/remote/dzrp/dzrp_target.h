@@ -224,6 +224,7 @@ private:
     std::map<uint32_t, Ubp>               ubps_;
     uint32_t                              next_ubp_ = 1;
     std::vector<Patch>                    patches_;
+    std::vector<Patch>                    inflight_;   ///< the CMD 13 being sent, until its reply is read
     Phase                                 phase_ = Phase::None;   ///< StepOff: the one-shot step off a breakpoint is out
     jnext::dbg::Temporaries               step_temps_{};          ///< the temporaries of the run in flight
 

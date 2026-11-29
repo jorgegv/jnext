@@ -174,9 +174,24 @@ void DzrpTarget::lose(const std::string& why) const {
     lost_        = true;
     lost_reason_ = why;
     Log::debugger()->error("dzrp target: lost: {}", why);
-    if (dz() && !patches_.empty())
-        Log::debugger()->warn("dzrp target: link lost with {} breakpoint patches in the program (step temporaries "
-                              "included): press the NMI button and reconnect", patches_.size());
+    if (dz()) {
+        // What may be in the program: the recorded patches and a CMD 13 whose reply never came (it may have gone in).
+        std::vector<Patch> all = patches_;
+        for (const Patch& x : inflight_)
+            if (std::none_of(all.begin(), all.end(), [&](const Patch& q) { return q.bank == x.bank && q.off == x.off; }))
+                all.push_back(x);
+        if (!all.empty()) {
+            std::string where;
+            for (const Patch& x : all) {
+                char t[40];
+                std::snprintf(t, sizeof(t), "%s0x%04X (page %u)", where.empty() ? "" : ", ", x.addr, x.bank);
+                where += t;
+            }
+            Log::debugger()->warn("dzrp target: link lost with {} breakpoint patches in the program (step temporaries "
+                                  "and a request in flight included): {}: press the NMI button and reconnect",
+                                  all.size(), where);
+        }
+    }
     drop_cache();
     compute_capabilities();
 }
@@ -1039,8 +1054,10 @@ bool DzrpTarget::dz_send_patches(std::vector<Patch> list) {
         put16(p, x.addr);
         p.push_back(static_cast<std::uint8_t>(x.bank + 1));
     }
+    inflight_ = list;   // recorded before the send: a link lost with the reply in flight may have patched them
     const Reply r = call(CMD_SET_BREAKPOINTS, std::move(p));
     if (!good(r) || !length_is(r, list.size())) return false;
+    inflight_.clear();
     for (std::size_t i = 0; i < list.size(); ++i) {
         list[i].orig = r.payload[i];
         if (list[i].orig == 0xC7)

@@ -253,8 +253,11 @@ struct CountingLink final : ClientLink {
         if (n >= COMMAND_HEADER_BYTES) frames.push_back({p[5], Bytes(p + COMMAND_HEADER_BYTES, p + n)});
         if (!wrote_since_read) ++rounds;   // a burst: the frames written between two reads
         wrote_since_read = true;
-        return in->write(p, n);
+        const bool ok    = in->write(p, n);
+        if (n >= COMMAND_HEADER_BYTES && p[5] == close_after_id) in->close();   // the link drops with that request in flight
+        return ok;
     }
+    int  close_after_id = -1;
     void close() override { in->close(); }
     LinkKind kind() const override { return in->kind(); }
     std::string describe() const override { return in->describe(); }
@@ -2912,6 +2915,81 @@ static void smb_b_rows() {
         check("RTG-SMB-32", "a run from a breakpoint on CALL 0x0038: the step-off's one-shot is the instruction after the CALL (0x8003), "
                             "never the ROM address and never the breakpoint itself",
               r == Result::Ok && t == Triples({{0x8003, 5}}));
+    }
+    {
+        // a breakpoint at the PC on an RST $08: the step-off goes to PC+2 only, for a run and for a Single Step
+        const Bytes rst = {0xCF, 0x01, 0x00, 0x18, 0xFE};
+        Triples     run_13, step_13;
+        {
+            Dz y(rst);
+            y.tgt->add_breakpoint(0x8000, PAGE_ANY);
+            y.link->mark();
+            y.tgt->resume(jnext::dbg::Temporaries{});
+            run_13 = all_13_early(*y.link, y.link->mark_at);
+        }
+        {
+            Dz y(rst);
+            y.tgt->add_breakpoint(0x8000, PAGE_ANY);
+            jnext::dbg::Temporaries t;
+            t.count   = 1;
+            t.addr[0] = 0x0008;   // what the facade asks for a Single Step of an RST $08
+            y.link->mark();
+            y.tgt->resume(t);
+            step_13 = all_13_early(*y.link, y.link->mark_at);
+        }
+        check("RTG-SMB-33", "a run and a Single Step from a breakpoint on an RST $08: the step-off's 13 holds (PC+2, page+1) only, "
+                            "never PC+1 (the esxDOS function byte), the ROM's 0x0008 or the PC",
+              run_13 == Triples({{0x8002, 5}}) && step_13 == Triples({{0x8002, 5}}));
+    }
+    {
+        // a Step Over of a CALL into RAM that starts on a breakpoint: the step-off's one-shot is the callee, its stop is
+        // absorbed and the re-arm brings back the breakpoint AND the step's own temporary (PC+3)
+        Dz z(prog_call());
+        z.d->subscribe(z.a, exec_sub(0x8006));
+        const bool s1 = z.run_to_stop() && z.d->registers().PC == 0x8006;
+        z.link->mark();
+        const bool s2  = z.d->step_over(z.a) == Result::Ok && settle(z);
+        const auto t13 = all_13(*z.link, z.link->mark_at);
+        const auto st  = z.d->state();
+        check("RTG-SMB-34", "Step Over of a CALL into RAM from a breakpoint: the first 13 holds the callee (0x8020) and PC+3 (0x8009), "
+                            "never the PC; after the absorbed stop the second holds PC+3 and the breakpoint; the step ends as Step "
+                            "at 0x8009 with one stop and no 0xC7",
+              s1 && s2 && t13.size() == 2 && t13[0].size() == 2 && has_triple(t13[0], 0x8020, 5) && has_triple(t13[0], 0x8009, 5) &&
+                  t13[1].size() == 2 && has_triple(t13[1], 0x8009, 5) && has_triple(t13[1], 0x8006, 5) &&
+                  st.pause_reason.kind == PauseReason::Kind::Step && z.d->registers().PC == 0x8009 && z.sl.paused.size() == 2 &&
+                  z.f.count_c7() == 0);
+    }
+    {
+        // a breakpoint added on the step-off's one-shot byte while the step-off runs is a breakpoint: reported, not absorbed
+        Dz z;
+        z.d->subscribe(z.a, exec_sub(0x8003));
+        z.run_to_stop();
+        z.f.steps = 0;
+        z.d->run(z.a);   // 13 of the one-shot 0x8006, 6; nothing executes yet
+        for (int i = 0; i < 3; ++i) z.pump();
+        const int n13 = z.link->count(CMD_SET_BREAKPOINTS);
+        z.d->subscribe(z.a, exec_sub(0x8006));
+        const bool no13 = z.link->count(CMD_SET_BREAKPOINTS) == n13;
+        z.f.steps       = 400;
+        const bool stopped = settle(z);
+        check("RTG-SMB-35", "a breakpoint added while a step-off runs, on the one-shot's own byte: the edit sends no 13, the hit is "
+                            "reported as a Breakpoint at 0x8006 (not absorbed and run on) and no 0xC7 is left",
+              no13 && stopped && z.d->registers().PC == 0x8006 && z.d->state().pause_reason.kind == PauseReason::Kind::Breakpoint &&
+                  z.sl.paused.size() == 2 && z.f.count_c7() == 0);
+    }
+    {
+        // the link drops while a CMD 13's reply is in flight: the patches it may have made are all named
+        LogTap log;
+        Dz     z;
+        z.tgt->add_breakpoint(0x8003, PAGE_ANY);
+        z.tgt->add_breakpoint(0xA010, 5);
+        z.link->close_after_id = CMD_SET_BREAKPOINTS;
+        z.tgt->resume(jnext::dbg::Temporaries{});
+        for (int i = 0; i < 6; ++i) z.pump();
+        check("RTG-SMB-36", "the link lost with a CMD 13 in flight: the target is lost and one warning counts both patches the "
+                            "request may have made and names each by address and page",
+              !z.tgt->connected() && log.count("link lost with 2 breakpoint patches") == 1 && log.count("0x8003 (page 4)") == 1 &&
+                  log.count("0xA010 (page 5)") == 1);
     }
 }
 
