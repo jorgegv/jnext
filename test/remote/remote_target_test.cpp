@@ -1519,8 +1519,8 @@ static void run_rows_d() {
         Pair p;
         jnext::dbg::Subscription j = exec_sub(0x8006);
         j.once = true;
-        p.remote->subscribe(p.ra, j);
         p.link->mark();
+        p.remote->subscribe(p.ra, j);
         const bool stopped = p.remote_run_to_stop();
         for (int i = 0; i < 3; ++i) p.tick();
         check("RTG-RUN-25", "a once breakpoint that hit: the remote is told to remove it (one CMD_REMOVE_BREAKPOINT after its one CMD_ADD_BREAKPOINT)",
