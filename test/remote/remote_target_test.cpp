@@ -2854,8 +2854,8 @@ bool rs_run_seq(const RsSeq& q, std::string& why) {
         ++c;
         if (!rs_step(f.p, k, trace)) {
             why = std::string(q.fixture) + "@" + std::to_string(q.start) + " after" + trace;
-            for (size_t i = f.p.rl.logs.size() > 4 ? f.p.rl.logs.size() - 4 : 0; i < f.p.rl.logs.size(); ++i)
-                why += " | " + f.p.rl.logs[i];
+            for (const auto& l : f.p.rl.logs)
+                if (l.rfind("RSS ", 0) == 0) why += " | " + l;
             return false;
         }
     }
@@ -3333,7 +3333,6 @@ static void probe_rows() {
 }
 
 int main() {
-    setenv("JNEXT_RSS_TRACE", "1", 1);
     std::printf("remote_target_test - a Debugger over a remote jnext (GH #515)\n");
     ins_rows_a();
     ins_rows_b();
