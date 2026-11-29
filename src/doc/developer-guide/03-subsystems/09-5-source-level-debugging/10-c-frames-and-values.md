@@ -213,7 +213,7 @@ Where an object is read from (`eval_var()`, `debugger_cvalues.cpp:179`):
   paged in to be read; the value's `why` then says `page 20 is not mapped now: this target reads pages only through the slots`. The same helper
   reads the entry bytes and `__debug_framepointer` of `c_frames()`, the prologue evidence of `prologue_is_fastcall()` and the read-back and write of
   `write_c_value()` (one `poke()`: one MUTATE line, one revision bump). With `PhysicalMemory` it is exactly `peek()` / `poke()` of the page. Nothing
-  here sends a bulk command: a peer that withholds `CMD_READ_BANK_MEM`, `CMD_WRITE_BANK_MEM` and `CMD_READ_MEM_BLOCKS` is never sent them.
+  here sends a bulk command: a peer that withholds `CMD_READ_BANK_MEM`, `CMD_WRITE_BANK_MEM` and `CMD_READ_MEM_BLOCKS` is never sent them. What the CPU view shows is not always the MMU page: on a real Next a slot under DivMMC automap, the alternate ROM or Layer 2 read-mapping shows other bytes than its page, and `read_page_view()` (like the build match) reads what the CPU sees there.
 - **A stack variable** is at the frame's base `fp` plus its record's offset, through the CPU view; a negative offset below the frame's
   floor is `not allocated`.
 - **A register local** is frame 0's register, with the note that it may be stale; in an older frame it is `not available (register,

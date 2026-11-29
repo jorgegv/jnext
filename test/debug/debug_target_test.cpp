@@ -2540,6 +2540,22 @@ static void tgt09_rows() {
               r.status == Result::Unsupported && w.status == Result::Unsupported && m.t.reads.empty() && m.t.count("write") == 0,
               std::to_string(m.t.reads.size()) + " reads");
     }
+    {   // TGT-09-20
+        namespace fs = std::filesystem;
+        Remote m;
+        const std::string dir = jtp::make_temp_dir("t9n");
+        t7_write_nex(dir + "/prog.nex", {18, 20});
+        write_file(dir + "/x.sld", t7_sld({{36, 0x8000}, {40, 0xA000}}));
+        t7_fill(m.t, {18, 20});
+        m.t.caps = all_but({jnext::dbg::Capability::PhysicalMemory});
+        (void)m.d.load_program_sidecars(dir + "/prog.nex");
+        const auto r = m.d.load_source_map(dir + "/x.sld", false, false, false);
+        fs::remove_all(dir);
+        check("TGT-09-20", "no PhysicalMemory: a page of the program that no slot shows is named 'P28 is not mapped now' in the build-match "
+                           "note, never 'could not be read' (the page is not read at all)",
+              r.count == 2 && t7_has(r.identity_note, "P28 is not mapped now") && !t7_has(r.identity_note, "P28 could not be read"),
+              r.error + " | " + r.identity_note);
+    }
     {   // TGT-09-14
         Remote m;
         const std::string err = t9_load(m, false);
