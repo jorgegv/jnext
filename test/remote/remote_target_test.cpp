@@ -3245,6 +3245,28 @@ static void rcs_rows() {
                     "and the reference machine's tracked ones where the two agree",
               ok, why);
     }
+    {   // RCS-COST-02: the candidates' lines are fetched in ONE burst, whatever number of lines they are on
+        Pair p;
+        for (uint16_t a : {0x8000, 0x8100, 0x8200, 0x8300}) put(p, a, {0xCD, 0x00, 0x90});   // CALL 9000
+        for (Machine* m : {&p.ref, &p.srv}) {
+            for (uint32_t a = 0x9100; a < 0x9300; ++a) m->emu.mmu().write(static_cast<uint16_t>(a), 0);
+            unsigned w = 0x9100;
+            for (uint16_t ret : {0x8003, 0x8103, 0x8203, 0x8303}) {
+                m->emu.mmu().write(static_cast<uint16_t>(w), ret & 0xFF);
+                m->emu.mmu().write(static_cast<uint16_t>(w + 1), ret >> 8);
+                w += 2;
+            }
+        }
+        p.remote->set_register(p.ra, RegId::SP, 0x9100);
+        p.link->mark();
+        const auto fr = p.remote->call_stack();
+        const int blocks = p.link->count_since(CMD_READ_MEM_BLOCKS), plain = p.link->count_since(CMD_READ_MEM);
+        check("RCS-COST-02", "a stack of four return addresses whose CALLs lie on four different 256-byte lines: "
+                             "call_stack() finds the four frames with exactly two CMD_READ_MEM_BLOCKS (the stack "
+                             "window, then every candidate's line at once) and no CMD_READ_MEM",
+              fr.size() == 4 && blocks == 2 && plain == 0,
+              std::to_string(fr.size()) + " frames, blocks " + std::to_string(blocks) + " plain " + std::to_string(plain));
+    }
     {   // RCS-COST-01
         Fx f("master/sccz80-cvars");
         f.p.ref.dbg->load_program_sidecars(f.nex);
