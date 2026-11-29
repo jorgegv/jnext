@@ -2411,6 +2411,13 @@ static std::vector<std::string> rtp_lines(const std::string& out, const std::str
     return names;
 }
 
+/// The probe's output on one line (a row's detail is printed as one).
+static std::string flat(std::string t) {
+    for (char& c : t)
+        if (c == '\n') c = '|';
+    return t;
+}
+
 static bool out_has(const std::string& out, const std::string& needle) { return out.find(needle) != std::string::npos; }
 
 static std::string join_names(const std::vector<std::string>& v) {
@@ -2432,7 +2439,7 @@ static void probe_rows() {
         check("RTP-01", "the scenario against the honest served jnext: exit 0, the 17 steps in order, every one ok, \"17 steps, 0 failed\"",
               !r.runaway && r.rc == 0 && ok == want && out_has(r.out, "scenario jnext: 17 steps, 0 failed") &&
                   rtp_lines(r.out, "FAILED").empty(),
-              std::string(r.runaway ? "RUNAWAY " : "") + "rc " + std::to_string(r.rc) + " ok=" + join_names(ok) + "\n" + r.out);
+              std::string(r.runaway ? "RUNAWAY " : "") + "rc " + std::to_string(r.rc) + " ok=" + join_names(ok) + " " + flat(r.out));
     }
     {   // RTP-02: usage
         const ProbeEnv none;
@@ -2472,7 +2479,7 @@ static void probe_rows() {
         check("RTP-03", "a connect that is refused: exit 1, \"RTP connect FAILED\", no other step line, \"1 steps, 1 failed\"",
               !r.runaway && r.rc == 1 && failed == std::vector<std::string>{"connect"} && rtp_lines(r.out, "ok").empty() &&
                   out_has(r.out, "scenario jnext: 1 steps, 1 failed"),
-              "rc " + std::to_string(r.rc) + "\n" + r.out);
+              "rc " + std::to_string(r.rc) + " " + flat(r.out));
     }
     {   // RTP-04: a wrong landing
         ProbeRig rig;
@@ -2486,7 +2493,7 @@ static void probe_rows() {
                   out_has(r.out, "PC 8011, want 8010") && !out_has(r.out, "RTP step-into ") &&
                   !out_has(r.out, "RTP resumed-after-disconnect") && out_has(r.out, "RTP disconnect ok") &&
                   out_has(r.out, "scenario jnext: 8 steps, 1 failed"),
-              std::string(r.runaway ? "RUNAWAY " : "") + "rc " + std::to_string(r.rc) + "\n" + r.out);
+              std::string(r.runaway ? "RUNAWAY " : "") + "rc " + std::to_string(r.rc) + " " + flat(r.out));
     }
     {   // RTP-05: no stop, bounded
         ProbeRig rig;
@@ -2501,7 +2508,7 @@ static void probe_rows() {
         check("RTP-05", "a target that never reaches the breakpoint: breakpoint FAILED \"no stop within\", exit 1, bounded (no runaway), disconnect still runs",
               !r.runaway && r.rc == 1 && rtp_lines(r.out, "FAILED") == std::vector<std::string>{"breakpoint"} &&
                   out_has(r.out, "no stop within") && out_has(r.out, "RTP disconnect ok"),
-              std::string(r.runaway ? "RUNAWAY " : "") + "rc " + std::to_string(r.rc) + "\n" + r.out);
+              std::string(r.runaway ? "RUNAWAY " : "") + "rc " + std::to_string(r.rc) + " " + flat(r.out));
     }
     {   // RTP-06: not resumed after the disconnect
         ProbeRig rig;
@@ -2515,7 +2522,7 @@ static void probe_rows() {
         check("RTP-06", "a target kept paused by another client after the disconnect: resumed-after-disconnect FAILED, exit 1",
               !r.runaway && r.rc == 1 && rtp_lines(r.out, "FAILED") == std::vector<std::string>{"resumed-after-disconnect"} &&
                   out_has(r.out, "not resumed"),
-              std::string(r.runaway ? "RUNAWAY " : "") + "rc " + std::to_string(r.rc) + "\n" + r.out);
+              std::string(r.runaway ? "RUNAWAY " : "") + "rc " + std::to_string(r.rc) + " " + flat(r.out));
     }
     {   // RTP-07: wrong identity, hostile name
         Script sc;
@@ -2534,7 +2541,7 @@ static void probe_rows() {
               !r.runaway && r.rc == 1 && failed_lines == 1 && out_has(r.out, "expected \"jnext v") &&
                   out_has(r.out, "jnext v0.0.1") && r.out.find('\x1b') == std::string::npos &&
                   rtp_lines(r.out, "ok") == std::vector<std::string>{"disconnect"},
-              std::string(r.runaway ? "RUNAWAY " : "") + "rc " + std::to_string(r.rc) + "\n" + r.out);
+              std::string(r.runaway ? "RUNAWAY " : "") + "rc " + std::to_string(r.rc) + " " + flat(r.out));
     }
 }
 
