@@ -3579,16 +3579,16 @@ static void upl_review_rows() {
     {   // 36: a target that does not keep the pages the NEX asks for past 768 KB
         const std::string d = upl::scratch() + "/u36.nex";
         nexw::Spec s;
-        s.banks = {2, 50};
+        s.banks = {2, 48};
         s.ram_required = 2;   // 2048 KB
         nexw::write(d, s);
         Scripted drop;   // a peer whose reads of a bank are not what was written: it keeps nothing
         const UploadOutcome o = upload_program(*drop.d, *drop.tgt, d);
         Pair big;
         const UploadOutcome o2 = upload_program(*big.remote, *big.tgt, d);
-        check("RTG-UPL-36", "a NEX asking for 2048 KB uploaded to a target that does not keep page 100 (a scripted peer): refused at page 100, \"did not keep it\", "
+        check("RTG-UPL-36", "a NEX asking for 2048 KB uploaded to a target that does not keep page 96 (a scripted peer): refused at page 96, \"did not keep it\", "
                             "never reported as uploaded; the same file on a Next with the RAM uploads, 4 pages",
-              !o.ok && upl::has(o.error, "page 100") && upl::has(o.error, "did not keep it") && upl::has(o.error, "2048 KB") && drop.s.count(CMD_SET_SLOT) == 0 &&
+              !o.ok && upl::has(o.error, "page 96:") && upl::has(o.error, "did not keep it") && upl::has(o.error, "2048 KB") && drop.s.count(CMD_SET_SLOT) == 0 &&
                   o2.ok && o2.pages == 4,
               o.error + " | " + o2.error);
     }
