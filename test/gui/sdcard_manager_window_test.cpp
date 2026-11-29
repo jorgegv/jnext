@@ -40,7 +40,7 @@
 #include <QPushButton>
 #include <QStandardItemModel>
 #include <QTemporaryDir>
-#include <QTest>   // QTest::keyClick goes through the shortcut map; sendEvent does not
+#include <QTest>   // QTest::keyClick: a key press delivered the way a real one arrives, through the shortcut map
 #include <QThread>
 #include <QToolButton>
 #include <QUrl>
@@ -1938,11 +1938,23 @@ int main(int argc, char** argv)
             d.check_card_change();
             state(d, "busy", 0, -1);
         }
-        check("SDMW-59", "each New Folder button is enabled exactly when its pane's New Folder action is: both on a writable card; the card button off (the host one on) with Read-only ticked, on a FAT16 card, with no card in the slot and while a card operation owns the card",
+        {   // the host pane has no folder at all: nothing remembered, no fallback, HOME missing
+            const QByteArray home = qgetenv("HOME");
+            qputenv("HOME", QByteArray((hd / "no-such-home").string().c_str()));
+            Img a(G);
+            Rig rig;
+            rig.emu.sd_card().mount(a.p, false);
+            Boxes b;
+            SdManagerDialog d(rig.emu, sm::Remembered{{}, {}, {}}, QString());
+            wire(d, b);
+            state(d, "nohost", 1, 0);
+            qputenv("HOME", home);
+        }
+        check("SDMW-59", "each New Folder button is enabled exactly when its pane's New Folder action is: both on a writable card; the card button off (the host one on) with Read-only ticked, on a FAT16 card, with no card in the slot and while a card operation owns the card; the host button off, the card one on, when the host pane has no folder at all",
               all, detail);
     }
-    // SDMW-60: F7 makes a new folder in the pane that has keyboard focus (QTest::keyClick goes through the
-    // shortcut map; QApplication::sendEvent would bypass it and prove nothing about a WidgetShortcut)
+    // SDMW-60: F7 makes a new folder in the pane that has keyboard focus (QTest::keyClick delivers the key like a
+    // real press, through the shortcut map; the row depends on the shortcut: with F7 absent or mis-scoped it fails)
     {
         Img a(G);
         Rig rig;
