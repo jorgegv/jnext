@@ -72,9 +72,9 @@ inline std::vector<uint8_t> build(const Spec& o) {
     f.resize(f.size() + screen, 0x11);
     static const int order[] = {5, 2, 0, 1, 3, 4};
     auto present = [&](int b) { for (int w : o.banks) if (w == b) return true; return false; };
-    auto emit = [&](int b) { for (size_t i = 0; i < 16384; ++i) f.push_back(bank_byte(b, i)); };
-    for (int b : order) if (present(b)) emit(b);
-    for (int b = 6; b < 112; ++b) if (present(b)) emit(b);
+    auto put_bank = [&](int b) { for (size_t i = 0; i < 16384; ++i) f.push_back(bank_byte(b, i)); };
+    for (int b : order) if (present(b)) put_bank(b);
+    for (int b = 6; b < 112; ++b) if (present(b)) put_bank(b);
     if (o.file_handle != 0) for (int i = 0; i < 64; ++i) f.push_back(static_cast<uint8_t>(i));
     for (const auto& r : o.raw) if (r.first < f.size()) f[r.first] = r.second;
     if (o.truncate_to >= 0 && static_cast<size_t>(o.truncate_to) < f.size())
