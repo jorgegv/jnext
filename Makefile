@@ -203,7 +203,9 @@ USAGE_OUT         := USAGE.md
 # generator also runs pandoc, which is why it is checked by docs-man-check
 # (and inherits its pandoc-version-gap skip) rather than by the guide's check.
 GUIDE_CLI_GEN     := tools/gen-userguide-cli.pl
-GUIDE_CLI_OUT     := src/doc/user-guide/appendix-a-reference/01-command-line-options.md
+# The default card's file name in a directory (new name, else old: tools/sd-card-name.sh), by absolute path so a make run with -C elsewhere finds it.
+SD_CARD_NAME_TOOL := $(dir $(abspath $(firstword $(MAKEFILE_LIST))))tools/sd-card-name.sh
+GUIDE_CLI_OUT     :=src/doc/user-guide/appendix-a-reference/01-command-line-options.md
 
 # Every recipe runs in the C locale. Two reasons, both about not lying:
 #  - builds: compiler/linker diagnostics stay in English (greppable, quotable).
@@ -229,7 +231,7 @@ BADGE_FAIL := $(FG_WHITE)$(BG_FAIL)
 
 .PHONY: default sdl-debug sdl-release clean sdl-debug-clean sdl-release-clean sdl-debug-run sdl-release-run \
        gui-debug gui-release gui-release-non-pgo gui-release-pgo-gen gui-debug-clean gui-release-clean gui-debug-run gui-release-run gui-clean \
-       unit-test-clean unit-test-configure unit-test-build mutant-test unit-test-sdl unit-test-sdl-build unit-test-win unit-test-win-build unit-test-win-run sdcard-image \
+       unit-test-clean unit-test-configure unit-test-build mutant-test unit-test-sdl unit-test-sdl-build unit-test-win unit-test-win-build unit-test-win-run sdcard-image sd-distro-fetch \
        kloc-count kloc-count-detailed regression regression-win regression-package wine-stack-x64 wine-stack-x86 regression-macos regression-rows regression-confirm regression-stamp-check regression-ci-check ci-gate-check ccache-stats fuse-pgo unit-test test-affected test-affected-check test-affected-selftest lint-test-scripts lint-assertions lint-makefile-help lint-thread-detach lint-ascii-text lint-user-docs-card lint-user-docs-card-selftest docs-tree-same-selftest harness-selftest traceability-selftest cmake-guard-selftest traceability-accounting-check regression-doc-check worktree-bootstrap bench bench-hotlatch bench-web \
        docs-man docs-check docs-man-check docs-userguide-check docs-userguide read-userguide cli-check \
        docs-screenshots \
@@ -1148,8 +1150,16 @@ sdcard-image:
 	printf "sdcard-image: the SD master is missing or not this tree's -- provisioning it (jnext's own download)\n"; \
 	$(MAKE) --no-print-directory unit-test-sdl-build || exit 1; \
 	PATH="$(UNIT_TEST_PATH)" tools/sd-master-ensure.sh $(BUILD_DIR_SDL_UNIT_TEST)/jnext || { \
-		printf "$(BADGE_FAIL) ERROR $(RESET) the SD image could not be provisioned at %s (the reason is above).\n" "$$HOME/.jnext/sdcard/test-suite/sdcard/cspect-next-1gb-fixed.img"; \
+		printf "$(BADGE_FAIL) ERROR $(RESET) the SD image could not be provisioned at %s (the reason is above).\n" "$$HOME/.jnext/sdcard/test-suite/sdcard/jnext-sdcard.img"; \
 		exit 1; }
+
+# Fetch the pinned NextZXOS distribution zip into .flatpak-builder/downloads/<sha256>/ (cache, then the CI mirror, then specnext.com), sha256-verified
+sd-distro-fetch:
+	@# CI runs this once per job, with the mirror credentials in the step's env, so the zip
+	@# lands in .flatpak-builder/downloads/<sha256>/ (the cached directory) before the derive. Locally it needs no
+	@# credentials (the mirror is skipped). Best effort by design: when no verified zip can be
+	@# had, jnext's own provisioner makes its attempt at the derive and reports why.
+	@tools/sd-distro-fetch.sh >/dev/null || printf "sd-distro-fetch: no verified zip (see above); the derive will try jnext's own download\n"
 
 # Configure + build the SDL-only test tree (prerequisite for unit-test-sdl)
 unit-test-sdl-build:
@@ -1502,7 +1512,7 @@ worktree-bootstrap:
 	@# there). Failing the target over a self-healing condition would be a false
 	@# alarm. And it REPORTS rather than initialising: this target has never mutated
 	@# a checkout, and `git submodule update --init` is a write to someone's tree.
-	@sd="$$HOME/.jnext/sdcard/test-suite/sdcard/cspect-next-1gb-fixed.img"; \
+	@sd="$$HOME/.jnext/sdcard/test-suite/sdcard/$$(bash $(SD_CARD_NAME_TOOL) "$$HOME/.jnext/sdcard/test-suite/sdcard")"; \
 	pending=0; \
 	if [ ! -f roms/nextboot.rom ]; then \
 		printf "$(BADGE_FAIL) ERROR $(RESET) roms/nextboot.rom missing — this is a tracked file; the checkout is broken\n"; \
@@ -1758,7 +1768,7 @@ docs-screenshots: unit-test-build
 	@# crash. A clone can still be orphaned that way; it is a plain directory
 	@# under $$HOME/.jnext/runs and `rm -rf` is the whole recovery.
 	@set -e; \
-	 sd="$${JNEXT_TEST_SD_IMAGE:-$$HOME/.jnext/sdcard/test-suite/sdcard/cspect-next-1gb-fixed.img}"; \
+	 sd="$${JNEXT_TEST_SD_IMAGE:-$$HOME/.jnext/sdcard/test-suite/sdcard/$$(bash $(SD_CARD_NAME_TOOL) "$$HOME/.jnext/sdcard/test-suite/sdcard")}"; \
 	 if [ ! -f "$$sd" ]; then \
 	   printf "$(BADGE_FAIL) FAIL $(RESET) no NextZXOS SD image at $$sd\n"; \
 	   printf "        provision it with 'JNEXT_CONFIG_DIR=$$HOME/.jnext/sdcard/test-suite ./build/jnext --headless --sdcard-download-confirm',\n"; \
