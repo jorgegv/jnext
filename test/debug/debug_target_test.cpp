@@ -1847,6 +1847,17 @@ static void tgt06_rows() {
         check("TGT-06-14", "a LocalTarget answers resume(temporaries) Unsupported and wait_stop() false",
               lt.resume(t) == Result::Unsupported && !lt.wait_stop());
     }
+    {   // a remote paused in the middle of a DD/FD chain reports a PC with the prefix still pending
+        Stepper m;
+        m.code(0x8000, {0xE9});   // JP (HL), or JP (IX) when a DD sits pending before it
+        m.t.regs.HL = 0x9000;
+        m.t.regs.IX = 0x9100;
+        m.t.on_resume.push_back(Stepper::land(0x9000, 0xA000));
+        m.d.step_into(m.a);
+        check("TGT-06-15", "pinned limit: DZRP carries no pending prefix, so a step from a PC whose byte is E9 is computed "
+                           "as JP (HL) (temporary 0x9000), never JP (IX), even when the pause was inside a DD chain",
+              m.t.resumed_with.size() == 1 && m.t.resumed_with[0].count == 1 && m.t.resumed_with[0].addr[0] == 0x9000);
+    }
 }
 
 int main() {
