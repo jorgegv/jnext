@@ -178,7 +178,11 @@ bool Debugger::Impl::remote_out_iteration(std::string& why) {
     const Z80Registers r  = target.registers();
     const DisasmReadFn rd = self->memory_reader();
     Temporaries t;
-    if (!remote_successors(StepKind::Over, t, why)) return false;
+    // The local Step Out runs instruction by instruction and ends at the first RET that pops past the armed SP, at any depth. While SP is at
+    // or below the armed SP a stepped-over call's own RET cannot pass it, so Over is the same walk in fewer round trips; once SP is above it
+    // (the routine has let go of its frame) a nested RET can end the step, so the call is entered.
+    const StepKind kind = stack_pos(r.SP) > stack_pos(out_armed_sp) ? StepKind::Into : StepKind::Over;
+    if (!remote_successors(kind, t, why)) return false;
     const Result res = target.resume(t);
     if (res != Result::Ok) {
         why = std::string("the target refused to resume: ") + result_name(res);
@@ -190,6 +194,44 @@ bool Debugger::Impl::remote_out_iteration(std::string& why) {
     remote_temps = t;
     ++remote_resume_gen;
     return true;
+}
+
+void Debugger::Impl::out_release() {
+    if (out_watch_on && !out_watch_borrowed) target.remove_watchpoint(out_watch_h);
+    out_watch_on = out_watch_borrowed = false;
+    out_watch_h  = 0;
+    out_by_return = false;
+}
+
+// A stop of Step Out by return address, at W (the temporary) or by the watch on S. SP and PC are read live.
+//  - `SP == S+2` above the armed SP, and for a watch stop `PC == word(S)`: a RET read the slot: done.
+//  - `SP < S` at W: a deeper activation returned to the same address: resume with the same temporaries.
+//  - anything else (a POP, `EX (SP),HL`, `JP (HL)` back to W): hand over to the loop, from here, with the same armed SP.
+void Debugger::Impl::out_by_return_stop(bool at_watch) {
+    const Z80Registers r = target.registers();
+    const uint16_t sp2 = static_cast<uint16_t>(out_slot + 2);
+    uint8_t wb[2] = {0, 0};
+    (void)self->peek(MemSpace::cpu(), out_slot, 2, wb);
+    const uint16_t word = static_cast<uint16_t>(wb[0] | (wb[1] << 8));
+    const bool ret_read = r.SP == sp2 && r.SP > out_armed_sp && (!at_watch || r.PC == word);
+    if (ret_read) {
+        apply_stop(false);
+        return;
+    }
+    if (!at_watch && r.SP < out_slot) {
+        if (target.resume(remote_temps) == Result::Ok) {
+            ++remote_resume_gen;
+            return;
+        }
+        apply_stop(false);
+        return;
+    }
+    out_release();
+    std::string why;
+    if (!remote_out_iteration(why)) {
+        self->log(CLIENT_NONE, LogLevel::Warn, "target: Step Out stopped: " + why);
+        apply_stop(false);
+    }
 }
 
 // Single Step over a target: ONE CMD_CONTINUE to the instruction's successors, waited for here
@@ -361,9 +403,51 @@ Result Debugger::step_out(ClientId by) {
         return nested;
     if (!impl_->emu) {
         if (const Result g = impl_->remote_gate(Capability::InstructionStep); g != Result::Ok) return g;
+        impl_->out_armed_sp = impl_->target.registers().SP;
+        impl_->out_release();
+        // By return address (R3.4): the innermost frame of the walked stack gives the slot S and the word W a RET
+        // would pop; one CMD_CONTINUE to W, with a read watch on S where the target has watchpoints. With no frame,
+        // or a W the target cannot break at (ROM, pages a stub reserves), it is DeZog's loop, instruction by instruction.
+        {
+            const auto& cs = impl_->remote_call_stack();
+            uint8_t wb[2] = {0, 0};
+            if (!cs.empty() && cs.back().sp_at_call <= 0xFFFE &&
+                peek(MemSpace::cpu(), cs.back().sp_at_call, 2, wb).status == Result::Ok) {
+                const uint16_t S = cs.back().sp_at_call;
+                const uint16_t W = static_cast<uint16_t>(wb[0] | (wb[1] << 8));
+                if (impl_->target.can_break_at(W)) {
+                    Temporaries t;
+                    t.count   = 1;
+                    t.addr[0] = W;
+                    if (impl_->serves(Capability::Watchpoints)) {
+                        const Impl::WpKey key{S, static_cast<uint16_t>(S + 1), PAGE_ANY, static_cast<uint8_t>(Access::Read)};
+                        if (impl_->remote_wps.count(key)) {
+                            impl_->out_watch_on = impl_->out_watch_borrowed = true;
+                        } else {
+                            const auto r = impl_->target.add_watchpoint(S, static_cast<uint16_t>(S + 1), PAGE_ANY, Access::Read);
+                            if (r) {
+                                impl_->out_watch_on = true;
+                                impl_->out_watch_h  = r.value;
+                            }
+                        }
+                    }
+                    const Result res = impl_->target.resume(t);
+                    if (res == Result::Ok) {
+                        impl_->out_by_return = true;
+                        impl_->out_slot      = S;
+                        impl_->out_ret       = W;
+                        impl_->remote_temps  = t;
+                        ++impl_->remote_resume_gen;
+                        impl_->arm(PauseReason::Kind::Step, by);
+                        impl_->remote_verb = Impl::RemoteVerb::Out;
+                        return Result::Ok;
+                    }
+                    impl_->out_release();   // refused: DeZog's loop below
+                }
+            }
+        }
         // DeZog's loop: one Step Over per iteration until a return pops past the SP armed here
         // (`step_out_returned()`, the local predicate); `service_target_stops()` runs the loop.
-        impl_->out_armed_sp = impl_->target.registers().SP;
         std::string why;
         if (!impl_->remote_out_iteration(why)) {
             log(by, LogLevel::Warn, "STEP REFUSED: Step Out refused: " + why);

@@ -155,9 +155,14 @@ are sub-issues of their own; R6 is one placeholder sub-issue, opened only if R5.
 
 #### Sub-issue 11: stack walking and C variables on a remote target
 
-- [ ] **R3.4** Call stack by stack walking (assembler return addresses, C frame pointers); Step Out by return address
-- [ ] **R3.5** C variables on a remote target; bulk reads where the target advertises them
-- [ ] **R3.6** Tests and docs for remote source-level debugging (needs sub-issues 8 and 10 too)
+- [x] **R3.4** Call stack by stack walking (assembler return addresses, C frame pointers); Step Out by return address
+- [x] **R3.5** C variables on a remote target; bulk reads where the target advertises them
+- [x] **R3.6** Tests and docs for remote source-level debugging (needs sub-issues 8 and 10 too)
+
+**Delivered (#521)** (`debugger_control.cpp` `step_out`, `page_view.h`, `debugger_inspect.cpp`; rows `TGT-09-05..22`, `RCS-20..34`, `RCV-`, `RTPS-`, `RCS-QT-01`). The walk of R3.4 and `call_stack()` on a target are #520's (decision (b)); this issue is Step Out by return address, C values without page access and the probe.
+- Step Out is one `CMD_CONTINUE` to the return address of the innermost walked frame plus a read watch on its slot where the target has watchpoints; no frame or an unbreakable address is the loop, which now enters calls once SP is above the armed SP (the local predicate). Divergences: a routine that consumes its return slot never stops on a target without watchpoints (Pause); from an interrupt handler it runs to the nearest CALL frame's return; the local Step Out stops at sccz80's `l_debug_pop_frame` RET inside the function, the remote one in the caller. RTG-STEP-12 was re-pinned to the by-return form.
+- R3.5 is `read_page_view()`/`poke_page_view()`: a `Page{p}` is read or written through the lowest slot that shows it; none showing it is refused with "page N is not mapped now". Nothing sends a bulk command a peer does not advertise (`RCV-10`, `RCV-14`).
+- R3.6 is the probe scenario `source` (12 steps, `RTPS-01..03`) and the `remote-jnext-func` row extended with it. Overlays (DivMMC automap, alt ROM, Layer 2) on a real Next show other bytes than the slot's page in the CPU view; the page view reads what the CPU sees.
 
 ### Phase R4: remote Next with dezogif_ng (proof of concept)
 

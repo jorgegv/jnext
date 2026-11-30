@@ -80,8 +80,9 @@ have it) and watchpoints `CMD_ADD_WATCHPOINT`; a disabled entry is removed from 
 is evaluated THIS side, at each hit, with auto-continue when it is false (`once` is honoured the same way), so a
 conditional breakpoint costs a round trip per hit. One `NTF_PAUSE` is owed per `CMD_CONTINUE` sent. Single Step, Step
 Over, Step Out and Run to Cursor are a `CMD_CONTINUE` with temporary breakpoints at the addresses
-`step_successors()` computes for the instruction; Step Out is DeZog's loop of Step Overs, ended by the predicate the
-local Step Out uses. Their divergences from the local step are listed in [3.9.4](09-4-execution-control-and-rewind.md)
+`step_successors()` computes for the instruction; Step Out is one `CMD_CONTINUE` to the return address of the innermost frame
+of the walked call stack (with a read watch on its slot where the target has watchpoints), and DeZog's loop of Step Overs,
+ended by the predicate the local Step Out uses, where there is no frame or the address cannot be broken at. Their divergences from the local step are listed in [3.9.4](09-4-execution-control-and-rewind.md)
 (*Stepping a target with no Emulator*).
 
 ## What a round trip costs
@@ -112,7 +113,11 @@ a wall-time figure taken on a loaded, shared host would mislead, so none is give
   remote_target_probe: scenario jnext: 17 steps, 0 failed
   ```
 
-  The steps are connect, capabilities, paused-at-connect, slots, load, breakpoint, step-into-call, step-into, step-out,
+  The scenario `source` (`--program FILE`, the NEX of a z88dk program stopped at its entry, its map and sources beside it)
+  drives the C side over the same stack in 12 steps: connect, sidecars, line-bp, run-to-line, call-stack, c-frames,
+  c-locals, c-global, c-write, step-out, source-step and disconnect, each against the program's own values.
+
+  The steps of `jnext` are connect, capabilities, paused-at-connect, slots, load, breakpoint, step-into-call, step-into, step-out,
   step-into-jr, step-over, run-to-cursor, condition, watchpoint, run-pause, disconnect and
   resumed-after-disconnect. The first failed step ends the scenario, the session is still closed, and the exit status
   is 0 (all passed), 1 (a step failed or the connect did) or 2 (usage). `--timeout-ms`, `--connect-timeout-ms` and
@@ -121,7 +126,7 @@ a wall-time figure taken on a loaded, shared host would mislead, so none is give
   honest scenario, usage errors, a refused connect, a wrong landing, a target that never stops, a target kept paused
   after the disconnect and a remote with a hostile name, each against a KNOWN answer, so a pass of the real run means
   something.
-- Regression rows: `remote-jnext-func` runs the probe over real TCP against a headless jnext on all three OSes;
+- Regression rows: `remote-jnext-func` runs the probe over real TCP against a headless jnext on all three OSes, and the scenario `source` against a second one holding a z88dk program (`RTPS-01..03` run it in-process);
   `remote-qt-func` starts the Qt GUI offscreen with `--remote-target` against a second jnext paused at a NEX's entry, and
   checks the connect, that the window is on the remote at that PC, the lost link, and that the GUI's own DZRP server still
   serves afterwards (Linux).

@@ -458,6 +458,16 @@ struct Debugger::Impl {
     uint16_t    out_prev_sp  = 0;
     uint8_t     out_prev_op  = 0;
     uint8_t     out_prev_op2 = 0;
+    /// Step Out by return address (R3.4): the slot S of the innermost frame's return address, the word W a RET
+    /// would pop from it, and the read watch on S held for the step (borrowed when a user watch has the same tuple).
+    bool        out_by_return = false;
+    uint16_t    out_slot = 0, out_ret = 0;
+    bool        out_watch_on = false, out_watch_borrowed = false;
+    uint32_t    out_watch_h = 0;
+    /// Remove the step's watch (unless borrowed) and leave by-return mode: a hand-over to the loop, or the end.
+    void out_release();
+    /// A stop by the step's watch (a read of S or S+1) or at W while by-return: done, resumed again, or handed over.
+    void out_by_return_stop(bool at_watch);
     /// The temporaries for one instruction: its successors in the `kind` sense. False when the
     /// successors cannot be known; `why` then says why (user-facing).
     /// The two gates every non-local step verb runs (capability, then not running).

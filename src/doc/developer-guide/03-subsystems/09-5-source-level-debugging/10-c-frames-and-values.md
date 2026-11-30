@@ -44,7 +44,7 @@ function that crosses a slot (`cross.c`, in the `*-cross` fixtures).
 
 ## The frames
 
-`Debugger::c_frames()` (`debugger_cframes.cpp:30`) returns the frames newest first. Frame 0 is where
+`Debugger::c_frames()` (`debugger_cframes.cpp:31`) returns the frames newest first. Frame 0 is where
 the CPU is; the `CFrame` (`struct CFrame`, `debugger.h:1348`) has its function (an index into
 `variables()->functions()`, -1 for assembly), the `pc`, the source line and the base, with how it was found:
 
@@ -76,7 +76,7 @@ The tracker (`CallStack`, [3.9.5.5](05-breakpoints-steps-history.md)) costs per 
 always on. Its state is **derived** (`Impl::sync_call_stack()`, `debugger_session.cpp:130`), the one
 writer, from two things:
 
-1. **A client's own request.** `Debugger::set_call_stack_enabled(by, on)` (`debugger_inspect.cpp:920`) sets
+1. **A client's own request.** `Debugger::set_call_stack_enabled(by, on)` (`debugger_inspect.cpp:921`) sets
    the request on that client's row. The tracker is on while any live client asked. One client switching off
    no longer takes another's tracking away (the Qt debugger window closing used to empty a ZRCP session's
    extended stack), and a detach drops the request with the client. The Qt window's request is made
@@ -188,11 +188,11 @@ that is, the records are the pre-2026-11-04 ones, every parameter at its nominal
 
 | Reader | Gives |
 |---|---|
-| `c_variables_status()` (`debugger_cvalues.cpp:491`) | `{available, why}` with a printable reason: `no source map is attached`; `an SLD source map carries no C variables`; `the map has no C debug records` (lines from listings only); `zsdcc wrote no C variable records for this build` (`zcc -O0` keeps the `C_LINE` records and writes no `__CDBINFO__`, fixture `master/sdcc-cvars-O0`); `the map has line records but no __CDBINFO__ records`; `all N C variable records were refused: <reason>`; a stale map |
-| `c_locals(frame)` (`debugger_cvalues.cpp:527`) | the parameters (by stack position), the locals visible at the frame's PC and its static locals, each a `CValueRow` (`path` is the name, except for a row that another visible variable of its name shadows: its `path` is its internal handle, `name_path` is empty because no typed name reaches it, and the row carries the note `shadowed`, or `may be shadowed` when the pick is not certain; a static whose `function::name` is shared has `ambiguous_path` set); refused, with a reason, for a frame past the end, an assembly frame or a frame whose base is not known |
-| `c_globals()` (`debugger_cvalues.cpp:575`) | every global, file static and static local, ordered by file then name, with a `path` no local can shadow: `vars.c::s_dup`, `sum::calls` (`a.c::init::done` when two modules have a function `init`). When two block statics of one name share their function (`f::n` twice, zsdcc), each row's `path` is its internal handle, `name_path` is the shared typed path and `ambiguous_path` is set: a typed read or write of `f::n` is refused (`ambiguous: 2 statics named n in f`) |
-| `read_c_value(frame, path)` (`debugger_cvalues.cpp:617`) | the object a C path names in that frame: `ok` or `why`, the type text, the value text, `notes`, the typed location `loc`, `where`, `integer` (Char, Int, Long, Scalar, Bitfield and Pointer: the address) and `real` (the floats) |
-| `c_children(frame, path, first, max)` (`debugger_cvalues.cpp:713`) | what a tree lists under an object: a struct's members, an array's elements `first`..`first + max` (`total` is the element COUNT), a pointer's pointee (a struct's members as `p->x`, anything else as `p[0]`, named `*`); `void *`, a function pointer and a scalar have none (`ok`, `total` 0). Each row's `path` is the parent's plus a suffix and round-trips through `read_c_value` (through `c_children_row()` when its root is a handle) (for a `*E` path the base is `E[0]`, since the grammar applies a leading `*` after the postfix steps: `*p` + `.x` would read `*(p.x)`); a row is read, placed and noted exactly as `read_c_value` would, so a banked global's elements carry its page. `!ok` gives `read_c_value`'s own reason, or `null pointer` / the unreadable address. The root variable's `scope unknown`, `shares` and `ambiguous` notes are added to every child row whose read succeeded, as `read_c_value()` adds them; a child of a handle path has an empty `name_path`. `c_children_row()` and `write_c_value_row()` take the panel's row paths, which may be handles; the plain functions refuse them. |
+| `c_variables_status()` (`debugger_cvalues.cpp:494`) | `{available, why}` with a printable reason: `no source map is attached`; `an SLD source map carries no C variables`; `the map has no C debug records` (lines from listings only); `zsdcc wrote no C variable records for this build` (`zcc -O0` keeps the `C_LINE` records and writes no `__CDBINFO__`, fixture `master/sdcc-cvars-O0`); `the map has line records but no __CDBINFO__ records`; `all N C variable records were refused: <reason>`; a stale map |
+| `c_locals(frame)` (`debugger_cvalues.cpp:530`) | the parameters (by stack position), the locals visible at the frame's PC and its static locals, each a `CValueRow` (`path` is the name, except for a row that another visible variable of its name shadows: its `path` is its internal handle, `name_path` is empty because no typed name reaches it, and the row carries the note `shadowed`, or `may be shadowed` when the pick is not certain; a static whose `function::name` is shared has `ambiguous_path` set); refused, with a reason, for a frame past the end, an assembly frame or a frame whose base is not known |
+| `c_globals()` (`debugger_cvalues.cpp:578`) | every global, file static and static local, ordered by file then name, with a `path` no local can shadow: `vars.c::s_dup`, `sum::calls` (`a.c::init::done` when two modules have a function `init`). When two block statics of one name share their function (`f::n` twice, zsdcc), each row's `path` is its internal handle, `name_path` is the shared typed path and `ambiguous_path` is set: a typed read or write of `f::n` is refused (`ambiguous: 2 statics named n in f`) |
+| `read_c_value(frame, path)` (`debugger_cvalues.cpp:620`) | the object a C path names in that frame: `ok` or `why`, the type text, the value text, `notes`, the typed location `loc`, `where`, `integer` (Char, Int, Long, Scalar, Bitfield and Pointer: the address) and `real` (the floats) |
+| `c_children(frame, path, first, max)` (`debugger_cvalues.cpp:716`) | what a tree lists under an object: a struct's members, an array's elements `first`..`first + max` (`total` is the element COUNT), a pointer's pointee (a struct's members as `p->x`, anything else as `p[0]`, named `*`); `void *`, a function pointer and a scalar have none (`ok`, `total` 0). Each row's `path` is the parent's plus a suffix and round-trips through `read_c_value` (through `c_children_row()` when its root is a handle) (for a `*E` path the base is `E[0]`, since the grammar applies a leading `*` after the postfix steps: `*p` + `.x` would read `*(p.x)`); a row is read, placed and noted exactly as `read_c_value` would, so a banked global's elements carry its page. `!ok` gives `read_c_value`'s own reason, or `null pointer` / the unreadable address. The root variable's `scope unknown`, `shares` and `ambiguous` notes are added to every child row whose read succeeded, as `read_c_value()` adds them; a child of a handle path has an empty `name_path`. `c_children_row()` and `write_c_value_row()` take the panel's row paths, which may be handles; the plain functions refuse them. |
 
 The children come from the pure `c_children()` (`c_value.cpp:1013`; `CChild`, `CChildren`): a struct's visible named members in record order
 (an unnamed C11 member has no path and is left out), an array's elements scaled by the element size, one pointee for a pointer.
@@ -202,11 +202,18 @@ StaticLocal, FileStatic, Global), `where`, `ok` with `value` or `why`, `aggregat
 `value`, never `0`. `where` tells a page address (`Page`: the space and the 16-bit logical address, also
 `DivMmcRam`) from a CPU address (`Cpu`: a stack slot, what a pointer points at) and from registers (`Register`: `BC`).
 
-Where an object is read from (`eval_var()`, `debugger_cvalues.cpp:178`):
+Where an object is read from (`eval_var()`, `debugger_cvalues.cpp:179`):
 
 - **A global, file static or static local** is read from the page its map symbol was placed in (`CStorage::at`; the reader is
-  `space_reader()`, `debugger_cvalues.cpp:104`), whatever the MMU maps there now, and an element or member of it too. A note says
+  `space_reader()`, `debugger_cvalues.cpp:105`), whatever the MMU maps there now, and an element or member of it too. A note says
   `page 20 is not mapped at $C000 now` when it is not mapped. A value that would cross the end of its 8 KB page is refused (`the value crosses a page boundary`, with no value: a failed read is never `0`).
+- **On a target without `PhysicalMemory`** (a DZRP peer that is not jnext, or one that does not advertise the bulk commands) every page read and
+  write above goes through `read_page_view()` / `poke_page_view()` (`page_view.h`): `Page{p}`, p <= 223, is read or written in the CPU view at
+  the slot that shows it now. A page no slot shows, a request that crosses the slot's end and a page above 223 are refused, and a page is never
+  paged in to be read; the value's `why` then says `page 20 is not mapped now: this target reads pages only through the slots`. The same helper
+  reads the entry bytes and `__debug_framepointer` of `c_frames()`, the prologue evidence of `prologue_is_fastcall()` and the read-back and write of
+  `write_c_value()` (one `poke()`: one MUTATE line, one revision bump). With `PhysicalMemory` it is exactly `peek()` / `poke()` of the page. Nothing
+  here sends a bulk command: a peer that withholds `CMD_READ_BANK_MEM`, `CMD_WRITE_BANK_MEM` and `CMD_READ_MEM_BLOCKS` is never sent them. What the CPU view shows is not always the MMU page: on a real Next a slot under DivMMC automap, the alternate ROM or Layer 2 read-mapping shows other bytes than its page, and `read_page_view()` (like the build match) reads what the CPU sees there.
 - **A stack variable** is at the frame's base `fp` plus its record's offset, through the CPU view; a negative offset below the frame's
   floor is `not allocated`.
 - **A register local** is frame 0's register, with the note that it may be stale; in an older frame it is `not available (register,
@@ -223,7 +230,7 @@ Where an object is read from (`eval_var()`, `debugger_cvalues.cpp:178`):
 - **A float of a module with no recorded format** (zsdcc, assembly, z88dk 2.4, master before 2026-11-06) decides by size, as before, and a map whose float library is `mbf32`, `mbf64`, `bbc` or `dai32` is refused (`float format <lib> is not read: ...`): the record says only `{4}SF`. `math32`, `am9511`, `math48` and a map that names none decide by size. A pointer to such a float has no size and is refused. A module that records a format (the `SF` row above) never reaches this rule, whatever library the map names. **A struct** looked up in another module (the unique-tag step of `c_find_type()`) whose float members, directly or nested, are not the width of the object's module's format is refused with `struct <tag> is laid out with <n>-byte floats (module <m>); this object's module <h> uses <w>-byte floats` (`struct_layout_refusal()`): the value, its members, its children and its size.
 - **A bitfield's type text** is `int :N` for an `SB..:S` record and `unsigned int :N` for `:U` (a plain `int` bitfield is `:U` in sccz80 and 80cc, `:S` in zsdcc). An `{-1}` array is refused `an array of unknown length: its debug record has no size`.
 
-`find_var()` (`debugger_cvalues.cpp:352`) resolves a name in frame `k`: the frame's visible locals, then its function's static
+`find_var()` (`debugger_cvalues.cpp:355`) resolves a name in frame `k`: the frame's visible locals, then its function's static
 locals, the file's statics, the globals. A local that exists but is hidden is `out of scope at <file>:<line>`. `fn::name` names a static
 local from any frame, and a local of `fn` only from a frame of `fn`; `file.c::name` names that file's statics and globals.
 
@@ -250,7 +257,7 @@ fixture has an 8-byte integer, a binary16 or an `_Accum` global.
 
 ## Writing a value
 
-`write_c_value(by, frame, path, CNewValue)` (`debugger_cvalues.cpp:642`) is the one write, and it takes its place from the read:
+`write_c_value(by, frame, path, CNewValue)` (`debugger_cvalues.cpp:645`) is the one write, and it takes its place from the read:
 a write needs a successful `eval_var()` of the same path, and its bytes are that read's `loc` and `where`, so
 there is no second resolver to drift from the first. Whatever a read refuses a write refuses with the read's own words (U1, a frame
 base that is not known, `not allocated`, `optimised out`, a null pointer, an index past the end, a page crossing, an unresolved

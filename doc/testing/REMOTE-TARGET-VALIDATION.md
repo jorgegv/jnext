@@ -277,6 +277,14 @@ summary: 25 commands, 0 failed; round trip min 6.4 / median 7.4 / max 47.0 ms
 exit=0
 ```
 
+### 1.4 The `source` scenario (R3.6)
+
+`remote_target_probe --scenario source --program prog.nex tcp:HOST:PORT` (12 steps: connect, sidecars with the build verified, a line
+breakpoint, run to the line, the call stack, the C frames, locals and globals, a write, Step Out, a source Step Over, disconnect) drives
+the C side of a z88dk program (test/fixtures/z88dk/master/sccz80-cvars) held at its NEX entry by `jnext --headless --no-sdcard
+--machine next --debugger --load prog.nex --dzrp-port 0`. `remote-jnext-func` runs it over TCP after the `jnext` scenario;
+`RTPS-01..03` run it in-process against a known answer.
+
 ## 2. R4.6 hardware validation (owner)
 
 Not run yet. R4.6 fills this section: the R4.5 scenario on the KS2 (board issue 4) over WiFi,

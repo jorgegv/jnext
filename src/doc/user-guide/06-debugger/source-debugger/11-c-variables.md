@@ -9,6 +9,12 @@ as one, and a variable that cannot be read says why instead of showing a number.
 The tab is the second one of the bottom-right tab bar, between **Watches** and **Breakpoints**. A value can be
 [edited](#editing-a-value), and it shows data only while the machine is **paused** ([the panel](../panels/16-variables.md)).
 
+## On a remote target
+
+Attached to another JNEXT or to a real Next, the tab works the same: the program's own values are read through the target. A variable
+placed in a banked page is read only while one of the eight slots shows that page; with no slot showing it, the row says "page N is not
+mapped now: this target reads pages only through the slots". Writing a value goes through the same slot.
+
 ## What it shows
 
 - At the top, **the frame**: a list of the calls that led to the stop, newest first. Frame 0, marked

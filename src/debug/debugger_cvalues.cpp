@@ -12,6 +12,7 @@
 // and bump nothing themselves.
 
 #include "debug/debugger.h"
+#include "debug/page_view.h"
 #include "debug/variable_store.h"
 
 #include <algorithm>
@@ -106,7 +107,7 @@ CReader space_reader(const Debugger& d, MemSpace space)
     return [&d, space](uint32_t a, size_t n, uint8_t* out) {
         const uint32_t off = space_offset(space, static_cast<uint16_t>(a));
         if (off + n > space_size(space.kind)) return false;
-        const auto r = d.peek(space, off, n, out);
+        const auto r = read_page_view(d, space, off, n, out);
         return r.status == Result::Ok && r.value == n;
     };
 }
@@ -168,7 +169,7 @@ bool prologue_is_fastcall(const Env& e, int function)
     const MemSpace space = f.entry.at.space;
     const uint32_t off = space_offset(space, f.entry.at.address);
     if (off + 5 > space_size(space.kind)) return false;
-    const auto r = e.d.peek(space, off, 5, b);
+    const auto r = read_page_view(e.d, space, off, 5, b);
     if (r.status != Result::Ok || r.value != 5) return false;
     const bool call = b[0] == 0xCD && static_cast<uint16_t>(b[1] | b[2] << 8) == pf.at.address;
     return call && (b[3] == 0xE5 || (b[3] == 0xD5 && b[4] == 0xE5));
@@ -294,6 +295,8 @@ Debugger::CValueResult eval_var(const Env& e, size_t k, const CVariable& v, bool
         if (ev.loc.rooted && cv.space == 'E' && ev.loc.type.size > 0 &&
             space_offset(v.storage.at.space, static_cast<uint16_t>(ev.loc.addr)) + static_cast<uint32_t>(ev.loc.type.size) > space_size(v.storage.at.space.kind))
             out.why = "the value crosses a page boundary";
+        else if (ev.loc.rooted && cv.space == 'E' && page_view_by_slot(e.d, v.storage.at.space) && page_view_slot(e.d, v.storage.at.space) < 0)
+            out.why = space_name(v.storage.at.space) + " is not mapped now: this target reads pages only through the slots";
         return out;
     }
     out.ok = true;
@@ -681,12 +684,12 @@ Debugger::CWriteResult Debugger::write_c_value_impl(ClientId by, size_t frame, s
     const uint32_t at = r.where.kind == CWhere::Kind::Page ? space_offset(space, r.where.source.address) : r.where.cpu;
     const size_t n = static_cast<size_t>(std::max(1, r.loc.type.size));
     std::vector<uint8_t> cur(n, 0);
-    const auto pk = peek(space, at, n, cur.data());
+    const auto pk = read_page_view(*this, space, at, n, cur.data());
     if (pk.status != Result::Ok || pk.value != n) return refuse("the object cannot be read back for the write");
     const CEncoded enc = c_encode_value(var_ctx(e, *f.v), r.loc.type, value, cur.data(), cur.size());
     if (!enc.ok) return refuse(enc.why);
 
-    const auto w = poke(by, space, at, enc.bytes.size(), enc.bytes.data());   // the ONE poke: one MUTATE line and one revision bump when something lands (all of it, or the bytes of a partial ROM landing)
+    const auto w = poke_page_view(*this, by, space, at, enc.bytes.size(), enc.bytes.data());   // the ONE poke: one MUTATE line and one revision bump when something lands (all of it, or the bytes of a partial ROM landing)
     out.landed = w.value;
     out.status = w.status;
     if (w.status == Result::RefusedReadOnly) {

@@ -1085,6 +1085,29 @@ static void test_callstack_panel() {
                   fmt("rows=%d type=%s note=%d", row_count(&panel), s(cell(&panel, 0, 1)).c_str(), note != nullptr));
         }
         {
+            // RCS-QT-01: a target that cannot track calls but can be read (a remote one): the frames are listed CALL*, the header says
+            // they are reconstructed on a remote target and the note says "at this stop"; a local view keeps the GH #498 text (QCSN-01..04).
+            Emulator emu;
+            const bool built = build(emu, MachineType::ZX48K);
+            run_call(false, emu);
+            jnext::dbg::Debugger dbg(emu);
+            CallStackPanel panel(&dbg);
+            jnext::dbggate::CapabilityView view;
+            view.caps.set(jnext::dbg::Capability::CallStackTracked, false);
+            panel.set_capabilities(view);
+            panel.set_paused(true);
+            panel.refresh();
+            QLabel* note = panel.findChild<QLabel*>("callStackNote");
+            QLabel* head = panel.findChild<QLabel*>("callStackCapability");
+            check("RCS-QT-01",
+                  "without CallStackTracked but with Memory: the header keeps the capability reason, the rebuilt frame is CALL* and the "
+                  "note says the frames were rebuilt 'at this stop' on a remote target",
+                  built && row_count(&panel) == 1 && cell(&panel, 0, 1) == "CALL*" && note && !note->isHidden() &&
+                      note->text().contains("rebuilt from the stack at this stop") && note->text().contains("remote target") && head &&
+                      !head->isHidden() && !head->text().isEmpty() && !head->text().contains("reconstructed"),
+                  note ? s(note->text()) : std::string("no note"));
+        }
+        {
             // QCSN-03 / QCSN-04: the tooltip of a rebuilt frame's Type cell, and its removal when the same row is
             // reused by a tracked frame.
             Emulator emu;

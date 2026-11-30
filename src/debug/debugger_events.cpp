@@ -851,6 +851,7 @@ void Debugger::Impl::apply_stop(bool from_event) {
     if (!emu) {
         remote_verb  = RemoteVerb::None;
         remote_temps = Temporaries{};
+        out_release();
     }
     if (events.clear_transient()) gates_changed();
     if (!from_event) return;
@@ -1112,6 +1113,10 @@ void Debugger::Impl::service_target_stops() {
                 ev.phys_page = page;
                 deliver_to_subscribers(ev, user_stop, CLIENT_NONE);
             }
+            if (remote_verb == RemoteVerb::Out && !user_stop && out_by_return) {
+                out_by_return_stop(false);   // done, or resumed, or handed over to the loop
+                continue;
+            }
             if (remote_verb == RemoteVerb::Out && !user_stop &&
                 !step_out_returned(out_armed_sp, out_prev_sp, target.registers().SP, out_prev_op, out_prev_op2)) {
                 std::string why;
@@ -1145,6 +1150,11 @@ void Debugger::Impl::service_target_stops() {
                 ev.pc        = target.registers().PC;
                 deliver_to_subscribers(ev, stop, CLIENT_NONE);
                 by_event = stop;
+                if (!stop && remote_verb == RemoteVerb::Out && out_by_return && out_watch_on && ts.why == TargetStop::Why::WatchRead &&
+                    (ts.addr == out_slot || ts.addr == static_cast<uint16_t>(out_slot + 1))) {
+                    out_by_return_stop(true);
+                    continue;
+                }
                 break;
             }
             case TargetStop::Why::Manual:

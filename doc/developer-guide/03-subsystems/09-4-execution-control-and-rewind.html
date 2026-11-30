@@ -3415,18 +3415,39 @@ that one place. Every verb refuses a missing capability (<code>Unsupported</code
   itself stops the machine (a watchpoint it hit), that stop is the reason, as locally, not <code>Step</code>.</li>
 <li><strong>Step Over</strong> at a CALL, RST or DJNZ is one asynchronous <code>CMD_CONTINUE</code> to the <code>Over</code> set; anywhere else it is a
   Single Step. <strong>Run to Cursor</strong> is one <code>CMD_CONTINUE</code> to the address (the CPU space only).</li>
-<li><strong>Step Out</strong> is DeZog's loop: one Step Over per iteration, until an instruction popped past the SP it was armed at
-  (<code>step_out_returned()</code>, the predicate the local Step Out uses). Iterations push no <code>Paused</code>; <code>pause()</code> ends the
-  loop.</li>
+<li><strong>Step Out</strong> goes by the return address when the walked call stack (<code>call_stack()</code> of a target) has a frame: S is the
+  innermost frame's return slot and W the word a RET would pop from it. It is ONE <code>CMD_CONTINUE</code> whose temporary is W,
+  plus, when the target serves watchpoints, one read watch on S..S+1 (borrowed when a user watch has exactly that
+  tuple). A stop at W with SP = S+2 above the armed SP, or a read of S with SP = S+2 and PC = word(S), is the RET: done.
+  A stop at W with SP below S is a deeper activation and is resumed; anything else (a POP, <code>EX (SP),HL</code>, a <code>JP (HL)</code> back)
+  hands over to the loop below from that state. A return address the target cannot break at (ROM, pages a stub
+  reserves, <code>Target::can_break_at()</code>), or no frame, is <strong>DeZog's loop</strong>: one Step Over per iteration, until an
+  instruction popped past the SP it was armed at (<code>step_out_returned()</code>, the predicate the local Step Out uses). Each
+  iteration steps Over the instruction while SP is at or below the armed SP (a stepped-over call's own RET cannot pass
+  it), and Into once SP is above it (the routine has let go of its frame, so a nested RET can end the step), which is the
+  local walk instruction for instruction. Iterations push no <code>Paused</code>; <code>pause()</code> ends either form. One divergence: sccz80
+  ends a push-frame function with a call to <code>l_debug_pop_frame</code>, whose RET pops past the armed SP, so the local Step Out
+  stops there still inside the function; the by-return step runs to the caller, one instruction later, where the local
+  one's second Step Out lands.</li>
 <li>A stop at a temporary is the verb's stop whatever reason byte the remote gave. User breakpoints at that address are
   delivered for Step Over, Step Out and Run to Cursor, as the local gate runs them beside the transient, and not for a
   Single Step, whose landing runs no gate.</li>
 </ul>
 <p>Divergences from the local step, each pinned by a row on both sides:</p>
 <ul>
-<li>An interrupt taken during a remote step runs its handler to completion before the temporary is reached; the local
+<li><strong>Step Out on a target without watchpoints</strong> (every real Next): a routine that consumes its return address and never
+  jumps back to it (z88dk's <code>l_case</code>: <code>POP HL ... JP (HL)</code> into the caller) is not seen; the step does not stop until a
+  Pause. With watchpoints (another jnext) the read of the slot ends it exactly (<code>RCS-23</code>, <code>RCS-24</code>).</li>
+<li>
+<p><strong>Step Out from code not entered by a CALL</strong> (an interrupt handler, a <code>PUSH addr : RET</code> dispatch, a false innermost
+  frame found by the walk) runs on to the return address of the nearest CALL frame on the stack, not to the routine's own
+  RET (<code>TGT-09-12</code>, <code>TGT-09-22</code>); with no frame at all it is the loop and ends at the RET as locally does.</p>
+</li>
+<li>
+<p>An interrupt taken during a remote step runs its handler to completion before the temporary is reached; the local
   step can land on the handler's first instruction. A HALT with interrupts enabled therefore lands after the HALT
-  remotely, while the local step first enters the halt and the next one lands on the handler.</li>
+  remotely, while the local step first enters the halt and the next one lands on the handler.</p>
+</li>
 <li>A Single Step on a paused local machine pushes no <code>Paused</code> (the machine never leaves the paused state and its
   resume generation does not move); the remote one pushes one. Over, Out and Run to Cursor push one on both. The Qt
   window redraws its panels on a change of the paused stamp (master cycle and registers), so it is current after

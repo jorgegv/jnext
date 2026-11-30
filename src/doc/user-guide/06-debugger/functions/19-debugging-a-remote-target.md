@@ -109,6 +109,22 @@ on the local machine:
 - If the remote was paused in the middle of such a prefix chain, the step is computed from the bytes at the program
   counter alone, without the prefix that is pending.
 
+Step Out runs to the return address of the innermost call found on the stack. It differs from the local one in three cases:
+
+- On a target without watchpoints (a real Next), a routine that consumes its return address and jumps into its caller
+  (z88dk's `switch` helper, `POP HL ... JP (HL)`) does not stop by itself: press **Pause**.
+- From code that was not entered by a `CALL`, such as an **interrupt handler** or a `PUSH addr : RET` dispatch, Step Out runs on to the
+  return address of the nearest `CALL` on the stack, not to the end of the handler. If the interrupted code never returns (a
+  `main` loop), it looks like a hang: press **Pause**.
+- In a z88dk sccz80 `-debug` function, the local Step Out stops at the function's own last `RET` (inside the function); the remote
+  one stops in the caller, where a second local Step Out would land.
+
+### C variables
+
+With a z88dk map attached, the Variables tab, the call frames and the Source tab's values work on the remote, as they do locally. A
+variable placed in a banked page is read **only while one of the eight slots shows that page**: when none does, the tab says "page N is
+not mapped now: this target reads pages only through the slots". The Call Stack lists the frames found on the stack at each stop.
+
 `JP (C)` cannot be stepped remotely (its target is read from a port) and is refused, with a log line.
 
 ## Symbols and source for the remote
@@ -139,7 +155,8 @@ The remote is on the other side of a network round trip, and JNEXT is one progra
 
 - A **condition** is evaluated by this JNEXT at each hit of the breakpoint, one round trip per hit; a breakpoint
   that hits thousands of times a second is slow. The same is true of a log action and a hit count.
-- A **step** is a temporary breakpoint: one round trip per step, plus one per iteration of Step Out.
+- A **step** is a temporary breakpoint: one round trip per step. Step Out is one round trip when the routine returns by `RET`; more
+  when it leaves its return address some other way.
 - The panels are read **at each stop**, in one burst; what you look at after a stop comes from that snapshot, and a
   panel you open later asks for what it is missing in one more burst.
 - A read that the remote does not answer **stalls this JNEXT** (its frames and sound too) for up to the Reply

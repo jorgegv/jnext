@@ -37,6 +37,7 @@
 // ---------------------------------------------------------------------------
 
 #include "debug/debugger_impl.h"
+#include "debug/page_view.h"
 
 #include <algorithm>
 #include <cstdio>
@@ -1243,6 +1244,44 @@ Result Debugger::set_border(ClientId by, uint8_t colour) {
     impl_->log_mutate(by, "border", old_colour, colour & 0x07);
     impl_->note_mutation();
     return Result::Ok;
+}
+
+}  // namespace dbg
+}  // namespace jnext
+
+// ---------------------------------------------------------------------------
+// R3.5 — a page through the slot that shows it (page_view.h)
+// ---------------------------------------------------------------------------
+
+namespace jnext {
+namespace dbg {
+
+bool page_view_by_slot(const Debugger& d, MemSpace space) {
+    const CapabilitySet caps = d.capabilities();
+    return space.kind == MemSpace::Kind::Page && !caps.has(Capability::PhysicalMemory) &&
+           caps.has(Capability::MmuSlots) && caps.has(Capability::Memory);
+}
+
+int page_view_slot(const Debugger& d, MemSpace space) {
+    if (space.kind != MemSpace::Kind::Page || space.index > 223) return -1;
+    const auto slots = d.mmu_slots();
+    for (int s = 0; s < 8; ++s)
+        if (slots[static_cast<size_t>(s)].space == space) return s;
+    return -1;
+}
+
+Expected<size_t> read_page_view(const Debugger& d, MemSpace space, uint32_t off, size_t n, uint8_t* buf) {
+    if (!page_view_by_slot(d, space)) return d.peek(space, off, n, buf);
+    const int slot = page_view_slot(d, space);
+    if (slot < 0 || off > 0x2000 || n > 0x2000 - off) return make_refused<size_t>(Result::RefusedUnavailable);
+    return d.peek(MemSpace::cpu(), (static_cast<uint32_t>(slot) << 13) + off, n, buf);
+}
+
+Expected<size_t> poke_page_view(Debugger& d, ClientId by, MemSpace space, uint32_t off, size_t n, const uint8_t* buf) {
+    if (!page_view_by_slot(d, space)) return d.poke(by, space, off, n, buf);
+    const int slot = page_view_slot(d, space);
+    if (slot < 0 || off > 0x2000 || n > 0x2000 - off) return make_refused<size_t>(Result::RefusedUnavailable);
+    return d.poke(by, MemSpace::cpu(), (static_cast<uint32_t>(slot) << 13) + off, n, buf);
 }
 
 }  // namespace dbg

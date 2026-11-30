@@ -19,6 +19,7 @@
 #include "core/sha256.h"
 #include "core/rzx_player.h"
 #include "debug/local_target.h"
+#include "debug/page_view.h"
 #include "debug/debug_state.h"
 #include "debug/debugger.h"
 #include "debug/source_step_walk.h"
@@ -33,6 +34,7 @@
 #include <cstdio>
 #include <cstring>
 #include <filesystem>
+#include <fstream>
 #include <functional>
 #include <map>
 #include <string>
@@ -2406,6 +2408,236 @@ static void tgt06_rows() {
     }
 }
 
+
+// ── TGT-09: a page through the slot that shows it (R3.5, GH #521) ───────────
+//
+// Oracle: the epic's design (R3.5: a target without PhysicalMemory reads a page only through the slot that shows it),
+// the fixture map master/sccz80-cvars-banked (bdata = Page{20}:$C004 = 77, bk_sum at Page{20}:$C005, main $8CC8; the
+// bytes of the build in prog_CODE.bin / prog_PAGE_20.bin), and the NextREG slot map (slot s = CPU $2000*s).
+
+static std::vector<uint8_t> t9_bytes(const std::string& path) {
+    std::ifstream in(path, std::ios::binary);
+    return std::vector<uint8_t>((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+}
+
+/// The banked fixture's map and bytes on a fake: CODE at $8000, page 20 shown by slot 6 (or held by `page_ram`, with PhysicalMemory).
+static std::string t9_load(Remote& m, bool phys, bool lis = true) {
+    namespace fs = std::filesystem;
+    const std::string src = std::string(JNEXT_Z88DK_FIXTURE_DIR) + "/master/sccz80-cvars-banked";
+    const std::string dir = jtp::make_temp_dir("t9");
+    t7_copy_dir(src, dir, /*bins=*/false);
+    if (!lis)   // no listing beside the map: nothing names bk_sum's calling convention, its entry bytes decide
+        for (const char* l : {"bk.c.lis", "bkmain.c.lis"}) fs::remove(dir + "/" + l);
+    const auto out = m.d.load_source_map(dir + "/prog.map", false, false, false);
+    fs::remove_all(dir);
+    const auto code = t9_bytes(src + "/prog_CODE.bin");
+    const auto pg = t9_bytes(src + "/prog_PAGE_20.bin");
+    std::memcpy(m.t.ram + 0x8000, code.data(), code.size());
+    if (phys) {
+        std::vector<uint8_t> p(8192, 0);
+        std::memcpy(p.data(), pg.data(), pg.size());
+        m.t.page_ram[20] = p;
+    } else {
+        m.t.caps = all_but({jnext::dbg::Capability::PhysicalMemory});
+        std::memcpy(m.t.ram + 0xC000, pg.data(), pg.size());
+    }
+    m.t.slots[6].nr_page = m.t.slots[6].effective_page = 20;
+    m.t.slots[6].space = MemSpace::page(20);
+    m.t.regs.SP = 0xFF00;
+    m.t.regs.PC = 0x8CC8;
+    m.t.run.pc = 0x8CC8;
+    m.t.reads.clear();
+    m.t.clear();
+    m.rec.clear();
+    return out.error;
+}
+
+static void tgt09p_rows() {
+    {   // TGT-09-13
+        Remote m;
+        m.t.caps = all_but({jnext::dbg::Capability::PhysicalMemory});
+        m.t.slots[5].nr_page = m.t.slots[5].effective_page = 30;
+        m.t.slots[5].space = MemSpace::page(30);
+        for (int i = 0; i < 16; ++i) m.t.ram[0xA010 + i] = static_cast<uint8_t>(0x40 + i);
+        uint8_t b[4] = {};
+        m.t.reads.clear();
+        const auto ok = jnext::dbg::read_page_view(m.d, MemSpace::page(30), 0x10, 4, b);
+        const bool one = m.t.reads.size() == 1 && m.t.reads[0].space.kind == MemSpace::Kind::Cpu &&
+                         m.t.reads[0].addr == 0xA010 && m.t.reads[0].n == 4;
+        const bool bytes = b[0] == 0x40 && b[3] == 0x43;
+        m.t.reads.clear();
+        const auto unmapped = jnext::dbg::read_page_view(m.d, MemSpace::page(31), 0, 1, b);
+        const bool none_unmapped = m.t.reads.empty() && unmapped.status == Result::RefusedUnavailable;
+        const auto edge = jnext::dbg::read_page_view(m.d, MemSpace::page(30), 0x1FFE, 2, b);
+        m.t.reads.clear();
+        const auto cross = jnext::dbg::read_page_view(m.d, MemSpace::page(30), 0x1FFE, 3, b);
+        const auto past = jnext::dbg::read_page_view(m.d, MemSpace::page(30), 0x2001, 1, b);
+        const bool none_cross = m.t.reads.empty() && cross.status == Result::RefusedUnavailable &&
+                                past.status == Result::RefusedUnavailable;
+        m.t.slots[2].space = MemSpace::page(224);
+        const auto high = jnext::dbg::read_page_view(m.d, MemSpace::page(224), 0, 1, b);
+        const bool none_high = m.t.reads.empty() && high.status == Result::RefusedUnavailable;
+        Remote p;
+        p.t.reads.clear();
+        const auto phys = jnext::dbg::read_page_view(p.d, MemSpace::page(30), 0x10, 4, b);
+        const bool page_read = p.t.reads.size() == 1 && p.t.reads[0].space == MemSpace::page(30) &&
+                               p.t.reads[0].addr == 0x10 && phys.status == Result::Ok;
+        check("TGT-09-13", "read_page_view without PhysicalMemory: Page{30} shown by slot 5 is ONE CPU read at $A000+off (no Page read); "
+                           "a page no slot shows, a read past the slot's end, and page 224 are refused with no read; the slot's last "
+                           "byte is readable; with PhysicalMemory it is the one Page read, as before",
+              ok.status == Result::Ok && one && bytes && none_unmapped && edge.status == Result::Ok && none_cross && none_high && page_read,
+              std::to_string(m.t.reads.size()) + " reads");
+    }
+    {   // TGT-09-17
+        const auto cpu_k = static_cast<int>(MemSpace::Kind::Cpu);
+        const auto page_k = static_cast<int>(MemSpace::Kind::Page);
+        Remote m;
+        m.t.caps = all_but({jnext::dbg::Capability::PhysicalMemory});
+        m.t.slots[5].nr_page = m.t.slots[5].effective_page = 30;
+        m.t.slots[5].space = MemSpace::page(30);
+        const uint8_t v[4] = {1, 2, 3, 4};
+        const auto ok = jnext::dbg::poke_page_view(m.d, m.a, MemSpace::page(30), 0x10, 4, v);
+        const bool landed = ok.status == Result::Ok && m.t.count(("write(" + std::to_string(cpu_k) + "," + std::to_string(0xA010) + ",4)").c_str()) == 1 &&
+                            m.t.ram[0xA010] == 1 && m.t.ram[0xA013] == 4;
+        int writes = m.t.count("write");
+        const auto unmapped = jnext::dbg::poke_page_view(m.d, m.a, MemSpace::page(31), 0, 1, v);
+        const auto cross = jnext::dbg::poke_page_view(m.d, m.a, MemSpace::page(30), 0x1FFE, 3, v);
+        const auto past = jnext::dbg::poke_page_view(m.d, m.a, MemSpace::page(30), 0x2001, 1, v);
+        const auto edge = jnext::dbg::poke_page_view(m.d, m.a, MemSpace::page(30), 0x1FFE, 2, v);
+        const bool refused = unmapped.status == Result::RefusedUnavailable && cross.status == Result::RefusedUnavailable &&
+                             past.status == Result::RefusedUnavailable && edge.status == Result::Ok && m.t.count("write") == writes + 1;
+        m.t.slots[2].space = MemSpace::page(224);
+        const auto high = jnext::dbg::poke_page_view(m.d, m.a, MemSpace::page(224), 0, 1, v);
+        const bool none_high = high.status == Result::RefusedUnavailable && m.t.count("write") == writes + 1;
+        Remote p;
+        p.t.page_ram[30] = std::vector<uint8_t>(8192, 0);
+        const auto phys = jnext::dbg::poke_page_view(p.d, p.a, MemSpace::page(30), 0x10, 4, v);
+        const bool page_write = phys.status == Result::Ok &&
+                                p.t.count(("write(" + std::to_string(page_k) + "," + std::to_string(0x10) + ",4)").c_str()) == 1;
+        check("TGT-09-17", "poke_page_view without PhysicalMemory: Page{30} shown by slot 5 is ONE CPU write at $A000+off (no Page write); "
+                           "a page no slot shows, a write past the slot's end and page 224 are refused with no write, the slot's last "
+                           "bytes are writable; with PhysicalMemory it is the one Page write",
+              landed && refused && none_high && page_write, std::to_string(m.t.count("write")) + " writes");
+    }
+    {   // TGT-09-18
+        Remote m;
+        m.t.caps = all_but({jnext::dbg::Capability::PhysicalMemory});
+        for (int s : {3, 5}) {
+            m.t.slots[static_cast<size_t>(s)].nr_page = m.t.slots[static_cast<size_t>(s)].effective_page = 30;
+            m.t.slots[static_cast<size_t>(s)].space = MemSpace::page(30);
+        }
+        uint8_t b[2] = {};
+        m.t.reads.clear();
+        const auto r = jnext::dbg::read_page_view(m.d, MemSpace::page(30), 0x10, 2, b);
+        check("TGT-09-18", "a page shown by two slots (3 and 5) is read in the lowest one: one CPU read at $6000+off",
+              r.status == Result::Ok && m.t.reads.size() == 1 && m.t.reads[0].space.kind == MemSpace::Kind::Cpu &&
+                  m.t.reads[0].addr == 0x6010,
+              std::to_string(m.t.reads.size()) + " reads");
+    }
+    {   // TGT-09-19
+        Remote m;
+        m.t.caps = all_but({jnext::dbg::Capability::PhysicalMemory, jnext::dbg::Capability::MmuSlots});
+        uint8_t b[2] = {};
+        const uint8_t v[1] = {1};
+        m.t.reads.clear();
+        m.t.clear();
+        const auto r = jnext::dbg::read_page_view(m.d, MemSpace::page(30), 0, 1, b);
+        const auto w = jnext::dbg::poke_page_view(m.d, m.a, MemSpace::page(30), 0, 1, v);
+        check("TGT-09-19", "no PhysicalMemory and no MmuSlots: read_page_view and poke_page_view give peek()/poke()'s own Unsupported "
+                           "(there are no slots to go through), with no read and no write",
+              r.status == Result::Unsupported && w.status == Result::Unsupported && m.t.reads.empty() && m.t.count("write") == 0,
+              std::to_string(m.t.reads.size()) + " reads");
+    }
+    {   // TGT-09-20
+        namespace fs = std::filesystem;
+        Remote m;
+        const std::string dir = jtp::make_temp_dir("t9n");
+        t7_write_nex(dir + "/prog.nex", {18, 20});
+        write_file(dir + "/x.sld", t7_sld({{36, 0x8000}, {40, 0xA000}}));
+        t7_fill(m.t, {18, 20});
+        m.t.caps = all_but({jnext::dbg::Capability::PhysicalMemory});
+        (void)m.d.load_program_sidecars(dir + "/prog.nex");
+        const auto r = m.d.load_source_map(dir + "/x.sld", false, false, false);
+        fs::remove_all(dir);
+        check("TGT-09-20", "no PhysicalMemory: a page of the program that no slot shows is named 'P28 is not mapped now' in the build-match "
+                           "note, never 'could not be read' (the page is not read at all)",
+              r.count == 2 && t7_has(r.identity_note, "P28 is not mapped now") && !t7_has(r.identity_note, "P28 could not be read"),
+              r.error + " | " + r.identity_note);
+    }
+    {   // TGT-09-14
+        Remote m;
+        const std::string err = t9_load(m, false);
+        jnext::dbg::CNewValue nv;
+        nv.text = "78";
+        const auto w = m.d.write_c_value(m.a, 0, "bdata", nv);
+        const std::string cpu_write = "write(" + std::to_string(static_cast<int>(MemSpace::Kind::Cpu)) + "," +
+                                      std::to_string(0xC004) + ",1)";
+        int page_writes = 0, cpu_writes = 0;
+        for (const auto& c : m.t.calls) {
+            if (c == cpu_write) ++cpu_writes;
+            else if (c.rfind("write(", 0) == 0) ++page_writes;
+        }
+        const bool landed = w.ok() && m.t.ram[0xC004] == 78 && cpu_writes == 1 && page_writes == 0 && m.rec.mutates().size() == 1 &&
+                            w.value.find("78") != std::string::npos;
+        // unmapped: the slot shows another page now
+        Remote u;
+        (void)t9_load(u, false);
+        u.t.slots[6].nr_page = u.t.slots[6].effective_page = 21;
+        u.t.slots[6].space = MemSpace::page(21);
+        u.t.clear();
+        const auto r = u.d.write_c_value(u.a, 0, "bdata", nv);
+        const bool refused = !r.ok() && u.t.count("write") == 0 && u.rec.mutates().empty() && u.t.ram[0xC004] == 77 &&
+                             r.why.find("page 20 is not mapped now") != std::string::npos;
+        check("TGT-09-14", "write_c_value of a Page{20} global without PhysicalMemory: mapped, one CPU write at the slot address and one "
+                           "MUTATE line; unmapped, refused before any write with the 'not mapped now' text",
+              err.empty() && landed && refused, err + " | " + w.why + " | " + r.why);
+    }
+    {   // TGT-09-15
+        Remote m;
+        const std::string err = t9_load(m, false);
+        m.t.regs.PC = 0xC005;   // bk_sum's entry, in Page{20}
+        m.t.run.pc = 0xC005;
+        const auto fname = [](Remote& r, const Debugger::CFrame& f) {
+            const auto st = r.d.variables();
+            return st && f.function >= 0 ? st->functions()[static_cast<size_t>(f.function)].name : std::string();
+        };
+        const auto frames = m.d.c_frames();
+        int page_reads = 0;
+        for (const auto& r : m.t.reads) page_reads += r.space.kind == MemSpace::Kind::Page;
+        Remote p;
+        (void)t9_load(p, true);
+        p.t.regs.PC = 0xC005;
+        p.t.run.pc = 0xC005;
+        const auto pframes = p.d.c_frames();
+        check("TGT-09-15", "c_frames over a fake with bk_sum's entry in Page{20} shown by slot 6, without PhysicalMemory: frame 0 resolves "
+                           "(Prologue, fp = SP-2) as it does with PhysicalMemory, with no Page read",
+              err.empty() && !frames.empty() && !pframes.empty() && frames[0].function >= 0 && fname(m, frames[0]) == "bk_sum" &&
+                  frames[0].how == Debugger::CFrame::Base::Prologue && frames[0].fp == 0xFEFE && page_reads == 0 &&
+                  pframes[0].function == frames[0].function && pframes[0].how == frames[0].how && pframes[0].fp == frames[0].fp,
+              err + " | " + std::to_string(frames.size()) + " frames");
+    }
+    {   // TGT-09-16
+        // bk_sum's entry is in Page{20}, shown only by slot 6; `CD <l_debug_push_frame> E5` there is sccz80's __z88dk_fastcall prologue
+        // (the build's own bytes are `... C5`, push bc: not fastcall), so a parameter is refused (z88dk U1) only if the entry is READ.
+        const auto read_a = [](bool plant, std::string& err) {
+            Remote m;
+            err = t9_load(m, false, /*lis=*/false);
+            if (plant) m.t.ram[0xC008] = 0xE5;
+            m.t.regs.PC = 0xC005;
+            m.t.run.pc = 0xC005;
+            return m.d.read_c_value(0, "a");
+        };
+        std::string e1, e2;
+        const auto fast = read_a(true, e1);
+        const auto plain = read_a(false, e2);
+        check("TGT-09-16", "no PhysicalMemory, no listing: a function whose entry (CD <l_debug_push_frame> E5) is in Page{20} shown by slot 6 "
+                           "is a fastcall one, so its parameter is refused with the U1 text; with the build's own entry bytes (push bc) the "
+                           "parameter reads",
+              e1.empty() && e2.empty() && !fast.ok && fast.why.find("z88dk U1") != std::string::npos && plain.ok,
+              e1 + e2 + " | " + fast.why + " | " + plain.why);
+    }
+}
+
 // ---------------------------------------------------------------------------
 // TGT-08 - source line stepping on a facade over a target (epic #486 R3.3, the engine's bookkeeping)
 // ---------------------------------------------------------------------------
@@ -3083,6 +3315,182 @@ static void tgt09_rows() {
     }
 }
 
+
+// ── TGT-09-05..12: Step Out by return address on a facade over a target (R3.4) ──────────────────────
+//
+// Oracle: the local Step Out lands at the first RET that pops past the SP it was armed at (`step_out_returned()`); the
+// return slot S of the innermost walked frame is read by that RET, which pops W = word(S) with SP = S + 2.
+static void tgt09o_rows() {
+    using jnext::dbg::Capability;
+    using jnext::dbg::PauseReason;
+    using jnext::dbg::TargetStop;
+    using Why = TargetStop::Why;
+    // CALL $A000 at $8000 (returns to $8003), the word at S = $C000, the PC inside the routine at its entry.
+    const auto frame = [](Stepper& m) {
+        m.t.ram[0x8000] = 0xCD; m.t.ram[0x8001] = 0x00; m.t.ram[0x8002] = 0xA0;
+        m.t.ram[0x8003] = 0x00;   // NOP at the return address
+        m.word(0xC000, 0x8003);
+        m.code(0xA000, {0x00});
+        m.t.regs.SP = 0xC000;
+        m.t.run.paused = true;
+        m.t.clear();
+    };
+    const auto watch_stop = [](uint16_t pc, uint16_t sp) {
+        return [pc, sp](FakeTarget& f) {
+            f.regs.PC = pc;
+            f.regs.SP = sp;
+            f.run.pc  = pc;
+            TargetStop ts;
+            ts.why  = Why::WatchRead;
+            ts.addr = 0xC000;
+            f.stops.push_back(ts);
+        };
+    };
+    const auto resumed_w = [](const Stepper& m, size_t i) {
+        return i < m.t.resumed_with.size() && m.t.resumed_with[i].count == 1 && m.t.resumed_with[i].addr[0] == 0x8003;
+    };
+    {   // TGT-09-05
+        Stepper m;
+        frame(m);
+        m.t.on_resume.push_back(Stepper::land(0x8003, 0xC002));
+        const Result r = m.d.step_out(m.a);
+        m.pump();
+        check("TGT-09-05", "Step Out with a walked frame (S = $C000, W = $8003): ONE resume carrying {W}, one read watch on S..S+1, a stop "
+                           "at W with SP = S+2 ends it (paused, Step), and the watch is removed",
+              r == Result::Ok && m.t.resumed_with.size() == 1 && resumed_w(m, 0) && m.t.count("add_watchpoint") == 1 &&
+                  m.t.count("remove_watchpoint") == 1 && m.d.state().paused &&
+                  m.d.state().pause_reason.kind == PauseReason::Kind::Step,
+              std::to_string(m.t.resumed_with.size()) + " resumes");
+    }
+    {   // TGT-09-06
+        Stepper m;
+        frame(m);
+        m.t.on_resume.push_back(Stepper::land(0x8003, 0xBFF0));   // a deeper activation returned to the same address
+        m.t.on_resume.push_back(Stepper::land(0x8003, 0xC002));
+        (void)m.d.step_out(m.a);
+        m.pump();
+        const bool resumed_again = m.t.resumed_with.size() >= 2 && resumed_w(m, 1);
+        m.pump();
+        check("TGT-09-06", "a stop at W with SP < S is a deeper activation: resumed with {W} again and nothing is delivered; SP = S+2 then ends it",
+              resumed_again && m.t.resumed_with.size() == 2 && m.d.state().paused && m.t.count("remove_watchpoint") == 1);
+    }
+    {   // TGT-09-07
+        bool good = true;
+        for (const uint16_t sp : {static_cast<uint16_t>(0xC000), static_cast<uint16_t>(0xC004)}) {
+            Stepper m;
+            frame(m);
+            m.t.on_resume.push_back(Stepper::land(0x8003, sp));   // back at W without the RET of S
+            (void)m.d.step_out(m.a);
+            m.pump();
+            // hand over: the watch is gone and the next resume carries the loop's successors from here (NOP at $8003 -> $8004)
+            good = good && m.t.count("remove_watchpoint") == 1 && m.t.resumed_with.size() == 2 &&
+                   m.t.resumed_with[1].count >= 1 && m.t.resumed_with[1].addr[0] == 0x8004 && !m.d.state().paused;
+        }
+        check("TGT-09-07", "a stop at W with SP == S, and one with SP == S+4, is not the RET of S: the watch is removed and the loop takes "
+                           "over from there (the next resume is the instruction's successor)",
+              good);
+    }
+    {   // TGT-09-08
+        bool done = false, other_pc = false, sp_s = false;
+        {
+            Stepper m; frame(m);
+            m.t.on_resume.push_back(watch_stop(0x8003, 0xC002));
+            (void)m.d.step_out(m.a); m.pump();
+            done = m.d.state().paused && m.t.resumed_with.size() == 1 && m.t.count("remove_watchpoint") == 1;
+        }
+        {
+            Stepper m; frame(m);
+            m.t.on_resume.push_back(watch_stop(0x9000, 0xC002));   // SP = S+2 but a POP, not a RET (PC != word(S))
+            m.t.ram[0x9000] = 0x00;
+            (void)m.d.step_out(m.a); m.pump();
+            other_pc = !m.d.state().paused && m.t.resumed_with.size() == 2 && m.t.count("remove_watchpoint") == 1;
+        }
+        {
+            Stepper m; frame(m);
+            m.t.on_resume.push_back(watch_stop(0x8003, 0xC000));   // the slot read with SP still at S
+            (void)m.d.step_out(m.a); m.pump();
+            sp_s = !m.d.state().paused && m.t.resumed_with.size() == 2 && m.t.count("remove_watchpoint") == 1;
+        }
+        check("TGT-09-08", "a read of S with SP = S+2 and PC == word(S) is the RET: done; with PC != word(S), or with SP == S, it is a hand-over",
+              done && other_pc && sp_s);
+    }
+    {   // TGT-09-09
+        Stepper m;
+        frame(m);
+        m.t.caps = all_but({Capability::Watchpoints});
+        m.t.on_resume.push_back(Stepper::land(0x8003, 0xC002));
+        (void)m.d.step_out(m.a); m.pump();
+        check("TGT-09-09", "without Watchpoints: no add_watchpoint and no remove_watchpoint, only the temporary {W}",
+              m.t.count("add_watchpoint") == 0 && m.t.count("remove_watchpoint") == 0 && m.t.resumed_with.size() == 1 && resumed_w(m, 0) &&
+                  m.d.state().paused);
+    }
+    {   // TGT-09-10
+        Stepper m;
+        frame(m);
+        jnext::dbg::Subscription sub;
+        sub.kind      = jnext::dbg::EventKind::Mem;
+        sub.filter.lo = 0xC000;
+        sub.filter.hi = 0xC001;
+        sub.access    = jnext::dbg::Access::Read;
+        sub.action    = jnext::dbg::Action::Stop;
+        const bool sub_ok = m.d.subscribe(m.a, sub).status == Result::Ok;
+        const int adds0 = m.t.count("add_watchpoint");
+        m.t.on_resume.push_back(watch_stop(0x9000, 0xC000));   // the user's watch fires on the slot
+        (void)m.d.step_out(m.a); m.pump();
+        const bool borrowed = m.t.count("add_watchpoint") == adds0 && m.t.count("remove_watchpoint") == 0;
+        check("TGT-09-10", "a user Mem subscription with the exact tuple (S, S+1, Read) is BORROWED (no add, no remove by the step) and its "
+                           "Stop ends the step",
+              sub_ok && adds0 == 1 && borrowed && m.d.state().paused && m.t.resumed_with.size() == 1);
+    }
+    {   // TGT-09-11
+        Stepper m;   // no word on the stack follows a CALL: the walk is empty
+        m.code(0x8000, {0x00});
+        m.t.regs.SP = 0xA000;
+        m.t.clear();
+        const Result r = m.d.step_out(m.a);
+        check("TGT-09-11", "no frame (an empty walk): DeZog's loop from the start, the instruction's successor and no watch",
+              r == Result::Ok && m.t.count("add_watchpoint") == 0 && m.t.resumed_with.size() == 1 && m.t.resumed_with[0].addr[0] == 0x8001);
+    }
+    {   // TGT-09-12
+        // A trampoline pops its return address to read inline operands and keeps an adjusted one: the nearest word follows no CALL.
+        Stepper m;
+        m.t.ram[0x8000] = 0xCD; m.t.ram[0x8001] = 0x00; m.t.ram[0x8002] = 0xA0;
+        m.word(0xC000, 0x9000);    // follows no CALL
+        m.word(0xC002, 0x8003);    // the older frame
+        m.code(0xA000, {0x00});
+        m.t.regs.SP = 0xC000;
+        m.t.clear();
+        (void)m.d.step_out(m.a);
+        check("TGT-09-12", "divergence pin: a stack whose nearest word follows no CALL (an adjusted return) plus an older CALL frame: W is the "
+                           "older frame's return address",
+              m.t.resumed_with.size() == 1 && resumed_w(m, 0));
+    }
+    {   // TGT-09-22
+        // A PUSH addr; RET routine leaves by a RET that does not read the walked slot: the step must not end at the pushed address.
+        Stepper m;
+        frame(m);
+        m.t.on_resume.push_back(Stepper::land(0x9000, 0xC000, Why::Breakpoint));   // a stop nobody claims, at the pushed address
+        m.t.on_resume.push_back(Stepper::land(0x8003, 0xC002));
+        (void)m.d.step_out(m.a);
+        m.pump();
+        m.pump();
+        check("TGT-09-22", "divergence pin (6): a stop at an address the routine jumped to by PUSH addr; RET is not the step's: it is resumed "
+                           "with {W} again, and the step ends only at the return address",
+              m.t.resumed_with.size() == 2 && resumed_w(m, 0) && resumed_w(m, 1) && m.d.state().paused && m.t.count("remove_watchpoint") == 1);
+    }
+    {   // TGT-09-21
+        // A return address the target cannot break at (ROM, pages a stub reserves) is never a silent refusal: the loop takes the step.
+        Stepper m;
+        frame(m);
+        m.t.unbreakable.push_back({0x8000, 0x8FFF});
+        m.t.clear();
+        const Result r = m.d.step_out(m.a);
+        check("TGT-09-21", "a return address the target cannot break at: Step Out is not refused, nothing is armed there and no watch is set; "
+                           "the loop runs from the PC",
+              r == Result::Ok && m.t.count("add_watchpoint") == 0 && m.t.resumed_with.size() == 1 && m.t.resumed_with[0].addr[0] == 0xA001);
+    }
+}
+
 int main() {
     loc_poke_rows();
     loc_refusal_rows();
@@ -3099,6 +3507,8 @@ int main() {
     tgt06_rows();
     tgt08_rows();
     tgt09_rows();
+    tgt09p_rows();
+    tgt09o_rows();
 
     std::printf("\n======================================================\n");
     std::printf("Total: %4d  Passed: %4d  Failed: %4d  Skipped: %4d\n", g_total, g_pass, g_fail, g_skip);
