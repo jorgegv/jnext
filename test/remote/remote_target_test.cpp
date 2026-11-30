@@ -5792,6 +5792,21 @@ static void dzsrc_rows() {
                            "(RefusedUnavailable, nothing armed), not accepted and never reached",
               ok && (r == Result::RefusedUnavailable || r == Result::Unsupported), "r=" + std::to_string(static_cast<int>(r)));
     }
+    {   // RSSTEP-63: a jump into unbreakable memory with no open call to return to is refused, with a line, the PC unmoved
+        Dz z({0x00, 0xC3, 0x10, 0x20, 0x18, 0xFE});   // NOP ; JP $2010 ; JR $
+        bool ok = z.up && dz_load_map(z, {{1, 0x8000}, {2, 0x8001}, {3, 0x8004}});
+        z.f.emu().nextreg().write(0x51, 91);
+        z.f.poke_page(91, 0x10, 0xC9);
+        z.tgt->set_mmu_slot(3, 11);
+        z.tgt->set_register(RegId::PC, 0x8001);
+        const Result r = z.d->source_step(z.a, SSd::Over);
+        bool logged = false;
+        for (const auto& l : z.sl.logs) logged = logged || l.find("Source step refused") != std::string::npos;
+        check("RSSTEP-63", "dezogif_ng: Over of a line that jumps into a page the stub cannot patch, with no call open to return to, is "
+                           "refused (RefusedUnavailable) with a 'Source step refused' line and the PC unmoved: never a silent Unsupported",
+              ok && r == Result::RefusedUnavailable && logged && z.d->state().pc == 0x8001,
+              "r=" + std::to_string(static_cast<int>(r)) + " pc=" + std::to_string(z.d->state().pc));
+    }
     {   // RSSTEP-52: a stepped-over call into RAM, exact with no Watchpoints
         Dz z({0x00, 0xCD, 0x00, 0x90, 0x00, 0x18, 0xFE});   // NOP ; CALL $9000 ; NOP ; JR $
         bool ok = z.up && dz_load_map(z, lines);
