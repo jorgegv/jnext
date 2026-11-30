@@ -427,8 +427,13 @@ Result Debugger::Impl::remote_source_step(ClientId by, Debugger::SourceStep kind
             note_halt();
             return finish(Result::Ok);
         }
+        // A watch stop belongs to the instruction that just ran, so a user watch it matches ends the step before the
+        // boundary is judged (the local step checks its event latch first); an Execute delivery is the NEXT
+        // instruction's gate, which comes after the boundary.
+        const bool watch_landing = ts.why == TargetStop::Why::WatchRead || ts.why == TargetStop::Why::WatchWrite;
+        if (watch_landing && deliver(ts, r1)) return finish(Result::Ok);
         if (reached_now(r1.PC)) return finish(Result::Ok);
-        if (deliver(ts, r1)) return finish(Result::Ok);
+        if (!watch_landing && deliver(ts, r1)) return finish(Result::Ok);
         // A handler may have moved the PC: the new address may already be the boundary.
         if (target.registers().PC != r1.PC && reached_now(target.registers().PC)) return finish(Result::Ok);
     }
