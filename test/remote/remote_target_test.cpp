@@ -7691,6 +7691,11 @@ static bool same_frames(const std::vector<CallFrame>& a, const std::vector<CallF
         if (a[i].caller_pc != b[i].caller_pc || a[i].target_pc != b[i].target_pc || a[i].sp_at_call != b[i].sp_at_call) return false;
     return true;
 }
+static bool has_caller(const std::vector<CallFrame>& f, std::uint16_t pc) {
+    for (const auto& x : f)
+        if (x.caller_pc == pc) return true;
+    return false;
+}
 static std::string frames_str(const std::vector<CallFrame>& f) {
     std::string s;
     for (const auto& x : f) s += hex4(x.caller_pc) + ">" + hex4(x.target_pc) + "@" + hex4(x.sp_at_call) + " ";
@@ -7766,6 +7771,9 @@ static void dzstack_rows() {
     }
     {   // RCS-DZ-COST-02
         DzStack s;
+        // page 4 (0x8000-0x9FFF) is also mapped at slot 6 (0xC000): a second candidate word 0xD013 under SP+6 points at the alias of 0x9010
+        s.z.tgt->set_mmu_slot(6, 4);
+        s.z.f.poke(0xA004, 0x13); s.z.f.poke(0xA005, 0xD0);
         const bool stopped = s.stop_at_8011();
         const auto first = s.z.d->call_stack();
         const std::uint8_t call[3] = {0xCD, 0x20, 0x80};   // CALL 0x8020 at 0x9010, under the candidate word 0x9013 the walk already read
@@ -7780,9 +7788,9 @@ static void dzstack_rows() {
         std::size_t line_reads = 0;
         for (std::size_t n : s.read_lengths()) line_reads += n >= 256 ? 1 : 0;
         check("RCS-DZ-COST-02", "dezogif_ng: a byte written through the facade under a candidate the first walk read as a spot is read afresh: the second walk "
-                                "shows the new CALL 9010->8020 @A002, equal to the pure walk over the fake's memory, and no 256-byte line is read to get its operand bytes",
-              stopped && first.size() == 1 && w.status == Result::Ok && second.size() == 2 && same_frames(second, want) &&
-                  second.front().caller_pc == 0x9010 && line_reads == 0,
+                                "shows the new CALL 9010->8020 @A002 AND its alias in slot 6 (D010->8020 @A004: a write through one slot moves the bytes of the other, which a spot there must not hide), equal to the pure walk over the fake's memory, and no 256-byte line is read to get their operand bytes",
+              stopped && !first.empty() && w.status == Result::Ok && second.size() == first.size() + 2 && same_frames(second, want) &&
+                  has_caller(second, 0xD010) && has_caller(second, 0x9010) && !has_caller(first, 0xD010) && !has_caller(first, 0x9010) && line_reads == 0,
               "first " + frames_str(first) + "| second " + frames_str(second) + "| pure " + frames_str(want));
     }
     {   // RCS-DZ-COST-03
@@ -7790,9 +7798,12 @@ static void dzstack_rows() {
         const bool stopped = s.stop_at_8011();
         const auto first = s.z.d->call_stack();
         // memory under the cached candidate changes behind the facade's back (the program would have written it), then the program runs on
+        // and is stopped by Pause: a stop with no patch to restore, so nothing but the resume itself can have dropped the spots
         s.z.f.poke(0x9010, 0xCD); s.z.f.poke(0x9011, 0x20); s.z.f.poke(0x9012, 0x80);
-        s.z.d->run_to(s.z.a, 0x8011);
-        const bool running = true;
+        s.z.d->run(s.z.a);
+        for (int i = 0; i < 6; ++i) s.z.pump();
+        const bool running = !s.z.d->state().paused;
+        s.z.d->pause(s.z.a);
         bool again = false;
         for (int i = 0; i < 4000 && !again; ++i) {
             s.z.pump();
@@ -7800,9 +7811,11 @@ static void dzstack_rows() {
         }
         const auto second = s.z.d->call_stack();
         const auto want   = s.pure();
-        check("RCS-DZ-COST-03", "dezogif_ng: memory under a spot-cached candidate changes between two stops; the next stop's Call Stack shows the new CALL "
-                                "(the resume dropped the spots), equal to the pure walk",
-              stopped && first.size() == 1 && running && again && second.size() == 2 && same_frames(second, want),
+        bool has9010 = false;
+        for (const auto& f : second) has9010 = has9010 || f.caller_pc == 0x9010;
+        check("RCS-DZ-COST-03", "dezogif_ng: memory under a spot-cached candidate changes between two stops (the second made by Pause); the next stop's Call Stack shows "
+                                "the new CALL 9010->8020 (the resume dropped the spots), equal to the pure walk",
+              stopped && first.size() == 1 && running && again && has9010 && same_frames(second, want),
               "first " + frames_str(first) + "| second " + frames_str(second) + "| pure " + frames_str(want) + " running " + std::to_string(running));
     }
 }
