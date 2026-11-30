@@ -981,6 +981,9 @@ target_link_libraries(nex_loader_test PRIVATE
     jnext_audio jnext_port jnext_peripheral jnext_input
     jnext_save jnext_debug spdlog::spdlog zot_tzx ZLIB::ZLIB)
 target_include_directories(nex_loader_test PRIVATE ${CMAKE_SOURCE_DIR}/src)
+# NEXB-ENTRY-01/02 read the committed z88dk ground-truth fixtures.
+target_compile_definitions(nex_loader_test PRIVATE
+    JNEXT_Z88DK_FIXTURE_DIR="${CMAKE_SOURCE_DIR}/test/fixtures/z88dk")
 add_test(NAME nex_loader_tests COMMAND nex_loader_test)
 
 # NEX V1.3 format support (issue #162). Runtime-generated fixtures drive the

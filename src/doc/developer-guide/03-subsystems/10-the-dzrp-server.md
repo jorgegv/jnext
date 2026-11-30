@@ -175,6 +175,7 @@ socket call of its own.
 | `dzrp_session.{h,cpp}` | the session token and the program name `DzrpClient` sends |
 | `dzrp_client.{h,cpp}` | `DzrpClient`: session, profiles, sequence numbers, timeouts, notifications, the send gate |
 | `remote_session.{h,cpp}` | `RemoteSession`: one connection from `start()` to a lost link: the TCP link, the client stepped once per `tick()`, the `DzrpTarget` built at the Ready edge (Qt-free; the debugger window's connect machinery drives it) |
+| `nex_upload.{h,cpp}` | `plan_nex_upload` and `upload_program`: a NEX onto a remote through `DzrpTarget` (`CMD_WRITE_BANK_MEM` per page, `CMD_SET_SLOT`, `CMD_WRITE_MEM`, `CMD_SET_REGISTER` with PC last, `CMD_INTERRUPT_ON_OFF`) |
 | `src/remote/client_link.{h,cpp}` | `ClientLink`, the byte pipe a client talks over, and `parse_link_uri` (`tcp:HOST:PORT`, IPv6 in brackets) |
 | `src/remote/tcp_link.{h,cpp}` | `TcpLink`: a TCP connection over the esp socket seam, with a connect deadline and an output queue; loopback and private addresses are allowed, link-local, cloud-metadata, unspecified and multicast ones are refused |
 | `src/remote/memory_link.{h,cpp}` | `MemoryLink`: the client end of an in-memory `FakeListener`, for the unit suites |

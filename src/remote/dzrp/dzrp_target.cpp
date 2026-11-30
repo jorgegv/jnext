@@ -743,6 +743,83 @@ std::array<SlotInfo, 8> DzrpTarget::mmu_slots() const {
     return out;
 }
 
+std::string DzrpTarget::upload_unavailable() const {
+    if (lost_) return "link lost: " + lost_reason_;
+    if (!usable()) return "this remote's profile is not served";
+    if (cl_->running() || dz_running()) return "the program is running: pause it first";   // dezogif_ng: also a stop read but not yet handled
+    return std::string();
+}
+
+Result DzrpTarget::write_bank(std::uint8_t page, const std::uint8_t* data8k, std::string& why) {
+    if (!usable()) {
+        why = upload_unavailable();
+        return Result::Unsupported;
+    }
+    if (page > 223) {
+        why = "page " + std::to_string(page) + " is not RAM";
+        return Result::RefusedUnavailable;
+    }
+    if (dz()) {
+        // dezogif_ng: CMD_WRITE_BANK, one page byte and the 8 KB. Its own pages are refused before anything is sent: a
+        // write to 94 resets the session, 92 and 93 are wiped at every stub entry, 91 is its loopback buffer.
+        if (dz_running()) {
+            why = "the program is running: pause it first";
+            return Result::RefusedRunning;
+        }
+        if (dezogif_reserved_page(page)) {
+            why = "page " + std::to_string(page) + " is dezogif_ng's own";
+            return Result::RefusedUnavailable;
+        }
+        if (!cl_->in_set(CMD_WRITE_BANK)) {
+            why = "the remote does not serve " + command_name(CMD_WRITE_BANK);
+            return Result::Unsupported;
+        }
+        Bytes q = {page};
+        q.insert(q.end(), data8k, data8k + kPageBytes);
+        const Reply r = call(CMD_WRITE_BANK, std::move(q));
+        if (!good(r)) {
+            why = lost_ ? "link lost: " + lost_reason_ : std::string("no reply");
+            return Result::Unsupported;
+        }
+        if (r.payload.empty()) {   // the reply is an error byte and a string: never empty
+            lose("protocol error: " + command_name(CMD_WRITE_BANK) + " reply of 0 bytes, expected at least 1");
+            why = "link lost: " + lost_reason_;
+            return Result::Unsupported;
+        }
+        for (unsigned l = 0; l < 32; ++l) lines_.erase(0x10000u + page * 32u + l);
+        drop_cpu_lines();
+        if (r.payload[0] == 0) return Result::Ok;
+        // The stub's text, up to its terminator, printable ASCII only and at most 80 characters.
+        why.clear();
+        for (std::size_t i = 1; i < r.payload.size() && r.payload[i] != 0 && why.size() < 80; ++i)
+            why += (r.payload[i] >= 0x20 && r.payload[i] < 0x7F) ? static_cast<char>(r.payload[i]) : '?';
+        if (why.empty()) why = "the stub refused it";
+        return Result::RefusedUnavailable;
+    }
+    if (!cl_->in_set(CMD_WRITE_BANK_MEM)) {
+        why = "the remote does not serve " + command_name(CMD_WRITE_BANK_MEM);
+        return Result::Unsupported;
+    }
+    Bytes p = {page, 0, 0};
+    p.insert(p.end(), data8k, data8k + kPageBytes);
+    const Reply r = call(CMD_WRITE_BANK_MEM, std::move(p));
+    if (!good(r) || !length_is(r, 0)) {
+        why = lost_ ? "link lost: " + lost_reason_ : std::string("no reply");
+        return Result::Unsupported;
+    }
+    for (unsigned l = 0; l < 32; ++l) lines_.erase(0x10000u + page * 32u + l);
+    drop_cpu_lines();   // a slot may map this page
+    return Result::Ok;
+}
+
+Result DzrpTarget::set_interrupts(bool on) {
+    if (!usable() || !cl_->in_set(CMD_INTERRUPT_ON_OFF)) return Result::Unsupported;
+    const Reply r = call(CMD_INTERRUPT_ON_OFF, {static_cast<std::uint8_t>(on ? 1 : 0)});
+    if (!good(r) || !length_is(r, 0)) return Result::Unsupported;
+    regs_valid_ = false;   // the cached registers hold the old IFF
+    return Result::Ok;
+}
+
 Result DzrpTarget::set_mmu_slot(int slot, uint8_t page) {
     if (!usable() || slot < 0 || slot > 7) return Result::Unsupported;
     if (dz()) {
@@ -752,7 +829,7 @@ Result DzrpTarget::set_mmu_slot(int slot, uint8_t page) {
         if (slot == 0) return page == 0xFF ? Result::Ok : Result::RefusedUnavailable;
         if (page == 0xFF) {
             if (slot != 1) return Result::RefusedUnavailable;
-        } else if (page > 223 || (page >= 91 && page <= 94)) {
+        } else if (page > 223 || dezogif_reserved_page(page)) {
             return Result::RefusedUnavailable;
         }
     }
@@ -990,7 +1067,7 @@ Expected<uint32_t> DzrpTarget::add_breakpoint(uint16_t addr, uint16_t page) {
     if (dz()) {
         // Slot 0/1 are ROM (the trampoline lives at 0x0000-0x0073); the stub's banks are not the program's.
         if (page == PAGE_ANY && addr < 0x2000) return make_refused<uint32_t>(Result::RefusedUnavailable);
-        if (page != PAGE_ANY && page >= 91 && page <= 94) return make_refused<uint32_t>(Result::RefusedUnavailable);
+        if (page != PAGE_ANY && dezogif_reserved_page(static_cast<std::uint8_t>(page))) return make_refused<uint32_t>(Result::RefusedUnavailable);
         if (ubps_.size() >= 16381) return make_refused<uint32_t>(Result::RefusedUnavailable);   // N <= 16383, two kept
         const uint32_t h = next_ubp_++;
         ubps_[h]         = Ubp{addr, page};
@@ -1077,7 +1154,7 @@ void DzrpTarget::dz_check_debuggee() {
     compute_capabilities();
 }
 
-static bool dz_forbidden_bank(int bank) { return bank > 223 || (bank >= 91 && bank <= 94); }
+static bool dz_forbidden_bank(int bank) { return bank > 223 || dezogif_reserved_page(static_cast<std::uint8_t>(bank)); }
 
 // The patches a run puts in, once per (bank, offset): every user breakpoint on a RAM page the stub may patch,
 // then the run's temporaries (the caller has already refused one that is not patchable).

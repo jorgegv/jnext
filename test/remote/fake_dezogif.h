@@ -28,6 +28,7 @@
 #include <cstdint>
 #include <functional>
 #include <memory>
+#include <string>
 #include <vector>
 
 #include "core/emulator.h"
@@ -74,6 +75,13 @@ public:
     std::uint8_t  im_byte = 0;          ///< what CMD 3 reports as IM
     bool          short_set_breakpoints = false;   ///< a CMD 13 reply one byte short
     std::uint8_t  first_orig_override = 0;         ///< nonzero: the first CMD 13 reply byte (a stale 0xC7)
+
+    // ---- program upload (GH #523): CMD 5 and CMD 23, from commands.asm cmd_write_bank / cmd_interrupt_on_off ----
+    std::uint8_t     interrupt_state = 0x04;   ///< backup.interrupt_state: bit 2 = the resume enables interrupts
+    int              cmd5_fail_at = 0;         ///< >= 1: the Nth CMD 5 answers error 1 and cmd5_error_text (the stub never does; a client path)
+    std::string      cmd5_error_text = "no room";
+    int              cmd5_reply_mode = 0;      ///< 0: [0, 0]; 1: an empty reply; 2: [1, 'a', 'b'] with no terminator; 3: [1, 'a', 'b', 0, 'x', 'y']
+    std::vector<int> cmd5_pages;               ///< the page of every CMD 5 that was served
 
     // ---- what the peer saw ----
     std::vector<int>                  ids;            ///< every command id received, in order

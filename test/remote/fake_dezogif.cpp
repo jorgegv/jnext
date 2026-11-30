@@ -251,6 +251,39 @@ void FakeDezogif::handle(const Command& c) {
         case CMD_PAUSE:
             reply(c.seq);
             break;
+        case CMD_WRITE_BANK: {   // commands.asm cmd_write_bank: a length >= SWAP_SIZE+2 or bank 94 = no reply, session reset
+            if (p.empty() || p.size() >= 8194 || p[0] == 94) {
+                fatal_reset();
+                break;
+            }
+            cmd5_pages.push_back(p[0]);
+            if (cmd5_reply_mode == 1) {
+                reply(c.seq);
+                break;
+            }
+            if (cmd5_reply_mode == 2) {
+                reply(c.seq, {1, 'a', 'b'});
+                break;
+            }
+            if (cmd5_reply_mode == 3) {
+                reply(c.seq, {1, 'a', 'b', 0, 'x', 'y'});
+                break;
+            }
+            if (cmd5_fail_at > 0 && static_cast<int>(cmd5_pages.size()) == cmd5_fail_at) {
+                Bytes r = {1};
+                r.insert(r.end(), cmd5_error_text.begin(), cmd5_error_text.end());
+                r.push_back(0);
+                reply(c.seq, r);
+                break;
+            }
+            for (std::size_t i = 1; i < p.size(); ++i) poke_page(p[0], static_cast<std::uint16_t>(i - 1), p[i]);
+            reply(c.seq, {0, 0});
+            break;
+        }
+        case CMD_INTERRUPT_ON_OFF:   // cmd_interrupt_on_off: bit 2 of backup.interrupt_state, an empty reply
+            if (!p.empty()) interrupt_state = p[0] != 0 ? (interrupt_state | 0x04) : (interrupt_state & ~0x04);
+            reply(c.seq);
+            break;
         case CMD_READ_MEM: {
             Bytes out;
             if (p.size() >= 5) {

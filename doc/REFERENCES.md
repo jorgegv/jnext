@@ -88,6 +88,7 @@ Cited by tool, version and file path in [SOURCE-LEVEL-DEBUGGING.md](design/SOURC
 | DeZog's simple mode, `src/remotes/dzrptransport/dzrpsimplemode.ts` | <https://github.com/maziac/DeZog/blob/main/src/remotes/dzrptransport/dzrpsimplemode.ts> |
 | dezogif_ng (the Next-side stub, WiFi build) | <https://github.com/jorgegv/dezogif_ng> |
 | maziac's dezogif (its upstream) | <https://github.com/maziac/dezogif> |
+| DeZog's NEX upload (`loadBinNex` in `src/remotes/dzrp/dzrpremote.ts`): the sequence the program upload follows | <https://github.com/maziac/DeZog/blob/main/src/remotes/dzrp/dzrpremote.ts> |
 
 ## Emulators used as oracles / comparison
 
