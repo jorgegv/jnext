@@ -4701,6 +4701,11 @@ current-line bar (<a href="../06-debugger/panels/15-source.html">the Source tab<
 (the default), <strong>Light</strong>, <strong>Dark</strong> or <strong>Borland C++ 3.1</strong>. <code>--set source.colour_scheme=auto|light|dark|borland</code>
 gives it for one run (the file is not changed). The tab is only present in a build with the debugger
 compiled in.</p>
+<p><strong>Debugger</strong> also holds <strong>Sticky debugger window</strong>, on by default: the debugger window follows the
+emulator window as you move or resize it. Untick it and the debugger window stays where you put it. It
+is the same setting as the debugger's <strong>Window ▸ Attach to emulator window</strong>, takes effect at once and is
+remembered between sessions. <code>--set debugger.attached=true|false</code> gives it for one run (the file is not
+changed). It has no effect on Wayland.</p>
 <p><strong>Debugger Keys</strong> rebinds the debugger's own keys — see
 <a href="../06-debugger/functions/09-changing-the-keys.html">6.3.9</a>. The tab is only
 present in a build with the debugger compiled in.</p>

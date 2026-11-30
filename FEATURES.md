@@ -149,7 +149,7 @@ One line per feature. Details are in the user guide (`doc/user-guide`) and the d
 - GitHub Actions: CI (build, FUSE, unit, golden-screenshot regression) and a release workflow publishing packages on `v*` tags
 
 ## Debugger
-- Separate debugger window with full panel layout
+- Separate debugger window with full panel layout; follows the emulator window (Sticky debugger window, on by default, can be turned off)
 - CPU panel T-state counter: T-states since the last stop, or accumulated across stops
 - Panels: CPU registers, disassembly, memory hex editor, MMU, stack, call stack
 - Memory panel physical-page view: `Slot 0-7` show the page mapped in the slot, `Page...` shows any NR page
