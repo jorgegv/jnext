@@ -173,7 +173,7 @@ are sub-issues of their own; R6 is one placeholder sub-issue, opened only if R5.
 
 #### Sub-issue 13: program upload
 
-- [ ] **R4.3** Program upload, part of the PoC (Q5): a NEX onto the target (CMD_WRITE_BANK or WRITE_BANK_MEM, SET_SLOT, SET_REGISTER)
+- [x] **R4.3** Program upload, part of the PoC (Q5): a NEX onto the target (CMD_WRITE_BANK or WRITE_BANK_MEM, SET_SLOT, SET_REGISTER)
 
 #### Sub-issue 14: emulated dezogif_ng rig rows and real-Next docs
 
@@ -182,7 +182,7 @@ are sub-issues of their own; R6 is one placeholder sub-issue, opened only if R5.
 
 #### Sub-issue 15: hardware validation on the KS2 (owner)
 
-- [ ] **R4.6** Hardware validation on the owner's KS2 (board issue 4) over WiFi, with a latency record (owner)
+- [x] **R4.6** Hardware validation on the owner's KS2 (board issue 4) over WiFi, with a latency record (owner)
 
 (Sub-issue 16, the serial link, R4.4, was dropped by the owner on 2026-11-27, D25; the sub-issue and task numbers are not reused.)
 
@@ -252,7 +252,7 @@ date above.
 | Source | Where | State read |
 |---|---|---|
 | jnext | this repository | `main` @ `ad916bc6d` (v1.3.5) |
-| dezogif_ng | `~/src/spectrum/dezogif_ng` | `eb58524`, build `0026`, MIT since `4f988b9` |
+| dezogif_ng | `~/src/spectrum/dezogif_ng` | `eb58524`, build `0026` (the KS2 and the fixtures run `2b19ddb`, build 00.27), MIT since `4f988b9` |
 | maziac's dezogif (upstream of dezogif_ng) | the same checkout, remote `upstream` | fork point `dee4255` (`fbb3629` "Version 2.2.1"); `upstream/main` @ `71c7ad0` (2026-09-10, `v2.3.0-rc2`) |
 | DeZog (source, not the bundle) | `~/src/spectrum/dezog.jorgegv` | fork branch `zxnext-socket-transport` @ `6b46a0c1`; `upstream/main` @ `0de07af6` (3.8.0-rc7) |
 | DZRP specification | DeZog `design/DeZogProtocol.md` | `upstream/main` @ `0de07af6`, DZRP 2.2.0 |
@@ -972,7 +972,7 @@ protocol path against the real stub running in jnext.
   `"dezogif ..."` over TCP). Commands 1-23 except 22, plus nothing above; while the
   program runs, only `CMD_PAUSE` (D18); breakpoints in simple mode (R4.2); IM, IFF1, IFF2, HALT invalid; no watchpoints, no
   bank memory, no state; sprite attributes and patterns unavailable (the stub returns zeros);
-  pipelining window 1 until R4.6 measures more; reserved banks 91, 92 and 94 refused for writes
+  pipelining window 1 (R4.6 measured it on the KS2: a second command in flight is never answered, so no wider window holds); reserved banks 91, 92 and 94 refused for writes
   and marked in the memory views; slot 7 reads come from the stub's backup and are correct for
   the debuggee (`cmd_get_registers`); **"no debuggee" (D24) from every `CMD_INIT`**: the profile
   offers no Run and shows registers invalid (R1.2) until the client has set SP, PC (`CMD_SET_REGISTER`)
@@ -1087,6 +1087,11 @@ protocol path against the real stub running in jnext.
 - **Acceptance.** Every row of §11's dezogif_ng column that says "yes" has a recorded result on
   the KS2 (pass, or a defect folded back into the plan), and the latency figures are in the
   record.
+- **Delivered (#525)** (record: `REMOTE-TARGET-VALIDATION.md` section 2; probe: scenario `dezogif-source`, `--wire-log`,
+  `dzrp_client_probe --window/--burst`; rows `DZC-PRB-09..11`, `RTP-DZS-01..05`, `RTP-WIRE-01`). Every "yes" row passed on the KS2
+  (board issue 4, core 3.02.01, build 00.27). Findings: the window stays at 1 (a second command in flight times out); the response and
+  connect timeouts stand (slowest command 197 ms, slowest connect 119 ms); a step is about 290 ms and bound by the bytes it reads (the
+  link carries about 4 KB/s), a source line step 1.5 s to 4.9 s; Step Out without a tracked frame took 6.5 s (98 reads of the stack walk).
 
 ### R4.7 Docs for the real Next
 
@@ -1131,7 +1136,7 @@ protocol path against the real stub running in jnext.
 ## 11. What degrades on a remote target
 
 "Remote jnext" is another jnext over DZRP 2.2.0 (`DzrpServer`). "Remote Next" is a Next running
-dezogif_ng build 0026 (DZRP 2.1.0) through the dezogif_ng profile (WiFi, the PoC link); the
+dezogif_ng build 00.27 (DZRP 2.1.0) through the dezogif_ng profile (WiFi, the PoC link); the
 link is WiFi only (D25). "Greyed" means the action is disabled with the reason in its
 tooltip, or the panel shows a placeholder with the reason (R1.3).
 
@@ -1202,7 +1207,7 @@ valid exactly when the `MachineTime` capability is.
 | Risk | Consequence | Mitigation |
 |---|---|---|
 | The frozen header needs additions | R1 cannot start without them | approved by the owner (Q1, 2026-11-18); R0.1 writes exactly the approved set, and anything more goes back to the owner |
-| Latency: synchronous panels over a 6.6 ms (WiFi, doc) or 20 ms (a Qt jnext tick) round trip | a slow or stalling window | the stop-time pipelined burst; misses at 256-byte granularity; measure in R4.6 and R2.8; widen the burst before making panels asynchronous |
+| Latency: synchronous panels over a 6.6 ms (WiFi, doc) or 20 ms (a Qt jnext tick) round trip | a slow or stalling window | the stop-time pipelined burst; misses at 256-byte granularity; measured in R4.6 (a step about 290 ms, the 256-NextREG panel 1.8 s, record section 2.4) and R2.8; widen the burst before making panels asynchronous |
 | One unsupported command resets dezogif_ng's session (verified, `main.asm:117-147`) | a client bug loses the user's session | the send gate (R0.3) and its rows; the emulated-rig mutation row (R4.5) |
 | A patched 0xC7 reaches the disassembler | wrong instruction lengths, wrong step breakpoints | restore before the cache is filled (R4.2), asserted by a row |
 | Self-modifying code over a breakpoint | the premise (CMD 14 leaves a changed byte alone, spec) is false for dezogif_ng: the CLIENT verifies each byte is still 0xC7 before restoring (#522); a breakpoint the program overwrote disappears | documented in the user guide; the breakpoint panel re-reads the byte at the next stop |

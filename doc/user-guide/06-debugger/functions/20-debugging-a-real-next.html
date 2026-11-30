@@ -4824,7 +4824,8 @@ A real Next adds these, each with its tooltip, <code>Not available on dezogif v2
 </tbody>
 </table>
 <p>The registers <strong>IM, IFF1, IFF2, HALT and MEMPTR</strong> show <code>?</code>: the stub cannot read them back. The window
-refreshes its panels at each stop only, and each NextREG is one round trip over WiFi (a few milliseconds).</p>
+refreshes its panels at each stop only. The WiFi link carries about 4 KB/s, so expect a step to take about a third of a second, and a
+source-line step several steps' worth; reading all 256 NextREGs for the NextREG panel takes about two seconds.</p>
 <h2 id="while-the-program-runs">While the program runs<a class="headerlink" href="#while-the-program-runs" title="Permanent link">&para;</a></h2>
 <p>The stub does not execute while your program runs, so <strong>the only thing that can reach a running program is Pause</strong>. In
 practice:</p>
