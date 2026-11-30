@@ -191,9 +191,9 @@ are sub-issues of their own; R6 is one placeholder sub-issue, opened only if R5.
 #### Sub-issue 17: PoC verdict
 
 - [x] **R5.1** PoC report: what works, what is missing, measured costs, the shim options (§9, R5.1)
-- [ ] **R5.2** Owner decision: a custom shim or not, and its scope. No shim code before it
+- [x] **R5.2** Owner decision: a custom shim or not, and its scope. No shim code before it (decided 2026-11-30: (a), no shim, §9)
 
-### Phase R6: custom shim (only if R5.2 says yes)
+### Phase R6: custom shim (only if R5.2 says yes; not needed: R5.2 chose (a), #528 closed as not planned)
 
 #### Sub-issue 18: custom shim (placeholder)
 
@@ -1115,8 +1115,19 @@ protocol path against the real stub running in jnext.
   memory, 28 block reads) in dezogif_ng, the owner's own project; the client then uses them
   through the bitfield (the client then needs a profile for it, D25: today a 2.2.0 dezogif is refused); (c) a jnext shim in this
   repository (R6).
+  **Decided (owner, 2026-11-30): (a).** dezogif_ng stays independent of this project: its design is hard to extend with more
+  features for lack of free memory. The client-side speed-ups go into the epic as #591 (R5.1 item 4).
 
 ### R5.1 Proof-of-concept report (2026-11-30)
+
+**Summary.**
+- Works on the KS2 (dezogif_ng 00.27, WiFi): every §11 "yes" cell, including the uploaded C session (item 1).
+- Gaps: hardware (sprite data, Copper, paging ports, watchpoints in practice); DZRP (rewind, time, trace, coverage, most panels);
+  the stub (page views, reads while running, Pause limits, window 1); the client (ROM breakpoints, IM, paging state) (item 2).
+- Cost: a step about 0.3 s, a source line step 1.5 to 5 s (a step is 6 ms on a remote jnext). Not bandwidth: replies over 240 bytes wait
+  about 49 ms for a second chunk, and without watchpoints a line step is 4 to 17 legs (item 3).
+- A stub ((b) or (c)) would add page views, bitfield discovery and DeZog 3.8; no speed by itself, no watchpoints (item 5).
+- Recommended and decided: (a), with the client-side levers (item 4, R5.2).
 
 Evidence: `doc/testing/REMOTE-TARGET-VALIDATION.md` ("record §n" below); dezogif_ng's source at build 00.27 (`2b19ddb`) for the
 causes. Times are wall times on the development host over WiFi, medians of three runs. **(source)** marks a reading of the stub's
@@ -1152,7 +1163,7 @@ jnext), "hardware" = no stub can change it, "client" = jnext's choice.
 | IFF1, IFF2, HALT, MEMPTR `?` | protocol | nothing |
 | Pipelining window 1 | stub: a second command in flight is not answered ("Command not supported" on the stub screen, record §2.6); its transport holds at most one captured frame and drops a second (`transport_esp.asm` point 8) **(source; the exact path of the record's failure was not traced)** | stub transport |
 | Copper panel | hardware: Copper memory is write-only (NR 0x60 and 0x63 are "(W)", `nextreg.txt`); stub: it owns the list for its async break (§2.4) | nothing |
-| Paging ports (0x7FFD, 0xDFFD, 0x1FFD) | hardware: the ports are write-only (`ports.txt:12-15`); no DZRP command reads them. The core reads most of their state back: NR 0x8E (RAM bank, ROM select, paging mode), NR 0x69 bit 6 (shadow screen), NR 0x08 bit 7 (lock), NR 0x8F (mapping mode) (`nextreg.txt`); whether the stub leaves them as the debuggee had them was not checked | client, mostly (L7) |
+| Paging ports (0x7FFD, 0xDFFD, 0x1FFD) | hardware: the ports are write-only (`ports.txt:12-15`); no DZRP command reads them. The core reads most of their state back: NR 0x8E (RAM bank, ROM select, paging mode), NR 0x69 bit 6 (shadow screen), NR 0x08 bit 7 (lock), NR 0x8F (mapping mode) (`nextreg.txt`); within a session the stub leaves them as the debuggee wrote them (L7) **(source)** | client, mostly (L7) |
 | NextREG select latch | stub: it saves the debuggee's 0x243B at the stop and restores it on resume, in its own bank (`breakpoints.asm:124-128`, the NMI path in `mf_rom.asm`, `backup.asm:120-123`, `backup.io_next_reg`) **(source)**; while stopped, port 0x243B holds the stub's and the client's own selections (record §2.8) | stub (a `CMD_READ_PORT` of 0x243B could answer the saved value) |
 | Rewind, cycle-exact, machine time, trace, coverage, reset, video / audio / CTC / DMA panels, input, capture, machine state, IO and interrupt events, scripts, magic breakpoint | protocol: no DZRP command (§2.5) | nothing within the 2026-11-10 decision |
 | Overlays in the fetch identity | protocol: the slot's bank only | nothing |
@@ -1196,8 +1207,8 @@ each patched byte is still 0xC7 (#522), one whole line per patch (`DzrpTarget::d
 whole lines around the PC and SP (`DzrpTarget::prime`).
 
 A source step costs its legs times a step. Counted from the `CMD_CONTINUE` frames of `wire-C1.log`, before and after #525 alike
-(record §2.4, §2.4a): Over 4 legs of about 300 to 400 ms (3 to 5 reads per stop), Out 17 and the four Into landings 16, of 265 to
-345 ms (3 or 4 reads). The legs are many because dezogif_ng has no watchpoints: a call where no boundary can end the step runs opaque only with a read watch on its
+(record §2.4, §2.4a): Over 4 legs of about 300 to 400 ms (3 to 5 reads per stop), Out 17 of 265 to 345 ms (3 or 4 reads), the four Into
+landings 16 of 267 to 417 ms (3 to 5 reads). The legs are many because dezogif_ng has no watchpoints: a call where no boundary can end the step runs opaque only with a read watch on its
 return slot (`debugger_source_remote.cpp`, `remote_source_step`), so here it is followed instruction by instruction.
 
 Fixed on the way (#525, record §2.7, §2.4a): Step Out walks only to the innermost frame and a dezogif_ng stack walk reads exact runs
@@ -1205,7 +1216,9 @@ of at most 240 bytes (6.5 s to about 0.5 s; the stop refresh's window reads 1.64
 only (before, the stopped program ran about 60 ms unobserved); an upload reads the registers at most three times (`CMD_GET_REGISTERS`
 39 to 19 in S, 73 to 52 in C; about 180 ms off). Unchanged, as expected: steps, source steps, the NextREG panel.
 
-**4. Client-side levers, no stub change (candidates, not done).** Each figure is an **(estimate)** from item 3.
+**4. Client-side levers, no stub change (candidates, not done).** Each figure is an **(estimate)** from item 3. They are the
+work of #591, with the owner's targets (2026-11-30): a source line step of 0.5 s or less, aiming at 0.25 s (5 s is inadmissible,
+1 s very slow).
 
 - **L1, exact short reads on dezogif_ng.** Read the stop burst (0x50 bytes around the PC, 0x20 at SP) and the patch check (one byte
   per patch) as runs of at most 240 bytes, the `prefetch_spots` mechanism #525 added for the stack walk, instead of whole lines:
@@ -1241,7 +1254,9 @@ only (before, the stopped program ran about 60 ms unobserved); an upload reads t
   **(source; not run)**.
 - **L6, NextREG panel.** Read only the registers the Next defines, or the rows in view, instead of all 256 (7.2 ms each).
 - **L7, paging ports from NextREGs.** Show 0x7FFD, 0xDFFD and 0x1FFD as NR 0x8E, 0x69, 0x08 and 0x8F give them back (four 7 ms
-  reads at a stop). Valid only as far as the stub leaves those registers alone, which was not checked.
+  reads at a stop). Holds within one session **(source)**: the stub zeroes NR 0x69 in `show_ui`, called at `CMD_INIT` and at
+  `main` (`commands.asm:189`, `main.asm:204`), before any upload, and writes NR 0x8E only at a fresh entry, in `copy_altrom`
+  (`main.asm:71`, `altrom.asm`).
 
 **5. The R5.2 options.**
 
@@ -1284,6 +1299,8 @@ dezogif_ng at its owner's pace, and
 validate on hardware.
 
 ## 10. Phase R6: custom shim (placeholders, gated by R5.2)
+
+**Not needed** (R5.2, owner, 2026-11-30: (a), no shim; #528 closed as not planned). The placeholders below stay as the record.
 
 - **R6.1** Import: dezogif_ng's sources, distributed under jnext's GPL with the MIT notices of
   maziac (2020) and jorgegv (2026) kept (`LICENSE`, `NOTICE`); a licensing note beside
