@@ -61,6 +61,7 @@
 #include <chrono>
 #include <cstdio>
 #include <functional>
+#include <map>
 #include <memory>
 #include <set>
 #include <string>
@@ -1112,6 +1113,31 @@ void rows() {
                       DzrpTarget::leftover_for_test(key) == 1,
                   "boxes=" + std::to_string(boxes2));
             DzrpTarget::seed_leftover_for_test(key, {});
+            fx.mgr->disconnect_remote();
+            fx.settle();
+            fx.dbg->remove_service(svc);
+        }
+        {   // RTD-COST-01: what the first refresh of the window after a connect asks of a dezogif_ng stub (the default layout)
+            // ORACLE. DZRP 2.1.0: CMD_GET_TBBLUE_REG is one command per NextREG, 7 ms each on a KS2 (1.86 s for the 256 of the NextREG panel).
+            jnext::remote::test::FakeDezogif f;
+            Fix                              fx(true);
+            StubService                      svc(&f);
+            fx.stub = &f;
+            fx.dbg->add_service(svc);
+            RemoteTargetDialog* d = fx.dialog();
+            fx.sent.clear();
+            button(d, "remoteConnectButton")->click();
+            fx.until([&] { return fx.connected(); });
+            fx.settle();
+            DebuggerWindow* w = fx.rw();
+            const int nr = count_id(fx.sent, CMD_GET_TBBLUE_REG);
+            std::map<int, int> hist;
+            for (int i : fx.sent) ++hist[i];
+            std::string ids;
+            for (const auto& h : hist) ids += std::to_string(h.first) + "x" + std::to_string(h.second) + " ";
+            check("RTD-COST-01", "default layout, a dezogif_ng stub: the refresh of the window at the connect asks for all 256 NextREGs (the NextREG panel, "
+                                 "whichever tab is shown) and 67 CMD_READ_MEM: the census is CMD_INIT 1, GET_REGISTERS 1, READ_MEM 67, GET_TBBLUE_REG 256",
+                  w && w->isVisible() && nr == 256 && ids == "1x1 3x1 8x67 11x256 ", ids);
             fx.mgr->disconnect_remote();
             fx.settle();
             fx.dbg->remove_service(svc);
