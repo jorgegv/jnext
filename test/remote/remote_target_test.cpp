@@ -4523,6 +4523,9 @@ static void rcv_rows() {
                   lm.count_since(CMD_READ_MEM_BLOCKS) == 0,
               o.err + m.err + " | rounds " + std::to_string(lo.rounds) + "/" + std::to_string(lm.rounds) + " frames " +
                   std::to_string(lo.since()) + "/" + std::to_string(lm.since()));
+    }
+}
+
 // ==============================================================================================
 // RTG-UPL - program upload to a remote jnext (GH #523, R4.3)
 //
