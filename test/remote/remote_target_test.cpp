@@ -6929,6 +6929,204 @@ static void probe_dzg_rows() {
     }
 }
 
+
+// ── RCS-20..: Step Out by return address on a remote jnext (R3.4), and RCV-14 on the dezogif_ng profile ──
+//
+// Oracle: the LOCAL Step Out of the reference machine (the first RET that pops past the armed SP), the fixtures' own maps
+// (the CALL at 8CE3 returns to 8CE6 in master/sdcc-cvars, the CALL at 8DD6 to 8DD9 in master/sccz80-cvars), and the wire:
+// ONE CMD_CONTINUE whose first temporary is the return address, one CMD 42 on the slot and one CMD 43.
+static std::uint16_t payload_u16(const std::optional<Bytes>& p, size_t at) {
+    return p && p->size() >= at + 2 ? static_cast<std::uint16_t>((*p)[at] | ((*p)[at + 1] << 8)) : 0xFFFF;
+}
+
+static void rcso_rows() {
+    {   // RCS-20
+        Rcv o("sdcc-cvars", 0x8C97, false);
+        std::string why;
+        bool landed = false;
+        if (o.err.empty()) {
+            o.f->p.link->mark();
+            landed = step_both(o.f->p, V_OUT, why);
+        }
+        const auto& l = *o.f->p.link;
+        const auto rr = o.err.empty() ? o.remote().registers() : Z80Registers{};
+        const auto fr = o.err.empty() ? o.ref().registers() : Z80Registers{};
+        check("RCS-20", "master/sdcc-cvars in sum ($8C97): Step Out lands where the local one does ($8CE6, SP $FF3D, Step); the remote "
+                        "sent ONE CMD_CONTINUE whose first temporary is $8CE6, one CMD 42 on $FF3B and one CMD 43",
+              o.err.empty() && landed && rr.PC == 0x8CE6 && fr.PC == 0x8CE6 && rr.SP == 0xFF3D && fr.SP == 0xFF3D &&
+                  l.count_since(CMD_CONTINUE) == 1 && payload_u16(l.last_payload(CMD_CONTINUE), 1) == 0x8CE6 &&
+                  l.count_since(CMD_ADD_WATCHPOINT) == 1 && payload_u16(l.last_payload(CMD_ADD_WATCHPOINT), 1) == 0xFF3B &&
+                  l.count_since(CMD_REMOVE_WATCHPOINT) == 1,
+              o.err + " | " + why + " | remote PC " + std::to_string(rr.PC) + " SP " + std::to_string(rr.SP) + " | continues " +
+                  std::to_string(l.count_since(CMD_CONTINUE)) + " add " + std::to_string(l.count_since(CMD_ADD_WATCHPOINT)) + " rm " +
+                  std::to_string(l.count_since(CMD_REMOVE_WATCHPOINT)));
+    }
+    {   // RCS-33
+        Rcv o("sdcc-cvars", 0x8C97, false, {CMD_ADD_WATCHPOINT, CMD_REMOVE_WATCHPOINT});
+        std::string why;
+        bool landed = false;
+        if (o.err.empty()) {
+            o.f->p.link->mark();
+            landed = step_both(o.f->p, V_OUT, why);
+        }
+        const auto& l = *o.f->p.link;
+        const auto rr = o.err.empty() ? o.remote().registers() : Z80Registers{};
+        check("RCS-33", "the same Step Out on a peer that does not advertise commands 42 and 43: no watch is set or removed, one CMD_CONTINUE "
+                        "to $8CE6, and the landing is the local one",
+              o.err.empty() && landed && !o.remote().capabilities().has(Capability::Watchpoints) && rr.PC == 0x8CE6 && rr.SP == 0xFF3D &&
+                  l.count_since(CMD_ADD_WATCHPOINT) == 0 && l.count_since(CMD_REMOVE_WATCHPOINT) == 0 && l.count_since(CMD_CONTINUE) == 1 &&
+                  payload_u16(l.last_payload(CMD_CONTINUE), 1) == 0x8CE6,
+              o.err + " | " + why + " | " + std::to_string(l.count_since(CMD_CONTINUE)));
+    }
+    {   // RCS-21
+        Rcv o("sccz80-cvars", 0x8D3E, false);
+        std::string why;
+        bool landed = false;
+        if (o.err.empty()) {
+            o.f->p.link->mark();
+            landed = step_both(o.f->p, V_OUT, why);
+        }
+        const auto& l = *o.f->p.link;
+        const auto rr = o.err.empty() ? o.remote().registers() : Z80Registers{};
+        const auto fr = o.err.empty() ? o.ref().registers() : Z80Registers{};
+        check("RCS-21", "master/sccz80-cvars in sum ($8D3E, a push-frame function): Step Out lands where the local one does ($8DD9, SP $FF35) "
+                        "with at most 3 CMD_CONTINUE",
+              o.err.empty() && landed && rr.PC == 0x8DD9 && fr.PC == 0x8DD9 && rr.SP == 0xFF35 && fr.SP == 0xFF35 &&
+                  l.count_since(CMD_CONTINUE) >= 1 && l.count_since(CMD_CONTINUE) <= 3,
+              o.err + " | " + why + " | remote PC " + std::to_string(rr.PC) + " SP " + std::to_string(rr.SP) + " | continues " +
+                  std::to_string(l.count_since(CMD_CONTINUE)));
+    }
+    {   // RCS-26
+        Rcv o("../v2.4/sccz80-calleejp", 0x8CD6, false);
+        std::string why;
+        bool landed = false;
+        if (o.err.empty()) {
+            o.f->p.link->mark();
+            landed = step_both(o.f->p, V_OUT, why);
+        }
+        const auto& l = *o.f->p.link;
+        const auto rr = o.err.empty() ? o.remote().registers() : Z80Registers{};
+        const auto fr = o.err.empty() ? o.ref().registers() : Z80Registers{};
+        check("RCS-26", "v2.4/sccz80-calleejp at $8CD6 (a callee that moved the return address): both land at $8C8A with the same SP",
+              o.err.empty() && landed && rr.PC == 0x8C8A && fr.PC == 0x8C8A && rr.SP == fr.SP,
+              o.err + " | " + why + " | remote PC " + std::to_string(rr.PC) + " ref PC " + std::to_string(fr.PC));
+    }
+    {   // RCS-32
+        Rcv o("sdcc-cvars", 0x8C97, false);
+        std::string why;
+        bool landed = false;
+        jnext::dbg::Subscription sub;
+        sub.kind      = EventKind::Mem;
+        sub.filter.lo = 0xFF3B;
+        sub.filter.hi = 0xFF3C;
+        sub.access    = Access::Read;
+        sub.action    = jnext::dbg::Action::Stop;
+        if (o.err.empty()) {
+            (void)o.remote().subscribe(o.f->p.ra, sub);
+            (void)o.ref().subscribe(o.f->p.rc, sub);
+            o.f->p.tick();
+            o.f->p.link->mark();
+            landed = step_both(o.f->p, V_OUT, why);
+        }
+        const auto& l = *o.f->p.link;
+        const auto rr = o.err.empty() ? o.remote().registers() : Z80Registers{};
+        check("RCS-32", "with a user Read watch on the very slot ($FF3B-$FF3C): both stop after the RET at $8CE6 for the watch, and the step "
+                        "borrowed it (no CMD 42 and no CMD 43 for the step)",
+              o.err.empty() && landed && rr.PC == 0x8CE6 && o.remote().state().pause_reason.kind == o.ref().state().pause_reason.kind &&
+                  l.count_since(CMD_ADD_WATCHPOINT) == 0 && l.count_since(CMD_REMOVE_WATCHPOINT) == 0,
+              o.err + " | " + why + " | PC " + std::to_string(rr.PC) + " kind " + std::to_string(static_cast<int>(o.remote().state().pause_reason.kind)) +
+                  "/" + std::to_string(static_cast<int>(o.ref().state().pause_reason.kind)));
+    }
+    {   // RCS-28
+        // main: LD A,4 / CALL f / JR $ ; f: DEC A / JR Z,done / CALL f / NOP / done: RET (recursion four deep)
+        StepPair sp({0x3E, 0x04, 0xCD, 0x07, 0x80, 0x18, 0xFE, 0x3D, 0x28, 0x04, 0xCD, 0x07, 0x80, 0x00, 0xC9});
+        sp.go();
+        std::string why;
+        bool ok = goto_pc(sp.p, 0x8007, why);
+        ok = ok && step_both(sp.p, V_INTO, why) && goto_pc(sp.p, 0x8007, why);   // the second activation's entry
+        sp.p.link->mark();
+        ok = ok && step_both(sp.p, V_OUT, why);
+        const auto rr = sp.p.remote->registers();
+        const auto fr = sp.p.ref.dbg->registers();
+        check("RCS-28", "recursion: Step Out from the second activation of f lands on the NOP after the first one's CALL ($800D) with the local "
+                        "SP; the deeper activations' returns to the same address are resumed, not stops",
+              ok && rr.PC == 0x800D && fr.PC == 0x800D && rr.SP == fr.SP && sp.p.link->count_since(CMD_CONTINUE) >= 2,
+              why + " | remote PC " + std::to_string(rr.PC) + " SP " + std::to_string(rr.SP) + " ref SP " + std::to_string(fr.SP) +
+                  " | continues " + std::to_string(sp.p.link->count_since(CMD_CONTINUE)));
+    }
+    {   // RCS-30
+        // LD HL,back / PUSH HL / JP sub (no CALL-shaped word): sub = NOP x3 / RET; back = JR $
+        StepPair sp({0x21, 0x0C, 0x80, 0xE5, 0xC3, 0x08, 0x80, 0x00, 0x00, 0x00, 0x00, 0xC9, 0x18, 0xFE});
+        sp.go();
+        std::string why;
+        bool ok = goto_pc(sp.p, 0x8008, why);
+        sp.p.link->mark();
+        ok = ok && step_both(sp.p, V_OUT, why);
+        const auto rr = sp.p.remote->registers();
+        const auto fr = sp.p.ref.dbg->registers();
+        check("RCS-30", "a routine entered by LD HL,back / PUSH HL / JP (no CALL on the stack): Step Out is DeZog's loop and lands where the "
+                        "local one does ($800C)",
+              ok && rr.PC == 0x800C && fr.PC == 0x800C && rr.SP == fr.SP && sp.p.link->count_since(CMD_CONTINUE) >= 3,
+              why + " | remote PC " + std::to_string(rr.PC) + " | continues " + std::to_string(sp.p.link->count_since(CMD_CONTINUE)));
+    }
+    {   // RCS-34 (the dezogif_ng profile: a return address the stub cannot patch)
+        Dz z;
+        // page 91 (a page the stub reserves) in slot 3, holding `CALL $8010` at $6000, so the return address is $6003
+        z.f.poke_page(91, 0x0000, 0xCD);
+        z.f.poke_page(91, 0x0001, 0x10);
+        z.f.poke_page(91, 0x0002, 0x80);
+        z.tgt->set_mmu_slot(3, 91);
+        z.f.poke(0xFF00, 0x03);
+        z.f.poke(0xFF01, 0x60);
+        z.tgt->set_register(RegId::SP, 0xFF00);
+        z.tgt->set_register(RegId::PC, 0x8010);
+        z.d->pump(PumpBudget{});
+        z.link->mark();
+        const Result r = z.d->step_out(z.a);
+        const auto bp = z.link->last_payload(CMD_SET_BREAKPOINTS);
+        bool patched_w = false;
+        if (bp)
+            for (size_t i = 0; i + 2 < bp->size(); i += 3) patched_w = patched_w || (static_cast<std::uint16_t>((*bp)[i] | ((*bp)[i + 1] << 8)) == 0x6003);
+        z.d->pause(z.a);
+        settle(z);
+        check("RCS-34", "dezogif_ng: a return address in a page the stub reserves is not patched and Step Out is not refused: the loop takes "
+                        "the step (a run is started, no breakpoint at the return address)",
+              r == Result::Ok && !patched_w && z.link->count_since(CMD_CONTINUE) >= 1,
+              std::to_string(static_cast<int>(r)) + " | continues " + std::to_string(z.link->count_since(CMD_CONTINUE)));
+    }
+    {   // RCV-14
+        namespace fs = std::filesystem;
+        const std::string dir = Fx::copy("sccz80-cvars", false);
+        const std::string codebin = fixture_dir() + "sccz80-cvars/prog_CODE.bin";
+        Bytes code;
+        {
+            FILE* fp = std::fopen(codebin.c_str(), "rb");
+            if (fp) {
+                std::uint8_t b[4096];
+                size_t n;
+                while ((n = std::fread(b, 1, sizeof b, fp)) > 0) code.insert(code.end(), b, b + n);
+                std::fclose(fp);
+            }
+        }
+        Dz z(code);
+        const auto out = z.d->load_source_map(dir + "/prog.map", false, false, false);
+        z.tgt->set_register(RegId::SP, 0xFF40);
+        z.tgt->set_register(RegId::PC, 0x8D3E);
+        z.d->pump(PumpBudget{});
+        z.link->mark();
+        const auto fr = z.d->c_frames();
+        const auto l0 = fr.empty() ? Debugger::CLocalsResult{} : z.d->c_locals(0);
+        const auto g = z.d->c_globals();
+        const auto& l = *z.link;
+        fs::remove_all(dir);
+        check("RCV-14", "dezogif_ng peer: a C session (frames, locals, globals) sends no CMD 25, 26 or 28 and reads through CMD_READ_MEM",
+              out.error.empty() && !fr.empty() && l0.ok && !g.empty() && l.count_since(CMD_READ_BANK_MEM) == 0 &&
+                  l.count_since(CMD_WRITE_BANK_MEM) == 0 && l.count_since(CMD_READ_MEM_BLOCKS) == 0 && l.count_since(CMD_READ_MEM) >= 1,
+              out.error + " | frames " + std::to_string(fr.size()) + " locals " + l0.why + " globals " + std::to_string(g.size()) +
+                  " | 8:" + std::to_string(l.count_since(CMD_READ_MEM)));
+    }
+}
+
 int main() {
     std::printf("remote_target_test - a Debugger over a remote jnext (GH #515)\n");
     ins_rows_a();
@@ -6957,6 +7155,7 @@ int main() {
     dzsrc_rows();
     probe_rows();
     probe_dzg_rows();
+    rcso_rows();
 
     std::printf("\n======================================================\n");
     std::printf("Total: %4d  Passed: %4d  Failed: %4d  Skipped: %4d\n", g_total, g_pass, g_fail, g_skip);
