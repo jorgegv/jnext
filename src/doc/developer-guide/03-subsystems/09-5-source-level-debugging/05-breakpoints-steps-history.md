@@ -205,7 +205,9 @@ leg. Back and Reverse Continue need the local machine's rewind and are `Unsuppor
   jump (a tail `JP` or `JP (HL)` into ROM) is run to the return point of the call it was entered by, which its `RET`
   reaches, at any level (also the line that makes the jump); Into, which keeps no frame for a call it
   single-stepped, remembers that return point while the call is on the stack, and otherwise takes the newest frame
-  of the rebuilt call stack. With no call to return to the step is refused with a log line.
+  of the rebuilt call stack. The stops of the statement that can be armed stay armed beside that return point (a branch
+  to the next line is still stopped at); only the unbreakable ones are replaced by it. With no call to return to the
+  step is refused with a log line.
 - **Without a watch** (a target that does not serve `Watchpoints`) no leg is opaque: every frame instruction
   is single-stepped. The step is exact and slower. A return slot at `$FFFF` cannot be watched (two bytes
   would wrap) and takes the same route.
