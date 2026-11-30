@@ -4587,7 +4587,7 @@
 
 
 <h1 id="preferences">Preferences<a class="headerlink" href="#preferences" title="Permanent link">&para;</a></h1>
-<p><strong>Settings &gt; Preferences…</strong> (Alt+P) opens a dialog with eight tabs (six in a build without the debugger).</p>
+<p><strong>Settings &gt; Preferences…</strong> (Alt+P) opens a dialog with nine tabs (seven in a build without the debugger).</p>
 <p><img alt="The Preferences dialog, Startup tab" src="../img/preferences-startup.png" /></p>
 <p><strong>Startup</strong> holds what the emulator should look like when it launches:</p>
 <table>
@@ -4685,7 +4685,6 @@ carries an ESP cell, so it can never be on invisibly.</p>
 <p><strong>Paths</strong> remembers directories and card images so the file dialogs open somewhere
 useful: the last directory you loaded a program from, a default SD-card image, an
 optional <strong>Second SD card image</strong> (the D: card, see <a href="../03-first-run/03-using-your-own-image.html#a-second-sd-card-d">3.3</a>),
-the <strong>SD card file manager style</strong> (<strong>Dual pane</strong>, the card beside a folder of your computer, or <strong>Single pane</strong>, the card alone with drag and drop; see <a href="../05-running-programs/13-the-sd-card-file-manager.html#single-pane">5.13</a>),
 and where screenshots go. It also holds the two settings <strong>File &gt; Quick
 Screenshot</strong> needs, since that capture never asks: the directory it writes to
 (blank means <code>~/.jnext/screenshots</code>) and whether it writes PNG or SCR. Those
@@ -4697,6 +4696,7 @@ where the Source tab looks for the files a source map names when they are not
 beside the map (<a href="../06-debugger/source-debugger/05-loading-a-source-map.html#where-the-source-tab-finds-the-files">where the Source tab finds the files</a>);
 a list given with <code>--source-dir</code> or <code>--set paths.source_dirs</code> replaces it for that run (the
 file is not changed).</p>
+<p><strong>User Interface</strong> holds the <strong>SD card file manager style</strong>: <strong>Dual pane</strong> (the card beside a folder of your computer, the default) or <strong>Single pane</strong> (the card alone, with drag and drop to and from your file browser); see <a href="../05-running-programs/13-the-sd-card-file-manager.html#two-styles">5.13</a>. <strong>Apply</strong> changes a window that is already open; <code>--set sdcard_manager.style=dual|single</code> gives it for one run (the file is not changed).</p>
 <p><strong>Debugger</strong> holds <strong>Source tab colours</strong>: the colour scheme of the Source tab's text, background and
 current-line bar (<a href="../06-debugger/panels/15-source.html">the Source tab</a>), either <strong>Auto (follow the application)</strong>
 (the default), <strong>Light</strong>, <strong>Dark</strong> or <strong>Borland C++ 3.1</strong>. <code>--set source.colour_scheme=auto|light|dark|borland</code>

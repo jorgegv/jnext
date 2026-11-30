@@ -52,6 +52,7 @@
 #include "debug/debug_keymap.h"
 #include <QCheckBox>
 #include <QComboBox>
+#include <QTabWidget>
 #include <QDialogButtonBox>
 #include <QLineEdit>
 #include <QDialog>
@@ -1971,7 +1972,7 @@ void test_fast_boot_hide_control()
           " kept=" + std::to_string(kept) + " cleared=" + std::to_string(cleared));
 }
 
-// PA-41: GH #586 - the Paths tab's "SD card file manager style" combo offers exactly Dual pane and Single pane, starts
+// PA-41: GH #586 - the User Interface tab's "SD card file manager style" combo offers exactly Dual pane and Single pane, starts
 // from the saved value, an untouched Apply carries it through, and the edit comes back.
 // Oracle: the owner's decision on the issue (two styles, saved between runs); the dialog's own collect().
 void test_sd_manager_style_control()
@@ -1980,7 +1981,9 @@ void test_sd_manager_style_control()
     initial.sdmanager_style = sdmanager::Style::Single;
     PreferencesDialog dlg(initial);
     auto* combo = dlg.findChild<QComboBox*>(QStringLiteral("sdManagerStyleCombo"));
-    const bool items = combo && combo->count() == 2 && combo->itemText(0) == QStringLiteral("Dual pane") &&
+    auto* tabs = dlg.findChild<QTabWidget*>();
+    const bool on_ui_tab = combo && tabs && tabs->tabText(tabs->indexOf(combo->parentWidget())) == QStringLiteral("User Interface");
+    const bool items = on_ui_tab && combo->count() == 2 && combo->itemText(0) == QStringLiteral("Dual pane") &&
                        combo->itemText(1) == QStringLiteral("Single pane");
     const bool filled = combo && static_cast<sdmanager::Style>(combo->currentData().toInt()) == sdmanager::Style::Single;
     bool kept = false, edited = false;
@@ -2000,7 +2003,7 @@ void test_sd_manager_style_control()
             edited = emitted && got.sdmanager_style == sdmanager::Style::Dual;
         }
     }
-    check("PA-41", "the Paths tab has the SD card file manager style combo with exactly Dual pane and Single pane, starting from the saved value (Single); an untouched Apply carries Single through and the edit (Dual) comes back",
+    check("PA-41", "the User Interface tab has the SD card file manager style combo with exactly Dual pane and Single pane, starting from the saved value (Single); an untouched Apply carries Single through and the edit (Dual) comes back",
           items && filled && kept && edited,
           std::string("combo=") + (combo ? "yes" : "no") + " items=" + std::to_string(items) + " filled=" + std::to_string(filled) +
           " kept=" + std::to_string(kept) + " edited=" + std::to_string(edited));

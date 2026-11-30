@@ -1806,9 +1806,9 @@ use the key: the Qt window, the SDL-only build (both interactive) or
 
 `sdcard_manager.style` *dual\|single*
 :   The layout of the SD card file manager, like the **Preferences**
-    Paths tab: `dual` (the default) shows the card beside a host folder,
-    `single` shows only the card, managed by drag and drop with the
-    system’s file browser. The Qt window.
+    User Interface tab: `dual` (the default) shows the card beside a
+    host folder, `single` shows only the card, managed by drag and drop
+    with the system’s file browser. The Qt window.
 
 `screenshot.quick_dir` *PATH*
 :   The Quick Screenshot directory; empty means `~/.jnext/screenshots`.

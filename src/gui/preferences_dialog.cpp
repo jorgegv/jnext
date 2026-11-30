@@ -64,6 +64,7 @@ PreferencesDialog::PreferencesDialog(const AppConfigData& current, QWidget* pare
     tabs->addTab(build_network_tab(), tr("Network"));
     tabs->addTab(build_nextpi_tab(), tr("NextPi"));
     tabs->addTab(build_paths_tab(), tr("Paths"));
+    tabs->addTab(build_ui_tab(), tr("User Interface"));
 #ifdef ENABLE_DEBUGGER
     tabs->addTab(build_debugger_tab(), tr("Debugger"));
     tabs->addTab(build_debug_keys_tab(key_issues), tr("Debugger Keys"));
@@ -554,6 +555,22 @@ QWidget* PreferencesDialog::build_nextpi_tab() {
     return tab;
 }
 
+// GH #586 - User Interface: how the windows of the emulator are laid out.
+QWidget* PreferencesDialog::build_ui_tab() {
+    auto* tab = new QWidget(this);
+    auto* form = new QFormLayout(tab);
+    // GH #586 - the SD card file manager's layout; an open window follows Apply.
+    sd_manager_style_combo_ = new QComboBox(tab);
+    sd_manager_style_combo_->setObjectName(QStringLiteral("sdManagerStyleCombo"));
+    sd_manager_style_combo_->setToolTip(
+        tr("Dual pane shows the card beside a folder of your computer. Single pane shows only the card: "
+           "drag files to and from your file browser. --set sdcard_manager.style=dual|single sets it for one run."));
+    sd_manager_style_combo_->addItem(tr("Dual pane"), static_cast<int>(sdmanager::Style::Dual));
+    sd_manager_style_combo_->addItem(tr("Single pane"), static_cast<int>(sdmanager::Style::Single));
+    form->addRow(tr("SD card file manager style:"), sd_manager_style_combo_);
+    return tab;
+}
+
 QWidget* PreferencesDialog::build_paths_tab() {
     auto* tab = new QWidget(this);
     auto* form = new QFormLayout(tab);
@@ -581,15 +598,6 @@ QWidget* PreferencesDialog::build_paths_tab() {
     // drive (D:) and finds it at start-up, so it takes effect at the next reset.
     add_path_row(tr("Second SD card image:"), sd_card2_path_edit_,
                  &PreferencesDialog::browse_sd_image);
-    // GH #586 - the SD card file manager's layout; an open window follows Apply.
-    sd_manager_style_combo_ = new QComboBox(tab);
-    sd_manager_style_combo_->setObjectName(QStringLiteral("sdManagerStyleCombo"));
-    sd_manager_style_combo_->setToolTip(
-        tr("Dual pane shows the card beside a folder of your computer. Single pane shows only the card: "
-           "drag files to and from your file browser. --set sdcard_manager.style=dual|single sets it for one run."));
-    sd_manager_style_combo_->addItem(tr("Dual pane"), static_cast<int>(sdmanager::Style::Dual));
-    sd_manager_style_combo_->addItem(tr("Single pane"), static_cast<int>(sdmanager::Style::Single));
-    form->addRow(tr("SD card file manager style:"), sd_manager_style_combo_);
     add_path_row(tr("Screenshot directory:"), screenshot_dir_edit_,
                  &PreferencesDialog::browse_directory);
 

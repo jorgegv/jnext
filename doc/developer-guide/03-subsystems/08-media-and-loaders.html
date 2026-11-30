@@ -5543,7 +5543,7 @@ them. The message boxes, the text prompts and the trash go through hooks the tes
 <code>set_text_hook_for_test</code>, <code>set_trash_hook_for_test</code>); a headless session has no trash. Rows: <code>SDMW-01..71</code>
 (<code>sdcard_manager_window_test</code>, offscreen), <code>AC-104..108</code> (<code>app_config_test</code>), <code>PA-41</code> (<code>preferences_apply_test</code>).</p>
 <p><strong>The style, and dragging in and out.</strong> <code>sdcard_manager.style</code> (<code>dual|single</code>, <code>sdmanager::Style</code>, an <code>AppConfig</code> field
-with a Preferences combo on the Paths tab; <code>--set</code> lasts one run, as <code>source.colour_scheme</code> does) is passed to the dialog's
+with a Preferences combo on the User Interface tab; <code>--set</code> lasts one run, as <code>source.colour_scheme</code> does) is passed to the dialog's
 constructor and to <code>set_style()</code>, which <code>MainWindow::apply_startup_config()</code> calls on an open window, so Apply is live.
 <code>apply_style()</code> hides the host pane (title, path, list), both Copy buttons, the host's New Folder and the card menu's
 Copy, shows the <code>drop_hint</code> label, renames the card's button <code>New Folder</code> and wires the drag-out; a switch keeps the host

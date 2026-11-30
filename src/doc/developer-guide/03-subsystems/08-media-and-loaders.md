@@ -2249,7 +2249,7 @@ them. The message boxes, the text prompts and the trash go through hooks the tes
 (`sdcard_manager_window_test`, offscreen), `AC-104..108` (`app_config_test`), `PA-41` (`preferences_apply_test`).
 
 **The style, and dragging in and out.** `sdcard_manager.style` (`dual|single`, `sdmanager::Style`, an `AppConfig` field
-with a Preferences combo on the Paths tab; `--set` lasts one run, as `source.colour_scheme` does) is passed to the dialog's
+with a Preferences combo on the User Interface tab; `--set` lasts one run, as `source.colour_scheme` does) is passed to the dialog's
 constructor and to `set_style()`, which `MainWindow::apply_startup_config()` calls on an open window, so Apply is live.
 `apply_style()` hides the host pane (title, path, list), both Copy buttons, the host's New Folder and the card menu's
 Copy, shows the `drop_hint` label, renames the card's button `New Folder` and wires the drag-out; a switch keeps the host

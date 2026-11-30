@@ -1661,7 +1661,7 @@ The entries say which frontends use the key: the Qt window, the SDL-only build
     the home directory. The Qt window.
 
 `sdcard_manager.style` *dual|single*
-:   The layout of the SD card file manager, like the **Preferences** Paths tab:
+:   The layout of the SD card file manager, like the **Preferences** User Interface tab:
     `dual` (the default) shows the card beside a host folder, `single` shows only
     the card, managed by drag and drop with the system's file browser. The Qt
     window.

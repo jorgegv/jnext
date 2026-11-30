@@ -1,17 +1,37 @@
 # 5.13 The SD card file manager
 
 **File ▸ SD Card File Manager…** (or the SD card button on the toolbar, next to **Load**)
-opens a window to move files between the SD card of the running machine and a folder
-of your computer, with the mouse. The card is on the left, a folder of your computer
-on the right. It needs no command line, and it works on the card that NextZXOS is
-using, however it was made.
+opens a window to move files between the SD card of the running machine and your
+computer, with the mouse. It has two styles, **Dual pane** (the default: the card on the
+left, a folder of your computer on the right) and **Single pane** (the card alone, with
+files moved by drag and drop); see [Two styles](#two-styles). It needs no command line,
+and it works on the card that NextZXOS is using, however it was made.
 
 The machine keeps running while you use the window: your changes are on the card at
 once, and NextZXOS finds them when it next reads the folder. Read [Changing the card while the machine
 runs](#changing-the-card-while-the-machine-runs) before you change files a program may
 be using.
 
-![The SD card file manager](../img/sdcard-manager.png)
+**Nothing is written to the card except by your own action**: a copy, a move, a drop,
+a rename, a delete or a new folder that you ask for. Opening the window, browsing and
+dragging files out only read the card.
+
+## Two styles
+
+| | Dual pane (default) | Single pane |
+|---|---|---|
+| Shows | The card and a folder of your computer, side by side | The card only, with a hint on how to use it |
+| Window size | 1080 by 624 pixels | 540 by 624 pixels |
+| Card to your computer | **Copy >**, a drag onto the host pane, or a drag out to your file browser (not in this style) | Drag items out of the list into your file browser (copy only) |
+| Your computer to the card | **< Copy**, a drag onto the card pane, or files dropped on the card pane from your file browser | Files dropped on the card pane from your file browser |
+| New folder | **< New Folder** and **New Folder >**, or **F7** in a pane | **New Folder**, or **F7** in the list |
+| Hidden | nothing | the host pane, both **Copy** buttons, **New Folder >** and the **Copy** entry of the card menu |
+
+To choose, open **Preferences ▸ User Interface** and set **SD card file manager style** to **Dual
+pane** or **Single pane**; **Apply** changes a window that is already open, and the choice
+is kept. For one run only, start JNEXT with `--set sdcard_manager.style=single` (or `dual`).
+The default is **Dual pane**. Renaming, deleting, **F5** refresh, overwrite questions and
+read-only cards work the same in both styles.
 
 ## Opening it
 
@@ -25,7 +45,17 @@ While an SD-card upgrade or go-back is working on the card, the window will not 
 card and greys every card action, with a note, until the work is done. It then looks
 at the card again.
 
-## The two panes
+## Dual pane
+
+![The SD card file manager, dual pane](../img/sdcard-manager.png)
+
+The default style has two panes: the card on the left, a folder of your computer on the
+right, with the buttons **Copy >**, **< Copy**, **New Folder >** and **< New Folder**
+between them. Files move three ways: with the Copy buttons, by dragging items from one pane
+onto the other (hold **Shift** to move instead of copy), and by dropping files and folders
+from your computer's file browser onto the card pane. Dragging items out of the card pane
+into the file browser is not available in this style: use **Copy >**, or switch to
+[Single pane](#single-pane).
 
 - **The card pane** (left) lists a folder of the card in the slot chosen in the box
     at the bottom of the window: **SD Card 1: *file name*** or **SD Card 2: *file name***
@@ -72,9 +102,10 @@ window is open, the selector and the pane show the new card's top folder (or the
 ## Single pane
 
 If you only want to manage the card, you can have the window show **the card alone**. Open
-**Preferences ▸ Paths** and set **SD card file manager style** to **Single pane** (the default
-is **Dual pane**, the window described above), or start JNEXT with `--set sdcard_manager.style=single`
-for one run. Pressing **Apply** changes a window that is already open.
+**Preferences ▸ User Interface** and set **SD card file manager style** to **Single pane** (the
+default is **Dual pane**, the window described above), or start JNEXT with
+`--set sdcard_manager.style=single` for one run. Pressing **Apply** changes a window that is
+already open.
 
 ![The SD card file manager, single pane](../img/sdcard-manager-single.png)
 
@@ -94,7 +125,8 @@ work as before. Files move by drag and drop with your computer's own file browse
     crash is removed a day later). An item that changed on the card since the list showed it
     is not dragged: a message says so.
 
-Dropping onto the card pane works in both styles. Only files and folders of your own computer
+Dragging out to the file browser is a feature of this style only; the dual window drags between
+its two panes. Dropping onto the card pane works in both styles. Only files and folders of your own computer
 are accepted: a drag from a web page or a network location is refused as soon as it reaches the
 list.
 
