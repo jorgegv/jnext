@@ -192,9 +192,17 @@ that one place. Every verb refuses a missing capability (`Unsupported`, the targ
   itself stops the machine (a watchpoint it hit), that stop is the reason, as locally, not `Step`.
 - **Step Over** at a CALL, RST or DJNZ is one asynchronous `CMD_CONTINUE` to the `Over` set; anywhere else it is a
   Single Step. **Run to Cursor** is one `CMD_CONTINUE` to the address (the CPU space only).
-- **Step Out** is DeZog's loop: one Step Over per iteration, until an instruction popped past the SP it was armed at
-  (`step_out_returned()`, the predicate the local Step Out uses). Iterations push no `Paused`; `pause()` ends the
-  loop.
+- **Step Out** goes by the return address when the walked call stack (`call_stack()` of a target) has a frame: S is the
+  innermost frame's return slot and W the word a RET would pop from it. It is ONE `CMD_CONTINUE` whose temporary is W,
+  plus, when the target serves watchpoints, one read watch on S..S+1 (borrowed when a user watch has exactly that
+  tuple). A stop at W with SP = S+2 above the armed SP, or a read of S with SP = S+2 and PC = word(S), is the RET: done.
+  A stop at W with SP below S is a deeper activation and is resumed; anything else (a POP, `EX (SP),HL`, a `JP (HL)` back)
+  hands over to the loop below from that state. A return address the target cannot break at (ROM, pages a stub
+  reserves, `Target::can_break_at()`), or no frame, is **DeZog's loop**: one Step Over per iteration, until an
+  instruction popped past the SP it was armed at (`step_out_returned()`, the predicate the local Step Out uses).
+  Iterations push no `Paused`; `pause()` ends either form. One divergence: sccz80 ends a push-frame function with a
+  call to `l_debug_pop_frame`, whose RET pops past the armed SP, so the local Step Out stops there still inside the
+  function; the by-return step runs to the caller, where the local one's second Step Out lands.
 - A stop at a temporary is the verb's stop whatever reason byte the remote gave. User breakpoints at that address are
   delivered for Step Over, Step Out and Run to Cursor, as the local gate runs them beside the transient, and not for a
   Single Step, whose landing runs no gate.

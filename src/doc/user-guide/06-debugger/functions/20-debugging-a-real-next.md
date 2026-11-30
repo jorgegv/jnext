@@ -101,7 +101,8 @@ Breakpoints are `RST 0` bytes that JNEXT writes into the program while it runs a
 - A program that **rewrites a breakpoint's byte** keeps what it wrote: JNEXT puts a byte back only where it still finds
   its own patch.
 - Step Into, Step Over, Step Out and Run to Cursor use temporary breakpoints as they do on another JNEXT, and a step
-  refuses at a forbidden address with its reason. `RST 8` (esxDOS calls) is stepped as one instruction.
+  refuses at a forbidden address with its reason. Step Out runs to the return address of the innermost call found on the
+  stack; when that address is in ROM or another place the stub cannot patch, it steps instruction by instruction instead. `RST 8` (esxDOS calls) is stepped as one instruction.
 - Continuing from a breakpoint is two continues: one that steps off it and one that runs.
 - If the link is lost while the program runs, JNEXT says in its log which bytes were left in the Next, and asks at
   the next connection whether to restore them ([Starting from the command line](18-starting-from-the-command-line.md)).
