@@ -124,6 +124,7 @@ PreferencesDialog::PreferencesDialog(const AppConfigData& current, QWidget* pare
     last_load_dir_edit_->setText(current.last_load_dir);
     sd_card_path_edit_->setText(current.sd_card_path);
     sd_card2_path_edit_->setText(current.sd_card2_path);
+    sd_manager_style_combo_->setCurrentIndex(sd_manager_style_combo_->findData(static_cast<int>(current.sdmanager_style)));
     screenshot_dir_edit_->setText(current.screenshot_dir);
     if (source_dirs_edit_) source_dirs_edit_->setPlainText(current.source_dirs.join(QLatin1Char('\n')));
     if (source_scheme_combo_)
@@ -580,6 +581,15 @@ QWidget* PreferencesDialog::build_paths_tab() {
     // drive (D:) and finds it at start-up, so it takes effect at the next reset.
     add_path_row(tr("Second SD card image:"), sd_card2_path_edit_,
                  &PreferencesDialog::browse_sd_image);
+    // GH #586 - the SD card file manager's layout; an open window follows Apply.
+    sd_manager_style_combo_ = new QComboBox(tab);
+    sd_manager_style_combo_->setObjectName(QStringLiteral("sdManagerStyleCombo"));
+    sd_manager_style_combo_->setToolTip(
+        tr("Dual pane shows the card beside a folder of your computer. Single pane shows only the card: "
+           "drag files to and from your file browser. --set sdcard_manager.style=dual|single sets it for one run."));
+    sd_manager_style_combo_->addItem(tr("Dual pane"), static_cast<int>(sdmanager::Style::Dual));
+    sd_manager_style_combo_->addItem(tr("Single pane"), static_cast<int>(sdmanager::Style::Single));
+    form->addRow(tr("SD card file manager style:"), sd_manager_style_combo_);
     add_path_row(tr("Screenshot directory:"), screenshot_dir_edit_,
                  &PreferencesDialog::browse_directory);
 
@@ -760,6 +770,7 @@ AppConfigData PreferencesDialog::collect() const {
     cfg.last_load_dir  = last_load_dir_edit_->text();
     cfg.sd_card_path   = sd_card_path_edit_->text();
     cfg.sd_card2_path  = sd_card2_path_edit_->text();
+    cfg.sdmanager_style = static_cast<sdmanager::Style>(sd_manager_style_combo_->currentData().toInt());
     cfg.screenshot_dir = screenshot_dir_edit_->text();
     // GH #420 - trimmed, blank lines and exact duplicates dropped, order kept. No
     // existence check: a missing directory just finds nothing.

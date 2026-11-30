@@ -829,6 +829,7 @@ private:
     // as session_ below: a command-line list must never reach jnext.conf.
     QStringList source_dirs_;
     SourceScheme source_scheme_ = SourceScheme::Auto;   // GH #422 stage 2: IN EFFECT (the command line's, else saved)
+    sdmanager::Style sd_manager_style_ = sdmanager::Style::Dual;   // GH #586: the SD card file manager's layout, IN EFFECT
 
     // GH #417 - the four paths/format settings this session reads LIVE, kept apart
     // from app_config_ so a command-line value (`--set paths.last_load_dir=...`)

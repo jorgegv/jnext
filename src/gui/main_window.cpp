@@ -2307,7 +2307,7 @@ void MainWindow::on_sd_manager() {
     rem.card_image = session_.sd_card.value_or(app_config_.data().sdmanager_card).toStdString();
     rem.card_dir   = session_.sd_card_dir.value_or(app_config_.data().sdmanager_card_dir).toStdString();
     rem.host_dir   = session_.sd_host_dir.value_or(app_config_.data().sdmanager_host_dir).toStdString();
-    auto* dlg = new SdManagerDialog(*emulator_, rem, load_dialog_seed(), this);
+    auto* dlg = new SdManagerDialog(*emulator_, rem, load_dialog_seed(), this, sd_manager_style_);
     dlg->setAttribute(Qt::WA_DeleteOnClose);
     dlg->setModal(false);
     dlg->set_card_busy([this] { return card_op_ != CardOp::None; });
@@ -3382,6 +3382,8 @@ void MainWindow::apply_startup_config(const AppConfigData& cfg, bool program_cpu
     push_source_dirs();
     source_scheme_ = cfg.source_scheme;   // GH #422 stage 2
     push_source_scheme();
+    sd_manager_style_ = cfg.sdmanager_style;   // GH #586: an open window follows at once
+    if (sd_dialog_) sd_dialog_->set_style(sd_manager_style_);
     // Machine type and silent are deliberately NOT applied here: main.cpp
     // already merged them into the EmulatorConfig used for Emulator::init()
     // (CLI wins when given), so re-applying the raw AppConfigData value here

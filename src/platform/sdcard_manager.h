@@ -202,6 +202,11 @@ jnext::remote::zrcp::SdFileAddReply remote_add(Emulator& emu,
 
 // ---- what the window opens on ---------------------------------------------
 
+/// GH #586 - the window's layout, `sdcard_manager.style = dual|single`; the order is the config words' order
+/// (app_config.cpp static_asserts it). Dual = the card beside a host folder; Single = the card only, managed by drag
+/// and drop to and from the system's file browser.
+enum class Style { Dual, Single };
+
 /// The remembered state (jnext.conf). `card_dir` is the STORED form (encode_card_dir); every value may be
 /// tampered with and is checked, never trusted.
 struct Remembered {

@@ -726,14 +726,14 @@ void capture_gui_shots(Emulator& emu, jnext::dbg::Debugger& backend, const Optio
     }
 }
 
-/// sdcard-manager.png (GH #558): the SD card file manager on a FIXTURE card and a FIXTURE host folder. Neither is the
+/// sdcard-manager.png and sdcard-manager-single.png (GH #558, GH #586; `name` is the image, `style` the layout): the SD card file manager on a FIXTURE card and a FIXTURE host folder. Neither is the
 /// NextZXOS card the other images boot: that card's contents are not ours to publish, so this window gets a small FAT32
 /// card made here (generic names, deterministic bytes) in a machine of its own, and a host folder with a few made-up
 /// files. Both live in a temporary directory that is removed on the way out.
-void capture_sdcard_manager(const Options& opt) {
+void capture_sdcard_manager(const Options& opt, const char* name, sdmanager::Style style) {
     QTemporaryDir tmp;
     if (!tmp.isValid()) {
-        note("  FAIL sdcard-manager.png: no scratch directory\n");
+        note("  FAIL %s.png: no scratch directory\n", name);
         ++g_failed;
         return;
     }
@@ -781,7 +781,7 @@ void capture_sdcard_manager(const Options& opt) {
     Fat32WriteOptions wo;
     wo.au_size = 512;
     if (!fat32_format_and_populate(card.toStdString(), kLba, kSectors, tree, err, wo)) {
-        note("  FAIL sdcard-manager.png: cannot make the fixture card: %s\n", err.c_str());
+        note("  FAIL %s.png: cannot make the fixture card: %s\n", name, err.c_str());
         ++g_failed;
         return;
     }
@@ -799,7 +799,7 @@ void capture_sdcard_manager(const Options& opt) {
     EmulatorConfig cfg;
     cfg.type = MachineType::ZX48K;
     if (!emu.init(cfg) || !emu.sd_card().mount(card.toStdString(), false)) {
-        note("  FAIL sdcard-manager.png: the fixture machine did not come up\n");
+        note("  FAIL %s.png: the fixture machine did not come up\n", name);
         ++g_failed;
         return;
     }
@@ -807,10 +807,10 @@ void capture_sdcard_manager(const Options& opt) {
     rem.card_image = card.toStdString();
     rem.card_dir = "/GAMES";   // a subfolder, so the up row shows
     rem.host_dir = host.toStdString();
-    SdManagerDialog dlg(emu, rem, host);
+    SdManagerDialog dlg(emu, rem, host, nullptr, style);
     dlg.show();
     settle(400);   // the host folder is read on a worker thread
-    save_crop(&dlg, &dlg, opt.out_dir + QStringLiteral("/sdcard-manager.png"));
+    save_crop(&dlg, &dlg, opt.out_dir + QStringLiteral("/") + QString::fromLatin1(name) + QStringLiteral(".png"));
     dlg.close();
     QDir(host_root).removeRecursively();
 }
@@ -916,6 +916,7 @@ void usage() {
         "        debugger-watches debugger-breakpoints\n"
         "        debugger-sprites debugger-graphics debugger-copper debugger-audio debugger-script\n"
         "        gui-main-window preferences-startup\n"
+        "        sdcard-manager sdcard-manager-single\n"
         "        debugger-source debugger-source-breakpoints debugger-source-coverage\n"
         "        debugger-source-borland debugger-source-banked\n");
 }
@@ -1026,7 +1027,11 @@ int main(int argc, char** argv)
 
     if (wanted(opt, "sdcard-manager")) {
         note("capturing (SD card file manager):\n");
-        capture_sdcard_manager(opt);
+        capture_sdcard_manager(opt, "sdcard-manager", sdmanager::Style::Dual);
+    }
+    if (wanted(opt, "sdcard-manager-single")) {
+        note("capturing (SD card file manager, single pane):\n");
+        capture_sdcard_manager(opt, "sdcard-manager-single", sdmanager::Style::Single);
     }
 
     // ── Debugger, through the production path ─────────────────────────

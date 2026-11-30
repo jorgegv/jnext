@@ -369,6 +369,7 @@ ValueRule config_value_rule(config_keys::KeyId id)
         case K::InputJoy2Source:
         case K::InputMouseRelease:
         case K::SourceColourScheme:
+        case K::SdManagerStyle:
         case K::EspEnabled:
         case K::NextpiEnabled:
         case K::NextpiRelease:
