@@ -2849,8 +2849,8 @@ static void tgt08_rows() {
         check("TGT-08-17", "a user breakpoint with a false condition inside a stepped-over call is resumed at once (the "
                            "leg's temporaries re-sent) and the step goes on to land after the call",
               r == Result::Ok && m.t.resumed_with.size() == 3 && m.t.resumed_with[2].count == 1 &&
-                  m.t.resumed_with[2].addr[0] == 0x8003 && m.d.state().pc == 0x8003 &&
-                  m.d.state().pause_reason.kind == PauseReason::Kind::Step);
+                  m.t.resumed_with[2].addr[0] == 0x8003 && m.d.state().paused && m.t.stops.empty() &&
+                  m.d.state().pc == 0x8003 && m.d.state().pause_reason.kind == PauseReason::Kind::Step);
     }
     {   // TGT-08-18: no Watchpoints, a __z88dk_callee-shaped routine: the PUSH is seen
         SrcStepper m({0x8000, 0x8003});
