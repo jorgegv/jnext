@@ -309,19 +309,65 @@ This answers the plan's section 12 risk for a headless target: a stop refresh an
 round trip, far inside one 20 ms Qt tick. A figure, not a gate. A Qt jnext as the target (its DZRP server is pumped once per tick, so a step is expected to cost one to two ticks)
 is NOT measured, deliberately: a wall-time figure taken on a loaded, shared host would mislead.
 
-## 4. The emulated rig (R4.5, the regression row `remote-dezogif-wifi-func`)
+## 4. The same stub, build 00.27: the real Next and the emulated rig (R4.5)
 
-The same dezogif_ng WiFi build 00.26 (`eb58524`, magic `DeZoGiFnG_WIFI_0026`, the byte-identical
-ROM that was then vendored in `test/fixtures/dezogif_ng/`; the fixture is build 00.27 now and this
-section is re-recorded with it later) run inside an emulated Next: jnext 1.4.26 (the epic
-branch, `build/jnext`), NextZXOS from the test-suite SD master (a private copy), the ROM written
-to `/MACHINES/NEXT/enNextMf.rom` with `--sdcard-file-add`, the NMI pressed at frame 900, jnext's
-ESP-01 server on 127.0.0.1:11000, `dzrp_client_probe` as the client. Recorded 2026-11-29, Linux,
-headless. The row asserts the cells marked (A) below and nothing else; the others were observed on the recorded run only. A difference from the KS2 in an asserted cell is a jnext defect, never an
-edit of the expected values. The first run of the rig found none: the stub came up and answered
-the KS2's values.
+dezogif_ng WiFi build 00.27 (`2b19ddb`, magic `DeZoGiFnG_WIFI_0027`) was installed on the owner's KS2 (board issue
+4) after section 1 was recorded. It is also the ROM vendored in `test/fixtures/dezogif_ng/`, which the regression row
+`remote-dezogif-wifi-func` runs inside jnext. This section records both on the same probes: first the real Next, then the
+emulated one.
 
-| Fact (section 1.2) | KS2 | Emulated stub |
+### 4.1 The real Next, 00.27 (2026-11-30, about 02:12 local time)
+
+Client: `build/test/dzrp_client_probe` and `build/test/remote_target_probe` of this branch (the epic merged at
+`df2f535c3`), from the development host over the LAN, the Next's address masked as `<next-ip>`. The stub was stopped
+on its screen (the NMI button pressed by the owner) when the probes started, with no program loaded. Only RAM and registers
+were written; the Next's SD card was never touched. Commands, in this order:
+
+```
+dzrp_client_probe --hex tcp:<next-ip>:11000
+dzrp_client_probe --nextreg 0E --send-unsupported 24 tcp:<next-ip>:11000
+remote_target_probe --scenario dezogif --work-dir <scratch> tcp:<next-ip>:11000
+```
+
+| Fact (section 1.2) | KS2 build 00.26 | KS2 build 00.27 |
+|---|---|---|
+| `CMD_INIT` reply | `00 02 01 00 04 "dezogif v2.2.1"`, DZRP 2.1.0, machine 4 | same |
+| Slot bytes of `CMD_GET_REGISTERS` | `FF FF 0A 0B 04 05 00 01` | same |
+| NR 0x50-0x57 afterwards | `FF FF 0A 0B 04 05 00 5E` | same |
+| `CMD_READ_MEM` 0x0000 | `18 64 FB ED 92 57 F1 C9 2A 5D 5C 22 5F 5C 18 43` | same 16 bytes |
+| `CMD_READ_MEM` 0x2000 | `0D CD 79 1C CD C3 1F CD 07 23 3E 16 18 10 FE AD` | same |
+| `CMD_READ_MEM` 0x4000-0xFFFF | zeros in each slot | zeros in each slot |
+| Registers on a fresh entry | all zero | all zero (PC, SP, AF, BC, DE, HL, IX, IY, shadows, R, I, IM) |
+| NR 0x00, 0x01, 0x0E | 0x0A, 0x32, 0x01 | 0x0A, 0x32, 0x01 |
+| Unsupported command 24 | no reply in 2000 ms, reconnect + `CMD_INIT` served (214.1 ms) | no reply in 2000 ms, reconnect + `CMD_INIT` served (74.1 ms) |
+| Round trip, run 1 | 23 commands: min 6.5 / median 7.5 / max 28.9 ms | 23 commands: min 7.4 / median 15.9 / max 30.5 ms |
+| Round trip, run 2 | 25 commands: min 6.4 / median 7.4 / max 47.0 ms | 25 commands: min 6.3 / median 7.4 / max 26.5 ms |
+
+The 00.27 build answers every raw fact of build 00.26. The run-1 median is 15.9 ms against 7.5: the first
+commands of that connection took 7 to 30 ms (a busier WiFi at that moment), and run 2, a minute later, is back at
+7.4 ms.
+
+**The facade scenario**, the 19 steps of the `dezogif` scenario (the debugger's own stack, an uploaded program, breakpoints,
+every step verb, Run to Cursor, an edit while running, Pause, the send gate, disconnect and reconnect), all passed on the
+real Next: `remote_target_probe: scenario dezogif: 19 steps, 0 failed`. Figures from that run: median step 345.3 ms,
+slowest step `edit-while-running` 1042.5 ms (the absorbed pause: Pause, the patch, Continue, and the stop at the
+new breakpoint, over WiFi), longest stop wait 565.8 ms, the upload of two 8K pages 893.6 ms (about 18 KB/s). The
+raw replies of two calls in the scenario show what the client was guarding against: the gate refused `CMD_GET_SUPPORTED_COMMANDS`
+(24) and `CMD_GET_REGISTERS` while the program ran, and nothing reached the Next for either.
+
+The scenario writes the probe's own 19-byte program, in a NEX it builds, into the Next's bank 2 (pages 4 and 5): the Next is
+left with the stub idle on its screen and that program stopped inside its loop, with bank 2 overwritten. Pressing the NMI
+button and returning to NextZXOS, or a reset, is the owner's.
+
+### 4.2 The emulated rig, 00.27
+
+The same ROM run inside an emulated Next: jnext 1.4.26 (the epic branch), NextZXOS from the test-suite SD master (a private
+copy), the ROM written to `/MACHINES/NEXT/enNextMf.rom` with `--sdcard-file-add`, the NMI pressed at frame 900, jnext's
+ESP-01 server on a random loopback address `127.x.y.z` (port 11000), `dzrp_client_probe` and `remote_target_probe` as clients,
+on Linux, headless. The row asserts the cells marked (A) below and nothing else; the others were observed on a run. A
+difference from the KS2 in an asserted cell is a jnext defect, never an edit of the expected values.
+
+| Fact (section 1.2) | Real KS2, 00.27 (4.1) | Emulated stub, 00.27 |
 |---|---|---|
 | `CMD_INIT` reply | `00 02 01 00 04 "dezogif v2.2.1"`, DZRP 2.1.0, machine 4 | same bytes, `profile dezogif_ng` (A: reply bytes, name, DZRP version, machine, profile) |
 | Slot bytes of `CMD_GET_REGISTERS` | `FF FF 0A 0B 04 05 00 01` | same (A) |
@@ -330,11 +376,12 @@ the KS2's values.
 | `CMD_READ_MEM` 0x2000 | `0D CD 79 1C CD C3 1F CD 07 23 3E 16 18 10 FE AD` | same (the emulated card's own 48K ROM; observed, not asserted) |
 | `CMD_READ_MEM` 0x4000-0xFFFF | 16 bytes of zeros in each slot | zeros except 0x8000 (`20 63 68 6F 6F 73 65 20 ...`) and 0xA000 (`73 6F 66 74 77 61 72 65 ...`): NextZXOS's own text in bank 2; not a check, as in 1.2 |
 | Registers on a fresh entry | all zero | all zero (A: PC, SP, AF, BC, DE, HL, IX, IY, shadows, R, I, IM) |
-| Unsupported command 24 | no reply in 2000 ms, the stub resets, reconnect + `CMD_INIT` served | same (A): `no reply within`, then `reconnect + CMD_INIT ... "dezogif v2.2.1" DZRP 2.1.0` |
+| Unsupported command 24 | no reply in 2000 ms, reconnect + `CMD_INIT` served | same (A): `no reply within`, then `reconnect + CMD_INIT ... "dezogif v2.2.1" DZRP 2.1.0` |
+| The 19-step facade scenario | 19 steps, 0 failed | 19 steps, 0 failed (A) |
+| Order of a poll break (00.27, #48) | not read from the wire | the `CMD_PAUSE` reply, then `NTF_PAUSE`, in all three manual breaks of the scenario (A, from the jnext trace of the stub's frames) |
 
-Round trips of the emulated rig (the probe's summary line; a figure, not a gate). On a busy
-development host (1-minute load 13.6 on 12 CPUs) phase 1 gave min 45.6 / median 95.6 / max 176.2 ms
-over 23 commands and phase 3 gave min 31.0 / median 107.5 / max 241.5 ms over 24. On a remote
-worker at 1-minute load 3.6 (`make regression-win`, the Windows build under wine) phase 1 gave min 8.6
-/ median 9.6 / max 10.7 ms over 23 commands. The KS2's median is 7.5 ms (section 1.4), so the
-emulated link is comparable on a quiet host and several times slower on a busy one.
+The row's three manual breaks (the absorbed pause of the edit, and the two Pauses) each show the `CMD_PAUSE` reply
+before the `NTF_PAUSE` in the frames the stub sent, which is build 00.27's order (the 00.26 order is the reverse); the
+`NTF_PAUSE` of every breakpoint stop at 0x8000-0x9FFF carries bank 5 (page 4 plus one), the live slot. dezogif_ng #47 (the
+bank byte for a stop at 0xE000 and up) is not exercised: the scenario's program never stops there.
+

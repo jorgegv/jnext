@@ -2147,21 +2147,43 @@ static void dzg_rows() {
         z.d->run(z.a);
         for (int i = 0; i < 3; ++i) z.pump();
         z.link->mark();
+        const std::size_t sent0 = z.f.sent.size();
         z.d->pause(z.a);
         for (int i = 0; i < 6; ++i) z.pump();
         const auto ids = z.ids_since();
         const auto st  = z.d->state();
+        const std::string order = z.f.sent.substr(sent0);
         // and it runs again afterwards (no state left half-way by the other order)
         z.f.steps = 0;
         z.d->run(z.a);
         for (int i = 0; i < 3; ++i) z.pump();
         z.d->pause(z.a);
         for (int i = 0; i < 6; ++i) z.pump();
-        check("RTG-DZG-17", "Pause against a 00.27 stub (the CMD_PAUSE answered before the NTF_PAUSE): the wire is CMD 7 then the "
+        check("RTG-DZG-17", "Pause against a 00.27 stub (the CMD_PAUSE answered before the NTF_PAUSE: the stub sent a reply, then the "
+                            "notification, then the reply of the registers read): the wire is CMD 7 then the "
                             "stop's CMD 3, the facade is paused with reason User, one Paused reaches the listener and the session "
                             "stays Ready; a second run and Pause works the same (two Paused in all)",
-              !z.f.running && ids == std::vector<int>({CMD_PAUSE, CMD_GET_REGISTERS}) && st.paused &&
+              order == "RNR" && !z.f.running && ids == std::vector<int>({CMD_PAUSE, CMD_GET_REGISTERS}) && st.paused &&
                   st.pause_reason.kind == PauseReason::Kind::User && z.sl.paused.size() >= 2 && z.tgt->connected() &&
+                  z.tgt->client().state() == SessionState::Ready && z.f.resets == 0);
+    }
+    {
+        // build 00.26: the poll break sends its NTF_PAUSE first, then the reply of the CMD_PAUSE that woke it
+        Dz z(prog_loop(0x9000), true, [](FakeDezogif& f) { f.pause_reply_first = false; });
+        z.f.steps = 0;
+        z.d->run(z.a);
+        for (int i = 0; i < 3; ++i) z.pump();
+        z.link->mark();
+        const std::size_t sent0 = z.f.sent.size();
+        z.d->pause(z.a);
+        for (int i = 0; i < 6; ++i) z.pump();
+        const auto ids = z.ids_since();
+        const auto st  = z.d->state();
+        check("RTG-DZG-19", "Pause against a 00.26 stub (the NTF_PAUSE sent before the reply of the CMD_PAUSE: the stub sent the notification, "
+                            "then the reply, then the reply of the registers read): the wire is CMD 7 then the stop's CMD 3, the facade is "
+                            "paused with reason User, one Paused reaches the listener and the session stays Ready",
+              z.f.sent.substr(sent0) == "NRR" && !z.f.running && ids == std::vector<int>({CMD_PAUSE, CMD_GET_REGISTERS}) && st.paused &&
+                  st.pause_reason.kind == PauseReason::Kind::User && z.sl.paused.size() == 1 && z.tgt->connected() &&
                   z.tgt->client().state() == SessionState::Ready && z.f.resets == 0);
     }
     {

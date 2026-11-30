@@ -90,6 +90,7 @@ public:
     std::vector<int>                  ids;            ///< every command id received, in order
     std::vector<jnext::remote::dzrp::Command> cmds;
     std::vector<bool>                 while_running;  ///< `running` when that command arrived
+    std::string                       sent;           ///< what it sent, in order: 'R' a reply, 'N' a notification
     int                               resets = 0;     ///< commands outside the dispatch table
     std::vector<int>                  dropped_ids;    ///< ids received while running with the break off (never read)
     int                               count(int id) const;

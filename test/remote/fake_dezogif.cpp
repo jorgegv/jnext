@@ -84,6 +84,7 @@ int FakeDezogif::count_c7() const {
 
 void FakeDezogif::reply(std::uint8_t seq, const Bytes& payload) {
     if (!t_) return;
+    sent.push_back(seq == 0 ? 'N' : 'R');
     const Bytes f = encode_response(seq, payload);
     t_->send(f.data(), f.size());
 }

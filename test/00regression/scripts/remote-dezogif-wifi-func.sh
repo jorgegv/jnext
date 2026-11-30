@@ -200,7 +200,7 @@ PY
         kill -TERM "$jpid" 2>/dev/null || true
         wait "$jpid" 2>/dev/null || true
         if (( ${#fails[@]} == 0 )); then
-            pass_row " (the WiFi stub: KS2 facts at CMD_INIT/registers/slots/NR 0x50-0x57/0x0000, the 19-step facade scenario, command 24 unanswered, reconnect served; $(grep -a '^summary:' "$p1" | tr '\n' ' ' || true))"
+            pass_row " (the WiFi stub: KS2 facts at CMD_INIT/registers/slots/NR 0x50-0x57/0x0000, the 19-step facade scenario, command 24 unanswered, reconnect served; $(grep -a '^summary:' "$p1" | tr '\n' ' ' || true); $(grep -a '^remote_target_probe: timing' "$p2" | cut -c1-150 | tr '\n' ' ' || true))"
         else
             fail_row " (loopback address $addr: ${fails[*]})"
         fi
