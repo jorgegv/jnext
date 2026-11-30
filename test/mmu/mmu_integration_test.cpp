@@ -4375,6 +4375,27 @@ static void test_srl_more() {
               fmt("A=0x%02X predicted %02X %02X data=%02X (want 3E 3E 3E / 0x11)", a, pred[0], pred[1], data_pred));
     }
 
+    // SRL-27: an instruction fetched from a floating slot: every byte of it is the latch (0x40 = LD B,B), and
+    // the prediction says so before the CPU runs it.
+    {
+        Emulator emu;
+        build_next_emulator(emu);
+        nr_write(emu, 0x55, 0xF3);
+        auto regs = emu.cpu().get_registers();
+        regs.PC = 0xA000; regs.SP = 0xFF00; regs.IFF1 = 0; regs.IFF2 = 0;
+        emu.cpu().set_registers(regs);
+        emu.mmu().set_sram_a_dat(0x40);
+        uint8_t pred[4] = {};
+        emu.predict_instruction_bytes(0xA000, pred);
+        emu.execute_single_instruction();
+        const uint16_t pc = emu.cpu().get_registers().PC;
+        check("SRL-27",
+              "PC in a floating slot executes the latch (0x40, LD B,B: PC advances by one) and the "
+              "prediction of its first byte is that latch -- VHDL zxnext.vhd:1864-1865",
+              pc == 0xA001 && pred[0] == 0x40 && pred[1] == 0x40,
+              fmt("PC=0x%04X predicted %02X %02X (want 0xA001, 40 40)", pc, pred[0], pred[1]));
+    }
+
     // SRL-22 / SRL-23: the SZX and SNA savers read the whole map of a 48K machine.
     {
         Emulator emu;

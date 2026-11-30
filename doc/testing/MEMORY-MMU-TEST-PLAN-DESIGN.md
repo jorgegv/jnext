@@ -1262,7 +1262,7 @@ not return 0xFF: `cpu_di <= i_RAM_A_DI` (zxnext.vhd:1864-1865), the register `sr
 (zxnext_top_issue2.vhd:1355-1370, issue4 :1216-1233, issue5 :1239-1256), loaded only by a port-A SRAM read
 (`sram_req`, zxnext.vhd:3154), with no reset term. The bank-5 and bank-7 BRAMs (MMU pages 0x0A/0x0B/0x0E only,
 :2961-2962) and writes (issue2:1312) do not load it. SRL-01..12, 15, 17..20 are in `mmu_test`; SRL-13, 14, 16
-and 21..26 are in `mmu_integration_test`.
+and 21..27 are in `mmu_integration_test`.
 
 | ID | Test | Setup | Expected |
 |----|------|-------|----------|
@@ -1292,9 +1292,10 @@ and 21..26 are in `mmu_integration_test`.
 | SRL-24 | The SNA loader reads host-side | `load_sna()` | the latch unchanged |
 | SRL-25 | The SAVE trap reads host-side | `handle_sa_bytes_trap` | the latch unchanged |
 | SRL-26 | The esxDOS stand-in reads host-side | F_OPEN (filespec) and F_WRITE (buffer) | the latch unchanged |
+| SRL-27 | An instruction fetched from a floating slot is the latch | PC = 0xA000, MMU5 = 0xF3, latch 0x40 | the CPU runs LD B,B (PC 0xA001) and the prediction of the first byte is 0x40 |
 
-**Total: 263 test cases across 33 categories.** Counted from the catalogue
-above (2026-10-18, plus FSRC-17 to FSRC-19 and MCOV-01 to MCOV-07 of GH #388 and SRL-01 to SRL-26 of GH #587), one per row ID: 282 rows, less the 19 struck through, which
+**Total: 264 test cases across 33 categories.** Counted from the catalogue
+above (2026-10-18, plus FSRC-17 to FSRC-19 and MCOV-01 to MCOV-07 of GH #388 and SRL-01 to SRL-27 of GH #587), one per row ID: 283 rows, less the 19 struck through, which
 are retired or, for CON-01 … CON-11, re-homed to the Contention plan (P7F-11,
 P1F-07, EF7-06, CON-01 … CON-12b, BOOT-FDC-01 … BOOT-FDC-03). Category 11.x
 counts as one of the 33; there is no Category 27.
