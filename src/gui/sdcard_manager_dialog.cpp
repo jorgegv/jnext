@@ -181,10 +181,19 @@ SdManagerDialog::SdManagerDialog(Emulator& emu, const sm::Remembered& remembered
     to_host_button_->setObjectName(QStringLiteral("copy_to_host"));
     to_card_button_ = new QPushButton(tr("< Copy"));
     to_card_button_->setObjectName(QStringLiteral("copy_to_card"));
+    // The arrow points at the pane that gets the folder, as on the Copy buttons.
+    new_folder_host_button_ = new QPushButton(tr("New Folder >"));
+    new_folder_host_button_->setObjectName(QStringLiteral("new_folder_on_host"));
+    new_folder_host_button_->setToolTip(tr("Make a folder in the folder the host pane shows (F7 in that pane)"));
+    new_folder_card_button_ = new QPushButton(tr("< New Folder"));
+    new_folder_card_button_->setObjectName(QStringLiteral("new_folder_on_card"));
+    new_folder_card_button_->setToolTip(tr("Make a folder in the folder the SD card pane shows (F7 in that pane)"));
     auto* middle = new QVBoxLayout;
     middle->addStretch(1);
     middle->addWidget(to_host_button_);
     middle->addWidget(to_card_button_);
+    middle->addWidget(new_folder_host_button_);
+    middle->addWidget(new_folder_card_button_);
     middle->addStretch(1);
 
     auto* panes = new QHBoxLayout;
@@ -222,7 +231,7 @@ SdManagerDialog::SdManagerDialog(Emulator& emu, const sm::Remembered& remembered
              [this, side] { if (side == Side::Card) copy_to_host(); else copy_to_card(); });
         make("rename", tr("Rename"), QKeySequence(Qt::Key_F2), [this, side] { rename_selected(side); });
         make("delete", tr("Delete"), QKeySequence(Qt::Key_Delete), [this, side] { delete_selected(side); });
-        make("new_folder", tr("New Folder"), QKeySequence(), [this, side] { new_folder(side); });
+        make("new_folder", tr("New Folder"), QKeySequence(Qt::Key_F7), [this, side] { new_folder(side); });
         if (side == Side::Card)   // the host listing follows the file system by itself
             make("refresh", tr("Refresh"), QKeySequence(Qt::Key_F5), [this] { relist_card(); });
     };
@@ -244,6 +253,8 @@ SdManagerDialog::SdManagerDialog(Emulator& emu, const sm::Remembered& remembered
     connect(read_only_box_, &QCheckBox::toggled, this, [this] { update_actions(); });
     connect(to_host_button_, &QPushButton::clicked, this, [this] { copy_to_host(); });
     connect(to_card_button_, &QPushButton::clicked, this, [this] { copy_to_card(); });
+    connect(new_folder_host_button_, &QPushButton::clicked, this, [this] { new_folder(Side::Host); });
+    connect(new_folder_card_button_, &QPushButton::clicked, this, [this] { new_folder(Side::Card); });
     connect(close, &QPushButton::clicked, this, &QDialog::accept);
     // A double-click and Enter do the same: a folder is entered, the up row goes to the parent.
     card_view->activate = [this](const QModelIndex& i) { activate_card(i); };
@@ -556,6 +567,8 @@ void SdManagerDialog::update_actions() {
     en("host_rename", host_sel);
     en("host_delete", host_sel);
     en("host_new_folder", !host_dir_.isEmpty());
+    new_folder_card_button_->setEnabled(card_write);
+    new_folder_host_button_->setEnabled(!host_dir_.isEmpty());
 }
 
 // ---------------------------------------------------------------------------
