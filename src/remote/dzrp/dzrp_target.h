@@ -184,8 +184,6 @@ private:
     struct Ubp   { std::uint16_t addr; std::uint16_t page; };
     bool dz() const { return cl_->profile() == Profile::DezogifNg; }
 public:
-    /// dezogif_ng: fetch a cache line as CMD_READ_MEM pieces of at most 240 bytes, never a second reply chunk.
-    void set_split_reads(bool on) { split_reads_ = on; }
     /// dezogif_ng: while a source step runs its legs a stop primes the registers and the code under the PC only (not the stack window).
     void set_lean_stops(bool on) override { lean_stops_ = on; }
 private:
@@ -226,7 +224,6 @@ private:
     void prime() const;
     bool ensure_registers() const;
     bool fetch(bool want_regs, const std::vector<int>& cpu_lines) const;
-    std::vector<std::pair<std::uint16_t, std::uint16_t>> pieces_of(const std::pair<int, int>& run) const;
     bool store_registers(const Bytes& p) const;
     bool fetch_page_lines(uint8_t page, const std::vector<int>& lines) const;
     bool fetch_nr_line(unsigned line) const;
@@ -294,7 +291,6 @@ private:
     mutable std::array<std::uint8_t, 8>   slot_bytes_{};
     mutable std::map<uint32_t, Line>      lines_;   ///< cpu: line; page: 0x10000 + page*32 + line
     mutable std::map<uint32_t, std::uint8_t> spots_;   ///< dezogif_ng only: single CPU bytes read exactly (address -> byte); dropped wherever a CPU line is
-    bool                                  split_reads_ = false;
     bool                                  lean_stops_  = false;
     mutable std::array<bool, 16>          nr_valid_{};
     mutable std::array<std::uint8_t, 256> nr_{};

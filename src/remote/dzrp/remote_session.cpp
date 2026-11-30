@@ -59,7 +59,6 @@ RemoteSession::State RemoteSession::tick() {
         const SessionState s = client_->step();
         if (s == SessionState::Ready) {
             target_ = std::make_unique<DzrpTarget>(std::move(client_));
-            target_->set_split_reads(settings_.split_reads);
             state_  = State::Ready;
             const RemoteInfo& ri = target_->client().remote();
             Log::debugger()->info("remote target: connected to \"{}\" (DZRP {}.{}.{}, profile {}) at {}", ri.name,

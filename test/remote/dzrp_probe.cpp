@@ -54,7 +54,7 @@ struct Options {
     std::vector<std::uint8_t> nextregs;
     int  window               = 0;   // 0 = the profile's default
     int  burst                = 0;   // 0 = no burst
-    bool quickack             = false;   // --quickack on|off: the immediate-ACK knob of the TCP link
+    bool quickack             = true;    // --quickack on|off: the immediate-ACK knob of the TCP link
 };
 
 void usage(std::FILE* out) {
@@ -69,7 +69,7 @@ void usage(std::FILE* out) {
         "  0x50..0x57; CMD_CLOSE.\n"
         "  --timeout-ms N          reply timeout (default 2000)\n"
         "  --connect-timeout-ms N  (default 5000)\n"
-        "  --quickack on|off       acknowledge every segment at once (TCP_QUICKACK; default off)\n"
+        "  --quickack on|off       acknowledge every segment at once (TCP_QUICKACK; default on)\n"
         "  --read ADDR:LEN         an extra CMD_READ_MEM, hex address, LEN 1..65535 (repeatable)\n"
         "  --nextreg REG           an extra CMD_GET_TBBLUE_REG, hex (repeatable)\n"
         "  --hex                   dump every reply's raw payload bytes\n"

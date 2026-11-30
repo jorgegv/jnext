@@ -35,9 +35,10 @@ struct TcpLinkOptions {
     /// A test seam: replaces the lookup of NAMES (null = the platform's getaddrinfo).
     esp::ResolveFn resolver;
     /// Acknowledge every segment at once (TCP_QUICKACK / SIO_TCP_SET_ACK_FREQUENCY), so a peer that waits for the ACK
-    /// before its next chunk is not held back by the host's delayed ACK. Only this DEBUGGER client link sets it,
-    /// never an emulated ESP-01's guest connection.
-    bool ack_every_segment = false;
+    /// before its next chunk (an ESP-01 module) is not held back by the host's delayed ACK: on a KS2 over WiFi the wait
+    /// before a stop notice falls from 56 ms to 16 ms and a 256-byte read from 63 ms to 23 ms. On for this DEBUGGER client
+    /// link, never set on an emulated ESP-01's guest connection.
+    bool ack_every_segment = true;
 };
 
 class TcpLink final : public ClientLink {

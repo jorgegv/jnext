@@ -91,8 +91,6 @@ public:
     bool             nr0_counts = false;       ///< every CMD 11 of NR 0x00 answers a different byte (a counter): two reads of NR 0x00 disagree
     int              nr0_reads = 0;
     int              corrupt_page = -1;        ///< >= 0: after a CMD 5 of this 8K page is served, the byte at offset 0x10 of it is inverted
-    int              read_mem_seen = 0;        ///< CMD_READ_MEM commands answered so far
-    int              short_read_n = 0;         ///< >= 1: the Nth CMD_READ_MEM (counting from the first) is answered one byte short (GH #591: a split piece cut short)
 
     // ---- what the peer saw ----
     std::vector<int>                  ids;            ///< every command id received, in order

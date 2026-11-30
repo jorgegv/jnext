@@ -66,8 +66,7 @@ struct Options {
     int         timeout_ms         = 2000;
     int         connect_timeout_ms = 5000;
     int         stop_timeout_ms    = 10000;
-    bool        quickack           = false;   ///< --quickack on|off: the immediate-ACK knob of the TCP link
-    bool        split_reads        = false;   ///< --split-reads on|off: dezogif_ng line fetches as pieces of at most 240 bytes
+    bool        quickack           = true;    ///< --quickack on|off: the immediate-ACK knob of the TCP link
     std::string wire_log;                  ///< --wire-log FILE: one line per frame written or read (headers only, never a payload)
     std::shared_ptr<std::FILE> wire;       ///< the opened file (parse_args: a path that cannot be opened is a usage error)
 };
@@ -100,8 +99,7 @@ void usage(std::FILE* out) {
         "  --timeout-ms N           response timeout (default 2000)\n"
         "  --connect-timeout-ms N   (default 5000)\n"
         "  --stop-timeout-ms N      the longest wait for a stop (default 10000)\n"
-        "  --quickack on|off        acknowledge every segment at once (TCP_QUICKACK; default off)\n"
-        "  --split-reads on|off     dezogif_ng: fetch a cache line as reads of at most 240 bytes (default off)\n"
+        "  --quickack on|off        acknowledge every segment at once (TCP_QUICKACK; default on)\n"
         "  --help\n"
         "Exit: 0 every step passed; 1 a step failed (or the connect failed); 2 usage error.\n",
         out);
@@ -136,10 +134,10 @@ int parse_args(int argc, char** argv, Options& o, std::FILE* out) {
         } else if (a == "--wire-log") {
             if (!need(v)) return bad(a + " needs a value");
             o.wire_log = v;
-        } else if (a == "--quickack" || a == "--split-reads") {
+        } else if (a == "--quickack") {
             if (!need(v)) return bad(a + " needs a value");
             if (v != "on" && v != "off") return bad(a + " takes on or off: " + v);
-            (a == "--quickack" ? o.quickack : o.split_reads) = v == "on";
+            o.quickack = v == "on";
         } else if (a == "--work-dir") {
             if (!need(v)) return bad(a + " needs a value");
             o.work_dir = v;
@@ -907,7 +905,6 @@ private:
         st.connect_timeout  = Ms(o_.connect_timeout_ms);
         st.response_timeout = Ms(o_.timeout_ms);
         st.ack_every_segment = o_.quickack;
-        st.split_reads       = o_.split_reads;
         RemoteSeams seams;
         seams.session_token = env_.base.session_token;
         seams.clock         = env_.base.clock;

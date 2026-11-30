@@ -11,6 +11,7 @@
 // Run: ./build/test/source_step_walk_test
 
 #include "debug/source_step_walk.h"
+#include "debug/stack_proof.h"
 
 #include <algorithm>
 #include <cstdint>
@@ -510,6 +511,156 @@ static Row ssw_12() {
     return row;
 }
 
+
+// ---- SSW-13..21: the walk with a StackModel (GH #591): a target with no watchpoints --------------------------------------
+//
+// ORACLE. The Z80 stack semantics: a PUSH writes below SP, so while SP is at or below the frame's slot it cannot touch the slot; a POP or
+// EX (SP) at the slot does; a callee that stack_proof.h proves returns to the fall-through with the SP change the proof gives.
+struct Model {
+    Case&       c;
+    StackModel  m;
+    bool        ask_proofs = true;
+    explicit Model(Case& cs, uint16_t slot = 0x9004, bool into = false) : c(cs) {
+        m.sp = cs.live.SP;
+        m.have_slot = true;
+        m.slot = slot;
+        m.into = into;
+        m.proved = [this](uint16_t call_pc, ProvedCall& out) {
+            if (!ask_proofs) return false;
+            const CallProof p = prove_call(call_pc, c.mem.data());
+            if (!p.proved) return false;
+            out.call_pc = call_pc;
+            out.fall_through = p.fall_through;
+            out.sp_delta = p.sp_delta;
+            out.closure = p.closure;
+            return true;
+        };
+    }
+    StepWalk run(WalkObserve mode = WalkObserve::FramesAndStores) {
+        auto site = [this](uint16_t a) { return c.boundary.count(a) ? WalkSite::Boundary : WalkSite::Explore; };
+        return walk_statement(c.live, c.mem.code(), c.mem.data(), {}, site, mode, c.limits, &m);
+    }
+};
+
+static Row ssw_13() {
+    Row row;
+    Case c;
+    c.mem.put(0x8000, {0xE5, 0xD5, 0x00});   // PUSH HL; PUSH DE; NOP
+    c.boundary = {0x8003};
+    Model md(c);
+    const StepWalk w = md.run();
+    row.need(w.status == StepWalk::Status::Ok && eq(w.stops, {0x8003}), "with the model the PUSHes are walked: " + list(w.stops));
+    const StepWalk base = c.run(WalkObserve::FramesAndStores);
+    row.need(base.status == StepWalk::Status::ObserveAtPc, "without the model the PUSH at PC is observed");
+    return row;
+}
+
+static Row ssw_14() {
+    Row row;
+    Case c;
+    c.mem.put(0x8000, {0xE1, 0xE5, 0x00});   // POP HL; PUSH HL; NOP: the POP consumes the slot, the PUSH after it is observed
+    c.boundary = {0x8003};
+    Model md(c, 0x9000);
+    const StepWalk w = md.run();
+    row.need(w.status == StepWalk::Status::Ok && eq(w.stops, {0x8001}), "the PUSH after a POP of the slot is a stop: " + list(w.stops));
+    return row;
+}
+
+static Row ssw_15() {
+    Row row;
+    Case c;
+    c.mem.put(0x8000, {0x00, 0xE3, 0x00});   // NOP; EX (SP),HL; NOP
+    c.boundary = {0x8003};
+    Model md(c);
+    const StepWalk w = md.run();
+    row.need(w.status == StepWalk::Status::Ok && eq(w.stops, {0x8001}), "EX (SP),HL is a stop even with the model: " + list(w.stops));
+    return row;
+}
+
+static Row ssw_16() {
+    Row row;
+    Case c;
+    c.mem.put(0x8000, {0x00, 0xE5, 0x00});   // NOP; PUSH HL; NOP with SP above the slot: a stack operation above the slot
+    c.boundary = {0x8003};
+    Model md(c, 0x8FFE);
+    const StepWalk w = md.run();
+    row.need(w.status == StepWalk::Status::Ok && eq(w.stops, {0x8001}), "a PUSH with SP above the slot is a stop: " + list(w.stops));
+    return row;
+}
+
+static Row ssw_17() {
+    Row row;
+    Case c;
+    c.mem.put(0x8000, {0xCD, 0x00, 0x91, 0x00});   // CALL 9100; NOP
+    c.mem.put(0x9100, {0xC9});                     // RET
+    c.boundary = {0x8004};
+    Model md(c);
+    const StepWalk w = md.run();
+    row.need(w.status == StepWalk::Status::Ok && eq(w.stops, {0x8004}), "a proved CALL is a plain instruction: " + list(w.stops));
+    row.need(w.proved_calls.size() == 1 && w.proved_calls[0].fall_through == 0x8003 && w.proved_calls[0].sp_delta == 0, "its proof is reported");
+    // a callee with a stack delta: the PUSH after it is judged at the new offset
+    Case d;
+    d.mem.put(0x8000, {0xCD, 0x00, 0x91, 0xE5, 0x00});   // CALL l_gintspsp; PUSH HL; NOP
+    d.mem.put(0x9100, {0xE3, 0xE9});                     // EX (SP),HL; JP (HL): delta -2
+    d.boundary = {0x8005};
+    Model md2(d);
+    const StepWalk w2 = md2.run();
+    row.need(w2.status == StepWalk::Status::Ok && eq(w2.stops, {0x8005}) && w2.proved_calls.size() == 1 && w2.proved_calls[0].sp_delta == -2,
+             "a callee with delta -2: the PUSH after it is walked: " + list(w2.stops));
+    return row;
+}
+
+static Row ssw_18() {
+    Row row;
+    Case c;
+    c.mem.put(0x8000, {0xCD, 0x00, 0x91, 0x00, 0xC9});   // CALL 9100; NOP; RET (the RET at 8004 is the boundary)
+    c.mem.put(0x9100, {0xCD, 0x04, 0x80, 0xC9});         // CALL 8004; RET: the callee reaches the leg's own stop
+    c.boundary = {0x8004};
+    Model md(c);
+    const StepWalk w = md.run();
+    row.need(w.status == StepWalk::Status::ObserveAtPc, "a callee whose closure meets a stop is not run through: the CALL is observed");
+    return row;
+}
+
+static Row ssw_19() {
+    Row row;
+    Case c;
+    c.mem.put(0x8000, {0xCD, 0x00, 0x91, 0x00});
+    c.mem.put(0x9100, {0x00, 0xC9});
+    c.boundary = {0x8004, 0x9100};   // the callee's first line is mapped elsewhere
+    Model over(c, 0x9004, false);
+    const StepWalk w_over = over.run();
+    row.need(w_over.status == StepWalk::Status::Ok && w_over.proved_calls.size() == 1, "Over runs through a callee that has mapped lines");
+    Model into(c, 0x9004, true);
+    const StepWalk w_into = into.run();
+    row.need(w_into.status == StepWalk::Status::ObserveAtPc, "Into does not: the step stops in the callee");
+    return row;
+}
+
+static Row ssw_20() {
+    Row row;
+    Case c;
+    c.mem.put(0x8000, {0x28, 0x01, 0xE5, 0x00});   // JR Z,+1; PUSH HL; NOP: the NOP at 8003 is reached at two SP offsets
+    c.boundary = {0x8004};
+    Model md(c);
+    const StepWalk w = md.run();
+    const StepWalk base = c.run(WalkObserve::FramesAndStores);
+    row.need(w.status == base.status && w.stops == base.stops, "paths at different SP offsets: the exact walk's answer " + list(w.stops) + " vs " + list(base.stops));
+    return row;
+}
+
+static Row ssw_21() {
+    Row row;
+    Case c;
+    c.live.SP = 0x0000;   // the empty stack at the end of memory
+    c.mem.put(0x8000, {0x00, 0xE5, 0x00});
+    c.boundary = {0x8003};
+    Model md(c, 0xFFFE);
+    const StepWalk w = md.run();
+    row.need(w.status == StepWalk::Status::Ok && eq(w.stops, {0x8001}), "SP = 0 is above a slot at $FFFE: the PUSH is a stop: " + list(w.stops));
+    return row;
+}
+
 int main() {
     check("SSW-01", "a straight-line statement: the only stop is the next statement", ssw_01());
     check("SSW-02", "a statement with four exits: all four, ascending", ssw_02());
@@ -523,6 +674,15 @@ int main() {
     check("SSW-10", "sweep of 7 prefix groups x 256 opcodes: successors_need_registers() == the successors differ between two register files", ssw_10());
     check("SSW-11", "frame_fate() truth table: Open, Ended, Consumed", ssw_11());
     check("SSW-12", "source_step_reached() truth table against the local definitions of Into, Over, Out", ssw_12());
+    check("SSW-13", "StackModel: PUSHes below the frame's slot are walked, not stops (the exact walk stops at the first)", ssw_13());
+    check("SSW-14", "StackModel: a POP of the slot, then a PUSH: the PUSH is a stop (SP is above the slot)", ssw_14());
+    check("SSW-15", "StackModel: EX (SP),HL is always a stop", ssw_15());
+    check("SSW-16", "StackModel: a stack operation with SP above the slot is a stop", ssw_16());
+    check("SSW-17", "StackModel: a proved CALL is a plain instruction; its SP delta moves the offset the next PUSH is judged at", ssw_17());
+    check("SSW-18", "StackModel: a callee whose closure meets a stop of the leg is observed, not run through", ssw_18());
+    check("SSW-19", "StackModel: Into observes a proved CALL whose callee has a source boundary; Over runs through it", ssw_19());
+    check("SSW-20", "StackModel: two paths reaching an address at different SP offsets give the exact walk's answer", ssw_20());
+    check("SSW-21", "StackModel: SP = 0 is above a slot at $FFFE (stack_pos order)", ssw_21());
 
     std::printf("\nsource_step_walk results\n========================\n");
     std::printf("Total: %4d  Passed: %4d  Failed: %4d  Skipped: %4d\n", g_total, g_pass, g_fail, 0);

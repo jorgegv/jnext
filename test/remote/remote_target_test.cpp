@@ -6226,15 +6226,6 @@ static void dzsrc_rows() {
 // bytes is one chunk, a 256-byte line is a second chunk that waits for the ESP-01's send-complete event (about 49 ms measured on a KS2). The
 // fake runs a real jnext machine, so "the bytes the program sees" are the machine's.
 static void dzr_rows() {
-    // (address, length) of every CMD_READ_MEM sent since the link's mark
-    const auto reads_of = [](const CountingLink& l) {
-        std::vector<std::pair<unsigned, unsigned>> v;
-        for (std::size_t i = l.mark_at; i < l.frames.size(); ++i)
-            if (l.frames[i].first == CMD_READ_MEM && l.frames[i].second.size() >= 5)
-                v.push_back({static_cast<unsigned>(l.frames[i].second[1] | (l.frames[i].second[2] << 8)),
-                             static_cast<unsigned>(l.frames[i].second[3] | (l.frames[i].second[4] << 8))});
-        return v;
-    };
     // the CMD_READ_MEM requests (address, length) sent since the link's mark
     {   // RTG-DZR-01: a leg that lands on its only patch reads nothing to verify
         Dz z;
@@ -6326,62 +6317,6 @@ static void dzr_rows() {
                             "without lean it fetches both",
               h2 && h3 && covers(b, 0xFF00, 0xFF1F) == 0 && covers(b, 0x8000, 0x80FF) == 1 && covers(c, 0xFF00, 0xFF1F) == 1,
               "lean " + std::to_string(covers(b, 0xFF00, 0xFF1F)) + " plain " + std::to_string(covers(c, 0xFF00, 0xFF1F)));
-    }
-    {   // RTG-DZR-06
-        std::string why;
-        bool ok = true;
-        std::vector<std::pair<unsigned, unsigned>> want_split = {{0xA000, 240}, {0xA0F0, 240}, {0xA1E0, 240}, {0xA2D0, 48}};
-        {   // split on: ceil(768/240) = 4 contiguous pieces, the bytes are the machine's
-            Dz z;
-            z.tgt->set_split_reads(true);
-            std::uint8_t b[768];
-            (void)z.d->peek(MemSpace::cpu(), 0x8000, 1, b);   // the stop's own burst is not the fetch under test
-            z.link->mark();
-            const auto r = z.d->peek(MemSpace::cpu(), 0xA000, 768, b);
-            const auto got = reads_of(*z.link);
-            bool same = r && r.value == 768;
-            for (unsigned i = 0; i < 768 && same; ++i) same = b[i] == z.f.peek(static_cast<std::uint16_t>(0xA000 + i));
-            ok = ok && got == want_split && same;
-            why += "split " + std::to_string(got.size()) + " same " + std::to_string(same) + "; ";
-        }
-        {   // split off: one run, one request of 768 bytes
-            Dz z;
-            std::uint8_t b[768];
-            (void)z.d->peek(MemSpace::cpu(), 0x8000, 1, b);
-            z.link->mark();
-            (void)z.d->peek(MemSpace::cpu(), 0xA000, 768, b);
-            const auto got = reads_of(*z.link);
-            ok = ok && got == std::vector<std::pair<unsigned, unsigned>>{{0xA000, 768}};
-            why += "off " + std::to_string(got.size()) + "; ";
-        }
-        {   // the jnext profile never splits: one request for the run
-            Pair p;
-            p.tgt->set_split_reads(true);
-            std::uint8_t b[768];
-            (void)p.remote->peek(MemSpace::cpu(), 0x8000, 1, b);
-            p.link->mark();
-            (void)p.remote->peek(MemSpace::cpu(), 0xA000, 768, b);
-            const int n = p.link->count_since(CMD_READ_MEM) + p.link->count_since(CMD_READ_MEM_BLOCKS);
-            ok = ok && n == 1;
-            why += "jnext " + std::to_string(n) + "; ";
-        }
-        check("RTG-DZR-06", "dezogif_ng with split reads: a 3-line fetch (768 bytes at A000) is ceil(768/240) = 4 contiguous CMD_READ_MEM of at most 240 bytes "
-                            "(A000+240, A0F0+240, A1E0+240, A2D0+48) with the machine's bytes; with it off one request of 768; the jnext profile sends one request either way",
-              ok, why);
-    }
-    {   // RTG-DZR-07
-        Dz z;
-        z.tgt->set_split_reads(true);
-        std::uint8_t b[768];
-        (void)z.d->peek(MemSpace::cpu(), 0x8000, 1, b);
-        z.f.short_read_n = z.f.read_mem_seen + 2;   // the second piece of the next fetch is one byte short
-        z.link->mark();
-        const auto r = z.d->peek(MemSpace::cpu(), 0xA000, 768, b);
-        const bool lost = !z.tgt->connected();
-        const auto r2 = z.d->peek(MemSpace::cpu(), 0xA000, 16, b);
-        check("RTG-DZR-07", "dezogif_ng with split reads: a second piece one byte short is a protocol error: the read fails, the link is lost, no byte of the run "
-                            "is served afterwards",
-              !(r && r.value == 768) && lost && !(r2 && r2.value == 16), "lost " + std::to_string(lost));
     }
 }
 

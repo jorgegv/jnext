@@ -35,9 +35,7 @@ struct RemoteSettings {
     std::chrono::milliseconds connect_timeout{5000};
     std::chrono::milliseconds response_timeout{2000};
     /// The immediate-ACK knob of the client's TCP link (TcpLinkOptions::ack_every_segment).
-    bool                      ack_every_segment = false;
-    /// dezogif_ng: a cache line is fetched as pieces of at most 240 bytes (DzrpTarget::set_split_reads).
-    bool                      split_reads = false;
+    bool                      ack_every_segment = true;
 };
 
 /// Test seams; every empty member is the product path.
