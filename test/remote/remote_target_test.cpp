@@ -3991,14 +3991,18 @@ static void step_rows() {
         sp.p.link->mark();
         const Result r = sp.p.remote->step_out(sp.p.ra);
         for (int i = 0; i < 30; ++i) sp.p.tick();
-        const bool iterating = sp.p.link->count_since(CMD_CONTINUE) >= 3;
+        // By return address (R3.4): the subroutine was entered by CALL 8010, so the walk finds the frame and the step is ONE
+        // CMD_CONTINUE whose first temporary is the return address 0x8003.
+        const auto cont = sp.p.link->last_payload(CMD_CONTINUE);
+        const bool iterating = sp.p.link->count_since(CMD_CONTINUE) == 1 && cont && cont->size() >= 3 && (*cont)[0] == 1 &&
+                               ((*cont)[1] | ((*cont)[2] << 8)) == 0x8003;
         sp.p.remote->pause(sp.p.ra);
         for (int i = 0; i < 20 && !sp.p.remote->state().paused; ++i) sp.p.tick();
         for (int i = 0; i < 5; ++i) sp.p.tick();
         sp.p.link->mark();
         for (int i = 0; i < 10; ++i) sp.p.tick();
-        check("RTG-STEP-12", "Step Out over a subroutine that never returns keeps iterating; pause() ends it with User and no "
-                             "CMD_CONTINUE is written after the stop",
+        check("RTG-STEP-12", "Step Out over a subroutine that never returns sends ONE CMD_CONTINUE carrying the return address 0x8003 and "
+                             "no other while it runs; pause() ends it with User and no CMD_CONTINUE is written after the stop",
               ok && r == Result::Ok && iterating && sp.p.remote->state().paused &&
                   sp.p.remote->state().pause_reason.kind == PauseReason::Kind::User &&
                   sp.p.link->count_since(CMD_CONTINUE) == 0,
