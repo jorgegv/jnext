@@ -115,6 +115,17 @@ public:
     /// Is the debugger currently set to follow the emulator window?
     bool attach_enabled() const { return attach_enabled_; }
 
+    /// What jnext.conf says (or the last toggle wrote): the Preferences "Sticky
+    /// debugger window" box shows this, never the run's `--set` override.
+    bool attach_saved() const { return attach_saved_; }
+    /// The Attach toggle: saves the key, ticks the item, snaps into place or remembers the
+    /// detached position. DebuggerManager::set_saved_attach() (Preferences) drives it.
+    void set_attach_enabled(bool on);
+    /// The saved value read from the file with no window built (default true, the
+    /// ctor's); and the write that goes with it. Both use the key the ctor reads.
+    static bool read_saved_attach();
+    static void write_saved_attach(bool on);
+
     /// Activate follow-PC in the disassembly panel and the Source tab (every
     /// stop and step, from DebuggerManager::apply_pause_state()).
     void activate_follow_pc();
@@ -174,7 +185,6 @@ private:
     /// scroll, when the screen has room for it. Runs off the first show, since
     /// it measures how much panel area the scroll area is currently hiding.
     void grow_default_size_to_natural();
-    void set_attach_enabled(bool on);
     /// Stop attaching after the window system repeatedly ignored our moves,
     /// and tell the user — visibly, and recoverably.
     void give_up_on_attachment();

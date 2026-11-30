@@ -3633,7 +3633,27 @@ void MainWindow::on_open_preferences() {
                           harvest_host_chords(this),
                           joy_device_provider_ ? joy_device_provider_()
                                                : std::vector<JoyDeviceInfo>{});
-    connect(&dlg, &PreferencesDialog::apply_requested, this, [this](const AppConfigData& cfg) {
+#ifdef ENABLE_DEBUGGER
+    // "Sticky debugger window" is the debugger's own saved `[debugger] attached`; the box
+    // shows the SAVED value and applies only when changed, so an untouched OK keeps a
+    // run's `--set debugger.attached=` override.
+    auto saved_sticky = [this]() {
+        return debugger_mgr_ ? debugger_mgr_->saved_attach() : DebuggerWindow::read_saved_attach();
+    };
+    dlg.set_sticky_debugger(saved_sticky());
+#endif
+    connect(&dlg, &PreferencesDialog::apply_requested, this, [this, &dlg
+#ifdef ENABLE_DEBUGGER
+                                                              , saved_sticky
+#endif
+                                                              ](const AppConfigData& cfg) {
+#ifdef ENABLE_DEBUGGER
+        const bool sticky = dlg.sticky_debugger();
+        if (sticky != saved_sticky()) {
+            if (debugger_mgr_) debugger_mgr_->set_saved_attach(sticky);
+            else DebuggerWindow::write_saved_attach(sticky);
+        }
+#endif
         // GH #406 - the recent list has no control in the dialog, so its copy is
         // only as new as the moment it opened; a load can finish meanwhile.
         AppConfigData merged = cfg;

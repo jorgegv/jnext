@@ -4,13 +4,14 @@
 
 ### User Features
 - SD card file manager: New Folder buttons between the panes, and F7 in the focused pane
+- Sticky debugger window option (Preferences, User Interface): the debugger window can stop following the emulator window
 - Loading a NextBASIC game, or a tape that needs its data files, says how to run it from the NextZXOS Browser
 
 ### Bug Fixes
 - Games using the NextDAW music driver (Eldritch Force, King of Anglers) no longer hang or reset
 
 ### Contributors in this release
-- @MickeyG
+- @MickeyG, @TomHarte
 
 ## v1.4.26 (2026-11-29)
 
