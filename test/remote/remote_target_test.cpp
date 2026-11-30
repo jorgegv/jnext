@@ -7092,7 +7092,7 @@ static void rcso_rows() {
         check("RCS-22", "v2.4/sccz80-intarg at l_gintspsp ($8B75), a helper that pops its return address and JP (HL)s to it: the step meets W "
                         "with SP == S and hands over to the loop; both land where accum returns ($8C8A) with the same SP, the loop having "
                         "entered the calls made after the routine let go of its frame",
-              o.err.empty() && landed && rr.PC == 0x8C8A && fr.PC == 0x8C8A && rr.SP == fr.SP && l.count_since(CMD_CONTINUE) == 9999,
+              o.err.empty() && landed && rr.PC == 0x8C8A && fr.PC == 0x8C8A && rr.SP == fr.SP && l.count_since(CMD_CONTINUE) == 24,
               o.err + " | " + why + " | remote PC " + std::to_string(rr.PC) + " ref PC " + std::to_string(fr.PC) + " | continues " +
                   std::to_string(l.count_since(CMD_CONTINUE)));
     }
@@ -7110,7 +7110,7 @@ static void rcso_rows() {
         check("RCS-23", "v2.4/sccz80-longsw at l_case ($8BC5), which POPs its return address and JP (HL)s into the caller: the slot's read "
                         "watch fires, the step hands over and both land at $8D56 with the same SP, the loop "
                         "having entered the calls made once SP was above the armed SP, as the local predicate does",
-              o.err.empty() && landed && rr.PC == 0x8D56 && fr.PC == 0x8D56 && rr.SP == fr.SP && l.count_since(CMD_CONTINUE) == 9999 &&
+              o.err.empty() && landed && rr.PC == 0x8D56 && fr.PC == 0x8D56 && rr.SP == fr.SP && l.count_since(CMD_CONTINUE) == 46 &&
                   l.count_since(CMD_REMOVE_WATCHPOINT) == 1,
               o.err + " | " + why + " | remote PC " + std::to_string(rr.PC) + " ref PC " + std::to_string(fr.PC) + " | continues " +
                   std::to_string(l.count_since(CMD_CONTINUE)) + " rm " + std::to_string(l.count_since(CMD_REMOVE_WATCHPOINT)));
@@ -7150,7 +7150,7 @@ static void rcso_rows() {
         const auto fr = o.err.empty() ? o.ref().registers() : Z80Registers{};
         check("RCS-25", "v2.4/sccz80-longsw at l_long_sub ($8B5C), a callee-pops helper that returns with SP above S+2: the step is handed "
                         "over and both land at $8CE4 with the same SP",
-              o.err.empty() && landed && rr.PC == 0x8CE4 && fr.PC == 0x8CE4 && rr.SP == fr.SP && l.count_since(CMD_CONTINUE) == 9999,
+              o.err.empty() && landed && rr.PC == 0x8CE4 && fr.PC == 0x8CE4 && rr.SP == fr.SP && l.count_since(CMD_CONTINUE) == 27,
               o.err + " | " + why + " | remote PC " + std::to_string(rr.PC) + " ref PC " + std::to_string(fr.PC) + " | continues " +
                   std::to_string(l.count_since(CMD_CONTINUE)));
     }

@@ -255,12 +255,14 @@ private:
             d = "sidecars: " + std::to_string(r.sources) + " source ranges, " + one_line(r.problem);
             return false;
         }
-        // the identity was VERIFIED against the target (a map attached unchecked says "not checked"): the build-match log line names the program
+        // The identity was VERIFIED against the target: the same map loaded by hand judges it and says so in its note (a map attached
+        // unchecked says "not checked"). The program's own file names what the note must say it matches.
+        std::filesystem::path map = o_.program;
+        map.replace_extension(".map");
+        const auto m = remote_->load_source_map(map.string(), false, false, false);
         const std::string want = "matches '" + std::filesystem::path(o_.program).filename().string() + "'";
-        bool verified = false;
-        for (const std::string& l : lis_.logs) verified = verified || l.find(want) != std::string::npos;
-        if (!verified) {
-            d = "the map is attached but the target's build was not verified against " + one_line(o_.program);
+        if (m.count <= 0 || m.identity_note.find(want) == std::string::npos) {
+            d = "the map is attached but the target's build was not verified: " + one_line(m.error.empty() ? m.identity_note : m.error);
             return false;
         }
         d = std::to_string(r.sources) + " source ranges, " + std::to_string(r.symbols) + " symbols, attached";
