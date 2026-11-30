@@ -5026,7 +5026,8 @@ static void upl_dz_rows() {
     const auto ids_since = [](const Dz& z) { return z.ids_since(); };
     {   // 20
         const std::string d = Fx::copy("sdcc-banked-run", true);
-        Dz z(prog_loop(0x9000), false);
+        auto z_h = std::make_unique<Dz>(prog_loop(0x9000), false);   // heap: an Emulator each, wasm's stack is 8 MB
+        Dz& z = *z_h;
         upl::Ref ref(d + "/prog.nex");
         z.link->mark();
         const std::size_t before = z.f.ids.size();
@@ -5062,7 +5063,8 @@ static void upl_dz_rows() {
     }
     {   // 21
         const std::string d = Fx::copy("sccz80-debug", true);
-        Dz z(prog_loop(0x9000), false);
+        auto z_h = std::make_unique<Dz>(prog_loop(0x9000), false);   // heap: an Emulator each, wasm's stack is 8 MB
+        Dz& z = *z_h;
         const bool before = !z.d->capabilities().has(Capability::Run) && !z.d->capabilities().has(Capability::InstructionStep) &&
                             !z.d->capabilities().has(Capability::RunToCursor) &&
                             z.d->why_unavailable(Capability::Run).find("upload one") != std::string::npos;
@@ -5085,7 +5087,8 @@ static void upl_dz_rows() {
             nexw::Spec s;
             s.banks = {2, bank};
             nexw::write(path, s);
-            Dz z(prog_loop(0x9000), false);
+            auto z_h = std::make_unique<Dz>(prog_loop(0x9000), false);   // heap: an Emulator each, wasm's stack is 8 MB
+            Dz& z = *z_h;
             z.link->mark();
             const UploadOutcome o = upload_program(*z.d, *z.tgt, path);
             refused = refused && !o.ok && z.link->since() == 0 && z.f.resets == 0;
@@ -5095,12 +5098,14 @@ static void upl_dz_rows() {
             nexw::Spec s;
             s.entry_bank = static_cast<std::uint8_t>(eb);
             nexw::write(path, s);
-            Dz z(prog_loop(0x9000), false);
+            auto z_h = std::make_unique<Dz>(prog_loop(0x9000), false);   // heap: an Emulator each, wasm's stack is 8 MB
+            Dz& z = *z_h;
             z.link->mark();
             const UploadOutcome o = upload_program(*z.d, *z.tgt, path);
             refused = refused && !o.ok && z.link->since() == 0 && z.f.resets == 0;
         }
-        Dz z(prog_loop(0x9000), false);
+        auto z_h = std::make_unique<Dz>(prog_loop(0x9000), false);   // heap: an Emulator each, wasm's stack is 8 MB
+        Dz& z = *z_h;
         z.link->mark();
         std::string why;
         const Bytes page(8192, 0x5A);
@@ -5112,7 +5117,8 @@ static void upl_dz_rows() {
     }
     {   // 23
         const std::string d = Fx::copy("sdcc-banked-run", true);
-        Dz z(prog_loop(0x9000), false, [](FakeDezogif& f) { f.cmd5_fail_at = 2; f.cmd5_error_text = std::string("no\x01room"); });
+        auto z_h = std::make_unique<Dz>(prog_loop(0x9000), false, [](FakeDezogif& f) { f.cmd5_fail_at = 2; f.cmd5_error_text = std::string("no\x01room"); });   // heap: an Emulator each, wasm's stack is 8 MB
+        Dz& z = *z_h;
         z.link->mark();
         const UploadOutcome o = upload_program(*z.d, *z.tgt, d + "/prog.nex");
         check("RTG-UPL-23", "dezogif_ng (fake) answering the second CMD 5 with error 1 and \"no\\x01room\": the upload stops at page 5 with \"no?room\" and \"part of\", "
@@ -5127,27 +5133,28 @@ static void upl_dz_rows() {
     {   // 24
         const Bytes page(8192, 0x33);
         std::string w1, w2, w3, w4;
-        Dz a(prog_loop(0x9000), false, [](FakeDezogif& f) { f.cmd5_reply_mode = 1; });
-        const Result r1 = a.tgt->write_bank(4, page.data(), w1);
-        Dz b(prog_loop(0x9000), false);
-        const Result r2 = b.tgt->write_bank(4, page.data(), w2);
-        Dz c(prog_loop(0x9000), false, [](FakeDezogif& f) { f.cmd5_reply_mode = 2; });
-        const Result r3 = c.tgt->write_bank(4, page.data(), w3);
-        Dz e(prog_loop(0x9000), false, [](FakeDezogif& f) { f.cmd5_fail_at = 1; f.cmd5_error_text = std::string(300, 'A'); });
-        const Result r4 = e.tgt->write_bank(4, page.data(), w4);
+        auto a = std::make_unique<Dz>(prog_loop(0x9000), false, [](FakeDezogif& f) { f.cmd5_reply_mode = 1; });   // on the heap: an Emulator each, and wasm's stack is 8 MB
+        const Result r1 = a->tgt->write_bank(4, page.data(), w1);
+        auto b = std::make_unique<Dz>(prog_loop(0x9000), false);
+        const Result r2 = b->tgt->write_bank(4, page.data(), w2);
+        auto c = std::make_unique<Dz>(prog_loop(0x9000), false, [](FakeDezogif& f) { f.cmd5_reply_mode = 2; });
+        const Result r3 = c->tgt->write_bank(4, page.data(), w3);
+        auto e = std::make_unique<Dz>(prog_loop(0x9000), false, [](FakeDezogif& f) { f.cmd5_fail_at = 1; f.cmd5_error_text = std::string(300, 'A'); });
+        const Result r4 = e->tgt->write_bank(4, page.data(), w4);
         std::string w5;
-        Dz g(prog_loop(0x9000), false, [](FakeDezogif& f) { f.cmd5_reply_mode = 3; });
-        const Result r5 = g.tgt->write_bank(4, page.data(), w5);
+        auto g = std::make_unique<Dz>(prog_loop(0x9000), false, [](FakeDezogif& f) { f.cmd5_reply_mode = 3; });
+        const Result r5 = g->tgt->write_bank(4, page.data(), w5);
         check("RTG-UPL-24", "dezogif_ng CMD 5 replies: an empty one loses the target; [0, 0] is Ok; [1, 'a', 'b'] with no terminator gives \"ab\"; an error text of "
                             "300 characters is cut to 80; [1, 'a', 'b', 0, 'x', 'y'] stops at the terminator (\"ab\")",
-              r1 == Result::Unsupported && !a.tgt->connected() && r2 == Result::Ok && r3 == Result::RefusedUnavailable && w3 == "ab" &&
+              r1 == Result::Unsupported && !a->tgt->connected() && r2 == Result::Ok && r3 == Result::RefusedUnavailable && w3 == "ab" &&
                   r4 == Result::RefusedUnavailable && w4.size() == 80 && w4 == std::string(80, 'A') &&
                   r5 == Result::RefusedUnavailable && w5 == "ab",
               w1 + "|" + w3 + "|" + std::to_string(w4.size()));
     }
     {   // 25
         const std::string d = Fx::copy("sccz80-debug", true);
-        Dz z(prog_loop(0x9000), false);
+        auto z_h = std::make_unique<Dz>(prog_loop(0x9000), false);   // heap: an Emulator each, wasm's stack is 8 MB
+        Dz& z = *z_h;
         const UploadOutcome first = upload_program(*z.d, *z.tgt, d + "/prog.nex");
         z.d->run(z.a);
         for (int i = 0; i < 3; ++i) z.pump();
@@ -5159,7 +5166,8 @@ static void upl_dz_rows() {
         fs::remove_all(d, ec);
     }
     {   // 39: write_bank drops the cached CPU view on dezogif_ng too
-        Dz z(prog_loop(0x9000), false);
+        auto z_h = std::make_unique<Dz>(prog_loop(0x9000), false);   // heap: an Emulator each, wasm's stack is 8 MB
+        Dz& z = *z_h;
         Bytes before(64), after(64);
         z.tgt->read(MemSpace::cpu(), 0x8000, before.size(), before.data());   // slot 4 = page 4, cached
         const Bytes pat = pattern(8192, 17);
@@ -5172,7 +5180,8 @@ static void upl_dz_rows() {
     }
     {   // 40: a stop read but not yet handled still counts as running
         const std::string d = Fx::copy("sccz80-debug", true);
-        Dz z(prog_loop(0x9000), false);
+        auto z_h = std::make_unique<Dz>(prog_loop(0x9000), false);   // heap: an Emulator each, wasm's stack is 8 MB
+        Dz& z = *z_h;
         const UploadOutcome first = upload_program(*z.d, *z.tgt, d + "/prog.nex");
         z.d->run(z.a);
         for (int i = 0; i < 3; ++i) z.pump();
@@ -5203,7 +5212,8 @@ static void upl_dz_rows() {
         s.banks = {2, 48};
         s.ram_required = 2;
         nexw::write(path, s);
-        Dz z(prog_loop(0x9000), false);
+        auto z_h = std::make_unique<Dz>(prog_loop(0x9000), false);   // heap: an Emulator each, wasm's stack is 8 MB
+        Dz& z = *z_h;
         z.link->mark();
         const UploadOutcome o = upload_program(*z.d, *z.tgt, path);
         bool warned = false;
