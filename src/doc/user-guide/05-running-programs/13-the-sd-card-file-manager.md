@@ -121,33 +121,34 @@ work as before. Files move by drag and drop with your computer's own file browse
     **copied**; a drag out never moves or deletes anything on the card. JNEXT first copies the
     selection into a folder of its own, `drag-out` in the folder where it keeps its settings
     (`~/.jnext`), and your file browser copies from there, so a large selection takes a moment
-    before the drag starts. That folder is emptied when JNEXT quits (and anything left by a
-    a crash is swept up by a later JNEXT run, at its first drag out, once it is more than a day old). An item that changed on the card since the list showed it
-    is not dragged: a message says so.
+    before the drag starts. That folder is emptied when JNEXT quits (and anything left by
+    a crash is swept up by a later JNEXT run, at its first drag out, once it is more than a
+    day old). An item that changed on the card since the list showed it is not dragged: a
+    message says so.
 
-Dragging out to the file browser is a feature of this style only; the dual window drags between
-its two panes. Dropping onto the card pane works in both styles. Only files and folders of your own computer
-are accepted: a drag from a web page or a network location is refused as soon as it reaches the
-list.
+Dragging out to the file browser is a feature of this style only; the dual window drags
+between its two panes. Dropping onto the card pane works in both styles. Only files and
+folders of your own computer are accepted: a drag from a web page or a network location is
+refused as soon as it reaches the list.
 
 ## What you can do
 
 | To | Do this |
 |---|---|
-| Copy files and folders to the card | Select them in the host pane and press **< Copy**, or drag them onto the card pane (from your file browser too, in either style) |
+| Copy files and folders to the card | Dual pane: select them in the host pane and press **< Copy**, or drag them onto the card pane. In both styles: drop them on the card pane from your file browser |
 | Copy files and folders to your computer | Dual pane: select them in the card pane and press **Copy >**, or drag them onto the host pane. Single pane: drag them from the list into your file browser (copy only) |
 | **Move** instead of copy | Hold **Shift** while you drop (the source is removed when it has been copied) |
 | Rename | Select one item and press **F2**, or use the pane's context menu |
 | Delete | Select items and press **Delete**, or use the context menu |
-| Make a folder | Press **< New Folder** (card) or **New Folder >** (host) between the panes, press **F7** in a pane, or use **New Folder** in the pane's context menu |
+| Make a folder | Dual pane: press **< New Folder** (card) or **New Folder >** (host) between the panes. Single pane: press **New Folder**. In both: press **F7** in a pane, or use **New Folder** in the pane's context menu |
 | List the card folder again | **F5**, or **Refresh** in the card pane's context menu |
 
-The context menu (right-click) of each pane also offers **Copy**.
+The context menu (right-click) of each pane also offers **Copy** in the dual window; in the single pane the card's menu has no **Copy**, because you drag items out instead.
 
 - **Folders** are copied with everything in them.
 - If the name is already there, you are **asked** before it is replaced; a folder is
   merged into, replacing the files that have the same names.
-- **Delete** on the host sends the item to your computer's **trash**. Delete on the
+- **Delete** on the host pane (dual window) sends the item to your computer's **trash**. Delete on the
   card is **permanent**: the card has no trash, and the confirmation says so.
 - A file JNEXT is itself using cannot be deleted, renamed or overwritten from this window: the card image of a slot, a writes
   file, a recording being made, a loaded tape. The message names the reason and
@@ -256,7 +257,7 @@ mode, and says no more about that file after a replace or a delete.
 
 ## What it remembers
 
-The window opens on the card, the card folder and the host folder it was closed on,
+The window opens on the card, the card folder and the host folder (which the dual style shows) it was closed on,
 also after JNEXT is restarted. The machine wins: if the card it remembers is no longer
 mounted, it opens on the card that is (the first one), at its top folder; a folder
 that has gone is replaced by the top folder (the card) or the nearest folder that
