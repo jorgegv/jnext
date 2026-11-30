@@ -20,7 +20,7 @@ static void read_from_page(Mmu& mmu, uint8_t page, uint8_t* dst,
     mmu.set_page(TEMP_SLOT, page);
 
     for (size_t i = 0; i < len; ++i) {
-        dst[i] = mmu.read(static_cast<uint16_t>(SLOT_BASE + page_offset + i));
+        dst[i] = mmu.peek(static_cast<uint16_t>(SLOT_BASE + page_offset + i));
     }
 
     mmu.set_page(TEMP_SLOT, saved);

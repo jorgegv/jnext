@@ -1,5 +1,6 @@
 import type { On } from 'claude-code'
 import { expect, mock, test } from 'claude-code/testing'
+import { LOCAL_LANES } from '../hooks/register'
 
 const PANE = {
   plugin: 'run-status',
@@ -72,8 +73,8 @@ test('a refresh lays out running, waiting, queue and remotes', async ($, on) => 
   expect(text).toContain('#590 A user bug')
   expect(await after.find({ type: 'Text', text: /^1\.$/ })).toBeDefined()
   expect(probedHosts).toEqual(['host-a', 'host-b'])
-  expect(text).toContain('host-a: all lanes busy')
-  expect(text).toContain('load 3.10 2.00 1.00')
+  expect(text).toContain('all lanes busy, or unreachable')
+  expect(text).toContain('3.10')
   await after.unmount()
 })
 
@@ -150,7 +151,7 @@ test('the settings are derived from the environment, the repo, the run dir, slot
   expect(probeArgv0).toEqual(['/work/wt/gh1/.claude/skills/remote-run/remote-run.sh'])
   expect(github).toBe(2)
   expect(probed).toEqual([{ host: 'solo', dir: '~/rr/' }])
-  expect(text).toContain('solo: a lane is free')
+  expect(text).toContain('a lane is free')
   // the maintainer's feature (author = repo owner) ranks after the outside one
   expect(text.indexOf('#6 Outside feature')).toBeLessThan(text.indexOf('#5 Maintainer feature'))
   await after.press({ key: 'refresh' })
@@ -302,4 +303,242 @@ test('a lost refresh that ends late does not overwrite a newer report', async ($
   const ui = await $.ui.mount({ ...PANE, surface: 'vscode' })
   expect(await ui.find({ type: 'Text', text: stamp(T0 + 5 * MIN) })).toBeDefined()
   await ui.unmount()
+})
+
+// Waiting keeps open work only. `states` answers the one `gh issue list --search` call; null makes it fail.
+const WAITING_AGENTS = [
+  '| slot | agent | role | issue | worktree | state |',
+  '|---|---|---|---|---|---|',
+  '| - | - | - | #514 | - | MERGED into epic abc, CLOSED |',
+  '| - | - | - | #394 | - | paused |',
+  '| - | - | - | #575 #576 | - | two-part fix |',
+  '| - | - | - | - | - | epic sync DONE |',
+  '| - | - | - | - | - | RTG fix MERGED into epic |',
+  '| - | - | - | - | - | awaiting owner call |',
+].join('\n')
+
+async function waitingText($: Parameters<Parameters<typeof test>[1]>[0], on: On, cwd: string, states: { number: number; state: string }[] | null) {
+  const asks: string[][] = []
+  on('clock.now', () => ({ value: 1795700000000 }))
+  on('session.cwd', () => ({ value: cwd }))
+  on('env.get', () => ({ value: '/home/u' }))
+  on('fs.list', () => ({ value: [{ name: '2026-11-26', kind: 'dir' as const, size: 0, mtimeMs: 0, isLink: false }] }))
+  on('fs.read', (_, e) => ({ value: String((e as { path?: string }).path ?? '').endsWith('agents.md') ? WAITING_AGENTS : '' }))
+  on('process.run', (_, e) => {
+    const argv = (e as { argv: string[] }).argv
+    const out = (stdout: string, exitCode = 0) => ({ value: { exitCode, stdout, stderr: '', isStdoutTruncated: false, isStderrTruncated: false } })
+    if (argv[0] === 'gh' && argv[1] === 'issue' && argv.includes('--search')) {
+      asks.push(argv)
+      if (states === null) return out('', 1)
+      // behave like gh: closed issues only with `--state all`, and `state` only when `--json` asks for it
+      const flag = (f: string) => argv[argv.indexOf(f) + 1] ?? ''
+      const shown = states.filter(i => flag('--state') === 'all' || i.state !== 'CLOSED')
+      const fields = flag('--json').split(',')
+      return out(JSON.stringify(shown.map(i => (fields.includes('state') ? i : { number: i.number }))))
+    }
+    return out(argv[0] === 'gh' ? '[]' : '')
+  })
+  const ui = await $.ui.mount({ ...PANE, surface: 'vscode' })
+  await ui.press({ key: 'refresh' })
+  await ui.unmount()
+  const after = await $.ui.mount({ ...PANE, surface: 'vscode' })
+  const text = (await after.findAll({ type: 'Text' })).map(m => m.text).join('\n')
+  await after.unmount()
+  return { text, asks }
+}
+
+test('Waiting drops a closed numbered row and a finished number-less row', async ($, on) => {
+  const { text, asks } = await waitingText($, on, '/work/w1', [{ number: 514, state: 'CLOSED' }, { number: 394, state: 'OPEN' }, { number: 575, state: 'OPEN' }, { number: 576, state: 'CLOSED' }])
+  expect(asks.length).toBe(1) // one state query per refresh, for exactly the numbers in the waiting rows
+  expect(asks[0]).toContain('514 394 575 576')
+  expect(text).not.toContain('#514')
+  expect(text).not.toContain('epic sync DONE')
+  expect(text).not.toContain('RTG fix MERGED')
+})
+
+test('Waiting keeps an open row, a multi-number row with one open issue, and a pending number-less row', async ($, on) => {
+  const { text } = await waitingText($, on, '/work/w2', [{ number: 514, state: 'CLOSED' }, { number: 394, state: 'OPEN' }, { number: 575, state: 'OPEN' }, { number: 576, state: 'CLOSED' }])
+  expect(text).toContain('#394: paused')
+  expect(text).toContain('#575 #576: two-part fix')
+  expect(text).toContain('awaiting owner call')
+})
+
+test('Waiting drops a multi-number row when all its issues are closed', async ($, on) => {
+  const { text } = await waitingText($, on, '/work/w3', [{ number: 575, state: 'CLOSED' }, { number: 576, state: 'CLOSED' }])
+  expect(text).not.toContain('two-part fix')
+})
+
+test('Waiting keeps every numbered row when gh fails, and says so', async ($, on) => {
+  const { text } = await waitingText($, on, '/work/w4', null)
+  expect(text).toContain('#514: MERGED into epic abc, CLOSED')
+  expect(text).toContain('#394: paused')
+  expect(text).toContain('#575 #576: two-part fix')
+  expect(text).toContain('gh issue list')
+})
+
+test('a run row naming two issues keeps both out of Next', async ($, on) => {
+  const AG = ['| slot | agent | role | issue | worktree | state |', '|---|---|---|---|---|---|',
+    '| s1 | impl-600 | implementer | #600 #601 | - | working |'].join('\n')
+  on('clock.now', () => ({ value: 1795700000000 }))
+  on('session.cwd', () => ({ value: '/work/w5' }))
+  on('env.get', () => ({ value: '/home/u' }))
+  on('fs.list', () => ({ value: [{ name: '2026-11-26', kind: 'dir' as const, size: 0, mtimeMs: 0, isLink: false }] }))
+  on('fs.read', (_, e) => ({ value: String((e as { path?: string }).path ?? '').endsWith('agents.md') ? AG : '' }))
+  on('process.run', (_, e) => {
+    const argv = (e as { argv: string[] }).argv
+    const out = (stdout: string, exitCode = 0) => ({ value: { exitCode, stdout, stderr: '', isStdoutTruncated: false, isStderrTruncated: false } })
+    if (argv[0] === 'gh' && argv[1] === 'api') return out('[{"number":7,"title":"v1.5"}]')
+    if (argv[0] === 'gh' && argv[1] === 'issue')
+      return out(JSON.stringify([
+        { number: 601, title: 'Second of the pair', labels: [{ name: 'bug' }], author: { login: 'x' } },
+        { number: 602, title: 'Unrelated bug', labels: [{ name: 'bug' }], author: { login: 'x' } },
+      ]))
+    return out(argv[0] === 'gh' ? '[]' : '')
+  })
+  const ui = await $.ui.mount({ ...PANE, surface: 'vscode' })
+  await ui.press({ key: 'refresh' })
+  await ui.unmount()
+  const after = await $.ui.mount({ ...PANE, surface: 'vscode' })
+  const text = (await after.findAll({ type: 'Text' })).map(m => m.text).join('\n')
+  expect(text).toContain('#602 Unrelated bug')
+  expect(text).not.toContain('#601 Second of the pair')
+  await after.unmount()
+})
+
+// The Remotes table as drawn: the mono table Box, and per row Box its cell Boxes' text and width.
+async function tableOf(ui: { findAll: (q: { type: string }) => Promise<{ key: string | undefined; props: Record<string, unknown>; text: string }[]> }) {
+  const boxes = await ui.findAll({ type: 'Box' })
+  const tables = boxes.filter(b => /^t-\d+$/.test(b.key ?? ''))
+  const frames = boxes.filter(b => /^t-\d+-frame$/.test(b.key ?? ''))
+  const cells = boxes.filter(b => /^t-\d+-(h|r\d+)-\d+$/.test(b.key ?? ''))
+  const rows = new Map<string, { text: string; width: unknown; shrink: unknown; align: unknown; padLeft: unknown }[]>()
+  for (const c of cells) {
+    const k = (c.key ?? '').replace(/-\d+$/, '')
+    rows.set(k, [...(rows.get(k) ?? []), { text: c.text, width: c.props.width, shrink: c.props.flexShrink, align: c.props.justifyContent, padLeft: c.props.paddingLeft }])
+  }
+  const rule = (await ui.findAll({ type: 'Text' })).find(t => /^\u2500+$/.test(t.text))
+  const lines = boxes.filter(b => /^l-\d+$/.test(b.key ?? '')).map(b => ({ key: b.key ?? '', text: b.text }))
+  return { lines, tables, frames, rows: [...rows.values()], rule }
+}
+
+// The Remotes table: one row for this host, one per remote host, columns Host | Load | Lanes.
+async function remotesText(on: On, opts: { ssh: (host: string) => { exitCode: number; stdout: string; stderr?: string }; lanes?: { exitCode: number; stdout: string }; hold?: boolean; reads?: string[]; slot?: string }, $: any) {
+  const lanesArgv: string[][] = []
+  const sshArgv: string[][] = []
+  on('clock.now', () => ({ value: 1795700000000 }))
+  on('session.cwd', () => ({ value: '/work/proj' }))
+  on('env.get', () => ({ value: '/home/u' }))
+  on('fs.list', () => ({ value: [{ name: '2026-11-26', kind: 'dir' as const, size: 0, mtimeMs: 0, isLink: false }] }))
+  on('fs.read', (_, e) => { const path = String((e as { path?: string }).path ?? ''); opts.reads?.push(path); return { value: path.endsWith('slot.sh') ? (opts.slot ?? SLOT) : '' } })
+  on('process.run', (_, e) => {
+    const argv = (e as { argv: string[] }).argv
+    const out = (r: { exitCode: number; stdout: string; stderr?: string }) => ({ value: { exitCode: r.exitCode, stdout: r.stdout, stderr: r.stderr ?? '', isStdoutTruncated: false, isStderrTruncated: false } })
+    if (argv[0] === 'ssh') { sshArgv.push(argv); return out(opts.ssh(argv[argv.indexOf('cat') - 1] ?? '')) }
+    if (argv[0] === 'bash') { lanesArgv.push(argv); return out(opts.lanes ?? { exitCode: 0, stdout: `1 2\n${opts.hold ? 'HOLD\n' : ''}` }) }
+    if (argv[0].endsWith('remote-run.sh')) return out({ exitCode: argv.length > 0 && (e as { init?: { env?: Record<string, string> } }).init?.env?.JNEXT_REMOTE_RUN_HOST === 'host-a' ? 0 : 75, stdout: '' })
+    if (argv[0] === 'cat') return out({ exitCode: 0, stdout: '0.50 0.60 0.70 1/100 1' })
+    if (argv[0] === 'gh' && argv[1] === 'api') return out({ exitCode: 0, stdout: '[]' })
+    return out({ exitCode: 0, stdout: argv[0] === 'gh' ? '[]' : '' })
+  })
+  const ui = await $.ui.mount({ ...PANE, surface: 'vscode' })
+  await ui.press({ key: 'refresh' })
+  await ui.unmount()
+  const after = await $.ui.mount({ ...PANE, surface: 'vscode' })
+  const text = (await after.findAll({ type: 'Text' })).map((m: { text: string }) => m.text).join('\n')
+  const table = await tableOf(after)
+  const tones = (await after.findAll({ type: 'Text' })).filter((t: { props: Record<string, unknown> }) => t.props.color !== undefined).map((t: { text: string; props: Record<string, unknown> }) => `${t.text}:${String(t.props.color)}`)
+  const bold = (await after.findAll({ type: 'Text' })).filter((t: { props: Record<string, unknown> }) => t.props.bold === true).map((t: { text: string }) => `${t.text}:bold`)
+  tones.push(...bold)
+  await after.unmount()
+  return { text, lanesArgv, sshArgv, table, tones }
+}
+
+test('Remotes is a Host | Load | Lanes table: this host, then each remote in slot.sh order', async ($, on) => {
+  const { text, sshArgv, lanesArgv, table, tones } = await remotesText(on, { ssh: h => ({ exitCode: 0, stdout: h === 'host-a' ? '1.10 2.20 3.30 2/90 5' : '4.40 5.50 6.60 1/50 9' }) }, $)
+  const cells = table.rows.map(r => r.map(c => c.text))
+  expect(cells).toEqual([
+    ['Host', 'Load1', 'Load5', 'Load15', 'Lanes'],
+    ['this host', '0.50', '0.60', '0.70', '1 of 2 free'],
+    ['host-a', '1.10', '2.20', '3.30', 'a lane is free'],
+    ['host-b', '4.40', '5.50', '6.60', 'all lanes busy, or unreachable'],
+  ])
+  // one mono table Box; fixed, non-shrinking column widths (widest cell + 2) equal in every row; the load columns right-aligned
+  expect(table.tables).toHaveLength(1)
+  expect(table.tables[0]?.props.mono).toBe(true)
+
+  // no border around the table, and none inside the mono Box (it would start off the grid)
+  expect(table.frames).toHaveLength(0)
+  expect(table.tables[0]?.props.borderStyle).toBeUndefined()
+  expect(table.rule?.props.wrap).toBe('truncate-end')
+  expect(tones).toContain('unreachable:error')
+  for (const r of table.rows) expect(r.slice(0, 4).map(c => c.width)).toEqual([11, 7, 7, 8])
+  for (const r of table.rows) expect(r.slice(0, 4).map(c => c.align)).toEqual([undefined, 'flex-end', 'flex-end', 'flex-end'])
+  for (const r of table.rows) expect(r.slice(0, 4).map(c => c.shrink)).toEqual([0, 0, 0, 0])
+  // Lanes is set clearly apart from Load15: 3 cells of padding before it, plus the 1 right of the load numbers
+  for (const r of table.rows) expect(r[4]?.padLeft).toBe(3)
+  expect(tones).toContain('Host:bold')
+  // no raw table syntax is drawn
+  expect(text).not.toContain('|')
+  expect(text).not.toContain('---')
+  expect(sshArgv[0]).toEqual(['ssh', '-o', 'BatchMode=yes', '-o', 'ClearAllForwardings=yes', '-o', 'ConnectTimeout=5', 'host-a', 'cat', '/proc/loadavg'])
+  expect(sshArgv.map(a => a[7])).toEqual(['host-a', 'host-b'])
+  expect(lanesArgv[0]?.[4]).toBe('/home/u/tmp/autorun/proj/2026-11-26/slots')
+  expect(text).not.toContain('Could not read')
+})
+
+test('an unreachable ssh shows "unreachable" and is recorded as an error', async ($, on) => {
+  const { text, table } = await remotesText(on, { ssh: h => (h === 'host-b' ? { exitCode: 255, stdout: '', stderr: 'ssh: connect to host host-b: Connection timed out' } : { exitCode: 0, stdout: '1.00 1.00 1.00 1/1 1' }) }, $)
+  expect(table.rows.map(r => r.map(c => c.text))).toEqual([
+    ['Host', 'Load1', 'Load5', 'Load15', 'Lanes'],
+    ['this host', '0.50', '0.60', '0.70', '1 of 2 free'],
+    ['host-a', '1.00', '1.00', '1.00', 'a lane is free'],
+    ['host-b', 'unreachable', '', '', 'all lanes busy, or unreachable'],
+  ])
+  expect(text).toContain('Could not read:')
+  expect(text).toContain('ssh host-b cat /proc/loadavg: exit 255 ssh: connect to host host-b: Connection timed out')
+})
+
+test('the local lanes cell: free count, "held by owner" with HOLD-LOCAL, "-" when unreadable', async ($, on) => {
+  const free = await remotesText(on, { ssh: () => ({ exitCode: 0, stdout: '1.00 1.00 1.00 1/1 1' }) }, $)
+  expect(free.table.rows[1]?.[4]?.text).toBe('1 of 2 free')
+})
+
+test('the local lanes cell says "held by owner" when HOLD-LOCAL exists', async ($, on) => {
+  const held = await remotesText(on, { hold: true, ssh: () => ({ exitCode: 0, stdout: '1.00 1.00 1.00 1/1 1' }) }, $)
+  expect(held.table.rows[1]?.[4]?.text).toBe('1 of 2 free, held by owner')
+  expect(held.tones).toContain('held by owner:warning')
+  expect(held.tones).toContain('free:success')
+})
+
+test('the local lanes cell is "-" when the slot state cannot be read', async ($, on) => {
+  const bad = await remotesText(on, { lanes: { exitCode: 1, stdout: '' }, ssh: () => ({ exitCode: 0, stdout: '1.00 1.00 1.00 1/1 1' }) }, $)
+  expect(bad.table.rows[1]?.[4]?.text).toBe('-')
+  expect(bad.text).toContain('/slots: lane state unreadable')
+})
+
+test('"last admissions" is gone, and the admissions log is never read', async ($, on) => {
+  const reads: string[] = []
+  const { text } = await remotesText(on, { reads, ssh: () => ({ exitCode: 0, stdout: '1.00 1.00 1.00 1/1 1' }) }, $)
+  expect(text).not.toMatch(/admission/i)
+  expect(reads.filter(p => p.includes('admissions'))).toEqual([])
+})
+
+// The sandbox cannot spawn a shell, so the script is pinned by its text: a released non-blocking flock per slot, never a held one.
+test('the lane script tests each slot with a non-blocking flock released at once, and reads HOLD-LOCAL', async () => {
+  expect(LOCAL_LANES).toContain('flock -n "$d/slot$i" true')
+  expect(LOCAL_LANES).not.toMatch(/flock (?!-n)/)
+  expect(LOCAL_LANES).toContain('[ -e "$d/HOLD-LOCAL" ] && echo HOLD')
+  expect(LOCAL_LANES).toContain('"$d/NSLOTS"')
+})
+
+test('with no remote hosts the table is header + this host, and "not configured" is a list line outside it', async ($, on) => {
+  const { table } = await remotesText(on, { slot: '#!/bin/sh\n', ssh: () => ({ exitCode: 0, stdout: '' }) }, $)
+  expect(table.rows.map(r => r.map(c => c.text))).toEqual([
+    ['Host', 'Load1', 'Load5', 'Load15', 'Lanes'],
+    ['this host', '0.50', '0.60', '0.70', '1 of 2 free'],
+  ])
+  expect(table.tables).toHaveLength(1)
+  // an item line (key l-<n>), not a row under the table's t-<n> keys
+  expect(table.lines.filter(l => l.text.includes('remote hosts: not configured'))).toHaveLength(1)
+  for (const c of table.rows.flat()) expect(c.text).not.toContain('not configured')
 })

@@ -32,6 +32,16 @@ namespace program_archive {
 /// `.nex`: .nex .jns .sna .szx .z80 .tap .tzx .wav .rzx (case-insensitive).
 bool is_program_ext(const std::string& path);
 
+/// True for a NextBASIC program, `.bas` in any case. It is NOT a program JNEXT
+/// loads (is_program_ext() is false for it): only NextZXOS can start one.
+bool is_nextbasic_ext(const std::string& path);
+
+/// What JNEXT says of a lone `.bas` file (`--load`, File > Load, a drop): the
+/// name (through display_name()) and the route that works. It never offers to
+/// copy anything: JNEXT writes to the user's SD card only when the user asks it
+/// to (File > SD Card File Manager, --sdcard-file-add). No trailing period.
+std::string nextbasic_refusal(const std::string& name);
+
 /// A member name made safe to print on a terminal, in a log or in a window:
 /// every byte that is not part of a well-formed UTF-8 character, every C0
 /// control (ESC, BEL, NUL...), DEL and every C1 control (U+0080-U+009F) is
@@ -112,7 +122,17 @@ public:
     /// level and below, junk members ignored) holds another file.
     bool has_data_files(const std::string& member) const;
 
+    /// The notice for a tape (`.tap`, `.tzx`, `.wav`) chosen from an archive
+    /// whose directory (its level and below, junk ignored) holds other files:
+    /// it loads ALONE, and the program may read the rest from the SD card. Names
+    /// at most 3 of them (display_name()), counts the others. "" when `member`
+    /// is not a tape or has no companion files (a NEX with data keeps its
+    /// served directory and needs no notice). Never offers to copy anything.
+    std::string companion_notice(const std::string& member) const;
+
     /// "holds no program JNEXT loads (...); it holds: ..." / "holds N programs: ...".
+    /// An archive with no program but with `.bas` members says nextbasic_refusal()'s
+    /// route instead, naming at most 3 of them.
     std::string no_program_why() const;
     std::string several_why() const;
 
@@ -155,6 +175,7 @@ private:
     std::vector<uint8_t>                  data_;
     jnext::zip::InterchangeReader         reader_;
     std::vector<std::string>              programs_;
+    std::vector<std::string>              basic_;    ///< `.bas` members, junk excluded
 };
 
 /// Where an extracted file came from (GH #402): the archive's absolute path and
@@ -172,8 +193,10 @@ bool in_archive_directory(const std::string& path, std::string& archive);
 
 /// The command-line rule: choose() in `archive`, extracted to the
 /// process scratch directory. `member` (optional) receives its name.
+/// `notice` (optional) receives companion_notice() of the chosen member.
 bool extract_single_program(const std::string& archive, std::string& out_path,
-                            std::string& why, std::string* member = nullptr);
+                            std::string& why, std::string* member = nullptr,
+                            std::string* notice = nullptr);
 
 /// The SD-card-image rule: exactly one `.img` or `.mmc` member (case-insensitive,
 /// ignoring `__MACOSX/` and `._*`), extracted to the process scratch directory.

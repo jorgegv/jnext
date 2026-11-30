@@ -30,7 +30,9 @@
 #include <cstdarg>
 #include <cstdint>
 #include <cstdio>
+#include <filesystem>
 #include <fstream>
+#include <cstring>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -4241,6 +4243,263 @@ static void test_fsrc16_none_recorded() {
               unsigned(recorded.index), nmi_slot, kept_over_nmi, set_again, loaded, cleared_by_load));
 }
 
+// ── GH #587: the SRAM port-A data latch, seen from the CPU and the DMA ─────
+//
+// A floating read (an MMU page >= 0xE0 in slots 2-7) returns `sram_port_a_dat`,
+// the last byte any port-A SRAM read gave, whoever asked: VHDL
+// zxnext_top_issue2.vhd:1355-1370, zxnext.vhd:1864-1865, 3060-3061. The Z80's
+// bus order is the standard one: opcode, displacement, then the data cycle.
+static void test_srl_cpu_dma() {
+    set_group("SRL SRAM port-A latch (GH #587)");
+
+    // SRL-13: `LD B,(IX+6)` through a floating page. The displacement byte 0x06
+    // is the last port-A read before the data cycle, so B = 6 (what the
+    // hardware gives the NextDAW player's channel count), whatever the earlier
+    // data read left: here 0x5A, from `LD A,(0x9000)`.
+    {
+        Emulator emu;
+        build_next_emulator(emu);
+        nr_write(emu, 0x55, 0xF3);                           // MMU5 = 0xF3: 0xA000 floats
+        const uint8_t code[] = {0x3A, 0x00, 0x90,            // LD A,(0x9000)
+                                0xDD, 0x21, 0x00, 0xA0,      // LD IX,0xA000
+                                0xDD, 0x46, 0x06,            // LD B,(IX+6)
+                                0x18, 0xFE};                 // JR $
+        for (size_t i = 0; i < sizeof(code); ++i)
+            emu.mmu().write(static_cast<uint16_t>(0x8000 + i), code[i]);
+        emu.mmu().write(0x9000, 0x5A);
+        auto regs = emu.cpu().get_registers();
+        regs.PC = 0x8000; regs.SP = 0xFF00; regs.IFF1 = 0; regs.IFF2 = 0;
+        emu.cpu().set_registers(regs);
+        for (int i = 0; i < 3; ++i) emu.execute_single_instruction();
+        regs = emu.cpu().get_registers();
+        const uint8_t b = static_cast<uint8_t>(regs.BC >> 8);
+        const uint8_t a = static_cast<uint8_t>(regs.AF >> 8);
+        check("SRL-13",
+              "LD B,(IX+6) through a floating page loads B with the displacement byte 0x06, the last "
+              "port-A read before the data cycle (the opcode fetch, the operand and the earlier data "
+              "read 0x5A all load the latch) -- VHDL zxnext_top_issue2.vhd:1355-1370, zxnext.vhd:"
+              "1864-1865, 3155",
+              a == 0x5A && b == 0x06, fmt("A=0x%02X B=0x%02X (want 0x5A, 0x06)", a, b));
+    }
+
+    // SRL-14: the DMA reads through the same port A. A memory-to-memory copy of two bytes
+    // from 0x9FFF (an SRAM byte, 0x77) and 0xA000 (floating, MMU5 = 0xF3) moves the SRAM byte
+    // twice: the second read returns what the DMA's own first read left in the latch. The
+    // CPU's fetches are not in play, so the order of the DMA and the CPU does not matter.
+    {
+        Emulator emu;
+        build_next_emulator(emu);
+        nr_write(emu, 0x55, 0xF3);
+        for (uint16_t a = 0x8000; a < 0x8010; ++a) emu.mmu().write(a, 0x40);   // LD B,B
+        emu.mmu().write(0x9FFF, 0x77);
+        emu.mmu().write(0x9100, 0x00);
+        emu.mmu().write(0x9101, 0x00);
+        auto regs = emu.cpu().get_registers();
+        regs.PC = 0x8000; regs.SP = 0xFF00; regs.IFF1 = 0; regs.IFF2 = 0;
+        emu.cpu().set_registers(regs);
+        Dma& d = emu.dma();
+        auto w = [&](uint8_t v) { d.write(v, false); };
+        w(0x7D); w(0xFF); w(0x9F); w(0x02); w(0x00);         // R0: A = 0x9FFF, len 2
+        w(0x14); w(0x10);                                    // R1/R2: memory, increment
+        w(0xAD); w(0x00); w(0x91);                           // R4: continuous, B = 0x9100
+        w(0xCF); w(0x87);                                    // LOAD, ENABLE
+        emu.execute_single_instruction();
+        const uint8_t b0 = emu.mmu().peek(0x9100), b1 = emu.mmu().peek(0x9101);
+        check("SRL-14",
+              "a DMA copy of 0x9FFF (SRAM, 0x77) and 0xA000 (floating, MMU5 = 0xF3) moves 0x77 twice: "
+              "the DMA's SRAM read loads the latch and its floating read returns it, not 0xFF -- VHDL "
+              "zxnext.vhd:1864-1865 (cpu_di on the shared bus), zxnext_top_issue2.vhd:1355-1370",
+              b0 == 0x77 && b1 == 0x77, fmt("copied 0x%02X 0x%02X (want 0x77 0x77)", b0, b1));
+    }
+}
+
+// SRL-16: a HOST-side read of guest memory is not a bus cycle. A snapshot saved
+// while the guest runs (NexSaver::save reads the slots through the Mmu) must not
+// load the SRAM port-A latch, or the next floating read of the program would
+// depend on whether the user saved: no VHDL oracle (the FPGA has no host), the
+// invariant is the one SRL-10 states for the debugger.
+static void test_srl_host_reads() {
+    set_group("SRL SRAM port-A latch (GH #587)");
+    Emulator emu;
+    build_next_emulator(emu);
+    nr_write(emu, 0x55, 0xF3);                           // MMU5 = 0xF3: 0xA000 floats
+    emu.mmu().write(0x9000, 0x5A);
+    (void)emu.mmu().read(0x9000);                        // the guest's last port-A byte: 0x5A
+    auto result = NexSaver::save(emu);                   // reads every mapped 8 KB slot
+    const uint8_t latch = emu.mmu().sram_a_dat();
+    const uint8_t fl = emu.mmu().read(0xA000);
+    check("SRL-16",
+          "saving a .nex (host-side reads of the whole map) leaves the SRAM port-A latch at the "
+          "guest's last byte 0x5A, so the next floating read still returns it",
+          !result.data.empty() && latch == 0x5A && fl == 0x5A,
+          fmt("saved=%zu latch=0x%02X floating read 0x%02X", result.data.size(), latch, fl));
+}
+
+// GH #587 review 1 (F3, F4): the debugger's predictions follow the CPU through a floating slot,
+// and every host-side reader of guest memory leaves the SRAM port-A latch alone (the siblings of
+// SRL-16). The latch is primed through the seam to 0x5A, which none of the bytes read holds.
+static EmulatorConfig srl_cfg(MachineType t) {
+    EmulatorConfig cfg;
+    cfg.type = t;
+    cfg.rewind_buffer_frames = 0;
+    return cfg;
+}
+
+static void test_srl_more() {
+    set_group("SRL SRAM port-A latch (GH #587)");
+
+    // SRL-21: `LD A,n` at 0x9FFF with MMU5 = 0xF3: the operand byte is read from a floating slot, so it is
+    // the last byte port A gave, the opcode 0x3E. The debugger's prediction (the bytes, the data reader and
+    // the trace entry's opcode bytes) says what the CPU then does. VHDL zxnext_top_issue2.vhd:1355-1370,
+    // zxnext.vhd:1864-1865.
+    {
+        Emulator emu;
+        build_next_emulator(emu);
+        nr_write(emu, 0x55, 0xF3);
+        emu.mmu().write(0x9FFF, 0x3E);                       // LD A,n
+        auto regs = emu.cpu().get_registers();
+        regs.PC = 0x9FFF; regs.SP = 0xFF00; regs.IFF1 = 0; regs.IFF2 = 0; regs.AF = 0x0000;
+        emu.cpu().set_registers(regs);
+        emu.mmu().set_sram_a_dat(0x11);                      // the latch before the instruction
+        uint8_t pred[4] = {};
+        emu.predict_instruction_bytes(0x9FFF, pred);
+        const auto reader = emu.predict_data_reader(0x9FFF);
+        const uint8_t data_pred = reader(0xA000);
+        emu.execute_single_instruction();
+        const uint8_t a = static_cast<uint8_t>(emu.cpu().get_registers().AF >> 8);
+        check("SRL-21",
+              "LD A,n at 0x9FFF with MMU5=0xF3 loads A with the opcode byte 0x3E (the last port-A byte), "
+              "and the debugger's prediction of the instruction bytes agrees with the CPU; the data "
+              "reader answers the latch as it stood before the instruction (0x11)",
+              a == 0x3E && pred[0] == 0x3E && pred[1] == 0x3E && data_pred == 0x11,
+              fmt("A=0x%02X predicted %02X %02X data=%02X (want 3E 3E 3E / 0x11)", a, pred[0], pred[1], data_pred));
+    }
+
+    // SRL-27: an instruction fetched from a floating slot: every byte of it is the latch (0x40 = LD B,B), and
+    // the prediction says so before the CPU runs it.
+    {
+        Emulator emu;
+        build_next_emulator(emu);
+        nr_write(emu, 0x55, 0xF3);
+        auto regs = emu.cpu().get_registers();
+        regs.PC = 0xA000; regs.SP = 0xFF00; regs.IFF1 = 0; regs.IFF2 = 0;
+        emu.cpu().set_registers(regs);
+        emu.mmu().set_sram_a_dat(0x40);
+        uint8_t pred[4] = {};
+        emu.predict_instruction_bytes(0xA000, pred);
+        emu.execute_single_instruction();
+        const uint16_t pc = emu.cpu().get_registers().PC;
+        check("SRL-27",
+              "PC in a floating slot executes the latch (0x40, LD B,B: PC advances by one) and the "
+              "prediction of its first byte is that latch -- VHDL zxnext.vhd:1864-1865",
+              pc == 0xA001 && pred[0] == 0x40 && pred[1] == 0x40,
+              fmt("PC=0x%04X predicted %02X %02X (want 0xA001, 40 40)", pc, pred[0], pred[1]));
+    }
+
+    // SRL-28: code in bank 5 (the BRAM): its opcode fetch leaves the latch alone, so the operand read from the
+    // floating slot after it is the PRIMED latch, and the debugger's prediction (which must not load the
+    // latch from a BRAM byte) says the same as the CPU does. VHDL zxnext.vhd:2961 (bank5 = MMU pages 0x0A/0x0B),
+    // :3061 (sram_pre_active excludes it, so no sram_req), :1860-1861 (cpu_di from cpu_bank5_do).
+    {
+        Emulator emu;
+        build_next_emulator(emu);
+        nr_write(emu, 0x54, 0xF3);                           // MMU4 = 0xF3: 0x8000 floats
+        emu.mmu().write(0x7FFF, 0x3E);                       // LD A,n in slot 3 = page 0x0B, the bank-5 BRAM
+        auto regs = emu.cpu().get_registers();
+        regs.PC = 0x7FFF; regs.SP = 0xFF00; regs.IFF1 = 0; regs.IFF2 = 0; regs.AF = 0x0000;
+        emu.cpu().set_registers(regs);
+        emu.mmu().set_sram_a_dat(0x11);
+        uint8_t pred[4] = {};
+        emu.predict_instruction_bytes(0x7FFF, pred);
+        emu.execute_single_instruction();
+        const uint8_t a = static_cast<uint8_t>(emu.cpu().get_registers().AF >> 8);
+        check("SRL-28",
+              "LD A,n at 0x7FFF in the bank-5 BRAM with MMU4=0xF3: the BRAM fetch leaves the latch at 0x11, so A = 0x11 "
+              "and the prediction of the bytes is 3E 11, like the CPU",
+              a == 0x11 && pred[0] == 0x3E && pred[1] == 0x11,
+              fmt("A=0x%02X predicted %02X %02X (want 0x11 / 3E 11)", a, pred[0], pred[1]));
+    }
+
+    // SRL-22 / SRL-23: the SZX and SNA savers read the whole map of a 48K machine.
+    {
+        Emulator emu;
+        emu.init(srl_cfg(MachineType::ZX48K));
+        emu.mmu().set_sram_a_dat(0x5A);
+        auto r = SzxSaver::save(emu);
+        check("SRL-22", "SzxSaver::save() of a 48K machine (host-side reads of every slot) leaves the SRAM port-A latch at 0x5A",
+              !r.data.empty() && emu.mmu().sram_a_dat() == 0x5A,
+              fmt("saved=%zu latch=0x%02X", r.data.size(), emu.mmu().sram_a_dat()));
+    }
+    std::vector<uint8_t> sna;
+    {
+        Emulator emu;
+        emu.init(srl_cfg(MachineType::ZX48K));
+        emu.mmu().set_sram_a_dat(0x5A);
+        std::string error;
+        sna = SnaSaver::save(emu, &error);
+        check("SRL-23", "SnaSaver::save() of a 48K machine leaves the SRAM port-A latch at 0x5A",
+              !sna.empty() && emu.mmu().sram_a_dat() == 0x5A,
+              fmt("saved=%zu latch=0x%02X", sna.size(), emu.mmu().sram_a_dat()));
+    }
+
+    // SRL-24: loading a .sna pops its PC from the stack through the Mmu; that is a host read.
+    {
+        std::string path;
+        const bool wrote = !sna.empty() && write_temp_file(sna, path);
+        Emulator emu;
+        emu.init(srl_cfg(MachineType::ZX48K));
+        emu.mmu().set_sram_a_dat(0x5A);
+        const bool loaded = wrote && emu.load_sna(path);
+        if (wrote) std::remove(path.c_str());
+        check("SRL-24", "load_sna() (the loader's read of the stacked PC) leaves the SRAM port-A latch at 0x5A",
+              loaded && emu.mmu().sram_a_dat() == 0x5A,
+              fmt("wrote=%d loaded=%d latch=0x%02X", int(wrote), int(loaded), emu.mmu().sram_a_dat()));
+    }
+
+    // SRL-25: the SAVE trap (SA-BYTES) reads the block and the stacked return address.
+    {
+        Emulator emu;
+        char tmp_path[] = "/tmp/jnext-srl-tapesave-XXXXXX";
+        const bool ok = g33_setup(emu, tmp_path);
+        emu.mmu().set_sram_a_dat(0x5A);
+        const bool handled = ok && emu.tap_saver().handle_sa_bytes_trap(emu);
+        check("SRL-25", "handle_sa_bytes_trap() (the block and the return address read host-side) leaves the SRAM port-A latch at 0x5A",
+              handled && emu.mmu().sram_a_dat() == 0x5A,
+              fmt("handled=%d latch=0x%02X", int(handled), emu.mmu().sram_a_dat()));
+        unlink(tmp_path);
+    }
+
+    // SRL-26: the esxDOS stand-in reads the guest's filespec and the F_WRITE buffer host-side.
+    {
+        namespace fsys = std::filesystem;
+        const fsys::path root = fsys::temp_directory_path() / ("jnext-srl26-" + std::to_string(getpid()));
+        std::error_code ec;
+        fsys::remove_all(root, ec);
+        fsys::create_directories(root, ec);
+        EmulatorConfig cfg = srl_cfg(MachineType::ZXN_ISSUE2);
+        cfg.esxdos_stub = true;
+        cfg.esxdos_stub_root = root.string();
+        cfg.esxdos_stub_writable = true;
+        Emulator emu;
+        emu.init(cfg);
+        const char* name = "w.bin";
+        for (size_t i = 0; i <= std::strlen(name); ++i)
+            emu.mmu().write(static_cast<uint16_t>(0x8000 + i), static_cast<uint8_t>(name[i]));
+        emu.mmu().set_sram_a_dat(0x5A);
+        Z80Registers r = emu.cpu().get_registers();
+        r.AF = static_cast<uint16_t>('*' << 8); r.IX = 0x8000; r.BC = static_cast<uint16_t>((0x02 | 0x0C) << 8);
+        const bool opened = emu.cpu().on_esxdos_call && emu.cpu().on_esxdos_call(0x9A, r);
+        const uint8_t handle = static_cast<uint8_t>(r.AF >> 8);
+        Z80Registers w = emu.cpu().get_registers();
+        w.AF = static_cast<uint16_t>(handle << 8); w.IX = 0x8200; w.BC = 16;
+        const bool wrote = opened && emu.cpu().on_esxdos_call(0x9E, w);
+        check("SRL-26", "F_OPEN (the filespec) and F_WRITE (the buffer) of the esxDOS stand-in leave the SRAM port-A latch at 0x5A",
+              opened && wrote && emu.mmu().sram_a_dat() == 0x5A,
+              fmt("opened=%d wrote=%d latch=0x%02X", int(opened), int(wrote), emu.mmu().sram_a_dat()));
+        fsys::remove_all(root, ec);
+    }
+}
+
 int main() {
     std::printf("MMU Integration Tests (full-Emulator + port-dispatch)\n");
     std::printf("====================================================\n\n");
@@ -4327,6 +4586,11 @@ int main() {
     test_fsrc10_recorded_fetch();
     test_fsrc16_none_recorded();
     std::printf("  Group: FSRC fetch identity (GH #339) - done\n");
+
+    test_srl_cpu_dma();
+    test_srl_host_reads();
+    test_srl_more();
+    std::printf("  Group: SRL SRAM port-A latch (GH #587) - done\n");
 
     std::printf("\n====================================\n");
     std::printf("Total: %d Passed: %d Failed: %d Skipped: %zu\n",

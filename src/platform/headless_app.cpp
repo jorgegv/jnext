@@ -868,7 +868,7 @@ void HeadlessApp::run() {
             std::FILE* mf = std::fopen(g46b_memdump_path.c_str(), "w");
             if (mf) {
                 for (int i = 0; i < g46b_memdump_len; ++i) {
-                    uint8_t b = emulator_.mmu().read(
+                    uint8_t b = emulator_.mmu().peek(
                         static_cast<uint16_t>(g46b_memdump_addr + i));
                     std::fprintf(mf, "%02x ", b);
                 }
@@ -882,10 +882,10 @@ void HeadlessApp::run() {
             g46b_frame_no >= g46b_pctrace_start &&
             g46b_frame_no < g46b_pctrace_start + g46b_pctrace_frames) {
             Z80Registers r = emulator_.cpu().get_registers();
-            uint8_t op0 = emulator_.mmu().read(r.PC);
-            uint8_t op1 = emulator_.mmu().read(static_cast<uint16_t>(r.PC + 1));
-            uint8_t op2 = emulator_.mmu().read(static_cast<uint16_t>(r.PC + 2));
-            uint8_t op3 = emulator_.mmu().read(static_cast<uint16_t>(r.PC + 3));
+            uint8_t op0 = emulator_.mmu().peek(r.PC);
+            uint8_t op1 = emulator_.mmu().peek(static_cast<uint16_t>(r.PC + 1));
+            uint8_t op2 = emulator_.mmu().peek(static_cast<uint16_t>(r.PC + 2));
+            uint8_t op3 = emulator_.mmu().peek(static_cast<uint16_t>(r.PC + 3));
             // headless normally skips rendering most frames (perf; see
             // emulator.cpp render_this_frame gate) so get_framebuffer() is
             // stale except right before a requested screenshot. Force a

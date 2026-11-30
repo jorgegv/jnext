@@ -32,7 +32,7 @@ the guest's own driver talks to. Both are called out below.
 | `.pok` | yes | — | `platform/pok_trainers.*`, `gui/pok_dialog.*` | Not a loader: a list of trainers applied to the machine that is already running, through the debugger backend; Qt window only (see POK trainers) |
 
 Format selection is by **file extension**: for `--load` in `src/main.cpp`
-(the `ext` chain, `src/main.cpp:3656-3714`), and again in the GUI's file dialogs and in the headless
+(the `ext` chain, `src/main.cpp:3666-3724`), and again in the GUI's file dialogs and in the headless
 snapshot writer. There is no content sniffing of programs, and an extension jnext does not
 recognise is a hard error naming the supported set rather than a guess at what
 the file might be. The one exception is an archive (below), which is recognised
@@ -1435,6 +1435,22 @@ every message that carries one goes through `display_name()`, which escapes C0, 
 C1 and anything outside well-formed UTF-8 as `\xNN`, so no consumer can print an
 escape sequence. An archive file over 256 MiB is refused too, before it is read. `extraction_name()` also prefixes `_` to a Windows device name (`CON.TAP`, `NUL.Z80`, `COM1.NEX`), on every OS, because Windows 10 refuses to create those files.
 
+**NextBASIC and tapes with companions.** A `.bas` is not in `is_program_ext()`: only NextZXOS
+starts a NextBASIC program, so the loaders refuse it with ONE text, `nextbasic_refusal()`,
+used by the command line (`main.cpp`, before the machine starts, exit 1) and by
+`MainWindow::handle_program_path()`. An archive with no program but with `.bas` members
+gets the same route from `ProgramArchive::no_program_why()` (at most 3 names, then
+"and N more"; `choose()` and the window's refusal both read it). A tape (`.tap`,
+`.tzx`, `.wav`) that `choose()` picked from an archive whose folder (its level and
+below, junk ignored) holds other files loads as before, and
+`ProgramArchive::companion_notice()` says so once: on the log (`main.cpp`) and in the
+status bar (`handle_load_path()`); it counts the files in one pass and names 3. A
+NEX with data keeps its served directory and gets no notice. The texts point at the
+SD card file manager and `--sdcard-file-add` and at the NextZXOS Browser, and offer to
+copy nothing: **a load never writes to the user's card**, so no load path calls the
+card-writing code (`sdcard_file_add`). The browser build refuses a `.bas` and a
+non-NEX archive with its own page text before these are reached.
+
 **A NEX with its data files.** `ProgramArchive::choose()` is the one rule for
 which program an archive loads (the command line, the browser and, before its
 picker, the window): exactly one program; or exactly one `.nex` whose every
@@ -2211,7 +2227,7 @@ directory, then home, and ignores a value that is relative, holds a NUL or (Wind
 (`src/gui/sdcard_card_model.*`) are a view over the logic above and decide nothing. The card pane is a `QListView` on
 `SdCardModel`: one directory as `cardops::list_dir` gives it, shown through `display_name`, every path it hands out built from
 an entry's `open_name` (an entry without one is shown and never acted on), and a drag payload whose lines are `%XX`-escaped
-so a name with a newline, a percent or a high byte survives. Both panes are plain lists. The host pane is a `QListView` on `SdHostModel`, a flat list over a `QFileSystemModel` (which keeps the listing, the sort, the icons and the watching; `SdHostModel` forwards its row changes, so a selection survives a re-sort). Every folder but the root (the card's `/`, the filesystem root) has an "up" row first in both models: the `up-dir.svg` icon (a list-row icon, listed in the toolbar icon set but shown by no toolbar button), the text `..`, `ItemIsEnabled` only, so it can never be selected, dragged or be the target of an action; a double-click and Enter (`DropView::activate`) on it go to the parent, on a folder they enter it. The note is a row of its own under the panes; the slot selector and the Read-only box are in the bottom row beside Close, so the two panes are the same size with aligned edges; the selector entries read `SD Card N: <file name>` (the full path as tooltip) or `SD Card N: <empty>` and are rebuilt whenever a slot's image changes. The default size is `SdManagerDialog::default_size()` (1080x624, the earlier 900x520 plus 20%). A card path is BYTES (code page 437) and a `QString` is Unicode, so every card path that crosses into Qt is carried as Latin-1 (`SdCardModel::card_text` / `card_bytes`, one code point per byte, lossless both ways) and the stored `card_dir` is the `%XX` escape of those bytes; host paths are UTF-8 and display strings are escaped ASCII. The copy engines take that verified path as bytes (`card_path_is_bytes` of `extract_from_image`, `dest_is_bytes` of `add_to_image`; FatFs matches CP437 bytes natively), so no 8.3 alias is ever substituted: an alias can resolve to ANOTHER entry on a card with a duplicate short name. The command line keeps refusing a byte above 0x7E. That mode has a precondition, stated in both engine headers: every component of the path is the `open_name` its listing gives for that entry. The engines enforce what they can see: a control byte or DEL is refused, and a component that FatFs resolves to a different directory slot than the entry carrying that name (`resolves_elsewhere()` in `add_to_image`, the slot comparison in `extract_from_image`) is refused with `DestInvalid` / `SourceUnreadable` instead of writing through to, or reading, the other entry. Every operation first re-reads
+so a name with a newline, a percent or a high byte survives. Both panes are plain lists. The host pane is a `QListView` on `SdHostModel`, a flat list over a `QFileSystemModel` (which keeps the listing, the sort, the icons and the watching; `SdHostModel` forwards its row changes, so a selection survives a re-sort). Every folder but the root (the card's `/`, the filesystem root) has an "up" row first in both models: the `up-dir.svg` icon (a list-row icon, listed in the toolbar icon set but shown by no toolbar button), the text `..`, `ItemIsEnabled` only, so it can never be selected, dragged or be the target of an action; a double-click and Enter (`DropView::activate`) on it go to the parent, on a folder they enter it. Each pane's actions are `QAction`s on its view, shown in its context menu, with `Qt::WidgetShortcut` keys (F2 Rename, Delete, F7 New Folder, F5 Refresh on the card), so a key acts on the focused pane only; the buttons between the panes (Copy >, < Copy, New Folder >, < New Folder) call the same functions, and `update_actions()` enables each button with the same condition as its pane's action. The note is a row of its own under the panes; the slot selector and the Read-only box are in the bottom row beside Close, so the two panes are the same size with aligned edges; the selector entries read `SD Card N: <file name>` (the full path as tooltip) or `SD Card N: <empty>` and are rebuilt whenever a slot's image changes. The default size is `SdManagerDialog::default_size()` (1080x624, the earlier 900x520 plus 20%). A card path is BYTES (code page 437) and a `QString` is Unicode, so every card path that crosses into Qt is carried as Latin-1 (`SdCardModel::card_text` / `card_bytes`, one code point per byte, lossless both ways) and the stored `card_dir` is the `%XX` escape of those bytes; host paths are UTF-8 and display strings are escaped ASCII. The copy engines take that verified path as bytes (`card_path_is_bytes` of `extract_from_image`, `dest_is_bytes` of `add_to_image`; FatFs matches CP437 bytes natively), so no 8.3 alias is ever substituted: an alias can resolve to ANOTHER entry on a card with a duplicate short name. The command line keeps refusing a byte above 0x7E. That mode has a precondition, stated in both engine headers: every component of the path is the `open_name` its listing gives for that entry. The engines enforce what they can see: a control byte or DEL is refused, and a component that FatFs resolves to a different directory slot than the entry carrying that name (`resolves_elsewhere()` in `add_to_image`, the slot comparison in `extract_from_image`) is refused with `DestInvalid` / `SourceUnreadable` instead of writing through to, or reading, the other entry. Every operation first re-reads
 `card_slots()` and `held_host_files()`: the card in the slot may have changed under the window, a recording may have started.
 A change of the CARD while the window is open (polled by a timer every 500 ms, and checked before each operation)
 resets the card pane to the new card's ROOT, because the emulator wins over any remembered or shown state. A change of
@@ -2232,7 +2248,7 @@ read-only reason, or the writes file) are under the panes, so the two panes are 
 `sdcard_manager.card`, `sdcard_manager.card_dir` (stored `%XX`-escaped) and `sdcard_manager.host_dir`, plain `AppConfig`
 fields, settable with `--set` like `paths.last_load_dir`; they are read back only through `resolve_remembered()`, which checks
 them. The message boxes, the text prompts and the trash go through hooks the tests replace (`set_box_hook_for_test`,
-`set_text_hook_for_test`, `set_trash_hook_for_test`); a headless session has no trash. Rows: `SDMW-01..56`
+`set_text_hook_for_test`, `set_trash_hook_for_test`); a headless session has no trash. Rows: `SDMW-01..60`
 (`sdcard_manager_window_test`, offscreen), `AC-104..106` (`app_config_test`).
 
 **The manager in the main window.** `MainWindow::on_sd_manager()` (File ▸ SD Card File Manager..., and the Main toolbar

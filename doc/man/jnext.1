@@ -2824,6 +2824,17 @@ the program, else the only one) is offered under \f[B]Machine > POK
 Trainers\&...\f[R].
 .RS
 .PP
+\f[B]NextBASIC programs and tapes that read files.\f[R] A
+\f[CR].bas\f[R] (NextBASIC) program, given on its own or as the only
+program of an archive, is refused (exit status 1) with a message that
+names it and says to copy its folder onto the SD card (\f[B]File > SD
+Card File Manager\f[R], or \f[B]\-\-sdcard\-file\-add\f[R]) and start it
+from the NextZXOS Browser.
+A tape (\f[CR].tap\f[R], \f[CR].tzx\f[R], \f[CR].wav\f[R]) from an
+archive that also holds other files in its folder loads as usual and the
+log says it loaded alone and how many files it left behind.
+\f[B]jnext\f[R] never writes to the SD card because of a load.
+.PP
 \f[B]A NEX with its data files.\f[R] When the program is a
 \f[CR].nex\f[R] and the directory it is in inside the archive (the
 archive\(cqs top level, or a folder such as \f[CR]game/\f[R]) holds
