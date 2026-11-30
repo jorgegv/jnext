@@ -6485,28 +6485,28 @@ static void rsdz_check(const char* id, const char* desc, const std::vector<DzSeq
 
 static void rsdz_rows() {
     rsdz_check("RSDZ-15", "dezogif_ng, sdcc __banked: Over, Into and Into, Into, Out through banked_call land as the local step; the CMD_CONTINUE and CMD_READ_MEM count of each step is pinned",
-               {{"master/sdcc-banked-run", 0x8CAE, "O", "26/50 "}, {"master/sdcc-banked-run", 0x8CAE, "I", "9/15 "},
-                {"master/sdcc-banked-run", 0x8CAE, "IIU", "9/15 1/1 10/32 "}});
+               {{"master/sdcc-banked-run", 0x8CAE, "O", "16/37 "}, {"master/sdcc-banked-run", 0x8CAE, "I", "5/11 "},
+                {"master/sdcc-banked-run", 0x8CAE, "IIU", "5/11 1/1 5/25 "}});
     rsdz_check("RSDZ-16", "dezogif_ng, sccz80 __banked: Into, Into, Out and Over land as the local step; census pinned",
-               {{"v2.4/sccz80-banked-run", 0x8CCB, "IIU", "9/15 3/7 20/54 "}, {"v2.4/sccz80-banked-run", 0x8CCB, "O", "46/78 "}});
+               {{"v2.4/sccz80-banked-run", 0x8CCB, "IIU", "5/11 1/2 6/34 "}, {"v2.4/sccz80-banked-run", 0x8CCB, "O", "17/38 "}});
     rsdz_check("RSDZ-17", "dezogif_ng, sccz80 -debug: Into, Over, Out across the -debug frame helpers land as the local step; census pinned",
-               {{"v2.4/sccz80-debug", 0x8CBE, "II", "2/4 3/7 "}, {"v2.4/sccz80-debug", 0x8CB5, "OO", "4/6 27/50 "},
-                {"v2.4/sccz80-debug", 0x8CBE, "IIU", "2/4 3/7 12/24 "}, {"v2.4/sccz80-debug", 0x8CBE, "IO", "2/4 9/17 "},
-                {"v2.4/sccz80-debug", 0x8CBE, "IIO", "2/4 3/7 12/24 "}});
+               {{"v2.4/sccz80-debug", 0x8CBE, "II", "2/8 1/2 "}, {"v2.4/sccz80-debug", 0x8CB5, "OO", "1/3 1/6 "},
+                {"v2.4/sccz80-debug", 0x8CBE, "IIU", "2/8 1/2 2/8 "}, {"v2.4/sccz80-debug", 0x8CBE, "IO", "2/8 1/5 "},
+                {"v2.4/sccz80-debug", 0x8CBE, "IIO", "2/8 1/2 2/8 "}});
     rsdz_check("RSDZ-18", "dezogif_ng: Over a line calling l_gintspsp (EX (SP),HL; JP (HL)) on three compilers lands as the local step; census pinned",
-               {{"v2.4/sccz80-intarg", 0x8C6E, "O", "8/14 "}, {"master/sccz80-intarg", 0x8C6E, "O", "8/14 "}, {"master/80cc-intarg", 0x8C66, "O", "2/7 "}});
+               {{"v2.4/sccz80-intarg", 0x8C6E, "O", "1/5 "}, {"master/sccz80-intarg", 0x8C6E, "O", "1/5 "}, {"master/80cc-intarg", 0x8C66, "O", "1/6 "}});
     rsdz_check("RSDZ-19", "dezogif_ng: Out of accum one level up, and Over main's line 12, land as the local step; census pinned",
-               {{"v2.4/sccz80-intarg", 0x8C6E, "U", "18/30 "}, {"master/sccz80-intarg", 0x8C6E, "U", "18/30 "}, {"master/sccz80-intarg", 0x8C9D, "O", "37/58 "}});
+               {{"v2.4/sccz80-intarg", 0x8C6E, "U", "2/7 "}, {"master/sccz80-intarg", 0x8C6E, "U", "2/7 "}, {"master/sccz80-intarg", 0x8C9D, "O", "1/4 "}});
     rsdz_check("RSDZ-20", "dezogif_ng: Over a line calling l_long_sub (POP IX ... JP (IX)) on three compilers lands as the local step; census pinned",
-               {{"v2.4/sccz80-longsw", 0x8CC8, "O", "21/33 "}, {"master/sccz80-longsw", 0x8CC8, "O", "21/33 "}, {"master/80cc-longsw", 0x8C83, "O", "1/4 "}});
+               {{"v2.4/sccz80-longsw", 0x8CC8, "O", "1/4 "}, {"master/sccz80-longsw", 0x8CC8, "O", "1/4 "}, {"master/80cc-longsw", 0x8C83, "O", "1/4 "}});
     rsdz_check("RSDZ-21", "dezogif_ng: Out of lsub one level up lands as the local step; census pinned",
-               {{"v2.4/sccz80-longsw", 0x8CC8, "U", "33/54 "}, {"master/sccz80-longsw", 0x8CC8, "U", "33/54 "}});
+               {{"v2.4/sccz80-longsw", 0x8CC8, "U", "2/6 "}, {"master/sccz80-longsw", 0x8CC8, "U", "2/6 "}});
     rsdz_check("RSDZ-22", "dezogif_ng: Over a switch through l_case (POP HL; JP (HL) into the case body) on three compilers lands as the local step; census pinned",
-               {{"v2.4/sccz80-longsw", 0x8CF4, "O", "7/14 "}, {"master/sccz80-longsw", 0x8CF4, "O", "7/14 "}, {"master/80cc-longsw", 0x8CB4, "O", "4/13 "}});
+               {{"v2.4/sccz80-longsw", 0x8CF4, "O", "4/9 "}, {"master/sccz80-longsw", 0x8CF4, "O", "4/9 "}, {"master/80cc-longsw", 0x8CB4, "O", "4/14 "}});
     rsdz_check("RSDZ-23", "dezogif_ng: Out of sw from a case body lands as the local step; census pinned",
-               {{"v2.4/sccz80-longsw", 0x8D20, "U", "12/21 "}, {"master/sccz80-longsw", 0x8D20, "U", "12/21 "}});
+               {{"v2.4/sccz80-longsw", 0x8D20, "U", "2/7 "}, {"master/sccz80-longsw", 0x8D20, "U", "2/7 "}});
     rsdz_check("RSDZ-25", "dezogif_ng, a __z88dk_callee routine with an internal JP (HL): Over it, and Out from its stage2, land as the local step; census pinned",
-               {{"v2.4/sccz80-calleejp", 0x8C7F, "O", "24/38 "}, {"master/sccz80-calleejp", 0x8C75, "O", "18/29 "},
+               {{"v2.4/sccz80-calleejp", 0x8C7F, "O", "12/21 "}, {"master/sccz80-calleejp", 0x8C75, "O", "12/21 "},
                 {"v2.4/sccz80-calleejp", 0x8C7F, "R8CD6U", "4/11 "}, {"master/sccz80-calleejp", 0x8C75, "R8CC8U", "4/11 "}});
     {   // RSDZ-30: more than two exits (the RSSTEP-30 bytes)
         Bytes code = {0xFE, 0x01, 0x28, 0x0E, 0xFE, 0x02, 0x28, 0x0E, 0xFE, 0x03, 0xCA, 0x20, 0x80};
@@ -6546,9 +6546,9 @@ static void rsdz_rows() {
               ok && n >= 12 && census == "1/2 1/2 1/1 1/2 1/2 1/1 1/68 1/2 1/67 1/68 3/72 2/69 1/1 1/67 1/1 1/67 ", std::to_string(n) + " steps:" + trace + " census " + census + r.err);
     }
     rsdz_check("RSDZ-40", "dezogif_ng, cvars: Over from 8DD9, Out from 8D3E and Into x4 from 8DD9 land as the local step; census pinned",
-               {{"master/sccz80-cvars", 0x8DD9, "O", "4/9 "}, {"master/sccz80-cvars", 0x8D3E, "U", "17/32 "}, {"master/sccz80-cvars", 0x8DD9, "IIII", "4/7 1/1 1/3 10/17 "}});
+               {{"master/sccz80-cvars", 0x8DD9, "O", "1/4 "}, {"master/sccz80-cvars", 0x8D3E, "U", "2/7 "}, {"master/sccz80-cvars", 0x8DD9, "IIII", "1/2 1/1 1/3 2/7 "}});
     rsdz_check("RSDZ-41", "dezogif_ng, cvars: Over of line 56 (8DAC: five PUSH, four CALL, calls sum) lands as the local step; census pinned",
-               {{"master/sccz80-cvars", 0x8DAC, "O", "108/180 "}});
+               {{"master/sccz80-cvars", 0x8DAC, "O", "1/6 "}});
 }
 
 struct RunawayError {};   // a probe wait with no bound: the hook ends it instead of hanging the suite
