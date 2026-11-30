@@ -899,15 +899,23 @@ public:
 
     // The SRAM port-A data latch (`sram_port_a_dat`): what a read the SRAM
     // does not answer returns. See finish_read_(). Test seam, like the +3 one.
+    /// True when the packed space is one of the two BRAMs a CPU read is served from
+    /// without an SRAM cycle: MMU pages 0x0A/0x0B (bank 5) and 0x0E (bank 7), and only
+    /// a `Page{}` space (zxnext.vhd:2961-2962; a DivMMC bank or a Layer 2 page of the
+    /// same index IS SRAM, :3092-3107). The ONE test of it: finish_read_(), the boot
+    /// arm and the predictions all use it.
+    static constexpr bool space_is_bram(uint32_t packed_space) {
+        const uint32_t idx = packed_space >> 16;
+        return (packed_space & 0xFFFF) == static_cast<uint32_t>(jnext::dbg::MemSpace::Kind::Page) &&
+               idx < 16 && ((0x4C00u >> idx) & 1u);   // bits 10, 11, 14
+    }
     /// True when a read answered by `r` loads the latch: it has a byte, and it is not
     /// a BRAM page or the boot ROM (whose SRAM cycle underneath this does not follow:
     /// the debugger's predictions are the one caller, and never run on a boot ROM).
     static bool route_loads_sram_latch(const Route& r) {
         if (!r.ptr) return false;
-        using K = jnext::dbg::MemSpace::Kind;
-        if (r.space.kind == K::BootRom) return false;
-        if (r.space.kind == K::Page && r.space.index < 16 && ((0x4C00u >> r.space.index) & 1u)) return false;
-        return true;
+        if (r.space.kind == jnext::dbg::MemSpace::Kind::BootRom) return false;
+        return !space_is_bram(pack_space_(r.space));
     }
     void    set_sram_a_dat(uint8_t v) { sram_a_dat_ = v; }
     uint8_t sram_a_dat() const { return sram_a_dat_; }
@@ -1762,13 +1770,11 @@ private:
         if (r.ptr) {
             val = *r.ptr;
             const uint32_t kind = r.space & 0xFFFF;
-            const uint32_t idx  = r.space >> 16;
-            // pages 0x0A, 0x0B, 0x0E: bits 10, 11, 14 of 0x4C00
-            const bool bram = kind == static_cast<uint32_t>(jnext::dbg::MemSpace::Kind::Page) &&
-                              idx < 16 && ((0x4C00u >> idx) & 1u);
+            // The boot ROM gates cpu_di only: its SRAM cycle underneath still loads the latch
+            // (a real distinction, not a BRAM one; see the note above this function).
             if (kind == static_cast<uint32_t>(jnext::dbg::MemSpace::Kind::BootRom)) [[unlikely]]
                 load_sram_latch_under_boot_(addr, Cov != kCovRead);
-            else if (!bram)
+            else if (!space_is_bram(r.space))
                 sram_a_dat_ = val;
         } else {
             val = sram_a_dat_;

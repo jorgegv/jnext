@@ -1321,11 +1321,7 @@ void Mmu::cov_note_(jnext::dbg::MemCoverage* c, uint16_t addr, uint8_t flag) {
 void Mmu::load_sram_latch_under_boot_(uint16_t addr, bool fetch) {
     const RouteBits u = route_bits_<true, false, false>(addr, false, false, fetch);
     if (!u.ptr) return;
-    const uint32_t kind = u.space & 0xFFFF;
-    const uint32_t idx  = u.space >> 16;
-    if (kind == static_cast<uint32_t>(jnext::dbg::MemSpace::Kind::Page) && idx < 16 &&
-        ((0x4C00u >> idx) & 1u))
-        return;
+    if (space_is_bram(u.space)) return;
     sram_a_dat_ = *u.ptr;
 }
 

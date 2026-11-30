@@ -255,18 +255,19 @@ Two kinds of program cannot be started by loading a file into JNEXT, because onl
 NextZXOS can run them:
 
 - **A NextBASIC program** (a file ending in `.bas`, as many Next games are). JNEXT
-  refuses it, from the command line, from **File ▸ Load** and from a ZIP archive that
-  holds one, with a message that names it and says to copy its folder onto the SD card
-  and start it from the NextZXOS Browser.
+  refuses it, from the command line, from **File > Load NEX File…** and from a ZIP
+  archive that holds one, with a message that names it and says to copy its folder onto
+  the SD card and start it from the NextZXOS Browser.
 - **A tape that reads other files while it runs** (a game with data files beside its
   `.tap`). Loaded directly it runs, but without those files, and it may stop with an
   error. When the tape comes out of a ZIP archive that also holds other files, JNEXT
-  loads it as usual and says, in the log and in the status bar, that it loaded the tape
-  alone and how many other files the archive holds.
+  loads it as usual and says that it loaded the tape alone and how many other files the
+  archive holds: in the log when you start JNEXT with `--load`, and in the status bar
+  as well when you use **File > Load NEX File…**.
 
 The way to run either one is the Browser route described above: put the program's
 folder on the card, then start it from the NextZXOS Browser (choose Next mode at the
-tape loader for a tape). Use **File ▸ SD Card File Manager…**
+tape loader for a tape). Use **File > SD Card File Manager…**
 ([5.13](13-the-sd-card-file-manager.md)) or `--sdcard-file-add` to put the folder on
 the card.
 

@@ -893,6 +893,59 @@ int main(int argc, char** argv) {
               fmt("n=%d session=%d dialog=%d status=%s", h.n, s ? 1 : 0,
                   f.win.pok_dialog_visible() ? 1 : 0, q(st).c_str()));
     }
+    // ZIPG-BAS-01 / -02 / ZIPG-NOTE-01 (GH #587): a NextBASIC program is started by NextZXOS, never by a
+    // JNEXT loader; a tape that came out of an archive with other files says so. The text points at the
+    // file manager and --sdcard-file-add and offers to copy nothing.
+    {
+        const std::string bas = (g_root / "game.bas").string();
+        { std::ofstream o(bas, std::ios::binary); o << "PLUS3DOS"; }
+        Fixture f; Handed h; hook(f, h);
+        DialogWatcher w;
+        f.win.handle_load_path(QString::fromStdString(bas));
+        w.stop();
+        const QString st = f.win.statusBar()->currentMessage();
+        check("ZIPG-BAS-01",
+              "File > Load of a lone .bas loads nothing and says it is a NextBASIC program that only NextZXOS "
+              "starts, naming the file manager and --sdcard-file-add, in the dialog and the status bar",
+              f.ok && h.n == 0 && w.seen == 1 && w.text.contains("game.bas is a NextBASIC program") &&
+                  w.text.contains("File > SD Card File Manager, or --sdcard-file-add") &&
+                  st.contains("NextBASIC program"),
+              fmt("n=%d seen=%d text=%s", h.n, w.seen, q(w.text).c_str()));
+    }
+    {
+        const std::string zp = (g_root / "basgame.zip").string();
+        {
+            zipfx::Member m1, m2;
+            m1.name = "G/g.bas"; m1.data = Bytes{1, 2, 3};
+            m2.name = "G/data/a.bin"; m2.data = Bytes{4};
+            const Bytes z = zipfx::build({m1, m2});
+            std::ofstream o(zp, std::ios::binary);
+            o.write(reinterpret_cast<const char*>(z.data()), static_cast<std::streamsize>(z.size()));
+        }
+        Fixture f; Handed h; hook(f, h);
+        DialogWatcher w;
+        f.win.handle_load_path(QString::fromStdString(zp));
+        w.stop();
+        check("ZIPG-BAS-02",
+              "File > Load of a zip holding only G/g.bas loads nothing; the message names the member as a "
+              "NextBASIC program only NextZXOS starts",
+              f.ok && h.n == 0 && w.seen == 1 && w.text.contains("the NextBASIC program G/g.bas") &&
+                  w.text.contains("--sdcard-file-add"),
+              fmt("n=%d seen=%d text=%s", h.n, w.seen, q(w.text).c_str()));
+    }
+    {
+        Fixture f; Handed h; hook(f, h);
+        DialogWatcher w;
+        f.win.handle_load_path(QString::fromStdString(zfix + "/beeper.tap.zip"));
+        w.stop();
+        const QString st = f.win.statusBar()->currentMessage();
+        check("ZIPG-NOTE-01",
+              "beeper.tap.zip (BEEPER.TAP + a screenshot + a POK) loads the tape and the status bar carries "
+              "both the trainers message and the notice that it loaded alone beside 2 other files",
+              f.ok && h.n == 1 && st.contains("POK Trainers") &&
+                  st.contains("loaded BEEPER.TAP alone; the archive holds 2 other files"),
+              fmt("n=%d status=%s", h.n, q(st).c_str()));
+    }
     // ZIPG-08
     {
         Fixture f; Handed h; hook(f, h);

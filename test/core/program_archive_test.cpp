@@ -593,6 +593,21 @@ size_t count_named(const fs::path& root, const std::string& name) {
               w1 + " | " + w2);
     }
     {
+        // The tape set: .tzx and .wav are tapes (notice); .sna and .z80 are snapshots, they read no files (none).
+        pa::ProgramArchive a, b, c, d; std::string w1, w2, w3, w4, m1, m2, m3, m4;
+        const bool o1 = open_zip(a, {mem("G/X.tzx", tap), mem("G/d.bin", dat)}, w1);
+        const bool o2 = open_zip(b, {mem("G/X.wav", tap), mem("G/d.bin", dat)}, w2);
+        const bool o3 = open_zip(c, {mem("G/X.sna", tap), mem("G/d.bin", dat)}, w3);
+        const bool o4 = open_zip(d, {mem("G/X.z80", tap), mem("G/d.bin", dat)}, w4);
+        const bool c1 = o1 && a.choose(m1, w1), c2 = o2 && b.choose(m2, w2);
+        const bool c3 = o3 && c.choose(m3, w3), c4 = o4 && d.choose(m4, w4);
+        check("PAN-11", "a .tzx and a .wav with a companion file get the notice; a .sna and a .z80 with one get none",
+              c1 && c2 && c3 && c4 && has(a.companion_notice(m1), "loaded G/X.tzx alone") &&
+                  has(b.companion_notice(m2), "loaded G/X.wav alone") &&
+                  c.companion_notice(m3).empty() && d.companion_notice(m4).empty(),
+              a.companion_notice(m1) + " | " + b.companion_notice(m2) + " | " + c.companion_notice(m3));
+    }
+    {
         // A program beside the .bas wins: the archive loads it, and the notice names the .bas.
         pa::ProgramArchive a; std::string why, m;
         const bool ok = open_zip(a, {mem("G/X.bas", bas), mem("G/X.TAP", tap)}, why);

@@ -7783,6 +7783,74 @@ void test_cat34_sram_latch() {
               fmt("latch 0x%02X floating read 0x%02X", dst.mmu.sram_a_dat(), b));
     }
 
+    // SRL-19: the BRAM exemption belongs to MMU pages 0x0A/0x0B/0x0E ONLY (the `Page{}` space):
+    // a DivMMC RAM bank 10/11/14 and a Layer 2 read of pages 0x0A/0x0B/0x0E/0x0F are SRAM and load
+    // the latch. VHDL zxnext.vhd:3092-3099 (DivMMC RAM), :3100-3107 (Layer 2: sram_bank5/7 <= '0',
+    // sram_active <= not layer2(8)), :2961-2962 (bank5/bank7 from the MMU page alone).
+    {
+        struct Arm {
+            const char* what;
+            void (*setup)(RouteFx&);
+            uint16_t addr;
+        };
+        const Arm arms[] = {
+            {"DivMMC RAM bank 10", [](RouteFx& f) { f.divmmc_conmem(0x8A); }, 0x2100},
+            {"DivMMC RAM bank 11", [](RouteFx& f) { f.divmmc_conmem(0x8B); }, 0x2100},
+            {"DivMMC RAM bank 14", [](RouteFx& f) { f.divmmc_conmem(0x8E); }, 0x2100},
+            {"Layer 2 page 0x0A", [](RouteFx& f) { f.mmu.set_l2_port(0x04, 5); }, 0x0100},
+            {"Layer 2 page 0x0B", [](RouteFx& f) { f.mmu.set_l2_port(0x04, 5); }, 0x2100},
+            {"Layer 2 page 0x0E", [](RouteFx& f) { f.mmu.set_l2_port(0x04, 7); }, 0x0100},
+            {"Layer 2 page 0x0F", [](RouteFx& f) { f.mmu.set_l2_port(0x04, 7); }, 0x2100},
+        };
+        RouteCheck rc;
+        uint8_t n = 0;
+        for (const Arm& a : arms) {
+            RouteFx f;
+            a.setup(f);
+            f.mmu.set_page(5, 0xF3);
+            const uint8_t want = static_cast<uint8_t>(0x31 + n++);
+            seed(f.mmu, a.addr, want);
+            f.mmu.set_sram_a_dat(0x00);
+            const uint8_t got = f.mmu.read(a.addr);
+            const uint8_t fl  = f.mmu.read(0xA000);
+            if (got != want || fl != want) {
+                rc.ok = false;
+                if (rc.why.size() < 300)
+                    rc.why += fmt("%s: read 0x%02X floating 0x%02X want 0x%02X; ", a.what, got, fl, want);
+            }
+        }
+        check("SRL-19",
+              "a DivMMC RAM bank 10, 11 or 14 and a Layer 2 read of pages 0x0A, 0x0B, 0x0E or 0x0F load "
+              "the latch (they are SRAM; only an MMU page 0x0A/0x0B/0x0E is the BRAM) -- VHDL "
+              "zxnext.vhd:3092-3107, 2961-2962",
+              rc.ok, rc.why);
+    }
+
+    // SRL-20: the neighbours of the BRAM pages are SRAM: MMU pages 0x08, 0x09, 0x0C, 0x0D, 0x0F load.
+    {
+        RouteCheck rc;
+        const uint8_t pages[] = {0x08, 0x09, 0x0C, 0x0D, 0x0F};
+        for (uint8_t pg : pages) {
+            RouteFx f;
+            f.mmu.set_page(4, pg);
+            f.mmu.set_page(5, 0xF3);
+            const uint8_t want = static_cast<uint8_t>(0x50 + pg);
+            seed(f.mmu, 0x8000, want);
+            f.mmu.set_sram_a_dat(0x00);
+            const uint8_t got = f.mmu.read(0x8000);
+            const uint8_t fl  = f.mmu.read(0xA000);
+            if (got != want || fl != want) {
+                rc.ok = false;
+                if (rc.why.size() < 300)
+                    rc.why += fmt("page 0x%02X: read 0x%02X floating 0x%02X want 0x%02X; ", pg, got, fl, want);
+            }
+        }
+        check("SRL-20",
+              "MMU pages 0x08, 0x09, 0x0C, 0x0D and 0x0F (the neighbours of the BRAM pages) are SRAM: "
+              "a read loads the latch -- VHDL zxnext.vhd:2961-2962 (bank5 = 0x0A/0x0B, bank7 = 0x0E only), 3061",
+              rc.ok, rc.why);
+    }
+
     // SRL-15: a `.jns` written before the latch existed has no `sram_a_dat` key: the load
     // takes the declared default 0xFF (the power-on value), it is not refused (§12.2).
     {
