@@ -5842,8 +5842,8 @@ static void dzsrc_rows() {
         const Result a = z.d->source_step(z.a, SSd::Into);
         const Result a2 = z.d->source_step(z.a, SSd::Over);   // LD A,1 ; OR A -> 0x9003 (RET Z)
         const uint16_t at = z.d->state().pc;
-        z.f.poke(static_cast<std::uint16_t>(z.d->registers().SP), 0x10);   // the return address now points at $2010
-        z.f.poke(static_cast<std::uint16_t>(z.d->registers().SP + 1), 0x20);
+        const std::uint8_t ra[2] = {0x10, 0x20};   // the return address now points at $2010 (a write through the client: its cache)
+        z.d->poke(z.a, MemSpace::cpu(), z.d->registers().SP, 2, ra);
         const Result b = z.d->source_step(z.a, SSd::Over);
         check("RSSTEP-66", "dezogif_ng: Over of RET Z with Z clear whose return address (patched) is in a page the stub cannot patch lands "
                            "on the fall-through, 0x9004, as the local step does",
