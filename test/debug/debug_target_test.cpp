@@ -2635,6 +2635,9 @@ static void tgt09p_rows() {
                            "parameter reads",
               e1.empty() && e2.empty() && !fast.ok && fast.why.find("z88dk U1") != std::string::npos && plain.ok,
               e1 + e2 + " | " + fast.why + " | " + plain.why);
+    }
+}
+
 // ---------------------------------------------------------------------------
 // TGT-08 - source line stepping on a facade over a target (epic #486 R3.3, the engine's bookkeeping)
 // ---------------------------------------------------------------------------
