@@ -208,9 +208,20 @@ leg. Back and Reverse Continue need the local machine's rewind and are `Unsuppor
   of the rebuilt call stack. The stops of the statement that can be armed stay armed beside that return point (a branch
   to the next line is still stopped at); only the unbreakable ones are replaced by it. With no call to return to the
   step is refused with a log line.
-- **Without a watch** (a target that does not serve `Watchpoints`) no leg is opaque: every frame instruction
-  is single-stepped. The step is exact and slower. A return slot at `$FFFF` cannot be watched (two bytes
-  would wrap) and takes the same route.
+- **Without a watch** (a target that does not serve `Watchpoints`) no leg is opaque. The step runs through what it can PROVE and
+  single-steps the rest. `stack_proof.h` proves, from the callee's bytes alone, that a `CALL` comes back to its fall-through: an
+  abstract interpretation of the routine with the stack pointer relative to its entry, where each register pair and stack word holds
+  a tag (unknown, a constant, `SP + k`, a copy of the return address); every path that ends must leave by a `RET` (or `JP (rr)` on a pair
+  that holds the return address) at one stack depth. A proved call is a plain instruction of the statement (the walk goes to its fall-through
+  with the callee's SP change), and a `PUSH` is walked while the newest frame's slot is above everything it writes (a `POP` that
+  takes the slot, `EX (SP)` and any stack operation above the slot are still stops). The proof is refused for `l_case`-style routines
+  (the jump is not to the return address), inline-data returns, `LD SP,(nn)`, recursion, joins at different depths, code beyond
+  its bounds, and when the callee's code can run the statement's own code or one of the leg's stops (a recursion); a call that is
+  refused is single-stepped as before. Into also refuses a callee that has a source boundary of its own, as it must stop there.
+  A stop inside a callee the leg runs through (a user breakpoint) is judged by the user's subscriptions as locally, and the leg
+  goes on. A return slot at `$FFFF` cannot be watched (two bytes would wrap) and takes the exact route. The one divergence is
+  a callee that overwrites its own return address (or its code) through a pointer the proof does not follow: the local step follows
+  the real `RET`, the remote leg never reaches its stops and ends at the target's response timeout with a warning.
 - **Into** keeps a frame only for a call the walk gave up on (an unmapped callee larger than its budget); any
   other call it has to single-step (a walk that overflowed, a refused breakpoint) lands in its callee, and the
   step ends there if the callee is mapped, as the local step does.

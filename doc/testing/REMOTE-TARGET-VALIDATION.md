@@ -910,6 +910,49 @@ remote_target_probe: scenario dezogif-source: 20 steps, 0 failed
 remote_target_probe: timing: median step 192.0 ms, slowest step upload-program 5082.3 ms, longest stop wait 544.9 ms (steps without resumed-after-disconnect, which waits 50 ms)
 ```
 
+### 2.10 Source-line steps on a real Next, per stage (2026-12-01)
+
+The same KS2 (dezogif_ng build 00.27, WiFi, `<next-ip>` port 11000), the probe's `dezogif-source` scenario (z88dk's `sccz80-cvars`) and `dezogif`
+(S), medians of 3 runs, host load 0.6-1.4 at the start of each run. A source verb is timed with the window's own reads after it (registers,
+the code under PC, the stack, the slots, the call stack, the C frames): "user-visible = verb + window". Raw logs and wire logs stay in the
+run directory (`gh591-ks2/`); nothing here was written to the Next but its RAM and registers. The "before" column is the table of the previous
+section (2026-11-30, 19:00); the stage columns are this session.
+
+| Verb (cvars) | Before (2.4a) | Stage 2 only (ack off) | Stages 1 + 2 (ack on) | Stages 1-3 (the leg proof) |
+|---|---|---|---|---|
+| source Over 8DD9 -> 8DE1 (verb + window) | 1470 ms, 4 legs | 1148 ms, 4 legs | 504 ms | **225 ms**, 1 leg (verb 157 + window 68) |
+| source Out 8D3E -> 8DD9 | 4967 ms, 17 legs | 3496 ms, 17 legs | 1509 ms | **299 ms**, 2 legs (verb 224 + window 75) |
+| source Into x4, landing 1 (8DE1) | about 1000 ms | 995 ms | 442 ms | **176 ms** |
+| source Into, landing 2 (8D9D) | | 332 ms | 137 ms | **135 ms** |
+| source Into, landing 3 (8DAC) | | 409 ms | 170 ms | **166 ms** |
+| source Into, landing 4 (8CB9, into sum) | | 2186 ms | 1123 ms | **483 ms** (verb 235 + window 245: a new function) |
+| instruction Step Out, no frame (S) | 541 ms | 361 ms | 163 ms | 148 ms |
+| upload of the 2-page program (S) | 920 ms | 758 ms | | 635 ms |
+
+**The stage 1 A/B** (four arms, three runs each, run 1 with a wire log; `A/` in the run directory): the wait from `CMD_CONTINUE` to the stop notice
+is 55.9 ms with the host's delayed ACK and **15.8 ms** with `TCP_QUICKACK` (median of 44); a 256-byte `CMD_READ_MEM` 63.2 -> **23.2 ms** (154
+reads), 512 bytes 79.1 -> 41.0 ms; a 240-byte read, which the earlier model called one chunk of about 17 ms, is 61 ms without the knob (a raw
+`dzrp_client_probe --read` of 10 repeats: 61.3 / 63.5 / 80.2 ms for 240 / 256 / 512 bytes without, 24.2 / 23.2 / 38.5 ms with). So the wait
+was the host's delayed ACK holding back the module's send-complete event, not a 16-byte tail of a 256-byte line. The decision rule (the knob is
+kept iff the wait is under 35 ms and the 256-byte read under 45 ms with it on) holds. Fetching a line as 240 + 16 bytes is slower than one request with
+the knob on (the verbs of the on/on arm 520 / 1640 / 2250 ms against 430 / 1440 / 1860 ms), so that code was removed.
+
+**What changed per leg** (code reading plus the wire logs): a leg after the first fix was `CMD_SET_BREAKPOINTS`, `CMD_CONTINUE` and its stop (56 -> 16 ms),
+`CMD_GET_REGISTERS`, the verify (no read for the patch the stop ran into, one exact read for each run of the others), `CMD_RESTORE_MEM`, and the
+PC window line (the verify no longer fetches it first). With the proof a source step is 1 to 2 legs instead of 4 to 17 (the emulated rig's
+census, `RSDZ-*` rows: cvars Over 4 -> 1 `CMD_CONTINUE`, Out 17 -> 2, Into 4 + 1 + 1 + 10 -> 1 + 1 + 1 + 2, and Over of line 56, five `PUSH` and
+four `CALL`, 108 -> 1).
+
+**The NextREG panel.** The window's refresh at a stop read all 256 NextREGs whichever tab was on show (the emulated census: `CMD_GET_TBBLUE_REG`
+x 256 and 67 `CMD_READ_MEM` at a connect; 1 read after the change): about 1.9 s of every stop that the window showed on the KS2. A panel
+that is not on show is no longer refreshed (it refreshes when its tab comes to the front, `RTD-COST-03`); the probe's `refresh` step still reads the
+256 on purpose (1.9 s).
+
+**What is not met.** 0.5 s is met by every verb (the slowest, Step Into a new function, 0.48 s). 0.25 s is met by Step Over (0.23 s) and the
+Step Into landings that stay in a function (0.14-0.18 s); Step Out (0.30 s) needs one more leg than the floor (a proof that the rest of the
+frame leaves by its return address would make it one) and Step Into a new function (0.48 s) spends half of it on the window (the call
+stack and the C frames of a function the window has not seen).
+
 ## 3. Remote jnext over loopback (R2.8)
 
 What the debugger's own remote stack costs against another jnext, on one host over TCP loopback.

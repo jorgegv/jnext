@@ -3331,7 +3331,13 @@ On the dezogif_ng profile a reply of up to 240 bytes is one chunk (about 17 ms) 
 16 bytes, so a stack walk's candidate ranges (<code>prefetch_cpu</code>) are not fetched as lines: ranges up to 160 bytes apart are merged (up to
 240 bytes a run, 0.04 ms a byte against 7 ms for a round trip) and each run is read exactly (<code>CMD_READ_MEM</code> of its own length)
 into a byte cache (<code>spots_</code>) that <code>read()</code> consults next to the lines. The spots are dropped wherever a CPU line is: every
-resume, every write, and the verify-and-restore of a patched byte. The jnext profile keeps line prefetch.
+resume, every write, and the verify-and-restore of a patched byte. The jnext profile keeps line prefetch.</p>
+<p>On dezogif_ng a stop takes the patches out of the program before anything else (<code>dz_on_pause</code>, <code>dz_restore</code>). The patch the stop ran
+into (<code>NTF_PAUSE</code>'s address, in the bank the slot holds) is restored without a read: its byte was <code>0xC7</code> when it executed and nothing has run
+since. The bytes of the other patches are read as exact runs (ranges up to 160 bytes apart are one run, up to 240 bytes), never as
+256-byte lines, and a byte the program rewrote over a patch (self-modifying code) is left as written; so no cached line ever holds a
+<code>0xC7</code>. While a source step runs its legs (<code>Target::set_lean_stops</code>) the stop reads the registers and the window around PC and not the
+stack window: an intermediate leg never asks for the stack, and the step's last stop is read on demand by the panels.
 The rules and their reasons are in <a href="09-1-the-backend-api.html">3.9.1</a>, <em>The remote jnext target</em>.</p>
 <h2 id="run-control">Run control<a class="headerlink" href="#run-control" title="Permanent link">&para;</a></h2>
 <p>The facade reconciles the subscription table with the remote's breakpoints whenever it changes
@@ -3360,6 +3366,18 @@ assembly program) sent about 100 reads and took 6.5 s before the stack walk was 
 frame, and a full walk reads its candidates as short exact runs. The pipelining window stays at 1 there: a second command in flight
 was not answered (KS2 and emulated rig, 2026-11-30). The raw figures and the step breakdown are in
 <code>doc/testing/REMOTE-TARGET-VALIDATION.md</code>, section 2.</p>
+<p><strong>The delayed ACK.</strong> Most of the 49 ms is the host's TCP, not the stub: the ESP-01 module reports a chunk as sent when the peer ACKs it, and
+Linux holds an ACK back for up to 40 ms when it has nothing to send. The debugger's client link therefore asks for immediate
+ACKs (<code>TcpLinkOptions::ack_every_segment</code>, on by default: <code>TCP_QUICKACK</code> re-armed after every <code>recv</code> on Linux, <code>SIO_TCP_SET_ACK_FREQUENCY</code> = 1 once per
+connection on Windows, nothing on macOS, which may keep the delay). It is set on this client link only, never on an emulated ESP-01's
+guest connections. Measured on the KS2 (2026-12): the wait from <code>CMD_CONTINUE</code> to the stop notice 56 -&gt; 16 ms, a 256-byte read 63 -&gt; 23 ms, 512 bytes
+80 -&gt; 40 ms. Reading a line as two requests (240 + 16 bytes) was tried and is slower with the knob on, so a line is one request.
+<code>remote_target_probe</code> and <code>dzrp_client_probe</code> take <code>--quickack on|off</code> to repeat the comparison.</p>
+<p>A source step on a real Next after that and the leg proof (<a href="09-5-source-level-debugging/05-breakpoints-steps-history.html">3.9.5.5</a>): Step Over of a C line
+0.23 s, Step Out of a function 0.30 s, Step Into 0.13-0.18 s a line (0.48 s into a new function), each with the window's own reads
+(they were 1.1-1.5 s, 3.5 s and 1.0 s with the knob off and one leg per frame instruction). The debugger's panels that are not on
+show (a tabbed-away or closed dock) are not refreshed at a stop and refresh when they come on show: the NextREG panel, 256
+commands, costs about 1.9 s only while its tab is on show.</p>
 <h2 id="tests">Tests<a class="headerlink" href="#tests" title="Permanent link">&para;</a></h2>
 <ul>
 <li><code>remote_target_test</code> runs the whole stack over a memory link against the shipped <code>DzrpServer</code> on a real machine, each
