@@ -2444,8 +2444,10 @@ int main(int argc, char** argv)
         bool refused = true;
         for (const QMimeData* m : {web.get(), mixed.get(), text.get(), own.get()})
             refused = refused && !mw_drag(win, *m, 0) && !mw_drag(win, *m, 1) && !mw_drag(win, *m, 2);
+        QCoreApplication::processEvents();
         const bool none_yet = calls == 0;
-        const bool dropped = mw_drag(win, *ok, 2);
+        // a drop reaches the window only after an accepted drag-enter, as in a real drag
+        const bool dropped = mw_drag(win, *ok, 0) && mw_drag(win, *ok, 2);
         const bool deferred = calls == 0;   // a modal question inside the drop handler would stall the drag source
         QCoreApplication::processEvents();
         check("SDMW-72", "real drag-enter, drag-move and drop events on the main window: a local file list is accepted, http alone or mixed with a local file, a mime with no URLs and the card's own drag-out payload are not; an accepted drop asks nothing before it completes, then asks once with exactly the dropped paths; nothing is written to the card",
@@ -2518,7 +2520,10 @@ int main(int argc, char** argv)
                     s.info = mb->informativeText().toStdString();
                     s.plain = mb->textFormat() == Qt::PlainText;
                     auto clean = [](QAbstractButton* b) { return b ? b->text().remove(QLatin1Char('&')).toStdString() : std::string("-"); };
-                    for (QAbstractButton* b : mb->buttons()) s.buttons += clean(b) + "|";
+                    std::vector<std::string> names;   // the style lays the buttons out by role: compare the set
+                    for (QAbstractButton* b : mb->buttons()) names.push_back(clean(b));
+                    std::sort(names.begin(), names.end());
+                    for (const std::string& n : names) s.buttons += n + "|";
                     s.def = clean(mb->defaultButton());
                     s.esc = clean(mb->escapeButton());
                     QAbstractButton* target = nullptr;
@@ -2539,9 +2544,9 @@ int main(int argc, char** argv)
         const auto c3 = ask({p590("<b>x</b>.tap")}, true, true, "Cancel", s3);
         const auto c4 = ask({p590("a.tap")}, true, true, "Run It", s4);
         const auto c5 = ask({p590("a.tap"), p590("b.tap")}, false, true, "Copy", s5);
-        const bool three = s1.buttons == "Run It|Copy to the SD Card...|Cancel|" && s1.def == "Cancel" && s1.esc == "Cancel" && s1.plain &&
+        const bool three = s1.buttons == "Cancel|Copy to the SD Card...|Run It|" && s1.def == "Cancel" && s1.esc == "Cancel" && s1.plain &&
                            c1 == MainWindow::DropChoice::Cancel && s1.info.find("replaces") != std::string::npos;
-        const bool no_run = s2.found && s2.buttons == "Copy to the SD Card...|Cancel|" && s2.info.empty() && c2 == MainWindow::DropChoice::Cancel;
+        const bool no_run = s2.found && s2.buttons == "Cancel|Copy to the SD Card...|" && s2.info.empty() && c2 == MainWindow::DropChoice::Cancel;
         const bool literal = c3 == MainWindow::DropChoice::Cancel && s3.found && s3.plain && s3.text.find("<b>x</b>.tap") != std::string::npos;
         const bool picks = c4 == MainWindow::DropChoice::Run && c5 == MainWindow::DropChoice::Copy && s5.text.find("2 items") != std::string::npos;
         check("SDMW-74", "the real drop question: one file with a card shows Run It, Copy to the SD Card... and Cancel, Cancel is the default and the Escape button, the text is plain; a folder shows no Run It; a name like <b>x</b>.tap shows literally; the buttons return their own choice and several files say how many; nothing is loaded, no manager opens and the card is unchanged",
