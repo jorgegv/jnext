@@ -78,7 +78,7 @@ Result Debugger::Impl::remote_source_step(ClientId by, Debugger::SourceStep kind
     bool ran = false;          // a leg has been resumed: the verb has moved the machine
     // Into on a target that cannot stop everywhere keeps no shadow frame for a call it single-stepped, but remembers its
     // return point: a callee that leaves for unbreakable memory is run to there.
-    uint16_t into_w0 = 0;
+    uint16_t into_w0 = 0, into_slot = 0;
     bool     into_w0_ok = false;
     std::string refusal;       // why the target refused a resume (an address it cannot break at)
     int  legs = 0;
@@ -377,6 +377,7 @@ Result Debugger::Impl::remote_source_step(ClientId by, Debugger::SourceStep kind
             feed(r, b0, b1, target.registers());
             if (kind == SS::Into && d == 0 && !into_opaque && !shadow.frames().empty()) {
                 into_w0    = ret_word.back();
+                into_slot  = shadow.frames().back().sp_at_call;
                 into_w0_ok = true;
                 shadow.clear();
                 consumed.clear();
@@ -388,9 +389,21 @@ Result Debugger::Impl::remote_source_step(ClientId by, Debugger::SourceStep kind
         // Where the machine can be sent when its next stops cannot be armed (a tail jump into ROM): the return point of
         // the open call, which the callee's RET reaches, as the local step does.
         const auto dead_end = [&](uint16_t* to) {
-            if (have_frame && !tracked_level && target.can_break_at(w0)) { *to = w0; return true; }
-            if (kind == SS::Into && !have_frame && into_w0_ok && target.can_break_at(into_w0)) { *to = into_w0; return true; }
-            return false;
+            if (have_frame && target.can_break_at(w0)) { *to = w0; return true; }
+            if (kind != SS::Into || have_frame) return false;
+            // Into keeps no frame for a call it single-stepped: its remembered return point serves only while that
+            // call is still on the stack (SP not above its slot), and never as the PC itself.
+            if (into_w0_ok && stack_pos(r.SP) <= into_slot && into_w0 != r.PC && target.can_break_at(into_w0)) {
+                *to = into_w0;
+                return true;
+            }
+            // Otherwise the stack says where a RET at this level returns.
+            const std::vector<CallFrame>& cs = self->call_stack();
+            if (cs.empty()) return false;
+            const uint16_t ret = peek16(cs.back().sp_at_call);
+            if (ret == r.PC || !target.can_break_at(ret)) return false;
+            *to = ret;
+            return true;
         };
         Land landed = Land::Landed;
         bool opaque = false;
