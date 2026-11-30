@@ -17,8 +17,9 @@
 //     drained, NTF_PAUSE carries bank+1 read from the live MMU (slot 7 is the stub's 0x5E: 0x5F), and the
 //     stub clears its two temporaries; the manual break (`press_nmi`) drains and does NOT clear them;
 //   * with `async_break` on, any byte received while the program runs stops it first (NTF reason 1,
-//     address 0) and is then handled; a CMD_PAUSE that caused it is answered AFTER the NTF; off: the byte
-//     is not read at all;
+//     address 0) and is then handled; a CMD_PAUSE that caused it is answered AFTER the NTF in the 00.26 order
+//     (the default) and BEFORE it with `pause_reply_first` (build 00.27, dezogif_ng #48); off: the byte is
+//     not read at all;
 //   * CMD 3 reports slots 0-6 live, slot 7 from the debuggee, IM as the last CMD 4 wrote it, never what
 //     the program set; CMD 11 of NR 0x57 answers 0x5E; 18/19 answer zeros.
 //
@@ -69,6 +70,8 @@ public:
     // ---- knobs ----
     bool          running = false;
     bool          async_break = true;   ///< the stub's PC-poll break works
+    bool          pause_reply_first = false;   ///< 00.27 (#48): the waking command is answered BEFORE the poll break's NTF_PAUSE; false = 00.26, NTF first
+    bool          reset_next = false;   ///< the next command is treated as one outside the dispatch table: no reply, a session reset
     bool          run_first = false;    ///< run the program before reading commands in service()
     int           steps = 400;          ///< instructions executed per service() while running
     int           force_reason = -1;    ///< >= 0: the reason byte of the next RST 0 trap
@@ -97,6 +100,7 @@ public:
 
 private:
     void handle(const jnext::remote::dzrp::Command& c);
+    void handle_cmd(const jnext::remote::dzrp::Command& c);
     void reply(std::uint8_t seq, const Bytes& payload = {});
     void notify(const Bytes& payload);
     void ntf_pause(std::uint8_t reason, std::uint16_t addr);

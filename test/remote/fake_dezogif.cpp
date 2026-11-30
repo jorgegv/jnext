@@ -173,10 +173,25 @@ void FakeDezogif::handle(const Command& c) {
     ids.push_back(c.id);
     cmds.push_back(c);
     while_running.push_back(running);
+    bool woke = false;
     if (running) {
         if (!async_break) return;   // the byte is not read while the program runs
         running = false;            // mf_nmi_poll: the break comes first, no drain; the command is read next
-        ntf_pause(BREAK_MANUAL, 0);
+        woke    = true;
+        if (!pause_reply_first) ntf_pause(BREAK_MANUAL, 0);   // 00.26: notify, then run the command
+    }
+    const int resets_before = resets;
+    handle_cmd(c);
+    // 00.27 (#48, 227edc2): the poll path runs the one command that woke it, then notifies. A command the stub
+    // does not know resets the session instead (no reply, no notification).
+    if (woke && pause_reply_first && resets == resets_before && !running) ntf_pause(BREAK_MANUAL, 0);
+}
+
+void FakeDezogif::handle_cmd(const Command& c) {
+    if (reset_next) {
+        reset_next = false;
+        fatal_reset();
+        return;
     }
     const Bytes& p = c.payload;
     auto w16 = [&](std::size_t at) { return static_cast<std::uint16_t>(p[at] | (p[at + 1] << 8)); };
