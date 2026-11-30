@@ -360,7 +360,7 @@ in the last column. Round trip: `dzrp_client_probe`'s first run (25 commands, 1-
 | Step Over a CALL (S `step-over-call`) | 488.7 | 495.0 | 493.6 | 493.6 | one verb: `CMD_SET_BREAKPOINTS`, `CMD_CONTINUE`, the stop, 4 reads, `CMD_RESTORE_MEM`, and the probe's own checks |
 | Step Over onto a breakpoint / 2 | 348.6 | 355.7 | 359.6 | 355.7 | two verbs |
 | Step Into (S `step-into`) | 295.5 | 293.8 | 283.5 | 293.8 | one instruction |
-| Source Step Over (C `source-step`) | 1525.8 | 1460.3 | 1442.9 | 1460.3 | about 20 one-instruction legs of 270 to 300 ms |
+| Source Step Over (C `source-step`) | 1525.8 | 1460.3 | 1442.9 | 1460.3 | 4 legs of about 300 to 400 ms, 3 to 5 reads per stop (`CMD_CONTINUE` frames of `wire-C1.log`) |
 | Source Step Out (C `source-out`) | 4977.6 | 4925.8 | 4916.1 | 4925.8 | the legs back to the caller |
 | Source Step Into, 4 landings (C `source-into`) | 4808.9 | 4803.1 | 4787.9 | 4803.1 | 4 source steps, about 1.2 s each |
 | Stop-refresh A: one Step Into (C `refresh`) | 272.0 | 265.6 | 278.6 | 272.0 | the step, with its `CMD_RESTORE_MEM` and `CMD_GET_REGISTERS` |
@@ -392,7 +392,7 @@ All 19 and 20 steps passed in every run. What changed and what did not:
   or four reads of 256 bytes after the stop, 2.5) plus the probe's own checks; the steps of this run were themselves 360 to 530 ms (a Step Into 448 ms against 294 ms
   before), so the WiFi was slower than at the first session and the figure carries that spread.
 - **The stop refresh**'s window reads fell from 1.64 s to 0.24 s: the call stack's candidate bytes are short exact reads now. The NextREG panel (256 reads of
-  one byte, 1.86 s) and the source steps (17 to 20 one-instruction legs, 1.5 s to 5 s) are untouched, as expected: they were never the stack walk.
+  one byte, 1.86 s) and the source steps (4 legs for a Step Over, 17 for a Step Out, 16 for the four Step Into landings: the `CMD_CONTINUE` frames of both `wire-C1.log`; 1.5 s to 5 s) are untouched, as expected: they were never the stack walk.
 - **Upload**: the writes of its tail no longer each read the registers (`wire-S1.log`: 19 `CMD_GET_REGISTERS` in the run against 39; `wire-C1.log` 52 against 73), about
   180 ms off an upload of the C program.
 - **Disconnect**: the wire logs end `... CMD_GET_SPRITES_CLIP_WINDOW_AND_CONTROL, CMD_GET_SPRITES_PALETTE, CMD_CLOSE` (C1: reads only): a disconnect from a stopped program sends `CMD_CLOSE` only. S1 has 16 `CMD_CONTINUE` and
@@ -469,8 +469,8 @@ reading, that dezogif_ng reads one command at a time, is confirmed as the observ
      Step Out walks only to the innermost frame, and on dezogif_ng a full walk reads its candidates as exact short runs. Checked on the
      emulated rig and in the unit rows, and re-measured on the KS2 (2.4a): Step Out 6.5 s to 0.4 to 0.6 s.
   2. A step and each source-step leg read three to four 256-byte cache lines per stop (about 190 ms of a 270 to 340 ms step; each costs about 66 ms
-     because of the stub's 49 ms wait before the last 16 bytes, 2.5) and the C line steps are made of 17 to 20 legs (1.5 s for a Step Over, 4.9 s for
-     a Step Out). Fewer or smaller reads per stop (240-byte lines) or the stub's chunk handshake are the levers; the window cannot help. The stub's own
+     because of the stub's 49 ms wait before the last 16 bytes, 2.5) and the C line steps are made of 4 to 17 legs (4 for a Step Over, 1.5 s; 17 for
+     a Step Out, 4.9 s). Fewer or smaller reads per stop (240-byte lines) or the stub's chunk handshake are the levers; the window cannot help. The stub's own
      part (CONTINUE to NTF, 55 ms, and the 49 ms wait) is for dezogif_ng's R5.1 and the plan's R5.2.
   3. A disconnect from a stopped program sent a `CMD_CONTINUE` and a `CMD_PAUSE` (2.5): fixed on this branch, a disconnect sends `CMD_CLOSE` only (checked on the KS2, 2.4a).
   4. An upload read the registers after each of its 21 writes (2.5): fixed on this branch, at most three reads in all (checked on the KS2, 2.4a: 19 reads in the whole S run against 39).
