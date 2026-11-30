@@ -281,6 +281,31 @@ static void routine_rows() {
     {   Row r;   // a routine that never leaves
         expect(r, "loop forever", {0x18, 0xFE}, false);
         check("CRP-23", "a routine with no exit (JR $): NOT proved", r); }
+    {   Row r;   // the rest of a frame: code at 0x9000 whose return address is `ra_off` bytes above SP
+        const auto frame = [&](const std::vector<uint8_t>& code, int ra_off, bool want, const char* what) {
+            Rig g;
+            for (size_t i = 0; i < code.size(); ++i) g.mem.ram[0x9000 + i] = code[i];
+            const FrameProof fp = prove_frame_exit(0x9000, ra_off, g.rd());
+            r.need(fp.proved == want, std::string(what) + ": proved " + std::to_string(fp.proved) + " (" + fp.why + "), want " + std::to_string(want));
+            if (fp.proved && want) {   // soundness by execution: run it and see the PC reach the return address with SP above the slot
+                const uint16_t sp = 0xA000;
+                g.mem.ram[sp + ra_off] = 0x34;
+                g.mem.ram[sp + ra_off + 1] = 0x12;
+                Z80Registers z{};
+                z.PC = 0x9000; z.SP = sp; z.IM = 1; z.IFF1 = z.IFF2 = 0;
+                *fuse_z80_tstates_ptr() = 0;
+                g.cpu.set_registers(z);
+                bool at = false;
+                for (int i = 0; i < 1000 && !at; ++i) { exec_instr(g.cpu); at = g.cpu.get_registers().PC == 0x1234; }
+                r.need(at && g.cpu.get_registers().SP == static_cast<uint16_t>(sp + ra_off + 2), std::string(what) + ": the core did not return to the word at the slot");
+            }
+        };
+        frame({0x3C, 0xC9}, 0, true, "inc a; ret");
+        frame({0xE1, 0xD1, 0xC9}, 4, true, "pop hl; pop de; ret with the slot 4 above SP");
+        frame({0xC9}, 2, false, "ret reads the word below the slot");
+        frame({0xDD, 0xF9, 0xDD, 0xE1, 0xC9}, 2, false, "ld sp,ix with IX unknown here");
+        frame({0xC5, 0xE5, 0xE1, 0xC1, 0xC9}, 0, true, "push bc; push hl; pop hl; pop bc; ret");
+        check("CRP-25", "prove_frame_exit(): the rest of a frame that leaves by the word at its slot is proved (and the core returns there); a RET that reads another word, and an LD SP from an unknown register, are not", r); }
     {   Row r;   // CALL cc: both ways
         Prog p({0xCD, 0x00, 0x91, 0xC9});
         p.g.mem.ram[0x9100] = 0xC9;

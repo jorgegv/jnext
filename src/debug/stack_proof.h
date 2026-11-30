@@ -48,6 +48,18 @@ using CanStopFn = std::function<bool(uint16_t)>;
 /// The CALL / CALL cc / RST at `call_pc` (RST $08 is the esxDOS call: it returns two bytes on).
 CallProof prove_call(uint16_t call_pc, const DisasmReadFn& code, const CanStopFn& can_stop = {}, ProofLimits limits = {});
 
+struct FrameProof {
+    bool                  proved = false;
+    const char*           why = "";
+    std::vector<uint16_t> closure;   // every instruction address the rest of the frame can execute
+};
+
+/// The rest of the routine that the code at `pc` belongs to: every path that ends leaves by a RET (or JP (rr) on a pair holding the return
+/// address) whose stack word is the return address stored `ra_off` bytes above the SP now (a frame's slot minus SP). The registers at
+/// `pc` are unknown (only a value derived from SP inside the proof is followed), so a routine that keeps SP + k in a register
+/// across `pc` (sdcc's frame pointer) is not proved. Bounds as prove_call.
+FrameProof prove_frame_exit(uint16_t pc, int ra_off, const DisasmReadFn& code, const CanStopFn& can_stop = {}, ProofLimits limits = {});
+
 /// What one instruction does to the stack pointer and the register pairs, for the oracle rows: the register pairs written (a bit mask of
 /// kAF kBC kDE kHL kIX kIY, kShadow for the shadow set / everything) and the SP change (a multiple of 2) when it is a plain instruction.
 enum : unsigned { kAF = 1, kBC = 2, kDE = 4, kHL = 8, kIX = 16, kIY = 32, kShadow = 64 };

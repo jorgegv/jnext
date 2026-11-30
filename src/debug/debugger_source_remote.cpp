@@ -11,6 +11,7 @@
 #include "debug/debugger.h"
 #include "debug/debugger_impl.h"
 #include "debug/source_step_walk.h"
+#include "debug/stack_order.h"
 #include "debug/stack_proof.h"
 #include "debug/step_successors.h"
 
@@ -438,7 +439,32 @@ Result Debugger::Impl::remote_source_step(ClientId by, Debugger::SourceStep kind
         bool opaque = false;
         bool was_observe = false;
 
-        if (!tracked_level && have_frame && (!newest_consumed || copy_mode) && slot_watchable) {
+        // No watch: a frame whose rest is PROVED to leave by its return address (stack_proof.h) is run to that address in one leg.
+        // The address a RET at the frame's slot goes to is the word there NOW (a trampoline may have swapped it since the CALL: sdcc's banked_call).
+        bool frame_proved = false;
+        uint16_t exit_to = 0;
+        if (!use_watch && !tracked_level && have_frame && !newest_consumed && stack_pos(r.SP) <= stack_pos(slot) && slot <= 0xFFFE) {
+            exit_to = peek16(slot);
+            frame_proved = target.can_break_at(exit_to);
+            if (frame_proved) {
+                const int ra_off = static_cast<int>(stack_pos(slot) - stack_pos(r.SP));
+                frame_proved = prove_frame_exit(r.PC, ra_off, rd, [this](uint16_t a) { return target.can_break_at(a); }).proved;
+            }
+        }
+        if (frame_proved) {
+            opaque = true;
+            bool failed = false;
+            landed = run_leg({exit_to}, false, 0, 0, &failed);
+            if (landed == Land::Refused) return refuse(std::string());
+            if (failed) {
+                opaque = false;
+                was_observe = true;
+                bool refused = false;
+                std::string why;
+                landed = observe(&refused, &why);
+                if (landed == Land::Refused) return refuse(why);
+            }
+        } else if (!tracked_level && have_frame && (!newest_consumed || copy_mode) && slot_watchable) {
             // A call made where no boundary can end the step: it runs free between its return point
             // and a read of its return slot.
             opaque = true;

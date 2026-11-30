@@ -276,7 +276,7 @@ void erase_cells(State& s, int lo, int hi) {   // the cells that overlap bytes l
     }
 }
 
-Summary analyze(Ctx& c, uint16_t entry, int depth);
+Summary analyze(Ctx& c, uint16_t entry, int depth, int ra_off = 0);
 
 // The tag of a register now, with a constant as a signed 16-bit offset.
 int32_t s16(int32_t v) { return static_cast<int16_t>(static_cast<uint16_t>(v)); }
@@ -286,10 +286,10 @@ struct Result {
     const char* why = "";
 };
 
-Summary analyze(Ctx& c, uint16_t entry, int depth) {
+Summary analyze(Ctx& c, uint16_t entry, int depth, int ra_off) {
     Summary out;
     if (depth > c.lim.max_depth) { out.why = "calls nest too deep"; return out; }
-    const auto m = c.memo.find(entry);
+    const auto m = ra_off == 0 ? c.memo.find(entry) : c.memo.end();
     if (m != c.memo.end()) return m->second;
     if (c.active.count(entry)) { out.why = "recursion"; return out; }
     c.active.insert(entry);
@@ -301,14 +301,14 @@ Summary analyze(Ctx& c, uint16_t entry, int depth) {
     int exit_sp = 0;
     unsigned restores = (1u << kRegs) - 1;
     unsigned writes = 0;
-    int touch_top = 1;
+    int touch_top = ra_off + 1;
     const char* why = "";
     bool failed = false;
     auto fail = [&](const char* w) { if (!failed) { failed = true; why = w; } };
 
     State s0;
     for (int i = 0; i < kRegs; ++i) s0.reg[i] = Tag{Entry, i};
-    s0.cell[0] = Tag{Ra, 0};
+    s0.cell[ra_off] = Tag{Ra, 0};
     at[entry] = s0;
     work.push_back(entry);
 
@@ -413,7 +413,7 @@ Summary analyze(Ctx& c, uint16_t entry, int depth) {
                     if (!sub.ok) { fail(sub.why); break; }
                     const int new_sp = s.sp + (sub.exit_sp - 2);
                     // the routine and its callees must stay below this routine's own return address (offsets 0 and 1)
-                    if (new_sp > 0 || (s.sp - 2) + sub.touch_top >= 0) { fail("a callee reaches this routine's return address"); break; }
+                    if (new_sp > ra_off || (s.sp - 2) + sub.touch_top >= ra_off) { fail("a callee reaches this routine's return address"); break; }
                     for (int i = 0; i < kRegs; ++i)
                         if ((sub.writes & bit_of(i)) && !(sub.restores & (1u << i))) after.reg[i] = Tag{};
                     writes |= sub.writes;
@@ -536,7 +536,7 @@ Summary analyze(Ctx& c, uint16_t entry, int depth) {
     out.restores  = restores;
     out.touch_top = touch_top;
     out.closure.assign(closure.begin(), closure.end());
-    c.memo[entry] = out;
+    if (ra_off == 0) c.memo[entry] = out;
     return out;
 }
 
@@ -558,6 +558,17 @@ CallProof prove_call(uint16_t call_pc, const DisasmReadFn& code, const CanStopFn
     r.proved   = true;
     r.sp_delta = s.exit_sp - 2;
     r.closure  = s.closure;
+    return r;
+}
+
+FrameProof prove_frame_exit(uint16_t pc, int ra_off, const DisasmReadFn& code, const CanStopFn& can_stop, ProofLimits limits) {
+    FrameProof r;
+    if (ra_off < 0 || ra_off > 0x400) { r.why = "the frame's slot is not near SP"; return r; }
+    Ctx c{code, can_stop, limits, 0, {}, {}, 0};
+    const Summary s = analyze(c, pc, 1, ra_off);
+    if (!s.ok) { r.why = s.why; return r; }
+    r.proved  = true;
+    r.closure = s.closure;
     return r;
 }
 
