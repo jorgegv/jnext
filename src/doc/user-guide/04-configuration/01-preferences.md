@@ -1,6 +1,6 @@
 # Preferences
 
-**Settings > Preferences…** (Alt+P) opens a dialog with eight tabs (six in a build without the debugger).
+**Settings > Preferences…** (Alt+P) opens a dialog with nine tabs (six in a build without the debugger).
 
 ![The Preferences dialog, Startup tab](../img/preferences-startup.png)
 
@@ -72,11 +72,12 @@ current-line bar ([the Source tab](../06-debugger/panels/15-source.md)), either 
 gives it for one run (the file is not changed). The tab is only present in a build with the debugger
 compiled in.
 
-**Debugger** also holds **Sticky debugger window**, on by default: the debugger window follows the
+**User Interface** holds **Sticky debugger window**, on by default: the debugger window follows the
 emulator window as you move or resize it. Untick it and the debugger window stays where you put it. It
 is the same setting as the debugger's **Window ▸ Attach to emulator window**, takes effect at once and is
 remembered between sessions. `--set debugger.attached=true|false` gives it for one run (the file is not
-changed). It has no effect on Wayland.
+changed). It has no effect on Wayland. The tab is only present in a build with the debugger
+compiled in.
 
 **Debugger Keys** rebinds the debugger's own keys — see
 [6.3.9](../06-debugger/functions/09-changing-the-keys.md). The tab is only

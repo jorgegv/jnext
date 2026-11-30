@@ -1724,7 +1724,7 @@ The entries say which frontends use the key: the Qt window, the SDL-only build
 :   Whether the debugger window follows the emulator window. The window opens
     as told for this run; the file keeps its value until the **Attach to
     Emulator Window** menu item is toggled or **Sticky debugger window** in
-    Preferences > Debugger is changed. The Qt window with the debugger.
+    Preferences > User Interface is changed. The Qt window with the debugger.
 
 `debugger.physical_addresses` *true|false*
 :   Whether the debugger names an address's memory by where it sits in the

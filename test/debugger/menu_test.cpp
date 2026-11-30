@@ -3277,7 +3277,7 @@ static void test_set_override_handoff()
     if (prev.isNull()) qunsetenv("JNEXT_CONFIG_DIR"); else qputenv("JNEXT_CONFIG_DIR", prev);
 }
 
-// ── STICKY: Preferences > Debugger > Sticky debugger window (the debugger follows the emulator) ──
+// ── STICKY: Preferences > User Interface > Sticky debugger window (the debugger follows the emulator) ──
 //
 // One setting, `[debugger] attached`, two controls: the debugger's Window > Attach to Emulator Window
 // item and this box. No VHDL (host UI). Oracles: the owner's decision on the issue (a Preferences
@@ -3377,7 +3377,7 @@ static void test_sticky_debugger()
             MainWindowFixture fx;
             if (fx.ok) s = prefs(fx, false, nullptr);
         }
-        check("STICKY-01", "Preferences > Debugger has a \"Sticky debugger window\" check box, ticked when "
+        check("STICKY-01", "Preferences > User Interface has a \"Sticky debugger window\" check box, ticked when "
                            "jnext.conf has no [debugger] attached key",
               s.found && s.checked && s.text == QLatin1String("Sticky debugger window"),
               fmt("found=%d checked=%d", s.found, s.checked));
