@@ -380,6 +380,13 @@ difference from the KS2 in an asserted cell is a jnext defect, never an edit of 
 | The 19-step facade scenario | 19 steps, 0 failed | 19 steps, 0 failed (A) |
 | Order of a poll break (00.27, #48) | not read from the wire | the `CMD_PAUSE` reply, then `NTF_PAUSE`, in all three manual breaks of the scenario (A, from the jnext trace of the stub's frames) |
 
+Round trips of the emulated rig (the probes' summary lines; figures, not gates), from the Windows build under wine on a
+remote worker at a 1-minute load of 6.9 on 12 CPUs (`make regression-win ROWS=remote-dezogif-wifi-func`): `dzrp_client_probe`,
+23 commands, min 8.5 / median 9.6 / max 15.3 ms (the real Next, run 2 above: median 7.4 ms); the facade scenario: median step
+132.6 ms (345.3 ms on the real Next), slowest step the upload, 1420.6 ms, longest stop wait 244.5 ms (565.8 ms).
+The scenario is faster on the emulated link and its raw round trip is comparable; the real WiFi path adds the ESP-01's
+own latency to every one of the several round trips a step needs.
+
 The row's three manual breaks (the absorbed pause of the edit, and the two Pauses) each show the `CMD_PAUSE` reply
 before the `NTF_PAUSE` in the frames the stub sent, which is build 00.27's order (the 00.26 order is the reverse); the
 `NTF_PAUSE` of every breakpoint stop at 0x8000-0x9FFF carries bank 5 (page 4 plus one), the live slot. dezogif_ng #47 (the
