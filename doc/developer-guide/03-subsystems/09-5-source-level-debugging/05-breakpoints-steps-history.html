@@ -3474,7 +3474,9 @@ leg. Back and Reverse Continue need the local machine's rewind and are <code>Uns
   frame. A walk whose stops would include such an address single-steps instead, and a resume the target refuses
   (<code>RefusedUnavailable</code>) is a refusal with a log line, never a lost link. A callee that leaves for such memory by a
   jump (a tail <code>JP</code> or <code>JP (HL)</code> into ROM) is run to the return point of the call it was entered by, which its <code>RET</code>
-  reaches; Into, which keeps no frame for a call it single-stepped, remembers that return point for the purpose.</li>
+  reaches, at any level (also the line that makes the jump); Into, which keeps no frame for a call it
+  single-stepped, remembers that return point while the call is on the stack, and otherwise takes the newest frame
+  of the rebuilt call stack. With no call to return to the step is refused with a log line.</li>
 <li><strong>Without a watch</strong> (a target that does not serve <code>Watchpoints</code>) no leg is opaque: every frame instruction
   is single-stepped. The step is exact and slower. A return slot at <code>$FFFF</code> cannot be watched (two bytes
   would wrap) and takes the same route.</li>
