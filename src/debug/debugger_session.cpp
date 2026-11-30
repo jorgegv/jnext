@@ -315,7 +315,7 @@ Result Debugger::detach(ClientId cid) {
                                                       std::to_string(heir) + ")"
                                                 : " (released its pause)"));
 
-    if (mine && heir == CLIENT_NONE) {
+    if (mine && heir == CLIENT_NONE && (impl_->emu || impl_->target.resumes_on_detach())) {
         // Through the facade's own verb, so the corruption gate, the armed
         // reason and the transient rules are the ones every other resume gets.
         // Attributed to the DEPARTING client: it is its pause that is being

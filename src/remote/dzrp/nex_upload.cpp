@@ -120,6 +120,13 @@ UploadOutcome upload_program(jnext::dbg::Debugger& remote, DzrpTarget& t, const 
         return fail("upload of '" + name + "' stopped: the target refused " + what +
                     "; its memory and state now hold part of it");
     };
+    // The slot and register writes below are one command each; the registers are read once afterwards (dezogif_ng's link makes a
+    // read after every write the main cost of an upload's tail).
+    struct Batch {
+        DzrpTarget& t;
+        explicit Batch(DzrpTarget& x) : t(x) { t.begin_register_batch(); }
+        ~Batch() { t.end_register_batch(); }
+    } batch(t);
     for (int s = 0; s < 8; ++s)
         if (t.set_mmu_slot(s, plan.slot_pages[static_cast<std::size_t>(s)]) != Result::Ok)
             return stopped("slot " + std::to_string(s));

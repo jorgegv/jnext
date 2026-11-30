@@ -339,6 +339,11 @@ public:
     /// machine runs, and on a local target, it does nothing.
     virtual void prefetch_cpu(const std::vector<std::pair<uint16_t, uint16_t>>& ranges) const = 0;
 
+    /// Does the last client's detach resume a machine it had paused? A target whose session ends with the machine
+    /// stopped anyway (dezogif_ng: the stub takes the program over on the close) says no: a resume there would only run
+    /// the user's program unobserved for a moment before the cleanup pauses it again.
+    virtual bool resumes_on_detach() const { return true; }
+
     /// Can the machine be made to STOP at `addr` (a temporary or a breakpoint there)? A target that patches the
     /// program (dezogif_ng's stub) cannot in ROM or in the pages the stub reserves; the default is "anywhere".
     /// A cheap read of what the target already holds.

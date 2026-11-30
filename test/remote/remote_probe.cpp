@@ -66,7 +66,7 @@ struct Options {
     int         timeout_ms         = 2000;
     int         connect_timeout_ms = 5000;
     int         stop_timeout_ms    = 10000;
-    std::string wire_log;                  ///< --wire-log FILE: one line per frame written or read (the 6-byte header only)
+    std::string wire_log;                  ///< --wire-log FILE: one line per frame written or read (headers only, never a payload)
     std::shared_ptr<std::FILE> wire;       ///< the opened file (parse_args: a path that cannot be opened is a usage error)
 };
 
@@ -89,9 +89,11 @@ void usage(std::FILE* out) {
         "  source Into / Out, register write, ports, sprites, the NextREG panel), disconnect (needs --program FILE).\n"
         "  --scenario NAME          jnext | dezogif | source | dezogif-source\n"
         "  --program FILE           the NEX of scenario source and dezogif-source (required by them)\n"
-        "  --wire-log FILE          one line per frame written (TX) or chunk read (RX) on the link: milliseconds since the start,\n"
-        "                           the byte count and the first 6 bytes (the frame header: length, seq, id; never a payload).\n"
-        "                           Exact at window 1, approximate when frames share a chunk.\n"
+        "  --wire-log FILE          one line per frame written (TX) or chunk read (RX) on the link: milliseconds,\n"
+        "                           the byte count and, for a TX frame, its 6 header bytes (length, seq, id); an RX chunk that starts a\n"
+        "                           frame shows its 5 header bytes (length, seq), any other RX chunk only its count: never a payload byte.\n"
+        "                           The times run from the start of the probe, across reconnects. Exact at window 1, approximate when\n"
+        "                           frames share a read.\n"
         "  --work-dir DIR           an existing directory (required by dezogif: the NEX goes there)\n"
         "  --timeout-ms N           response timeout (default 2000)\n"
         "  --connect-timeout-ms N   (default 5000)\n"
@@ -197,8 +199,9 @@ struct StopListener final : dbg::Listener {
 using Ms = std::chrono::milliseconds;
 
 /// --wire-log: a link that appends one line per frame written and per non-empty read: milliseconds since the probe
-/// started, TX or RX, the byte count and the first 6 bytes (a frame header: length, seq, id; never a payload, so no memory
-/// content can reach a log). A read can hold several frames or half of one: RX lines are exact only at window 1.
+/// started, TX or RX, the byte count and, for a TX frame, its 6 header bytes (length, seq, id); for an RX chunk that STARTS a
+/// frame its 5 header bytes (length, seq: a reply has no id), and for any other RX chunk the count only. So no payload byte, and
+/// no memory content, can reach a log. A read can hold several frames or half of one: RX lines are exact only at window 1.
 class WireLogLink final : public ClientLink {
 public:
     WireLogLink(std::unique_ptr<ClientLink> inner, std::shared_ptr<std::FILE> f,
@@ -212,7 +215,7 @@ public:
         if (n > 0) {
             // Bytes are shown only for a chunk that STARTS a frame (its header); a continuation chunk is payload: counts only.
             const bool starts = hdr_n_ == 0 && rem_ == 0;
-            line("RX", b, n, -1, starts);
+            line("RX", b, n, -1, starts ? 5 : 0);
             track(b, n);
         }
         return n;
@@ -220,7 +223,7 @@ public:
     bool write(const std::uint8_t* p, std::size_t n) override {
         const double t = stamp();
         const bool ok  = in_->write(p, n);
-        if (ok) line("TX", p, n, t);
+        if (ok) line("TX", p, n, t, 6);
         return ok;
     }
     void close() override { in_->close(); }
@@ -251,11 +254,11 @@ private:
             }
         }
     }
-    void line(const char* dir, const std::uint8_t* p, std::size_t n, double t = -1, bool show = true) {
+    void line(const char* dir, const std::uint8_t* p, std::size_t n, double t, std::size_t show) {
         if (t < 0) t = stamp();
         std::string h;
         char        b[4];
-        for (std::size_t i = 0; show && i < n && i < 6; ++i) {
+        for (std::size_t i = 0; i < n && i < show; ++i) {
             std::snprintf(b, sizeof b, "%02X ", p[i]);
             h += b;
         }
@@ -832,6 +835,7 @@ private:
     int          evals_        = 0;
 
     Clock::time_point now() const { return env_.base.clock ? env_.base.clock() : Clock::now(); }
+    Clock::time_point wire_t0_ = env_.base.clock ? env_.base.clock() : Clock::now();   // one origin for the whole run, reconnects included (a fake clock is read by the link itself)
 
     bool run_step(const char* name, const std::function<bool(std::string&)>& fn) {
         std::string detail;
@@ -898,7 +902,7 @@ private:
             auto mk    = env_.make_link;
             auto wire  = o_.wire;
             auto clock = env_.base.clock;
-            const Clock::time_point t0 = clock ? clock() : Clock::now();
+            const Clock::time_point t0 = wire_t0_;
             seams.link = [mk, wire, clock, t0](const LinkSpec& sp, const TcpLinkOptions& to) {
                 std::unique_ptr<ClientLink> l = mk ? mk(sp) : std::unique_ptr<ClientLink>(new TcpLink(sp.host, sp.port, to));
                 if (wire) l.reset(new WireLogLink(std::move(l), wire, clock, t0));

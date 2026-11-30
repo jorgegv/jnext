@@ -292,7 +292,7 @@ reads of section 1 appears, and nothing was read from or written to the SD card 
 | Core | NR 0x01 = 0x32 and NR 0x0E = 0x01, that is 3.02.01 (the boot screen was not looked at) | probe |
 | Stub | dezogif_ng WiFi build 00.27 (`2b19ddb`, magic `DeZoGiFnG_WIFI_0027`), installed by the owner (section 4); behaviour agrees: `CMD_PAUSE` is answered BEFORE its `NTF_PAUSE` in all four Pauses of the `dezogif` scenario's wire log (the 00.26 order is the reverse). The banner is the owner's to confirm | owner; probe |
 | Transport | WiFi ROM over the ESP-01, TCP 11000, over the LAN from the development host | probe |
-| State at start | NMI pressed first, the stub's screen up; the first `dzrp_client_probe` showed a fresh entry: every register zero, slots `FF FF 0A 0B 04 05 00 01`, NR 0x57 = 0x5E | probe |
+| State at start | the owner had reset the Next and it was back on the dezogif_ng waiting screen (owner, 2026-11-30 06:28, before this session; no NMI was pressed during it); the first `dzrp_client_probe` at 14:57 showed a fresh entry: every register zero, slots `FF FF 0A 0B 04 05 00 01`, NR 0x57 = 0x5E | owner; probe |
 | Client | `dzrp_client_probe` and `remote_target_probe` built from branch `gh525-ks2-validation` at `06ebc194b` | |
 | Date | 2026-11-30, 14:57 (first command) to 15:01 (last), local time | `date` |
 | Host load | 1-minute load 1.60 at the start (12 CPUs), 0.37 at the end | `/proc/loadavg` |
@@ -347,7 +347,7 @@ RAM size, the KS2 may well have 2 MB, and nothing was uploaded above bank 5; the
 
 All times are wall times on the development host over WiFi, in milliseconds, runs 1 / 2 / 3, then the median. What each contains is
 in the last column. Round trip: `dzrp_client_probe`'s first run (25 commands, 1-byte to 16-byte replies): min 6.3, median 7.4, max 26.4
-(the `CMD_INIT`); the three window-1 runs of 2.6 repeat it (min 5.3 to 6.3, median 7.4). The sweep ended before the plan's final plain probe
+(the `CMD_INIT`); the three window-1 runs of 2.6 repeat it (min 5.3 to 6.3, median 7.4). `CMD_INIT` took 26.4 ms there (C1 26.4; S1 32.8 and 39.0, the second at the reconnect). The sweep ended before the plan's final plain probe
 (2.8), so there is no second round-trip sample.
 
 | Figure | Run 1 | Run 2 | Run 3 | Median | Contains |
@@ -387,9 +387,21 @@ CALL (a 344 ms chain; the verb itself measured 488 ms with the probe's own check
 | `CMD_SET_BREAKPOINTS` | 6.4 | 1 | the next step's patch |
 
 A line step of the C session (`wire-C1.log`) has the same shape: 270 to 300 ms with 3 reads, of which the stub's own run is 49 to 56 ms and
-the three 256-byte reads about 190 ms; the client has no idle gap in either log (every TX follows the RX before it within 1.1 ms). A reply
-of 256 bytes takes about 62 ms against 7 ms for a one-byte reply: the link carries about 4 KB/s, so a step is bound by the BYTES it reads, not
-by its round trips. A window cannot shorten that.
+the three 256-byte reads about 190 ms. The client has no idle gap beyond 8.1 ms in either log (a TX follows the RX before it within 1.1 ms in
+all but three places, C1 lines 3, 100 and 310, which wait 4.3 to 8.1 ms). What a read costs is not a bandwidth: the first 240-byte chunk of a
+256-byte reply arrives after about 17 ms (16.6 ms on average over 239 reads in C1, 17.4 ms over 145 in S1), and the 16 bytes that remain come
+about 49 ms later (45.4 to 70.8 ms in C1, 49.6 on average in S1), a wait on the stub's side (the source reading of its `AT+CIPSEND` cycle is not
+tested). Longer replies are chunks 15 to 22 ms apart: a 3845-byte read took 342.5 ms (about 11 KB/s), and an upload writes 8199 bytes in about 190 ms
+(13 to 17 KB/s overall). So a reply of at most 240 bytes costs about 17 ms, a 256-byte one about 66 ms, a one-byte one about 7 ms. A window
+cannot shorten that; a read of 240 bytes instead of 256 would (a lever for R5.1/R5.2, not taken here: the cache line size is a design choice).
+
+Two commands the logs show that a step does not need:
+- Every disconnect sends `CMD_CONTINUE` (17 bytes) and then `CMD_PAUSE` 0.4 ms later, waits for the `NTF_PAUSE` (about 55 ms), reads the registers and
+  sends `CMD_CLOSE` (C1 lines 1796 to 1803, S1 lines 712 to 719 of the wire logs): the facade releases the pause the departing client owned
+  and the target pauses the program again for its cleanup, so the user's stopped program ran for about 60 ms unobserved. The sweep sessions'
+  own register reads show where it ended: PC=8E27, vars.c:65, main's final loop, not in `sum`. Fixed on this branch afterwards (2.7).
+- The upload sent 14 `CMD_SET_REGISTER` and 7 `CMD_SET_SLOT`, each followed by a `CMD_GET_REGISTERS` (22 of them in C1's first 99 lines, about 10 ms
+  each in an upload of about 1.1 s). Fixed on this branch afterwards (2.7).
 
 One verb stands out. S `step-out` took 6875.4 / 6507.1 / 6486.3 ms: after one `CMD_CONTINUE` the client sent 98 `CMD_READ_MEM` (about 66 ms
 each). The probe's 19-byte program has no tracked frame, so Step Out walks the stack (`remote_call_stack()`, `stack_walk.cpp`): the scan
@@ -409,38 +421,44 @@ at window W; the replies must be equal and a final `CMD_GET_REGISTERS` must equa
 | 2 | 0 of 1 | timeout at 2001.2 (command 1 got no reply) | 1141.9 | |
 | 3, 4, 6, 8, 12, 15 | not run | | | |
 
-Largest window that holds: 1. With a second command in flight the stub answers the first and never the second (a timeout of one response
+Largest window that holds: 1. With a second command in flight the stub answered the first and not the second (a timeout of one response
 timeout, 2000 ms); the client ended the session (`CMD_CLOSE`: not ready). The stub's screen afterwards (owner) showed "Command not supported":
-dezogif_ng 00.27 rejects the pipelined command as one it does not support, and no reset was needed. The emulated rig of section 4.2 behaves the same way. The plan's
+dezogif_ng 00.27 did not serve the pipelined command (KS2 and emulated rig, 2026-11-30; the stub does serve a second frame that arrives on its own), and no reset was needed. The emulated rig of section 4.2 behaves the same way. The plan's
 reading, that dezogif_ng reads one command at a time, is confirmed as the observed behaviour, not as a statement about its code.
 
 ### 2.7 What the figures set
 
 - Window: stays at 1. No wider window held.
-- Response timeout (2000 ms; half is 1000): the slowest single command in the wire logs is `CMD_WRITE_BANK` at 196.5 ms (8199 bytes), the slowest
-  `CMD_PAUSE` to its `NTF_PAUSE` is 132.1 ms, the slowest 256-byte read about 80 ms. Margin above 5x; the default stands.
-- Connect timeout (5000 ms; half is 2500): the slowest connect is 119.3 ms (the first probe), the slowest `CMD_INIT` 26.4 ms. The default stands.
+- Response timeout (2000 ms; half is 1000): the slowest single command in the wire logs is a `CMD_READ_MEM` of 3840 bytes (C1) at 342.5 ms, then `CMD_WRITE_BANK`
+  at 196.5 ms (8199 bytes), the slowest `CMD_PAUSE` to its `NTF_PAUSE` is 132.1 ms, the slowest 256-byte read 99.4 ms. Margin about 3x; the default stands.
+- Connect timeout (5000 ms; half is 2500): the slowest connect is 119.3 ms (the first probe), the slowest `CMD_INIT` 39.0 ms. The default stands.
 - Defects found, not fixed on this branch:
   1. Step Out without a tracked frame sent about 98 reads and took 6.5 to 6.9 s on the KS2 (2.5). Fixed on this branch (after the run above):
      Step Out walks only to the innermost frame, and on dezogif_ng a full walk reads its candidates as exact short runs. Checked on the
      emulated rig and in the unit rows; the KS2 figures after the fix are to be re-measured and recorded here.
-  2. A step and each source-step leg read three to four 256-byte cache lines per stop (about 190 ms of a 270 to 340 ms step) and the C line steps
-     are made of 17 to 20 legs (1.5 s for a Step Over, 4.9 s for a Step Out); shorter or fewer reads per stop is the only lever, since the
-     window cannot help. The stub's own part (CONTINUE to NTF, 55 ms) is for dezogif_ng's R5.1.
+  2. A step and each source-step leg read three to four 256-byte cache lines per stop (about 190 ms of a 270 to 340 ms step; each costs about 66 ms
+     because of the stub's 49 ms wait before the last 16 bytes, 2.5) and the C line steps are made of 17 to 20 legs (1.5 s for a Step Over, 4.9 s for
+     a Step Out). Fewer or smaller reads per stop (240-byte lines) or the stub's chunk handshake are the levers; the window cannot help. The stub's own
+     part (CONTINUE to NTF, 55 ms, and the 49 ms wait) is for dezogif_ng's R5.1 and the plan's R5.2.
+  3. A disconnect from a stopped program sent a `CMD_CONTINUE` and a `CMD_PAUSE` (2.5): fixed on this branch, a disconnect sends `CMD_CLOSE` only.
+  4. An upload read the registers after each of its 21 writes (2.5): fixed on this branch, at most three reads in all.
 
 ### 2.8 State left
+
+The program was NOT left stopped inside `sum`. Every disconnect of the run sent `CMD_CONTINUE` and `CMD_PAUSE` before `CMD_CLOSE` (2.5), so the
+`sccz80-cvars` program (uploaded by C3) ran for about 60 ms after its last stop and was stopped again in main's final loop (PC=8E27, SP=FF3F,
+vars.c:65, read by the sweep sessions' own `CMD_GET_REGISTERS`). The rest: bank 2 (pages 4 and 5) overwritten by the uploads, page 1 holding the C
+program's stack, DE' restored, the sprite palette and clip untouched, the NextREG select latch at 0x0F.
 
 The sweep stopped at W = 2: that session failed on a timeout and the client ended it without a `CMD_CLOSE`. The plan's one plain
 `dzrp_client_probe` after a failed window was not run (the run's permission check denied it). The owner then looked at the Next: the
 stub showed its colour-cycling border (idle, fine) with two messages on screen, "Command not supported" (the pipelined second
 command, section 2.6) and "Session lost - client gone" (it noticed the dropped client and went back to idle on its own); no reset
-was needed (source: owner, the stub's screen). The rest of the state: the `sccz80-cvars` program (uploaded by C3) stopped in sum's entry
-code, bank 2 (pages 4 and 5) overwritten by the uploads, page 1 holding the C program's stack, DE' restored, the sprite palette and clip
-untouched, the NextREG select latch at 0x0F. Returning to NextZXOS is the owner's.
+was needed (source: owner, the stub's screen). Returning to NextZXOS is the owner's.
 
 ### 2.9 Raw output
 
-Masked with `sed 's/<the address>/<next-ip>/g'`; the `[time] [debugger]` log lines of the probes are left out.
+Masked with `sed 's/<the address>/<next-ip>/g'`. Left out: the `[time] [debugger]` log lines of the probes, the window sweep's 22-command sequences (they hold memory bytes) and, in those runs, their `CMD_CLOSE` lines; the one `[error]` line of the W=2 run is kept.
 
 First `dzrp_client_probe` (the fresh entry, core and board):
 

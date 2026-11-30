@@ -328,7 +328,9 @@ void FakeDezogif::handle_cmd(const Command& c) {
         }
         case CMD_GET_TBBLUE_REG: {
             const std::uint8_t r = p.empty() ? 0 : p[0];
-            reply(c.seq, {r == 0x57 ? std::uint8_t{0x5E} : dbg_->nextreg_peek(r)});   // slot 7 is the stub's bank
+            std::uint8_t v = r == 0x57 ? std::uint8_t{0x5E} : dbg_->nextreg_peek(r);   // slot 7 is the stub's bank
+            if (nr0_counts && r == 0) v = static_cast<std::uint8_t>(0x40 + nr0_reads++);
+            reply(c.seq, {v});
             break;
         }
         case CMD_SET_BREAKPOINTS: {

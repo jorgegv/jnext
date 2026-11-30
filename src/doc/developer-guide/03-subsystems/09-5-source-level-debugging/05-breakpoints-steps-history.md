@@ -250,8 +250,7 @@ of the C frames come first (`fp + 2` of each frame `c_frames()` found) and the s
 them; a return address in the same C function as the newer frame's is a stale leftover and is dropped (a
 recursive call is kept), and the walk ends at the frame that enters `main`. Every frame is marked
 reconstructed. A stack window and the bytes before each possible return address are fetched with
-`Target::prefetch_cpu()`, two bursts at most. On a dezogif_ng target, whose link is byte-bound (a 256-byte reply costs about
-nine times a one-byte one), the candidate bytes are read as exact short runs instead of whole lines (see the snapshot cache in
+`Target::prefetch_cpu()`, two bursts at most. On a dezogif_ng target, whose 256-byte reads cost about nine times a one-byte one, the candidate bytes are read as exact short runs instead of whole lines (see the snapshot cache in
 3.10.8). Step Out on a target needs only the innermost frame: it walks with `StackWalkInput::max_frames` = 1, which gives exactly
 the full walk's newest frame, reads lazily and fetches nothing it does not use.
 
