@@ -1087,7 +1087,7 @@ void Debugger::Impl::service_target_stops() {
             bool own = false;
             if (ts.why == TargetStop::Why::Temporary || ts.why == TargetStop::Why::Breakpoint)
                 own = std::find(src_leg_stops.begin(), src_leg_stops.end(), ts.addr) != src_leg_stops.end();
-            else if (ts.why == TargetStop::Why::WatchRead)
+            else if (ts.why == TargetStop::Why::WatchRead || (ts.why == TargetStop::Why::WatchWrite && src_watch_write))
                 own = src_watch_on && ts.addr >= src_watch_lo && ts.addr <= src_watch_hi;
             if (own) {
                 src_landed = true;

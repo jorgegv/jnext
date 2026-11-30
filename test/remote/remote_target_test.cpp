@@ -2828,6 +2828,7 @@ struct RsSeq {
     const char* fixture;
     uint16_t    start;
     const char* steps;
+    int         max_cont = 0;   // > 0: no step of the sequence may send more CMD_CONTINUE than this
 };
 
 bool rs_run_seq(const RsSeq& q, std::string& why) {
@@ -2857,7 +2858,15 @@ bool rs_run_seq(const RsSeq& q, std::string& why) {
         }
         const SS k = *c == 'I' ? SS::Into : *c == 'O' ? SS::Over : SS::Out;
         ++c;
-        if (!rs_step(f.p, k, trace)) {
+        f.p.link->mark();
+        const bool stepped = rs_step(f.p, k, trace);
+        const int cont = f.p.link->count_since(CMD_CONTINUE);
+        if (stepped && q.max_cont > 0 && cont > q.max_cont) {
+            why = std::string(q.fixture) + ": " + std::to_string(cont) + " CMD_CONTINUE in one step, bound " +
+                  std::to_string(q.max_cont) + " after" + trace;
+            return false;
+        }
+        if (!stepped) {
             why = std::string(q.fixture) + "@" + std::to_string(q.start) + " after" + trace;
             for (const auto& l : f.p.rl.logs)
                 if (l.rfind("RSS ", 0) == 0) why += " | " + l;
@@ -2901,7 +2910,7 @@ static void rsstep_rows() {
         {"RSSTEP-23", "Out of sw from a case body (SRCSTEP-34/35)",
          {{"v2.4/sccz80-longsw", 0x8D20, "U"}, {"master/sccz80-longsw", 0x8D20, "U"}}},
         {"RSSTEP-25", "a __z88dk_callee routine with an internal JP (HL): Over it, and Out from its stage2 (SRCSTEP-41/42/45/46)",
-         {{"v2.4/sccz80-calleejp", 0x8C7F, "O"}, {"master/sccz80-calleejp", 0x8C75, "O"},
+         {{"v2.4/sccz80-calleejp", 0x8C7F, "O", 12}, {"master/sccz80-calleejp", 0x8C75, "O", 12},
           {"v2.4/sccz80-calleejp", 0x8C7F, "R8CD6U"}, {"master/sccz80-calleejp", 0x8C75, "R8CC8U"}}},
     };
     for (const Row& r : rows) {
@@ -3057,6 +3066,8 @@ static void rsstep_rows() {
         uint16_t                                 wlo = 0, whi = 0;   // a user write watch on both
         bool                                     esx = false;
         int                                      tmo = 2000;
+        bool                                     wread = false;   // the watch is a READ watch
+        int                                      max_cont = 0;    // > 0: no step may send more CMD_CONTINUE than this
     };
     const auto pad = [](Bytes b, size_t n) { b.resize(n, 0x00); return b; };
     std::vector<Prog> progs;
@@ -3152,6 +3163,30 @@ static void rsstep_rows() {
                      {0xCF, 0x9A, 0x00, 0x18, 0xFE}, {}, {{1, 0x8000}, {2, 0x8002}}, {"O", "I"}, 0x8000, false, 0, 0, 0, true});
     progs.push_back({"RSSTEP-36", "a user breakpoint on the statement a step ends at does not stop it: Step on both",
                      call_prog(), {}, call_lines, {"O"}, 0x8000, false, 0x8003});
+    {   // RSSTEP-42: a user read watch on the stepped-over call's return slot, as the local step
+        progs.push_back({"RSSTEP-42", "a user Read watch on a stepped-over call's return slot: the RET that reads it stops "
+                                      "the step with Watch, as the local step",
+                         call_prog(), {}, call_lines, {"O"}, 0x8000, false, 0, 0x90FE, 0x90FF, false, 2000, true});
+    }
+    {   // RSSTEP-43: a callee that pops its return address, stores it again and loops (a __z88dk_callee routine)
+        Bytes c = pad({0xD5, 0xCD, 0x10, 0x80, 0x00, 0x18, 0xFE}, 0x10);
+        // POP HL; POP DE; PUSH HL; LD BC,6000; L: PUSH BC; POP BC; DEC BC; LD A,B; OR C; JR NZ,L; RET
+        for (uint8_t v : {0xE1, 0xD1, 0xE5, 0x01, 0x70, 0x17, 0xC5, 0xC1, 0x0B, 0x78, 0xB1, 0x20, 0xF9, 0xC9}) c.push_back(v);
+        progs.push_back({"RSSTEP-43", "a routine popping its return address, storing it again and looping 6000 times "
+                                      "(__z88dk_callee): Over lands after the call as the local step, with a bounded number of "
+                                      "CMD_CONTINUE (an opaque leg on the stored copy)",
+                         c, {}, {{1, 0x8000}, {2, 0x8001}, {3, 0x8004}, {4, 0x8005}, {5, 0x8010}}, {"OO"}, 0x8000, false,
+                         0, 0, 0, false, 2000, false, 12});
+    }
+    {   // RSSTEP-44: Into with a walk that overflows at a CALL to a mapped callee
+        Bytes c = {0xAF, 0xCC, 0x00, 0x90};   // XOR A ; CALL Z,9000
+        c.resize(4 + 2100, 0x00);
+        c.push_back(0x18);
+        c.push_back(0xFE);
+        progs.push_back({"RSSTEP-44", "Into at a CALL whose walk overflows (2100 instructions on the line): the callee is MAPPED "
+                                      "and the step ends at its first line, as the local Into",
+                         c, {{0x9000, {0x00, 0xC9}}}, {{1, 0x8000}, {2, 0x9000}, {3, 0x9001}}, {"I"}, 0x8000, false});
+    }
     for (const Prog& g : progs) {
         bool ok = true;
         std::string why;
@@ -3160,6 +3195,9 @@ static void rsstep_rows() {
                 RsPair r(g.code, g.esx, g.tmo);
                 for (Machine* m : {&r.p.ref, &r.p.srv}) {
                     for (uint32_t a = 0x9000; a < 0x9200; ++a) m->emu.mmu().write(static_cast<uint16_t>(a), 0);
+                    for (const auto& ex : g.extra)
+                        for (size_t i = 0; i < ex.second.size(); ++i)
+                            m->emu.mmu().write(static_cast<uint16_t>(ex.first + i), ex.second[i]);
                     if (g.id == std::string("RSSTEP-32"))
                         for (uint8_t i = 0; i < 6; ++i) m->emu.mmu().write(static_cast<uint16_t>(0x8030 + i), g.code[0x30 + i]);
                 }
@@ -3175,12 +3213,20 @@ static void rsstep_rows() {
                     r.p.remote->subscribe(r.p.ra, exec_sub(g.bp));
                 }
                 if (g.whi) {
-                    r.p.ref.dbg->subscribe(r.p.rc, mem_sub(g.wlo, g.whi, Access::Write));
-                    r.p.remote->subscribe(r.p.ra, mem_sub(g.wlo, g.whi, Access::Write));
+                    const Access wa = g.wread ? Access::Read : Access::Write;
+                    r.p.ref.dbg->subscribe(r.p.rc, mem_sub(g.wlo, g.whi, wa));
+                    r.p.remote->subscribe(r.p.ra, mem_sub(g.wlo, g.whi, wa));
                 }
                 std::string trace;
-                for (const char* c = seq; *c && ok; ++c)
+                for (const char* c = seq; *c && ok; ++c) {
+                    r.p.link->mark();
                     ok = rs_step(r.p, *c == 'I' ? SS::Into : *c == 'O' ? SS::Over : SS::Out, trace);
+                    const int cont = r.p.link->count_since(CMD_CONTINUE);
+                    if (ok && g.max_cont > 0 && cont > g.max_cont) {
+                        ok = false;
+                        trace += " (" + std::to_string(cont) + " CMD_CONTINUE > " + std::to_string(g.max_cont) + ")";
+                    }
+                }
                 if (!ok) why += std::string(seq) + " DE=" + std::to_string(de) + " after" + trace + "; ";
             }
         }
@@ -3256,7 +3302,7 @@ static void rsstep_rows() {
                            "and after a POP HL of it with PC = the next instruction and SP = slot + 2",
               ok, detail);
     }
-    {   // RSSTEP-39: trajectory parity on the C fixtures: from main, 24 steps in a fixed order, every landing equal
+    {   // RSSTEP-39: trajectory parity on the C fixtures: from main, up to 8 steps in a fixed order, every landing equal
         struct Tr { const char* id; const char* fixture; };
         const Tr trs[] = {{"RSSTEP-39a", "master/sccz80-cvars"}, {"RSSTEP-39b", "master/sdcc-cvars"},
                           {"RSSTEP-39c", "master/80cc-cvars"},   {"RSSTEP-39d", "v2.4/sccz80-fc"},
@@ -3276,7 +3322,10 @@ static void rsstep_rows() {
             std::string trace;
             int n = 0;
             static const char order[] = "IIOUOI";
+            uint16_t last_pc = 0xFFFF;
             for (; ok && n < 8; ++n) {
+                if (f.p.ref.dbg->registers().PC == last_pc) break;   // a terminal loop: each step would cost a timeout
+                last_pc = f.p.ref.dbg->registers().PC;
                 const auto* here = f.p.ref.dbg->source_location();
                 if (!here || here->file != main_file) break;   // the local step left the program's own file (the runtime)
                 char c = order[n % 6];

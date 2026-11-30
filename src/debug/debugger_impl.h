@@ -480,6 +480,7 @@ struct Debugger::Impl {
     /// own at (the step's temporaries and its CMD 40 breakpoints), and the range of its read watch.
     std::vector<uint16_t> src_leg_stops;
     bool                  src_watch_on = false;
+    bool                  src_watch_write = false;   // the watch also reports writes (a stored copy of a return address)
     uint16_t              src_watch_lo = 0, src_watch_hi = 0;
     /// A stop the leg owns, recorded by `service_target_stops()` for the engine to judge.
     bool       src_landed = false;

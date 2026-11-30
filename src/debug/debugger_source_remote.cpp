@@ -80,7 +80,8 @@ Result Debugger::Impl::remote_source_step(ClientId by, Debugger::SourceStep kind
     // What the step holds on the target: CMD 40 breakpoints beyond the two temporaries, and one read
     // watch (borrowed when a user watch has the very same tuple).
     std::map<uint16_t, uint32_t> held;
-    struct Watch { bool on = false, borrowed = false; uint16_t lo = 0, hi = 0; uint32_t h = 0; } wt;
+    struct Watch { bool on = false, borrowed = false; uint16_t lo = 0, hi = 0; uint32_t h = 0; Access acc = Access::Read; } wt;
+    Access wacc = Access::Read;   // what the next leg's watch watches: a slot is read, a stored copy read and written
 
     const auto ensure_armed = [&]() {
         if (armed) return;
@@ -113,25 +114,26 @@ Result Debugger::Impl::remote_source_step(ClientId by, Debugger::SourceStep kind
             if (!r) return false;
             held[a] = r.value;
         }
-        if (wt.on && (!want_w || wt.lo != wlo || wt.hi != whi)) {
+        if (wt.on && (!want_w || wt.lo != wlo || wt.hi != whi || wt.acc != wacc)) {
             if (!wt.borrowed) target.remove_watchpoint(wt.h);
             wt = Watch{};
         }
         if (want_w && !wt.on) {
-            if (remote_wps.count(WpKey{wlo, whi, PAGE_ANY, static_cast<uint8_t>(Access::Read)})) {
-                wt = Watch{true, true, wlo, whi, 0};
+            if (remote_wps.count(WpKey{wlo, whi, PAGE_ANY, static_cast<uint8_t>(wacc)})) {
+                wt = Watch{true, true, wlo, whi, 0, wacc};
             } else {
-                const auto r = target.add_watchpoint(wlo, whi, PAGE_ANY, Access::Read);
+                const auto r = target.add_watchpoint(wlo, whi, PAGE_ANY, wacc);
                 if (!r) {
                     watch_ok = false;
                     return false;
                 }
-                wt = Watch{true, false, wlo, whi, r.value};
+                wt = Watch{true, false, wlo, whi, r.value, wacc};
             }
         }
         src_watch_on = wt.on;
         src_watch_lo = wt.lo;
         src_watch_hi = wt.hi;
+        src_watch_write = wt.on && wacc == Access::ReadWrite;
         return true;
     };
 
@@ -211,10 +213,10 @@ Result Debugger::Impl::remote_source_step(ClientId by, Debugger::SourceStep kind
             ev.pc        = r.PC;
             ev.phys_page = page;
             if (page <= 223) ev.space = MemSpace::page(static_cast<uint8_t>(page));
-        } else if (ts.why == TargetStop::Why::WatchRead) {
+        } else if (ts.why == TargetStop::Why::WatchRead || ts.why == TargetStop::Why::WatchWrite) {
             ev.kind      = EventKind::Mem;
             ev.addr      = ts.addr;
-            ev.access    = Access::Read;
+            ev.access    = ts.why == TargetStop::Why::WatchWrite ? Access::Write : Access::Read;
             ev.phys_page = page;
             ev.pc        = r.PC;
         } else {
@@ -272,7 +274,20 @@ Result Debugger::Impl::remote_source_step(ClientId by, Debugger::SourceStep kind
             slot = shadow.frames().back().sp_at_call;
             w0   = ret_word.back();
         }
-        const bool slot_watchable = have_frame && slot <= 0xFFFE && use_watch;
+        // A frame whose return slot was consumed may have stored its address again (a `__z88dk_callee` prologue:
+        // POP HL; POP DE; PUSH HL). While that copy is live, the frame is watched there instead.
+        bool copy_mode = false;
+        uint16_t wslot = slot;
+        if (have_frame && newest_consumed) {
+            const CallFrame& cf = shadow.frames().back();
+            if (cf.type == CallType::CALL && cf.ret_stored && cf.ret_stored_at >= stack_pos(r.SP) &&
+                peek16(cf.ret_stored_at) == static_cast<uint16_t>(cf.caller_pc + 3)) {
+                copy_mode = true;
+                wslot     = cf.ret_stored_at;
+            }
+        }
+        wacc = copy_mode ? Access::ReadWrite : Access::Read;
+        const bool slot_watchable = have_frame && wslot <= 0xFFFE && use_watch;
 
         std::array<MemSpace, 8> spaces;
         spaces.fill(MemSpace::cpu());
@@ -281,6 +296,9 @@ Result Debugger::Impl::remote_source_step(ClientId by, Debugger::SourceStep kind
             for (size_t i = 0; i < 8; ++i) spaces[i] = sl[i].space;
         }
 
+        // Into keeps a frame only for a CALL the walk gave up on (`opaque_calls`); any other CALL it single-steps
+        // (an overflowing walk, a refused breakpoint) lands in a callee that local Into stops in, depth-free.
+        bool into_opaque = false;
         // The instruction the engine single-steps when it must see it (a frame instruction, an
         // overflowing walk, a refused breakpoint): its successors, plus the esxDOS return.
         const auto observe = [&](bool* refused, std::string* why) {
@@ -301,8 +319,8 @@ Result Debugger::Impl::remote_source_step(ClientId by, Debugger::SourceStep kind
             const uint8_t b0 = rd(r.PC), b1 = rd(static_cast<uint16_t>(r.PC + 1));
             // The watch of the leg that would have run stays (no round trip), only if wanted.
             bool failed = false;
-            const bool ww = slot_watchable && !newest_consumed;
-            const Land l = run_leg(stops, ww, slot, static_cast<uint16_t>(slot + 1), &failed);
+            const bool ww = slot_watchable && watch_ok && !newest_consumed;
+            const Land l = run_leg(stops, ww, wslot, static_cast<uint16_t>(wslot + 1), &failed);
             if (failed) {
                 // The target refused even this: single step the plain way.
                 if (!sync(stops, false, 0, 0)) return Land::Lost;
@@ -313,6 +331,11 @@ Result Debugger::Impl::remote_source_step(ClientId by, Debugger::SourceStep kind
                 return l;
             }
             feed(r, b0, b1, target.registers());
+            if (kind == SS::Into && d == 0 && !into_opaque && !shadow.frames().empty()) {
+                shadow.clear();
+                consumed.clear();
+                ret_word.clear();
+            }
             return Land::Landed;
         };
 
@@ -320,12 +343,12 @@ Result Debugger::Impl::remote_source_step(ClientId by, Debugger::SourceStep kind
         bool opaque = false;
         bool was_observe = false;
 
-        if (!tracked_level && have_frame && !newest_consumed && slot_watchable) {
+        if (!tracked_level && have_frame && (!newest_consumed || copy_mode) && slot_watchable) {
             // A call made where no boundary can end the step: it runs free between its return point
             // and a read of its return slot.
             opaque = true;
             bool failed = false;
-            landed = run_leg({w0}, true, slot, static_cast<uint16_t>(slot + 1), &failed);
+            landed = run_leg({w0}, true, wslot, static_cast<uint16_t>(wslot + 1), &failed);
             if (failed) {
                 opaque = false;
                 was_observe = true;
@@ -356,6 +379,8 @@ Result Debugger::Impl::remote_source_step(ClientId by, Debugger::SourceStep kind
                 r, rd, opr, [this](uint8_t reg) { return target.nextreg_read(reg); }, site, mode);
             if (w.status == StepWalk::Status::Unknowable) return refuse(w.why);
             if (w.status == StepWalk::Status::ObserveAtPc || w.status == StepWalk::Status::Overflow) {
+                into_opaque = w.status == StepWalk::Status::ObserveAtPc && !w.opaque_calls.empty() &&
+                              w.opaque_calls.front() == r.PC;
                 was_observe = true;
                 bool refused = false;
                 std::string why;
@@ -364,7 +389,7 @@ Result Debugger::Impl::remote_source_step(ClientId by, Debugger::SourceStep kind
             } else {
                 bool failed = false;
                 const bool ww = slot_watchable && !newest_consumed;
-                landed = run_leg(w.stops, ww, slot, static_cast<uint16_t>(slot + 1), &failed);
+                landed = run_leg(w.stops, ww, wslot, static_cast<uint16_t>(wslot + 1), &failed);
                 if (failed) {
                     // A refused breakpoint or watch: the exact one-instruction fallback.
                     was_observe = true;
@@ -385,9 +410,9 @@ Result Debugger::Impl::remote_source_step(ClientId by, Debugger::SourceStep kind
         // ── A leg landed: what did it do to the frames, and is the step over? ──
         const TargetStop ts = src_stop;
         const Z80Registers r1 = target.registers();
-        if (!was_observe && have_frame && slot_watchable) {
-            const uint16_t word = peek16(slot);
-            const FrameFate fate = frame_fate(r1.PC, r1.SP, slot, w0, word);
+        if (!was_observe && have_frame && slot_watchable && (opaque || wt.on)) {
+            const uint16_t word = peek16(wslot);
+            const FrameFate fate = frame_fate(r1.PC, r1.SP, wslot, w0, word);
             if (opaque && fate == FrameFate::Ended) {
                 std::vector<CallFrame> f = shadow.frames();
                 f.pop_back();
