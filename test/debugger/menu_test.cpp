@@ -3505,7 +3505,7 @@ static void test_sticky_debugger()
     // STICKY-06 - a run's --set override survives an untouched dialog; the box shows the saved value.
     {
         fresh("[debugger]\nattached=true\n");
-        bool have = false, shown_saved = false, cancel_kept = false, ok_kept = false, file_true = false, cancel_file = false;
+        bool have = false, shown_saved = false, cancel_kept = false, ok_kept = false, file_true = false, cancel_file = false, closed_file = false;
         {
             MainWindowFixture fx;
             if (fx.ok) {
@@ -3523,15 +3523,17 @@ static void test_sticky_debugger()
                     file_true = has("attached=true");
                     prefs(fx, false, [](QCheckBox* b) { b->setChecked(false); });   // changed, then Cancel
                     cancel_file = has("attached=true") && !dw->attach_enabled();
+                    mgr->set_enabled(false, /*prompt_on_corrupt=*/false);   // closing saves the geometry
+                    closed_file = has("attached=true");
                 }
             }
         }
         check("STICKY-06", "a run-only attached override survives Preferences: the box shows the saved value "
                            "(ticked), OK without touching it keeps the window detached and the file at "
-                           "attached=true, and a change followed by Cancel writes nothing",
-              have && shown_saved && cancel_kept && ok_kept && file_true && cancel_file,
-              fmt("have=%d shown_saved=%d cancel_kept=%d ok_kept=%d file_true=%d cancel_file=%d", have,
-                  shown_saved, cancel_kept, ok_kept, file_true, cancel_file));
+                           "attached=true, and a change followed by Cancel writes nothing; closing the window keeps the saved value",
+              have && shown_saved && cancel_kept && ok_kept && file_true && cancel_file && closed_file,
+              fmt("have=%d shown_saved=%d cancel_kept=%d ok_kept=%d file_true=%d cancel_file=%d closed_file=%d", have,
+                  shown_saved, cancel_kept, ok_kept, file_true, cancel_file, closed_file));
     }
 
     // STICKY-07 - the menu item and the box are one setting.
