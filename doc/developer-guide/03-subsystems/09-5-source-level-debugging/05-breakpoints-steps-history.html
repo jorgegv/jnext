@@ -3464,15 +3464,21 @@ leg. Back and Reverse Continue need the local machine's rewind and are <code>Uns
   ended (a <code>RET</code>, or a jump to the return point), is still open (a deeper activation hit the same return
   point, or a routine swapped the slot in place), or was consumed (a <code>POP</code> took the slot and the routine goes
   on: the level is then walked with <code>PUSH</code> and <code>EX (SP)</code> seen too, so a stored copy of the address is
-  tracked). The return word is taken when the frame is first seen, never re-read: a routine may put another
+  tracked). While a stored copy is live the frame runs opaque again, the watch now on the copy (read and
+  write): a <code>__z88dk_callee</code> routine that loops costs no round trip per iteration. The return word is taken when the frame is first seen, never re-read: a routine may put another
   value in the slot.</li>
 <li><strong>Without a watch</strong> (a target that does not serve <code>Watchpoints</code>) no leg is opaque: every frame instruction
   is single-stepped. The step is exact and slower. A return slot at <code>$FFFF</code> cannot be watched (two bytes
   would wrap) and takes the same route.</li>
+<li><strong>Into</strong> keeps a frame only for a call the walk gave up on (an unmapped callee larger than its budget); any
+  other call it has to single-step (a walk that overflowed, a refused breakpoint) lands in its callee, and the
+  step ends there if the callee is mapped, as the local step does.</li>
 <li><strong>User breakpoints and watches</strong> stay armed on the target. A stop at an address that is not the leg's goes
   through the ordinary stop path (a user stop ends the step with its reason; a false condition resumes the
   leg). At a landing that is not the step's boundary the user's <code>Execute</code> subscriptions are delivered, as a
-  local step delivers them before the next instruction; at the boundary itself the step ends first.</li>
+  local step delivers them before the next instruction; at the boundary itself the step ends first. A user
+  watch that matches the step's own watch (the same range) is shared, not added twice, and a read of it that
+  ends a call is delivered before the boundary is judged, as the local step's event latch is.</li>
 <li><strong>Bounds.</strong> The step stops, paused, with a log line, when the target sends no stop within its response
   timeout (a statement that never ends; a <code>HALT</code> is named), or after <code>REMOTE_SOURCE_STEP_LEG_LIMIT</code> legs; a
   lost link is <code>Unsupported</code>. A stop is attributed to the leg by its address and judged at the registers' PC.</li>
