@@ -77,6 +77,7 @@ Result Debugger::Impl::remote_source_step(ClientId by, Debugger::SourceStep kind
     bool armed = false, applied = false, watch_ok = serves(Capability::Watchpoints);
     bool ran = false;          // a leg has been resumed: the verb has moved the machine
     std::string refusal;       // why the target refused a resume (an address it cannot break at)
+    std::vector<uint16_t> obs_kept;   // the breakable successors of an instruction observe() had to refuse
     int  legs = 0;
 
     // What the step holds on the target: CMD 40 breakpoints beyond the two temporaries, and one read
@@ -349,6 +350,9 @@ Result Debugger::Impl::remote_source_step(ClientId by, Debugger::SourceStep kind
                     t.count   = 1;
                 }
                 if (!breakable(t)) {
+                    obs_kept.clear();
+                    for (uint8_t i = 0; i < t.count; ++i)
+                        if (target.can_break_at(t.addr[i])) obs_kept.push_back(t.addr[i]);
                     *refused = true;
                     *why = "the target cannot stop at where the instruction goes (ROM or memory a stub reserves)";
                     return Land::Refused;
@@ -439,7 +443,14 @@ Result Debugger::Impl::remote_source_step(ClientId by, Debugger::SourceStep kind
                 // A walk that reaches memory nothing can stop in: run to the open call's return point instead.
                 opaque = have_frame;
                 bool failed = false;
-                landed = run_leg({dead_to}, false, 0, 0, &failed);
+                // The walk's own (breakable) stops stay armed; the unbreakable ones are replaced by the return point.
+                std::vector<uint16_t> st;
+                for (uint16_t a : w.stops)
+                    if (target.can_break_at(a)) st.push_back(a);
+                st.push_back(dead_to);
+                std::sort(st.begin(), st.end());
+                st.erase(std::unique(st.begin(), st.end()), st.end());
+                landed = run_leg(st, false, 0, 0, &failed);
                 if (landed == Land::Refused) return refuse(std::string());
             } else if (w.status == StepWalk::Status::ObserveAtPc || w.status == StepWalk::Status::Overflow || unbreakable_stop) {
                 into_opaque = w.status == StepWalk::Status::ObserveAtPc && !w.opaque_calls.empty() &&
@@ -453,7 +464,12 @@ Result Debugger::Impl::remote_source_step(ClientId by, Debugger::SourceStep kind
                         was_observe = false;
                         opaque = have_frame;
                         bool failed = false;
-                        landed = run_leg({dead_to}, false, 0, 0, &failed);
+                        // The successors that can be stopped at stay armed beside the return point.
+                        std::vector<uint16_t> st = obs_kept;
+                        st.push_back(dead_to);
+                        std::sort(st.begin(), st.end());
+                        st.erase(std::unique(st.begin(), st.end()), st.end());
+                        landed = run_leg(st, false, 0, 0, &failed);
                         if (landed == Land::Refused) return refuse(std::string());
                     } else {
                         return refuse(why);
