@@ -37,9 +37,11 @@ if want remote-dezogif-wifi-func; then
     begin_func remote-dezogif-wifi-func
     fixture="$PROJECT_DIR/test/fixtures/dezogif_ng"
     probe="$TEST_BIN_DIR/dzrp_client_probe"
+    rprobe="$TEST_BIN_DIR/remote_target_probe"
     jlog="$TMP_DIR/remote-dezogif-wifi.log"
     add_log="$TMP_DIR/remote-dezogif-wifi-add.log"
     p1="$TMP_DIR/remote-dezogif-wifi-p1.txt"
+    p2="$TMP_DIR/remote-dezogif-wifi-p2.txt"
     p3="$TMP_DIR/remote-dezogif-wifi-p3.txt"
     fails=()
     jpid=""
@@ -70,8 +72,8 @@ if want remote-dezogif-wifi-func; then
 
     if ! ( cd "$fixture" && LANG=C sha256sum -c --strict SHA256SUMS >"$TMP_DIR/remote-dezogif-wifi-sha.log" 2>&1 ); then
         fail_row " (fixture sha256 mismatch: $(tr '\n' ' ' <"$TMP_DIR/remote-dezogif-wifi-sha.log"))"
-    elif [[ ! -x "$probe" ]]; then
-        fail_row " ($probe is not built: make unit-test-build)"
+    elif [[ ! -x "$probe" || ! -x "$rprobe" ]]; then
+        fail_row " ($probe or $rprobe is not built: make unit-test-build)"
     elif ! command -v python3 >/dev/null 2>&1; then
         fail_row " (python3 is needed to test that port 11000 is free)"
     elif ! addr=$(LANG=C python3 -c '
@@ -135,6 +137,12 @@ sys.exit(1)
             done
             next_line_has "$p1" 'CMD_READ_MEM' '  18 64 FB ED 92 57 F1 C9' ||
                 fails+=("phase 1: the first CMD_READ_MEM (PC=0) is not the trampoline 18 64 FB ED 92 57 F1 C9")
+            # --- phase 2: the facade scenario (the product's own client stack against the stub) ---
+            rc=0
+            LANG=C timeout --foreground --kill-after=5s 180s "$rprobe" --scenario dezogif --work-dir "$TMP_DIR" tcp:$addr:11000 >"$p2" 2>&1 || rc=$?
+            (( rc == 0 )) || fails+=("phase 2: probe exit $rc: $(grep -a -m1 FAILED "$p2" | tr '\n' ' ' || true)")
+            has "$p2" 'remote_target_probe: scenario dezogif: 19 steps, 0 failed' ||
+                fails+=("phase 2: not 19 steps, 0 failed: $(grep -a 'scenario dezogif' "$p2" | tr '\n' ' ' || true)")
             # --- phase 3: the reset premise ---
             rc=0
             LANG=C timeout --foreground --kill-after=5s 60s "$probe" --send-unsupported 24 tcp:$addr:11000 >"$p3" 2>&1 || rc=$?
@@ -147,7 +155,7 @@ sys.exit(1)
         kill -TERM "$jpid" 2>/dev/null || true
         wait "$jpid" 2>/dev/null || true
         if (( ${#fails[@]} == 0 )); then
-            pass_row " (the WiFi stub: KS2 facts at CMD_INIT/registers/slots/NR 0x50-0x57/0x0000, command 24 unanswered, reconnect served; $(grep -a '^summary:' "$p1" | tr '\n' ' ' || true))"
+            pass_row " (the WiFi stub: KS2 facts at CMD_INIT/registers/slots/NR 0x50-0x57/0x0000, the 19-step facade scenario, command 24 unanswered, reconnect served; $(grep -a '^summary:' "$p1" | tr '\n' ' ' || true))"
         else
             fail_row " (loopback address $addr: ${fails[*]})"
         fi
