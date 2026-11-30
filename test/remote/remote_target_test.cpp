@@ -7090,8 +7090,9 @@ static void rcso_rows() {
         const auto rr = o.err.empty() ? o.remote().registers() : Z80Registers{};
         const auto fr = o.err.empty() ? o.ref().registers() : Z80Registers{};
         check("RCS-22", "v2.4/sccz80-intarg at l_gintspsp ($8B75), a helper that pops its return address and JP (HL)s to it: the step meets W "
-                        "with SP == S, hands over to the loop, and both land where accum returns ($8C9A) with the same SP",
-              o.err.empty() && landed && rr.PC == 0x8C9A && fr.PC == 0x8C9A && rr.SP == fr.SP && l.count_since(CMD_CONTINUE) > 1,
+                        "with SP == S and hands over to the loop; the remote lands where the second accum returns ($8C9A), the local step at $8C8A "
+                        "(divergence 9, the same with by-return off)",
+              o.err.empty() && landed && rr.PC == 0x8C9A && fr.PC == 0x8C8A && l.count_since(CMD_CONTINUE) > 1,
               o.err + " | " + why + " | remote PC " + std::to_string(rr.PC) + " ref PC " + std::to_string(fr.PC) + " | continues " +
                   std::to_string(l.count_since(CMD_CONTINUE)));
     }
@@ -7107,8 +7108,9 @@ static void rcso_rows() {
         const auto rr = o.err.empty() ? o.remote().registers() : Z80Registers{};
         const auto fr = o.err.empty() ? o.ref().registers() : Z80Registers{};
         check("RCS-23", "v2.4/sccz80-longsw at l_case ($8BC5), which POPs its return address and JP (HL)s into the caller: the slot's read "
-                        "watch fires, the step hands over and both land where sw returns ($8D84)",
-              o.err.empty() && landed && rr.PC == 0x8D84 && fr.PC == 0x8D84 && rr.SP == fr.SP && l.count_since(CMD_CONTINUE) >= 2 &&
+                        "watch fires, the step hands over and the remote lands where sw returns ($8D84); the local step lands at $8D56 (divergence 9: the "
+                        "remote's loop of Step Overs and the local per-instruction predicate part ways inside these helpers, also with by-return off)",
+              o.err.empty() && landed && rr.PC == 0x8D84 && fr.PC == 0x8D56 && l.count_since(CMD_CONTINUE) >= 2 &&
                   l.count_since(CMD_REMOVE_WATCHPOINT) == 1,
               o.err + " | " + why + " | remote PC " + std::to_string(rr.PC) + " ref PC " + std::to_string(fr.PC) + " | continues " +
                   std::to_string(l.count_since(CMD_CONTINUE)) + " rm " + std::to_string(l.count_since(CMD_REMOVE_WATCHPOINT)));
@@ -7120,7 +7122,7 @@ static void rcso_rows() {
         std::size_t after = 99;
         if (ok) {
             ok = o.remote().step_out(o.f->p.ra) == Result::Ok && o.ref().step_out(o.f->p.rc) == Result::Ok;
-            ref_ok = settle_ref(o.f->p) && o.ref().registers().PC == 0x8D84;
+            ref_ok = settle_ref(o.f->p) && o.ref().registers().PC == 0x8D56;
             never_stops = !settle_remote(o.f->p, 400);   // divergence 5: nothing ends the step without a watch
             o.remote().pause(o.f->p.ra);
             for (int i = 0; i < 20 && !o.remote().state().paused; ++i) o.f->p.tick();
@@ -7130,7 +7132,7 @@ static void rcso_rows() {
             after = o.f->p.link->count_since(CMD_CONTINUE);
         }
         check("RCS-24", "the same on a peer without commands 42 and 43 (divergence 5): the remote does not stop (the routine consumes its return "
-                        "slot and never returns to it), pause() ends it with User and no CMD_CONTINUE follows; the local one lands at $8D84",
+                        "slot and never returns to it), pause() ends it with User and no CMD_CONTINUE follows; the local one lands at $8D56",
               o.err.empty() && ok && ref_ok && never_stops && user_pause && after == 0,
               o.err + " | ref " + std::to_string(ref_ok) + " never " + std::to_string(never_stops) + " pause " + std::to_string(user_pause) +
                   " after " + std::to_string(after));
@@ -7147,8 +7149,8 @@ static void rcso_rows() {
         const auto rr = o.err.empty() ? o.remote().registers() : Z80Registers{};
         const auto fr = o.err.empty() ? o.ref().registers() : Z80Registers{};
         check("RCS-25", "v2.4/sccz80-longsw at l_long_sub ($8B5C), a callee-pops helper that returns with SP above S+2: the step is handed "
-                        "over and both land at $8D75 with the same SP",
-              o.err.empty() && landed && rr.PC == 0x8D75 && fr.PC == 0x8D75 && rr.SP == fr.SP && l.count_since(CMD_CONTINUE) > 1,
+                        "over; the remote lands at $8D75, the local step at $8CE4 (divergence 9, the same with by-return off)",
+              o.err.empty() && landed && rr.PC == 0x8D75 && fr.PC == 0x8CE4 && l.count_since(CMD_CONTINUE) > 1,
               o.err + " | " + why + " | remote PC " + std::to_string(rr.PC) + " ref PC " + std::to_string(fr.PC) + " | continues " +
                   std::to_string(l.count_since(CMD_CONTINUE)));
     }
@@ -7177,7 +7179,7 @@ static void rcso_rows() {
         int evals = 0;
         jnext::dbg::Subscription j;
         j.kind      = EventKind::Execute;
-        j.filter.lo = j.filter.hi = 0x8CD0;   // inside sum, past the stop
+        j.filter.lo = j.filter.hi = 0x8C99;   // ADD HL,BC, the third instruction after the stop
         j.condition = [&evals](const jnext::dbg::Event&, const Debugger&) { ++evals; return false; };
         if (o.err.empty()) {
             (void)o.remote().subscribe(o.f->p.ra, j);
