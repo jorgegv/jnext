@@ -69,9 +69,9 @@ private:
     QWidget* build_network_tab();
     QWidget* build_nextpi_tab();
     QWidget* build_paths_tab();
-    QWidget* build_user_interface_tab();   // GH #589; more rows later
 #ifdef ENABLE_DEBUGGER
     QWidget* build_debugger_tab();   // GH #422 stage 2
+    QWidget* build_user_interface_tab();
     QWidget* build_debug_keys_tab(const std::vector<jnext::dbgkeys::LoadIssue>& key_issues);
     /// Accept a captured chord for `index`, or refuse it because another
     /// action already holds it. Refusing here is the point: Qt dispatches two

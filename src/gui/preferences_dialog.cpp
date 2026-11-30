@@ -785,10 +785,10 @@ AppConfigData PreferencesDialog::collect() const {
     return cfg;
 }
 
+#ifdef ENABLE_DEBUGGER
 QWidget* PreferencesDialog::build_user_interface_tab() {
     auto* tab  = new QWidget(this);
     auto* form = new QFormLayout(tab);
-#ifdef ENABLE_DEBUGGER
     sticky_debugger_check_ = new QCheckBox(tr("Sticky debugger window"), tab);
     sticky_debugger_check_->setObjectName(QStringLiteral("stickyDebuggerCheck"));
     sticky_debugger_check_->setChecked(true);
@@ -798,11 +798,9 @@ QWidget* PreferencesDialog::build_user_interface_tab() {
            "--set debugger.attached=true|false sets it for one run. "
            "No effect on Wayland, where an application cannot place its own windows."));
     form->addRow(sticky_debugger_check_);
-#endif
     return tab;
 }
 
-#ifdef ENABLE_DEBUGGER
 // ---------------------------------------------------------------------------
 // GH #422 stage 2 - Debugger
 // ---------------------------------------------------------------------------

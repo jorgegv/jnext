@@ -66,17 +66,17 @@ beside the map ([where the Source tab finds the files](../06-debugger/source-deb
 a list given with `--source-dir` or `--set paths.source_dirs` replaces it for that run (the
 file is not changed).
 
-**Debugger** holds **Source tab colours**: the colour scheme of the Source tab's text, background and
-current-line bar ([the Source tab](../06-debugger/panels/15-source.md)), either **Auto (follow the application)**
-(the default), **Light**, **Dark** or **Borland C++ 3.1**. `--set source.colour_scheme=auto|light|dark|borland`
-gives it for one run (the file is not changed). The tab is only present in a build with the debugger
-compiled in.
-
 **User Interface** holds **Sticky debugger window**, on by default: the debugger window follows the
 emulator window as you move or resize it. Untick it and the debugger window stays where you put it. It
 is the same setting as the debugger's **Window ▸ Attach to emulator window**, takes effect at once and is
 remembered between sessions. `--set debugger.attached=true|false` gives it for one run (the file is not
 changed). It has no effect on Wayland. The tab is only present in a build with the debugger
+compiled in.
+
+**Debugger** holds **Source tab colours**: the colour scheme of the Source tab's text, background and
+current-line bar ([the Source tab](../06-debugger/panels/15-source.md)), either **Auto (follow the application)**
+(the default), **Light**, **Dark** or **Borland C++ 3.1**. `--set source.colour_scheme=auto|light|dark|borland`
+gives it for one run (the file is not changed). The tab is only present in a build with the debugger
 compiled in.
 
 **Debugger Keys** rebinds the debugger's own keys — see

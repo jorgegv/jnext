@@ -141,6 +141,7 @@
 #include <QPushButton>
 #include <QScrollBar>
 #include <QTableWidget>
+#include <QTabWidget>
 #include <QTemporaryDir>
 #include <QStatusBar>
 #include <QTest>
@@ -3315,7 +3316,7 @@ static void test_sticky_debugger()
     };
 
     // Open Preferences, let `act` touch the box, then OK or Cancel. Records what the box showed.
-    struct Shown { bool found = false; bool checked = false; QString text; };
+    struct Shown { bool found = false; bool checked = false; QString text; QString tab; };
     auto prefs = [](MainWindowFixture& fx, bool press_ok, const std::function<void(QCheckBox*)>& act) {
         Shown s;
         QAction* pa = nullptr;
@@ -3328,6 +3329,9 @@ static void test_sticky_debugger()
             s.found = true;
             s.checked = box->isChecked();
             s.text = box->text();
+            if (auto* tabs = dlg->findChild<QTabWidget*>())
+                for (int i = 0; i < tabs->count(); ++i)
+                    if (tabs->widget(i)->isAncestorOf(box)) s.tab = tabs->tabText(i);
             if (act) act(box);
             if (press_ok) dlg->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok)->click();
             else dlg->reject();
@@ -3377,10 +3381,11 @@ static void test_sticky_debugger()
             MainWindowFixture fx;
             if (fx.ok) s = prefs(fx, false, nullptr);
         }
-        check("STICKY-01", "Preferences > User Interface has a \"Sticky debugger window\" check box, ticked when "
+        check("STICKY-01", "Preferences > User Interface has a \"Sticky debugger window\" check box on the User Interface tab, ticked when "
                            "jnext.conf has no [debugger] attached key",
-              s.found && s.checked && s.text == QLatin1String("Sticky debugger window"),
-              fmt("found=%d checked=%d", s.found, s.checked));
+              s.found && s.checked && s.text == QLatin1String("Sticky debugger window")
+                  && s.tab == QLatin1String("User Interface"),
+              fmt("found=%d checked=%d tab=%s", s.found, s.checked, s.tab.toStdString().c_str()));
     }
 
     // STICKY-02 - saved false, the debugger never opened: the box shows it, and opening Preferences builds no window.
