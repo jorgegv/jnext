@@ -80,6 +80,16 @@ Cited by tool, version and file path in [SOURCE-LEVEL-DEBUGGING.md](design/SOURC
 | SkoolKit 10.1 source distribution, the test-time reader of the control-file export (`skoolkit/ctlparser.py`, `sna2skool.py`, `skool2ctl.py`, `skool2asm.py`; sha256 `e71f0bac...2383`, pinned in `test/provision-skoolkit.sh`; GH #389) | <https://pypi.org/project/skoolkit/10.1/> |
 | Ghidra 12.2 release, the test-time reader of the symbol export (`ImportSymbolsScript.py` and `support/analyzeHeadlessREADME.html` of the release, run headless; `ChangeHistory.md` GP-6754: since 12.1 Jython is an extension; sha256 `2c2cd776...e67`, pinned in `test/provision-ghidra.sh`; GH #389) | <https://github.com/NationalSecurityAgency/ghidra/releases/tag/Ghidra_12.2_build> |
 
+## Remote debugging (DZRP)
+
+| Reference | URL |
+|-----------|-----|
+| DZRP specification, `design/DeZogProtocol.md` (DZRP 2.2.0) | <https://github.com/maziac/DeZog/blob/main/design/DeZogProtocol.md> |
+| DeZog's simple mode, `src/remotes/dzrptransport/dzrpsimplemode.ts` | <https://github.com/maziac/DeZog/blob/main/src/remotes/dzrptransport/dzrpsimplemode.ts> |
+| dezogif_ng (the Next-side stub, WiFi build) | <https://github.com/jorgegv/dezogif_ng> |
+| maziac's dezogif (its upstream) | <https://github.com/maziac/dezogif> |
+| DeZog's NEX upload (`loadBinNex` in `src/remotes/dzrp/dzrpremote.ts`): the sequence the program upload follows | <https://github.com/maziac/DeZog/blob/main/src/remotes/dzrp/dzrpremote.ts> |
+
 ## Emulators used as oracles / comparison
 
 | Reference                                                         | URL                                      |

@@ -175,6 +175,7 @@ socket call of its own.
 | `dzrp_session.{h,cpp}` | the session token and the program name `DzrpClient` sends |
 | `dzrp_client.{h,cpp}` | `DzrpClient`: session, profiles, sequence numbers, timeouts, notifications, the send gate |
 | `remote_session.{h,cpp}` | `RemoteSession`: one connection from `start()` to a lost link: the TCP link, the client stepped once per `tick()`, the `DzrpTarget` built at the Ready edge (Qt-free; the debugger window's connect machinery drives it) |
+| `nex_upload.{h,cpp}` | `plan_nex_upload` and `upload_program`: a NEX onto a remote through `DzrpTarget` (`CMD_WRITE_BANK_MEM` per page, `CMD_SET_SLOT`, `CMD_WRITE_MEM`, `CMD_SET_REGISTER` with PC last, `CMD_INTERRUPT_ON_OFF`) |
 | `src/remote/client_link.{h,cpp}` | `ClientLink`, the byte pipe a client talks over, and `parse_link_uri` (`tcp:HOST:PORT`, IPv6 in brackets) |
 | `src/remote/tcp_link.{h,cpp}` | `TcpLink`: a TCP connection over the esp socket seam, with a connect deadline and an output queue; loopback and private addresses are allowed, link-local, cloud-metadata, unspecified and multicast ones are refused |
 | `src/remote/memory_link.{h,cpp}` | `MemoryLink`: the client end of an in-memory `FakeListener`, for the unit suites |
@@ -187,7 +188,12 @@ matched to the oldest outstanding command by the **whole** seq byte, as DeZog
 does, and any other reply (a wrong seq, one with nothing outstanding) ends the
 session. A command with no reply within the response timeout (default 2 s,
 counted from the moment it was sent) ends it too, because after a lost reply the
-stream cannot be resynchronised. `NTF_PAUSE` is queued for `take_pause()`;
+stream cannot be resynchronised. The one exception is a `CMD_PAUSE` sent to a dezogif_ng
+stub while its program runs: the stub answers it only from its command loop, and not at all when its PC
+break is off, so it has no deadline of its own. A stop that drained the link (a breakpoint entry) retires it
+at once as Ok with an empty reply; a manual break gives it a normal deadline from that stop, at which it is
+retired the same way. One later empty reply with that command's sequence number is dropped; a second one,
+or one with data, is a protocol error. `NTF_PAUSE` is queued for `take_pause()`;
 `NTF_LOG` is formatted per the spec (`$s1 $u1 $h1 $s2 $u2 $h2`) and logged; an
 unknown notification is ignored, frames being length-delimited.
 
@@ -199,6 +205,10 @@ refused:
 |---|---|---|---|---|---|---|
 | `jnext v...` | 2.2 or later | any | `Jnext` | `GET_SUPPORTED_COMMANDS` | normal (40/41) | 15 |
 | `dezogif v...` | 2.1 | TCP | `DezogifNg` | 1-23, 40, 41 | simple (13/14) | 1 |
+
+The gate's set is the widest the client may ever send. What the dezogif_ng target actually sends is
+narrower: ids 1, 2, 3, 4, 6, 7, 8, 9, 10, 11, 13, 14, 16 and 17 (and 20 and 21 for a port access), never the
+upload, loopback, sprite-read, assembly-execution or 40 and 41 commands.
 
 Only the WiFi build of dezogif_ng is supported as a real-Next stub. Any other
 `dezogif` (2.2.0 or later, or 2.1 over a link that is not TCP) is

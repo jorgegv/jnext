@@ -24,3 +24,5 @@ target_include_directories(jnext_remote PUBLIC ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(jnext_remote PUBLIC jnext_debug jnext_script esp01 spdlog::spdlog)
 # The generated version.h: DZRP's CMD_INIT answers "jnext v<version>".
 target_include_directories(jnext_remote PRIVATE "${CMAKE_BINARY_DIR}/generated")
+# NexLoader: the program upload (nex_upload.cpp, GH #523) reads a NEX through the loader `--load` uses.
+target_link_libraries(jnext_remote PRIVATE jnext_core)
