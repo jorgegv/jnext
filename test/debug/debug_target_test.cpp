@@ -2952,8 +2952,8 @@ static void tgt08_rows() {
     {   // TGT-08-23: a refused resume is a refusal with a log line, never a silent Unsupported
         SrcStepper m({0x8000, 0x8002});
         m.bytes(0x8000, {0x00, 0x00});
-        m.at_pc(0x8000);
-        m.t.unbreakable = {{0x8001, 0x8001}};   // the only successor
+        m.at_pc(0x8001);
+        m.t.unbreakable = {{0x8002, 0x8002}};   // the only successor (and the boundary)
         const Result r = m.d.source_step(m.a, SS::Over);
         check("TGT-08-23", "a step whose only successor the target cannot break at is refused (RefusedUnavailable), with a "
                            "'Source step refused' line, and nothing is resumed",

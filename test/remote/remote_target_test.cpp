@@ -5634,13 +5634,14 @@ static void dzsrc_rows() {
         for (SSd k : {SSd::Over, SSd::Into}) {
             Dz z({0x00, 0xCD, 0x10, 0x20, 0x00, 0x18, 0xFE});   // NOP ; CALL $2010 ; NOP ; JR $
             ok = ok && z.up && dz_load_map(z, lines);
-            z.tgt->set_mmu_slot(1, 91);
+            z.f.emu().nextreg().write(0x51, 91);
             z.f.poke_page(91, 0x10, 0xC9);   // RET
+            z.tgt->set_mmu_slot(3, 11);      // the client reads the slots again: slot 1 is now a page it cannot patch
             z.tgt->set_register(RegId::PC, 0x8001);
             const Result r = z.d->source_step(z.a, k);
             const auto st = z.d->state();
             ok = ok && r == Result::Ok && st.paused && st.pc == 0x8004;
-            detail += " r=" + std::to_string(static_cast<int>(r)) + " pc=" + std::to_string(st.pc) + ";";
+            detail += " slot1=" + std::to_string(z.d->mmu_slots()[1].nr_page) + " r=" + std::to_string(static_cast<int>(r)) + " pc=" + std::to_string(st.pc) + ";";
         }
         check("RSSTEP-50", "dezogif_ng: Over and Into of a line holding CALL $2010 (slot 1 is a page the stub cannot patch) "
                            "land on the next line, 0x8004, as the local step does: the call runs as one opaque Over",
