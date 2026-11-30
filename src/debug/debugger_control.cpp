@@ -225,7 +225,7 @@ void Debugger::Impl::out_by_return_stop(bool at_watch) {
     out_release();
     std::string why;
     if (!remote_out_iteration(why)) {
-        Log::debugger()->warn("target: Step Out stopped: {}", why);
+        self->log(CLIENT_NONE, LogLevel::Warn, "target: Step Out stopped: " + why);
         apply_stop(false);
     }
 }
