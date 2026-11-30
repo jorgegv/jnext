@@ -449,6 +449,7 @@ static Row swk_13() {
          0xFF10, 0x8000, [](StackWalkInput& in) { in.c_main_entry = 0x8000; }},
         {"SP at the end of memory (SWK-09)", [](Mem& m) { m.call(0x8000, 0x9000, 0xFFFC); }, 0xFFFC, 0x8000, nullptr},
         {"wrapped return (SWK-12)", [](Mem& m) { m.ram[0xFFFE] = 0xCD; m.ram[0xFFFF] = 0x00; m.ram[0x0000] = 0x90; m.word(0xFF00, 0x0001); }, 0xFF00, 0x8000, nullptr},
+        {"an unreadable byte ends the scan (SWK-11)", [](Mem& m) { m.call(0x8000, 0x9000, 0xFF00); m.fail = [](uint16_t a) { return a == 0xFF04; }; }, 0xFF00, 0x8000, nullptr},
         {"no frame at all", [](Mem&) {}, 0xFF00, 0x8000, nullptr},
     };
     for (const Case& c : cases) {
@@ -509,7 +510,7 @@ int main() {
     check("SWK-11", "an unreadable byte ends the scan, the frames before it kept; no reader, no frames", swk_11());
     check("SWK-12", "a return address of $0001 with the CALL at $FFFE: the 16-bit wrap, no out-of-range read", swk_12());
 
-    check("SWK-13", "max_frames = 1 returns exactly the full walk's newest frame (or nothing) and reads no more, over the layouts of SWK-01..12", swk_13());
+    check("SWK-13", "max_frames = 1 returns exactly the full walk's newest frame (or nothing) and reads no more, over ten layouts (nine of SWK-01..12 and an empty stack)", swk_13());
     check("SWK-14", "the probe's stack layout: max_frames = 1 reads only the slot at SP and the CALL's three bytes; the full walk reads over 200 addresses", swk_14());
 
     std::printf("\nstack_walk results\n==================\n");

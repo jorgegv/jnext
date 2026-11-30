@@ -71,7 +71,11 @@ What happens to a pause depends on whose it is.
   single-stepped it, if that client is still attached (`step_into()` on a paused
   machine keeps it in `Impl::pause_origin`), otherwise the earliest-attached
   remaining arming client. Only the last arming client out releases the pause,
-  which is what stops a crashed DeZog from leaving the machine hung.
+  which is what stops a crashed DeZog from leaving the machine hung. One exception: a
+  target whose session ends with the machine stopped anyway (`Target::resumes_on_detach()`
+  false: dezogif_ng, where the stub takes the program over on the close) is not resumed;
+  a disconnect from a stopped dezogif_ng program sends `CMD_CLOSE` and nothing else, and
+  the log line says the pause stays.
 - **The pause is another client's.** It survives.
 - **The pause is unowned.** `PauseReason::Magic` and `PauseReason::Corrupt`
   carry `by == CLIENT_NONE`, and no detach ever releases them.

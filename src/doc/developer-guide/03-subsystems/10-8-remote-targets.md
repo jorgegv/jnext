@@ -103,9 +103,10 @@ On a real Next (a KS2, dezogif_ng build 00.27, over WiFi, measured on 2026-11-30
 49 ms later, a wait on the stub's side, so a step costs its reads of 256 bytes, not its round trips. A Step Into is
 about 290 ms (the stub's own run to the stop is about 55 ms, then the registers and three or four 256-byte cache-line reads), a C
 source step is made of such steps (1.5 s for a Step Over of one line, about 5 s for a Step Out of a C function), and the 256
-NextREGs of the NextREG panel cost 1.8 s. The client is never idle in these chains. A Step Out with no tracked frame (the stack
-walk of a plain assembly program) was seen to send about 100 reads and take 6.5 s. The pipelining window stays at 1 there: with
-a second command in flight the stub answers the first and never the second. The raw figures and the step breakdown are in
+NextREGs of the NextREG panel cost 1.8 s. The client is never idle in these chains. A Step Out with no tracked frame (a plain
+assembly program) sent about 100 reads and took 6.5 s before the stack walk was changed: Step Out now walks only to the innermost
+frame, and a full walk reads its candidates as short exact runs. The pipelining window stays at 1 there: a second command in flight
+was not answered (KS2 and emulated rig, 2026-11-30). The raw figures and the step breakdown are in
 `doc/testing/REMOTE-TARGET-VALIDATION.md`, section 2.
 
 ## Tests

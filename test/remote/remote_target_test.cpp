@@ -7634,8 +7634,9 @@ static void probe_dzs_rows() {
 // ── RCS-OUT / RCS-DZ-COST / RTP-WIRE-02 (GH #525): what a dezogif_ng stop reads for the stack walk ──
 //
 // ORACLE. walk_stack() run directly over the fake's own memory (a pure call: the same bytes, no target in between), the Z80
-// encodings (CD = CALL nn) and the wire (the fake's received commands). The link is byte-bound (about 4 KB/s on the real Next:
-// a 256-byte reply costs about 62 ms, a 1-byte one about 7), so the rows count the BYTES a stop asks for.
+// encodings (CD = CALL nn) and the wire (the fake's received commands). On the real Next a reply of up to 240
+// bytes is one chunk (about 17 ms) and a 256-byte line waits about 49 ms more for its last 16 bytes, so the rows count the bytes
+// and the line reads a stop asks for.
 struct DzStack {
     Dz z;
     DzStack() : z(prog_probe_bytes(), false) {
@@ -7820,6 +7821,33 @@ static void dzstack_rows() {
     }
 }
 
+static void dzspot_row() {
+    // RCS-DZ-COST-04: how prefetch_cpu coalesces on dezogif_ng. Oracle: the design rule (kSpotGap 160, one run at most 240 bytes) read off the
+    // CMD_READ_MEM commands the stub receives; the addresses are in lines nothing has cached.
+    DzStack s;
+    const bool stopped = s.stop_at_8011();
+    std::uint8_t pb[2];
+    (void)s.z.d->registers();
+    (void)s.z.d->peek(MemSpace::cpu(), 0x8011, 1, pb);
+    (void)s.z.d->peek(MemSpace::cpu(), 0x9FFE, 2, pb);
+    auto reads = [&](const std::vector<std::pair<std::uint16_t, std::uint16_t>>& ranges) {
+        s.z.link->mark();
+        s.z.tgt->prefetch_cpu(ranges);
+        return s.read_lengths();
+    };
+    const auto near_ranges = reads({{0xB000, 3}, {0xB064, 3}});                           // 97 bytes apart: one read of 103
+    const auto far_ranges  = reads({{0xB100, 3}, {0xB1C8, 3}});                           // 197 bytes apart: two reads of 3
+    const auto over        = reads({{0xB200, 3}, {0xB250, 3}, {0xB2A0, 3}, {0xB2F0, 3}});  // the fourth would make the run 243: a new run
+    const auto big         = reads({{0xB400, 500}});                                      // one range of 500: pieces of 240, 240 and 20
+    const auto again       = reads({{0xB000, 3}, {0xB064, 3}});                           // already held: nothing is read
+    auto str = [](const std::vector<std::size_t>& v) { std::string r; for (std::size_t n : v) r += std::to_string(n) + " "; return r; };
+    check("RCS-DZ-COST-04", "dezogif_ng prefetch_cpu: two ranges 97 bytes apart are one read of 103 bytes, two 197 bytes apart are two reads of 3, a run that "
+                            "would pass 240 bytes starts a new one (163 and 3), one range of 500 is read in pieces of 240, 240 and 20, and what is held is not read again",
+          stopped && near_ranges == std::vector<std::size_t>{103} && far_ranges == std::vector<std::size_t>{3, 3} &&
+              over == std::vector<std::size_t>{163, 3} && big == std::vector<std::size_t>{240, 240, 20} && again.empty(),
+          "near " + str(near_ranges) + "| far " + str(far_ranges) + "| over " + str(over) + "| big " + str(big) + "| again " + str(again));
+}
+
 static void dzcmd_rows() {
     {   // RCS-DZ-DET-01
         DzStack s;
@@ -7939,6 +7967,7 @@ int main() {
     rtps_rows();
     probe_dzs_rows();
     dzstack_rows();
+    dzspot_row();
     dzcmd_rows();
     wire02_row();
 
