@@ -6989,11 +6989,21 @@ static void rcso_rows() {
         const auto& l = *o.f->p.link;
         const auto rr = o.err.empty() ? o.remote().registers() : Z80Registers{};
         const auto fr = o.err.empty() ? o.ref().registers() : Z80Registers{};
-        check("RCS-21", "master/sccz80-cvars in sum ($8D3E, a push-frame function): Step Out lands where the local one does ($8DD9, SP $FF35) "
-                        "with at most 3 CMD_CONTINUE",
-              o.err.empty() && landed && rr.PC == 0x8DD9 && fr.PC == 0x8DD9 && rr.SP == 0xFF35 && fr.SP == 0xFF35 &&
-                  l.count_since(CMD_CONTINUE) >= 1 && l.count_since(CMD_CONTINUE) <= 3,
-              o.err + " | " + why + " | remote PC " + std::to_string(rr.PC) + " SP " + std::to_string(rr.SP) + " ref PC " + std::to_string(fr.PC) + " SP " + std::to_string(fr.SP) + " | continues " +
+        // Divergence 8: sccz80 ends a push-frame function with `call l_debug_pop_frame`, whose RET pops past the armed SP, so the LOCAL
+        // Step Out stops there, still inside sum ($8D53, the RET after the helper). The remote runs to the caller. The local one's NEXT
+        // Step Out from $8D53 lands in the caller, where the remote's single Step Out already is.
+        bool second = false;
+        if (landed && fr.PC == 0x8D53) {
+            second = o.ref().step_out(o.f->p.rc) == Result::Ok && settle_ref(o.f->p);
+        }
+        const auto fr2 = o.err.empty() ? o.ref().registers() : Z80Registers{};
+        check("RCS-21", "master/sccz80-cvars in sum ($8D3E, a push-frame function): the remote's Step Out lands in the caller ($8DD9, SP $FF35) "
+                        "with at most 3 CMD_CONTINUE; the local one stops at the helper's RET inside sum ($8D53) and lands at the same "
+                        "place with its second Step Out",
+              o.err.empty() && landed && rr.PC == 0x8DD9 && rr.SP == 0xFF35 && fr.PC == 0x8D53 && second && fr2.PC == 0x8DD9 &&
+                  fr2.SP == 0xFF35 && l.count_since(CMD_CONTINUE) >= 1 && l.count_since(CMD_CONTINUE) <= 3,
+              o.err + " | " + why + " | remote PC " + std::to_string(rr.PC) + " SP " + std::to_string(rr.SP) + " ref PC " + std::to_string(fr.PC) +
+                  " then " + std::to_string(fr2.PC) + " SP " + std::to_string(fr2.SP) + " | continues " +
                   std::to_string(l.count_since(CMD_CONTINUE)));
     }
     {   // RCS-26
