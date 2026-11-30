@@ -35,6 +35,7 @@
 #include "debug/psg_recorder.h"
 #include "debug/resume_guard.h"
 #include "debug/step_successors.h"
+#include "debug/stack_walk.h"
 #include "debug/stem_recorder.h"
 #include "debug/symbol_table.h"
 #include "debug/user_annotations.h"
@@ -501,6 +502,8 @@ struct Debugger::Impl {
     /// stack and code, at most once per (resume, revision). While the target runs: the last stop's
     /// frames. Without `Memory`: empty.
     const std::vector<CallFrame>& remote_call_stack();
+    StackWalkInput walk_input();
+    std::optional<CallFrame> remote_innermost_frame();
     std::vector<CallFrame> rcs_frames;
     bool                   rcs_valid = false;
     uint64_t               rcs_gen = 0, rcs_rev = 0;

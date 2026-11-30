@@ -20,7 +20,10 @@ struct Walk {
     bool ended = false;             // the main frame was emitted, or the scan hit an unreadable byte
     uint16_t newest_ret = 0;        // the return address of found.back()
 
-    bool full() const { return found.size() >= CallStack::MAX_DEPTH; }
+    bool full() const {
+        const size_t limit = in.max_frames != 0 ? std::min<size_t>(in.max_frames, CallStack::MAX_DEPTH) : CallStack::MAX_DEPTH;
+        return found.size() >= limit;
+    }
 
     bool byte(uint16_t a, uint8_t* v) {
         if (in.read && in.read(a, v)) return true;

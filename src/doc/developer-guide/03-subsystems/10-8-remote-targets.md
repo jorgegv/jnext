@@ -70,6 +70,10 @@ the memory around PC and SP in ONE round trip (`CMD_READ_MEM_BLOCKS` when the re
 the request lacks in one burst. The cache is dropped at every resume, at every `service_once()` while the target runs
 (so a read while running costs at most one fetch per remote pump) and after any write that can move memory; a write is
 pipelined with the re-read of the lines it touched, so the next read shows what the remote holds, not what was sent.
+On the dezogif_ng profile, whose WiFi link carries about 4 KB/s, a stack walk's candidate ranges (`prefetch_cpu`) are not
+fetched as lines: ranges less than 24 bytes apart are merged and each run is read exactly (`CMD_READ_MEM` of its own length)
+into a byte cache (`spots_`) that `read()` consults next to the lines. The spots are dropped wherever a CPU line is: every
+resume, every write, and the verify-and-restore of a patched byte. The jnext profile keeps line prefetch.
 The rules and their reasons are in [3.9.1](09-1-the-backend-api.md), *The remote jnext target*.
 
 ## Run control

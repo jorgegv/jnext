@@ -972,7 +972,7 @@ protocol path against the real stub running in jnext.
   `"dezogif ..."` over TCP). Commands 1-23 except 22, plus nothing above; while the
   program runs, only `CMD_PAUSE` (D18); breakpoints in simple mode (R4.2); IM, IFF1, IFF2, HALT invalid; no watchpoints, no
   bank memory, no state; sprite attributes and patterns unavailable (the stub returns zeros);
-  pipelining window 1 (R4.6 measured it on the KS2: a second command in flight is never answered, so no wider window holds); reserved banks 91, 92 and 94 refused for writes
+  pipelining window 1 (R4.6 measured it on the KS2: a second command in flight is rejected by the stub as "Command not supported" and never answered, so no wider window holds); reserved banks 91, 92 and 94 refused for writes
   and marked in the memory views; slot 7 reads come from the stub's backup and are correct for
   the debuggee (`cmd_get_registers`); **"no debuggee" (D24) from every `CMD_INIT`**: the profile
   offers no Run and shows registers invalid (R1.2) until the client has set SP, PC (`CMD_SET_REGISTER`)
@@ -1091,7 +1091,7 @@ protocol path against the real stub running in jnext.
   `dzrp_client_probe --window/--burst`; rows `DZC-PRB-09..11`, `RTP-DZS-01..05`, `RTP-WIRE-01`). Every "yes" row passed on the KS2
   (board issue 4, core 3.02.01, build 00.27). Findings: the window stays at 1 (a second command in flight times out); the response and
   connect timeouts stand (slowest command 197 ms, slowest connect 119 ms); a step is about 290 ms and bound by the bytes it reads (the
-  link carries about 4 KB/s), a source line step 1.5 s to 4.9 s; Step Out without a tracked frame took 6.5 s (98 reads of the stack walk).
+  link carries about 4 KB/s), a source line step 1.5 s to 4.9 s; Step Out without a tracked frame took 6.5 s (98 reads of the stack walk), fixed afterwards: Step Out reads only the innermost frame and a dezogif_ng stack walk reads exact short runs.
 
 ### R4.7 Docs for the real Next
 

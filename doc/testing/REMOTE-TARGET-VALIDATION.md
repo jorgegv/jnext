@@ -410,7 +410,8 @@ at window W; the replies must be equal and a final `CMD_GET_REGISTERS` must equa
 | 3, 4, 6, 8, 12, 15 | not run | | | |
 
 Largest window that holds: 1. With a second command in flight the stub answers the first and never the second (a timeout of one response
-timeout, 2000 ms); the client ended the session (`CMD_CLOSE`: not ready). The emulated rig of section 4.2 behaves the same way. The plan's
+timeout, 2000 ms); the client ended the session (`CMD_CLOSE`: not ready). The stub's screen afterwards (owner) showed "Command not supported":
+dezogif_ng 00.27 rejects the pipelined command as one it does not support, and no reset was needed. The emulated rig of section 4.2 behaves the same way. The plan's
 reading, that dezogif_ng reads one command at a time, is confirmed as the observed behaviour, not as a statement about its code.
 
 ### 2.7 What the figures set
@@ -420,20 +421,22 @@ reading, that dezogif_ng reads one command at a time, is confirmed as the observ
   `CMD_PAUSE` to its `NTF_PAUSE` is 132.1 ms, the slowest 256-byte read about 80 ms. Margin above 5x; the default stands.
 - Connect timeout (5000 ms; half is 2500): the slowest connect is 119.3 ms (the first probe), the slowest `CMD_INIT` 26.4 ms. The default stands.
 - Defects found, not fixed on this branch:
-  1. Step Out without a tracked frame sends about 98 reads and takes 6.5 to 6.9 s on the KS2 (2.5). The remedy touches the facade's stack
-     walk (its scan window and prefetch), so it goes back to the orchestrator before any change.
+  1. Step Out without a tracked frame sent about 98 reads and took 6.5 to 6.9 s on the KS2 (2.5). Fixed on this branch (after the run above):
+     Step Out walks only to the innermost frame, and on dezogif_ng a full walk reads its candidates as exact short runs. Checked on the
+     emulated rig and in the unit rows; the KS2 figures after the fix are to be re-measured and recorded here.
   2. A step and each source-step leg read three to four 256-byte cache lines per stop (about 190 ms of a 270 to 340 ms step) and the C line steps
      are made of 17 to 20 legs (1.5 s for a Step Over, 4.9 s for a Step Out); shorter or fewer reads per stop is the only lever, since the
      window cannot help. The stub's own part (CONTINUE to NTF, 55 ms) is for dezogif_ng's R5.1.
 
 ### 2.8 State left
 
-The sweep stopped at W = 2: that session failed on a timeout and the client ended it without a `CMD_CLOSE` (the stub may still hold the
-failed session). The plan's one plain `dzrp_client_probe` after a failed window was not run (the run's permission check denied it), so
-the stub's state after the failure was not looked at. Before that the Next held: the stub idle on its screen after the last clean
-`CMD_CLOSE`, the `sccz80-cvars` program (uploaded by C3) stopped inside `sum`, bank 2 (pages 4 and 5) overwritten by the uploads, page 1
-holding the C program's stack, DE' restored, the sprite palette and clip untouched, the NextREG select latch at 0x0F. Returning to NextZXOS,
-and a reset if the stub no longer answers, are the owner's.
+The sweep stopped at W = 2: that session failed on a timeout and the client ended it without a `CMD_CLOSE`. The plan's one plain
+`dzrp_client_probe` after a failed window was not run (the run's permission check denied it). The owner then looked at the Next: the
+stub showed its colour-cycling border (idle, fine) with two messages on screen, "Command not supported" (the pipelined second
+command, section 2.6) and "Session lost - client gone" (it noticed the dropped client and went back to idle on its own); no reset
+was needed (source: owner, the stub's screen). The rest of the state: the `sccz80-cvars` program (uploaded by C3) stopped in sum's entry
+code, bank 2 (pages 4 and 5) overwritten by the uploads, page 1 holding the C program's stack, DE' restored, the sprite palette and clip
+untouched, the NextREG select latch at 0x0F. Returning to NextZXOS is the owner's.
 
 ### 2.9 Raw output
 

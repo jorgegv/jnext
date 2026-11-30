@@ -10,17 +10,8 @@
 namespace jnext {
 namespace dbg {
 
-const std::vector<CallFrame>& Debugger::Impl::remote_call_stack() {
-    // The machine runs: the last stop's frames, a stale snapshot, with no read.
-    if (!paused_now()) return rcs_frames;
-    if (!serves(Capability::Memory)) {
-        rcs_frames.clear();
-        rcs_valid = false;
-        return rcs_frames;
-    }
-    // At most one rebuild per (resume, revision): a resume, a poke or a register write moves one.
-    if (rcs_valid && rcs_gen == remote_resume_gen && rcs_rev == state_revision) return rcs_frames;
-
+// The walk's input for the stop the target is at: registers, ROM check, C anchors. No prefetch hint.
+StackWalkInput Debugger::Impl::walk_input() {
     const Z80Registers r = target.registers();
     std::array<SlotInfo, 8> slots{};
     const bool have_slots = serves(Capability::MmuSlots);
@@ -33,15 +24,12 @@ const std::vector<CallFrame>& Debugger::Impl::remote_call_stack() {
         const auto e = self->peek(MemSpace::cpu(), a, 1, b);
         return e.status == Result::Ok && e.value == 1;
     };
-    in.in_rom = [&](uint16_t a) {
+    in.in_rom = [slots, have_slots](uint16_t a) {
         if (!have_slots) return false;
         const SlotInfo& s = slots[a >> 13];
         return s.is_rom || s.space.kind == MemSpace::Kind::Rom;
     };
     in.caller_space = [this](uint16_t pc) { return self->source_page(pc); };
-    in.prefetch = [this](const std::vector<std::pair<uint16_t, uint16_t>>& ranges) {
-        target.prefetch_cpu(ranges);
-    };
 
     // The exact part: the return slots of the C frames the map knows (`fp + 2`), newest first.
     const SourceMap* map = live_sources();
@@ -65,6 +53,26 @@ const std::vector<CallFrame>& Debugger::Impl::remote_call_stack() {
             }
     }
 
+    return in;
+}
+
+const std::vector<CallFrame>& Debugger::Impl::remote_call_stack() {
+    // The machine runs: the last stop's frames, a stale snapshot, with no read.
+    if (!paused_now()) return rcs_frames;
+    if (!serves(Capability::Memory)) {
+        rcs_frames.clear();
+        rcs_valid = false;
+        return rcs_frames;
+    }
+    // At most one rebuild per (resume, revision): a resume, a poke or a register write moves one.
+    if (rcs_valid && rcs_gen == remote_resume_gen && rcs_rev == state_revision) return rcs_frames;
+
+    StackWalkInput in = walk_input();
+
+    in.prefetch = [this](const std::vector<std::pair<uint16_t, uint16_t>>& ranges) {
+        target.prefetch_cpu(ranges);
+    };
+
     // One burst for the stack window the walk scans, one more for the bytes before each return
     // address it may find there (the walk asks through `in.prefetch`).
     const uint32_t floor = in.c_slots.empty() ? in.sp : static_cast<uint32_t>(in.c_slots.back()) + 2;
@@ -75,6 +83,20 @@ const std::vector<CallFrame>& Debugger::Impl::remote_call_stack() {
     rcs_gen    = remote_resume_gen;
     rcs_rev    = state_revision;
     return rcs_frames;
+}
+
+// The innermost frame only (Step Out uses nothing else), read lazily: no prefetch hint, no window burst, and the
+// panels' cache is left alone. The full walk's newest frame when this stop already has it (nothing is read then).
+std::optional<CallFrame> Debugger::Impl::remote_innermost_frame() {
+    if (!paused_now()) return rcs_frames.empty() ? std::nullopt : std::optional<CallFrame>(rcs_frames.back());
+    if (!serves(Capability::Memory)) return std::nullopt;
+    if (rcs_valid && rcs_gen == remote_resume_gen && rcs_rev == state_revision)
+        return rcs_frames.empty() ? std::nullopt : std::optional<CallFrame>(rcs_frames.back());
+    StackWalkInput in = walk_input();
+    in.max_frames = 1;
+    const std::vector<CallFrame> f = walk_stack(in);
+    if (f.empty()) return std::nullopt;
+    return f.back();
 }
 
 }  // namespace dbg

@@ -206,6 +206,10 @@ private:
     void compute_capabilities() const;
     void drop_cache() const;
     void drop_cpu_lines() const;
+    /// dezogif_ng: the candidate ranges a stack walk asks for, read as exact short runs into `spots_` (not whole lines).
+    void prefetch_spots(const std::vector<std::pair<uint16_t, uint16_t>>& ranges) const;
+    /// The CPU bytes [addr, addr+n) when every one is in a cached line or a spot; false otherwise (nothing is written to `buf`).
+    bool read_cached(uint32_t addr, size_t n, uint8_t* buf) const;
 
     /// The first machine read after a stop or the connect: registers + the memory around it.
     void prime() const;
@@ -276,6 +280,7 @@ private:
     mutable Z80Registers      regs_{};
     mutable std::array<std::uint8_t, 8>   slot_bytes_{};
     mutable std::map<uint32_t, Line>      lines_;   ///< cpu: line; page: 0x10000 + page*32 + line
+    mutable std::map<uint32_t, std::uint8_t> spots_;   ///< dezogif_ng only: single CPU bytes read exactly (address -> byte); dropped wherever a CPU line is
     mutable std::array<bool, 16>          nr_valid_{};
     mutable std::array<std::uint8_t, 256> nr_{};
     mutable bool                          spr_valid_ = false;

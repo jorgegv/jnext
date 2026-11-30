@@ -209,7 +209,12 @@ public:
     LinkState state() const override { return in_->state(); }
     std::size_t read(std::uint8_t* b, std::size_t cap) override {
         const std::size_t n = in_->read(b, cap);
-        if (n > 0) line("RX", b, n);
+        if (n > 0) {
+            // Bytes are shown only for a chunk that STARTS a frame (its header); a continuation chunk is payload: counts only.
+            const bool starts = hdr_n_ == 0 && rem_ == 0;
+            line("RX", b, n, -1, starts);
+            track(b, n);
+        }
         return n;
     }
     bool write(const std::uint8_t* p, std::size_t n) override {
@@ -227,22 +232,43 @@ private:
     double stamp() const {
         return std::chrono::duration<double, std::milli>((clock_ ? clock_() : Clock::now()) - t0_).count();
     }
-    void line(const char* dir, const std::uint8_t* p, std::size_t n, double t = -1) {
+    // Where the frames of the RX stream start: a 4-byte little-endian length, then that many bytes. A length above 1 MiB cannot be
+    // a DZRP frame (the largest is 8 KiB): it is used for nothing, the tracker restarts at the next byte.
+    void track(const std::uint8_t* p, std::size_t n) {
+        for (std::size_t i = 0; i < n; ++i) {
+            if (hdr_n_ < 4) {
+                len_ |= static_cast<std::uint32_t>(p[i]) << (8 * hdr_n_);
+                if (++hdr_n_ == 4) {
+                    rem_ = len_ > (1u << 20) ? 0 : len_;
+                    if (rem_ == 0) {
+                        hdr_n_ = 0;
+                        len_   = 0;
+                    }
+                }
+            } else if (--rem_ == 0) {
+                hdr_n_ = 0;
+                len_   = 0;
+            }
+        }
+    }
+    void line(const char* dir, const std::uint8_t* p, std::size_t n, double t = -1, bool show = true) {
         if (t < 0) t = stamp();
         std::string h;
         char        b[4];
-        for (std::size_t i = 0; i < n && i < 6; ++i) {
+        for (std::size_t i = 0; show && i < n && i < 6; ++i) {
             std::snprintf(b, sizeof b, "%02X ", p[i]);
             h += b;
         }
         if (!h.empty()) h.pop_back();
-        std::fprintf(f_.get(), "%10.3f %s %zu %s\n", t, dir, n, h.c_str());
+        std::fprintf(f_.get(), "%10.3f %s %zu%s%s\n", t, dir, n, h.empty() ? "" : " ", h.c_str());
         std::fflush(f_.get());
     }
     std::unique_ptr<ClientLink>        in_;
     std::shared_ptr<std::FILE>         f_;
     std::function<Clock::time_point()> clock_;
     Clock::time_point                  t0_;
+    unsigned                           hdr_n_ = 0;   // length bytes of the current RX frame seen (0..3), 4 = in the body
+    std::uint32_t                      len_ = 0, rem_ = 0;
 };
 
 class Scenario {

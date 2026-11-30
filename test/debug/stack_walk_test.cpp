@@ -19,6 +19,7 @@
 #include <string>
 #include <vector>
 #include "../row_id.h"
+#include "../nex_writer.h"
 
 using namespace jnext::dbg;
 
@@ -422,6 +423,78 @@ static Row swk_12() {
     return row;
 }
 
+// ---- SWK-13 / SWK-14 --------------------------------------------------------------------------
+// max_frames = 1 is the full walk's newest frame, read lazily (Step Out on a slow link needs nothing else).
+struct Case {
+    const char* name;
+    std::function<void(Mem&)> fill;
+    uint16_t sp;
+    uint16_t pc;
+    std::function<void(StackWalkInput&)> tweak;
+};
+static Row swk_13() {
+    Row row;
+    auto rom = [](uint16_t a) { return a < 0x4000; };
+    const std::vector<Case> cases = {
+        {"two frames (SWK-01)", [](Mem& m) { m.call(0x8000, 0x9000, 0xFF00); m.call(0x7000, 0x8000, 0xFF02); }, 0xFF00, 0x8000, nullptr},
+        {"odd SP (SWK-02)", [](Mem& m) { m.call(0x8000, 0x9000, 0xFF4D); m.call(0x7000, 0x8000, 0xFF56); }, 0xFF4D, 0x8000, nullptr},
+        {"RST frame (SWK-04)", [](Mem& m) { m.ram[0x8000] = 0xD7; m.word(0xFF00, 0x8001); }, 0xFF00, 0x8000, nullptr},
+        {"ROM caller rejected (SWK-05)", [](Mem& m) { m.call(0x1000, 0x9000, 0xFF00); }, 0xFF00, 0x8000, [rom](StackWalkInput& in) { in.in_rom = rom; }},
+        {"C slots (SWK-06)", [](Mem& m) {
+             m.call(0x8000, 0x9000, 0xFF10); m.call(0x7000, 0x8000, 0xFF20); m.call(0x4000, 0x5000, 0xFF30);
+         }, 0xFF00, 0x8000, [](StackWalkInput& in) { in.c_slots = {0xFF10, 0xFF20}; }},
+        {"stale rule (SWK-07)", [](Mem& m) { m.call(0x8100, 0x9000, 0xFF00); m.call(0x8200, 0x9100, 0xFF04); m.call(0xA100, 0x8000, 0xFF08); },
+         0xFF00, 0x8000, [](StackWalkInput& in) { in.c_function_entry = fn_of; }},
+        {"main entry (SWK-08)", [](Mem& m) { m.call(0x8100, 0x9000, 0xFF10); m.call(0x7000, 0x8000, 0xFF20); m.call(0x6000, 0x7000, 0xFF30); },
+         0xFF10, 0x8000, [](StackWalkInput& in) { in.c_main_entry = 0x8000; }},
+        {"SP at the end of memory (SWK-09)", [](Mem& m) { m.call(0x8000, 0x9000, 0xFFFC); }, 0xFFFC, 0x8000, nullptr},
+        {"wrapped return (SWK-12)", [](Mem& m) { m.ram[0xFFFE] = 0xCD; m.ram[0xFFFF] = 0x00; m.ram[0x0000] = 0x90; m.word(0xFF00, 0x0001); }, 0xFF00, 0x8000, nullptr},
+        {"no frame at all", [](Mem&) {}, 0xFF00, 0x8000, nullptr},
+    };
+    for (const Case& c : cases) {
+        Mem a, b;
+        c.fill(a);
+        c.fill(b);
+        long full_reads = 0, one_reads = 0;
+        StackWalkInput fin = a.input(c.sp, c.pc);
+        StackWalkInput oin = b.input(c.sp, c.pc);
+        if (c.tweak) { c.tweak(fin); c.tweak(oin); }
+        auto fr = fin.read;
+        auto orr = oin.read;
+        fin.read = [&](uint16_t x, uint8_t* v) { ++full_reads; return fr(x, v); };
+        oin.read = [&](uint16_t x, uint8_t* v) { ++one_reads; return orr(x, v); };
+        oin.max_frames = 1;
+        const auto full = walk_stack(fin);
+        const auto one  = walk_stack(oin);
+        const std::string n = std::string(c.name) + ": ";
+        if (full.empty()) row.need(one.empty(), n + "full is empty, max_frames=1 gave " + show(one));
+        else row.need(one.size() == 1 && one[0].type == full.back().type && one[0].caller_pc == full.back().caller_pc &&
+                          one[0].target_pc == full.back().target_pc && one[0].sp_at_call == full.back().sp_at_call,
+                      n + "full " + show(full) + " one " + show(one));
+        row.need(one_reads <= full_reads, n + "reads " + std::to_string(one_reads) + " > " + std::to_string(full_reads));
+    }
+    return row;
+}
+
+static Row swk_14() {
+    Row row;
+    Mem m;   // the probe's NEX in bank 2: 0x8000-0xBFFF hold nex_writer's counting pattern
+    for (uint32_t a = 0x8000; a < 0xC000; ++a) m.ram[a] = nexw::bank_byte(2, a - 0x8000);
+    m.ram[0x8005] = 0xCD; m.ram[0x8006] = 0x10; m.ram[0x8007] = 0x80;   // CALL 0x8010 (UM0080: CD = CALL nn)
+    m.ram[0x9FFE] = 0x08; m.ram[0x9FFF] = 0x80;                           // its return address 0x8008
+    StackWalkInput one = m.input(0x9FFE, 0x8011);
+    one.max_frames = 1;
+    const auto f = walk_stack(one);
+    row.need(f.size() == 1 && is(f[0], CallType::CALL, 0x8005, 0x8010, 0x9FFE), "CALL 8005->8010 @9FFE: " + show(f));
+    row.need(m.read_at == std::set<uint16_t>({0x9FFE, 0x9FFF, 0x8005, 0x8006, 0x8007}), "the reads are exactly the slot and the CALL (" + std::to_string(m.read_at.size()) + " addresses)");
+    Mem full_m = m;
+    full_m.read_at.clear();
+    StackWalkInput full = full_m.input(0x9FFE, 0x8011);
+    (void)walk_stack(full);
+    row.need(full_m.read_at.size() > 200, "the full walk reads more than 200 distinct addresses (" + std::to_string(full_m.read_at.size()) + ")");
+    return row;
+}
+
 int main() {
     check("SWK-01", "a CALL frame at SP and an older one: oldest first, reconstructed, caller_space from the callback", swk_01());
     check("SWK-02", "an odd SP: both returns found byte by byte; the word-aligned reconstruct() misses the even one", swk_02());
@@ -435,6 +508,9 @@ int main() {
     check("SWK-10", "after a frame at a the overlapping word a+1 is not a candidate", swk_10());
     check("SWK-11", "an unreadable byte ends the scan, the frames before it kept; no reader, no frames", swk_11());
     check("SWK-12", "a return address of $0001 with the CALL at $FFFE: the 16-bit wrap, no out-of-range read", swk_12());
+
+    check("SWK-13", "max_frames = 1 returns exactly the full walk's newest frame (or nothing) and reads no more, over the layouts of SWK-01..12", swk_13());
+    check("SWK-14", "the probe's stack layout: max_frames = 1 reads only the slot at SP and the CALL's three bytes; the full walk reads over 200 addresses", swk_14());
 
     std::printf("\nstack_walk results\n==================\n");
     std::printf("Total: %4d  Passed: %4d  Failed: %4d  Skipped: %4d\n", g_total, g_pass, g_fail, 0);
