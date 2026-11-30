@@ -63,7 +63,7 @@ private:
     QWidget* build_network_tab();
     QWidget* build_nextpi_tab();
     QWidget* build_paths_tab();
-    QWidget* build_ui_tab();   // GH #586
+    QWidget* build_user_interface_tab();   // GH #586
 #ifdef ENABLE_DEBUGGER
     QWidget* build_debugger_tab();   // GH #422 stage 2
     QWidget* build_debug_keys_tab(const std::vector<jnext::dbgkeys::LoadIssue>& key_issues);
