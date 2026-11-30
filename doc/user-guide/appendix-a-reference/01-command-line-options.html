@@ -2410,6 +2410,10 @@
       
         
       
+        
+      
+        
+      
     
     
     
@@ -2950,6 +2954,62 @@
     
   
     Starting from the command line
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../06-debugger/functions/19-debugging-a-remote-target.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Debugging another JNEXT
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../06-debugger/functions/20-debugging-a-real-next.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Debugging a real Next
   
 
     
@@ -5977,17 +6037,19 @@ none of the debugger protocols has any authentication. Refused
 unless a server port is given too: an address for servers that are
 all off would configure nothing.</dd>
 <dt><strong>--remote-target</strong> <em>URI</em></dt>
-<dd>Open the debugger window on another jnext, at <em>URI</em> =
-<code>tcp:</code><em>HOST</em><code>:</code><em>PORT</em> (<em>PORT</em> is that jnext’s <strong>--dzrp-port</strong>; an
-IPv6 address is written in brackets, <code>tcp:[::1]:11000</code>), connected,
-with the other jnext paused. It sets <code>remote.host</code> and <code>remote.port</code>
-for this run: the later of this option and a <strong>--set</strong> of those keys
-wins, and nothing reaches the configuration file. A bad address is
-refused at startup with exit status 1, as is the option with
-<strong>--debugger</strong> or <strong>--break-at</strong> (both choose what the window opens
-on: one target per window), with <strong>--headless</strong>, or in a build
-without the Qt debugger window. Only TCP links exist: <code>serial:</code> is
-refused. The Qt window with the debugger.</dd>
+<dd>Open the debugger window on another jnext, or on a Next running the
+WiFi build of the dezogif_ng debug stub, at <em>URI</em> =
+<code>tcp:</code><em>HOST</em><code>:</code><em>PORT</em> (<em>PORT</em> is that jnext’s <strong>--dzrp-port</strong>, or
+the stub’s 11000; an IPv6 address is written in brackets,
+<code>tcp:[::1]:11000</code>), connected, with the target stopped. It sets
+<code>remote.host</code> and <code>remote.port</code> for this run: the later of this
+option and a <strong>--set</strong> of those keys wins, and nothing reaches the
+configuration file. A bad address is refused at startup with exit
+status 1, as is the option with <strong>--debugger</strong> or <strong>--break-at</strong>
+(both choose what the window opens on: one target per window), with
+<strong>--headless</strong>, or in a build without the Qt debugger window. Only
+TCP links exist: <code>serial:</code> is refused. The Qt window with the
+debugger.</dd>
 <dt><strong>--script</strong> <em>FILE</em></dt>
 <dd>Load a debugger script (<code>.jds</code>); see <a href="../06-debugger/scripting/index.html">Debugger
 scripting</a>. Repeatable: the

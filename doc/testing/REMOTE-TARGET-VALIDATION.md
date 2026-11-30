@@ -2,7 +2,7 @@
 
 Test record for the remote-debugging epic: what the DZRP client was observed to do against a real
 ZX Spectrum Next running dezogif_ng. Plan: `doc/design/DEBUGGER-REMOTE-REAL-NEXT-PLAN.md`
-(R0.5, R4.6). Section 1 is R0.5, the early checkpoint of the plan's §2.4. Section 2 is R4.6's.
+(R0.5, R4.6). Section 1 is R0.5, the early checkpoint of the plan's §2.4. Section 2 is R4.6's. Section 3 is a remote jnext over loopback (R2.8). Section 4 is the same stub in the emulator (R4.5).
 
 ## 1. R0.5 early hardware checkpoint (GH #512)
 
@@ -282,3 +282,112 @@ exit=0
 Not run yet. R4.6 fills this section: the R4.5 scenario on the KS2 (board issue 4) over WiFi,
 with an uploaded program (section 1.3 B: there is no debuggee before an upload), each record
 naming the board, the core and the dezogif_ng build.
+
+## 3. Remote jnext over loopback (R2.8)
+
+What the debugger's own remote stack costs against another jnext, on one host over TCP loopback.
+`remote_target_probe --scenario jnext` (17 steps: connect, inspection, a breakpoint, five kinds of
+step, run to cursor, a condition, a watchpoint, run and pause, disconnect, reconnect) printed its
+timing line in `remote-jnext-func`. The target is `jnext --headless --dzrp-port 0` (48K, running
+at full speed until the probe connects). Host: a remote-run worker container, 12 CPUs, the
+1-minute load from the harness's own line; the figures are the row's three consecutive runs.
+
+| Run | Load at start / end | Median step | Slowest step | Longest stop wait |
+|---|---|---|---|---|
+| 1 | 7.07 / 4.10 | 6.6 ms | connect, 50.0 ms | 12.1 ms |
+| 2 | 10.90 / 6.36 | 5.8 ms | condition, 15.0 ms | 11.8 ms |
+| 3 | 9.00 / 5.24 | 6.0 ms | condition, 15.0 ms | 11.8 ms |
+
+Median of the three runs: a step (a CMD_CONTINUE with its temporaries, the stop, the registers and the
+memory around PC and SP read back) takes about 6 ms; the slowest verb is a condition that is false
+twice before it is true (two auto-continues and three stops, 15 ms). The connect to a target that is
+running takes about one tick of that target's own loop (50 ms; a paused target answers at once). The
+longest wait for a stop was 12 ms. `resumed-after-disconnect` waits 50 ms or more on purpose and is
+left out of these figures.
+
+This answers the plan's section 12 risk for a headless target: a stop refresh and a step are one
+round trip, far inside one 20 ms Qt tick. A figure, not a gate. A Qt jnext as the target (its DZRP server is pumped once per tick, so a step is expected to cost one to two ticks)
+is NOT measured, deliberately: a wall-time figure taken on a loaded, shared host would mislead.
+
+## 4. The same stub, build 00.27: the real Next and the emulated rig (R4.5)
+
+dezogif_ng WiFi build 00.27 (`2b19ddb`, magic `DeZoGiFnG_WIFI_0027`) was installed on the owner's KS2 (board issue
+4) after section 1 was recorded. It is also the ROM vendored in `test/fixtures/dezogif_ng/`, which the regression row
+`remote-dezogif-wifi-func` runs inside jnext. This section records both on the same probes: first the real Next, then the
+emulated one.
+
+### 4.1 The real Next, 00.27 (2026-11-30, about 02:12 local time)
+
+Client: `build/test/dzrp_client_probe` and `build/test/remote_target_probe` of this branch (the epic merged at
+`df2f535c3`), from the development host over the LAN, the Next's address masked as `<next-ip>`. The stub was stopped
+on its screen (the NMI button pressed by the owner) when the probes started, with no program loaded. Only RAM and registers
+were written; the Next's SD card was never touched. Commands, in this order:
+
+```
+dzrp_client_probe --hex tcp:<next-ip>:11000
+dzrp_client_probe --nextreg 0E --send-unsupported 24 tcp:<next-ip>:11000
+remote_target_probe --scenario dezogif --work-dir <scratch> tcp:<next-ip>:11000
+```
+
+| Fact (section 1.2) | KS2 build 00.26 | KS2 build 00.27 |
+|---|---|---|
+| `CMD_INIT` reply | `00 02 01 00 04 "dezogif v2.2.1"`, DZRP 2.1.0, machine 4 | same |
+| Slot bytes of `CMD_GET_REGISTERS` | `FF FF 0A 0B 04 05 00 01` | same |
+| NR 0x50-0x57 afterwards | `FF FF 0A 0B 04 05 00 5E` | same |
+| `CMD_READ_MEM` 0x0000 | `18 64 FB ED 92 57 F1 C9 2A 5D 5C 22 5F 5C 18 43` | same 16 bytes |
+| `CMD_READ_MEM` 0x2000 | `0D CD 79 1C CD C3 1F CD 07 23 3E 16 18 10 FE AD` | same |
+| `CMD_READ_MEM` 0x4000-0xFFFF | zeros in each slot | zeros in each slot |
+| Registers on a fresh entry | all zero | all zero (PC, SP, AF, BC, DE, HL, IX, IY, shadows, R, I, IM) |
+| NR 0x00, 0x01, 0x0E | 0x0A, 0x32, 0x01 | 0x0A, 0x32, 0x01 |
+| Unsupported command 24 | no reply in 2000 ms, reconnect + `CMD_INIT` served (214.1 ms) | no reply in 2000 ms, reconnect + `CMD_INIT` served (74.1 ms) |
+| Round trip, run 1 | 23 commands: min 6.5 / median 7.5 / max 28.9 ms | 23 commands: min 7.4 / median 15.9 / max 30.5 ms |
+| Round trip, run 2 | 25 commands: min 6.4 / median 7.4 / max 47.0 ms | 25 commands: min 6.3 / median 7.4 / max 26.5 ms |
+
+The 00.27 build answers every raw fact of build 00.26. The run-1 median is 15.9 ms against 7.5: the first
+commands of that connection took 7 to 30 ms (a busier WiFi at that moment), and run 2, a minute later, is back at
+7.4 ms.
+
+**The facade scenario**, the 19 steps of the `dezogif` scenario (the debugger's own stack, an uploaded program, breakpoints,
+every step verb, Run to Cursor, an edit while running, Pause, the send gate, disconnect and reconnect), all passed on the
+real Next: `remote_target_probe: scenario dezogif: 19 steps, 0 failed`. Figures from that run: median step 345.3 ms,
+slowest step `edit-while-running` 1042.5 ms (the absorbed pause: Pause, the patch, Continue, and the stop at the
+new breakpoint, over WiFi), longest stop wait 565.8 ms, the upload of two 8K pages 893.6 ms (about 18 KB/s). The
+raw replies of two calls in the scenario show what the client was guarding against: the gate refused `CMD_GET_SUPPORTED_COMMANDS`
+(24) and `CMD_GET_REGISTERS` while the program ran, and nothing reached the Next for either.
+
+The scenario writes the probe's own 19-byte program, in a NEX it builds, into the Next's bank 2 (pages 4 and 5): the Next is
+left with the stub idle on its screen and that program stopped inside its loop, with bank 2 overwritten. Pressing the NMI
+button and returning to NextZXOS, or a reset, is the owner's.
+
+### 4.2 The emulated rig, 00.27
+
+The same ROM run inside an emulated Next: jnext 1.4.26 (the epic branch), NextZXOS from the test-suite SD master (a private
+copy), the ROM written to `/MACHINES/NEXT/enNextMf.rom` with `--sdcard-file-add`, the NMI pressed at frame 900, jnext's
+ESP-01 server on a random loopback address `127.x.y.z` (port 11000), `dzrp_client_probe` and `remote_target_probe` as clients,
+on Linux, headless. The row asserts the cells marked (A) below and nothing else; the others were observed on a run. A
+difference from the KS2 in an asserted cell is a jnext defect, never an edit of the expected values.
+
+| Fact (section 1.2) | Real KS2, 00.27 (4.1) | Emulated stub, 00.27 |
+|---|---|---|
+| `CMD_INIT` reply | `00 02 01 00 04 "dezogif v2.2.1"`, DZRP 2.1.0, machine 4 | same bytes, `profile dezogif_ng` (A: reply bytes, name, DZRP version, machine, profile) |
+| Slot bytes of `CMD_GET_REGISTERS` | `FF FF 0A 0B 04 05 00 01` | same (A) |
+| NR 0x50-0x57 afterwards | `FF FF 0A 0B 04 05 00 5E` | same (A) |
+| `CMD_READ_MEM` 0x0000 | `18 64 FB ED 92 57 F1 C9 2A 5D 5C 22 5F 5C 18 43` | same 16 bytes (A: the first 8 bytes only) |
+| `CMD_READ_MEM` 0x2000 | `0D CD 79 1C CD C3 1F CD 07 23 3E 16 18 10 FE AD` | same (the emulated card's own 48K ROM; observed, not asserted) |
+| `CMD_READ_MEM` 0x4000-0xFFFF | 16 bytes of zeros in each slot | zeros except 0x8000 (`20 63 68 6F 6F 73 65 20 ...`) and 0xA000 (`73 6F 66 74 77 61 72 65 ...`): NextZXOS's own text in bank 2; not a check, as in 1.2 |
+| Registers on a fresh entry | all zero | all zero (A: PC, SP, AF, BC, DE, HL, IX, IY, shadows, R, I, IM) |
+| Unsupported command 24 | no reply in 2000 ms, reconnect + `CMD_INIT` served | same (A): `no reply within`, then `reconnect + CMD_INIT ... "dezogif v2.2.1" DZRP 2.1.0` |
+| The 19-step facade scenario | 19 steps, 0 failed | 19 steps, 0 failed (A) |
+| Order of a poll break (00.27, #48) | not read from the wire | the `CMD_PAUSE` reply, then `NTF_PAUSE`, in all three manual breaks of the scenario (A, from the jnext trace of the stub's frames) |
+
+Round trips of the emulated rig (the probes' summary lines; figures, not gates), from the Windows build under wine on a
+remote worker at a 1-minute load of 6.9 on 12 CPUs (`make regression-win ROWS=remote-dezogif-wifi-func`): `dzrp_client_probe`,
+23 commands, min 8.5 / median 9.6 / max 15.3 ms (the real Next, run 2 above: median 7.4 ms); the facade scenario: median step
+132.6 ms (345.3 ms on the real Next), slowest step the upload, 1420.6 ms, longest stop wait 244.5 ms (565.8 ms).
+The scenario is faster on the emulated link while the raw round trip is comparable; the cause of the difference was not investigated.
+
+The row's three manual breaks (the absorbed pause of the edit, and the two Pauses) each show the `CMD_PAUSE` reply
+before the `NTF_PAUSE` in the frames the stub sent, which is build 00.27's order (the 00.26 order is the reverse); the
+`NTF_PAUSE` of every breakpoint stop at 0x8000-0x9FFF carries bank 5 (page 4 plus one), the live slot. dezogif_ng #47 (the
+bank byte for a stop at 0xE000 and up) is not exercised: the scenario's program never stops there.
+

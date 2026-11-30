@@ -909,7 +909,7 @@ bool Debugger::is_call_like(uint16_t addr) const {
 // ---------------------------------------------------------------------------
 
 const std::vector<CallFrame>& Debugger::call_stack() const {
-    if (!impl_->emu) { static const std::vector<CallFrame> none; return none; }
+    if (!impl_->emu) return impl_->remote_call_stack();
     return impl_->emu->call_stack().frames();
 }
 

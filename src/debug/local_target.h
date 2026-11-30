@@ -80,6 +80,7 @@ public:
         return make_refused<uint32_t>(Result::Unsupported);
     }
     Result remove_watchpoint(uint32_t) override { return Result::Unsupported; }
+    void   prefetch_cpu(const std::vector<std::pair<uint16_t, uint16_t>>&) const override {}
 
 private:
     Emulator& emu_;

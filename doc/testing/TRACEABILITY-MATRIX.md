@@ -73,7 +73,7 @@ mentions them, so a test can no longer be absent from this document.
 | Companion: nextpi_test                     |   103 |  103 |    0 |    0 |       0 |          0 |
 | **Total**                                  |  6728 | 6728 |    0 |    0 |       0 |          0 |
 
-Rows the sections above carry: **6728**. Distinct row IDs recorded anywhere in this document (every table, including "Extra coverage"): **6199**. Rows the 266 suites declared in `test/unit-tests.conf` run live: **19141**.
+Rows the sections above carry: **6728**. Distinct row IDs recorded anywhere in this document (every table, including "Extra coverage"): **6199**. Rows the 268 suites declared in `test/unit-tests.conf` run live: **19417**.
 
 The `Rows` column counts rows that publish a **`Status`**, so it equals pass+fail+skip+missing by construction. A further **0** rows live in the 4-column "Extra coverage (not in plan)" tables, which have no `Status` column: their `VHDL file:line` and `Test file:line` ARE recomputed on every run (they were not, for two years — GH #192), and a row asserted nowhere reads `missing` in the location column exactly as it would in a main table. A further **0** rows sit in **0** tables that carry neither column and are therefore not refreshed at all; each says so above itself.
 
@@ -85,7 +85,7 @@ The `Rows` column counts rows that publish a **`Status`**, so it equals pass+fai
 
 Every suite `test/unit-tests.conf` declares is accounted for: it is either traced by a section above or listed below with the authority it is actually written against. **Anything else is a hard failure** — `test/refresh-traceability-matrix.pl` refuses to run (exit 2) and rewrites nothing, in the manner of `test/run-unit-tests.sh` refusing when its manifest and CMake disagree. That refusal is the anti-drift mechanism: the traced-suite count sat at 28 for the whole v0.98 series while the manifest grew 49 → 80, because each of the ~31 additions arrived as one more name on a warning line that already listed fifty.
 
-These 213 suites (13026 live rows) have no VHDL-derived plan row to map, so they have no section here. They are still declared, counted and run; their runtime view is `test/SUBSYSTEM-TESTS-STATUS.md`.
+These 215 suites (13302 live rows) have no VHDL-derived plan row to map, so they have no section here. They are still declared, counted and run; their runtime view is `test/SUBSYSTEM-TESTS-STATUS.md`.
 
 | Suite | Rows | Authority it is written against |
 |-------|-----:|---------------------------------|
@@ -93,6 +93,8 @@ These 213 suites (13026 live rows) have no VHDL-derived plan row to map, so they
 | `z80n_test` | 85 | data-driven FUSE-style runner, opcode names not row IDs |
 | `disasm_hint_test` | 51 | debugger PC-line hint decoder (Z80 semantics, FUSE oracle; no VHDL oracle) |
 | `step_successors_test` | 21 | debugger step-successor function (Z80Cpu sweeps as oracle; VHDL only for the stackless RETN/RETI rows) |
+| `source_step_walk_test` | 12 | remote source step static walk, frame fate and shared reached() (Z80 encodings and step_successors as oracle; no VHDL oracle) |
+| `stack_walk_test` | 12 | remote call-stack walk (Z80 CALL/RST encodings as oracle; no VHDL oracle) |
 | `mem_tools_test` | 15 | debugger Memory panel find/fill/block-split helper (host UI policy; no VHDL oracle) |
 | `cpu_runtime_binding_test` | 18 | two machines in one process each run as they do alone (GH #551, jnext-internal: the oracle is the same fixture run alone); no FPGA counterpart |
 | `rewind_call_stack_test` | 22 | debugger call-stack tracker restored by rewind, emptied by a state load or reset (jnext-internal); the T80N core has no debugger |
@@ -176,7 +178,7 @@ These 213 suites (13026 live rows) have no VHDL-derived plan row to map, so they
 | `config_keys_test` | 33 | the table of jnext.conf keys and its --set setter (GH #417, host settings file, no VHDL oracle) |
 | `video_recorder_cmd_test` | 46 | FFmpeg command-line construction (host encoder) |
 | `video_recorder_cmd_native_test` | 9 | FFmpeg recording through a stand-in child process (host encoder, split out of video_recorder_cmd_test, GH #460) |
-| `nex_loader_test` | 173 | NEX file-format spec (host loader), no core counterpart |
+| `nex_loader_test` | 177 | NEX file-format spec (host loader), no core counterpart |
 | `nex_v13_test` | 118 | NEX V1.3 file-format spec + nexload2.asm (host loader), no core counterpart |
 | `extended_nex_test` | 62 | narrative section, ID ranges not per-row IDs |
 | `tap_loader_test` | 68 | TAP container format, libspectrum TAP reader as oracle (host loader), no core counterpart |
@@ -194,7 +196,7 @@ These 213 suites (13026 live rows) have no VHDL-derived plan row to map, so they
 | `halt_batch_observer_test` | 13 | cycle-batching equivalence with an ESP-01 or a debugger client attached (GH #489): batching off vs on, per frame; the oracle is the unbatched path of the same emulator (jnext-internal) |
 | `halt_batch_observer_native_test` | 3 | cycle-batching equivalence with an ESP-01 attached (GH #489): the rows that need a live ESP worker thread; batching off vs on, per frame; the oracle is the unbatched path of the same emulator (jnext-internal) |
 | `sdcard_live_change_test` | 2 | real NextZXOS answering the esxDOS F_OPEN as oracle (GH #558): a file the SD card manager adds to the card while the machine runs is found by the guest, a host GUI feature with no core counterpart |
-| `call_stack_fetch_test` | 15 | debugger call-stack tracker fed from the CPU's M1 fetch buffer (GH #489): frames through the emulator path; the oracle is Z80/Z80N instruction semantics and the interrupt response, the tracker itself being jnext-internal |
+| `call_stack_fetch_test` | 21 | debugger call-stack tracker fed from the CPU's M1 fetch buffer (GH #489): frames through the emulator path; the oracle is Z80/Z80N instruction semantics and the interrupt response, the tracker itself being jnext-internal |
 | `call_stack_reconstruct_test` | 11 | debugger call-stack tracker rebuild from the stack (GH #498): the oracle is the Z80 CALL / RST encodings (UM0080), the tracker itself being jnext-internal |
 | `debug_pre_block_test` | 16 | debugger per-instruction armed block skipped while idle (GH #498): the cached gate against its recomputation, and the block run vs skipped on the same program; jnext-internal |
 | `halt_batch_boot_test` | 2 | cycle-batching equivalence on the NextZXOS cold boot (GH #452): batching off vs on, per frame; the oracle is the unbatched path of the same emulator (jnext-internal) |
@@ -217,7 +219,7 @@ These 213 suites (13026 live rows) have no VHDL-derived plan row to map, so they
 | `profiler_test` | 32 | jnext profiler output format (a developer tool) |
 | `resume_guard_test` | 11 | debugger resume-confirmation policy (jnext-internal) |
 | `debug_qt_free_test` | 13 | source-tree layout lint (GH #278 WP1: no Qt under src/debug/), no hardware behaviour |
-| `step_out_test` | 50 | debugger Step Out execution control (jnext-internal); the T80N core has no debugger |
+| `step_out_test` | 56 | debugger Step Out execution control (jnext-internal); the T80N core has no debugger |
 | `source_map_test` | 131 | source-map and compiler-symbol file adapters (sjasmplus SLD, NextBuild Memory.txt; jnext-internal); the T80N core has no debugger |
 | `reexport_test` | 47 | skoolkit control-file and Ghidra symbol-file exports of debugger labels and the coverage code/data map (GH #389, jnext-internal); the T80N core has no debugger |
 | `z88dk_map_test` | 157 | z88dk -debug map source adapter (sections to pages, extents, identity; jnext-internal); the T80N core has no debugger |
@@ -227,7 +229,7 @@ These 213 suites (13026 live rows) have no VHDL-derived plan row to map, so they
 | `source_debug_test` | 539 | debugger source-level stepping and source map store (CAP-SRC, jnext-internal); the T80N core has no debugger |
 | `source_debug_posix_test` | 11 | source-map sidecars that are POSIX file types (jnext-internal); the T80N core has no debugger |
 | `debugger_backend_test` | 1607 | debugger backend facade (GH #276, jnext-internal); the T80N core has no debugger |
-| `debug_target_test` | 135 | debugger target seam (epic #486, jnext-internal); the T80N core has no debugger |
+| `debug_target_test` | 156 | debugger target seam (epic #486, jnext-internal); the T80N core has no debugger |
 | `startup_stop_test` | 48 | the --debugger / --break-at startup stop (host side): its stop points are the file formats' own entry PCs and the Breakpoints panel's address rules |
 | `startup_report_test` | 13 | start-up error box policy (GH #555): stderr bytes kept, when a box shows, its text; the design in the issue as oracle (host UI policy, no core counterpart) |
 | `persistent_bp_test` | 22 | debugger breakpoint arming policy (GH #219, jnext-internal); the T80N core has no debugger |
@@ -237,9 +239,9 @@ These 213 suites (13026 live rows) have no VHDL-derived plan row to map, so they
 | `remote_transport_test` | 87 | debugger socket transport (GH #287, jnext-internal host sockets); the T80N core has no debugger |
 | `remote_pipe_test` | 16 | browser page debug channel (GH #545, jnext-internal host byte channel); the T80N core has no debugger |
 | `dzrp_adapter_test` | 170 | DZRP remote-debugger adapter (GH #12; DeZog protocol spec, jnext-internal); the T80N core has no debugger |
-| `dzrp_client_test` | 74 | DZRP remote-debugger client (epic #486; DeZog protocol spec, cross-checked against jnext's own DzrpServer; jnext-internal); the T80N core has no debugger |
-| `remote_target_test` | 104 | DzrpTarget, a debugger over a remote jnext (epic #486; the same scenarios on a reference jnext through its local facade, and DeZog's DZRP protocol as jnext's own DzrpServer implements it; jnext-internal); the T80N core has no debugger |
-| `remote_session_test` | 10 | RemoteSession, one connection from start() to a lost link (epic #486 GH #517: memory links against the shipped DzrpServer and a scripted peer; jnext-internal); the T80N core has no debugger client |
+| `dzrp_client_test` | 83 | DZRP remote-debugger client (epic #486; DeZog protocol spec, cross-checked against jnext's own DzrpServer; jnext-internal); the T80N core has no debugger |
+| `remote_target_test` | 295 | DzrpTarget, a debugger over a remote jnext (epic #486; the same scenarios on a reference jnext through its local facade, and DeZog's DZRP protocol as jnext's own DzrpServer implements it; jnext-internal); the T80N core has no debugger |
+| `remote_session_test` | 11 | RemoteSession, one connection from start() to a lost link (epic #486 GH #517: memory links against the shipped DzrpServer and a scripted peer; jnext-internal); the T80N core has no debugger client |
 | `gdb_rsp_test` | 126 | GDB RSP remote-debugger adapter (GH #281; GDB remote protocol + z88dk-gdb, jnext-internal); the T80N core has no debugger |
 | `script_parse_test` | 292 | debugger scripting language front end (GH #26, jnext-internal); the T80N core has no debugger |
 | `script_eval_test` | 79 | debugger scripting language evaluator (GH #26, jnext-internal); the T80N core has no debugger |
@@ -296,7 +298,7 @@ These 213 suites (13026 live rows) have no VHDL-derived plan row to map, so they
 | `debugger_keymap_test` | 48 | user-redefinable debugger key bindings (host GUI + jnext.conf, GH #1); the commands they invoke are traced by the suites of the hardware each one drives |
 | `debugger_menu_test` | 75 | debugger menu reachability (host GUI) |
 | `debugger_capabilities_test` | 111 | debugger capability greying and window retargeting (epic #486, host GUI, jnext-internal); the T80N core has no debugger |
-| `remote_target_dialog_test` | 21 | the Remote Target dialog and the debugger manager's connect machinery (epic #486 GH #517, host GUI, jnext-internal); the T80N core has no debugger |
+| `remote_target_dialog_test` | 35 | the Remote Target dialog and the debugger manager's connect machinery (epic #486 GH #517, host GUI, jnext-internal); the T80N core has no debugger |
 | `debugger_disasm_copy_test` | 44 | disassembly-panel selection and clipboard text (host GUI, GH #21); the disassembler it copies is traced in `## Z80N` |
 | `debugger_panels_test` | 230 | debugger panel DISPLAY identity before the GH #278 backend refactor (host GUI); the hardware each panel shows is traced by its own subsystem suite |
 | `debugger_verbs_test` | 203 | debugger verbs, pause edge and rewind/trace/MAP controls identity before the GH #278 backend refactor (host GUI, jnext-internal); the T80N core has no debugger |

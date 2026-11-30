@@ -994,6 +994,8 @@ my %NO_MATRIX_SECTION = (
     'z80n_test'     => 'data-driven FUSE-style runner, opcode names not row IDs',
     'disasm_hint_test' => 'debugger PC-line hint decoder (Z80 semantics, FUSE oracle; no VHDL oracle)',
     'step_successors_test' => 'debugger step-successor function (Z80Cpu sweeps as oracle; VHDL only for the stackless RETN/RETI rows)',
+    'source_step_walk_test' => 'remote source step static walk, frame fate and shared reached() (Z80 encodings and step_successors as oracle; no VHDL oracle)',
+    'stack_walk_test' => 'remote call-stack walk (Z80 CALL/RST encodings as oracle; no VHDL oracle)',
     'mem_tools_test' => 'debugger Memory panel find/fill/block-split helper (host UI policy; no VHDL oracle)',
 
     # ── Narrative sections ───────────────────────────────────────────

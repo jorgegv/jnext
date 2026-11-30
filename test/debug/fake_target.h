@@ -272,6 +272,20 @@ public:
         return remove_wp_status;
     }
 
+    /// Addresses in these ranges (inclusive lo, hi) cannot be broken at (a stub target's ROM).
+    std::vector<std::pair<uint16_t, uint16_t>> unbreakable;
+    bool can_break_at(uint16_t addr) const override {
+        for (const auto& r : unbreakable)
+            if (addr >= r.first && addr <= r.second) return false;
+        return true;
+    }
+    /// A hint the facade makes before a burst of reads: recorded, nothing fetched (the fake has no cost).
+    mutable std::vector<std::vector<std::pair<uint16_t, uint16_t>>> prefetched;
+    void prefetch_cpu(const std::vector<std::pair<uint16_t, uint16_t>>& ranges) const override {
+        rec("prefetch_cpu(" + std::to_string(ranges.size()) + ")");
+        prefetched.push_back(ranges);
+    }
+
 private:
     void rec(const std::string& s) const { const_cast<std::vector<std::string>&>(calls).push_back(s); }
 };

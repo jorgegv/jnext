@@ -1369,9 +1369,10 @@ naming the option and the value, and exits with status 1.
     nothing.
 
 **\--remote-target** *URI*
-:   Open the debugger window on another jnext, at *URI* = `tcp:`*HOST*`:`*PORT*
-    (*PORT* is that jnext's **\--dzrp-port**; an IPv6 address is written in
-    brackets, `tcp:[::1]:11000`), connected, with the other jnext paused. It sets `remote.host`
+:   Open the debugger window on another jnext, or on a Next running the WiFi
+    build of the dezogif_ng debug stub, at *URI* = `tcp:`*HOST*`:`*PORT*
+    (*PORT* is that jnext's **\--dzrp-port**, or the stub's 11000; an IPv6 address is written in
+    brackets, `tcp:[::1]:11000`), connected, with the target stopped. It sets `remote.host`
     and `remote.port` for this run: the later of this option and a **\--set**
     of those keys wins, and nothing reaches the configuration file. A bad
     address is refused at startup with exit status 1, as is the option with
@@ -3263,6 +3264,9 @@ offers **Reconnect** and **Disconnect**. **Disconnect**, or closing the window, 
 connection and brings the local debugger back. A connect that succeeded remembers its four values.
 DZRP has no authentication: the remote's **\--debug-listen-address** decides who may connect.
 With `remote.program` set, the source map and symbols of that program are loaded for the remote.
+The other end can also be a real Next running the WiFi build of dezogif_ng (port 11000): it has no program until
+**Debug > Upload Program...** puts one there, only Pause reaches a running program, and what the stub cannot do is
+greyed with the reason; see *Debugging a real Next* in the user guide.
 
 # REMOTE DEBUGGING (DEZOG)
 

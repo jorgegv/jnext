@@ -356,8 +356,8 @@ supplies the code, filled by a format adapter and replaced only by a complete, s
 | `effective_page(addr)` | the physical 8K page the MMU maps behind a logical address |
 | `load_program_sidecars(path)` | attaches `<stem>.Memory.txt`, `<stem>.sld` and `<stem>.map` of a program just loaded; returns a `SidecarLoad` (`symbols`, `sources`, `symbols_unreadable`, `sources_pending`, `problem`) |
 | `subscribe_source_line(by, "file:line", like)` | a source breakpoint: a group of `Execute` subscriptions, one per start of the line, each with the `space` it was compiled for (CAP-EVT, above) |
-| `run_to_source_line(by, "file:line")` | resume until any start of the line is reached (every start is armed; the first one reached stops the machine) (CAP-CTL, above) |
-| `source_step(by, kind)` | steps by statement: `Into`, `Over`, `Out`, `Back`, `ReverseContinue`; limits `SOURCE_STEP_LIMIT` and `SOURCE_STEP_FRAME_LIMIT` |
+| `run_to_source_line(by, "file:line")` | resume until any start of the line is reached (every start is armed; the first one reached stops the machine) (CAP-CTL, above); over a target the starts are page-qualified breakpoints |
+| `source_step(by, kind)` | steps by statement: `Into`, `Over`, `Out`, `Back`, `ReverseContinue`; limits `SOURCE_STEP_LIMIT` and `SOURCE_STEP_FRAME_LIMIT`. Over a target: legs of `CMD_CONTINUE` to the addresses where the statement can end, synchronous (Back and Reverse Continue are `Unsupported`) |
 | `executed_source_lines(file)` | the lines of a file any of whose ranges the guest executed (the coverage section, below) |
 
 Where the mechanism lives, in [3.9.5](09-5-source-level-debugging/index.md):
@@ -515,8 +515,8 @@ words), so no client's detach resumes it.
 
 ## The remote jnext target
 
-`DzrpTarget` (`src/remote/dzrp/dzrp_target.cpp`) is the `Target` for another jnext reached
-over DZRP. Its owner builds a ready `DzrpClient`, installs the client's wait hook (the local
+`DzrpTarget` (`src/remote/dzrp/dzrp_target.cpp`) is the `Target` for another jnext, or for the
+dezogif_ng stub on a real Next, reached over DZRP. Its owner builds a ready `DzrpClient`, installs the client's wait hook (the local
 facade's `pump()`) and registers the target as a service of the remote facade; the target
 connects nothing itself.
 
@@ -524,8 +524,8 @@ connects nothing itself.
   of its row present (`CMD_ADD_BREAKPOINT` and `CMD_REMOVE_BREAKPOINT` for execute
   breakpoints, and so on), else the capability is absent with "the remote does not serve
   CMD_x". `CommandsWhileRunning` and `MemoryWhileRunning` are a property of the jnext profile.
-  Another profile (the dezogif_ng stub) has an empty set for now. The registers' validity is
-  `Core` and `IM`: the wire carries no flags, `HALT`, `MEMPTR`, `Q` or `IncDecZ`.
+  The registers' validity is `Core` and `IM`: the wire carries no flags, `HALT`, `MEMPTR`, `Q` or
+  `IncDecZ`. The dezogif_ng profile is described under "The dezogif_ng profile" below.
 - **The cache** keeps CPU memory and pages in 256-byte lines, NextREGs in lines of 16, and
   the sprites, patterns, palettes and clip window whole. It is dropped at every resume,
   at every `service_once()` while the target runs, and after a NextREG or port access or
@@ -551,6 +551,111 @@ connects nothing itself.
   session. The target is then lost: its capabilities are empty with "link lost: ...", every
   verb is `Unsupported` (not `RefusedUnavailable`, under which the facade would log a `MUTATE`
   for a short page write), and `connected()` and `lost_reason()` say so.
+- **Program upload** (`src/remote/dzrp/nex_upload.{h,cpp}`): `upload_program()` puts a NEX on the
+  target and leaves it stopped at the entry point, in the state `--load` leaves a local machine in.
+  `plan_nex_upload()` is the pure half: it reads only the `NexLoader` and refuses a V1.3 file
+  (experimental, an opt-in the Qt action does not give), PC 0, an entry bank of 112 or more and, for
+  the dezogif_ng profile, banks 45-47 (pages 90-95 hold its own pages); it warns of a file handle, a
+  V1.3 command-line buffer and, on dezogif_ng, banks of 48 or more (an expanded Next). The sequence
+  sends nothing until every check has passed, then writes the pages (`DzrpTarget::write_bank()`,
+  `CMD_WRITE_BANK_MEM`), one request each so that a refusal stops the rest; sets the eight slots; writes
+  the two bytes of the PC below SP (only at $4000 and above, as a local write below it lands in ROM);
+  sets the registers of `NexLoader::entry_state()` (PC last), turns the interrupts off
+  (`CMD_INTERRUPT_ON_OFF`) and attaches the program's sidecars. The pages past the unexpanded 768 KB (page 96 on) are read back after the write, because DZRP
+  cannot tell the target's RAM size and a write to a page it lacks is refused on the target's side only: a NEX that asks for
+  more RAM than the target has fails there, as `--load` refuses it, instead of reporting success with banks missing. A failure after the first page names
+  the page and says the target's memory now holds part of the file.
+  On a dezogif_ng remote the pages go by `CMD_WRITE_BANK` (a page byte and the 8 KB): its reply is an error byte and a text
+  (kept to 80 printable characters), and an empty reply ends the session. Pages 91-94 (`dezogif_reserved_page()`, the stub's
+  own, shared with the slot checks) are refused before any frame, and a NEX holding banks 45-47 or entering in one is
+  refused by the plan. The stub serves no page read, so there is no read-back: a bank of 48 or more is a warning, as it
+  cannot be confirmed. `CMD_INTERRUPT_ON_OFF` sets the bit of the stub's interrupt state its resume uses, and setting
+  SP, PC and the slots is what gives the session a program to run. Not replicated, because DZRP has
+  no verb or the target keeps its own: NextREG resets and CPU speed, loading screens, palette, bar and
+  delays, the border, the file handle, the V1.3 command-line buffer, R and MEMPTR. `upload_unavailable()`
+  answers without I/O why an upload cannot start (a lost link, an unserved profile, a running program).
+
+### The dezogif_ng profile
+
+A dezogif_ng stub answers nothing but `CMD_PAUSE` while the program runs, has no watchpoints, and keeps
+no breakpoint list: a "breakpoint" is an `RST 0` byte the client patches into the program's memory
+(`CMD_SET_BREAKPOINTS`, 13) and takes out again (`CMD_RESTORE_MEM`, 14). Everything the target does for
+this profile follows from that.
+
+- **Capabilities**: `Pause`, `ExecuteBreakpoints` (which needs 13 and 14, not 40 and 41),
+  `RegisterWrite`, `Memory`, `MmuSlots`, `NextRegs`, `Ports` and `SpritePaletteClip`, plus `Run` once
+  the program exists, and `InstructionStep` and `RunToCursor` (a step is a run to temporary breakpoints, below).
+  Each missing one has its own reason: no watchpoints; nothing but `CMD_PAUSE`
+  while the program runs; the stub is not executing while it runs, so reads show the last stop;
+  no page or ROM views; the Next cannot read sprites back. Validity is `Core` once the program exists, never `IM` (the stub
+  reports only what `CMD_SET_REGISTER` last wrote), never the flags.
+- **No program yet**: `CMD_INIT` leaves none. The target clears that state only when SP and PC and
+  every one of slots 1 to 7 have been written since `CMD_INIT` (the slots it rewrote), never by
+  looking at register values. Until then `Run` and both step capabilities are absent ("no program loaded:
+  upload one") and `resume()` sends nothing.
+- **Slots**: `mmu_slots()` and NextREG 0x50 to 0x57 answer from `CMD_GET_REGISTERS` (the wire's NextREG 0x57
+  is the stub's own bank, not the program's slot 7). `set_mmu_slot` refuses, sending nothing, any RAM in
+  slot 0 (the stub's return path runs there), pages 91 to 94 (the stub's own banks), ROM in slots 2 to 7 and
+  pages above 223.
+- **While the program runs** nothing reaches the wire but `CMD_PAUSE`. The cache is the last stop's snapshot:
+  reads are served from it, an uncached read or any write answers `RefusedRunning`, and the client's
+  gate never logs a refusal for a panel refresh.
+- **Pause**: sent once per run; an NTF_PAUSE ends the wait. If the stub's PC break is off or broken it never
+  answers, so after the response timeout the target logs that the NMI button is needed and sends
+  no second pause for that run. See the client half in the DZRP chapter for how the unanswered
+  `CMD_PAUSE` is retired.
+- **Breakpoints are patches the target owns.** Before `CMD_CONTINUE` every enabled breakpoint goes out in one
+  CMD 13 as a long address (the address and `bank + 1`, never a 64K address: the restore must reach the bank
+  that was patched even if the program remaps the slot meanwhile); the stub answers each original byte.
+  `CMD_CONTINUE` itself always carries zero for the stub's own two temporaries. A `PAGE_ANY` breakpoint takes
+  the page mapped at that moment; one on ROM, below 0x2000 or on pages 91 to 94 is refused or left out, and
+  at most 16381 are accepted.
+- **At every stop** the target reads the registers and slots, then the lines that hold its patches, then sends
+  one CMD 14 with the originals in reverse order, so memory read at a stop never shows a breakpoint. The
+  stub's CMD 14 writes whatever it is given (the specification says only where the byte is still `RST 0`), so
+  the target checks first: a byte the program rewrote over a patch is left as written. The stop is classified
+  from the target's own records, never from the stub's reason byte (a stub cannot tell its temporaries from
+  a user breakpoint, and a program's own `RST 0` looks like a hit): a patch hit is a `Breakpoint` with
+  the patch's bank as its page, a manual break is `Manual`, anything else is `Other` ("RST 0 at ...: not a
+  breakpoint of this session"). The stub's reported bank byte is never used (it says 0x5F for slot 7).
+- **Stepping is a run to temporaries, and the temporaries are patches too.** `resume(Temporaries)` puts the
+  step's one or two addresses into the same CMD 13 as the user breakpoints, never into the stub's own two
+  temporary slots (the stub's manual-break path does not clear those, so a Pause during a step would leave
+  `RST 0` bytes behind). Every stop takes them out like any other patch, whatever ended it: the target
+  hit, a Pause, a disconnect during the step. An address the stub cannot patch (ROM, slot 0, the reserved
+  pages) refuses the whole run, sending nothing. Two rules follow DeZog: an `RST $08` at the PC steps to
+  PC+2 only (PC+1 is its function byte, and a patch there would corrupt it), and a step whose set holds the
+  PC (`DJNZ $`, a block repeat) arms the other address only, so the instruction runs to its end. A step
+  of `JR $` has nowhere to go and is refused.
+- **Leaving a breakpoint** (a run or a step that starts on an address the target is about to patch): a patch
+  at the PC would trap at once, so the first run carries a one-shot patch on where the instruction goes
+  (its successors, never the PC) and leaves the PC's own patch out. That stop is absorbed: the breakpoints and
+  the run's temporaries go in, and the program continues. A listener never sees it, unless the stop
+  is one of the run's own temporaries or a user breakpoint (reported as such), or a Pause asked meanwhile (the
+  user's stop). When the instruction cannot be stepped off (it only branches to itself, or somewhere the stub
+  cannot patch), a plain run goes without the PC's breakpoint and a warning says so, and a step is refused.
+- **Editing breakpoints while the program runs**: the stub reads nothing else, so the target pauses the
+  program (one `CMD_PAUSE`), changes the one patch (13 for an add; 3, the verify and 14 for a remove),
+  and continues. No stop reaches any listener. If a real breakpoint hit raced the pause it is reported as a
+  normal stop. If the PC break is dead the edit is only queued, with a warning, and applies at the next
+  stop.
+- **A lost link leaves the patches in the stub.** `lose()` (and a disconnect that cannot pause the program)
+  records every patch that may be in the program, the recorded ones and those of a CMD 13 whose reply never
+  came (their original byte is unknown), in a process-wide list keyed by the endpoint, and logs each by address and
+  page. The list lives only while jnext runs. The next target to that endpoint answers `leftover_count()` and
+  `leftover_text()`; the UI layer asks the user once (`offer_leftover()` in `remote_target_dialog.cpp`, a Yes/No question, No
+  by default) and calls exactly one of `restore_leftover()` or `discard_leftover()`. A restore reads each byte through
+  the CPU view and writes it back with one CMD 14 only where it still reads `RST 0`; a changed byte, an unknown
+  original and a page no slot maps are skipped and logged, and the list is spent either way. Nothing is written
+  without the answer, and with no window it only logs the list. The offer is made only when the new target is a stub (`is_stub()`): a jnext at that address gets no question and the list stays; the callback of `offer_leftover()` lets the manager drop the answer if the session was replaced while the box was open.
+- **Disconnecting while the program runs** pauses it first, takes the patches out and lets the client
+  write `CMD_CLOSE`; with the PC break dead nothing is sent and a warning says how many patches stay in the
+  program (press the NMI button and reconnect).
+
+**Port I/O is a hazard on this profile.** `port_in` and `port_out` reach the real Next: a write to
+0x7FFD, 0xDFFD, 0x1FFD, 0xEFF7, 0x253B, 0xE3, 0x123B or the Multiface ports can remap or disable the stub, and
+0x133B to 0x163B belong to its own UART. Nothing on the remote facade calls them today; whoever adds a caller
+must filter these.
 
 A target's answers are untrusted, since a remote target feeds them from a network.
 The facade clamps every byte count to the request, returns exactly `SPRITE_COUNT`
