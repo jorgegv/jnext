@@ -6547,6 +6547,29 @@ static void rsdz_rows() {
     }
     rsdz_check("RSDZ-40", "dezogif_ng, cvars: Over from 8DD9, Out from 8D3E and Into x4 from 8DD9 land as the local step; census pinned",
                {{"master/sccz80-cvars", 0x8DD9, "O", "1/4 "}, {"master/sccz80-cvars", 0x8D3E, "U", "2/7 "}, {"master/sccz80-cvars", 0x8DD9, "IIII", "1/2 1/1 1/3 2/7 "}});
+    {   // RSDZ-44 / RSDZ-45: a user breakpoint inside a callee the step runs through (sum's entry, 8CB9; Over of line 56 from 8DAC)
+        // ORACLE. The reference machine's LOCAL Over from the same stop with the same subscription.
+        for (int cond = 0; cond < 2; ++cond) {
+            DzFx f("master/sccz80-cvars");
+            bool ok = f.err.empty() && f.reach(0x8DAC);
+            std::string trace, census, why;
+            if (ok) {
+                jnext::dbg::Subscription sub = exec_sub(0x8CB9);
+                if (cond) sub.condition = [](const jnext::dbg::Event&, const Debugger&) { return false; };
+                f.ref.dbg->subscribe(f.rc, sub);
+                f.z->d->subscribe(f.z->a, sub);
+                ok = f.step(SS::Over, trace, census);
+                if (!ok) why = trace;
+                // the local reason and the remote one agree: a Breakpoint stop at 8CB9, or (false condition) the next line
+                ok = ok && f.z->d->registers().PC == (cond ? f.ref.dbg->registers().PC : 0x8CB9);
+            }
+            check(cond ? "RSDZ-45" : "RSDZ-44",
+                  cond ? "dezogif_ng, cvars: Over of line 56 with a user Execute breakpoint inside sum (8CB9) whose condition is false lands where the local step does, "
+                         "and the step runs sum in the leg"
+                       : "dezogif_ng, cvars: Over of line 56 with a user Execute breakpoint inside sum (8CB9) stops there with reason Breakpoint, as the local step does",
+                  ok, why + " " + census + (cond ? "" : " pc=" + std::to_string(f.z ? f.z->d->registers().PC : 0)));
+        }
+    }
     rsdz_check("RSDZ-41", "dezogif_ng, cvars: Over of line 56 (8DAC: five PUSH, four CALL, calls sum) lands as the local step; census pinned",
                {{"master/sccz80-cvars", 0x8DAC, "O", "1/6 "}});
 }
