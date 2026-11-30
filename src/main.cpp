@@ -1826,6 +1826,14 @@ static int run_main(int argc, char* argv[]) {
     }
 #endif
 
+    // A NextBASIC program is started by NextZXOS, never by JNEXT's loaders: say
+    // so, and what works, before the machine starts (a browser page refused it above).
+    if (!load_file.empty() && program_archive::is_nextbasic_ext(load_file)) {
+        startup_report::report("--load: %s.\n", program_archive::nextbasic_refusal(
+                                   load_file.substr(load_file.find_last_of("/\\") + 1)).c_str());
+        return 1;
+    }
+
     // GH #392 - a program inside a .zip archive: extract the one program to a
     // file of its own extension, and carry on with that path, so every check
     // below (RZX rules, warm start, the pending-load dispatch) sees an ordinary
@@ -1849,12 +1857,14 @@ static int run_main(int argc, char* argv[]) {
             }
         }
 #endif
-        if (!program_archive::extract_single_program(load_file, extracted, why, &member)) {
+        std::string notice;
+        if (!program_archive::extract_single_program(load_file, extracted, why, &member, &notice)) {
             startup_report::report("--load %s: %s.\n", load_file.c_str(), why.c_str());
             return 1;
         }
         Log::emulator()->info("--load {}: loading {} from the archive", load_file,
                               program_archive::display_name(member));
+        if (!notice.empty()) Log::emulator()->warn("--load {}: {}", load_file, notice);
         load_file = extracted;
     }
 

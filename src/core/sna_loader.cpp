@@ -224,8 +224,8 @@ bool SnaLoader::apply(Emulator& emu) const
         regs.PC = ext_header_.PC;
     } else {
         // 48K: PC is on the stack — pop return address
-        uint8_t lo = mmu.read(header_.SP);
-        uint8_t hi = mmu.read(static_cast<uint16_t>(header_.SP + 1));
+        uint8_t lo = mmu.peek(header_.SP);
+        uint8_t hi = mmu.peek(static_cast<uint16_t>(header_.SP + 1));
         regs.PC = static_cast<uint16_t>(lo | (hi << 8));
         regs.SP = static_cast<uint16_t>(header_.SP + 2);
         Log::emulator()->debug("SNA: 48K popped PC={:#06x} from stack, SP now {:#06x}",

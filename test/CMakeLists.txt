@@ -2354,7 +2354,7 @@ if(ENABLE_QT_UI)
     # Debugger and session, fixture cards built at run time with FatFs.
     add_executable(sdcard_manager_window_test gui/sdcard_manager_window_test.cpp)
     set_target_properties(sdcard_manager_window_test PROPERTIES AUTOMOC ON)
-    target_link_libraries(sdcard_manager_window_test PRIVATE jnext_gui)
+    target_link_libraries(sdcard_manager_window_test PRIVATE jnext_gui Qt${JNEXT_QT_MAJOR}::Test)
     target_include_directories(sdcard_manager_window_test PRIVATE ${CMAKE_SOURCE_DIR}/src)
     add_test(NAME sdcard_manager_window_tests COMMAND sdcard_manager_window_test)
 

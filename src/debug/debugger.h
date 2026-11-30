@@ -775,7 +775,7 @@ public:
     /// `automap_hold` loaded during the M1 and `automap_held` as soon as MREQ goes high;
     /// multiface.vhd:169-186), so an operand at 0x0000-0x3FFF comes from the post-M1 map. Elsewhere it
     /// reads exactly what `peek(Cpu)` does. Const, no floating-bus latch, no watchpoint, no event; a
-    /// floating route answers 0xFF. Valid until the machine next runs. The PC-line hint of the
+    /// floating route answers the SRAM port-A data latch (the last byte the SRAM served, 0xFF at power-on). Valid until the machine next runs. The PC-line hint of the
     /// Disassembly panel reads its memory operand through this.
     DisasmReadFn operand_reader() const;
 

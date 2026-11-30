@@ -1255,11 +1255,51 @@ the bank-5 / bank-7 BRAMs (pages 0x0A/0x0B/0x0E, :2961-2962, :6562, :6670).
 | MCOV-06 | The key is the decode path | Layer 2 write-over (read mapping off) over an MMU RAM page; write then read 0x0100 | W in Layer2{p}, R in the slot's Page{n}, no W in Page{n} (zxnext.vhd:3077, 3100) |
 | MCOV-07 | The same offset in another page stays clear | MMU6 = 0x20, read 0xC010; remap to 0x21, read again | R at Page{0x20}+0x10 only, Page{0x21} and Layer2{0x20} clear; after the remap both pages hold one R (zxnext.vhd:3059-3065) |
 
-**Total: 237 test cases across 32 categories.** Counted from the catalogue
-above (2026-10-18, plus FSRC-17 to FSRC-19 and MCOV-01 to MCOV-07 of GH #388), one per row ID: 256 rows, less the 19 struck through, which
+### Category 34: The SRAM port-A data latch (GH #587)
+
+A read the SRAM does not answer (an MMU page 0xE0 or above in slots 2-7, an inactive Layer 2 page) does
+not return 0xFF: `cpu_di <= i_RAM_A_DI` (zxnext.vhd:1864-1865), the register `sram_port_a_dat`
+(zxnext_top_issue2.vhd:1355-1370, issue4 :1216-1233, issue5 :1239-1256), loaded only by a port-A SRAM read
+(`sram_req`, zxnext.vhd:3154), with no reset term. The bank-5 and bank-7 BRAMs (MMU pages 0x0A/0x0B/0x0E only,
+:2961-2962) and writes (issue2:1312) do not load it. SRL-01..12, 15, 17..20 are in `mmu_test`; SRL-13, 14, 16
+and 21..28 are in `mmu_integration_test`.
+
+| ID | Test | Setup | Expected |
+|----|------|-------|----------|
+| SRL-01 | A floating read returns the last SRAM byte | slot 4 = page 0x10 holding 0x5A, slot 5 = 0xF3; read 0x8000, then 0xA000 | 0x5A both (issue2:1355-1370; zxnext.vhd:1864-1865, 3060-3061) |
+| SRL-02 | It is the LAST byte | two SRAM reads, 0x5A then 0xA5, then a floating read | 0xA5 |
+| SRL-03 | A write does not load it | SRAM read 0x5A, SRAM write 0x77, floating read | 0x5A, and the 0x77 landed (issue2:1312,1335,1357) |
+| SRL-04 | A bank-5 BRAM read does not load it | SRAM read 0x5A, read of MMU page 0x0A (BRAM 0x33), floating read | BRAM byte 0x33; latch 0x5A (zxnext.vhd:2961, 3061, 1860-1861) |
+| SRL-05 | A bank-7 BRAM read does not load it | the same with MMU page 0x0E | 0x44; latch 0x5A (:2962, 1862-1863) |
+| SRL-06 | A floating read does not load it | SRAM read 0x5A, three floating reads | 0x5A each (issue2:1357-1359) |
+| SRL-07 | Every slot 2..7 and every page >= 0xE0 floats | pages 0xE0, 0xF3, 0xFE, 0xFF in each of slots 2..7, latch loaded from another slot | the latch (zxnext.vhd:2964, 3060-3061) |
+| SRL-08 | Every SRAM source loads it | ROM in SRAM, Multiface ROM and RAM, DivMMC ROM and RAM bank 5, Layer 2 bank 9, alt ROM, config window, an MMU RAM page | the next floating read returns that source's byte (:3028-3123, 3155) |
+| SRL-09 | An inactive Layer 2 page returns the latch | Layer 2 read mapping with bank 0x70 | the latch, not reloaded (:2969-2971, 3100-3103) |
+| SRL-10 | The debugger does not touch it | `peek()` of SRAM memory and of a floating address | the byte and the latch; the latch unchanged |
+| SRL-11 | The latch is machine state | save, load into an Mmu holding another value | restored, and the floating read returns it |
+| SRL-12 | The boot ROM gates `cpu_di` only | boot ROM over an SRAM page, then over the bank-5 BRAM | the boot byte returned; the latch loaded from the SRAM page, left alone for the BRAM (:1856-1857, 3155) |
+| SRL-13 | CPU: `LD B,(IX+6)` through a floating page | `LD A,(0x9000)`, `LD IX,0xA000`, `LD B,(IX+6)`, MMU5 = 0xF3 | A = 0x5A, B = 0x06: the displacement is the last port-A byte |
+| SRL-14 | DMA: the same bus | copy 0x9FFF (SRAM 0x77) and 0xA000 (floating) | 0x77 twice |
+| SRL-15 | An older `.jns` loads | a state document without `sram_a_dat` | the declared default 0xFF, not a refusal |
+| SRL-16 | A host-side read is not a bus cycle | `NexSaver::save` of a running machine | the latch unchanged |
+| SRL-17 | The opcode fetch loads it | `read_m1`, `read_fetch`, floating read | 0x5A, then 0xA5 (zxnext.vhd:3140, 3155) |
+| SRL-18 | No reset term | `reset(false)`, `reset(true)` | the latch kept (issue2:1326-1329) |
+| SRL-19 | The BRAM exemption is the `Page{}` space only | DivMMC RAM banks 10, 11, 14; Layer 2 pages 0x0A, 0x0B, 0x0E, 0x0F | each loads the latch (zxnext.vhd:3092-3107, 2961-2962) |
+| SRL-20 | The neighbours of the BRAM pages are SRAM | MMU pages 0x08, 0x09, 0x0C, 0x0D, 0x0F | each loads the latch |
+| SRL-21 | The debugger's prediction follows the CPU | `LD A,n` at 0x9FFF, MMU5 = 0xF3 | A = 0x3E; predicted bytes 3E 3E; the data reader answers the latch before the instruction |
+| SRL-22 | The SZX saver reads host-side | `SzxSaver::save` of a 48K machine | the latch unchanged |
+| SRL-23 | The SNA saver reads host-side | `SnaSaver::save` of a 48K machine | the latch unchanged |
+| SRL-24 | The SNA loader reads host-side | `load_sna()` | the latch unchanged |
+| SRL-25 | The SAVE trap reads host-side | `handle_sa_bytes_trap` | the latch unchanged |
+| SRL-26 | The esxDOS stand-in reads host-side | F_OPEN (filespec) and F_WRITE (buffer) | the latch unchanged |
+| SRL-27 | An instruction fetched from a floating slot is the latch | PC = 0xA000, MMU5 = 0xF3, latch 0x40 | the CPU runs LD B,B (PC 0xA001) and the prediction of the first byte is 0x40 |
+| SRL-28 | A BRAM opcode fetch leaves the latch alone, in the CPU and in the prediction | `LD A,n` at 0x7FFF (bank-5 BRAM), MMU4 = 0xF3, latch primed 0x11 | A = 0x11; predicted bytes 3E 11 (zxnext.vhd:2961, 3061, 1860-1861) |
+
+**Total: 265 test cases across 33 categories.** Counted from the catalogue
+above (2026-10-18, plus FSRC-17 to FSRC-19 and MCOV-01 to MCOV-07 of GH #388 and SRL-01 to SRL-28 of GH #587), one per row ID: 284 rows, less the 19 struck through, which
 are retired or, for CON-01 … CON-11, re-homed to the Contention plan (P7F-11,
 P1F-07, EF7-06, CON-01 … CON-12b, BOOT-FDC-01 … BOOT-FDC-03). Category 11.x
-counts as one of the 32; there is no Category 27.
+counts as one of the 33; there is no Category 27.
 
 ## Test Approach
 

@@ -1928,6 +1928,7 @@ static int test_s3_descriptor_layout()
             "blob bank7_bram 8192",
             "blob bank5_vram 16384",
             "u16 attr_mux_current_line 2",
+            "u8 sram_a_dat 1",
         };
         s3::RecordDesc rec;
         emu.mmu().describe_state(rec);
@@ -1936,11 +1937,11 @@ static int test_s3_descriptor_layout()
             s3::diff(rec.fields(), s3::vec(want, sizeof(want) / sizeof(want[0])));
         if (!d.empty()) fprintf(stderr, "  S3-DECL-MMU: %s\n", d.c_str());
         check("S3-DECL-MMU", d.empty(),
-              "Mmu declares 45 fields in the order the golden "
-              "carries them, ending with both BRAM blobs and the "
-              "attribute-mux cursor");
-        check("S3-WIDTH-MMU", rec.width() == 24634,
-              "Mmu's declaration is 24 634 bytes wide — block 2");
+              "Mmu declares 46 fields in the order the golden "
+              "carries them, ending with both BRAM blobs, the "
+              "attribute-mux cursor and (GH #587) the SRAM port-A latch");
+        check("S3-WIDTH-MMU", rec.width() == 24635,
+              "Mmu's declaration is 24 635 bytes wide — block 2 (24 634 + the GH #587 latch)");
     }
 
     // ── NextReg — block 3, 262 bytes ─────────────────────────────────────
@@ -4431,10 +4432,10 @@ static int test_s5b_duplicated_ram_removed()
     // backing, so that array IS the store and still travels (§4.3(2)).
     {
         struct { MachineType type; const char* name; size_t want; } cases[] = {
-            { MachineType::ZXN_ISSUE2, "next",   2154900 },
-            { MachineType::ZX48K,      "48k",    2163092 },
-            { MachineType::ZX128K,     "128k",   2163092 },
-            { MachineType::ZX_PLUS3,   "plus3",  2163092 },
+            { MachineType::ZXN_ISSUE2, "next",   2154901 },
+            { MachineType::ZX48K,      "48k",    2163093 },
+            { MachineType::ZX128K,     "128k",   2163093 },
+            { MachineType::ZX_PLUS3,   "plus3",  2163093 },
         };
         bool all_ok = true;
         std::string detail;
@@ -4454,7 +4455,7 @@ static int test_s5b_duplicated_ram_removed()
         }
         if (!all_ok) fprintf(stderr, "  JNSX-S5B-LENGTHS: %s\n", detail.c_str());
         check("JNSX-S5B-LENGTHS", all_ok,
-              "the stream is 2 154 900 bytes on the Next and 2 163 092 on "
+              "the stream is 2 154 901 bytes on the Next and 2 163 093 on "
               "48K/128K/+3 — every deliberate change to the byte stream is a "
               "number in a test rather than a fact in a commit message, and "
               "the machine-dependence is exactly the Multiface array and "
@@ -4464,8 +4465,9 @@ static int test_s5b_duplicated_ram_removed()
               "sentinel, §10.2 P1); GH #290 adds 1: the tail block's "
               "cvc_offset_delta; GH #450 adds 11: the keyboard's guest view "
               "(held flag, extended copy, eight matrix rows); GH #505 adds 593: "
-              "the second SD card's SPI FSM (589 + its 4-byte sentinel). All "
-              "five deltas are machine-independent, so "
+              "the second SD card's SPI FSM (589 + its 4-byte sentinel); GH #587 "
+              "adds 1: the Mmu's SRAM port-A data latch (sram_a_dat). All "
+              "six deltas are machine-independent, so "
               "the 8 192-byte gap between the two numbers is unchanged");
     }
 
@@ -4615,11 +4617,12 @@ static int test_s5b_duplicated_ram_removed()
     // only when nothing else would catch the change is one nobody can reason
     // about.
     check("S5B-WARMSTART-VERSION",
-          warm_start::kFormatVersion == 5,
-          "the warm-start state-stream format version is 5: S5b changed the "
+          warm_start::kFormatVersion == 6,
+          "the warm-start state-stream format version is 6: S5b changed the "
           "shape of Emulator::save_state, S6 changed it again (mf_type + "
           "the SD FSM), GH #290 again (the tail's cvc_offset_delta) and GH "
-          "#505 again (the second SD card's FSM), and "
+          "#505 again (the second SD card's FSM), GH #587 again (the Mmu's "
+          "SRAM port-A latch, 1 byte), and "
           "a cache recorded by an older jnext would otherwise be read "
           "field-for-field wrong");
 

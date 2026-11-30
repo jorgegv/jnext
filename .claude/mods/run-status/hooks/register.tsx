@@ -37,9 +37,9 @@ function plain(line: string): string {
 // Colour for a status word: CI conclusions, lane states, paused or held work.
 const TONE: Record<string, 'success' | 'error' | 'warning' | 'subtle'> = {
   success: 'success', failure: 'error', cancelled: 'warning', in_progress: 'warning', queued: 'warning',
-  free: 'success', busy: 'warning', unreachable: 'error', PAUSED: 'subtle', PARKED: 'subtle', HELD: 'warning',
+  free: 'success', busy: 'warning', unreachable: 'error', PAUSED: 'subtle', PARKED: 'subtle', HELD: 'warning', 'held by owner': 'warning',
 }
-const TOKEN = /(#\d{2,5}|\b(?:success|failure|cancelled|in_progress|queued|free|busy|unreachable|PAUSED|PARKED|HELD)\b)/
+const TOKEN = /(#\d{2,5}|\b(?:success|failure|cancelled|in_progress|queued|free|busy|unreachable|PAUSED|PARKED|HELD)\b|held by owner)/
 
 // One body line as rich text: issue numbers bold in the suggestion colour, status words coloured,
 // the part after the first ": " (the detail) dimmed.
@@ -79,6 +79,53 @@ function item(
       </Box>
     </Box>
   )
+}
+
+// A run of Markdown table lines (`| a | b |`, then `|---|---|`) as cells: the header row, then the data rows.
+export function parseTable(lines: string[]): { head: string[]; rows: string[][] } {
+  const cells = lines.map(l => l.replace(/^\s*\||\|\s*$/g, '').split('|').map(c => plain(c.trim())))
+  return { head: cells[0] ?? [], rows: cells.slice(1).filter(r => !r.every(c => /^-{3,}$/.test(c))) }
+}
+
+// A table drawn on the monospaced cell: one row Box per row, each column a Box of fixed width (widest cell
+// plus two, in cells) that does not shrink, the last column taking the rest; a bold header and a rule, no pipes.
+function table(Box: ElementConstructor<BoxProps>, Text: ElementConstructor<TextProps>, lines: string[], key: string): RenderNode {
+  const { head, rows } = parseTable(lines)
+  const right = (c: number) => c >= 1 && c <= 3
+  const widths = head.map((_, c) => Math.max(...[head, ...rows].map(r => (r[c] ?? '').length)) + 2)
+  const row = (cells: string[], k: string, header: boolean) => (
+    <Box key={k} flexDirection="row" flexWrap="nowrap">
+      {widths.map((w, c) => {
+        const last = c === widths.length - 1
+        const text = cells[c] ?? ''
+        return (
+          <Box key={`${k}-${c}`} {...(last ? { flexGrow: 1, flexShrink: 1, minWidth: 0, paddingLeft: 3 } : { width: w, minWidth: w, flexShrink: 0 })} {...(right(c) ? { justifyContent: 'flex-end' as const, paddingRight: 1 } : {})}>
+            {header ? <Text bold>{text}</Text> : rich(Text, text)}
+          </Box>
+        )
+      })}
+    </Box>
+  )
+  return (
+    <Box key={key} mono flexDirection="column" paddingLeft={1}>
+      {row(head, `${key}-h`, true)}
+      <Text dimColor wrap="truncate-end">{'\u2500'.repeat(widths.reduce((a, b) => a + b, 0))}</Text>
+      {rows.map((r, i) => row(r, `${key}-r${i}`, false))}
+    </Box>
+  )
+}
+
+// A section body: table lines (starting with `|`) as one table, every other line as a list item.
+function body(Box: ElementConstructor<BoxProps>, Text: ElementConstructor<TextProps>, text: string): RenderNode[] {
+  const lines = text.split('\n')
+  const out: RenderNode[] = []
+  for (let i = 0; i < lines.length; ) {
+    if (!(lines[i] ?? '').startsWith('|')) { out.push(item(Box, Text, lines[i] ?? '', `l-${i}`)); i++; continue }
+    const from = i
+    while (i < lines.length && (lines[i] ?? '').startsWith('|')) i++
+    out.push(table(Box, Text, lines.slice(from, i), `t-${from}`))
+  }
+  return out
 }
 
 function rowsOf(agentsMd: string): Row[] {
@@ -207,6 +254,34 @@ export async function derive($: EngineInterface, errors: string[]): Promise<Sett
   return settings
 }
 
+// The three load averages out of /proc/loadavg text; undefined when it is not that.
+export function loadOf(text: string): string | undefined {
+  const m = /^(\d+\.\d+) (\d+\.\d+) (\d+\.\d+)/.exec(text.trim())
+  return m === null ? undefined : `${m[1]} ${m[2]} ${m[3]}`
+}
+
+// This host's lane state from the run's slots dir, without taking a slot: a non-blocking flock on each
+// slot<N> (N up to NSLOTS, default 2) that is released at once. "-" when it cannot be read.
+export const LOCAL_LANES = 'd=$1; [ -d "$d" ] || exit 1; n=$(cat "$d/NSLOTS" 2>/dev/null | tr -d " \\t\\r\\n"); case $n in [1-8]) ;; *) n=2;; esac; f=0; for i in $(seq 1 $n); do if [ ! -e "$d/slot$i" ] || flock -n "$d/slot$i" true; then f=$((f+1)); fi; done; echo "$f $n"; [ -e "$d/HOLD-LOCAL" ] && echo HOLD; exit 0'
+export async function localLanes($: EngineInterface, repo: string, runDir: string | undefined, errors: string[]): Promise<string> {
+  if (runDir === undefined) return '-'
+  const r = await run($, repo, ['bash', '-c', LOCAL_LANES, 'lanes', `${runDir}/slots`], errors, undefined, true)
+  const m = r === undefined || r.exitCode !== 0 ? null : /^(\d+) (\d+)(\nHOLD)?/.exec(r.stdout.trim())
+  if (m === null) errors.push(`${runDir}/slots: lane state unreadable`)
+  return m === null ? '-' : `${m[1]} of ${m[2]} free${m[3] === undefined ? '' : ', held by owner'}`
+}
+
+// Every `#N` in an issue column (`#575 #576` is two issues).
+export function issueNumbers(issue: string): number[] {
+  return [...issue.matchAll(/#(\d+)/g)].map(m => Number(m[1]))
+}
+
+// A row stays in Waiting while one of its issues is not closed; a row with no issue number stays unless its state says it is finished.
+export function stillWaiting(r: { issue: string; state: string }, closed: Set<number>): boolean {
+  const nums = issueNumbers(r.issue)
+  return nums.length > 0 ? nums.some(n => !closed.has(n)) : !/\b(done|merged|closed|landed)\b/i.test(r.state)
+}
+
 async function gather($: EngineInterface): Promise<StatusReport> {
   const errors: string[] = []
   const at = await $.clock.now()
@@ -217,7 +292,17 @@ async function gather($: EngineInterface): Promise<StatusReport> {
   const blocked = dir === undefined ? '' : (await readText($, `${dir}/blocked.md`, errors, true)).trim()
 
   const running = rows.filter(r => r.agent !== '' && r.agent !== '-')
-  const waiting = rows.filter(r => r.agent === '-' || r.agent === '')
+  const idle = rows.filter(r => r.agent === '-' || r.agent === '')
+  // Waiting is open work only: a row whose issues are all closed on GitHub, or a number-less row whose state says it is finished, is history.
+  const asked = [...new Set(idle.flatMap(r => issueNumbers(r.issue)))]
+  const closed = new Set<number>()
+  if (asked.length > 0) {
+    const out = await run($, repo, ['gh', 'issue', 'list', '--state', 'all', '--search', asked.join(' '), '--limit', '200', '--json', 'number,state'], errors)
+    if (out !== undefined && out.exitCode === 0) {
+      try { for (const i of JSON.parse(out.stdout) as { number: number; state: string }[]) if (i.state === 'CLOSED') closed.add(i.number) } catch { errors.push('gh issue list (states): unreadable JSON') }
+    }
+  }
+  const waiting = idle.filter(r => stillWaiting(r, closed))
 
   type Issue = { number: number; title: string; labels: { name: string }[]; author: { login: string } }
   const issuesOut = cfg.milestone === undefined ? undefined : await run($, repo, ['gh', 'issue', 'list', '--milestone', cfg.milestone, '--state', 'open', '--limit', '200',
@@ -235,18 +320,19 @@ async function gather($: EngineInterface): Promise<StatusReport> {
   const head = await run($, repo, ['git', 'log', '-1', '--format=%h %s', 'main'], errors)
   const epicBranches = await run($, repo, ['git', 'for-each-ref', '--format=%(refname:short) %(objectname:short)', 'refs/heads/epic*'], errors)
 
-  const load = ((await run($, repo, ['cat', '/proc/loadavg'], errors))?.stdout ?? '').split(' ').slice(0, 3).join(' ')
-  const remotes: string[] = []
+  const load = (loadOf((await run($, repo, ['cat', '/proc/loadavg'], errors))?.stdout ?? '') ?? '-').split(' ')
+  const hostRows = [`| this host | ${[load[0] ?? '-', load[1] ?? '-', load[2] ?? '-'].join(' | ')} | ${await localLanes($, repo, dir, errors)} |`]
   for (const host of cfg.hosts) {
+    const l = await run($, repo, ['ssh', '-o', 'BatchMode=yes', '-o', 'ClearAllForwardings=yes', '-o', 'ConnectTimeout=5', host, 'cat', '/proc/loadavg'], errors, undefined, true)
+    const hostLoad = l !== undefined && l.exitCode === 0 ? loadOf(l.stdout) : undefined
+    if (l !== undefined && hostLoad === undefined) errors.push(`ssh ${host} cat /proc/loadavg: ${l.exitCode === 0 ? 'unreadable output' : `exit ${l.exitCode} ${l.stderr.trim().split('\n')[0] ?? ''}`}`)
     const probe = await run($, repo, [`${repo}/.claude/skills/remote-run/remote-run.sh`, '--probe'], errors,
       { JNEXT_REMOTE_RUN_HOST: host, JNEXT_REMOTE_RUN_DIR: cfg.remoteDir ?? '' }, true)
     const said = probe === undefined ? 'probe failed' : probe.exitCode === 0 ? 'a lane is free' : 'all lanes busy, or unreachable'
-    remotes.push(`${host}: ${said}`)
+    hostRows.push(`| ${host} | ${hostLoad === undefined ? 'unreachable |  | ' : hostLoad.split(' ').join(' | ')} | ${said} |`)
   }
-  const admissions = dir === undefined ? '' : await readText($, `${dir}/slots/admissions.log`, errors, true)
-  const lastAdmissions = admissions.trim().split('\n').filter(Boolean).slice(-3)
 
-  const inRun = new Set(rows.map(r => r.issue.replace(/[^0-9]/g, '')).filter(Boolean).map(Number))
+  const inRun = new Set(rows.flatMap(r => issueNumbers(r.issue)))
   const isEpic = (i: Issue) => i.labels.some(l => l.name === EPIC_LABEL)
   const rank = (i: Issue) => {
     const has = (n: string) => i.labels.some(l => l.name === n)
@@ -280,12 +366,8 @@ async function gather($: EngineInterface): Promise<StatusReport> {
   const ci = [`- main \`${head?.stdout.trim() ?? '?'}\`, ${ahead?.stdout.trim() ?? '?'} commits not on origin`]
   for (const r of runs) ci.push(`- ${r.databaseId} \`${r.headBranch}\` ${r.headSha.slice(0, 9)}: **${r.status === 'completed' ? r.conclusion : r.status}**`)
   sections.push({ title: 'main and CI', body: ci.join('\n') })
-  const rem = [`- this host: load ${load}`, ...remotes.map(r => `- ${r}`)]
+  const rem = ['| Host | Load1 | Load5 | Load15 | Lanes |', '|---|---|---|---|---|', ...hostRows]
   if (cfg.hosts.length === 0) rem.push(`- remote hosts: ${NOT_CONFIGURED}`)
-  if (lastAdmissions.length > 0) {
-    rem.push('- last admissions:')
-    for (const a of lastAdmissions) rem.push(`  - ${a.length > 160 ? a.slice(0, 160) + '...' : a}`)
-  }
   sections.push({ title: 'Remotes', body: rem.join('\n') })
   return { at, sections, errors }
 }
@@ -358,7 +440,7 @@ export const register: Register = on => {
               {sec.body.trim() === '' ? (
                 <Text dimColor>Nothing</Text>
               ) : (
-                sec.body.split('\n').map((line, i) => item(Box, Text, line, `l-${i}`))
+                body(Box, Text, sec.body)
               )}
             </Box>
           </Box>

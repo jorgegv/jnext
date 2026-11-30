@@ -95,7 +95,7 @@ uint8_t Ula::vram_read(uint16_t addr, Mmu& mmu) const
 {
     if (ram_) return fetch_vram(addr);
     // Fallback: read through MMU (used when RAM not wired, e.g. early tests).
-    return mmu.read(addr);
+    return mmu.peek(addr);
 }
 
 uint8_t Ula::fetch_vram(uint16_t vram_a) const
