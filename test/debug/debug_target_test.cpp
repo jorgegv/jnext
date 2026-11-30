@@ -3315,6 +3315,169 @@ static void tgt09_rows() {
     }
 }
 
+
+// ── TGT-09-05..12: Step Out by return address on a facade over a target (R3.4) ──────────────────────
+//
+// Oracle: the local Step Out lands at the first RET that pops past the SP it was armed at (`step_out_returned()`); the
+// return slot S of the innermost walked frame is read by that RET, which pops W = word(S) with SP = S + 2.
+static void tgt09o_rows() {
+    using jnext::dbg::Capability;
+    using jnext::dbg::PauseReason;
+    using jnext::dbg::TargetStop;
+    using Why = TargetStop::Why;
+    // CALL $A000 at $8000 (returns to $8003), the word at S = $C000, the PC inside the routine at its entry.
+    const auto frame = [](Stepper& m) {
+        m.t.ram[0x8000] = 0xCD; m.t.ram[0x8001] = 0x00; m.t.ram[0x8002] = 0xA0;
+        m.t.ram[0x8003] = 0x00;   // NOP at the return address
+        m.word(0xC000, 0x8003);
+        m.code(0xA000, {0x00});
+        m.t.regs.SP = 0xC000;
+        m.t.run.paused = true;
+        m.t.clear();
+    };
+    const auto watch_stop = [](uint16_t pc, uint16_t sp) {
+        return [pc, sp](FakeTarget& f) {
+            f.regs.PC = pc;
+            f.regs.SP = sp;
+            f.run.pc  = pc;
+            TargetStop ts;
+            ts.why  = Why::WatchRead;
+            ts.addr = 0xC000;
+            f.stops.push_back(ts);
+        };
+    };
+    const auto resumed_w = [](const Stepper& m, size_t i) {
+        return i < m.t.resumed_with.size() && m.t.resumed_with[i].count == 1 && m.t.resumed_with[i].addr[0] == 0x8003;
+    };
+    {   // TGT-09-05
+        Stepper m;
+        frame(m);
+        m.t.on_resume.push_back(Stepper::land(0x8003, 0xC002));
+        const Result r = m.d.step_out(m.a);
+        m.pump();
+        check("TGT-09-05", "Step Out with a walked frame (S = $C000, W = $8003): ONE resume carrying {W}, one read watch on S..S+1, a stop "
+                           "at W with SP = S+2 ends it (paused, Step), and the watch is removed",
+              r == Result::Ok && m.t.resumed_with.size() == 1 && resumed_w(m, 0) && m.t.count("add_watchpoint") == 1 &&
+                  m.t.count("remove_watchpoint") == 1 && m.d.state().paused &&
+                  m.d.state().pause_reason.kind == PauseReason::Kind::Step,
+              std::to_string(m.t.resumed_with.size()) + " resumes");
+    }
+    {   // TGT-09-06
+        Stepper m;
+        frame(m);
+        m.t.on_resume.push_back(Stepper::land(0x8003, 0xBFF0));   // a deeper activation returned to the same address
+        m.t.on_resume.push_back(Stepper::land(0x8003, 0xC002));
+        (void)m.d.step_out(m.a);
+        m.pump();
+        const bool resumed_again = m.t.resumed_with.size() >= 2 && resumed_w(m, 1);
+        m.pump();
+        check("TGT-09-06", "a stop at W with SP < S is a deeper activation: resumed with {W} again and nothing is delivered; SP = S+2 then ends it",
+              resumed_again && m.t.resumed_with.size() == 2 && m.d.state().paused && m.t.count("remove_watchpoint") == 1);
+    }
+    {   // TGT-09-07
+        bool good = true;
+        for (const uint16_t sp : {static_cast<uint16_t>(0xC000), static_cast<uint16_t>(0xC004)}) {
+            Stepper m;
+            frame(m);
+            m.t.on_resume.push_back(Stepper::land(0x8003, sp));   // back at W without the RET of S
+            (void)m.d.step_out(m.a);
+            m.pump();
+            // hand over: the watch is gone and the next resume carries the loop's successors from here (NOP at $8003 -> $8004)
+            good = good && m.t.count("remove_watchpoint") == 1 && m.t.resumed_with.size() == 2 &&
+                   m.t.resumed_with[1].count >= 1 && m.t.resumed_with[1].addr[0] == 0x8004 && !m.d.state().paused;
+        }
+        check("TGT-09-07", "a stop at W with SP == S, and one with SP == S+4, is not the RET of S: the watch is removed and the loop takes "
+                           "over from there (the next resume is the instruction's successor)",
+              good);
+    }
+    {   // TGT-09-08
+        bool done = false, other_pc = false, sp_s = false;
+        {
+            Stepper m; frame(m);
+            m.t.on_resume.push_back(watch_stop(0x8003, 0xC002));
+            (void)m.d.step_out(m.a); m.pump();
+            done = m.d.state().paused && m.t.resumed_with.size() == 1 && m.t.count("remove_watchpoint") == 1;
+        }
+        {
+            Stepper m; frame(m);
+            m.t.on_resume.push_back(watch_stop(0x9000, 0xC002));   // SP = S+2 but a POP, not a RET (PC != word(S))
+            m.t.ram[0x9000] = 0x00;
+            (void)m.d.step_out(m.a); m.pump();
+            other_pc = !m.d.state().paused && m.t.resumed_with.size() == 2 && m.t.count("remove_watchpoint") == 1;
+        }
+        {
+            Stepper m; frame(m);
+            m.t.on_resume.push_back(watch_stop(0x8003, 0xC000));   // the slot read with SP still at S
+            (void)m.d.step_out(m.a); m.pump();
+            sp_s = !m.d.state().paused && m.t.resumed_with.size() == 2 && m.t.count("remove_watchpoint") == 1;
+        }
+        check("TGT-09-08", "a read of S with SP = S+2 and PC == word(S) is the RET: done; with PC != word(S), or with SP == S, it is a hand-over",
+              done && other_pc && sp_s);
+    }
+    {   // TGT-09-09
+        Stepper m;
+        frame(m);
+        m.t.caps = all_but({Capability::Watchpoints});
+        m.t.on_resume.push_back(Stepper::land(0x8003, 0xC002));
+        (void)m.d.step_out(m.a); m.pump();
+        check("TGT-09-09", "without Watchpoints: no add_watchpoint and no remove_watchpoint, only the temporary {W}",
+              m.t.count("add_watchpoint") == 0 && m.t.count("remove_watchpoint") == 0 && m.t.resumed_with.size() == 1 && resumed_w(m, 0) &&
+                  m.d.state().paused);
+    }
+    {   // TGT-09-10
+        Stepper m;
+        frame(m);
+        jnext::dbg::Subscription sub;
+        sub.kind      = jnext::dbg::EventKind::Mem;
+        sub.filter.lo = 0xC000;
+        sub.filter.hi = 0xC001;
+        sub.access    = jnext::dbg::Access::Read;
+        sub.action    = jnext::dbg::Action::Stop;
+        const bool sub_ok = m.d.subscribe(m.a, sub).status == Result::Ok;
+        const int adds0 = m.t.count("add_watchpoint");
+        m.t.on_resume.push_back(watch_stop(0x9000, 0xC000));   // the user's watch fires on the slot
+        (void)m.d.step_out(m.a); m.pump();
+        const bool borrowed = m.t.count("add_watchpoint") == adds0 && m.t.count("remove_watchpoint") == 0;
+        check("TGT-09-10", "a user Mem subscription with the exact tuple (S, S+1, Read) is BORROWED (no add, no remove by the step) and its "
+                           "Stop ends the step",
+              sub_ok && adds0 == 1 && borrowed && m.d.state().paused && m.t.resumed_with.size() == 1);
+    }
+    {   // TGT-09-11
+        Stepper m;   // no word on the stack follows a CALL: the walk is empty
+        m.code(0x8000, {0x00});
+        m.t.regs.SP = 0xA000;
+        m.t.clear();
+        const Result r = m.d.step_out(m.a);
+        check("TGT-09-11", "no frame (an empty walk): DeZog's loop from the start, the instruction's successor and no watch",
+              r == Result::Ok && m.t.count("add_watchpoint") == 0 && m.t.resumed_with.size() == 1 && m.t.resumed_with[0].addr[0] == 0x8001);
+    }
+    {   // TGT-09-12
+        // A trampoline pops its return address to read inline operands and keeps an adjusted one: the nearest word follows no CALL.
+        Stepper m;
+        m.t.ram[0x8000] = 0xCD; m.t.ram[0x8001] = 0x00; m.t.ram[0x8002] = 0xA0;
+        m.word(0xC000, 0x9000);    // follows no CALL
+        m.word(0xC002, 0x8003);    // the older frame
+        m.code(0xA000, {0x00});
+        m.t.regs.SP = 0xC000;
+        m.t.clear();
+        (void)m.d.step_out(m.a);
+        check("TGT-09-12", "divergence pin: a stack whose nearest word follows no CALL (an adjusted return) plus an older CALL frame: W is the "
+                           "older frame's return address",
+              m.t.resumed_with.size() == 1 && resumed_w(m, 0));
+    }
+    {   // TGT-09-21
+        // A return address the target cannot break at (ROM, pages a stub reserves) is never a silent refusal: the loop takes the step.
+        Stepper m;
+        frame(m);
+        m.t.unbreakable.push_back({0x8000, 0x8FFF});
+        m.t.clear();
+        const Result r = m.d.step_out(m.a);
+        check("TGT-09-21", "a return address the target cannot break at: Step Out is not refused, nothing is armed there and no watch is set; "
+                           "the loop runs from the PC",
+              r == Result::Ok && m.t.count("add_watchpoint") == 0 && m.t.resumed_with.size() == 1 && m.t.resumed_with[0].addr[0] == 0xA001);
+    }
+}
+
 int main() {
     loc_poke_rows();
     loc_refusal_rows();
@@ -3332,6 +3495,7 @@ int main() {
     tgt08_rows();
     tgt09_rows();
     tgt09p_rows();
+    tgt09o_rows();
 
     std::printf("\n======================================================\n");
     std::printf("Total: %4d  Passed: %4d  Failed: %4d  Skipped: %4d\n", g_total, g_pass, g_fail, g_skip);
