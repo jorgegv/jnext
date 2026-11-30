@@ -7188,7 +7188,9 @@ static void rtps_rows() {
                          "source-step landing is the one the reference machine's local source step gives from the same place",
               !r.runaway && r.rc == 0 && ok == want && out_has(r.out, "remote_target_probe: scenario source: 12 steps, 0 failed") &&
                   at && sr == Result::Ok && rtps_pc(r.out, "source-step") == want_pc,
-              flat(r.out) + " | ref lands " + want_pc);
+              flat(r.out) + " | ref lands " + want_pc + " | runaway " + std::to_string(r.runaway) + " rc " + std::to_string(r.rc) +
+                  " turns " + std::to_string(rig.turns) + " srv PC " + std::to_string(rig.p.srv.dbg->registers().PC) + " paused " +
+                  std::to_string(rig.p.srv.dbg->state().paused));
     }
     {   // RTPS-02
         const std::string dir = Fx::copy("sccz80-cvars", true);
