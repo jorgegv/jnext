@@ -196,6 +196,12 @@ leg. Back and Reverse Continue need the local machine's rewind and are `Unsuppor
   tracked). While a stored copy is live the frame runs opaque again, the watch now on the copy (read and
   write): a `__z88dk_callee` routine that loops costs no round trip per iteration. The return word is taken when the frame is first seen, never re-read: a routine may put another
   value in the slot.
+- **Where the target cannot stop.** A target that patches the program (the dezogif_ng stub) cannot stop in ROM or
+  in the pages the stub reserves; `Target::can_break_at()` says so. On such a target a `CALL` or `RST` is never
+  followed by the walk (Into uses the same frame-instruction rule as Over): it is single-stepped, and when its callee
+  cannot be stopped in, the call runs as one Over, to its return point (an esxDOS `RST $08` to pc+2), with no shadow
+  frame. A walk whose stops would include such an address single-steps instead, and a resume the target refuses
+  (`RefusedUnavailable`) is a refusal with a log line, never a lost link.
 - **Without a watch** (a target that does not serve `Watchpoints`) no leg is opaque: every frame instruction
   is single-stepped. The step is exact and slower. A return slot at `$FFFF` cannot be watched (two bytes
   would wrap) and takes the same route.
