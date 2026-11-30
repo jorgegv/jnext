@@ -2380,6 +2380,56 @@
   
 </li>
       
+        <li class="md-nav__item">
+  <a href="#testing-against-the-real-stub" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Testing against the real stub
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Testing against the real stub">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#the-fixture" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        The fixture
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#the-row" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        The row
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#which-stub-builds-need-which-workaround" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Which stub builds need which workaround
+      
+    </span>
+  </a>
+  
+</li>
+      
     </ul>
   
 </nav>
@@ -3325,6 +3375,111 @@ a wall-time figure taken on a loaded, shared host would mislead, so none is give
   <code>remote-qt-func</code> starts the Qt GUI offscreen with <code>--remote-target</code> against a second jnext paused at a NEX's entry, and
   checks the connect, that the window is on the remote at that PC, the lost link, and that the GUI's own DZRP server still
   serves afterwards (Linux).</p>
+<h2 id="testing-against-the-real-stub">Testing against the real stub<a class="headerlink" href="#testing-against-the-real-stub" title="Permanent link">&para;</a></h2>
+<p>The dezogif_ng profile is tested at three levels, each answering a question the others cannot.</p>
+<ol>
+<li><strong>Loopback</strong> (<code>remote_target_test</code> against the shipped <code>DzrpServer</code>): does the client stack work at all? That server
+   is jnext's, so it says nothing about a stub.</li>
+<li><strong><code>FakeDezogif</code></strong> (<code>test/remote/fake_dezogif.*</code>, rows <code>RTG-DZG</code> and <code>RTG-SMB</code>): does the profile do what the stub's
+   <em>source</em> says it must, one fact at a time? The fake models the stub's wire behaviour (the commands it serves, the
+   byte it patches, the order of its replies) over a real emulated machine running a real program. It is a model:
+   everything it says comes from reading <code>dezogif_ng</code>, and a misreading is invisible to it.</li>
+<li><strong>The real ROM inside jnext</strong> (the row <code>remote-dezogif-wifi-func</code>): does the actual stub binary, executing on the
+   emulated Next, do what the profile and the fake assume, and what a real Next did (the owner's recorded KS2 facts in
+   <code>doc/testing/REMOTE-TARGET-VALIDATION.md</code>)?</li>
+</ol>
+<h3 id="the-fixture">The fixture<a class="headerlink" href="#the-fixture" title="Permanent link">&para;</a></h3>
+<p><code>test/fixtures/dezogif_ng/</code> holds the WiFi ROM, <code>enNextMf-wifi.rom</code> (8192 bytes), as a prebuilt binary, with dezogif_ng's
+<code>LICENSE</code> and <code>NOTICE</code> copied byte for byte (MIT asks for the notice in every copy), a <code>SHA256SUMS</code> the row verifies
+before it boots anything, and a README with the provenance: the repository and commit, the build number, the
+<code>BUILD_TIME</code> that makes the build reproducible (it is stamped into the ROM) and the rebuild recipe. The ROM is a test
+fixture only: it is not built into a binary, and no package contains it other than the source tarball. It is not built
+from source in the test run (that would be a new pinned toolchain, sjasmplus). <strong>Updating it</strong> is a deliberate change:
+a new build number and commit, the new LICENSE and NOTICE copied, <code>SHA256SUMS</code> regenerated, the README's provenance
+table, the row's expectations for that build, and a new record on a real Next.</p>
+<h3 id="the-row">The row<a class="headerlink" href="#the-row" title="Permanent link">&para;</a></h3>
+<p><code>remote-dezogif-wifi-func</code> boots the emulated Next on NextZXOS from a private copy of the test-suite card (tag
+<code>private-sd</code>: the ROM is written into the card with jnext's own <code>--sdcard-file-add</code>, to
+<code>/MACHINES/NEXT/enNextMf.rom</code>), presses the NMI button at frame 900 with <code>--delayed-nmi-frames</code>, and lets the stub bring
+up its TCP server on the ESP-01 (<code>--esp --esp-listen-address</code>). The guest's port, 11000, is fixed in the ROM, so the
+row picks the <em>address</em> instead: a random loopback address <code>127.x.y.z</code> for which port 11000 binds (with <code>SO_REUSEADDR</code>,
+as the ESP server sets it), falling back to <code>127.0.0.1</code> where only that exists (macOS). Another run on the host
+holding <code>127.0.0.1:11000</code> (<code>debugger-default-port-func</code>, a DeZog session) then does not matter. The row is still tagged
+<code>serial</code>. It synchronises on four lines of jnext's log, never on a connect: a TCP connect is a byte to the stub, and one
+that lands in its <code>AT+CIFSR</code> scan loses its first command, hence the 2 s settle after the last line.</p>
+<p>Three phases follow, on one boot, in this order:</p>
+<ol>
+<li><strong>The recorded hardware facts</strong> (<code>dzrp_client_probe</code>, the raw DZRP tool): the <code>CMD_INIT</code> reply, the slot bytes, NextREG
+   0x50 to 0x57, the stub's trampoline at 0x0000 and the all-zero registers of a stub freshly entered from NextZXOS.
+   They were all observed on a real Next; a difference is a jnext emulation defect (Multiface, Alt ROM, ESP, NMI), never
+   an edit of the expected values. It comes first because the zero registers hold only for a fresh entry.</li>
+<li><strong>The facade scenario</strong> (<code>remote_target_probe --scenario dezogif</code>): the debugger's own stack, <code>RemoteSession</code>,
+   <code>DzrpTarget</code> and <code>Debugger</code>, against the stub. The probe builds the NEX it uploads itself, with <code>test/nex_writer.h</code>, in
+   <code>--work-dir</code> (a 19-byte program whose every landing follows from the Z80 encodings), then runs 19 steps: connect, the
+   no-program state, the slots, the upload, a breakpoint, continuing from it, the step verbs, Run to Cursor, a
+   breakpoint edit while the program runs (the absorbed pause), Pause, the two sides of the send gate (a command outside the
+   stub's set, and any command while the program runs: both refused by the client with nothing sent), disconnect and
+   reconnect. The probe's logic is in <code>test/remote/remote_probe.*</code>, so <code>remote_target_test</code> runs it in-process against
+   the fake (<code>RTP-DZG-01..06</code>), each also with a known-answer perturbation. The row also reads the stub's frames from
+   the jnext log (<code>esp01=trace</code>, one line per chunk the stub sent) and checks that a poll break's <code>NTF_PAUSE</code> comes after the reply of the
+   <code>CMD_PAUSE</code> that woke it, and that a stop's bank byte is the live slot's page plus one.</li>
+<li><strong>The reset premise</strong> (<code>dzrp_client_probe --send-unsupported 24</code>): a command outside the stub's set gets no reply and
+   resets the session, and a reconnect is served. This is the known answer behind the client's send gate, which exists
+   because that reset would otherwise lose the user's session.</li>
+</ol>
+<p>To run the rig by hand, copy the test-suite card, write the ROM with
+<code>jnext --sdcard-file-add test/fixtures/dezogif_ng/enNextMf-wifi.rom --sdcard-file-dest /MACHINES/NEXT/enNextMf.rom --sdcard-file-force</code>
+(against the copy, with its own <code>JNEXT_CONFIG_DIR</code>), start
+<code>jnext --headless --machine next --esp --esp-listen-address 127.0.0.1 --delayed-nmi-frames 900 nmi</code>
+and, when its log says <code>AT+CIPSERVER=1,11000 - listening</code> and the scan line <code>AT &lt;- "AT+CIFSR"</code> has gone by, connect a probe
+to <code>tcp:127.0.0.1:11000</code>.</p>
+<h2 id="which-stub-builds-need-which-workaround">Which stub builds need which workaround<a class="headerlink" href="#which-stub-builds-need-which-workaround" title="Permanent link">&para;</a></h2>
+<p>dezogif_ng 00.26 is the build the first real-Next record was made with; 00.27 fixed four things the client had been
+working around. jnext serves both (users have either on their Next), so every workaround stays, and nothing in the client
+depends on which one it talks to. What each build does:</p>
+<table>
+<thead>
+<tr>
+<th>dezogif_ng</th>
+<th>Build 00.26</th>
+<th>Build 00.27</th>
+<th>What the client does (works for both)</th>
+<th>Pinned by</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>A manual break (Pause, the NMI button) during a step</td>
+<td>leaves the step's two <code>RST 0</code> temporaries in the program</td>
+<td>clears them</td>
+<td>the step's temporaries are the client's own patches, taken out at every stop, never put in the stub's two temporary slots</td>
+<td><code>RTG-SMB-15</code>, <code>RTG-SMB-29</code></td>
+</tr>
+<tr>
+<td><code>CMD_RESTORE_MEM</code> (14)</td>
+<td>writes the original byte unconditionally</td>
+<td>writes only over a byte that is still <code>RST 0</code></td>
+<td>reads the byte first and sends no restore for one the program rewrote</td>
+<td><code>RTG-SMB-07</code></td>
+</tr>
+<tr>
+<td>The bank byte of <code>NTF_PAUSE</code></td>
+<td>0x5F (the stub's own bank) for every stop at 0xE000 and up</td>
+<td>the debuggee's slot-7 bank</td>
+<td>never uses the byte: a stop's page is the page of the patch that was hit</td>
+<td><code>RTG-SMB-06</code></td>
+</tr>
+<tr>
+<td>A poll break (Pause, a breakpoint edit while running)</td>
+<td><code>NTF_PAUSE</code> first, then the reply of the <code>CMD_PAUSE</code></td>
+<td>the reply first, then <code>NTF_PAUSE</code> (DZRP 2.2's order)</td>
+<td>takes either order: the notification ends the wait, an open <code>CMD_PAUSE</code> that a manual break leaves gets a deadline and is answered or retired</td>
+<td><code>RTG-DZG-09</code>, <code>RTG-DZG-17</code>, <code>RTG-DZG-18</code>, <code>RTP-DZG-01</code>, <code>RTP-DZG-06</code></td>
+</tr>
+</tbody>
+</table>
+<p>Which build a Next runs is shown on the stub's own screen and by <code>mfselect</code>; <code>CMD_INIT</code> says <code>dezogif v2.2.1</code> for both. The
+emulated rig runs 00.27 (the fixture).</p>
 
 
 

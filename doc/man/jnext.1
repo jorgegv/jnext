@@ -1742,11 +1742,12 @@ Refused unless a server port is given too: an address for servers that
 are all off would configure nothing.
 .TP
 \f[B]\-\-remote\-target\f[R] \f[I]URI\f[R]
-Open the debugger window on another jnext, at \f[I]URI\f[R] =
+Open the debugger window on another jnext, or on a Next running the WiFi
+build of the dezogif_ng debug stub, at \f[I]URI\f[R] =
 \f[CR]tcp:\f[R]\f[I]HOST\f[R]\f[CR]:\f[R]\f[I]PORT\f[R] (\f[I]PORT\f[R]
-is that jnext\(cqs \f[B]\-\-dzrp\-port\f[R]; an IPv6 address is written
-in brackets, \f[CR]tcp:[::1]:11000\f[R]), connected, with the other
-jnext paused.
+is that jnext\(cqs \f[B]\-\-dzrp\-port\f[R], or the stub\(cqs 11000; an
+IPv6 address is written in brackets, \f[CR]tcp:[::1]:11000\f[R]),
+connected, with the target stopped.
 It sets \f[CR]remote.host\f[R] and \f[CR]remote.port\f[R] for this run:
 the later of this option and a \f[B]\-\-set\f[R] of those keys wins, and
 nothing reaches the configuration file.
@@ -4404,6 +4405,11 @@ DZRP has no authentication: the remote\(cqs
 \f[B]\-\-debug\-listen\-address\f[R] decides who may connect.
 With \f[CR]remote.program\f[R] set, the source map and symbols of that
 program are loaded for the remote.
+The other end can also be a real Next running the WiFi build of
+dezogif_ng (port 11000): it has no program until \f[B]Debug > Upload
+Program\&...\f[R] puts one there, only Pause reaches a running program,
+and what the stub cannot do is greyed with the reason; see
+\f[I]Debugging a real Next\f[R] in the user guide.
 .SH REMOTE DEBUGGING (DEZOG)
 With \f[B]\-\-dzrp\-port\f[R] \f[I]PORT\f[R], jnext serves the DeZog
 Remote Protocol (DZRP, version 2.2.0), the protocol DeZog \- the Z80

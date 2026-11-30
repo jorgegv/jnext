@@ -33,6 +33,7 @@ and it will be changed.
 | [crtemu](https://github.com/mattiasgustavsson/libs) by Mattias Gustavsson | MIT / Unlicense | CRT emulation shader for the optional OpenGL display filter and the browser build's CRT effect (vendored, patched, in `third_party/crtemu/`) |
 | [nexlib + tests](https://github.com/dcrespo3d) by David Crespo | GPLv3 | Next demo/test programs used as rendering and timing fixtures (vendored in `demo/dapr-nexlib+tests/`) |
 | [Emscripten](https://emscripten.org/) | MIT / NCSA | Compiler and runtime of the browser build; its runtime is in the shipped `.js`, with musl and LLVM's libc++, libc++abi, libunwind and compiler-rt (licences in the web zip's `licenses/`) |
+| [dezogif_ng](https://github.com/jorgegv/dezogif_ng) by maziac and ZXjogv | MIT | The WiFi debug-stub ROM the remote-debugging regression row runs inside JNEXT (a test fixture in `test/fixtures/dezogif_ng/`, with its LICENSE and NOTICE) |
 | zlib | zlib | Compressed snapshot (SZX) and RZX blocks |
 | libpng | libpng | PNG screenshots |
 

@@ -50,6 +50,7 @@
 #include <spdlog/sinks/ringbuffer_sink.h>
 
 #include <algorithm>
+#include <fstream>
 #include <chrono>
 #include <cstdint>
 #include <cstdio>
@@ -1905,6 +1906,8 @@ static const jnext::dbg::CapabilitySet kDzCaps = [] {
 // 8000: JP 0x8010 (to a program's own RST 0 at 0x8010)
 static Bytes prog_jp(std::uint16_t to) { return {0xC3, static_cast<std::uint8_t>(to), static_cast<std::uint8_t>(to >> 8)}; }
 
+static std::string ids_str(const std::vector<int>& v);
+
 static void dzg_rows() {
     const std::string kNone = "no program loaded: upload one";
     {
@@ -2136,6 +2139,75 @@ static void dzg_rows() {
                             "counts the patches and no CMD 2 goes out",
               patched && wire == std::vector<int>({CMD_PAUSE, CMD_GET_REGISTERS, CMD_READ_MEM, CMD_RESTORE_MEM, CMD_CLOSE}) &&
                   clean && extra == 0 && warns == 1);
+    }
+    {
+        // build 00.27 (dezogif_ng #48, 227edc2/aa35e79): the poll break answers the waking CMD_PAUSE BEFORE its NTF_PAUSE
+        Dz z(prog_loop(0x9000), true, [](FakeDezogif& f) { f.pause_reply_first = true; });
+        z.f.steps = 0;
+        z.d->run(z.a);
+        for (int i = 0; i < 3; ++i) z.pump();
+        z.link->mark();
+        const std::size_t sent0 = z.f.sent.size();
+        z.d->pause(z.a);
+        for (int i = 0; i < 6; ++i) z.pump();
+        const auto ids = z.ids_since();
+        const auto st  = z.d->state();
+        const std::string order = z.f.sent.substr(sent0);
+        // and it runs again afterwards (no state left half-way by the other order)
+        z.f.steps = 0;
+        z.d->run(z.a);
+        for (int i = 0; i < 3; ++i) z.pump();
+        z.d->pause(z.a);
+        for (int i = 0; i < 6; ++i) z.pump();
+        check("RTG-DZG-17", "Pause against a 00.27 stub (the CMD_PAUSE answered before the NTF_PAUSE: the stub sent a reply, then the "
+                            "notification, then the reply of the registers read): the wire is CMD 7 then the "
+                            "stop's CMD 3, the facade is paused with reason User, one Paused reaches the listener and the session "
+                            "stays Ready; a second run and Pause works the same (two Paused in all)",
+              order == "RNR" && !z.f.running && ids == std::vector<int>({CMD_PAUSE, CMD_GET_REGISTERS}) && st.paused &&
+                  st.pause_reason.kind == PauseReason::Kind::User && z.sl.paused.size() == 2 && z.tgt->connected() &&
+                  z.tgt->client().state() == SessionState::Ready && z.f.resets == 0);
+    }
+    {
+        // build 00.26: the poll break sends its NTF_PAUSE first, then the reply of the CMD_PAUSE that woke it
+        Dz z(prog_loop(0x9000), true, [](FakeDezogif& f) { f.pause_reply_first = false; });
+        z.f.steps = 0;
+        z.d->run(z.a);
+        for (int i = 0; i < 3; ++i) z.pump();
+        z.link->mark();
+        const std::size_t sent0 = z.f.sent.size();
+        z.d->pause(z.a);
+        for (int i = 0; i < 6; ++i) z.pump();
+        const auto ids = z.ids_since();
+        const auto st  = z.d->state();
+        check("RTG-DZG-19", "Pause against a 00.26 stub (the NTF_PAUSE sent before the reply of the CMD_PAUSE: the stub sent the notification, "
+                            "then the reply, then the reply of the registers read): the wire is CMD 7 then the stop's CMD 3, the facade is "
+                            "paused with reason User, one Paused reaches the listener and the session stays Ready",
+              z.f.sent.substr(sent0) == "NRR" && !z.f.running && ids == std::vector<int>({CMD_PAUSE, CMD_GET_REGISTERS}) && st.paused &&
+                  st.pause_reason.kind == PauseReason::Kind::User && z.sl.paused.size() == 1 && z.tgt->connected() &&
+                  z.tgt->client().state() == SessionState::Ready && z.f.resets == 0);
+    }
+    {
+        // an edit while the program runs (the absorbed pause) over both stub orders: the same wire, nothing for the listener
+        struct Run { std::vector<int> ids; std::size_t paused; bool running; bool ready; };
+        auto edit = [](bool first) {
+            Dz z(prog_loop(0x9000), true, [first](FakeDezogif& f) { f.pause_reply_first = first; });
+            z.f.steps = 0;
+            z.d->run(z.a);
+            for (int i = 0; i < 3; ++i) z.pump();
+            const std::size_t n0 = z.sl.paused.size();
+            z.link->mark();
+            z.d->subscribe(z.a, exec_sub(0x8003));
+            for (int i = 0; i < 12; ++i) z.pump();
+            return Run{z.ids_since(), z.sl.paused.size() - n0, z.f.running && !z.d->state().paused,
+                       z.tgt->client().state() == SessionState::Ready};
+        };
+        const Run old26 = edit(false), new27 = edit(true);
+        check("RTG-DZG-18", "an edit while the program runs (the absorbed pause) behaves the same against the 00.26 order (NTF_PAUSE "
+                            "first) and the 00.27 order (CMD_PAUSE answered first): the same wire (it starts with CMD 7 and "
+                            "ends with a CMD 6), no Paused for the listener, the program running again and the session Ready",
+              old26.ids == new27.ids && !new27.ids.empty() && new27.ids.front() == CMD_PAUSE && new27.ids.back() == CMD_CONTINUE &&
+                  old26.paused == 0 && new27.paused == 0 && old26.running && new27.running && old26.ready && new27.ready,
+              ids_str(old26.ids) + " | " + ids_str(new27.ids));
     }
 }
 
@@ -5248,6 +5320,172 @@ static void upl_dz_rows() {
     }
 }
 
+// ==============================================================================================
+// RTP-DZG - the remote-target probe's `dezogif` scenario over a FakeDezogif (GH #524)
+// ==============================================================================================
+//
+// ORACLE. The scenario's own expected values come from the Z80 encodings of its 19-byte program and the NEX header
+// it writes (UM0080); the fake is the stub's wire behaviour (fake_dezogif.h). Known-answer perturbations: a CALL
+// retargeted, a stub whose poll break is dead, a stub that resets on the next command.
+
+static const Bytes& prog_probe_bytes() {
+    static const Bytes b = {0xF3, 0x21, 0x00, 0x90, 0x34, 0xCD, 0x10, 0x80, 0x18, 0xF7, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x23, 0x34, 0xC9};
+    return b;
+}
+
+struct DzProbeRig {
+    FakeDezogif f;
+    long        turns = 0;
+    std::string dir;
+
+    explicit DzProbeRig(const std::function<void(FakeDezogif&)>& tweak = nullptr) : f(prog_loop(0x9000)) {
+        if (tweak) tweak(f);
+        static int n = 0;
+        dir = (std::filesystem::temp_directory_path() / ("jnext_rtp_dzg_" + std::to_string(::getpid()) + "_" + std::to_string(++n))).string();
+        std::filesystem::create_directories(dir);
+    }
+    ~DzProbeRig() {
+        std::error_code ec;
+        std::filesystem::remove_all(dir, ec);
+    }
+    ProbeEnv env() {
+        ProbeEnv e;
+        e.base.session_token = TOKEN;
+        e.base.clock         = fake_now;
+        e.wait_hook          = [this] {
+            if (++turns > 60000) throw RunawayError{};
+            f.service();
+        };
+        e.make_link = [this](const jnext::remote::LinkSpec&) {
+            return std::unique_ptr<ClientLink>(new MemoryLink(f.lsn, LinkKind::Tcp));
+        };
+        return e;
+    }
+    std::vector<std::string> args() const {
+        return {"--scenario", "dezogif", "--work-dir", dir, "--timeout-ms", "300", "--stop-timeout-ms", "1500", "tcp:1.2.3.4:5"};
+    }
+};
+
+static void probe_dzg_rows() {
+    static const char* const NAMES[] = {"connect", "no-debuggee", "slots-at-connect", "upload", "breakpoint",
+                                        "continue-from-breakpoint", "step-into-call", "step-into", "step-out",
+                                        "step-into-jr", "step-over-onto-breakpoint", "step-over-call", "run-to-cursor",
+                                        "edit-while-running", "pause-running", "gate-unsupported", "gate-running",
+                                        "disconnect", "reconnect"};
+    const std::vector<std::string> want(std::begin(NAMES), std::end(NAMES));
+    {   // RTP-DZG-01: the honest fake, the 00.26 order
+        DzProbeRig rig;
+        const RtpRun r = run_rtp(rig.args(), rig.env());
+        const auto ok  = rtp_lines(r.out, "ok");
+        bool running_only_pause = true;
+        for (std::size_t i = 0; i < rig.f.ids.size(); ++i)
+            if (rig.f.while_running[i] && rig.f.ids[i] != CMD_PAUSE) running_only_pause = false;
+        NexLoader nl;
+        const bool parsed = nl.load(rig.dir + "/rtp-dezogif.nex");
+        bool bytes = false;
+        if (parsed) {
+            const std::uint8_t* b2 = nl.bank_data(2);
+            bytes = b2 != nullptr && std::equal(prog_probe_bytes().begin(), prog_probe_bytes().end(), b2) && b2[0x1000] == 0 && b2[0x1001] == 0;
+        }
+        check("RTP-DZG-01", "the dezogif scenario against the honest fake stub (the 00.26 order): exit 0, the 19 steps in order, every one ok, "
+                            "\"scenario dezogif: 19 steps, 0 failed\"; the stub was never reset and every command it received while the "
+                            "program ran is CMD 7; the NEX the probe wrote parses with NexLoader and bank 2 holds the program and two zero counters",
+              !r.runaway && r.rc == 0 && ok == want && out_has(r.out, "scenario dezogif: 19 steps, 0 failed") &&
+                  rtp_lines(r.out, "FAILED").empty() && rig.f.resets == 0 && running_only_pause && parsed && bytes,
+              std::string(r.runaway ? "RUNAWAY " : "") + "rc " + std::to_string(r.rc) + " ok=" + join_names(ok) + " " + flat(r.out));
+    }
+    {   // RTP-DZG-06: the same against a 00.27 stub (the CMD_PAUSE answered before the NTF_PAUSE)
+        DzProbeRig rig([](FakeDezogif& f) { f.pause_reply_first = true; });
+        const RtpRun r = run_rtp(rig.args(), rig.env());
+        const auto ok  = rtp_lines(r.out, "ok");
+        check("RTP-DZG-06", "the dezogif scenario against a 00.27 fake (the poll break answers CMD_PAUSE before its NTF_PAUSE): exit 0, the same "
+                            "19 steps, every one ok, the stub never reset",
+              !r.runaway && r.rc == 0 && ok == want && out_has(r.out, "scenario dezogif: 19 steps, 0 failed") && rig.f.resets == 0,
+              std::string(r.runaway ? "RUNAWAY " : "") + "rc " + std::to_string(r.rc) + " ok=" + join_names(ok) + " " + flat(r.out));
+    }
+    {   // RTP-DZG-02: a wrong landing
+        DzProbeRig rig;
+        ProbeEnv env = rig.env();
+        env.after_step = [&rig](const std::string& name) {
+            if (name == "continue-from-breakpoint") rig.f.poke(0x8006, 0x11);   // CALL 0x8011 instead of 0x8010
+        };
+        const RtpRun r = run_rtp(rig.args(), env);
+        check("RTP-DZG-02", "a CALL that lands on another address than the program's encoding says (the stub's memory changed after the "
+                            "breakpoint stops): step-into-call FAILED naming \"want 8010\", exit 1, no step after it but disconnect, "
+                            "\"scenario dezogif: 8 steps, 1 failed\"",
+              !r.runaway && r.rc == 1 && rtp_lines(r.out, "FAILED") == std::vector<std::string>{"step-into-call"} &&
+                  out_has(r.out, "want 8010") && !out_has(r.out, "RTP step-into ") && !out_has(r.out, "RTP reconnect") &&
+                  out_has(r.out, "RTP disconnect ok") && out_has(r.out, "scenario dezogif: 8 steps, 1 failed"),
+              std::string(r.runaway ? "RUNAWAY " : "") + flat(r.out));
+    }
+    {   // RTP-DZG-07: a program byte that is not the one uploaded (what a patch left behind looks like)
+        DzProbeRig rig;
+        ProbeEnv env = rig.env();
+        env.after_step = [&rig](const std::string& name) {
+            if (name == "upload") rig.f.poke(0x8006, 0x11);   // the CALL's low byte: CALL 0x8011 instead of 0x8010
+        };
+        const RtpRun r = run_rtp(rig.args(), env);
+        check("RTP-DZG-07", "a byte of the program that differs from the uploaded one (0x8006 is 11, not 10): breakpoint FAILED naming the bytes at "
+                            "8005 (\"not CD 10 80\"), exit 1, no step after it but disconnect, \"6 steps, 1 failed\"",
+              !r.runaway && r.rc == 1 && rtp_lines(r.out, "FAILED") == std::vector<std::string>{"breakpoint"} &&
+                  out_has(r.out, "are not CD 10 80") && !out_has(r.out, "RTP continue-from-breakpoint") && !out_has(r.out, "RTP reconnect") &&
+                  out_has(r.out, "RTP disconnect ok") && out_has(r.out, "scenario dezogif: 6 steps, 1 failed"),
+              std::string(r.runaway ? "RUNAWAY " : "") + flat(r.out));
+    }
+    {   // RTP-DZG-03: Pause cannot reach the program
+        DzProbeRig rig;
+        ProbeEnv env = rig.env();
+        env.after_step = [&rig](const std::string& name) {
+            if (name == "run-to-cursor") rig.f.async_break = false;
+        };
+        const RtpRun r = run_rtp(rig.args(), env);
+        check("RTP-DZG-03", "a stub whose poll break is dead: edit-while-running FAILED \"no stop within\", exit 1, bounded (no runaway), "
+                            "disconnect still runs",
+              !r.runaway && r.rc == 1 && rtp_lines(r.out, "FAILED") == std::vector<std::string>{"edit-while-running"} &&
+                  out_has(r.out, "no stop within") && out_has(r.out, "RTP disconnect ok"),
+              std::string(r.runaway ? "RUNAWAY " : "") + flat(r.out));
+    }
+    {   // RTP-DZG-04: a stub that resets
+        DzProbeRig rig;
+        ProbeEnv env = rig.env();
+        env.after_step = [&rig](const std::string& name) {
+            if (name == "pause-running") rig.f.reset_next = true;   // its next command is one it does not know: no reply, reset
+        };
+        const RtpRun r = run_rtp(rig.args(), env);
+        check("RTP-DZG-04", "a stub that resets on the command after pause-running: gate-unsupported FAILED (the session is lost), exit 1, "
+                            "bounded, disconnect still runs and does not hang",
+              !r.runaway && r.rc == 1 && rtp_lines(r.out, "FAILED") == std::vector<std::string>{"gate-unsupported"} &&
+                  rig.f.resets == 1 && out_has(r.out, "RTP disconnect ok"),
+              std::string(r.runaway ? "RUNAWAY " : "") + flat(r.out));
+    }
+    {   // RTP-DZG-05: usage
+        DzProbeRig rig;
+        const std::string file = rig.dir + "/a-file";
+        {
+            std::ofstream(file) << "x";
+        }
+        const std::vector<std::vector<std::string>> bad = {
+            {"--scenario", "dezogif", "tcp:1.2.3.4:5"},
+            {"--scenario", "dezogif", "--work-dir", rig.dir + "/nope", "tcp:1.2.3.4:5"},
+            {"--scenario", "dezogif", "--work-dir", file, "tcp:1.2.3.4:5"},
+        };
+        ProbeEnv none;
+        bool all_bad = true;
+        std::string why;
+        for (const auto& a : bad) {
+            const RtpRun r = run_rtp(a, none);
+            if (r.rc != 2 || !out_has(r.out, "usage: remote_target_probe") || !rtp_lines(r.out, "ok").empty()) {
+                all_bad = false;
+                why += " [rc " + std::to_string(r.rc) + " " + flat(r.out) + "]";
+            }
+        }
+        const RtpRun h = run_rtp({"--help"}, none);
+        check("RTP-DZG-05", "usage: --scenario dezogif without --work-dir, with a missing directory and with a regular file as the directory each "
+                            "exit 2 with the usage text and no step line; --help exits 0 and lists dezogif and --work-dir",
+              all_bad && h.rc == 0 && out_has(h.out, "dezogif") && out_has(h.out, "--work-dir"), why);
+    }
+}
+
 int main() {
     std::printf("remote_target_test - a Debugger over a remote jnext (GH #515)\n");
     ins_rows_a();
@@ -5271,6 +5509,7 @@ int main() {
     upl_review_rows();
     upl_dz_rows();
     probe_rows();
+    probe_dzg_rows();
 
     std::printf("\n======================================================\n");
     std::printf("Total: %4d  Passed: %4d  Failed: %4d  Skipped: %4d\n", g_total, g_pass, g_fail, g_skip);
