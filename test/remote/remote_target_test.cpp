@@ -5832,7 +5832,7 @@ static void dzsrc_rows() {
     }
     {   // RSSTEP-66: RET Z at the PC, Z clear, its return address in unbreakable memory: the fall-through is still armed
         Dz z({0x00, 0xCD, 0x00, 0x90, 0x00, 0x18, 0xFE});
-        bool ok = z.up && dz_load_map(z, lines);
+        bool ok = z.up && dz_load_map(z, {{1, 0x8000}, {2, 0x8001}, {3, 0x8004}, {4, 0x8005}, {5, 0x9000}, {6, 0x9003}, {7, 0x9004}});
         // 9000: LD A,1 ; OR A ; RET Z ; NOP ; RET   (lines: 9000, 9003 (RET Z), 9004)
         for (uint8_t i = 0; i < 7; ++i) z.f.poke(static_cast<std::uint16_t>(0x9000 + i), std::array<uint8_t, 7>{0x3E, 0x01, 0xB7, 0xC8, 0x00, 0xC9, 0x00}[i]);
         z.f.emu().nextreg().write(0x51, 91);
