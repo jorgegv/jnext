@@ -93,7 +93,8 @@ where it stopped.
   warning, so DeZog never hangs waiting.
 
 JNEXT can also be the client: its own debugger window can debug another JNEXT that serves DZRP, see
-[Debugging another JNEXT](19-debugging-a-remote-target.md).
+[Debugging another JNEXT](19-debugging-a-remote-target.md), or a real Next running the dezogif_ng stub, see
+[Debugging a real Next](20-debugging-a-real-next.md).
 
 ## Headless runs
 

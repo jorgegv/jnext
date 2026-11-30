@@ -116,6 +116,15 @@ are sub-issues of their own; R6 is one placeholder sub-issue, opened only if R5.
 - Finding fixed on the way: a stop whose `NTF_PAUSE` the client routed during the ack of a `CONTINUE` was reported as a pause before the facade had taken it, so a false condition (and every Step Out iteration) pushed a spurious `Paused`; over a real socket the first push ended the probe's wait early. `DzrpTarget::run_state()` now counts a queued or untaken stop as running (`RTG-RUN-24`).
 - The loopback timing (section 12's "measure in R2.8") is in `doc/testing/REMOTE-TARGET-VALIDATION.md`, section 3.
 
+**Delivered (#524)** (`test/fixtures/dezogif_ng/`, `remote_target_probe --scenario dezogif`, rows `RTP-DZG-01..06`, `RTG-DZG-17`, `RTG-DZG-18`; the row `remote-dezogif-wifi-func`; user guide page 20, developer guide 3.10.8). Decisions and deviations:
+
+- The WiFi ROM only (D25), build 00.27 at dezogif_ng `2b19ddb`, rebuilt reproducibly (the recipe is in the fixture's README) and pinned by sha256; the owner approved committing it with dezogif_ng's `LICENSE` and `NOTICE` copied verbatim (2026-11-29).
+- One boot, three phases in one row: the recorded R0.5 facts (`dzrp_client_probe`), the 19-step facade scenario (the program is the #518 one, in a NEX the probe builds with `nex_writer.h` and uploads with `upload_program`), and the reset premise of the send gate (`--send-unsupported 24`). The row also reads the stub's frames from the jnext log (`esp01=trace`) for the order of a poll break's `NTF_PAUSE` (#48) and the bank byte of a stop.
+- The guest's port is fixed, so the row binds a free random loopback address (127.0.0.1 where only that exists) instead of competing for 127.0.0.1:11000; it keeps the `serial` tag.
+- Not exercised by the scenario: dezogif_ng #47 (the `NTF_PAUSE` bank byte of a stop at 0xE000 and up), because its program never stops there; the client never uses the byte (`RTG-SMB-06`).
+- `FakeDezogif` models both orders of the poll break (`pause_reply_first`: 00.27), and a command that resets the stub (`reset_next`).
+- `doc/testing/REMOTE-TARGET-VALIDATION.md` section 4 compares the emulated stub with the owner's KS2 and records the 00.27 run on it.
+
 ### Phase R3: source-level debugging on a remote target
 
 #### Sub-issue 9: remote program, sidecars and build match
@@ -163,8 +172,8 @@ are sub-issues of their own; R6 is one placeholder sub-issue, opened only if R5.
 
 #### Sub-issue 14: emulated dezogif_ng rig rows and real-Next docs
 
-- [ ] **R4.5** Emulated-rig rows: the vendored dezogif_ng ROM fixtures (Q4) in jnext, WiFi over the emulated ESP-01
-- [ ] **R4.7** Docs: "Debugging a real Next" user guide page, man page, developer guide
+- [x] **R4.5** Emulated-rig rows: the vendored dezogif_ng ROM fixtures (Q4) in jnext, WiFi over the emulated ESP-01
+- [x] **R4.7** Docs: "Debugging a real Next" user guide page, man page, developer guide
 
 #### Sub-issue 15: hardware validation on the KS2 (owner)
 

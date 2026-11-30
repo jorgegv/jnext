@@ -11,7 +11,10 @@
 #include <thread>
 #include <vector>
 
+#include "../nex_writer.h"
 #include "debug/debugger.h"
+#include "remote/dzrp/dzrp_protocol.h"
+#include "remote/dzrp/nex_upload.h"
 #include "remote/dzrp/remote_session.h"
 #include "version.h"
 
@@ -47,6 +50,7 @@ const Bytes kProgram = {0xF3, 0x21, 0x00, 0x90, 0x34, 0xCD, 0x10, 0x80, 0x18, 0x
 struct Options {
     std::string uri;
     std::string scenario;
+    std::string work_dir;
     int         timeout_ms         = 2000;
     int         connect_timeout_ms = 5000;
     int         stop_timeout_ms    = 10000;
@@ -55,12 +59,16 @@ struct Options {
 void usage(std::FILE* out) {
     std::fputs(
         "usage: remote_target_probe [OPTIONS] --scenario NAME tcp:HOST:PORT\n"
-        "  Drives another jnext's DZRP server through the debugger's own remote stack\n"
-        "  (RemoteSession, DzrpTarget, Debugger): connect, inspect, set a program, run,\n"
-        "  stop, step, watch, disconnect, reconnect. Every landing is checked against the\n"
-        "  Z80 encodings of the program the probe wrote. Start the target first, paused or\n"
-        "  not: jnext --headless --dzrp-port N.\n"
-        "  --scenario NAME          jnext (the only one so far)\n"
+        "  Drives a remote's DZRP server through the debugger's own remote stack\n"
+        "  (RemoteSession, DzrpTarget, Debugger). Every landing is checked against the\n"
+        "  Z80 encodings of the program the probe wrote.\n"
+        "  jnext: another jnext (jnext --headless --dzrp-port N, paused or not): connect,\n"
+        "  inspect, set a program, run, stop, step, watch, disconnect, reconnect.\n"
+        "  dezogif: a dezogif_ng WiFi stub that is stopped (the NMI button pressed): connect,\n"
+        "  upload a NEX the probe builds in --work-dir, breakpoints, stepping, edits while\n"
+        "  running, Pause, the send gate, disconnect, reconnect.\n"
+        "  --scenario NAME          jnext | dezogif\n"
+        "  --work-dir DIR           an existing directory (required by dezogif: the NEX goes there)\n"
         "  --timeout-ms N           response timeout (default 2000)\n"
         "  --connect-timeout-ms N   (default 5000)\n"
         "  --stop-timeout-ms N      the longest wait for a stop (default 10000)\n"
@@ -92,6 +100,9 @@ int parse_args(int argc, char** argv, Options& o, std::FILE* out) {
         } else if (a == "--scenario") {
             if (!need(v)) return bad(a + " needs a value");
             o.scenario = v;
+        } else if (a == "--work-dir") {
+            if (!need(v)) return bad(a + " needs a value");
+            o.work_dir = v;
         } else if (a == "--timeout-ms" || a == "--connect-timeout-ms" || a == "--stop-timeout-ms") {
             if (!need(v)) return bad(a + " needs a value");
             if (!parse_number(v, 10, 3600000, n) || n == 0) return bad("bad number for " + a + ": " + v);
@@ -107,7 +118,12 @@ int parse_args(int argc, char** argv, Options& o, std::FILE* out) {
     }
     if (!have_uri) return bad("no address (expected tcp:HOST:PORT)");
     if (o.scenario.empty()) return bad("no --scenario");
-    if (o.scenario != "jnext") return bad("unknown scenario: " + o.scenario);
+    if (o.scenario != "jnext" && o.scenario != "dezogif") return bad("unknown scenario: " + o.scenario);
+    if (o.scenario == "dezogif") {
+        std::error_code ec;
+        if (o.work_dir.empty()) return bad("--scenario dezogif needs --work-dir DIR");
+        if (!std::filesystem::is_directory(o.work_dir, ec)) return bad("--work-dir is not an existing directory: " + o.work_dir);
+    }
     return 0;
 }
 
@@ -145,11 +161,31 @@ public:
 
     int run() {
         std::fprintf(out_, "remote_target_probe: %s scenario %s\n", o_.uri.c_str(), o_.scenario.c_str());
-        struct Step {
-            const char*                              name;
-            std::function<bool(std::string&)>        fn;
-        };
-        const std::vector<Step> steps = {
+        const std::vector<Step> steps = o_.scenario == "dezogif" ? dezogif_steps() : jnext_steps();
+        bool disconnected = false;
+        for (const Step& st : steps) {
+            if (run_step(st.name, st.fn)) {
+                if (std::string(st.name) == "disconnect") disconnected = true;
+                continue;
+            }
+            // The first failed step ends the scenario (the target's state is unknown); the session is still closed.
+            if (std::string(st.name) != "disconnect" && !disconnected && session_)
+                run_step("disconnect", [&](std::string& d) { return s_disconnect(d); });
+            break;
+        }
+        std::fprintf(out_, "remote_target_probe: scenario %s: %d steps, %d failed\n", o_.scenario.c_str(), steps_, failed_);
+        print_timing();
+        return failed_ == 0 ? 0 : 1;
+    }
+
+private:
+    struct Step {
+        const char*                       name;
+        std::function<bool(std::string&)> fn;
+    };
+
+    std::vector<Step> jnext_steps() {
+        return {
             {"connect", [&](std::string& d) { return s_connect(d); }},
             {"capabilities", [&](std::string& d) { return s_capabilities(d); }},
             {"paused-at-connect", [&](std::string& d) { return s_paused(d); }},
@@ -168,23 +204,32 @@ public:
             {"disconnect", [&](std::string& d) { return s_disconnect(d); }},
             {"resumed-after-disconnect", [&](std::string& d) { return s_resumed(d); }},
         };
-        bool disconnected = false;
-        for (const Step& st : steps) {
-            if (run_step(st.name, st.fn)) {
-                if (std::string(st.name) == "disconnect") disconnected = true;
-                continue;
-            }
-            // The first failed step ends the scenario (the target's state is unknown); the session is still closed.
-            if (std::string(st.name) != "disconnect" && !disconnected && session_)
-                run_step("disconnect", [&](std::string& d) { return s_disconnect(d); });
-            break;
-        }
-        std::fprintf(out_, "remote_target_probe: scenario %s: %d steps, %d failed\n", o_.scenario.c_str(), steps_, failed_);
-        print_timing();
-        return failed_ == 0 ? 0 : 1;
     }
 
-private:
+    std::vector<Step> dezogif_steps() {
+        return {
+            {"connect", [&](std::string& d) { return z_connect(d); }},
+            {"no-debuggee", [&](std::string& d) { return z_no_debuggee(d); }},
+            {"slots-at-connect", [&](std::string& d) { return z_slots(d); }},
+            {"upload", [&](std::string& d) { return z_upload(d); }},
+            {"breakpoint", [&](std::string& d) { return z_breakpoint(d); }},
+            {"continue-from-breakpoint", [&](std::string& d) { return z_continue(d); }},
+            {"step-into-call", [&](std::string& d) { return z_step_into_call(d); }},
+            {"step-into", [&](std::string& d) { return z_step_into(d); }},
+            {"step-out", [&](std::string& d) { return z_step_out(d); }},
+            {"step-into-jr", [&](std::string& d) { return z_step_into_jr(d); }},
+            {"step-over-onto-breakpoint", [&](std::string& d) { return z_step_over_onto_bp(d); }},
+            {"step-over-call", [&](std::string& d) { return z_step_over_call(d); }},
+            {"run-to-cursor", [&](std::string& d) { return z_run_to(d); }},
+            {"edit-while-running", [&](std::string& d) { return z_edit_while_running(d); }},
+            {"pause-running", [&](std::string& d) { return z_pause_running(d); }},
+            {"gate-unsupported", [&](std::string& d) { return z_gate_unsupported(d); }},
+            {"gate-running", [&](std::string& d) { return z_gate_running(d); }},
+            {"disconnect", [&](std::string& d) { return s_disconnect(d); }},
+            {"reconnect", [&](std::string& d) { return z_reconnect(d); }},
+        };
+    }
+
     const Options&  o_;
     const ProbeEnv& env_;
     std::FILE*      out_;
@@ -296,8 +341,16 @@ private:
 
     /// The identity every session of the scenario must show; empty = fine.
     std::string identity_problem(RemoteSession& s) const {
+        const RemoteInfo& ri = s.target()->client().remote();
+        if (o_.scenario == "dezogif") {
+            if (ri.name != "dezogif v2.2.1") return "remote is \"" + one_line(ri.name) + "\", expected \"dezogif v2.2.1\"";
+            if (ri.version[0] != 2 || ri.version[1] != 1 || ri.version[2] != 0)
+                return "DZRP " + std::to_string(ri.version[0]) + "." + std::to_string(ri.version[1]) + "." +
+                       std::to_string(ri.version[2]) + ", expected 2.1.0";
+            if (s.target()->client().profile() != Profile::DezogifNg) return "profile is not dezogif_ng";
+            return {};
+        }
         const std::string want = std::string("jnext v") + JNEXT_VERSION_STRING;
-        const RemoteInfo& ri   = s.target()->client().remote();
         if (ri.name != want) return "remote is \"" + one_line(ri.name) + "\", expected \"" + want + "\"";
         if (ri.version[0] != 2 || ri.version[1] != 2 || ri.version[2] != 0)
             return "DZRP " + std::to_string(ri.version[0]) + "." + std::to_string(ri.version[1]) + "." +
@@ -744,6 +797,445 @@ private:
         }
         d = "the target was not resumed after the disconnect: the counters are those of the last stop in six sessions";
         return false;
+    }
+
+    // ==== scenario dezogif ===========================================================================
+    //
+    // A dezogif_ng WiFi stub that is STOPPED when the probe connects (the NMI button was pressed): no
+    // debuggee, so the probe uploads one. The program is the same 19 bytes as the jnext scenario's, put in a
+    // NEX the probe builds itself (test/nex_writer.h) and uploads with the product's own upload_program, so
+    // every address below follows from the Z80 encodings (UM0080) and the NEX header the probe wrote, not
+    // from what the stub says. The two counters are at 0x9000 (A) and 0x9001 (B).
+
+    std::string   nex_path_;
+    dbg::EventId  bp1_ = 0, bp2_ = 0;
+    std::uint16_t pc_gate_ = 0;
+
+    DzrpTarget& tgt() { return *session_->target(); }
+
+    bool settle(int ms) {
+        wait_until([] { return false; }, ms);
+        return !lost();
+    }
+
+    static std::string reg_text(const Z80Registers& r) {
+        return "PC " + hex(r.PC) + " SP " + hex(r.SP) + " HL " + hex(r.HL);
+    }
+
+    bool z_connect(std::string& d) {
+        if (!open_session(session_, d)) {
+            session_.reset();
+            return false;
+        }
+        const std::string why = identity_problem(*session_);
+        build_facade();
+        if (!why.empty()) {
+            d = why;
+            return false;
+        }
+        if (remote_->target_info().kind != dbg::TargetKind::Remote) {
+            d = "the facade does not report a remote target";
+            return false;
+        }
+        d = "\"dezogif v2.2.1\" DZRP 2.1.0 profile dezogif_ng";
+        return true;
+    }
+
+    bool z_no_debuggee(std::string& d) {
+        static const char* const kNone = "no program loaded: upload one";
+        const auto caps = remote_->capabilities();
+        for (Capability c : {Capability::Run, Capability::InstructionStep, Capability::RunToCursor}) {
+            if (caps.has(c) || remote_->why_unavailable(c) != kNone) {
+                d = "a run or step capability is present, or its reason is \"" + one_line(remote_->why_unavailable(c)) + "\"";
+                return false;
+            }
+        }
+        for (Capability c : {Capability::Pause, Capability::ExecuteBreakpoints, Capability::RegisterWrite, Capability::Memory,
+                             Capability::MmuSlots})
+            if (!caps.has(c)) {
+                d = "Pause, ExecuteBreakpoints, RegisterWrite, Memory or MmuSlots is absent";
+                return false;
+            }
+        for (Capability c : {Capability::Watchpoints, Capability::PhysicalMemory, Capability::SpriteData, Capability::Rewind,
+                             Capability::CycleExact})
+            if (caps.has(c) || remote_->why_unavailable(c).empty()) {
+                d = "a capability the stub cannot serve is present or has no reason";
+                return false;
+            }
+        if (remote_->register_validity().valid(dbg::RegisterValidity::Field::Core)) {
+            d = "register validity has Core before any upload";
+            return false;
+        }
+        if (remote_->run(cid_) != Result::Unsupported) {
+            d = "run() is not Unsupported";
+            return false;
+        }
+        d = "Run, InstructionStep, RunToCursor absent (\"no program loaded: upload one\"), Watchpoints, PhysicalMemory, SpriteData, Rewind, CycleExact absent with reasons, no Core, run() Unsupported";
+        return true;
+    }
+
+    bool slots_are_cmd_init_defaults(Debugger& dbgr, std::string& d) {
+        static const std::uint8_t pages[8] = {0xFF, 0xFF, 0x0A, 0x0B, 0x04, 0x05, 0x00, 0x01};
+        const auto slots = dbgr.mmu_slots();
+        for (int i = 0; i < 8; ++i) {
+            const auto& sl = slots[static_cast<std::size_t>(i)];
+            if (sl.nr_page != pages[i] || sl.is_rom != (i < 2)) {
+                d = "slot " + std::to_string(i) + " is page " + hex(sl.nr_page, 2) + (sl.is_rom ? " (ROM)" : "") + ", want " + hex(pages[i], 2);
+                return false;
+            }
+        }
+        return true;
+    }
+
+    bool z_slots(std::string& d) {
+        if (!slots_are_cmd_init_defaults(*remote_, d)) return false;
+        const int nr57 = remote_->nextreg_peek(0x57);
+        if (nr57 != 0x01) {
+            d = "NR 0x57 reads " + hex(static_cast<unsigned>(nr57), 2) + ", want 01";
+            return false;
+        }
+        d = "0:ROM 1:ROM 2:0A 3:0B 4:04 5:05 6:00 7:01, NR 0x57 = 01";
+        return true;
+    }
+
+    bool write_nex(std::string& d) {
+        nexw::Spec spec;
+        spec.version    = "V1.2";
+        spec.banks      = {2};
+        spec.pc         = 0x8000;
+        spec.sp         = 0xA000;
+        spec.entry_bank = 0;
+        // bank 2 is the only bank: its 16K start at file offset 512 and are 0x8000-0xBFFF
+        for (std::size_t i = 0; i < kProgram.size(); ++i) spec.raw.push_back({512 + i, kProgram[i]});
+        spec.raw.push_back({512 + 0x1000, 0});
+        spec.raw.push_back({512 + 0x1001, 0});
+        nex_path_ = (std::filesystem::path(o_.work_dir) / "rtp-dezogif.nex").string();
+        if (!nexw::write(nex_path_, spec)) {
+            d = "cannot write " + nex_path_;
+            return false;
+        }
+        return true;
+    }
+
+    bool z_upload(std::string& d) {
+        if (!write_nex(d)) return false;
+        const UploadOutcome o = upload_program(*remote_, tgt(), nex_path_);
+        if (!o.ok) {
+            d = "upload refused: " + one_line(o.error);
+            return false;
+        }
+        if (o.pages != 2 || !o.warnings.empty()) {
+            d = std::to_string(o.pages) + " pages (want 2), " + std::to_string(o.warnings.size()) + " warnings (want 0)";
+            return false;
+        }
+        const auto caps = remote_->capabilities();
+        for (Capability c : {Capability::Run, Capability::InstructionStep, Capability::RunToCursor})
+            if (!caps.has(c) || !remote_->why_unavailable(c).empty()) {
+                d = "Run, InstructionStep or RunToCursor is not available after the upload";
+                return false;
+            }
+        if (!remote_->register_validity().valid(dbg::RegisterValidity::Field::Core)) {
+            d = "register validity lacks Core after the upload";
+            return false;
+        }
+        const Z80Registers r = remote_->registers();
+        if (r.PC != 0x8000 || r.SP != 0xA000 || r.IY != 0x5C3A || r.AF != 0x0044 || r.I != 0x09) {
+            d = "entry registers PC " + hex(r.PC) + " SP " + hex(r.SP) + " IY " + hex(r.IY) + " AF " + hex(r.AF) + " I " + hex(r.I, 2) +
+                ", want PC 8000 SP A000 IY 5C3A AF 0044 I 09";
+            return false;
+        }
+        std::string sd;
+        if (!slots_are_cmd_init_defaults(*remote_, sd)) {
+            d = "after the upload: " + sd;
+            return false;
+        }
+        Bytes prog, ctr, ret;
+        if (!peek(0x8000, kProgram.size(), prog) || prog != kProgram) {
+            d = "the program bytes read back differ";
+            return false;
+        }
+        if (!peek(0x9000, 2, ctr) || ctr[0] != 0 || ctr[1] != 0) {
+            d = "the counters are not 00 00";
+            return false;
+        }
+        if (!peek(0x9FFE, 2, ret) || ret[0] != 0x00 || ret[1] != 0x80) {
+            d = "the two bytes below SP are not 00 80 (the entry PC)";
+            return false;
+        }
+        if (tgt().client().state() != SessionState::Ready) {
+            d = "the session is not Ready";
+            return false;
+        }
+        d = "2 pages, no warning, Run/InstructionStep/RunToCursor present, entry PC 8000 SP A000 IY 5C3A AF 0044 I 09";
+        return true;
+    }
+
+    bool z_breakpoint(std::string& d) {
+        const auto e = remote_->subscribe(cid_, exec_sub(0x8005));
+        if (!e) {
+            d = "subscribe refused";
+            return false;
+        }
+        bp1_ = e.value;
+        if (!verb([&] { return remote_->run(cid_); }, d)) return false;
+        if (!stop_kind(PauseReason::Kind::Breakpoint, d) || !landed(0x8005, d)) return false;
+        if (lis_.paused.back().reason.id != bp1_) {
+            d = "the stop names another subscription";
+            return false;
+        }
+        Bytes at;
+        if (byte_at(0x9000) != 1 || byte_at(0x9001) != 0 || remote_->registers().HL != 0x9000 || !peek(0x8005, 3, at) ||
+            at != Bytes({0xCD, 0x10, 0x80})) {
+            d = "A " + std::to_string(byte_at(0x9000)) + " (want 1), B " + std::to_string(byte_at(0x9001)) + " (want 0), HL " +
+                hex(remote_->registers().HL) + " (want 9000), or the bytes at 8005 are not CD 10 80 (a patch left behind)";
+            return false;
+        }
+        d = "stopped at 8005, A=1 B=0, the program's own bytes at 8005";
+        return true;
+    }
+
+    bool z_continue(std::string& d) {
+        const std::size_t n0 = lis_.paused.size();
+        if (!verb([&] { return remote_->run(cid_); }, d)) return false;
+        if (lis_.paused.size() != n0 + 1) {
+            d = std::to_string(lis_.paused.size() - n0) + " stops, want 1";
+            return false;
+        }
+        if (!stop_kind(PauseReason::Kind::Breakpoint, d) || !landed(0x8005, d)) return false;
+        if (lis_.paused.back().reason.id != bp1_) {
+            d = "the stop names another subscription";
+            return false;
+        }
+        if (byte_at(0x9000) != 2 || byte_at(0x9001) != 1) {
+            d = "A " + std::to_string(byte_at(0x9000)) + " (want 2), B " + std::to_string(byte_at(0x9001)) + " (want 1)";
+            return false;
+        }
+        d = "one stop at 8005 again, A=2 B=1 (the step-off ran one whole loop)";
+        return true;
+    }
+
+    bool z_step_into_call(std::string& d) {
+        if (!verb([&] { return remote_->step_into(cid_); }, d) || !landed(0x8010, d)) return false;
+        Bytes ret;
+        if (remote_->registers().SP != 0x9FFE || !peek(0x9FFE, 2, ret) || ret[0] != 0x08 || ret[1] != 0x80) {
+            d = "SP " + hex(remote_->registers().SP) + " (want 9FFE) or the return address is not 8008";
+            return false;
+        }
+        d = "PC 8010, SP 9FFE, return address 8008";
+        return true;
+    }
+
+    bool z_step_into(std::string& d) {
+        if (!verb([&] { return remote_->step_into(cid_); }, d) || !landed(0x8011, d)) return false;
+        if (remote_->registers().HL != 0x9001) {
+            d = "HL " + hex(remote_->registers().HL) + ", want 9001";
+            return false;
+        }
+        d = "PC 8011, HL 9001";
+        return true;
+    }
+
+    bool z_step_out(std::string& d) {
+        if (!verb([&] { return remote_->step_out(cid_); }, d) || !landed(0x8008, d)) return false;
+        if (remote_->registers().SP != 0xA000 || byte_at(0x9001) != 2) {
+            d = "SP " + hex(remote_->registers().SP) + " (want A000), B " + std::to_string(byte_at(0x9001)) + " (want 2)";
+            return false;
+        }
+        d = "PC 8008, SP A000, B=2";
+        return true;
+    }
+
+    bool z_step_into_jr(std::string& d) {
+        if (!verb([&] { return remote_->step_into(cid_); }, d) || !landed(0x8001, d)) return false;
+        d = "PC 8001";
+        return true;
+    }
+
+    bool z_step_over_onto_bp(std::string& d) {
+        if (!verb([&] { return remote_->step_over(cid_); }, d) || !landed(0x8004, d) || !stop_kind(PauseReason::Kind::Step, d)) return false;
+        // the second step ends ON bp1 (8005): reported as the step's own stop
+        if (!verb([&] { return remote_->step_over(cid_); }, d) || !landed(0x8005, d) || !stop_kind(PauseReason::Kind::Step, d)) return false;
+        if (byte_at(0x9000) != 3) {
+            d = "A " + std::to_string(byte_at(0x9000)) + ", want 3";
+            return false;
+        }
+        d = "8001 -> 8004 -> 8005 (a Step stop, not the breakpoint's), A=3";
+        return true;
+    }
+
+    bool z_step_over_call(std::string& d) {
+        if (!verb([&] { return remote_->step_over(cid_); }, d) || !landed(0x8008, d) || !stop_kind(PauseReason::Kind::Step, d)) return false;
+        if (byte_at(0x9001) != 3 || remote_->registers().SP != 0xA000) {
+            d = "B " + std::to_string(byte_at(0x9001)) + " (want 3), SP " + hex(remote_->registers().SP) + " (want A000)";
+            return false;
+        }
+        d = "over the CALL at 8005 (bp1 at the PC) to 8008, B=3, SP A000";
+        return true;
+    }
+
+    bool z_run_to(std::string& d) {
+        remote_->unsubscribe(cid_, bp1_);
+        if (!verb([&] { return remote_->run_to(cid_, 0x8011); }, d)) return false;
+        if (!stop_kind(PauseReason::Kind::RunTo, d) || !landed(0x8011, d)) return false;
+        if (byte_at(0x9000) != 4 || byte_at(0x9001) != 3 || remote_->registers().HL != 0x9001) {
+            d = "A " + std::to_string(byte_at(0x9000)) + " (want 4), B " + std::to_string(byte_at(0x9001)) + " (want 3), HL " +
+                hex(remote_->registers().HL) + " (want 9001)";
+            return false;
+        }
+        d = "RunTo 8011, A=4 B=3 HL=9001";
+        return true;
+    }
+
+    bool z_edit_while_running(std::string& d) {
+        const std::size_t n0 = lis_.paused.size();
+        if (remote_->run(cid_) != Result::Ok) {
+            d = "run refused";
+            return false;
+        }
+        if (!settle(200)) {
+            d = "the link was lost while running";
+            return false;
+        }
+        if (remote_->state().paused) {
+            d = "the target is not running after 200 ms";
+            return false;
+        }
+        const auto e = remote_->subscribe(cid_, exec_sub(0x8012));   // an edit while the program runs
+        if (!e) {
+            d = "subscribe refused";
+            return false;
+        }
+        bp2_ = e.value;
+        if (!wait_until([&] { return lis_.paused.size() > n0; }, o_.stop_timeout_ms)) {
+            d = lost() ? "the link was lost before the stop" : "no stop within " + std::to_string(o_.stop_timeout_ms) + " ms (the edit stayed queued?)";
+            return false;
+        }
+        if (!stop_kind(PauseReason::Kind::Breakpoint, d) || !landed(0x8012, d)) return false;
+        if (lis_.paused.back().reason.id != bp2_) {
+            d = "the first stop delivered is not the new breakpoint's";
+            return false;
+        }
+        if (byte_at(0x9000) != byte_at(0x9001) || byte_at(0x8012) != 0xC9) {
+            d = "A " + std::to_string(byte_at(0x9000)) + " B " + std::to_string(byte_at(0x9001)) + " (want equal), byte at 8012 " +
+                std::to_string(byte_at(0x8012)) + " (want 201, RET)";
+            return false;
+        }
+        if (!settle(300) || lis_.paused.size() != n0 + 1) {
+            d = std::to_string(lis_.paused.size() - n0) + " stops delivered in all, want exactly 1 (the absorbed pause must not reach the listener)";
+            return false;
+        }
+        d = "one stop, Breakpoint at 8012, A == B, the original RET at 8012, no Paused for the absorbed pause";
+        return true;
+    }
+
+    bool z_pause_running(std::string& d) {
+        remote_->unsubscribe(cid_, bp2_);
+        const std::size_t n0 = lis_.paused.size();
+        if (remote_->run(cid_) != Result::Ok) {
+            d = "run refused";
+            return false;
+        }
+        if (!settle(200) || remote_->state().paused) {
+            d = "the target is not running after 200 ms";
+            return false;
+        }
+        if (!verb([&] { return remote_->pause(cid_); }, d)) return false;
+        if (!stop_kind(PauseReason::Kind::User, d)) return false;
+        if (!settle(100) || lis_.paused.size() != n0 + 1) {
+            d = std::to_string(lis_.paused.size() - n0) + " stops, want exactly 1";
+            return false;
+        }
+        const std::uint16_t pc = remote_->registers().PC;
+        if (pc < 0x8001 || pc > 0x8012) {
+            d = "PC " + hex(pc) + " is outside the program (8001-8012)";
+            return false;
+        }
+        if (!remote_->register_validity().valid(dbg::RegisterValidity::Field::Core)) {
+            d = "register validity lacks Core after the stop";
+            return false;
+        }
+        const int diff = (byte_at(0x9000) - byte_at(0x9001)) & 0xFF;
+        if (diff != 0 && diff != 1) {
+            d = "A - B is " + std::to_string(diff) + " (mod 256), want 0 or 1";
+            return false;
+        }
+        pc_gate_ = pc;
+        d = "one stop, reason User, PC " + hex(pc) + " in the program, A - B in {0,1}";
+        return true;
+    }
+
+    bool z_gate_unsupported(std::string& d) {
+        std::uint32_t ticket = 0;
+        const Status  st     = tgt().client().submit(CMD_GET_SUPPORTED_COMMANDS, {}, ticket);
+        if (st != Status::Refused) {
+            d = std::string("a command outside the stub's set was not refused by the send gate: ") + status_name(st);
+            return false;
+        }
+        remote_->nextreg_peek(0x00);   // a read that does reach the wire
+        if (tgt().client().state() != SessionState::Ready) {
+            d = "the session is not Ready after the refusal";
+            return false;
+        }
+        if (remote_->registers().PC != pc_gate_) {
+            d = "PC changed to " + hex(remote_->registers().PC) + " (was " + hex(pc_gate_) + "): the stub reset";
+            return false;
+        }
+        d = "CMD 24 Refused by the gate, nothing sent, the session Ready, PC unchanged";
+        return true;
+    }
+
+    bool z_gate_running(std::string& d) {
+        const std::size_t n0 = lis_.paused.size();
+        if (remote_->run(cid_) != Result::Ok) {
+            d = "run refused";
+            return false;
+        }
+        if (!settle(100) || remote_->state().paused) {
+            d = "the target is not running";
+            return false;
+        }
+        std::uint32_t ticket = 0;
+        const Status  st     = tgt().client().submit(CMD_GET_REGISTERS, {}, ticket);
+        if (st != Status::Refused) {
+            d = std::string("CMD_GET_REGISTERS while the program runs was not refused: ") + status_name(st);
+            return false;
+        }
+        if (!settle(300) || lis_.paused.size() != n0) {
+            d = "a stop was delivered while the program ran with nothing sent (the program was disturbed)";
+            return false;
+        }
+        if (!verb([&] { return remote_->pause(cid_); }, d)) return false;
+        if (!stop_kind(PauseReason::Kind::User, d)) return false;
+        if (!settle(100) || lis_.paused.size() != n0 + 1) {
+            d = std::to_string(lis_.paused.size() - n0) + " stops, want exactly 1";
+            return false;
+        }
+        d = "CMD_GET_REGISTERS Refused while running, no stop for 300 ms, then Pause: one User stop";
+        return true;
+    }
+
+    bool z_reconnect(std::string& d) {
+        // The stub left `main` on the CMD_CLOSE; a new session starts from CMD_INIT again.
+        std::unique_ptr<RemoteSession> s2;
+        if (!open_session(s2, d)) return false;
+        const std::string why = identity_problem(*s2);
+        if (!why.empty()) {
+            d = why;
+            return false;
+        }
+        Debugger peeker(*s2->target());
+        const auto caps = peeker.capabilities();
+        if (caps.has(Capability::Run) || peeker.why_unavailable(Capability::Run) != "no program loaded: upload one") {
+            d = "Run is available or its reason is not \"no program loaded: upload one\" in the second session";
+            return false;
+        }
+        std::string sd;
+        if (!slots_are_cmd_init_defaults(peeker, sd)) {
+            d = "second session: " + sd;
+            return false;
+        }
+        d = "same identity, Run absent (no program loaded: upload one), slots rewritten by CMD_INIT";
+        return true;
     }
 };
 
