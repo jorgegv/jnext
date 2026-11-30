@@ -65,6 +65,8 @@ PreferencesDialog::PreferencesDialog(const AppConfigData& current, QWidget* pare
     tabs->addTab(build_nextpi_tab(), tr("NextPi"));
     tabs->addTab(build_paths_tab(), tr("Paths"));
 #ifdef ENABLE_DEBUGGER
+    // Its only row so far is the debugger's, so a build without the debugger has no tab.
+    tabs->addTab(build_user_interface_tab(), tr("User Interface"));
     tabs->addTab(build_debugger_tab(), tr("Debugger"));
     tabs->addTab(build_debug_keys_tab(key_issues), tr("Debugger Keys"));
 #else
@@ -784,6 +786,21 @@ AppConfigData PreferencesDialog::collect() const {
 }
 
 #ifdef ENABLE_DEBUGGER
+QWidget* PreferencesDialog::build_user_interface_tab() {
+    auto* tab  = new QWidget(this);
+    auto* form = new QFormLayout(tab);
+    sticky_debugger_check_ = new QCheckBox(tr("Sticky debugger window"), tab);
+    sticky_debugger_check_->setObjectName(QStringLiteral("stickyDebuggerCheck"));
+    sticky_debugger_check_->setChecked(true);
+    sticky_debugger_check_->setToolTip(
+        tr("The debugger window follows the emulator window when you move or resize it. "
+           "The same setting as the debugger's Window > Attach to Emulator Window. "
+           "--set debugger.attached=true|false sets it for one run. "
+           "No effect on Wayland, where an application cannot place its own windows."));
+    form->addRow(sticky_debugger_check_);
+    return tab;
+}
+
 // ---------------------------------------------------------------------------
 // GH #422 stage 2 - Debugger
 // ---------------------------------------------------------------------------
@@ -802,7 +819,16 @@ QWidget* PreferencesDialog::build_debugger_tab() {
     source_scheme_combo_->addItem(tr("Dark"), static_cast<int>(SourceScheme::Dark));
     source_scheme_combo_->addItem(tr("Borland C++ 3.1"), static_cast<int>(SourceScheme::Borland));
     form->addRow(tr("Source tab colours:"), source_scheme_combo_);
+
     return tab;
+}
+
+void PreferencesDialog::set_sticky_debugger(bool on) {
+    if (sticky_debugger_check_) sticky_debugger_check_->setChecked(on);
+}
+
+bool PreferencesDialog::sticky_debugger() const {
+    return sticky_debugger_check_ && sticky_debugger_check_->isChecked();
 }
 
 // ---------------------------------------------------------------------------

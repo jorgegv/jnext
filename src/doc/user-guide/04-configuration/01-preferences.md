@@ -1,6 +1,6 @@
 # Preferences
 
-**Settings > Preferences…** (Alt+P) opens a dialog with eight tabs (six in a build without the debugger).
+**Settings > Preferences…** (Alt+P) opens a dialog with nine tabs (six in a build without the debugger).
 
 ![The Preferences dialog, Startup tab](../img/preferences-startup.png)
 
@@ -65,6 +65,13 @@ where the Source tab looks for the files a source map names when they are not
 beside the map ([where the Source tab finds the files](../06-debugger/source-debugger/05-loading-a-source-map.md#where-the-source-tab-finds-the-files));
 a list given with `--source-dir` or `--set paths.source_dirs` replaces it for that run (the
 file is not changed).
+
+**User Interface** holds **Sticky debugger window**, on by default: the debugger window follows the
+emulator window as you move or resize it. Untick it and the debugger window stays where you put it. It
+is the same setting as the debugger's **Window ▸ Attach to emulator window**, takes effect at once and is
+remembered between sessions. `--set debugger.attached=true|false` gives it for one run (the file is not
+changed). It has no effect on Wayland. The tab is only present in a build with the debugger
+compiled in.
 
 **Debugger** holds **Source tab colours**: the colour scheme of the Source tab's text, background and
 current-line bar ([the Source tab](../06-debugger/panels/15-source.md)), either **Auto (follow the application)**
