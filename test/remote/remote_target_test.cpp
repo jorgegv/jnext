@@ -7136,6 +7136,92 @@ static void rcso_rows() {
     }
 }
 
+
+// ── RTPS: the probe's scenario `source` (R3.6): C values, the call stack and the steps of a z88dk program over the wire ──
+//
+// Oracle: test/fixtures/z88dk/src/vars.c (the first call of sum has t = 122, acc = 345, k = 'x'; main's big = 100000), the
+// fixture map (CALL 8DD6 returns to 8DD9) and the REFERENCE machine's own local source step from the same stop.
+static std::string rtps_pc(const std::string& out, const char* step) {
+    const std::string key = std::string("RTP ") + step + " ok";
+    const size_t at = out.find(key);
+    if (at == std::string::npos) return {};
+    const size_t pc = out.find("PC ", at);
+    const size_t nl = out.find('\n', at);
+    if (pc == std::string::npos || pc > nl) return {};
+    return out.substr(pc + 3, 4);
+}
+
+static void rtps_rows() {
+    namespace fs = std::filesystem;
+    const auto prepare = [](ProbeRig& rig, const std::string& nex) {
+        emulator_apply_load(rig.p.srv.emu, nex, false);
+        emulator_apply_load(rig.p.ref.emu, nex, false);
+        clear_ints(rig.p.srv.emu);
+        clear_ints(rig.p.ref.emu);
+        rig.p.ref.dbg->pause(rig.p.rc);
+        rig.p.ref.dbg->pump(PumpBudget{});
+    };
+    const auto args = [](const std::string& nex) {
+        return std::vector<std::string>{"--scenario", "source", "--program", nex, "--timeout-ms", "300", "--stop-timeout-ms", "1500",
+                                        "tcp:1.2.3.4:5"};
+    };
+    static const char* const NAMES[] = {"connect", "sidecars", "line-bp", "run-to-line", "call-stack", "c-frames",
+                                        "c-locals", "c-global", "c-write", "step-out", "source-step", "disconnect"};
+    {   // RTPS-01
+        const std::string dir = Fx::copy("sccz80-cvars", true);
+        const std::string nex = dir + "/prog.nex";
+        ProbeRig rig;
+        prepare(rig, nex);
+        const RtpRun r = run_rtp(args(nex), rig.env());
+        const auto ok = rtp_lines(r.out, "ok");
+        std::vector<std::string> want(std::begin(NAMES), std::end(NAMES));
+        // the reference machine's LOCAL source step over, from the same place (after the CALL at $8DD6)
+        (void)rig.p.ref.dbg->load_program_sidecars(nex);
+        rig.p.ref.dbg->run_to(rig.p.rc, 0x8DD9);
+        const bool at = settle_ref(rig.p);
+        const Result sr = rig.p.ref.dbg->source_step(rig.p.rc, Debugger::SourceStep::Over);
+        char want_pc[8];
+        std::snprintf(want_pc, sizeof want_pc, "%04X", rig.p.ref.dbg->registers().PC);
+        std::error_code ec;
+        fs::remove_all(dir, ec);
+        check("RTPS-01", "scenario source against the honest served jnext: exit 0, the 12 steps in order, \"12 steps, 0 failed\", and the "
+                         "source-step landing is the one the reference machine's local source step gives from the same place",
+              !r.runaway && r.rc == 0 && ok == want && out_has(r.out, "remote_target_probe: scenario source: 12 steps, 0 failed") &&
+                  at && sr == Result::Ok && rtps_pc(r.out, "source-step") == want_pc,
+              flat(r.out) + " | ref lands " + want_pc);
+    }
+    {   // RTPS-02
+        const std::string dir = Fx::copy("sccz80-cvars", true);
+        const std::string nex = dir + "/prog.nex";
+        ProbeRig rig;
+        prepare(rig, nex);
+        ProbeEnv e = rig.env();
+        e.after_step = [&](const std::string& name) {
+            if (name == "c-frames") {   // the served machine's `t` slot (fp-2) is changed behind the debugger's back
+                rig.p.srv.emu.mmu().write(0xFF2F, 0x55);
+                rig.p.srv.emu.mmu().write(0xFF30, 0x00);
+            }
+        };
+        const RtpRun r = run_rtp(args(nex), e);
+        const auto failed = rtp_lines(r.out, "FAILED");
+        const auto okl = rtp_lines(r.out, "ok");
+        std::error_code ec;
+        fs::remove_all(dir, ec);
+        check("RTPS-02", "the served machine's `t` changed after c-frames: c-locals is the first FAILED step, the exit is 1 and disconnect "
+                         "still runs",
+              !r.runaway && r.rc == 1 && failed.size() >= 1 && failed[0] == "c-locals" && !okl.empty() && okl.back() == "disconnect",
+              flat(r.out));
+    }
+    {   // RTPS-03
+        ProbeRig rig;
+        const RtpRun a = run_rtp({"--scenario", "source", "tcp:1.2.3.4:5"}, rig.env());
+        const RtpRun b = run_rtp({"--scenario", "source", "--program", "/nonexistent/prog.nex", "tcp:1.2.3.4:5"}, rig.env());
+        check("RTPS-03", "scenario source without --program, or with a file that does not exist: exit 2 and no step is run (no connect)",
+              !a.runaway && a.rc == 2 && !out_has(a.out, "RTP connect") && !b.runaway && b.rc == 2 && !out_has(b.out, "RTP connect"),
+              flat(a.out) + " || " + flat(b.out));
+    }
+}
+
 int main() {
     std::printf("remote_target_test - a Debugger over a remote jnext (GH #515)\n");
     ins_rows_a();
@@ -7165,6 +7251,7 @@ int main() {
     probe_rows();
     probe_dzg_rows();
     rcso_rows();
+    rtps_rows();
 
     std::printf("\n======================================================\n");
     std::printf("Total: %4d  Passed: %4d  Failed: %4d  Skipped: %4d\n", g_total, g_pass, g_fail, g_skip);

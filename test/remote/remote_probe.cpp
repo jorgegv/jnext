@@ -47,10 +47,14 @@ using Bytes = std::vector<std::uint8_t>;
 const Bytes kProgram = {0xF3, 0x21, 0x00, 0x90, 0x34, 0xCD, 0x10, 0x80, 0x18, 0xF7,
                         0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x23, 0x34, 0xC9};
 
+/// Where Step Over by source line lands from $8DD9 in master/sccz80-cvars (the local facade's own landing, RTPS-01 pins it).
+constexpr std::uint16_t kSourceOverLanding = 0x0000;
+
 struct Options {
     std::string uri;
     std::string scenario;
     std::string work_dir;
+    std::string program;   ///< scenario source: the NEX (its map and sources lie beside it)
     int         timeout_ms         = 2000;
     int         connect_timeout_ms = 5000;
     int         stop_timeout_ms    = 10000;
@@ -67,7 +71,11 @@ void usage(std::FILE* out) {
         "  dezogif: a dezogif_ng WiFi stub that is stopped (the NMI button pressed): connect,\n"
         "  upload a NEX the probe builds in --work-dir, breakpoints, stepping, edits while\n"
         "  running, Pause, the send gate, disconnect, reconnect.\n"
-        "  --scenario NAME          jnext | dezogif\n"
+        "  source: a jnext that holds a z88dk program stopped at its NEX entry: load the program's sidecars,\n"
+        "  break at a source line, read the call stack, the C frames, locals and globals, write a local, step\n"
+        "  out and by source line, disconnect (needs --program FILE, the NEX).\n"
+        "  --scenario NAME          jnext | dezogif | source\n"
+        "  --program FILE           the NEX of scenario source (required by it)\n"
         "  --work-dir DIR           an existing directory (required by dezogif: the NEX goes there)\n"
         "  --timeout-ms N           response timeout (default 2000)\n"
         "  --connect-timeout-ms N   (default 5000)\n"
@@ -100,6 +108,9 @@ int parse_args(int argc, char** argv, Options& o, std::FILE* out) {
         } else if (a == "--scenario") {
             if (!need(v)) return bad(a + " needs a value");
             o.scenario = v;
+        } else if (a == "--program") {
+            if (!need(v)) return bad(a + " needs a value");
+            o.program = v;
         } else if (a == "--work-dir") {
             if (!need(v)) return bad(a + " needs a value");
             o.work_dir = v;
@@ -118,7 +129,12 @@ int parse_args(int argc, char** argv, Options& o, std::FILE* out) {
     }
     if (!have_uri) return bad("no address (expected tcp:HOST:PORT)");
     if (o.scenario.empty()) return bad("no --scenario");
-    if (o.scenario != "jnext" && o.scenario != "dezogif") return bad("unknown scenario: " + o.scenario);
+    if (o.scenario != "jnext" && o.scenario != "dezogif" && o.scenario != "source") return bad("unknown scenario: " + o.scenario);
+    if (o.scenario == "source") {
+        std::error_code ec;
+        if (o.program.empty()) return bad("--scenario source needs --program FILE");
+        if (!std::filesystem::is_regular_file(o.program, ec)) return bad("--program is not an existing file: " + o.program);
+    }
     if (o.scenario == "dezogif") {
         std::error_code ec;
         if (o.work_dir.empty()) return bad("--scenario dezogif needs --work-dir DIR");
@@ -161,7 +177,7 @@ public:
 
     int run() {
         std::fprintf(out_, "remote_target_probe: %s scenario %s\n", o_.uri.c_str(), o_.scenario.c_str());
-        const std::vector<Step> steps = o_.scenario == "dezogif" ? dezogif_steps() : jnext_steps();
+        const std::vector<Step> steps = o_.scenario == "dezogif" ? dezogif_steps() : o_.scenario == "source" ? source_steps() : jnext_steps();
         bool disconnected = false;
         for (const Step& st : steps) {
             if (run_step(st.name, st.fn)) {
@@ -204,6 +220,142 @@ private:
             {"disconnect", [&](std::string& d) { return s_disconnect(d); }},
             {"resumed-after-disconnect", [&](std::string& d) { return s_resumed(d); }},
         };
+    }
+
+    // ==== scenario source ==============================================================================
+    // The program is z88dk's master/sccz80-cvars (test/fixtures/z88dk/src/vars.c), stopped at its NEX entry: main calls sum(0, -5, &lp,
+    // 'x') for the first time. Every expected value is the program's own (the C source, the map): the first call has i = 0, g_int = -5,
+    // c = 'x', so t = 0 - 5 + 120 + 7 = 122 and acc = 345; main's `big` is 100000.
+    std::vector<Step> source_steps() {
+        return {
+            {"connect", [&](std::string& d) { return s_connect(d); }},
+            {"sidecars", [&](std::string& d) { return c_sidecars(d); }},
+            {"line-bp", [&](std::string& d) { return c_line_bp(d); }},
+            {"run-to-line", [&](std::string& d) { return c_run_to_line(d); }},
+            {"call-stack", [&](std::string& d) { return c_call_stack(d); }},
+            {"c-frames", [&](std::string& d) { return c_c_frames(d); }},
+            {"c-locals", [&](std::string& d) { return c_c_locals(d); }},
+            {"c-global", [&](std::string& d) { return c_c_global(d); }},
+            {"c-write", [&](std::string& d) { return c_c_write(d); }},
+            {"step-out", [&](std::string& d) { return c_step_out(d); }},
+            {"source-step", [&](std::string& d) { return c_source_step(d); }},
+            {"disconnect", [&](std::string& d) { return s_disconnect(d); }},
+        };
+    }
+
+    std::string c_value(size_t frame, const char* name) const {
+        const auto r = remote_->read_c_value(frame, name);
+        return r.ok ? r.value : "!" + r.why;
+    }
+
+    bool c_sidecars(std::string& d) {
+        const auto r = remote_->load_program_sidecars(o_.program);
+        if (r.sources <= 0 || remote_->source_map_status().state != Debugger::SourceMapStatus::State::Attached) {
+            d = "sidecars: " + std::to_string(r.sources) + " source ranges, " + one_line(r.problem);
+            return false;
+        }
+        d = std::to_string(r.sources) + " source ranges, " + std::to_string(r.symbols) + " symbols, attached";
+        return true;
+    }
+
+    bool c_line_bp(std::string& d) {
+        dbg::Subscription like;
+        like.kind = EventKind::Execute;
+        const auto g = remote_->subscribe_source_line(cid_, "vars.c:41", like);
+        if (!g) {
+            d = "subscribe_source_line refused (result " + std::to_string(static_cast<int>(g.status)) + ")";
+            return false;
+        }
+        d = "vars.c:41";
+        return true;
+    }
+
+    bool c_run_to_line(std::string& d) {
+        if (!verb([&] { return remote_->run(cid_); }, d) || !landed(0x8D3E, d)) return false;
+        d = "PC 8D3E (vars.c:41)";
+        return true;
+    }
+
+    bool c_call_stack(std::string& d) {
+        const auto& f = remote_->call_stack();   // oldest first
+        struct Want { std::uint16_t caller, target, sp; };
+        static const Want want[2] = {{0x8032, 0x8D54, 0xFF56}, {0x8DD6, 0x8CB9, 0xFF33}};
+        if (f.size() != 2) {
+            d = std::to_string(f.size()) + " frames, want 2";
+            return false;
+        }
+        for (int i = 0; i < 2; ++i)
+            if (f[static_cast<size_t>(i)].caller_pc != want[i].caller || f[static_cast<size_t>(i)].target_pc != want[i].target ||
+                f[static_cast<size_t>(i)].sp_at_call != want[i].sp || !f[static_cast<size_t>(i)].reconstructed) {
+                d = "frame " + std::to_string(i) + ": CALL " + hex(f[static_cast<size_t>(i)].caller_pc) + "->" + hex(f[static_cast<size_t>(i)].target_pc) +
+                    " @" + hex(f[static_cast<size_t>(i)].sp_at_call);
+                return false;
+            }
+        d = "CALL 8032->8D54 @FF56, CALL 8DD6->8CB9 @FF33";
+        return true;
+    }
+
+    bool c_c_frames(std::string& d) {
+        const auto f = remote_->c_frames();
+        if (f.size() < 2 || f[0].fp != 0xFF31 || f[1].fp != 0xFF54 || !f[1].line || f[1].line->line != 56) {
+            d = std::to_string(f.size()) + " C frames" + (f.size() >= 2 ? ", fp " + hex(f[0].fp) + " / " + hex(f[1].fp) : "");
+            return false;
+        }
+        d = "sum fp FF31, main fp FF54 at line 56";
+        return true;
+    }
+
+    bool c_c_locals(std::string& d) {
+        const std::string t = c_value(0, "t"), acc = c_value(0, "acc"), b = c_value(0, "b"), k = c_value(0, "k");
+        if (t != "122" || acc != "345" || b != "-5" || k != "120 'x'") {
+            d = "t " + t + " acc " + acc + " b " + b + " k " + k;
+            return false;
+        }
+        d = "t 122, acc 345, b -5, k 120 'x'";
+        return true;
+    }
+
+    bool c_c_global(std::string& d) {
+        const std::string g = c_value(0, "g_int"), big = c_value(1, "big");
+        if (g != "-5" || big != "100000") {
+            d = "g_int " + g + " big " + big;
+            return false;
+        }
+        d = "g_int -5, main's big 100000";
+        return true;
+    }
+
+    bool c_c_write(std::string& d) {
+        dbg::CNewValue nv;
+        nv.text = "7";
+        const auto w = remote_->write_c_value(cid_, 0, "t", nv);
+        if (!w.ok() || c_value(0, "t") != "7") {
+            d = "write refused or not read back: " + one_line(w.why) + " now " + c_value(0, "t");
+            return false;
+        }
+        d = "t = 7, read back";
+        return true;
+    }
+
+    bool c_step_out(std::string& d) {
+        if (!verb([&] { return remote_->step_out(cid_); }, d) || !landed(0x8DD9, d)) return false;
+        if (remote_->registers().SP != 0xFF35) {
+            d = "SP " + hex(remote_->registers().SP) + ", want FF35";
+            return false;
+        }
+        d = "PC 8DD9 (after CALL 8DD6), SP FF35";
+        return true;
+    }
+
+    bool c_source_step(std::string& d) {
+        if (!verb([&] { return remote_->source_step(cid_, Debugger::SourceStep::Over); }, d)) return false;
+        const std::uint16_t pc = remote_->registers().PC;
+        if (pc != kSourceOverLanding) {
+            d = "PC " + hex(pc) + ", want " + hex(kSourceOverLanding);
+            return false;
+        }
+        d = "PC " + hex(pc);
+        return true;
     }
 
     std::vector<Step> dezogif_steps() {
