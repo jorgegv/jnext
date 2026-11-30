@@ -7004,7 +7004,6 @@ static void rcso_rows() {
             o.f->p.link->mark();
             landed = step_both(o.f->p, V_OUT, why);
         }
-        const auto& l = *o.f->p.link;
         const auto rr = o.err.empty() ? o.remote().registers() : Z80Registers{};
         const auto fr = o.err.empty() ? o.ref().registers() : Z80Registers{};
         check("RCS-26", "v2.4/sccz80-calleejp at $8CD6 (a callee that moved the return address): both land at $8C8A with the same SP",
