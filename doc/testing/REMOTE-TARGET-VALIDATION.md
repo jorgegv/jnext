@@ -369,6 +369,38 @@ in the last column. Round trip: `dzrp_client_probe`'s first run (25 commands, 1-
 | Absorbed pause (S `edit-while-running`) | 84.0 | 172.4 | 37.0 | 84.0 | the `subscribe` call made while the program runs: it waits for the pause and answers when the edit is in |
 | Pause to its stop (S `pause-running`) | 646.1 | 621.5 | 525.8 | 621.5 | 200 ms of running, the `CMD_PAUSE`, the stop, the checks; on the wire `CMD_PAUSE` to `NTF_PAUSE` took 67.8, 132.1, 121.1 and 71.7 ms in S1 |
 
+### 2.4a After the fixes (2026-11-30, 19:00 to 19:01)
+
+The same two scenarios on the same KS2 after the stack-walk, disconnect and upload changes (branch `gh525-ks2-validation` at `bc832a5af`; the owner had put the
+stub back on its waiting screen; a plain `dzrp_client_probe` first showed a fresh entry, all registers zero; 1-minute load 0.72 at the start, 0.84 at the end, 12 CPUs).
+Three runs each (S1 to S3, C1 to C3; S1 and C1 with a wire log), no window sweep. Milliseconds; median in the last column, the earlier median (2.4) beside it.
+
+| Figure | Run 1 | Run 2 | Run 3 | Median | Before |
+|---|---|---|---|---|---|
+| S `step-out` (no tracked frame) | 540.8 | 412.7 | 639.2 | 540.8 | 6507.1 |
+| C `refresh` window reads (B) | 234.4 | 245.7 | 244.5 | 244.5 | 1644.3 |
+| C `refresh` in all | 2388.2 | 2392.5 | 2394.8 | 2392.5 | 3748.7 |
+| C `refresh` step (A) / NextREG panel (C) | 281.0 / 1859.0 | 274.4 / 1861.9 | 274.5 / 1866.3 | 274.5 / 1861.9 | 272.0 / 1832.4 |
+| Upload alone (C) | 917.1 | 919.6 | 936.0 | 919.6 | 1103.7 |
+| Upload (S `upload`) | 748.6 | 742.4 | 1297.6 | 748.6 | 923.2 |
+| Upload and read-back (C `upload-program`) | 5242.9 | 5007.1 | 5082.3 | 5082.3 | 5456.2 |
+| C `source-step` / `source-out` / `source-into` | 1470 / 4967 / 4869 | 1451 / 5061 / 4805 | 1462 / 4938 / 4783 | 1462 / 4967 / 4805 | 1460 / 4926 / 4803 |
+
+All 19 and 20 steps passed in every run. What changed and what did not:
+- **Step Out** is now one ordinary step: `wire-S1.log` has no `CMD_READ_MEM` burst (no stop segment holds more than five reads; before, 97 in a row) and 50 reads in the
+  whole run against 145. Its 410 to 640 ms contain what any step costs (the `CMD_SET_BREAKPOINTS`, the run of the stub, about 55 ms, then the registers and three
+  or four reads of 256 bytes after the stop, 2.5) plus the probe's own checks; the steps of this run were themselves 360 to 530 ms (a Step Into 448 ms against 294 ms
+  before), so the WiFi was slower than at the first session and the figure carries that spread.
+- **The stop refresh**'s window reads fell from 1.64 s to 0.24 s: the call stack's candidate bytes are short exact reads now. The NextREG panel (256 reads of
+  one byte, 1.86 s) and the source steps (17 to 20 one-instruction legs, 1.5 s to 5 s) are untouched, as expected: they were never the stack walk.
+- **Upload**: the writes of its tail no longer each read the registers (`wire-S1.log`: 19 `CMD_GET_REGISTERS` in the run against 39; `wire-C1.log` 52 against 73), about
+  180 ms off an upload of the C program.
+- **Disconnect**: the wire logs end `... CMD_SET_SPRITE_CLIP, CMD_CLOSE` (C1): a disconnect from a stopped program sends `CMD_CLOSE` only. S1 has 16 `CMD_CONTINUE` and
+  3 `CMD_PAUSE` against 17 and 4 before: the disconnect's pair is gone (the rest are the scenario's own runs). The program is where it was stopped: the final plain
+  `dzrp_client_probe` at 19:01 reads PC=8B64 SP=FF31, the entry of `sum` where run C3's `refresh` step stopped it, not main's final loop as in 2.8.
+- Slowest single command in these logs: a 3845-byte `CMD_READ_MEM` at 288.0 ms, then `CMD_WRITE_BANK` at 188.7 ms, `CMD_PAUSE` to its reply 125.8 ms, a 256-byte read
+  101.5 ms; `CMD_INIT` 38.1 and 26.5 ms: the timeout defaults still stand.
+
 ### 2.5 Step breakdown
 
 From `wire-S1.log` (the `--wire-log` of run S1, window 1: a step is a chain of single round trips and the client is never idle). One Step Over a
@@ -435,13 +467,13 @@ reading, that dezogif_ng reads one command at a time, is confirmed as the observ
 - Defects found, not fixed on this branch:
   1. Step Out without a tracked frame sent about 98 reads and took 6.5 to 6.9 s on the KS2 (2.5). Fixed on this branch (after the run above):
      Step Out walks only to the innermost frame, and on dezogif_ng a full walk reads its candidates as exact short runs. Checked on the
-     emulated rig and in the unit rows; the KS2 figures after the fix are to be re-measured and recorded here.
+     emulated rig and in the unit rows, and re-measured on the KS2 (2.4a): Step Out 6.5 s to 0.4 to 0.6 s.
   2. A step and each source-step leg read three to four 256-byte cache lines per stop (about 190 ms of a 270 to 340 ms step; each costs about 66 ms
      because of the stub's 49 ms wait before the last 16 bytes, 2.5) and the C line steps are made of 17 to 20 legs (1.5 s for a Step Over, 4.9 s for
      a Step Out). Fewer or smaller reads per stop (240-byte lines) or the stub's chunk handshake are the levers; the window cannot help. The stub's own
      part (CONTINUE to NTF, 55 ms, and the 49 ms wait) is for dezogif_ng's R5.1 and the plan's R5.2.
-  3. A disconnect from a stopped program sent a `CMD_CONTINUE` and a `CMD_PAUSE` (2.5): fixed on this branch, a disconnect sends `CMD_CLOSE` only.
-  4. An upload read the registers after each of its 21 writes (2.5): fixed on this branch, at most three reads in all.
+  3. A disconnect from a stopped program sent a `CMD_CONTINUE` and a `CMD_PAUSE` (2.5): fixed on this branch, a disconnect sends `CMD_CLOSE` only (checked on the KS2, 2.4a).
+  4. An upload read the registers after each of its 21 writes (2.5): fixed on this branch, at most three reads in all (checked on the KS2, 2.4a: 19 reads in the whole S run against 39).
 
 ### 2.8 State left
 
@@ -455,6 +487,10 @@ The sweep stopped at W = 2: that session failed on a timeout and the client ende
 stub showed its colour-cycling border (idle, fine) with two messages on screen, "Command not supported" (the pipelined second
 command, section 2.6) and "Session lost - client gone" (it noticed the dropped client and went back to idle on its own); no reset
 was needed (source: owner, the stub's screen). Returning to NextZXOS is the owner's.
+
+Second session (2.4a, 19:00 to 19:01): the same upload of the `sccz80-cvars` program, the final plain `dzrp_client_probe` read PC=8B64 SP=FF31 (the program stopped
+at the entry of `sum`, where C3's last stop left it; the disconnect no longer runs it on). Otherwise as above: bank 2 overwritten, page 1 holding the C program's stack, DE'
+restored, the NextREG select latch at 0x0F; the stub idle after `CMD_CLOSE`. Returning to NextZXOS is the owner's.
 
 ### 2.9 Raw output
 
@@ -729,6 +765,151 @@ CMD_CLOSE           not ready
 summary: 24 commands, 2 failed; round trip min 6.3 / median 7.4 / max 25.3 ms
 ```
 
+After the fixes (2.4a), `remote_target_probe --scenario dezogif` S1 to S3:
+
+```
+remote_target_probe: tcp:<next-ip>:11000 scenario dezogif
+RTP connect ok  74.1 ms  "dezogif v2.2.1" DZRP 2.1.0 profile dezogif_ng
+RTP no-debuggee ok  0.0 ms  Run, InstructionStep, RunToCursor absent ("no program loaded: upload one"), Watchpoints, PhysicalMemory, SpriteData, Rewind, CycleExact absent with reasons, no Core, run() Unsupported
+RTP slots-at-connect ok  7.4 ms  0:ROM 1:ROM 2:0A 3:0B 4:04 5:05 6:00 7:01, NR 0x57 = 01
+RTP upload ok  748.6 ms  2 pages, no warning, Run/InstructionStep/RunToCursor present, entry PC 8000 SP A000 IY 5C3A AF 0044 I 09
+RTP breakpoint ok  356.8 ms  stopped at 8005, A=1 B=0, the program's own bytes at 8005
+RTP continue-from-breakpoint ok  498.4 ms  one stop at 8005 again, A=2 B=1 (the step-off ran one whole loop)
+RTP step-into-call ok  289.4 ms  PC 8010, SP 9FFE, return address 8008
+RTP step-into ok  448.3 ms  PC 8011, HL 9001
+RTP step-out ok  540.8 ms  PC 8008, SP A000, B=2
+RTP step-into-jr ok  362.4 ms  PC 8001
+RTP step-over-onto-breakpoint ok  838.3 ms  8001 -> 8004 -> 8005 (a Step stop, not the breakpoint's), A=3
+RTP step-over-call ok  492.7 ms  over the CALL at 8005 (bp1 at the PC) to 8008, B=3, SP A000
+RTP run-to-cursor ok  347.9 ms  RunTo 8011, A=4 B=3 HL=9001
+RTP edit-while-running ok  937.3 ms  one stop, Breakpoint at 8012, A == B, the original RET at 8012, no Paused for the absorbed pause, absorbed pause 90.7 ms
+RTP pause-running ok  633.9 ms  one stop, reason User, PC 8010 in the program, A - B in {0,1}
+RTP gate-unsupported ok  119.4 ms  CMD 24 Refused by the gate, nothing sent, the session Ready, PC unchanged
+RTP gate-running ok  649.5 ms  CMD_GET_REGISTERS Refused while running, no stop for 300 ms, then Pause: one User stop
+RTP disconnect ok  0.2 ms  facade detached, CMD_CLOSE sent
+RTP reconnect ok  52.2 ms  same identity, Run absent (no program loaded: upload one), slots rewritten by CMD_INIT
+remote_target_probe: scenario dezogif: 19 steps, 0 failed
+remote_target_probe: timing: median step 362.4 ms, slowest step edit-while-running 937.3 ms, longest stop wait 423.6 ms (steps without resumed-after-disconnect, which waits 50 ms)
+remote_target_probe: tcp:<next-ip>:11000 scenario dezogif
+RTP connect ok  29.9 ms  "dezogif v2.2.1" DZRP 2.1.0 profile dezogif_ng
+RTP no-debuggee ok  0.0 ms  Run, InstructionStep, RunToCursor absent ("no program loaded: upload one"), Watchpoints, PhysicalMemory, SpriteData, Rewind, CycleExact absent with reasons, no Core, run() Unsupported
+RTP slots-at-connect ok  7.4 ms  0:ROM 1:ROM 2:0A 3:0B 4:04 5:05 6:00 7:01, NR 0x57 = 01
+RTP upload ok  742.4 ms  2 pages, no warning, Run/InstructionStep/RunToCursor present, entry PC 8000 SP A000 IY 5C3A AF 0044 I 09
+RTP breakpoint ok  363.8 ms  stopped at 8005, A=1 B=0, the program's own bytes at 8005
+RTP continue-from-breakpoint ok  509.8 ms  one stop at 8005 again, A=2 B=1 (the step-off ran one whole loop)
+RTP step-into-call ok  298.0 ms  PC 8010, SP 9FFE, return address 8008
+RTP step-into ok  291.4 ms  PC 8011, HL 9001
+RTP step-out ok  412.7 ms  PC 8008, SP A000, B=2
+RTP step-into-jr ok  283.1 ms  PC 8001
+RTP step-over-onto-breakpoint ok  703.4 ms  8001 -> 8004 -> 8005 (a Step stop, not the breakpoint's), A=3
+RTP step-over-call ok  489.0 ms  over the CALL at 8005 (bp1 at the PC) to 8008, B=3, SP A000
+RTP run-to-cursor ok  345.6 ms  RunTo 8011, A=4 B=3 HL=9001
+RTP edit-while-running ok  876.8 ms  one stop, Breakpoint at 8012, A == B, the original RET at 8012, no Paused for the absorbed pause, absorbed pause 33.8 ms
+RTP pause-running ok  573.1 ms  one stop, reason User, PC 8001 in the program, A - B in {0,1}
+RTP gate-unsupported ok  115.5 ms  CMD 24 Refused by the gate, nothing sent, the session Ready, PC unchanged
+RTP gate-running ok  569.8 ms  CMD_GET_REGISTERS Refused while running, no stop for 300 ms, then Pause: one User stop
+RTP disconnect ok  0.1 ms  facade detached, CMD_CLOSE sent
+RTP reconnect ok  181.9 ms  same identity, Run absent (no program loaded: upload one), slots rewritten by CMD_INIT
+remote_target_probe: scenario dezogif: 19 steps, 0 failed
+remote_target_probe: timing: median step 345.6 ms, slowest step edit-while-running 876.8 ms, longest stop wait 334.6 ms (steps without resumed-after-disconnect, which waits 50 ms)
+remote_target_probe: tcp:<next-ip>:11000 scenario dezogif
+RTP connect ok  30.9 ms  "dezogif v2.2.1" DZRP 2.1.0 profile dezogif_ng
+RTP no-debuggee ok  0.0 ms  Run, InstructionStep, RunToCursor absent ("no program loaded: upload one"), Watchpoints, PhysicalMemory, SpriteData, Rewind, CycleExact absent with reasons, no Core, run() Unsupported
+RTP slots-at-connect ok  7.4 ms  0:ROM 1:ROM 2:0A 3:0B 4:04 5:05 6:00 7:01, NR 0x57 = 01
+RTP upload ok  1297.6 ms  2 pages, no warning, Run/InstructionStep/RunToCursor present, entry PC 8000 SP A000 IY 5C3A AF 0044 I 09
+RTP breakpoint ok  499.0 ms  stopped at 8005, A=1 B=0, the program's own bytes at 8005
+RTP continue-from-breakpoint ok  809.2 ms  one stop at 8005 again, A=2 B=1 (the step-off ran one whole loop)
+RTP step-into-call ok  458.2 ms  PC 8010, SP 9FFE, return address 8008
+RTP step-into ok  434.2 ms  PC 8011, HL 9001
+RTP step-out ok  639.2 ms  PC 8008, SP A000, B=2
+RTP step-into-jr ok  447.5 ms  PC 8001
+RTP step-over-onto-breakpoint ok  1062.9 ms  8001 -> 8004 -> 8005 (a Step stop, not the breakpoint's), A=3
+RTP step-over-call ok  715.9 ms  over the CALL at 8005 (bp1 at the PC) to 8008, B=3, SP A000
+RTP run-to-cursor ok  359.9 ms  RunTo 8011, A=4 B=3 HL=9001
+RTP edit-while-running ok  879.9 ms  one stop, Breakpoint at 8012, A == B, the original RET at 8012, no Paused for the absorbed pause, absorbed pause 42.2 ms
+RTP pause-running ok  546.1 ms  one stop, reason User, PC 8011 in the program, A - B in {0,1}
+RTP gate-unsupported ok  118.5 ms  CMD 24 Refused by the gate, nothing sent, the session Ready, PC unchanged
+RTP gate-running ok  542.1 ms  CMD_GET_REGISTERS Refused while running, no stop for 300 ms, then Pause: one User stop
+RTP disconnect ok  0.2 ms  facade detached, CMD_CLOSE sent
+RTP reconnect ok  54.3 ms  same identity, Run absent (no program loaded: upload one), slots rewritten by CMD_INIT
+remote_target_probe: scenario dezogif: 19 steps, 0 failed
+remote_target_probe: timing: median step 458.2 ms, slowest step upload 1297.6 ms, longest stop wait 471.6 ms (steps without resumed-after-disconnect, which waits 50 ms)
+```
+
+`remote_target_probe --scenario dezogif-source` C1 to C3:
+
+```
+remote_target_probe: tcp:<next-ip>:11000 scenario dezogif-source
+RTP connect ok  63.9 ms  "dezogif v2.2.1" DZRP 2.1.0 profile dezogif_ng
+RTP no-debuggee ok  0.0 ms  Run, InstructionStep, RunToCursor absent ("no program loaded: upload one"), Watchpoints, PhysicalMemory, SpriteData, Rewind, CycleExact absent with reasons, no Core, run() Unsupported
+RTP upload-program ok  5242.9 ms  2 pages, 16384 bytes of 1 bank(s) read back equal (RAW CMD_READ_MEM), upload 917.1 ms (17.4 KB/s), PC 8000 SP FF58
+RTP sidecars ok  4.5 ms  255 source ranges, 40 symbols, attached
+RTP line-bp ok  0.0 ms  vars.c:41
+RTP run-to-line ok  283.6 ms  PC 8D3E (vars.c:41)
+RTP call-stack ok  192.6 ms  CALL 8032->8D54 @FF56, CALL 8DD6->8CB9 @FF33
+RTP c-frames ok  0.0 ms  sum fp FF31, main fp FF54 at line 56
+RTP c-locals ok  0.1 ms  t 122, acc 345, b -5, k 120 'x'
+RTP c-global ok  0.0 ms  g_int -5, main's big 100000
+RTP c-write ok  263.2 ms  t = 7, read back
+RTP step-out ok  441.5 ms  PC 8DD9 (after CALL 8DD6), SP FF35
+RTP source-step ok  1470.3 ms  PC 8DE1
+RTP condition ok  818.3 ms  one stop at 8D3E (vars.c:41), t 124 (the third call), 2 evaluations
+RTP source-out ok  4967.2 ms  PC 8DD9
+RTP source-into ok  4869.4 ms  PC 8DE1 -> 8D9D -> 8DAC -> 8CB9 (vars.c:29, inside sum)
+RTP refresh ok  2388.2 ms  PC 8B64, step 281.0 ms, window reads 234.4 ms, NextREG panel (256) 1859.0 ms
+RTP register-write ok  62.3 ms  DE' 6FA3 -> CA06 read back by a raw CMD_GET_REGISTERS, restored
+RTP ports-sprites ok  127.6 ms  port 0x253B after NR 0x0F = 02 (= CMD_GET_TBBLUE_REG), clip 0,255,0,191, 256 palette entries, 256 of them the reset (identity) value
+RTP disconnect ok  0.3 ms  facade detached, CMD_CLOSE sent
+remote_target_probe: scenario dezogif-source: 20 steps, 0 failed
+remote_target_probe: timing: median step 192.6 ms, slowest step upload-program 5242.9 ms, longest stop wait 545.2 ms (steps without resumed-after-disconnect, which waits 50 ms)
+remote_target_probe: tcp:<next-ip>:11000 scenario dezogif-source
+RTP connect ok  31.0 ms  "dezogif v2.2.1" DZRP 2.1.0 profile dezogif_ng
+RTP no-debuggee ok  0.0 ms  Run, InstructionStep, RunToCursor absent ("no program loaded: upload one"), Watchpoints, PhysicalMemory, SpriteData, Rewind, CycleExact absent with reasons, no Core, run() Unsupported
+RTP upload-program ok  5007.1 ms  2 pages, 16384 bytes of 1 bank(s) read back equal (RAW CMD_READ_MEM), upload 919.6 ms (17.4 KB/s), PC 8000 SP FF58
+RTP sidecars ok  4.4 ms  255 source ranges, 40 symbols, attached
+RTP line-bp ok  0.0 ms  vars.c:41
+RTP run-to-line ok  276.5 ms  PC 8D3E (vars.c:41)
+RTP call-stack ok  190.8 ms  CALL 8032->8D54 @FF56, CALL 8DD6->8CB9 @FF33
+RTP c-frames ok  0.0 ms  sum fp FF31, main fp FF54 at line 56
+RTP c-locals ok  0.1 ms  t 122, acc 345, b -5, k 120 'x'
+RTP c-global ok  0.0 ms  g_int -5, main's big 100000
+RTP c-write ok  272.2 ms  t = 7, read back
+RTP step-out ok  429.1 ms  PC 8DD9 (after CALL 8DD6), SP FF35
+RTP source-step ok  1451.2 ms  PC 8DE1
+RTP condition ok  850.0 ms  one stop at 8D3E (vars.c:41), t 124 (the third call), 2 evaluations
+RTP source-out ok  5060.6 ms  PC 8DD9
+RTP source-into ok  4805.3 ms  PC 8DE1 -> 8D9D -> 8DAC -> 8CB9 (vars.c:29, inside sum)
+RTP refresh ok  2392.5 ms  PC 8B64, step 274.4 ms, window reads 245.7 ms, NextREG panel (256) 1861.9 ms
+RTP register-write ok  50.8 ms  DE' 6FA3 -> CA06 read back by a raw CMD_GET_REGISTERS, restored
+RTP ports-sprites ok  110.9 ms  port 0x253B after NR 0x0F = 02 (= CMD_GET_TBBLUE_REG), clip 0,255,0,191, 256 palette entries, 256 of them the reset (identity) value
+RTP disconnect ok  0.3 ms  facade detached, CMD_CLOSE sent
+remote_target_probe: scenario dezogif-source: 20 steps, 0 failed
+remote_target_probe: timing: median step 190.8 ms, slowest step source-out 5060.6 ms, longest stop wait 582.8 ms (steps without resumed-after-disconnect, which waits 50 ms)
+remote_target_probe: tcp:<next-ip>:11000 scenario dezogif-source
+RTP connect ok  36.2 ms  "dezogif v2.2.1" DZRP 2.1.0 profile dezogif_ng
+RTP no-debuggee ok  0.0 ms  Run, InstructionStep, RunToCursor absent ("no program loaded: upload one"), Watchpoints, PhysicalMemory, SpriteData, Rewind, CycleExact absent with reasons, no Core, run() Unsupported
+RTP upload-program ok  5082.3 ms  2 pages, 16384 bytes of 1 bank(s) read back equal (RAW CMD_READ_MEM), upload 936.0 ms (17.1 KB/s), PC 8000 SP FF58
+RTP sidecars ok  6.0 ms  255 source ranges, 40 symbols, attached
+RTP line-bp ok  0.0 ms  vars.c:41
+RTP run-to-line ok  273.8 ms  PC 8D3E (vars.c:41)
+RTP call-stack ok  192.0 ms  CALL 8032->8D54 @FF56, CALL 8DD6->8CB9 @FF33
+RTP c-frames ok  0.0 ms  sum fp FF31, main fp FF54 at line 56
+RTP c-locals ok  0.1 ms  t 122, acc 345, b -5, k 120 'x'
+RTP c-global ok  0.0 ms  g_int -5, main's big 100000
+RTP c-write ok  261.2 ms  t = 7, read back
+RTP step-out ok  445.0 ms  PC 8DD9 (after CALL 8DD6), SP FF35
+RTP source-step ok  1462.0 ms  PC 8DE1
+RTP condition ok  814.4 ms  one stop at 8D3E (vars.c:41), t 124 (the third call), 2 evaluations
+RTP source-out ok  4937.5 ms  PC 8DD9
+RTP source-into ok  4783.0 ms  PC 8DE1 -> 8D9D -> 8DAC -> 8CB9 (vars.c:29, inside sum)
+RTP refresh ok  2394.8 ms  PC 8B64, step 274.5 ms, window reads 244.5 ms, NextREG panel (256) 1866.3 ms
+RTP register-write ok  74.1 ms  DE' 6FA3 -> CA06 read back by a raw CMD_GET_REGISTERS, restored
+RTP ports-sprites ok  127.2 ms  port 0x253B after NR 0x0F = 02 (= CMD_GET_TBBLUE_REG), clip 0,255,0,191, 256 palette entries, 256 of them the reset (identity) value
+RTP disconnect ok  0.4 ms  facade detached, CMD_CLOSE sent
+remote_target_probe: scenario dezogif-source: 20 steps, 0 failed
+remote_target_probe: timing: median step 192.0 ms, slowest step upload-program 5082.3 ms, longest stop wait 544.9 ms (steps without resumed-after-disconnect, which waits 50 ms)
+```
+
 ## 3. Remote jnext over loopback (R2.8)
 
 What the debugger's own remote stack costs against another jnext, on one host over TCP loopback.
@@ -844,4 +1025,3 @@ The row's three manual breaks (the absorbed pause of the edit, and the two Pause
 before the `NTF_PAUSE` in the frames the stub sent, which is build 00.27's order (the 00.26 order is the reverse); the
 `NTF_PAUSE` of every breakpoint stop at 0x8000-0x9FFF carries bank 5 (page 4 plus one), the live slot. dezogif_ng #47 (the
 bank byte for a stop at 0xE000 and up) is not exercised: the scenario's program never stops there.
-

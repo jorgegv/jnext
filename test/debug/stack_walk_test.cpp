@@ -510,7 +510,7 @@ int main() {
     check("SWK-11", "an unreadable byte ends the scan, the frames before it kept; no reader, no frames", swk_11());
     check("SWK-12", "a return address of $0001 with the CALL at $FFFE: the 16-bit wrap, no out-of-range read", swk_12());
 
-    check("SWK-13", "max_frames = 1 returns exactly the full walk's newest frame (or nothing) and reads no more, over ten layouts (nine of SWK-01..12 and an empty stack)", swk_13());
+    check("SWK-13", "max_frames = 1 returns exactly the full walk's newest frame (or nothing) and reads no more, over eleven layouts (ten of SWK-01..12 and an empty stack)", swk_13());
     check("SWK-14", "the probe's stack layout: max_frames = 1 reads only the slot at SP and the CALL's three bytes; the full walk reads over 200 addresses", swk_14());
 
     std::printf("\nstack_walk results\n==================\n");

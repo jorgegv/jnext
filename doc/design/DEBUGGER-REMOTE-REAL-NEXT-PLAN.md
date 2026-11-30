@@ -1091,7 +1091,7 @@ protocol path against the real stub running in jnext.
   `dzrp_client_probe --window/--burst`; rows `DZC-PRB-09..11`, `RTP-DZS-01..05`, `RTP-WIRE-01`). Every "yes" row passed on the KS2
   (board issue 4, core 3.02.01, build 00.27). Findings: the window stays at 1 (a second command in flight times out); the response and
   connect timeouts stand (slowest command 343 ms, slowest connect 119 ms); a step is about 290 ms, made of the stub's run (55 ms) and three or four 256-byte reads of about 66 ms each (a stub-side wait of about 49 ms for
-  the last 16 bytes), a source line step 1.5 s to 4.9 s; Step Out without a tracked frame took 6.5 s (98 reads of the stack walk), fixed afterwards: Step Out reads only the innermost frame and a dezogif_ng stack walk reads exact short runs.
+  the last 16 bytes), a source line step 1.5 s to 4.9 s; Step Out without a tracked frame took 6.5 s (98 reads of the stack walk), fixed afterwards: Step Out reads only the innermost frame and a dezogif_ng stack walk reads exact short runs (re-measured on the KS2: Step Out 0.4 to 0.6 s, stop-refresh window reads 1.6 s to 0.24 s).
 
 ### R4.7 Docs for the real Next
 
