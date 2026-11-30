@@ -5720,6 +5720,78 @@ static void dzsrc_rows() {
               ok && r == Result::Ok && z.d->state().pc == 0x8004,
               "r=" + std::to_string(static_cast<int>(r)) + " pc=" + std::to_string(z.d->state().pc));
     }
+    {   // RSSTEP-59: Over of the tail-jump line itself, at the level the step starts at
+        Dz z({0x00, 0xCD, 0x00, 0x90, 0x00, 0x18, 0xFE});
+        bool ok = z.up && dz_load_map(z, lines);
+        z.f.poke(0x9000, 0xC3); z.f.poke(0x9001, 0x10); z.f.poke(0x9002, 0x20);   // JP $2010
+        z.f.emu().nextreg().write(0x51, 91);
+        z.f.poke_page(91, 0x10, 0xC9);
+        z.tgt->set_mmu_slot(3, 11);
+        z.tgt->set_register(RegId::PC, 0x8001);
+        const Result a = z.d->source_step(z.a, SSd::Into);
+        const uint16_t at = z.d->state().pc;
+        const Result b = z.d->source_step(z.a, SSd::Over);
+        check("RSSTEP-59", "dezogif_ng: Into a call lands on the callee's line 'JP $2010' (0x9000); Over of THAT line (the jump into a "
+                           "page the stub cannot patch) lands after the call, 0x8004, as the local step does",
+              ok && a == Result::Ok && at == 0x9000 && b == Result::Ok && z.d->state().pc == 0x8004,
+              "into=" + std::to_string(static_cast<int>(a)) + " at=" + std::to_string(at) + " over=" +
+                  std::to_string(static_cast<int>(b)) + " pc=" + std::to_string(z.d->state().pc));
+    }
+    {   // RSSTEP-60: Into's remembered return point must not outlive its call
+        Dz z({0xCD, 0x00, 0x90, 0x00, 0x18, 0xFE});   // CALL $9000 ; NOP ; JR $
+        bool ok = z.up && dz_load_map(z, {{1, 0x8000}, {2, 0x8003}, {3, 0x8004}, {4, 0x9000}});
+        // 9000: CALL $A000 ; JP $2010   (A000: NOP ; RET)
+        for (uint8_t i = 0; i < 6; ++i) z.f.poke(static_cast<std::uint16_t>(0x9000 + i), std::array<uint8_t, 6>{0xCD, 0x00, 0xA0, 0xC3, 0x10, 0x20}[i]);
+        z.f.poke(0xA000, 0x00); z.f.poke(0xA001, 0xC9);
+        z.f.emu().nextreg().write(0x51, 91);
+        z.f.poke_page(91, 0x10, 0xC9);
+        z.tgt->set_mmu_slot(3, 11);
+        z.tgt->set_register(RegId::PC, 0x8000);
+        const Result a = z.d->source_step(z.a, SSd::Into);
+        const uint16_t at = z.d->state().pc;
+        const Result b = z.d->source_step(z.a, SSd::Into);
+        check("RSSTEP-60", "dezogif_ng: Into a line that calls an unmapped routine (it returns) and then jumps into a page the stub "
+                           "cannot patch lands after the first call, 0x8003: the call's return point is not used once it returned",
+              ok && a == Result::Ok && at == 0x9000 && b == Result::Ok && z.d->state().pc == 0x8003,
+              "into=" + std::to_string(static_cast<int>(a)) + " at=" + std::to_string(at) + " into2=" +
+                  std::to_string(static_cast<int>(b)) + " pc=" + std::to_string(z.d->state().pc));
+    }
+    {   // RSSTEP-61: Out of a routine that ends by a tail jump into unbreakable memory
+        Dz z({0x00, 0xCD, 0x00, 0x90, 0x00, 0x18, 0xFE});
+        bool ok = z.up && dz_load_map(z, lines);
+        for (uint8_t i = 0; i < 4; ++i) z.f.poke(static_cast<std::uint16_t>(0x9000 + i), std::array<uint8_t, 4>{0x00, 0xC3, 0x10, 0x20}[i]);   // NOP ; JP $2010
+        z.f.emu().nextreg().write(0x51, 91);
+        z.f.poke_page(91, 0x10, 0xC9);
+        z.tgt->set_mmu_slot(3, 11);
+        z.tgt->set_register(RegId::PC, 0x8001);
+        const Result a = z.d->source_step(z.a, SSd::Into);
+        const Result b = z.d->source_step(z.a, SSd::Out);
+        check("RSSTEP-61", "dezogif_ng: Out of a routine that ends in a tail jump into a page the stub cannot patch lands after the call, "
+                           "0x8004",
+              ok && a == Result::Ok && b == Result::Ok && z.d->state().pc == 0x8004,
+              "into=" + std::to_string(static_cast<int>(a)) + " out=" + std::to_string(static_cast<int>(b)) + " pc=" +
+                  std::to_string(z.d->state().pc));
+    }
+    {   // RSSTEP-62: run_to_source_line on a line that lives in a page the stub cannot patch
+        Dz z({0x00, 0x18, 0xFE});
+        bool ok = z.up;
+        z.f.emu().nextreg().write(0x51, 91);
+        z.tgt->set_mmu_slot(3, 11);
+        const std::string dir = (fs::temp_directory_path() / ("jnext_rsstepdz3_" + std::to_string(::getpid()))).string();
+        fs::create_directories(dir);
+        {
+            const std::string sld = "|SLD.data.version|1\nx.asm|1||0" + std::string(kNextDeviceRs) + "x.asm|7||0|91|8208|T|\n";   // page 91, 0x2010
+            FILE* f = std::fopen((dir + "/x.sld").c_str(), "wb");
+            if (f) { std::fwrite(sld.data(), 1, sld.size(), f); std::fclose(f); }
+        }
+        z.d->load_source_map(dir + "/x.sld", true, false, false);
+        std::error_code ec;
+        fs::remove_all(dir, ec);
+        const Result r = z.d->run_to_source_line(z.a, "x.asm:7");
+        check("RSSTEP-62", "dezogif_ng: run_to_source_line on a line that exists only in a page the stub cannot patch is refused "
+                           "(RefusedUnavailable, nothing armed), not accepted and never reached",
+              ok && (r == Result::RefusedUnavailable || r == Result::Unsupported), "r=" + std::to_string(static_cast<int>(r)));
+    }
     {   // RSSTEP-52: a stepped-over call into RAM, exact with no Watchpoints
         Dz z({0x00, 0xCD, 0x00, 0x90, 0x00, 0x18, 0xFE});   // NOP ; CALL $9000 ; NOP ; JR $
         bool ok = z.up && dz_load_map(z, lines);
