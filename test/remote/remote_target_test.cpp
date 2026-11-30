@@ -7160,6 +7160,10 @@ static void rtps_rows() {
         clear_ints(rig.p.ref.emu);
         rig.p.ref.dbg->pause(rig.p.rc);
         rig.p.ref.dbg->pump(PumpBudget{});
+        // the served machine waits at the NEX entry: a running one would pass the line before the probe's session pauses it
+        const ClientId holder = rig.p.srv.dbg->attach(Pair::client_info("holder")).value;
+        rig.p.srv.dbg->pause(holder);
+        rig.p.srv.dbg->pump(PumpBudget{});
     };
     const auto args = [](const std::string& nex) {
         return std::vector<std::string>{"--scenario", "source", "--program", nex, "--timeout-ms", "300", "--stop-timeout-ms", "60000",
