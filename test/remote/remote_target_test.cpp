@@ -5652,8 +5652,11 @@ static void dzsrc_rows() {
         for (SSd k : {SSd::Over, SSd::Into}) {
             Dz z({0x00, 0xD7, 0x00, 0x18, 0xFE});   // NOP ; RST $10 ; NOP ; JR $
             ok = ok && z.up && dz_load_map(z, rst_lines);
-            const Result m = z.tgt->set_mmu_slot(0, 91);
+            // The stub owns slot 0: the "ROM" is moved under it behind the client's back, then a slot command makes the
+            // client read the slots again (it learns slot 0 is now a page it cannot patch).
+            z.f.emu().nextreg().write(0x50, 91);
             z.f.poke_page(91, 0x10, 0xC9);
+            const Result m = z.tgt->set_mmu_slot(3, 11);
             z.tgt->set_register(RegId::PC, 0x8001);
             const Result r = z.d->source_step(z.a, k);
             const auto st = z.d->state();

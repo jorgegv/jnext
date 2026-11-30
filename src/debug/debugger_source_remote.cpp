@@ -75,6 +75,8 @@ Result Debugger::Impl::remote_source_step(ClientId by, Debugger::SourceStep kind
 
     const ClientId origin = pause_origin != CLIENT_NONE ? pause_origin : self->state().pause_reason.by;
     bool armed = false, applied = false, watch_ok = serves(Capability::Watchpoints);
+    bool ran = false;          // a leg has been resumed: the verb has moved the machine
+    std::string refusal;       // why the target refused a resume (an address it cannot break at)
     int  legs = 0;
 
     // What the step holds on the target: CMD 40 breakpoints beyond the two temporaries, and one read
@@ -167,7 +169,14 @@ Result Debugger::Impl::remote_source_step(ClientId by, Debugger::SourceStep kind
         remote_temps  = Temporaries{};
         remote_temps.count = static_cast<uint8_t>(std::min<size_t>(2, stops.size()));
         for (uint8_t i = 0; i < remote_temps.count; ++i) remote_temps.addr[i] = stops[i];
-        if (target.resume(remote_temps) != Result::Ok) return Land::Lost;
+        const Result rr = target.resume(remote_temps);
+        if (rr == Result::RefusedUnavailable) {
+            // Not a lost link: the target cannot stop where the leg asked (ROM, pages a stub reserves).
+            refusal = "the target refused to resume: it cannot stop at an address the step needs (ROM or reserved memory)";
+            return Land::Refused;
+        }
+        if (rr != Result::Ok) return Land::Lost;
+        ran = true;
         ++remote_resume_gen;
         return wait();
     };
@@ -245,8 +254,14 @@ Result Debugger::Impl::remote_source_step(ClientId by, Debugger::SourceStep kind
 
     // The stop of a refusal: before the first leg nothing ran (the verb is refused); later the step
     // ends where it is, with the reason logged.
-    const auto refuse = [&](const std::string& why) {
-        if (!armed) {
+    const auto refuse = [&](const std::string& why_in) {
+        const std::string why = why_in.empty() ? refusal : why_in;
+        if (!ran) {
+            // Nothing moved: the verb is refused, whatever it armed on the way.
+            cleanup();
+            shadow.clear();
+            remote_verb  = RemoteVerb::None;
+            remote_temps = Temporaries{};
             self->log(by, LogLevel::Warn, "STEP REFUSED: Source step refused: " + why);
             return Result::RefusedUnavailable;
         }
@@ -269,6 +284,11 @@ Result Debugger::Impl::remote_source_step(ClientId by, Debugger::SourceStep kind
         const bool have_frame = d > 0;
         const bool newest_consumed = have_frame && consumed.back();
         const bool use_watch = watch_ok && serves(Capability::Watchpoints);
+        // A target that patches the program cannot stop in ROM or in reserved pages: there a CALL or RST is never
+        // followed (the walk would explore and place stops where nothing can stop) but single-stepped, and the call
+        // runs as one Over.
+        bool limited = false;
+        for (unsigned sl = 0; sl < 8 && !limited; ++sl) limited = !target.can_break_at(static_cast<uint16_t>(sl << 13));
         uint16_t slot = 0, w0 = 0;
         if (have_frame) {
             slot = shadow.frames().back().sp_at_call;
@@ -314,6 +334,26 @@ Result Debugger::Impl::remote_source_step(ClientId by, Debugger::SourceStep kind
                 t.addr[0] = static_cast<uint16_t>(r.PC + 2);
                 t.count   = 1;
             }
+            const auto breakable = [&](const Temporaries& x) {
+                for (uint8_t i = 0; i < x.count; ++i)
+                    if (!target.can_break_at(x.addr[i])) return false;
+                return true;
+            };
+            if (!breakable(t)) {
+                // The callee cannot be stopped in: step over it (the return point), as one opaque call, no frame.
+                Temporaries t2;
+                std::string w2;
+                if (remote_successors(StepKind::Over, t2, w2)) t = t2;
+                if (rd(r.PC) == 0xCF) {
+                    t.addr[0] = static_cast<uint16_t>(r.PC + 2);
+                    t.count   = 1;
+                }
+                if (!breakable(t)) {
+                    *refused = true;
+                    *why = "the target cannot stop at where the instruction goes (ROM or memory a stub reserves)";
+                    return Land::Refused;
+                }
+            }
             std::vector<uint16_t> stops(t.addr.begin(), t.addr.begin() + t.count);
             std::sort(stops.begin(), stops.end());
             const uint8_t b0 = rd(r.PC), b1 = rd(static_cast<uint16_t>(r.PC + 1));
@@ -349,6 +389,7 @@ Result Debugger::Impl::remote_source_step(ClientId by, Debugger::SourceStep kind
             opaque = true;
             bool failed = false;
             landed = run_leg({w0}, true, wslot, static_cast<uint16_t>(wslot + 1), &failed);
+            if (landed == Land::Refused) return refuse(std::string());
             if (failed) {
                 opaque = false;
                 was_observe = true;
@@ -363,7 +404,7 @@ Result Debugger::Impl::remote_source_step(ClientId by, Debugger::SourceStep kind
             const bool boundary_ok = tracked_level;
             // A frame whose consumption cannot be watched (no watch, or a slot at $FFFF) is exact only
             // if every PUSH and EX (SP) is seen too.
-            const WalkObserve mode = (kind == SS::Into && d == 0) ? WalkObserve::Indirect
+            const WalkObserve mode = (kind == SS::Into && d == 0 && !limited) ? WalkObserve::Indirect
                                      : (have_frame && (newest_consumed || !slot_watchable))
                                          ? WalkObserve::FramesAndStores
                                          : WalkObserve::Frames;
@@ -378,7 +419,9 @@ Result Debugger::Impl::remote_source_step(ClientId by, Debugger::SourceStep kind
             const StepWalk w = walk_statement(
                 r, rd, opr, [this](uint8_t reg) { return target.nextreg_read(reg); }, site, mode);
             if (w.status == StepWalk::Status::Unknowable) return refuse(w.why);
-            if (w.status == StepWalk::Status::ObserveAtPc || w.status == StepWalk::Status::Overflow) {
+            bool unbreakable_stop = false;
+            for (uint16_t a : w.stops) unbreakable_stop = unbreakable_stop || !target.can_break_at(a);
+            if (w.status == StepWalk::Status::ObserveAtPc || w.status == StepWalk::Status::Overflow || unbreakable_stop) {
                 into_opaque = w.status == StepWalk::Status::ObserveAtPc && !w.opaque_calls.empty() &&
                               w.opaque_calls.front() == r.PC;
                 was_observe = true;
@@ -390,6 +433,7 @@ Result Debugger::Impl::remote_source_step(ClientId by, Debugger::SourceStep kind
                 bool failed = false;
                 const bool ww = slot_watchable && !newest_consumed;
                 landed = run_leg(w.stops, ww, wslot, static_cast<uint16_t>(wslot + 1), &failed);
+                if (landed == Land::Refused) return refuse(std::string());
                 if (failed) {
                     // A refused breakpoint or watch: the exact one-instruction fallback.
                     was_observe = true;
