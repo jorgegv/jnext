@@ -1169,6 +1169,13 @@ void DzrpTarget::dz_check_debuggee() {
 
 static bool dz_forbidden_bank(int bank) { return bank > 223 || dezogif_reserved_page(static_cast<std::uint8_t>(bank)); }
 
+// The stub patches the program: ROM (slots 0 and 1) and the pages it reserves cannot take a patch. The slot bytes are
+// those of the last stop; with no registers yet (or off the stub profile) any address is possible.
+bool DzrpTarget::can_break_at(std::uint16_t addr) const {
+    if (!dz() || !usable() || !ensure_registers()) return true;
+    return !dz_forbidden_bank(slot_bytes_[addr >> 13]);
+}
+
 // The patches a run puts in, once per (bank, offset): every user breakpoint on a RAM page the stub may patch,
 // then the run's temporaries (the caller has already refused one that is not patchable).
 std::vector<DzrpTarget::Patch> DzrpTarget::dz_collect(const jnext::dbg::Temporaries& t, bool warn) {

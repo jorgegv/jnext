@@ -2927,6 +2927,48 @@ static void tgt08_rows() {
                            "step ends at the callee's first line, as the local Into does (no frame is kept for it)",
               r == Result::Ok && m.t.resumed_with.size() == 1 && m.d.state().pc == 0x8100 && m.d.state().paused);
     }
+    {   // TGT-08-22: a CALL into memory the target cannot break at runs as one opaque Over
+        SrcStepper m({0x8000, 0x8003});
+        m.bytes(0x8000, {0xCD, 0x00, 0xA0});
+        m.bytes(0xA000, {0xC9});
+        m.at_pc(0x8000);
+        m.word(0xBFFE, 0x8003);
+        m.t.unbreakable = {{0xA000, 0xBFFF}};
+        m.t.on_resume.push_back(Stepper::land(0x8003, 0xC000));
+        const Result r = m.d.source_step(m.a, SS::Into);
+        const Result r2 = [&] {
+            SrcStepper n({0x8000, 0x8003});
+            n.bytes(0x8000, {0xCD, 0x00, 0xA0});
+            n.at_pc(0x8000);
+            n.t.unbreakable = {{0xA000, 0xBFFF}};
+            n.t.on_resume.push_back(Stepper::land(0x8003, 0xC000));
+            return n.d.source_step(n.a, SS::Over);
+        }();
+        check("TGT-08-22", "Into and Over of a CALL whose callee the target cannot break at (ROM, reserved pages): ONE resume to the "
+                           "return point 0x8003 (the Over successor), no watch, no frame, and the step lands there",
+              r == Result::Ok && r2 == Result::Ok && m.t.resumed_with.size() == 1 && m.t.resumed_with[0].count == 1 &&
+                  m.t.resumed_with[0].addr[0] == 0x8003 && m.t.count("add_watchpoint") == 0 && m.d.state().pc == 0x8003);
+    }
+    {   // TGT-08-23: a refused resume is a refusal with a log line, never a silent Unsupported
+        SrcStepper m({0x8000, 0x8002});
+        m.bytes(0x8000, {0x00, 0x00});
+        m.at_pc(0x8000);
+        m.t.unbreakable = {{0x8001, 0x8001}};   // the only successor
+        const Result r = m.d.source_step(m.a, SS::Over);
+        check("TGT-08-23", "a step whose only successor the target cannot break at is refused (RefusedUnavailable), with a "
+                           "'Source step refused' line, and nothing is resumed",
+              r == Result::RefusedUnavailable && m.sl.has("Source step refused") && m.t.count("resume") == 0);
+    }
+    {   // TGT-08-24: a target that refuses the resume (RefusedUnavailable) is a refusal, not a lost link
+        SrcStepper m({0x8000, 0x8002});
+        m.bytes(0x8000, {0x00, 0x00});
+        m.at_pc(0x8000);
+        m.t.resume_status = Result::RefusedUnavailable;
+        const Result r = m.d.source_step(m.a, SS::Over);
+        check("TGT-08-24", "a resume the target refuses (RefusedUnavailable) ends the source step with that refusal and a log "
+                           "line, not as Unsupported (a lost link)",
+              r == Result::RefusedUnavailable && m.sl.has("Source step"));
+    }
 }
 
 // ---------------------------------------------------------------------------

@@ -338,6 +338,11 @@ public:
     /// paused and usable, and ignores errors (the read that follows reports them); while the
     /// machine runs, and on a local target, it does nothing.
     virtual void prefetch_cpu(const std::vector<std::pair<uint16_t, uint16_t>>& ranges) const = 0;
+
+    /// Can the machine be made to STOP at `addr` (a temporary or a breakpoint there)? A target that patches the
+    /// program (dezogif_ng's stub) cannot in ROM or in the pages the stub reserves; the default is "anywhere".
+    /// A cheap read of what the target already holds.
+    virtual bool can_break_at(uint16_t /*addr*/) const { return true; }
 };
 
 }  // namespace dbg

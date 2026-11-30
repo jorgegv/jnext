@@ -5602,6 +5602,124 @@ static void rcs_rows() {
     }
 }
 
+// RSSTEP-50..54 - the source steps on the dezogif_ng profile (a stub that patches the program: ROM and its own
+// pages cannot take a stop). FakeDezogif runs a real program; its "ROM" is page 91 (a page the stub reserves, but RAM
+// here, so it can hold a routine that returns).
+static bool dz_load_map(Dz& z, const std::vector<std::pair<int, uint16_t>>& lines) {
+    const std::string dir = (fs::temp_directory_path() / ("jnext_rsstepdz_" + std::to_string(::getpid()) + "_" +
+                                                           std::to_string(Fx::counter()++)))
+                                .string();
+    fs::create_directories(dir);
+    const std::string sld = rs_sld(4, lines);
+    {
+        FILE* f = std::fopen((dir + "/x.sld").c_str(), "wb");
+        if (f) {
+            std::fwrite(sld.data(), 1, sld.size(), f);
+            std::fclose(f);
+        }
+    }
+    const auto r = z.d->load_source_map(dir + "/x.sld", true, false, false);
+    std::error_code ec;
+    fs::remove_all(dir, ec);
+    return r.count > 0;
+}
+
+static void dzsrc_rows() {
+    using SSd = Debugger::SourceStep;
+    const std::vector<std::pair<int, uint16_t>> lines = {{1, 0x8000}, {2, 0x8001}, {3, 0x8004}, {4, 0x8005}};
+    const std::vector<std::pair<int, uint16_t>> rst_lines = {{1, 0x8000}, {2, 0x8001}, {3, 0x8002}, {4, 0x8003}};
+    {   // RSSTEP-50: Over and Into of a line that calls into memory the stub cannot patch
+        std::string detail;
+        bool ok = true;
+        for (SSd k : {SSd::Over, SSd::Into}) {
+            Dz z({0x00, 0xCD, 0x10, 0x20, 0x00, 0x18, 0xFE});   // NOP ; CALL $2010 ; NOP ; JR $
+            ok = ok && z.up && dz_load_map(z, lines);
+            z.tgt->set_mmu_slot(1, 91);
+            z.f.poke_page(91, 0x10, 0xC9);   // RET
+            z.tgt->set_register(RegId::PC, 0x8001);
+            const Result r = z.d->source_step(z.a, k);
+            const auto st = z.d->state();
+            ok = ok && r == Result::Ok && st.paused && st.pc == 0x8004;
+            detail += " r=" + std::to_string(static_cast<int>(r)) + " pc=" + std::to_string(st.pc) + ";";
+        }
+        check("RSSTEP-50", "dezogif_ng: Over and Into of a line holding CALL $2010 (slot 1 is a page the stub cannot patch) "
+                           "land on the next line, 0x8004, as the local step does: the call runs as one opaque Over",
+              ok, detail);
+    }
+    {   // RSSTEP-51: RST $10 (the ROM's)
+        std::string detail;
+        bool ok = true;
+        for (SSd k : {SSd::Over, SSd::Into}) {
+            Dz z({0x00, 0xD7, 0x00, 0x18, 0xFE});   // NOP ; RST $10 ; NOP ; JR $
+            ok = ok && z.up && dz_load_map(z, rst_lines);
+            const Result m = z.tgt->set_mmu_slot(0, 91);
+            z.f.poke_page(91, 0x10, 0xC9);
+            z.tgt->set_register(RegId::PC, 0x8001);
+            const Result r = z.d->source_step(z.a, k);
+            const auto st = z.d->state();
+            ok = ok && r == Result::Ok && st.paused && st.pc == 0x8002;
+            detail += " slot0=" + std::to_string(static_cast<int>(m)) + " r=" + std::to_string(static_cast<int>(r)) + " pc=" +
+                      std::to_string(st.pc) + ";";
+        }
+        check("RSSTEP-51", "dezogif_ng: Over and Into of a line holding RST $10 (into slot 0, ROM) land on the next line, "
+                           "0x8002, as the local step does",
+              ok, detail);
+    }
+    {   // RSSTEP-52: a stepped-over call into RAM, exact with no Watchpoints
+        Dz z({0x00, 0xCD, 0x00, 0x90, 0x00, 0x18, 0xFE});   // NOP ; CALL $9000 ; NOP ; JR $
+        bool ok = z.up && dz_load_map(z, lines);
+        z.f.poke(0x9000, 0x00);
+        z.f.poke(0x9001, 0xC9);
+        z.tgt->set_register(RegId::PC, 0x8001);
+        const bool no_wp = !z.d->capabilities().has(Capability::Watchpoints);
+        const Result r = z.d->source_step(z.a, SS::Over);
+        const auto st  = z.d->state();
+        check("RSSTEP-52", "dezogif_ng (no Watchpoints): one source Over through a CALL into RAM lands on the next line, 0x8004, "
+                           "exactly (the callee single-stepped)",
+              ok && no_wp && r == Result::Ok && st.paused && st.pc == 0x8004,
+              "r=" + std::to_string(static_cast<int>(r)) + " pc=" + std::to_string(st.pc));
+    }
+    {   // RSSTEP-53: run_to_source_line on a line with two starts
+        Dz z({0x18, 0x0E});   // JR $8010
+        bool ok = z.up;
+        const std::string dir = (fs::temp_directory_path() / ("jnext_rsstepdz2_" + std::to_string(::getpid()))).string();
+        fs::create_directories(dir);
+        {
+            const std::string sld = rs_sld(4, {{1, 0x8000}, {3, 0x8002}, {4, 0x8008}, {3, 0x8010}});
+            FILE* f = std::fopen((dir + "/x.sld").c_str(), "wb");
+            if (f) { std::fwrite(sld.data(), 1, sld.size(), f); std::fclose(f); }
+        }
+        ok = ok && z.d->load_source_map(dir + "/x.sld", true, false, false).count > 0;
+        std::error_code ec;
+        fs::remove_all(dir, ec);
+        const Result r = z.d->run_to_source_line(z.a, "x.asm:3");
+        bool paused = false;
+        for (int i = 0; i < 400 && !paused; ++i) {
+            z.pump();
+            paused = z.d->state().paused;
+        }
+        const auto st = z.d->state();
+        check("RSSTEP-53", "dezogif_ng: run_to_source_line on a line with two starts (the program reaches the second) stops at "
+                           "0x8010 with RunTo",
+              ok && r == Result::Ok && paused && st.pc == 0x8010 && st.pause_reason.kind == PauseReason::Kind::RunTo,
+              "r=" + std::to_string(static_cast<int>(r)) + " pc=" + std::to_string(st.pc));
+    }
+    {   // RSSTEP-54: call_stack() at a stop inside a callee
+        Dz z({0x00, 0xCD, 0x00, 0x90, 0x00, 0x18, 0xFE});
+        bool ok = z.up && dz_load_map(z, {{1, 0x8000}, {2, 0x8001}, {3, 0x8004}, {4, 0x8005}, {5, 0x9000}});
+        z.f.poke(0x9000, 0x00);
+        z.f.poke(0x9001, 0xC9);
+        z.tgt->set_register(RegId::PC, 0x8001);
+        const Result r = z.d->source_step(z.a, SS::Into);
+        const auto fr  = z.d->call_stack();
+        check("RSSTEP-54", "dezogif_ng: Into a mapped call stops in the callee (0x9000) and call_stack() shows the CALL at 0x8001",
+              ok && r == Result::Ok && z.d->state().pc == 0x9000 && !fr.empty() && fr.back().caller_pc == 0x8001 &&
+                  fr.back().target_pc == 0x9000,
+              "r=" + std::to_string(static_cast<int>(r)) + " pc=" + std::to_string(z.d->state().pc) + " frames=" +
+                  std::to_string(fr.size()));
+    }
+}
+
 struct RunawayError {};   // a probe wait with no bound: the hook ends it instead of hanging the suite
 
 struct ProbeRig {
@@ -6337,6 +6455,7 @@ int main() {
     upl_dz_rows();
     rsstep_rows();
     rcs_rows();
+    dzsrc_rows();
     probe_rows();
     probe_dzg_rows();
 
