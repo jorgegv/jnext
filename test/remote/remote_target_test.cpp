@@ -5830,24 +5830,24 @@ static void dzsrc_rows() {
                       std::to_string(static_cast<int>(b)) + " pc=" + std::to_string(z.d->state().pc));
         }
     }
-    {   // RSSTEP-66: RET Z at the PC, Z clear, its return address in unbreakable memory: the fall-through is still armed
+    {   // RSSTEP-66: RET Z at the PC (observed), Z clear, its taken target in unbreakable memory: the fall-through is still armed
         Dz z({0x00, 0xCD, 0x00, 0x90, 0x00, 0x18, 0xFE});
-        bool ok = z.up && dz_load_map(z, {{1, 0x8000}, {2, 0x8001}, {3, 0x8004}, {4, 0x8005}, {5, 0x9000}, {6, 0x9003}, {7, 0x9004}});
-        // 9000: LD A,1 ; OR A ; RET Z ; NOP ; RET   (lines: 9000, 9003 (RET Z), 9004)
-        for (uint8_t i = 0; i < 7; ++i) z.f.poke(static_cast<std::uint16_t>(0x9000 + i), std::array<uint8_t, 7>{0x3E, 0x01, 0xB7, 0xC8, 0x00, 0xC9, 0x00}[i]);
+        bool ok = z.up && dz_load_map(z, {{1, 0x8000}, {2, 0x8001}, {3, 0x8004}, {4, 0x8005}, {5, 0x9000}, {6, 0x9007}, {7, 0x9008}});
+        // 9000: LD HL,$2010 ; PUSH HL ; LD A,1 ; OR A | 9007: RET Z | 9008: NOP ; RET   (the final RET goes to $2010, whose RET
+        // pops the call's own return address)
+        const std::uint8_t fn[10] = {0x21, 0x10, 0x20, 0xE5, 0x3E, 0x01, 0xB7, 0xC8, 0x00, 0xC9};
+        for (uint8_t i = 0; i < 10; ++i) z.f.poke(static_cast<std::uint16_t>(0x9000 + i), fn[i]);
         z.f.emu().nextreg().write(0x51, 91);
         z.f.poke_page(91, 0x10, 0xC9);
         z.tgt->set_mmu_slot(3, 11);
         z.tgt->set_register(RegId::PC, 0x8001);
-        const Result a = z.d->source_step(z.a, SSd::Into);
-        const Result a2 = z.d->source_step(z.a, SSd::Over);   // LD A,1 ; OR A -> 0x9003 (RET Z)
+        const Result a  = z.d->source_step(z.a, SSd::Into);
+        const Result a2 = z.d->source_step(z.a, SSd::Over);   // the setup lines, up to RET Z
         const uint16_t at = z.d->state().pc;
-        const std::uint8_t ra[2] = {0x10, 0x20};   // the return address now points at $2010 (a write through the client: its cache)
-        z.d->poke(z.a, MemSpace::cpu(), z.d->registers().SP, 2, ra);
         const Result b = z.d->source_step(z.a, SSd::Over);
-        check("RSSTEP-66", "dezogif_ng: Over of RET Z with Z clear whose return address (patched) is in a page the stub cannot patch lands "
-                           "on the fall-through, 0x9004, as the local step does",
-              ok && a == Result::Ok && a2 == Result::Ok && at == 0x9003 && b == Result::Ok && z.d->state().pc == 0x9004,
+        check("RSSTEP-66", "dezogif_ng: Over of RET Z with Z clear, whose taken target ($2010) is in a page the stub cannot patch, lands on "
+                           "the fall-through, 0x9008, as the local step does (the branch the step does not take stays armed)",
+              ok && a == Result::Ok && a2 == Result::Ok && at == 0x9007 && b == Result::Ok && z.d->state().pc == 0x9008,
               "a=" + std::to_string(static_cast<int>(a)) + std::to_string(static_cast<int>(a2)) + " at=" + std::to_string(at) + " b=" +
                   std::to_string(static_cast<int>(b)) + " pc=" + std::to_string(z.d->state().pc));
     }
