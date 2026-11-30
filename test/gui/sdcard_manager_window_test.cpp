@@ -2542,7 +2542,7 @@ int main(int argc, char** argv)
         const bool three = s1.buttons == "Run It|Copy to the SD Card...|Cancel|" && s1.def == "Cancel" && s1.esc == "Cancel" && s1.plain &&
                            c1 == MainWindow::DropChoice::Cancel && s1.info.find("replaces") != std::string::npos;
         const bool no_run = s2.found && s2.buttons == "Copy to the SD Card...|Cancel|" && s2.info.empty() && c2 == MainWindow::DropChoice::Cancel;
-        const bool literal = s3.found && s3.plain && s3.text.find("<b>x</b>.tap") != std::string::npos;
+        const bool literal = c3 == MainWindow::DropChoice::Cancel && s3.found && s3.plain && s3.text.find("<b>x</b>.tap") != std::string::npos;
         const bool picks = c4 == MainWindow::DropChoice::Run && c5 == MainWindow::DropChoice::Copy && s5.text.find("2 items") != std::string::npos;
         check("SDMW-74", "the real drop question: one file with a card shows Run It, Copy to the SD Card... and Cancel, Cancel is the default and the Escape button, the text is plain; a folder shows no Run It; a name like <b>x</b>.tap shows literally; the buttons return their own choice and several files say how many; nothing is loaded, no manager opens and the card is unchanged",
               three && no_run && literal && picks && loads == 0 && !find_dialog() && sha_file(a.p) == sha,
