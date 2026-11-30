@@ -22,7 +22,7 @@ mentions them, so a test can no longer be absent from this document.
 <!-- BEGIN GENERATED SUMMARY — written by test/refresh-traceability-matrix.pl; do not edit by hand -->
 | Section                                    |  Rows | pass | fail | skip | missing | unrecorded |
 |--------------------------------------------|------:|-----:|-----:|-----:|--------:|-----------:|
-| Memory/MMU                                 |   354 |  354 |    0 |    0 |       0 |          0 |
+| Memory/MMU                                 |   355 |  355 |    0 |    0 |       0 |          0 |
 | ULA Video                                  |   167 |  167 |    0 |    0 |       0 |          0 |
 | Layer2                                     |   241 |  241 |    0 |    0 |       0 |          0 |
 | Sprites                                    |   217 |  217 |    0 |    0 |       0 |          0 |
@@ -55,7 +55,7 @@ mentions them, so a test can no longer be absent from this document.
 | Companion: esp_sigpipe_test                |     2 |    2 |    0 |    0 |       0 |          0 |
 | ESP-01 AT engine                           |   499 |  499 |    0 |    0 |       0 |          0 |
 | ESP-01 jnext UART adapter                  |    30 |   30 |    0 |    0 |       0 |          0 |
-| Companion: mmu_integration_test            |   147 |  147 |    0 |    0 |       0 |          0 |
+| Companion: mmu_integration_test            |   148 |  148 |    0 |    0 |       0 |          0 |
 | Companion: ula_integration_test            |    20 |   20 |    0 |    0 |       0 |          0 |
 | Companion: compositor_integration_test     |    51 |   51 |    0 |    0 |       0 |          0 |
 | Companion: copper_integration_test         |    32 |   32 |    0 |    0 |       0 |          0 |
@@ -71,9 +71,9 @@ mentions them, so a test can no longer be absent from this document.
 | Companion: uart_integration_native_test    |     4 |    4 |    0 |    0 |       0 |          0 |
 | Companion: uart_posix_test                 |    51 |   51 |    0 |    0 |       0 |          0 |
 | Companion: nextpi_test                     |   103 |  103 |    0 |    0 |       0 |          0 |
-| **Total**                                  |  6764 | 6764 |    0 |    0 |       0 |          0 |
+| **Total**                                  |  6766 | 6766 |    0 |    0 |       0 |          0 |
 
-Rows the sections above carry: **6764**. Distinct row IDs recorded anywhere in this document (every table, including "Extra coverage"): **6225**. Rows the 259 suites declared in `test/unit-tests.conf` run live: **18665**.
+Rows the sections above carry: **6766**. Distinct row IDs recorded anywhere in this document (every table, including "Extra coverage"): **6226**. Rows the 259 suites declared in `test/unit-tests.conf` run live: **18666**.
 
 The `Rows` column counts rows that publish a **`Status`**, so it equals pass+fail+skip+missing by construction. A further **0** rows live in the 4-column "Extra coverage (not in plan)" tables, which have no `Status` column: their `VHDL file:line` and `Test file:line` ARE recomputed on every run (they were not, for two years — GH #192), and a row asserted nowhere reads `missing` in the location column exactly as it would in a main table. A further **0** rows sit in **0** tables that carry neither column and are therefore not refreshed at all; each says so above itself.
 
@@ -584,12 +584,13 @@ Notes and rationale: [MEMORY-MMU-TEST-PLAN-DESIGN.md](MEMORY-MMU-TEST-PLAN-DESIG
 | SRL-19 | a DivMMC RAM bank 10, 11 or 14 and a Layer 2 read of pages 0x0A, 0x0B, 0x0E or 0x0F load the latch (they are SRAM; only an MMU page 0x0A/0x0B/0x0E is the BRAM) -- VHDL zxnext.vhd:3092-3107, 2961-2962 | zxnext.vhd:3092-3107,2961-2962 | pass | test/mmu/mmu_test.cpp:7822 |
 | SRL-20 | MMU pages 0x08, 0x09, 0x0C, 0x0D and 0x0F (the neighbours of the BRAM pages) are SRAM: a read loads the latch -- VHDL zxnext.vhd:2961-2962 (bank5 = 0x0A/0x0B, bank7 = 0x0E only), 3061 | zxnext.vhd:2961-2962 | pass | test/mmu/mmu_test.cpp:7848 |
 | SRL-21 | LD A,n at 0x9FFF with MMU5=0xF3 loads A with the opcode byte 0x3E (the last port-A byte), and the debugger's prediction of the instruction bytes agrees with the CPU; the data reader answers the latch as it stood before the instruction (0x11) | zxnext_top_issue2.vhd:1355-1370, zxnext.vhd:1864-1865 | pass | test/mmu/mmu_integration_test.cpp:4370 |
-| SRL-22 | SzxSaver::save() of a 48K machine (host-side reads of every slot) leaves the SRAM port-A latch at 0x5A | — | pass | test/mmu/mmu_integration_test.cpp:4405 |
-| SRL-23 | SnaSaver::save() of a 48K machine leaves the SRAM port-A latch at 0x5A | — | pass | test/mmu/mmu_integration_test.cpp:4416 |
-| SRL-24 | load_sna() (the loader's read of the stacked PC) leaves the SRAM port-A latch at 0x5A | — | pass | test/mmu/mmu_integration_test.cpp:4430 |
-| SRL-25 | handle_sa_bytes_trap() (the block and the return address read host-side) leaves the SRAM port-A latch at 0x5A | — | pass | test/mmu/mmu_integration_test.cpp:4442 |
-| SRL-26 | F_OPEN (the filespec) and F_WRITE (the buffer) of the esxDOS stand-in leave the SRAM port-A latch at 0x5A | — | pass | test/mmu/mmu_integration_test.cpp:4472 |
+| SRL-22 | SzxSaver::save() of a 48K machine (host-side reads of every slot) leaves the SRAM port-A latch at 0x5A | — | pass | test/mmu/mmu_integration_test.cpp:4429 |
+| SRL-23 | SnaSaver::save() of a 48K machine leaves the SRAM port-A latch at 0x5A | — | pass | test/mmu/mmu_integration_test.cpp:4440 |
+| SRL-24 | load_sna() (the loader's read of the stacked PC) leaves the SRAM port-A latch at 0x5A | — | pass | test/mmu/mmu_integration_test.cpp:4454 |
+| SRL-25 | handle_sa_bytes_trap() (the block and the return address read host-side) leaves the SRAM port-A latch at 0x5A | — | pass | test/mmu/mmu_integration_test.cpp:4466 |
+| SRL-26 | F_OPEN (the filespec) and F_WRITE (the buffer) of the esxDOS stand-in leave the SRAM port-A latch at 0x5A | — | pass | test/mmu/mmu_integration_test.cpp:4496 |
 | SRL-27 | PC in a floating slot executes the latch (0x40, LD B,B: PC advances by one) and the prediction of its first byte is that latch -- VHDL zxnext.vhd:1864-1865 | zxnext.vhd:1864-1865 | pass | test/mmu/mmu_integration_test.cpp:4392 |
+| SRL-28 | LD A,n at 0x7FFF in the bank-5 BRAM with MMU4=0xF3: the BRAM fetch leaves the latch at 0x11, so A = 0x11 and the prediction of the bytes is 3E 11, like the CPU | zxnext.vhd:2961,3061,1860-1861 | pass | test/mmu/mmu_integration_test.cpp:4416 |
 | N8E-05a | NR 0x8E read-back {dffd(0),7FFD(2:0),1,1FFD(0),1FFD(2),bit0} — VHDL zxnext.vhd:6158-6159 | zxnext.vhd:6158-6159 | pass | test/mmu/mmu_test.cpp:1260 |
 | N8E-05b | NR 0x8E read-back bit 0 flips with 1FFD(0) selector — VHDL zxnext.vhd:6159 | zxnext.vhd:6159 | pass | test/mmu/mmu_test.cpp:1277 |
 | EFP-01 | port 7FFD/1FFD select this machine's legacy ROM pages in slots 0/1 (VHDL zxnext.vhd:2981-3008) | zxnext.vhd:2981-3008 | pass | test/mmu/mmu_test.cpp:1864 |
@@ -6432,11 +6433,12 @@ Notes and rationale: [MEMORY-MMU-TEST-PLAN-DESIGN.md](MEMORY-MMU-TEST-PLAN-DESIG
 | SRL-16 | saving a .nex (host-side reads of the whole map) leaves the SRAM port-A latch at the guest's last byte 0x5A, so the next floating read still returns it | — | pass | test/mmu/mmu_integration_test.cpp:4331 |
 | SRL-21 | LD A,n at 0x9FFF with MMU5=0xF3 loads A with the opcode byte 0x3E (the last port-A byte), and the debugger's prediction of the instruction bytes agrees with the CPU; the data reader answers the latch as it stood before the instruction (0x11) | zxnext_top_issue2.vhd:1355-1370, zxnext.vhd:1864-1865 | pass | test/mmu/mmu_integration_test.cpp:4370 |
 | SRL-27 | PC in a floating slot executes the latch (0x40, LD B,B: PC advances by one) and the prediction of its first byte is that latch -- VHDL zxnext.vhd:1864-1865 | zxnext.vhd:1864-1865 | pass | test/mmu/mmu_integration_test.cpp:4392 |
-| SRL-22 | SzxSaver::save() of a 48K machine (host-side reads of every slot) leaves the SRAM port-A latch at 0x5A | — | pass | test/mmu/mmu_integration_test.cpp:4405 |
-| SRL-23 | SnaSaver::save() of a 48K machine leaves the SRAM port-A latch at 0x5A | — | pass | test/mmu/mmu_integration_test.cpp:4416 |
-| SRL-24 | load_sna() (the loader's read of the stacked PC) leaves the SRAM port-A latch at 0x5A | — | pass | test/mmu/mmu_integration_test.cpp:4430 |
-| SRL-25 | handle_sa_bytes_trap() (the block and the return address read host-side) leaves the SRAM port-A latch at 0x5A | — | pass | test/mmu/mmu_integration_test.cpp:4442 |
-| SRL-26 | F_OPEN (the filespec) and F_WRITE (the buffer) of the esxDOS stand-in leave the SRAM port-A latch at 0x5A | — | pass | test/mmu/mmu_integration_test.cpp:4472 |
+| SRL-28 | LD A,n at 0x7FFF in the bank-5 BRAM with MMU4=0xF3: the BRAM fetch leaves the latch at 0x11, so A = 0x11 and the prediction of the bytes is 3E 11, like the CPU | zxnext.vhd:2961 | pass | test/mmu/mmu_integration_test.cpp:4416 |
+| SRL-22 | SzxSaver::save() of a 48K machine (host-side reads of every slot) leaves the SRAM port-A latch at 0x5A | — | pass | test/mmu/mmu_integration_test.cpp:4429 |
+| SRL-23 | SnaSaver::save() of a 48K machine leaves the SRAM port-A latch at 0x5A | — | pass | test/mmu/mmu_integration_test.cpp:4440 |
+| SRL-24 | load_sna() (the loader's read of the stacked PC) leaves the SRAM port-A latch at 0x5A | — | pass | test/mmu/mmu_integration_test.cpp:4454 |
+| SRL-25 | handle_sa_bytes_trap() (the block and the return address read host-side) leaves the SRAM port-A latch at 0x5A | — | pass | test/mmu/mmu_integration_test.cpp:4466 |
+| SRL-26 | F_OPEN (the filespec) and F_WRITE (the buffer) of the esxDOS stand-in leave the SRAM port-A latch at 0x5A | — | pass | test/mmu/mmu_integration_test.cpp:4496 |
 
 ### Companion integration suite — `test/ula/ula_integration_test.cpp`
 
