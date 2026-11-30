@@ -1803,6 +1803,12 @@ The host folder the manager’s right-hand pane last showed. If it no
 longer exists, the nearest existing parent is used, then the Load
 directory, then the home directory. The Qt window.
 
+`sdcard_manager.style` *dual\|single*  
+The layout of the SD card file manager, like the **Preferences** User
+Interface tab: `dual` (the default) shows the card beside a host folder,
+`single` shows only the card, managed by drag and drop with the system’s
+file browser. The Qt window.
+
 `screenshot.quick_dir` *PATH*  
 The Quick Screenshot directory; empty means `~/.jnext/screenshots`. The
 Qt window.

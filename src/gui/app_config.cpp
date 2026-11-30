@@ -45,6 +45,11 @@ static_assert(config_keys::word_at(config_keys::info(KeyId::SourceColourScheme).
               config_keys::word_at(config_keys::info(KeyId::SourceColourScheme).values,
                   static_cast<int>(SourceScheme::Borland)) == "borland",
               "config_keys source.colour_scheme words must follow the enum order");
+static_assert(config_keys::word_at(config_keys::info(KeyId::SdManagerStyle).values,
+                  static_cast<int>(sdmanager::Style::Dual)) == "dual" &&
+              config_keys::word_at(config_keys::info(KeyId::SdManagerStyle).values,
+                  static_cast<int>(sdmanager::Style::Single)) == "single",
+              "config_keys sdcard_manager.style words must follow the enum order");
 
 // A free-text value read from the INI. QSettings IniFormat reads an UNQUOTED value
 // containing a comma as a QStringList, and toString() of a multi-element list is "":
@@ -84,6 +89,13 @@ QString quick_screenshot_format_to_key(ScreenshotFormat f) {
 QString source_scheme_to_key(SourceScheme s) {
     const std::string_view w = config_keys::word_at(
         config_keys::info(KeyId::SourceColourScheme).values, static_cast<int>(s));
+    return QString::fromLatin1(w.data(), static_cast<qsizetype>(w.size()));
+}
+
+// GH #586 - on-disk spelling of the SD card file manager's layout.
+QString sdmanager_style_to_key(sdmanager::Style s) {
+    const std::string_view w = config_keys::word_at(
+        config_keys::info(KeyId::SdManagerStyle).values, static_cast<int>(s));
     return QString::fromLatin1(w.data(), static_cast<qsizetype>(w.size()));
 }
 
@@ -147,6 +159,11 @@ void merge_cli_assignments(AppConfigData& d, const std::vector<config_keys::Assi
         case KeyId::SourceColourScheme: {
             const int i = config_keys::word_index(config_keys::info(KeyId::SourceColourScheme).values, a.text);
             if (i >= 0) d.source_scheme = static_cast<SourceScheme>(i);
+            break;
+        }
+        case KeyId::SdManagerStyle: {
+            const int i = config_keys::word_index(config_keys::info(KeyId::SdManagerStyle).values, a.text);
+            if (i >= 0) d.sdmanager_style = static_cast<sdmanager::Style>(i);
             break;
         }
         default: break;   // not a Qt-window-only key: main.cpp applied it elsewhere
@@ -326,6 +343,12 @@ void AppConfig::load() {
     data_.sdmanager_card     = ini_text(settings_.value(N(KeyId::SdManagerCard), data_.sdmanager_card));
     data_.sdmanager_card_dir = ini_text(settings_.value(N(KeyId::SdManagerCardDir), data_.sdmanager_card_dir));
     data_.sdmanager_host_dir = ini_text(settings_.value(N(KeyId::SdManagerHostDir), data_.sdmanager_host_dir));
+    {   // GH #586: an unknown or empty word keeps the default (a typo must not change the window's layout)
+        const QString word = settings_.value(N(KeyId::SdManagerStyle), sdmanager_style_to_key(data_.sdmanager_style))
+                                 .toString().trimmed().toLower();
+        const int idx = config_keys::word_index(config_keys::info(KeyId::SdManagerStyle).values, word.toStdString());
+        if (idx >= 0) data_.sdmanager_style = static_cast<sdmanager::Style>(idx);
+    }
     settings_.endGroup();
 
     // GH #406. Its own group; cleaned of blanks and cut to the cap, so a
@@ -501,6 +524,7 @@ void AppConfig::save() const {
     settings_.setValue(N(KeyId::SdManagerCard), data_.sdmanager_card);
     settings_.setValue(N(KeyId::SdManagerCardDir), data_.sdmanager_card_dir);
     settings_.setValue(N(KeyId::SdManagerHostDir), data_.sdmanager_host_dir);
+    settings_.setValue(N(KeyId::SdManagerStyle), sdmanager_style_to_key(data_.sdmanager_style));
     settings_.endGroup();
 
     settings_.beginGroup(S(KeyId::RecentFiles));

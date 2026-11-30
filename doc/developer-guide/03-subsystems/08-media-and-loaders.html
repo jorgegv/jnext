@@ -5540,8 +5540,25 @@ read-only reason, or the writes file) are under the panes, so the two panes are 
 <code>sdcard_manager.card</code>, <code>sdcard_manager.card_dir</code> (stored <code>%XX</code>-escaped) and <code>sdcard_manager.host_dir</code>, plain <code>AppConfig</code>
 fields, settable with <code>--set</code> like <code>paths.last_load_dir</code>; they are read back only through <code>resolve_remembered()</code>, which checks
 them. The message boxes, the text prompts and the trash go through hooks the tests replace (<code>set_box_hook_for_test</code>,
-<code>set_text_hook_for_test</code>, <code>set_trash_hook_for_test</code>); a headless session has no trash. Rows: <code>SDMW-01..60</code>
-(<code>sdcard_manager_window_test</code>, offscreen), <code>AC-104..106</code> (<code>app_config_test</code>).</p>
+<code>set_text_hook_for_test</code>, <code>set_trash_hook_for_test</code>); a headless session has no trash. Rows: <code>SDMW-01..71</code>
+(<code>sdcard_manager_window_test</code>, offscreen), <code>AC-104..108</code> (<code>app_config_test</code>), <code>PA-41</code> (<code>preferences_apply_test</code>).</p>
+<p><strong>The style, and dragging in and out.</strong> <code>sdcard_manager.style</code> (<code>dual|single</code>, <code>sdmanager::Style</code>, an <code>AppConfig</code> field
+with a Preferences combo on the User Interface tab; <code>--set</code> lasts one run, as <code>source.colour_scheme</code> does) is passed to the dialog's
+constructor and to <code>set_style()</code>, which <code>MainWindow::apply_startup_config()</code> calls on an open window, so Apply is live.
+<code>apply_style()</code> hides the host pane (title, path, list), both Copy buttons, the host's New Folder and the card menu's
+Copy, shows the <code>drop_hint</code> label, renames the card's button <code>New Folder</code> and wires the drag-out; a switch keeps the host
+folder and changes only the width, to <code>default_size(style)</code> (Single is half the dual width). The card pane accepts a drop
+only when the payload has URLs, every one a local file, and not the card's own <code>kMime</code> (a drag-out payload carries both):
+a drag of an http or smb URL is refused at drag-enter instead of being accepted and ignored. <code>drop_on_card()</code> is the same
+path in both styles, so every prompt and refusal is the same. In Single, <code>DropView::startDrag()</code> calls
+<code>prepare_drag_out()</code>, which copies the selection with <code>run_transfer</code> (Card to host, <code>move = false</code>, the stamps of the
+listing, the overwrite answer fixed to Cancel because no box can open mid-drag) into a fresh <code>drag-&lt;n&gt;</code> directory of the
+drag-out store and returns a <code>QMimeData</code> with <code>kMime</code> plus the <code>QUrl</code>s of what was made. The files exist BEFORE the drag does,
+so nothing depends on when a platform asks for the data: Qt's X11 plugin reads a selection under a 5 s timeout, and
+Windows blocks the event loop inside the drag. A failure shows its report, removes the directory and starts no drag;
+a busy card is a silent no-op through <code>card_now()</code>. The store is <code>&lt;state dir&gt;/drag-out/session-XXXXXX</code> (a process-lifetime
+<code>QTemporaryDir</code>, never the system temp, which is RAM on many Linux hosts); the first drag of a process sweeps sibling
+sessions older than 24 h, and the session is removed at exit (<code>reset_drag_out_session_for_test()</code> stands for it).</p>
 <p><strong>The manager in the main window.</strong> <code>MainWindow::on_sd_manager()</code> (File ▸ SD Card File Manager..., and the Main toolbar
 button after Load, both without a hotkey) raises the open window if there is one (<code>sd_dialog_</code>, a <code>QPointer</code>: one
 instance); refuses with a box while <code>card_op_</code> is set (the eject-work-insert actions own the card then) or with no machine;

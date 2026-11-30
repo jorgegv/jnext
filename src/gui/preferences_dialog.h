@@ -19,7 +19,7 @@ class ShortcutCaptureButton;
 
 /// Preferences dialog (Task 66 — Configurability).
 ///
-/// Six tabs (five without ENABLE_DEBUGGER): **Startup** (machine type, CPU speed, emulator speed, the
+/// Nine tabs (seven without ENABLE_DEBUGGER): **Startup** (machine type, CPU speed, emulator speed, the
 /// issue-#35 too-slow degradation policy, window scale, CRT filter, start
 /// muted, tape fast-load), **Input** (Task 79 —
 /// per-connector Joy 1 / Joy 2 host source: SDL gamepad vs cursor keys),
@@ -69,9 +69,9 @@ private:
     QWidget* build_network_tab();
     QWidget* build_nextpi_tab();
     QWidget* build_paths_tab();
+    QWidget* build_user_interface_tab();   // GH #586
 #ifdef ENABLE_DEBUGGER
     QWidget* build_debugger_tab();   // GH #422 stage 2
-    QWidget* build_user_interface_tab();
     QWidget* build_debug_keys_tab(const std::vector<jnext::dbgkeys::LoadIssue>& key_issues);
     /// Accept a captured chord for `index`, or refuse it because another
     /// action already holds it. Refusing here is the point: Qt dispatches two
@@ -129,6 +129,7 @@ private:
     QLineEdit* last_load_dir_edit_  = nullptr;
     QLineEdit* sd_card_path_edit_   = nullptr;
     QLineEdit* sd_card2_path_edit_  = nullptr;
+    QComboBox* sd_manager_style_combo_ = nullptr;   // GH #586
     QLineEdit* screenshot_dir_edit_ = nullptr;
 
     // GH #420 - Paths > Source search path (a debugger build only); one directory per

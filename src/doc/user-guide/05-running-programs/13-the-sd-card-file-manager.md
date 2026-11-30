@@ -1,17 +1,37 @@
 # 5.13 The SD card file manager
 
 **File ▸ SD Card File Manager…** (or the SD card button on the toolbar, next to **Load**)
-opens a window to move files between the SD card of the running machine and a folder
-of your computer, with the mouse. The card is on the left, a folder of your computer
-on the right. It needs no command line, and it works on the card that NextZXOS is
-using, however it was made.
+opens a window to move files between the SD card of the running machine and your
+computer, with the mouse. It has two styles, **Dual pane** (the default: the card on the
+left, a folder of your computer on the right) and **Single pane** (the card alone, with
+files moved by drag and drop); see [Two styles](#two-styles). It needs no command line,
+and it works on the card that NextZXOS is using, however it was made.
 
 The machine keeps running while you use the window: your changes are on the card at
 once, and NextZXOS finds them when it next reads the folder. Read [Changing the card while the machine
 runs](#changing-the-card-while-the-machine-runs) before you change files a program may
 be using.
 
-![The SD card file manager](../img/sdcard-manager.png)
+**Nothing is written to the card except by your own action**: a copy, a move, a drop,
+a rename, a delete or a new folder that you ask for. Opening the window, browsing and
+dragging files out only read the card.
+
+## Two styles
+
+| | Dual pane (default) | Single pane |
+|---|---|---|
+| Shows | The card and a folder of your computer, side by side | The card only, with a hint on how to use it |
+| Window size | 1080 by 624 pixels | 540 by 624 pixels |
+| Card to your computer | **Copy >**, or a drag onto the host pane. This style has no drag out to your file browser | Drag items out of the list into your file browser (copy only) |
+| Your computer to the card | **< Copy**, a drag onto the card pane, or files dropped on the card pane from your file browser | Files dropped on the card pane from your file browser |
+| New folder | **< New Folder** and **New Folder >**, or **F7** in a pane | **New Folder**, or **F7** in the list |
+| Hidden | nothing | the host pane, both **Copy** buttons, **New Folder >** and the **Copy** entry of the card menu |
+
+To choose, open **Preferences ▸ User Interface** and set **SD card file manager style** to **Dual
+pane** or **Single pane**; **Apply** changes a window that is already open, and the choice
+is kept. For one run only, start JNEXT with `--set sdcard_manager.style=single` (or `dual`).
+The default is **Dual pane**. Renaming, deleting, **F5** refresh, overwrite questions and
+read-only cards work the same in both styles.
 
 ## Opening it
 
@@ -25,7 +45,17 @@ While an SD-card upgrade or go-back is working on the card, the window will not 
 card and greys every card action, with a note, until the work is done. It then looks
 at the card again.
 
-## The two panes
+## Dual pane
+
+![The SD card file manager, dual pane](../img/sdcard-manager.png)
+
+The default style has two panes: the card on the left, a folder of your computer on the
+right, with the buttons **Copy >**, **< Copy**, **New Folder >** and **< New Folder**
+between them. Files move three ways: with the Copy buttons, by dragging items from one pane
+onto the other (hold **Shift** to move instead of copy), and by dropping files and folders
+from your computer's file browser onto the card pane. Dragging items out of the card pane
+into the file browser is not available in this style: use **Copy >**, or switch to
+[Single pane](#single-pane).
 
 - **The card pane** (left) lists a folder of the card in the slot chosen in the box
     at the bottom of the window: **SD Card 1: *file name*** or **SD Card 2: *file name***
@@ -69,24 +99,56 @@ menu) lists it again at once, and so does bringing the window to the front. The 
 always shows what the machine has mounted; if the card in the slot is swapped while the
 window is open, the selector and the pane show the new card's top folder (or the card that is left after an eject).
 
+## Single pane
+
+If you only want to manage the card, you can have the window show **the card alone**. Open
+**Preferences ▸ User Interface** and set **SD card file manager style** to **Single pane** (the
+default is **Dual pane**, the window described above), or start JNEXT with
+`--set sdcard_manager.style=single` for one run. Pressing **Apply** changes a window that is
+already open.
+
+![The SD card file manager, single pane](../img/sdcard-manager-single.png)
+
+In this style the host pane, the **Copy** buttons and the **Copy** entry of the card menu are
+hidden, and a hint above the list says how it is used. The window opens at half the width, 540
+by 624 pixels. **New Folder** (and **F7** in the list), **Rename**, **Delete** and **Refresh**
+work as before. Files move by drag and drop with your computer's own file browser:
+
+- **To the card:** drag files and folders from your file browser onto the list. They are copied
+    (folders with everything in them); hold **Shift** while you drop to **move** them. The same
+    questions as in the dual window are asked: a name that is already there, a read-only card.
+- **To your computer:** drag items from the list into a folder of your file browser. They are
+    **copied**; a drag out never moves or deletes anything on the card. JNEXT first copies the
+    selection into a folder of its own, `drag-out` in the folder where it keeps its settings
+    (`~/.jnext`), and your file browser copies from there, so a large selection takes a moment
+    before the drag starts. That folder is emptied when JNEXT quits (and anything left by
+    a crash is swept up by a later JNEXT run, at its first drag out, once it is more than a
+    day old). An item that changed on the card since the list showed it is not dragged: a
+    message says so.
+
+Dragging out to the file browser is a feature of this style only; the dual window drags
+between its two panes. Dropping onto the card pane works in both styles. Only files and
+folders of your own computer are accepted: a drag from a web page or a network location is
+refused as soon as it reaches the list.
+
 ## What you can do
 
 | To | Do this |
 |---|---|
-| Copy files and folders to the card | Select them in the host pane and press **< Copy**, or drag them onto the card pane |
-| Copy files and folders to your computer | Select them in the card pane and press **Copy >**, or drag them onto the host pane |
+| Copy files and folders to the card | Dual pane: select them in the host pane and press **< Copy**, or drag them onto the card pane. In both styles: drop them on the card pane from your file browser |
+| Copy files and folders to your computer | Dual pane: select them in the card pane and press **Copy >**, or drag them onto the host pane. Single pane: drag them from the list into your file browser (copy only) |
 | **Move** instead of copy | Hold **Shift** while you drop (the source is removed when it has been copied) |
 | Rename | Select one item and press **F2**, or use the pane's context menu |
 | Delete | Select items and press **Delete**, or use the context menu |
-| Make a folder | Press **< New Folder** (card) or **New Folder >** (host) between the panes, press **F7** in a pane, or use **New Folder** in the pane's context menu |
+| Make a folder | Dual pane: press **< New Folder** (card) or **New Folder >** (host) between the panes. Single pane: press **New Folder**. In both: press **F7** in a pane, or use **New Folder** in the pane's context menu |
 | List the card folder again | **F5**, or **Refresh** in the card pane's context menu |
 
-The context menu (right-click) of each pane also offers **Copy**.
+The context menu (right-click) of each pane also offers **Copy** in the dual window; in the single pane the card's menu has no **Copy**, because you drag items out instead.
 
 - **Folders** are copied with everything in them.
 - If the name is already there, you are **asked** before it is replaced; a folder is
   merged into, replacing the files that have the same names.
-- **Delete** on the host sends the item to your computer's **trash**. Delete on the
+- **Delete** on the host pane (dual window) sends the item to your computer's **trash**. Delete on the
   card is **permanent**: the card has no trash, and the confirmation says so.
 - A file JNEXT is itself using cannot be deleted, renamed or overwritten from this window: the card image of a slot, a writes
   file, a recording being made, a loaded tape. The message names the reason and
@@ -195,7 +257,7 @@ mode, and says no more about that file after a replace or a delete.
 
 ## What it remembers
 
-The window opens on the card, the card folder and the host folder it was closed on,
+The window opens on the card, the card folder and the host folder (which the dual style shows) it was closed on,
 also after JNEXT is restarted. The machine wins: if the card it remembers is no longer
 mounted, it opens on the card that is (the first one), at its top folder; a folder
 that has gone is replaced by the top folder (the card) or the nearest folder that
@@ -209,4 +271,5 @@ jnext --set sdcard_manager.host_dir=$HOME/games
 ```
 
 The keys are `sdcard_manager.card`, `sdcard_manager.card_dir` and
-`sdcard_manager.host_dir`.
+`sdcard_manager.host_dir`. The window's style is kept too, as `sdcard_manager.style`
+(`dual` or `single`; see [Single pane](#single-pane)).
