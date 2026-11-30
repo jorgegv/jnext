@@ -21,6 +21,7 @@
 #include "debug/local_target.h"
 #include "debug/debug_state.h"
 #include "debug/debugger.h"
+#include "debug/source_step_walk.h"
 #include "debug/rewind_buffer.h"
 #include "memory/mmu.h"
 #include "platform/emulator_boot.h"
@@ -545,11 +546,14 @@ static void tgt01_refusal_rows() {
             m.d.run_to_source_line(m.a, "x.c:1"),
             m.d.source_step(m.a, Debugger::SourceStep::Into), m.d.source_step(m.a, Debugger::SourceStep::Over),
             m.d.source_step(m.a, Debugger::SourceStep::Out)};
-        bool all = true;
-        for (Result x : r) all = all && x == Result::Unsupported;
-        check("TGT-01-14", "pause and run reach the target (one call each); run_to_source_line and source_step "
-                           "Into/Over/Out are Unsupported; step_instruction is never called (the steps and run_to are "
-                           "TGT-06)",
+        // run() left the target running, so the run-to verb is refused for that (TGT-06's gate order); the source
+        // steps check the map first: no map is the local answer, RefusedUnavailable.
+        bool all = r[0] == Result::RefusedRunning;
+        for (int i = 1; i < 4; ++i) all = all && r[i] == Result::RefusedUnavailable;
+        check("TGT-01-14", "pause and run reach the target (one call each); with no source map source_step "
+                           "Into/Over/Out are RefusedUnavailable (the local answer) and run_to_source_line, the target "
+                           "running, RefusedRunning; step_instruction is never called and nothing else is sent (the "
+                           "steps and run_to are TGT-06, the source steps TGT-08)",
               pr == Result::Ok && rr == Result::Ok && all && !m.t.called("step_instruction") &&
                   m.t.calls.size() == 2 && m.t.calls[0] == "pause" && m.t.calls[1] == "resume");
     }
@@ -577,7 +581,7 @@ static void tgt01_refusal_rows() {
         ok = ok && m.d.framebuffer().size == 0 && m.d.palette(jnext::dbg::PaletteId::UlaActive).empty() &&
              m.d.palette_priority(jnext::dbg::PaletteId::UlaActive).empty() && m.d.active_ula_palette_bank() == 0;
         ok = ok && m.d.ula_screen_dump().empty() && m.d.input_state().port_1f == 0 && m.d.bookmarks(m.a).empty();
-        ok = ok && m.d.call_stack().empty() && !m.d.call_stack_enabled() && !m.d.trace_enabled() &&
+        ok = ok && !m.d.call_stack_enabled() && !m.d.trace_enabled() &&
              !m.d.coverage_enabled() && !m.d.mem_coverage_enabled() && m.d.paging_ports().port_7ffd == 0 &&
              m.d.nextreg_selected() == 0;
         ok = ok && !m.d.at_frame_boundary() && !m.d.rewind_enabled() && m.d.rewind_range().capacity == 0 &&
@@ -589,8 +593,12 @@ static void tgt01_refusal_rows() {
              m.d.ctc_state()[0].time_constant == jnext::dbg::CtcChannelState{}.time_constant &&
              !m.d.dma_state().active && m.d.audio_state().psg_clock_hz == 0 &&
              m.d.mem_coverage_spaces().empty() && m.d.mem_coverage_fetch(0) == 0;
-        check("TGT-01-16", "the local-only queries return their empty values and the target is not called",
-              ok && m.t.calls.empty(), std::to_string(m.t.calls.size()));
+        const bool untouched = m.t.calls.empty();
+        // call_stack() is the target's rebuilt stack (TGT-09): it reads the target, so it is asked last. Over
+        // zeroed memory it is empty.
+        check("TGT-01-16", "the local-only queries return their empty values and the target is not called; "
+                           "call_stack() over an empty stack is empty",
+              ok && untouched && m.d.call_stack().empty(), std::to_string(m.t.calls.size()));
     }
     {
         Remote m;
@@ -2333,9 +2341,9 @@ static void tgt06_rows() {
                             m.d.source_step(m.a, Debugger::SourceStep::Over),
                             m.d.source_step(m.a, Debugger::SourceStep::Out)};
         bool all = true;
-        for (Result x : r) all = all && x == Result::Unsupported;
-        check("TGT-06-13", "run_to_source_line and source_step Into/Over/Out stay Unsupported over a target; the target "
-                           "is not called",
+        for (Result x : r) all = all && x == Result::RefusedUnavailable;
+        check("TGT-06-13", "with no source map run_to_source_line and source_step Into/Over/Out are RefusedUnavailable "
+                           "over a target (the local answer; they were Unsupported until GH #520); the target is not called",
               all && m.t.calls.empty());
     }
     {
@@ -2398,6 +2406,683 @@ static void tgt06_rows() {
     }
 }
 
+// ---------------------------------------------------------------------------
+// TGT-08 - source line stepping on a facade over a target (epic #486 R3.3, the engine's bookkeeping)
+// ---------------------------------------------------------------------------
+
+/// A Stepper with an SLD source map over page 36 (CPU 0x8000..0x9FFF): one record per (page, address), the
+/// line numbers counting from 1. A record covers up to the next one, and the last to the end of its page, so
+/// code that must be UNMAPPED lives at 0xA000 and above (slot 5). SP starts at 0xC000.
+struct SrcStepper : Stepper {
+    explicit SrcStepper(const std::vector<int>& starts, const std::string& sld = {}) {
+        std::vector<std::pair<int, int>> at;
+        for (int a : starts) at.push_back({36, a});
+        const std::string dir = jtp::make_temp_dir("t8");
+        write_file(dir + "/x.sld", sld.empty() ? t7_sld(at) : sld);
+        (void)d.load_source_map(dir + "/x.sld", true, false, false);
+        std::filesystem::remove_all(dir);
+        t.regs.SP = 0xC000;
+        t.clear();
+    }
+    void bytes(uint16_t at, std::initializer_list<uint8_t> b) {
+        size_t i = 0;
+        for (uint8_t v : b) t.ram[(at + i++) & 0xFFFF] = v;
+    }
+    void at_pc(uint16_t pc) {
+        t.regs.PC = pc;
+        t.run.pc  = pc;
+    }
+    int count_addr(const char* what, uint16_t a) const {
+        int n = 0;
+        const std::string key = std::string(what) + "(" + std::to_string(a) + ",";
+        for (const auto& c : t.calls)
+            if (c.compare(0, key.size(), key) == 0) ++n;
+        return n;
+    }
+};
+
+static void tgt08_rows() {
+    using jnext::dbg::Capability;
+    using jnext::dbg::PauseReason;
+    using jnext::dbg::TargetStop;
+    using Why = TargetStop::Why;
+    using SS  = Debugger::SourceStep;
+    const std::string any = std::to_string(static_cast<unsigned>(jnext::dbg::PAGE_ANY));
+    // A four-exit statement: CP 1; JR Z,a; CP 2; JR Z,b; CP 3; JP Z,c, then the fall-through. Lines: 1 @8000,
+    // 2 @800D (the fall), 3 @8012, 4 @8016, 5 @8020.
+    const auto four_exits = [](SrcStepper& m) {
+        m.bytes(0x8000, {0xFE, 0x01, 0x28, 0x0E, 0xFE, 0x02, 0x28, 0x0E, 0xFE, 0x03, 0xCA, 0x20, 0x80});
+        m.at_pc(0x8000);
+    };
+    const std::vector<int> four_lines = {0x8000, 0x800D, 0x8012, 0x8016, 0x8020};
+
+    {   // TGT-08-01: the gate order, and nothing sent before a pass
+        SrcStepper none({});
+        const Result no_map[] = {none.d.source_step(none.a, SS::Over), none.d.source_step(none.a, SS::Into),
+                                 none.d.source_step(none.a, SS::Out)};
+        bool maps_out = true;
+        for (Result x : no_map) maps_out = maps_out && x == Result::RefusedUnavailable;
+        SrcStepper m({0x8000, 0x8002});
+        m.at_pc(0x8000);
+        const Result back = m.d.source_step(m.a, SS::Back), rev = m.d.source_step(m.a, SS::ReverseContinue);
+        m.t.caps     = all_but({Capability::InstructionStep});
+        m.t.why_text = "no program loaded: upload one";
+        const Result unsup = m.d.source_step(m.a, SS::Over);
+        m.t.caps = CapabilitySet::all();
+        m.t.run.paused = false;
+        const Result running = m.d.source_step(m.a, SS::Over);
+        check("TGT-08-01", "gate order: Back/ReverseContinue Unsupported; no source map RefusedUnavailable; no "
+                           "InstructionStep Unsupported; a running target RefusedRunning; in every case no resume and "
+                           "no CMD 40 / 42",
+              maps_out && back == Result::Unsupported && rev == Result::Unsupported &&
+                  unsup == Result::Unsupported && running == Result::RefusedRunning &&
+                  m.t.count("resume") == 0 && m.t.count("add_breakpoint") == 0 &&
+                  m.t.count("add_watchpoint") == 0 && none.t.count("resume") == 0);
+    }
+    {   // TGT-08-02: a statement with four exits
+        SrcStepper m(four_lines);
+        four_exits(m);
+        m.t.on_resume.push_back(Stepper::land(0x8016, 0xC000, Why::Breakpoint));
+        const Result r = m.d.source_step(m.a, SS::Over);
+        const auto st  = m.d.state();
+        int  seen_resume = 0, adds_before = 0, removes_after = 0;
+        for (const auto& c : m.t.calls) {
+            if (c.rfind("resume", 0) == 0) ++seen_resume;
+            else if (c.rfind("add_breakpoint", 0) == 0 && !seen_resume) ++adds_before;
+            else if (c.rfind("remove_breakpoint", 0) == 0 && seen_resume) ++removes_after;
+        }
+        const bool order = adds_before == 2 && removes_after == 2;
+        check("TGT-08-02", "a four-exit statement: ONE resume carrying the two lowest exits as temporaries, the two "
+                           "others added as page-any breakpoints before it and removed after the landing; nothing held, "
+                           "paused as Step at 0x8016",
+              r == Result::Ok && m.t.resumed_with.size() == 1 && m.t.resumed_with[0].count == 2 &&
+                  m.t.resumed_with[0].addr[0] == 0x800D && m.t.resumed_with[0].addr[1] == 0x8012 && order &&
+                  m.t.count("add_breakpoint") == 2 && m.t.count("remove_breakpoint") == 2 &&
+                  m.count_addr("add_breakpoint", 0x8016) == 1 && m.count_addr("add_breakpoint", 0x8020) == 1 &&
+                  st.paused && st.pc == 0x8016 && st.pause_reason.kind == PauseReason::Kind::Step,
+              any);
+    }
+    {   // TGT-08-03: a deeper return point (Open) re-uses the held set
+        SrcStepper m({0x8000, 0x8003});
+        m.bytes(0x8000, {0xCD, 0x00, 0xA0});   // CALL $A000 (unmapped)
+        m.bytes(0xA000, {0xC9});
+        m.at_pc(0x8000);
+        m.word(0xBFFE, 0x8003);
+        m.t.on_resume.push_back(Stepper::land(0xA000, 0xBFFE));                 // the CALL, single-stepped
+        m.t.on_resume.push_back(Stepper::land(0x8003, 0xBFF0));                 // the return point, a deeper activation
+        m.t.on_resume.push_back(Stepper::land(0x8003, 0xC000));                 // the return of the outer call
+        const Result r = m.d.source_step(m.a, SS::Over);
+        check("TGT-08-03", "an Open frame fate (the return point hit by a deeper activation) resumes the same leg: ONE "
+                           "watch added and ONE removed over three resumes, no second add or remove",
+              r == Result::Ok && m.t.resumed_with.size() == 3 && m.t.count("add_watchpoint") == 1 &&
+                  m.t.count("remove_watchpoint") == 1 && m.t.count("add_breakpoint") == 0 &&
+                  m.d.state().paused && m.d.state().pc == 0x8003);
+    }
+    {   // TGT-08-04: the link is lost mid-leg
+        SrcStepper m({0x8000, 0x8002});
+        m.bytes(0x8000, {0x00, 0x00});
+        m.at_pc(0x8000);
+        m.t.on_resume.push_back([](FakeTarget& f) { f.caps = CapabilitySet(); });
+        const Result r = m.d.source_step(m.a, SS::Over);
+        m.t.caps = CapabilitySet::all();
+        check("TGT-08-04", "the link lost during a leg: Unsupported, one resume, no pause attempt",
+              r == Result::Unsupported && m.t.count("resume") == 1 && m.t.count("pause") == 0);
+    }
+    {   // TGT-08-05: a refused breakpoint
+        SrcStepper m(four_lines);
+        four_exits(m);
+        m.t.add_bp_status = Result::RefusedUnavailable;
+        m.t.on_resume.push_back(Stepper::land(0x8002, 0xC000));
+        m.t.on_resume.push_back(Stepper::land(0x8012, 0xC000));
+        const Result r = m.d.source_step(m.a, SS::Over);
+        check("TGT-08-05", "add_breakpoint refused: the leg falls back to ONE single step (the instruction's "
+                           "successor 0x8002), the next leg needs two stops only, and the step still lands (0x8012)",
+              r == Result::Ok && m.t.resumed_with.size() == 2 && m.t.resumed_with[0].count == 1 &&
+                  m.t.resumed_with[0].addr[0] == 0x8002 && m.d.state().pc == 0x8012 && m.d.state().paused);
+    }
+    {   // TGT-08-06: no Watchpoints
+        SrcStepper m({0x8000, 0x8003});
+        m.bytes(0x8000, {0xCD, 0x00, 0xA0});
+        m.bytes(0xA000, {0xC9});
+        m.at_pc(0x8000);
+        m.word(0xBFFE, 0x8003);
+        m.t.caps = all_but({Capability::Watchpoints});
+        m.t.on_resume.push_back(Stepper::land(0xA000, 0xBFFE));
+        m.t.on_resume.push_back(Stepper::land(0x8003, 0xC000));
+        const Result r = m.d.source_step(m.a, SS::Over);
+        check("TGT-08-06", "no Watchpoints: Over of a call makes no add_watchpoint and runs the callee as observed "
+                           "single steps (CALL to 0xA000, RET to 0x8003)",
+              r == Result::Ok && m.t.count("add_watchpoint") == 0 && m.t.resumed_with.size() == 2 &&
+                  m.t.resumed_with[0].count == 1 && m.t.resumed_with[0].addr[0] == 0xA000 &&
+                  m.t.resumed_with[1].count == 1 && m.t.resumed_with[1].addr[0] == 0x8003 &&
+                  m.d.state().pc == 0x8003);
+    }
+    {   // TGT-08-07: the timeout
+        SrcStepper m({0x8000, 0x8004});
+        m.bytes(0x8000, {0x18, 0xFE});   // JR $
+        m.at_pc(0x8000);
+        m.t.pause_queues_manual = true;
+        const Result r = m.d.source_step(m.a, SS::Over);
+        const auto st  = m.d.state();
+        SrcStepper n({0x8000, 0x8004});
+        n.bytes(0x8000, {0x18, 0xFE});
+        n.at_pc(0x8000);
+        n.t.pause_keeps_running = true;
+        const Result r2 = n.d.source_step(n.a, SS::Over);
+        check("TGT-08-07", "wait_stop false once: ONE pause(), the Manual stop ends the step Ok as Step with the "
+                           "timeout warning; false twice (the pause never lands): Unsupported",
+              r == Result::Ok && m.t.count("pause") == 1 && st.paused &&
+                  st.pause_reason.kind == PauseReason::Kind::Step &&
+                  m.sl.has("no stop within the target's response timeout") && r2 == Result::Unsupported &&
+                  n.t.count("pause") == 1);
+    }
+    {   // TGT-08-08: an endless statement that calls
+        SrcStepper m({0x8000, 0x8010});
+        m.bytes(0x8000, {0xCD, 0x00, 0xA0, 0x18, 0xFB});   // L: CALL $A000; JR L
+        m.bytes(0xA000, {0xC9});
+        m.at_pc(0x8000);
+        m.word(0xBFFE, 0x8003);
+        for (int i = 0; i < 3500; ++i) {
+            m.t.on_resume.push_back(Stepper::land(0xA000, 0xBFFE));
+            m.t.on_resume.push_back(Stepper::land(0x8003, 0xC000));
+            m.t.on_resume.push_back(Stepper::land(0x8000, 0xC000));
+        }
+        const Result r = m.d.source_step(m.a, SS::Over);
+        check("TGT-08-08", "a statement that loops through calls forever stops at the leg limit with the warning: Ok, "
+                           "paused, nothing held",
+              r == Result::Ok && m.d.state().paused && m.sl.has("round trips without reaching a source boundary") &&
+                  m.t.count("add_watchpoint") == m.t.count("remove_watchpoint") &&
+                  m.t.count("resume") <= jnext::dbg::REMOTE_SOURCE_STEP_LEG_LIMIT);
+    }
+    {   // TGT-08-09: attribution
+        SrcStepper m({0x8000, 0x8010, 0x8020});
+        m.bytes(0x8000, {0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00});
+        m.at_pc(0x8000);
+        jnext::dbg::Subscription s;
+        s.kind        = jnext::dbg::EventKind::Execute;
+        s.filter.lo   = s.filter.hi = 0x8005;
+        s.action      = jnext::dbg::Action::Stop;
+        (void)m.d.subscribe(m.a, s);
+        m.t.on_resume.push_back(Stepper::land(0x8005, 0xC000, Why::Breakpoint));
+        m.t.clear();
+        const Result r = m.d.source_step(m.a, SS::Over);
+        const auto st  = m.d.state();
+        // a stale Temporary at an address the leg did not arm ends the step too (as Other)
+        SrcStepper n({0x8000, 0x8010});
+        n.at_pc(0x8000);
+        n.t.on_resume.push_back(Stepper::land(0x8005, 0xC000, Why::Temporary));
+        const Result r2 = n.d.source_step(n.a, SS::Over);
+        // a read of the step's watch is the step's own: it does not end the step as a user stop
+        SrcStepper w({0x8000, 0x8003});
+        w.bytes(0x8000, {0xCD, 0x00, 0xA0});
+        w.bytes(0xA000, {0xC9});
+        w.at_pc(0x8000);
+        w.word(0xBFFE, 0x8003);
+        w.t.on_resume.push_back(Stepper::land(0xA000, 0xBFFE));
+        w.t.on_resume.push_back([](FakeTarget& f) {   // the RET read the slot: SP above it, PC at the word
+            f.regs.PC = 0x8003;
+            f.regs.SP = 0xC000;
+            f.run.pc  = 0x8003;
+            TargetStop ts;
+            ts.why  = Why::WatchRead;
+            ts.addr = 0xBFFE;
+            f.stops.push_back(ts);
+        });
+        const Result r3 = w.d.source_step(w.a, SS::Over);
+        check("TGT-08-09", "attribution: a user Breakpoint outside the leg ends the step with Breakpoint; a stale "
+                           "Temporary outside the leg ends it paused; a read of the step's own watch is the step's "
+                           "landing (Ended, Step), not a user stop",
+              r == Result::Ok && st.paused && st.pc == 0x8005 && st.pause_reason.kind == PauseReason::Kind::Breakpoint &&
+                  r2 == Result::Ok && n.d.state().paused && n.d.state().pc == 0x8005 && r3 == Result::Ok &&
+                  w.d.state().pc == 0x8003 && w.d.state().pause_reason.kind == PauseReason::Kind::Step &&
+                  w.t.resumed_with.size() == 2);
+    }
+    {   // TGT-08-10: the stop address attributes, the registers judge
+        SrcStepper m({0x8000, 0x8002});
+        m.bytes(0x8000, {0x00, 0x00});
+        m.at_pc(0x8000);
+        m.t.on_resume.push_back([](FakeTarget& f) {   // reported at the temporary, registers still inside line 1
+            f.regs.PC = 0x8001;
+            f.regs.SP = 0xC000;
+            f.run.pc  = 0x8001;
+            TargetStop ts;
+            ts.why  = Why::Temporary;
+            ts.addr = 0x8002;
+            f.stops.push_back(ts);
+        });
+        m.t.on_resume.push_back(Stepper::land(0x8002, 0xC000));
+        const Result r = m.d.source_step(m.a, SS::Over);
+        check("TGT-08-10", "a stop reported at 0x8002 with the registers at 0x8001 is attributed to the leg by its "
+                           "address and judged at the registers' PC (still line 1): the step goes on and ends at 0x8002",
+              r == Result::Ok && m.t.resumed_with.size() == 2 && m.d.state().pc == 0x8002);
+    }
+    {   // TGT-08-11: run_to_source_line
+        const std::string sld = "|SLD.data.version|1\nx.asm|1||0" + std::string(kNextDevice) +
+                                "x.asm|3||0|36|32768|T|\nx.asm|5||0|36|32776|T|\nx.asm|3||0|36|32784|T|\nx.asm|4||0|36|32800|T|\n";
+        SrcStepper m({}, sld);
+        m.at_pc(0x8800);
+        m.t.caps = all_but({Capability::RunToCursor});
+        const Result missing = m.d.run_to_source_line(m.a, "x.asm:3");
+        m.t.caps = CapabilitySet::all();
+        const Result none = m.d.run_to_source_line(m.a, "x.asm:99");
+        m.t.run.paused = false;
+        const Result running = m.d.run_to_source_line(m.a, "x.asm:3");
+        m.t.run.paused = true;
+        const size_t resumes_before = m.t.resumed_with.size();
+        m.t.on_resume.push_back([](FakeTarget& f) {   // the stop names the page behind the address, as DZRP's bank does
+            f.regs.PC = 0x8010;
+            f.regs.SP = 0xC000;
+            f.run.pc  = 0x8010;
+            TargetStop ts;
+            ts.why  = Why::Breakpoint;
+            ts.addr = 0x8010;
+            ts.page = 36;
+            f.stops.push_back(ts);
+        });
+        m.t.clear();
+        const Result r = m.d.run_to_source_line(m.a, "x.asm:3");
+        const bool asked = m.t.count("add_breakpoint") == 2 && m.t.resumed_with.size() == resumes_before + 1 &&
+                           m.t.resumed_with.back().count == 0;
+        m.pump();
+        const auto st = m.d.state();
+        bool page_q = false;
+        for (const auto& c : m.t.calls) page_q = page_q || c.find("add_breakpoint(32768,36)") != std::string::npos;
+        check("TGT-08-11", "run_to_source_line: RunToCursor missing Unsupported, no starts RefusedUnavailable, a running "
+                           "target RefusedRunning; a line with two starts adds two page-qualified breakpoints and ONE "
+                           "resume with no temporaries; a stop at the SECOND start reports RunTo at it",
+              missing == Result::Unsupported && none == Result::RefusedUnavailable &&
+                  running == Result::RefusedRunning && r == Result::Ok && asked && st.paused &&
+                  st.pc == 0x8010 && st.pause_reason.kind == PauseReason::Kind::RunTo &&
+                  st.pause_reason.addr == 0x8010 && page_q,
+              std::to_string(r == Result::Ok) + std::to_string(asked) + std::to_string(st.paused) + " pc " +
+                  std::to_string(st.pc) + " kind " + std::to_string(static_cast<int>(st.pause_reason.kind)) + " addr " +
+                  std::to_string(st.pause_reason.addr) + " page_q " + std::to_string(page_q) + " calls:" + [&] { std::string c; for (const auto& x : m.t.calls) c += " " + x; return c; }() + " resumes " + std::to_string(m.t.resumed_with.size()) + "/" + std::to_string(resumes_before) + " / " +
+                  std::to_string(missing == Result::Unsupported) + std::to_string(none == Result::RefusedUnavailable) +
+                  std::to_string(running == Result::RefusedRunning));
+    }
+    {   // TGT-08-12: a return slot at $FFFF cannot be watched
+        SrcStepper m({0x8000, 0x8003});
+        m.bytes(0x8000, {0xCD, 0x00, 0xA0});
+        m.bytes(0xA000, {0xC9});
+        m.at_pc(0x8000);
+        m.t.regs.SP = 0x0001;
+        m.t.ram[0xFFFF] = 0x03;   // the pushed return address 0x8003, across the wrap
+        m.t.ram[0x0000] = 0x80;
+        m.t.on_resume.push_back(Stepper::land(0xA000, 0xFFFF));
+        m.t.on_resume.push_back(Stepper::land(0x8003, 0x0001));
+        const Result r = m.d.source_step(m.a, SS::Over);
+        check("TGT-08-12", "a CALL made at SP = 1 (return slot $FFFF): no watch is added (two bytes would wrap) and the "
+                           "frame runs as observed single steps; the step lands at 0x8003",
+              r == Result::Ok && m.t.count("add_watchpoint") == 0 && m.t.resumed_with.size() == 2 &&
+                  m.d.state().pc == 0x8003);
+    }
+    {   // RSSTEP-38: no Watchpoints, a callee that consumes its return slot (l_case shape: POP HL ... JP (HL))
+        SrcStepper m({0x8000, 0x8003, 0x8010});
+        m.bytes(0x8000, {0xCD, 0x00, 0xA0});   // CALL $A000 (unmapped)
+        m.bytes(0xA000, {0xE1, 0xE9});         // POP HL ; JP (HL)
+        m.at_pc(0x8000);
+        m.word(0xBFFE, 0x8003);
+        m.t.regs.HL = 0x8010;                  // where the JP (HL) goes: a mapped case label
+        m.t.caps = all_but({Capability::Watchpoints});
+        m.t.on_resume.push_back(Stepper::land(0xA000, 0xBFFE));   // the CALL
+        m.t.on_resume.push_back(Stepper::land(0xA001, 0xC000));   // up to the JP (HL), the POP having run
+        m.t.on_resume.push_back(Stepper::land(0x8010, 0xC000));   // the JP (HL) itself
+        const Result r = m.d.source_step(m.a, SS::Over);
+        check("RSSTEP-38", "without Watchpoints Over a call into a callee that pops its return address and jumps to a case "
+                           "label (l_case) stays exact: three observed legs, no watch, the frame ends at the JP (HL) and "
+                           "the step lands on the case label",
+              r == Result::Ok && m.t.count("add_watchpoint") == 0 && m.t.resumed_with.size() == 3 &&
+                  m.d.state().pc == 0x8010 && m.d.state().paused);
+    }
+    {   // TGT-08-13: the boundary is judged before the user's breakpoints are delivered
+        SrcStepper m({0x8000, 0x8002, 0x8010});
+        m.bytes(0x8000, {0x00, 0x00, 0x00});
+        m.at_pc(0x8000);
+        jnext::dbg::Subscription s;
+        s.kind        = jnext::dbg::EventKind::Execute;
+        s.filter.lo   = s.filter.hi = 0x8002;
+        s.action      = jnext::dbg::Action::Stop;
+        (void)m.d.subscribe(m.a, s);
+        m.t.on_resume.push_back(Stepper::land(0x8002, 0xC000, Why::Breakpoint));
+        m.t.clear();
+        const Result r = m.d.source_step(m.a, SS::Over);
+        const auto st  = m.d.state();
+        // the same breakpoint at a landing that is NOT the boundary (a callee's first instruction) is delivered
+        SrcStepper n({0x8000, 0x8003});
+        n.bytes(0x8000, {0xCD, 0x00, 0xA0});
+        n.bytes(0xA000, {0xC9});
+        n.at_pc(0x8000);
+        n.word(0xBFFE, 0x8003);
+        jnext::dbg::Subscription s2 = s;
+        s2.filter.lo = s2.filter.hi = 0xA000;
+        (void)n.d.subscribe(n.a, s2);
+        n.t.on_resume.push_back(Stepper::land(0xA000, 0xBFFE, Why::Breakpoint));
+        n.t.clear();
+        const Result r2 = n.d.source_step(n.a, SS::Over);
+        const auto st2  = n.d.state();
+        check("TGT-08-13", "a user breakpoint on the step's own boundary does not stop it (the boundary is judged before "
+                           "the delivery: Step, not Breakpoint); the same breakpoint at a landing that is not the "
+                           "boundary (a callee's first instruction) stops the step with Breakpoint",
+              r == Result::Ok && st.paused && st.pc == 0x8002 && st.pause_reason.kind == PauseReason::Kind::Step &&
+                  r2 == Result::Ok && st2.paused && st2.pc == 0xA000 &&
+                  st2.pause_reason.kind == PauseReason::Kind::Breakpoint);
+    }
+    {   // TGT-08-14: Out with nothing to step out of is one instruction
+        SrcStepper m({0x8000, 0x8001});
+        m.bytes(0x8000, {0x00, 0x00});
+        m.at_pc(0x8000);
+        m.t.on_resume.push_back(Stepper::land(0x8001, 0xC000));
+        const Result r = m.d.source_step(m.a, SS::Out);
+        check("TGT-08-14", "Out with an empty call stack is ONE single step (one resume to the successor 0x8001, no "
+                           "watch, no breakpoint), as the local step",
+              r == Result::Ok && m.t.resumed_with.size() == 1 && m.t.resumed_with[0].count == 1 &&
+                  m.t.resumed_with[0].addr[0] == 0x8001 && m.t.count("add_watchpoint") == 0 &&
+                  m.t.count("add_breakpoint") == 0 && m.d.state().pc == 0x8001);
+    }
+    {   // TGT-08-15: RST $08 returns past its function byte
+        SrcStepper m({0x8000, 0x8002});
+        m.bytes(0x8000, {0xCF, 0x9A, 0x00});   // RST $08 : DEFB $9A
+        m.at_pc(0x8000);
+        m.t.on_resume.push_back(Stepper::land(0x8002, 0xC000));
+        const Result r = m.d.source_step(m.a, SS::Over);
+        check("TGT-08-15", "RST $08 (the esxDOS call): the single step asks for the byte after its function byte "
+                           "(0x8002) only, not for $0008 (the handler is the target's), and the step lands there with "
+                           "the frame never opened",
+              r == Result::Ok && m.t.resumed_with.size() >= 1 && m.t.resumed_with[0].count == 1 &&
+                  m.t.resumed_with[0].addr[0] == 0x8002 && m.d.state().pc == 0x8002,
+              "r=" + std::to_string(static_cast<int>(r)) + " n=" + std::to_string(m.t.resumed_with.size()) +
+                  (m.t.resumed_with.empty() ? std::string()
+                                            : " c=" + std::to_string(m.t.resumed_with[0].count) + " a0=" +
+                                                  std::to_string(m.t.resumed_with[0].addr[0]) + " a1=" +
+                                                  std::to_string(m.t.resumed_with[0].addr[1])) +
+                  " pc=" + std::to_string(m.d.state().pc));
+    }
+    {   // TGT-08-16: a user read watch with the step's own tuple is borrowed and delivered
+        SrcStepper m({0x8000, 0x8003});
+        m.bytes(0x8000, {0xCD, 0x00, 0xA0});
+        m.bytes(0xA000, {0xC9});
+        m.at_pc(0x8000);
+        m.word(0xBFFE, 0x8003);
+        jnext::dbg::Subscription w;
+        w.kind      = jnext::dbg::EventKind::Mem;
+        w.filter.lo = 0xBFFE;
+        w.filter.hi = 0xBFFF;
+        w.access    = jnext::dbg::Access::Read;
+        w.action    = jnext::dbg::Action::Stop;
+        (void)m.d.subscribe(m.a, w);
+        m.t.clear();
+        m.t.on_resume.push_back(Stepper::land(0xA000, 0xBFFE));
+        m.t.on_resume.push_back([](FakeTarget& f) {
+            f.regs.PC = 0x8003;
+            f.regs.SP = 0xC000;
+            f.run.pc  = 0x8003;
+            TargetStop ts;
+            ts.why  = Why::WatchRead;
+            ts.addr = 0xBFFE;
+            f.stops.push_back(ts);
+        });
+        const Result r = m.d.source_step(m.a, SS::Over);
+        const auto st  = m.d.state();
+        check("TGT-08-16", "a user Read watch with exactly the step's tuple on the stepped-over call's return slot is "
+                           "BORROWED (the step adds and removes no watch) and the read that ends the call is delivered "
+                           "to it: the step ends with Watch, as the local step does",
+              r == Result::Ok && m.t.count("add_watchpoint") == 0 && m.t.count("remove_watchpoint") == 0 &&
+                  st.paused && st.pause_reason.kind == PauseReason::Kind::Watch);
+    }
+    {   // TGT-08-17: a stop nobody claims inside a stepped-over call is resumed
+        SrcStepper m({0x8000, 0x8003});
+        m.bytes(0x8000, {0xCD, 0x00, 0xA0});
+        m.bytes(0xA000, {0x00, 0xC9});
+        m.at_pc(0x8000);
+        m.word(0xBFFE, 0x8003);
+        jnext::dbg::Subscription b;
+        b.kind        = jnext::dbg::EventKind::Execute;
+        b.filter.lo   = b.filter.hi = 0xA001;
+        b.action      = jnext::dbg::Action::Stop;
+        b.condition   = [](const jnext::dbg::Event&, const Debugger&) { return false; };
+        (void)m.d.subscribe(m.a, b);
+        m.t.clear();
+        m.t.on_resume.push_back(Stepper::land(0xA000, 0xBFFE));
+        m.t.on_resume.push_back(Stepper::land(0xA001, 0xBFFE, Why::Breakpoint));   // the user's, condition false
+        m.t.on_resume.push_back(Stepper::land(0x8003, 0xC000));
+        const Result r = m.d.source_step(m.a, SS::Over);
+        check("TGT-08-17", "a user breakpoint with a false condition inside a stepped-over call is resumed at once (the "
+                           "leg's temporaries re-sent) and the step goes on to land after the call",
+              r == Result::Ok && m.t.resumed_with.size() == 3 && m.t.resumed_with[2].count == 1 &&
+                  m.t.resumed_with[2].addr[0] == 0x8003 && m.d.state().paused && m.t.stops.empty() &&
+                  m.d.state().pc == 0x8003 && m.d.state().pause_reason.kind == PauseReason::Kind::Step);
+    }
+    {   // TGT-08-18: no Watchpoints, a __z88dk_callee-shaped routine: the PUSH is seen
+        SrcStepper m({0x8000, 0x8003});
+        m.bytes(0x8000, {0xCD, 0x00, 0xA0});
+        // A000: POP HL ; POP DE ; PUSH HL ; LD HL,A010 ; JP (HL) | A010: RET
+        m.bytes(0xA000, {0xE1, 0xD1, 0xE5, 0x21, 0x10, 0xA0, 0xE9});
+        m.bytes(0xA010, {0xC9});
+        m.at_pc(0x8000);
+        m.word(0xBFFE, 0x8003);
+        m.word(0xC000, 0x8003);   // where the PUSH HL leaves the return address
+        m.t.regs.HL = 0xA010;
+        m.t.caps = all_but({Capability::Watchpoints});
+        m.t.on_resume.push_back(Stepper::land(0xA000, 0xBFFE));   // the CALL
+        m.t.on_resume.push_back(Stepper::land(0xA002, 0xC002));   // up to the PUSH, the POPs having run
+        m.t.on_resume.push_back(Stepper::land(0xA003, 0xC000));   // the PUSH itself
+        m.t.on_resume.push_back(Stepper::land(0xA006, 0xC000));   // up to the JP (HL)
+        m.t.on_resume.push_back(Stepper::land(0xA010, 0xC000));   // the JP (HL): the stored copy keeps the frame
+        m.t.on_resume.push_back(Stepper::land(0x8003, 0xC002));   // the RET
+        const Result r = m.d.source_step(m.a, SS::Over);
+        check("TGT-08-18", "without Watchpoints a __z88dk_callee-shaped routine (POP ret; POP arg; PUSH ret; ...; JP (HL); "
+                           "RET) is stepped exactly: the PUSH is single-stepped (a one-instruction leg to 0xA003), the "
+                           "stored copy keeps the frame across the JP (HL), and the step lands after the call",
+              r == Result::Ok && m.t.count("add_watchpoint") == 0 && m.t.resumed_with.size() == 6 &&
+                  m.t.resumed_with[2].count == 1 && m.t.resumed_with[2].addr[0] == 0xA003 && m.d.state().pc == 0x8003);
+    }
+    {   // TGT-08-19: a refused CMD 42 is remembered
+        SrcStepper m({0x8000, 0x8003});
+        m.bytes(0x8000, {0xCD, 0x00, 0xA0});
+        m.bytes(0xA000, {0xC9});
+        m.at_pc(0x8000);
+        m.word(0xBFFE, 0x8003);
+        m.t.add_wp_status = Result::RefusedUnavailable;
+        m.t.on_resume.push_back(Stepper::land(0xA000, 0xBFFE));
+        m.t.on_resume.push_back(Stepper::land(0x8003, 0xC000));
+        const Result r = m.d.source_step(m.a, SS::Over);
+        check("TGT-08-19", "add_watchpoint refused while Watchpoints is served: the watch is asked for ONCE, never again in "
+                           "the step, and the step still lands exactly (the RET single-stepped)",
+              r == Result::Ok && m.t.count("add_watchpoint") == 1 && m.t.resumed_with.size() == 2 &&
+                  m.d.state().pc == 0x8003);
+    }
+    {   // TGT-08-20: diff-sync drops what the next leg does not need
+        SrcStepper m({0x8000, 0x8007, 0x8010, 0x8014});
+        // JR Z,8010 ; JR Z,8014 ; CALL A000 ; (8007 the fall-through line)
+        m.bytes(0x8000, {0x28, 0x0E, 0x28, 0x10, 0xCD, 0x00, 0xA0});
+        m.bytes(0xA000, {0xC9});
+        m.at_pc(0x8000);
+        m.word(0xBFFE, 0x8007);
+        m.t.on_resume.push_back(Stepper::land(0x8004, 0xC000));   // the CALL, reached
+        m.t.on_resume.push_back(Stepper::land(0xA000, 0xBFFE));   // the CALL, single-stepped
+        m.t.on_resume.push_back(Stepper::land(0x8007, 0xC000));   // back, the boundary
+        const Result r = m.d.source_step(m.a, SS::Over);
+        size_t second_resume = 0, removed_at = 0, seen = 0;
+        for (size_t i = 0; i < m.t.calls.size(); ++i) {
+            if (m.t.calls[i].rfind("resume", 0) == 0 && ++seen == 2) second_resume = i;
+            if (m.t.calls[i].rfind("remove_breakpoint", 0) == 0 && removed_at == 0) removed_at = i;
+        }
+        check("TGT-08-20", "a CMD 40 held for the first leg (a third exit) is removed BEFORE the second resume, which "
+                           "does not need it (diff-sync), not only at the end of the step",
+              r == Result::Ok && m.t.count("add_breakpoint") == 1 && m.t.count("remove_breakpoint") == 1 &&
+                  removed_at != 0 && second_resume != 0 && removed_at < second_resume && m.d.state().pc == 0x8007,
+              std::to_string(removed_at) + "/" + std::to_string(second_resume));
+    }
+    {   // TGT-08-21: Into at a CALL whose breakpoint was refused: the mapped callee is where it stops
+        SrcStepper m({0x8000, 0x8005, 0x8010, 0x8100});
+        // CALL Z,8100 ; JR Z,8010 ; NOP (8005)
+        m.bytes(0x8000, {0xCC, 0x00, 0x81, 0x28, 0x0B, 0x00});
+        m.bytes(0x8100, {0x00, 0xC9});
+        m.at_pc(0x8000);
+        m.word(0xBFFE, 0x8003);
+        m.t.add_bp_status = Result::RefusedUnavailable;
+        m.t.on_resume.push_back(Stepper::land(0x8100, 0xBFFE));
+        const Result r = m.d.source_step(m.a, SS::Into);
+        check("TGT-08-21", "Into at CALL Z,8100 (mapped callee) with CMD 40 refused: the CALL is single-stepped and the "
+                           "step ends at the callee's first line, as the local Into does (no frame is kept for it)",
+              r == Result::Ok && m.t.resumed_with.size() == 1 && m.d.state().pc == 0x8100 && m.d.state().paused);
+    }
+    {   // TGT-08-22: a CALL into memory the target cannot break at runs as one opaque Over
+        SrcStepper m({0x8000, 0x8003});
+        m.bytes(0x8000, {0xCD, 0x00, 0xA0});
+        m.bytes(0xA000, {0xC9});
+        m.at_pc(0x8000);
+        m.word(0xBFFE, 0x8003);
+        m.t.unbreakable = {{0xA000, 0xBFFF}};
+        m.t.on_resume.push_back(Stepper::land(0x8003, 0xC000));
+        const Result r = m.d.source_step(m.a, SS::Into);
+        const Result r2 = [&] {
+            SrcStepper n({0x8000, 0x8003});
+            n.bytes(0x8000, {0xCD, 0x00, 0xA0});
+            n.at_pc(0x8000);
+            n.t.unbreakable = {{0xA000, 0xBFFF}};
+            n.t.on_resume.push_back(Stepper::land(0x8003, 0xC000));
+            return n.d.source_step(n.a, SS::Over);
+        }();
+        check("TGT-08-22", "Into and Over of a CALL whose callee the target cannot break at (ROM, reserved pages): ONE resume to the "
+                           "return point 0x8003 (the Over successor), no watch, no frame, and the step lands there",
+              r == Result::Ok && r2 == Result::Ok && m.t.resumed_with.size() == 1 && m.t.resumed_with[0].count == 1 &&
+                  m.t.resumed_with[0].addr[0] == 0x8003 && m.t.count("add_watchpoint") == 0 && m.d.state().pc == 0x8003);
+    }
+    {   // TGT-08-23: a refused resume is a refusal with a log line, never a silent Unsupported
+        SrcStepper m({0x8000, 0x8002});
+        m.bytes(0x8000, {0x00, 0x00});
+        m.at_pc(0x8001);
+        m.t.unbreakable = {{0x8002, 0x8002}};   // the only successor (and the boundary)
+        const Result r = m.d.source_step(m.a, SS::Over);
+        check("TGT-08-23", "a step whose only successor the target cannot break at is refused (RefusedUnavailable), with a "
+                           "'Source step refused' line, and nothing is resumed",
+              r == Result::RefusedUnavailable && m.sl.has("Source step refused") && m.t.count("resume") == 0);
+    }
+    {   // TGT-08-24: a target that refuses the resume (RefusedUnavailable) is a refusal, not a lost link
+        SrcStepper m({0x8000, 0x8002});
+        m.bytes(0x8000, {0x00, 0x00});
+        m.at_pc(0x8000);
+        m.t.resume_status = Result::RefusedUnavailable;
+        const Result r = m.d.source_step(m.a, SS::Over);
+        check("TGT-08-24", "a resume the target refuses (RefusedUnavailable) ends the source step with that refusal and a log "
+                           "line, not as Unsupported (a lost link)",
+              r == Result::RefusedUnavailable && m.sl.has("Source step"));
+    }
+}
+
+// ---------------------------------------------------------------------------
+// TGT-09 - the call stack of a facade over a target (epic #486 R3.4)
+// ---------------------------------------------------------------------------
+
+static void tgt09_rows() {
+    using jnext::dbg::Capability;
+    const auto two_frames = [](Stepper& m) {
+        m.t.regs.SP = 0xC000;
+        // CALL $A000 at 0x8000 (returns to 0x8003) and CALL $A100 at 0x8100 (returns to 0x8103)
+        m.t.ram[0x8000] = 0xCD; m.t.ram[0x8001] = 0x00; m.t.ram[0x8002] = 0xA0;
+        m.t.ram[0x8100] = 0xCD; m.t.ram[0x8101] = 0x00; m.t.ram[0x8102] = 0xA1;
+        m.word(0xC000, 0x8003);
+        m.word(0xC002, 0x8103);
+        m.t.run.paused = true;
+    };
+    {
+        Stepper m;
+        two_frames(m);
+        const auto f = m.d.call_stack();
+        const bool shape = f.size() == 2 && f[1].type == ::CallType::CALL && f[1].caller_pc == 0x8000 &&
+                           f[1].target_pc == 0xA000 && f[1].sp_at_call == 0xC000 && f[0].caller_pc == 0x8100 &&
+                           f[0].target_pc == 0xA100 && f[0].sp_at_call == 0xC002;
+        bool all_rec = !f.empty(), space = !f.empty();
+        for (const auto& x : f) {
+            all_rec = all_rec && x.reconstructed;
+            space   = space && x.caller_space == MemSpace::page(36);
+        }
+        check("TGT-09-01", "paused, a stack holding two return addresses behind CALLs: call_stack() is the two frames "
+                           "oldest first, every one reconstructed, caller_space the slot's page; tracking stays off "
+                           "and cannot be switched on",
+              shape && all_rec && space && !m.d.call_stack_enabled() &&
+                  m.d.set_call_stack_enabled(m.a, true) == Result::Unsupported);
+    }
+    {
+        Stepper m;
+        two_frames(m);
+        (void)m.d.call_stack();
+        const size_t reads1 = m.t.reads.size();
+        (void)m.d.call_stack();
+        const bool cached = m.t.reads.size() == reads1 && reads1 > 0;
+        const uint8_t v = 0x55;
+        (void)m.d.poke(m.a, MemSpace::cpu(), 0x9000, 1, &v);
+        const size_t reads2 = m.t.reads.size();
+        (void)m.d.call_stack();
+        const bool after_poke = m.t.reads.size() > reads2;
+        (void)m.d.set_register(m.a, RegId::SP, 0xC002);
+        m.t.regs.SP = 0xC002;
+        const size_t reads3 = m.t.reads.size();
+        const size_t n_sp = m.d.call_stack().size();
+        const bool after_reg = m.t.reads.size() > reads3 && n_sp == 1;
+        m.t.on_resume.push_back(Stepper::land(0x8003, 0xC000));
+        (void)m.d.run(m.a);
+        m.pump();
+        const size_t reads4 = m.t.reads.size();
+        (void)m.d.call_stack();
+        const bool after_stop = m.t.reads.size() > reads4;
+        check("TGT-09-02", "a second call_stack() reads nothing; a poke, a register write and a resume plus stop each "
+                           "make the next one rebuild",
+              cached && after_poke && after_reg && after_stop);
+    }
+    {
+        Stepper m;
+        two_frames(m);
+        const auto at_stop = m.d.call_stack();
+        m.t.run.paused = false;
+        const size_t reads1 = m.t.reads.size();
+        const auto running = m.d.call_stack();
+        const size_t reads_run1 = m.t.reads.size();
+        // a poke while it runs moves the revision: the answer is still the last stop's, read from nothing
+        const uint8_t pv = 0x77;
+        (void)m.d.poke(m.a, MemSpace::cpu(), 0x9000, 1, &pv);
+        const size_t reads_poke = m.t.reads.size();
+        const auto running2 = m.d.call_stack();
+        const bool kept = running.size() == at_stop.size() && reads_run1 == reads1 &&
+                          running2.size() == at_stop.size() && m.t.reads.size() == reads_poke;
+        Stepper n;
+        two_frames(n);
+        n.t.caps = all_but({Capability::Memory});
+        n.t.clear();
+        const auto none = n.d.call_stack();
+        check("TGT-09-03", "while the target runs call_stack() is the last stop's frames with no read; without Memory it "
+                           "is empty and nothing is read",
+              kept && at_stop.size() == 2 && none.empty() && n.t.reads.empty() && n.t.calls.empty(),
+              "kept " + std::to_string(kept) + " at_stop " + std::to_string(at_stop.size()) + " none " +
+                  std::to_string(none.size()) + " reads " + std::to_string(n.t.reads.size()) + " calls " +
+                  std::to_string(n.t.calls.size()) + " running " + std::to_string(running.size()) + "/" +
+                  std::to_string(running2.size()) + " reads1 " + std::to_string(reads1) + "/" +
+                  std::to_string(reads_poke) + "/" + std::to_string(m.t.reads.size()));
+    }
+    {
+        Stepper m;
+        two_frames(m);
+        m.t.clear();
+        (void)m.d.call_stack();
+        bool cand_range = false;   // the bytes of the CALL at 0x8000, found through the stack word 0x8003
+        if (m.t.prefetched.size() == 2)
+            for (const auto& r : m.t.prefetched[1]) cand_range = cand_range || (r.first == 0x8000 && r.second == 3);
+        // RAM only in slot 4 (the PC) and slot 6 (the stack, all zero): every possible caller (the words are 0, so
+        // 0xFFFD and 0xFFFF in slot 7) is in ROM while the PC is not: the ROM rule rejects them all.
+        Stepper n;
+        n.t.regs.SP = 0xC000;
+        n.t.regs.PC = 0x8000;
+        for (int i = 0; i < 8; ++i) n.t.slots[i].is_rom = i != 4 && i != 6;
+        n.t.clear();
+        (void)n.d.call_stack();
+        check("TGT-09-04", "a rebuild prefetches twice (the stack window, then the bytes before every possible return "
+                           "address, among them the CALL at 0x8000); with every caller rejected by the ROM rule only "
+                           "the window is prefetched",
+              m.t.count("prefetch_cpu") == 2 && cand_range && n.t.count("prefetch_cpu") == 1);
+    }
+}
+
 int main() {
     loc_poke_rows();
     loc_refusal_rows();
@@ -2412,6 +3097,8 @@ int main() {
     tgt05_rows();
     tgt07_rows();
     tgt06_rows();
+    tgt08_rows();
+    tgt09_rows();
 
     std::printf("\n======================================================\n");
     std::printf("Total: %4d  Passed: %4d  Failed: %4d  Skipped: %4d\n", g_total, g_pass, g_fail, g_skip);

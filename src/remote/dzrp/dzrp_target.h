@@ -148,6 +148,8 @@ public:
     jnext::dbg::Expected<uint32_t> add_watchpoint(uint16_t lo, uint16_t hi, uint16_t page,
                                                   jnext::dbg::Access access) override;
     jnext::dbg::Result             remove_watchpoint(uint32_t handle) override;
+    void prefetch_cpu(const std::vector<std::pair<uint16_t, uint16_t>>& ranges) const override;
+    bool can_break_at(uint16_t addr) const override;
 
     // ---- program upload (GH #523; the sequence is nex_upload.h's) ------------------------
     /// Why an upload cannot start now, "" when it can. NO I/O.

@@ -154,6 +154,104 @@ by both kinds.
 qualifies the verb refuses with "no earlier mapped source position in the retained
 trace" or "no earlier source breakpoint in the retained trace".
 
+## On a remote target
+
+A facade over a target has no machine to single-step cheaply (every instruction would be a round trip),
+so `source_step()` and `run_to_source_line()` take other routes (`debugger_source_remote.cpp`).
+
+### `run_to_source_line()`
+
+The verb is the local one's: every start of the line becomes a transient page-qualified `Execute`
+subscription ([On a target](#on-a-target)), the target is resumed with no temporaries, and
+`armed_targets` holds every start, so `state()` reads `RunTo` at whichever start the machine reaches.
+It needs the `RunToCursor` capability and a paused target.
+
+### `source_step()`: legs
+
+`Into`, `Over` and `Out` are a synchronous loop of **legs**. A leg is one `CMD_CONTINUE` to the addresses
+where the step could end: the first two are the command's temporaries, any more are `CMD 40` breakpoints
+added before the leg and removed once the step has no use for them (what the target holds is diffed from
+leg to leg, so a repeated leg sends nothing). At each stop the engine asks the very predicate the local step
+asks, `source_step_reached()`, on the live registers and the call depth, and then ends or runs the next
+leg. Back and Reverse Continue need the local machine's rewind and are `Unsupported`.
+
+- **The walk.** The addresses come from walking the code from the PC with `step_successors()`
+  (`walk_statement()`, a pure function over the code and stack readers, never cached). Every address that is
+  a source boundary at the current depth is a stop; so is every instruction the engine must watch happen: the
+  `RET` family, `JP (HL)`, `JP (IX)`, `JP (IY)`, and for `Over` and `Out` also `CALL` and `RST`. A statement with
+  no such instruction and at most two exits costs one `CMD_CONTINUE`. A walk that finds too much (more than
+  2048 instructions or 16 stops) falls back to one single step, then walks again.
+- **The shadow.** `Over` and `Out` need the call depth, which the local step reads from the call-stack
+  tracker. The remote step keeps a `CallStack` of its own, seeded from the target's rebuilt stack
+  (`call_stack()` below) and fed every instruction it single-steps with the same `on_instruction_pre()` and
+  `on_instruction_post()` calls the emulator makes, so the frame rules (the lands rule, the SP rule, a jump to
+  the return point, a return address stored again) exist once. An instruction the engine sees is run by itself
+  as a one-instruction leg whose temporaries are its successors.
+- **Opaque calls.** A call made where no boundary can end the step (any call made by a statement being
+  stepped over, and the frame stepped out of) is not walked: it runs freely between a breakpoint at its
+  return point and a read watch on its return slot. `frame_fate()` says what a stop there meant: the frame
+  ended (a `RET`, or a jump to the return point), is still open (a deeper activation hit the same return
+  point, or a routine swapped the slot in place), or was consumed (a `POP` took the slot and the routine goes
+  on: the level is then walked with `PUSH` and `EX (SP)` seen too, so a stored copy of the address is
+  tracked). While a stored copy is live the frame runs opaque again, the watch now on the copy (read and
+  write): a `__z88dk_callee` routine that loops costs no round trip per iteration. The return word is taken when the frame is first seen, never re-read: a routine may put another
+  value in the slot.
+- **Where the target cannot stop.** A target that patches the program (the dezogif_ng stub) cannot stop in ROM or
+  in the pages the stub reserves; `Target::can_break_at()` says so. On such a target a `CALL` or `RST` is never
+  followed by the walk (Into uses the same frame-instruction rule as Over): it is single-stepped, and when its callee
+  cannot be stopped in, the call runs as one Over, to its return point (an esxDOS `RST $08` to pc+2), with no shadow
+  frame. A walk whose stops would include such an address single-steps instead, and a resume the target refuses
+  (`RefusedUnavailable`) is a refusal with a log line, never a lost link. A callee that leaves for such memory by a
+  jump (a tail `JP` or `JP (HL)` into ROM) is run to the return point of the call it was entered by, which its `RET`
+  reaches, at any level (also the line that makes the jump); Into, which keeps no frame for a call it
+  single-stepped, remembers that return point while the call is on the stack, and otherwise takes the newest frame
+  of the rebuilt call stack. The stops of the statement that can be armed stay armed beside that return point (a branch
+  to the next line is still stopped at); only the unbreakable ones are replaced by it. With no call to return to the
+  step is refused with a log line.
+- **Without a watch** (a target that does not serve `Watchpoints`) no leg is opaque: every frame instruction
+  is single-stepped. The step is exact and slower. A return slot at `$FFFF` cannot be watched (two bytes
+  would wrap) and takes the same route.
+- **Into** keeps a frame only for a call the walk gave up on (an unmapped callee larger than its budget); any
+  other call it has to single-step (a walk that overflowed, a refused breakpoint) lands in its callee, and the
+  step ends there if the callee is mapped, as the local step does.
+- **User breakpoints and watches** stay armed on the target. A stop at an address that is not the leg's goes
+  through the ordinary stop path (a user stop ends the step with its reason; a false condition resumes the
+  leg). At a landing that is not the step's boundary the user's `Execute` subscriptions are delivered, as a
+  local step delivers them before the next instruction; at the boundary itself the step ends first. A user
+  watch that matches the step's own watch (the same range) is shared, not added twice, and a read of it that
+  ends a call is delivered before the boundary is judged, as the local step's event latch is.
+- **Bounds.** The step stops, paused, with a log line, when the target sends no stop within its response
+  timeout (a statement that never ends; a `HALT` is named), or after `REMOTE_SOURCE_STEP_LEG_LIMIT` legs; a
+  lost link is `Unsupported`. A stop is attributed to the leg by its address and judged at the registers' PC.
+
+### What differs from the local step
+
+- Interrupts are invisible: a leg runs an interrupt handler through, so a step does not stop in a mapped
+  handler where a local `Into` does.
+- The seed is rebuilt from the stack, so it has no interrupt frames and a data word that follows
+  CALL-shaped bytes can be a false frame; `Out` from such a start may run one level further.
+- Code that leaves a call without reading its return slot (`LD SP,...`, `longjmp`) is not seen by an opaque
+  leg: the step ends at the timeout.
+- A callee larger than the walk's budget that calls back into mapped code is run as an `Over`.
+- Self-modifying code inside the stepped statement can move an exit after the walk: the step ends at the
+  timeout.
+- The limits are the target's response timeout and the leg limit, not 100 frames and a million instructions,
+  and the target cannot say whether a `HALT` has interrupts enabled.
+- A `JP (C)` at the PC refuses the step there; the local step executes it.
+
+### `call_stack()`
+
+The target has no tracker, so `Debugger::call_stack()` rebuilds the frames from its stack at each stop
+(`Impl::remote_call_stack()`, `debugger_remote_stack.cpp`), at most once per resume and revision; while the
+target runs it is the last stop's frames, and without the `Memory` capability it is empty. The walk
+(`walk_stack()`, `stack_walk.h`) reads the stack byte by byte for words that follow a `CALL` or an `RST`
+(never `RST $38`, never a caller in ROM unless the PC is in ROM). With a C source map the exact return slots
+of the C frames come first (`fp + 2` of each frame `c_frames()` found) and the scan starts below the last of
+them; a return address in the same C function as the newer frame's is a stale leftover and is dropped (a
+recursive call is kept), and the walk ends at the frame that enters `main`. Every frame is marked
+reconstructed. A stack window and the bytes before each possible return address are fetched with
+`Target::prefetch_cpu()`, two bursts at most.
+
 ## The call stack the steps lean on
 
 `CallStack` (`debug/call_stack.h`) is a debug-only shadow of the machine's calls. It
@@ -265,5 +363,11 @@ correctly, which `v2.4/sccz80-banked-run` and `master/sdcc-banked-run`
   `RETI`/`RETN`, an `RST` frame, an `INT` that ended a `HALT`; `SRCDBG-CS-16` to `-27` pin the jump rule).
 - `step_out_test` (the Step Out `RET` predicate, `check_step_out()`) and
   `rewind_call_stack_test` (the tracker restored across a rewind).
+- `source_step_walk_test` (`SSW-*`, the static walk, the frame fate, the shared boundary predicate) and
+  `stack_walk_test` (`SWK-*`, the stack walk).
+- `debug_target_test`: `TGT-08-*` (the remote source step's bookkeeping over a scripted target) and `TGT-09-*`
+  (the target's call stack); `remote_target_test`: `RSSTEP-*` (the remote step against the reference machine's
+  local step, on z88dk fixtures and synthetic programs, with what the link carries) and `RCS-*` (the remote call
+  stack at measured stops).
 - `script_events_test`: the DSL's `on execute FILE:LINE`.
 - `mmu_integration_test`: `FSRC-*` for the identities the steps and breakpoints use.

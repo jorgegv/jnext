@@ -450,7 +450,7 @@ struct Debugger::Impl {
     /// with TEMPORARY breakpoints (`remote_temps`) at the places the instruction can land
     /// (`step_successors()`). Every remote resume the facade makes sends `remote_temps`; a stop
     /// (`apply_stop()`) and `pause()` clear both.
-    enum class RemoteVerb : uint8_t { None, Into, Over, Out, RunTo };
+    enum class RemoteVerb : uint8_t { None, Into, Over, Out, RunTo, Source };
     RemoteVerb  remote_verb = RemoteVerb::None;
     Temporaries remote_temps;
     /// Step Out's loop: the SP it was armed at, and what the last iteration stepped (`step_out_returned()`).
@@ -468,6 +468,32 @@ struct Debugger::Impl {
     bool remote_out_iteration(std::string& why);
     /// `step_into()` of a non-local facade (synchronous, bounded by the target's response timeout).
     Result remote_step_into(ClientId by);
+
+    // ── R3.3 (epic #486): source line stepping on a target, by legs ──────────
+    /// `source_step()` of a non-local facade: synchronous, a loop of CMD_CONTINUE legs between the
+    /// addresses where the step could end (`debugger_source_remote.cpp`). `RemoteVerb::Source`.
+    Result remote_source_step(ClientId by, Debugger::SourceStep kind);
+    /// `run_to_source_line()` of a non-local facade: asynchronous, the line's starts as transient
+    /// page-qualified breakpoints.
+    Result remote_run_to_source_line(ClientId by, const std::string& file_line);
+    /// What the current leg holds, for `service_target_stops()`: the addresses a stop is the leg's
+    /// own at (the step's temporaries and its CMD 40 breakpoints), and the range of its read watch.
+    std::vector<uint16_t> src_leg_stops;
+    bool                  src_watch_on = false;
+    bool                  src_watch_write = false;   // the watch also reports writes (a stored copy of a return address)
+    uint16_t              src_watch_lo = 0, src_watch_hi = 0;
+    /// A stop the leg owns, recorded by `service_target_stops()` for the engine to judge.
+    bool       src_landed = false;
+    TargetStop src_stop;
+
+    // ── R3.4: the call stack of a target, rebuilt from its stack at each stop ─
+    /// `Debugger::call_stack()` of a non-local facade: the walk of `walk_stack()` over the target's
+    /// stack and code, at most once per (resume, revision). While the target runs: the last stop's
+    /// frames. Without `Memory`: empty.
+    const std::vector<CallFrame>& remote_call_stack();
+    std::vector<CallFrame> rcs_frames;
+    bool                   rcs_valid = false;
+    uint64_t               rcs_gen = 0, rcs_rev = 0;
 
     /// What the target holds for this facade: one object per DISTINCT key, whatever
     /// number of subscriptions share it. A full-range watch is two target watches under

@@ -3280,7 +3280,11 @@ struct Fx {
                             .string();
         fs::remove_all(d);
         fs::create_directories(d);
-        for (const auto& e : fs::directory_iterator(fixture_dir() + name)) {
+        // A name with a '/' carries its version directory ("v2.4/sccz80-debug"); a bare one is under master/.
+        const std::string src = std::string(name).find('/') != std::string::npos
+                                    ? std::string(JNEXT_Z88DK_FIXTURE_DIR) + "/" + name
+                                    : fixture_dir() + name;
+        for (const auto& e : fs::directory_iterator(src)) {
             if (!bins && e.path().extension() == ".bin") continue;
             fs::copy_file(e.path(), fs::path(d) / e.path().filename());
         }
@@ -4775,6 +4779,1133 @@ static void upl_wire_rows() {
 // RTP - the remote-target probe over the same rig (GH #518)
 // ==============================================================================================
 
+// ---------------------------------------------------------------------------
+// RSSTEP - source line stepping over the wire (epic #486 R3.3). The oracle is the reference machine's
+// LOCAL source_step() on the same program; each row compares the landing (PC, SP, file:line, reason, Result)
+// after every step, and the cost rows pin what the link carries.
+// ---------------------------------------------------------------------------
+
+namespace {
+
+using SS = Debugger::SourceStep;
+
+const char* const kNextDeviceRs =
+    "|-1|-1|Z|pages.size:8192,pages.count:224,slots.count:8,"
+    "slots.adr:0,8192,16384,24576,32768,40960,49152,57344\n";
+
+/// One SLD of x.asm over the page at slot 4 (the program's), one record per address, numbered by `lines`
+/// (parallel to `at`).
+std::string rs_sld(unsigned page, const std::vector<std::pair<int, uint16_t>>& at) {
+    std::string s = std::string("|SLD.data.version|1\n") + "x.asm|1||0" + kNextDeviceRs;
+    for (const auto& la : at)
+        s += "x.asm|" + std::to_string(la.first) + "||0|" + std::to_string(page) + "|" + std::to_string(la.second) +
+             "|T|\n";
+    return s;
+}
+
+void rs_load_map(Pair& p, const std::string& sld) {
+    const std::string dir = (fs::temp_directory_path() / ("jnext_rsstep_" + std::to_string(::getpid()) + "_" +
+                                                           std::to_string(Fx::counter()++)))
+                                .string();
+    fs::create_directories(dir);
+    {
+        FILE* f = std::fopen((dir + "/x.sld").c_str(), "wb");
+        if (f) {
+            std::fwrite(sld.data(), 1, sld.size(), f);
+            std::fclose(f);
+        }
+    }
+    p.ref.dbg->load_source_map(dir + "/x.sld", true, false, false);
+    p.remote->load_source_map(dir + "/x.sld", true, false, false);
+    p.ref.dbg->set_call_stack_enabled(p.rc, true);
+    std::error_code ec;
+    fs::remove_all(dir, ec);
+}
+
+struct RsPair {
+    Pair p;
+    explicit RsPair(const Bytes& code, bool esxdos = false, int timeout_ms = 2000)
+        : p(code, false, MachineType::ZXN_ISSUE2, esxdos) {
+        p.run_in_hook = true;
+        p.ccfg.response_timeout = milliseconds(timeout_ms);
+        p.connect_remote();
+    }
+    void sld(const std::vector<std::pair<int, uint16_t>>& at) { rs_load_map(p, rs_sld(p.slot_page(4), at)); }
+    void pc(uint16_t v) {
+        p.ref.dbg->set_register(p.rc, RegId::PC, v);
+        p.remote->set_register(p.ra, RegId::PC, v);
+    }
+    void a_reg(uint8_t v) {
+        p.ref.dbg->set_register(p.rc, RegId::A, v);
+        p.remote->set_register(p.ra, RegId::A, v);
+    }
+};
+
+/// One source step on both sides; the landing compared. `trace` collects the PCs; false = the first difference.
+bool rs_step(Pair& p, SS kind, std::string& trace) {
+    const Result a = p.ref.dbg->source_step(p.rc, kind);
+    const Result b = p.remote->source_step(p.ra, kind);
+    char buf[160];
+    const auto rr = p.ref.dbg->registers(), rm = p.remote->registers();
+    std::snprintf(buf, sizeof buf, " %04X", rm.PC);
+    trace += buf;
+    if (a != b) {
+        trace += " (result ref " + std::to_string(static_cast<int>(a)) + " remote " + std::to_string(static_cast<int>(b)) + ")";
+        return false;
+    }
+    // Both in the ROM (a run into RST $38 of a machine with no ROM): interrupts make the two stacks differ there, and the step is
+    // not about that (divergence: interrupts are invisible to a remote step).
+    if (rr.PC == rm.PC && rr.PC < 0x4000) return true;
+    // Off the mapped program (a run into the ROM's RST $38) the stack is not the step's business.
+    const bool mapped = p.ref.dbg->source_location() != nullptr;
+    if (rr.PC != rm.PC || (mapped && rr.SP != rm.SP)) {
+        std::snprintf(buf, sizeof buf, " (ref PC %04X SP %04X, remote PC %04X SP %04X)", rr.PC, rr.SP, rm.PC, rm.SP);
+        trace += buf;
+        return false;
+    }
+    if (where(*p.ref.dbg, rr.PC) != where(*p.remote, rm.PC)) {
+        trace += " (line " + where(*p.ref.dbg, rr.PC) + " vs " + where(*p.remote, rm.PC) + ")";
+        return false;
+    }
+    if (!p.remote->state().paused || !p.ref.dbg->state().paused ||
+        p.remote->state().pause_reason.kind != p.ref.dbg->state().pause_reason.kind) {
+        trace += " (state)";
+        return false;
+    }
+    return true;
+}
+
+/// Run both to `addr` (an Execute Stop that is removed again).
+bool rs_reach(Pair& p, uint16_t addr) {
+    const auto ri = p.ref.dbg->subscribe(p.rc, exec_sub(addr)).value;
+    const auto mi = p.remote->subscribe(p.ra, exec_sub(addr)).value;
+    const bool a  = p.ref_run_to_stop();
+    const bool b  = p.remote_run_to_stop();
+    p.ref.dbg->unsubscribe(p.rc, ri);
+    p.remote->unsubscribe(p.ra, mi);
+    return a && b && p.ref.dbg->registers().PC == addr && p.remote->registers().PC == addr;
+}
+
+/// A step sequence: 'I' Into, 'O' Over, 'U' Out, "R<hex>" run to that address on both.
+struct RsSeq {
+    const char* fixture;
+    uint16_t    start;
+    const char* steps;
+    int         max_cont = 0;   // > 0: no step of the sequence may send more CMD_CONTINUE than this
+};
+
+bool rs_run_seq(const RsSeq& q, std::string& why) {
+    Fx f(q.fixture);
+    f.p.run_in_hook = true;   // the served machine runs frames inside the client's waits (a step is synchronous)
+    const auto rr = f.p.ref.dbg->load_program_sidecars(f.nex);
+    const auto r  = f.p.remote->load_program_sidecars(f.nex);
+    f.p.ref.dbg->set_call_stack_enabled(f.p.rc, true);
+    if (r.sources <= 0 || rr.sources <= 0) {
+        why = std::string(q.fixture) + ": no sources (" + std::to_string(r.sources) + "/" + std::to_string(rr.sources) + ")";
+        return false;
+    }
+    if (!rs_reach(f.p, q.start)) {
+        why = std::string(q.fixture) + ": never reached " + std::to_string(q.start);
+        return false;
+    }
+    std::string trace;
+    const char* c = q.steps;
+    while (*c) {
+        if (*c == 'R') {
+            unsigned long v = std::strtoul(c + 1, const_cast<char**>(&c), 16);
+            if (!rs_reach(f.p, static_cast<uint16_t>(v))) {
+                why = std::string(q.fixture) + ": never reached " + std::to_string(v) + " after" + trace;
+                return false;
+            }
+            continue;
+        }
+        const SS k = *c == 'I' ? SS::Into : *c == 'O' ? SS::Over : SS::Out;
+        ++c;
+        f.p.link->mark();
+        const bool stepped = rs_step(f.p, k, trace);
+        const int cont = f.p.link->count_since(CMD_CONTINUE);
+        if (stepped && q.max_cont > 0 && cont > q.max_cont) {
+            why = std::string(q.fixture) + ": " + std::to_string(cont) + " CMD_CONTINUE in one step, bound " +
+                  std::to_string(q.max_cont) + " after" + trace;
+            return false;
+        }
+        if (!stepped) {
+            why = std::string(q.fixture) + "@" + std::to_string(q.start) + " after" + trace;
+            for (const auto& l : f.p.rl.logs)
+                if (l.rfind("RSS ", 0) == 0) why += " | " + l;
+            return false;
+        }
+    }
+    return true;
+}
+
+}  // namespace
+
+namespace { std::string rs_frames(const std::vector<::CallFrame>& f); }
+
+static void rsstep_rows() {
+    // The mirrors of source_debug_test's SRCSTEP rows on z88dk fixtures: the same start (reached by running to a
+    // breakpoint) and the same step sequence, on a reference machine's local step and over the wire.
+    struct Row {
+        const char*        id;
+        const char*        desc;
+        std::vector<RsSeq> seqs;
+    };
+    const std::vector<Row> rows = {
+        {"RSSTEP-15", "sdcc __banked (SRCSTEP-01/02/03): Over, Into and Into, Into, Out through banked_call land as the local step",
+         {{"master/sdcc-banked-run", 0x8CAE, "O"}, {"master/sdcc-banked-run", 0x8CAE, "I"},
+          {"master/sdcc-banked-run", 0x8CAE, "IIU"}}},
+        {"RSSTEP-16", "sccz80 __banked (SRCSTEP-11/12): Into, Into, Out and Over land as the local step",
+         {{"v2.4/sccz80-banked-run", 0x8CCB, "IIU"}, {"v2.4/sccz80-banked-run", 0x8CCB, "O"}}},
+        {"RSSTEP-17", "sccz80 -debug (SRCSTEP-04/05/06/09/10): Into, Over, Out across the -debug frame helpers land as the local step",
+         {{"v2.4/sccz80-debug", 0x8CBE, "II"}, {"v2.4/sccz80-debug", 0x8CB5, "OO"}, {"v2.4/sccz80-debug", 0x8CBE, "IIU"},
+          {"v2.4/sccz80-debug", 0x8CBE, "IO"}, {"v2.4/sccz80-debug", 0x8CBE, "IIO"}}},
+        {"RSSTEP-18", "Over a line calling l_gintspsp (EX (SP),HL; JP (HL)) on three compilers (SRCSTEP-14/15/16)",
+         {{"v2.4/sccz80-intarg", 0x8C6E, "O"}, {"master/sccz80-intarg", 0x8C6E, "O"}, {"master/80cc-intarg", 0x8C66, "O"}}},
+        {"RSSTEP-19", "Out of accum one level up, and Over main's line 12 (SRCSTEP-17/18/21)",
+         {{"v2.4/sccz80-intarg", 0x8C6E, "U"}, {"master/sccz80-intarg", 0x8C6E, "U"}, {"master/sccz80-intarg", 0x8C9D, "O"}}},
+        {"RSSTEP-20", "Over a line calling l_long_sub (POP IX ... JP (IX)) on three compilers (SRCSTEP-22/23/24)",
+         {{"v2.4/sccz80-longsw", 0x8CC8, "O"}, {"master/sccz80-longsw", 0x8CC8, "O"}, {"master/80cc-longsw", 0x8C83, "O"}}},
+        {"RSSTEP-21", "Out of lsub one level up (SRCSTEP-25/26)",
+         {{"v2.4/sccz80-longsw", 0x8CC8, "U"}, {"master/sccz80-longsw", 0x8CC8, "U"}}},
+        {"RSSTEP-22", "Over a switch through l_case (POP HL; JP (HL) into the case body) on three compilers (SRCSTEP-29/30/31)",
+         {{"v2.4/sccz80-longsw", 0x8CF4, "O"}, {"master/sccz80-longsw", 0x8CF4, "O"}, {"master/80cc-longsw", 0x8CB4, "O"}}},
+        {"RSSTEP-23", "Out of sw from a case body (SRCSTEP-34/35)",
+         {{"v2.4/sccz80-longsw", 0x8D20, "U"}, {"master/sccz80-longsw", 0x8D20, "U"}}},
+        {"RSSTEP-25", "a __z88dk_callee routine with an internal JP (HL): Over it, and Out from its stage2 (SRCSTEP-41/42/45/46)",
+         {{"v2.4/sccz80-calleejp", 0x8C7F, "O", 12}, {"master/sccz80-calleejp", 0x8C75, "O", 12},
+          {"v2.4/sccz80-calleejp", 0x8C7F, "R8CD6U"}, {"master/sccz80-calleejp", 0x8C75, "R8CC8U"}}},
+    };
+    for (const Row& r : rows) {
+        std::string why;
+        bool ok = true;
+        for (const RsSeq& q : r.seqs) {
+            std::string w;
+            if (!rs_run_seq(q, w)) {
+                ok = false;
+                why += w + "; ";
+            }
+        }
+        check(r.id, r.desc, ok, why);
+    }
+
+    // ---- synthetic programs (bytes at 0x8000..0x803F or 0x9000..0x901F, which the rig leaves clean) ----
+    {   // RSSTEP-30: more than two exits
+        Bytes code = {0xFE, 0x01, 0x28, 0x0E, 0xFE, 0x02, 0x28, 0x0E, 0xFE, 0x03, 0xCA, 0x20, 0x80};
+        code.resize(0x30, 0x00);
+        bool ok = true;
+        std::string why;
+        int continues_ok = 0, adds_ok = 0, removes_ok = 0, runs = 0;
+        for (SS kind : {SS::Into, SS::Over}) {
+            for (uint8_t a : {1, 2, 3, 0}) {
+                RsPair r(code);
+                r.sld({{1, 0x8000}, {2, 0x800D}, {3, 0x8012}, {4, 0x8016}, {5, 0x8020}});
+                r.a_reg(a);
+                r.pc(0x8000);
+                r.p.link->mark();
+                std::string trace;
+                const bool same = rs_step(r.p, kind, trace);
+                ++runs;
+                ok = ok && same;
+                if (!same) why += "A=" + std::to_string(a) + " after" + trace + "; ";
+                continues_ok += r.p.link->count_since(CMD_CONTINUE) == 1;
+                adds_ok += r.p.link->count_since(CMD_ADD_BREAKPOINT) == 2;
+                removes_ok += r.p.link->count_since(CMD_REMOVE_BREAKPOINT) == 2;
+            }
+        }
+        check("RSSTEP-30", "a statement with four exits (CP/JR Z/JP Z), A = 1, 2, 3, 0: Into and Over land as the local "
+                           "step, and each step is ONE CMD_CONTINUE with exactly two CMD_ADD_BREAKPOINT and two "
+                           "CMD_REMOVE_BREAKPOINT",
+              ok && runs == 8 && continues_ok == 8 && adds_ok == 8 && removes_ok == 8,
+              why + std::to_string(continues_ok) + "/" + std::to_string(adds_ok) + "/" + std::to_string(removes_ok));
+    }
+    {   // RSSTEP-31: recursion
+        // LD A,4 / CALL f / JR $ ; f: DEC A / JR Z,done / CALL f / NOP / done: RET
+        Bytes code = {0x3E, 0x04, 0xCD, 0x10, 0x80, 0x18, 0xFE};
+        code.resize(0x10, 0x00);
+        const Bytes f = {0x3D, 0x28, 0x05, 0xCD, 0x10, 0x80, 0x00, 0x00, 0xC9};
+        code.insert(code.end(), f.begin(), f.end());   // f at 0x8010: DEC A; JR Z,+5 -> 0x8018; CALL 8010 at 8013; NOP at 8016
+        RsPair r(code);
+        r.sld({{1, 0x8000}, {2, 0x8002}, {3, 0x8005}, {4, 0x8010}, {5, 0x8011}, {6, 0x8013}, {7, 0x8016}, {8, 0x8018}});
+        std::string trace;
+        bool ok = true;
+        const char* seq = "IIIIIIOIOOOUIUIO";   // 12+ steps; stops when a step differs
+        int n = 0;
+        for (const char* c = seq; *c && ok; ++c, ++n) {
+            const SS k = *c == 'I' ? SS::Into : *c == 'O' ? SS::Over : SS::Out;
+            if (r.p.ref.dbg->registers().PC == 0x8005) break;   // JR $ never ends: the sequence is over
+            ok = rs_step(r.p, k, trace);
+        }
+        check("RSSTEP-31", "recursion (f calls itself to depth 4): a sequence of Into, Over and Out steps lands as the "
+                           "local step at every step, Over of the outermost CALL f among them (its return point is hit "
+                           "three times deeper first)",
+              ok && n >= 12, std::to_string(n) + " steps:" + trace);
+    }
+    {   // RSSTEP-COST-01 / -02, RSSTEP-08
+        RsPair r({0x00, 0x00, 0x00, 0x00});
+        r.sld({{1, 0x8000}, {2, 0x8002}});
+        r.p.link->mark();
+        std::string trace;
+        const bool a = rs_step(r.p, SS::Over, trace);
+        const int c1 = r.p.link->count_since(CMD_CONTINUE), b1 = r.p.link->count_since(CMD_ADD_BREAKPOINT);
+        r.pc(0x8000);
+        r.p.link->mark();
+        const bool b = rs_step(r.p, SS::Into, trace);
+        const int c2 = r.p.link->count_since(CMD_CONTINUE), b2 = r.p.link->count_since(CMD_ADD_BREAKPOINT);
+        check("RSSTEP-COST-01", "Into and Over of a call-free statement with a single exit: exactly one CMD_CONTINUE "
+                                "and no CMD_ADD_BREAKPOINT each",
+              a && b && c1 == 1 && b1 == 0 && c2 == 1 && b2 == 0, trace);
+    }
+    {
+        // CALL f; NOP ... f at 0x9000: NOP / RET
+        Bytes code = {0xCD, 0x00, 0x90, 0x00};
+        code.resize(0x30, 0x00);
+        code.resize(0x1000 + 0x2, 0x00);   // up to 0x9002 relative to 0x8000
+        code[0x1000] = 0x00;
+        code[0x1001] = 0xC9;
+        RsPair r(code);
+        r.sld({{1, 0x8000}, {2, 0x8003}});
+        r.p.link->mark();
+        std::string trace;
+        const bool a = rs_step(r.p, SS::Over, trace);
+        const int cont = r.p.link->count_since(CMD_CONTINUE);
+        const int adds = r.p.link->count_since(CMD_ADD_WATCHPOINT), rems = r.p.link->count_since(CMD_REMOVE_WATCHPOINT);
+        check("RSSTEP-COST-02", "Over a line with one call: lands as the local step; CMD_CONTINUE count pinned at 2 (the "
+                                "CALL single-stepped, then the callee's leg to its return point, which is the boundary), "
+                                "and every CMD 42 has its CMD 43",
+              a && cont == 2 && adds >= 1 && adds == rems, trace + " continues=" + std::to_string(cont) + " watches=" +
+                                                                std::to_string(adds) + "/" + std::to_string(rems));
+    }
+    {   // RSSTEP-08: JR $
+        RsPair r({0x18, 0xFE, 0x00, 0x00}, false, 300);
+        r.sld({{1, 0x8000}, {2, 0x8002}});
+        const Result a = r.p.ref.dbg->source_step(r.p.rc, SS::Over);
+        const Result b = r.p.remote->source_step(r.p.ra, SS::Over);
+        bool warned = false;
+        for (const auto& l : r.p.rl.logs) warned = warned || l.find("no stop within the target's response timeout") != std::string::npos;
+        check("RSSTEP-08", "JR $: the remote step ends at the response timeout, paused, Ok, with the warning, at the PC "
+                           "the local step also ends at",
+              a == Result::Ok && b == Result::Ok && r.p.remote->state().paused && warned &&
+                  r.p.remote->registers().PC == r.p.ref.dbg->registers().PC &&
+                  r.p.remote->state().pause_reason.kind == PauseReason::Kind::Step);
+    }
+    {   // RSSTEP-40: run_to_source_line on a line with two starts
+        Bytes code = {0x18, 0x0E};   // JR 0x8010
+        code.resize(0x10, 0x00);
+        code.push_back(0x00);
+        RsPair r(code);
+        r.sld({{1, 0x8000}, {3, 0x8002}, {4, 0x8008}, {3, 0x8010}});
+        const Result a = r.p.ref.dbg->run_to_source_line(r.p.rc, "x.asm:3");
+        const Result b = r.p.remote->run_to_source_line(r.p.ra, "x.asm:3");
+        bool refd = false, remd = false;
+        for (int i = 0; i < 400 && !refd; ++i) {
+            r.p.ref_tick();
+            refd = r.p.ref.dbg->state().paused;
+        }
+        for (int i = 0; i < 400 && !remd; ++i) {
+            r.p.tick();
+            remd = r.p.remote->state().paused;
+        }
+        const auto sa = r.p.ref.dbg->state(), sb = r.p.remote->state();
+        check("RSSTEP-40", "run_to_source_line on a line with two starts (the program reaches the second): both stop at "
+                           "0x8010 with RunTo, at that address",
+              a == Result::Ok && b == Result::Ok && sa.paused && sb.paused && sa.pc == 0x8010 && sb.pc == 0x8010 &&
+                  sa.pause_reason.kind == PauseReason::Kind::RunTo && sb.pause_reason.kind == PauseReason::Kind::RunTo &&
+                  sa.pause_reason.addr == sb.pause_reason.addr,
+              std::to_string(refd) + std::to_string(remd));
+    }
+
+    // ---- synthetic parity rows with a clean stack (SP = 0x9100, 0x9000..0x91FF zeroed on both machines) ----
+    struct Prog {
+        const char*                              id;
+        const char*                              desc;
+        Bytes                                    code;      // at 0x8000
+        std::vector<std::pair<uint16_t, Bytes>>  extra;     // more bytes: (address, bytes)
+        std::vector<std::pair<int, uint16_t>>    lines;
+        std::vector<const char*>                 seqs;      // each a step string, run from a fresh PC = start
+        uint16_t                                 start;
+        bool                                     de_sweep;  // run each sequence for DE = 0, 1, 2
+        uint16_t                                 bp = 0;    // a user Execute Stop on both machines
+        uint16_t                                 wlo = 0, whi = 0;   // a user write watch on both
+        bool                                     esx = false;
+        int                                      tmo = 2000;
+        bool                                     wread = false;   // the watch is a READ watch
+        int                                      max_cont = 0;    // > 0: no step may send more CMD_CONTINUE than this
+        bool                                     bp_false = false;   // the user breakpoint's condition is false
+    };
+    const auto pad = [](Bytes b, size_t n) { b.resize(n, 0x00); return b; };
+    std::vector<Prog> progs;
+    {   // RSSTEP-02/04: a mapped call
+        Prog p{"RSSTEP-02", "a mapped call: Into enters the callee, Into Out lands after the CALL, Over runs it through, "
+                            "Into Over through the whole routine (SRCDBG-STEP-04/05/07 shapes)",
+               pad({0xCD, 0x10, 0x80, 0x00, 0x18, 0xFE}, 0x10), {}, {}, {"I", "IU", "O", "IIIU", "IIII"}, 0x8000, false};
+        const Bytes f = {0x00, 0xC9};   // 8010: NOP ; RET
+        p.code.insert(p.code.end(), f.begin(), f.end());
+        p.lines = {{1, 0x8000}, {2, 0x8003}, {3, 0x8004}, {4, 0x8010}, {5, 0x8011}};
+        progs.push_back(p);
+    }
+    {   // RSSTEP-03: the loop
+        progs.push_back({"RSSTEP-03", "Into round a two-line loop (JP $8000)", {0x00, 0xC3, 0x00, 0x80}, {},
+                         {{1, 0x8000}, {2, 0x8001}}, {"IIIIII"}, 0x8000, false});
+    }
+    {   // RSSTEP-07: Out with no frame
+        progs.push_back({"RSSTEP-07", "Out with nothing to step out of is one instruction", {0x00, 0x00, 0x00, 0x18, 0xFE}, {},
+                         {{1, 0x8000}, {2, 0x8001}, {3, 0x8002}}, {"U", "UU"}, 0x8000, false});
+    }
+    {   // RSSTEP-32: a JP (HL) dispatch
+        Bytes code = {0x21, 0x30, 0x80, 0x19, 0x19, 0x7E, 0x23, 0x66, 0x6F, 0xE9};   // LD HL,tbl; ADD HL,DE x2; LD A,(HL); INC HL; LD H,(HL); LD L,A; JP (HL)
+        code = pad(code, 0x10);
+        code.resize(0x30, 0x00);
+        for (uint8_t v : {0x10, 0x80, 0x14, 0x80, 0x18, 0x80}) code.push_back(v);
+        progs.push_back({"RSSTEP-32", "a JP (HL) dispatch on one line (DE = 0, 1, 2): Into and Over land on the handler the "
+                                      "local step lands on",
+                         code, {}, {{1, 0x8000}, {2, 0x8010}, {3, 0x8014}, {4, 0x8018}}, {"I", "O"}, 0x8000, true});
+    }
+    {   // RSSTEP-33: a callee returning past an inline byte by EX (SP),HL; INC HL; EX (SP),HL; RET
+        Bytes code = {0xCD, 0x10, 0x80, 0x55, 0x00, 0x18, 0xFE};   // CALL 8010 ; DEFB 55 ; NOP ; JR $
+        code = pad(code, 0x10);
+        for (uint8_t v : {0xE3, 0x23, 0xE3, 0xC9}) code.push_back(v);
+        progs.push_back({"RSSTEP-33", "a callee returning past an inline DEFB by EX (SP),HL; INC HL; EX (SP),HL; RET: Over "
+                                      "lands after the DEFB, Into and Over as the local step",
+                         code, {}, {{1, 0x8000}, {2, 0x8004}, {3, 0x8005}, {4, 0x8010}}, {"O", "I", "IIIII"}, 0x8000, false});
+    }
+    {   // RSSTEP-41: a routine at the start level that pops its return address and stores it again, then jumps
+        Bytes code = pad({0xCD, 0x10, 0x80, 0x00, 0x18, 0xFE}, 0x10);   // CALL 8010 ; NOP ; JR $
+        // 8010: POP HL; POP DE; PUSH HL; LD IX,8019; JP (IX) | 8019: CALL 8030; 801C: NOP; 801D: RET | 8030: NOP; RET
+        const Bytes f = {0xE1, 0xD1, 0xE5, 0xDD, 0x21, 0x19, 0x80, 0xDD, 0xE9, 0xCD, 0x30, 0x80, 0x00, 0xC9};
+        code.insert(code.end(), f.begin(), f.end());
+        code.resize(0x30, 0x00);
+        code.push_back(0x00);
+        code.push_back(0xC9);
+        progs.push_back({"RSSTEP-41", "a routine popping its return address, storing it again and jumping inside the line "
+                                      "(POP HL; POP DE; PUSH HL; JP (IX)) before a call: Over from its first line lands "
+                                      "as the local step (the walk leg's watch on the return slot, then the stored copy)",
+                         code, {}, {{1, 0x8000}, {2, 0x8003}, {3, 0x8004}, {4, 0x8010}, {5, 0x801C}, {6, 0x801D}, {7, 0x8030}, {8, 0x8031}},
+                         {"IO", "IOO"}, 0x8000, false});
+    }
+    const auto call_prog = [&]() {   // CALL 8010 ; NOP ; JR $ ; 8010: NOP ; RET
+        Bytes c = pad({0xCD, 0x10, 0x80, 0x00, 0x18, 0xFE}, 0x10);
+        c.push_back(0x00);
+        c.push_back(0xC9);
+        return c;
+    };
+    const std::vector<std::pair<int, uint16_t>> call_lines = {{1, 0x8000}, {2, 0x8003}, {3, 0x8004}, {4, 0x8010}, {5, 0x8011}};
+    progs.push_back({"RSSTEP-01", "Into through a two-instruction statement, then the next (SRCDBG-STEP-02/03)",
+                     {0x00, 0x00, 0x00, 0x18, 0xFE}, {}, {{1, 0x8000}, {2, 0x8002}}, {"I", "II"}, 0x8000, false});
+    progs.push_back({"RSSTEP-04", "Over runs a call through (SRCDBG-STEP-07)", call_prog(), {}, call_lines, {"O"}, 0x8000, false});
+    progs.push_back({"RSSTEP-05", "an Execute Stop inside the statement ends the step before it runs; the next step steps off it "
+                                  "(SRCDBG-STEP-08/09)",
+                     {0x00, 0x00, 0x00, 0x18, 0xFE}, {}, {{1, 0x8000}, {2, 0x8003}}, {"II"}, 0x8000, false, 0x8001});
+    progs.push_back({"RSSTEP-06", "a write watch inside a stepped-over call ends the step with Watch (SRCDBG-STEP-10)",
+                     [&] { Bytes c = pad({0xCD, 0x10, 0x80, 0x00, 0x18, 0xFE}, 0x10); for (uint8_t v : {0x32, 0x10, 0x90, 0xC9}) c.push_back(v); return c; }(),
+                     {}, {{1, 0x8000}, {2, 0x8003}, {3, 0x8010}}, {"O"}, 0x8000, false, 0, 0x9010, 0x9010});
+    progs.push_back({"RSSTEP-09", "Out whose caller returns into unmapped code stops at the first mapped position after it "
+                                  "(SRCDBG-STEP-14)",
+                     call_prog(), {}, {{3, 0x8004}, {1, 0x8010}, {2, 0x8011}}, {"IU"}, 0x8000, false});
+    progs.push_back({"RSSTEP-10", "a watch on the step's last instruction, then a step (SRCDBG-STEP-16/17)",
+                     {0x00, 0x32, 0x10, 0x90, 0x00, 0x18, 0xFE}, {}, {{1, 0x8000}, {2, 0x8004}}, {"O", "OI"}, 0x8000, false,
+                     0, 0x9010, 0x9010});
+    progs.push_back({"RSSTEP-11", "a step from inside a statement's range (SRCDBG-STEP-18/19)",
+                     {0x00, 0x00, 0x00, 0x18, 0xFE}, {}, {{1, 0x8000}, {2, 0x8003}}, {"I", "O"}, 0x8001, false});
+    progs.push_back({"RSSTEP-12", "a 200-byte DD run is one instruction: no stop inside it, a record inside it is no boundary "
+                                  "(SRCDBG-STEP-PFX-02)",
+                     [&] { Bytes c(203, 0xDD); c[200] = 0x00; c[201] = 0x18; c[202] = 0xFE; return c; }(), {},
+                     {{1, 0x8000}, {9, 0x8064}, {2, 0x80C8}, {3, 0x80C9}}, {"I", "O"}, 0x8000, false});
+    progs.push_back({"RSSTEP-13", "DI : HALT: the step ends at the HALT, as the local step (SRCDBG-HALT-01)",
+                     {0xF3, 0x76, 0x00}, {}, {{1, 0x8000}, {2, 0x8002}}, {"O"}, 0x8000, false, 0, 0, 0, false, 300});
+    progs.push_back({"RSSTEP-14", "a user Execute Stop inside a stepped-over call ends the step with Breakpoint on both "
+                                  "(SRCDBG-GATE-01/02)",
+                     call_prog(), {}, call_lines, {"O"}, 0x8000, false, 0x8010});
+    progs.push_back({"RSSTEP-24", "a hand-asm callee that pops its return address and arguments and returns by JP (HL): Over "
+                                  "and Into/Over lands as the local step (SRCSTEP-36)",
+                     [&] { Bytes c = pad({0xD5, 0xCD, 0x10, 0x80, 0x00, 0x18, 0xFE}, 0x10); for (uint8_t v : {0xE1, 0xD1, 0xE5, 0xE9}) c.push_back(v); return c; }(),
+                     {}, {{1, 0x8000}, {2, 0x8001}, {3, 0x8004}, {4, 0x8005}, {5, 0x8010}}, {"O", "IOO"}, 0x8001, false});
+    progs.push_back({"RSSTEP-26", "a tail JP pushes no frame: Out from the jumped-to routine returns to f's caller (SRCSTEP-07)",
+                     [&] { Bytes c = pad({0xCD, 0x10, 0x80, 0x00, 0x18, 0xFE}, 0x10); for (uint8_t v : {0xC3, 0x20, 0x80}) c.push_back(v); c = pad(c, 0x20); c.push_back(0x00); c.push_back(0xC9); return c; }(),
+                     {}, {{1, 0x8000}, {2, 0x8003}, {3, 0x8004}, {4, 0x8010}, {5, 0x8020}, {6, 0x8021}}, {"IIU", "IIIU"}, 0x8000, false});
+    progs.push_back({"RSSTEP-27", "Over and Into a line holding an esxDOS RST $08 serviced by the shim (SRCSTEP-13)",
+                     {0xCF, 0x9A, 0x00, 0x18, 0xFE}, {}, {{1, 0x8000}, {2, 0x8002}}, {"O", "I"}, 0x8000, false, 0, 0, 0, true});
+    progs.push_back({"RSSTEP-36", "a user breakpoint on the statement a step ends at does not stop it: Step on both",
+                     call_prog(), {}, call_lines, {"O"}, 0x8000, false, 0x8003});
+    {   // RSSTEP-42: a user read watch on the stepped-over call's return slot, as the local step
+        progs.push_back({"RSSTEP-42", "a user Read watch on a stepped-over call's return slot: the RET that reads it stops "
+                                      "the step with Watch, as the local step",
+                         call_prog(), {}, call_lines, {"O"}, 0x8000, false, 0, 0x90FE, 0x90FF, false, 2000, true});
+    }
+    {   // RSSTEP-45: a user breakpoint with a false condition inside a stepped-over call does not end the step
+        progs.push_back({"RSSTEP-45", "a user Execute breakpoint whose condition is false inside a stepped-over call is resumed by the "
+                                      "facade and the step lands after the call, as the local step",
+                         call_prog(), {}, call_lines, {"O"}, 0x8000, false, 0x8011, 0, 0, false, 2000, false, 0, true});
+    }
+    {   // RSSTEP-43: a callee that pops its return address, stores it again and loops (a __z88dk_callee routine)
+        Bytes c = pad({0xD5, 0xCD, 0x10, 0x80, 0x00, 0x18, 0xFE}, 0x10);
+        // POP HL; POP DE; PUSH HL; LD BC,6000; L: PUSH BC; POP BC; DEC BC; LD A,B; OR C; JR NZ,L; RET
+        for (uint8_t v : {0xE1, 0xD1, 0xE5, 0x01, 0x70, 0x17, 0xC5, 0xC1, 0x0B, 0x78, 0xB1, 0x20, 0xF9, 0xC9}) c.push_back(v);
+        progs.push_back({"RSSTEP-43", "a routine popping its return address, storing it again and looping 6000 times "
+                                      "(__z88dk_callee): Over lands after the call as the local step, with a bounded number of "
+                                      "CMD_CONTINUE (an opaque leg on the stored copy)",
+                         c, {}, {{1, 0x8000}, {2, 0x8001}, {3, 0x8004}, {4, 0x8005}, {5, 0x8010}}, {"OO"}, 0x8000, false,
+                         0, 0, 0, false, 2000, false, 12});
+    }
+    {   // RSSTEP-44: Into with a walk that overflows at a CALL to a mapped callee
+        Bytes c = {0xAF, 0xCC, 0x00, 0x90};   // XOR A ; CALL Z,9000
+        c.resize(4 + 2100, 0x00);
+        c.push_back(0x18);
+        c.push_back(0xFE);
+        progs.push_back({"RSSTEP-44", "Into at a CALL whose walk overflows (2100 instructions on the line): the callee is MAPPED "
+                                      "and the step ends at its first line, as the local Into",
+                         c, {{0x9000, {0x00, 0xC9}}}, {{1, 0x8000}, {2, 0x9000}, {3, 0x9001}}, {"I"}, 0x8000, false});
+    }
+    {   // RSSTEP-46: a callee overwrites its stored return address, drops it with INC SP and leaves by JP (HL)
+        Bytes c = pad({0xD5, 0xCD, 0x10, 0x80, 0x00, 0x00, 0x18, 0xFE}, 0x10);
+        for (uint8_t v : {0xE1, 0xD1, 0xE5, 0x21, 0x34, 0x12, 0x22, 0xFE, 0x90, 0x33, 0x33, 0x21, 0x05, 0x80, 0xE9}) c.push_back(v);
+        progs.push_back({"RSSTEP-46", "a callee stores its return address, overwrites the copy, drops it with INC SP and leaves by "
+                                      "JP (HL): Over lands after the call as the local step (the copy watch sees the write, "
+                                      "claims it, and the copy is dead)",
+                         c, {}, {{1, 0x8000}, {2, 0x8001}, {3, 0x8005}, {4, 0x8006}, {5, 0x8010}}, {"OO"}, 0x8000, false});
+    }
+    {   // RSSTEP-47: a callee POPs its stored copy again and jumps past an inline byte
+        Bytes c = pad({0xD5, 0xCD, 0x10, 0x80, 0x55, 0x00, 0x18, 0xFE}, 0x10);
+        for (uint8_t v : {0xE1, 0xD1, 0xE5, 0x06, 0x03, 0x10, 0xFE, 0xE1, 0x23, 0xE9}) c.push_back(v);
+        progs.push_back({"RSSTEP-47", "a callee stores its return address, later POPs the copy and JPs past an inline DEFB: Over "
+                                      "lands after the DEFB as the local step (a POP of the copy ends the copy leg)",
+                         c, {}, {{1, 0x8000}, {2, 0x8001}, {3, 0x8005}, {4, 0x8006}, {5, 0x8010}}, {"OO"}, 0x8000, false});
+    }
+    for (const Prog& g : progs) {
+        bool ok = true;
+        std::string why;
+        for (const char* seq : g.seqs) {
+            for (int de = 0; de < (g.de_sweep ? 3 : 1); ++de) {
+                RsPair r(g.code, g.esx, g.tmo);
+                for (Machine* m : {&r.p.ref, &r.p.srv}) {
+                    for (uint32_t a = 0x9000; a < 0x9200; ++a) m->emu.mmu().write(static_cast<uint16_t>(a), 0);
+                    for (const auto& ex : g.extra)
+                        for (size_t i = 0; i < ex.second.size(); ++i)
+                            m->emu.mmu().write(static_cast<uint16_t>(ex.first + i), ex.second[i]);
+                    if (g.id == std::string("RSSTEP-32"))
+                        for (uint8_t i = 0; i < 6; ++i) m->emu.mmu().write(static_cast<uint16_t>(0x8030 + i), g.code[0x30 + i]);
+                }
+                // The stack first: switching the reference's tracker on rebuilds its frames from SP.
+                r.p.ref.dbg->set_register(r.p.rc, RegId::SP, 0x9100);
+                r.p.remote->set_register(r.p.ra, RegId::SP, 0x9100);
+                r.sld(g.lines);
+                r.p.ref.dbg->set_register(r.p.rc, RegId::DE, static_cast<uint16_t>(de));
+                r.p.remote->set_register(r.p.ra, RegId::DE, static_cast<uint16_t>(de));
+                r.pc(g.start);
+                if (g.bp) {
+                    jnext::dbg::Subscription bs = exec_sub(g.bp);
+                    if (g.bp_false) bs.condition = [](const jnext::dbg::Event&, const Debugger&) { return false; };
+                    r.p.ref.dbg->subscribe(r.p.rc, bs);
+                    r.p.remote->subscribe(r.p.ra, bs);
+                }
+                if (g.whi) {
+                    const Access wa = g.wread ? Access::Read : Access::Write;
+                    r.p.ref.dbg->subscribe(r.p.rc, mem_sub(g.wlo, g.whi, wa));
+                    r.p.remote->subscribe(r.p.ra, mem_sub(g.wlo, g.whi, wa));
+                }
+                std::string trace;
+                for (const char* c = seq; *c && ok; ++c) {
+                    r.p.link->mark();
+                    ok = rs_step(r.p, *c == 'I' ? SS::Into : *c == 'O' ? SS::Over : SS::Out, trace);
+                    const int cont = r.p.link->count_since(CMD_CONTINUE);
+                    if (ok && g.max_cont > 0 && cont > g.max_cont) {
+                        ok = false;
+                        trace += " (" + std::to_string(cont) + " CMD_CONTINUE > " + std::to_string(g.max_cont) + ")";
+                    }
+                }
+                if (!ok) why += std::string(seq) + " DE=" + std::to_string(de) + " after" + trace + "; ";
+            }
+        }
+        check(g.id, g.desc, ok, why);
+    }
+    {   // RSSTEP-34: Into a line calling a large unmapped routine
+        RsPair r({0x00});
+        for (Machine* m : {&r.p.ref, &r.p.srv}) {
+            for (uint32_t a = 0x9000; a < 0x9200; ++a) m->emu.mmu().write(static_cast<uint16_t>(a), 0);
+            for (uint32_t a = 0x8040; a < 0x8940; ++a) m->emu.mmu().write(static_cast<uint16_t>(a), 0);   // 2304 NOPs
+            m->emu.mmu().write(0x8940, 0xC9);   // RET
+            const uint8_t prog[] = {0xCD, 0x40, 0x80, 0x00, 0x18, 0xFE};   // at 0xA000: CALL 8040 ; NOP ; JR $
+            for (size_t i = 0; i < sizeof prog; ++i) m->emu.mmu().write(static_cast<uint16_t>(0xA000 + i), prog[i]);
+        }
+        r.p.ref.dbg->set_register(r.p.rc, RegId::SP, 0x9100);
+        r.p.remote->set_register(r.p.ra, RegId::SP, 0x9100);
+        rs_load_map(r.p, rs_sld(r.p.slot_page(5), {{1, 0xA000}, {2, 0xA003}, {3, 0xA004}}));
+        r.pc(0xA000);
+        r.p.link->mark();
+        std::string trace;
+        const bool a = rs_step(r.p, SS::Into, trace);
+        const int cont = r.p.link->count_since(CMD_CONTINUE);
+        check("RSSTEP-34", "Into a line that calls a 2304-instruction unmapped routine (past the walk's callee budget and its bound) lands on "
+                           "the next line as the local step, with at most 6 CMD_CONTINUE",
+              a && cont <= 6, trace + " continues=" + std::to_string(cont));
+    }
+    {   // RSSTEP-48: Into a line calling a large unmapped routine
+        RsPair r({0x00});
+        for (Machine* m : {&r.p.ref, &r.p.srv}) {
+            for (uint32_t a = 0x9000; a < 0x9200; ++a) m->emu.mmu().write(static_cast<uint16_t>(a), 0);
+            for (uint32_t a = 0x8040; a < 0x8940; ++a) m->emu.mmu().write(static_cast<uint16_t>(a), 0);   // 2304 NOPs
+            m->emu.mmu().write(0x8940, 0xC9);   // RET
+            m->emu.mmu().write(0x8040, 0xE1); m->emu.mmu().write(0x8041, 0xD1); m->emu.mmu().write(0x8042, 0xE5);   // POP HL; POP DE; PUSH HL
+            const uint8_t prog[] = {0xCD, 0x40, 0x80, 0x00, 0x18, 0xFE};   // at 0xA000: CALL 8040 ; NOP ; JR $
+            for (size_t i = 0; i < sizeof prog; ++i) m->emu.mmu().write(static_cast<uint16_t>(0xA000 + i), prog[i]);
+        }
+        r.p.ref.dbg->set_register(r.p.rc, RegId::SP, 0x9100);
+        r.p.remote->set_register(r.p.ra, RegId::SP, 0x9100);
+        rs_load_map(r.p, rs_sld(r.p.slot_page(5), {{1, 0xA000}, {2, 0xA003}, {3, 0xA004}}));
+        r.pc(0xA000);
+        r.p.link->mark();
+        std::string trace;
+        const bool a = rs_step(r.p, SS::Into, trace);
+        const int cont = r.p.link->count_since(CMD_CONTINUE);
+        check("RSSTEP-48", "Into a line that calls a 2304-instruction unmapped routine that starts POP HL; POP DE; PUSH HL (the observed PUSH keeps the opaque frame) (past the walk's callee budget and its bound) lands on "
+                           "the next line as the local step, with at most 6 CMD_CONTINUE",
+              a && cont <= 6, trace + " continues=" + std::to_string(cont));
+    }
+    {   // RSSTEP-37: the user's breakpoints and watches survive a step; the step's own objects are all gone
+        Bytes code = {0xFE, 0x01, 0x28, 0x0E, 0xFE, 0x02, 0x28, 0x0E, 0xFE, 0x03, 0xCA, 0x20, 0x80};
+        code.resize(0x30, 0x00);
+        RsPair r(code);
+        r.sld({{1, 0x8000}, {2, 0x800D}, {3, 0x8012}, {4, 0x8016}, {5, 0x8020}});
+        const auto b = r.p.remote->subscribe(r.p.ra, exec_sub(0x8030)).status;
+        const auto w = r.p.remote->subscribe(r.p.ra, mem_sub(0x9010, 0x9011, Access::Write)).status;
+        r.a_reg(3);
+        r.pc(0x8000);
+        std::string trace;
+        const bool ok = rs_step(r.p, SS::Over, trace);
+        check("RSSTEP-37", "a user breakpoint and a user watch added before a four-exit step are still held after it, "
+                           "and every breakpoint the step added is removed again (CMD 40/41 and 42/43 balance)",
+              b == Result::Ok && w == Result::Ok && ok &&
+                  r.p.link->count(CMD_ADD_BREAKPOINT) - r.p.link->count(CMD_REMOVE_BREAKPOINT) == 1 &&
+                  r.p.link->count(CMD_ADD_WATCHPOINT) - r.p.link->count(CMD_REMOVE_WATCHPOINT) == 1,
+              trace);
+    }
+
+    {   // RSSTEP-35: what a read watch on a return slot sees (the facts the step's frame fate rests on)
+        std::string detail;
+        bool ok = true;
+        for (int variant = 0; variant < 2; ++variant) {
+            // 8000: CALL 8010 ; 8010: RET (variant 0) or POP HL ; NOP (variant 1)
+            Bytes code = pad({0xCD, 0x10, 0x80, 0x00, 0x18, 0xFE}, 0x10);
+            if (variant == 0) code.push_back(0xC9);
+            else { code.push_back(0xE1); code.push_back(0x00); }
+            RsPair r(code);
+            for (Machine* m : {&r.p.ref, &r.p.srv})
+                for (uint32_t a = 0x9000; a < 0x9200; ++a) m->emu.mmu().write(static_cast<uint16_t>(a), 0);
+            r.p.remote->set_register(r.p.ra, RegId::SP, 0x9100);
+            r.p.remote->subscribe(r.p.ra, mem_sub(0x90FE, 0x90FF, Access::Read));
+            r.p.remote->run(r.p.ra);
+            bool stopped = false;
+            for (int i = 0; i < 400 && !stopped; ++i) {
+                r.p.tick();
+                stopped = r.p.remote->state().paused;
+            }
+            const auto reg = r.p.remote->registers();
+            const bool want = variant == 0 ? (reg.PC == 0x8003 && reg.SP == 0x9100) : (reg.PC == 0x8011 && reg.SP == 0x9100);
+            ok = ok && stopped && want;
+            char b[64];
+            std::snprintf(b, sizeof b, " v%d PC %04X SP %04X;", variant, reg.PC, reg.SP);
+            detail += b;
+        }
+        check("RSSTEP-35", "a read watch on a call's return slot stops after the RET with PC = the return address and SP = slot + 2, "
+                           "and after a POP HL of it with PC = the next instruction and SP = slot + 2",
+              ok, detail);
+    }
+    {   // RSSTEP-39: trajectory parity on the C fixtures: from main, up to 8 steps in a fixed order, every landing equal
+        struct Tr { const char* id; const char* fixture; };
+        const Tr trs[] = {{"RSSTEP-39a", "master/sccz80-cvars"}, {"RSSTEP-39b", "master/sdcc-cvars"},
+                          {"RSSTEP-39c", "master/80cc-cvars"},   {"RSSTEP-39d", "v2.4/sccz80-fc"},
+                          {"RSSTEP-39e", "master/sdcc-floats"},  {"RSSTEP-39f", "master/sccz80-blocks"}};
+        for (const Tr& t : trs) {
+            Fx f(t.fixture);
+            f.p.run_in_hook = true;
+            f.p.ref.dbg->load_program_sidecars(f.nex);
+            f.p.remote->load_program_sidecars(f.nex);
+            f.p.ref.dbg->set_call_stack_enabled(f.p.rc, true);
+            auto main_at = f.p.ref.dbg->symbols().lookup_name("_main");
+            if (!main_at) main_at = f.p.ref.dbg->symbols().lookup_name("main");
+            bool ok = main_at && rs_reach(f.p, *main_at);
+            const size_t d_main = f.p.ref.dbg->call_stack().size();
+            const auto* ml = f.p.ref.dbg->source_location();
+            const std::string main_file = ml ? ml->file : std::string();
+            std::string trace;
+            int n = 0;
+            static const char order[] = "IIOUOI";
+            uint16_t last_pc = 0xFFFF;
+            for (; ok && n < 8; ++n) {
+                if (f.p.ref.dbg->registers().PC == last_pc) break;   // a terminal loop: each step would cost a timeout
+                last_pc = f.p.ref.dbg->registers().PC;
+                const auto* here = f.p.ref.dbg->source_location();
+                if (!here || here->file != main_file) break;   // the local step left the program's own file (the runtime)
+                char c = order[n % 6];
+                // Out of main runs into the C runtime's exit loop (unmapped): the local step ends by its frame budget, the
+                // remote one by the response timeout, at an arbitrary instruction of the loop (SRCDBG-STEP-13's class).
+                if (c == 'U' && f.p.ref.dbg->call_stack().size() <= d_main) c = 'O';
+                ok = rs_step(f.p, c == 'I' ? SS::Into : c == 'O' ? SS::Over : SS::Out, trace);
+            }
+            check(t.id, "from main, up to 8 source steps (Into, Into, Over, Out, Over, Into, ...) land where the local step lands "
+                        "(PC, SP, line, reason), stopping early when the local step leaves the mapped program",
+                  ok && n >= 2, std::string(t.fixture) + " " + std::to_string(n) + " steps:" + trace);
+        }
+    }
+    {   // RCS-14: stale return addresses above the outermost frame (no source map: the walk cannot drop them)
+        Pair p(pad({0xCD, 0x10, 0x80, 0x00, 0x18, 0xFE}, 0x10), false);
+        p.run_in_hook = true;
+        p.connect_remote();
+        for (Machine* m : {&p.ref, &p.srv}) {
+            for (uint32_t a = 0x9000; a < 0x9200; ++a) m->emu.mmu().write(static_cast<uint16_t>(a), 0);
+            m->emu.mmu().write(0x8010, 0x00);
+            m->emu.mmu().write(0x8011, 0x18);
+            m->emu.mmu().write(0x8012, 0xFE);
+            const uint8_t stale[] = {0xCD, 0x00, 0x90};   // a CALL at 0x8100 whose return address is left on the stack
+            for (size_t i = 0; i < 3; ++i) m->emu.mmu().write(static_cast<uint16_t>(0x8100 + i), stale[i]);
+            m->emu.mmu().write(0x9100, 0x03);
+            m->emu.mmu().write(0x9101, 0x81);
+        }
+        p.ref.dbg->set_register(p.rc, RegId::SP, 0x9100);
+        p.remote->set_register(p.ra, RegId::SP, 0x9100);
+        p.ref.dbg->set_call_stack_enabled(p.rc, true);
+        const bool at = rs_reach(p, 0x8011);
+        const auto rem = p.remote->call_stack();
+        const auto ref = p.ref.dbg->call_stack();
+        const bool suffix = !rem.empty() && !ref.empty() && rem.back().caller_pc == ref.back().caller_pc &&
+                            rem.back().target_pc == ref.back().target_pc && rem.back().sp_at_call == ref.back().sp_at_call;
+        check("RCS-14", "without a source map the stale return address above the outermost frame (CALL at 0x8100) shows as "
+                        "an older frame: both machines show it, and the reference marks it reconstructed (a rebuild, not a call it saw), "
+                        "the real CALL tracked",
+              at && suffix && rem.size() == 2 && rem.front().caller_pc == 0x8100 && rem.front().reconstructed &&
+                  rem.back().reconstructed && ref.size() == 2 && ref.front().reconstructed && !ref.back().reconstructed,
+              "remote [" + rs_frames(rem) + "] ref [" + rs_frames(ref) + "]");
+    }
+}
+
+// RCS - the remote call_stack() (R3.4) against the reference machine's tracked one, at stops measured on z88dk
+// fixtures. Each frame is "C<caller>><target>@<slot>" (R for an RST), oldest first.
+namespace {
+
+std::string rs_frames(const std::vector<::CallFrame>& f) {
+    std::string out;
+    for (const auto& x : f) {
+        char b[40];
+        std::snprintf(b, sizeof b, "%s%c%04X>%04X@%04X", out.empty() ? "" : " ",
+                      x.type == ::CallType::RST ? 'R' : 'C', x.caller_pc, x.target_pc, x.sp_at_call);
+        out += b;
+    }
+    return out;
+}
+
+struct RcsCase {
+    const char*              id;
+    const char*              fixture;
+    std::vector<uint16_t>    reach;
+    const char*              remote;     // the remote's frames, all of them ("" = only the newest is pinned: see `newest`)
+    const char*              newest;     // the newest frame only, when `remote` is empty
+    bool                     same_as_ref;
+    bool                     iff_off;
+};
+
+}  // namespace
+
+static void rcs_rows() {
+    const std::vector<RcsCase> cases = {
+        {"RCS-01", "master/sccz80-cvars", {0x8D3E}, "C8032>8D54@FF56 C8DD6>8CB9@FF33", "", true, false},
+        {"RCS-02", "master/sdcc-cvars", {0x8C97}, "C8032>8C9F@FF56 C8CE3>8C48@FF3B", "", true, false},
+        {"RCS-03", "master/80cc-cvars", {0x8DC6}, "C8032>8CD9@FF56 C8D98>8DB0@FF39", "", true, false},
+        {"RCS-04", "v2.4/sccz80-debug", {0x8CBE, 0x8C78}, "C8032>8C92@FF56 C8CC6>8C78@FF4D", "", true, false},
+        {"RCS-05", "v2.4/sccz80-intarg", {0x8C6E, 0x8C75}, "C8032>8C8B@FF56 C8C97>8C6B@FF4C", "", true, false},
+        {"RCS-06", "master/sccz80-intarg", {0x8C75}, "C8032>8C8B@FF56 C8C96>8C6B@FF4C", "", true, false},
+        {"RCS-07", "v2.4/sccz80-longsw", {0x8CC8, 0x8CE0}, "C8032>8D57@FF56 C8D72>8CC5@FF42", "", true, false},
+        {"RCS-08", "v2.4/sccz80-longsw", {0x8CF4, 0x8D20}, "C8032>8D57@FF56 C8D81>8CF1@FF4A", "", true, false},
+        {"RCS-09", "v2.4/sccz80-calleejp", {0x8C7F, 0x8CD6}, "", "C8C87>8CCD@FF48", false, false},
+        {"RCS-10", "v2.4/sccz80-calleejp", {0x8C9B, 0x8BD3}, "", "C8CA3>8B8C@FF4C", false, false},
+        {"RCS-11", "master/sdcc-banked-run", {0x8CAE, 0xC000}, "C8048>8CAE@BF9A C8080>8BC6@BF96", "", false, false},
+        {"RCS-12", "master/sdcc-banked-run", {0x8CAE, 0x809F}, "C8048>8CAE@BF9A C807B>809F@BF96", "", false, false},
+        {"RCS-13", "master/sccz80-cvars-banked", {0xC005, 0xC04C}, "C8048>8CC8@BF9A C8080>8BDF@BF91", "", false, true},
+    };
+    for (const RcsCase& c : cases) {
+        std::string why;
+        bool ok = true;
+        {
+            Fx f(c.fixture);
+            f.p.ref.dbg->load_program_sidecars(f.nex);
+            f.p.remote->load_program_sidecars(f.nex);
+            f.p.ref.dbg->set_call_stack_enabled(f.p.rc, true);
+            for (size_t i = 0; i < c.reach.size() && ok; ++i) {
+                ok = rs_reach(f.p, c.reach[i]);
+                if (ok && i == 0 && c.iff_off) {   // as SRCDBG-CVAL-10: no ROM here, so an interrupt would run away
+                    for (Emulator* e : {&f.p.ref.emu, &f.p.srv.emu}) {
+                        Z80Registers r = e->cpu().get_registers();
+                        r.IFF1 = r.IFF2 = 0;
+                        e->cpu().set_registers(r);
+                    }
+                }
+            }
+            if (!ok) {
+                why = "never reached a stop";
+            } else {
+                const std::string rem = rs_frames(f.p.remote->call_stack());
+                const std::string ref = rs_frames(f.p.ref.dbg->call_stack());
+                bool all_rec = true;
+                for (const auto& x : f.p.remote->call_stack()) all_rec = all_rec && x.reconstructed;
+                const auto fr = f.p.remote->call_stack();
+                const std::string newest = fr.empty() ? std::string() : rs_frames({fr.back()});
+                if (*c.remote) ok = ok && rem == c.remote;
+                else ok = ok && newest == c.newest;
+                if (c.same_as_ref) ok = ok && rem == ref;
+                ok = ok && all_rec;
+                why = "remote [" + rem + "] ref [" + ref + "]";
+            }
+        }
+        check(c.id, "the remote call_stack() at a measured stop is the frames the walk finds (all reconstructed), "
+                    "and the reference machine's tracked ones where the two agree",
+              ok, why);
+    }
+    {   // RCS-COST-02: the candidates' lines are fetched in ONE burst, whatever number of lines they are on
+        Pair p;
+        for (uint16_t a : {0x8000, 0x8100, 0x8200, 0x8300}) put(p, a, {0xCD, 0x00, 0x90});   // CALL 9000
+        for (Machine* m : {&p.ref, &p.srv}) {
+            for (uint32_t a = 0x9100; a < 0x9300; ++a) m->emu.mmu().write(static_cast<uint16_t>(a), 0);
+            unsigned w = 0x9100;
+            for (uint16_t ret : {0x8003, 0x8103, 0x8203, 0x8303}) {
+                m->emu.mmu().write(static_cast<uint16_t>(w), ret & 0xFF);
+                m->emu.mmu().write(static_cast<uint16_t>(w + 1), ret >> 8);
+                w += 2;
+            }
+        }
+        p.remote->set_register(p.ra, RegId::SP, 0x9100);
+        p.link->mark();
+        const auto fr = p.remote->call_stack();
+        const int blocks = p.link->count_since(CMD_READ_MEM_BLOCKS), plain = p.link->count_since(CMD_READ_MEM);
+        check("RCS-COST-02", "a stack of four return addresses whose CALLs lie on four different 256-byte lines: "
+                             "call_stack() finds the four frames with exactly two CMD_READ_MEM_BLOCKS (the stack "
+                             "window, then every candidate's line at once) and no CMD_READ_MEM",
+              fr.size() == 4 && blocks == 2 && plain == 0,
+              std::to_string(fr.size()) + " frames, blocks " + std::to_string(blocks) + " plain " + std::to_string(plain));
+    }
+    {   // RCS-COST-01
+        Fx f("master/sccz80-cvars");
+        f.p.ref.dbg->load_program_sidecars(f.nex);
+        f.p.remote->load_program_sidecars(f.nex);
+        const bool at = rs_reach(f.p, 0x8D3E);
+        f.p.link->mark();
+        const auto first = f.p.remote->call_stack();
+        const int blocks = f.p.link->count_since(CMD_READ_MEM_BLOCKS), plain = f.p.link->count_since(CMD_READ_MEM);
+        const size_t rounds = f.p.link->rounds;
+        std::string ids;
+        for (size_t i = f.p.link->mark_at; i < f.p.link->frames.size(); ++i) ids += " " + std::to_string(f.p.link->frames[i].first);
+        f.p.link->mark();
+        const auto second = f.p.remote->call_stack();
+        check("RCS-COST-01", "call_stack() at a stop costs exactly two CMD_READ_MEM_BLOCKS (the stack window, then the bytes "
+                             "before every possible return address), no CMD_READ_MEM, at most 5 rounds in all (the C frames' "
+                             "own page reads included: measured 25 28 25 25 28), and a second call writes no frame",
+              at && first.size() == 2 && second.size() == 2 && f.p.link->since() == 0 && blocks == 2 && plain == 0 && rounds <= 5 && ids == " 25 28 25 25 28",
+              "blocks " + std::to_string(blocks) + " plain " + std::to_string(plain) + " rounds " + std::to_string(rounds) + " ids" + ids);
+    }
+}
+
+// RSSTEP-50..54 - the source steps on the dezogif_ng profile (a stub that patches the program: ROM and its own
+// pages cannot take a stop). FakeDezogif runs a real program; its "ROM" is page 91 (a page the stub reserves, but RAM
+// here, so it can hold a routine that returns).
+static bool dz_load_map(Dz& z, const std::vector<std::pair<int, uint16_t>>& lines) {
+    const std::string dir = (fs::temp_directory_path() / ("jnext_rsstepdz_" + std::to_string(::getpid()) + "_" +
+                                                           std::to_string(Fx::counter()++)))
+                                .string();
+    fs::create_directories(dir);
+    const std::string sld = rs_sld(4, lines);
+    {
+        FILE* f = std::fopen((dir + "/x.sld").c_str(), "wb");
+        if (f) {
+            std::fwrite(sld.data(), 1, sld.size(), f);
+            std::fclose(f);
+        }
+    }
+    const auto r = z.d->load_source_map(dir + "/x.sld", true, false, false);
+    std::error_code ec;
+    fs::remove_all(dir, ec);
+    return r.count > 0;
+}
+
+static void dzsrc_rows() {
+    using SSd = Debugger::SourceStep;
+    const std::vector<std::pair<int, uint16_t>> lines = {{1, 0x8000}, {2, 0x8001}, {3, 0x8004}, {4, 0x8005}};
+    const std::vector<std::pair<int, uint16_t>> rst_lines = {{1, 0x8000}, {2, 0x8001}, {3, 0x8002}, {4, 0x8003}};
+    {   // RSSTEP-50: Over and Into of a line that calls into memory the stub cannot patch
+        std::string detail;
+        bool ok = true;
+        for (SSd k : {SSd::Over, SSd::Into}) {
+            Dz z({0x00, 0xCD, 0x10, 0x20, 0x00, 0x18, 0xFE});   // NOP ; CALL $2010 ; NOP ; JR $
+            ok = ok && z.up && dz_load_map(z, lines);
+            z.f.emu().nextreg().write(0x51, 91);
+            z.f.poke_page(91, 0x10, 0xC9);   // RET
+            z.tgt->set_mmu_slot(3, 11);      // the client reads the slots again: slot 1 is now a page it cannot patch
+            z.tgt->set_register(RegId::PC, 0x8001);
+            const Result r = z.d->source_step(z.a, k);
+            const auto st = z.d->state();
+            ok = ok && r == Result::Ok && st.paused && st.pc == 0x8004;
+            detail += " slot1=" + std::to_string(z.d->mmu_slots()[1].nr_page) + " r=" + std::to_string(static_cast<int>(r)) + " pc=" + std::to_string(st.pc) + ";";
+        }
+        check("RSSTEP-50", "dezogif_ng: Over and Into of a line holding CALL $2010 (slot 1 is a page the stub cannot patch) "
+                           "land on the next line, 0x8004, as the local step does: the call runs as one opaque Over",
+              ok, detail);
+    }
+    {   // RSSTEP-51: RST $10 (the ROM's)
+        std::string detail;
+        bool ok = true;
+        for (SSd k : {SSd::Over, SSd::Into}) {
+            Dz z({0x00, 0xD7, 0x00, 0x18, 0xFE});   // NOP ; RST $10 ; NOP ; JR $
+            ok = ok && z.up && dz_load_map(z, rst_lines);
+            // The stub owns slot 0: the "ROM" is moved under it behind the client's back, then a slot command makes the
+            // client read the slots again (it learns slot 0 is now a page it cannot patch).
+            z.f.emu().nextreg().write(0x50, 91);
+            z.f.poke_page(91, 0x10, 0xC9);
+            const Result m = z.tgt->set_mmu_slot(3, 11);
+            z.tgt->set_register(RegId::PC, 0x8001);
+            const Result r = z.d->source_step(z.a, k);
+            const auto st = z.d->state();
+            ok = ok && r == Result::Ok && st.paused && st.pc == 0x8002;
+            detail += " slot0=" + std::to_string(static_cast<int>(m)) + " r=" + std::to_string(static_cast<int>(r)) + " pc=" +
+                      std::to_string(st.pc) + ";";
+        }
+        check("RSSTEP-51", "dezogif_ng: Over and Into of a line holding RST $10 (into slot 0, ROM) land on the next line, "
+                           "0x8002, as the local step does",
+              ok, detail);
+    }
+    {   // RSSTEP-55: the ROM half of can_break_at(): a real ROM slot 0 (page 0xFF) under a source Over of RST $10
+        Dz z({0x00, 0xD7, 0x00, 0x18, 0xFE});   // NOP ; RST $10 ; NOP ; JR $
+        bool ok = z.up && dz_load_map(z, rst_lines);
+        z.tgt->set_register(RegId::PC, 0x8001);
+        const Result r = z.d->source_step(z.a, SSd::Over);
+        check("RSSTEP-55", "dezogif_ng, the default ROM in slot 0: a source Over of a line holding RST $10 neither fails as Unsupported "
+                           "nor is refused: the stop is armed at the return point (ROM is not breakable, the return point is)",
+              ok && r != Result::Unsupported && r != Result::RefusedUnavailable, "r=" + std::to_string(static_cast<int>(r)));
+    }
+    {   // RSSTEP-56: a stepped-over callee tail-jumps into memory the stub cannot patch
+        Dz z({0x00, 0xCD, 0x00, 0x90, 0x00, 0x18, 0xFE});
+        bool ok = z.up && dz_load_map(z, lines);
+        z.f.poke(0x9000, 0xC3); z.f.poke(0x9001, 0x10); z.f.poke(0x9002, 0x20);   // JP $2010
+        z.f.emu().nextreg().write(0x51, 91);
+        z.f.poke_page(91, 0x10, 0xC9);   // RET
+        z.tgt->set_mmu_slot(3, 11);
+        z.tgt->set_register(RegId::PC, 0x8001);
+        const Result r = z.d->source_step(z.a, SSd::Over);
+        check("RSSTEP-56", "dezogif_ng: Over of a line whose callee tail-jumps (JP $2010) into a page the stub cannot patch lands on the "
+                           "next line, 0x8004, as the local step does (the call's return point is armed)",
+              ok && r == Result::Ok && z.d->state().pc == 0x8004,
+              "r=" + std::to_string(static_cast<int>(r)) + " pc=" + std::to_string(z.d->state().pc));
+    }
+    {   // RSSTEP-57: the same, Into, with the callee unmapped
+        Dz z({0x00, 0xCD, 0x00, 0xA0, 0x00, 0x18, 0xFE});   // NOP ; CALL $A000 ; NOP ; JR $
+        bool ok = z.up && dz_load_map(z, lines);
+        z.f.poke(0xA000, 0xC3); z.f.poke(0xA001, 0x10); z.f.poke(0xA002, 0x20);   // JP $2010
+        z.f.emu().nextreg().write(0x51, 91);
+        z.f.poke_page(91, 0x10, 0xC9);
+        z.tgt->set_mmu_slot(3, 11);
+        z.tgt->set_register(RegId::PC, 0x8001);
+        const Result r = z.d->source_step(z.a, SSd::Into);
+        check("RSSTEP-57", "dezogif_ng: Into a line whose UNMAPPED callee tail-jumps into a page the stub cannot patch lands on the next "
+                           "line, 0x8004 (the step remembers the call's return point)",
+              ok && r == Result::Ok && z.d->state().pc == 0x8004,
+              "r=" + std::to_string(static_cast<int>(r)) + " pc=" + std::to_string(z.d->state().pc));
+    }
+    {   // RSSTEP-58: a JP (HL) into the stand-in page
+        Dz z({0x00, 0xCD, 0x00, 0x90, 0x00, 0x18, 0xFE});
+        bool ok = z.up && dz_load_map(z, lines);
+        for (uint8_t i = 0; i < 4; ++i) z.f.poke(static_cast<std::uint16_t>(0x9000 + i), std::array<uint8_t, 4>{0x21, 0x10, 0x20, 0xE9}[i]);   // LD HL,$2010 ; JP (HL)
+        z.f.emu().nextreg().write(0x51, 91);
+        z.f.poke_page(91, 0x10, 0xC9);
+        z.tgt->set_mmu_slot(3, 11);
+        z.tgt->set_register(RegId::PC, 0x8001);
+        const Result r = z.d->source_step(z.a, SSd::Over);
+        check("RSSTEP-58", "dezogif_ng: Over of a line whose callee leaves by JP (HL) into a page the stub cannot patch lands on the next "
+                           "line, 0x8004",
+              ok && r == Result::Ok && z.d->state().pc == 0x8004,
+              "r=" + std::to_string(static_cast<int>(r)) + " pc=" + std::to_string(z.d->state().pc));
+    }
+    {   // RSSTEP-59: Over of the tail-jump line itself, at the level the step starts at
+        Dz z({0x00, 0xCD, 0x00, 0x90, 0x00, 0x18, 0xFE});
+        bool ok = z.up && dz_load_map(z, lines);
+        z.f.poke(0x9000, 0xC3); z.f.poke(0x9001, 0x10); z.f.poke(0x9002, 0x20);   // JP $2010
+        z.f.emu().nextreg().write(0x51, 91);
+        z.f.poke_page(91, 0x10, 0xC9);
+        z.tgt->set_mmu_slot(3, 11);
+        z.tgt->set_register(RegId::PC, 0x8001);
+        const Result a = z.d->source_step(z.a, SSd::Into);
+        const uint16_t at = z.d->state().pc;
+        const Result b = z.d->source_step(z.a, SSd::Over);
+        check("RSSTEP-59", "dezogif_ng: Into a call lands on the callee's line 'JP $2010' (0x9000); Over of THAT line (the jump into a "
+                           "page the stub cannot patch) lands after the call, 0x8004, as the local step does",
+              ok && a == Result::Ok && at == 0x9000 && b == Result::Ok && z.d->state().pc == 0x8004,
+              "into=" + std::to_string(static_cast<int>(a)) + " at=" + std::to_string(at) + " over=" +
+                  std::to_string(static_cast<int>(b)) + " pc=" + std::to_string(z.d->state().pc));
+    }
+    {   // RSSTEP-60: Into's remembered return point must not outlive its call
+        Dz z({0xCD, 0x00, 0x90, 0x00, 0x18, 0xFE});   // CALL $9000 ; NOP ; JR $
+        bool ok = z.up && dz_load_map(z, {{1, 0x8000}, {2, 0x8003}, {3, 0x8004}, {4, 0x9000}});
+        // 9000: CALL $A000 ; JP $2010   (A000: NOP ; RET)
+        for (uint8_t i = 0; i < 6; ++i) z.f.poke(static_cast<std::uint16_t>(0x9000 + i), std::array<uint8_t, 6>{0xCD, 0x00, 0xA0, 0xC3, 0x10, 0x20}[i]);
+        z.f.poke(0xA000, 0x00); z.f.poke(0xA001, 0xC9);
+        z.f.emu().nextreg().write(0x51, 91);
+        z.f.poke_page(91, 0x10, 0xC9);
+        z.tgt->set_mmu_slot(3, 11);
+        z.tgt->set_register(RegId::PC, 0x8000);
+        const Result a = z.d->source_step(z.a, SSd::Into);
+        const uint16_t at = z.d->state().pc;
+        const Result b = z.d->source_step(z.a, SSd::Into);
+        check("RSSTEP-60", "dezogif_ng: Into a line that calls an unmapped routine (it returns) and then jumps into a page the stub "
+                           "cannot patch lands after the first call, 0x8003: the call's return point is not used once it returned",
+              ok && a == Result::Ok && at == 0x9000 && b == Result::Ok && z.d->state().pc == 0x8003,
+              "into=" + std::to_string(static_cast<int>(a)) + " at=" + std::to_string(at) + " into2=" +
+                  std::to_string(static_cast<int>(b)) + " pc=" + std::to_string(z.d->state().pc));
+    }
+    {   // RSSTEP-61: Out of a routine that ends by a tail jump into unbreakable memory
+        Dz z({0x00, 0xCD, 0x00, 0x90, 0x00, 0x18, 0xFE});
+        bool ok = z.up && dz_load_map(z, lines);
+        for (uint8_t i = 0; i < 4; ++i) z.f.poke(static_cast<std::uint16_t>(0x9000 + i), std::array<uint8_t, 4>{0x00, 0xC3, 0x10, 0x20}[i]);   // NOP ; JP $2010
+        z.f.emu().nextreg().write(0x51, 91);
+        z.f.poke_page(91, 0x10, 0xC9);
+        z.tgt->set_mmu_slot(3, 11);
+        z.tgt->set_register(RegId::PC, 0x8001);
+        const Result a = z.d->source_step(z.a, SSd::Into);
+        const Result b = z.d->source_step(z.a, SSd::Out);
+        check("RSSTEP-61", "dezogif_ng: Out of a routine that ends in a tail jump into a page the stub cannot patch lands after the call, "
+                           "0x8004",
+              ok && a == Result::Ok && b == Result::Ok && z.d->state().pc == 0x8004,
+              "into=" + std::to_string(static_cast<int>(a)) + " out=" + std::to_string(static_cast<int>(b)) + " pc=" +
+                  std::to_string(z.d->state().pc));
+    }
+    {   // RSSTEP-62: run_to_source_line on a line that lives in a page the stub cannot patch
+        Dz z({0x00, 0x18, 0xFE});
+        bool ok = z.up;
+        z.f.emu().nextreg().write(0x51, 91);
+        z.tgt->set_mmu_slot(3, 11);
+        const std::string dir = (fs::temp_directory_path() / ("jnext_rsstepdz3_" + std::to_string(::getpid()))).string();
+        fs::create_directories(dir);
+        {
+            const std::string sld = "|SLD.data.version|1\nx.asm|1||0" + std::string(kNextDeviceRs) + "x.asm|7||0|91|8208|T|\n";   // page 91, 0x2010
+            FILE* f = std::fopen((dir + "/x.sld").c_str(), "wb");
+            if (f) { std::fwrite(sld.data(), 1, sld.size(), f); std::fclose(f); }
+        }
+        z.d->load_source_map(dir + "/x.sld", true, false, false);
+        std::error_code ec;
+        fs::remove_all(dir, ec);
+        const Result r = z.d->run_to_source_line(z.a, "x.asm:7");
+        check("RSSTEP-62", "dezogif_ng: run_to_source_line on a line that exists only in a page the stub cannot patch is refused "
+                           "(RefusedUnavailable, nothing armed), not accepted and never reached",
+              ok && (r == Result::RefusedUnavailable || r == Result::Unsupported), "r=" + std::to_string(static_cast<int>(r)));
+    }
+    {   // RSSTEP-63: a jump into unbreakable memory with no open call to return to is refused, with a line, the PC unmoved
+        Dz z({0x00, 0xC3, 0x10, 0x20, 0x18, 0xFE});   // NOP ; JP $2010 ; JR $
+        bool ok = z.up && dz_load_map(z, {{1, 0x8000}, {2, 0x8001}, {3, 0x8004}});
+        z.f.emu().nextreg().write(0x51, 91);
+        z.f.poke_page(91, 0x10, 0xC9);
+        z.tgt->set_mmu_slot(3, 11);
+        z.tgt->set_register(RegId::PC, 0x8001);
+        const Result r = z.d->source_step(z.a, SSd::Over);
+        bool logged = false;
+        for (const auto& l : z.sl.logs) logged = logged || l.find("Source step refused") != std::string::npos;
+        check("RSSTEP-63", "dezogif_ng: Over of a line that jumps into a page the stub cannot patch, with no call open to return to, is "
+                           "refused (RefusedUnavailable) with a 'Source step refused' line and the PC unmoved: never a silent Unsupported",
+              ok && r == Result::RefusedUnavailable && logged && z.d->state().pc == 0x8001,
+              "r=" + std::to_string(static_cast<int>(r)) + " pc=" + std::to_string(z.d->state().pc));
+    }
+    {   // RSSTEP-64/65: a statement with a breakable exit AND a jump into unbreakable memory
+        for (int into = 0; into < 2; ++into) {
+            Dz z({0xCD, 0x00, 0x90, 0x00, 0x18, 0xFE});   // CALL $9000 ; NOP ; JR $
+            bool ok = z.up && dz_load_map(z, {{1, 0x8000}, {2, 0x8003}, {3, 0x8004}, {4, 0x9000}, {5, 0x9006}});
+            // 9000: XOR A ; JR Z,9006 ; JP $2010 | 9006: NOP ; RET
+            for (uint8_t i = 0; i < 8; ++i) z.f.poke(static_cast<std::uint16_t>(0x9000 + i), std::array<uint8_t, 8>{0xAF, 0x28, 0x03, 0xC3, 0x10, 0x20, 0x00, 0xC9}[i]);
+            z.f.emu().nextreg().write(0x51, 91);
+            z.f.poke_page(91, 0x10, 0xC9);
+            z.tgt->set_mmu_slot(3, 11);
+            z.tgt->set_register(RegId::PC, 0x8000);
+            const Result a = z.d->source_step(z.a, SSd::Into);
+            const uint16_t at = z.d->state().pc;
+            const Result b = z.d->source_step(z.a, into ? SSd::Into : SSd::Over);
+            check(into ? "RSSTEP-65" : "RSSTEP-64",
+                  into ? "dezogif_ng: Into at a line holding a branch to the next line AND a jump into a page the stub cannot patch lands on "
+                         "the next line, 0x9006, as the local step does (the branch's target stays armed beside the call's return point)"
+                       : "dezogif_ng: Over of a line holding a branch to the next line AND a jump into a page the stub cannot patch lands on "
+                         "the next line, 0x9006, as the local step does",
+                  ok && a == Result::Ok && at == 0x9000 && b == Result::Ok && z.d->state().pc == 0x9006,
+                  "into=" + std::to_string(static_cast<int>(a)) + " at=" + std::to_string(at) + " step2=" +
+                      std::to_string(static_cast<int>(b)) + " pc=" + std::to_string(z.d->state().pc));
+        }
+    }
+    {   // RSSTEP-66: RET Z at the PC (observed), Z clear, its taken target in unbreakable memory: the fall-through is still armed
+        Dz z({0x00, 0xCD, 0x00, 0x90, 0x00, 0x18, 0xFE});
+        bool ok = z.up && dz_load_map(z, {{1, 0x8000}, {2, 0x8001}, {3, 0x8004}, {4, 0x8005}, {5, 0x9000}, {6, 0x9007}, {7, 0x9008}});
+        // 9000: LD HL,$2010 ; PUSH HL ; LD A,1 ; OR A | 9007: RET Z | 9008: NOP ; RET   (the final RET goes to $2010, whose RET
+        // pops the call's own return address)
+        const std::uint8_t fn[10] = {0x21, 0x10, 0x20, 0xE5, 0x3E, 0x01, 0xB7, 0xC8, 0x00, 0xC9};
+        for (uint8_t i = 0; i < 10; ++i) z.f.poke(static_cast<std::uint16_t>(0x9000 + i), fn[i]);
+        z.f.emu().nextreg().write(0x51, 91);
+        z.f.poke_page(91, 0x10, 0xC9);
+        z.tgt->set_mmu_slot(3, 11);
+        z.tgt->set_register(RegId::PC, 0x8001);
+        const Result a  = z.d->source_step(z.a, SSd::Into);
+        const Result a2 = z.d->source_step(z.a, SSd::Over);   // the setup lines, up to RET Z
+        const uint16_t at = z.d->state().pc;
+        const Result b = z.d->source_step(z.a, SSd::Over);
+        check("RSSTEP-66", "dezogif_ng: Over of RET Z with Z clear, whose taken target ($2010) is in a page the stub cannot patch, lands on "
+                           "the fall-through, 0x9008, as the local step does (the branch the step does not take stays armed)",
+              ok && a == Result::Ok && a2 == Result::Ok && at == 0x9007 && b == Result::Ok && z.d->state().pc == 0x9008,
+              "a=" + std::to_string(static_cast<int>(a)) + std::to_string(static_cast<int>(a2)) + " at=" + std::to_string(at) + " b=" +
+                  std::to_string(static_cast<int>(b)) + " pc=" + std::to_string(z.d->state().pc));
+    }
+    {   // RSSTEP-52: a stepped-over call into RAM, exact with no Watchpoints
+        Dz z({0x00, 0xCD, 0x00, 0x90, 0x00, 0x18, 0xFE});   // NOP ; CALL $9000 ; NOP ; JR $
+        bool ok = z.up && dz_load_map(z, lines);
+        z.f.poke(0x9000, 0x00);
+        z.f.poke(0x9001, 0xC9);
+        z.tgt->set_register(RegId::PC, 0x8001);
+        const bool no_wp = !z.d->capabilities().has(Capability::Watchpoints);
+        const Result r = z.d->source_step(z.a, SS::Over);
+        const auto st  = z.d->state();
+        check("RSSTEP-52", "dezogif_ng (no Watchpoints): one source Over through a CALL into RAM lands on the next line, 0x8004, "
+                           "exactly (the callee single-stepped)",
+              ok && no_wp && r == Result::Ok && st.paused && st.pc == 0x8004,
+              "r=" + std::to_string(static_cast<int>(r)) + " pc=" + std::to_string(st.pc));
+    }
+    {   // RSSTEP-53: run_to_source_line on a line with two starts
+        Dz z({0x18, 0x0E});   // JR $8010
+        bool ok = z.up;
+        const std::string dir = (fs::temp_directory_path() / ("jnext_rsstepdz2_" + std::to_string(::getpid()))).string();
+        fs::create_directories(dir);
+        {
+            const std::string sld = rs_sld(4, {{1, 0x8000}, {3, 0x8002}, {4, 0x8008}, {3, 0x8010}});
+            FILE* f = std::fopen((dir + "/x.sld").c_str(), "wb");
+            if (f) { std::fwrite(sld.data(), 1, sld.size(), f); std::fclose(f); }
+        }
+        ok = ok && z.d->load_source_map(dir + "/x.sld", true, false, false).count > 0;
+        std::error_code ec;
+        fs::remove_all(dir, ec);
+        const Result r = z.d->run_to_source_line(z.a, "x.asm:3");
+        bool paused = false;
+        for (int i = 0; i < 400 && !paused; ++i) {
+            z.pump();
+            paused = z.d->state().paused;
+        }
+        const auto st = z.d->state();
+        check("RSSTEP-53", "dezogif_ng: run_to_source_line on a line with two starts (the program reaches the second) stops at "
+                           "0x8010 with RunTo",
+              ok && r == Result::Ok && paused && st.pc == 0x8010 && st.pause_reason.kind == PauseReason::Kind::RunTo,
+              "r=" + std::to_string(static_cast<int>(r)) + " pc=" + std::to_string(st.pc));
+    }
+    {   // RSSTEP-54: call_stack() at a stop inside a callee
+        Dz z({0x00, 0xCD, 0x00, 0x90, 0x00, 0x18, 0xFE});
+        bool ok = z.up && dz_load_map(z, {{1, 0x8000}, {2, 0x8001}, {3, 0x8004}, {4, 0x8005}, {5, 0x9000}});
+        z.f.poke(0x9000, 0x00);
+        z.f.poke(0x9001, 0xC9);
+        z.tgt->set_register(RegId::PC, 0x8001);
+        const Result r = z.d->source_step(z.a, SS::Into);
+        const auto fr  = z.d->call_stack();
+        check("RSSTEP-54", "dezogif_ng: Into a mapped call stops in the callee (0x9000) and call_stack() shows the CALL at 0x8001",
+              ok && r == Result::Ok && z.d->state().pc == 0x9000 && !fr.empty() && fr.back().caller_pc == 0x8001 &&
+                  fr.back().target_pc == 0x9000,
+              "r=" + std::to_string(static_cast<int>(r)) + " pc=" + std::to_string(z.d->state().pc) + " frames=" +
+                  std::to_string(fr.size()));
+    }
+}
+
 struct RunawayError {};   // a probe wait with no bound: the hook ends it instead of hanging the suite
 
 struct ProbeRig {
@@ -5508,6 +6639,9 @@ int main() {
     upl_parity_rows();
     upl_review_rows();
     upl_dz_rows();
+    rsstep_rows();
+    rcs_rows();
+    dzsrc_rows();
     probe_rows();
     probe_dzg_rows();
 

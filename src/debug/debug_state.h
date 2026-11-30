@@ -1,6 +1,7 @@
 #pragma once
 
 #include "debug/breakpoints.h"
+#include "debug/stack_order.h"
 #include <bitset>
 #include <cstdint>
 #include <functional>
@@ -19,11 +20,12 @@ enum class StepMode { NONE, INTO, OVER, OUT, RUN_TO_CYCLE, STEP_BACK, RUN_BACK_T
 ///      taken `RET cc` from an untaken one, and keeps a step that executed nothing inert;
 ///   2. the instruction was a return: RET, RET cc, RETI/RETN and the RETN aliases (`op`, `op2` are the
 ///      first two bytes at its PC), not a bare `POP rr`;
-///   3. the pop went STRICTLY past the arming point (`sp_after > armed_sp`): a nested call's own RET
+///   3. the pop went STRICTLY past the arming point (`stack_pos(sp_after) > stack_pos(armed_sp)`): a nested call's own RET
 ///      lands exactly on it and does not end the step.
-/// 16-bit wrap is not modelled, as before.
+/// The one wrap modelled is SP = $0000 (a call made at SP = 0 armed at $FFFE): stack_pos(). Both sides
+/// are SPs, so both are mapped: armed at $0000, a nested RET back to $0000 is not past the arming point.
 inline bool step_out_sp_past(uint16_t armed_sp, uint16_t sp_before, uint16_t sp_after) {
-    return sp_after == static_cast<uint16_t>(sp_before + 2) && sp_after > armed_sp;   // conditions 1 and 3
+    return sp_after == static_cast<uint16_t>(sp_before + 2) && stack_pos(sp_after) > stack_pos(armed_sp);   // conditions 1 and 3
 }
 inline bool step_out_returned(uint16_t armed_sp, uint16_t sp_before, uint16_t sp_after, uint8_t op, uint8_t op2) {
     return step_out_sp_past(armed_sp, sp_before, sp_after) &&

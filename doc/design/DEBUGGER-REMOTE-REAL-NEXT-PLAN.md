@@ -143,7 +143,15 @@ are sub-issues of their own; R6 is one placeholder sub-issue, opened only if R5.
 
 #### Sub-issue 10: source line stepping on a remote target
 
-- [ ] **R3.3** Source line stepping (Into, Over, Out) by exit-point breakpoints
+- [x] **R3.3** Source line stepping (Into, Over, Out) by exit-point breakpoints
+
+**Delivered (#520)** (`debugger_source_remote.cpp`, `source_step_walk.{h,cpp}`, `stack_walk.{h,cpp}`, `debugger_remote_stack.cpp`; rows `SSW-`, `SWK-`, `TGT-08`, `TGT-09`, `RSSTEP-`, `RCS-`). Source Step Into, Over and Out and Source "Run to Here" work on a target. Deviations from the design text above, and decisions the later sub-issues build on:
+
+- A step is a loop of legs (one `CMD_CONTINUE` to the statement's exits; the first two as temporaries, the rest `CMD 40` breakpoints, diffed from leg to leg). Depth is the local `CallStack` kept as a shadow and fed every instruction the engine single-steps; a call made where no boundary can end the step runs between a breakpoint at its return point and a read watch on its return slot (`frame_fate()` decides what a stop there meant). Without `Watchpoints` every frame instruction is single-stepped: exact and slower (what a dezogif target gets).
+- The shadow is seeded from the target's rebuilt call stack, `Debugger::call_stack()` on a target (R3.4's walk, `walk_stack()`): `CallStack::reconstruct()` put a false frame one below the real slot on every z88dk fixture. `call_stack()` is rebuilt at most once per resume and revision; `Target::prefetch_cpu()` bounds its reads to two bursts. Step Out by return address is the Call Stack sub-issue's.
+- `run_to_source_line()` arms every start as a transient page-qualified breakpoint and resumes with no temporaries; `state()` reads `RunTo` at any of `armed_targets`.
+- The step is synchronous like Single Step: it ends at the response timeout with no stop (paused, logged; a `HALT` is named), at `REMOTE_SOURCE_STEP_LEG_LIMIT` legs, or on a lost link (`Unsupported`).
+- Divergences from the local step: an interrupt handler runs through inside a leg (no stop in a mapped handler); the seed has no interrupt frames; code that leaves a call without reading its return slot is not seen by an opaque leg (the step ends at the timeout); a callee larger than the walk's budget that calls back into mapped code runs as an Over; a `JP (C)` at the PC refuses the step.
 
 #### Sub-issue 11: stack walking and C variables on a remote target
 

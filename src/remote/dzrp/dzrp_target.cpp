@@ -1058,6 +1058,19 @@ bool DzrpTarget::wait_stop() {
     return stop_.has_value();
 }
 
+void DzrpTarget::prefetch_cpu(const std::vector<std::pair<uint16_t, uint16_t>>& ranges) const {
+    if (!usable() || cl_->running()) return;
+    prime();
+    std::set<int> miss;
+    for (const auto& r : ranges) {
+        if (r.second == 0) continue;
+        const uint32_t last = std::min<uint32_t>(0xFFFFu, static_cast<uint32_t>(r.first) + r.second - 1);
+        for (uint32_t l = r.first >> 8; l <= (last >> 8); ++l)
+            if (!lines_.count(l)) miss.insert(static_cast<int>(l));
+    }
+    if (!miss.empty()) fetch(false, std::vector<int>(miss.begin(), miss.end()));   // errors: the read that follows reports them
+}
+
 // ── breakpoints and watchpoints ─────────────────────────────────────────────
 
 Expected<uint32_t> DzrpTarget::add_breakpoint(uint16_t addr, uint16_t page) {
@@ -1155,6 +1168,13 @@ void DzrpTarget::dz_check_debuggee() {
 }
 
 static bool dz_forbidden_bank(int bank) { return bank > 223 || dezogif_reserved_page(static_cast<std::uint8_t>(bank)); }
+
+// The stub patches the program: ROM (slots 0 and 1) and the pages it reserves cannot take a patch. The slot bytes are
+// those of the last stop; with no registers yet (or off the stub profile) any address is possible.
+bool DzrpTarget::can_break_at(std::uint16_t addr) const {
+    if (!dz() || !usable() || !ensure_registers()) return true;
+    return !dz_forbidden_bank(slot_bytes_[addr >> 13]);
+}
 
 // The patches a run puts in, once per (bank, offset): every user breakpoint on a RAM page the stub may patch,
 // then the run's temporaries (the caller has already refused one that is not patchable).
