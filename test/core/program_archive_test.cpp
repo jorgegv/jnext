@@ -496,9 +496,9 @@ size_t count_named(const fs::path& root, const std::string& name) {
                !has(t, "automatically");
     };
     {
-        const std::string t = pa::nextbasic_refusal("Eldritch Force.bas");
+        const std::string t = pa::nextbasic_refusal("Some Game.bas");
         check("PAN-01", "a lone .bas is refused with its name, that only NextZXOS starts it, and the two ways to put its folder on the card; no offer to copy",
-              has(t, "Eldritch Force.bas is a NextBASIC program") && points_right(t) && !t.empty() && t.back() != '.', t);
+              has(t, "Some Game.bas is a NextBASIC program") && points_right(t) && !t.empty() && t.back() != '.', t);
     }
     {
         check("PAN-02", ".bas, .BAS and .Bas are NextBASIC; .bass, .ba and a .nex are not",
