@@ -106,7 +106,7 @@ sys.exit(1)
         LANG=C timeout --kill-after=5s 300s "$JNEXT" --headless --machine next \
             --rtc "2026-01-01 12:00:00" --esp --esp-listen-address "$addr" \
             --delayed-nmi-frames 900 nmi \
-            --log-level "warn,esp01=debug,platform=info,emulator=info" >"$jlog" 2>&1 &
+            --log-level "warn,esp01=trace,platform=info,emulator=info" >"$jlog" 2>&1 &
         jpid=$!
         up=1
         for pat in "Multiface ROM loaded from SD '/MACHINES/NEXT/enNextMf.rom' (8192 bytes)" \
@@ -143,6 +143,51 @@ sys.exit(1)
             (( rc == 0 )) || fails+=("phase 2: probe exit $rc: $(grep -a -m1 FAILED "$p2" | tr '\n' ' ' || true)")
             has "$p2" 'remote_target_probe: scenario dezogif: 19 steps, 0 failed' ||
                 fails+=("phase 2: not 19 steps, 0 failed: $(grep -a 'scenario dezogif' "$p2" | tr '\n' ' ' || true)")
+            # --- phase 2, the 00.27 behaviours on the wire (dezogif_ng #48, #47) ---
+            # The jnext log (esp01=trace) holds every DZRP frame the stub sent, one `payload bytes:` line per
+            # chunk. A poll break's NTF_PAUSE (07 00 00 00 | seq 0 | id 1 | reason | addr | bank+1 | 00) must come
+            # AFTER the reply of the CMD_PAUSE that woke it (build 00.27, #48: the reply is a bare 5-byte
+            # frame 01 00 00 00 SEQ): the chunk after a manual-break NTF is not one. A breakpoint stop at 0x8xxx
+            # (slot 4, page 4) reports bank+1 = 5, the live slot (#47 only changes slot 7, which the scenario's
+            # program never stops in).
+            order=$(LANG=C python3 -I - "$jlog" <<'PY' 2>&1 || true
+import re, sys
+def dec(t):
+    out = bytearray(); i = 0
+    while i < len(t):
+        c = t[i]
+        if c == "\\" and i + 1 < len(t):
+            n = t[i + 1]
+            if n == "x":
+                out.append(int(t[i + 2:i + 4], 16)); i += 4; continue
+            out.append({"r": 13, "n": 10, "\\": 92}.get(n, ord(n))); i += 2; continue
+        out.append(ord(c)); i += 1
+    return bytes(out)
+fr = []
+for l in open(sys.argv[1], errors="replace"):
+    m = re.search(r"payload bytes: (.*)$", l.rstrip("\n"))
+    if m:
+        fr.append(dec(m.group(1)))
+manual = bad = bp = bpbad = 0
+for i, f in enumerate(fr):
+    if len(f) != 11 or f[:6] != b"\x07\x00\x00\x00\x00\x01":
+        continue
+    if f[6] == 1:
+        manual += 1
+        nxt = fr[i + 1] if i + 1 < len(fr) else b""
+        if len(nxt) == 5 and nxt[:4] == b"\x01\x00\x00\x00":
+            bad += 1
+    elif f[6] == 2 and 0x8000 <= (f[7] | f[8] << 8) < 0xA000:
+        bp += 1
+        if f[9] != 5:
+            bpbad += 1
+if manual >= 3 and bad == 0 and bp >= 5 and bpbad == 0:
+    print("ORDER-OK manual=%d bp=%d" % (manual, bp))
+else:
+    print("ORDER-BAD manual=%d with-the-pause-reply-after-them=%d bp=%d with-a-wrong-bank=%d of %d chunks" % (manual, bad, bp, bpbad, len(fr)))
+PY
+)
+            [[ "$order" == ORDER-OK* ]] || fails+=("phase 2: the stub's frame order or bank bytes are not those of build 00.27: $order")
             # --- phase 3: the reset premise ---
             rc=0
             LANG=C timeout --foreground --kill-after=5s 60s "$probe" --send-unsupported 24 tcp:$addr:11000 >"$p3" 2>&1 || rc=$?
