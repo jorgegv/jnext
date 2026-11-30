@@ -69,11 +69,40 @@ menu) lists it again at once, and so does bringing the window to the front. The 
 always shows what the machine has mounted; if the card in the slot is swapped while the
 window is open, the selector and the pane show the new card's top folder (or the card that is left after an eject).
 
+## Single pane
+
+If you only want to manage the card, you can have the window show **the card alone**. Open
+**Preferences ▸ Paths** and set **SD card file manager style** to **Single pane** (the default
+is **Dual pane**, the window described above), or start JNEXT with `--set sdcard_manager.style=single`
+for one run. Pressing **Apply** changes a window that is already open.
+
+![The SD card file manager, single pane](../img/sdcard-manager-single.png)
+
+In this style the host pane, the **Copy** buttons and the **Copy** entry of the card menu are
+hidden, and a hint above the list says how it is used. The window opens at half the width, 540
+by 624 pixels. **New Folder** (and **F7** in the list), **Rename**, **Delete** and **Refresh**
+work as before. Files move by drag and drop with your computer's own file browser:
+
+- **To the card:** drag files and folders from your file browser onto the list. They are copied
+    (folders with everything in them); hold **Shift** while you drop to **move** them. The same
+    questions as in the dual window are asked: a name that is already there, a read-only card.
+- **To your computer:** drag items from the list into a folder of your file browser. They are
+    **copied**; a drag out never moves or deletes anything on the card. JNEXT first copies the
+    selection into a folder of its own, `drag-out` in the folder where it keeps its settings
+    (`~/.jnext`), and your file browser copies from there, so a large selection takes a moment
+    before the drag starts. That folder is emptied when JNEXT quits (and anything left by a
+    crash is removed a day later). An item that changed on the card since the list showed it
+    is not dragged: a message says so.
+
+Dropping onto the card pane works in both styles. Only files and folders of your own computer
+are accepted: a drag from a web page or a network location is refused as soon as it reaches the
+list.
+
 ## What you can do
 
 | To | Do this |
 |---|---|
-| Copy files and folders to the card | Select them in the host pane and press **< Copy**, or drag them onto the card pane |
+| Copy files and folders to the card | Select them in the host pane and press **< Copy**, or drag them onto the card pane (from your file browser too, in either style) |
 | Copy files and folders to your computer | Select them in the card pane and press **Copy >**, or drag them onto the host pane |
 | **Move** instead of copy | Hold **Shift** while you drop (the source is removed when it has been copied) |
 | Rename | Select one item and press **F2**, or use the pane's context menu |
@@ -209,4 +238,5 @@ jnext --set sdcard_manager.host_dir=$HOME/games
 ```
 
 The keys are `sdcard_manager.card`, `sdcard_manager.card_dir` and
-`sdcard_manager.host_dir`.
+`sdcard_manager.host_dir`. The window's style is kept too, as `sdcard_manager.style`
+(`dual` or `single`; see [Single pane](#single-pane)).

@@ -1737,6 +1737,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#single-pane" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Single pane
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#what-you-can-do" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -4712,6 +4723,31 @@ keeping your selection and your place in the list. <strong>F5</strong> (or <stro
 menu) lists it again at once, and so does bringing the window to the front. The pane
 always shows what the machine has mounted; if the card in the slot is swapped while the
 window is open, the selector and the pane show the new card's top folder (or the card that is left after an eject).</p>
+<h2 id="single-pane">Single pane<a class="headerlink" href="#single-pane" title="Permanent link">&para;</a></h2>
+<p>If you only want to manage the card, you can have the window show <strong>the card alone</strong>. Open
+<strong>Preferences ▸ Paths</strong> and set <strong>SD card file manager style</strong> to <strong>Single pane</strong> (the default
+is <strong>Dual pane</strong>, the window described above), or start JNEXT with <code>--set sdcard_manager.style=single</code>
+for one run. Pressing <strong>Apply</strong> changes a window that is already open.</p>
+<p><img alt="The SD card file manager, single pane" src="../img/sdcard-manager-single.png" /></p>
+<p>In this style the host pane, the <strong>Copy</strong> buttons and the <strong>Copy</strong> entry of the card menu are
+hidden, and a hint above the list says how it is used. The window opens at half the width, 540
+by 624 pixels. <strong>New Folder</strong> (and <strong>F7</strong> in the list), <strong>Rename</strong>, <strong>Delete</strong> and <strong>Refresh</strong>
+work as before. Files move by drag and drop with your computer's own file browser:</p>
+<ul>
+<li><strong>To the card:</strong> drag files and folders from your file browser onto the list. They are copied
+    (folders with everything in them); hold <strong>Shift</strong> while you drop to <strong>move</strong> them. The same
+    questions as in the dual window are asked: a name that is already there, a read-only card.</li>
+<li><strong>To your computer:</strong> drag items from the list into a folder of your file browser. They are
+    <strong>copied</strong>; a drag out never moves or deletes anything on the card. JNEXT first copies the
+    selection into a folder of its own, <code>drag-out</code> in the folder where it keeps its settings
+    (<code>~/.jnext</code>), and your file browser copies from there, so a large selection takes a moment
+    before the drag starts. That folder is emptied when JNEXT quits (and anything left by a
+    crash is removed a day later). An item that changed on the card since the list showed it
+    is not dragged: a message says so.</li>
+</ul>
+<p>Dropping onto the card pane works in both styles. Only files and folders of your own computer
+are accepted: a drag from a web page or a network location is refused as soon as it reaches the
+list.</p>
 <h2 id="what-you-can-do">What you can do<a class="headerlink" href="#what-you-can-do" title="Permanent link">&para;</a></h2>
 <table>
 <thead>
@@ -4723,7 +4759,7 @@ window is open, the selector and the pane show the new card's top folder (or the
 <tbody>
 <tr>
 <td>Copy files and folders to the card</td>
-<td>Select them in the host pane and press <strong>&lt; Copy</strong>, or drag them onto the card pane</td>
+<td>Select them in the host pane and press <strong>&lt; Copy</strong>, or drag them onto the card pane (from your file browser too, in either style)</td>
 </tr>
 <tr>
 <td>Copy files and folders to your computer</td>
@@ -4859,7 +4895,8 @@ like any other setting:</p>
 <pre><code>jnext --set sdcard_manager.host_dir=$HOME/games
 </code></pre>
 <p>The keys are <code>sdcard_manager.card</code>, <code>sdcard_manager.card_dir</code> and
-<code>sdcard_manager.host_dir</code>.</p>
+<code>sdcard_manager.host_dir</code>. The window's style is kept too, as <code>sdcard_manager.style</code>
+(<code>dual</code> or <code>single</code>; see <a href="#single-pane">Single pane</a>).</p>
 
 
 

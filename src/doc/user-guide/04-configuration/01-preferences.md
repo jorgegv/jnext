@@ -54,6 +54,7 @@ carries an ESP cell, so it can never be on invisibly.
 **Paths** remembers directories and card images so the file dialogs open somewhere
 useful: the last directory you loaded a program from, a default SD-card image, an
 optional **Second SD card image** (the D: card, see [3.3](../03-first-run/03-using-your-own-image.md#a-second-sd-card-d)),
+the **SD card file manager style** (**Dual pane**, the card beside a folder of your computer, or **Single pane**, the card alone with drag and drop; see [5.13](../05-running-programs/13-the-sd-card-file-manager.md#single-pane)),
 and where screenshots go. It also holds the two settings **File > Quick
 Screenshot** needs, since that capture never asks: the directory it writes to
 (blank means `~/.jnext/screenshots`) and whether it writes PNG or SCR. Those

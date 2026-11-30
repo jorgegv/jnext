@@ -212,8 +212,6 @@ SdManagerDialog::SdManagerDialog(Emulator& emu, const sm::Remembered& remembered
                                "move them). Drag items out of this list to copy them to your computer."));
     drop_hint_->setObjectName(QStringLiteral("drop_hint"));
     drop_hint_->setWordWrap(true);
-    drop_hint_->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Minimum);
-    left->addWidget(drop_hint_);
     left->addWidget(card_view_, 1);
 
     // ---- the host pane ----
@@ -269,6 +267,7 @@ SdManagerDialog::SdManagerDialog(Emulator& emu, const sm::Remembered& remembered
     middle->addStretch(1);
 
     auto* panes = new QHBoxLayout;
+    panes_ = panes;
     panes->addLayout(left, 1);
     panes->addLayout(middle);
     panes->addLayout(right, 1);
@@ -282,6 +281,7 @@ SdManagerDialog::SdManagerDialog(Emulator& emu, const sm::Remembered& remembered
     bottom->addStretch(1);
     bottom->addWidget(close);
     auto* outer = new QVBoxLayout(this);
+    outer->addWidget(drop_hint_);   // Single only: one row over the pane, the whole width of the window
     outer->addLayout(panes, 1);
     outer->addWidget(card_note_);   // the permanent note, or why the card is read-only: one row under both panes
     outer->addLayout(bottom);
@@ -520,6 +520,7 @@ void SdManagerDialog::apply_style() {
                                                       new_folder_host_button_})
         w->setVisible(!single);
     drop_hint_->setVisible(single);
+    panes_->setStretch(2, single ? 0 : 1);   // the hidden host column claims no width
     // One pane: the arrow of the button would point at nothing, and there is no host folder to copy to.
     new_folder_card_button_->setText(single ? tr("New Folder") : tr("< New Folder"));
     if (QAction* a = findChild<QAction*>(QStringLiteral("card_copy"))) a->setVisible(!single);

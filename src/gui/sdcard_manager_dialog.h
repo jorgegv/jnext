@@ -16,6 +16,7 @@ class Emulator;
 class QCheckBox;
 class QComboBox;
 class QFileSystemModel;
+class QHBoxLayout;
 class QLabel;
 class QListView;
 class QMimeData;
@@ -182,6 +183,7 @@ private:
     QLabel* card_note_ = nullptr;
     QLabel* host_path_ = nullptr;
     QLabel* host_title_ = nullptr;
+    QHBoxLayout* panes_ = nullptr;
     QLabel* drop_hint_ = nullptr;             ///< Single only: how to use the window
     sdmanager::Style style_ = sdmanager::Style::Dual;
     QListView* card_view_ = nullptr;
