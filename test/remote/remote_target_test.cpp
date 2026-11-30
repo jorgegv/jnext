@@ -7770,12 +7770,19 @@ static void dzstack_rows() {
         const auto first = s.z.d->call_stack();
         const std::uint8_t call[3] = {0xCD, 0x20, 0x80};   // CALL 0x8020 at 0x9010, under the candidate word 0x9013 the walk already read
         const auto w = s.z.d->poke(s.z.a, MemSpace::cpu(), 0x9010, 3, call);
+        std::uint8_t pb[2];
+        (void)s.z.d->registers();
+        (void)s.z.d->peek(MemSpace::cpu(), 0x8011, 1, pb);   // the write dropped the cache: the stop's own prime is not the walk's
+        (void)s.z.d->peek(MemSpace::cpu(), 0x9FFE, 2, pb);
+        s.z.link->mark();
         const auto second = s.z.d->call_stack();
         const auto want   = s.pure();
+        std::size_t line_reads = 0;
+        for (std::size_t n : s.read_lengths()) line_reads += n >= 256 ? 1 : 0;
         check("RCS-DZ-COST-02", "dezogif_ng: a byte written through the facade under a candidate the first walk read as a spot is read afresh: the second walk "
-                                "shows the new CALL 9010->8020 @A002, equal to the pure walk over the fake's memory",
+                                "shows the new CALL 9010->8020 @A002, equal to the pure walk over the fake's memory, and no 256-byte line is read to get its operand bytes",
               stopped && first.size() == 1 && w.status == Result::Ok && second.size() == 2 && same_frames(second, want) &&
-                  second.front().caller_pc == 0x9010,
+                  second.front().caller_pc == 0x9010 && line_reads == 0,
               "first " + frames_str(first) + "| second " + frames_str(second) + "| pure " + frames_str(want));
     }
     {   // RCS-DZ-COST-03
