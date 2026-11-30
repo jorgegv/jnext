@@ -61,6 +61,7 @@
 #include <memory>
 #include <optional>
 #include <set>
+#include <sstream>
 #include <string>
 #include <vector>
 
@@ -7360,6 +7361,258 @@ static void rtps_rows() {
     }
 }
 
+
+// ── RTP-DZS / RTP-WIRE: the probe's scenario `dezogif-source` and `--wire-log` over a FakeDezogif (GH #525, R4.6) ──
+//
+// ORACLE. The program is z88dk's master/sccz80-cvars: vars.c (the third call of sum has i = 2, t = 2 - 5 + 120 + 7 = 124), its map and NEX
+// header (bank 2, entry PC 8000, SP FF58), and the REFERENCE machine's own LOCAL source steps from the same stop. The fake is the stub's
+// wire behaviour (fake_dezogif.h); the knobs of this section (served ports, a corrupted page) are known-answer perturbations, off by default.
+// The absorbed-pause and refresh times in the detail lines are wall times under the fake: figures, never asserted values.
+
+struct DzsRig {
+    FakeDezogif f;
+    long        turns = 0;
+    std::string dir, nex;
+
+    explicit DzsRig(const std::function<void(FakeDezogif&)>& tweak = nullptr) {
+        dir = Fx::copy("sccz80-cvars", true);
+        nex = dir + "/prog.nex";
+        clear_ints(f.emu());
+        if (tweak) tweak(f);
+    }
+    ~DzsRig() {
+        std::error_code ec;
+        std::filesystem::remove_all(dir, ec);
+    }
+    ProbeEnv env() {
+        ProbeEnv e;
+        e.base.session_token = TOKEN;
+        e.base.clock         = fake_now;
+        e.wait_hook          = [this] {
+            if (++turns > 400000) throw RunawayError{};
+            f.service();
+        };
+        e.make_link = [this](const jnext::remote::LinkSpec&) {
+            return std::unique_ptr<ClientLink>(new MemoryLink(f.lsn, LinkKind::Tcp));
+        };
+        return e;
+    }
+    std::vector<std::string> args() const {
+        return {"--scenario", "dezogif-source", "--program", nex, "--timeout-ms", "300", "--stop-timeout-ms", "60000", "tcp:1.2.3.4:5"};
+    }
+};
+
+/// What the reference machine's LOCAL facade does from the stop in sum on its third call (vars.c:41, PC 8D3E): Step Out by source line,
+/// the Into steps until the first line of sum, then one instruction Step Into.
+struct DzsRef {
+    Machine                    m;
+    ClientId                   c = 0;
+    StopListener               l;
+    bool                       ok = false;
+    std::string                why;
+    std::uint16_t              out = 0, refresh = 0;
+    std::vector<std::uint16_t> into;
+    int                        into_line = 0;
+
+    bool settle() {
+        for (int i = 0; i < 3000; ++i) {
+            if (m.dbg->state().paused) return true;
+            m.emu.run_frame();
+            m.dbg->pump(PumpBudget{});
+        }
+        return m.dbg->state().paused;
+    }
+    bool stop_at_third_call() {
+        for (int k = 0; k < 3; ++k) {
+            if (m.dbg->run_to(c, 0x8D3E) != Result::Ok || !settle()) return false;
+        }
+        return m.dbg->registers().PC == 0x8D3E && m.dbg->read_c_value(0, "t").value == "124";
+    }
+    explicit DzsRef(const std::string& nex) {
+        m.init(MachineType::ZXN_ISSUE2, prog_loop(0x9000));
+        emulator_apply_load(m.emu, nex, false);
+        clear_ints(m.emu);
+        c = m.dbg->attach(Pair::client_info("dzs-ref")).value;
+        m.dbg->set_listener(c, &l);
+        m.dbg->pause(c);
+        m.dbg->pump(PumpBudget{});
+        (void)m.dbg->load_program_sidecars(nex);
+        if (!stop_at_third_call()) {
+            why = "the reference did not stop in sum on its third call";
+            return;
+        }
+        if (m.dbg->source_step(c, Debugger::SourceStep::Out) != Result::Ok || !settle()) {
+            why = "the reference Step Out failed";
+            return;
+        }
+        out = m.dbg->registers().PC;
+        for (int i = 0; i < 12; ++i) {
+            if (m.dbg->source_step(c, Debugger::SourceStep::Into) != Result::Ok || !settle()) {
+                why = "the reference Step Into failed";
+                return;
+            }
+            const std::uint16_t pc = m.dbg->registers().PC;
+            into.push_back(pc);
+            const auto* loc = m.dbg->source_location(pc);
+            if (pc >= 0x8CB9 && pc < 0x8D54 && loc) {   // inside sum
+                into_line = loc->line;
+                break;
+            }
+        }
+        if (into_line == 0) {
+            why = "the reference never entered sum";
+            return;
+        }
+        if (m.dbg->step_into(c) != Result::Ok || !settle()) {
+            why = "the reference Step Into (instruction) failed";
+            return;
+        }
+        refresh = m.dbg->registers().PC;
+        ok      = true;
+    }
+};
+
+static std::string dzs_detail(const std::string& out, const char* step) {
+    const std::string key = std::string("RTP ") + step + " ok";
+    const std::size_t at  = out.find(key);
+    if (at == std::string::npos) return {};
+    const std::size_t nl = out.find('\n', at);
+    return out.substr(at, nl == std::string::npos ? std::string::npos : nl - at);
+}
+
+static std::string hex4(unsigned v) {
+    char b[8];
+    std::snprintf(b, sizeof b, "%04X", v);
+    return b;
+}
+
+static void probe_dzs_rows() {
+    static const char* const NAMES[] = {"connect", "no-debuggee", "upload-program", "sidecars", "line-bp", "run-to-line", "call-stack",
+                                        "c-frames", "c-locals", "c-global", "c-write", "step-out", "source-step", "condition",
+                                        "source-out", "source-into", "refresh", "register-write", "ports-sprites", "disconnect"};
+    const std::vector<std::string> want(std::begin(NAMES), std::end(NAMES));
+    {   // RTP-DZS-01
+        DzsRig rig([](FakeDezogif& f) { f.serve_ports = true; });
+        ProbeEnv env = rig.env();
+        int nr_before = 0, nr_after_into = 0, nr_after_refresh = 0;
+        std::uint16_t de2_before = 0, de2_end = 0;
+        env.after_step = [&](const std::string& name) {
+            if (name == "source-into") nr_after_into = rig.f.count(CMD_GET_TBBLUE_REG);
+            if (name == "refresh") {
+                nr_after_refresh = rig.f.count(CMD_GET_TBBLUE_REG);
+                de2_before       = rig.f.emu().cpu().get_registers().DE2;
+            }
+            if (name == "ports-sprites") de2_end = rig.f.emu().cpu().get_registers().DE2;
+            (void)nr_before;
+        };
+        const RtpRun r = run_rtp(rig.args(), env);
+        const auto ok  = rtp_lines(r.out, "ok");
+        DzsRef ref(rig.nex);
+        bool running_only_pause = true;
+        for (std::size_t i = 0; i < rig.f.ids.size(); ++i)
+            if (rig.f.while_running[i] && rig.f.ids[i] != CMD_PAUSE) running_only_pause = false;
+        std::string into_want = "PC ";
+        for (std::size_t i = 0; i < ref.into.size(); ++i) into_want += (i ? " -> " : "") + hex4(ref.into[i]);
+        const std::string d_out = dzs_detail(r.out, "source-out"), d_into = dzs_detail(r.out, "source-into"), d_ref = dzs_detail(r.out, "refresh");
+        check("RTP-DZS-01", "scenario dezogif-source against the honest fake stub: exit 0, the 20 steps in order, \"20 steps, 0 failed\"; the landings of "
+                            "source-out, source-into and refresh are those of the reference machine's LOCAL source steps from the same stop; the stub was "
+                            "never reset and received only CMD_PAUSE while the program ran; refresh read at least 256 NextREGs; DE' is as it was after "
+                            "register-write",
+              ref.ok && !r.runaway && r.rc == 0 && ok == want && out_has(r.out, "scenario dezogif-source: 20 steps, 0 failed") &&
+                  rtp_lines(r.out, "FAILED").empty() && rig.f.resets == 0 && running_only_pause &&
+                  out_has(d_out, "PC " + hex4(ref.out)) && out_has(d_into, into_want) && out_has(d_ref, "PC " + hex4(ref.refresh)) &&
+                  nr_after_refresh - nr_after_into >= 256 && de2_before == de2_end,
+              std::string(r.runaway ? "RUNAWAY " : "") + ref.why + " | ref out " + hex4(ref.out) + " into " + into_want + " refresh " + hex4(ref.refresh) +
+                  " | nr " + std::to_string(nr_after_refresh - nr_after_into) + " de2 " + hex4(de2_before) + "/" + hex4(de2_end) + " | " + flat(r.out));
+    }
+    {   // RTP-DZS-02
+        DzsRig rig([](FakeDezogif& f) { f.serve_ports = true; });
+        ProbeEnv env = rig.env();
+        env.after_step = [&](const std::string& name) {
+            if (name == "upload-program") rig.f.poke(0x903E, 0x00);   // g_int (-5) changed on the stub: sum's t is no longer 122
+        };
+        const RtpRun r = run_rtp(rig.args(), env);
+        const auto failed = rtp_lines(r.out, "FAILED");
+        const auto okl    = rtp_lines(r.out, "ok");
+        check("RTP-DZS-02", "the stub's g_int changed after the upload (so t is not 122): c-locals is the first FAILED step, the exit is 1 and disconnect still runs",
+              !r.runaway && r.rc == 1 && !failed.empty() && failed[0] == "c-locals" && !okl.empty() && okl.back() == "disconnect", flat(r.out));
+    }
+    {   // RTP-DZS-03
+        DzsRig rig([](FakeDezogif& f) {
+            f.serve_ports  = true;
+            f.corrupt_page = 4;   // bank 2's first page: 0x8000-0x9FFF; its byte at offset 0x10 (0x8010) is inverted after it is written
+        });
+        const RtpRun r = run_rtp(rig.args(), rig.env());
+        const auto failed = rtp_lines(r.out, "FAILED");
+        check("RTP-DZS-03", "a stub that stores a different byte than it was sent (bank 2 page 4, 0x8010): upload-program FAILED naming that address, exit 1, "
+                            "no step after it but disconnect",
+              !r.runaway && r.rc == 1 && failed == std::vector<std::string>{"upload-program"} && out_has(r.out, "read back differs at 8010") &&
+                  out_has(r.out, "RTP disconnect ok") && !out_has(r.out, "RTP sidecars"),
+              flat(r.out));
+    }
+    {   // RTP-DZS-04
+        DzsRig rig;
+        const RtpRun a = run_rtp({"--scenario", "dezogif-source", "tcp:1.2.3.4:5"}, rig.env());
+        const RtpRun b = run_rtp({"--scenario", "dezogif-source", "--program", "/nonexistent/prog.nex", "tcp:1.2.3.4:5"}, rig.env());
+        check("RTP-DZS-04", "scenario dezogif-source without --program, or with a file that does not exist: exit 2 and no step is run (no connect)",
+              !a.runaway && a.rc == 2 && !out_has(a.out, "RTP connect") && !b.runaway && b.rc == 2 && !out_has(b.out, "RTP connect"),
+              flat(a.out) + " || " + flat(b.out));
+    }
+    {   // RTP-DZS-05
+        DzsRig rig;   // serve_ports off: the fake answers CMD_READ_PORT with 0xFF whatever the port, as it did before this knob existed
+        const RtpRun r = run_rtp(rig.args(), rig.env());
+        const auto failed = rtp_lines(r.out, "FAILED");
+        check("RTP-DZS-05", "a stub whose CMD_READ_PORT answers FF whatever was selected: ports-sprites FAILED naming both values (the port's and "
+                            "CMD_GET_TBBLUE_REG's), exit 1, disconnect runs",
+              !r.runaway && r.rc == 1 && failed == std::vector<std::string>{"ports-sprites"} && out_has(r.out, "reads FF, CMD_GET_TBBLUE_REG reads") &&
+                  out_has(r.out, "RTP disconnect ok"),
+              flat(r.out));
+    }
+    {   // RTP-WIRE-01
+        DzProbeRig rig;
+        const std::string log = rig.dir + "/wire.log";
+        std::vector<std::string> a = rig.args();
+        a.insert(a.begin(), {"--wire-log", log});
+        const RtpRun r = run_rtp(a, rig.env());
+        std::vector<std::string> lines;
+        {
+            std::ifstream in(log);
+            for (std::string l; std::getline(in, l);) lines.push_back(l);
+        }
+        std::vector<int> tx_ids;
+        int rx = 0, wide = 0, bad = 0;
+        for (const std::string& l : lines) {
+            std::istringstream is(l);
+            std::string t, dir;
+            std::size_t n = 0;
+            is >> t >> dir >> n;
+            std::vector<std::string> bytes;
+            for (std::string b; is >> b;) bytes.push_back(b);
+            if (bytes.size() > 6) ++wide;
+            if (dir == "TX" && bytes.size() == 6) tx_ids.push_back(static_cast<int>(std::strtol(bytes[5].c_str(), nullptr, 16)));
+            else if (dir == "RX") ++rx;
+            else ++bad;
+        }
+        bool ids_match = tx_ids.size() >= rig.f.ids.size() && tx_ids.size() <= rig.f.ids.size() + 2;
+        for (std::size_t i = 0; ids_match && i < rig.f.ids.size(); ++i) ids_match = tx_ids[i] == rig.f.ids[i];
+        // a second run without the option writes no file
+        DzProbeRig rig2;
+        const RtpRun r2 = run_rtp(rig2.args(), rig2.env());
+        const std::string edit = [&] {
+            const std::size_t at = r.out.find("RTP edit-while-running ok");
+            return at == std::string::npos ? std::string() : r.out.substr(at, r.out.find('\n', at) - at);
+        }();
+        std::error_code ec;
+        check("RTP-WIRE-01", "--scenario dezogif --wire-log FILE against the fake: exit 0; one TX line per command the stub received, their id bytes in the stub's "
+                             "order; RX lines; no line shows more than 6 bytes; the edit-while-running line reports the absorbed pause time; "
+                             "without the option no file is written",
+              !r.runaway && r.rc == 0 && ids_match && rx > 0 && wide == 0 && bad == 0 && out_has(edit, ", absorbed pause ") && out_has(edit, " ms") &&
+                  r2.rc == 0 && !std::filesystem::exists(rig2.dir + "/wire.log", ec),
+              "rc " + std::to_string(r.rc) + " tx " + std::to_string(tx_ids.size()) + " ids " + std::to_string(rig.f.ids.size()) + " rx " + std::to_string(rx) +
+                  " wide " + std::to_string(wide) + " bad " + std::to_string(bad) + " | " + edit);
+    }
+}
+
 int main() {
     std::printf("remote_target_test - a Debugger over a remote jnext (GH #515)\n");
     ins_rows_a();
@@ -7390,6 +7643,7 @@ int main() {
     probe_dzg_rows();
     rcso_rows();
     rtps_rows();
+    probe_dzs_rows();
 
     std::printf("\n======================================================\n");
     std::printf("Total: %4d  Passed: %4d  Failed: %4d  Skipped: %4d\n", g_total, g_pass, g_fail, g_skip);

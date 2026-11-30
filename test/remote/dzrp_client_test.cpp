@@ -191,6 +191,8 @@ struct Script {
     std::vector<int>                   seqs;
     std::vector<Command>               cmds;
     std::vector<Command>               held;   // what a `hold` handler kept
+    int                                pass_n = 0;     // commands handled in the current service() pass
+    int                                max_pass = 0;   // the most commands one service() pass found waiting
     std::string                        name = "jnext v1.4.1";
     std::uint8_t                       ver[3] = {2, 2, 0};
     std::uint8_t                       machine = 4;
@@ -246,6 +248,7 @@ struct Script {
     }
 
     void handle(const Command& c) {
+        max_pass = std::max(max_pass, ++pass_n);
         ids.push_back(c.id);
         seqs.push_back(c.seq);
         cmds.push_back(c);
@@ -257,6 +260,7 @@ struct Script {
 
     /// One service pass: accept, read, answer. Also the client's wait hook.
     void service() {
+        pass_n = 0;
         for (int round = 0; round < 64; ++round) {
             if (!t || t->state() != esp::TransportState::Connected) {
                 auto n = lsn.accept();
@@ -1921,6 +1925,50 @@ static void probe_rows() {
         check("DZC-PRB-08", "a step the gate refuses stops the probe with \"stopped at the first failed step\" (not the malformed-reply wording) and exit 1",
               r.rc == 1 && has(r.out, "stopped at the first failed step") && !has(r.out, "malformed reply") &&
                   has(r.out, "refused"), "rc=" + std::to_string(r.rc) + "\n" + r.out);
+    }
+    {
+        // DZC-PRB-09 / 10 / 11: the R4.6 pipelining window and burst. Oracle: the scripted peer's own replies (the READ_MEM pattern of the
+        // address, NR 0x00 = 0x0A) and the window definition (outstanding commands never above the window, dzrp_client.cpp send_more).
+        Script s;
+        as_dezogif_ng(s);
+        const ProbeRun r = run_probe_args({"--window", "4", "--burst", "32", "tcp:1.2.3.4:5"}, script_env(s));
+        check("DZC-PRB-09", "--window 4 --burst 32 against a scripted dezogif_ng (default window 1): exit 0, the session line says \"window 4\", the burst line says "
+                            "32 replies equal to the window-1 reads, and the peer found 2 to 4 commands waiting in one service pass (a window of 4 was used, "
+                            "never more)",
+              r.rc == 0 && has(r.out, "window 4") && has(r.out, "burst 32 window 4: 32 replies, equal to the window-1 reads: yes") &&
+                  s.max_pass >= 2 && s.max_pass <= 4,
+              "rc=" + std::to_string(r.rc) + " max_pass=" + std::to_string(s.max_pass) + "\n" + r.out);
+    }
+    {
+        Script s;
+        as_dezogif_ng(s);
+        int reads = 0;
+        // 10 reads of the sequence, 16 of the window-1 pass: the 29th read is the burst's third, command index 4
+        s.custom = [&reads](Script& sc, const Command& c) {
+            if (c.id != CMD_READ_MEM || ++reads != 29) return false;
+            Bytes p = Script::realistic(c);
+            p[0] ^= 0xFF;
+            sc.reply(c.seq, p);
+            return true;
+        };
+        const ProbeRun r = run_probe_args({"--window", "4", "--burst", "32", "tcp:1.2.3.4:5"}, script_env(s));
+        check("DZC-PRB-10", "the same with one byte of one burst reply wrong: the line says \"no (first difference: command 4)\" and the exit is 1",
+              r.rc == 1 && has(r.out, "equal to the window-1 reads: no (first difference: command 4)"),
+              "rc=" + std::to_string(r.rc) + "\n" + r.out);
+    }
+    {
+        Rig rig;
+        bool all_bad = true;
+        std::string why;
+        for (const char* a : {"--window", "--burst"})
+            for (const char* v : {"0", "x", a[2] == 'w' ? "16" : "257"}) {
+                const ProbeRun p = run_probe_args({a, v, "tcp:1.2.3.4:5"}, rig_env(rig));
+                if (p.rc != 2 || p.links != 0 || !has(p.out, "usage: dzrp_client_probe")) {
+                    all_bad = false;
+                    why += std::string(" [") + a + " " + v + " rc " + std::to_string(p.rc) + "]";
+                }
+            }
+        check("DZC-PRB-11", "usage: --window 0, 16 and x, --burst 0, 257 and x each exit 2 with the usage text and connect to nothing", all_bad, why);
     }
 }
 

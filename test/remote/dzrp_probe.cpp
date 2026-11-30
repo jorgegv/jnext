@@ -52,6 +52,8 @@ struct Options {
     int  unsupported_id       = 0;
     std::vector<std::pair<std::uint16_t, std::uint16_t>> reads;
     std::vector<std::uint8_t> nextregs;
+    int  window               = 0;   // 0 = the profile's default
+    int  burst                = 0;   // 0 = no burst
 };
 
 void usage(std::FILE* out) {
@@ -75,10 +77,15 @@ void usage(std::FILE* out) {
         "                          --reconnect-delay-ms; reconnect and send CMD_INIT to show\n"
         "                          whether the remote serves a fresh session; CMD_CLOSE\n"
         "  --reconnect-delay-ms N  (default 1000)\n"
+        "  --window W              the pipelining window, 1..15 (default: the profile's own)\n"
+        "  --burst K               after the sequence: K commands (CMD_READ_MEM of 256 bytes of ROM at\n"
+        "                          256 * (i % 64), alternating with CMD_GET_TBBLUE_REG 0x00), K 1..256,\n"
+        "                          one by one, then together at the window; the replies must be equal;\n"
+        "                          then one CMD_GET_REGISTERS must equal the sequence's own. No bytes printed.\n"
         "  --help\n"
         "Exit: 0 every step ran (the outcome of --send-unsupported is reported, never judged);\n"
         "      1 connect / CMD_INIT / a command failed (refused, timeout, link lost, protocol\n"
-        "        error), or the reconnect failed; 2 usage error.\n",
+        "        error), or the reconnect failed, or a --burst reply failed or differed; 2 usage error.\n",
         out);
 }
 
@@ -113,6 +120,11 @@ int parse_args(int argc, char** argv, Options& o, std::FILE* out) {
             (a == "--timeout-ms" ? o.timeout_ms
              : a == "--connect-timeout-ms" ? o.connect_timeout_ms : o.reconnect_delay_ms) =
                 static_cast<int>(n);
+        } else if (a == "--window" || a == "--burst") {
+            if (!need(v)) return bad(a + " needs a value");
+            const unsigned long max = a == "--window" ? 15 : 256;
+            if (!parse_number(v, 10, max, n) || n == 0) return bad("bad number for " + a + ": " + v);
+            (a == "--window" ? o.window : o.burst) = static_cast<int>(n);
         } else if (a == "--send-unsupported") {
             if (!need(v)) return bad(a + " needs a value");
             if (o.send_unsupported) return bad("--send-unsupported is allowed once");
@@ -194,6 +206,7 @@ struct Probe {
     int              commands = 0;
     int              failed   = 0;
     bool             malformed = false;   // the last failed step was a reply the decoder rejected
+    std::vector<std::uint8_t> first_regs;   // the sequence's own CMD_GET_REGISTERS payload (--burst compares)
     std::vector<double> rtts;
 
     Probe(const Options& opts, const ProbeEnv& e, std::FILE* f) : o(opts), env(e), out(f) {}
@@ -204,6 +217,7 @@ struct Probe {
     ClientConfig config() const {
         ClientConfig c = env.base;
         c.response_timeout = std::chrono::milliseconds(o.timeout_ms);
+        if (o.window > 0) c.window = o.window;
         return c;
     }
 
@@ -321,6 +335,7 @@ struct Probe {
         bool have_regs = false;
         if (!command(c, CMD_GET_REGISTERS, {}, "", [&](const Reply& r, std::string& d) {
                 if (!decode_registers(r.payload, d)) return false;
+                first_regs = r.payload;
                 pc = w16(r.payload, 0);
                 sp = w16(r.payload, 2);
                 have_regs = true;
@@ -341,6 +356,62 @@ struct Probe {
         for (std::uint8_t r : o.nextregs)
             if (!nextreg(c, r)) return false;
         return true;
+    }
+
+
+    // --burst: the same K commands one by one (window 1 in effect) and then through request_all at the session's window.
+    // Every reply is compared; the registers must not have changed in between (the stub is stopped). Prints no bytes.
+    bool burst(DzrpClient& c) {
+        using Cmd = std::pair<std::uint8_t, std::vector<std::uint8_t>>;
+        std::vector<Cmd> cmds;
+        for (int i = 0; i < o.burst; ++i) {
+            if (i % 2 == 0) {
+                const std::uint16_t addr = static_cast<std::uint16_t>(256 * (i % 64));
+                cmds.push_back({CMD_READ_MEM, {0, static_cast<std::uint8_t>(addr), static_cast<std::uint8_t>(addr >> 8), 0, 1}});
+            } else {
+                cmds.push_back({CMD_GET_TBBLUE_REG, {0x00}});
+            }
+        }
+        std::vector<Reply> one;
+        const Clock::time_point t0 = now();
+        for (const Cmd& k : cmds) {
+            one.push_back(c.request(k.first, k.second));
+            if (one.back().status != Status::Ok) break;
+        }
+        const double one_ms = ms(std::chrono::duration_cast<std::chrono::microseconds>(now() - t0));
+        const Clock::time_point t1 = now();
+        const std::vector<Reply> all = c.request_all(cmds);
+        const double all_ms = ms(std::chrono::duration_cast<std::chrono::microseconds>(now() - t1));
+        ++commands;
+        std::string why;
+        long diff = -1;
+        if (one.size() != cmds.size() || one.back().status != Status::Ok) why = "a window-1 reply failed (" + std::to_string(one.size()) + " of " + std::to_string(cmds.size()) + ")";
+        else if (all.size() != cmds.size()) why = "the burst returned " + std::to_string(all.size()) + " replies";
+        for (std::size_t i = 0; why.empty() && i < cmds.size(); ++i) {
+            const std::size_t want = cmds[i].first == CMD_READ_MEM ? 256u : 1u;
+            if (all[i].status != Status::Ok) why = std::string("command ") + std::to_string(i) + " " + status_name(all[i].status);
+            else if (all[i].payload.size() != want || one[i].payload.size() != want) why = "command " + std::to_string(i) + " reply of the wrong length";
+            else if (all[i].payload != one[i].payload) {
+                diff = static_cast<long>(i);
+                break;
+            }
+        }
+        if (why.empty() && diff < 0) {
+            const Reply r = c.request(CMD_GET_REGISTERS);
+            if (r.status != Status::Ok || r.payload != first_regs) why = "the registers differ after the burst";
+        }
+        const bool ok = why.empty() && diff < 0;
+        char t[128];
+        std::snprintf(t, sizeof(t), ", %d-burst %.1f ms (%.2f ms per command), window-1 %.1f ms", c.window(), all_ms,
+                      all_ms / o.burst, one_ms);
+        std::string line = "burst " + std::to_string(o.burst) + " window " + std::to_string(c.window()) + ": " +
+                           std::to_string(all.size()) + " replies, equal to the window-1 reads: " + (ok ? "yes" : "no");
+        if (diff >= 0) line += " (first difference: command " + std::to_string(diff) + ")";
+        else if (!ok) line += " (" + why + ")";
+        line += t;
+        std::fprintf(out, "%s\n", line.c_str());
+        if (!ok) ++failed;
+        return ok;
     }
 
     void print_session(DzrpClient& c, double connect_ms, bool with_probe_line) {
@@ -475,6 +546,8 @@ int run_probe(int argc, char** argv, std::FILE* out, const ProbeEnv& env) {
             std::fprintf(out, "session ended: %s\n", client.error().c_str());
         return p.summary(1);
     }
+
+    if (o.burst > 0 && !p.burst(client)) rc = 1;
 
     if (!o.send_unsupported) {
         ++p.commands;
