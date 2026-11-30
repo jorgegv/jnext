@@ -3068,6 +3068,7 @@ static void rsstep_rows() {
         int                                      tmo = 2000;
         bool                                     wread = false;   // the watch is a READ watch
         int                                      max_cont = 0;    // > 0: no step may send more CMD_CONTINUE than this
+        bool                                     bp_false = false;   // the user breakpoint's condition is false
     };
     const auto pad = [](Bytes b, size_t n) { b.resize(n, 0x00); return b; };
     std::vector<Prog> progs;
@@ -3168,6 +3169,11 @@ static void rsstep_rows() {
                                       "the step with Watch, as the local step",
                          call_prog(), {}, call_lines, {"O"}, 0x8000, false, 0, 0x90FE, 0x90FF, false, 2000, true});
     }
+    {   // RSSTEP-45: a user breakpoint with a false condition inside a stepped-over call does not end the step
+        progs.push_back({"RSSTEP-45", "a user Execute breakpoint whose condition is false inside a stepped-over call is resumed by the "
+                                      "facade and the step lands after the call, as the local step",
+                         call_prog(), {}, call_lines, {"O"}, 0x8000, false, 0x8011, 0, 0, false, 2000, false, 0, true});
+    }
     {   // RSSTEP-43: a callee that pops its return address, stores it again and loops (a __z88dk_callee routine)
         Bytes c = pad({0xD5, 0xCD, 0x10, 0x80, 0x00, 0x18, 0xFE}, 0x10);
         // POP HL; POP DE; PUSH HL; LD BC,6000; L: PUSH BC; POP BC; DEC BC; LD A,B; OR C; JR NZ,L; RET
@@ -3209,8 +3215,10 @@ static void rsstep_rows() {
                 r.p.remote->set_register(r.p.ra, RegId::DE, static_cast<uint16_t>(de));
                 r.pc(g.start);
                 if (g.bp) {
-                    r.p.ref.dbg->subscribe(r.p.rc, exec_sub(g.bp));
-                    r.p.remote->subscribe(r.p.ra, exec_sub(g.bp));
+                    jnext::dbg::Subscription bs = exec_sub(g.bp);
+                    if (g.bp_false) bs.condition = [](const jnext::dbg::Event&, const Debugger&) { return false; };
+                    r.p.ref.dbg->subscribe(r.p.rc, bs);
+                    r.p.remote->subscribe(r.p.ra, bs);
                 }
                 if (g.whi) {
                     const Access wa = g.wread ? Access::Read : Access::Write;
