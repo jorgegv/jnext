@@ -86,6 +86,12 @@ public:
     int              cmd5_reply_mode = 0;      ///< 0: [0, 0]; 1: an empty reply; 2: [1, 'a', 'b'] with no terminator; 3: [1, 'a', 'b', 0, 'x', 'y']
     std::vector<int> cmd5_pages;               ///< the page of every CMD 5 that was served
 
+    // ---- known-answer knobs of the KS2 validation probe (GH #525), all off by default ----
+    bool             serve_ports = false;      ///< CMD 20 / 21 are served from the machine (commands.asm cmd_read_port / cmd_write_port); off: 20 answers 0xFF, 21 an empty reply
+    bool             nr0_counts = false;       ///< every CMD 11 of NR 0x00 answers a different byte (a counter): two reads of NR 0x00 disagree
+    int              nr0_reads = 0;
+    int              corrupt_page = -1;        ///< >= 0: after a CMD 5 of this 8K page is served, the byte at offset 0x10 of it is inverted
+
     // ---- what the peer saw ----
     std::vector<int>                  ids;            ///< every command id received, in order
     std::vector<jnext::remote::dzrp::Command> cmds;

@@ -308,14 +308,17 @@ Result Debugger::detach(ClientId cid) {
     // any row can see (mutation K37).
     if (!impl_->notifying) impl_->compact_clients();
 
+    // A target that stays stopped when its last client leaves (dezogif_ng) keeps the pause: the log says so.
+    const bool resumes = impl_->emu || impl_->target.resumes_on_detach();
     impl_->self->log(CLIENT_NONE, LogLevel::Info,
                      "DETACH client " + std::to_string(cid) +
                          (!mine                 ? ""
                           : heir != CLIENT_NONE ? " (its pause passes to client " +
                                                       std::to_string(heir) + ")"
+                          : !resumes            ? " (its pause stays: the target keeps the machine stopped)"
                                                 : " (released its pause)"));
 
-    if (mine && heir == CLIENT_NONE) {
+    if (mine && heir == CLIENT_NONE && resumes) {
         // Through the facade's own verb, so the corruption gate, the armed
         // reason and the transient rules are the ones every other resume gets.
         // Attributed to the DEPARTING client: it is its pause that is being

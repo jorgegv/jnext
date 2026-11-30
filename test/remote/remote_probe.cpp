@@ -16,6 +16,7 @@
 #include "remote/dzrp/dzrp_protocol.h"
 #include "remote/dzrp/nex_upload.h"
 #include "remote/dzrp/remote_session.h"
+#include "remote/tcp_link.h"
 #include "version.h"
 
 namespace jnext {
@@ -49,6 +50,13 @@ const Bytes kProgram = {0xF3, 0x21, 0x00, 0x90, 0x34, 0xCD, 0x10, 0x80, 0x18, 0x
 
 /// Where Step Over by source line lands from $8DD9 in master/sccz80-cvars (the local facade's own landing, RTPS-01 pins it).
 constexpr std::uint16_t kSourceOverLanding = 0x8DE1;
+/// Scenario dezogif-source, from the stop in sum on its third call (vars.c:41): where Step Out by source line lands, the landings of the
+/// Into steps that follow (the last one is sum's entry line, vars.c:29, kSourceIntoLine), and where the one instruction Step Into after it lands.
+/// Taken from the reference machine's LOCAL source steps (remote_target_test RTP-DZS-01 compares them again every run).
+constexpr std::uint16_t kSourceOutLanding      = 0x8DD9;
+constexpr std::uint16_t kSourceIntoLandings[]  = {0x8DE1, 0x8D9D, 0x8DAC, 0x8CB9};
+constexpr int           kSourceIntoLine        = 29;
+constexpr std::uint16_t kRefreshLanding        = 0x8B64;
 
 struct Options {
     std::string uri;
@@ -58,6 +66,8 @@ struct Options {
     int         timeout_ms         = 2000;
     int         connect_timeout_ms = 5000;
     int         stop_timeout_ms    = 10000;
+    std::string wire_log;                  ///< --wire-log FILE: one line per frame written or read (headers only, never a payload)
+    std::shared_ptr<std::FILE> wire;       ///< the opened file (parse_args: a path that cannot be opened is a usage error)
 };
 
 void usage(std::FILE* out) {
@@ -74,8 +84,16 @@ void usage(std::FILE* out) {
         "  source: a jnext that holds a z88dk program stopped at its NEX entry: load the program's sidecars,\n"
         "  break at a source line, read the call stack, the C frames, locals and globals, write a local, step\n"
         "  out and by source line, disconnect (needs --program FILE, the NEX).\n"
-        "  --scenario NAME          jnext | dezogif | source\n"
-        "  --program FILE           the NEX of scenario source (required by it)\n"
+        "  dezogif-source: a dezogif_ng WiFi stub that is stopped: upload the z88dk program (a NEX) with its sidecars, read\n"
+        "  it back over the wire, then the source scenario's checks and the rest of the debugger's C session (conditions,\n"
+        "  source Into / Out, register write, ports, sprites, the NextREG panel), disconnect (needs --program FILE).\n"
+        "  --scenario NAME          jnext | dezogif | source | dezogif-source\n"
+        "  --program FILE           the NEX of scenario source and dezogif-source (required by them)\n"
+        "  --wire-log FILE          one line per frame written (TX) or chunk read (RX) on the link: milliseconds,\n"
+        "                           the byte count and, for a TX frame, its 6 header bytes (length, seq, id); an RX chunk that starts a\n"
+        "                           frame shows its 5 header bytes (length, seq), any other RX chunk only its count: never a payload byte.\n"
+        "                           The times run from the start of the probe, across reconnects. Exact at window 1, approximate when\n"
+        "                           frames share a read.\n"
         "  --work-dir DIR           an existing directory (required by dezogif: the NEX goes there)\n"
         "  --timeout-ms N           response timeout (default 2000)\n"
         "  --connect-timeout-ms N   (default 5000)\n"
@@ -111,6 +129,9 @@ int parse_args(int argc, char** argv, Options& o, std::FILE* out) {
         } else if (a == "--program") {
             if (!need(v)) return bad(a + " needs a value");
             o.program = v;
+        } else if (a == "--wire-log") {
+            if (!need(v)) return bad(a + " needs a value");
+            o.wire_log = v;
         } else if (a == "--work-dir") {
             if (!need(v)) return bad(a + " needs a value");
             o.work_dir = v;
@@ -129,16 +150,22 @@ int parse_args(int argc, char** argv, Options& o, std::FILE* out) {
     }
     if (!have_uri) return bad("no address (expected tcp:HOST:PORT)");
     if (o.scenario.empty()) return bad("no --scenario");
-    if (o.scenario != "jnext" && o.scenario != "dezogif" && o.scenario != "source") return bad("unknown scenario: " + o.scenario);
-    if (o.scenario == "source") {
+    if (o.scenario != "jnext" && o.scenario != "dezogif" && o.scenario != "source" && o.scenario != "dezogif-source")
+        return bad("unknown scenario: " + o.scenario);
+    if (o.scenario == "source" || o.scenario == "dezogif-source") {
         std::error_code ec;
-        if (o.program.empty()) return bad("--scenario source needs --program FILE");
+        if (o.program.empty()) return bad("--scenario " + o.scenario + " needs --program FILE");
         if (!std::filesystem::is_regular_file(o.program, ec)) return bad("--program is not an existing file: " + o.program);
     }
     if (o.scenario == "dezogif") {
         std::error_code ec;
         if (o.work_dir.empty()) return bad("--scenario dezogif needs --work-dir DIR");
         if (!std::filesystem::is_directory(o.work_dir, ec)) return bad("--work-dir is not an existing directory: " + o.work_dir);
+    }
+    if (!o.wire_log.empty()) {
+        std::FILE* f = std::fopen(o.wire_log.c_str(), "w");
+        if (!f) return bad("--wire-log cannot be opened for writing: " + o.wire_log);
+        o.wire.reset(f, [](std::FILE* x) { std::fclose(x); });
     }
     return 0;
 }
@@ -171,6 +198,82 @@ struct StopListener final : dbg::Listener {
 
 using Ms = std::chrono::milliseconds;
 
+/// --wire-log: a link that appends one line per frame written and per non-empty read: milliseconds since the probe
+/// started, TX or RX, the byte count and, for a TX frame, its 6 header bytes (length, seq, id); for an RX chunk that STARTS a
+/// frame its 5 header bytes (length, seq: a reply has no id), and for any other RX chunk the count only. So no payload byte, and
+/// no memory content, can reach a log. A read can hold several frames or half of one: RX lines are exact only at window 1.
+class WireLogLink final : public ClientLink {
+public:
+    WireLogLink(std::unique_ptr<ClientLink> inner, std::shared_ptr<std::FILE> f,
+                std::function<Clock::time_point()> clock, Clock::time_point t0)
+        : in_(std::move(inner)), f_(std::move(f)), clock_(std::move(clock)), t0_(t0) {}
+    bool open() override { return in_->open(); }
+    void poll(int w) override { in_->poll(w); }
+    LinkState state() const override { return in_->state(); }
+    std::size_t read(std::uint8_t* b, std::size_t cap) override {
+        const std::size_t n = in_->read(b, cap);
+        if (n > 0) {
+            // Bytes are shown only for a chunk that STARTS a frame (its header); a continuation chunk is payload: counts only.
+            const bool starts = hdr_n_ == 0 && rem_ == 0;
+            line("RX", b, n, -1, starts ? 5 : 0);
+            track(b, n);
+        }
+        return n;
+    }
+    bool write(const std::uint8_t* p, std::size_t n) override {
+        const double t = stamp();
+        const bool ok  = in_->write(p, n);
+        if (ok) line("TX", p, n, t, 6);
+        return ok;
+    }
+    void close() override { in_->close(); }
+    LinkKind kind() const override { return in_->kind(); }
+    std::string describe() const override { return in_->describe(); }
+    const std::string& last_error() const override { return in_->last_error(); }
+
+private:
+    double stamp() const {
+        return std::chrono::duration<double, std::milli>((clock_ ? clock_() : Clock::now()) - t0_).count();
+    }
+    // Where the frames of the RX stream start: a 4-byte little-endian length, then that many bytes. A length above 1 MiB cannot be
+    // a DZRP frame (the largest is 8 KiB): it is used for nothing, the tracker restarts at the next byte.
+    void track(const std::uint8_t* p, std::size_t n) {
+        for (std::size_t i = 0; i < n; ++i) {
+            if (hdr_n_ < 4) {
+                len_ |= static_cast<std::uint32_t>(p[i]) << (8 * hdr_n_);
+                if (++hdr_n_ == 4) {
+                    rem_ = len_ > (1u << 20) ? 0 : len_;
+                    if (rem_ == 0) {
+                        hdr_n_ = 0;
+                        len_   = 0;
+                    }
+                }
+            } else if (--rem_ == 0) {
+                hdr_n_ = 0;
+                len_   = 0;
+            }
+        }
+    }
+    void line(const char* dir, const std::uint8_t* p, std::size_t n, double t, std::size_t show) {
+        if (t < 0) t = stamp();
+        std::string h;
+        char        b[4];
+        for (std::size_t i = 0; i < n && i < show; ++i) {
+            std::snprintf(b, sizeof b, "%02X ", p[i]);
+            h += b;
+        }
+        if (!h.empty()) h.pop_back();
+        std::fprintf(f_.get(), "%10.3f %s %zu%s%s\n", t, dir, n, h.empty() ? "" : " ", h.c_str());
+        std::fflush(f_.get());
+    }
+    std::unique_ptr<ClientLink>        in_;
+    std::shared_ptr<std::FILE>         f_;
+    std::function<Clock::time_point()> clock_;
+    Clock::time_point                  t0_;
+    unsigned                           hdr_n_ = 0;   // length bytes of the current RX frame seen (0..3), 4 = in the body
+    std::uint32_t                      len_ = 0, rem_ = 0;
+};
+
 class Scenario {
 public:
     Scenario(const Options& o, const ProbeEnv& env, std::FILE* out, const LinkSpec& spec)
@@ -178,7 +281,10 @@ public:
 
     int run() {
         std::fprintf(out_, "remote_target_probe: %s scenario %s\n", o_.uri.c_str(), o_.scenario.c_str());
-        const std::vector<Step> steps = o_.scenario == "dezogif" ? dezogif_steps() : o_.scenario == "source" ? source_steps() : jnext_steps();
+        const std::vector<Step> steps = o_.scenario == "dezogif"          ? dezogif_steps()
+                                        : o_.scenario == "source"         ? source_steps()
+                                        : o_.scenario == "dezogif-source" ? dezogif_source_steps()
+                                                                          : jnext_steps();
         bool disconnected = false;
         for (const Step& st : steps) {
             if (run_step(st.name, st.fn)) {
@@ -277,6 +383,7 @@ private:
             d = "subscribe_source_line refused (result " + std::to_string(static_cast<int>(g.status)) + ")";
             return false;
         }
+        line_group_ = g.value;
         d = "vars.c:41";
         return true;
     }
@@ -369,6 +476,322 @@ private:
         return true;
     }
 
+    // ==== scenario dezogif-source ====================================================================
+    // The `source` scenario's program (z88dk's master/sccz80-cvars) UPLOADED to a dezogif_ng stub that is stopped with no program, then the
+    // steps of `source` and the rest of what a C session does on a stop. Expected values: vars.c, the map, the NEX header, and the REFERENCE
+    // machine's own local source step from the same stops (remote_target_test pins every landing below against it).
+    //
+    // The raw reads (the read-back of the uploaded banks, CMD_GET_REGISTERS, CMD_GET_TBBLUE_REG) go through the client, past the facade's cache.
+    std::vector<Step> dezogif_source_steps() {
+        return {
+            {"connect", [&](std::string& d) { return z_connect(d); }},
+            {"no-debuggee", [&](std::string& d) { return z_no_debuggee(d); }},
+            {"upload-program", [&](std::string& d) { return c_upload_program(d); }},
+            {"sidecars", [&](std::string& d) { return c_sidecars(d); }},
+            {"line-bp", [&](std::string& d) { return c_line_bp(d); }},
+            {"run-to-line", [&](std::string& d) { return c_run_to_line(d); }},
+            {"call-stack", [&](std::string& d) { return c_call_stack(d); }},
+            {"c-frames", [&](std::string& d) { return c_c_frames(d); }},
+            {"c-locals", [&](std::string& d) { return c_c_locals(d); }},
+            {"c-global", [&](std::string& d) { return c_c_global(d); }},
+            {"c-write", [&](std::string& d) { return c_c_write(d); }},
+            {"step-out", [&](std::string& d) { return c_step_out(d); }},
+            {"source-step", [&](std::string& d) { return c_source_step(d); }},
+            {"condition", [&](std::string& d) { return c_condition(d); }},
+            {"source-out", [&](std::string& d) { return c_source_out(d); }},
+            {"source-into", [&](std::string& d) { return c_source_into(d); }},
+            {"refresh", [&](std::string& d) { return c_refresh(d); }},
+            {"register-write", [&](std::string& d) { return c_register_write(d); }},
+            {"ports-sprites", [&](std::string& d) { return c_ports_sprites(d); }},
+            {"disconnect", [&](std::string& d) { return s_disconnect(d); }},
+        };
+    }
+
+    dbg::GroupId line_group_ = 0;
+
+    /// A raw command through the client: false (and `d`) when it is not answered Ok or the reply has not `want` bytes.
+    bool raw(std::uint8_t id, Bytes payload, std::size_t want, Bytes& out, std::string& d) {
+        const Reply r = tgt().client().request(id, std::move(payload));
+        if (r.status != Status::Ok) {
+            d = std::string(command_name(id)) + ": " + status_name(r.status);
+            return false;
+        }
+        if (r.payload.size() != want) {
+            d = std::string(command_name(id)) + " answered " + std::to_string(r.payload.size()) + " bytes, want " + std::to_string(want);
+            return false;
+        }
+        out = r.payload;
+        return true;
+    }
+    bool raw_reg(std::uint8_t reg, std::uint8_t& v, std::string& d) {
+        Bytes b;
+        if (!raw(CMD_GET_TBBLUE_REG, {reg}, 1, b, d)) return false;
+        v = b[0];
+        return true;
+    }
+
+    bool c_upload_program(std::string& d) {
+        NexLoader nl;
+        if (!nl.load(o_.program)) {
+            d = "the NEX does not parse as the upload parses it: " + o_.program;
+            return false;
+        }
+        const NexEntryState es = nl.entry_state();
+        const Clock::time_point t0 = Clock::now();
+        const UploadOutcome o = upload_program(*remote_, tgt(), o_.program);
+        const double up_ms = std::chrono::duration<double, std::milli>(Clock::now() - t0).count();
+        if (!o.ok) {
+            d = "upload refused: " + one_line(o.error);
+            return false;
+        }
+        if (!o.warnings.empty()) {
+            d = std::to_string(o.warnings.size()) + " warnings (want 0): " + one_line(o.warnings[0]);
+            return false;
+        }
+        const auto caps = remote_->capabilities();
+        for (Capability c : {Capability::Run, Capability::InstructionStep, Capability::RunToCursor})
+            if (!caps.has(c) || !remote_->why_unavailable(c).empty()) {
+                d = "Run, InstructionStep or RunToCursor is not available after the upload";
+                return false;
+            }
+        const Z80Registers r = remote_->registers();
+        if (!remote_->register_validity().valid(dbg::RegisterValidity::Field::Core) || r.PC != es.regs.pc || r.SP != es.regs.sp) {
+            d = "entry registers PC " + hex(r.PC) + " SP " + hex(r.SP) + ", want PC " + hex(es.regs.pc) + " SP " + hex(es.regs.sp);
+            return false;
+        }
+        const auto slots = remote_->mmu_slots();
+        for (int i = 0; i < 8; ++i)
+            if (slots[static_cast<std::size_t>(i)].nr_page != es.slot_pages[static_cast<std::size_t>(i)]) {
+                d = "slot " + std::to_string(i) + " is page " + hex(slots[static_cast<std::size_t>(i)].nr_page, 2) + ", want " +
+                    hex(es.slot_pages[static_cast<std::size_t>(i)], 2);
+                return false;
+            }
+        // Every 8K page of every bank the NEX loads that the uploaded slots map, read back through the RAW client (256 bytes a
+        // request, past the facade's cache) and compared with the file. The two bytes below SP are the entry PC the upload pushed.
+        std::size_t checked = 0, banks = 0;
+        std::string skipped;
+        for (int bank = 0; bank < 112; ++bank) {
+            const std::uint8_t* data = nl.bank_data(bank);
+            if (!data) continue;
+            ++banks;
+            for (int half = 0; half < 2; ++half) {
+                const int page = bank * 2 + half;
+                int slot = -1;
+                for (int s2 = 0; s2 < 8; ++s2)
+                    if (es.slot_pages[static_cast<std::size_t>(s2)] == page) slot = s2;
+                if (slot < 0) {
+                    skipped += (skipped.empty() ? "" : ", ") + std::string("page ") + std::to_string(page);
+                    continue;
+                }
+                for (unsigned off = 0; off < 0x2000; off += 256) {
+                    const std::uint16_t addr = static_cast<std::uint16_t>(slot * 0x2000 + off);
+                    Bytes got;
+                    if (!raw(CMD_READ_MEM, {0, static_cast<std::uint8_t>(addr), static_cast<std::uint8_t>(addr >> 8), 0, 1}, 256, got, d))
+                        return false;
+                    for (unsigned i = 0; i < 256; ++i) {
+                        const std::uint16_t a = static_cast<std::uint16_t>(addr + i);
+                        if (a == static_cast<std::uint16_t>(es.regs.sp - 2) || a == static_cast<std::uint16_t>(es.regs.sp - 1)) continue;
+                        const std::uint8_t want = data[half * 0x2000 + off + i];
+                        if (got[i] != want) {
+                            d = "bank " + std::to_string(bank) + " read back differs at " + hex(a) + ": " + hex(got[i], 2) + ", the NEX has " + hex(want, 2);
+                            return false;
+                        }
+                    }
+                }
+                checked += 0x2000;
+            }
+        }
+        if (banks == 0 || checked == 0) {
+            d = "no loaded bank is mapped by the uploaded slots";
+            return false;
+        }
+        char b[200];
+        std::snprintf(b, sizeof b, "%zu pages, %zu bytes of %zu bank(s) read back equal (RAW CMD_READ_MEM), upload %.1f ms (%.1f KB/s)", o.pages, checked, banks,
+                      up_ms, up_ms > 0 ? static_cast<double>(o.pages) * 8.0 / (up_ms / 1000.0) : 0.0);
+        d = std::string(b) + ", PC " + hex(r.PC) + " SP " + hex(r.SP) + (skipped.empty() ? "" : ", not mapped, skipped: " + skipped);
+        return true;
+    }
+
+    std::uint32_t evals_c_ = 0;
+
+    bool c_condition(std::string& d) {
+        if (line_group_ != 0) remote_->unsubscribe_group(cid_, line_group_);
+        line_group_ = 0;
+        // The condition is true on the SECOND evaluation: the third call of sum (the first stop was call 1, already passed). A condition that
+        // was ignored stops on the second call with one evaluation.
+        evals_c_ = 0;
+        dbg::Subscription like;
+        like.kind      = EventKind::Execute;
+        like.condition = [this](const dbg::Event&, const Debugger&) { return ++evals_c_ == 2; };
+        const auto g = remote_->subscribe_source_line(cid_, "vars.c:41", like);
+        if (!g) {
+            d = "subscribe_source_line refused (result " + std::to_string(static_cast<int>(g.status)) + ")";
+            return false;
+        }
+        line_group_ = g.value;
+        const std::size_t before = lis_.paused.size();
+        if (!verb([&] { return remote_->run(cid_); }, d)) return false;
+        remote_->unsubscribe_group(cid_, line_group_);
+        line_group_ = 0;
+        if (lis_.paused.size() != before + 1) {
+            d = std::to_string(lis_.paused.size() - before) + " stops, want 1";
+            return false;
+        }
+        if (!stop_kind(PauseReason::Kind::Breakpoint, d) || !landed(0x8D3E, d)) return false;
+        const std::string t = c_value(0, "t");
+        if (t != "124" || evals_c_ != 2) {
+            d = "t " + t + " (want 124), " + std::to_string(evals_c_) + " evaluations (want 2)";
+            return false;
+        }
+        d = "one stop at 8D3E (vars.c:41), t 124 (the third call), 2 evaluations";
+        return true;
+    }
+
+    bool c_source_out(std::string& d) {
+        if (!verb([&] { return remote_->source_step(cid_, Debugger::SourceStep::Out); }, d)) return false;
+        const std::uint16_t pc = remote_->registers().PC;
+        if (pc != kSourceOutLanding) {
+            d = "PC " + hex(pc) + ", want " + hex(kSourceOutLanding);
+            return false;
+        }
+        d = "PC " + hex(pc);
+        return true;
+    }
+
+    bool c_source_into(std::string& d) {
+        std::string path;
+        for (std::size_t i = 0; i < sizeof kSourceIntoLandings / sizeof kSourceIntoLandings[0]; ++i) {
+            if (!verb([&] { return remote_->source_step(cid_, Debugger::SourceStep::Into); }, d)) return false;
+            const std::uint16_t pc = remote_->registers().PC;
+            path += (path.empty() ? "" : " -> ") + hex(pc);
+            if (pc != kSourceIntoLandings[i]) {
+                d = "PC " + hex(pc) + " at Into " + std::to_string(i + 1) + ", want " + hex(kSourceIntoLandings[i]);
+                return false;
+            }
+        }
+        const auto* loc = remote_->source_location(remote_->registers().PC);
+        if (!loc || loc->line != kSourceIntoLine) {
+            d = "the last landing is not at vars.c:" + std::to_string(kSourceIntoLine) + " (" + (loc ? std::to_string(loc->line) : std::string("no line")) + ")";
+            return false;
+        }
+        d = "PC " + path + " (vars.c:" + std::to_string(kSourceIntoLine) + ", inside sum)";
+        return true;
+    }
+
+    bool c_refresh(std::string& d) {
+        auto since = [](const Clock::time_point& a) { return std::chrono::duration<double, std::milli>(Clock::now() - a).count(); };
+        const Clock::time_point ta = Clock::now();
+        if (!verb([&] { return remote_->step_into(cid_); }, d) || !landed(kRefreshLanding, d)) return false;
+        const double a_ms = since(ta);
+        // What a debugger window reads on a stop: the registers, the disassembly and stack views, the slots, the call stack, the C frames.
+        const Clock::time_point tb = Clock::now();
+        const Z80Registers r = remote_->registers();
+        Bytes code(0x50), stack(0x20);
+        const auto c1 = remote_->peek(MemSpace::cpu(), static_cast<std::uint16_t>(r.PC - 0x10), code.size(), code.data());
+        const auto c2 = remote_->peek(MemSpace::cpu(), r.SP, stack.size(), stack.data());
+        const auto slots = remote_->mmu_slots();
+        const std::size_t frames = remote_->call_stack().size();
+        const std::size_t cframes = remote_->c_frames().size();
+        const double b_ms = since(tb);
+        if (c1.status != Result::Ok || c1.value != code.size() || c2.status != Result::Ok || c2.value != stack.size() || slots.size() != 8 ||
+            frames == 0 || cframes == 0) {
+            d = "a window read failed (code " + std::to_string(static_cast<int>(c1.status)) + ", stack " + std::to_string(static_cast<int>(c2.status)) +
+                ", " + std::to_string(frames) + " call-stack frames, " + std::to_string(cframes) + " C frames)";
+            return false;
+        }
+        const Clock::time_point tc = Clock::now();
+        int nr0 = -1;
+        unsigned nr_count = 0;
+        for (unsigned reg = 0; reg < 256; ++reg) {
+            const int v = remote_->nextreg_peek(static_cast<std::uint8_t>(reg));
+            ++nr_count;
+            if (reg == 0) nr0 = v;
+            if (lost()) {
+                d = "the link was lost reading the NextREG panel at NR " + hex(reg, 2);
+                return false;
+            }
+        }
+        const double c_ms = since(tc);
+        std::uint8_t raw0 = 0;
+        if (!raw_reg(0x00, raw0, d)) return false;
+        if (nr0 != raw0) {
+            d = "NR 0x00 through the facade " + hex(static_cast<unsigned>(nr0), 2) + ", raw " + hex(raw0, 2);
+            return false;
+        }
+        char b[160];
+        std::snprintf(b, sizeof b, "PC %s, step %.1f ms, window reads %.1f ms, NextREG panel (%u) %.1f ms", hex(r.PC).c_str(), a_ms, b_ms, nr_count, c_ms);
+        d = b;
+        return true;
+    }
+
+    bool c_register_write(std::string& d) {
+        auto de2 = [&](std::uint16_t& v) {
+            Bytes b;
+            if (!raw(CMD_GET_REGISTERS, {}, 29 + 8, b, d)) return false;
+            v = static_cast<std::uint16_t>(b[20] | (b[21] << 8));
+            return true;
+        };
+        std::uint16_t saved = 0, now2 = 0;
+        if (!de2(saved)) return false;
+        const std::uint16_t value = static_cast<std::uint16_t>(saved ^ 0xA5A5);
+        if (remote_->set_register(cid_, RegId::DE2, value) != Result::Ok || !de2(now2)) {
+            d = d.empty() ? "set_register refused" : d;
+            return false;
+        }
+        if (now2 != value) {
+            d = "DE' " + hex(now2) + " after the write, want " + hex(value);
+            return false;
+        }
+        std::uint16_t back = 0;
+        const Result rr = remote_->set_register(cid_, RegId::DE2, saved);
+        if (rr != Result::Ok || !de2(back) || back != saved) {
+            d = "DE' not restored: " + hex(back) + ", want " + hex(saved);
+            return false;
+        }
+        d = "DE' " + hex(saved) + " -> " + hex(value) + " read back by a raw CMD_GET_REGISTERS, restored";
+        return true;
+    }
+
+    bool c_ports_sprites(std::string& d) {
+        if (remote_->port_out(cid_, 0x243B, 0x0F) != Result::Ok) {
+            d = "port_out(0x243B) refused";
+            return false;
+        }
+        const auto v = remote_->port_in(cid_, 0x253B);
+        std::uint8_t w = 0;
+        if (!v) {
+            d = "port_in(0x253B) refused (result " + std::to_string(static_cast<int>(v.status)) + ")";
+            return false;
+        }
+        if (!raw_reg(0x0F, w, d)) return false;
+        if (v.value != w) {
+            d = "port 0x253B after selecting NR 0x0F reads " + hex(v.value, 2) + ", CMD_GET_TBBLUE_REG reads " + hex(w, 2);
+            return false;
+        }
+        const dbg::ClipWindow clip = remote_->sprite_clip();
+        if (clip.x1 > clip.x2 || clip.y1 > clip.y2) {
+            d = "the sprite clip window is malformed: " + std::to_string(clip.x1) + "," + std::to_string(clip.x2) + "," + std::to_string(clip.y1) + "," +
+                std::to_string(clip.y2);
+            return false;
+        }
+        int identity = 0;
+        for (unsigned i = 0; i < 256; ++i) {
+            const auto p = remote_->sprite_palette_rgb333(0, static_cast<std::uint8_t>(i));
+            if (!p || p.value > 0x1FF) {
+                d = "sprite palette entry " + std::to_string(i) + " refused or above 9 bits";
+                return false;
+            }
+            if (p.value == static_cast<std::uint16_t>((i << 1) | (((i >> 1) | i) & 1))) ++identity;
+        }
+        if (lost()) {
+            d = "the link was lost";
+            return false;
+        }
+        d = "port 0x253B after NR 0x0F = " + hex(v.value, 2) + " (= CMD_GET_TBBLUE_REG), clip " + std::to_string(clip.x1) + "," + std::to_string(clip.x2) + "," +
+            std::to_string(clip.y1) + "," + std::to_string(clip.y2) + ", 256 palette entries, " + std::to_string(identity) + " of them the reset (identity) value";
+        return true;
+    }
+
     std::vector<Step> dezogif_steps() {
         return {
             {"connect", [&](std::string& d) { return z_connect(d); }},
@@ -414,6 +837,7 @@ private:
     int          evals_        = 0;
 
     Clock::time_point now() const { return env_.base.clock ? env_.base.clock() : Clock::now(); }
+    Clock::time_point wire_t0_ = env_.base.clock ? env_.base.clock() : Clock::now();   // one origin for the whole run, reconnects included (a fake clock is read by the link itself)
 
     bool run_step(const char* name, const std::function<bool(std::string&)>& fn) {
         std::string detail;
@@ -476,9 +900,16 @@ private:
         RemoteSeams seams;
         seams.session_token = env_.base.session_token;
         seams.clock         = env_.base.clock;
-        if (env_.make_link) {
+        if (env_.make_link || o_.wire) {
             auto mk    = env_.make_link;
-            seams.link = [mk](const LinkSpec& sp, const TcpLinkOptions&) { return mk(sp); };
+            auto wire  = o_.wire;
+            auto clock = env_.base.clock;
+            const Clock::time_point t0 = wire_t0_;
+            seams.link = [mk, wire, clock, t0](const LinkSpec& sp, const TcpLinkOptions& to) {
+                std::unique_ptr<ClientLink> l = mk ? mk(sp) : std::unique_ptr<ClientLink>(new TcpLink(sp.host, sp.port, to));
+                if (wire) l.reset(new WireLogLink(std::move(l), wire, clock, t0));
+                return l;
+            };
         }
         s = std::make_unique<RemoteSession>(st, env_.wait_hook, seams);
         if (!s->start()) {
@@ -505,7 +936,7 @@ private:
     /// The identity every session of the scenario must show; empty = fine.
     std::string identity_problem(RemoteSession& s) const {
         const RemoteInfo& ri = s.target()->client().remote();
-        if (o_.scenario == "dezogif") {
+        if (o_.scenario == "dezogif" || o_.scenario == "dezogif-source") {
             if (ri.name != "dezogif v2.2.1") return "remote is \"" + one_line(ri.name) + "\", expected \"dezogif v2.2.1\"";
             if (ri.version[0] != 2 || ri.version[1] != 1 || ri.version[2] != 0)
                 return "DZRP " + std::to_string(ri.version[0]) + "." + std::to_string(ri.version[1]) + "." +
@@ -1263,7 +1694,10 @@ private:
             d = "the target is not running after 200 ms";
             return false;
         }
+        // The edit is synchronous: DzrpTarget waits for the pause it needs (the absorbed pause) before it returns.
+        const auto t_edit = Clock::now();
         const auto e = remote_->subscribe(cid_, exec_sub(0x8012));   // an edit while the program runs
+        const double absorbed_ms = std::chrono::duration<double, std::milli>(Clock::now() - t_edit).count();
         if (!e) {
             d = "subscribe refused";
             return false;
@@ -1287,7 +1721,9 @@ private:
             d = std::to_string(lis_.paused.size() - n0) + " stops delivered in all, want exactly 1 (the absorbed pause must not reach the listener)";
             return false;
         }
-        d = "one stop, Breakpoint at 8012, A == B, the original RET at 8012, no Paused for the absorbed pause";
+        char am[48];
+        std::snprintf(am, sizeof am, ", absorbed pause %.1f ms", absorbed_ms);
+        d = std::string("one stop, Breakpoint at 8012, A == B, the original RET at 8012, no Paused for the absorbed pause") + am;
         return true;
     }
 

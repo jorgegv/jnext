@@ -76,7 +76,8 @@ A real Next adds these, each with its tooltip, `Not available on dezogif v2.2.1:
 | Run, the step actions and Run to Cursor, until a program is uploaded | no program loaded: upload one |
 
 The registers **IM, IFF1, IFF2, HALT and MEMPTR** show `?`: the stub cannot read them back. The window
-refreshes its panels at each stop only, and each NextREG is one round trip over WiFi (a few milliseconds).
+refreshes its panels at each stop only. Each read over WiFi costs real time, so expect a step to take about a third of a second, and a
+source-line step several steps' worth; reading all 256 NextREGs for the NextREG panel takes about two seconds.
 
 ## While the program runs
 

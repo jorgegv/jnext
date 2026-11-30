@@ -40,6 +40,10 @@ struct StackWalkInput {
     /// before each possible return address). Not called when there are none. A hint only: a
     /// target that pays a round trip per read fetches them in one burst.
     std::function<void(const std::vector<std::pair<uint16_t, uint16_t>>&)> prefetch;
+    /// Stop after this many frames (the NEWEST ones: the walk finds them newest first). 0 = CallStack::MAX_DEPTH.
+    /// With 1 the result is exactly the full walk's newest frame, read lazily: nothing is read for the
+    /// frames that are not wanted.
+    size_t max_frames = 0;
 };
 
 /// The heuristic scan covers this many bytes from its floor.
@@ -59,6 +63,8 @@ constexpr size_t STACK_WALK_SCAN_BYTES = 256;
 ///  3. A candidate whose return address lies in the same C function as the newer frame's is stale
 ///     and rejected, unless the candidate's own CALL enters that function (recursion).
 ///  4. The frame whose CALL target is `c_main_entry` is the last one emitted.
+/// With `max_frames` = N the result is the newest N frames of the full walk: frames are emitted newest first
+/// and nothing before an emit depends on later bytes (the stale rule needs a newer frame, rule 4 only ends the walk).
 std::vector<CallFrame> walk_stack(const StackWalkInput& in);
 
 }} // namespace jnext::dbg

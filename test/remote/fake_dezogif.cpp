@@ -293,6 +293,7 @@ void FakeDezogif::handle_cmd(const Command& c) {
                 break;
             }
             for (std::size_t i = 1; i < p.size(); ++i) poke_page(p[0], static_cast<std::uint16_t>(i - 1), p[i]);
+            if (corrupt_page >= 0 && p[0] == corrupt_page) poke_page(p[0], 0x10, static_cast<std::uint8_t>(~peek_page(p[0], 0x10)));
             reply(c.seq, {0, 0});
             break;
         }
@@ -327,7 +328,9 @@ void FakeDezogif::handle_cmd(const Command& c) {
         }
         case CMD_GET_TBBLUE_REG: {
             const std::uint8_t r = p.empty() ? 0 : p[0];
-            reply(c.seq, {r == 0x57 ? std::uint8_t{0x5E} : dbg_->nextreg_peek(r)});   // slot 7 is the stub's bank
+            std::uint8_t v = r == 0x57 ? std::uint8_t{0x5E} : dbg_->nextreg_peek(r);   // slot 7 is the stub's bank
+            if (nr0_counts && r == 0) v = static_cast<std::uint8_t>(0x40 + nr0_reads++);
+            reply(c.seq, {v});
             break;
         }
         case CMD_SET_BREAKPOINTS: {
@@ -377,8 +380,18 @@ void FakeDezogif::handle_cmd(const Command& c) {
         case CMD_GET_SPRITE_PATTERNS:
             reply(c.seq, Bytes(p.size() >= 2 ? static_cast<std::size_t>(p[1]) * 256 : 0, 0));
             break;
-        case CMD_READ_PORT:
-            reply(c.seq, {0xFF});
+        case CMD_READ_PORT: {
+            if (serve_ports && p.size() >= 2) {
+                const auto v = dbg_->port_in(cid_, w16(0));
+                reply(c.seq, {v ? v.value : std::uint8_t{0xFF}});
+            } else {
+                reply(c.seq, {0xFF});
+            }
+            break;
+        }
+        case CMD_WRITE_PORT:
+            if (serve_ports && p.size() >= 3) dbg_->port_out(cid_, w16(0), p[2]);
+            reply(c.seq);
             break;
         case CMD_ADD_BREAKPOINT:   // cmd_add_breakpoint: id 0 = refused
             reply(c.seq, {0, 0});

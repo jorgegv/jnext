@@ -149,6 +149,11 @@ public:
                                                   jnext::dbg::Access access) override;
     jnext::dbg::Result             remove_watchpoint(uint32_t handle) override;
     void prefetch_cpu(const std::vector<std::pair<uint16_t, uint16_t>>& ranges) const override;
+    bool resumes_on_detach() const override { return !dz(); }
+    /// An uploader's run of register and slot writes on dezogif_ng: each is one command and the registers are read once afterwards
+    /// (the next read), instead of after every write. Everything else behaves as before.
+    void begin_register_batch();
+    void end_register_batch() { batch_ = false; }
     bool can_break_at(uint16_t addr) const override;
 
     // ---- program upload (GH #523; the sequence is nex_upload.h's) ------------------------
@@ -206,6 +211,10 @@ private:
     void compute_capabilities() const;
     void drop_cache() const;
     void drop_cpu_lines() const;
+    /// dezogif_ng: the candidate ranges a stack walk asks for, read as exact short runs into `spots_` (not whole lines).
+    void prefetch_spots(const std::vector<std::pair<uint16_t, uint16_t>>& ranges) const;
+    /// The CPU bytes [addr, addr+n) when every one is in a cached line or a spot; false otherwise (`buf` is then partly written: the caller overwrites it all).
+    bool read_cached(uint32_t addr, size_t n, uint8_t* buf) const;
 
     /// The first machine read after a stop or the connect: registers + the memory around it.
     void prime() const;
@@ -272,10 +281,12 @@ private:
     uint32_t                  next_wp_ = 1;
 
     // the cache
+    bool                                  batch_ = false;
     mutable bool                          regs_valid_ = false;
     mutable Z80Registers      regs_{};
     mutable std::array<std::uint8_t, 8>   slot_bytes_{};
     mutable std::map<uint32_t, Line>      lines_;   ///< cpu: line; page: 0x10000 + page*32 + line
+    mutable std::map<uint32_t, std::uint8_t> spots_;   ///< dezogif_ng only: single CPU bytes read exactly (address -> byte); dropped wherever a CPU line is
     mutable std::array<bool, 16>          nr_valid_{};
     mutable std::array<std::uint8_t, 256> nr_{};
     mutable bool                          spr_valid_ = false;

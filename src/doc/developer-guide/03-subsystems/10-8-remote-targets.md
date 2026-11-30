@@ -41,7 +41,7 @@ machine type:
 | Remote | Profile | Served |
 |---|---|---|
 | `jnext v...`, DZRP 2.2 or later, machine ZXNEXT | `Jnext` | everything `GET_SUPPORTED_COMMANDS` names; window 15 |
-| `dezogif v...`, DZRP 2.1, over TCP | `DezogifNg` | recognised; the target serves nothing yet ("this remote's profile is not served yet") |
+| `dezogif v...`, DZRP 2.1, over TCP | `DezogifNg` | ids 1 to 23, 40 and 41; simple-mode breakpoints; window 1 (a second command in flight was not answered, on the KS2 and the emulated rig, 2026-11-30) |
 | any other `dezogif` (2.2.0 or later, or 2.1 over another link) | refused, with the WiFi dezogif_ng reason | none |
 | anything else | refused | none |
 
@@ -70,6 +70,11 @@ the memory around PC and SP in ONE round trip (`CMD_READ_MEM_BLOCKS` when the re
 the request lacks in one burst. The cache is dropped at every resume, at every `service_once()` while the target runs
 (so a read while running costs at most one fetch per remote pump) and after any write that can move memory; a write is
 pipelined with the re-read of the lines it touched, so the next read shows what the remote holds, not what was sent.
+On the dezogif_ng profile a reply of up to 240 bytes is one chunk (about 17 ms) and a 256-byte line waits about 49 ms more for its last
+16 bytes, so a stack walk's candidate ranges (`prefetch_cpu`) are not fetched as lines: ranges up to 160 bytes apart are merged (up to
+240 bytes a run, 0.04 ms a byte against 7 ms for a round trip) and each run is read exactly (`CMD_READ_MEM` of its own length)
+into a byte cache (`spots_`) that `read()` consults next to the lines. The spots are dropped wherever a CPU line is: every
+resume, every write, and the verify-and-restore of a patched byte. The jnext profile keeps line prefetch.
 The rules and their reasons are in [3.9.1](09-1-the-backend-api.md), *The remote jnext target*.
 
 ## Run control
@@ -92,6 +97,17 @@ around PC and SP) takes about 6 ms, and the slowest verb of the probe scenario, 
 before it is true, 15 ms: one round trip is far inside one 20 ms Qt tick (`doc/testing/REMOTE-TARGET-VALIDATION.md`,
 section 3). The cost against a Qt jnext as the target, whose DZRP server is pumped once per tick, is **not measured**:
 a wall-time figure taken on a loaded, shared host would mislead, so none is given.
+
+On a real Next (a KS2, dezogif_ng build 00.27, over WiFi, measured on 2026-11-30) a one-byte command takes about 7 ms but a
+256-byte read about 66 ms: a reply of up to 240 bytes is one chunk (about 17 ms) and the last 16 bytes of a 256-byte line come about
+49 ms later, a wait on the stub's side, so a step costs its reads of 256 bytes, not its round trips. A Step Into is
+about 290 ms (the stub's own run to the stop is about 55 ms, then the registers and three or four 256-byte cache-line reads), a C
+source step is made of such steps (1.5 s for a Step Over of one line, about 5 s for a Step Out of a C function), and the 256
+NextREGs of the NextREG panel cost 1.8 s. The client is never idle in these chains. A Step Out with no tracked frame (a plain
+assembly program) sent about 100 reads and took 6.5 s before the stack walk was changed: Step Out now walks only to the innermost
+frame, and a full walk reads its candidates as short exact runs. The pipelining window stays at 1 there: a second command in flight
+was not answered (KS2 and emulated rig, 2026-11-30). The raw figures and the step breakdown are in
+`doc/testing/REMOTE-TARGET-VALIDATION.md`, section 2.
 
 ## Tests
 
@@ -116,6 +132,18 @@ a wall-time figure taken on a loaded, shared host would mislead, so none is give
   The scenario `source` (`--program FILE`, the NEX of a z88dk program stopped at its entry, its map and sources beside it)
   drives the C side over the same stack in 12 steps: connect, sidecars, line-bp, run-to-line, call-stack, c-frames,
   c-locals, c-global, c-write, step-out, source-step and disconnect, each against the program's own values.
+
+  The scenario `dezogif-source` (`--program FILE`) runs the same C session on a dezogif_ng stub that holds no program: it
+  uploads the NEX with its sidecars, reads every uploaded page back with raw `CMD_READ_MEM` (past the facade's cache) and
+  compares it with the file, then runs the `source` steps and a conditional line breakpoint, a source Step Out and Into,
+  a stop refresh (one step, the reads of a debugger window, the 256 NextREGs, each timed), a register write, a port read
+  of NR 0x0F against `CMD_GET_TBBLUE_REG`, and the sprite palette and clip: 20 steps. Source Out and Into land where the
+  reference machine's local source steps land (`RTP-DZS-01`). `--wire-log FILE` writes one line per frame written or read on
+  the link (milliseconds since the start of the run, TX or RX, the byte count and, for a TX frame, its six header bytes; an RX
+  chunk that starts a frame shows its five header bytes, any other RX chunk only its count: never a payload byte; exact at
+  window 1, approximate when frames share a read) for a per-command breakdown of a step.
+  `dzrp_client_probe --window W --burst K` sends K commands one by one and then together at window W and compares the
+  replies, which is how the real stub's window was found.
 
   The steps of `jnext` are connect, capabilities, paused-at-connect, slots, load, breakpoint, step-into-call, step-into, step-out,
   step-into-jr, step-over, run-to-cursor, condition, watchpoint, run-pause, disconnect and

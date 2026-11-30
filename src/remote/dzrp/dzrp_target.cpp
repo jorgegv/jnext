@@ -352,6 +352,7 @@ jnext::dbg::RunState DzrpTarget::run_state() const {
 // ── the cache ───────────────────────────────────────────────────────────────
 
 void DzrpTarget::drop_cpu_lines() const {
+    spots_.clear();
     for (auto it = lines_.begin(); it != lines_.end();) {
         if (it->first < 0x10000) it = lines_.erase(it);
         else ++it;
@@ -361,6 +362,7 @@ void DzrpTarget::drop_cpu_lines() const {
 void DzrpTarget::drop_cache() const {
     regs_valid_ = false;
     lines_.clear();
+    spots_.clear();
     nr_valid_.fill(false);
     spr_valid_  = false;
     pat_valid_  = false;
@@ -572,11 +574,28 @@ Z80Registers DzrpTarget::registers() const {
     return regs_;
 }
 
+void DzrpTarget::begin_register_batch() {
+    if (!usable() || !dz()) return;
+    prime();
+    batch_ = true;
+}
+
 Result DzrpTarget::set_register(RegId reg, uint16_t value) {
     if (!usable()) return Result::Unsupported;
     const int idx = dzrp_index_of(reg);
     if (idx < 0) return Result::Unsupported;   // IFF1 / IFF2: CMD_INTERRUPT_ON_OFF sets both
     if (dz_running()) return Result::RefusedRunning;
+    if (batch_ && dz()) {
+        Bytes q = {static_cast<std::uint8_t>(idx)};
+        put16(q, value);
+        const Reply r0 = call(CMD_SET_REGISTER, std::move(q));
+        if (!good(r0)) return Result::Unsupported;
+        regs_valid_ = false;   // the next read fetches them, once
+        if (reg == RegId::SP) set_sp_ = true;
+        if (reg == RegId::PC) set_pc_ = true;
+        dz_check_debuggee();
+        return Result::Ok;
+    }
     prime();
     Bytes p = {static_cast<std::uint8_t>(idx)};
     put16(p, value);
@@ -624,6 +643,7 @@ Expected<size_t> DzrpTarget::read(MemSpace space, uint32_t addr, size_t n, uint8
     if (!usable()) return E{Result::Unsupported, 0};
     if (n == 0) return E{Result::Ok, 0};
     prime();
+    if (dz() && !spots_.empty() && read_cached(addr, n, buf)) return E{Result::Ok, n};
     const std::vector<int> miss = missing_cpu_lines(addr, n);
     if (!miss.empty() && dz_running()) return E{Result::RefusedRunning, 0};
     if (!miss.empty() && !fetch(false, miss)) return E{Result::Unsupported, 0};
@@ -832,6 +852,15 @@ Result DzrpTarget::set_mmu_slot(int slot, uint8_t page) {
         } else if (page > 223 || dezogif_reserved_page(page)) {
             return Result::RefusedUnavailable;
         }
+    }
+    if (batch_ && dz()) {
+        const Reply r0 = call(CMD_SET_SLOT, {static_cast<std::uint8_t>(slot), page});
+        if (!good(r0) || !length_is(r0, 1)) return Result::Unsupported;
+        drop_cache();   // the mapping moved (and the registers, with their slot bytes, are read again by the next read)
+        if (r0.payload[0] != 0) return Result::RefusedUnavailable;
+        slots_set_ = static_cast<std::uint8_t>(slots_set_ | (1u << slot));
+        dz_check_debuggee();
+        return Result::Ok;
     }
     prime();
     const std::vector<Reply> r = call_all(
@@ -1058,9 +1087,74 @@ bool DzrpTarget::wait_stop() {
     return stop_.has_value();
 }
 
+bool DzrpTarget::read_cached(uint32_t addr, size_t n, uint8_t* buf) const {
+    for (size_t i = 0; i < n; ++i) {
+        const uint32_t a = static_cast<uint32_t>((addr + i) & 0xFFFF);
+        const auto l = lines_.find(a >> 8);
+        if (l != lines_.end()) {
+            buf[i] = l->second[a & 0xFF];
+            continue;
+        }
+        const auto sp = spots_.find(a);
+        if (sp == spots_.end()) return false;
+        buf[i] = sp->second;
+    }
+    return true;
+}
+
+// What a read costs on dezogif_ng (KS2, WiFi, 2026-11-30, the wire logs of the validation record): a reply of up to 240 bytes is one
+// chunk and arrives in about 17 ms (a 1-byte reply 7 ms); every byte past 240 puts a second chunk behind a wait of about 49 ms on the
+// stub's side. So a candidate's bytes are read as exact short runs of at most kSpotRun = 240 bytes, never as 256-byte lines. Two ranges
+// are one run when the gap between them is at most kSpotGap: the extra bytes cost about (17 - 7) / 237 = 0.04 ms each against 7 ms for
+// a round trip of its own, so a gap up to about 160 bytes is cheaper to read than to split. Dropped wherever a CPU line is
+// (drop_cpu_lines, drop_cache, dz_restore, the stale-patch erase).
+void DzrpTarget::prefetch_spots(const std::vector<std::pair<uint16_t, uint16_t>>& ranges) const {
+    constexpr uint32_t kSpotRun = 240, kSpotGap = 160;
+    auto covered = [&](uint32_t a) { return lines_.count(a >> 8) != 0 || spots_.count(a) != 0; };
+    std::vector<std::pair<uint32_t, uint32_t>> need;   // [first, last], uncovered, clamped to 0xFFFF
+    for (const auto& r : ranges) {
+        if (r.second == 0) continue;
+        const uint32_t last = std::min<uint32_t>(0xFFFFu, static_cast<uint32_t>(r.first) + r.second - 1);
+        bool all = true;
+        for (uint32_t a = r.first; a <= last && all; ++a) all = covered(a);
+        if (!all) need.push_back({r.first, last});
+    }
+    if (need.empty()) return;
+    std::sort(need.begin(), need.end());
+    std::vector<std::pair<uint32_t, uint32_t>> runs;
+    for (const auto& n : need) {
+        if (!runs.empty() && n.first <= runs.back().second + 1 + kSpotGap &&
+            std::max(runs.back().second, n.second) - runs.back().first + 1 <= kSpotRun)
+            runs.back().second = std::max(runs.back().second, n.second);
+        else
+            runs.push_back(n);
+    }
+    std::vector<std::pair<std::uint8_t, Bytes>> reqs;
+    std::vector<std::pair<uint32_t, uint32_t>> asked;
+    for (const auto& r : runs)
+        for (uint32_t at = r.first; at <= r.second; at += kSpotRun) {   // a range longer than one chunk is read in pieces
+            const uint32_t to = std::min(r.second, at + kSpotRun - 1);
+            Bytes p = {0};
+            put16(p, static_cast<std::uint16_t>(at));
+            put16(p, static_cast<std::uint16_t>(to - at + 1));
+            reqs.push_back({CMD_READ_MEM, std::move(p)});
+            asked.push_back({at, to});
+        }
+    const std::vector<Reply> replies = call_all(std::move(reqs));
+    for (std::size_t i = 0; i < asked.size() && i < replies.size(); ++i) {
+        const uint32_t len = asked[i].second - asked[i].first + 1;
+        if (!good(replies[i]) || !length_is(replies[i], len)) return;   // nothing more stored: the read that follows reports it
+        for (uint32_t k = 0; k < len; ++k) spots_[asked[i].first + k] = replies[i].payload[k];
+    }
+}
+
 void DzrpTarget::prefetch_cpu(const std::vector<std::pair<uint16_t, uint16_t>>& ranges) const {
     if (!usable() || cl_->running()) return;
     prime();
+    if (dz()) {
+        prefetch_spots(ranges);
+        return;
+    }
     std::set<int> miss;
     for (const auto& r : ranges) {
         if (r.second == 0) continue;
@@ -1273,6 +1367,7 @@ bool DzrpTarget::dz_restore(const std::vector<Patch>& which) {
         if (slot_of[i] >= 0) need.insert(((slot_of[i] << 13) | x.off) >> 8);
     }
     for (int l : need) lines_.erase(static_cast<uint32_t>(l));
+    spots_.clear();   // a restore rewrites bytes the spots may hold
     if (!need.empty() && !fetch(false, std::vector<int>(need.begin(), need.end()))) return false;
     Bytes p;
     std::vector<std::size_t> done;
@@ -1295,6 +1390,7 @@ bool DzrpTarget::dz_restore(const std::vector<Patch>& which) {
     if (!p.empty()) {
         const Reply r = call(CMD_RESTORE_MEM, std::move(p));
         if (!good(r) || !length_is(r, 0)) return false;
+        spots_.clear();
         for (std::size_t j : done) {
             const Patch& x = which[j];
             for (std::size_t s = 0; s < 8; ++s) {
@@ -1535,6 +1631,7 @@ void DzrpTarget::dz_edit_running(bool add, const Ubp& b) {
             for (const Patch& q : patches_)
                 for (std::size_t sl = 0; sl < 8; ++sl)
                     if (slot_bytes_[sl] == q.bank) lines_.erase(static_cast<uint32_t>(((sl << 13) | q.off) >> 8));
+            spots_.clear();
         }
     }
     if (!lost_) dz_continue();

@@ -409,11 +409,12 @@ Result Debugger::step_out(ClientId by) {
         // would pop; one CMD_CONTINUE to W, with a read watch on S where the target has watchpoints. With no frame,
         // or a W the target cannot break at (ROM, pages a stub reserves), it is DeZog's loop, instruction by instruction.
         {
-            const auto& cs = impl_->remote_call_stack();
+            // Only the innermost frame is used: walk to it and no further (a stop's reads cost bytes on a slow link).
+            const std::optional<CallFrame> inner = impl_->remote_innermost_frame();
             uint8_t wb[2] = {0, 0};
-            if (!cs.empty() && cs.back().sp_at_call <= 0xFFFE &&
-                peek(MemSpace::cpu(), cs.back().sp_at_call, 2, wb).status == Result::Ok) {
-                const uint16_t S = cs.back().sp_at_call;
+            if (inner && inner->sp_at_call <= 0xFFFE &&
+                peek(MemSpace::cpu(), inner->sp_at_call, 2, wb).status == Result::Ok) {
+                const uint16_t S = inner->sp_at_call;
                 const uint16_t W = static_cast<uint16_t>(wb[0] | (wb[1] << 8));
                 if (impl_->target.can_break_at(W)) {
                     Temporaries t;

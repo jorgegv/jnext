@@ -41,6 +41,7 @@
 #include "core/emulator_config.h"
 #include "core/log.h"
 #include "debug/debugger.h"
+#include "debug/stack_walk.h"
 #include "debug/variable_store.h"
 #include "platform/emulator_boot.h"
 #include "memory/mmu.h"
@@ -61,6 +62,7 @@
 #include <memory>
 #include <optional>
 #include <set>
+#include <sstream>
 #include <string>
 #include <vector>
 
@@ -7360,6 +7362,579 @@ static void rtps_rows() {
     }
 }
 
+
+// ── RTP-DZS / RTP-WIRE: the probe's scenario `dezogif-source` and `--wire-log` over a FakeDezogif (GH #525, R4.6) ──
+//
+// ORACLE. The program is z88dk's master/sccz80-cvars: vars.c (the third call of sum has i = 2, t = 2 - 5 + 120 + 7 = 124), its map and NEX
+// header (bank 2, entry PC 8000, SP FF58), and the REFERENCE machine's own LOCAL source steps from the same stop. The fake is the stub's
+// wire behaviour (fake_dezogif.h); the knobs of this section (served ports, a corrupted page) are known-answer perturbations, off by default.
+// The absorbed-pause and refresh times in the detail lines are wall times under the fake: figures, never asserted values.
+
+struct DzsRig {
+    FakeDezogif f;
+    long        turns = 0;
+    std::string dir, nex;
+
+    explicit DzsRig(const std::function<void(FakeDezogif&)>& tweak = nullptr) {
+        dir = Fx::copy("sccz80-cvars", true);
+        nex = dir + "/prog.nex";
+        clear_ints(f.emu());
+        if (tweak) tweak(f);
+    }
+    ~DzsRig() {
+        std::error_code ec;
+        std::filesystem::remove_all(dir, ec);
+    }
+    ProbeEnv env() {
+        ProbeEnv e;
+        e.base.session_token = TOKEN;
+        e.base.clock         = fake_now;
+        e.wait_hook          = [this] {
+            if (++turns > 400000) throw RunawayError{};
+            f.service();
+        };
+        e.make_link = [this](const jnext::remote::LinkSpec&) {
+            return std::unique_ptr<ClientLink>(new MemoryLink(f.lsn, LinkKind::Tcp));
+        };
+        return e;
+    }
+    std::vector<std::string> args() const {
+        return {"--scenario", "dezogif-source", "--program", nex, "--timeout-ms", "300", "--stop-timeout-ms", "60000", "tcp:1.2.3.4:5"};
+    }
+};
+
+/// What the reference machine's LOCAL facade does from the stop in sum on its third call (vars.c:41, PC 8D3E): Step Out by source line,
+/// the Into steps until the first line of sum, then one instruction Step Into.
+struct DzsRef {
+    Machine                    m;
+    ClientId                   c = 0;
+    StopListener               l;
+    bool                       ok = false;
+    std::string                why;
+    std::uint16_t              out = 0, refresh = 0;
+    std::vector<std::uint16_t> into;
+    int                        into_line = 0;
+
+    bool settle() {
+        for (int i = 0; i < 3000; ++i) {
+            if (m.dbg->state().paused) return true;
+            m.emu.run_frame();
+            m.dbg->pump(PumpBudget{});
+        }
+        return m.dbg->state().paused;
+    }
+    bool stop_at_third_call() {
+        for (int k = 0; k < 3; ++k) {
+            if (m.dbg->run_to(c, 0x8D3E) != Result::Ok || !settle()) return false;
+        }
+        return m.dbg->registers().PC == 0x8D3E && m.dbg->read_c_value(0, "t").value == "124";
+    }
+    explicit DzsRef(const std::string& nex) {
+        m.init(MachineType::ZXN_ISSUE2, prog_loop(0x9000));
+        emulator_apply_load(m.emu, nex, false);
+        clear_ints(m.emu);
+        c = m.dbg->attach(Pair::client_info("dzs-ref")).value;
+        m.dbg->set_listener(c, &l);
+        m.dbg->pause(c);
+        m.dbg->pump(PumpBudget{});
+        (void)m.dbg->load_program_sidecars(nex);
+        if (!stop_at_third_call()) {
+            why = "the reference did not stop in sum on its third call";
+            return;
+        }
+        if (m.dbg->source_step(c, Debugger::SourceStep::Out) != Result::Ok || !settle()) {
+            why = "the reference Step Out failed";
+            return;
+        }
+        out = m.dbg->registers().PC;
+        for (int i = 0; i < 12; ++i) {
+            if (m.dbg->source_step(c, Debugger::SourceStep::Into) != Result::Ok || !settle()) {
+                why = "the reference Step Into failed";
+                return;
+            }
+            const std::uint16_t pc = m.dbg->registers().PC;
+            into.push_back(pc);
+            const auto* loc = m.dbg->source_location(pc);
+            if (pc >= 0x8CB9 && pc < 0x8D54 && loc) {   // inside sum
+                into_line = loc->line;
+                break;
+            }
+        }
+        if (into_line == 0) {
+            why = "the reference never entered sum";
+            return;
+        }
+        if (m.dbg->step_into(c) != Result::Ok || !settle()) {
+            why = "the reference Step Into (instruction) failed";
+            return;
+        }
+        refresh = m.dbg->registers().PC;
+        ok      = true;
+    }
+};
+
+static std::string dzs_detail(const std::string& out, const char* step) {
+    const std::string key = std::string("RTP ") + step + " ok";
+    const std::size_t at  = out.find(key);
+    if (at == std::string::npos) return {};
+    const std::size_t nl = out.find('\n', at);
+    return out.substr(at, nl == std::string::npos ? std::string::npos : nl - at);
+}
+
+static std::string hex4(unsigned v) {
+    char b[8];
+    std::snprintf(b, sizeof b, "%04X", v);
+    return b;
+}
+
+static void probe_dzs_rows() {
+    static const char* const NAMES[] = {"connect", "no-debuggee", "upload-program", "sidecars", "line-bp", "run-to-line", "call-stack",
+                                        "c-frames", "c-locals", "c-global", "c-write", "step-out", "source-step", "condition",
+                                        "source-out", "source-into", "refresh", "register-write", "ports-sprites", "disconnect"};
+    const std::vector<std::string> want(std::begin(NAMES), std::end(NAMES));
+    {   // RTP-DZS-01
+        // the select latch starts on NR 0x01 (whose value is not NR 0x0F's): a port read that did not follow the select reads another register
+        DzsRig rig([](FakeDezogif& f) { f.serve_ports = true; f.emu().nextreg().select(0x01); });
+        ProbeEnv env = rig.env();
+        std::size_t cmds_into = 0, cmds_refresh = 0;
+        std::uint16_t de2_before = 0, de2_end = 0;
+        int selected_end = -1;
+        env.after_step = [&](const std::string& name) {
+            if (name == "source-into") cmds_into = rig.f.cmds.size();
+            if (name == "refresh") {
+                cmds_refresh = rig.f.cmds.size();
+                de2_before   = rig.f.emu().cpu().get_registers().DE2;
+            }
+            if (name == "ports-sprites") {
+                de2_end      = rig.f.emu().cpu().get_registers().DE2;
+                selected_end = rig.f.emu().nextreg().selected();
+            }
+        };
+        const RtpRun r = run_rtp(rig.args(), env);
+        const auto ok  = rtp_lines(r.out, "ok");
+        DzsRef ref(rig.nex);
+        bool running_only_pause = true;
+        for (std::size_t i = 0; i < rig.f.ids.size(); ++i)
+            if (rig.f.while_running[i] && rig.f.ids[i] != CMD_PAUSE) running_only_pause = false;
+        std::set<int> nrs;   // the NextREG numbers asked for during refresh
+        for (std::size_t i = cmds_into; i < cmds_refresh && i < rig.f.cmds.size(); ++i)
+            if (rig.f.cmds[i].id == CMD_GET_TBBLUE_REG && !rig.f.cmds[i].payload.empty()) nrs.insert(rig.f.cmds[i].payload[0]);
+        std::string into_want = "PC ";
+        for (std::size_t i = 0; i < ref.into.size(); ++i) into_want += (i ? " -> " : "") + hex4(ref.into[i]);
+        const std::string d_out = dzs_detail(r.out, "source-out"), d_into = dzs_detail(r.out, "source-into"), d_ref = dzs_detail(r.out, "refresh");
+        check("RTP-DZS-01", "scenario dezogif-source against the honest fake stub: exit 0, the 20 steps in order, \"20 steps, 0 failed\"; the landings of "
+                            "source-out, source-into and refresh are those of the reference machine's LOCAL source steps from the same stop; the stub was "
+                            "never reset and received only CMD_PAUSE while the program ran; refresh asked for all 256 NextREGs; the whole of bank 2 (16384 bytes) was read back; the select latch is on NR 0x0F; DE' is as it was after "
+                            "register-write",
+              ref.ok && !r.runaway && r.rc == 0 && ok == want && out_has(r.out, "scenario dezogif-source: 20 steps, 0 failed") &&
+                  rtp_lines(r.out, "FAILED").empty() && rig.f.resets == 0 && running_only_pause &&
+                  out_has(d_out, "PC " + hex4(ref.out)) && out_has(d_into, into_want) && out_has(d_ref, "PC " + hex4(ref.refresh)) && out_has(d_ref, "NextREG panel (256) ") &&
+                  nrs.size() == 256 && de2_before == de2_end && selected_end == 0x0F &&
+                  out_has(r.out, "16384 bytes of 1 bank(s) read back equal"),
+              std::string(r.runaway ? "RUNAWAY " : "") + ref.why + " | ref out " + hex4(ref.out) + " into " + into_want + " refresh " + hex4(ref.refresh) +
+                  " | nrs " + std::to_string(nrs.size()) + " sel " + std::to_string(selected_end) + " de2 " + hex4(de2_before) + "/" + hex4(de2_end) + " | " + flat(r.out));
+    }
+    {   // RTP-DZS-02
+        DzsRig rig([](FakeDezogif& f) { f.serve_ports = true; });
+        ProbeEnv env = rig.env();
+        env.after_step = [&](const std::string& name) {
+            if (name == "upload-program") rig.f.poke(0x903E, 0x00);   // g_int (-5) changed on the stub: sum's t is no longer 122
+        };
+        const RtpRun r = run_rtp(rig.args(), env);
+        const auto failed = rtp_lines(r.out, "FAILED");
+        const auto okl    = rtp_lines(r.out, "ok");
+        check("RTP-DZS-02", "the stub's g_int changed after the upload (so t is not 122): c-locals is the first FAILED step, the exit is 1 and disconnect still runs",
+              !r.runaway && r.rc == 1 && !failed.empty() && failed[0] == "c-locals" && !okl.empty() && okl.back() == "disconnect", flat(r.out));
+    }
+    {   // RTP-DZS-03
+        DzsRig rig([](FakeDezogif& f) {
+            f.serve_ports  = true;
+            f.corrupt_page = 4;   // bank 2's first page: 0x8000-0x9FFF; its byte at offset 0x10 (0x8010) is inverted after it is written
+        });
+        const RtpRun r = run_rtp(rig.args(), rig.env());
+        const auto failed = rtp_lines(r.out, "FAILED");
+        check("RTP-DZS-03", "a stub that stores a different byte than it was sent (bank 2 page 4, 0x8010): upload-program FAILED naming that address, exit 1, "
+                            "no step after it but disconnect",
+              !r.runaway && r.rc == 1 && failed == std::vector<std::string>{"upload-program"} && out_has(r.out, "read back differs at 8010") &&
+                  out_has(r.out, "RTP disconnect ok") && !out_has(r.out, "RTP sidecars"),
+              flat(r.out));
+    }
+    {   // RTP-DZS-04
+        DzsRig rig;
+        const RtpRun a = run_rtp({"--scenario", "dezogif-source", "tcp:1.2.3.4:5"}, rig.env());
+        const RtpRun b = run_rtp({"--scenario", "dezogif-source", "--program", "/nonexistent/prog.nex", "tcp:1.2.3.4:5"}, rig.env());
+        check("RTP-DZS-04", "scenario dezogif-source without --program, or with a file that does not exist: exit 2 and no step is run (no connect)",
+              !a.runaway && a.rc == 2 && !out_has(a.out, "RTP connect") && !b.runaway && b.rc == 2 && !out_has(b.out, "RTP connect"),
+              flat(a.out) + " || " + flat(b.out));
+    }
+    {   // RTP-DZS-05
+        DzsRig rig;   // serve_ports off: the fake answers CMD_READ_PORT with 0xFF whatever the port, as it did before this knob existed
+        const RtpRun r = run_rtp(rig.args(), rig.env());
+        const auto failed = rtp_lines(r.out, "FAILED");
+        check("RTP-DZS-05", "a stub whose CMD_READ_PORT answers FF whatever was selected: ports-sprites FAILED naming both values (the port's and "
+                            "CMD_GET_TBBLUE_REG's), exit 1, disconnect runs",
+              !r.runaway && r.rc == 1 && failed == std::vector<std::string>{"ports-sprites"} && out_has(r.out, "reads FF, CMD_GET_TBBLUE_REG reads") &&
+                  out_has(r.out, "RTP disconnect ok"),
+              flat(r.out));
+    }
+    {   // RTP-DZS-06
+        DzsRig rig([](FakeDezogif& f) { f.serve_ports = true; f.nr0_counts = true; });   // two reads of NR 0x00 never agree
+        const RtpRun r = run_rtp(rig.args(), rig.env());
+        const auto failed = rtp_lines(r.out, "FAILED");
+        check("RTP-DZS-06", "a stub whose NR 0x00 answers a different byte every time: refresh FAILED naming the facade's and the raw value, exit 1, disconnect runs",
+              !r.runaway && r.rc == 1 && failed == std::vector<std::string>{"refresh"} && out_has(r.out, "NR 0x00 through the facade") &&
+                  out_has(r.out, "RTP disconnect ok"),
+              flat(r.out));
+    }
+    {   // RTP-WIRE-01
+        DzProbeRig rig;
+        const std::string log = rig.dir + "/wire.log";
+        std::vector<std::string> a = rig.args();
+        a.insert(a.begin(), {"--wire-log", log});
+        const RtpRun r = run_rtp(a, rig.env());
+        std::vector<std::string> lines;
+        {
+            std::ifstream in(log);
+            for (std::string l; std::getline(in, l);) lines.push_back(l);
+        }
+        std::vector<int> tx_ids;
+        int rx = 0, wide = 0, bad = 0;
+        for (const std::string& l : lines) {
+            std::istringstream is(l);
+            std::string t, dir;
+            std::size_t n = 0;
+            is >> t >> dir >> n;
+            std::vector<std::string> bytes;
+            for (std::string b; is >> b;) bytes.push_back(b);
+            if (bytes.size() > 6) ++wide;
+            if (dir == "TX" && bytes.size() == 6) tx_ids.push_back(static_cast<int>(std::strtol(bytes[5].c_str(), nullptr, 16)));
+            else if (dir == "RX") ++rx;
+            else ++bad;
+        }
+        bool ids_match = tx_ids.size() >= rig.f.ids.size() && tx_ids.size() <= rig.f.ids.size() + 2;
+        for (std::size_t i = 0; ids_match && i < rig.f.ids.size(); ++i) ids_match = tx_ids[i] == rig.f.ids[i];
+        // a second run without the option writes no file
+        DzProbeRig rig2;
+        const RtpRun r2 = run_rtp(rig2.args(), rig2.env());
+        const std::string edit = [&] {
+            const std::size_t at = r.out.find("RTP edit-while-running ok");
+            return at == std::string::npos ? std::string() : r.out.substr(at, r.out.find('\n', at) - at);
+        }();
+        std::error_code ec;
+        check("RTP-WIRE-01", "--scenario dezogif --wire-log FILE against the fake: exit 0; one TX line per command the stub received, their id bytes in the stub's "
+                             "order; RX lines; no line shows more than 6 bytes; the edit-while-running line reports the absorbed pause time; "
+                             "without the option no file is written",
+              !r.runaway && r.rc == 0 && ids_match && rx > 0 && wide == 0 && bad == 0 && out_has(edit, ", absorbed pause ") && out_has(edit, " ms") &&
+                  r2.rc == 0 && !std::filesystem::exists(rig2.dir + "/wire.log", ec),
+              "rc " + std::to_string(r.rc) + " tx " + std::to_string(tx_ids.size()) + " ids " + std::to_string(rig.f.ids.size()) + " rx " + std::to_string(rx) +
+                  " wide " + std::to_string(wide) + " bad " + std::to_string(bad) + " | " + edit);
+    }
+}
+
+// ── RCS-OUT / RCS-DZ-COST / RTP-WIRE-02 (GH #525): what a dezogif_ng stop reads for the stack walk ──
+//
+// ORACLE. walk_stack() run directly over the fake's own memory (a pure call: the same bytes, no target in between), the Z80
+// encodings (CD = CALL nn) and the wire (the fake's received commands). On the real Next a reply of up to 240
+// bytes is one chunk (about 17 ms) and a 256-byte line waits about 49 ms more for its last 16 bytes, so the rows count the bytes
+// and the line reads a stop asks for.
+struct DzStack {
+    Dz z;
+    DzStack() : z(prog_probe_bytes(), false) {
+        // bank 2's other bytes: nex_writer's counting pattern (the probe's NEX), under the program, its counters and the stack top
+        for (std::uint32_t a = 0x8100; a < 0xC000; ++a) z.f.poke(static_cast<std::uint16_t>(a), nexw::bank_byte(2, a - 0x8000));
+        z.f.poke(0x9010, 0); z.f.poke(0x9011, 0); z.f.poke(0x9012, 0);   // no CALL where the candidate below points
+        z.f.poke(0xA002, 0x13); z.f.poke(0xA003, 0x90);                   // a word 0x9013 at SP+4: its caller would be 0x9010
+        z.tgt->set_register(RegId::SP, 0xA000);
+        z.tgt->set_register(RegId::PC, 0x8000);
+        const std::uint8_t pg[8] = {0xFF, 0xFF, 10, 11, 4, 5, 0, 1};
+        for (int s = 1; s < 8; ++s) z.tgt->set_mmu_slot(s, pg[s]);
+    }
+    bool stop_at_8011() {
+        z.d->run_to(z.a, 0x8011);
+        for (int i = 0; i < 4000; ++i) {
+            z.pump();
+            if (z.d->state().paused) return true;
+        }
+        return false;
+    }
+    /// The pure walk over the fake's memory at the stop.
+    std::vector<CallFrame> pure() {
+        jnext::dbg::StackWalkInput in;
+        const Z80Registers r = z.d->registers();
+        in.sp = r.SP;
+        in.pc = r.PC;
+        in.read = [this](std::uint16_t a, std::uint8_t* v) { *v = z.f.peek(a); return true; };
+        in.in_rom = [](std::uint16_t a) { return a < 0x4000; };
+        return jnext::dbg::walk_stack(in);
+    }
+    /// The CMD_READ_MEM lengths sent since the link's mark.
+    std::string big_reads() const {
+        std::string r;
+        for (std::size_t i = z.link->mark_at; i < z.link->frames.size(); ++i) {
+            const auto& f = z.link->frames[i];
+            if (f.first == CMD_READ_MEM && f.second.size() >= 5 && (f.second[3] | (f.second[4] << 8)) >= 256)
+                r += hex4(static_cast<unsigned>(f.second[1] | (f.second[2] << 8))) + "+" + std::to_string(f.second[3] | (f.second[4] << 8)) + " ";
+        }
+        return r;
+    }
+    std::vector<std::size_t> read_lengths() const {
+        std::vector<std::size_t> v;
+        for (std::size_t i = z.link->mark_at; i < z.link->frames.size(); ++i)
+            if (z.link->frames[i].first == CMD_READ_MEM && z.link->frames[i].second.size() >= 5)
+                v.push_back(static_cast<std::size_t>(z.link->frames[i].second[3] | (z.link->frames[i].second[4] << 8)));
+        return v;
+    }
+};
+
+static bool same_frames(const std::vector<CallFrame>& a, const std::vector<CallFrame>& b) {
+    if (a.size() != b.size()) return false;
+    for (std::size_t i = 0; i < a.size(); ++i)
+        if (a[i].caller_pc != b[i].caller_pc || a[i].target_pc != b[i].target_pc || a[i].sp_at_call != b[i].sp_at_call) return false;
+    return true;
+}
+static bool has_caller(const std::vector<CallFrame>& f, std::uint16_t pc) {
+    for (const auto& x : f)
+        if (x.caller_pc == pc) return true;
+    return false;
+}
+static std::string frames_str(const std::vector<CallFrame>& f) {
+    std::string s;
+    for (const auto& x : f) s += hex4(x.caller_pc) + ">" + hex4(x.target_pc) + "@" + hex4(x.sp_at_call) + " ";
+    return s;
+}
+
+/// A link that hands the client at most `cap` bytes per read (a reply split across reads).
+struct SplitLink final : ClientLink {
+    std::unique_ptr<ClientLink> in;
+    std::size_t                 cap;
+    SplitLink(std::unique_ptr<ClientLink> l, std::size_t c) : in(std::move(l)), cap(c) {}
+    bool open() override { return in->open(); }
+    void poll(int w) override { in->poll(w); }
+    jnext::remote::LinkState state() const override { return in->state(); }
+    std::size_t read(std::uint8_t* b, std::size_t c) override { return in->read(b, std::min(c, cap)); }
+    bool write(const std::uint8_t* p, std::size_t n) override { return in->write(p, n); }
+    void close() override { in->close(); }
+    LinkKind kind() const override { return in->kind(); }
+    std::string describe() const override { return in->describe(); }
+    const std::string& last_error() const override { return in->last_error(); }
+};
+
+static void dzstack_rows() {
+    {   // RCS-OUT-01
+        DzStack s;
+        const bool stopped = s.stop_at_8011();
+        const Z80Registers r0 = s.z.d->registers();
+        s.z.link->mark();
+        const Result res = s.z.d->step_out(s.z.a);
+        // ids sent from the step_out call to its first CMD_SET_BREAKPOINTS
+        int reads_before = 0;
+        bool saw_bp = false;
+        for (std::size_t i = s.z.link->mark_at; i < s.z.link->frames.size() && !saw_bp; ++i) {
+            if (s.z.link->frames[i].first == CMD_SET_BREAKPOINTS) saw_bp = true;
+            else if (s.z.link->frames[i].first == CMD_READ_MEM) ++reads_before;
+        }
+        bool landed = false;
+        for (int i = 0; i < 4000 && !landed; ++i) {
+            s.z.pump();
+            landed = s.z.d->state().paused;
+        }
+        const Z80Registers r1 = s.z.d->registers();
+        check("RCS-OUT-01", "dezogif_ng: Step Out from 8011 (SP 9FFE, return 8008) over counting-pattern memory sends no CMD_READ_MEM between the verb and "
+                            "its CMD_SET_BREAKPOINTS, and lands at 8008 with SP A000",
+              stopped && r0.PC == 0x8011 && r0.SP == 0x9FFE && res == Result::Ok && saw_bp && reads_before == 0 && landed && r1.PC == 0x8008 && r1.SP == 0xA000,
+              "stopped " + std::to_string(stopped) + " pc " + hex4(r0.PC) + " sp " + hex4(r0.SP) + " res " + std::to_string(static_cast<int>(res)) + " bp " +
+                  std::to_string(saw_bp) + " reads " + std::to_string(reads_before) + " landed " + hex4(r1.PC) + "/" + hex4(r1.SP));
+    }
+    {   // RCS-DZ-COST-01
+        DzStack s;
+        const bool stopped = s.stop_at_8011();
+        std::uint8_t pb[2];
+        (void)s.z.d->registers();
+        (void)s.z.d->peek(MemSpace::cpu(), 0x8011, 1, pb);   // the stop's own prime (PC and SP lines) is not the walk's
+        (void)s.z.d->peek(MemSpace::cpu(), 0x9FFE, 2, pb);
+        s.z.link->mark();
+        const auto cs   = s.z.d->call_stack();
+        const auto want = s.pure();
+        const auto lens = s.read_lengths();
+        std::size_t total = 0, lines = 0, longest_spot = 0;
+        std::string bigs;
+        for (std::size_t n : lens) {
+            if (n >= 256) bigs += std::to_string(n) + " ";
+            total += n;
+            if (n >= 256) ++lines;
+            else longest_spot = std::max(longest_spot, n);
+        }
+        check("RCS-DZ-COST-01", "dezogif_ng: the Call Stack at the probe's stop equals the pure walk over the fake's memory; no 256-byte line is read; "
+                                "every read is a run of at most 240 bytes (one stub chunk), and the bytes read are far below the 97 lines it used to cost",
+              stopped && same_frames(cs, want) && !cs.empty() && lines == 0 && longest_spot <= 240 && total < 97 * 256 / 2,
+              "frames " + frames_str(cs) + "| pure " + frames_str(want) + "| reads " + std::to_string(lens.size()) + " lines " + std::to_string(lines) +
+                  " total " + std::to_string(total) + " longest spot " + std::to_string(longest_spot) + " big reads: " + s.big_reads());
+    }
+    {   // RCS-DZ-COST-02
+        DzStack s;
+        // page 4 (0x8000-0x9FFF) is also mapped at slot 6 (0xC000): a second candidate word 0xD013 under SP+6 points at the alias of 0x9010
+        s.z.tgt->set_mmu_slot(6, 4);
+        s.z.f.poke(0xA004, 0x13); s.z.f.poke(0xA005, 0xD0);
+        const bool stopped = s.stop_at_8011();
+        const auto first = s.z.d->call_stack();
+        const std::uint8_t call[3] = {0xCD, 0x20, 0x80};   // CALL 0x8020 at 0x9010, under the candidate word 0x9013 the walk already read
+        const auto w = s.z.d->poke(s.z.a, MemSpace::cpu(), 0x9010, 3, call);
+        std::uint8_t pb[2];
+        (void)s.z.d->registers();
+        (void)s.z.d->peek(MemSpace::cpu(), 0x8011, 1, pb);   // the write dropped the cache: the stop's own prime is not the walk's
+        (void)s.z.d->peek(MemSpace::cpu(), 0x9FFE, 2, pb);
+        s.z.link->mark();
+        const auto second = s.z.d->call_stack();
+        const auto want   = s.pure();
+        std::size_t line_reads = 0;
+        for (std::size_t n : s.read_lengths()) line_reads += n >= 256 ? 1 : 0;
+        check("RCS-DZ-COST-02", "dezogif_ng: a byte written through the facade under a candidate the first walk read as a spot is read afresh: the second walk "
+                                "shows the new CALL 9010->8020 @A002 AND its alias in slot 6 (D010->8020 @A004: a write through one slot moves the bytes of the other, which a spot there must not hide), equal to the pure walk over the fake's memory, and no 256-byte line is read to get their operand bytes",
+              stopped && !first.empty() && w.status == Result::Ok && second.size() == first.size() + 2 && same_frames(second, want) &&
+                  has_caller(second, 0xD010) && has_caller(second, 0x9010) && !has_caller(first, 0xD010) && !has_caller(first, 0x9010) && line_reads == 0,
+              "first " + frames_str(first) + "| second " + frames_str(second) + "| pure " + frames_str(want));
+    }
+    {   // RCS-DZ-COST-03
+        DzStack s;
+        const bool stopped = s.stop_at_8011();
+        const auto first = s.z.d->call_stack();
+        // memory under the cached candidate changes behind the facade's back (the program would have written it), then the program runs on
+        // and is stopped by Pause: a stop with no patch to restore, so nothing but the resume itself can have dropped the spots
+        s.z.f.poke(0x9010, 0xCD); s.z.f.poke(0x9011, 0x20); s.z.f.poke(0x9012, 0x80);
+        s.z.d->run(s.z.a);
+        for (int i = 0; i < 6; ++i) s.z.pump();
+        const bool running = !s.z.d->state().paused;
+        s.z.d->pause(s.z.a);
+        bool again = false;
+        for (int i = 0; i < 4000 && !again; ++i) {
+            s.z.pump();
+            again = s.z.d->state().paused;
+        }
+        const auto second = s.z.d->call_stack();
+        const auto want   = s.pure();
+        bool has9010 = false;
+        for (const auto& f : second) has9010 = has9010 || f.caller_pc == 0x9010;
+        check("RCS-DZ-COST-03", "dezogif_ng: memory under a spot-cached candidate changes between two stops (the second made by Pause); the next stop's Call Stack shows "
+                                "the new CALL 9010->8020 (the resume dropped the spots), equal to the pure walk",
+              stopped && first.size() == 1 && running && again && has9010 && same_frames(second, want),
+              "first " + frames_str(first) + "| second " + frames_str(second) + "| pure " + frames_str(want) + " running " + std::to_string(running));
+    }
+}
+
+static void dzspot_row() {
+    // RCS-DZ-COST-04: how prefetch_cpu coalesces on dezogif_ng. Oracle: the design rule (kSpotGap 160, one run at most 240 bytes) read off the
+    // CMD_READ_MEM commands the stub receives; the addresses are in lines nothing has cached.
+    DzStack s;
+    const bool stopped = s.stop_at_8011();
+    std::uint8_t pb[2];
+    (void)s.z.d->registers();
+    (void)s.z.d->peek(MemSpace::cpu(), 0x8011, 1, pb);
+    (void)s.z.d->peek(MemSpace::cpu(), 0x9FFE, 2, pb);
+    auto reads = [&](const std::vector<std::pair<std::uint16_t, std::uint16_t>>& ranges) {
+        s.z.link->mark();
+        s.z.tgt->prefetch_cpu(ranges);
+        return s.read_lengths();
+    };
+    const auto near_ranges = reads({{0xB000, 3}, {0xB064, 3}});                           // 97 bytes apart: one read of 103
+    const auto far_ranges  = reads({{0xB100, 3}, {0xB1C8, 3}});                           // 197 bytes apart: two reads of 3
+    const auto over        = reads({{0xB200, 3}, {0xB250, 3}, {0xB2A0, 3}, {0xB2F0, 3}});  // the fourth would make the run 243: a new run
+    const auto big         = reads({{0xB400, 500}});                                      // one range of 500: pieces of 240, 240 and 20
+    const auto again       = reads({{0xB000, 3}, {0xB064, 3}});                           // already held: nothing is read
+    auto str = [](const std::vector<std::size_t>& v) { std::string r; for (std::size_t n : v) r += std::to_string(n) + " "; return r; };
+    check("RCS-DZ-COST-04", "dezogif_ng prefetch_cpu: two ranges 97 bytes apart are one read of 103 bytes, two 197 bytes apart are two reads of 3, a run that "
+                            "would pass 240 bytes starts a new one (163 and 3), one range of 500 is read in pieces of 240, 240 and 20, and what is held is not read again",
+          stopped && near_ranges == std::vector<std::size_t>{103} && far_ranges == std::vector<std::size_t>{3, 3} &&
+              over == std::vector<std::size_t>{163, 3} && big == std::vector<std::size_t>{240, 240, 20} && again.empty(),
+          "near " + str(near_ranges) + "| far " + str(far_ranges) + "| over " + str(over) + "| big " + str(big) + "| again " + str(again));
+}
+
+static void dzcmd_rows() {
+    {   // RCS-DZ-DET-01
+        DzStack s;
+        const bool stopped = s.stop_at_8011();
+        const std::size_t n0 = s.z.f.ids.size();   // what the STUB receives (the counting link dies with the target)
+        const Result d = s.z.d->detach(s.z.a);
+        s.z.d.reset();
+        s.z.tgt.reset();
+        s.z.f.service();
+        const std::vector<int> ids(s.z.f.ids.begin() + static_cast<long>(n0), s.z.f.ids.end());
+        check("RCS-DZ-DET-01", "dezogif_ng: disconnecting from a program stopped by the user sends CMD_CLOSE and nothing else (no CMD_CONTINUE, no CMD_PAUSE, no register read): "
+                               "the program is left where it stopped, not run for a moment",
+              stopped && d == Result::Ok && ids == std::vector<int>{CMD_CLOSE} && s.z.f.resets == 0,
+              "ids " + ids_str(ids));
+    }
+    {   // RCS-DZ-UPL-01
+        Dz z(Bytes{}, false);
+        const std::string dir = (std::filesystem::temp_directory_path() / ("jnext_dzupl_" + std::to_string(::getpid()))).string();
+        std::filesystem::create_directories(dir);
+        nexw::Spec spec;
+        spec.version = "V1.2";
+        spec.banks   = {2};
+        spec.pc      = 0x8000;
+        spec.sp      = 0xA000;
+        const std::string path = dir + "/u.nex";
+        const bool wrote = nexw::write(path, spec);
+        z.link->mark();
+        const UploadOutcome o = upload_program(*z.d, *z.tgt, path);
+        int sets = 0, slots = 0, gets = 0, clients_last = -1;
+        for (std::size_t i = z.link->mark_at; i < z.link->frames.size(); ++i) {
+            const int id = z.link->frames[i].first;
+            if (id == CMD_SET_REGISTER) { ++sets; clients_last = z.link->frames[i].second.empty() ? -1 : z.link->frames[i].second[0]; }
+            if (id == CMD_SET_SLOT) ++slots;
+            if (id == CMD_GET_REGISTERS) ++gets;
+        }
+        const Z80Registers r = z.d->registers();
+        const auto sl = z.d->mmu_slots();
+        std::error_code ec;
+        std::filesystem::remove_all(dir, ec);
+        check("RCS-DZ-UPL-01", "dezogif_ng: an upload sends its 14 CMD_SET_REGISTER and 7 CMD_SET_SLOT without a CMD_GET_REGISTERS after each (at most 3 reads in all), "
+                               "the entry PC set last, and the target then shows the entry registers and the NEX's slots",
+              wrote && o.ok && sets == 14 && slots == 7 && gets <= 3 && clients_last == 0 && r.PC == 0x8000 && r.SP == 0xA000 &&
+                  sl[4].nr_page == 4 && sl[5].nr_page == 5,
+              o.error + " sets " + std::to_string(sets) + " slots " + std::to_string(slots) + " gets " + std::to_string(gets) + " last " + std::to_string(clients_last) +
+                  " pc " + hex4(r.PC) + " sp " + hex4(r.SP));
+    }
+}
+
+static void wire02_row() {
+    // The honest scenario over a link that delivers 7 bytes at a time: every reply is split into a header chunk and continuations.
+    DzProbeRig rig;
+    const std::string log = rig.dir + "/wire2.log";
+    std::vector<std::string> a = rig.args();
+    a.insert(a.begin(), {"--wire-log", log});
+    ProbeEnv env = rig.env();
+    env.make_link = [&rig](const jnext::remote::LinkSpec&) {
+        return std::unique_ptr<ClientLink>(new SplitLink(std::unique_ptr<ClientLink>(new MemoryLink(rig.f.lsn, LinkKind::Tcp)), 7));
+    };
+    const RtpRun r = run_rtp(a, env);
+    int shown = 0, bare = 0, wide = 0, leaks = 0;
+    {
+        std::ifstream in(log);
+        for (std::string l; std::getline(in, l);) {
+            std::istringstream is(l);
+            std::string t, dir;
+            std::size_t n = 0;
+            is >> t >> dir >> n;
+            std::vector<int> bytes;
+            for (std::string b; is >> b;) bytes.push_back(static_cast<int>(std::strtol(b.c_str(), nullptr, 16)));
+            if (dir == "RX") {
+                if (bytes.size() > 5) ++wide;
+                if (!bytes.empty() && (bytes.size() != 5 || bytes[2] != 0 || bytes[3] != 0)) ++leaks;
+                (bytes.empty() ? bare : shown)++;
+            }
+        }
+    }
+    // every frame the stub sent has at most one line with bytes (the chunk that starts it, 5 header bytes: length, seq); the continuations
+    // and a frame that starts inside a chunk carry none, so no payload byte is shown (the two high bytes of a header's length are zero,
+    // which the counting-pattern payload bytes are not)
+    const int frames = static_cast<int>(rig.f.sent.size());
+    check("RTP-WIRE-02", "--wire-log over a link that delivers 7 bytes a read: a frame's header is shown only on the chunk that starts it (never more lines with bytes than frames), continuation chunks show no "
+                         "bytes (none of their payload), no RX line shows more than its 5 header bytes",
+          !r.runaway && r.rc == 0 && wide == 0 && leaks == 0 && bare > shown && shown <= frames && shown >= frames / 2,
+          "rc " + std::to_string(r.rc) + " shown " + std::to_string(shown) + " bare " + std::to_string(bare) + " frames " + std::to_string(frames) + " wide " +
+              std::to_string(wide) + " leaks " + std::to_string(leaks));
+}
+
 int main() {
     std::printf("remote_target_test - a Debugger over a remote jnext (GH #515)\n");
     ins_rows_a();
@@ -7390,6 +7965,11 @@ int main() {
     probe_dzg_rows();
     rcso_rows();
     rtps_rows();
+    probe_dzs_rows();
+    dzstack_rows();
+    dzspot_row();
+    dzcmd_rows();
+    wire02_row();
 
     std::printf("\n======================================================\n");
     std::printf("Total: %4d  Passed: %4d  Failed: %4d  Skipped: %4d\n", g_total, g_pass, g_fail, g_skip);
