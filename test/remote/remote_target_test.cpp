@@ -6997,7 +6997,7 @@ static void rcso_rows() {
                   std::to_string(l.count_since(CMD_CONTINUE)));
     }
     {   // RCS-26
-        Rcv o("../v2.4/sccz80-calleejp", 0x8CD6, false);
+        Rcv o("v2.4/sccz80-calleejp", 0x8CD6, false);
         std::string why;
         bool landed = false;
         if (o.err.empty()) {
