@@ -307,6 +307,7 @@ void FakeDezogif::handle_cmd(const Command& c) {
                 const std::uint16_t a = w16(1), n = w16(3);
                 for (std::uint32_t i = 0; i < n; ++i) out.push_back(peek(static_cast<std::uint16_t>(a + i)));
             }
+            if (++read_mem_seen == short_read_n && !out.empty()) out.pop_back();   // a known-answer perturbation
             reply(c.seq, out);
             break;
         }

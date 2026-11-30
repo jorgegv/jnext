@@ -57,6 +57,7 @@
 #include "esp01/esp_ping.h"
 #include "esp01/esp_sntp.h"
 #include "esp01/esp_socket.h"
+#include "esp01/esp_socket_platform.h"
 
 #include "esp_test_net.h"
 
@@ -1841,6 +1842,70 @@ int main() {
                                    "ASYNC-11", "ASYNC-11a", "ASYNC-12",
                                    "ASYNC-09", "ASYNC-09a"})
                 skip(id, "could not bind a loopback listener");
+        }
+    }
+
+    // ═══ XPT-ACK — the immediate-ACK knob of a DEBUGGER client's link (GH #591) ═══
+    //
+    // ORACLE. A kernel's TCP_QUICKACK is not sticky and getsockopt cannot be read back reliably, so the platform shim
+    // counts the times it APPLIED the option (`tcp_ack_applied`): Linux applies TCP_QUICKACK after every recv that
+    // returned data; Windows applies SIO_TCP_SET_ACK_FREQUENCY once per connection (wine may refuse it: not fatal);
+    // macOS has neither. The count is a delta around the call under test.
+    {
+        Listener l;
+        if (l.start()) {
+            const auto talk = [&](bool knob, bool set, unsigned& at_connect, unsigned& at_recv, std::string& got) {
+                auto t = make_socket_transport(loopback_ok());
+                const unsigned c0 = net::tcp_ack_applied();
+                if (set) t->set_ack_every_segment(knob);
+                t->begin_connect("127.0.0.1", l.port());
+                const bool up = pump_until(*t, TransportState::Connected);
+                const int srv = l.accept_one(500);
+                at_connect = net::tcp_ack_applied() - c0;
+                if (up && srv >= 0) {
+                    const ssize_t w = ::send(srv, "abc", 3, 0);
+                    (void)w;
+                    std::uint8_t rx[16];
+                    const unsigned r0 = net::tcp_ack_applied();
+                    for (int waited = 0; waited < 1000 && got.empty(); waited += 2) {
+                        const std::size_t n = t->recv(rx, sizeof(rx));
+                        got.append(reinterpret_cast<char*>(rx), n);
+                        if (n == 0) sleep_ms(2);
+                    }
+                    at_recv = net::tcp_ack_applied() - r0;
+                }
+                if (srv >= 0) net_close(srv);
+                return up;
+            };
+#ifdef __linux__
+            const unsigned want_recv_on = 1;
+#else
+            const unsigned want_recv_on = 0;
+#endif
+            unsigned c_on = 9, r_on = 9, c_off = 9, r_off = 9, c_def = 9, r_def = 9;
+            std::string g_on, g_off, g_def;
+            const bool up_on  = talk(true, true, c_on, r_on, g_on);
+            const bool up_off = talk(false, true, c_off, r_off, g_off);
+            const bool up_def = talk(false, false, c_def, r_def, g_def);
+            check("XPT-ACK-01", "knob on: a recv that returned data applies the platform's per-recv immediate ACK (Linux TCP_QUICKACK: exactly once; "
+                                "elsewhere none); knob off: never; the bytes arrive either way",
+                  up_on && up_off && g_on == "abc" && g_off == "abc" && r_on == want_recv_on && r_off == 0,
+                  "on " + std::to_string(r_on) + " want " + std::to_string(want_recv_on) + " off " + std::to_string(r_off));
+            check("XPT-ACK-02", "a transport nobody set the knob on (the shape of an emulated ESP-01's guest connection) applies nothing at connect "
+                                "or recv, on every platform",
+                  up_def && g_def == "abc" && c_def == 0 && r_def == 0 && c_off == 0 && r_off == 0,
+                  "default " + std::to_string(c_def) + "/" + std::to_string(r_def) + " off " + std::to_string(c_off) + "/" + std::to_string(r_off));
+#ifdef _WIN32
+            // wine may refuse the ioctl: attempted once at connect, a refusal is not fatal (the connection works)
+            check("XPT-ACK-03", "knob on, Windows: SIO_TCP_SET_ACK_FREQUENCY is attempted once at connect (applied 0 or 1 times, a refusal is not "
+                                "fatal) and the connection carries data",
+                  up_on && g_on == "abc" && c_on <= 1, "applied at connect " + std::to_string(c_on));
+#else
+            check("XPT-ACK-03", "knob on, not Windows: nothing is applied at connect and the connection carries data",
+                  up_on && g_on == "abc" && c_on == 0, "applied at connect " + std::to_string(c_on));
+#endif
+        } else {
+            for (const char* id : {"XPT-ACK-01", "XPT-ACK-02", "XPT-ACK-03"}) skip(id, "could not bind a loopback listener");
         }
     }
 

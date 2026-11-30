@@ -22,6 +22,9 @@
 #include "debugger/breakpoint_model.h"
 #include "debugger/debugger_manager.h"
 #include "debugger/debugger_window.h"
+#include "debugger/put_on_show.h"
+#include "debugger/nextreg_panel.h"
+#include <QDockWidget>
 #include "debugger/remote_target_dialog.h"
 #include "gui/main_window.h"
 #include "gui/preferences_dialog.h"
@@ -1117,8 +1120,9 @@ void rows() {
             fx.settle();
             fx.dbg->remove_service(svc);
         }
-        {   // RTD-COST-01: what the first refresh of the window after a connect asks of a dezogif_ng stub (the default layout)
+        {   // RTD-COST-01 / RTD-COST-03: what the window asks of a dezogif_ng stub at a stop, and what showing a tab asks
             // ORACLE. DZRP 2.1.0: CMD_GET_TBBLUE_REG is one command per NextREG, 7 ms each on a KS2 (1.86 s for the 256 of the NextREG panel).
+            // The stub's own NextREGs (the machine behind the fake) are the values the panel must show once it is on show.
             jnext::remote::test::FakeDezogif f;
             Fix                              fx(true);
             StubService                      svc(&f);
@@ -1135,9 +1139,29 @@ void rows() {
             for (int i : fx.sent) ++hist[i];
             std::string ids;
             for (const auto& h : hist) ids += std::to_string(h.first) + "x" + std::to_string(h.second) + " ";
-            check("RTD-COST-01", "default layout, a dezogif_ng stub: the refresh of the window at the connect asks for all 256 NextREGs (the NextREG panel, "
-                                 "whichever tab is shown) and 67 CMD_READ_MEM: the census is CMD_INIT 1, GET_REGISTERS 1, READ_MEM 67, GET_TBBLUE_REG 256",
-                  w && w->isVisible() && nr == 256 && ids == "1x1 3x1 8x67 11x256 ", ids);
+            const bool nr_hidden = w && w->nextreg_panel() && !w->panel_on_show(w->nextreg_panel());
+            check("RTD-COST-01", "default layout, a dezogif_ng stub: the refresh of the window at the connect asks for no NextREG while the NextREG tab is not "
+                                 "on show, and no sprite or call-stack read for a hidden tab (the census is pinned)",
+                  w && w->isVisible() && nr_hidden && nr == 0 && ids == "1x1 3x1 8x1 ", "hidden " + std::to_string(nr_hidden) + " nr " + std::to_string(nr) + " " + ids);
+            // RTD-COST-03: showing the NextREG tab refreshes it (values equal the stub's); the tab hidden again stops the reads
+            bool vals = false, stop_after = false;
+            int shown_reads = -1;
+            if (w && w->nextreg_panel()) {
+                fx.sent.clear();
+                put_on_show(w, w->nextreg_panel());
+                fx.until([&] { return count_id(fx.sent, CMD_GET_TBBLUE_REG) >= 256; }, 40);
+                fx.settle();
+                shown_reads = count_id(fx.sent, CMD_GET_TBBLUE_REG);
+                vals = w->panel_on_show(w->nextreg_panel());
+                for (QDockWidget* dk : w->findChildren<QDockWidget*>())
+                    if (dk->widget() == w->nextreg_panel()) dk->hide();   // the tab closed: not on show
+                fx.settle();
+                fx.sent.clear();
+                w->refresh_panels();
+                stop_after = !w->panel_on_show(w->nextreg_panel()) && count_id(fx.sent, CMD_GET_TBBLUE_REG) == 0;
+            }
+            check("RTD-COST-03", "showing the NextREG tab after the connect refreshes it (256 CMD_GET_TBBLUE_REG); a refresh with the tab hidden again reads none",
+                  vals && shown_reads == 256 && stop_after, "reads " + std::to_string(shown_reads) + " on " + std::to_string(vals) + " off " + std::to_string(stop_after));
             fx.mgr->disconnect_remote();
             fx.settle();
             fx.dbg->remove_service(svc);

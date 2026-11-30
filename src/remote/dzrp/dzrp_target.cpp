@@ -390,6 +390,23 @@ bool DzrpTarget::store_registers(const Bytes& p) const {
     return true;
 }
 
+// A run of lines as the CMD_READ_MEM requests it takes: one, or on a dezogif_ng with `split_reads_` pieces of at most
+// kChunk bytes (the stub sends a reply in 240-byte chunks, and the second chunk of a 256-byte reply waits for the
+// ESP-01's send-complete event, about 49 ms; a reply of at most 240 bytes is one chunk).
+std::vector<std::pair<std::uint16_t, std::uint16_t>> DzrpTarget::pieces_of(const std::pair<int, int>& run) const {
+    constexpr std::uint32_t kChunk = 240;
+    std::vector<std::pair<std::uint16_t, std::uint16_t>> v;
+    const std::uint32_t from = static_cast<std::uint32_t>(run.first) * kLineBytes;
+    const std::uint32_t len  = static_cast<std::uint32_t>(run.second) * kLineBytes;
+    if (!(dz() && split_reads_)) {
+        v.push_back({static_cast<std::uint16_t>(from), static_cast<std::uint16_t>(len)});
+        return v;
+    }
+    for (std::uint32_t o = 0; o < len; o += kChunk)
+        v.push_back({static_cast<std::uint16_t>(from + o), static_cast<std::uint16_t>(std::min(kChunk, len - o))});
+    return v;
+}
+
 std::vector<std::pair<std::uint8_t, DzrpTarget::Bytes>> DzrpTarget::mem_requests(
     const std::vector<int>& lines) const {
     std::vector<std::pair<std::uint8_t, Bytes>> out;
@@ -407,12 +424,13 @@ std::vector<std::pair<std::uint8_t, DzrpTarget::Bytes>> DzrpTarget::mem_requests
         }
         out.push_back({CMD_READ_MEM_BLOCKS, std::move(p)});
     } else {
-        for (const auto& r : runs) {
-            Bytes p = {0};
-            put16(p, static_cast<std::uint16_t>(r.first * kLineBytes));
-            put16(p, static_cast<std::uint16_t>(r.second * kLineBytes));
-            out.push_back({CMD_READ_MEM, std::move(p)});
-        }
+        for (const auto& r : runs)
+            for (const auto& pc : pieces_of(r)) {
+                Bytes p = {0};
+                put16(p, pc.first);
+                put16(p, pc.second);
+                out.push_back({CMD_READ_MEM, std::move(p)});
+            }
     }
     return out;
 }
@@ -426,11 +444,13 @@ bool DzrpTarget::store_mem_replies(const std::vector<int>& lines, const std::vec
         all = replies[first].payload;
     } else {
         const auto runs = runs_of(lines);
-        for (std::size_t i = 0; i < runs.size(); ++i) {
-            if (!length_is(replies[first + i], static_cast<std::size_t>(runs[i].second) * kLineBytes))
-                return false;
-            all.insert(all.end(), replies[first + i].payload.begin(), replies[first + i].payload.end());
-        }
+        std::size_t at = first;
+        for (const auto& run : runs)
+            for (const auto& pc : pieces_of(run)) {
+                if (!length_is(replies[at], pc.second)) return false;
+                all.insert(all.end(), replies[at].payload.begin(), replies[at].payload.end());
+                ++at;
+            }
     }
     for (std::size_t i = 0; i < lines.size(); ++i) {
         Line l;
@@ -464,7 +484,9 @@ void DzrpTarget::prime() const {
         for (uint32_t a = from >> 8; a <= (to >> 8); ++a) lines.insert(static_cast<int>(a));
     };
     if (have_hint_) around(pc_hint_ >= 0x10 ? pc_hint_ - 0x10u : 0u, pc_hint_ + 0x40u);
-    if (sp_known_) around(sp_hint_, sp_hint_ + 0x20u);
+    // dezogif_ng, inside a source step (`lean_stops_`): the SP window is not read at a stop. An intermediate leg never
+    // asks for the stack unless a frame instruction was observed, and a line costs a round trip there (KS2, GH #591).
+    if (sp_known_ && !(dz() && lean_stops_)) around(sp_hint_, sp_hint_ + 0x20u);
     fetch(!regs_valid_, std::vector<int>(lines.begin(), lines.end()));
 }
 
@@ -1350,11 +1372,15 @@ bool DzrpTarget::dz_send_patches(std::vector<Patch> list) {
 }
 
 // Verify, then restore: dezogif_ng's CMD 14 writes whatever it is given, so a byte the program rewrote
-// over a patch (self-modifying code) is checked first and left as written.
-bool DzrpTarget::dz_restore(const std::vector<Patch>& which) {
+// over a patch (self-modifying code) is checked first and left as written. The patch a stop was caused by
+// (`hit_bank`/`hit_off`) needs no read: its byte was 0xC7 when it executed and nothing has run since. Every
+// other patch's byte is read as an exact run, never as a whole 256-byte line (a line is two reply chunks on the
+// stub: about 65 ms, against 7-17 ms), so no cached line ever holds a 0xC7 and none is fetched for the verify.
+bool DzrpTarget::dz_restore(const std::vector<Patch>& which, int hit_bank, int hit_off) {
     if (which.empty()) return true;
     std::vector<int> slot_of(which.size(), -1);
-    std::set<int>    need;
+    std::map<uint32_t, std::uint8_t> cur;   // cpu address -> the byte now in the program (the unhit patches)
+    std::vector<uint32_t> addrs;
     for (std::size_t i = 0; i < which.size(); ++i) {
         const Patch& x = which[i];
         for (int k = 0; k < 8; ++k) {
@@ -1364,19 +1390,43 @@ bool DzrpTarget::dz_restore(const std::vector<Patch>& which) {
                 break;
             }
         }
-        if (slot_of[i] >= 0) need.insert(((slot_of[i] << 13) | x.off) >> 8);
+        const bool hit = hit_bank >= 0 && x.bank == hit_bank && x.off == hit_off;
+        if (slot_of[i] >= 0 && !hit) addrs.push_back((static_cast<uint32_t>(slot_of[i]) << 13) | x.off);
     }
-    for (int l : need) lines_.erase(static_cast<uint32_t>(l));
     spots_.clear();   // a restore rewrites bytes the spots may hold
-    if (!need.empty() && !fetch(false, std::vector<int>(need.begin(), need.end()))) return false;
+    if (!addrs.empty()) {
+        constexpr uint32_t kRun = 240, kGap = 160;   // as prefetch_spots: a gap up to 160 bytes is cheaper read than split
+        std::sort(addrs.begin(), addrs.end());
+        std::vector<std::pair<uint32_t, uint32_t>> runs;
+        for (uint32_t a : addrs) {
+            if (!runs.empty() && a <= runs.back().second + 1 + kGap && a - runs.back().first + 1 <= kRun) runs.back().second = a;
+            else runs.push_back({a, a});
+        }
+        std::vector<std::pair<std::uint8_t, Bytes>> reqs;
+        for (const auto& r : runs) {
+            Bytes q = {0};
+            put16(q, static_cast<std::uint16_t>(r.first));
+            put16(q, static_cast<std::uint16_t>(r.second - r.first + 1));
+            reqs.push_back({CMD_READ_MEM, std::move(q)});
+        }
+        const std::vector<Reply> replies = call_all(std::move(reqs));
+        for (std::size_t i = 0; i < runs.size(); ++i) {
+            if (i >= replies.size() || !good(replies[i]) || !length_is(replies[i], runs[i].second - runs[i].first + 1)) return false;
+            for (uint32_t k = 0; k <= runs[i].second - runs[i].first; ++k) {
+                cur[runs[i].first + k] = replies[i].payload[k];
+                const auto it = lines_.find((runs[i].first + k) >> 8);
+                if (it != lines_.end()) it->second[(runs[i].first + k) & 0xFF] = replies[i].payload[k];
+            }
+        }
+    }
     Bytes p;
     std::vector<std::size_t> done;
     for (std::size_t j = which.size(); j-- > 0;) {
         const Patch& x = which[j];
         if (slot_of[j] >= 0) {
-            const uint32_t line = static_cast<uint32_t>(((slot_of[j] << 13) | x.off) >> 8);
-            const uint8_t  cur  = lines_[line][x.off & 0xFF];
-            if (cur != 0xC7) {
+            const bool hit = hit_bank >= 0 && x.bank == hit_bank && x.off == hit_off;
+            const uint8_t now = hit ? uint8_t{0xC7} : cur[(static_cast<uint32_t>(slot_of[j]) << 13) | x.off];
+            if (now != 0xC7) {
                 Log::debugger()->info("dzrp target: breakpoint byte at 0x{:04X} changed by the program: left as written",
                                       x.addr);
                 continue;
@@ -1521,7 +1571,17 @@ void DzrpTarget::dz_on_pause(const PauseNotification& n) {
     if (!fetch(true, {})) return;
     have_hint_ = true;
     const std::vector<Patch> was = patches_;
-    if (!dz_restore(was)) return;
+    // The patch this stop ran into holds 0xC7 for certain (it is what executed), so the verify does not read it.
+    int hit_bank = -1, hit_off = -1;
+    if (n.reason != BREAK_MANUAL) {
+        const int bank = slot_bytes_[n.addr >> 13];
+        for (const Patch& x : was)
+            if (x.bank == bank && x.off == (n.addr & 0x1FFF) && (x.kind & (kTemp | kUser | kStepOff))) {
+                hit_bank = x.bank;
+                hit_off  = x.off;
+            }
+    }
+    if (!dz_restore(was, hit_bank, hit_off)) return;
     TargetStop s;
     const Phase          ph  = phase_;
     const jnext::dbg::Temporaries tmp = step_temps_;

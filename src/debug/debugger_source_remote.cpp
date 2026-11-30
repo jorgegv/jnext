@@ -270,6 +270,13 @@ Result Debugger::Impl::remote_source_step(ClientId by, Debugger::SourceStep kind
         return finish(Result::Ok);
     };
 
+    // The stops between the legs need no stack window primed (the target's `set_lean_stops`); the step's end is read on demand.
+    struct LeanStops {
+        Target& t;
+        explicit LeanStops(Target& x) : t(x) { t.set_lean_stops(true); }
+        ~LeanStops() { t.set_lean_stops(false); }
+    } lean_stops(target);
+
     for (;;) {
         if (++legs > REMOTE_SOURCE_STEP_LEG_LIMIT) {
             self->log(by, LogLevel::Warn,

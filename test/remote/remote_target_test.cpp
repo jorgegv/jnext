@@ -2268,11 +2268,11 @@ static void smb_rows() {
         z.tgt->resume(jnext::dbg::Temporaries{});
         // the step-off's stop is serviced inside resume(): the first 13 is the step-off's, the second re-arms
         const auto t13 = all_13_early(*z.link, z.link->mark_at);
-        check("RTG-SMB-02", "the hit: after the NTF the wire is CMD 3, 8 (one line per patch), 14 and nothing else; the stub's "
+        check("RTG-SMB-02", "the hit: after the NTF the wire is CMD 3, 8 (one exact read for the one patch that was not hit; none for the hit one), 14 and nothing else; the stub's "
                             "memory and a read show the originals; the stop is a Breakpoint at 0x8003 on page 4; the first "
                             "read sends lines only (no second CMD 3); continuing from it sends a 13 without 0x8003 and with the one-shot "
                             "that steps off it, 0x8006",
-              hit && run_ok && ids == std::vector<int>({CMD_GET_REGISTERS, CMD_READ_MEM, CMD_READ_MEM, CMD_RESTORE_MEM}) && orig &&
+              hit && run_ok && ids == std::vector<int>({CMD_GET_REGISTERS, CMD_READ_MEM, CMD_RESTORE_MEM}) && orig &&
                   ts.why == TargetStop::Why::Breakpoint && ts.addr == 0x8003 && ts.page == 4 && b[0] != 0xC7 && c[0] == o2 &&
                   no_second_regs && t13.size() == 2 && has_triple(t13, 0xA010, 6) && has_triple(t13, 0x8006, 5) &&
                   !has_triple(t13, 0x8003, 5));
@@ -2551,8 +2551,8 @@ static void a2_rows() {
             clean = z.f.peek(0x8003) != 0xC7 && z.f.count_c7() == 0;
         }
         check("RTG-DZG-15", "a hit inside resume()'s own wait, then the target destroyed: the stop is serviced first, so the wire is "
-                            "CMD 13, 6 (the resume), 3, 8, 14 and 2 (the close), and no 0xC7 is left in the program",
-              queued && wire == std::vector<int>({CMD_SET_BREAKPOINTS, CMD_CONTINUE, CMD_GET_REGISTERS, CMD_READ_MEM, CMD_RESTORE_MEM, CMD_CLOSE}) && clean);
+                            "CMD 13, 6 (the resume), 3, 14 (no read: the hit patch is known) and 2 (the close), and no 0xC7 is left in the program",
+              queued && wire == std::vector<int>({CMD_SET_BREAKPOINTS, CMD_CONTINUE, CMD_GET_REGISTERS, CMD_RESTORE_MEM, CMD_CLOSE}) && clean);
     }
     {
         Dz z;
@@ -2826,11 +2826,11 @@ static void smb_b_rows() {
         const auto ids = without_lead_reads(z.ids_since());
         const auto t13 = all_13(*z.link, z.link->mark_at);
         check("RTG-SMB-03", "continuing from a breakpoint: the first 13 holds the step-off one-shot 0x8006 and not 0x8003; its stop "
-                            "is absorbed (3, 8, 14, then a 13 of 0x8003 and a 6) and no listener sees it; the next reported stop "
+                            "is absorbed (3, 14, then a 13 of 0x8003 and a 6) and no listener sees it; the next reported stop "
                             "is 0x8003 with A one higher and no 0xC7 is left",
               s1 && s2 && a1 == 1 && a_reg(*z.d) == 2 && z.d->registers().PC == 0x8003 && z.sl.paused.size() == 2 &&
-                  ids == std::vector<int>({CMD_SET_BREAKPOINTS, CMD_CONTINUE, CMD_GET_REGISTERS, CMD_READ_MEM, CMD_RESTORE_MEM,
-                                           CMD_SET_BREAKPOINTS, CMD_CONTINUE, CMD_GET_REGISTERS, CMD_READ_MEM, CMD_RESTORE_MEM}) &&
+                  ids == std::vector<int>({CMD_SET_BREAKPOINTS, CMD_CONTINUE, CMD_GET_REGISTERS, CMD_RESTORE_MEM,
+                                           CMD_SET_BREAKPOINTS, CMD_CONTINUE, CMD_GET_REGISTERS, CMD_RESTORE_MEM}) &&
                   t13.size() == 2 && t13[0] == Triples({{0x8006, 5}}) && t13[1] == Triples({{0x8003, 5}}) &&
                   z.f.count_c7() == 0,
               ids_str(ids) + " s1=" + std::to_string(s1) + " s2=" + std::to_string(s2) + " n13=" + std::to_string(t13.size()) +
@@ -2848,7 +2848,7 @@ static void smb_b_rows() {
                             "(one 13, one 6, one stop)",
               s1 && s2 && z.d->registers().PC == 0x8006 && z.d->state().pause_reason.kind == PauseReason::Kind::Breakpoint &&
                   z.sl.paused.size() == 2 &&
-                  ids == std::vector<int>({CMD_SET_BREAKPOINTS, CMD_CONTINUE, CMD_GET_REGISTERS, CMD_READ_MEM, CMD_RESTORE_MEM}) &&
+                  ids == std::vector<int>({CMD_SET_BREAKPOINTS, CMD_CONTINUE, CMD_GET_REGISTERS, CMD_RESTORE_MEM}) &&
                   z.f.count_c7() == 0,
               ids_str(ids) + " pc=" + std::to_string(z.d->registers().PC) + " paused=" + std::to_string(z.sl.paused.size()));
     }
@@ -6220,6 +6220,171 @@ static void dzsrc_rows() {
     }
 }
 
+// ── RTG-DZR - what a dezogif_ng stop and a line fetch put on the wire (GH #591) ──
+//
+// ORACLE. The DZRP 2.1.0 command set (CMD_READ_MEM: bank byte, address, length) and the stub's observable effects: a reply of at most 240
+// bytes is one chunk, a 256-byte line is a second chunk that waits for the ESP-01's send-complete event (about 49 ms measured on a KS2). The
+// fake runs a real jnext machine, so "the bytes the program sees" are the machine's.
+static void dzr_rows() {
+    // (address, length) of every CMD_READ_MEM sent since the link's mark
+    const auto reads_of = [](const CountingLink& l) {
+        std::vector<std::pair<unsigned, unsigned>> v;
+        for (std::size_t i = l.mark_at; i < l.frames.size(); ++i)
+            if (l.frames[i].first == CMD_READ_MEM && l.frames[i].second.size() >= 5)
+                v.push_back({static_cast<unsigned>(l.frames[i].second[1] | (l.frames[i].second[2] << 8)),
+                             static_cast<unsigned>(l.frames[i].second[3] | (l.frames[i].second[4] << 8))});
+        return v;
+    };
+    // the CMD_READ_MEM requests (address, length) sent since the link's mark
+    {   // RTG-DZR-01: a leg that lands on its only patch reads nothing to verify
+        Dz z;
+        z.tgt->add_breakpoint(0x8003, PAGE_ANY);
+        z.tgt->resume(jnext::dbg::Temporaries{});
+        TargetStop ts;
+        const bool hit = z.next_stop(ts);
+        auto ids = z.ids_since();
+        const bool lead = ids.size() >= 2 && ids[0] == CMD_SET_BREAKPOINTS && ids[1] == CMD_CONTINUE;
+        if (lead) ids.erase(ids.begin(), ids.begin() + 2);
+        check("RTG-DZR-01", "a leg that lands on its only patch: after the NTF exactly CMD_GET_REGISTERS and CMD_RESTORE_MEM (no CMD_READ_MEM: the hit "
+                            "byte was 0xC7 when it ran), and the byte in the program is the original afterwards",
+              hit && lead && ids == std::vector<int>({CMD_GET_REGISTERS, CMD_RESTORE_MEM}) && z.f.peek(0x8003) != 0xC7 && z.f.count_c7() == 0 &&
+                  ts.why == TargetStop::Why::Breakpoint && ts.addr == 0x8003,
+              ids_str(ids));
+    }
+    {   // RTG-DZR-02: the patches that were not hit are verified as exact runs
+        std::string why;
+        bool ok = true;
+        const auto run = [&](const std::vector<std::pair<std::uint16_t, int>>& others, std::vector<std::pair<unsigned, unsigned>>& got) {
+            Dz z;
+            z.tgt->add_breakpoint(0x8003, PAGE_ANY);
+            for (const auto& o : others) z.tgt->add_breakpoint(o.first, o.second);
+            z.tgt->resume(jnext::dbg::Temporaries{});
+            TargetStop ts;
+            const bool hit = z.next_stop(ts);
+            for (std::size_t i = z.link->mark_at; i < z.link->frames.size(); ++i)
+                if (z.link->frames[i].first == CMD_READ_MEM && z.link->frames[i].second.size() >= 5)
+                    got.push_back({static_cast<unsigned>(z.link->frames[i].second[1] | (z.link->frames[i].second[2] << 8)),
+                                   static_cast<unsigned>(z.link->frames[i].second[3] | (z.link->frames[i].second[4] << 8))});
+            return hit && z.f.count_c7() == 0;
+        };
+        std::vector<std::pair<unsigned, unsigned>> g1, g2, g3;
+        ok = run({{0xA010, 5}}, g1) && g1 == std::vector<std::pair<unsigned, unsigned>>{{0xA010, 1}};
+        ok = ok && run({{0xA010, 5}, {0xA020, 5}, {0xA060, 5}}, g2) && g2 == std::vector<std::pair<unsigned, unsigned>>{{0xA010, 0x51}};
+        ok = ok && run({{0xA010, 5}, {0xA140, 5}}, g3) && g3 == std::vector<std::pair<unsigned, unsigned>>{{0xA010, 1}, {0xA140, 1}};
+        why = std::to_string(g1.size()) + "/" + std::to_string(g2.size()) + "/" + std::to_string(g3.size());
+        check("RTG-DZR-02", "two patches, one hit: exactly one CMD_READ_MEM of length 1 at the other's address; three others within 160 bytes: one run covering "
+                            "them (A010+81); two 304 bytes apart: two runs",
+              ok, why);
+    }
+    {   // RTG-DZR-03: the program overwrote an UNHIT patch (self-modifying code): left as written; the hit patch is restored
+        Dz z;
+        z.tgt->add_breakpoint(0x8003, PAGE_ANY);
+        z.tgt->add_breakpoint(0xA010, 5);
+        z.f.steps = 0;
+        z.tgt->resume(jnext::dbg::Temporaries{});
+        z.f.poke(0xA010, 0x55);   // the program rewrote the byte over the patch
+        z.f.steps = 400;
+        TargetStop ts;
+        const bool hit = z.next_stop(ts);
+        check("RTG-DZR-03", "SMC: the program overwrote the unhit patch's byte (0xC7 -> 0x55): it is left as written, the hit patch at 0x8003 is restored, no 0xC7 remains",
+              hit && z.f.peek(0xA010) == 0x55 && z.f.peek(0x8003) != 0xC7 && z.f.count_c7() == 0 && ts.addr == 0x8003);
+    }
+    {   // RTG-DZR-04 / RTG-DZR-05: what the stop's first read fetches
+        std::string why;
+        const auto reads_after_stop = [&](bool lean, bool second_patch_in_pc_line, std::vector<std::pair<unsigned, unsigned>>& got) {
+            Dz z;
+            z.tgt->set_lean_stops(lean);
+            z.tgt->add_breakpoint(0x8003, PAGE_ANY);
+            if (second_patch_in_pc_line) z.tgt->add_breakpoint(0x8020, PAGE_ANY);
+            z.tgt->resume(jnext::dbg::Temporaries{});
+            TargetStop ts;
+            const bool hit = z.next_stop(ts);
+            std::uint8_t b[1];
+            z.link->mark();
+            z.tgt->read(MemSpace::cpu(), 0x8003, 1, b);
+            for (std::size_t i = z.link->mark_at; i < z.link->frames.size(); ++i)
+                if (z.link->frames[i].first == CMD_READ_MEM && z.link->frames[i].second.size() >= 5)
+                    got.push_back({static_cast<unsigned>(z.link->frames[i].second[1] | (z.link->frames[i].second[2] << 8)),
+                                   static_cast<unsigned>(z.link->frames[i].second[3] | (z.link->frames[i].second[4] << 8))});
+            return hit;
+        };
+        const auto covers = [](const std::vector<std::pair<unsigned, unsigned>>& v, unsigned lo, unsigned hi) {
+            int n = 0;
+            for (const auto& r : v)
+                if (r.first <= hi && r.first + r.second > lo) ++n;
+            return n;
+        };
+        std::vector<std::pair<unsigned, unsigned>> a, b, c;
+        const bool h1 = reads_after_stop(false, true, a);
+        const bool h2 = reads_after_stop(true, false, b);
+        const bool h3 = reads_after_stop(false, false, c);
+        check("RTG-DZR-04", "the PC's line is fetched once per stop, never for the verify too: with a second patch in the hit's own 256-byte line the verify reads "
+                            "its one byte and the first read after the stop covers the PC line exactly once",
+              h1 && covers(a, 0x8000, 0x80FF) == 1,
+              "reads covering the PC line " + std::to_string(covers(a, 0x8000, 0x80FF)) + " of " + std::to_string(a.size()));
+        check("RTG-DZR-05", "lean stops (a source step between its legs): the first read after a stop fetches the PC window and not the stack window (SP FF00); "
+                            "without lean it fetches both",
+              h2 && h3 && covers(b, 0xFF00, 0xFF1F) == 0 && covers(b, 0x8000, 0x80FF) == 1 && covers(c, 0xFF00, 0xFF1F) == 1,
+              "lean " + std::to_string(covers(b, 0xFF00, 0xFF1F)) + " plain " + std::to_string(covers(c, 0xFF00, 0xFF1F)));
+    }
+    {   // RTG-DZR-06
+        std::string why;
+        bool ok = true;
+        std::vector<std::pair<unsigned, unsigned>> want_split = {{0xA000, 240}, {0xA0F0, 240}, {0xA1E0, 240}, {0xA2D0, 48}};
+        {   // split on: ceil(768/240) = 4 contiguous pieces, the bytes are the machine's
+            Dz z;
+            z.tgt->set_split_reads(true);
+            std::uint8_t b[768];
+            (void)z.d->peek(MemSpace::cpu(), 0x8000, 1, b);   // the stop's own burst is not the fetch under test
+            z.link->mark();
+            const auto r = z.d->peek(MemSpace::cpu(), 0xA000, 768, b);
+            const auto got = reads_of(*z.link);
+            bool same = r && r.value == 768;
+            for (unsigned i = 0; i < 768 && same; ++i) same = b[i] == z.f.peek(static_cast<std::uint16_t>(0xA000 + i));
+            ok = ok && got == want_split && same;
+            why += "split " + std::to_string(got.size()) + " same " + std::to_string(same) + "; ";
+        }
+        {   // split off: one run, one request of 768 bytes
+            Dz z;
+            std::uint8_t b[768];
+            (void)z.d->peek(MemSpace::cpu(), 0x8000, 1, b);
+            z.link->mark();
+            (void)z.d->peek(MemSpace::cpu(), 0xA000, 768, b);
+            const auto got = reads_of(*z.link);
+            ok = ok && got == std::vector<std::pair<unsigned, unsigned>>{{0xA000, 768}};
+            why += "off " + std::to_string(got.size()) + "; ";
+        }
+        {   // the jnext profile never splits: one request for the run
+            Pair p;
+            p.tgt->set_split_reads(true);
+            std::uint8_t b[768];
+            (void)p.remote->peek(MemSpace::cpu(), 0x8000, 1, b);
+            p.link->mark();
+            (void)p.remote->peek(MemSpace::cpu(), 0xA000, 768, b);
+            const int n = p.link->count_since(CMD_READ_MEM) + p.link->count_since(CMD_READ_MEM_BLOCKS);
+            ok = ok && n == 1;
+            why += "jnext " + std::to_string(n) + "; ";
+        }
+        check("RTG-DZR-06", "dezogif_ng with split reads: a 3-line fetch (768 bytes at A000) is ceil(768/240) = 4 contiguous CMD_READ_MEM of at most 240 bytes "
+                            "(A000+240, A0F0+240, A1E0+240, A2D0+48) with the machine's bytes; with it off one request of 768; the jnext profile sends one request either way",
+              ok, why);
+    }
+    {   // RTG-DZR-07
+        Dz z;
+        z.tgt->set_split_reads(true);
+        std::uint8_t b[768];
+        (void)z.d->peek(MemSpace::cpu(), 0x8000, 1, b);
+        z.f.short_read_n = z.f.read_mem_seen + 2;   // the second piece of the next fetch is one byte short
+        z.link->mark();
+        const auto r = z.d->peek(MemSpace::cpu(), 0xA000, 768, b);
+        const bool lost = !z.tgt->connected();
+        const auto r2 = z.d->peek(MemSpace::cpu(), 0xA000, 16, b);
+        check("RTG-DZR-07", "dezogif_ng with split reads: a second piece one byte short is a protocol error: the read fails, the link is lost, no byte of the run "
+                            "is served afterwards",
+              !(r && r.value == 768) && lost && !(r2 && r2.value == 16), "lost " + std::to_string(lost));
+    }
+}
+
 // ── RSDZ - the source steps on the dezogif_ng profile against the reference machine's LOCAL step (GH #591) ──
 //
 // ORACLE. The reference machine's own local source step from the same stop (as RSSTEP-15..31 do for a remote jnext), over the same
@@ -6385,29 +6550,29 @@ static void rsdz_check(const char* id, const char* desc, const std::vector<DzSeq
 
 static void rsdz_rows() {
     rsdz_check("RSDZ-15", "dezogif_ng, sdcc __banked: Over, Into and Into, Into, Out through banked_call land as the local step; the CMD_CONTINUE and CMD_READ_MEM count of each step is pinned",
-               {{"master/sdcc-banked-run", 0x8CAE, "O", "26/89 "}, {"master/sdcc-banked-run", 0x8CAE, "I", "9/28 "},
-                {"master/sdcc-banked-run", 0x8CAE, "IIU", "9/28 1/2 10/47 "}});
+               {{"master/sdcc-banked-run", 0x8CAE, "O", "26/50 "}, {"master/sdcc-banked-run", 0x8CAE, "I", "9/15 "},
+                {"master/sdcc-banked-run", 0x8CAE, "IIU", "9/15 1/1 10/32 "}});
     rsdz_check("RSDZ-16", "dezogif_ng, sccz80 __banked: Into, Into, Out and Over land as the local step; census pinned",
-               {{"v2.4/sccz80-banked-run", 0x8CCB, "IIU", "9/28 3/10 20/80 "}, {"v2.4/sccz80-banked-run", 0x8CCB, "O", "46/145 "}});
+               {{"v2.4/sccz80-banked-run", 0x8CCB, "IIU", "9/15 3/7 20/54 "}, {"v2.4/sccz80-banked-run", 0x8CCB, "O", "46/78 "}});
     rsdz_check("RSDZ-17", "dezogif_ng, sccz80 -debug: Into, Over, Out across the -debug frame helpers land as the local step; census pinned",
-               {{"v2.4/sccz80-debug", 0x8CBE, "II", "2/7 3/11 "}, {"v2.4/sccz80-debug", 0x8CB5, "OO", "4/14 27/92 "},
-                {"v2.4/sccz80-debug", 0x8CBE, "IIU", "2/7 3/11 12/40 "}, {"v2.4/sccz80-debug", 0x8CBE, "IO", "2/7 9/32 "},
-                {"v2.4/sccz80-debug", 0x8CBE, "IIO", "2/7 3/11 12/40 "}});
+               {{"v2.4/sccz80-debug", 0x8CBE, "II", "2/4 3/7 "}, {"v2.4/sccz80-debug", 0x8CB5, "OO", "4/6 27/50 "},
+                {"v2.4/sccz80-debug", 0x8CBE, "IIU", "2/4 3/7 12/24 "}, {"v2.4/sccz80-debug", 0x8CBE, "IO", "2/4 9/17 "},
+                {"v2.4/sccz80-debug", 0x8CBE, "IIO", "2/4 3/7 12/24 "}});
     rsdz_check("RSDZ-18", "dezogif_ng: Over a line calling l_gintspsp (EX (SP),HL; JP (HL)) on three compilers lands as the local step; census pinned",
-               {{"v2.4/sccz80-intarg", 0x8C6E, "O", "8/28 "}, {"master/sccz80-intarg", 0x8C6E, "O", "8/28 "}, {"master/80cc-intarg", 0x8C66, "O", "2/11 "}});
+               {{"v2.4/sccz80-intarg", 0x8C6E, "O", "8/14 "}, {"master/sccz80-intarg", 0x8C6E, "O", "8/14 "}, {"master/80cc-intarg", 0x8C66, "O", "2/7 "}});
     rsdz_check("RSDZ-19", "dezogif_ng: Out of accum one level up, and Over main's line 12, land as the local step; census pinned",
-               {{"v2.4/sccz80-intarg", 0x8C6E, "U", "18/59 "}, {"master/sccz80-intarg", 0x8C6E, "U", "18/59 "}, {"master/sccz80-intarg", 0x8C9D, "O", "37/119 "}});
+               {{"v2.4/sccz80-intarg", 0x8C6E, "U", "18/30 "}, {"master/sccz80-intarg", 0x8C6E, "U", "18/30 "}, {"master/sccz80-intarg", 0x8C9D, "O", "37/58 "}});
     rsdz_check("RSDZ-20", "dezogif_ng: Over a line calling l_long_sub (POP IX ... JP (IX)) on three compilers lands as the local step; census pinned",
-               {{"v2.4/sccz80-longsw", 0x8CC8, "O", "21/68 "}, {"master/sccz80-longsw", 0x8CC8, "O", "21/68 "}, {"master/80cc-longsw", 0x8C83, "O", "1/6 "}});
+               {{"v2.4/sccz80-longsw", 0x8CC8, "O", "21/33 "}, {"master/sccz80-longsw", 0x8CC8, "O", "21/33 "}, {"master/80cc-longsw", 0x8C83, "O", "1/4 "}});
     rsdz_check("RSDZ-21", "dezogif_ng: Out of lsub one level up lands as the local step; census pinned",
-               {{"v2.4/sccz80-longsw", 0x8CC8, "U", "33/106 "}, {"master/sccz80-longsw", 0x8CC8, "U", "33/106 "}});
+               {{"v2.4/sccz80-longsw", 0x8CC8, "U", "33/54 "}, {"master/sccz80-longsw", 0x8CC8, "U", "33/54 "}});
     rsdz_check("RSDZ-22", "dezogif_ng: Over a switch through l_case (POP HL; JP (HL) into the case body) on three compilers lands as the local step; census pinned",
-               {{"v2.4/sccz80-longsw", 0x8CF4, "O", "7/25 "}, {"master/sccz80-longsw", 0x8CF4, "O", "7/25 "}, {"master/80cc-longsw", 0x8CB4, "O", "4/20 "}});
+               {{"v2.4/sccz80-longsw", 0x8CF4, "O", "7/14 "}, {"master/sccz80-longsw", 0x8CF4, "O", "7/14 "}, {"master/80cc-longsw", 0x8CB4, "O", "4/13 "}});
     rsdz_check("RSDZ-23", "dezogif_ng: Out of sw from a case body lands as the local step; census pinned",
-               {{"v2.4/sccz80-longsw", 0x8D20, "U", "12/40 "}, {"master/sccz80-longsw", 0x8D20, "U", "12/40 "}});
+               {{"v2.4/sccz80-longsw", 0x8D20, "U", "12/21 "}, {"master/sccz80-longsw", 0x8D20, "U", "12/21 "}});
     rsdz_check("RSDZ-25", "dezogif_ng, a __z88dk_callee routine with an internal JP (HL): Over it, and Out from its stage2, land as the local step; census pinned",
-               {{"v2.4/sccz80-calleejp", 0x8C7F, "O", "24/76 "}, {"master/sccz80-calleejp", 0x8C75, "O", "18/57 "},
-                {"v2.4/sccz80-calleejp", 0x8C7F, "R8CD6U", "4/18 "}, {"master/sccz80-calleejp", 0x8C75, "R8CC8U", "4/18 "}});
+               {{"v2.4/sccz80-calleejp", 0x8C7F, "O", "24/38 "}, {"master/sccz80-calleejp", 0x8C75, "O", "18/29 "},
+                {"v2.4/sccz80-calleejp", 0x8C7F, "R8CD6U", "4/11 "}, {"master/sccz80-calleejp", 0x8C75, "R8CC8U", "4/11 "}});
     {   // RSDZ-30: more than two exits (the RSSTEP-30 bytes)
         Bytes code = {0xFE, 0x01, 0x28, 0x0E, 0xFE, 0x02, 0x28, 0x0E, 0xFE, 0x03, 0xCA, 0x20, 0x80};
         code.resize(0x30, 0x00);
@@ -6425,7 +6590,7 @@ static void rsdz_rows() {
         if (std::getenv("RSDZ_PRINT")) std::fprintf(stderr, "RSDZ-CENSUS RSDZ-30 \"%s\"\n", census.c_str());
         check("RSDZ-30", "dezogif_ng, a statement with four exits (CP/JR Z/JP Z), A = 1, 2, 3, 0: Into and Over land as the local step; one CMD_CONTINUE each "
                          "(the census is pinned)",
-              ok && census == "1/4 1/4 1/4 1/4 1/70 1/70 1/70 1/70 ", why + census);
+              ok && census == "1/3 1/3 1/3 1/3 1/69 1/69 1/69 1/69 ", why + census);
     }
     {   // RSDZ-31: recursion (the RSSTEP-31 bytes)
         Bytes code = {0x3E, 0x04, 0xCD, 0x10, 0x80, 0x18, 0xFE};
@@ -6443,12 +6608,12 @@ static void rsdz_rows() {
         }
         if (std::getenv("RSDZ_PRINT")) std::fprintf(stderr, "RSDZ-CENSUS RSDZ-31 \"%s\"\n", census.c_str());
         check("RSDZ-31", "dezogif_ng, recursion (f calls itself to depth 4): a sequence of Into, Over and Out steps lands as the local step at every step; census pinned",
-              ok && n >= 12 && census == "1/4 1/3 1/3 1/3 1/3 1/3 1/67 1/3 1/67 1/67 3/73 2/70 1/3 1/67 1/3 1/67 ", std::to_string(n) + " steps:" + trace + " census " + census + r.err);
+              ok && n >= 12 && census == "1/2 1/2 1/1 1/2 1/2 1/1 1/68 1/2 1/67 1/68 3/72 2/69 1/1 1/67 1/1 1/67 ", std::to_string(n) + " steps:" + trace + " census " + census + r.err);
     }
     rsdz_check("RSDZ-40", "dezogif_ng, cvars: Over from 8DD9, Out from 8D3E and Into x4 from 8DD9 land as the local step; census pinned",
-               {{"master/sccz80-cvars", 0x8DD9, "O", "4/15 "}, {"master/sccz80-cvars", 0x8D3E, "U", "17/57 "}, {"master/sccz80-cvars", 0x8DD9, "IIII", "4/13 1/3 1/4 10/33 "}});
+               {{"master/sccz80-cvars", 0x8DD9, "O", "4/9 "}, {"master/sccz80-cvars", 0x8D3E, "U", "17/32 "}, {"master/sccz80-cvars", 0x8DD9, "IIII", "4/7 1/1 1/3 10/17 "}});
     rsdz_check("RSDZ-41", "dezogif_ng, cvars: Over of line 56 (8DAC: five PUSH, four CALL, calls sum) lands as the local step; census pinned",
-               {{"master/sccz80-cvars", 0x8DAC, "O", "108/351 "}});
+               {{"master/sccz80-cvars", 0x8DAC, "O", "108/180 "}});
 }
 
 struct RunawayError {};   // a probe wait with no bound: the hook ends it instead of hanging the suite
@@ -8192,6 +8357,7 @@ int main() {
     rsstep_rows();
     rcs_rows();
     dzsrc_rows();
+    dzr_rows();
     rsdz_rows();
     probe_rows();
     probe_dzg_rows();

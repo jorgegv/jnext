@@ -54,6 +54,7 @@ struct Options {
     std::vector<std::uint8_t> nextregs;
     int  window               = 0;   // 0 = the profile's default
     int  burst                = 0;   // 0 = no burst
+    bool quickack             = false;   // --quickack on|off: the immediate-ACK knob of the TCP link
 };
 
 void usage(std::FILE* out) {
@@ -68,6 +69,7 @@ void usage(std::FILE* out) {
         "  0x50..0x57; CMD_CLOSE.\n"
         "  --timeout-ms N          reply timeout (default 2000)\n"
         "  --connect-timeout-ms N  (default 5000)\n"
+        "  --quickack on|off       acknowledge every segment at once (TCP_QUICKACK; default off)\n"
         "  --read ADDR:LEN         an extra CMD_READ_MEM, hex address, LEN 1..65535 (repeatable)\n"
         "  --nextreg REG           an extra CMD_GET_TBBLUE_REG, hex (repeatable)\n"
         "  --hex                   dump every reply's raw payload bytes\n"
@@ -125,6 +127,10 @@ int parse_args(int argc, char** argv, Options& o, std::FILE* out) {
             const unsigned long max = a == "--window" ? 15 : 256;
             if (!parse_number(v, 10, max, n) || n == 0) return bad("bad number for " + a + ": " + v);
             (a == "--window" ? o.window : o.burst) = static_cast<int>(n);
+        } else if (a == "--quickack") {
+            if (!need(v)) return bad(a + " needs a value");
+            if (v != "on" && v != "off") return bad("--quickack takes on or off: " + v);
+            o.quickack = v == "on";
         } else if (a == "--send-unsupported") {
             if (!need(v)) return bad(a + " needs a value");
             if (o.send_unsupported) return bad("--send-unsupported is allowed once");
@@ -225,6 +231,7 @@ struct Probe {
         if (env.make_link) return env.make_link(spec);
         TcpLinkOptions to;
         to.connect_timeout = std::chrono::milliseconds(o.connect_timeout_ms);
+        to.ack_every_segment = o.quickack;
         return std::unique_ptr<ClientLink>(new TcpLink(spec.host, spec.port, to));
     }
 

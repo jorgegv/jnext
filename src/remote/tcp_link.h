@@ -34,6 +34,10 @@ struct TcpLinkOptions {
     std::size_t max_output = std::size_t{32} << 20;
     /// A test seam: replaces the lookup of NAMES (null = the platform's getaddrinfo).
     esp::ResolveFn resolver;
+    /// Acknowledge every segment at once (TCP_QUICKACK / SIO_TCP_SET_ACK_FREQUENCY), so a peer that waits for the ACK
+    /// before its next chunk is not held back by the host's delayed ACK. Only this DEBUGGER client link sets it,
+    /// never an emulated ESP-01's guest connection.
+    bool ack_every_segment = false;
 };
 
 class TcpLink final : public ClientLink {

@@ -2455,8 +2455,12 @@ void DebuggerWindow::refresh_panels_content_() {
     // symbol table by pointer read the processed state.
     (void)dbg_.source_map_status();
     sync_coverage_action();
-    // A panel whose capability is missing shows its reason and asks the target for nothing.
-    auto live = [this](QWidget* p) { return p && !placeholdered_(p); };
+    // A panel whose capability is missing shows its reason and asks the target for nothing. A panel that is not on show (a
+    // tabbed-away or closed dock) asks for nothing either: on a remote target each read is a round trip, and the NextREG
+    // panel alone is 256 of them at every stop. It refreshes when it comes on show (panels_on_show_changed, which the
+    // manager answers with a refresh of a paused window). A window that is not visible keeps every panel current, as
+    // nothing is on show there to tell the two apart.
+    auto live = [this](QWidget* p) { return p && !placeholdered_(p) && (!isVisible() || panel_on_show(p)); };
     if (cpu_panel_) cpu_panel_->refresh();
     if (symbols_panel_) symbols_panel_->refresh();   // GH #366
     if (disasm_panel_) disasm_panel_->refresh();
@@ -2470,14 +2474,16 @@ void DebuggerWindow::refresh_panels_content_() {
     if (live(watch_panel_)) watch_panel_->refresh();
     if (mmu_panel_) mmu_panel_->refresh();
     if (live(stack_panel_)) stack_panel_->refresh();
-    if (callstack_panel_) callstack_panel_->refresh();
+    // The Variables panel's frame selection is carried by the Call Stack's rows, so that one refreshes for either.
+    const bool vars_on = live(variables_panel_);
+    if (callstack_panel_ && (live(callstack_panel_) || vars_on)) callstack_panel_->refresh();
     // GH #435 - after the Call Stack, which a refresh may have rebuilt: its selection then follows the chosen frame
-    if (live(variables_panel_)) {
+    if (vars_on) {
         variables_panel_->refresh();
         if (callstack_panel_) callstack_panel_->select_row(variables_panel_->call_stack_row());
     }
     if (breakpoint_panel_) breakpoint_panel_->refresh();
-    if (live(script_panel_)) script_panel_->refresh();
+    if (script_panel_ && !placeholdered_(script_panel_)) script_panel_->refresh();
     if (source_panel_) source_panel_->refresh();
     update_rewind_ui();
 }

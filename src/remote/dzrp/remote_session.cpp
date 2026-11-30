@@ -23,6 +23,7 @@ bool RemoteSession::start() {
     TcpLinkOptions opt;
     opt.connect_timeout = settings_.connect_timeout;
     opt.resolver        = seams_.resolver;
+    opt.ack_every_segment = settings_.ack_every_segment;
     std::unique_ptr<ClientLink> link =
         seams_.link ? seams_.link(settings_.spec, opt)
                     : std::make_unique<TcpLink>(settings_.spec.host, settings_.spec.port, opt);
@@ -58,6 +59,7 @@ RemoteSession::State RemoteSession::tick() {
         const SessionState s = client_->step();
         if (s == SessionState::Ready) {
             target_ = std::make_unique<DzrpTarget>(std::move(client_));
+            target_->set_split_reads(settings_.split_reads);
             state_  = State::Ready;
             const RemoteInfo& ri = target_->client().remote();
             Log::debugger()->info("remote target: connected to \"{}\" (DZRP {}.{}.{}, profile {}) at {}", ri.name,
