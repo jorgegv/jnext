@@ -1132,7 +1132,8 @@ code that was not run; **(estimate)** marks arithmetic on the record's figures, 
 - The C session: a z88dk sccz80 program uploaded as a NEX, its build match verified against the bytes on the Next, line breakpoints,
   run to line, source Into / Over / Out landing where the reference machine's local source step lands, C frames, locals and globals
   read and written, the call stack reconstructed (record §2.3).
-- Upload: two 8K pages in 0.75 s (the probe's NEX) and 0.92 s (the C program), 13 to 17 KB/s overall (record §2.4a, §2.5).
+- Upload: two 8K pages in 0.75 s (the probe's NEX) and 0.92 s (the C program) after #525, about 17 to 21 KB/s (record §2.4a);
+  13 to 17 KB/s before (record §2.5).
 - After the #525 fixes, both scenarios passed again, 19 and 20 steps (record §2.4a). The same vendored ROM in the emulated rig passes
   the same scenario (record §4.2).
 
@@ -1147,18 +1148,24 @@ jnext), "hardware" = no stub can change it, "client" = jnext's choice.
 | Memory read while running; any command but Pause while running | stub: it executes only while stopped, and with the async break armed any byte breaks (§2.4) | a different stub design |
 | Pause only with the async break | stub and hardware: the break is a Copper-raised NMI, lost by a Copper-using program without the two instructions, or by the "C" key (§2.4) | nothing (the Copper is the program's) |
 | Breakpoints and steps in ROM | client: jnext keeps DeZog's rule for the original dezogif (§2.4a). dezogif_ng has landed ROM-space breakpoints in its Alt ROM image since build 00.1A, refusing only its 22 trampoline bytes, run on a real Next in its own suite (issue #27, `3977c15`; its `doc/HARDWARE-TESTING.md`) **(source; never tried by jnext)** | client (lever L4) |
-| IM `?` | stub: it never saves IM (`data.asm`, `backup.im`: "IM cannot be saved") **(source)**, and the profile reads it as unknown, as DeZog does (§2.4a). The hardware has it: NR 0xC0 bits 2:1, read-only (`nextreg.txt`); whether the stub changes IM while stopped was not checked | client, possibly (L5) |
+| IM `?` | stub: it never saves IM (`data.asm`, `backup.im`: "IM cannot be saved") **(source)**, and the profile reads it as unknown, as DeZog does (§2.4a). The hardware has it: NR 0xC0 bits 2:1, read-only (`nextreg.txt`), and the stub sets IM only for `CMD_SET_REGISTER` (L5) **(source)** | client (L5) |
 | IFF1, IFF2, HALT, MEMPTR `?` | protocol | nothing |
 | Pipelining window 1 | stub: a second command in flight is not answered ("Command not supported" on the stub screen, record §2.6); its transport holds at most one captured frame and drops a second (`transport_esp.asm` point 8) **(source; the exact path of the record's failure was not traced)** | stub transport |
-| Rewind, cycle-exact, machine time, trace, coverage, reset, Copper / video / audio / CTC / DMA panels, input, capture, machine state, IO and interrupt events, scripts, magic breakpoint | protocol: no DZRP command (§2.5) | nothing within the 2026-11-10 decision |
+| Copper panel | hardware: Copper memory is write-only (NR 0x60 and 0x63 are "(W)", `nextreg.txt`); stub: it owns the list for its async break (§2.4) | nothing |
+| Paging ports (0x7FFD, 0xDFFD, 0x1FFD) | hardware: the ports are write-only (`ports.txt:12-15`); no DZRP command reads them. The core reads most of their state back: NR 0x8E (RAM bank, ROM select, paging mode), NR 0x69 bit 6 (shadow screen), NR 0x08 bit 7 (lock), NR 0x8F (mapping mode) (`nextreg.txt`); whether the stub leaves them as the debuggee had them was not checked | client, mostly (L7) |
+| NextREG select latch | stub: it saves the debuggee's 0x243B at the stop and restores it on resume, in its own bank (`breakpoints.asm:124-128`, the NMI path in `mf_rom.asm`, `backup.asm:120-123`, `backup.io_next_reg`) **(source)**; while stopped, port 0x243B holds the stub's and the client's own selections (record §2.8) | stub (a `CMD_READ_PORT` of 0x243B could answer the saved value) |
+| Rewind, cycle-exact, machine time, trace, coverage, reset, video / audio / CTC / DMA panels, input, capture, machine state, IO and interrupt events, scripts, magic breakpoint | protocol: no DZRP command (§2.5) | nothing within the 2026-11-10 decision |
 | Overlays in the fetch identity | protocol: the slot's bank only | nothing |
 
-Not checked on the KS2: log actions, `once` and hit counts (the conditions' mechanism, record §2.3); D-523-11, an expanded-RAM bank
-aliasing the stub's bank 94 (record §2.3).
+Not checked on the KS2: log actions, `once` and hit counts (the conditions' mechanism, record §2.3); the skoolkit and ghidra
+exports (host-side, record §2.3); D-523-11, an expanded-RAM bank aliasing the stub's bank 94 (record §2.3).
 
 A finding against §2.4: its row "dezogif_ng writes unconditionally" holds for build 00.26. Build 00.27 restores only over a byte that
 is still 0xC7 (dezogif_ng #46, `cmd_restore_mem`) **(source)**. The client cannot tell the two builds apart (both answer
-`"dezogif v2.2.1"`, §2.4), so its verification read stays.
+`"dezogif v2.2.1"`, §2.4), so its verification read stays. The remedy is cheap and needs no protocol change: the name is the
+stub's `PRG_VERSION` macro, upstream's string, which the fork has never moved (`data_const.asm`), and the client accepts any
+`"dezogif v..."` at DZRP 2.1.0 over TCP (`dzrp_client.cpp`), so a moving version string plus a client that reads it would do
+(item 5, stub-side changes).
 
 **3. Measured costs.**
 
@@ -1188,9 +1195,9 @@ before the next, a 20 to 50 ms window by the stub author's own hardware measure 
 each patched byte is still 0xC7 (#522), one whole line per patch (`DzrpTarget::dz_restore`); the ones after it are the stop burst,
 whole lines around the PC and SP (`DzrpTarget::prime`).
 
-A source step costs its legs times a step: 270 to 300 ms per leg (record §2.5), so Over is about 5 legs, Out about 17, the four Into
-landings about 17 (division of record §2.4; that table's "about 20 legs" for Over does not divide out and matches Out). The legs are
-many because dezogif_ng has no watchpoints: a call where no boundary can end the step runs opaque only with a read watch on its
+A source step costs its legs times a step. Counted from the `CMD_CONTINUE` frames of `wire-C1.log`, before and after #525 alike
+(record §2.4, §2.4a): Over 4 legs of about 300 to 400 ms (3 to 5 reads per stop), Out 17 and the four Into landings 16, of 265 to
+345 ms (3 or 4 reads). The legs are many because dezogif_ng has no watchpoints: a call where no boundary can end the step runs opaque only with a read watch on its
 return slot (`debugger_source_remote.cpp`, `remote_source_step`), so here it is followed instruction by instruction.
 
 Fixed on the way (#525, record §2.7, §2.4a): Step Out walks only to the innermost frame and a dezogif_ng stack walk reads exact runs
@@ -1202,7 +1209,7 @@ only (before, the stopped program ran about 60 ms unobserved); an upload reads t
 
 - **L1, exact short reads on dezogif_ng.** Read the stop burst (0x50 bytes around the PC, 0x20 at SP) and the patch check (one byte
   per patch) as runs of at most 240 bytes, the `prefetch_spots` mechanism #525 added for the stack walk, instead of whole lines:
-  about 2 x 7 to 17 ms plus 7 ms per patch instead of 3 to 4 x 66 ms. A step about 340 ms to 120 to 150 ms; Source Out 4.9 s to
+  about 2 x 7 to 17 ms plus 7 ms per patch instead of 3 to 4 x 66 ms. A step about 340 ms to 100 to 130 ms; Source Out 4.9 s to
   about 2 s. Cost: small (dezogif profile only). Risk: later misses (the disassembly view) become more short reads, each still one
   chunk.
 - **L1b, the same with less change.** Keep 256-byte lines, fetch each as 240 + 16 bytes: about 24 ms instead of 66 ms. A step about
@@ -1214,9 +1221,13 @@ only (before, the stopped program ran about 60 ms unobserved); an upload reads t
   which is what the watch guards against today.
 - **L3, the host's delayed ACK (a hypothesis, untested).** Both stub-side waits, about 49 ms before a reply's second chunk and about
   48 ms between `CMD_CONTINUE`'s reply and the `NTF_PAUSE` (the stub flushes that reply, waiting for `SEND OK`, before it resumes,
-  `transport_esp.asm` point 2 **(source)**), fit a `SEND OK` that waits for the host's TCP acknowledgement, which Linux delays up to
-  40 ms when the host has nothing to send: after a one-chunk reply the client's next command carries the ACK at once, after the
-  first of two chunks or after `CMD_CONTINUE`'s reply the client sends nothing. If so, acknowledging at once (`TCP_QUICKACK` on
+  `transport_esp.asm` point 2 **(source)**), fit a `SEND OK` that waits for the host's TCP acknowledgement, which Linux delays (by an
+  adaptive timer, nominally about 40 ms) when the host has nothing to send: after a one-chunk reply the client's next command carries the ACK at once, after the
+  first of two chunks or after `CMD_CONTINUE`'s reply the client sends nothing. Three things fit it: the module forwards a
+  reply before it reports `SEND OK` (`transport_esp.asm` point 8); the chunks of a long reply arrive 15 to 22 ms apart against 49
+  ms for the second chunk of a 256-byte one (record §2.5), as an ACK timer that adapts to streaming would, where a fixed cost per
+  chunk would not; and the emulated rig, whose ESP-01 answers `SEND OK` with no TCP acknowledgement in the loop, steps in 132.6 ms
+  against 345.3 ms on the KS2 with comparable round trips (record §4.2; that difference was not investigated there). If so, acknowledging at once (`TCP_QUICKACK` on
   Linux, re-armed after each read; `SIO_TCP_SET_ACK_FREQUENCY` on Windows; nothing per socket on macOS) cuts both: a step about
   340 ms to about 120 ms alone, 70 to 90 ms with L1. Cost: a probe flag and one KS2 run to confirm or refute, before any design.
   Risk: platform-specific; the ESP-01 AT firmware's `SEND OK` semantics are documented nowhere the stub trusts (`transport_esp.asm`,
@@ -1224,26 +1235,25 @@ only (before, the stopped program ran about 60 ms unobserved); an upload reads t
 - **L4, ROM breakpoints.** Lift the client's ROM refusal for dezogif_ng, keeping 0x0000-0x0007 and 0x0066-0x0073 refused. Buys §11
   cells (breakpoints and steps in ROM), not speed. Cost: small to medium (gate, R4.2 rules, rig rows, a KS2 check). Risk: the
   breakpoint lands in the stub's Alt ROM image, the 48K ROM (§2.4); what a debuggee paging another ROM runs was not checked, and
-  pre-00.1A builds discard the write (the client cannot tell the build).
-- **L5, IM from NR 0xC0** at each stop (one 7 ms read). Valid only if the stub leaves IM as the debuggee had it, unchecked.
+  pre-00.1A builds discard the write (the client cannot tell the build until the stub's version string moves, item 5).
+- **L5, IM from NR 0xC0** at each stop (one 7 ms read). The stub executes `IM n` only in `CMD_SET_REGISTER`
+  (`commands.asm:383-402`, the only `IM` instructions in its source), so at a stop NR 0xC0 bits 2:1 should be the debuggee's mode
+  **(source; not run)**.
 - **L6, NextREG panel.** Read only the registers the Next defines, or the rows in view, instead of all 256 (7.2 ms each).
+- **L7, paging ports from NextREGs.** Show 0x7FFD, 0xDFFD and 0x1FFD as NR 0x8E, 0x69, 0x08 and 0x8F give them back (four 7 ms
+  reads at a stop). Valid only as far as the stub leaves those registers alone, which was not checked.
 
 **5. The R5.2 options.**
 
 - **(a) Stop at dezogif_ng.** Buys: nothing more from the stub; every lever of item 4 stays open. The §11 gaps of item 2 stay.
   Effort: none, or the levers (client, this repository, jnext's). Risks: none new. dezogif_ng's transport costs stay unless its
-  owner changes them in dezogif_ng, and those changes (below) are not protocol changes, so (a) does not exclude them.
+  owner changes them in dezogif_ng; those changes ("stub-side changes" below) are not protocol changes, so (a) does not exclude them.
 - **(b) Bring dezogif_ng to DZRP 2.2.0.** Merge upstream's 2.2.0 (`71c7ad0`: `CMD_GET_SUPPORTED_COMMANDS` and its bitfield,
   `NTF_LOG`; 71 upstream commits since the fork point, against 494 of the fork) and add 25/26 (bank memory) and 28 (block reads).
-  Buys: the physical page and ROM image views (§11, after revisiting Q7); discovery by bitfield instead of a static set; a version
-  string that can move, so the client can tell builds apart (the #46 check, L4); one round trip for a stop's reads through 28 (the
-  client already sends 28 when served, `DzrpTarget::mem_requests`), about 7 ms per run saved, small against the chunk wait; DeZog
-  3.8 compatibility (it requires 2.2, §2.4a). Does not buy: watchpoints, sprite data, anything §2.5 lists, reads while running, or
-  speed by itself. What the stub would need for speed, independent of the DZRP version: a faster send cycle (an `ESP_TX_CHUNK`
-  above 256, which the stub calls "not a measured optimum" and the firmware allows up to 2048, so a cache line is one chunk; it
-  needs a 16-bit send loop, the 240 was chosen to fit a byte and `DJNZ`; or no `SEND OK`
-  wait between the chunks of one reply), and for pipelining, more than one command frame parsed from one `+IPD` and more than one
-  held (point 8), then several replies batched into one chunk (the NextREG panel's 256 one-byte replies). Effort: stub side
+  Buys: the physical page and ROM image views (§11, after revisiting Q7); discovery by bitfield instead of a static set;
+  one round trip for a stop's reads through 28 (the client already sends 28 when served, `DzrpTarget::mem_requests`), about
+  7 ms per run saved, small against the chunk wait; DeZog 3.8 compatibility (it requires 2.2, §2.4a). Does not buy: watchpoints, sprite data, anything §2.5 lists, reads while running,
+  speed by itself (that is the stub-side transport work below), or a build-telling version string (below too). Effort: stub side
   medium to large, the owner's (the WiFi ROM has about 167 bytes free, dezogif_ng `CLAUDE.md`, measured on `b23d418`, to
   re-measure: 24, 25/26 and 28 need space found in code); jnext side one medium sub-issue: a 2.2.0 dezogif_ng profile (reverses
   part of D25; the identity stays unambiguous, a 2.2.0 `"dezogif"` over TCP is still only dezogif_ng), page views un-greyed, a new
@@ -1252,14 +1262,24 @@ only (before, the stopped program ran about 60 ms unobserved); an upload reads t
 - **(c) A jnext shim in this repository (R6).** Buys: what (b) buys (standard DZRP only, D12; the hardware limits stay), plus
   lockstep versioning and an in-tree build. Costs: a second copy of the owner's own stub to maintain; sjasmplus as a pinned build
   dependency or a port to z88dk's assembler (R6.2); the same 8K ROM and the same budget; the licensing record (R6.1); every
-  hardware finding made twice. Effort: large (R6.1 to R6.3, plus the transport work of (b) if speed is wanted). Owner: jnext, with
+  hardware finding made twice. Effort: large (R6.1 to R6.3, plus the stub-side transport work below if speed is wanted). Owner: jnext, with
   the owner as the only hardware tester. Risks: drift from dezogif_ng; a new toolchain dependency (PULL-REQUEST-PROTOCOL); no
   measured cost that (b) would not cut as well.
+- **Stub-side changes, orthogonal to (a), (b) and (c).** In dezogif_ng, its owner's, none of them a protocol change:
+  - a version string that moves: `PRG_VERSION` is one line (`data_const.asm`), and the client already accepts any `"dezogif
+    v..."` (`dzrp_client.cpp`), so with a small client change that reads it, the build is known (the #46 check, L4's pre-00.1A
+    builds). It also changes what DeZog displays, which the stub's comment calls a separate decision;
+  - a faster send cycle: an `ESP_TX_CHUNK` above 256 (the stub calls 240 "not a measured optimum"; the firmware allows up to
+    2048; it needs a 16-bit send loop, the 240 was chosen to fit a byte and `DJNZ`), so a cache line is one chunk; or no `SEND OK`
+    wait between the chunks of one reply (if L3 holds, the client removes most of that wait itself);
+  - pipelining: more than one command frame parsed from one `+IPD` and more than one held (point 8), then several replies
+    batched into one chunk (the NextREG panel's 256 one-byte replies).
 
 **Recommendation (the planner's; the decision is the owner's, R5.2).** (a), with the client levers taken in this epic before it
 reaches `main` if the owner wants them: the L3 experiment first, as it is one KS2 run and may remove both stub-side waits; then L1
 (or L1b) and L2, which together bring a step to about a third and a source Step Out from 5 s to about 1 s **(estimate)**; L4 if
-ROM breakpoints matter. Transport work (chunk size, the `SEND OK` wait, pipelining) belongs in dezogif_ng at its owner's pace, and
+ROM breakpoints matter. The stub-side changes (a moving version string, chunk size, the `SEND OK` wait, pipelining) belong in
+dezogif_ng at its owner's pace, and
 (b) when the page views or DeZog 3.8 are wanted. Not (c): it buys nothing over (b) and adds a fork, a toolchain and a second stub to
 validate on hardware.
 
