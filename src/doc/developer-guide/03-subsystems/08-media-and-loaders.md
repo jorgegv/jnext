@@ -2245,7 +2245,7 @@ read-only reason, or the writes file) are under the panes, so the two panes are 
 `sdcard_manager.card`, `sdcard_manager.card_dir` (stored `%XX`-escaped) and `sdcard_manager.host_dir`, plain `AppConfig`
 fields, settable with `--set` like `paths.last_load_dir`; they are read back only through `resolve_remembered()`, which checks
 them. The message boxes, the text prompts and the trash go through hooks the tests replace (`set_box_hook_for_test`,
-`set_text_hook_for_test`, `set_trash_hook_for_test`); a headless session has no trash. Rows: `SDMW-01..71`
+`set_text_hook_for_test`, `set_trash_hook_for_test`); a headless session has no trash. Rows: `SDMW-01..80`
 (`sdcard_manager_window_test`, offscreen), `AC-104..108` (`app_config_test`), `PA-41` (`preferences_apply_test`).
 
 **The style, and dragging in and out.** `sdcard_manager.style` (`dual|single`, `sdmanager::Style`, an `AppConfig` field
@@ -2254,8 +2254,8 @@ constructor and to `set_style()`, which `MainWindow::apply_startup_config()` cal
 `apply_style()` hides the host pane (title, path, list), both Copy buttons, the host's New Folder and the card menu's
 Copy, shows the `drop_hint` label, renames the card's button `New Folder` and wires the drag-out; a switch keeps the host
 folder and changes only the width, to `default_size(style)` (Single is half the dual width). The card pane accepts a drop
-only when the payload has URLs, every one a local file, and not the card's own `kMime` (a drag-out payload carries both):
-a drag of an http or smb URL is refused at drag-enter instead of being accepted and ignored. `drop_on_card()` is the same
+only when `SdManagerDialog::accepts_host_drop()` says so: the payload has URLs, every one a local file, and not the card's own `kMime` (a drag-out payload carries both):
+a drag of an http or smb URL is refused at drag-enter instead of being accepted and ignored. That predicate is the ONE accept rule; the main window uses it too (below). `drop_on_card()` (`card_now()`, `local_paths()`, then `copy_paths_to_card()`) is the same
 path in both styles, so every prompt and refusal is the same. In Single, `DropView::startDrag()` calls
 `prepare_drag_out()`, which copies the selection with `run_transfer` (Card to host, `move = false`, the stamps of the
 listing, the overwrite answer fixed to Cancel because no box can open mid-drag) into a fresh `drag-<n>` directory of the
@@ -2265,6 +2265,21 @@ Windows blocks the event loop inside the drag. A failure shows its report, remov
 a busy card is a silent no-op through `card_now()`. The store is `<state dir>/drag-out/session-XXXXXX` (a process-lifetime
 `QTemporaryDir`, never the system temp, which is RAM on many Linux hosts); the first drag of a process sweeps sibling
 sessions older than 24 h, and the session is removed at exit (`reset_drag_out_session_for_test()` stands for it).
+
+**Files dropped on the main window.** `MainWindow` takes drops (`setAcceptDrops(true)`: a child that takes none hands the
+event up): `dragEnterEvent` and `dragMoveEvent` accept with `Qt::CopyAction` exactly when `accepts_host_drop()` does, and
+`dropEvent` takes `local_paths()` and DEFERS the question with `QTimer::singleShot(0)` to `offer_drop()`, because a modal
+box inside the handler would stall the drag source (XDND, OLE). A drop there is never a move, whatever the modifiers.
+`offer_drop()` ignores the drop when unattended or while an earlier one is being asked about (`drop_asking_`), works out
+`can_run` (`drop_can_run()`: one path, `QFileInfo::isFile()` so a FIFO or device is never opened, and
+`program_archive::is_program_ext()`, `is_archive_path()` or `jnext::pok::is_pok_path()`: no list of its own) and `can_copy`
+(a slot of `card_slots()` is mounted), asks through `drop_choice_dialog()` (or `set_drop_choice_callback()`, the
+test seam), and re-checks the answer against what was offered. Run is `handle_load_path()`, the route of File > Load.
+Copy is `on_sd_manager()` followed by `SdManagerDialog::set_pending_copy()`: the dialog keeps the paths and shows its
+`pending_bar`, and the write happens only in `copy_pending()` (Copy Here), which passes `card_now(true)` (busy, a card that
+changed, read-only: a refusal KEEPS the pending copy) and then `copy_paths_to_card(paths, false)`, the same writer as a drop
+on the card pane, with its overwrite questions and held-file refusals. MainWindow never calls a card operation itself.
+Rows: `SDMW-72..80` (`sdcard_manager_window_test`).
 
 **The manager in the main window.** `MainWindow::on_sd_manager()` (File ▸ SD Card File Manager..., and the Main toolbar
 button after Load, both without a hotkey) raises the open window if there is one (`sd_dialog_`, a `QPointer`: one

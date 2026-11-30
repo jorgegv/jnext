@@ -2393,7 +2393,7 @@ int main(int argc, char** argv)
     write_host_file(d590 / "t.pok", kX);
     write_host_file(d590 / "x.bas", kX);
     write_host_file(d590 / "u.xyz", kX);
-    write_host_file(d590 / "<b>x</b>.tap", kX);
+    write_host_file(d590 / "<b>x.tap", kX);
     fs::create_directories(d590 / "dir.tap");
     write_host_file(d590 / "dir.tap" / "inner.bin", kA);
     fs::create_directories(d590 / "folder");
@@ -2541,15 +2541,15 @@ int main(int argc, char** argv)
         Seen s1, s2, s3, s4, s5;
         const auto c1 = ask({p590("a.tap")}, true, true, "Cancel", s1);
         const auto c2 = ask({p590("folder")}, false, true, "Cancel", s2);
-        const auto c3 = ask({p590("<b>x</b>.tap")}, true, true, "Cancel", s3);
+        const auto c3 = ask({p590("<b>x.tap")}, true, true, "Cancel", s3);
         const auto c4 = ask({p590("a.tap")}, true, true, "Run It", s4);
         const auto c5 = ask({p590("a.tap"), p590("b.tap")}, false, true, "Copy", s5);
         const bool three = s1.buttons == "Cancel|Copy to the SD Card...|Run It|" && s1.def == "Cancel" && s1.esc == "Cancel" && s1.plain &&
                            c1 == MainWindow::DropChoice::Cancel && s1.info.find("replaces") != std::string::npos;
         const bool no_run = s2.found && s2.buttons == "Cancel|Copy to the SD Card...|" && s2.info.empty() && c2 == MainWindow::DropChoice::Cancel;
-        const bool literal = c3 == MainWindow::DropChoice::Cancel && s3.found && s3.plain && s3.text.find("<b>x</b>.tap") != std::string::npos;
+        const bool literal = c3 == MainWindow::DropChoice::Cancel && s3.found && s3.plain && s3.text.find("<b>x.tap") != std::string::npos;
         const bool picks = c4 == MainWindow::DropChoice::Run && c5 == MainWindow::DropChoice::Copy && s5.text.find("2 items") != std::string::npos;
-        check("SDMW-74", "the real drop question: one file with a card shows Run It, Copy to the SD Card... and Cancel, Cancel is the default and the Escape button, the text is plain; a folder shows no Run It; a name like <b>x</b>.tap shows literally; the buttons return their own choice and several files say how many; nothing is loaded, no manager opens and the card is unchanged",
+        check("SDMW-74", "the real drop question: one file with a card shows Run It, Copy to the SD Card... and Cancel, Cancel is the default and the Escape button, the text is plain; a folder shows no Run It; a name like <b>x.tap shows literally; the buttons return their own choice and several files say how many; nothing is loaded, no manager opens and the card is unchanged",
               three && no_run && literal && picks && loads == 0 && !find_dialog() && sha_file(a.p) == sha,
               std::to_string(three) + std::to_string(no_run) + std::to_string(literal) + std::to_string(picks) + " [" + s1.buttons + "] " + s1.def);
     }
