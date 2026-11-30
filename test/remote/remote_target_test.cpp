@@ -7149,7 +7149,7 @@ static void rcso_rows() {
         const auto rr = o.err.empty() ? o.remote().registers() : Z80Registers{};
         const auto fr = o.err.empty() ? o.ref().registers() : Z80Registers{};
         check("RCS-25", "v2.4/sccz80-longsw at l_long_sub ($8B5C), a callee-pops helper that returns with SP above S+2: the step is handed "
-                        "over and both land at $8CE4 with the same SP",
+                        "over because the watch on the slot fires first (the helper reads it) and both land at $8CE4 with the same SP",
               o.err.empty() && landed && rr.PC == 0x8CE4 && fr.PC == 0x8CE4 && rr.SP == fr.SP && l.count_since(CMD_CONTINUE) == 27,
               o.err + " | " + why + " | remote PC " + std::to_string(rr.PC) + " ref PC " + std::to_string(fr.PC) + " | continues " +
                   std::to_string(l.count_since(CMD_CONTINUE)));
@@ -7197,6 +7197,22 @@ static void rcso_rows() {
                   evr == evf && evr >= 1,
               o.err + " | " + why + " | PC " + std::to_string(rr.PC) + " evals " + std::to_string(evr) + "/" + std::to_string(evf) + " add " +
                   std::to_string(l.count_since(CMD_ADD_WATCHPOINT)) + " rm " + std::to_string(l.count_since(CMD_REMOVE_WATCHPOINT)));
+    }
+    {   // RCS-35
+        // LD HL,back / PUSH HL / JP sub (no CALL on the stack, so the loop runs); sub: CALL helper / RET; helper: NOP / RET; back: JR $
+        StepPair sp({0x21, 0x0C, 0x80, 0xE5, 0xC3, 0x08, 0x80, 0x00, 0xCD, 0x10, 0x80, 0xC9, 0x18, 0xFE, 0x00, 0x00, 0x00, 0xC9});
+        sp.go();
+        std::string why;
+        bool ok = goto_pc(sp.p, 0x8008, why);
+        sp.p.link->mark();
+        ok = ok && step_both(sp.p, V_OUT, why);
+        const auto rr = sp.p.remote->registers();
+        const auto fr = sp.p.ref.dbg->registers();
+        check("RCS-35", "the Step Out loop with SP at the armed SP steps OVER a CALL (one CMD_CONTINUE for the CALL, one for the RET) and "
+                        "both sides land at $800C with the same SP; a loop that entered the call would need five",
+              ok && rr.PC == 0x800C && fr.PC == 0x800C && rr.SP == fr.SP && sp.p.link->count_since(CMD_CONTINUE) == 2,
+              why + " | remote PC " + std::to_string(rr.PC) + " ref PC " + std::to_string(fr.PC) + " | continues " +
+                  std::to_string(sp.p.link->count_since(CMD_CONTINUE)));
     }
     {   // RCS-34 (the dezogif_ng profile: a return address the stub cannot patch)
         Dz z;
