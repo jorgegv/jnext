@@ -52,6 +52,12 @@ public:
                                const std::vector<HostChord>& host_chords = {},
                                const std::vector<JoyDeviceInfo>& joy_devices = {});
 
+#ifdef ENABLE_DEBUGGER
+    /// Debugger > Sticky debugger window: the debugger's saved `[debugger] attached`.
+    void set_sticky_debugger(bool on);
+    bool sticky_debugger() const;
+#endif
+
 signals:
     /// Emitted on OK (then the dialog closes) and on Apply (dialog stays open).
     void apply_requested(const AppConfigData& cfg);
@@ -133,6 +139,9 @@ private:
     // source_scheme_ is ALWAYS present, seeded from `current`, because collect() must hand
     // it back: a build with no Debugger tab must not reset a saved scheme.
     QComboBox*   source_scheme_combo_ = nullptr;
+    // "Sticky debugger window": the debugger window's own `[debugger] attached` key, NOT an
+    // AppConfigData field (AppConfig never writes it); MainWindow reads and applies it.
+    QCheckBox*   sticky_debugger_check_ = nullptr;
     SourceScheme source_scheme_ = SourceScheme::Auto;
 
     QLineEdit* quick_screenshot_dir_edit_  = nullptr;   // GH #19

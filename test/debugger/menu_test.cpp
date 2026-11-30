@@ -147,6 +147,8 @@
 #include <QWindow>
 #include <filesystem>
 #include <fstream>
+#include <functional>
+#include <memory>
 #include "gui/host_shortcuts.h"
 #include "menu_accel.h"
 #include <QTimer>
@@ -3275,6 +3277,293 @@ static void test_set_override_handoff()
     if (prev.isNull()) qunsetenv("JNEXT_CONFIG_DIR"); else qputenv("JNEXT_CONFIG_DIR", prev);
 }
 
+// ── STICKY: Preferences > Debugger > Sticky debugger window (the debugger follows the emulator) ──
+//
+// One setting, `[debugger] attached`, two controls: the debugger's Window > Attach to Emulator Window
+// item and this box. No VHDL (host UI). Oracles: the owner's decision on the issue (a Preferences
+// option "Sticky debugger window", default on, persisted, applied at once), the `debugger.attached`
+// contract in the man page (a run's --set override is not the saved value), and
+// compute_attached_placement (window_attach.h, pinned by window_attach_test WA-*) for where an
+// attached window belongs. Persistence rows read the raw bytes of jnext.conf, since QSettings
+// instances in one process share a cache and only the file shows what a restart reads.
+static void test_sticky_debugger()
+{
+    set_group("STICKY");
+    const QByteArray prev = qgetenv("JNEXT_CONFIG_DIR");
+    std::vector<std::unique_ptr<QTemporaryDir>> homes;   // a new directory per scenario: no stale QSettings cache
+    auto fresh = [&](const char* contents) {
+        homes.push_back(std::make_unique<QTemporaryDir>());
+        qputenv("JNEXT_CONFIG_DIR", homes.back()->path().toUtf8());
+        if (contents) {
+            std::ofstream f((homes.back()->path() + QStringLiteral("/jnext.conf")).toStdString());
+            f << contents;
+        }
+    };
+    auto raw = [&]() {
+        std::ifstream f((homes.back()->path() + QStringLiteral("/jnext.conf")).toStdString());
+        return std::string((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
+    };
+    auto has = [&](const char* line) {
+        const std::string t = "\n" + raw();
+        return t.find(std::string("\n") + line + "\n") != std::string::npos;
+    };
+    auto attach_item = [](DebuggerWindow* dw) -> QAction* {
+        if (!dw) return nullptr;
+        for (QAction* a : dw->findChildren<QAction*>())
+            if (a->text().remove(QLatin1Char('&')) == QLatin1String("Attach to Emulator Window")) return a;
+        return nullptr;
+    };
+
+    // Open Preferences, let `act` touch the box, then OK or Cancel. Records what the box showed.
+    struct Shown { bool found = false; bool checked = false; QString text; };
+    auto prefs = [](MainWindowFixture& fx, bool press_ok, const std::function<void(QCheckBox*)>& act) {
+        Shown s;
+        QAction* pa = nullptr;
+        for (QAction* a : fx.win.findChildren<QAction*>())
+            if (a->text().remove(QLatin1Char('&')).startsWith(QStringLiteral("Preferences"))) pa = a;
+        QTimer::singleShot(0, &fx.win, [&]() {
+            auto* dlg = qobject_cast<PreferencesDialog*>(QApplication::activeModalWidget());
+            auto* box = dlg ? dlg->findChild<QCheckBox*>(QStringLiteral("stickyDebuggerCheck")) : nullptr;
+            if (!box) { if (dlg) dlg->reject(); return; }
+            s.found = true;
+            s.checked = box->isChecked();
+            s.text = box->text();
+            if (act) act(box);
+            if (press_ok) dlg->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok)->click();
+            else dlg->reject();
+        });
+        QTimer::singleShot(4000, &fx.win, []() {
+            if (QWidget* w = QApplication::activeModalWidget()) w->close();
+        });
+        if (pa) pa->trigger();
+        return s;
+    };
+
+    // Does the debugger follow the emulator window? Park both small, record where the debugger is,
+    // move the emulator window and report whether the debugger went to where an attached window belongs.
+    struct Follow { bool pre = false; bool at_target = false; QPoint before, after, target; };
+    auto follow = [](MainWindowFixture& fx, DebuggerWindow* dw) {
+        Follow f;
+        fx.win.show();
+        fx.win.resize(300, 200);
+        fx.win.move(10, 10);
+        dw->resize(400, 300);
+        QTest::qWait(400);
+        f.before = dw->frameGeometry().topLeft();
+        fx.win.move(30, 300);
+        QTest::qWait(500);
+        const QRect mf = fx.win.frameGeometry();
+        const QRect av = fx.win.screen()->availableGeometry();
+        const jnext::AttachDecision d = jnext::compute_attached_placement(
+            jnext::AttachRect{mf.x(), mf.y(), mf.width(), mf.height()},
+            dw->frameGeometry().width(), dw->frameGeometry().height(),
+            jnext::AttachRect{av.x(), av.y(), av.width(), av.height()}, true, false, true);
+        f.target = QPoint(d.placement.x, d.placement.y);
+        f.after = dw->frameGeometry().topLeft();
+        f.pre = d.placement.reposition && !jnext::move_landed(f.target.x(), f.target.y(), f.before.x(), f.before.y());
+        f.at_target = jnext::move_landed(f.target.x(), f.target.y(), f.after.x(), f.after.y());
+        return f;
+    };
+    auto fdetail = [](const Follow& f) {
+        return fmt("pre=%d before=%d,%d after=%d,%d target=%d,%d", f.pre, f.before.x(), f.before.y(),
+                   f.after.x(), f.after.y(), f.target.x(), f.target.y());
+    };
+
+    // STICKY-01 - a config with no [debugger] key: the box exists, labelled, and is ticked (default on).
+    {
+        fresh("[general]\nx=1\n");
+        Shown s;
+        {
+            MainWindowFixture fx;
+            if (fx.ok) s = prefs(fx, false, nullptr);
+        }
+        check("STICKY-01", "Preferences > Debugger has a \"Sticky debugger window\" check box, ticked when "
+                           "jnext.conf has no [debugger] attached key",
+              s.found && s.checked && s.text == QLatin1String("Sticky debugger window"),
+              fmt("found=%d checked=%d", s.found, s.checked));
+    }
+
+    // STICKY-02 - saved false, the debugger never opened: the box shows it, and opening Preferences builds no window.
+    {
+        fresh("[debugger]\nattached=false\n");
+        Shown s;
+        bool no_window = false;
+        {
+            MainWindowFixture fx;
+            if (fx.ok) {
+                s = prefs(fx, false, nullptr);
+                no_window = fx.win.debugger_manager()->debugger_window_ptr() == nullptr;
+            }
+        }
+        check("STICKY-02", "with attached=false saved and the debugger never opened, the box is unticked "
+                           "and opening Preferences creates no debugger window",
+              s.found && !s.checked && no_window, fmt("found=%d checked=%d no_window=%d", s.found, s.checked, no_window));
+    }
+
+    // STICKY-03 - untick + OK on an attached debugger: detached at once, menu unticked, file written, no more following.
+    {
+        fresh(nullptr);
+        Follow f;
+        bool enabled = true, menu = true, file = false, have = false;
+        {
+            MainWindowFixture fx;
+            if (fx.ok) {
+                fx.win.show();
+                DebuggerManager* mgr = fx.win.debugger_manager();
+                mgr->set_enabled(true);
+                DebuggerWindow* dw = mgr->debugger_window_ptr();
+                have = dw && attach_item(dw);
+                if (have) {
+                    prefs(fx, true, [](QCheckBox* b) { b->setChecked(false); });
+                    enabled = dw->attach_enabled();
+                    menu = attach_item(dw)->isChecked();
+                    file = has("attached=false");
+                    f = follow(fx, dw);
+                }
+            }
+        }
+        check("STICKY-03", "unticking the box and OK detaches an attached debugger at once: attach off, the "
+                           "Attach menu item unticked, attached=false in jnext.conf, and the debugger stays put "
+                           "when the emulator window moves",
+              have && !enabled && !menu && file && f.pre && !f.at_target && f.after == f.before,
+              fmt("have=%d enabled=%d menu=%d file=%d ", have, enabled, menu, file) + fdetail(f));
+    }
+
+    // STICKY-04 - tick + OK on a detached debugger: attached at once, menu ticked, file written, follows again.
+    {
+        fresh("[debugger]\nattached=false\n");
+        Follow f;
+        bool enabled = false, menu = false, file = false, have = false;
+        {
+            MainWindowFixture fx;
+            if (fx.ok) {
+                fx.win.show();
+                DebuggerManager* mgr = fx.win.debugger_manager();
+                mgr->set_enabled(true);
+                DebuggerWindow* dw = mgr->debugger_window_ptr();
+                have = dw && attach_item(dw) && !dw->attach_enabled();
+                if (have) {
+                    prefs(fx, true, [](QCheckBox* b) { b->setChecked(true); });
+                    enabled = dw->attach_enabled();
+                    menu = attach_item(dw)->isChecked();
+                    file = has("attached=true");
+                    f = follow(fx, dw);
+                }
+            }
+        }
+        check("STICKY-04", "ticking the box and OK on a detached debugger attaches it at once: attach on, the "
+                           "menu item ticked, attached=true in jnext.conf, and it follows the emulator window",
+              have && enabled && menu && file && f.pre && f.at_target,
+              fmt("have=%d enabled=%d menu=%d file=%d ", have, enabled, menu, file) + fdetail(f));
+    }
+
+    // STICKY-05 - persists across a restart, debugger never opened for the write; both directions.
+    {
+        fresh("[debugger]\nattached=true\n");
+        bool nowin1 = false, off_file = false, off_win = false, off_menu = false, off_box = false;
+        bool on_file = false, on_win = false, on_box = false;
+        {
+            MainWindowFixture fx;
+            if (fx.ok) {
+                prefs(fx, true, [](QCheckBox* b) { b->setChecked(false); });
+                nowin1 = fx.win.debugger_manager()->debugger_window_ptr() == nullptr;
+                off_file = has("attached=false");
+            }
+        }
+        {
+            MainWindowFixture fx;
+            if (fx.ok) {
+                DebuggerManager* mgr = fx.win.debugger_manager();
+                mgr->set_enabled(true);
+                DebuggerWindow* dw = mgr->debugger_window_ptr();
+                off_win = dw && !dw->attach_enabled();
+                off_menu = attach_item(dw) && !attach_item(dw)->isChecked();
+                const Shown s = prefs(fx, true, [](QCheckBox* b) { b->setChecked(true); });
+                off_box = s.found && !s.checked;
+            }
+        }
+        {
+            MainWindowFixture fx;
+            if (fx.ok) {
+                on_file = has("attached=true");
+                DebuggerManager* mgr = fx.win.debugger_manager();
+                mgr->set_enabled(true);
+                DebuggerWindow* dw = mgr->debugger_window_ptr();
+                on_win = dw && dw->attach_enabled();
+                const Shown s = prefs(fx, false, nullptr);
+                on_box = s.found && s.checked;
+            }
+        }
+        check("STICKY-05", "the box persists: unticked with the debugger never opened it writes attached=false "
+                           "and builds no window; a fresh run opens detached with the box unticked; ticked again "
+                           "it writes attached=true and the next run opens attached with the box ticked",
+              nowin1 && off_file && off_win && off_menu && off_box && on_file && on_win && on_box,
+              fmt("nowin=%d off: file=%d win=%d menu=%d box=%d on: file=%d win=%d box=%d", nowin1, off_file,
+                  off_win, off_menu, off_box, on_file, on_win, on_box));
+    }
+
+    // STICKY-06 - a run's --set override survives an untouched dialog; the box shows the saved value.
+    {
+        fresh("[debugger]\nattached=true\n");
+        bool have = false, shown_saved = false, cancel_kept = false, ok_kept = false, file_true = false, cancel_file = false;
+        {
+            MainWindowFixture fx;
+            if (fx.ok) {
+                fx.win.set_debugger_attach_override(false);
+                DebuggerManager* mgr = fx.win.debugger_manager();
+                mgr->set_enabled(true);
+                DebuggerWindow* dw = mgr->debugger_window_ptr();
+                have = dw && !dw->attach_enabled();
+                if (have) {
+                    const Shown s1 = prefs(fx, false, nullptr);
+                    shown_saved = s1.found && s1.checked;
+                    cancel_kept = !dw->attach_enabled();
+                    prefs(fx, true, nullptr);   // OK without touching the box
+                    ok_kept = !dw->attach_enabled();
+                    file_true = has("attached=true");
+                    prefs(fx, false, [](QCheckBox* b) { b->setChecked(false); });   // changed, then Cancel
+                    cancel_file = has("attached=true") && !dw->attach_enabled();
+                }
+            }
+        }
+        check("STICKY-06", "a run-only attached override survives Preferences: the box shows the saved value "
+                           "(ticked), OK without touching it keeps the window detached and the file at "
+                           "attached=true, and a change followed by Cancel writes nothing",
+              have && shown_saved && cancel_kept && ok_kept && file_true && cancel_file,
+              fmt("have=%d shown_saved=%d cancel_kept=%d ok_kept=%d file_true=%d cancel_file=%d", have,
+                  shown_saved, cancel_kept, ok_kept, file_true, cancel_file));
+    }
+
+    // STICKY-07 - the menu item and the box are one setting.
+    {
+        fresh(nullptr);
+        bool have = false, off_box = false, on_box = false;
+        {
+            MainWindowFixture fx;
+            if (fx.ok) {
+                DebuggerManager* mgr = fx.win.debugger_manager();
+                mgr->set_enabled(true);
+                DebuggerWindow* dw = mgr->debugger_window_ptr();
+                QAction* item = attach_item(dw);
+                have = item && item->isChecked();
+                if (have) {
+                    item->trigger();   // Window > Attach to Emulator Window off
+                    const Shown s1 = prefs(fx, false, nullptr);
+                    off_box = s1.found && !s1.checked;
+                    item->trigger();   // and on again
+                    const Shown s2 = prefs(fx, false, nullptr);
+                    on_box = s2.found && s2.checked;
+                }
+            }
+        }
+        check("STICKY-07", "the Window > Attach to Emulator Window item and the Preferences box are one setting: "
+                           "switched off from the menu the box opens unticked, back on it opens ticked",
+              have && off_box && on_box, fmt("have=%d off_box=%d on_box=%d", have, off_box, on_box));
+    }
+
+    if (prev.isNull()) qunsetenv("JNEXT_CONFIG_DIR"); else qputenv("JNEXT_CONFIG_DIR", prev);
+}
+
 // ── DRL: GH #374 - File > Reload Last File in the debugger window ─────────────
 //
 // The emulator window's File > Reload Last File (GH #406) is reachable from the debugger window: its
@@ -3499,6 +3788,8 @@ int main(int argc, char** argv)
     std::printf("  Group: QLADDR         - done\n");
     test_reload_last_from_debugger();
     std::printf("  Group: DRL            - done\n");
+    test_sticky_debugger();
+    std::printf("  Group: STICKY         - done\n");
 
     std::printf("\n=====================================\n");
     std::printf("Total: %4d  Passed: %4d  Failed: %4d  Skipped:    0\n",
