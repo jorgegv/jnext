@@ -1100,11 +1100,11 @@ static void test_callstack_panel() {
             QLabel* note = panel.findChild<QLabel*>("callStackNote");
             QLabel* head = panel.findChild<QLabel*>("callStackCapability");
             check("RCS-QT-01",
-                  "without CallStackTracked but with Memory: the header reads 'call stack: reconstructed on a remote target', the rebuilt "
-                  "frame is CALL* and the note says the frames were rebuilt 'at this stop'",
+                  "without CallStackTracked but with Memory: the header keeps the capability reason, the rebuilt frame is CALL* and the "
+                  "note says the frames were rebuilt 'at this stop' on a remote target",
                   built && row_count(&panel) == 1 && cell(&panel, 0, 1) == "CALL*" && note && !note->isHidden() &&
-                      note->text().contains("rebuilt from the stack at this stop") && head && !head->isHidden() &&
-                      head->text() == "call stack: reconstructed on a remote target",
+                      note->text().contains("rebuilt from the stack at this stop") && note->text().contains("remote target") && head &&
+                      !head->isHidden() && !head->text().isEmpty() && !head->text().contains("reconstructed"),
                   note ? s(note->text()) : std::string("no note"));
         }
         {

@@ -26,7 +26,7 @@ from it and marked `CALL*` or `RST*`: the rebuild misses interrupts, and stale s
 (Loading such a map starts tracking without a rebuild.) Frames tracked from then on carry no mark.
 
 When the debugger is attached to **another JNEXT or a real Next** nothing is tracked: at every stop the stack is walked and the frames found are all listed
-`CALL*` (the header says so, and the note reads "rebuilt from the stack at this stop"). A word on the stack that follows no CALL is not listed, an
+`CALL*` (the note reads "rebuilt from the stack at this stop"). A word on the stack that follows no CALL is not listed, an
 interrupt frame is not listed, and a routine that moved its return address is shown where the address lies now.
 
 Clicking a row chooses the C frame the [Variables](16-variables.md) tab shows: row N is frame N + 1 (the frame the
