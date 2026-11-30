@@ -3309,8 +3309,13 @@ loads it from the SRAM route underneath (<code>bootrom_en</code> gates only <cod
 port A read: the NextDAW player counts its channels that way. The latch has no
 reset term (<code>reset()</code> leaves it), powers on as 0xFF, is saved in the state
 (<code>sram_a_dat</code>, optional in a <code>.jns</code>, default 0xFF) and is not touched by
-<code>peek()</code>. Host-side readers (savers, the esxDOS stand-in, the debugger) use
-<code>peek()</code>, never <code>read()</code>: a host read is not a bus cycle.</p>
+<code>peek()</code>. Host-side readers (the savers, the SNA loader, the esxDOS stand-in's reads
+of guest memory, the debugger) use <code>peek()</code>, not <code>read()</code>: a host read is not a bus
+cycle. Two reads stay guest reads on purpose: the tape traps that emulate a ROM
+routine (<code>tape_trap.cpp</code>, the LD-BYTES verify loop reads like the ROM would) and the
+esxDOS arrival check in <code>z80_cpu.cpp</code>, which reads the stack and the RST byte through
+<code>MemoryInterface</code> (it has no <code>peek</code>); the next opcode fetch overwrites what that one
+loaded.</p>
 <p><strong>DivMMC</strong> and <strong>Multiface</strong> are non-owning pointers installed by <code>Emulator</code>,
 with the MF window sitting above DivMMC. The automap decision is not made here:
 <code>Emulator</code>'s <code>on_m1_prefetch</code> closure computes the VHDL <code>sram_pre_override</code>

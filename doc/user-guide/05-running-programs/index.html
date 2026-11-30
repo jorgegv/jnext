@@ -4736,18 +4736,19 @@ file, and read files next to it, when loaded directly. It cannot write them.)</p
 NextZXOS can run them:</p>
 <ul>
 <li><strong>A NextBASIC program</strong> (a file ending in <code>.bas</code>, as many Next games are). JNEXT
-  refuses it, from the command line, from <strong>File ▸ Load</strong> and from a ZIP archive that
-  holds one, with a message that names it and says to copy its folder onto the SD card
-  and start it from the NextZXOS Browser.</li>
+  refuses it, from the command line, from <strong>File &gt; Load NEX File…</strong> and from a ZIP
+  archive that holds one, with a message that names it and says to copy its folder onto
+  the SD card and start it from the NextZXOS Browser.</li>
 <li><strong>A tape that reads other files while it runs</strong> (a game with data files beside its
   <code>.tap</code>). Loaded directly it runs, but without those files, and it may stop with an
   error. When the tape comes out of a ZIP archive that also holds other files, JNEXT
-  loads it as usual and says, in the log and in the status bar, that it loaded the tape
-  alone and how many other files the archive holds.</li>
+  loads it as usual and says that it loaded the tape alone and how many other files the
+  archive holds: in the log when you start JNEXT with <code>--load</code>, and in the status bar
+  as well when you use <strong>File &gt; Load NEX File…</strong>.</li>
 </ul>
 <p>The way to run either one is the Browser route described above: put the program's
 folder on the card, then start it from the NextZXOS Browser (choose Next mode at the
-tape loader for a tape). Use <strong>File ▸ SD Card File Manager…</strong>
+tape loader for a tape). Use <strong>File &gt; SD Card File Manager…</strong>
 (<a href="13-the-sd-card-file-manager.html">5.13</a>) or <code>--sdcard-file-add</code> to put the folder on
 the card.</p>
 <p><strong>JNEXT never copies anything onto your SD card by itself.</strong> Loading a file or an
