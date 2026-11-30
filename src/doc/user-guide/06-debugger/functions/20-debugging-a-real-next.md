@@ -27,7 +27,7 @@ dezogif_ng's own documentation is the reference for building and installing it
 firmware is:
 
 - **`.mfinstall --load wifi`** from the NextZXOS command line installs it into the Next's Multiface memory, live at the
-  next NMI button press, until power-off (`.mfinstall --auto` in `AUTOEXEC.BAS` does it at every start);
+  next NMI button press, until power-off (`.mfinstall --auto` in `AUTOEXEC.BAS` installs whatever `mfselect/mfinstall.yml` names, at every start);
 - **`mfselect`** replaces the Multiface ROM file on the card with it for good.
 
 The card is the Next's own, not JNEXT's.

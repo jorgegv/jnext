@@ -2164,7 +2164,7 @@ static void dzg_rows() {
                             "stop's CMD 3, the facade is paused with reason User, one Paused reaches the listener and the session "
                             "stays Ready; a second run and Pause works the same (two Paused in all)",
               order == "RNR" && !z.f.running && ids == std::vector<int>({CMD_PAUSE, CMD_GET_REGISTERS}) && st.paused &&
-                  st.pause_reason.kind == PauseReason::Kind::User && z.sl.paused.size() >= 2 && z.tgt->connected() &&
+                  st.pause_reason.kind == PauseReason::Kind::User && z.sl.paused.size() == 2 && z.tgt->connected() &&
                   z.tgt->client().state() == SessionState::Ready && z.f.resets == 0);
     }
     {
@@ -5403,14 +5403,29 @@ static void probe_dzg_rows() {
               !r.runaway && r.rc == 0 && ok == want && out_has(r.out, "scenario dezogif: 19 steps, 0 failed") && rig.f.resets == 0,
               std::string(r.runaway ? "RUNAWAY " : "") + "rc " + std::to_string(r.rc) + " ok=" + join_names(ok) + " " + flat(r.out));
     }
-    {   // RTP-DZG-02: a program byte that is not the one uploaded (what a patch left behind looks like)
+    {   // RTP-DZG-02: a wrong landing
+        DzProbeRig rig;
+        ProbeEnv env = rig.env();
+        env.after_step = [&rig](const std::string& name) {
+            if (name == "continue-from-breakpoint") rig.f.poke(0x8006, 0x11);   // CALL 0x8011 instead of 0x8010
+        };
+        const RtpRun r = run_rtp(rig.args(), env);
+        check("RTP-DZG-02", "a CALL that lands on another address than the program's encoding says (the stub's memory changed after the "
+                            "breakpoint stops): step-into-call FAILED naming \"want 8010\", exit 1, no step after it but disconnect, "
+                            "\"scenario dezogif: 8 steps, 1 failed\"",
+              !r.runaway && r.rc == 1 && rtp_lines(r.out, "FAILED") == std::vector<std::string>{"step-into-call"} &&
+                  out_has(r.out, "want 8010") && !out_has(r.out, "RTP step-into ") && !out_has(r.out, "RTP reconnect") &&
+                  out_has(r.out, "RTP disconnect ok") && out_has(r.out, "scenario dezogif: 8 steps, 1 failed"),
+              std::string(r.runaway ? "RUNAWAY " : "") + flat(r.out));
+    }
+    {   // RTP-DZG-07: a program byte that is not the one uploaded (what a patch left behind looks like)
         DzProbeRig rig;
         ProbeEnv env = rig.env();
         env.after_step = [&rig](const std::string& name) {
             if (name == "upload") rig.f.poke(0x8006, 0x11);   // the CALL's low byte: CALL 0x8011 instead of 0x8010
         };
         const RtpRun r = run_rtp(rig.args(), env);
-        check("RTP-DZG-02", "a byte of the program that differs from the uploaded one (0x8006 is 11, not 10): breakpoint FAILED naming the bytes at "
+        check("RTP-DZG-07", "a byte of the program that differs from the uploaded one (0x8006 is 11, not 10): breakpoint FAILED naming the bytes at "
                             "8005 (\"not CD 10 80\"), exit 1, no step after it but disconnect, \"6 steps, 1 failed\"",
               !r.runaway && r.rc == 1 && rtp_lines(r.out, "FAILED") == std::vector<std::string>{"breakpoint"} &&
                   out_has(r.out, "are not CD 10 80") && !out_has(r.out, "RTP continue-from-breakpoint") && !out_has(r.out, "RTP reconnect") &&

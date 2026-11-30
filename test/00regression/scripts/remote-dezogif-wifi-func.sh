@@ -148,8 +148,8 @@ sys.exit(1)
             # chunk. A poll break's NTF_PAUSE (07 00 00 00 | seq 0 | id 1 | reason | addr | bank+1 | 00) must come
             # AFTER the reply of the CMD_PAUSE that woke it (build 00.27, #48: the reply is a bare 5-byte
             # frame 01 00 00 00 SEQ): the chunk after a manual-break NTF is not one. A breakpoint stop at 0x8xxx
-            # (slot 4, page 4) reports bank+1 = 5, the live slot (#47 only changes slot 7, which the scenario's
-            # program never stops in).
+            # (slot 4, page 4) reports bank+1 = 5, the live slot. That check cannot tell 00.26 from 00.27: #47 only
+            # changes slot 7, which the scenario's program never stops in, so it guards the live-slot path only.
             order=$(LANG=C python3 -I - "$jlog" <<'PY' 2>&1 || true
 import re, sys
 def dec(t):
