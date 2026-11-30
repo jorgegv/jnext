@@ -201,7 +201,9 @@ leg. Back and Reverse Continue need the local machine's rewind and are `Unsuppor
   followed by the walk (Into uses the same frame-instruction rule as Over): it is single-stepped, and when its callee
   cannot be stopped in, the call runs as one Over, to its return point (an esxDOS `RST $08` to pc+2), with no shadow
   frame. A walk whose stops would include such an address single-steps instead, and a resume the target refuses
-  (`RefusedUnavailable`) is a refusal with a log line, never a lost link.
+  (`RefusedUnavailable`) is a refusal with a log line, never a lost link. A callee that leaves for such memory by a
+  jump (a tail `JP` or `JP (HL)` into ROM) is run to the return point of the call it was entered by, which its `RET`
+  reaches; Into, which keeps no frame for a call it single-stepped, remembers that return point for the purpose.
 - **Without a watch** (a target that does not serve `Watchpoints`) no leg is opaque: every frame instruction
   is single-stepped. The step is exact and slower. A return slot at `$FFFF` cannot be watched (two bytes
   would wrap) and takes the same route.
