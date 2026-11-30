@@ -22,7 +22,7 @@ dragging files out only read the card.
 |---|---|---|
 | Shows | The card and a folder of your computer, side by side | The card only, with a hint on how to use it |
 | Window size | 1080 by 624 pixels | 540 by 624 pixels |
-| Card to your computer | **Copy >**, a drag onto the host pane, or a drag out to your file browser (not in this style) | Drag items out of the list into your file browser (copy only) |
+| Card to your computer | **Copy >**, or a drag onto the host pane. This style has no drag out to your file browser | Drag items out of the list into your file browser (copy only) |
 | Your computer to the card | **< Copy**, a drag onto the card pane, or files dropped on the card pane from your file browser | Files dropped on the card pane from your file browser |
 | New folder | **< New Folder** and **New Folder >**, or **F7** in a pane | **New Folder**, or **F7** in the list |
 | Hidden | nothing | the host pane, both **Copy** buttons, **New Folder >** and the **Copy** entry of the card menu |
@@ -122,7 +122,7 @@ work as before. Files move by drag and drop with your computer's own file browse
     selection into a folder of its own, `drag-out` in the folder where it keeps its settings
     (`~/.jnext`), and your file browser copies from there, so a large selection takes a moment
     before the drag starts. That folder is emptied when JNEXT quits (and anything left by a
-    crash is removed a day later). An item that changed on the card since the list showed it
+    a crash is swept up by a later JNEXT run, at its first drag out, once it is more than a day old). An item that changed on the card since the list showed it
     is not dragged: a message says so.
 
 Dragging out to the file browser is a feature of this style only; the dual window drags between
@@ -135,7 +135,7 @@ list.
 | To | Do this |
 |---|---|
 | Copy files and folders to the card | Select them in the host pane and press **< Copy**, or drag them onto the card pane (from your file browser too, in either style) |
-| Copy files and folders to your computer | Select them in the card pane and press **Copy >**, or drag them onto the host pane |
+| Copy files and folders to your computer | Dual pane: select them in the card pane and press **Copy >**, or drag them onto the host pane. Single pane: drag them from the list into your file browser (copy only) |
 | **Move** instead of copy | Hold **Shift** while you drop (the source is removed when it has been copied) |
 | Rename | Select one item and press **F2**, or use the pane's context menu |
 | Delete | Select items and press **Delete**, or use the context menu |

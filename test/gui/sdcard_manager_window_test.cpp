@@ -2312,6 +2312,12 @@ int main(int argc, char** argv)
         fs::remove_all(drag_out_root, e);
         fs::create_directories(drag_out_root / "session-OLD");
         fs::create_directories(drag_out_root / "session-RECENT");
+        // a symlink named session-*, to an old directory outside the store: the sweep must never empty its target
+        const fs::path victim = fresh_dir("sweep-victim");
+        write_host_file(victim / "keep.bin", kA);
+        std::error_code lec;
+        fs::create_directory_symlink(victim, drag_out_root / "session-LINK", lec);
+        fs::last_write_time(victim, fs::file_time_type::clock::now() - std::chrono::hours(25));
         fs::last_write_time(drag_out_root / "session-OLD", fs::file_time_type::clock::now() - std::chrono::hours(25));
         fs::last_write_time(drag_out_root / "session-RECENT", fs::file_time_type::clock::now() - std::chrono::hours(1));
         Img a(G);
@@ -2322,7 +2328,8 @@ int main(int argc, char** argv)
         wire(d, b);
         select_card(d, {"FILE.BIN"});
         std::unique_ptr<QMimeData> m1(d.prepare_drag_out_for_test());
-        const bool swept = !fs::exists(drag_out_root / "session-OLD") && fs::exists(drag_out_root / "session-RECENT");
+        const bool swept = !fs::exists(drag_out_root / "session-OLD") && fs::exists(drag_out_root / "session-RECENT") &&
+                           !lec && read_host_file(victim / "keep.bin") == kA;
         std::unique_ptr<QMimeData> m2(d.prepare_drag_out_for_test());
         fs::path p1, p2;
         if (m1 && !m1->urls().isEmpty()) p1 = fs::path(m1->urls().first().toLocalFile().toStdString()).parent_path();
@@ -2331,7 +2338,7 @@ int main(int argc, char** argv)
         const fs::path session = p1.parent_path();
         SdManagerDialog::reset_drag_out_session_for_test();
         const bool gone = !session.empty() && !fs::exists(session) && fs::exists(drag_out_root / "session-RECENT");
-        check("SDMW-70", "the drag-out store: a session directory older than 24 h is removed when the process's first drag-out makes its own, a one-hour-old one stays; two drags share one session directory (two drag-<n>); the session directory goes when the process ends (the reset stands for it)",
+        check("SDMW-70", "the drag-out store: a session directory older than 24 h is removed (a symlink named session-* is never followed) when the process's first drag-out makes its own, a one-hour-old one stays; two drags share one session directory (two drag-<n>); the session directory goes when the process ends (the reset stands for it)",
               m1 && m2 && swept && shared && gone, std::to_string(swept) + std::to_string(shared) + std::to_string(gone));
     }
     // SDMW-71: MainWindow passes the style, and an Apply reaches the open window

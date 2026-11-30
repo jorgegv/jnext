@@ -69,7 +69,7 @@ QString drag_out_root() { return QString::fromStdString(sdcard::default_state_di
 
 void sweep_stale_drag_out(const QString& root) {
     const QDateTime now = QDateTime::currentDateTime();
-    const QFileInfoList old = QDir(root).entryInfoList({QStringLiteral("session-*")}, QDir::Dirs | QDir::NoDotAndDotDot);
+    const QFileInfoList old = QDir(root).entryInfoList({QStringLiteral("session-*")}, QDir::Dirs | QDir::NoDotAndDotDot | QDir::NoSymLinks);   // never follow a link
     for (const QFileInfo& fi : old)
         if (fi.lastModified().secsTo(now) > kStaleDragOutSecs) QDir(fi.absoluteFilePath()).removeRecursively();
 }

@@ -4710,7 +4710,7 @@ dragging files out only read the card.</p>
 </tr>
 <tr>
 <td>Card to your computer</td>
-<td><strong>Copy &gt;</strong>, a drag onto the host pane, or a drag out to your file browser (not in this style)</td>
+<td><strong>Copy &gt;</strong>, or a drag onto the host pane. This style has no drag out to your file browser</td>
 <td>Drag items out of the list into your file browser (copy only)</td>
 </tr>
 <tr>
@@ -4812,7 +4812,7 @@ work as before. Files move by drag and drop with your computer's own file browse
     selection into a folder of its own, <code>drag-out</code> in the folder where it keeps its settings
     (<code>~/.jnext</code>), and your file browser copies from there, so a large selection takes a moment
     before the drag starts. That folder is emptied when JNEXT quits (and anything left by a
-    crash is removed a day later). An item that changed on the card since the list showed it
+    a crash is swept up by a later JNEXT run, at its first drag out, once it is more than a day old). An item that changed on the card since the list showed it
     is not dragged: a message says so.</li>
 </ul>
 <p>Dragging out to the file browser is a feature of this style only; the dual window drags between
@@ -4834,7 +4834,7 @@ list.</p>
 </tr>
 <tr>
 <td>Copy files and folders to your computer</td>
-<td>Select them in the card pane and press <strong>Copy &gt;</strong>, or drag them onto the host pane</td>
+<td>Dual pane: select them in the card pane and press <strong>Copy &gt;</strong>, or drag them onto the host pane. Single pane: drag them from the list into your file browser (copy only)</td>
 </tr>
 <tr>
 <td><strong>Move</strong> instead of copy</td>
