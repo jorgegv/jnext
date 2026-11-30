@@ -4396,6 +4396,30 @@ static void test_srl_more() {
               fmt("PC=0x%04X predicted %02X %02X (want 0xA001, 40 40)", pc, pred[0], pred[1]));
     }
 
+    // SRL-28: code in bank 5 (the BRAM): its opcode fetch leaves the latch alone, so the operand read from the
+    // floating slot after it is the PRIMED latch, and the debugger's prediction (which must not load the
+    // latch from a BRAM byte) says the same as the CPU does. VHDL zxnext.vhd:2961 (bank5 = MMU pages 0x0A/0x0B),
+    // :3061 (sram_pre_active excludes it, so no sram_req), :1860-1861 (cpu_di from cpu_bank5_do).
+    {
+        Emulator emu;
+        build_next_emulator(emu);
+        nr_write(emu, 0x54, 0xF3);                           // MMU4 = 0xF3: 0x8000 floats
+        emu.mmu().write(0x7FFF, 0x3E);                       // LD A,n in slot 3 = page 0x0B, the bank-5 BRAM
+        auto regs = emu.cpu().get_registers();
+        regs.PC = 0x7FFF; regs.SP = 0xFF00; regs.IFF1 = 0; regs.IFF2 = 0; regs.AF = 0x0000;
+        emu.cpu().set_registers(regs);
+        emu.mmu().set_sram_a_dat(0x11);
+        uint8_t pred[4] = {};
+        emu.predict_instruction_bytes(0x7FFF, pred);
+        emu.execute_single_instruction();
+        const uint8_t a = static_cast<uint8_t>(emu.cpu().get_registers().AF >> 8);
+        check("SRL-28",
+              "LD A,n at 0x7FFF in the bank-5 BRAM with MMU4=0xF3: the BRAM fetch leaves the latch at 0x11, so A = 0x11 "
+              "and the prediction of the bytes is 3E 11, like the CPU",
+              a == 0x11 && pred[0] == 0x3E && pred[1] == 0x11,
+              fmt("A=0x%02X predicted %02X %02X (want 0x11 / 3E 11)", a, pred[0], pred[1]));
+    }
+
     // SRL-22 / SRL-23: the SZX and SNA savers read the whole map of a 48K machine.
     {
         Emulator emu;
