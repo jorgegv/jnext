@@ -1108,6 +1108,10 @@ void Mmu::describe_state(jnext::save::StateDesc& d)
     // with log_size_ frame to frame. See attribute_mux.h for the full
     // rationale.
     d.u16("attr_mux_current_line", attr_mux_current_line_);
+    // GH #587: the SRAM port-A data latch (zxnext_top_issue2.vhd:1355-1370),
+    // what a floating read returns. A `.jns` written before it existed omits
+    // the key: the declared default is the power-on value.
+    d.u8("sram_a_dat", sram_a_dat_, 0xFF);
 }
 
 void Mmu::save_state(StateWriter& w) const
@@ -1307,6 +1311,18 @@ void Mmu::cov_note_(jnext::dbg::MemCoverage* c, uint16_t addr, uint8_t flag) {
         kind == static_cast<uint32_t>(jnext::dbg::MemSpace::Kind::Cpu))
         return;
     c->mark(r.space, r.offset, flag);
+}
+
+// A boot-ROM read (VHDL zxnext.vhd:1856-1857 gates cpu_di only, never sram_req)
+// still runs the SRAM cycle of the route underneath, and port A latches its
+// byte. Asked of the same arbiter body with the boot ROM left out; the answer
+// is pure. The BRAM pages and an unanswered route leave the latch alone, as for
+// any other read (finish_read_).
+void Mmu::load_sram_latch_under_boot_(uint16_t addr, bool fetch) {
+    const RouteBits u = route_bits_<true, false, false>(addr, false, false, fetch);
+    if (!u.ptr) return;
+    if (space_is_bram(u.space)) return;
+    sram_a_dat_ = *u.ptr;
 }
 
 void Mmu::watch_read_(uint16_t addr, uint8_t val) {

@@ -32,7 +32,7 @@ the guest's own driver talks to. Both are called out below.
 | `.pok` | yes | — | `platform/pok_trainers.*`, `gui/pok_dialog.*` | Not a loader: a list of trainers applied to the machine that is already running, through the debugger backend; Qt window only (see POK trainers) |
 
 Format selection is by **file extension**: for `--load` in `src/main.cpp`
-(the `ext` chain, `src/main.cpp:3613-3671`), and again in the GUI's file dialogs and in the headless
+(the `ext` chain, `src/main.cpp:3623-3681`), and again in the GUI's file dialogs and in the headless
 snapshot writer. There is no content sniffing of programs, and an extension jnext does not
 recognise is a hard error naming the supported set rather than a guess at what
 the file might be. The one exception is an archive (below), which is recognised
@@ -1431,6 +1431,22 @@ member was quadratic: 12 s for 65534 entries). A member name is untrusted bytes:
 every message that carries one goes through `display_name()`, which escapes C0, DEL,
 C1 and anything outside well-formed UTF-8 as `\xNN`, so no consumer can print an
 escape sequence. An archive file over 256 MiB is refused too, before it is read. `extraction_name()` also prefixes `_` to a Windows device name (`CON.TAP`, `NUL.Z80`, `COM1.NEX`), on every OS, because Windows 10 refuses to create those files.
+
+**NextBASIC and tapes with companions.** A `.bas` is not in `is_program_ext()`: only NextZXOS
+starts a NextBASIC program, so the loaders refuse it with ONE text, `nextbasic_refusal()`,
+used by the command line (`main.cpp`, before the machine starts, exit 1) and by
+`MainWindow::handle_program_path()`. An archive with no program but with `.bas` members
+gets the same route from `ProgramArchive::no_program_why()` (at most 3 names, then
+"and N more"; `choose()` and the window's refusal both read it). A tape (`.tap`,
+`.tzx`, `.wav`) that `choose()` picked from an archive whose folder (its level and
+below, junk ignored) holds other files loads as before, and
+`ProgramArchive::companion_notice()` says so once: on the log (`main.cpp`) and in the
+status bar (`handle_load_path()`); it counts the files in one pass and names 3. A
+NEX with data keeps its served directory and gets no notice. The texts point at the
+SD card file manager and `--sdcard-file-add` and at the NextZXOS Browser, and offer to
+copy nothing: **a load never writes to the user's card**, so no load path calls the
+card-writing code (`sdcard_file_add`). The browser build refuses a `.bas` and a
+non-NEX archive with its own page text before these are reached.
 
 **A NEX with its data files.** `ProgramArchive::choose()` is the one rule for
 which program an archive loads (the command line, the browser and, before its

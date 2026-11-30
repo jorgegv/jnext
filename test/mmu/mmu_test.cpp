@@ -34,6 +34,7 @@
 #include "core/tap_loader.h"
 #include "core/tap_saver.h"
 #include "core/saveable.h"
+#include "save/state_desc_json.h"   // GH #587 (SRL-15)
 #include "core/wav_loader.h"   // Cat 25 BOOT-DECI-03/04 (G37) — compiled into this target
 
 // Cat 25 BOOT-DECI-01/02 (G36) — the vendored ZOT TZX player (pure C,
@@ -7535,6 +7536,407 @@ void test_cat33_mem_coverage() {
 }
 
 
+// ---------------------------------------------------------------------------
+// Cat34: the SRAM port-A data latch (GH #587)
+//
+// A read the SRAM does not answer (an MMU page >= 0xE0 in slots 2-7, an inactive
+// Layer 2 page) returns `sram_port_a_dat`, the last byte the SRAM gave port A,
+// not 0xFF: `cpu_di <= i_RAM_A_DI` (zxnext.vhd:1864-1865) with the register of
+// zxnext_top_issue{2,4,5}.vhd (issue2:1355-1370, loaded only when
+// `sram_oe_n_active='0'` and `sram_port_a_active='1'`, no reset term).
+// `sram_port_a_active` follows `sram_req` (zxnext.vhd:3155), which needs
+// `sram_active` and a read (or a landing write), and a write has `sram_rd_n=1`
+// (issue2:1312,1357). The bank-5 / bank-7 BRAMs (:2961-2962, :1860-1863) and the
+// unanswered pages (:2964, :3060-3061, :3102) raise no SRAM request.
+// ---------------------------------------------------------------------------
+
+void test_cat34_sram_latch() {
+    set_group("Cat34 SRAM port-A data latch (GH #587)");
+
+    // The byte the arbiter would serve at `a`, planted without a bus cycle.
+    auto seed = [](Mmu& m, uint16_t a, uint8_t v) { const_cast<uint8_t*>(m.route(a).ptr)[0] = v; };
+
+    // SRL-01: a floating read returns the byte of the last SRAM read, not 0xFF.
+    // VHDL zxnext_top_issue2.vhd:1355-1370, zxnext.vhd:1864-1865, 3060-3061.
+    {
+        RouteFx f;
+        f.mmu.set_page(4, 0x10);
+        f.mmu.set_page(5, 0xF3);
+        seed(f.mmu, 0x8000, 0x5A);
+        const uint8_t a = f.mmu.read(0x8000);
+        const uint8_t b = f.mmu.read(0xA000);
+        check("SRL-01",
+              "a read of MMU page 0xF3 returns the byte the last SRAM read gave port A -- VHDL "
+              "zxnext_top_issue2.vhd:1355-1370, zxnext.vhd:1864-1865, 3060-3061",
+              a == 0x5A && b == 0x5A, fmt("sram read 0x%02X, floating read 0x%02X (want both 0x5A)", a, b));
+    }
+
+    // SRL-02: it is the LAST one, not the first.
+    {
+        RouteFx f;
+        f.mmu.set_page(4, 0x10);
+        f.mmu.set_page(5, 0xF3);
+        seed(f.mmu, 0x8000, 0x5A);
+        seed(f.mmu, 0x8001, 0xA5);
+        (void)f.mmu.read(0x8000);
+        (void)f.mmu.read(0x8001);
+        const uint8_t b = f.mmu.read(0xA000);
+        check("SRL-02",
+              "two SRAM reads (0x5A then 0xA5): the floating read returns the later one -- VHDL "
+              "zxnext_top_issue2.vhd:1355-1366 (the register is overwritten by each port-A read)",
+              b == 0xA5, fmt("floating read 0x%02X (want 0xA5)", b));
+    }
+
+    // SRL-03: a write loads nothing (sram_rd_n='1' on a write cycle).
+    {
+        RouteFx f;
+        f.mmu.set_page(4, 0x10);
+        f.mmu.set_page(5, 0xF3);
+        seed(f.mmu, 0x8000, 0x5A);
+        (void)f.mmu.read(0x8000);
+        f.mmu.write(0x8001, 0x77);
+        const bool landed = f.mmu.route(0x8001).ptr && *f.mmu.route(0x8001).ptr == 0x77;
+        const uint8_t b = f.mmu.read(0xA000);
+        check("SRL-03",
+              "an SRAM write (0x77) does not load the latch: the floating read still returns the last "
+              "READ byte 0x5A -- VHDL zxnext_top_issue2.vhd:1312,1335,1357 (oe_n_active='1' on a write)",
+              landed && b == 0x5A, fmt("landed=%d floating read 0x%02X (want 0x5A)", int(landed), b));
+    }
+
+    // SRL-04 / SRL-05: the BRAM banks serve the CPU without an SRAM cycle.
+    {
+        RouteFx f;                                      // MMU2 = 0x0A (bank-5 BRAM) at reset
+        f.mmu.set_page(4, 0x10);
+        f.mmu.set_page(5, 0xF3);
+        seed(f.mmu, 0x8000, 0x5A);
+        f.mmu.bank5_vram()[0] = 0x33;
+        (void)f.mmu.read(0x8000);
+        const uint8_t br = f.mmu.read(0x4000);
+        const uint8_t b  = f.mmu.read(0xA000);
+        check("SRL-04",
+              "a read of bank 5 (MMU page 0x0A, the BRAM) returns its byte 0x33 and leaves the latch "
+              "at the last SRAM byte 0x5A -- VHDL zxnext.vhd:2961, 3061, 1860-1861",
+              br == 0x33 && b == 0x5A, fmt("bank 5 read 0x%02X, floating read 0x%02X", br, b));
+    }
+    {
+        RouteFx f;
+        f.mmu.set_page(3, 0x0E);                        // bank-7 BRAM
+        f.mmu.set_page(4, 0x10);
+        f.mmu.set_page(5, 0xF3);
+        seed(f.mmu, 0x8000, 0x5A);
+        f.mmu.bank7_bram()[0] = 0x44;
+        (void)f.mmu.read(0x8000);
+        const uint8_t br = f.mmu.read(0x6000);
+        const uint8_t b  = f.mmu.read(0xA000);
+        check("SRL-05",
+              "a read of bank 7 (MMU page 0x0E, the BRAM) returns its byte 0x44 and leaves the latch "
+              "at the last SRAM byte 0x5A -- VHDL zxnext.vhd:2962, 3061, 1862-1863",
+              br == 0x44 && b == 0x5A, fmt("bank 7 read 0x%02X, floating read 0x%02X", br, b));
+    }
+
+    // SRL-06: a floating read loads nothing, so the next one answers the same.
+    {
+        RouteFx f;
+        f.mmu.set_page(4, 0x10);
+        f.mmu.set_page(5, 0xF3);
+        seed(f.mmu, 0x8000, 0x5A);
+        (void)f.mmu.read(0x8000);
+        const uint8_t b1 = f.mmu.read(0xA000);
+        const uint8_t b2 = f.mmu.read(0xA001);
+        const uint8_t b3 = f.mmu.read(0xC000 - 1);
+        check("SRL-06",
+              "consecutive floating reads return the same byte 0x5A: no port-A request completes on "
+              "them, so the latch is not reloaded -- VHDL zxnext_top_issue2.vhd:1357-1359 "
+              "(sram_port_a_active='0'), zxnext.vhd:3155",
+              b1 == 0x5A && b2 == 0x5A && b3 == 0x5A, fmt("0x%02X 0x%02X 0x%02X", b1, b2, b3));
+    }
+
+    // SRL-07: every slot 2..7 and every page >= 0xE0 is unanswered.
+    {
+        RouteCheck rc;
+        const uint8_t pages[] = {0xE0, 0xF3, 0xFE, 0xFF};
+        for (int slot = 2; slot < 8; ++slot) {
+            for (uint8_t pg : pages) {
+                RouteFx f;
+                const int ldr = slot == 7 ? 6 : 7;      // a RAM slot that loads the latch
+                const uint16_t la = static_cast<uint16_t>(ldr * 0x2000 + 5);
+                const uint8_t want = static_cast<uint8_t>(0x21 + 3 * slot + (pg & 3));
+                f.mmu.set_page(ldr, 0x10);
+                f.mmu.set_page(slot, pg);
+                seed(f.mmu, la, want);
+                (void)f.mmu.read(la);
+                const uint8_t got = f.mmu.read(static_cast<uint16_t>(slot * 0x2000 + 0x123));
+                if (got != want) {
+                    rc.ok = false;
+                    if (rc.why.size() < 300)
+                        rc.why += fmt("slot%d page 0x%02X: 0x%02X want 0x%02X; ", slot, pg, got, want);
+                }
+            }
+        }
+        check("SRL-07",
+              "in each of slots 2..7 a read of MMU page 0xE0, 0xF3, 0xFE or 0xFF returns the latch -- "
+              "VHDL zxnext.vhd:2964 (mmu_A21_A13(8)='1' for pages >= 0xE0), 3060-3061, 1864-1865",
+              rc.ok, rc.why);
+    }
+
+    // SRL-08: every source the arbiter serves from external SRAM loads the latch.
+    {
+        struct Arm {
+            const char* what;
+            void (*setup)(RouteFx&);
+            uint16_t addr;
+        };
+        const Arm arms[] = {
+            {"ROM in SRAM", [](RouteFx& f) { f.mmu.map_128k_bank(0x00); }, 0x0100},
+            {"Multiface ROM", [](RouteFx& f) { f.mf_on(); }, 0x0100},
+            {"Multiface RAM", [](RouteFx& f) { f.mf_on(); }, 0x2100},
+            {"DivMMC ROM", [](RouteFx& f) { f.divmmc_conmem(0x80); }, 0x0100},
+            {"DivMMC RAM bank 5", [](RouteFx& f) { f.divmmc_conmem(0x85); }, 0x2100},
+            {"Layer 2 read mapping", [](RouteFx& f) { f.mmu.set_l2_port(0x04, 9); }, 0x2100},
+            {"alt ROM", [](RouteFx& f) { f.mmu.map_128k_bank(0x00); f.mmu.set_nr_8c(0x80); }, 0x2100},
+            {"config window", [](RouteFx& f) { f.mmu.set_config_mode(true); f.mmu.set_nr_04_romram_bank(9); },
+             0x2100},
+            {"MMU RAM page", [](RouteFx& f) { f.mmu.set_page(2, 0x20); }, 0x4100},
+        };
+        RouteCheck rc;
+        uint8_t n = 0;
+        for (const Arm& a : arms) {
+            RouteFx f;
+            a.setup(f);
+            f.mmu.set_page(5, 0xF3);
+            const uint8_t want = static_cast<uint8_t>(0x6C + n++);
+            seed(f.mmu, a.addr, want);
+            f.mmu.set_sram_a_dat(0x00);
+            const uint8_t got = f.mmu.read(a.addr);
+            const uint8_t fl  = f.mmu.read(0xA000);
+            if (got != want || fl != want) {
+                rc.ok = false;
+                if (rc.why.size() < 300)
+                    rc.why += fmt("%s: read 0x%02X floating 0x%02X want 0x%02X; ", a.what, got, fl, want);
+            }
+        }
+        check("SRL-08",
+              "a read served by ROM-in-SRAM, the Multiface, the DivMMC ROM or RAM, the Layer 2 mapping, "
+              "the alt ROM, the config window or an MMU RAM page loads the latch (the next floating "
+              "read returns that byte) -- VHDL zxnext.vhd:3028-3035, 3084-3123, 3044-3050, 3155",
+              rc.ok, rc.why);
+    }
+
+    // SRL-09: Layer 2 reads an SRAM page, or none when its page is >= 0xE0.
+    {
+        RouteFx f;
+        f.mmu.set_page(4, 0x10);
+        seed(f.mmu, 0x8000, 0x5A);
+        (void)f.mmu.read(0x8000);
+        f.mmu.set_l2_port(0x04, 0x70);                  // (bank + offset)(6:4) = 111: no page
+        const uint8_t inactive = f.mmu.read(0x0000);
+        const bool floating = f.mmu.route(0x0000).space == MemSpace::floating();
+        check("SRL-09",
+              "a Layer 2 read mapping onto an inactive page (layer2_A21_A13(8)='1') returns the latch "
+              "0x5A, and that read does not reload it -- VHDL zxnext.vhd:2969-2971, 3100-3103",
+              floating && inactive == 0x5A && f.mmu.sram_a_dat() == 0x5A,
+              fmt("floating=%d read 0x%02X", int(floating), inactive));
+    }
+
+    // SRL-10: the debugger looks, it does not touch.
+    {
+        RouteFx f;
+        f.mmu.set_page(4, 0x10);
+        f.mmu.set_page(5, 0xF3);
+        seed(f.mmu, 0x8000, 0x5A);
+        seed(f.mmu, 0x8001, 0xA5);
+        (void)f.mmu.read(0x8000);
+        const uint8_t sram_peek = f.mmu.peek(0x8001);
+        const bool kept1 = f.mmu.sram_a_dat() == 0x5A;
+        const uint8_t float_peek = f.mmu.peek(0xA000);
+        const bool kept2 = f.mmu.sram_a_dat() == 0x5A;
+        check("SRL-10",
+              "peek() of SRAM memory returns its byte but leaves the latch alone; peek() of a floating "
+              "address returns the latch and leaves it alone (a debugger read is not a bus cycle)",
+              sram_peek == 0xA5 && kept1 && float_peek == 0x5A && kept2,
+              fmt("sram peek 0x%02X kept=%d floating peek 0x%02X kept=%d", sram_peek, int(kept1),
+                  float_peek, int(kept2)));
+    }
+
+    // SRL-11: the latch is machine state: a restore brings it back.
+    {
+        Fixture src;
+        src.fresh();
+        src.mmu.set_sram_a_dat(0xA7);
+        StateWriter measure;
+        src.mmu.save_state(measure);
+        std::vector<uint8_t> buf(measure.position());
+        StateWriter writer(buf.data(), buf.size());
+        src.mmu.save_state(writer);
+        Fixture dst;
+        dst.fresh();
+        dst.mmu.set_sram_a_dat(0x11);
+        StateReader reader(buf.data(), buf.size());
+        dst.mmu.load_state(reader);
+        dst.mmu.set_page(5, 0xF3);
+        const uint8_t b = dst.mmu.read(0xA000);
+        check("SRL-11",
+              "the SRAM port-A latch (0xA7) survives a save_state / load_state round trip into an Mmu "
+              "that held 0x11, and the floating read after it returns 0xA7 (a rewind or an RZX replay "
+              "of a program that reads a floating page stays deterministic)",
+              dst.mmu.sram_a_dat() == 0xA7 && b == 0xA7,
+              fmt("latch 0x%02X floating read 0x%02X", dst.mmu.sram_a_dat(), b));
+    }
+
+    // SRL-19: the BRAM exemption belongs to MMU pages 0x0A/0x0B/0x0E ONLY (the `Page{}` space):
+    // a DivMMC RAM bank 10/11/14 and a Layer 2 read of pages 0x0A/0x0B/0x0E/0x0F are SRAM and load
+    // the latch. VHDL zxnext.vhd:3092-3099 (DivMMC RAM), :3100-3107 (Layer 2: sram_bank5/7 <= '0',
+    // sram_active <= not layer2(8)), :2961-2962 (bank5/bank7 from the MMU page alone).
+    {
+        struct Arm {
+            const char* what;
+            void (*setup)(RouteFx&);
+            uint16_t addr;
+        };
+        const Arm arms[] = {
+            {"DivMMC RAM bank 10", [](RouteFx& f) { f.divmmc_conmem(0x8A); }, 0x2100},
+            {"DivMMC RAM bank 11", [](RouteFx& f) { f.divmmc_conmem(0x8B); }, 0x2100},
+            {"DivMMC RAM bank 14", [](RouteFx& f) { f.divmmc_conmem(0x8E); }, 0x2100},
+            {"Layer 2 page 0x0A", [](RouteFx& f) { f.mmu.set_l2_port(0x04, 5); }, 0x0100},
+            {"Layer 2 page 0x0B", [](RouteFx& f) { f.mmu.set_l2_port(0x04, 5); }, 0x2100},
+            {"Layer 2 page 0x0E", [](RouteFx& f) { f.mmu.set_l2_port(0x04, 7); }, 0x0100},
+            {"Layer 2 page 0x0F", [](RouteFx& f) { f.mmu.set_l2_port(0x04, 7); }, 0x2100},
+        };
+        RouteCheck rc;
+        uint8_t n = 0;
+        for (const Arm& a : arms) {
+            RouteFx f;
+            a.setup(f);
+            f.mmu.set_page(5, 0xF3);
+            const uint8_t want = static_cast<uint8_t>(0x31 + n++);
+            seed(f.mmu, a.addr, want);
+            f.mmu.set_sram_a_dat(0x00);
+            const uint8_t got = f.mmu.read(a.addr);
+            const uint8_t fl  = f.mmu.read(0xA000);
+            if (got != want || fl != want) {
+                rc.ok = false;
+                if (rc.why.size() < 300)
+                    rc.why += fmt("%s: read 0x%02X floating 0x%02X want 0x%02X; ", a.what, got, fl, want);
+            }
+        }
+        check("SRL-19",
+              "a DivMMC RAM bank 10, 11 or 14 and a Layer 2 read of pages 0x0A, 0x0B, 0x0E or 0x0F load "
+              "the latch (they are SRAM; only an MMU page 0x0A/0x0B/0x0E is the BRAM) -- VHDL "
+              "zxnext.vhd:3092-3107, 2961-2962",
+              rc.ok, rc.why);
+    }
+
+    // SRL-20: the neighbours of the BRAM pages are SRAM: MMU pages 0x08, 0x09, 0x0C, 0x0D, 0x0F load.
+    {
+        RouteCheck rc;
+        const uint8_t pages[] = {0x08, 0x09, 0x0C, 0x0D, 0x0F};
+        for (uint8_t pg : pages) {
+            RouteFx f;
+            f.mmu.set_page(4, pg);
+            f.mmu.set_page(5, 0xF3);
+            const uint8_t want = static_cast<uint8_t>(0x50 + pg);
+            seed(f.mmu, 0x8000, want);
+            f.mmu.set_sram_a_dat(0x00);
+            const uint8_t got = f.mmu.read(0x8000);
+            const uint8_t fl  = f.mmu.read(0xA000);
+            if (got != want || fl != want) {
+                rc.ok = false;
+                if (rc.why.size() < 300)
+                    rc.why += fmt("page 0x%02X: read 0x%02X floating 0x%02X want 0x%02X; ", pg, got, fl, want);
+            }
+        }
+        check("SRL-20",
+              "MMU pages 0x08, 0x09, 0x0C, 0x0D and 0x0F (the neighbours of the BRAM pages) are SRAM: "
+              "a read loads the latch -- VHDL zxnext.vhd:2961-2962 (bank5 = 0x0A/0x0B, bank7 = 0x0E only), 3061",
+              rc.ok, rc.why);
+    }
+
+    // SRL-15: a `.jns` written before the latch existed has no `sram_a_dat` key: the load
+    // takes the declared default 0xFF (the power-on value), it is not refused (§12.2).
+    {
+        Fixture src;
+        src.fresh();
+        src.mmu.set_sram_a_dat(0xA7);
+        jnext::save::JsonWriteDesc jw;
+        src.mmu.describe_state(jw);
+        std::string doc = jw.str();
+        const size_t at = doc.find("\"sram_a_dat\"");
+        bool renamed = at != std::string::npos;
+        if (renamed) doc.replace(at, std::strlen("\"sram_a_dat\""), "\"zz_older_file\"");
+        Fixture dst;
+        dst.fresh();
+        dst.mmu.set_sram_a_dat(0x11);
+        jnext::save::JsonReadDesc jr(doc);
+        dst.mmu.describe_state(jr);
+        check("SRL-15",
+              "a state document without `sram_a_dat` (a .jns from before the latch) loads, and the "
+              "latch takes the declared default 0xFF rather than keeping 0x11 or refusing -- the "
+              "descriptor's optional-key rule (developer guide, save state)",
+              renamed && !jr.failed() && dst.mmu.sram_a_dat() == 0xFF,
+              fmt("renamed=%d failed=%d latch=0x%02X", int(renamed), int(jr.failed()), dst.mmu.sram_a_dat()));
+    }
+
+    // SRL-17: the opcode fetch is a port-A read like any other (the M1 cycle has sram_req,
+    // zxnext.vhd:3140,3155): both fetch entry points load the latch.
+    {
+        RouteFx f;
+        f.mmu.set_page(4, 0x10);
+        f.mmu.set_page(5, 0xF3);
+        seed(f.mmu, 0x8000, 0x5A);
+        seed(f.mmu, 0x8001, 0xA5);
+        (void)f.mmu.read_m1(0x8000);
+        const uint8_t a = f.mmu.read(0xA000);
+        (void)f.mmu.read_fetch(0x8001);
+        const uint8_t b = f.mmu.read(0xA000);
+        check("SRL-17",
+              "read_m1() and read_fetch() (the opcode fetch cycles) load the latch: the floating read "
+              "after them returns 0x5A, then 0xA5 -- VHDL zxnext.vhd:3140, 3155 (sram_memcycle covers "
+              "the M1 cycle), zxnext_top_issue2.vhd:1355-1366",
+              a == 0x5A && b == 0xA5, fmt("floating after M1 0x%02X, after fetch 0x%02X", a, b));
+    }
+
+    // SRL-18: no reset term (the register has none): a soft and a hard reset keep the latch.
+    {
+        RouteFx f;
+        f.mmu.set_sram_a_dat(0x5A);
+        f.mmu.reset(false);
+        const uint8_t soft = f.mmu.sram_a_dat();
+        f.mmu.reset(true);
+        const uint8_t hard = f.mmu.sram_a_dat();
+        check("SRL-18",
+              "Mmu::reset(false) and reset(true) leave the latch at 0x5A -- VHDL zxnext_top_issue2.vhd:"
+              "1326-1329 (the reset branch clears sram_oe_n_active and the port-active flags, never "
+              "sram_port_a_dat)",
+              soft == 0x5A && hard == 0x5A, fmt("after soft 0x%02X, after hard 0x%02X", soft, hard));
+    }
+
+    // SRL-12: the boot ROM gates cpu_di only; the SRAM cycle underneath still runs.
+    {
+        RouteFx f;
+        std::vector<uint8_t> boot(0x2000, 0x99);
+        f.mmu.set_boot_rom(boot.data(), boot.size());
+        f.mmu.set_boot_rom_enabled(true);
+        f.mmu.set_page(0, 0x20);                        // MMU0 a RAM page under the boot ROM
+        f.mmu.nr_page_ptr(0x20)[0x10] = 0x77;
+        f.mmu.set_sram_a_dat(0x00);
+        const uint8_t from_sram = f.mmu.read(0x0010);
+        const bool loaded = f.mmu.sram_a_dat() == 0x77;
+        f.mmu.set_page(0, 0x0A);                        // the bank-5 BRAM under the boot ROM
+        f.mmu.bank5_vram()[0x10] = 0x66;
+        f.mmu.set_sram_a_dat(0x01);
+        const uint8_t from_bram = f.mmu.read(0x0010);
+        const bool kept = f.mmu.sram_a_dat() == 0x01;
+        check("SRL-12",
+              "a boot-ROM read returns the boot ROM byte 0x99 and loads the latch from the SRAM page "
+              "underneath (0x77), but not from a BRAM page underneath -- VHDL zxnext.vhd:1856-1857 "
+              "(bootrom_en gates cpu_di only), 3155 (sram_req)",
+              from_sram == 0x99 && loaded && from_bram == 0x99 && kept,
+              fmt("read 0x%02X latch-loaded=%d; bram read 0x%02X latch-kept=%d", from_sram, int(loaded),
+                  from_bram, int(kept)));
+    }
+}
+
+
 int main() {
     std::printf("MMU/Memory Compliance Test Runner (Phase 2 rewrite)\n");
     std::printf("====================================================\n\n");
@@ -7587,6 +7989,7 @@ int main() {
     test_cat28_bank7_bram_standin();
     test_cat32_fetch_identity();
     test_cat33_mem_coverage();
+    test_cat34_sram_latch();
 
     std::printf("\n====================================================\n");
     std::printf("Total: %4d  Passed: %4d  Failed: %4d  Skipped: %4zu\n",

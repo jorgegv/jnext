@@ -55,7 +55,7 @@ public:
     /// sees exactly what the CPU would fetch.
     static bool sa_bytes_rom_present(Mmu& mmu) {
         for (uint16_t i = 0; i < 4; ++i)
-            if (mmu.read(static_cast<uint16_t>(SA_BYTES_ADDR + i)) != SA_BYTES_SIG[i])
+            if (mmu.peek(static_cast<uint16_t>(SA_BYTES_ADDR + i)) != SA_BYTES_SIG[i])
                 return false;
         return true;
     }

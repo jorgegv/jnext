@@ -1379,7 +1379,7 @@ bool Emulator::init(const EmulatorConfig& cfg, bool preserve_memory)
             auto read_cmdline = [this](uint16_t address) {
                 std::string value;
                 for (int i = 0; i < 255; ++i) {
-                    const char ch = static_cast<char>(mmu_.read(
+                    const char ch = static_cast<char>(mmu_.peek(
                         static_cast<uint16_t>(address + i)));
                     if (ch == '\0' || ch == '\r' || ch == ':') break;
                     value.push_back(ch);
@@ -1401,7 +1401,7 @@ bool Emulator::init(const EmulatorConfig& cfg, bool preserve_memory)
             auto read_filespec = [this](uint16_t address) {
                 std::string value;
                 for (int i = 0; i < 255; ++i) {
-                    const char ch = static_cast<char>(mmu_.read(
+                    const char ch = static_cast<char>(mmu_.peek(
                         static_cast<uint16_t>(address + i)));
                     if (ch == '\0') break;
                     value.push_back(ch);
@@ -1808,7 +1808,7 @@ bool Emulator::init(const EmulatorConfig& cfg, bool preserve_memory)
                         const uint16_t want = r.BC;
                         std::vector<uint8_t> bytes(want);
                         for (uint16_t i = 0; i < want; ++i)
-                            bytes[i] = mmu_.read(static_cast<uint16_t>(r.IX + i));
+                            bytes[i] = mmu_.peek(static_cast<uint16_t>(r.IX + i));
                         std::size_t written = 0;
                         const uint8_t err = esxdos_hostfs_.write(
                             handle, bytes.data(), bytes.size(), written);
@@ -2065,7 +2065,7 @@ bool Emulator::init(const EmulatorConfig& cfg, bool preserve_memory)
                     if (code == 0) {
                         // A custom message: bit-7 terminated, at most 32 bytes.
                         while (n < 32) {
-                            msg[n] = mmu_.read(static_cast<uint16_t>(r.IX + n));
+                            msg[n] = mmu_.peek(static_cast<uint16_t>(r.IX + n));
                             if (msg[n++] & 0x80) break;
                         }
                     } else {
@@ -2173,7 +2173,7 @@ bool Emulator::init(const EmulatorConfig& cfg, bool preserve_memory)
                     const uint16_t actual = r.BC;
                     esxdos_stub_file_.reserve(esxdos_stub_file_.size() + actual);
                     for (uint16_t i = 0; i < actual; ++i)
-                        esxdos_stub_file_.push_back(mmu_.read(static_cast<uint16_t>(r.IX + i)));
+                        esxdos_stub_file_.push_back(mmu_.peek(static_cast<uint16_t>(r.IX + i)));
                     esxdos_stub_file_pos_ = esxdos_stub_file_.size();
                     r.BC = actual;
                     r.DE = actual;
@@ -7954,7 +7954,7 @@ bool Emulator::inject_binary(const std::string& path, uint16_t org, uint16_t pc)
     Log::emulator()->info("--inject: loaded {} bytes from '{}' at {:#06x}, PC={:#06x}",
                            static_cast<int>(size), path, org, pc);
     Log::emulator()->debug("--inject: first bytes at {:#06x}: {:02x} {:02x} {:02x} {:02x}",
-                            org, mmu_.read(org), mmu_.read(org+1), mmu_.read(org+2), mmu_.read(org+3));
+                            org, mmu_.peek(org), mmu_.peek(org+1), mmu_.peek(org+2), mmu_.peek(org+3));
     return true;
 }
 
@@ -11900,7 +11900,7 @@ uint64_t Emulator::step_one_instruction()
                     const uint16_t i = static_cast<uint16_t>(a - c->pc);
                     if (i < 4) return c->pi->b[i];
                     const Mmu::Route r = c->emu->mmu_.route_with(a, c->pi->data_divmmc, c->pi->mf);
-                    return r.ptr ? *r.ptr : 0xFF;
+                    return r.ptr ? *r.ptr : c->emu->mmu_.sram_a_dat();
                 },
                 &fctx);
             te.set_fetch_space(jnext::dbg::MemSpace::cpu());   // provisional, see below
@@ -16317,15 +16317,21 @@ jnext::dbg::MemSpace Emulator::predict_fetch(uint16_t pc) const
 
 Emulator::PredictedInstr Emulator::predict_instruction_(uint16_t pc) const
 {
-    // A floating route answers 0xFF, as finish_read_() does.
-    auto byte_at = [this](uint16_t a, bool divmmc, bool mf) -> uint8_t {
+    // A floating route answers the SRAM port-A latch, as finish_read_() does: the
+    // last byte an SRAM read gave, which each byte of the instruction fetched from
+    // SRAM then moves (GH #587). Predicted in bus order.
+    uint8_t latch = mmu_.sram_a_dat();
+    auto byte_at = [this, &latch](uint16_t a, bool divmmc, bool mf) -> uint8_t {
         const Mmu::Route r = mmu_.route_with(a, divmmc, mf);
-        return r.ptr ? *r.ptr : 0xFF;
+        if (!r.ptr) return latch;
+        if (Mmu::route_loads_sram_latch(r)) latch = *r.ptr;
+        return *r.ptr;
     };
     PredictedInstr p{};
     const M1Overlays o = predict_m1_overlays_(pc);
     p.first = mmu_.route_with(pc, o.divmmc, o.mf);
-    p.b[0] = p.first.ptr ? *p.first.ptr : 0xFF;
+    p.b[0] = p.first.ptr ? *p.first.ptr : latch;
+    if (Mmu::route_loads_sram_latch(p.first)) latch = p.b[0];
     bool hold = o.hold, mf = o.mf;
     // Which of the next bytes is an M1 (the shape of Z80Cpu::fetch_prefix_chain_):
     // after CB or ED one more; after DD or FD the DD/FD bytes and the opcode
@@ -16374,10 +16380,13 @@ std::function<uint8_t(uint16_t)> Emulator::predict_data_reader(uint16_t pc) cons
     const PredictedInstr p = predict_instruction_(pc);
     const Mmu* mmu = &mmu_;
     const bool divmmc = p.data_divmmc, mf = p.mf;
-    // A floating route answers 0xFF, as predict_instruction_() and finish_read_() do.
+    // A floating route answers the SRAM port-A latch, as predict_instruction_() and
+    // finish_read_() do. The latch is read when the reader is CALLED, i.e. as it is
+    // before the instruction runs: the instruction's own SRAM fetches move it before
+    // its data cycle, which this display aid does not follow (GH #587).
     return [mmu, divmmc, mf](uint16_t a) -> uint8_t {
         const Mmu::Route r = mmu->route_with(a, divmmc, mf);
-        return r.ptr ? *r.ptr : 0xFF;
+        return r.ptr ? *r.ptr : mmu->sram_a_dat();
     };
 }
 
