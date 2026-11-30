@@ -5807,6 +5807,50 @@ static void dzsrc_rows() {
               ok && r == Result::RefusedUnavailable && logged && z.d->state().pc == 0x8001,
               "r=" + std::to_string(static_cast<int>(r)) + " pc=" + std::to_string(z.d->state().pc));
     }
+    {   // RSSTEP-64/65: a statement with a breakable exit AND a jump into unbreakable memory
+        for (int into = 0; into < 2; ++into) {
+            Dz z({0xCD, 0x00, 0x90, 0x00, 0x18, 0xFE});   // CALL $9000 ; NOP ; JR $
+            bool ok = z.up && dz_load_map(z, {{1, 0x8000}, {2, 0x8003}, {3, 0x8004}, {4, 0x9000}, {5, 0x9006}});
+            // 9000: XOR A ; JR Z,9006 ; JP $2010 | 9006: NOP ; RET
+            for (uint8_t i = 0; i < 8; ++i) z.f.poke(static_cast<std::uint16_t>(0x9000 + i), std::array<uint8_t, 8>{0xAF, 0x28, 0x03, 0xC3, 0x10, 0x20, 0x00, 0xC9}[i]);
+            z.f.emu().nextreg().write(0x51, 91);
+            z.f.poke_page(91, 0x10, 0xC9);
+            z.tgt->set_mmu_slot(3, 11);
+            z.tgt->set_register(RegId::PC, 0x8000);
+            const Result a = z.d->source_step(z.a, SSd::Into);
+            const uint16_t at = z.d->state().pc;
+            const Result b = z.d->source_step(z.a, into ? SSd::Into : SSd::Over);
+            check(into ? "RSSTEP-65" : "RSSTEP-64",
+                  into ? "dezogif_ng: Into at a line holding a branch to the next line AND a jump into a page the stub cannot patch lands on "
+                         "the next line, 0x9006, as the local step does (the branch's target stays armed beside the call's return point)"
+                       : "dezogif_ng: Over of a line holding a branch to the next line AND a jump into a page the stub cannot patch lands on "
+                         "the next line, 0x9006, as the local step does",
+                  ok && a == Result::Ok && at == 0x9000 && b == Result::Ok && z.d->state().pc == 0x9006,
+                  "into=" + std::to_string(static_cast<int>(a)) + " at=" + std::to_string(at) + " step2=" +
+                      std::to_string(static_cast<int>(b)) + " pc=" + std::to_string(z.d->state().pc));
+        }
+    }
+    {   // RSSTEP-66: RET Z at the PC, Z clear, its return address in unbreakable memory: the fall-through is still armed
+        Dz z({0x00, 0xCD, 0x00, 0x90, 0x00, 0x18, 0xFE});
+        bool ok = z.up && dz_load_map(z, lines);
+        // 9000: LD A,1 ; OR A ; RET Z ; NOP ; RET   (lines: 9000, 9003 (RET Z), 9004)
+        for (uint8_t i = 0; i < 7; ++i) z.f.poke(static_cast<std::uint16_t>(0x9000 + i), std::array<uint8_t, 7>{0x3E, 0x01, 0xB7, 0xC8, 0x00, 0xC9, 0x00}[i]);
+        z.f.emu().nextreg().write(0x51, 91);
+        z.f.poke_page(91, 0x10, 0xC9);
+        z.tgt->set_mmu_slot(3, 11);
+        z.tgt->set_register(RegId::PC, 0x8001);
+        const Result a = z.d->source_step(z.a, SSd::Into);
+        const Result a2 = z.d->source_step(z.a, SSd::Over);   // LD A,1 ; OR A -> 0x9003 (RET Z)
+        const uint16_t at = z.d->state().pc;
+        z.f.poke(static_cast<std::uint16_t>(z.d->registers().SP), 0x10);   // the return address now points at $2010
+        z.f.poke(static_cast<std::uint16_t>(z.d->registers().SP + 1), 0x20);
+        const Result b = z.d->source_step(z.a, SSd::Over);
+        check("RSSTEP-66", "dezogif_ng: Over of RET Z with Z clear whose return address (patched) is in a page the stub cannot patch lands "
+                           "on the fall-through, 0x9004, as the local step does",
+              ok && a == Result::Ok && a2 == Result::Ok && at == 0x9003 && b == Result::Ok && z.d->state().pc == 0x9004,
+              "a=" + std::to_string(static_cast<int>(a)) + std::to_string(static_cast<int>(a2)) + " at=" + std::to_string(at) + " b=" +
+                  std::to_string(static_cast<int>(b)) + " pc=" + std::to_string(z.d->state().pc));
+    }
     {   // RSSTEP-52: a stepped-over call into RAM, exact with no Watchpoints
         Dz z({0x00, 0xCD, 0x00, 0x90, 0x00, 0x18, 0xFE});   // NOP ; CALL $9000 ; NOP ; JR $
         bool ok = z.up && dz_load_map(z, lines);
