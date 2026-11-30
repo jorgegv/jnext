@@ -3563,6 +3563,27 @@ static void test_sticky_debugger()
               have && off_box && on_box, fmt("have=%d off_box=%d on_box=%d", have, off_box, on_box));
     }
 
+    // STICKY-08 - a change made in the dialog before the debugger opens takes over a run's override, both ways.
+    {
+        bool d1 = false, d2 = false, have = false;
+        for (int pass = 0; pass < 2; ++pass) {
+            const bool saved = pass == 0;   // pass 0: saved on, override on, untick; pass 1: saved off, override off, tick
+            fresh(saved ? "[debugger]\nattached=true\n" : "[debugger]\nattached=false\n");
+            MainWindowFixture fx;
+            if (!fx.ok) continue;
+            fx.win.set_debugger_attach_override(saved);
+            prefs(fx, true, [saved](QCheckBox* b) { b->setChecked(!saved); });
+            fx.win.debugger_manager()->set_enabled(true);
+            DebuggerWindow* dw = fx.win.debugger_manager()->debugger_window_ptr();
+            have = dw != nullptr;
+            (pass == 0 ? d1 : d2) = dw && dw->attach_enabled() == !saved;
+        }
+        check("STICKY-08", "a changed box with no debugger window yet takes over the run's attached override: "
+                           "unticked it opens detached, ticked it opens attached, even when the override equalled "
+                           "the saved value",
+              have && d1 && d2, fmt("have=%d untick_took_over=%d tick_took_over=%d", have, d1, d2));
+    }
+
     if (prev.isNull()) qunsetenv("JNEXT_CONFIG_DIR"); else qputenv("JNEXT_CONFIG_DIR", prev);
 }
 

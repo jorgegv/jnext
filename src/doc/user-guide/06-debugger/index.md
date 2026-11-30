@@ -43,7 +43,7 @@ The **Window** menu also holds **Panels** and **Reset Layout**, described below 
 right-hand edge as you drag or resize that window. It is on by default, and the
 setting is remembered between sessions; it can also be switched off in
 **Preferences ▸ User Interface ▸ Sticky debugger window**. This needs a window system that lets an application position
-its own windows, so it works on **X11** and is unavailable on **Wayland**,
+its own windows, so it works on **X11**, **Windows** and **macOS** and is unavailable on **Wayland**,
 where the menu item is greyed out. That is not something JNEXT can work
 around: Wayland's window-management protocol has no request for an application
 to place its own window — placement belongs entirely to the compositor. To get

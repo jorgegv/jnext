@@ -373,7 +373,11 @@ bool DebuggerManager::saved_attach() const {
 
 void DebuggerManager::set_saved_attach(bool on) {
     if (debugger_window_) debugger_window_->set_attach_enabled(on);
-    else DebuggerWindow::write_saved_attach(on);
+    else {
+        // A change made in the dialog takes over from a run's `--set debugger.attached=`.
+        DebuggerWindow::write_saved_attach(on);
+        attach_override_.reset();
+    }
 }
 
 void DebuggerManager::set_source_scheme(SourceScheme scheme) {
