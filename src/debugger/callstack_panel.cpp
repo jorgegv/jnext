@@ -66,9 +66,17 @@ void CallStackPanel::create_ui() {
 
 void CallStackPanel::set_capabilities(const jnext::dbggate::CapabilityView& view) {
     const auto miss = jnext::dbggate::first_missing(jnext::dbggate::Surface::CallStackView, view.caps);
-    if (miss) header_->setText(jnext::dbggate::unavailable_text(view, *miss));
-    else      header_->clear();
+    // A target that cannot track calls but can be read (a remote one) gets the frames walked from its stack at each stop (R3.4):
+    // the table is shown and the note says the frames are rebuilt at this stop, not when tracking started.
+    const bool walked = miss.has_value() && view.has(jnext::dbg::Capability::Memory);
+    if (miss && !walked) header_->setText(jnext::dbggate::unavailable_text(view, *miss));
+    else if (walked)     header_->setText(tr("call stack: reconstructed on a remote target"));
+    else                 header_->clear();
     header_->setVisible(miss.has_value());
+    note_->setText(walked ? tr("Frames marked * were rebuilt from the stack at this stop: interrupts are missing, and stale stack data "
+                               "can look like a call.")
+                          : tr("Frames marked * were rebuilt from the stack when call tracking started: "
+                               "interrupts are missing, and stale stack data can look like a call."));
 }
 
 void CallStackPanel::select_row(int row) {
