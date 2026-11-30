@@ -395,11 +395,11 @@ All 19 and 20 steps passed in every run. What changed and what did not:
   one byte, 1.86 s) and the source steps (17 to 20 one-instruction legs, 1.5 s to 5 s) are untouched, as expected: they were never the stack walk.
 - **Upload**: the writes of its tail no longer each read the registers (`wire-S1.log`: 19 `CMD_GET_REGISTERS` in the run against 39; `wire-C1.log` 52 against 73), about
   180 ms off an upload of the C program.
-- **Disconnect**: the wire logs end `... CMD_SET_SPRITE_CLIP, CMD_CLOSE` (C1): a disconnect from a stopped program sends `CMD_CLOSE` only. S1 has 16 `CMD_CONTINUE` and
+- **Disconnect**: the wire logs end `... CMD_GET_SPRITES_CLIP_WINDOW_AND_CONTROL, CMD_GET_SPRITES_PALETTE, CMD_CLOSE` (C1: reads only): a disconnect from a stopped program sends `CMD_CLOSE` only. S1 has 16 `CMD_CONTINUE` and
   3 `CMD_PAUSE` against 17 and 4 before: the disconnect's pair is gone (the rest are the scenario's own runs). The program is where it was stopped: the final plain
-  `dzrp_client_probe` at 19:01 reads PC=8B64 SP=FF31, the entry of `sum` where run C3's `refresh` step stopped it, not main's final loop as in 2.8.
+  `dzrp_client_probe` at 19:01 reads PC=8B64 SP=FF31: `l_debug_push_frame`, the helper that `sum`'s entry at 8CB9 calls, where run C3's `refresh` step stopped it, not main's final loop as in 2.8.
 - Slowest single command in these logs: a 3845-byte `CMD_READ_MEM` at 288.0 ms, then `CMD_WRITE_BANK` at 188.7 ms, `CMD_PAUSE` to its reply 125.8 ms, a 256-byte read
-  101.5 ms; `CMD_INIT` 38.1 and 26.5 ms: the timeout defaults still stand.
+  102.2 ms; `CMD_INIT` 38.1 and 26.5 ms: the timeout defaults still stand.
 
 ### 2.5 Step breakdown
 
@@ -489,7 +489,7 @@ command, section 2.6) and "Session lost - client gone" (it noticed the dropped c
 was needed (source: owner, the stub's screen). Returning to NextZXOS is the owner's.
 
 Second session (2.4a, 19:00 to 19:01): the same upload of the `sccz80-cvars` program, the final plain `dzrp_client_probe` read PC=8B64 SP=FF31 (the program stopped
-at the entry of `sum`, where C3's last stop left it; the disconnect no longer runs it on). Otherwise as above: bank 2 overwritten, page 1 holding the C program's stack, DE'
+in `l_debug_push_frame`, called from `sum`'s entry at 8CB9, where C3's last stop left it; the disconnect no longer runs it on). Otherwise as above: bank 2 overwritten, page 1 holding the C program's stack, DE'
 restored, the NextREG select latch at 0x0F; the stub idle after `CMD_CLOSE`. Returning to NextZXOS is the owner's.
 
 ### 2.9 Raw output
