@@ -52,7 +52,7 @@ routes, and a debugger that shows which one answered must not collapse them.
 | `AltRom` | `sram_alt_128_n` (0 = Alt ROM0 128k, 1 = Alt ROM1 48k) | The alternate-ROM read override, a 16 KB store: SRAM pages `0x0C + 2*index + cpu_a(13)` | `zxnext.vhd:2924-2925`, `zxnext.vhd:3116-3122`, selector `zxnext.vhd:2981-3008` |
 | `Layer2` | `layer2_active_page` | The Layer 2 CPU read mapping: SRAM page `index + 0x20`, never the BRAMs | `zxnext.vhd:2966-2969`, `zxnext.vhd:2971`, `zxnext.vhd:3100-3107` |
 | `Config` | NR `0x04` | The config-mode window, a 16 KB store: SRAM pages `2*index + cpu_a(13)` | `zxnext.vhd:3044-3050` |
-| `Floating` | 0 | Nothing answers; the read returns the floating bus (`0xFF` in JNEXT) | `zxnext.vhd:3060-3061`, `zxnext.vhd:3101-3102` |
+| `Floating` | 0 | Nothing answers; the read returns the SRAM port-A data latch: the last byte the SRAM served, `0xFF` at power-on (an inspection read saves and restores it) | `zxnext.vhd:3060-3061`, `zxnext.vhd:3101-3102` |
 
 Three facts the table does not show:
 

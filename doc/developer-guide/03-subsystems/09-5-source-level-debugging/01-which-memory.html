@@ -3282,7 +3282,7 @@ routes, and a debugger that shows which one answered must not collapse them.
 <tr>
 <td><code>Floating</code></td>
 <td>0</td>
-<td>Nothing answers; the read returns the floating bus (<code>0xFF</code> in JNEXT)</td>
+<td>Nothing answers; the read returns the SRAM port-A data latch: the last byte the SRAM served, <code>0xFF</code> at power-on (an inspection read saves and restores it)</td>
 <td><code>zxnext.vhd:3060-3061</code>, <code>zxnext.vhd:3101-3102</code></td>
 </tr>
 </tbody>
