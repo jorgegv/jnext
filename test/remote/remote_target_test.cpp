@@ -7824,11 +7824,12 @@ static void dzcmd_rows() {
     {   // RCS-DZ-DET-01
         DzStack s;
         const bool stopped = s.stop_at_8011();
-        s.z.link->mark();
+        const std::size_t n0 = s.z.f.ids.size();   // what the STUB receives (the counting link dies with the target)
         const Result d = s.z.d->detach(s.z.a);
         s.z.d.reset();
         s.z.tgt.reset();
-        const std::vector<int> ids = s.z.ids_since();
+        s.z.f.service();
+        const std::vector<int> ids(s.z.f.ids.begin() + static_cast<long>(n0), s.z.f.ids.end());
         check("RCS-DZ-DET-01", "dezogif_ng: disconnecting from a program stopped by the user sends CMD_CLOSE and nothing else (no CMD_CONTINUE, no CMD_PAUSE, no register read): "
                                "the program is left where it stopped, not run for a moment",
               stopped && d == Result::Ok && ids == std::vector<int>{CMD_CLOSE} && s.z.f.resets == 0,
