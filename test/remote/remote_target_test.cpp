@@ -6220,6 +6220,237 @@ static void dzsrc_rows() {
     }
 }
 
+// ── RSDZ - the source steps on the dezogif_ng profile against the reference machine's LOCAL step (GH #591) ──
+//
+// ORACLE. The reference machine's own local source step from the same stop (as RSSTEP-15..31 do for a remote jnext), over the same
+// z88dk fixture. The target is a FakeDezogif running the same program (no watchpoints). The census (CMD_CONTINUE / CMD_READ_MEM per step)
+// is what the step costs on the wire: it is pinned exactly, and the pins only ever go DOWN (a leg is about 60-100 ms on a real Next).
+namespace {
+
+struct DzFx {
+    // Declared first, so destroyed last: the Debuggers keep pointers to them.
+    StopListener         refl;
+    std::string          dir, nex;
+    Machine              ref;
+    ClientId             rc = 0;
+    std::unique_ptr<Dz>  z;
+    std::string          err;
+
+    explicit DzFx(const char* name) {
+        dir = Fx::copy(name, true);
+        nex = dir + "/prog.nex";
+        ref.init(MachineType::ZXN_ISSUE2, prog_loop(0x9000));
+        emulator_apply_load(ref.emu, nex, false);
+        clear_ints(ref.emu);
+        rc = ref.dbg->attach(Pair::client_info("rsdz-ref")).value;
+        ref.dbg->set_listener(rc, &refl);
+        ref.dbg->pause(rc);
+        ref.dbg->pump(PumpBudget{});
+        z = std::make_unique<Dz>(prog_loop(0x9000), false, [this](FakeDezogif& f) {
+            emulator_apply_load(f.emu(), nex, false);
+            clear_ints(f.emu());
+        });
+        if (!z->up) { err = "no session"; return; }
+        // What an uploader writes: the program's SP, PC and slots 1-7 (the stub's own CMD_INIT reset them).
+        const Z80Registers r = z->f.emu().cpu().get_registers();
+        z->tgt->set_register(RegId::SP, r.SP);
+        z->tgt->set_register(RegId::PC, r.PC);
+        for (int s = 1; s < 8; ++s) z->tgt->set_mmu_slot(s, static_cast<std::uint8_t>(z->f.emu().mmu().get_page(s)));
+        const auto rr = ref.dbg->load_program_sidecars(nex);
+        const auto r2 = z->d->load_program_sidecars(nex);
+        ref.dbg->set_call_stack_enabled(rc, true);
+        if (rr.sources <= 0 || r2.sources <= 0) err = "no sources";
+        z->link->mark();
+    }
+    /// A synthetic program (bytes at 0x8000, the rig leaves 0x8000..0x803F and 0x9000..0x901F clean), `lines` its source map, on both sides.
+    DzFx(const Bytes& code, const std::vector<std::pair<int, std::uint16_t>>& lines) {
+        ref.init(MachineType::ZXN_ISSUE2, code);
+        rc = ref.dbg->attach(Pair::client_info("rsdz-ref")).value;
+        ref.dbg->set_listener(rc, &refl);
+        ref.dbg->pause(rc);
+        ref.dbg->pump(PumpBudget{});
+        z = std::make_unique<Dz>(code, true);
+        if (!z->up) { err = "no session"; return; }
+        dir = (fs::temp_directory_path() / ("jnext_rsdz_" + std::to_string(::getpid()) + "_" + std::to_string(Fx::counter()++))).string();
+        fs::create_directories(dir);
+        const std::string sld = rs_sld(ref.dbg->mmu_slots()[4].nr_page, lines);
+        if (FILE* f = std::fopen((dir + "/x.sld").c_str(), "wb")) { std::fwrite(sld.data(), 1, sld.size(), f); std::fclose(f); }
+        const bool a = ref.dbg->load_source_map(dir + "/x.sld", true, false, false).count > 0;
+        const bool b = z->d->load_source_map(dir + "/x.sld", true, false, false).count > 0;
+        ref.dbg->set_call_stack_enabled(rc, true);
+        if (!a || !b) err = "no source map";
+        z->link->mark();
+    }
+    void both_pc(std::uint16_t v) {
+        ref.dbg->set_register(rc, RegId::PC, v);
+        z->d->set_register(z->a, RegId::PC, v);
+    }
+    void both_a(std::uint8_t v) {
+        ref.dbg->set_register(rc, RegId::A, v);
+        z->d->set_register(z->a, RegId::A, v);
+    }
+    ~DzFx() { std::error_code ec; fs::remove_all(dir, ec); }
+    void ref_tick() {
+        if (!ref.dbg->state().paused) ref.emu.run_frame();
+        ref.dbg->pump(PumpBudget{});
+    }
+    bool reach(std::uint16_t addr) {
+        const auto ri = ref.dbg->subscribe(rc, exec_sub(addr)).value;
+        const auto di = z->d->subscribe(z->a, exec_sub(addr)).value;
+        ref.dbg->run(rc);
+        bool a = false;
+        for (int i = 0; i < 400 && !a; ++i) { ref_tick(); a = ref.dbg->state().paused; }
+        const bool b = z->run_to_stop(2000);
+        ref.dbg->unsubscribe(rc, ri);
+        z->d->unsubscribe(z->a, di);
+        return a && b && ref.dbg->registers().PC == addr && z->d->registers().PC == addr;
+    }
+    /// One source step on both sides; the landing compared; the census appended ("cont/reads ").
+    bool step(SS kind, std::string& trace, std::string& census) {
+        z->link->mark();
+        const Result a = ref.dbg->source_step(rc, kind);
+        const Result b = z->d->source_step(z->a, kind);
+        const int cont  = z->link->count_since(CMD_CONTINUE);
+        const int reads = z->link->count_since(CMD_READ_MEM) + z->link->count_since(CMD_READ_MEM_BLOCKS);
+        census += std::to_string(cont) + "/" + std::to_string(reads) + " ";
+        char buf[160];
+        const auto rr = ref.dbg->registers(), rm = z->d->registers();
+        std::snprintf(buf, sizeof buf, " %04X", rm.PC);
+        trace += buf;
+        if (a != b) {
+            trace += " (result ref " + std::to_string(static_cast<int>(a)) + " remote " + std::to_string(static_cast<int>(b)) + ")";
+            return false;
+        }
+        const bool mapped = ref.dbg->source_location() != nullptr;
+        if (rr.PC != rm.PC || (mapped && rr.SP != rm.SP)) {
+            std::snprintf(buf, sizeof buf, " (ref PC %04X SP %04X, remote PC %04X SP %04X)", rr.PC, rr.SP, rm.PC, rm.SP);
+            trace += buf;
+            return false;
+        }
+        if (where(*ref.dbg, rr.PC) != where(*z->d, rm.PC)) {
+            trace += " (line " + where(*ref.dbg, rr.PC) + " vs " + where(*z->d, rm.PC) + ")";
+            return false;
+        }
+        if (!z->d->state().paused || z->d->state().pause_reason.kind != ref.dbg->state().pause_reason.kind) {
+            trace += " (state)";
+            return false;
+        }
+        return true;
+    }
+};
+
+struct DzSeq {
+    const char*   fixture;
+    std::uint16_t start;
+    const char*   steps;     ///< 'I' Into, 'O' Over, 'U' Out, "R<hex>" run to that address on both
+    const char*   census;    ///< "cont/reads " per step, exactly; nullptr = print (discovery)
+};
+
+/// Runs one sequence; `why` names the first difference; `got` is the census seen.
+bool dz_run_seq(const DzSeq& q, std::string& why, std::string& got) {
+    DzFx f(q.fixture);
+    if (!f.err.empty()) { why = std::string(q.fixture) + ": " + f.err; return false; }
+    if (!f.reach(q.start)) { why = std::string(q.fixture) + ": never reached " + std::to_string(q.start); return false; }
+    std::string trace;
+    for (const char* c = q.steps; *c;) {
+        if (*c == 'R') {
+            const unsigned long v = std::strtoul(c + 1, const_cast<char**>(&c), 16);
+            if (!f.reach(static_cast<std::uint16_t>(v))) { why = std::string(q.fixture) + ": never reached " + std::to_string(v) + " after" + trace; return false; }
+            continue;
+        }
+        const SS k = *c == 'I' ? SS::Into : *c == 'O' ? SS::Over : SS::Out;
+        ++c;
+        if (!f.step(k, trace, got)) {
+            why = std::string(q.fixture) + "@" + std::to_string(q.start) + " after" + trace;
+            return false;
+        }
+    }
+    return true;
+}
+
+}  // namespace
+
+static void rsdz_check(const char* id, const char* desc, const std::vector<DzSeq>& seqs) {
+    std::string why;
+    bool ok = true;
+    for (const DzSeq& q : seqs) {
+        std::string w, got;
+        const bool same = dz_run_seq(q, w, got);
+        if (!same) { ok = false; why += w + "; "; }
+        if (!q.census) std::fprintf(stderr, "RSDZ-CENSUS %s %s@%04X %s: \"%s\"\n", id, q.fixture, q.start, q.steps, got.c_str());
+        else if (same && got != q.census) { ok = false; why += std::string(q.fixture) + "@" + std::to_string(q.start) + " " + q.steps + ": census " + got + "want " + q.census + "; "; }
+    }
+    check(id, desc, ok, why);
+}
+
+static void rsdz_rows() {
+    rsdz_check("RSDZ-15", "dezogif_ng, sdcc __banked: Over, Into and Into, Into, Out through banked_call land as the local step; the CMD_CONTINUE and CMD_READ_MEM count of each step is pinned",
+               {{"master/sdcc-banked-run", 0x8CAE, "O", "26/89 "}, {"master/sdcc-banked-run", 0x8CAE, "I", "9/28 "},
+                {"master/sdcc-banked-run", 0x8CAE, "IIU", "9/28 1/2 10/47 "}});
+    rsdz_check("RSDZ-16", "dezogif_ng, sccz80 __banked: Into, Into, Out and Over land as the local step; census pinned",
+               {{"v2.4/sccz80-banked-run", 0x8CCB, "IIU", "9/28 3/10 20/80 "}, {"v2.4/sccz80-banked-run", 0x8CCB, "O", "46/145 "}});
+    rsdz_check("RSDZ-17", "dezogif_ng, sccz80 -debug: Into, Over, Out across the -debug frame helpers land as the local step; census pinned",
+               {{"v2.4/sccz80-debug", 0x8CBE, "II", "2/7 3/11 "}, {"v2.4/sccz80-debug", 0x8CB5, "OO", "4/14 27/92 "},
+                {"v2.4/sccz80-debug", 0x8CBE, "IIU", "2/7 3/11 12/40 "}, {"v2.4/sccz80-debug", 0x8CBE, "IO", "2/7 9/32 "},
+                {"v2.4/sccz80-debug", 0x8CBE, "IIO", "2/7 3/11 12/40 "}});
+    rsdz_check("RSDZ-18", "dezogif_ng: Over a line calling l_gintspsp (EX (SP),HL; JP (HL)) on three compilers lands as the local step; census pinned",
+               {{"v2.4/sccz80-intarg", 0x8C6E, "O", "8/28 "}, {"master/sccz80-intarg", 0x8C6E, "O", "8/28 "}, {"master/80cc-intarg", 0x8C66, "O", "2/11 "}});
+    rsdz_check("RSDZ-19", "dezogif_ng: Out of accum one level up, and Over main's line 12, land as the local step; census pinned",
+               {{"v2.4/sccz80-intarg", 0x8C6E, "U", "18/59 "}, {"master/sccz80-intarg", 0x8C6E, "U", "18/59 "}, {"master/sccz80-intarg", 0x8C9D, "O", "37/119 "}});
+    rsdz_check("RSDZ-20", "dezogif_ng: Over a line calling l_long_sub (POP IX ... JP (IX)) on three compilers lands as the local step; census pinned",
+               {{"v2.4/sccz80-longsw", 0x8CC8, "O", "21/68 "}, {"master/sccz80-longsw", 0x8CC8, "O", "21/68 "}, {"master/80cc-longsw", 0x8C83, "O", "1/6 "}});
+    rsdz_check("RSDZ-21", "dezogif_ng: Out of lsub one level up lands as the local step; census pinned",
+               {{"v2.4/sccz80-longsw", 0x8CC8, "U", "33/106 "}, {"master/sccz80-longsw", 0x8CC8, "U", "33/106 "}});
+    rsdz_check("RSDZ-22", "dezogif_ng: Over a switch through l_case (POP HL; JP (HL) into the case body) on three compilers lands as the local step; census pinned",
+               {{"v2.4/sccz80-longsw", 0x8CF4, "O", "7/25 "}, {"master/sccz80-longsw", 0x8CF4, "O", "7/25 "}, {"master/80cc-longsw", 0x8CB4, "O", "4/20 "}});
+    rsdz_check("RSDZ-23", "dezogif_ng: Out of sw from a case body lands as the local step; census pinned",
+               {{"v2.4/sccz80-longsw", 0x8D20, "U", "12/40 "}, {"master/sccz80-longsw", 0x8D20, "U", "12/40 "}});
+    rsdz_check("RSDZ-25", "dezogif_ng, a __z88dk_callee routine with an internal JP (HL): Over it, and Out from its stage2, land as the local step; census pinned",
+               {{"v2.4/sccz80-calleejp", 0x8C7F, "O", "24/76 "}, {"master/sccz80-calleejp", 0x8C75, "O", "18/57 "},
+                {"v2.4/sccz80-calleejp", 0x8C7F, "R8CD6U", "4/18 "}, {"master/sccz80-calleejp", 0x8C75, "R8CC8U", "4/18 "}});
+    {   // RSDZ-30: more than two exits (the RSSTEP-30 bytes)
+        Bytes code = {0xFE, 0x01, 0x28, 0x0E, 0xFE, 0x02, 0x28, 0x0E, 0xFE, 0x03, 0xCA, 0x20, 0x80};
+        code.resize(0x30, 0x00);
+        bool ok = true;
+        std::string why, census;
+        for (SS kind : {SS::Into, SS::Over})
+            for (std::uint8_t a : {1, 2, 3, 0}) {
+                DzFx r(code, {{1, 0x8000}, {2, 0x800D}, {3, 0x8012}, {4, 0x8016}, {5, 0x8020}});
+                if (!r.err.empty()) { ok = false; why += r.err + "; "; continue; }
+                r.both_a(a);
+                r.both_pc(0x8000);
+                std::string trace;
+                if (!r.step(kind, trace, census)) { ok = false; why += "A=" + std::to_string(a) + " after" + trace + "; "; }
+            }
+        if (std::getenv("RSDZ_PRINT")) std::fprintf(stderr, "RSDZ-CENSUS RSDZ-30 \"%s\"\n", census.c_str());
+        check("RSDZ-30", "dezogif_ng, a statement with four exits (CP/JR Z/JP Z), A = 1, 2, 3, 0: Into and Over land as the local step; one CMD_CONTINUE each "
+                         "(the census is pinned)",
+              ok && census == "1/4 1/4 1/4 1/4 1/70 1/70 1/70 1/70 ", why + census);
+    }
+    {   // RSDZ-31: recursion (the RSSTEP-31 bytes)
+        Bytes code = {0x3E, 0x04, 0xCD, 0x10, 0x80, 0x18, 0xFE};
+        code.resize(0x10, 0x00);
+        const Bytes f = {0x3D, 0x28, 0x05, 0xCD, 0x10, 0x80, 0x00, 0x00, 0xC9};
+        code.insert(code.end(), f.begin(), f.end());
+        DzFx r(code, {{1, 0x8000}, {2, 0x8002}, {3, 0x8005}, {4, 0x8010}, {5, 0x8011}, {6, 0x8013}, {7, 0x8016}, {8, 0x8018}});
+        std::string trace, census;
+        bool ok = r.err.empty();
+        int n = 0;
+        for (const char* c = "IIIIIIOIOOOUIUIO"; ok && *c; ++c, ++n) {
+            const SS k = *c == 'I' ? SS::Into : *c == 'O' ? SS::Over : SS::Out;
+            if (r.ref.dbg->registers().PC == 0x8005) break;
+            ok = r.step(k, trace, census);
+        }
+        if (std::getenv("RSDZ_PRINT")) std::fprintf(stderr, "RSDZ-CENSUS RSDZ-31 \"%s\"\n", census.c_str());
+        check("RSDZ-31", "dezogif_ng, recursion (f calls itself to depth 4): a sequence of Into, Over and Out steps lands as the local step at every step; census pinned",
+              ok && n >= 12 && census == "1/4 1/3 1/3 1/3 1/3 1/3 1/67 1/3 1/67 1/67 3/73 2/70 1/3 1/67 1/3 1/67 ", std::to_string(n) + " steps:" + trace + " census " + census + r.err);
+    }
+    rsdz_check("RSDZ-40", "dezogif_ng, cvars: Over from 8DD9, Out from 8D3E and Into x4 from 8DD9 land as the local step; census pinned",
+               {{"master/sccz80-cvars", 0x8DD9, "O", "4/15 "}, {"master/sccz80-cvars", 0x8D3E, "U", "17/57 "}, {"master/sccz80-cvars", 0x8DD9, "IIII", "4/13 1/3 1/4 10/33 "}});
+    rsdz_check("RSDZ-41", "dezogif_ng, cvars: Over of line 56 (8DAC: five PUSH, four CALL, calls sum) lands as the local step; census pinned",
+               {{"master/sccz80-cvars", 0x8DAC, "O", "108/351 "}});
+}
+
 struct RunawayError {};   // a probe wait with no bound: the hook ends it instead of hanging the suite
 
 struct ProbeRig {
@@ -7961,6 +8192,7 @@ int main() {
     rsstep_rows();
     rcs_rows();
     dzsrc_rows();
+    rsdz_rows();
     probe_rows();
     probe_dzg_rows();
     rcso_rows();
