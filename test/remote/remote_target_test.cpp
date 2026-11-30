@@ -6955,10 +6955,10 @@ static void rcso_rows() {
                         "sent ONE CMD_CONTINUE whose first temporary is $8CE6, one CMD 42 on $FF3B and one CMD 43",
               o.err.empty() && landed && rr.PC == 0x8CE6 && fr.PC == 0x8CE6 && rr.SP == 0xFF3D && fr.SP == 0xFF3D &&
                   l.count_since(CMD_CONTINUE) == 1 && payload_u16(l.last_payload(CMD_CONTINUE), 1) == 0x8CE6 &&
-                  l.count_since(CMD_ADD_WATCHPOINT) == 1 && payload_u16(l.last_payload(CMD_ADD_WATCHPOINT), 1) == 0xFF3B &&
+                  l.count_since(CMD_ADD_WATCHPOINT) == 1 && payload_u16(l.last_payload(CMD_ADD_WATCHPOINT), 0) == 0xFF3B &&
                   l.count_since(CMD_REMOVE_WATCHPOINT) == 1,
-              o.err + " | " + why + " | remote PC " + std::to_string(rr.PC) + " SP " + std::to_string(rr.SP) + " | continues " +
-                  std::to_string(l.count_since(CMD_CONTINUE)) + " add " + std::to_string(l.count_since(CMD_ADD_WATCHPOINT)) + " rm " +
+              o.err + " | " + why + " | remote PC " + std::to_string(rr.PC) + " SP " + std::to_string(rr.SP) + " ref PC " + std::to_string(fr.PC) + " SP " + std::to_string(fr.SP) + " | continues " +
+                  std::to_string(l.count_since(CMD_CONTINUE)) + " wp@" + std::to_string(payload_u16(l.last_payload(CMD_ADD_WATCHPOINT), 0)) + " add " + std::to_string(l.count_since(CMD_ADD_WATCHPOINT)) + " rm " +
                   std::to_string(l.count_since(CMD_REMOVE_WATCHPOINT)));
     }
     {   // RCS-33
@@ -6993,7 +6993,7 @@ static void rcso_rows() {
                         "with at most 3 CMD_CONTINUE",
               o.err.empty() && landed && rr.PC == 0x8DD9 && fr.PC == 0x8DD9 && rr.SP == 0xFF35 && fr.SP == 0xFF35 &&
                   l.count_since(CMD_CONTINUE) >= 1 && l.count_since(CMD_CONTINUE) <= 3,
-              o.err + " | " + why + " | remote PC " + std::to_string(rr.PC) + " SP " + std::to_string(rr.SP) + " | continues " +
+              o.err + " | " + why + " | remote PC " + std::to_string(rr.PC) + " SP " + std::to_string(rr.SP) + " ref PC " + std::to_string(fr.PC) + " SP " + std::to_string(fr.SP) + " | continues " +
                   std::to_string(l.count_since(CMD_CONTINUE)));
     }
     {   // RCS-26
