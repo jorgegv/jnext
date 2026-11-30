@@ -125,3 +125,83 @@ a wall-time figure taken on a loaded, shared host would mislead, so none is give
   `remote-qt-func` starts the Qt GUI offscreen with `--remote-target` against a second jnext paused at a NEX's entry, and
   checks the connect, that the window is on the remote at that PC, the lost link, and that the GUI's own DZRP server still
   serves afterwards (Linux).
+
+## Testing against the real stub
+
+The dezogif_ng profile is tested at three levels, each answering a question the others cannot.
+
+1. **Loopback** (`remote_target_test` against the shipped `DzrpServer`): does the client stack work at all? That server
+   is jnext's, so it says nothing about a stub.
+2. **`FakeDezogif`** (`test/remote/fake_dezogif.*`, rows `RTG-DZG` and `RTG-SMB`): does the profile do what the stub's
+   *source* says it must, one fact at a time? The fake models the stub's wire behaviour (the commands it serves, the
+   byte it patches, the order of its replies) over a real emulated machine running a real program. It is a model:
+   everything it says comes from reading `dezogif_ng`, and a misreading is invisible to it.
+3. **The real ROM inside jnext** (the row `remote-dezogif-wifi-func`): does the actual stub binary, executing on the
+   emulated Next, do what the profile and the fake assume, and what a real Next did (the owner's recorded KS2 facts in
+   `doc/testing/REMOTE-TARGET-VALIDATION.md`)?
+
+### The fixture
+
+`test/fixtures/dezogif_ng/` holds the WiFi ROM, `enNextMf-wifi.rom` (8192 bytes), as a prebuilt binary, with dezogif_ng's
+`LICENSE` and `NOTICE` copied byte for byte (MIT asks for the notice in every copy), a `SHA256SUMS` the row verifies
+before it boots anything, and a README with the provenance: the repository and commit, the build number, the
+`BUILD_TIME` that makes the build reproducible (it is stamped into the ROM) and the rebuild recipe. The ROM is a test
+fixture only: it is not built into a binary, and no package contains it other than the source tarball. It is not built
+from source in the test run (that would be a new pinned toolchain, sjasmplus). **Updating it** is a deliberate change:
+a new build number and commit, the new LICENSE and NOTICE copied, `SHA256SUMS` regenerated, the README's provenance
+table, the row's expectations for that build, and a new record on a real Next.
+
+### The row
+
+`remote-dezogif-wifi-func` boots the emulated Next on NextZXOS from a private copy of the test-suite card (tag
+`private-sd`: the ROM is written into the card with jnext's own `--sdcard-file-add`, to
+`/MACHINES/NEXT/enNextMf.rom`), presses the NMI button at frame 900 with `--delayed-nmi-frames`, and lets the stub bring
+up its TCP server on the ESP-01 (`--esp --esp-listen-address`). The guest's port, 11000, is fixed in the ROM, so the
+row picks the *address* instead: a random loopback address `127.x.y.z` for which port 11000 binds (with `SO_REUSEADDR`,
+as the ESP server sets it), falling back to `127.0.0.1` where only that exists (macOS). Another run on the host
+holding `127.0.0.1:11000` (`debugger-default-port-func`, a DeZog session) then does not matter. The row is still tagged
+`serial`. It synchronises on four lines of jnext's log, never on a connect: a TCP connect is a byte to the stub, and one
+that lands in its `AT+CIFSR` scan loses its first command, hence the 2 s settle after the last line.
+
+Three phases follow, on one boot, in this order:
+
+1. **The recorded hardware facts** (`dzrp_client_probe`, the raw DZRP tool): the `CMD_INIT` reply, the slot bytes, NextREG
+   0x50 to 0x57, the stub's trampoline at 0x0000 and the all-zero registers of a stub freshly entered from NextZXOS.
+   They were all observed on a real Next; a difference is a jnext emulation defect (Multiface, Alt ROM, ESP, NMI), never
+   an edit of the expected values. It comes first because the zero registers hold only for a fresh entry.
+2. **The facade scenario** (`remote_target_probe --scenario dezogif`): the debugger's own stack, `RemoteSession`,
+   `DzrpTarget` and `Debugger`, against the stub. The probe builds the NEX it uploads itself, with `test/nex_writer.h`, in
+   `--work-dir` (a 19-byte program whose every landing follows from the Z80 encodings), then runs 19 steps: connect, the
+   no-program state, the slots, the upload, a breakpoint, continuing from it, the step verbs, Run to Cursor, a
+   breakpoint edit while the program runs (the absorbed pause), Pause, the two sides of the send gate (a command outside the
+   stub's set, and any command while the program runs: both refused by the client with nothing sent), disconnect and
+   reconnect. The probe's logic is in `test/remote/remote_probe.*`, so `remote_target_test` runs it in-process against
+   the fake (`RTP-DZG-01..06`), each also with a known-answer perturbation. The row also reads the stub's frames from
+   the jnext log (`esp01=trace`, one line per chunk the stub sent) and checks that a poll break's `NTF_PAUSE` comes after the reply of the
+   `CMD_PAUSE` that woke it, and that a stop's bank byte is the live slot's page plus one.
+3. **The reset premise** (`dzrp_client_probe --send-unsupported 24`): a command outside the stub's set gets no reply and
+   resets the session, and a reconnect is served. This is the known answer behind the client's send gate, which exists
+   because that reset would otherwise lose the user's session.
+
+To run the rig by hand, copy the test-suite card, write the ROM with
+`jnext --sdcard-file-add test/fixtures/dezogif_ng/enNextMf-wifi.rom --sdcard-file-dest /MACHINES/NEXT/enNextMf.rom --sdcard-file-force`
+(against the copy, with its own `JNEXT_CONFIG_DIR`), start
+`jnext --headless --machine next --esp --esp-listen-address 127.0.0.1 --delayed-nmi-frames 900 nmi`
+and, when its log says `AT+CIPSERVER=1,11000 - listening` and the scan line `AT <- "AT+CIFSR"` has gone by, connect a probe
+to `tcp:127.0.0.1:11000`.
+
+## Which stub builds need which workaround
+
+dezogif_ng 00.26 is the build the first real-Next record was made with; 00.27 fixed four things the client had been
+working around. jnext serves both (users have either on their Next), so every workaround stays, and nothing in the client
+depends on which one it talks to. What each build does:
+
+| dezogif_ng | Build 00.26 | Build 00.27 | What the client does (works for both) | Pinned by |
+|---|---|---|---|---|
+| A manual break (Pause, the NMI button) during a step | leaves the step's two `RST 0` temporaries in the program | clears them | the step's temporaries are the client's own patches, taken out at every stop, never put in the stub's two temporary slots | `RTG-SMB-15`, `RTG-SMB-29` |
+| `CMD_RESTORE_MEM` (14) | writes the original byte unconditionally | writes only over a byte that is still `RST 0` | reads the byte first and sends no restore for one the program rewrote | `RTG-SMB-07` |
+| The bank byte of `NTF_PAUSE` | 0x5F (the stub's own bank) for every stop at 0xE000 and up | the debuggee's slot-7 bank | never uses the byte: a stop's page is the page of the patch that was hit | `RTG-SMB-06` |
+| A poll break (Pause, a breakpoint edit while running) | `NTF_PAUSE` first, then the reply of the `CMD_PAUSE` | the reply first, then `NTF_PAUSE` (DZRP 2.2's order) | takes either order: the notification ends the wait, an open `CMD_PAUSE` that a manual break leaves gets a deadline and is answered or retired | `RTG-DZG-09`, `RTG-DZG-17`, `RTG-DZG-18`, `RTP-DZG-01`, `RTP-DZG-06` |
+
+Which build a Next runs is shown on the stub's own screen and by `mfselect`; `CMD_INIT` says `dezogif v2.2.1` for both. The
+emulated rig runs 00.27 (the fixture).
