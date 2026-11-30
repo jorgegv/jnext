@@ -48,7 +48,7 @@ const Bytes kProgram = {0xF3, 0x21, 0x00, 0x90, 0x34, 0xCD, 0x10, 0x80, 0x18, 0x
                         0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x23, 0x34, 0xC9};
 
 /// Where Step Over by source line lands from $8DD9 in master/sccz80-cvars (the local facade's own landing, RTPS-01 pins it).
-constexpr std::uint16_t kSourceOverLanding = 0x0000;
+constexpr std::uint16_t kSourceOverLanding = 0x8DE1;
 
 struct Options {
     std::string uri;

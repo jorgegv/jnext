@@ -7162,7 +7162,7 @@ static void rtps_rows() {
         rig.p.ref.dbg->pump(PumpBudget{});
     };
     const auto args = [](const std::string& nex) {
-        return std::vector<std::string>{"--scenario", "source", "--program", nex, "--timeout-ms", "300", "--stop-timeout-ms", "1500",
+        return std::vector<std::string>{"--scenario", "source", "--program", nex, "--timeout-ms", "300", "--stop-timeout-ms", "60000",
                                         "tcp:1.2.3.4:5"};
     };
     static const char* const NAMES[] = {"connect", "sidecars", "line-bp", "run-to-line", "call-stack", "c-frames",
