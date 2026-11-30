@@ -1813,6 +1813,54 @@ static void test_sdmanager_keys(QTemporaryDir& dir) {
           why1 + why2);
 }
 
+// ── AC-107 / AC-108: GH #586 - `[sdcard_manager] style`, the SD card file manager's layout ──────────────────
+// Oracle: the owner's decision on the issue (Dual pane by default; Single pane; saved between runs; settable from the
+// command line) and the key row (dual|single, an unknown word keeps the default; `--set` refuses an unknown one).
+static void test_sdmanager_style(QTemporaryDir& dir) {
+    set_group("AC-SDSTYLE");
+    using config_keys::KeyId;
+    const bool def = AppConfigData().sdmanager_style == sdmanager::Style::Dual;
+    const QString none = fresh_ini_path(dir, "sdstyle-none");
+    AppConfig empty(none);
+    empty.load();
+    const QString ps = fresh_ini_path(dir, "sdstyle-single");
+    { AppConfig w(ps); w.load(); w.data().sdmanager_style = sdmanager::Style::Single; w.save(); }
+    AppConfig single(ps);   // the restart: a new AppConfig on the same file
+    single.load();
+    const std::string word_single = raw_text(ps, "sdcard_manager/style");
+    const QString pd = fresh_ini_path(dir, "sdstyle-dual");
+    { AppConfig w(pd); w.load(); w.data().sdmanager_style = sdmanager::Style::Single; w.save(); }
+    { AppConfig w(pd); w.load(); w.data().sdmanager_style = sdmanager::Style::Dual; w.save(); }
+    AppConfig dual(pd);
+    dual.load();
+    const std::string word_dual = raw_text(pd, "sdcard_manager/style");
+    const QString pt = fresh_ini_path(dir, "sdstyle-triple");
+    { QSettings w(pt, QSettings::IniFormat); w.setValue("sdcard_manager/style", "triple"); w.sync(); }
+    AppConfig triple(pt);
+    triple.load();
+    const QString pe = fresh_ini_path(dir, "sdstyle-empty");
+    { QSettings w(pe, QSettings::IniFormat); w.setValue("sdcard_manager/style", ""); w.sync(); }
+    AppConfig blank(pe);
+    blank.load();
+    check("AC-107", "sdcard_manager.style defaults to Dual (no key); single and dual round-trip through save, a new AppConfig on the "
+                    "same file and load, the file spells [sdcard_manager] style=single; an unknown word (triple) or an empty value loads as Dual",
+          def && empty.data().sdmanager_style == sdmanager::Style::Dual && single.data().sdmanager_style == sdmanager::Style::Single &&
+              word_single == "single" && dual.data().sdmanager_style == sdmanager::Style::Dual && word_dual == "dual" &&
+              triple.data().sdmanager_style == sdmanager::Style::Dual && blank.data().sdmanager_style == sdmanager::Style::Dual,
+          word_single + "/" + word_dual);
+
+    config_keys::Assignment a, bad;
+    std::string why, why_bad;
+    const bool parsed = config_keys::parse_assignment("sdcard_manager.style=Single", a, why) && a.id == KeyId::SdManagerStyle && a.text == "single";
+    AppConfigData merged;
+    merge_cli_assignments(merged, {a});
+    const bool refused = !config_keys::parse_assignment("sdcard_manager.style=triple", bad, why_bad);
+    check("AC-108", "--set sdcard_manager.style=Single parses to the canonical 'single' with KeyId::SdManagerStyle and merge_cli_assignments sets Single; "
+                    "--set sdcard_manager.style=triple is refused and the reason names the value",
+          parsed && merged.sdmanager_style == sdmanager::Style::Single && refused && why_bad.find("triple") != std::string::npos,
+          why + " | " + why_bad);
+}
+
 int main() {
     QTemporaryDir dir;
     if (!dir.isValid()) {
@@ -1847,6 +1895,7 @@ int main() {
     test_fast_boot_hide(dir);
     test_sd_card2(dir);
     test_sdmanager_keys(dir);
+    test_sdmanager_style(dir);
 
     std::printf("\n");
     for (const auto& r : g_results) {

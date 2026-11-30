@@ -84,6 +84,7 @@ extern "C" {
 #include <iterator>
 #include <map>
 #include <memory>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -1999,6 +2000,376 @@ int main(int argc, char** argv)
               active && card_leg && host_leg && outside && readonly && keys,
               std::string(active ? "active " : "INACTIVE ") + std::to_string(card_leg) + std::to_string(host_leg) + std::to_string(outside) +
                   std::to_string(readonly) + std::to_string(keys));
+    }
+    // ---- GH #586: the SD card file manager style (Dual / Single pane), drag and drop to and from the file browser ----
+    // Oracle: the owner's decision on the issue: a Single style that hides the host pane (files are managed by drag and
+    // drop from and to the SD pane), a Dual style that is today's window, both accepting drops into the SD pane.
+    auto send_event = [](SdManagerDialog& d, const QMimeData& m, Qt::KeyboardModifiers mods, bool enter_only) {
+        auto* v = child<QListView>(d, "card_view");
+        (void)v;
+#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
+        QDragEnterEvent en(QPoint(4, 4), Qt::CopyAction | Qt::MoveAction, &m, Qt::LeftButton, mods);
+        QDropEvent dr(QPointF(4, 4), Qt::CopyAction | Qt::MoveAction, &m, Qt::LeftButton, mods);
+#else
+        QDragEnterEvent en(QPoint(4, 4), Qt::CopyAction | Qt::MoveAction, &m, Qt::LeftButton, mods);
+        QDropEvent dr(QPoint(4, 4), Qt::CopyAction | Qt::MoveAction, &m, Qt::LeftButton, mods);
+#endif
+        en.ignore();
+        d.deliver_event_for_test(SdManagerDialog::Side::Card, en);
+        const bool entered = en.isAccepted();
+        if (enter_only) return entered;
+        dr.ignore();
+        d.deliver_event_for_test(SdManagerDialog::Side::Card, dr);
+        return entered && dr.isAccepted();
+    };
+    const fs::path drag_out_root = fs::path(cfg_dir.path().toStdString()) / "drag-out";
+    auto drag_dirs = [&]() {   // every drag-<n> directory of every session under the store
+        std::vector<fs::path> v;
+        std::error_code e;
+        if (!fs::exists(drag_out_root, e)) return v;
+        for (const auto& s : fs::directory_iterator(drag_out_root, e))
+            for (const auto& g : fs::directory_iterator(s.path(), e))
+                if (g.path().filename().string().rfind("drag-", 0) == 0) v.push_back(g.path());
+        return v;
+    };
+    auto visible = [](SdManagerDialog& d, const char* n) { auto* w = d.findChild<QWidget*>(QString::fromLatin1(n)); return w && w->isVisible(); };
+    auto present = [](SdManagerDialog& d, const char* n) { return d.findChild<QWidget*>(QString::fromLatin1(n)) != nullptr; };
+    // SDMW-61
+    {
+        Img a(G);
+        Rig rig;
+        rig.emu.sd_card().mount(a.p, false);
+        Boxes b;
+        SdManagerDialog d(rig.emu, none_remembered(), QString::fromStdString(host.string()), nullptr, sm::Style::Single);
+        wire(d, b);
+        d.show();
+        QCoreApplication::processEvents();
+        bool gone = true, found = true;
+        for (const char* n : {"host_title", "host_path", "host_view", "copy_to_host", "copy_to_card", "new_folder_on_host"}) {
+            found = found && present(d, n);
+            gone = gone && !visible(d, n);
+        }
+        auto* hint = child<QLabel>(d, "drop_hint");
+        auto* nf = child<QPushButton>(d, "new_folder_on_card");
+        const bool shown = visible(d, "card_view") && visible(d, "card_title") && hint && hint->isVisible() && !hint->text().isEmpty() &&
+                           nf && nf->isVisible() && nf->text() == QStringLiteral("New Folder") && nf->isEnabled();
+        auto* copy = d.findChild<QAction*>("card_copy");
+        const bool no_copy = copy && !copy->isVisible();
+        const bool sized = d.size() == SdManagerDialog::default_size(sm::Style::Single) && d.size() == QSize(540, 624) && d.style() == sm::Style::Single;
+        check("SDMW-61", "Single style: the host pane (title, path, list), both Copy buttons and the host's New Folder are hidden; the card pane, the hint and a 'New Folder' button (enabled on a writable card) are shown; the card menu has no 'Copy to the host folder'; the window is 540x624",
+              found && gone && shown && no_copy && sized,
+              std::string(found ? "found " : "MISSING ") + std::to_string(gone) + std::to_string(shown) + std::to_string(no_copy) + std::to_string(sized) +
+                  " " + std::to_string(d.width()) + "x" + std::to_string(d.height()));
+    }
+    // SDMW-62
+    {
+        Img a(G);
+        Rig rig;
+        rig.emu.sd_card().mount(a.p, false);
+        Boxes b;
+        SdManagerDialog d(rig.emu, none_remembered(), QString::fromStdString(host.string()));   // the default style
+        wire(d, b);
+        d.show();
+        QCoreApplication::processEvents();
+        const char* all[] = {"host_title", "host_path", "host_view", "copy_to_host", "copy_to_card", "new_folder_on_host", "card_view", "new_folder_on_card"};
+        auto all_shown = [&]() { bool ok = true; for (const char* n : all) ok = ok && visible(d, n); return ok; };
+        auto* hint = child<QLabel>(d, "drop_hint");
+        auto* nf = child<QPushButton>(d, "new_folder_on_card");
+        auto* copy = d.findChild<QAction*>("card_copy");
+        const bool dual0 = d.style() == sm::Style::Dual && all_shown() && hint && !hint->isVisible() && nf->text() == QStringLiteral("< New Folder") &&
+                           copy->isVisible() && d.size() == SdManagerDialog::default_size() && d.size() == QSize(1080, 624);
+        const QString host_before = d.host_dir();
+        const std::string rem_before = d.remembered().host_dir;
+        const int h0 = d.height();
+        d.set_style(sm::Style::Single);
+        QCoreApplication::processEvents();
+        const bool single = !visible(d, "host_view") && hint->isVisible() && !copy->isVisible() && d.width() == 540 && d.height() == h0;
+        const bool kept_in_single = d.host_dir() == host_before && d.remembered().host_dir == rem_before;
+        d.set_style(sm::Style::Dual);
+        QCoreApplication::processEvents();
+        const bool back = all_shown() && !hint->isVisible() && nf->text() == QStringLiteral("< New Folder") && copy->isVisible() && d.width() == 1080 && d.height() == h0;
+        const bool kept = kept_in_single && d.host_dir() == host_before && d.remembered().host_dir == rem_before && !host_before.isEmpty();
+        check("SDMW-62", "A default-constructed window is the dual layout (everything shown, no hint, '< New Folder', 1080x624); set_style(Single) then set_style(Dual) switches live, restores every widget, the card menu's Copy and the dual width with the height kept, and never touches the host folder",
+              dual0 && single && back && kept,
+              std::to_string(dual0) + std::to_string(single) + std::to_string(back) + std::to_string(kept));
+    }
+    // SDMW-63
+    {
+        Img a(G);
+        Rig rig;
+        rig.emu.sd_card().mount(a.p, false);
+        Boxes b;
+        SdManagerDialog d(rig.emu, none_remembered(), QString::fromStdString(host.string()), nullptr, sm::Style::Single);
+        wire(d, b);
+        d.show();
+        d.activateWindow();
+        QCoreApplication::processEvents();
+        auto* cv = child<QListView>(d, "card_view");
+        cv->setFocus();
+        b.say(QStringLiteral("F7ONE"));
+        QTest::keyClick(cv, Qt::Key_F7);
+        QCoreApplication::processEvents();
+        const bool f7 = b.next_name == 1 && on_card(a.p, "/F7ONE");
+        b.say(QStringLiteral("BTNTWO"));
+        child<QPushButton>(d, "new_folder_on_card")->click();
+        QCoreApplication::processEvents();
+        const bool button = b.next_name == 1 && on_card(a.p, "/BTNTWO");
+        check("SDMW-63", "Single style: F7 in the card pane and the 'New Folder' button each make a folder in the card's current folder (read back from the card)",
+              f7 && button, std::to_string(f7) + std::to_string(button));
+    }
+    // SDMW-64
+    {
+        auto drop_tree = [&](sm::Style st) {
+            Img a(G);
+            Rig rig;
+            rig.emu.sd_card().mount(a.p, false);
+            Boxes b;
+            const fs::path src = fresh_dir(st == sm::Style::Dual ? "fdrop-d" : "fdrop-s");
+            fs::create_directories(src / "dirx" / "nested");
+            fs::create_directories(src / "dirx" / "empty");
+            write_host_file(src / "top.bin", kHost2);
+            write_host_file(src / "dirx" / "f1.bin", kX);
+            write_host_file(src / "dirx" / "nested" / "f2.bin", kHost1);
+            SdManagerDialog d(rig.emu, none_remembered(), QString::fromStdString(host.string()), nullptr, st);
+            wire(d, b);
+            std::unique_ptr<QMimeData> m(uri_list({(src / "top.bin").string(), (src / "dirx").string()}));
+            const bool taken = send_event(d, *m, Qt::NoModifier, false);
+            const Tree want_dir{{"dirx/", {}}, {"dirx/f1.bin", kX}, {"dirx/nested/", {}}, {"dirx/nested/f2.bin", kHost1}, {"dirx/empty/", {}}};
+            const bool copied = extracted(a.p, "/dirx") == want_dir && extracted(a.p, "/top.bin") == Tree{{"top.bin", kHost2}};
+            const bool kept = tree_of(src).size() == 6 && read_host_file(src / "top.bin") == kHost2;
+            return taken && copied && kept && b.titles.empty();
+        };
+        const bool dual = drop_tree(sm::Style::Dual), single = drop_tree(sm::Style::Single);
+        check("SDMW-64", "a real QDropEvent with a file and a folder (a nested subfolder holding a file, and an empty subfolder) copies all of it onto the card, recursively, byte for byte with the empty folder, in BOTH styles; the sources stay (a plain drop is a copy)",
+              dual && single, std::to_string(dual) + std::to_string(single));
+    }
+    // SDMW-66, Dual leg: the host pane takes the model's own payload and extracts nothing into the store
+    bool dual66 = false;
+    {
+        SdManagerDialog::reset_drag_out_session_for_test();
+        Img a(G);
+        Rig rig;
+        rig.emu.sd_card().mount(a.p, false);
+        Boxes b;
+        const fs::path out = fresh_dir("dual-int");
+        SdManagerDialog d(rig.emu, sm::Remembered{{}, {}, out.string()}, QString::fromStdString(host.string()));
+        wire(d, b);
+        auto* model = qobject_cast<SdCardModel*>(child<QListView>(d, "card_view")->model());
+        int row = -1;
+        for (int r = 0; r < model->rowCount(); ++r) if (model->index(r, 0).data().toString() == "FILE.BIN") row = r;
+        std::unique_ptr<QMimeData> m(row >= 0 ? model->mimeData({model->index(row, 0)}) : nullptr);
+        const bool plain = m && !m->hasUrls() && m->hasFormat(QString::fromLatin1(SdCardModel::kMime));
+        auto* hv = child<QListView>(d, "host_view");
+        (void)hv;
+#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
+        QDropEvent ev(QPointF(4, 4), Qt::CopyAction, m.get(), Qt::LeftButton, Qt::NoModifier);
+#else
+        QDropEvent ev(QPoint(4, 4), Qt::CopyAction, m.get(), Qt::LeftButton, Qt::NoModifier);
+#endif
+        ev.ignore();
+        d.deliver_event_for_test(SdManagerDialog::Side::Host, ev);
+        const bool copied = ev.isAccepted() && read_host_file(out / "FILE.BIN") == kFileBin;
+        const bool no_store = drag_dirs().empty() && !d.drag_out_active_for_test();
+        dual66 = plain && copied && no_store;
+    }
+    // SDMW-65 / 66: the drag-out payload, and the card pane refusing it
+    std::unique_ptr<QMimeData> payload65;
+    {
+        SdManagerDialog::reset_drag_out_session_for_test();
+        Img a(G);
+        Rig rig;
+        rig.emu.sd_card().mount(a.p, false);
+        Boxes b;
+        SdManagerDialog d(rig.emu, none_remembered(), QString::fromStdString(host.string()), nullptr, sm::Style::Single);
+        wire(d, b);
+        const std::string sha0 = sha_file(a.p);
+        select_card(d, {"FILE.BIN", "MYDIR"});
+        const size_t before = drag_dirs().size();
+        payload65.reset(d.prepare_drag_out_for_test());
+        bool ok = payload65 != nullptr;
+        std::string detail = ok ? "" : "no payload";
+        fs::path drag;
+        if (ok) {
+            const QList<QUrl> urls = payload65->urls();
+            std::set<std::string> names;
+            bool under = urls.size() == 2, one_dir = true;
+            for (const QUrl& u : urls) {
+                const fs::path f = u.toLocalFile().toStdString();
+                if (drag.empty()) drag = f.parent_path();
+                one_dir = one_dir && f.parent_path() == drag;
+                names.insert(f.filename().string());
+            }
+            // the store is jnext's own state directory, never the system temp
+            std::error_code e;
+            const fs::path root = fs::weakly_canonical(drag_out_root, e), got = fs::weakly_canonical(drag.parent_path().parent_path(), e);
+            under = under && got == root && drag.filename().string().rfind("drag-", 0) == 0 && drag.parent_path().filename().string().rfind("session-", 0) == 0;
+            const QByteArray uri_list_data = payload65->data(QStringLiteral("text/uri-list"));
+            bool in_data = true;
+            for (const QUrl& u : urls) in_data = in_data && uri_list_data.contains(u.toEncoded());
+            const bool entries = names == std::set<std::string>{"FILE.BIN", "MYDIR"} && one_dir && tree_of(drag).size() == 4;
+            const Tree t = tree_of(drag);
+            const bool bytes = t.count("FILE.BIN") && t.at("FILE.BIN") == kFileBin && t.count("MYDIR/A.BIN") && t.at("MYDIR/A.BIN") == kA &&
+                               t.count("MYDIR/B.BIN") && t.at("MYDIR/B.BIN") == kB && t.count("MYDIR/");
+            const bool carries = payload65->hasFormat(QString::fromLatin1(SdCardModel::kMime));
+            ok = under && in_data && entries && bytes && carries && drag_dirs().size() == before + 1 && sha_file(a.p) == sha0 && b.titles.empty();
+            detail = std::to_string(under) + std::to_string(in_data) + std::to_string(entries) + std::to_string(bytes) + std::to_string(carries) +
+                     std::to_string(sha_file(a.p) == sha0) + " " + drag.string();
+        }
+        check("SDMW-65", "Single style: a drag out of the card pane (file + folder selected) makes one new drag-<n> directory under <state dir>/drag-out/session-*, whose top-level entries are exactly the selection, with the card's bytes (the folder recursive); the payload's URLs and text/uri-list name them and it also carries the card payload; the card image is unchanged (a drag-out only reads)",
+              ok, detail);
+        // SDMW-66
+        const size_t boxes0 = b.titles.size();
+        const std::string sha2 = sha_file(a.p);
+        const bool accepted = payload65 && send_event(d, *payload65, Qt::NoModifier, false);
+        const bool enter_refused = payload65 && !send_event(d, *payload65, Qt::NoModifier, true);
+        const bool card_same = sha_file(a.p) == sha2 && b.titles.size() == boxes0;
+        check("SDMW-66", "the card pane refuses the drag-out payload (a drag over it and a drop on it are not accepted: its URLs would copy the files back), the card is unchanged and no box shows; in Dual the host pane still takes the model's own payload (no URLs) and extracts nothing into the drag-out store",
+              payload65 && !accepted && enter_refused && card_same && dual66,
+              std::to_string(accepted) + std::to_string(enter_refused) + std::to_string(card_same) + std::to_string(dual66));
+    }
+    // SDMW-67: a stale entry is refused before the drag, with a report and no leftovers
+    {
+        SdManagerDialog::reset_drag_out_session_for_test();
+        Img a(G);
+        Rig rig;
+        rig.emu.sd_card().mount(a.p, false);
+        Boxes b;
+        SdManagerDialog d(rig.emu, none_remembered(), QString::fromStdString(host.string()), nullptr, sm::Style::Single);
+        wire(d, b);
+        select_card(d, {"FILE.BIN"});
+        std::string err;
+        const bool renamed = sdcard::cardops::rename(a.p, "/FILE.BIN", "OLD.BIN", err) == sdcard::FileAddStatus::Ok;
+        const bool made = sdcard::add_to_image(a.p, (host / "h2.bin").string(), "/FILE.BIN", false, err, nullptr, true) == sdcard::FileAddStatus::Ok;
+        const std::string sha = sha_file(a.p);
+        // the selection was made on the listing before the entry changed; the stamps are those of that listing
+        std::unique_ptr<QMimeData> m(d.prepare_drag_out_for_test());
+        const bool refused = m == nullptr;
+        const bool message = b.titles.size() >= 1 && b.texts.back().find("changed on the card since it was listed") != std::string::npos;
+        const bool nothing = drag_dirs().empty() && sha_file(a.p) == sha && on_card(a.p, "/FILE.BIN") && on_card(a.p, "/OLD.BIN");
+        check("SDMW-67", "a drag-out of an entry that changed on the card since it was listed (renamed away and re-created) starts no drag: one box says 'changed on the card since it was listed', no drag-<n> directory is left and the card is untouched",
+              renamed && made && refused && message && nothing && b.titles.size() == 1,
+              std::to_string(refused) + std::to_string(message) + std::to_string(nothing) + " " + (b.texts.empty() ? std::string("no box") : b.texts.back()));
+    }
+    // SDMW-68: busy card = no card call; Dual has no drag-out wired
+    {
+        Img a(G);
+        Rig rig;
+        rig.emu.sd_card().mount(a.p, false);
+        Boxes b;
+        SdManagerDialog d(rig.emu, none_remembered(), QString::fromStdString(host.string()), nullptr, sm::Style::Single);
+        wire(d, b);
+        bool busy = false;
+        d.set_card_busy([&] { return busy; });
+        select_card(d, {"FILE.BIN"});
+        const int reloads0 = d.card_reloads_for_test();
+        const auto attaches0 = fatfs_glue::attach_count_for_test();
+        const size_t dirs0 = drag_dirs().size();
+        busy = true;
+        std::unique_ptr<QMimeData> m(d.prepare_drag_out_for_test());
+        const bool inert = m == nullptr && b.titles.empty() && d.card_reloads_for_test() == reloads0 && fatfs_glue::attach_count_for_test() == attaches0 &&
+                           drag_dirs().size() == dirs0;
+        busy = false;
+        const bool single_wired = d.drag_out_active_for_test();
+        d.set_style(sm::Style::Dual);
+        const bool dual_off = !d.drag_out_active_for_test();
+        d.set_style(sm::Style::Single);
+        const bool back_on = d.drag_out_active_for_test();
+        SdManagerDialog dual(rig.emu, none_remembered(), QString::fromStdString(host.string()));
+        wire(dual, b);
+        check("SDMW-68", "a drag-out while a card operation owns the card does nothing: no payload, no box, no card call (no FatFs attach, no re-list); the drag-out is wired in Single, not in Dual, and follows a live style switch",
+              inert && single_wired && dual_off && back_on && !dual.drag_out_active_for_test(),
+              std::to_string(inert) + std::to_string(single_wired) + std::to_string(dual_off) + std::to_string(back_on));
+    }
+    // SDMW-69: only local files are accepted, at drag-enter and at drop
+    {
+        Img a(G);
+        Rig rig;
+        rig.emu.sd_card().mount(a.p, false);
+        Boxes b;
+        SdManagerDialog d(rig.emu, none_remembered(), QString::fromStdString(host.string()));
+        wire(d, b);
+        const std::string sha = sha_file(a.p);
+        auto make = [&](std::vector<QUrl> urls) {
+            auto* m = new QMimeData;
+            m->setUrls(QList<QUrl>(urls.begin(), urls.end()));
+            return std::unique_ptr<QMimeData>(m);
+        };
+        const QUrl web(QStringLiteral("http://example.invalid/a.nex"));
+        const QUrl local = QUrl::fromLocalFile(QString::fromStdString((host / "h1.bin").string()));
+        auto only_web = make({web}), mixed = make({local, web}), ok = make({local});
+        const bool web_refused = !send_event(d, *only_web, Qt::NoModifier, true) && !send_event(d, *only_web, Qt::NoModifier, false);
+        const bool mixed_refused = !send_event(d, *mixed, Qt::NoModifier, true) && !send_event(d, *mixed, Qt::NoModifier, false);
+        const bool untouched = sha_file(a.p) == sha && b.titles.empty();
+        const bool control = send_event(d, *ok, Qt::NoModifier, true);
+        check("SDMW-69", "a drag that carries a non-local URL (http) alone or mixed with a local file is not accepted at drag-enter or at drop, nothing is written to the card and no box shows; a local-only list is accepted",
+              web_refused && mixed_refused && untouched && control,
+              std::to_string(web_refused) + std::to_string(mixed_refused) + std::to_string(untouched) + std::to_string(control));
+    }
+    // SDMW-70: the drag-out store: crash leftovers older than a day go, newer stay, one session serves every drag
+    {
+        SdManagerDialog::reset_drag_out_session_for_test();
+        std::error_code e;
+        fs::remove_all(drag_out_root, e);
+        fs::create_directories(drag_out_root / "session-OLD");
+        fs::create_directories(drag_out_root / "session-RECENT");
+        fs::last_write_time(drag_out_root / "session-OLD", fs::file_time_type::clock::now() - std::chrono::hours(25));
+        fs::last_write_time(drag_out_root / "session-RECENT", fs::file_time_type::clock::now() - std::chrono::hours(1));
+        Img a(G);
+        Rig rig;
+        rig.emu.sd_card().mount(a.p, false);
+        Boxes b;
+        SdManagerDialog d(rig.emu, none_remembered(), QString::fromStdString(host.string()), nullptr, sm::Style::Single);
+        wire(d, b);
+        select_card(d, {"FILE.BIN"});
+        std::unique_ptr<QMimeData> m1(d.prepare_drag_out_for_test());
+        const bool swept = !fs::exists(drag_out_root / "session-OLD") && fs::exists(drag_out_root / "session-RECENT");
+        std::unique_ptr<QMimeData> m2(d.prepare_drag_out_for_test());
+        fs::path p1, p2;
+        if (m1 && !m1->urls().isEmpty()) p1 = fs::path(m1->urls().first().toLocalFile().toStdString()).parent_path();
+        if (m2 && !m2->urls().isEmpty()) p2 = fs::path(m2->urls().first().toLocalFile().toStdString()).parent_path();
+        const bool shared = !p1.empty() && !p2.empty() && p1 != p2 && p1.parent_path() == p2.parent_path() && fs::exists(p1) && fs::exists(p2);
+        const fs::path session = p1.parent_path();
+        SdManagerDialog::reset_drag_out_session_for_test();
+        const bool gone = !session.empty() && !fs::exists(session) && fs::exists(drag_out_root / "session-RECENT");
+        check("SDMW-70", "the drag-out store: a session directory older than 24 h is removed when the process's first drag-out makes its own, a one-hour-old one stays; two drags share one session directory (two drag-<n>); the session directory goes when the process ends (the reset stands for it)",
+              m1 && m2 && swept && shared && gone, std::to_string(swept) + std::to_string(shared) + std::to_string(gone));
+    }
+    // SDMW-71: MainWindow passes the style, and an Apply reaches the open window
+    {
+        Img a(G);
+        Rig rig;
+        rig.emu.sd_card().mount(a.p, false);
+        MainWindow win;
+        win.set_unattended(true);
+        win.set_debugger(rig.dbg.get());
+        win.set_emulator(&rig.emu);
+        Boxes b;
+        AppConfigData want;
+        want.machine_type = MachineType::ZX48K;
+        want.sdmanager_card = QString::fromStdString(a.p);
+        want.sdmanager_host_dir = QString::fromStdString(host.string());
+        want.sdmanager_style = sm::Style::Single;   // as --set sdcard_manager.style=single gives it
+        win.apply_startup_config(want, false);
+        win.sd_manager_action()->trigger();
+        SdManagerDialog* d = find_dialog();
+        const bool opened_single = d && d->style() == sm::Style::Single && !visible(*d, "host_view") && visible(*d, "drop_hint");
+        AppConfigData dual = want;
+        dual.sdmanager_style = sm::Style::Dual;
+        win.apply_preferences(dual);
+        const bool live_dual = d && d->style() == sm::Style::Dual && visible(*d, "host_view") && !visible(*d, "drop_hint");
+        win.apply_preferences(want);
+        const bool live_single = d && d->style() == sm::Style::Single && !visible(*d, "host_view");
+        if (d) { wire(*d, b); d->accept(); }
+        QCoreApplication::processEvents();
+        win.apply_startup_config(dual, false);
+        win.sd_manager_action()->trigger();
+        SdManagerDialog* d2 = find_dialog();
+        const bool reopened_dual = d2 && d2->style() == sm::Style::Dual && visible(*d2, "host_view");
+        if (d2) { wire(*d2, b); d2->accept(); }
+        QCoreApplication::processEvents();
+        check("SDMW-71", "through the main window: the style in effect (as --set gives it) opens the SD card file manager in Single (host pane hidden); an Apply with Dual switches the open window live and an Apply with Single switches it back; a window opened later uses the style then in effect",
+              opened_single && live_dual && live_single && reopened_dual,
+              std::to_string(opened_single) + std::to_string(live_dual) + std::to_string(live_single) + std::to_string(reopened_dual));
     }
     check("SDMW-18", "the fixture cards are real volumes of the types the rows claim (FAT32 partitioned, FAT16 partitioned)", gt == FS_FAT32 && t16 == FS_FAT16);
     sd_write_journal::forget_all_for_test();
