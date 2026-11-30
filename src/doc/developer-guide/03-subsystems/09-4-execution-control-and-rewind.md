@@ -199,15 +199,25 @@ that one place. Every verb refuses a missing capability (`Unsupported`, the targ
   A stop at W with SP below S is a deeper activation and is resumed; anything else (a POP, `EX (SP),HL`, a `JP (HL)` back)
   hands over to the loop below from that state. A return address the target cannot break at (ROM, pages a stub
   reserves, `Target::can_break_at()`), or no frame, is **DeZog's loop**: one Step Over per iteration, until an
-  instruction popped past the SP it was armed at (`step_out_returned()`, the predicate the local Step Out uses).
-  Iterations push no `Paused`; `pause()` ends either form. One divergence: sccz80 ends a push-frame function with a
-  call to `l_debug_pop_frame`, whose RET pops past the armed SP, so the local Step Out stops there still inside the
-  function; the by-return step runs to the caller, where the local one's second Step Out lands.
+  instruction popped past the SP it was armed at (`step_out_returned()`, the predicate the local Step Out uses). Each
+  iteration steps Over the instruction while SP is at or below the armed SP (a stepped-over call's own RET cannot pass
+  it), and Into once SP is above it (the routine has let go of its frame, so a nested RET can end the step), which is the
+  local walk instruction for instruction. Iterations push no `Paused`; `pause()` ends either form. One divergence: sccz80
+  ends a push-frame function with a call to `l_debug_pop_frame`, whose RET pops past the armed SP, so the local Step Out
+  stops there still inside the function; the by-return step runs to the caller, one instruction later, where the local
+  one's second Step Out lands.
 - A stop at a temporary is the verb's stop whatever reason byte the remote gave. User breakpoints at that address are
   delivered for Step Over, Step Out and Run to Cursor, as the local gate runs them beside the transient, and not for a
   Single Step, whose landing runs no gate.
 
 Divergences from the local step, each pinned by a row on both sides:
+
+- **Step Out on a target without watchpoints** (every real Next): a routine that consumes its return address and never
+  jumps back to it (z88dk's `l_case`: `POP HL ... JP (HL)` into the caller) is not seen; the step does not stop until a
+  Pause. With watchpoints (another jnext) the read of the slot ends it exactly (`RCS-23`, `RCS-24`).
+- **Step Out from code not entered by a CALL** (an interrupt handler, a `PUSH addr : RET` dispatch, a false innermost
+  frame found by the walk) runs on to the return address of the nearest CALL frame on the stack, not to the routine's own
+  RET (`TGT-09-12`, `TGT-09-22`); with no frame at all it is the loop and ends at the RET as locally does.
 
 - An interrupt taken during a remote step runs its handler to completion before the temporary is reached; the local
   step can land on the handler's first instruction. A HALT with interrupts enabled therefore lands after the HALT

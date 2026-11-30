@@ -3099,6 +3099,17 @@
   
 </li>
         
+          <li class="md-nav__item">
+  <a href="#c-variables" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        C variables
+      
+    </span>
+  </a>
+  
+</li>
+        
       </ul>
     </nav>
   
@@ -4894,6 +4905,20 @@ on the local machine:</p>
 <li>If the remote was paused in the middle of such a prefix chain, the step is computed from the bytes at the program
   counter alone, without the prefix that is pending.</li>
 </ul>
+<p>Step Out runs to the return address of the innermost call found on the stack. It differs from the local one in three cases:</p>
+<ul>
+<li>On a target without watchpoints (a real Next), a routine that consumes its return address and jumps into its caller
+  (z88dk's <code>switch</code> helper, <code>POP HL ... JP (HL)</code>) does not stop by itself: press <strong>Pause</strong>.</li>
+<li>From code that was not entered by a <code>CALL</code>, such as an <strong>interrupt handler</strong> or a <code>PUSH addr : RET</code> dispatch, Step Out runs on to the
+  return address of the nearest <code>CALL</code> on the stack, not to the end of the handler. If the interrupted code never returns (a
+  <code>main</code> loop), it looks like a hang: press <strong>Pause</strong>.</li>
+<li>In a z88dk sccz80 <code>-debug</code> function, the local Step Out stops at the function's own last <code>RET</code> (inside the function); the remote
+  one stops in the caller, where a second local Step Out would land.</li>
+</ul>
+<h3 id="c-variables">C variables<a class="headerlink" href="#c-variables" title="Permanent link">&para;</a></h3>
+<p>With a z88dk map attached, the Variables tab, the call frames and the Source tab's values work on the remote, as they do locally. A
+variable placed in a banked page is read <strong>only while one of the eight slots shows that page</strong>: when none does, the tab says "page N is
+not mapped now: this target reads pages only through the slots". The Call Stack lists the frames found on the stack at each stop.</p>
 <p><code>JP (C)</code> cannot be stepped remotely (its target is read from a port) and is refused, with a log line.</p>
 <h2 id="symbols-and-source-for-the-remote">Symbols and source for the remote<a class="headerlink" href="#symbols-and-source-for-the-remote" title="Permanent link">&para;</a></h2>
 <p>With a <strong>Program</strong> set (Preferences, or <code>--set remote.program=FILE</code>), the symbols and the source map that belong to
@@ -4920,7 +4945,8 @@ connect (or reconnect).</p>
 <ul>
 <li>A <strong>condition</strong> is evaluated by this JNEXT at each hit of the breakpoint, one round trip per hit; a breakpoint
   that hits thousands of times a second is slow. The same is true of a log action and a hit count.</li>
-<li>A <strong>step</strong> is a temporary breakpoint: one round trip per step, plus one per iteration of Step Out.</li>
+<li>A <strong>step</strong> is a temporary breakpoint: one round trip per step. Step Out is one round trip when the routine returns by <code>RET</code>; more
+  when it leaves its return address some other way.</li>
 <li>The panels are read <strong>at each stop</strong>, in one burst; what you look at after a stop comes from that snapshot, and a
   panel you open later asks for what it is missing in one more burst.</li>
 <li>A read that the remote does not answer <strong>stalls this JNEXT</strong> (its frames and sound too) for up to the Reply

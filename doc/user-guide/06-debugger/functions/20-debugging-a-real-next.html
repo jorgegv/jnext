@@ -4847,7 +4847,9 @@ practice:</p>
   its own patch.</li>
 <li>Step Into, Step Over, Step Out and Run to Cursor use temporary breakpoints as they do on another JNEXT, and a step
   refuses at a forbidden address with its reason. Step Out runs to the return address of the innermost call found on the
-  stack; when that address is in ROM or another place the stub cannot patch, it steps instruction by instruction instead. <code>RST 8</code> (esxDOS calls) is stepped as one instruction.</li>
+  stack; when that address is in ROM or another place the stub cannot patch, it steps instruction by instruction instead. A real Next
+  has no watchpoints, so a routine that consumes its return address and jumps into its caller (z88dk's <code>switch</code> helper) does not
+  stop by itself: press Pause. <code>RST 8</code> (esxDOS calls) is stepped as one instruction.</li>
 <li>Continuing from a breakpoint is two continues: one that steps off it and one that runs.</li>
 <li>If the link is lost while the program runs, JNEXT says in its log which bytes were left in the Next, and asks at
   the next connection whether to restore them (<a href="18-starting-from-the-command-line.html">Starting from the command line</a>).</li>
