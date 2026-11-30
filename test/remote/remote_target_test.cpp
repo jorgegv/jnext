@@ -7528,7 +7528,7 @@ static void probe_dzs_rows() {
                             "register-write",
               ref.ok && !r.runaway && r.rc == 0 && ok == want && out_has(r.out, "scenario dezogif-source: 20 steps, 0 failed") &&
                   rtp_lines(r.out, "FAILED").empty() && rig.f.resets == 0 && running_only_pause &&
-                  out_has(d_out, "PC " + hex4(ref.out)) && out_has(d_into, into_want) && out_has(d_ref, "PC " + hex4(ref.refresh)) &&
+                  out_has(d_out, "PC " + hex4(ref.out)) && out_has(d_into, into_want) && out_has(d_ref, "PC " + hex4(ref.refresh)) && out_has(d_ref, "NextREG panel (256) ") &&
                   nrs.size() == 256 && de2_before == de2_end && selected_end == 0x0F &&
                   out_has(r.out, "16384 bytes of 1 bank(s) read back equal"),
               std::string(r.runaway ? "RUNAWAY " : "") + ref.why + " | ref out " + hex4(ref.out) + " into " + into_want + " refresh " + hex4(ref.refresh) +

@@ -701,8 +701,10 @@ private:
         }
         const Clock::time_point tc = Clock::now();
         int nr0 = -1;
+        unsigned nr_count = 0;
         for (unsigned reg = 0; reg < 256; ++reg) {
             const int v = remote_->nextreg_peek(static_cast<std::uint8_t>(reg));
+            ++nr_count;
             if (reg == 0) nr0 = v;
             if (lost()) {
                 d = "the link was lost reading the NextREG panel at NR " + hex(reg, 2);
@@ -717,7 +719,7 @@ private:
             return false;
         }
         char b[160];
-        std::snprintf(b, sizeof b, "PC %s, step %.1f ms, window reads %.1f ms, NextREG panel (256) %.1f ms", hex(r.PC).c_str(), a_ms, b_ms, c_ms);
+        std::snprintf(b, sizeof b, "PC %s, step %.1f ms, window reads %.1f ms, NextREG panel (%u) %.1f ms", hex(r.PC).c_str(), a_ms, b_ms, nr_count, c_ms);
         d = b;
         return true;
     }
