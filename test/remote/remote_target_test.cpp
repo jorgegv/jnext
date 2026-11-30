@@ -3193,6 +3193,21 @@ static void rsstep_rows() {
                                       "and the step ends at its first line, as the local Into",
                          c, {{0x9000, {0x00, 0xC9}}}, {{1, 0x8000}, {2, 0x9000}, {3, 0x9001}}, {"I"}, 0x8000, false});
     }
+    {   // RSSTEP-46: a callee overwrites its stored return address, drops it with INC SP and leaves by JP (HL)
+        Bytes c = pad({0xD5, 0xCD, 0x10, 0x80, 0x00, 0x00, 0x18, 0xFE}, 0x10);
+        for (uint8_t v : {0xE1, 0xD1, 0xE5, 0x21, 0x34, 0x12, 0x22, 0xFE, 0x90, 0x33, 0x33, 0x21, 0x05, 0x80, 0xE9}) c.push_back(v);
+        progs.push_back({"RSSTEP-46", "a callee stores its return address, overwrites the copy, drops it with INC SP and leaves by "
+                                      "JP (HL): Over lands after the call as the local step (the copy watch sees the write, "
+                                      "claims it, and the copy is dead)",
+                         c, {}, {{1, 0x8000}, {2, 0x8001}, {3, 0x8005}, {4, 0x8006}, {5, 0x8010}}, {"OO"}, 0x8000, false});
+    }
+    {   // RSSTEP-47: a callee POPs its stored copy again and jumps past an inline byte
+        Bytes c = pad({0xD5, 0xCD, 0x10, 0x80, 0x55, 0x00, 0x18, 0xFE}, 0x10);
+        for (uint8_t v : {0xE1, 0xD1, 0xE5, 0x06, 0x03, 0x10, 0xFE, 0xE1, 0x23, 0xE9}) c.push_back(v);
+        progs.push_back({"RSSTEP-47", "a callee stores its return address, later POPs the copy and JPs past an inline DEFB: Over "
+                                      "lands after the DEFB as the local step (a POP of the copy ends the copy leg)",
+                         c, {}, {{1, 0x8000}, {2, 0x8001}, {3, 0x8005}, {4, 0x8006}, {5, 0x8010}}, {"OO"}, 0x8000, false});
+    }
     for (const Prog& g : progs) {
         bool ok = true;
         std::string why;
@@ -3258,6 +3273,28 @@ static void rsstep_rows() {
         const bool a = rs_step(r.p, SS::Into, trace);
         const int cont = r.p.link->count_since(CMD_CONTINUE);
         check("RSSTEP-34", "Into a line that calls a 2304-instruction unmapped routine (past the walk's callee budget and its bound) lands on "
+                           "the next line as the local step, with at most 6 CMD_CONTINUE",
+              a && cont <= 6, trace + " continues=" + std::to_string(cont));
+    }
+    {   // RSSTEP-48: Into a line calling a large unmapped routine
+        RsPair r({0x00});
+        for (Machine* m : {&r.p.ref, &r.p.srv}) {
+            for (uint32_t a = 0x9000; a < 0x9200; ++a) m->emu.mmu().write(static_cast<uint16_t>(a), 0);
+            for (uint32_t a = 0x8040; a < 0x8940; ++a) m->emu.mmu().write(static_cast<uint16_t>(a), 0);   // 2304 NOPs
+            m->emu.mmu().write(0x8940, 0xC9);   // RET
+            m->emu.mmu().write(0x8040, 0xE1); m->emu.mmu().write(0x8041, 0xD1); m->emu.mmu().write(0x8042, 0xE5);   // POP HL; POP DE; PUSH HL
+            const uint8_t prog[] = {0xCD, 0x40, 0x80, 0x00, 0x18, 0xFE};   // at 0xA000: CALL 8040 ; NOP ; JR $
+            for (size_t i = 0; i < sizeof prog; ++i) m->emu.mmu().write(static_cast<uint16_t>(0xA000 + i), prog[i]);
+        }
+        r.p.ref.dbg->set_register(r.p.rc, RegId::SP, 0x9100);
+        r.p.remote->set_register(r.p.ra, RegId::SP, 0x9100);
+        rs_load_map(r.p, rs_sld(r.p.slot_page(5), {{1, 0xA000}, {2, 0xA003}, {3, 0xA004}}));
+        r.pc(0xA000);
+        r.p.link->mark();
+        std::string trace;
+        const bool a = rs_step(r.p, SS::Into, trace);
+        const int cont = r.p.link->count_since(CMD_CONTINUE);
+        check("RSSTEP-48", "Into a line that calls a 2304-instruction unmapped routine that starts POP HL; POP DE; PUSH HL (the observed PUSH keeps the opaque frame) (past the walk's callee budget and its bound) lands on "
                            "the next line as the local step, with at most 6 CMD_CONTINUE",
               a && cont <= 6, trace + " continues=" + std::to_string(cont));
     }
