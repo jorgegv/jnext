@@ -981,6 +981,9 @@ target_link_libraries(nex_loader_test PRIVATE
     jnext_audio jnext_port jnext_peripheral jnext_input
     jnext_save jnext_debug spdlog::spdlog zot_tzx ZLIB::ZLIB)
 target_include_directories(nex_loader_test PRIVATE ${CMAKE_SOURCE_DIR}/src)
+# NEXB-ENTRY-01/02 read the committed z88dk ground-truth fixtures.
+target_compile_definitions(nex_loader_test PRIVATE
+    JNEXT_Z88DK_FIXTURE_DIR="${CMAKE_SOURCE_DIR}/test/fixtures/z88dk")
 add_test(NAME nex_loader_tests COMMAND nex_loader_test)
 
 # NEX V1.3 format support (issue #162). Runtime-generated fixtures drive the
@@ -2047,14 +2050,18 @@ add_test(NAME dzrp_client_tests COMMAND dzrp_client_test)
 # GH #515 (epic #486) - DzrpTarget: a Debugger over a remote jnext, end to end over a memory link against
 # the shipped DzrpServer on a real machine (and a scripted peer for the hostile rows), each scenario also
 # run on a reference machine through the local facade. No socket anywhere, so it runs in every
-# configuration, WebAssembly under node included.
-add_executable(remote_target_test remote/remote_target_test.cpp)
+# configuration, WebAssembly under node included. GH #522: fake_dezogif.cpp is the dezogif_ng test peer
+# (a real jnext machine behind an in-memory listener: no socket, so no os gate).
+add_executable(remote_target_test remote/remote_target_test.cpp remote/fake_dezogif.cpp remote/remote_probe.cpp remote/dzrp_probe.cpp)
 target_link_libraries(remote_target_test PRIVATE
+    jnext_platform
     jnext_remote
     jnext_core jnext_cpu jnext_memory jnext_video
     jnext_audio jnext_port jnext_peripheral jnext_input
     jnext_save jnext_debug spdlog::spdlog zot_tzx ZLIB::ZLIB)
 target_include_directories(remote_target_test PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_compile_definitions(remote_target_test PRIVATE
+    JNEXT_Z88DK_FIXTURE_DIR="${CMAKE_SOURCE_DIR}/test/fixtures/z88dk")
 add_test(NAME remote_target_tests COMMAND remote_target_test)
 # GH #517 (epic #486) - RemoteSession: one connection to a remote jnext's DZRP server (start, Ready, Failed, Lost,
 # destruction, reconnect), over memory links against the shipped DzrpServer and a scripted peer. No socket (RSN-04's
@@ -2076,6 +2083,19 @@ if(NOT EMSCRIPTEN)
     add_executable(dzrp_client_probe remote/dzrp_client_probe.cpp remote/dzrp_probe.cpp)
     target_link_libraries(dzrp_client_probe PRIVATE jnext_remote spdlog::spdlog)
     target_include_directories(dzrp_client_probe PRIVATE ${CMAKE_SOURCE_DIR}/src)
+endif()
+# remote_target_probe - test-support BINARY (GH #518), the end-to-end driver of the debugger's remote stack
+# (RemoteSession, DzrpTarget, Debugger) against another jnext: run by `remote-jnext-func`, not an add_test(),
+# invisible to test/unit-tests.conf, not packaged, not built for WebAssembly. Its logic runs in-process in
+# remote_target_test (RTP rows).
+if(NOT EMSCRIPTEN)
+    add_executable(remote_target_probe remote/remote_target_probe.cpp remote/remote_probe.cpp remote/dzrp_probe.cpp)
+    target_link_libraries(remote_target_probe PRIVATE
+        jnext_remote
+        jnext_core jnext_cpu jnext_memory jnext_video
+        jnext_audio jnext_port jnext_peripheral jnext_input
+        jnext_save jnext_debug spdlog::spdlog zot_tzx ZLIB::ZLIB)
+    target_include_directories(remote_target_probe PRIVATE ${CMAKE_SOURCE_DIR}/src)
 endif()
 # GH #545 - the browser page's debug channel: remote::PipeChannel (the second esp::EspListener,
 # fed by the host) through the real Server, and DebugServers serving DZRP / ZRCP / GDB over it.
@@ -2925,7 +2945,7 @@ if(ENABLE_DEBUGGER)
         # GH #517 (epic #486 R2.5): the Remote Target dialog and the manager's connect machinery, over the shipped
         # DzrpServer behind a memory link seam and a scripted peer; a MainWindow for the settings a connect remembers.
         # Offscreen QPA in main().
-        add_executable(remote_target_dialog_test debugger/remote_target_dialog_test.cpp)
+        add_executable(remote_target_dialog_test debugger/remote_target_dialog_test.cpp remote/fake_dezogif.cpp)
         set_target_properties(remote_target_dialog_test PROPERTIES AUTOMOC ON)
         target_link_libraries(remote_target_dialog_test PRIVATE
             jnext_gui jnext_debugger jnext_remote

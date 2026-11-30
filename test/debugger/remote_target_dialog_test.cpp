@@ -32,8 +32,11 @@
 #include "remote/dzrp/remote_session.h"
 #include "remote/fake_transport.h"
 #include "remote/memory_link.h"
+#include "remote/fake_dezogif.h"
 
 #include "../row_id.h"
+#include "../nex_writer.h"
+#include "../menu_accel.h"
 
 #include <QAction>
 #include <QApplication>
@@ -185,6 +188,7 @@ struct Fix {
     std::unique_ptr<Debugger> dbg;
     std::vector<int>          sent;     // every command a session's link wrote
     std::unique_ptr<Script>   script;   // set: the link goes to the script, not to `srv`
+    jnext::remote::test::FakeDezogif* stub = nullptr;   // set (before the connect): the link goes to this dezogif_ng stub
     const char*               token = TOKEN;
     std::unique_ptr<QMainWindow> win;
     DebuggerManager*          mgr = nullptr;
@@ -226,7 +230,7 @@ struct Fix {
         RemoteSeams s;
         s.session_token = token;
         s.link = [this](const jnext::remote::LinkSpec&, const jnext::remote::TcpLinkOptions&) -> std::unique_ptr<ClientLink> {
-            FakeListener& l = script ? script->lsn : *srv->lsn;
+            FakeListener& l = stub ? stub->lsn : (script ? script->lsn : *srv->lsn);
             return std::make_unique<CountingLink>(std::make_unique<MemoryLink>(l, LinkKind::Tcp), &sent);
         };
         mgr->set_remote_seams_for_test(s);
@@ -274,6 +278,42 @@ struct Fix {
     DebuggerWindow* rw() {
         return mgr->remote_manager() ? mgr->remote_manager()->debugger_window_ptr() : nullptr;
     }
+};
+
+/// The stub served from the LOCAL facade's pump, which is what a request waits on while a manager's session is up.
+struct StubService final : jnext::dbg::Service {
+    jnext::remote::test::FakeDezogif* f;
+    explicit StubService(jnext::remote::test::FakeDezogif* x) : f(x) {}
+    jnext::dbg::ServiceStep service_once(int) override {
+        f->service();
+        return jnext::dbg::ServiceStep::Idle;
+    }
+    void flush_notifications() override {}
+    bool peer_connected() const override { return true; }
+};
+
+/// A dezogif_ng stub (the Stage A fake over a real machine) behind a RemoteSession on a memory link.
+struct StubFix {
+    jnext::remote::test::FakeDezogif f;
+    std::vector<int>                 sent;
+    std::unique_ptr<RemoteSession>   s;
+    StubFix() {
+        RemoteSeams sm;
+        sm.session_token = TOKEN;
+        sm.link = [this](const jnext::remote::LinkSpec&, const jnext::remote::TcpLinkOptions&) -> std::unique_ptr<ClientLink> {
+            return std::make_unique<CountingLink>(std::make_unique<MemoryLink>(f.lsn, LinkKind::Tcp), &sent);
+        };
+        RemoteSettings st;
+        st.spec.host = "127.0.0.1";
+        st.spec.port = 11001;
+        s            = std::make_unique<RemoteSession>(st, [this] { f.service(); }, sm);
+        s->start();
+        for (int i = 0; i < 400 && s->state() == RemoteSession::State::Connecting; ++i) {
+            s->tick();
+            f.service();
+        }
+    }
+    DzrpTarget* t() { return s->state() == RemoteSession::State::Ready ? s->target() : nullptr; }
 };
 
 QPushButton* button(QWidget* d, const char* name) { return d->findChild<QPushButton*>(QString::fromLatin1(name)); }
@@ -823,6 +863,287 @@ void rows() {
                         "connect; with no program none are loaded",
               wrote && with.first && with.second && without.first && !without.second,
               "with=" + std::to_string(with.second) + " without=" + std::to_string(without.second));
+    }
+    // RTD-30
+    {
+        Fix fx;
+        RemoteTargetDialog* d = fx.dialog();
+        button(d, "remoteConnectButton")->click();
+        fx.until([&] { return fx.connected(); });
+        fx.settle();
+        DebuggerWindow* w = fx.rw();
+        QAction* act = fx.mgr->upload_action();
+        fx.tick();
+        const bool menu = w && act && menu_has(w->menuBar(), QStringLiteral("Debug"), act) && act->objectName() == QLatin1String("remoteUploadAction");
+        const bool enabled = act && act->isEnabled();
+        DebuggerWindow* local = fx.mgr->debugger_window_ptr();
+        const bool not_local = !menu_has(fx.win->menuBar(), QStringLiteral("Debug"), act) &&
+                               (!local || local == w || !menu_has(local->menuBar(), QStringLiteral("Debug"), act));
+        fx.mgr->remote_manager()->on_run();
+        fx.until([&] { return act && !act->isEnabled(); }, 20);
+        const bool running = act && !act->isEnabled() && act->toolTip() == QLatin1String("the program is running: pause it first");
+        fx.kill_server();
+        fx.until([&] { return act && act->toolTip().startsWith(QLatin1String("link lost:")); }, 200);
+        const bool lost = act && !act->isEnabled() && act->toolTip().startsWith(QLatin1String("link lost:"));
+        check("RTD-30", "connected: the remote window's Debug menu holds remoteUploadAction, enabled; while the remote runs it is disabled with "
+                        "the tooltip \"the program is running: pause it first\"; after the server end closes it is disabled with a "
+                        "\"link lost:\" tooltip; the local windows' menus do not hold it",
+              menu && enabled && not_local && running && lost,
+              std::string("menu=") + std::to_string(menu) + " en=" + std::to_string(enabled) + " notlocal=" + std::to_string(not_local) +
+                  " run=" + std::to_string(running) + " lost=" + std::to_string(lost) + " tip=" + (act ? act->toolTip().toStdString() : ""));
+    }
+    // RTD-31
+    {
+        const QString dir = g_tmp->filePath(QStringLiteral("rtd23"));
+        QDir().mkpath(dir);
+        QFile mem(dir + QStringLiteral("/prog.Memory.txt"));
+        bool wrote = mem.open(QIODevice::WriteOnly);
+        if (wrote) mem.write("8005: ._UploadedSymbol\n");
+        mem.close();
+        nexw::Spec spec;
+        spec.pc = 0x8000;
+        wrote = wrote && nexw::write((dir + QStringLiteral("/prog.nex")).toStdString(), spec);
+        Fix fx;
+        RemoteTargetDialog* d = fx.dialog();
+        button(d, "remoteConnectButton")->click();
+        fx.until([&] { return fx.connected(); });
+        fx.settle();
+        const bool up = fx.mgr->upload_remote_program(dir + QStringLiteral("/prog.nex"));
+        jnext::dbg::Debugger* b = fx.mgr->remote_backend();
+        const auto name = b ? b->symbols().lookup(jnext::dbg::MemSpace::cpu(), 0x8005) : std::nullopt;
+        const QString msg = fx.win->statusBar() ? fx.win->statusBar()->currentMessage() : QString();
+        check("RTD-31", "upload_remote_program() of a synthesised NEX (bank 2, PC $8000) with prog.Memory.txt beside it: true, the remote "
+                        "facade's PC is $8000, a symbol of the Memory.txt resolves in the remote backend, the status bar starts \"Uploaded\"",
+              wrote && up && b && b->registers().PC == 0x8000 && name && *name == "UploadedSymbol" && msg.startsWith(QLatin1String("Uploaded")),
+              "up=" + std::to_string(up) + " pc=" + std::to_string(b ? b->registers().PC : 0) + " msg=" + msg.toStdString());
+    }
+    // RTD-32
+    {
+        const QString path = g_tmp->filePath(QStringLiteral("rtd24.nex"));
+        nexw::Spec spec;
+        spec.pc = 0;
+        const bool wrote = nexw::write(path.toStdString(), spec);
+        Fix fx;
+        RemoteTargetDialog* d = fx.dialog();
+        button(d, "remoteConnectButton")->click();
+        fx.until([&] { return fx.connected(); });
+        fx.settle();
+        const std::size_t before = fx.sent.size();
+        const bool up = fx.mgr->upload_remote_program(path);
+        const QString msg = fx.win->statusBar() ? fx.win->statusBar()->currentMessage() : QString();
+        check("RTD-32", "upload_remote_program() of a NEX whose PC is 0: false, no frame is sent, the status bar starts \"Upload failed:\" "
+                        "and names \"no entry point\"",
+              wrote && !up && fx.sent.size() == before && msg.startsWith(QLatin1String("Upload failed:")) &&
+                  msg.contains(QLatin1String("no entry point")),
+              msg.toStdString());
+    }
+    // RTD-33
+    {
+        Fix fx;
+        RemoteTargetDialog* d = fx.dialog();
+        button(d, "remoteConnectButton")->click();
+        fx.until([&] { return fx.connected(); });
+        fx.settle();
+        DebuggerWindow* w = fx.rw();
+        std::vector<accel::Accel> all;
+        std::set<QString> scopes;
+        if (w) accel::harvest_menu_bar(w->menuBar(), all, scopes);
+        bool has_upload = false;
+        for (const accel::Accel& a : all) has_upload = has_upload || (a.scope == QLatin1String("Debug") && accel::visible(a.label) == QLatin1String("Upload Program..."));
+        const std::string bad = accel::collisions(all);
+        check("RTD-33", "the remote window's menus after a connect (Upload Program... and Remote Target... added): no mnemonic is claimed twice "
+                        "in any menu scope, and Upload Program... carries one",
+              w && has_upload && bad.empty() && !scopes.empty(), bad);
+    }
+    // RTD-34
+    {
+        const QString dir = g_tmp->filePath(QStringLiteral("rtd34"));
+        QDir().mkpath(dir);
+        QFile sld(dir + QStringLiteral("/prog.sld"));   // a source map that is not one: rejected
+        if (sld.open(QIODevice::WriteOnly)) sld.write("this is not an SLD file\n");
+        sld.close();
+        nexw::Spec spec;
+        const bool wrote = nexw::write((dir + QStringLiteral("/prog.nex")).toStdString(), spec);
+        Fix fx;
+        RemoteTargetDialog* d = fx.dialog();
+        button(d, "remoteConnectButton")->click();
+        fx.until([&] { return fx.connected(); });
+        fx.settle();
+        const bool up = fx.mgr->upload_remote_program(dir + QStringLiteral("/prog.nex"));
+        const QString msg = fx.win->statusBar() ? fx.win->statusBar()->currentMessage() : QString();
+        check("RTD-34", "an upload whose source-map sidecar is rejected: the upload succeeds and the status bar then shows the sidecar's problem "
+                        "(the report reaches the user)",
+              wrote && up && msg.contains(QLatin1String("rejected")), msg.toStdString());
+    }
+    // RTD-35
+    {
+        const QString dir = g_tmp->filePath(QStringLiteral("rtd35"));
+        QDir().mkpath(dir);
+        nexw::Spec spec;
+        const bool wrote = nexw::write((dir + QStringLiteral("/prog.nex")).toStdString(), spec);
+        Fix fx;
+        RemoteTargetDialog* d = fx.dialog();
+        button(d, "remoteConnectButton")->click();
+        fx.until([&] { return fx.connected(); });
+        fx.settle();
+        const bool up = fx.mgr->upload_remote_program(dir + QStringLiteral("/prog.nex"));
+        const QString msg = fx.win->statusBar() ? fx.win->statusBar()->currentMessage() : QString();
+        check("RTD-35", "the success message names the file and the pages written: \"Uploaded prog.nex (2 pages)\" for one 16K bank",
+              wrote && up && msg == QLatin1String("Uploaded prog.nex (2 pages)"), msg.toStdString());
+    }
+    // RTD-22..26: bytes a lost session left in a dezogif_ng stub are offered back on the next connect, never written unasked
+    {
+        using jnext::remote::dzrp::DzrpTarget;
+        const DzrpTarget::LeftPatch lp{0x8003, 4, 0x32, true};
+        // the stub: a scripted dezogif_ng over a real machine (the Stage A fake), reached through a RemoteSession
+        auto seed = [&](StubFix& st) {
+            DzrpTarget::seed_leftover_for_test(st.t()->info().link, {lp});
+            st.f.poke(0x8003, 0xC7);
+            st.sent.clear();
+        };
+        {   // RTD-22: No writes nothing and forgets the list
+            StubFix st;
+            QMainWindow win;
+            seed(st);
+            const std::string key = st.t()->info().link;
+            const bool asked = with_message_box(QMessageBox::No, [&]() { offer_leftover(&win, *st.t()); });
+            check("RTD-22", "the question about bytes a lost session left in a dezogif_ng stub appears; answering No writes "
+                            "nothing (no CMD_RESTORE_MEM, the byte still reads 0xC7), says nothing was restored and forgets the list",
+                  asked && st.f.peek(0x8003) == 0xC7 && count_id(st.sent, CMD_RESTORE_MEM) == 0 &&
+                      DzrpTarget::leftover_for_test(key) == 0 &&
+                      !win.statusBar()->currentMessage().contains(QLatin1String("restored")),
+                  "asked=" + std::to_string(asked));
+        }
+        {   // RTD-24: Yes writes the original back with one CMD 14, says so, and spends the list
+            StubFix st;
+            QMainWindow win;
+            seed(st);
+            const std::string key = st.t()->info().link;
+            const bool asked = with_message_box(QMessageBox::Yes, [&]() { offer_leftover(&win, *st.t()); });
+            check("RTD-24", "answering Yes puts the original byte back with one CMD_RESTORE_MEM, the status bar says restored 1 of 1 "
+                            "and the list is spent",
+                  asked && st.f.peek(0x8003) == 0x32 && count_id(st.sent, CMD_RESTORE_MEM) == 1 &&
+                      DzrpTarget::leftover_for_test(key) == 0 &&
+                      win.statusBar()->currentMessage().contains(QLatin1String("restored 1 of 1")),
+                  win.statusBar()->currentMessage().toStdString());
+        }
+        {   // RTD-25: with no window nothing is restored: the bytes are named in the log and the list is kept
+            StubFix st;
+            seed(st);
+            const std::string key = st.t()->info().link;
+            static QStringList warned;
+            warned.clear();
+            const QtMessageHandler old = qInstallMessageHandler(
+                [](QtMsgType, const QMessageLogContext&, const QString& m) { warned << m; });
+            offer_leftover(nullptr, *st.t());
+            qInstallMessageHandler(old);
+            check("RTD-25", "with no window the leftover bytes are never restored: no CMD_RESTORE_MEM, the byte still reads 0xC7, "
+                            "the list is kept and the warning names the byte",
+                  count_id(st.sent, CMD_RESTORE_MEM) == 0 && st.f.peek(0x8003) == 0xC7 &&
+                      DzrpTarget::leftover_for_test(key) == 1 && warned.join(QLatin1Char('\n')).contains(QLatin1String("0x8003 (page 4)")),
+                  warned.join(QLatin1Char('|')).toStdString());
+            DzrpTarget::seed_leftover_for_test(key, {});
+        }
+        {   // RTD-27: the session was replaced while the box was open: the answer is dropped, nothing is written
+            StubFix st;
+            QMainWindow win;
+            seed(st);
+            const std::string key = st.t()->info().link;
+            const bool asked = with_message_box(QMessageBox::Yes, [&]() { offer_leftover(&win, *st.t(), [] { return false; }); });
+            check("RTD-27", "a Yes given after the session was replaced (the callback says it is no longer current) writes nothing "
+                            "and keeps the list",
+                  asked && st.f.peek(0x8003) == 0xC7 && count_id(st.sent, CMD_RESTORE_MEM) == 0 &&
+                      DzrpTarget::leftover_for_test(key) == 1);
+            DzrpTarget::seed_leftover_for_test(key, {});
+        }
+        {   // RTD-28 / RTD-29: the same question through the MANAGER's connect path, over a stub behind a memory link
+            jnext::remote::test::FakeDezogif f;
+            Fix                              fx(true);
+            StubService                      svc(&f);
+            fx.stub = &f;
+            fx.dbg->add_service(svc);
+            RemoteTargetDialog* d = fx.dialog();
+            button(d, "remoteConnectButton")->click();
+            fx.until([&] { return fx.connected(); });
+            fx.settle();
+            const std::string key = fx.mgr->remote_backend()->target_info().link;
+            fx.mgr->disconnect_remote();
+            fx.settle();
+            auto connect_answering = [&](QMessageBox::StandardButton b, const std::function<void()>& in_box, int& boxes) {
+                QTimer timer;
+                bool   done = false;
+                QObject::connect(&timer, &QTimer::timeout, [&]() {
+                    auto* mb = qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
+                    if (!mb) return;
+                    ++boxes;
+                    if (in_box && !done) in_box();
+                    done = true;
+                    if (QAbstractButton* bt = mb->button(b)) bt->click(); else mb->done(b);
+                });
+                timer.start(1);
+                button(d, "remoteConnectButton")->click();
+                fx.until([&] { return fx.connected() || boxes > 0; });
+                fx.settle();
+                timer.stop();
+            };
+            // RTD-28: Yes through the manager puts the byte back with exactly one CMD_RESTORE_MEM
+            DzrpTarget::seed_leftover_for_test(key, {lp});
+            f.poke(0x8003, 0xC7);
+            fx.sent.clear();
+            int boxes = 0;
+            connect_answering(QMessageBox::Yes, nullptr, boxes);
+            check("RTD-28", "a connect through the manager to a dezogif_ng stub that holds bytes a lost session left asks once; Yes "
+                            "puts the original back with exactly one CMD_RESTORE_MEM and the status bar says restored 1 of 1",
+                  boxes == 1 && fx.connected() && f.peek(0x8003) == 0x32 && count_id(fx.sent, CMD_RESTORE_MEM) == 1 &&
+                      DzrpTarget::leftover_for_test(key) == 0 &&
+                      fx.win->statusBar()->currentMessage().contains(QLatin1String("restored 1 of 1")),
+                  "boxes=" + std::to_string(boxes) + " " + fx.win->statusBar()->currentMessage().toStdString());
+            // RTD-29: the session is ended while the box is open: the Yes writes nothing and the list is kept
+            fx.mgr->disconnect_remote();
+            fx.settle();
+            DzrpTarget::seed_leftover_for_test(key, {lp});
+            f.poke(0x8003, 0xC7);
+            fx.sent.clear();
+            int boxes2 = 0;
+            connect_answering(QMessageBox::Yes, [&]() { fx.mgr->disconnect_remote(); }, boxes2);
+            check("RTD-29", "the session ended while the question was open: the Yes writes nothing (no CMD_RESTORE_MEM, the byte "
+                            "still reads 0xC7) and the list is kept",
+                  boxes2 == 1 && f.peek(0x8003) == 0xC7 && count_id(fx.sent, CMD_RESTORE_MEM) == 0 &&
+                      DzrpTarget::leftover_for_test(key) == 1,
+                  "boxes=" + std::to_string(boxes2));
+            DzrpTarget::seed_leftover_for_test(key, {});
+            fx.mgr->disconnect_remote();
+            fx.settle();
+            fx.dbg->remove_service(svc);
+        }
+        {   // RTD-23 and RTD-26: a connect to a jnext asks nothing, with an empty list and with a stale one (which is kept)
+            Fix fx;
+            RemoteTargetDialog* d = fx.dialog();
+            button(d, "remoteConnectButton")->click();
+            fx.until([&] { return fx.connected(); });
+            fx.settle();
+            const std::string key = fx.mgr->remote_backend()->target_info().link;
+            fx.mgr->disconnect_remote();
+            fx.settle();
+            DzrpTarget::seed_leftover_for_test(key, {});
+            const bool asked_empty = with_message_box(QMessageBox::No, [&]() {
+                button(d, "remoteConnectButton")->click();
+                fx.until([&] { return fx.connected(); });
+            });
+            const bool up2 = fx.connected();
+            fx.mgr->disconnect_remote();
+            fx.settle();
+            DzrpTarget::seed_leftover_for_test(key, {lp});
+            const bool asked_stale = with_message_box(QMessageBox::No, [&]() {
+                button(d, "remoteConnectButton")->click();
+                fx.until([&] { return fx.connected(); });
+            });
+            fx.settle();
+            check("RTD-23", "a connect with nothing left behind asks nothing", up2 && !asked_empty);
+            check("RTD-26", "a jnext served at an address where a stub left bytes gets no question and the list is kept",
+                  fx.connected() && !asked_stale && DzrpTarget::leftover_for_test(key) == 1);
+            DzrpTarget::seed_leftover_for_test(key, {});
+        }
     }
 }
 

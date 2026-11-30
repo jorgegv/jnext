@@ -18,8 +18,10 @@
 #include "debugger/remote_target_dialog.h"
 #include "debugger/capability_gate.h"
 #include "remote/client_link.h"
+#include "remote/dzrp/nex_upload.h"
 #include "toolbar_icons/toolbar_icons.h"
 
+#include <QApplication>
 #include <QMainWindow>
 #include <QMenuBar>
 #include <QToolBar>
@@ -88,6 +90,16 @@ DebuggerManager::DebuggerManager(QMainWindow* main_window, jnext::dbg::Debugger&
         remote_target_action_ = new QAction(tr("Re&mote Target..."), this);
         remote_target_action_->setToolTip(tr("Open the debugger on another JNEXT over DZRP"));
         connect(remote_target_action_, &QAction::triggered, this, [this]() { show_remote_target_dialog(); });
+        // GH #523: Debug > Upload Program..., in the REMOTE window's Debug menu (added at connect).
+        upload_action_ = new QAction(tr("Upload Pro&gram..."), this);
+        upload_action_->setObjectName(QStringLiteral("remoteUploadAction"));
+        upload_action_->setEnabled(false);
+        connect(upload_action_, &QAction::triggered, this, [this]() {
+            const QString start = remote_program_.isEmpty() ? QString() : QFileInfo(remote_program_).absolutePath();
+            const QString path = QFileDialog::getOpenFileName(main_window_, tr("Upload Program"), start,
+                                                              tr("NEX files (*.nex)"));
+            if (!path.isEmpty()) upload_remote_program(path);
+        });
         // Ending a session is ONE rule: every show_local() retires the session on show; its target is destroyed
         // when the facade that used it is gone (remote_released()), never before.
         connect(this, &DebuggerManager::target_changed, this, [this](bool remote) {
@@ -624,6 +636,40 @@ void DebuggerManager::tick_remote_() {
         if (jnext::dbg::Debugger* b = remote_backend()) b->pump(jnext::dbg::PumpBudget{});
         if (shown_ && shown_->tick() == State::Lost && !lost_noted_) note_lost_();
     }
+    refresh_upload_action_();
+}
+
+void DebuggerManager::refresh_upload_action_() {
+    if (!upload_action_) return;
+    const std::string why = shown_ && shown_->target() ? shown_->target()->upload_unavailable() : std::string("not connected");
+    const QString tip = jnext::dbggate::display_text(why, jnext::dbggate::kReasonChars);
+    upload_action_->setEnabled(why.empty());
+    if (upload_action_->toolTip() != (why.empty() ? tr("Put a NEX program on the remote target and stop at its entry point") : tip))
+        upload_action_->setToolTip(why.empty() ? tr("Put a NEX program on the remote target and stop at its entry point") : tip);
+}
+
+bool DebuggerManager::upload_remote_program(const QString& path) {
+    const auto say = [this](const QString& text) {
+        if (main_window_ && main_window_->statusBar()) main_window_->statusBar()->showMessage(text, 10000);
+        if (remote_mgr_)
+            if (DebuggerWindow* rw = remote_mgr_->debugger_window_ptr()) rw->statusBar()->showMessage(text, 10000);
+    };
+    if (!shown_ || !shown_->target() || !remote_backend() || !remote_mgr_) {
+        say(tr("Upload failed: not connected"));
+        return false;
+    }
+    QApplication::setOverrideCursor(Qt::WaitCursor);
+    const jnext::remote::dzrp::UploadOutcome o = jnext::remote::dzrp::upload_program(
+        *remote_backend(), *shown_->target(), path.toStdString(), /*allow_v13=*/false);
+    QApplication::restoreOverrideCursor();
+    for (const std::string& w : o.warnings) dbg_.log(client_, jnext::dbg::LogLevel::Warn, "upload: " + w);
+    if (!o.ok) {
+        say(tr("Upload failed: %1").arg(jnext::dbggate::display_text(o.error, jnext::dbggate::kReasonChars)));
+        return false;
+    }
+    say(tr("Uploaded %1 (%2 pages)").arg(QFileInfo(path).fileName()).arg(o.pages));
+    remote_mgr_->report_sidecars(o.sidecars);   // also refreshes the remote window
+    return true;
 }
 
 void DebuggerManager::finish_connect_() {
@@ -643,17 +689,19 @@ void DebuggerManager::finish_connect_() {
         return;
     }
     remote_backend()->add_service(*sess->target());
+    sess->note_shown(remote_backend()->state().paused, remote_backend()->registers().PC);
     const jnext::dbg::TargetInfo info = sess->target()->info();
     const QString name = jnext::dbggate::display_text(info.name, jnext::dbggate::kNameChars);
     const QString version = jnext::dbggate::display_text(info.version, jnext::dbggate::kNameChars);
     const QString address = QString::fromStdString(sess->address());
-    shown_ = std::move(sess);
+    shown_ = std::move(sess); ++remote_gen_;   // GH #522: a new session is a new generation
     lost_noted_ = false;
     start_connect_ = false;
     set_status_(RemoteStatus::Kind::Connected,
                 tr("Connected to %1 (DZRP %2) at %3").arg(name, version, address));
     if (DebuggerWindow* rw = remote_mgr_->debugger_window_ptr()) {
         rw->add_remote_target_action(remote_target_action_);
+        rw->add_remote_target_action(upload_action_);
         connect(rw, &DebuggerWindow::reconnect_requested, this, [this]() {
             if (shown_) connect_remote(shown_->settings());
         });
@@ -668,6 +716,10 @@ void DebuggerManager::finish_connect_() {
         emit remote_settings_used(settings);
     }
     remember_connect_ = false;
+    if (shown_ && shown_->target()) {   // GH #522: bytes a lost session left in a dezogif_ng stub
+        jnext::remote::dzrp::DzrpTarget* const t = shown_->target();
+        offer_leftover(main_window_, *t, [this, gen = remote_gen_] { return shown_ && remote_gen_ == gen; });
+    }
 }
 
 void DebuggerManager::note_lost_() {

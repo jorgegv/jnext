@@ -42,6 +42,15 @@ bool RemoteSession::start() {
     return true;
 }
 
+void RemoteSession::note_shown(bool paused, std::uint16_t pc) const {
+    if (!target_) return;
+    const std::string& name = target_->client().remote().name;
+    if (paused)
+        Log::debugger()->info("remote target: window on \"{}\" at {}, paused at ${:04X}", name, address(), pc);
+    else
+        Log::debugger()->info("remote target: window on \"{}\" at {}, running", name, address());
+}
+
 RemoteSession::State RemoteSession::tick() {
     switch (state_) {
     case State::Connecting: {

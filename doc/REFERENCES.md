@@ -84,6 +84,11 @@ Cited by tool, version and file path in [SOURCE-LEVEL-DEBUGGING.md](design/SOURC
 
 | Reference | URL |
 |-----------|-----|
+| DZRP specification, `design/DeZogProtocol.md` (DZRP 2.2.0) | <https://github.com/maziac/DeZog/blob/main/design/DeZogProtocol.md> |
+| DeZog's simple mode, `src/remotes/dzrptransport/dzrpsimplemode.ts` | <https://github.com/maziac/DeZog/blob/main/src/remotes/dzrptransport/dzrpsimplemode.ts> |
+| dezogif_ng (the Next-side stub, WiFi build) | <https://github.com/jorgegv/dezogif_ng> |
+| maziac's dezogif (its upstream) | <https://github.com/maziac/dezogif> |
+| DeZog's NEX upload (`loadBinNex` in `src/remotes/dzrp/dzrpremote.ts`): the sequence the program upload follows | <https://github.com/maziac/DeZog/blob/main/src/remotes/dzrp/dzrpremote.ts> |
 | dezogif_ng at commit `2b19ddbeeed5e29e658d3dcc45f89745a474805b` (build 00.27, MIT), the debug stub whose WiFi ROM is vendored as the test fixture `test/fixtures/dezogif_ng/` (GH #524) | <https://github.com/jorgegv/dezogif_ng/tree/2b19ddbeeed5e29e658d3dcc45f89745a474805b> |
 
 ## Emulators used as oracles / comparison

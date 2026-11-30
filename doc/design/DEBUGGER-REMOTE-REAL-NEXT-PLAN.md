@@ -75,6 +75,21 @@ are sub-issues of their own; R6 is one placeholder sub-issue, opened only if R5.
 - A lost link, a timeout or a reply of the wrong length makes every verb `Unsupported` (never `RefusedUnavailable`) and empties the capabilities with "link lost: ...". IFF1/IFF2 and sprite writes are `Unsupported` (CMD_INTERRUPT_ON_OFF sets both flags; no command writes sprites). A non-jnext profile gets an empty capability set until the dezogif_ng profile sub-issue.
 - A NextREG line of 16 is fetched with 16 pipelined frames, so with the jnext window of 15 the first reply arrives after 15 of them.
 
+**Delivered (#522, Stage A)** (`DzrpTarget`'s dezogif_ng profile, `DzrpClient`'s open-ended `CMD_PAUSE`, `test/remote/fake_dezogif.{h,cpp}`; rows `DZC-PAU`, `RTG-DZG`, `RTG-SMB`). Deviations from the design text and corrections to section 2.4, read from dezogif_ng @ eb58524:
+
+- Patches are client-owned, temporaries included (D1): `CMD_CONTINUE` always carries eleven zero bytes, so the stub's own temporary records are never used. The stub's MANUAL break path (`mf.asm`) does not clear them, and `set_tmp_breakpoint` keeps a stale record when the byte is already 0xC7.
+- Every patch is sent as a long address (`addr`, `bank + 1`), never a 64K one (D2), and restored by the same long address, so a program that remaps the slot cannot send the restore to the wrong bank.
+- CMD 14 writes UNCONDITIONALLY (the spec's "only if 0xC7" is not implemented): the client reads the byte first and leaves a rewritten one (D3).
+- The stop is classified from the client's patch records; the reason byte is trusted only for MANUAL (D4). NTF_PAUSE's bank byte is read from the live MMU and says 0x5F for slot 7: the page comes from the patch.
+- The gate's set stays 1-23, 40, 41 (D5, DZC-ID-03 unchanged); the target's own use set is 1, 2, 3, 4, 6, 7, 8, 9, 10, 11, 13, 14, 16, 17 (and 20/21 for a port verb).
+- A `CMD_PAUSE` sent while the program runs is open-ended on the client (D6): retired at a drain stop, or a response timeout after a manual one; one late empty reply is dropped.
+- An edit while running is an absorbed pause that applies only the edit's delta (D7); with the PC break dead the edit is queued and "pending" is a warning line (D8). Reserved pages are 91-94 (D9: 93 is rewritten by `copy_modify_altrom` like 92); slot 0 must stay ROM (D10). ROM breakpoints stay refused although the stub can patch the Alt ROM (D11); no port guard, documented in the developer guide (D12). No debuggee clears on SP, PC and slots 1-7 written this session (D13). Disconnect while running pauses, restores, closes (D14); the snapshot stays while running (D15); a patch at the interrupted PC is kept at an absorbed pause (D16).
+**Delivered (#522, Stage B)** (temporaries, the step-off, the step rules; rows `RTG-DZG-08`, `-14`, `RTG-SMB-03`, `-04`, `-11`, `-15`, `-16`, `-19`, `-20`, `-21`, `-28` to `-32`):
+
+- `InstructionStep` and `RunToCursor` are claimed once a debuggee exists. A step's temporaries are client patches in the CMD 13 (D1), so a Pause, a disconnect or a hit leaves no `RST 0` in the program.
+- A continue from a breakpoint steps off it with a one-shot patch on the instruction's successors (never the PC); that stop is absorbed, and a Pause asked meanwhile is honoured as the user's stop.
+- Departures from the sub-issue plan: an `RST $08` at the PC rewrites a step's set (the successors name PC+1 or the ROM's 8) to PC+2 only, but leaves a run to a cursor elsewhere as asked; a Single Step of `RST $08` lands on PC+2 while the facade's record of the step's temporaries says 0x0008: `service_target_stops` takes that `Temporary` stop through its `Other` arm, but a Step, Over or Out verb reports its own reason first, so `state()` still says Step (read from `Debugger::state()`; a row cannot tell the two apart).
+
 #### Sub-issue 6: instruction stepping by temporary breakpoints
 
 - [x] **R2.4** One successor function, oracle-tested against jnext's Z80 core, and Step Into / Over / Out / Run to Cursor on a remote target
@@ -88,15 +103,34 @@ are sub-issues of their own; R6 is one placeholder sub-issue, opened only if R5.
 
 #### Sub-issue 8: remote jnext end to end: functional rows and docs
 
-- [ ] **R2.8** Functional rows: `remote-jnext-func` (test probe over TCP) and `remote-qt-func` (GUI started with `--remote-target`)
-- [ ] **R2.9** Docs: user guide page, developer guide chapter, FEATURES.md
+- [x] **R2.8** Functional rows: `remote-jnext-func` (test probe over TCP) and `remote-qt-func` (GUI started with `--remote-target`)
+- [x] **R2.9** Docs: user guide page, developer guide chapter, FEATURES.md
+
+**Delivered (#518)** (`test/remote/remote_target_probe`, `remote_probe.{h,cpp}`, `RTP-01..07` in `remote_target_test`; rows `remote-jnext-func`, `remote-qt-func`; user guide page 19, developer guide 3.10.8). Deviations from the design text above:
+
+- The user guide page is `19-debugging-a-remote-target.md`: page 18 was taken by "Starting from the command line".
+- `remote-qt-func` was written by #517 (the `--remote-target` wiring, later-wins order, loss and exit 0) and is EXTENDED here, under `QT_QPA_PLATFORM=offscreen` and not `xvfb-run -d`: the row reads log lines and DZRP traffic and needs no X, so it is `os=linux` as #517 declared it (the probe row is the one that runs on all three OSes). Its target is a jnext on a NEX with no SD card (`--no-sdcard --debugger --load`, held at the NEX entry): a second jnext on the same card is refused by the card lock, even read-only. The row now also asserts that the GUI's log says its window is on the remote at the NEX header's entry PC, and that the GUI's own DZRP server still serves a client after the loss.
+- The probe builds on `RemoteSession` (#517), not on its own connect loop, and shares only `dzrp_probe`'s strict number parsers with the R0.5 tool. The scenario `jnext` has 17 steps; the first failed step ends it and the session is still closed. `RTP-01..07` run its logic in-process against a known fault each.
+- One log line, `remote target: window on "NAME" at ADDR, paused at $XXXX`, comes from `RemoteSession::note_shown()` (the debugger layer may not include `core/log.h`), called by the manager when the switch has succeeded.
+- A `once` breakpoint is disabled after its hit, not removed from the subscription list: the probe checks that it is no longer live, and that the Step Over that lands on its address is not stopped by it.
+- Finding fixed on the way: a stop whose `NTF_PAUSE` the client routed during the ack of a `CONTINUE` was reported as a pause before the facade had taken it, so a false condition (and every Step Out iteration) pushed a spurious `Paused`; over a real socket the first push ended the probe's wait early. `DzrpTarget::run_state()` now counts a queued or untaken stop as running (`RTG-RUN-24`).
+- The loopback timing (section 12's "measure in R2.8") is in `doc/testing/REMOTE-TARGET-VALIDATION.md`, section 3.
 
 ### Phase R3: source-level debugging on a remote target
 
 #### Sub-issue 9: remote program, sidecars and build match
 
-- [ ] **R3.1** Program and sidecars for a remote target; fetch identity from the MMU slots
-- [ ] **R3.2** Build-match check at connect and after a load: target code bytes against the program file
+- [x] **R3.1** Program and sidecars for a remote target; fetch identity from the MMU slots
+- [x] **R3.2** Build-match check at connect and after a load: target code bytes against the program file
+
+**Delivered (#519)** (`debugger_source.cpp`: `Impl::remote_identity()`; `SourceMap::code_spans()`; `NexLoader::bank_data()`; rows `RSRC-` in `remote_target_test`, `TGT-07` in `debug_target_test`, `NEXB-DATA` in `nex_loader_test`). Deviations from the design text above, and decisions the later sub-issues build on:
+
+- The build match is the facade's own identity rule on a non-local facade (the non-local branch of `verify_identity()`), so the sidecar attach, the hand load and the user's map are judged by one rule and no verb was added to the frozen `debugger.h`: a verdict is reported through `SidecarLoad::problem`, `SourceMapLoad::identity`/`error` and `source_map_status()`. Confirming is the existing hand load (`load_source_map(path, true)`), which the GUI's "Load it anyway?" dialog already offers.
+- It compares the program file when it is a NEX (its banks, through `NexLoader::bank_data()`, re-read at every judgement) and the map's own binary identity (a "bare binary with a map" has no load address but through its map). Only **code** ranges count: z88dk data, bss and smc lines are source-mapped too and a running program writes them. A page the file lacks, a read that failed, or a space that is not a RAM page is "not compared", never a mismatch.
+- `PhysicalMemory` served: each page holding code is read once, whatever the slots map. Otherwise (dezogif) the page is read where a slot shows it now, and a page mapped nowhere is not read.
+- A target with no `Core` registers (no program loaded, a lost link) gets nothing loaded and nothing read; the caller loads again once there is state (the upload does). A target judges at the call: a tape program or a `verify_at_first_execution` map is never pending, a dot command's map is refused.
+- Line breakpoints work on a target: a start is a page-qualified `Execute` held under its page (DZRP `bank+1`), and a breakpoint stop in a known page carries `Page{page}` as the event's space.
+- Moved: the `remote.program` key, its dialog field and the call at connect go to #517 (the facade call is `load_program_sidecars()`); the "MMU only" label in the Disassembly goes to #514's capability surface.
 
 #### Sub-issue 10: source line stepping on a remote target
 
@@ -112,8 +146,8 @@ are sub-issues of their own; R6 is one placeholder sub-issue, opened only if R5.
 
 #### Sub-issue 12: dezogif_ng profile and simple-mode breakpoints
 
-- [ ] **R4.1** dezogif_ng profile: identity rule, static command set, never-unsupported and running-state send rules, IM and IFF unknown, reserved banks, bank views greyed (Q7)
-- [ ] **R4.2** Simple-mode breakpoints (CMD 13/14): set before continue, restore at stop, continue off a breakpoint, forbidden addresses, edits while running
+- [x] **R4.1** dezogif_ng profile: identity rule, static command set, never-unsupported and running-state send rules, IM and IFF unknown, reserved banks, bank views greyed (Q7)
+- [x] **R4.2** Simple-mode breakpoints (CMD 13/14): set before continue, restore at stop, continue off a breakpoint, forbidden addresses, edits while running
 
 #### Sub-issue 13: program upload
 
@@ -286,7 +320,7 @@ nobody has measured are marked **(unmeasured)**.
 | Serves commands **1 to 23** only through its jump table, plus 40 (answers id 0 = refused) and 41 (acknowledged) | `commands.asm` `cmd_jump_table` (`:41-65`), `get_cmd_pointer.not_supported` (`:117-126`), `cmd_add_breakpoint` |
 | **No** 24 (`GET_SUPPORTED_COMMANDS`), 25/26 (bank memory), 27/28, 39, 42/43 (watchpoints), 50/51 (state) | same; `:74-77` "not supported, and silent" |
 | **An unsupported command ends the session**: `cmd_not_supported` sends no reply and jumps to `drain_main`, which falls into `main`, which "RE-INITIALISE[S] THE DEBUGGEE'S SAVED STATE": only `prgm_state` (to `PRGM_IDLE`), the clock speed, the interrupt state, the layer 2 port and the slot 0 backup; PC, SP and the general registers are left as they were | `commands.asm` `cmd_not_supported`; `src/main.asm:117-147` |
-| Breakpoints are client-owned `RST 0` patches: CMD 13 sets a list and returns the original bytes, CMD 14 restores them (only where the byte is still 0xC7, spec) | `cmd_set_breakpoints`, `cmd_restore_mem`; `doc/DEZOG-BREAKPOINTS-DESIGN.md` §1, §3 |
+| Breakpoints are client-owned `RST 0` patches: CMD 13 sets a list and returns the original bytes, CMD 14 restores them (the spec says only where the byte is still 0xC7; **dezogif_ng writes unconditionally**, so the client verifies first, #522) | `cmd_set_breakpoints`, `cmd_restore_mem`; `doc/DEZOG-BREAKPOINTS-DESIGN.md` §1, §3 |
 | CMD_CONTINUE takes up to two temporary breakpoints, patched by the stub | `cmd_continue` |
 | `CMD_PAUSE` only acknowledges; the stop itself comes from the Copper-NMI poll while running | `cmd_pause` banner |
 | **While the program runs, any received byte is a break or nothing.** With the async break armed, the per-frame poll breaks on ANY byte (reason `MANUAL_BREAK`; it cannot tell a `CMD_PAUSE` from the ESP-01's unsolicited `CONNECT`/`CLOSED` lines), and only then is the command read; with the break off (a Copper-using program without the two instructions, the "C" key) nothing reads the link and the command times out | `doc/ASYNCHRONOUS-BREAK-DESIGN.md` "BREAK ON ANY BYTE"; README (doc) |
@@ -985,6 +1019,11 @@ protocol path against the real stub running in jnext.
   (R3.2) passes; a NEX touching banks 91, 92 or 94 is refused before any byte is sent to
   dezogif_ng.
 - **Depends on.** R4.1; R3.2 for the build-match part of the acceptance.
+- **Delivered, Stage A (#523, jnext profile).** The full entry register set of `NexLoader::entry_state()` (not SP and PC
+  only), the two bytes of the PC below SP, `CMD_INTERRUPT_ON_OFF` [0] and PC last; pages by `CMD_WRITE_BANK_MEM`, one request
+  each; refusal at 16K granularity (banks 45-47 on dezogif_ng, in the plan), PC 0, an entry bank of 112 or more and V1.3;
+  no border (the local loader writes it only with a loading screen); no "upload at connect" key (D-523-9); Debug > Upload
+  Program... in the remote window. The dezogif_ng half (CMD 5, CMD 23 serving, RTG-UPL-20..25) waits for #522.
 
 ### R4.5 Emulated-rig rows
 
@@ -1144,7 +1183,7 @@ valid exactly when the `MachineTime` capability is.
 | Latency: synchronous panels over a 6.6 ms (WiFi, doc) or 20 ms (a Qt jnext tick) round trip | a slow or stalling window | the stop-time pipelined burst; misses at 256-byte granularity; measure in R4.6 and R2.8; widen the burst before making panels asynchronous |
 | One unsupported command resets dezogif_ng's session (verified, `main.asm:117-147`) | a client bug loses the user's session | the send gate (R0.3) and its rows; the emulated-rig mutation row (R4.5) |
 | A patched 0xC7 reaches the disassembler | wrong instruction lengths, wrong step breakpoints | restore before the cache is filled (R4.2), asserted by a row |
-| Self-modifying code over a breakpoint | CMD 14 leaves a changed byte alone (spec); a breakpoint silently disappears | documented in the user guide; the breakpoint panel re-reads the byte at the next stop |
+| Self-modifying code over a breakpoint | the premise (CMD 14 leaves a changed byte alone, spec) is false for dezogif_ng: the CLIENT verifies each byte is still 0xC7 before restoring (#522); a breakpoint the program overwrote disappears | documented in the user guide; the breakpoint panel re-reads the byte at the next stop |
 | A wrong successor sends a step running away | lost stop; on dezogif the program runs free | the opcode-table oracle suite (R2.4); Pause where available |
 | `JP (C)` and unknowable indirect transfers | no static successor | stop at the instruction and single-step it |
 | Stack-walk heuristic finds data that looks like a return address | a wrong frame in the Call Stack | labelled "reconstructed"; C frames use frame pointers |

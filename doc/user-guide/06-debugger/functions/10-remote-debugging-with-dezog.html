@@ -2414,6 +2414,8 @@
       
         
       
+        
+      
     
     
     
@@ -3056,6 +3058,34 @@
     
   
     Starting from the command line
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="19-debugging-a-remote-target.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Debugging another JNEXT
   
 
     
@@ -4698,6 +4728,8 @@ where it stopped.</p>
   memory, and DeZog's <code>-dbg cmd_exec_asm</code>. JNEXT answers them empty and logs a
   warning, so DeZog never hangs waiting.</li>
 </ul>
+<p>JNEXT can also be the client: its own debugger window can debug another JNEXT that serves DZRP, see
+<a href="19-debugging-a-remote-target.html">Debugging another JNEXT</a>.</p>
 <h2 id="headless-runs">Headless runs<a class="headerlink" href="#headless-runs" title="Permanent link">&para;</a></h2>
 <p>With <code>--headless</code>, a client that holds the machine paused holds its frames
 too: nothing is emulated, and JNEXT sleeps until the next command instead of

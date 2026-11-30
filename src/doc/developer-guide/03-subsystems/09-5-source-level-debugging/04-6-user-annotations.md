@@ -127,11 +127,11 @@ so every consumer reads both layers with no code of its own.
 and Breakpoints panels hold (`set_symbol_table(&dbg_.symbols())`) stays valid.
 
 `recompose_names()` is called after every change of either layer: the toolchain writers
-(`recompose_names` at `src/debug/debugger.cpp:284` in load_map and `:298` in clear_symbols; in `src/debug/debugger_source.cpp` at `:422` the deferred-check drop, `:563` and `:570` the
-hand SLD's labels, `:823` the program-load attach and its bind, `:989`
-drop_sidecars, `:1093` and `:1093` the ring landing) and every verb that changes a label
+(`recompose_names` at `src/debug/debugger.cpp:284` in load_map and `:298` in clear_symbols; in `src/debug/debugger_source.cpp` at `:666` the deferred-check drop, `:824` and `:831` the
+hand SLD's labels, `:1103` the program-load attach and its bind, `:1285`
+drop_sidecars, `:1389` and `:1389` the ring landing) and every verb that changes a label
 (`recompose_names` at `src/debug/debugger_annotations.cpp:71` in set_user_label, `:80` in remove_user_label, `:116` in replace_annotations; `set_user_comment()` changes no name and does not). The attachment cache
-copies `toolchain_symbols`, never `names` (`src/debug/debugger_source.cpp:940`),
+copies `toolchain_symbols`, never `names` (`src/debug/debugger_source.cpp:1236`),
 so a ring landing cannot bring back a user label that was removed, nor drop one
 that was added.
 
@@ -175,7 +175,7 @@ The same two views edit the store and draw it; nothing here changes what the sto
   file the toolchain layer was loaded from (`toolchain_symbols().loaded_file()` in `add_annotation_actions()`, `toolchain_note`,
   `annotation_menu.cpp:95-98`; `state_of()`, `:24`, only says whether a label is there). The panels hold a `const Debugger*` for reading; the writes go
   through the non-const pointer `DebuggerManager` hands them with `set_annotation_backend()`
-  (`src/debugger/debugger_manager.cpp:768` and `:772`), and each panel's `annotations_changed()` signal makes the
+  (`src/debugger/debugger_manager.cpp:820` and `:820`), and each panel's `annotations_changed()` signal makes the
   manager refresh the panels.
 - **The Disassembly draws it.** `label_column_shown()` (`disasm_panel.cpp:1197`) is true while the symbol table
   (the composed reader, section 9) holds any label; then the **Label** column sits between the BP column and the
@@ -193,18 +193,18 @@ The same two views edit the store and draw it; nothing here changes what the sto
   file).
 - **The Map menu.** `DebuggerWindow` adds **Open Annotations…**, **Save Annotations** and **Save Annotations As…**
   (`connect`, `src/debugger/debugger_window.cpp:1099-1104`), connected to `DebuggerManager::on_open_annotations()`
-  (`debugger_manager.cpp:1252`), `on_save_annotations()` (`:1162`) and `on_save_annotations_as()` (`:1152`); Save with no
+  (`debugger_manager.cpp:1304`), `on_save_annotations()` (`:1214`) and `on_save_annotations_as()` (`:1204`); Save with no
   current file is Save As, which appends `.jdp` to a name without a suffix. Failures are warnings with the
   backend's `why` (an Open names the line).
 - **Unsaved changes (D11).** `DebuggerManager` keeps `saved_revision_` (`debugger_manager.h`), the backend's
   `annotations_revision()` at the last Open, Save or `--annotations`; `annotations_unsaved()` compares them.
-  `confirm_discard_annotations()` (`debugger_manager.cpp:1232`) asks Save / Discard / Cancel when they differ, and is
+  `confirm_discard_annotations()` (`debugger_manager.cpp:1284`) asks Save / Discard / Cancel when they differ, and is
   asked by `on_open_annotations()` before it opens and by `MainWindow::closeEvent()`
   (`confirm_discard_annotations`, `src/gui/main_window.cpp:4321`) before anything else, which ignores the event on Cancel or a failed Save (File ▸ Quit goes
   through `close()`, which then returns false). An unattended close (`unattended_`, the delayed automatic exit and
   SIGINT/SIGTERM, tested at `src/gui/main_window.cpp:4318`) asks nothing: it logs that the unsaved changes were
   discarded and quits (`QG-ANN-05`). With nothing changed there is no dialog. `set_annotations_file()`
-  (`debugger_manager.cpp:1133`), called by `QtApp` for `--annotations` (`set_annotations_file`, `src/gui/qt_app.cpp:404`), makes that file
+  (`debugger_manager.cpp:1185`), called by `QtApp` for `--annotations` (`set_annotations_file`, `src/gui/qt_app.cpp:404`), makes that file
   the Save target and the starting point of "unsaved".
 - **Settings.** None: the store has no Preferences field, so `config_keys.cpp` has no row; the CLI is
   `--annotations FILE`.

@@ -2,7 +2,7 @@
 
 Test record for the remote-debugging epic: what the DZRP client was observed to do against a real
 ZX Spectrum Next running dezogif_ng. Plan: `doc/design/DEBUGGER-REMOTE-REAL-NEXT-PLAN.md`
-(R0.5, R4.6). Section 1 is R0.5, the early checkpoint of the plan's §2.4. Section 2 is R4.6's. Section 3 is the same stub in the emulator (R4.5).
+(R0.5, R4.6). Section 1 is R0.5, the early checkpoint of the plan's §2.4. Section 2 is R4.6's. Section 3 is a remote jnext over loopback (R2.8). Section 4 is the same stub in the emulator (R4.5).
 
 ## 1. R0.5 early hardware checkpoint (GH #512)
 
@@ -283,7 +283,33 @@ Not run yet. R4.6 fills this section: the R4.5 scenario on the KS2 (board issue 
 with an uploaded program (section 1.3 B: there is no debuggee before an upload), each record
 naming the board, the core and the dezogif_ng build.
 
-## 3. The emulated rig (R4.5, the regression row `remote-dezogif-wifi-func`)
+## 3. Remote jnext over loopback (R2.8)
+
+What the debugger's own remote stack costs against another jnext, on one host over TCP loopback.
+`remote_target_probe --scenario jnext` (17 steps: connect, inspection, a breakpoint, five kinds of
+step, run to cursor, a condition, a watchpoint, run and pause, disconnect, reconnect) printed its
+timing line in `remote-jnext-func`. The target is `jnext --headless --dzrp-port 0` (48K, running
+at full speed until the probe connects). Host: a remote-run worker container, 12 CPUs, the
+1-minute load from the harness's own line; the figures are the row's three consecutive runs.
+
+| Run | Load at start / end | Median step | Slowest step | Longest stop wait |
+|---|---|---|---|---|
+| 1 | 7.07 / 4.10 | 6.6 ms | connect, 50.0 ms | 12.1 ms |
+| 2 | 10.90 / 6.36 | 5.8 ms | condition, 15.0 ms | 11.8 ms |
+| 3 | 9.00 / 5.24 | 6.0 ms | condition, 15.0 ms | 11.8 ms |
+
+Median of the three runs: a step (a CMD_CONTINUE with its temporaries, the stop, the registers and the
+memory around PC and SP read back) takes about 6 ms; the slowest verb is a condition that is false
+twice before it is true (two auto-continues and three stops, 15 ms). The connect to a target that is
+running takes about one tick of that target's own loop (50 ms; a paused target answers at once). The
+longest wait for a stop was 12 ms. `resumed-after-disconnect` waits 50 ms or more on purpose and is
+left out of these figures.
+
+This answers the plan's section 12 risk for a headless target: a stop refresh and a step are one
+round trip, far inside one 20 ms Qt tick. A figure, not a gate. A Qt jnext as the target (its DZRP server is pumped once per tick, so a step is expected to cost one to two ticks)
+is NOT measured, deliberately: a wall-time figure taken on a loaded, shared host would mislead.
+
+## 4. The emulated rig (R4.5, the regression row `remote-dezogif-wifi-func`)
 
 The same dezogif_ng WiFi build 00.26 (`eb58524`, magic `DeZoGiFnG_WIFI_0026`, the byte-identical
 ROM that was then vendored in `test/fixtures/dezogif_ng/`; the fixture is build 00.27 now and this
