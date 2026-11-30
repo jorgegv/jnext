@@ -3465,6 +3465,19 @@ static void tgt09o_rows() {
                            "older frame's return address",
               m.t.resumed_with.size() == 1 && resumed_w(m, 0));
     }
+    {   // TGT-09-22
+        // A PUSH addr; RET routine leaves by a RET that does not read the walked slot: the step must not end at the pushed address.
+        Stepper m;
+        frame(m);
+        m.t.on_resume.push_back(Stepper::land(0x9000, 0xC000, Why::Breakpoint));   // a stop nobody claims, at the pushed address
+        m.t.on_resume.push_back(Stepper::land(0x8003, 0xC002));
+        (void)m.d.step_out(m.a);
+        m.pump();
+        m.pump();
+        check("TGT-09-22", "divergence pin (6): a stop at an address the routine jumped to by PUSH addr; RET is not the step's: it is resumed "
+                           "with {W} again, and the step ends only at the return address",
+              m.t.resumed_with.size() == 2 && resumed_w(m, 0) && resumed_w(m, 1) && m.d.state().paused && m.t.count("remove_watchpoint") == 1);
+    }
     {   // TGT-09-21
         // A return address the target cannot break at (ROM, pages a stub reserves) is never a silent refusal: the loop takes the step.
         Stepper m;

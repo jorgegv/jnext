@@ -7078,6 +7078,123 @@ static void rcso_rows() {
               ok && rr.PC == 0x800C && fr.PC == 0x800C && rr.SP == fr.SP && sp.p.link->count_since(CMD_CONTINUE) >= 3,
               why + " | remote PC " + std::to_string(rr.PC) + " | continues " + std::to_string(sp.p.link->count_since(CMD_CONTINUE)));
     }
+    {   // RCS-22
+        Rcv o("v2.4/sccz80-intarg", 0x8B75, false);   // l_gintspsp's first instruction (the operand of the CALL at 8C72)
+        std::string why;
+        bool landed = false;
+        if (o.err.empty()) {
+            o.f->p.link->mark();
+            landed = step_both(o.f->p, V_OUT, why);
+        }
+        const auto& l = *o.f->p.link;
+        const auto rr = o.err.empty() ? o.remote().registers() : Z80Registers{};
+        const auto fr = o.err.empty() ? o.ref().registers() : Z80Registers{};
+        check("RCS-22", "v2.4/sccz80-intarg at l_gintspsp ($8B75), a helper that pops its return address and JP (HL)s to it: the step meets W "
+                        "with SP == S, hands over to the loop, and both land where accum returns ($8C9A) with the same SP",
+              o.err.empty() && landed && rr.PC == 0x8C9A && fr.PC == 0x8C9A && rr.SP == fr.SP && l.count_since(CMD_CONTINUE) > 1,
+              o.err + " | " + why + " | remote PC " + std::to_string(rr.PC) + " ref PC " + std::to_string(fr.PC) + " | continues " +
+                  std::to_string(l.count_since(CMD_CONTINUE)));
+    }
+    {   // RCS-23
+        Rcv o("v2.4/sccz80-longsw", 0x8BC5, false);   // l_case's first instruction (the CALL at 8CF8)
+        std::string why;
+        bool landed = false;
+        if (o.err.empty()) {
+            o.f->p.link->mark();
+            landed = step_both(o.f->p, V_OUT, why);
+        }
+        const auto& l = *o.f->p.link;
+        const auto rr = o.err.empty() ? o.remote().registers() : Z80Registers{};
+        const auto fr = o.err.empty() ? o.ref().registers() : Z80Registers{};
+        check("RCS-23", "v2.4/sccz80-longsw at l_case ($8BC5), which POPs its return address and JP (HL)s into the caller: the slot's read "
+                        "watch fires, the step hands over and both land where sw returns ($8D84)",
+              o.err.empty() && landed && rr.PC == 0x8D84 && fr.PC == 0x8D84 && rr.SP == fr.SP && l.count_since(CMD_CONTINUE) >= 2 &&
+                  l.count_since(CMD_REMOVE_WATCHPOINT) == 1,
+              o.err + " | " + why + " | remote PC " + std::to_string(rr.PC) + " ref PC " + std::to_string(fr.PC) + " | continues " +
+                  std::to_string(l.count_since(CMD_CONTINUE)) + " rm " + std::to_string(l.count_since(CMD_REMOVE_WATCHPOINT)));
+    }
+    {   // RCS-24
+        Rcv o("v2.4/sccz80-longsw", 0x8BC5, false, {CMD_ADD_WATCHPOINT, CMD_REMOVE_WATCHPOINT});
+        bool ok = o.err.empty();
+        bool ref_ok = false, never_stops = false, user_pause = false;
+        std::size_t after = 99;
+        if (ok) {
+            ok = o.remote().step_out(o.f->p.ra) == Result::Ok && o.ref().step_out(o.f->p.rc) == Result::Ok;
+            ref_ok = settle_ref(o.f->p) && o.ref().registers().PC == 0x8D84;
+            never_stops = !settle_remote(o.f->p, 400);   // divergence 5: nothing ends the step without a watch
+            o.remote().pause(o.f->p.ra);
+            for (int i = 0; i < 20 && !o.remote().state().paused; ++i) o.f->p.tick();
+            user_pause = o.remote().state().paused && o.remote().state().pause_reason.kind == PauseReason::Kind::User;
+            o.f->p.link->mark();
+            for (int i = 0; i < 10; ++i) o.f->p.tick();
+            after = o.f->p.link->count_since(CMD_CONTINUE);
+        }
+        check("RCS-24", "the same on a peer without commands 42 and 43 (divergence 5): the remote does not stop (the routine consumes its return "
+                        "slot and never returns to it), pause() ends it with User and no CMD_CONTINUE follows; the local one lands at $8D84",
+              o.err.empty() && ok && ref_ok && never_stops && user_pause && after == 0,
+              o.err + " | ref " + std::to_string(ref_ok) + " never " + std::to_string(never_stops) + " pause " + std::to_string(user_pause) +
+                  " after " + std::to_string(after));
+    }
+    {   // RCS-25
+        Rcv o("v2.4/sccz80-longsw", 0x8B5C, false);   // l_long_sub's first instruction (the CALL at 8CDD)
+        std::string why;
+        bool landed = false;
+        if (o.err.empty()) {
+            o.f->p.link->mark();
+            landed = step_both(o.f->p, V_OUT, why);
+        }
+        const auto& l = *o.f->p.link;
+        const auto rr = o.err.empty() ? o.remote().registers() : Z80Registers{};
+        const auto fr = o.err.empty() ? o.ref().registers() : Z80Registers{};
+        check("RCS-25", "v2.4/sccz80-longsw at l_long_sub ($8B5C), a callee-pops helper that returns with SP above S+2: the step is handed "
+                        "over and both land at $8D75 with the same SP",
+              o.err.empty() && landed && rr.PC == 0x8D75 && fr.PC == 0x8D75 && rr.SP == fr.SP && l.count_since(CMD_CONTINUE) > 1,
+              o.err + " | " + why + " | remote PC " + std::to_string(rr.PC) + " ref PC " + std::to_string(fr.PC) + " | continues " +
+                  std::to_string(l.count_since(CMD_CONTINUE)));
+    }
+    {   // RCS-27
+        Fx f("sdcc-banked-run", true, [](Emulator& e) {
+            clear_ints(e);
+            map_page20(e);
+        });
+        f.p.run_in_hook = true;
+        std::string why;
+        bool ok = step_both(f.p, V_RUNTO, why, 0xC000);
+        f.p.link->mark();
+        ok = ok && step_both(f.p, V_OUT, why);
+        const auto rr = f.p.remote->registers();
+        const auto fr = f.p.ref.dbg->registers();
+        check("RCS-27", "master/sdcc-banked-run at $C000 (the banked routine, page 20 in slot 6): both land at $8083 (inside banked_call) with "
+                        "the same SP, the remote with one CMD_CONTINUE",
+              ok && rr.PC == 0x8083 && fr.PC == 0x8083 && rr.SP == fr.SP && f.p.link->count_since(CMD_CONTINUE) == 1,
+              why + " | remote PC " + std::to_string(rr.PC) + " ref PC " + std::to_string(fr.PC) + " | continues " +
+                  std::to_string(f.p.link->count_since(CMD_CONTINUE)));
+    }
+    {   // RCS-31
+        Rcv o("sdcc-cvars", 0x8C97, false);
+        std::string why;
+        bool landed = false;
+        int evals = 0;
+        jnext::dbg::Subscription j;
+        j.kind      = EventKind::Execute;
+        j.filter.lo = j.filter.hi = 0x8CD0;   // inside sum, past the stop
+        j.condition = [&evals](const jnext::dbg::Event&, const Debugger&) { ++evals; return false; };
+        if (o.err.empty()) {
+            (void)o.remote().subscribe(o.f->p.ra, j);
+            (void)o.ref().subscribe(o.f->p.rc, j);
+            o.f->p.tick();
+            o.f->p.link->mark();
+            landed = step_both(o.f->p, V_OUT, why);
+        }
+        const auto& l = *o.f->p.link;
+        const auto rr = o.err.empty() ? o.remote().registers() : Z80Registers{};
+        check("RCS-31", "RCS-20 with a user Execute breakpoint inside sum whose condition is false: both land at $8CE6, the step's watch is "
+                        "held to the end (one CMD 42 and one CMD 43 for the step) and the condition was evaluated on both sides",
+              o.err.empty() && landed && rr.PC == 0x8CE6 && l.count_since(CMD_ADD_WATCHPOINT) == 1 && l.count_since(CMD_REMOVE_WATCHPOINT) == 1 &&
+                  evals >= 2,
+              o.err + " | " + why + " | PC " + std::to_string(rr.PC) + " evals " + std::to_string(evals) + " add " +
+                  std::to_string(l.count_since(CMD_ADD_WATCHPOINT)) + " rm " + std::to_string(l.count_since(CMD_REMOVE_WATCHPOINT)));
+    }
     {   // RCS-34 (the dezogif_ng profile: a return address the stub cannot patch)
         Dz z;
         // page 91 (a page the stub reserves) in slot 3, holding `CALL $8010` at $6000, so the return address is $6003
