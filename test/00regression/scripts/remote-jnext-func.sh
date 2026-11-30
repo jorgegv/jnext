@@ -34,13 +34,29 @@ if want remote-jnext-func; then
         kill -0 "$DZRP_PID" 2>/dev/null || alive=0
         dzrp_stop
         summary=$(grep -a '^remote_target_probe: scenario jnext:' "$pout" || true)
+        # GH #521 (R3.6): the same stack against a second jnext holding a z88dk program stopped at its NEX entry (--debugger): the probe's
+        # scenario source loads its sidecars and reads the call stack, the C frames, locals and globals, writes a local, steps out and
+        # steps by source line, over TCP. It passes only with 12 steps and 0 failed, one CMD_INIT at the target and the target alive.
+        nex="$PROJECT_DIR/test/fixtures/z88dk/master/sccz80-cvars/prog.nex"
+        tlog2="$TMP_DIR/remote-jnext-target-src.log"
+        pout2="$TMP_DIR/remote-jnext-probe-src.out"
+        src_ok=0; src_rc=0; src_alive=0; src_inits=0; src_summary=""
+        if dzrp_launch_cmd "$tlog2" "$JNEXT" --headless --no-sdcard --machine next --debugger --dzrp-port 0 --load "$nex"; then
+            LANG=C timeout --foreground --kill-after=5s 90s "$probe" --scenario source --program "$nex" \
+                "tcp:127.0.0.1:$DZRP_PORT" >"$pout2" 2>&1 || src_rc=$?
+            kill -0 "$DZRP_PID" 2>/dev/null && src_alive=1
+            src_summary=$(grep -a '^remote_target_probe: scenario source:' "$pout2" || true)
+            src_inits=$(grep -ac 'dzrp: CMD_INIT from "jnext v' "$tlog2" || true)
+            [[ $src_rc -eq 0 && "$src_summary" == "remote_target_probe: scenario source: 12 steps, 0 failed" && $src_inits -eq 1 && $src_alive -eq 1 ]] && src_ok=1
+        fi
+        dzrp_stop
         inits=$(grep -ac 'dzrp: CMD_INIT from "jnext v' "$tlog" || true)
         # Two sessions, plus one more per retry of the last step: its counters coincide with the old ones some of the time.
         if [[ $prc -eq 0 && "$summary" == "remote_target_probe: scenario jnext: 17 steps, 0 failed" &&
-              $inits -ge 2 && $inits -le 7 && $alive -eq 1 ]]; then
-            pass_row " (17 steps over TCP: $(grep -a '^RTP resumed-after-disconnect' "$pout" | sed 's/^RTP //'); $(grep -a 'remote_target_probe: timing' "$pout" | sed 's/^remote_target_probe: //'))"
+              $inits -ge 2 && $inits -le 7 && $alive -eq 1 && $src_ok -eq 1 ]]; then
+            pass_row " (17 steps over TCP + the source scenario's 12: $(grep -a '^RTP resumed-after-disconnect' "$pout" | sed 's/^RTP //'); $(grep -a 'remote_target_probe: timing' "$pout" | sed 's/^remote_target_probe: //'))"
         else
-            fail_row " (probe exit $prc, target alive=$alive, CMD_INITs=$inits: ${summary:-no summary line}; $(grep -a '^RTP .* FAILED' "$pout" | head -n 1); $(grep -a '^RTP resumed-after-disconnect' "$pout" | head -n 1))"
+            fail_row " (probe exit $prc, target alive=$alive, CMD_INITs=$inits: ${summary:-no summary line}; source scenario: exit $src_rc, alive=$src_alive, CMD_INITs=$src_inits, ${src_summary:-no summary line}, $(grep -a '^RTP .* FAILED' "$pout2" 2>/dev/null | head -n 1); $(grep -a '^RTP .* FAILED' "$pout" | head -n 1); $(grep -a '^RTP resumed-after-disconnect' "$pout" | head -n 1))"
         fi
     fi
 fi

@@ -7192,9 +7192,7 @@ static void rtps_rows() {
                          "source-step landing is the one the reference machine's local source step gives from the same place",
               !r.runaway && r.rc == 0 && ok == want && out_has(r.out, "remote_target_probe: scenario source: 12 steps, 0 failed") &&
                   at && sr == Result::Ok && rtps_pc(r.out, "source-step") == want_pc,
-              flat(r.out) + " | ref lands " + want_pc + " | runaway " + std::to_string(r.runaway) + " rc " + std::to_string(r.rc) +
-                  " turns " + std::to_string(rig.turns) + " srv PC " + std::to_string(rig.p.srv.dbg->registers().PC) + " paused " +
-                  std::to_string(rig.p.srv.dbg->state().paused));
+              flat(r.out) + " | ref lands " + want_pc + "");
     }
     {   // RTPS-02
         const std::string dir = Fx::copy("sccz80-cvars", true);
@@ -7203,17 +7201,15 @@ static void rtps_rows() {
         prepare(rig, nex);
         ProbeEnv e = rig.env();
         e.after_step = [&](const std::string& name) {
-            if (name == "c-frames") {   // the served machine's `t` slot (fp-2) is changed behind the debugger's back
-                rig.p.srv.emu.mmu().write(0xFF2F, 0x55);
-                rig.p.srv.emu.mmu().write(0xFF30, 0x00);
-            }
+            if (name == "line-bp")   // g_int ($903E, -5) is changed on the served machine before it runs: sum's t is no longer 122
+                rig.p.srv.emu.mmu().write(0x903E, 0x00);
         };
         const RtpRun r = run_rtp(args(nex), e);
         const auto failed = rtp_lines(r.out, "FAILED");
         const auto okl = rtp_lines(r.out, "ok");
         std::error_code ec;
         fs::remove_all(dir, ec);
-        check("RTPS-02", "the served machine's `t` changed after c-frames: c-locals is the first FAILED step, the exit is 1 and disconnect "
+        check("RTPS-02", "the served machine's g_int changed before the run (so t is not 122): c-locals is the first FAILED step, the exit is 1 and disconnect "
                          "still runs",
               !r.runaway && r.rc == 1 && failed.size() >= 1 && failed[0] == "c-locals" && !okl.empty() && okl.back() == "disconnect",
               flat(r.out));
