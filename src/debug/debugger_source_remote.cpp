@@ -76,6 +76,10 @@ Result Debugger::Impl::remote_source_step(ClientId by, Debugger::SourceStep kind
     const ClientId origin = pause_origin != CLIENT_NONE ? pause_origin : self->state().pause_reason.by;
     bool armed = false, applied = false, watch_ok = serves(Capability::Watchpoints);
     bool ran = false;          // a leg has been resumed: the verb has moved the machine
+    // Into on a target that cannot stop everywhere keeps no shadow frame for a call it single-stepped, but remembers its
+    // return point: a callee that leaves for unbreakable memory is run to there.
+    uint16_t into_w0 = 0;
+    bool     into_w0_ok = false;
     std::string refusal;       // why the target refused a resume (an address it cannot break at)
     int  legs = 0;
 
@@ -372,6 +376,8 @@ Result Debugger::Impl::remote_source_step(ClientId by, Debugger::SourceStep kind
             }
             feed(r, b0, b1, target.registers());
             if (kind == SS::Into && d == 0 && !into_opaque && !shadow.frames().empty()) {
+                into_w0    = ret_word.back();
+                into_w0_ok = true;
                 shadow.clear();
                 consumed.clear();
                 ret_word.clear();
@@ -379,6 +385,13 @@ Result Debugger::Impl::remote_source_step(ClientId by, Debugger::SourceStep kind
             return Land::Landed;
         };
 
+        // Where the machine can be sent when its next stops cannot be armed (a tail jump into ROM): the return point of
+        // the open call, which the callee's RET reaches, as the local step does.
+        const auto dead_end = [&](uint16_t* to) {
+            if (have_frame && !tracked_level && target.can_break_at(w0)) { *to = w0; return true; }
+            if (kind == SS::Into && !have_frame && into_w0_ok && target.can_break_at(into_w0)) { *to = into_w0; return true; }
+            return false;
+        };
         Land landed = Land::Landed;
         bool opaque = false;
         bool was_observe = false;
@@ -421,14 +434,31 @@ Result Debugger::Impl::remote_source_step(ClientId by, Debugger::SourceStep kind
             if (w.status == StepWalk::Status::Unknowable) return refuse(w.why);
             bool unbreakable_stop = false;
             for (uint16_t a : w.stops) unbreakable_stop = unbreakable_stop || !target.can_break_at(a);
-            if (w.status == StepWalk::Status::ObserveAtPc || w.status == StepWalk::Status::Overflow || unbreakable_stop) {
+            uint16_t dead_to = 0;
+            if (unbreakable_stop && dead_end(&dead_to)) {
+                // A walk that reaches memory nothing can stop in: run to the open call's return point instead.
+                opaque = have_frame;
+                bool failed = false;
+                landed = run_leg({dead_to}, false, 0, 0, &failed);
+                if (landed == Land::Refused) return refuse(std::string());
+            } else if (w.status == StepWalk::Status::ObserveAtPc || w.status == StepWalk::Status::Overflow || unbreakable_stop) {
                 into_opaque = w.status == StepWalk::Status::ObserveAtPc && !w.opaque_calls.empty() &&
                               w.opaque_calls.front() == r.PC;
                 was_observe = true;
                 bool refused = false;
                 std::string why;
                 landed = observe(&refused, &why);
-                if (landed == Land::Refused) return refuse(why);
+                if (landed == Land::Refused) {
+                    if (dead_end(&dead_to)) {
+                        was_observe = false;
+                        opaque = have_frame;
+                        bool failed = false;
+                        landed = run_leg({dead_to}, false, 0, 0, &failed);
+                        if (landed == Land::Refused) return refuse(std::string());
+                    } else {
+                        return refuse(why);
+                    }
+                }
             } else {
                 bool failed = false;
                 const bool ww = slot_watchable && !newest_consumed;
@@ -454,7 +484,7 @@ Result Debugger::Impl::remote_source_step(ClientId by, Debugger::SourceStep kind
         // ── A leg landed: what did it do to the frames, and is the step over? ──
         const TargetStop ts = src_stop;
         const Z80Registers r1 = target.registers();
-        if (!was_observe && have_frame && slot_watchable && (opaque || wt.on)) {
+        if (!was_observe && have_frame && (opaque || (slot_watchable && wt.on))) {
             const uint16_t word = peek16(wslot);
             const FrameFate fate = frame_fate(r1.PC, r1.SP, wslot, w0, word);
             if (opaque && fate == FrameFate::Ended) {
