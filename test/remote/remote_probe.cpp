@@ -165,7 +165,8 @@ struct StopListener final : dbg::Listener {
     void on_frame_ended(std::uint32_t) override {}
     void on_subscriptions_changed(dbg::EventKindMask) override {}
     void on_exit_requested(int) override {}
-    void on_log(dbg::LogLevel, const std::string&) override {}
+    std::vector<std::string> logs;
+    void on_log(dbg::LogLevel, const std::string& t) override { logs.push_back(t); }
 };
 
 using Ms = std::chrono::milliseconds;
@@ -252,6 +253,14 @@ private:
         const auto r = remote_->load_program_sidecars(o_.program);
         if (r.sources <= 0 || remote_->source_map_status().state != Debugger::SourceMapStatus::State::Attached) {
             d = "sidecars: " + std::to_string(r.sources) + " source ranges, " + one_line(r.problem);
+            return false;
+        }
+        // the identity was VERIFIED against the target (a map attached unchecked says "not checked"): the build-match log line names the program
+        const std::string want = "matches '" + std::filesystem::path(o_.program).filename().string() + "'";
+        bool verified = false;
+        for (const std::string& l : lis_.logs) verified = verified || l.find(want) != std::string::npos;
+        if (!verified) {
+            d = "the map is attached but the target's build was not verified against " + one_line(o_.program);
             return false;
         }
         d = std::to_string(r.sources) + " source ranges, " + std::to_string(r.symbols) + " symbols, attached";

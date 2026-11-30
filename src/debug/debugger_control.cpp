@@ -178,7 +178,11 @@ bool Debugger::Impl::remote_out_iteration(std::string& why) {
     const Z80Registers r  = target.registers();
     const DisasmReadFn rd = self->memory_reader();
     Temporaries t;
-    if (!remote_successors(StepKind::Over, t, why)) return false;
+    // The local Step Out runs instruction by instruction and ends at the first RET that pops past the armed SP, at any depth. While SP is at
+    // or below the armed SP a stepped-over call's own RET cannot pass it, so Over is the same walk in fewer round trips; once SP is above it
+    // (the routine has let go of its frame) a nested RET can end the step, so the call is entered.
+    const StepKind kind = stack_pos(r.SP) > stack_pos(out_armed_sp) ? StepKind::Into : StepKind::Over;
+    if (!remote_successors(kind, t, why)) return false;
     const Result res = target.resume(t);
     if (res != Result::Ok) {
         why = std::string("the target refused to resume: ") + result_name(res);
