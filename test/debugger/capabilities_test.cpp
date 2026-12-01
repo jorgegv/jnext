@@ -1443,6 +1443,38 @@ void test_core_unknown() {
         check("RTQ-134", "Disassembly Go to PC: refused with the reason while Core is invalid (the view stays), centres on the PC while it is valid",
               goto_pc && stayed && moved, "stayed=" + std::to_string(stayed) + " moved=" + std::to_string(moved));
     }
+    // RTQ-138: the Call Stack walks from SP and PC, so with Core invalid it lists no frame and says why
+    {
+        FakeFix fx(true);
+        fx.fake.regs.PC = 0x8100;
+        fx.fake.regs.SP = 0x6000;
+        fx.fake.ram[0x8000] = 0xCD;   // CALL $8100
+        fx.fake.ram[0x8001] = 0x00;
+        fx.fake.ram[0x8002] = 0x81;
+        fx.fake.ram[0x6000] = 0x03;   // the return address the walk finds on the stack: $8003
+        fx.fake.ram[0x6001] = 0x80;
+        fx.fake.caps.set(Capability::Run, false);
+        fx.fake.why_text = "no program loaded: upload one";
+        fx.build();
+        DebuggerWindow* w = fx.dbg();
+        auto* table = w->callstack_panel()->findChild<QTableWidget*>();
+        auto* header = w->callstack_panel()->findChild<QLabel*>(QStringLiteral("callStackCapability"));
+        const CapabilityView valid_view = CapabilityView::of(*fx.facade);
+        put_on_show(w, w->callstack_panel());
+        fx.tick();
+        const int valid_rows = table ? table->rowCount() : -1;
+        const size_t valid_frames = fx.facade->call_stack().size();
+        fx.fake.validity.set(RegisterValidity::Field::Core, false);
+        w->set_capability_view_for_test(core_unknown_view(valid_view));
+        fx.tick();
+        const int unknown_rows = table ? table->rowCount() : -1;
+        const size_t unknown_frames = fx.facade->call_stack().size();
+        check("RTQ-138", "Call Stack: frames are walked from SP and PC while Core is valid; with Core invalid it lists none and the header gives the reason",
+              valid_rows > 0 && unknown_rows == 0 && header && !header->isHidden() &&
+                  header->text() == QLatin1String("no program loaded: upload one"),
+              "valid=" + std::to_string(valid_rows) + "/" + std::to_string(valid_frames) + " unknown=" + std::to_string(unknown_rows) +
+                  "/" + std::to_string(unknown_frames) + " paused=" + std::to_string(fx.facade->state().paused) + " header=" + (header ? s(header->text()) : "none"));
+    }
     // RTQ-135 / RTQ-136: the operand menus; RTQ-137: Follow in the Source tab
     {
         LocalFix fx;

@@ -59,7 +59,8 @@ StackWalkInput Debugger::Impl::walk_input() {
 const std::vector<CallFrame>& Debugger::Impl::remote_call_stack() {
     // The machine runs: the last stop's frames, a stale snapshot, with no read.
     if (!paused_now()) return rcs_frames;
-    if (!serves(Capability::Memory)) {
+    // No SP or PC is known (the Core registers are invalid: a stub with no program loaded): there is nothing to walk from.
+    if (!serves(Capability::Memory) || !self->register_validity().valid(RegisterValidity::Field::Core)) {
         rcs_frames.clear();
         rcs_valid = false;
         return rcs_frames;
@@ -89,7 +90,7 @@ const std::vector<CallFrame>& Debugger::Impl::remote_call_stack() {
 // panels' cache is left alone. The full walk's newest frame when this stop already has it (nothing is read then).
 std::optional<CallFrame> Debugger::Impl::remote_innermost_frame() {
     if (!paused_now()) return rcs_frames.empty() ? std::nullopt : std::optional<CallFrame>(rcs_frames.back());
-    if (!serves(Capability::Memory)) return std::nullopt;
+    if (!serves(Capability::Memory) || !self->register_validity().valid(RegisterValidity::Field::Core)) return std::nullopt;
     if (rcs_valid && rcs_gen == remote_resume_gen && rcs_rev == state_revision)
         return rcs_frames.empty() ? std::nullopt : std::optional<CallFrame>(rcs_frames.back());
     StackWalkInput in = walk_input();

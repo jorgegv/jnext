@@ -676,9 +676,10 @@ memory), refuses Go to PC with the reason, refuses a Follow whose target comes f
 RETN, JP (HL)/(IX)/(IY), a memory operand through (HL), (DE), (BC), (IX+d), (SP)) while the targets written in the
 instruction (JP/CALL nn, JR, DJNZ, RST, LD (nn)) still follow, and offers no register-indirect entry in its operand
 menu; the Source tab's location reads "PC not known: <reason>", its Follow refuses the same way and its operand menu
-offers no register-indirect entry. What does not read the mask: the script host reads the backend's registers
-(zeros while `Core` is invalid), and a remote target's call-stack reconstruction reads the target's own registers;
-neither is a panel; the Disassembly's Mem column header reads "MMU only" when the
+offers no register-indirect entry; the Call Stack lists no frame (the backend does not walk a remote target's stack from
+zero SP and PC, and Step Out finds no innermost frame) and its header gives the reason. What does not read the mask is
+the script host: a script's `PC`, `SP` and register names read the backend's `registers()`, which is zeros while `Core`
+is invalid; the Disassembly's Mem column header reads "MMU only" when the
 target lacks `FetchOverlays` (it sends the slot's page alone, so overlays are not in the identity).
 
 Everything a target answers is untrusted text, a network peer's from the remote epic on: `display_text()`

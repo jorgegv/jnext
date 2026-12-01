@@ -45,6 +45,7 @@ private:
     const jnext::dbg::Debugger* dbg_;
     const SymbolTable* symbol_table_ = nullptr;
     bool paused_ = false;
+    bool core_known_ = true;   ///< the last view's Core validity
     bool programmatic_ = false;   ///< a refresh or select_row() is changing the selection: not the user's choice
     jnext::dbg::AddressStyle style_ = jnext::dbg::AddressStyle::Friendly;
     QTableWidget* table_ = nullptr;
