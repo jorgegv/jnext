@@ -852,6 +852,8 @@ void test_validity() {
         fx.fake.regs.SP = 0x6000;
         fx.fake.ram[0x4321] = 0x18;   // JR $4331: a transfer, so the PC line carries a hint and its target a destination mark
         fx.fake.ram[0x4322] = 0x0E;
+        fx.fake.ram[0x0000] = 0x18;   // JR $0012 at $0000, where the zeros registers() returns would put a PC: it must not be taken as one
+        fx.fake.ram[0x0001] = 0x10;
         fx.fake.caps.set(Capability::Run, false);
         fx.fake.why_text = "no program loaded: upload one";
         fx.build();
