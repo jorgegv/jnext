@@ -169,7 +169,7 @@ B = Border off
 C = PC break on
 ```
 
-(The core, the baud rate and the address are your Next's own. **B** toggles the idle border colour change, and **C** the PC break, which lets **Pause** stop a running program.) The line to read is **`Connect at ADDRESS:11000`**: that
+(The core, the baud rate and the address are your Next's own.) **B** toggles the idle border colour change, and **C** the PC break, which lets **Pause** stop a running program. The line to read is **`Connect at ADDRESS:11000`**: that
 is the address and port JNEXT connects to. The WiFi status is checked again about once a minute while the stub is idle, so
 a Next that came up before its router corrects the line by itself. Instead of an address you may see **No WiFi address.
 Set the Next up first: run wifi2.bas** (step 5 is not done, or the Next has not joined yet) or **ESP-01 setup failed. Check
@@ -225,8 +225,8 @@ lists those of z88dk 2.4). Uploading puts the program in the Next's RAM only; to
 
 ### 9. Disconnect, and go back to NextZXOS
 
-Press **Disconnect** in **Debug > Remote Target...**, or close the debugger window. A program that is running is paused first,
-the breakpoints are taken out, and the debugger window stays open on the local machine; a program that is stopped is left stopped. The stub's screen
+Press **Disconnect** in **Debug > Remote Target...** (the debugger window stays open, on the local machine), or close the debugger window. A program that is running is paused first,
+the breakpoints are taken out; a program that is stopped is left stopped. The stub's screen
 reads **Session closed - CMD_CLOSE** and it is again waiting for a debugger: you can connect again, from this JNEXT or another.
 
 The Next is now running the stub, not NextZXOS. To go back to NextZXOS, press **R** on the stub's screen (it resets the
@@ -237,8 +237,8 @@ Way B the stub stays installed (undo it as in step 4).
 
 | What you see | Cause | What to do |
 |---|---|---|
-| The connect ends with `connect to tcp:HOST:PORT timed out after 5000 ms` or `no reply to CMD_INIT (seq 1) within 2000 ms` | The Next's TCP server is not reachable: the stub is not up, the address is wrong, or something blocks the route | Check the Next shows the waiting screen with `Connect at ADDRESS:11000` (press **NMI** if it shows NextZXOS: the stub starts only when you press the button); use that address; check both are on the same network and that nothing blocks TCP 11000 |
-| The TCP connection is made but the stub never answers the first command, and the window does not open | The stub is not in its idle waiting state (it has gone silent, as seen on a real Next) | Press the **NMI** button on the Next so that the stub is on its screen and waiting, then connect again |
+| The connect ends with `connect to tcp:HOST:PORT timed out after 5000 ms` | The Next's TCP server is not reachable: the stub is not up, the address is wrong, or something blocks the route | Check the Next shows the waiting screen with `Connect at ADDRESS:11000` (press **NMI** if it shows NextZXOS: the stub starts only when you press the button); use that address; check both are on the same network and that nothing blocks TCP 11000 |
+| The connect ends with `no reply to CMD_INIT (seq 1) within 2000 ms`: the TCP connection is made but the stub never answers the first command, and the window does not open | The stub is not in its idle waiting state (it has gone silent, as seen on a real Next) | Press the **NMI** button on the Next so that the stub is on its screen and waiting, then connect again |
 | `unsupported DZRP remote "dezogif v..." (DZRP ...); only the WiFi dezogif_ng stub (DZRP 2.1.0 over TCP) is supported`, or the same with another name | The ROM on the Next is not the WiFi build (it is the serial build, or another dezogif), or a build that does not answer as `dezogif v2.2.1` | Read the first line of the stub's screen: it must say `dezogif_ng WiFi build NN.NN`. Install the WiFi ROM (step 4) and check the build number (step 2) |
 | The program stops when you connect | You connected while a program ran: the ESP-01's `CONNECT` line reached it, and any byte breaks a running program | Connect only while the stub is stopped (press **NMI** first). The stop is harmless; upload or continue as usual |
 | The stub's screen says **Command not supported** | The stub was sent a command it does not serve. A second command sent before the first was answered is one cause | Nothing to do: the stub resets its session and JNEXT can connect again. No reset of the Next is needed |

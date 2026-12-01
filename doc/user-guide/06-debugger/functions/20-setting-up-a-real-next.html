@@ -4897,7 +4897,7 @@ R = Reset
 B = Border off
 C = PC break on
 </code></pre>
-<p>(The core, the baud rate and the address are your Next's own. <strong>B</strong> toggles the idle border colour change, and <strong>C</strong> the PC break, which lets <strong>Pause</strong> stop a running program.) The line to read is <strong><code>Connect at ADDRESS:11000</code></strong>: that
+<p>(The core, the baud rate and the address are your Next's own.) <strong>B</strong> toggles the idle border colour change, and <strong>C</strong> the PC break, which lets <strong>Pause</strong> stop a running program. The line to read is <strong><code>Connect at ADDRESS:11000</code></strong>: that
 is the address and port JNEXT connects to. The WiFi status is checked again about once a minute while the stub is idle, so
 a Next that came up before its router corrects the line by itself. Instead of an address you may see <strong>No WiFi address.
 Set the Next up first: run wifi2.bas</strong> (step 5 is not done, or the Next has not joined yet) or <strong>ESP-01 setup failed. Check
@@ -4939,8 +4939,8 @@ z88dk</a> says why and what else works).</p>
 lists those of z88dk 2.4). Uploading puts the program in the Next's RAM only; to run the same program again, upload it again
 (every new connection starts again from "no program loaded").</p>
 <h3 id="9-disconnect-and-go-back-to-nextzxos">9. Disconnect, and go back to NextZXOS<a class="headerlink" href="#9-disconnect-and-go-back-to-nextzxos" title="Permanent link">&para;</a></h3>
-<p>Press <strong>Disconnect</strong> in <strong>Debug &gt; Remote Target...</strong>, or close the debugger window. A program that is running is paused first,
-the breakpoints are taken out, and the debugger window stays open on the local machine; a program that is stopped is left stopped. The stub's screen
+<p>Press <strong>Disconnect</strong> in <strong>Debug &gt; Remote Target...</strong> (the debugger window stays open, on the local machine), or close the debugger window. A program that is running is paused first,
+the breakpoints are taken out; a program that is stopped is left stopped. The stub's screen
 reads <strong>Session closed - CMD_CLOSE</strong> and it is again waiting for a debugger: you can connect again, from this JNEXT or another.</p>
 <p>The Next is now running the stub, not NextZXOS. To go back to NextZXOS, press <strong>R</strong> on the stub's screen (it resets the
 Next) or power-cycle the Next. Then, with Way A, the Next is back to its stock Multiface ROM at the next power-on; with
@@ -4956,12 +4956,12 @@ Way B the stub stays installed (undo it as in step 4).</p>
 </thead>
 <tbody>
 <tr>
-<td>The connect ends with <code>connect to tcp:HOST:PORT timed out after 5000 ms</code> or <code>no reply to CMD_INIT (seq 1) within 2000 ms</code></td>
+<td>The connect ends with <code>connect to tcp:HOST:PORT timed out after 5000 ms</code></td>
 <td>The Next's TCP server is not reachable: the stub is not up, the address is wrong, or something blocks the route</td>
 <td>Check the Next shows the waiting screen with <code>Connect at ADDRESS:11000</code> (press <strong>NMI</strong> if it shows NextZXOS: the stub starts only when you press the button); use that address; check both are on the same network and that nothing blocks TCP 11000</td>
 </tr>
 <tr>
-<td>The TCP connection is made but the stub never answers the first command, and the window does not open</td>
+<td>The connect ends with <code>no reply to CMD_INIT (seq 1) within 2000 ms</code>: the TCP connection is made but the stub never answers the first command, and the window does not open</td>
 <td>The stub is not in its idle waiting state (it has gone silent, as seen on a real Next)</td>
 <td>Press the <strong>NMI</strong> button on the Next so that the stub is on its screen and waiting, then connect again</td>
 </tr>
