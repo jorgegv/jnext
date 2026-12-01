@@ -306,6 +306,42 @@ static void routine_rows() {
         frame({0xDD, 0xF9, 0xDD, 0xE1, 0xC9}, 2, false, "ld sp,ix with IX unknown here");
         frame({0xC5, 0xE5, 0xE1, 0xC1, 0xC9}, 0, true, "push bc; push hl; pop hl; pop bc; ret");
         check("CRP-25", "prove_frame_exit(): the rest of a frame that leaves by the word at its slot is proved (and the core returns there); a RET that reads another word, and an LD SP from an unknown register, are not", r); }
+    {   Row r;   // F2: code that can change the mapping is not proved
+        expect(r, "nextreg $52", {0xED, 0x91, 0x52, 0x00, 0xC9}, false);
+        expect(r, "nextreg $57,A", {0xED, 0x92, 0x57, 0xC9}, false);
+        expect(r, "nextreg $8E", {0xED, 0x91, 0x8E, 0x00, 0xC9}, false);
+        expect(r, "nextreg $8F", {0xED, 0x91, 0x8F, 0x00, 0xC9}, false);
+        expect(r, "nextreg $60 (not paging)", {0xED, 0x91, 0x60, 0x00, 0xC9}, true, 0);
+        expect(r, "nextreg $4F (below the MMU registers)", {0xED, 0x91, 0x4F, 0x00, 0xC9}, true, 0);
+        expect(r, "nextreg $58 (above them)", {0xED, 0x91, 0x58, 0x00, 0xC9}, true, 0);
+        check("CRP-26", "NEXTREG with an immediate register in $50-$57, $8E or $8F makes the routine NOT proved; $4F, $58 and $60 do not", r); }
+    {   Row r;
+        expect(r, "out (n),a", {0xD3, 0xFE, 0xC9}, false);
+        expect(r, "out (c),a", {0xED, 0x79, 0xC9}, false);
+        expect(r, "out (c),0", {0xED, 0x71, 0xC9}, false);
+        expect(r, "otir", {0xED, 0xB3, 0xC9}, false);
+        expect(r, "outi", {0xED, 0xA3, 0xC9}, false);
+        expect(r, "outinb", {0xED, 0x90, 0xC9}, false);
+        expect(r, "in a,(n)", {0xDB, 0xFE, 0xC9}, true, 0);
+        check("CRP-27", "any OUT (OUT (n),A, OUT (C),r, OUT (C),0, OUTI, OTIR, OUTINB) makes the routine NOT proved (the port may page); IN does not", r); }
+    {   Row r; expect(r, "ret z; pop hl; ret", {0xC8, 0xE1, 0xC9}, false);
+        expect(r, "ret z; jp (hl)", {0xC8, 0xE9}, false);
+        check("CRP-28", "RET Z whose fall-through path does not return by the return address: NOT proved (both sides of the conditional return are analysed)", r); }
+    {   Row r; expect(r, "jp z,x; pop hl; ret / x: ret", {0xCA, 0x05, 0x90, 0xE1, 0xC9, 0xC9}, false);
+        check("CRP-29", "JP Z whose fall-through path pops the return address: NOT proved (the fall-through of a conditional jump is analysed)", r); }
+    {   Row r;   // push hl; call z,f; ret / f: pop hl; pop de; push hl; ret   (f pops one argument: only the taken path balances)
+        Prog p({0xE5, 0xCC, 0x10, 0x90, 0xC9});
+        const uint8_t f[] = {0xE1, 0xD1, 0xE5, 0xC9};
+        for (size_t i = 0; i < sizeof f; ++i) p.g.mem.ram[0x9010 + i] = f[i];
+        const CallProof cp = p.prove();
+        r.need(!cp.proved, "CALL Z whose callee pops an argument leaves the stack unbalanced when the call is not taken");
+        check("CRP-30", "CALL cc: the not-taken path (the callee's SP change not applied) is analysed: NOT proved when only the taken path balances", r); }
+    {   Row r;   // a 3-byte instruction at $FFFE runs past the end of memory
+        Prog p({0x3A, 0x00, 0x00, 0xC9}, 0xFFFE);
+        p.g.mem.ram[0x0001] = 0xC9;
+        const CallProof cp = p.prove();
+        r.need(!cp.proved, "code that wraps past $FFFF is refused");
+        check("CRP-31", "an instruction at $FFFE that runs past $FFFF (its tail wraps to $0000): NOT proved, though the wrapped bytes would return", r); }
     {   Row r;   // CALL cc: both ways
         Prog p({0xCD, 0x00, 0x91, 0xC9});
         p.g.mem.ram[0x9100] = 0xC9;

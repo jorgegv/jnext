@@ -55,9 +55,13 @@ Result Debugger::Impl::remote_source_step(ClientId by, Debugger::SourceStep kind
 
     // A target with no watchpoints runs a CALL whose callee is proved to come back to the fall-through inside one leg (stack_proof.h).
     // The proofs are kept for the length of the step: the code under the PC does not change between its legs.
-    std::map<uint16_t, std::optional<ProvedCall>> proof_cache;
+    std::map<std::pair<uint16_t, uint64_t>, std::optional<ProvedCall>> proof_cache;   // keyed by the call and the mapping its bytes were read through
     const auto prove = [&](uint16_t call_pc, ProvedCall& out) {
-        auto it = proof_cache.find(call_pc);
+        uint64_t map_key = 0;
+        if (serves(Capability::MmuSlots))
+            for (const auto& sl : target.mmu_slots()) map_key = map_key * 1000003u + sl.nr_page + 1;
+        const auto key = std::make_pair(call_pc, map_key);
+        auto it = proof_cache.find(key);
         if (it == proof_cache.end()) {
             std::optional<ProvedCall> got;
             const uint8_t op = rd(call_pc);
@@ -75,7 +79,7 @@ Result Debugger::Impl::remote_source_step(ClientId by, Debugger::SourceStep kind
                     got             = std::move(pc);
                 }
             }
-            it = proof_cache.emplace(call_pc, std::move(got)).first;
+            it = proof_cache.emplace(key, std::move(got)).first;
         }
         if (!it->second) return false;
         out = *it->second;

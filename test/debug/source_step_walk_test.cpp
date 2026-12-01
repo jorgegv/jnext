@@ -661,6 +661,25 @@ static Row ssw_21() {
     return row;
 }
 
+static Row ssw_22() {
+    Row row;
+    Case c;
+    c.mem.put(0x8000, {0xD3, 0xFE, 0xCD, 0x00, 0x91, 0x00});   // OUT ($FE),A; CALL 9100; NOP: the OUT may page the callee's bank
+    c.mem.put(0x9100, {0xC9});
+    c.boundary = {0x8005};
+    Model md(c);
+    const StepWalk w = md.run();
+    row.need(w.status == StepWalk::Status::Ok && eq(w.stops, {0x8002}) && w.proved_calls.empty(), "a statement that can page does not run a proved call: " + list(w.stops));
+    Case d;
+    d.mem.put(0x8000, {0x00, 0x00, 0xCD, 0x00, 0x91, 0x00});   // the same without the OUT
+    d.mem.put(0x9100, {0xC9});
+    d.boundary = {0x8005};
+    Model md2(d);
+    const StepWalk w2 = md2.run();
+    row.need(w2.status == StepWalk::Status::Ok && eq(w2.stops, {0x8005}) && w2.proved_calls.size() == 1, "without it the call is run through");
+    return row;
+}
+
 int main() {
     check("SSW-01", "a straight-line statement: the only stop is the next statement", ssw_01());
     check("SSW-02", "a statement with four exits: all four, ascending", ssw_02());
@@ -682,6 +701,7 @@ int main() {
     check("SSW-18", "StackModel: a callee whose closure meets a stop of the leg is observed, not run through", ssw_18());
     check("SSW-19", "StackModel: Into observes a proved CALL whose callee has a source boundary; Over runs through it", ssw_19());
     check("SSW-20", "StackModel: two paths reaching an address at different SP offsets give the exact walk's answer", ssw_20());
+    check("SSW-22", "StackModel: a statement with an OUT in it runs no proved call (the OUT may change the mapping the proof read through)", ssw_22());
     check("SSW-21", "StackModel: SP = 0 is above a slot at $FFFE (stack_pos order)", ssw_21());
 
     std::printf("\nsource_step_walk results\n========================\n");

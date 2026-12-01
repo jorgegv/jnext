@@ -1895,6 +1895,28 @@ int main() {
                                 "or recv, on every platform",
                   up_def && g_def == "abc" && c_def == 0 && r_def == 0 && c_off == 0 && r_off == 0,
                   "default " + std::to_string(c_def) + "/" + std::to_string(r_def) + " off " + std::to_string(c_off) + "/" + std::to_string(r_off));
+            {   // XPT-ACK-04: a recv that returns nothing applies nothing; the recv that returns data applies it exactly once
+                auto t = make_socket_transport(loopback_ok());
+                t->set_ack_every_segment(true);
+                t->begin_connect("127.0.0.1", l.port());
+                const bool up = pump_until(*t, TransportState::Connected);
+                const int srv = l.accept_one(500);
+                std::uint8_t rx[16];
+                const unsigned a0 = net::tcp_ack_applied();
+                const std::size_t none = t->recv(rx, sizeof(rx));
+                const unsigned after_empty = net::tcp_ack_applied() - a0;
+                if (srv >= 0) { const ssize_t w = ::send(srv, "xyz", 3, 0); (void)w; }
+                std::size_t got = 0;
+                for (int waited = 0; waited < 1000 && got == 0; waited += 2) {
+                    got = t->recv(rx, sizeof(rx));
+                    if (got == 0) sleep_ms(2);
+                }
+                const unsigned after_data = net::tcp_ack_applied() - a0;
+                if (srv >= 0) net_close(srv);
+                check("XPT-ACK-04", "a recv that returned no bytes applies no immediate ACK; the recv that returned data applies it once on Linux (none elsewhere)",
+                      up && none == 0 && got == 3 && after_empty == 0 && after_data == want_recv_on,
+                      "empty " + std::to_string(after_empty) + " data " + std::to_string(after_data));
+            }
 #ifdef _WIN32
             // wine may refuse the ioctl: attempted once at connect, a refusal is not fatal (the connection works)
             check("XPT-ACK-03", "knob on, Windows: SIO_TCP_SET_ACK_FREQUENCY is attempted once at connect (applied 0 or 1 times, a refusal is not "
@@ -1905,7 +1927,7 @@ int main() {
                   up_on && g_on == "abc" && c_on == 0, "applied at connect " + std::to_string(c_on));
 #endif
         } else {
-            for (const char* id : {"XPT-ACK-01", "XPT-ACK-02", "XPT-ACK-03"}) skip(id, "could not bind a loopback listener");
+            for (const char* id : {"XPT-ACK-01", "XPT-ACK-02", "XPT-ACK-03", "XPT-ACK-04"}) skip(id, "could not bind a loopback listener");
         }
     }
 

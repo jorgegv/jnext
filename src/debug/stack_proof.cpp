@@ -218,6 +218,19 @@ InsnEffect insn_effect(uint16_t a, const DisasmReadFn& code) {
     return e;
 }
 
+bool may_change_mapping(uint16_t a, const DisasmReadFn& code) {
+    const Dec d = decode(a, code);
+    if (d.bad) return true;
+    if (d.cb) return false;
+    const unsigned op = d.op, x = op >> 6, y = (op >> 3) & 7, z = op & 7;
+    if (!d.ed) return op == 0xD3;   // OUT (n),A
+    if (op == 0x90) return true;     // OUTINB
+    if (op == 0x91 || op == 0x92) return (d.n >= 0x50 && d.n <= 0x57) || d.n == 0x8E || d.n == 0x8F;
+    if (x == 1 && z == 1) return true;                  // OUT (C),r / OUT (C),0
+    if (x == 2 && y >= 4 && z == 3) return true;        // OUTI OUTD OTIR OTDR
+    return false;
+}
+
 namespace {
 
 // ── the abstract state ─────────────────────────────────────────────────────────────────────────
@@ -345,6 +358,7 @@ Summary analyze(Ctx& c, uint16_t entry, int depth, int ra_off) {
         const unsigned x = op >> 6, y = (op >> 3) & 7, z = op & 7, p = y >> 1, q = y & 1;
         const int hl = pair_hl(d.pfx);
         writes |= e.writes;
+        if (may_change_mapping(a, c.code)) { fail("the code can change the memory mapping (OUT, NEXTREG $50-$57/$8E/$8F)"); break; }
 
         const auto cell_tag = [&](int off) { const auto f = s.cell.find(off); return f == s.cell.end() ? Tag{} : f->second; };
         const auto set_other = [&](unsigned m) {

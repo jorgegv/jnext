@@ -60,6 +60,12 @@ struct FrameProof {
 /// across `pc` (sdcc's frame pointer) is not proved. Bounds as prove_call.
 FrameProof prove_frame_exit(uint16_t pc, int ra_off, const DisasmReadFn& code, const CanStopFn& can_stop = {}, ProofLimits limits = {});
 
+/// Can the instruction at `a` change what the CPU's address space maps (so that the bytes the proof read are not the bytes that run)? Any
+/// OUT / OUTI / OTIR / OUTINB (the port is not known statically: 0x7FFD, 0xDFFD, 0x1FFD, 0x243B can page) and NEXTREG with an immediate
+/// register in $50-$57 (the MMU slots), $8E or $8F (paging modes). The proof refuses a routine that has one, and the walk does not run a
+/// proved call in a statement that has one.
+bool may_change_mapping(uint16_t a, const DisasmReadFn& code);
+
 /// What one instruction does to the stack pointer and the register pairs, for the oracle rows: the register pairs written (a bit mask of
 /// kAF kBC kDE kHL kIX kIY, kShadow for the shadow set / everything) and the SP change (a multiple of 2) when it is a plain instruction.
 enum : unsigned { kAF = 1, kBC = 2, kDE = 4, kHL = 8, kIX = 16, kIY = 32, kShadow = 64 };

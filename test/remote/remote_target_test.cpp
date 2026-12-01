@@ -6318,6 +6318,36 @@ static void dzr_rows() {
               h2 && h3 && covers(b, 0xFF00, 0xFF1F) == 0 && covers(b, 0x8000, 0x80FF) == 1 && covers(c, 0xFF00, 0xFF1F) == 1,
               "lean " + std::to_string(covers(b, 0xFF00, 0xFF1F)) + " plain " + std::to_string(covers(c, 0xFF00, 0xFF1F)));
     }
+    {   // RTG-DZR-08: a patch in ANOTHER bank at the hit's offset is not the hit: it is verified (SMC left as written)
+        Dz z;
+        z.tgt->add_breakpoint(0x8003, PAGE_ANY);   // bank 4, offset 3
+        z.tgt->add_breakpoint(0xA003, 5);          // bank 5, offset 3
+        z.f.steps = 0;
+        z.tgt->resume(jnext::dbg::Temporaries{});
+        z.f.poke(0xA003, 0x55);                    // the program rewrote the byte over the other bank's patch
+        z.f.steps = 400;
+        TargetStop ts;
+        const bool hit = z.next_stop(ts);
+        check("RTG-DZR-08", "the stop at 0x8003 (bank 4) with a second patch at offset 3 of bank 5: the second is not the hit, its byte is read and, rewritten by the program (0x55), "
+                            "left as written; the hit is restored and no 0xC7 remains",
+              hit && ts.addr == 0x8003 && z.f.peek(0xA003) == 0x55 && z.f.peek(0x8003) != 0xC7 && z.f.count_c7() == 0);
+    }
+    {   // RTG-DZR-09: a patch at the end of a slot ($DFFF) is read as one byte, never as a run that wraps
+        Dz z;
+        z.tgt->add_breakpoint(0x8003, PAGE_ANY);
+        z.tgt->add_breakpoint(0xDFFF, 0);
+        z.tgt->resume(jnext::dbg::Temporaries{});
+        TargetStop ts;
+        const bool hit = z.next_stop(ts);
+        std::vector<std::pair<unsigned, unsigned>> got;
+        for (std::size_t i = z.link->mark_at; i < z.link->frames.size(); ++i)
+            if (z.link->frames[i].first == CMD_READ_MEM && z.link->frames[i].second.size() >= 5)
+                got.push_back({static_cast<unsigned>(z.link->frames[i].second[1] | (z.link->frames[i].second[2] << 8)),
+                               static_cast<unsigned>(z.link->frames[i].second[3] | (z.link->frames[i].second[4] << 8))});
+        check("RTG-DZR-09", "a second patch at 0xDFFF (the last byte of slot 6): the verify is one read of length 1 at 0xDFFF, and no 0xC7 remains",
+              hit && got == std::vector<std::pair<unsigned, unsigned>>{{0xDFFF, 1}} && z.f.count_c7() == 0, std::to_string(got.size()));
+    }
+
 }
 
 // ── RSDZ - the source steps on the dezogif_ng profile against the reference machine's LOCAL step (GH #591) ──
@@ -6485,10 +6515,10 @@ static void rsdz_check(const char* id, const char* desc, const std::vector<DzSeq
 
 static void rsdz_rows() {
     rsdz_check("RSDZ-15", "dezogif_ng, sdcc __banked: Over, Into and Into, Into, Out through banked_call land as the local step; the CMD_CONTINUE and CMD_READ_MEM count of each step is pinned",
-               {{"master/sdcc-banked-run", 0x8CAE, "O", "14/34 "}, {"master/sdcc-banked-run", 0x8CAE, "I", "5/11 "},
-                {"master/sdcc-banked-run", 0x8CAE, "IIU", "5/11 1/1 4/23 "}});
+               {{"master/sdcc-banked-run", 0x8CAE, "O", "22/50 "}, {"master/sdcc-banked-run", 0x8CAE, "I", "9/17 "},
+                {"master/sdcc-banked-run", 0x8CAE, "IIU", "9/17 1/1 8/30 "}});
     rsdz_check("RSDZ-16", "dezogif_ng, sccz80 __banked: Into, Into, Out and Over land as the local step; census pinned",
-               {{"v2.4/sccz80-banked-run", 0x8CCB, "IIU", "5/11 1/2 6/35 "}, {"v2.4/sccz80-banked-run", 0x8CCB, "O", "16/38 "}});
+               {{"v2.4/sccz80-banked-run", 0x8CCB, "IIU", "9/17 1/2 10/42 "}, {"v2.4/sccz80-banked-run", 0x8CCB, "O", "24/54 "}});
     rsdz_check("RSDZ-17", "dezogif_ng, sccz80 -debug: Into, Over, Out across the -debug frame helpers land as the local step; census pinned",
                {{"v2.4/sccz80-debug", 0x8CBE, "II", "2/8 1/2 "}, {"v2.4/sccz80-debug", 0x8CB5, "OO", "1/3 1/6 "},
                 {"v2.4/sccz80-debug", 0x8CBE, "IIU", "2/8 1/2 1/6 "}, {"v2.4/sccz80-debug", 0x8CBE, "IO", "2/8 1/5 "},
@@ -6613,6 +6643,29 @@ static void rsdz_rows() {
         check("RSDZ-48", "dezogif_ng: Over of A's line (NOP; RET back into unmapped code) whose caller then CALLs B, a routine with a source line of its own: the step ends in B (0x8030) "
                          "as the local step does, the proof is not used for a callee that can end the step",
               ok && f.z->d->registers().PC == 0x8030, trace + " " + census);
+    }
+    {   // RTG-DZR-10: after a source step (lean stops) the next plain stop primes the stack window again
+        Bytes code(0x40, 0x00);
+        DzFx f(code, {{1, 0x8000}, {2, 0x8002}});
+        bool ok = f.err.empty();
+        std::string trace, census;
+        ok = ok && f.step(SS::Over, trace, census);
+        bool sp_line = false;
+        if (ok) {
+            f.z->d->subscribe(f.z->a, exec_sub(0x8004));
+            ok = f.z->run_to_stop(2000);
+            std::uint8_t b[1];
+            f.z->link->mark();
+            (void)f.z->d->peek(MemSpace::cpu(), 0x8004, 1, b);
+            for (std::size_t i = f.z->link->mark_at; i < f.z->link->frames.size(); ++i) {
+                const auto& fr = f.z->link->frames[i];
+                if (fr.first == CMD_READ_MEM && fr.second.size() >= 5) {
+                    const unsigned a = fr.second[1] | (fr.second[2] << 8), n = fr.second[3] | (fr.second[4] << 8);
+                    sp_line = sp_line || (a <= 0xFF1F && a + n > 0xFF00);
+                }
+            }
+        }
+        check("RTG-DZR-10", "lean stops end with the source step: the first read after a later plain stop fetches the stack window (the line at SP $FF00) again", ok && sp_line, trace + census);
     }
     rsdz_check("RSDZ-41", "dezogif_ng, cvars: Over of line 56 (8DAC: five PUSH, four CALL, calls sum) lands as the local step; census pinned",
                {{"master/sccz80-cvars", 0x8DAC, "O", "1/6 "}});

@@ -1,5 +1,6 @@
 #include "debug/source_step_walk.h"
 #include "debug/stack_order.h"
+#include "debug/stack_proof.h"
 
 #include <algorithm>
 #include <climits>
@@ -331,6 +332,12 @@ StepWalk walk_statement(const Z80Registers& live, const DisasmReadFn& code, cons
         Once o = walk_once(live, code, data, nextreg, site, observe, limits, model, &refused);
         if (o.inexact) break;   // two paths disagree on SP: the exact walk
         bool bad = false;
+        // The proof read the callee through the mapping the walk starts with: a statement that can change the mapping (OUT, a paging NEXTREG)
+        // before the CALL runs other bytes than the ones proved. Every proof of such a statement is refused.
+        bool pages = may_change_mapping(live.PC, code);
+        for (uint16_t a : o.visited) pages = pages || may_change_mapping(a, code);
+        if (pages)
+            for (const ProvedCall& pc : o.walk.proved_calls) { refused.insert(pc.call_pc); bad = true; }
         for (const ProvedCall& pc : o.walk.proved_calls) {
             for (uint16_t a : pc.closure) {
                 // A deeper activation of the statement's own code, or a stop of the leg, inside the callee, would end the leg wrongly.
