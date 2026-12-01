@@ -1960,7 +1960,7 @@ void test_placeholders() {
 void test_compose() {
     LocalFix fx;
     if (!fx.ok) {
-        for (const char* id : {"RTQ-85", "RTQ-86", "RTQ-87", "RTQ-88", "RTQ-89", "RTQ-90", "RTQ-91", "RTQ-92"})
+        for (const char* id : {"RTQ-85", "RTQ-126", "RTQ-86", "RTQ-87", "RTQ-88", "RTQ-89", "RTQ-90", "RTQ-91", "RTQ-92"})
             check(id, "composition", false, "fixture failed");
         return;
     }
@@ -1980,6 +1980,21 @@ void test_compose() {
         check("RTQ-85", "a target losing a capability while the window is open greys the surface at the next "
                         "paused tick, and regaining it ungreys",
               on0 && off && add_watch->isEnabled(), "on0=" + std::to_string(on0) + " off=" + std::to_string(off));
+    }
+
+    // RTQ-126: a target whose memory cannot be read (a lost link) shows its reason over the Disassembly and the
+    // Stack, as soon as the window is told of the loss, instead of rows of 00 / NOP
+    {
+        FakeFix ff;
+        ff.fake.caps.set(Capability::Memory, false);
+        ff.fake.why_text = "link lost: gone";
+        ff.dbg()->set_lost_notice(QStringLiteral("lost"));
+        auto* phd = ff.dbg()->placeholder_for_test(ff.dbg()->disasm_panel());
+        auto* phs = ff.dbg()->placeholder_for_test(ff.dbg()->stack_panel());
+        const QString want = QStringLiteral("Not available on fake: link lost: gone");
+        check("RTQ-126", "a lost link: the Disassembly and the Stack show the reason at once, not at the next stop",
+              phd && phs && phd->active() && phs->active() && phd->text() == want && phs->text() == want,
+              "dis=" + std::to_string(phd && phd->active()) + " stack=" + std::to_string(phs && phs->active()));
     }
 
     // RTQ-86: a pause edge does not re-enable Run greyed by capability

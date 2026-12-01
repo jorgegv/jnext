@@ -177,7 +177,7 @@ CPU clock, the emulator speed, tape state, and the current machine.
 
 **Machine > Emulator Speed** sets how fast the emulation runs against real time: **0.5x**, **1x**
 (the default), **2x**, **4x**, or **Custom…** for any percentage from 10 to 1000. The status bar shows the
-current value, and the same setting is in Preferences and on the command line (`--speed`). **Help > About
+current value. The menu changes the speed of the running session only and is not saved: the speed JNEXT starts at is **Emulator speed** in **Preferences > Startup**, and `--speed` sets it for one run. **Help > About
 JNEXT…** shows the version you are running.
 
 **Pausing.** To freeze the machine where it is, press the Pause button on the

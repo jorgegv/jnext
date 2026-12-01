@@ -1960,6 +1960,7 @@ void DebuggerWindow::create_panels() {
     // and MMU panels, grey their own fields).
     gate_panel_(Surface::MemoryView, memory_panel_);
     gate_panel_(Surface::MemoryView, stack_panel_);
+    gate_panel_(Surface::MemoryView, disasm_panel_);   // a target that cannot be read shows its reason, never 00/NOP rows
     gate_panel_(Surface::MemoryView, watch_panel_);
     gate_panel_(Surface::MemoryView, variables_panel_);
     gate_panel_(Surface::NextRegView, nextreg_panel_);
@@ -2665,6 +2666,7 @@ void DebuggerWindow::set_lost_notice(const QString& text) {
     }
     lost_label_->setText(text);
     lost_box_->show();
+    refresh_capabilities();   // the target has just lost its capabilities: the panels show why now, not at the next stop
 }
 
 void DebuggerWindow::update_target_banner_() {

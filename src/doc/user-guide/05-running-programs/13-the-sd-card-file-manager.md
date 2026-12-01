@@ -25,7 +25,7 @@ dragging files out only read the card.
 | Card to your computer | **Copy >**, or a drag onto the host pane. This style has no drag out to your file browser | Drag items out of the list into your file browser (copy only) |
 | Your computer to the card | **< Copy**, a drag onto the card pane, or files dropped on the card pane from your file browser | Files dropped on the card pane from your file browser |
 | New folder | **< New Folder** and **New Folder >**, or **F7** in a pane | **New Folder**, or **F7** in the list |
-| Hidden | nothing | the host pane, both **Copy** buttons, **New Folder >** and the **Copy** entry of the card menu |
+| Hidden | nothing | the host pane, both **Copy** buttons, **New Folder >** and the **Copy to the host folder** entry of the card menu |
 
 To choose, open **Preferences ▸ User Interface** and set **SD card file manager style** to **Dual
 pane** or **Single pane**; **Apply** changes a window that is already open, and the choice
@@ -109,7 +109,7 @@ already open.
 
 ![The SD card file manager, single pane](../img/sdcard-manager-single.png)
 
-In this style the host pane, the **Copy** buttons and the **Copy** entry of the card menu are
+In this style the host pane, the **Copy** buttons and the **Copy to the host folder** entry of the card menu are
 hidden, and a hint above the list says how it is used. The window opens at half the width, 540
 by 624 pixels. **New Folder** (and **F7** in the list), **Rename**, **Delete** and **Refresh**
 work as before. Files move by drag and drop with your computer's own file browser:
@@ -153,7 +153,7 @@ until you untick the box or the operation is done. A newer drop replaces one tha
 | Make a folder | Dual pane: press **< New Folder** (card) or **New Folder >** (host) between the panes. Single pane: press **New Folder**. In both: press **F7** in a pane, or use **New Folder** in the pane's context menu |
 | List the card folder again | **F5**, or **Refresh** in the card pane's context menu |
 
-The context menu (right-click) of each pane also offers **Copy** in the dual window; in the single pane the card's menu has no **Copy**, because you drag items out instead.
+The context menu (right-click) of each pane also offers **Copy to the host folder** (card pane) and **Copy to the card** (host pane) in the dual window; in the single pane the card's menu has no copy entry, because you drag items out instead.
 
 - **Folders** are copied with everything in them.
 - If the name is already there, you are **asked** before it is replaced; a folder is

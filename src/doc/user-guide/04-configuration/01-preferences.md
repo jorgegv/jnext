@@ -110,7 +110,7 @@ field. An OK that left it alone does not touch the speed the running program (or
 the **CPU Speed** menu) has set: a NextZXOS session running at 28 MHz keeps
 running at 28 MHz.
 
-Two settings cannot work that way, and both say so:
+Three settings cannot work that way, and each says so:
 
 - **Machine type** is a power cycle. If you change it, JNEXT asks whether to
   restart now and warns that anything running will be lost. Answer **No** and
