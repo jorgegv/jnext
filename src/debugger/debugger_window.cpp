@@ -1341,9 +1341,15 @@ void DebuggerWindow::save_geometry() {
     settings.setValue(config_key(config_keys::KeyId::DebuggerSize),
                       QStringList{QString::number(width()), QString::number(height())});
 
-    // attached and physical_addresses are NOT written here: each toggle writes its key at once,
-    // and a window's cached copy (the local one is kept hidden while a remote session shows
-    // another window) would overwrite what the other window or Preferences wrote since.
+    // GH #417: the saved value, not this run's: a closed window must not write a
+    // command-line override into the file. Only a key the file lacks is seeded: each toggle
+    // writes its key at once, and a window's cached copy (the local one is kept hidden while a
+    // remote session shows another window) must not overwrite what the other window or
+    // Preferences wrote since.
+    const QString attached_key = config_key(config_keys::KeyId::DebuggerAttached);
+    const QString physical_key = config_key(config_keys::KeyId::DebuggerPhysicalAddresses);   // GH #360
+    if (!settings.contains(attached_key)) settings.setValue(attached_key, attach_saved_);
+    if (!settings.contains(physical_key)) settings.setValue(physical_key, physical_saved_);
 
     // GH #377: the panel layout, as plain text (src/debugger/dock_layout.h).
     settings.setValue(config_key(config_keys::KeyId::DebuggerLayout),
