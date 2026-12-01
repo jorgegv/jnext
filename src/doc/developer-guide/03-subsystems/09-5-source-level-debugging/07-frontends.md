@@ -115,7 +115,7 @@ failure title name no format. The Map menu's Load MAP File items load symbols th
 `load_map()`; they append the backend's reason to their failure box when a file was refused
 rather than unreadable. The sidecar report is `DebuggerManager::report_sidecars()` (`:1443`):
 the log, and the main window's status bar for ten seconds. Into a paused machine it also re-centres the
-Disassembly and the Source tab on the PC (a landing is no pause edge).
+Disassembly on the PC (a landing is no pause edge; the Source tab already follows the PC through the refresh).
 
 ### Colouring
 

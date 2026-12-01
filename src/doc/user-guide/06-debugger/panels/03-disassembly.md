@@ -165,7 +165,7 @@ where it goes:
 by a jump: the last 100 are kept, and Back puts the view and the caret exactly where they were.
 A jump is a Follow, the Address box, **Go to PC**, and a request from another panel: **Show in
 Disassembly** from the Source tab, a click on a register or a row of the
-[Symbols](17-symbols.md) tab. The automatic re-centre on every stop (and when a program is loaded or uploaded into a paused machine), scrolling and the keys
+[Symbols](17-symbols.md) tab. The automatic re-centre on every stop (and when a program is loaded from JNEXT or uploaded to a remote target while the machine is paused), scrolling and the keys
 do not record. Jumping somewhere new discards what Forward could have gone back to. When the
 keyboard focus is in the Source tab's text, the three keys act on the Source tab instead.
 

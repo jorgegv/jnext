@@ -61,7 +61,7 @@ the step, a script's `log` rule logs and lets it carry on. A step that never
 reaches another statement — a loop on one line, a `HALT` with interrupts off —
 stops by itself (at a disabled-interrupt `HALT`, or after a million instructions
 or 100 frames) and says so in the log. On a remote target the step stops when the
-target sends no stop within its response timeout (`remote.response_timeout_ms`, 2 seconds
+target sends no stop within its response timeout (`remote.response_timeout_ms`, the Remote Target dialog's "Reply timeout", 2 seconds
 by default), and says so in the log.
 
 **Over** and **Out** count calls with the call-stack tracker, which runs while
