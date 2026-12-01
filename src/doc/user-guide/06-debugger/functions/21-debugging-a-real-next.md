@@ -22,7 +22,7 @@ stub's own; a V1.3 file; an expanded-RAM file) and what is not replicated is in
 loaded" (the window sets that state at each connect and clears it once an upload has set SP, PC and the slots), so upload
 again after a reconnect.
 
-Slots 1 to 7 show the stub's defaults right after a connect (ROM, ROM, 10, 11, 4, 5, 0 and 1); slot 7 is the one
+Slots 0 to 7 show the stub's defaults right after a connect (ROM, ROM, 10, 11, 4, 5, 0 and 1); slot 7 is the one
 the window uses for memory reads at 0xE000 and up. The stub itself sits in a bank of its own while it is stopped.
 
 ## What is greyed on a real Next, and why

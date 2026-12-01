@@ -4788,9 +4788,12 @@ one this page was checked against.</p>
   made with version 1.23.1).</li>
 <li><strong>z88dk</strong> (<code>zcc</code>), only to build the two small NextZXOS tools that install the ROM (<code>.mfinstall</code> and <code>mfselect</code>). The
   ROM itself needs only sjasmplus. The z88dk used for the build here is 2.4.</li>
-<li>A network path from the computer running JNEXT to the Next (same network, nothing between them that blocks TCP port 11000).</li>
 </ul>
-<p>On the computer you debug from: JNEXT with the Qt debugger window.</p>
+<p>On the computer you debug from:</p>
+<ul>
+<li>JNEXT with the Qt debugger window.</li>
+<li>A network path to the Next (same network, nothing between them that blocks TCP port 11000).</li>
+</ul>
 <p>Only the WiFi build is served. A serial (UART) build, another dezogif version that does not answer DZRP 2.1.0 as
 <code>dezogif v2.2.1</code>, CSpect and ZEsarUX are refused when you connect, with a reason that names what they are; a program that
 uses the Next's ESP-01 itself cannot be debugged over WiFi, since there is only one.</p>
@@ -4891,10 +4894,10 @@ No debug session yet.
 
 Keys:
 R = Reset
-B = Border
-C = PC break
+B = Border off
+C = PC break on
 </code></pre>
-<p>(The core, the baud rate and the address are your Next's own.) The line to read is <strong><code>Connect at ADDRESS:11000</code></strong>: that
+<p>(The core, the baud rate and the address are your Next's own. <strong>B</strong> and <strong>C</strong> toggle the idle border colour change and the PC break, which lets <strong>Pause</strong> stop a running program; the word after each is its current setting.) The line to read is <strong><code>Connect at ADDRESS:11000</code></strong>: that
 is the address and port JNEXT connects to. The WiFi status is checked again about once a minute while the stub is idle, so
 a Next that came up before its router corrects the line by itself. Instead of an address you may see <strong>No WiFi address.
 Set the Next up first: run wifi2.bas</strong> (step 5 is not done, or the Next has not joined yet) or <strong>ESP-01 setup failed. Check
@@ -4903,7 +4906,7 @@ border cycles in colour.</p>
 <p>To start the stub afresh later, hold Symbol Shift (or CTRL) while pressing the button.</p>
 <h3 id="7-connect-from-jnext">7. Connect from JNEXT<a class="headerlink" href="#7-connect-from-jnext" title="Permanent link">&para;</a></h3>
 <p>Use <strong>Debug &gt; Remote Target...</strong>: type the <strong>Host</strong> (the address from the stub's screen) and the <strong>Port</strong> (11000), leave
-the two timeouts at 5000 and 2000 ms, and press <strong>Connect</strong>. Or start JNEXT on the Next directly:</p>
+the two timeouts at 5000 and 2000 ms, and press <strong>Connect</strong>. Or start JNEXT already connected to the Next:</p>
 <pre><code class="language-console">$ jnext --remote-target tcp:192.168.1.42:11000
 </code></pre>
 <p>(<a href="18-starting-from-the-command-line.html">Starting from the command line</a> has the option's rules.) <strong>Connect while the stub is
@@ -4911,7 +4914,7 @@ stopped</strong>: while a program runs on the Next, any byte that reaches it bre
 included), so a connection made then stops it.</p>
 <p>The dialog shows "Connecting...", then "Connected to ...". The debugger window opens on the Next, with <code>dezogif v2.2.1</code> in
 its title and in the status bar (the stub's program name; the build number is on the Next's screen), and the stub's screen
-reads <strong>Session opened - CMD_INIT</strong>. The panels show the Next as it is: registers all zero, memory slots 1 to 7 at the
+reads <strong>Session opened - CMD_INIT</strong>. The panels show the Next as it is: registers showing <code>?</code>, memory slots 0 to 7 at the
 stub's defaults. Run, the steps and Run to Cursor are greyed with <em>no program loaded: upload one</em>.</p>
 <h3 id="8-upload-a-program-and-debug-it-with-a-z88dk-c-program">8. Upload a program and debug it, with a z88dk C program<a class="headerlink" href="#8-upload-a-program-and-debug-it-with-a-z88dk-c-program" title="Permanent link">&para;</a></h3>
 <p>The program is the one of <a href="../source-debugger/01-a-first-session.html">A first session</a> (four small files: <code>main.c</code>,
@@ -4929,8 +4932,7 @@ z88dk</a> says why and what else works).</p>
    <strong>Add</strong>, leave the type on Execute, and enter <code>main.c:19</code>.</li>
 <li>Press <strong>F5: Continue</strong>. The program runs on the Next and the window stops at <code>main.c:19</code>, shown in the Source tab.</li>
 <li><strong>Step Over</strong> (Ctrl+F7) runs one line; <strong>Step Into</strong> (Ctrl+F6) enters <code>square</code>; <strong>Step Out</strong> (Ctrl+F8) returns. Each step is
-   several round trips over WiFi and takes a fraction of a second (about a quarter of a second for a step over a C line, a
-   fifth for a Step Out).</li>
+   several round trips over WiFi and takes about a third of a second.</li>
 <li><strong>Continue</strong> again and, while the program loops, press <strong>Pause</strong> to stop it where it is.</li>
 </ol>
 <p>The addresses and the exact stops depend on the z88dk build (<a href="../source-debugger/01-a-first-session.html">A first session</a>
@@ -4938,7 +4940,7 @@ lists those of z88dk 2.4). Uploading puts the program in the Next's RAM only; to
 (every new connection starts again from "no program loaded").</p>
 <h3 id="9-disconnect-and-go-back-to-nextzxos">9. Disconnect, and go back to NextZXOS<a class="headerlink" href="#9-disconnect-and-go-back-to-nextzxos" title="Permanent link">&para;</a></h3>
 <p>Press <strong>Disconnect</strong> in <strong>Debug &gt; Remote Target...</strong>, or close the debugger window. A program that is running is paused first,
-the breakpoints are taken out, and the window closes; a program that is stopped is left stopped. The stub's screen
+the breakpoints are taken out, and the debugger window stays open on the local machine; a program that is stopped is left stopped. The stub's screen
 reads <strong>Session closed - CMD_CLOSE</strong> and it is again waiting for a debugger: you can connect again, from this JNEXT or another.</p>
 <p>The Next is now running the stub, not NextZXOS. To go back to NextZXOS, press <strong>R</strong> on the stub's screen (it resets the
 Next) or power-cycle the Next. Then, with Way A, the Next is back to its stock Multiface ROM at the next power-on; with
@@ -4954,7 +4956,7 @@ Way B the stub stays installed (undo it as in step 4).</p>
 </thead>
 <tbody>
 <tr>
-<td>The connect ends with <code>connect to tcp:HOST:PORT timed out after 5000 ms</code>, or never answers</td>
+<td>The connect ends with <code>connect to tcp:HOST:PORT timed out after 5000 ms</code> or <code>no reply to CMD_INIT (seq 1) within 2000 ms</code></td>
 <td>The Next's TCP server is not reachable: the stub is not up, the address is wrong, or something blocks the route</td>
 <td>Check the Next shows the waiting screen with <code>Connect at ADDRESS:11000</code> (press <strong>NMI</strong> if it shows NextZXOS: the stub starts only when you press the button); use that address; check both are on the same network and that nothing blocks TCP 11000</td>
 </tr>
@@ -4986,7 +4988,7 @@ Way B the stub stays installed (undo it as in step 4).</p>
 <tr>
 <td>The window freezes and says the link is lost, with <strong>Reconnect</strong> and <strong>Disconnect</strong></td>
 <td>The Next stopped answering within the Reply timeout</td>
-<td><strong>Reconnect</strong>. If it does not connect, either wait a few minutes (a Next whose old connection vanished refuses new ones until the module drops it, about five to thirty minutes; its keys still work, <strong>B</strong> toggles the border, while it is idle), or, if you are in a hurry, power-cycle the Next: with Way A, install the stub again (<code>.mfinstall --load wifi</code>) and start it with the NMI button before connecting. <strong>Disconnect</strong> returns to the local debugger. Raise the Reply timeout only for a slow network</td>
+<td><strong>Reconnect</strong>. If that fails, either wait 5 to 30 minutes for the Next's WiFi module to drop the old connection, or power-cycle the Next and, with Way A, run <code>.mfinstall --load wifi</code> again and press NMI. <strong>Disconnect</strong> returns to the local debugger. Raise the Reply timeout only for a slow network</td>
 </tr>
 <tr>
 <td><strong>No WiFi address. Set the Next up first: run wifi2.bas</strong> on the stub's screen</td>
