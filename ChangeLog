@@ -13,7 +13,7 @@
 
 ### Bug Fixes
 - Games using the NextDAW music driver (Eldritch Force, King of Anglers) no longer hang or reset
-- Debugger Step Over of an esxDOS RST $08 lands after its argument byte; RETI no longer takes the stackless-NMI return address
+- Debugger Step Over of an esxDOS RST $08 lands after its argument byte; RETI no longer takes the stackless-NMI return address; the Disassembly shows the PC after a program is loaded while paused
 
 ### Contributors in this release
 - @MickeyG, @TomHarte, @janko-jj

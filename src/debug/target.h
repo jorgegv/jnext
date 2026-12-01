@@ -322,7 +322,9 @@ public:
     /// Block until a stop is pending for `take_stop()`, or until the target's own response
     /// timeout passes: true = one is pending. NOT one of the cheap reads: it does I/O and
     /// waits (it serves the host's own sockets meanwhile), so only a synchronous verb (a
-    /// single step) calls it. A lost link answers false.
+    /// single step) calls it. A lost link answers false. A stop the target absorbs (the
+    /// one-shot of a step-off) is not a stop: the wait goes on, its timeout counted from
+    /// the continue.
     virtual bool   wait_stop() = 0;
     /// An execute breakpoint at `addr`, in RAM page `page` (`PAGE_ANY`: whatever is
     /// mapped there). The handle names it for `remove_breakpoint()`.

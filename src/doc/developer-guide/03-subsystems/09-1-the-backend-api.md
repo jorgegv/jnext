@@ -475,7 +475,8 @@ come from the target's slots, there being no fetch prediction.
 `resume()` takes up to two temporary breakpoints (DZRP's two per `CMD_CONTINUE`; `{}` for a plain run), and a
 stop at one is reported as `TargetStop::Why::Temporary`. `wait_stop()` blocks, for at most the target's own
 response timeout, until a stop is pending: unlike `take_stop()` it is NOT a cheap read, and only a
-synchronous verb (a single step) calls it.
+synchronous verb (a single step) calls it. A stop the target absorbs (a step-off's one-shot) is not a
+stop: the wait goes on, its timeout counted from the continue.
 `LocalTarget` answers `Unsupported` (or false): the local facade has its own stop machinery
 and never calls them. `info()`, `capabilities()`, `why_unavailable()`, `register_validity()`,
 `run_state()` and `take_stop()` are cheap reads of state the target already holds, with no I/O:
@@ -630,7 +631,7 @@ this profile follows from that.
 - **Leaving a breakpoint** (a run or a step that starts on an address the target is about to patch): a patch
   at the PC would trap at once, so the first run carries a one-shot patch on where the instruction goes
   (its successors, never the PC) and leaves the PC's own patch out. That stop is absorbed: the breakpoints and
-  the run's temporaries go in, and the program continues. A listener never sees it, unless the stop
+  the run's temporaries go in, and the program continues; `wait_stop()` waits on through it. A listener never sees it, unless the stop
   is one of the run's own temporaries or a user breakpoint (reported as such), or a Pause asked meanwhile (the
   user's stop). When the instruction cannot be stepped off (it only branches to itself, or somewhere the stub
   cannot patch), a plain run goes without the PC's breakpoint and a warning says so, and a step is refused.

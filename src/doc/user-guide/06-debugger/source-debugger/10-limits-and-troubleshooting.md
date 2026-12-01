@@ -69,7 +69,8 @@ the two pragmas: see [Building programs with z88dk](02-building-with-z88dk.md#ba
 - **A step is synchronous and bounded.** A step that never reaches another
   statement (a loop on one line, a `HALT` with interrupts disabled) stops by itself
   at a disabled-interrupt `HALT`, or after a million instructions or 100 frames,
-  and says so in the log.
+  and says so in the log. On a remote target it stops when the target sends no stop
+  within its response timeout (`remote.response_timeout_ms`, the Remote Target dialog's "Reply timeout", 2 seconds by default).
 - **With sccz80 and 80cc, `-debug` changes the code**, so addresses and timing
   differ from your release build. sdcc's `-debug` leaves the code unchanged.
 - **Headless and SDL builds attach the map but do not show it.** Only the Qt

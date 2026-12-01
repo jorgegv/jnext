@@ -299,7 +299,9 @@ public slots:
     /// CAP-SRC: what a program load's sidecar search refused (the backend's
     /// `SidecarLoad::problem`): logged at warn, named in the main window's
     /// status bar and, while no source map is loaded, in the Source tab. An
-    /// empty one clears it.
+    /// empty one clears it. Called after every program landing (a local load, an
+    /// upload, the connect-time program): into a paused machine it also re-centres
+    /// the Disassembly on the PC, the entry point (the Source tab follows the PC through the refresh).
     void report_sidecars(const jnext::dbg::Debugger::SidecarLoad& result);
 
     /// Issue #39: re-snap the debugger window to the emulator window's edge.

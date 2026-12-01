@@ -610,7 +610,9 @@ void DebuggerManager::report_connect_failure_(const QString& why) {
     const QString shown = jnext::dbggate::display_text(why.toStdString(), jnext::dbggate::kReasonChars);
     set_status_(RemoteStatus::Kind::Failed, tr("Failed: %1").arg(shown));
     if (main_window_ && main_window_->statusBar())
-        main_window_->statusBar()->showMessage(tr("Remote target: connect failed: %1").arg(shown), 8000);
+        // the link's own failure sentence already says "connect to tcp:HOST:PORT ..."; any other reason is named as a failed connect
+        main_window_->statusBar()->showMessage(
+            (why.startsWith(QLatin1String("connect to ")) ? tr("Remote target: %1") : tr("Remote target: connect failed: %1")).arg(shown), 8000);
     remember_connect_ = false;
     if (start_connect_) {
         start_connect_ = false;
@@ -1443,7 +1445,12 @@ void DebuggerManager::report_sidecars(const jnext::dbg::Debugger::SidecarLoad& r
         dbg_.log(client_, jnext::dbg::LogLevel::Warn, "load: " + result.problem);
     if (!result.problem.empty() && main_window_->statusBar())
         main_window_->statusBar()->showMessage(QString::fromStdString(result.problem), 10000);
-    if (debugger_window_) refresh_window();   // GH #428: also takes the paused stamp
+    if (debugger_window_) {
+        // A program that lands in a paused machine stops at its entry, and every stop re-centres the views; the
+        // landing is no pause edge (paused before and after), so apply_pause_state() never sees it. A running one waits.
+        if (dbg_.state().paused) debugger_window_->activate_follow_pc();
+        refresh_window();   // GH #428: also takes the paused stamp
+    }
 }
 
 void DebuggerManager::run_source_step(jnext::dbg::Debugger::SourceStep kind,
