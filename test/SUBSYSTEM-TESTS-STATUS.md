@@ -136,7 +136,7 @@ VHDL-derived compliance test suite for the JNEXT ZX Spectrum Next emulator. All 
 | Logging               |       22 |       22 |      0 |       0 |    100% | 🟢 All tests pass. |
 | Logging (gate)        |       27 |       27 |      0 |       0 |    100% | 🟢 All tests pass. |
 | CLI options / docs    |       54 |       54 |      0 |       0 |    100% | 🟢 All tests pass. |
-| update_check_test     |       12 |       12 |      0 |       0 |    100% | 🟢 All tests pass. ⚠ TODO: add "update_check_test" to the label map in refresh-subsystem-status.sh. |
+| update_check_test     |       15 |       15 |      0 |       0 |    100% | 🟢 All tests pass. ⚠ TODO: add "update_check_test" to the label map in refresh-subsystem-status.sh. |
 | CLI options (real binary) |       34 |       34 |      0 |       0 |    100% | 🟢 All tests pass. |
 | jnext.conf key table (GH #417) |       33 |       33 |      0 |       0 |    100% | 🟢 All tests pass. |
 | Video recorder (ffmpeg cmd) |       46 |       46 |      0 |       0 |    100% | 🟢 All tests pass. |
@@ -242,7 +242,7 @@ VHDL-derived compliance test suite for the JNEXT ZX Spectrum Next emulator. All 
 | Esc/BREAK + fullscreen routing |        6 |        6 |      0 |       0 |    100% | 🟢 All tests pass. |
 | Host hotkeys on Alt (Ctrl to guest) |       73 |       73 |      0 |       0 |    100% | 🟢 All tests pass. |
 | Main-window menu mnemonics |        5 |        5 |      0 |       0 |    100% | 🟢 All tests pass. |
-| update_check_ui_test  |        5 |        5 |      0 |       0 |    100% | 🟢 All tests pass. ⚠ TODO: add "update_check_ui_test" to the label map in refresh-subsystem-status.sh. |
+| update_check_ui_test  |        6 |        6 |      0 |       0 |    100% | 🟢 All tests pass. ⚠ TODO: add "update_check_ui_test" to the label map in refresh-subsystem-status.sh. |
 | macOS host shortcuts on Command (GH #403) |       40 |       40 |      0 |       0 |    100% | 🟢 All tests pass. |
 | macOS host shortcuts, default args (GH #403) |        6 |        6 |      0 |       0 |    100% | 🟢 All tests pass. |
 | Main-window Pause (Alt+U, Pause key) |       19 |       19 |      0 |       0 |    100% | 🟢 All tests pass. |
@@ -277,6 +277,6 @@ VHDL-derived compliance test suite for the JNEXT ZX Spectrum Next emulator. All 
 | Debugger Verbs (GH #278) |      203 |      203 |      0 |       0 |    100% | 🟢 All tests pass. |
 | Debugger Source panel |      301 |      301 |      0 |       0 |    100% | 🟢 All tests pass. |
 | Debugger Variables panel |       55 |       55 |      0 |       0 |    100% | 🟢 All tests pass. |
-| **Total**             | **19686**| **19686**|  **0** |   **0** | **100%**| 🟢 All tests pass. |
+| **Total**             | **19690**| **19690**|  **0** |   **0** | **100%**| 🟢 All tests pass. |
 
 **SKIP:** A row its suite could not exercise on the host that ran it. A SKIP fails the run (owner, 2026-10-06). A planned row whose feature does not exist yet is PLANNED in its `*-TEST-PLAN-DESIGN.md`, not a SKIP.
