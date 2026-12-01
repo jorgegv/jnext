@@ -1341,10 +1341,9 @@ void DebuggerWindow::save_geometry() {
     settings.setValue(config_key(config_keys::KeyId::DebuggerSize),
                       QStringList{QString::number(width()), QString::number(height())});
 
-    // GH #417: the saved value, not this run's: a closed window must not write a
-    // command-line override into the file.
-    settings.setValue(config_key(config_keys::KeyId::DebuggerAttached), attach_saved_);
-    settings.setValue(config_key(config_keys::KeyId::DebuggerPhysicalAddresses), physical_saved_);   // GH #360
+    // attached and physical_addresses are NOT written here: each toggle writes its key at once,
+    // and a window's cached copy (the local one is kept hidden while a remote session shows
+    // another window) would overwrite what the other window or Preferences wrote since.
 
     // GH #377: the panel layout, as plain text (src/debugger/dock_layout.h).
     settings.setValue(config_key(config_keys::KeyId::DebuggerLayout),
@@ -1689,6 +1688,18 @@ void DebuggerWindow::write_saved_attach(bool on) {
     QDir().mkpath(jnext_config_dir());
     QSettings settings(debugger_config_path(), QSettings::IniFormat);
     settings.setValue(config_key(config_keys::KeyId::DebuggerAttached), on);
+}
+
+void DebuggerWindow::adopt_saved_settings() {
+    const bool attached = read_saved_attach();
+    if (attached != attach_saved_) set_attach_enabled(attached);
+    const bool physical = QSettings(debugger_config_path(), QSettings::IniFormat)
+        .value(config_key(config_keys::KeyId::DebuggerPhysicalAddresses), false).toBool();
+    if (physical != physical_saved_) {
+        physical_saved_ = physical;
+        if (physical_action_) physical_action_->setChecked(physical);
+        set_address_style(physical ? jnext::dbg::AddressStyle::Physical : jnext::dbg::AddressStyle::Friendly);
+    }
 }
 
 void DebuggerWindow::set_attach_enabled(bool on) {

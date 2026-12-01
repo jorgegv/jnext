@@ -227,7 +227,9 @@ redraws the window on every `REFRESH_INTERVAL`-th tick (12, `REFRESH_INTERVAL`, 
 redraws only when a *stamp* changed since the last redraw (`paused_stamp()`, `debugger_manager.cpp:1505`; `PausedStamp`,
 `debugger_manager.h:392`), and calls `update_actions()` on every tick, since their inputs (an RZX started from
 the main window, the rewind buffer freed) have no verb. A paused machine with nothing happening used to redraw
-everything, the Video tab's composited frame included, fifty times a second. The Audio panel is the one
+everything, the Video tab's composited frame included, fifty times a second. A panel that is not on show (a closed
+or tabbed-away dock) is not refreshed at a stop, in the local window as in a remote one; it refreshes when it comes
+on show, and the NextREG panel reads only the rows it displays, again on a scroll or a resize. The Audio panel is the one
 exception to the running cadence: while the window is open, the Audio dock is on show (`panel_on_show()`) and its
 Chips sub-tab is the current one (`AudioPanel::chips_on_show()`), `refresh_panels()` calls
 `AudioPanel::refresh_live()` on every tick, so the decoded chips follow the music. It is a refresh of its own,
