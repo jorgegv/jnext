@@ -305,7 +305,9 @@ done
 # loop polls) follow the wall clock, and through LTO that is enough to change
 # the binary's cold code. JNEXT_PGO_NO_GUI=1 leaves it out.
 RUN_ENV=(env -i "HOME=$HOME" "PATH=$PATH" LANG=C LC_ALL=C
-         "JNEXT_CONFIG_DIR=$RUN_DIR" "XDG_CONFIG_HOME=$RUN_DIR/xdg")
+         "JNEXT_CONFIG_DIR=$RUN_DIR" "XDG_CONFIG_HOME=$RUN_DIR/xdg"
+         # GH #593: the training must not touch the network (the new-version check then fails silently).
+         "JNEXT_UPDATE_CHECK_URL=file:///nonexistent-no-fetch/jnext-latest-release.json")
 for v in WINEPREFIX WINEDEBUG WINEDLLOVERRIDES XDG_RUNTIME_DIR DYLD_FRAMEWORK_PATH DYLD_LIBRARY_PATH; do
     [[ -n "${!v:-}" ]] && RUN_ENV+=("$v=${!v}")
 done

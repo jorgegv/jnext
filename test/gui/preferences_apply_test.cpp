@@ -2106,6 +2106,41 @@ void test_sd_manager_style_control()
           " kept=" + std::to_string(kept) + " edited=" + std::to_string(edited));
 }
 
+// PA-44: GH #593 - the User Interface tab's "Check for new versions at start-up" check box starts from the saved value (false),
+// an untouched Apply carries false through, and ticking it comes back true.
+// Oracle: the owner's decision on the issue (a Preferences checkbox, on by default); the dialog's own collect().
+void test_check_for_updates_control()
+{
+    AppConfigData initial;
+    initial.check_for_updates = false;
+    PreferencesDialog dlg(initial);
+    auto* box = dlg.findChild<QCheckBox*>(QStringLiteral("checkForUpdatesCheck"));
+    auto* tabs = dlg.findChild<QTabWidget*>();
+    const bool on_ui_tab = box && tabs && tabs->tabText(tabs->indexOf(box->parentWidget())) == QStringLiteral("User Interface");
+    const bool filled = box && !box->isChecked() && box->text() == QStringLiteral("Check for new versions at start-up");
+    bool kept = false, ticked = false;
+    if (box) {
+        AppConfigData got;
+        bool emitted = false;
+        QObject::connect(&dlg, &PreferencesDialog::apply_requested,
+                         [&](const AppConfigData& cfg) { emitted = true; got = cfg; });
+        auto* buttons = dlg.findChild<QDialogButtonBox*>();
+        auto* apply = buttons ? buttons->button(QDialogButtonBox::Apply) : nullptr;
+        if (apply) {
+            apply->click();
+            kept = emitted && !got.check_for_updates;
+            emitted = false;
+            box->setChecked(true);
+            apply->click();
+            ticked = emitted && got.check_for_updates;
+        }
+    }
+    check("PA-44", "the User Interface tab has the Check for new versions at start-up check box, starting from the saved value (false); an untouched Apply carries false and ticking it comes back true",
+          on_ui_tab && filled && kept && ticked,
+          std::string("box=") + (box ? "yes" : "no") + " tab=" + std::to_string(on_ui_tab) + " filled=" + std::to_string(filled) +
+          " kept=" + std::to_string(kept) + " ticked=" + std::to_string(ticked));
+}
+
 int main(int argc, char** argv)
 {
     qputenv("QT_QPA_PLATFORM", "offscreen");
@@ -2148,6 +2183,7 @@ int main(int argc, char** argv)
     test_remote_target_passthrough();
     test_remote_host_refused();
     test_sd_manager_style_control();
+    test_check_for_updates_control();
 
     std::printf("Total: %4d  Passed: %4d  Failed: %4d  Skipped: %4d\n",
                 g_total, g_pass, g_fail, 0);

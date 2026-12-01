@@ -37,6 +37,7 @@
 #include "platform/speed_report.h"
 #include "core/sdcard_backup.h"
 #include "core/sdcard_provisioner.h"
+#include "gui/update_checker.h"          // GH #593
 #include "core/sdcard_upgrade.h"
 #include "gui/sdcard_download_dialog.h"
 #include "gui/sdcard_manager_dialog.h"   // GH #558
@@ -67,6 +68,8 @@
 #include <QFileDialog>
 #include <QIODevice>
 #include <QMessageBox>
+#include <QDesktopServices>
+#include <QUrl>
 #include <QPushButton>
 #include <QLabel>
 #include <QAction>
@@ -1529,6 +1532,10 @@ void MainWindow::create_menus() {
     // --- Help menu ---
     QMenu* help_menu = menuBar()->addMenu(tr("&Help"));
 
+    // GH #593 - no shortcut: F1 and the Alt letters are guest or host keys.
+    QAction* guide = help_menu->addAction(tr("&User Guide"));
+    connect(guide, &QAction::triggered, this, &MainWindow::on_user_guide);
+
     QAction* about = help_menu->addAction(tr("&About JNEXT..."));
     connect(about, &QAction::triggered, this, &MainWindow::on_about);
 }
@@ -2716,6 +2723,68 @@ void MainWindow::on_fullscreen(bool checked) {
     // Sync toggle_fullscreen state with menu action.
     if (checked != is_fullscreen_)
         toggle_fullscreen();
+}
+
+namespace {
+
+constexpr const char* kUserGuideUrl = "https://www.jnext.es/user-guide/";   // GH #593
+
+// Opens `url` in the desktop browser; with none registered, says where it is.
+void open_in_browser(QWidget* parent, const QString& url)
+{
+    if (QDesktopServices::openUrl(QUrl(url))) return;
+    Log::platform()->warn("could not open {} in a web browser", url.toStdString());
+    QMessageBox box(QMessageBox::Information, QObject::tr("Open Web Page"),
+                    QObject::tr("Could not open a web browser. The page is at %1").arg(url), QMessageBox::Ok, parent);
+    box.setTextFormat(Qt::PlainText);
+    box.setTextInteractionFlags(Qt::TextSelectableByMouse);
+    box.exec();
+}
+
+} // namespace
+
+void MainWindow::on_user_guide() {
+    open_in_browser(this, QString::fromLatin1(kUserGuideUrl));
+}
+
+void MainWindow::start_update_check(sdcard::DownloadFn fetch, std::string url) {
+    if (update_checker_) return;
+    update_checker_ = new UpdateChecker(std::move(fetch), std::move(url), this);
+    connect(update_checker_, &UpdateChecker::finished, this,
+            [this](const update_check::Result& r) { on_update_check_result(r); });
+    update_checker_->start();
+}
+
+void MainWindow::on_update_check_result(const update_check::Result& r) {
+    using update_check::Outcome;
+    if (r.outcome == Outcome::Failed) {
+        // Silent by design: offline is a normal state, so no dialog and no warning.
+        Log::platform()->info("update check: failed: {}", r.error);
+        return;
+    }
+    if (r.outcome == Outcome::Current) {
+        Log::platform()->info("update check: up to date (latest release {}, running {})",
+                              r.latest, JNEXT_VERSION_STRING);
+        return;
+    }
+    Log::platform()->info("update check: JNEXT {} is available (running {})", r.latest, JNEXT_VERSION_STRING);
+    // Non-modal: it never blocks the emulator or a timed exit. r.latest is the
+    // re-formatted vX.Y.Z, never the reply's own text.
+    auto* box = new QMessageBox(QMessageBox::Information, tr("New Version Available"),
+        tr("JNEXT %1 is available. You are running %2.")
+            .arg(QString::fromStdString(r.latest), QStringLiteral(JNEXT_VERSION_STRING)),
+        QMessageBox::NoButton, this);
+    box->setObjectName(QStringLiteral("updateAvailableBox"));
+    box->setAttribute(Qt::WA_DeleteOnClose);
+    box->setModal(false);
+    box->setTextFormat(Qt::PlainText);
+    box->setInformativeText(tr("You can turn this check off in Settings > Preferences > User Interface."));
+    QPushButton* open = box->addButton(tr("Open Releases Page"), QMessageBox::ActionRole);
+    box->addButton(tr("Close"), QMessageBox::RejectRole);
+    connect(open, &QPushButton::clicked, this, [this] {
+        open_in_browser(this, QString::fromLatin1(update_check::kReleasesPage));
+    });
+    box->show();
 }
 
 void MainWindow::on_about() {

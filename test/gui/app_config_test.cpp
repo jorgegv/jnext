@@ -1960,6 +1960,43 @@ static void test_sdmanager_style(QTemporaryDir& dir) {
           why + " | " + why_bad);
 }
 
+// ── AC-112 / AC-113: GH #593 - `[startup] check_for_updates`, the new-version check (on by default) ──────────
+// Oracle: the owner's decision on the issue (on by default, a Preferences checkbox, `--set startup.check_for_updates=`);
+// the key row (Bool true|false: `maybe` is refused); read back from the real file.
+static void test_check_for_updates(QTemporaryDir& dir) {
+    set_group("AC-UPDCHK");
+    using config_keys::KeyId;
+    const QString none = fresh_ini_path(dir, "updchk-none");
+    AppConfig empty(none);
+    empty.load();
+    const QString pf = fresh_ini_path(dir, "updchk-false");
+    { AppConfig w(pf); w.load(); w.data().check_for_updates = false; w.save(); }
+    AppConfig off(pf);   // the restart: a new AppConfig on the same file
+    off.load();
+    const std::string word_off = raw_text(pf, "startup/check_for_updates");
+    const QString pt = fresh_ini_path(dir, "updchk-true");
+    { AppConfig w(pt); w.load(); w.data().check_for_updates = false; w.save(); }
+    { AppConfig w(pt); w.load(); w.data().check_for_updates = true; w.save(); }
+    AppConfig on(pt);
+    on.load();
+    check("AC-112", "startup.check_for_updates defaults to true (a fresh struct, a load with no key); false saves as [startup] "
+                    "check_for_updates=false and loads back false in a new AppConfig; true comes back true",
+          AppConfigData().check_for_updates && empty.data().check_for_updates && !off.data().check_for_updates &&
+              word_off == "false" && on.data().check_for_updates,
+          word_off);
+
+    config_keys::Assignment a, bad;
+    std::string why, why_bad;
+    const bool parsed = config_keys::parse_assignment("startup.check_for_updates=false", a, why) &&
+                        a.id == KeyId::StartupCheckForUpdates && a.text == "false";
+    AppConfigData merged;   // the saved value is true
+    merge_cli_assignments(merged, {a});
+    const bool refused = !config_keys::parse_assignment("startup.check_for_updates=maybe", bad, why_bad);
+    check("AC-113", "--set startup.check_for_updates=false parses to KeyId::StartupCheckForUpdates with the canonical 'false' and "
+                    "merge_cli_assignments sets false over a saved true; =maybe is refused",
+          parsed && !merged.check_for_updates && refused, why + " | " + why_bad);
+}
+
 int main() {
     QTemporaryDir dir;
     if (!dir.isValid()) {
@@ -1996,6 +2033,7 @@ int main() {
     test_sdmanager_keys(dir);
     test_remote_keys(dir);
     test_sdmanager_style(dir);
+    test_check_for_updates(dir);
 
     std::printf("\n");
     for (const auto& r : g_results) {
