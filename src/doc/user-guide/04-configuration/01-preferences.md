@@ -1,6 +1,6 @@
 # Preferences
 
-**Settings > Preferences…** (Alt+P) opens a dialog with eight tabs (six in a build without the debugger).
+**Settings > Preferences…** (Alt+P) opens a dialog with nine tabs (seven in a build without the debugger).
 
 ![The Preferences dialog, Startup tab](../img/preferences-startup.png)
 
@@ -65,6 +65,12 @@ where the Source tab looks for the files a source map names when they are not
 beside the map ([where the Source tab finds the files](../06-debugger/source-debugger/05-loading-a-source-map.md#where-the-source-tab-finds-the-files));
 a list given with `--source-dir` or `--set paths.source_dirs` replaces it for that run (the
 file is not changed).
+
+**User Interface** holds the **SD card file manager style**: **Dual pane** (the card beside a folder of your computer, the default) or **Single pane** (the card alone, with drag and drop to and from your file browser); see [5.13](../05-running-programs/13-the-sd-card-file-manager.md#two-styles). **Apply** changes a window that is already open; `--set sdcard_manager.style=dual|single` gives it for one run (the file is not changed). In a build with the debugger the tab also holds **Sticky debugger window**, on by default: the debugger window follows the
+emulator window as you move or resize it. Untick it and the debugger window stays where you put it. It
+is the same setting as the debugger's **Window ▸ Attach to emulator window**, takes effect at once and is
+remembered between sessions. `--set debugger.attached=true|false` gives it for one run (the file is not
+changed). It has no effect on Wayland.
 
 **Debugger** holds **Source tab colours**: the colour scheme of the Source tab's text, background and
 current-line bar ([the Source tab](../06-debugger/panels/15-source.md)), either **Auto (follow the application)**

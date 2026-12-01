@@ -4,6 +4,7 @@
 #include <QMessageBox>
 #include <QSize>
 #include <QString>
+#include <QStringList>
 
 #include <array>
 #include <functional>
@@ -16,6 +17,7 @@ class Emulator;
 class QCheckBox;
 class QComboBox;
 class QFileSystemModel;
+class QHBoxLayout;
 class QLabel;
 class QListView;
 class QMimeData;
@@ -54,7 +56,13 @@ class SdManagerDialog : public QDialog {
 public:
     /// `host_fallback` is the Load directory (the host pane's second choice).
     SdManagerDialog(Emulator& emu, const sdmanager::Remembered& remembered, const QString& host_fallback,
-                    QWidget* parent = nullptr);
+                    QWidget* parent = nullptr, sdmanager::Style style = sdmanager::Style::Dual);
+
+    /// GH #586 - the layout. Dual = today's two panes. Single = the card pane only (the host pane and the Copy buttons
+    /// are hidden), a hint, and drag and drop to and from the system's file browser. Live: an open window follows a
+    /// change at once (the width goes to the style's default, the height is kept); the host folder is kept either way.
+    void set_style(sdmanager::Style style);
+    sdmanager::Style style() const { return style_; }
 
     /// "A card operation owns the card right now" (MainWindow: card_op_ != None). While it returns true the window
     /// makes no card call and disables every card action. Absent = never busy.
@@ -75,6 +83,8 @@ public:
 
     /// The window's default size: the earlier 900x520 plus 20% in each direction.
     static QSize default_size();
+    /// The size for a style: Single is half the dual width.
+    static QSize default_size(sdmanager::Style style);
 
     /// Has the card in the shown slot changed under the window? If so, show the first mounted card's root. Called by a
     /// timer while the window is open, and by every operation before it acts. True when the view was reset.
@@ -92,6 +102,20 @@ public:
     /// `move` = Shift was held. False = refused (the reason was shown).
     bool drop_on_host(const QMimeData& data, bool move);
     bool drop_on_card(const QMimeData& data, bool move);
+
+    /// The one rule for a drop of host files onto the card side, shared by the card pane and the main window: URLs, all
+    /// of them local files, and not the card's own drag-out payload (which carries URLs too).
+    static bool accepts_host_drop(const QMimeData& data);
+    /// The local paths of a drop's URLs.
+    static QStringList local_paths(const QMimeData& data);
+    /// Files dropped on the main window and meant for the card: kept, with a bar over the card pane, until the user
+    /// opens the folder they want and clicks Copy Here. Nothing is written before that. A newer drop replaces an older one.
+    void set_pending_copy(const QStringList& paths);
+    /// Copy Here: the pending files into the shown folder. A refusal (busy, read-only, card changed) keeps them;
+    /// otherwise they are cleared once the transfer's report was shown. False = nothing pending or refused or failed.
+    bool copy_pending();
+    void cancel_pending();
+    QStringList pending_copy() const { return pending_; }
 
     // ---- seams for the tests (nothing else uses them) ----
     using BoxHook = std::function<QMessageBox::StandardButton(const QString& title, const QString& text,
@@ -113,6 +137,13 @@ public:
     int card_reloads_for_test() const;
     /// The one-line note that is always shown under the panes.
     static QString permanent_note();
+    /// What a drag out of the card pane would carry (Single only): the selection copied into a fresh directory of the
+    /// drag-out store, as local-file URLs plus the card payload. nullptr = no drag (the reason was shown).
+    QMimeData* prepare_drag_out_for_test() { return prepare_drag_out(); }
+    /// Is a drag out of the card pane wired (Single) or not (Dual)?
+    bool drag_out_active_for_test() const;
+    /// Forget the process's drag-out session directory (removing it), so the next drag-out makes a new one.
+    static void reset_drag_out_session_for_test();
 
 protected:
     void changeEvent(QEvent* e) override;   // re-lists the card pane when the window is activated
@@ -145,7 +176,12 @@ private:
     QStringList selected_card_paths() const;
     QStringList selected_host_paths() const;
     bool run_and_report(const sdmanager::TransferRequest& req);
+    /// Host files into the folder the card pane shows, through the one transfer engine and its questions. `c` is a
+    /// successful card_now(true, c). False = something failed (the report was shown).
+    bool copy_paths_to_card(const QStringList& paths, bool move, const CardNow& c);
     bool trash(const QString& path, QString& err);
+    QMimeData* prepare_drag_out();            ///< see prepare_drag_out_for_test()
+    void apply_style();                       ///< show or hide what the style changes
 
     Emulator& emu_;
     std::function<bool()> card_busy_;
@@ -164,6 +200,10 @@ private:
     QLabel* card_path_ = nullptr;
     QLabel* card_note_ = nullptr;
     QLabel* host_path_ = nullptr;
+    QLabel* host_title_ = nullptr;
+    QHBoxLayout* panes_ = nullptr;
+    QLabel* drop_hint_ = nullptr;             ///< Single only: how to use the window
+    sdmanager::Style style_ = sdmanager::Style::Dual;
     QListView* card_view_ = nullptr;
     QListView* host_view_ = nullptr;
     SdCardModel* card_model_ = nullptr;
@@ -174,6 +214,10 @@ private:
     QPushButton* new_folder_host_button_ = nullptr;   // "New Folder >": the host pane
     QPushButton* new_folder_card_button_ = nullptr;   // "< New Folder": the card pane
     QTimer* poll_ = nullptr;
+    QWidget* pending_bar_ = nullptr;          ///< over the card pane: what is waiting for Copy Here
+    QLabel* pending_label_ = nullptr;
+    QPushButton* pending_copy_here_ = nullptr;
+    QStringList pending_;
 
     BoxHook box_hook_;
     TextHook text_hook_;

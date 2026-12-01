@@ -200,7 +200,7 @@
   <div class="md-source__repository">
     GitHub
     <ul class="md-source__facts jnext-facts">
-      <li class="md-source__fact" title="the jnext version this guide was rendered from">This version: v1.4.30</li>
+      <li class="md-source__fact" title="the jnext version this guide was rendered from">This version: v1.4.33</li>
       <li class="md-source__fact" id="jnext-latest-fact" title="version.yaml on GitHub main, fetched live and uncached">Latest version: &mdash;</li>
     </ul>
   </div>
@@ -281,7 +281,7 @@
   <div class="md-source__repository">
     GitHub
     <ul class="md-source__facts jnext-facts">
-      <li class="md-source__fact" title="the jnext version this guide was rendered from">This version: v1.4.30</li>
+      <li class="md-source__fact" title="the jnext version this guide was rendered from">This version: v1.4.33</li>
       <li class="md-source__fact" id="jnext-latest-fact" title="version.yaml on GitHub main, fetched live and uncached">Latest version: &mdash;</li>
     </ul>
   </div>
@@ -4610,9 +4610,10 @@ loaded. Breakpoints and watches are kept, and a paused machine stays paused at t
 program counter. The entry is greyed out while the list is empty.</p>
 <p>The <strong>Window</strong> menu also holds <strong>Panels</strong> and <strong>Reset Layout</strong>, described below with the window layout.</p>
 <p><strong>Window ▸ Attach to emulator window</strong> keeps it pinned to the emulator's
-right-hand edge as you drag or resize that window; the setting is remembered
-between sessions. This needs a window system that lets an application position
-its own windows, so it works on <strong>X11</strong> and is unavailable on <strong>Wayland</strong>,
+right-hand edge as you drag or resize that window. It is on by default, and the
+setting is remembered between sessions; it can also be switched off in
+<strong>Preferences ▸ User Interface ▸ Sticky debugger window</strong>. This needs a window system that lets an application position
+its own windows, so it works on <strong>X11</strong>, <strong>Windows</strong> and <strong>macOS</strong> and is unavailable on <strong>Wayland</strong>,
 where the menu item is greyed out. That is not something JNEXT can work
 around: Wayland's window-management protocol has no request for an application
 to place its own window — placement belongs entirely to the compositor. To get

@@ -1679,6 +1679,18 @@ void DebuggerWindow::give_up_on_attachment() {
     }
 }
 
+bool DebuggerWindow::read_saved_attach() {
+    migrate_legacy_config();
+    QSettings settings(debugger_config_path(), QSettings::IniFormat);
+    return settings.value(config_key(config_keys::KeyId::DebuggerAttached), true).toBool();
+}
+
+void DebuggerWindow::write_saved_attach(bool on) {
+    QDir().mkpath(jnext_config_dir());
+    QSettings settings(debugger_config_path(), QSettings::IniFormat);
+    settings.setValue(config_key(config_keys::KeyId::DebuggerAttached), on);
+}
+
 void DebuggerWindow::set_attach_enabled(bool on) {
     attach_enabled_ = on;
     attach_saved_   = on;   // the toggle IS a change of the saved setting (written below)
@@ -1694,10 +1706,10 @@ void DebuggerWindow::set_attach_enabled(bool on) {
         if (attach_action_) attach_action_->setToolTip(QString());
     }
 
-    if (attach_action_) attach_action_->setChecked(on);
+    // Same form as the ctor: a greyed-out item (Wayland) is never ticked.
+    if (attach_action_) attach_action_->setChecked(on && attach_supported_);
 
-    QSettings settings(debugger_config_path(), QSettings::IniFormat);
-    settings.setValue(config_key(config_keys::KeyId::DebuggerAttached), on);
+    write_saved_attach(on);
 
     if (on && debugger_mgr_) {
         // Snap back into place immediately rather than waiting for the user to

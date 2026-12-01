@@ -200,7 +200,7 @@
   <div class="md-source__repository">
     GitHub
     <ul class="md-source__facts jnext-facts">
-      <li class="md-source__fact" title="the jnext version this guide was rendered from">This version: v1.4.30</li>
+      <li class="md-source__fact" title="the jnext version this guide was rendered from">This version: v1.4.33</li>
       <li class="md-source__fact" id="jnext-latest-fact" title="version.yaml on GitHub main, fetched live and uncached">Latest version: &mdash;</li>
     </ul>
   </div>
@@ -281,7 +281,7 @@
   <div class="md-source__repository">
     GitHub
     <ul class="md-source__facts jnext-facts">
-      <li class="md-source__fact" title="the jnext version this guide was rendered from">This version: v1.4.30</li>
+      <li class="md-source__fact" title="the jnext version this guide was rendered from">This version: v1.4.33</li>
       <li class="md-source__fact" id="jnext-latest-fact" title="version.yaml on GitHub main, fetched live and uncached">Latest version: &mdash;</li>
     </ul>
   </div>
@@ -6330,6 +6330,11 @@ card now; otherwise it opens at the card’s root. The Qt window.</dd>
 <dd>The host folder the manager’s right-hand pane last showed. If it no
 longer exists, the nearest existing parent is used, then the Load
 directory, then the home directory. The Qt window.</dd>
+<dt><code>sdcard_manager.style</code> <em>dual|single</em></dt>
+<dd>The layout of the SD card file manager, like the <strong>Preferences</strong>
+User Interface tab: <code>dual</code> (the default) shows the card beside a
+host folder, <code>single</code> shows only the card, managed by drag and drop
+with the system’s file browser. The Qt window.</dd>
 <dt><code>screenshot.quick_dir</code> <em>PATH</em></dt>
 <dd>The Quick Screenshot directory; empty means <code>~/.jnext/screenshots</code>.
 The Qt window.</dd>
@@ -6400,8 +6405,9 @@ Surrounding blanks are removed. All frontends.</dd>
 <dt><code>debugger.attached</code> <em>true|false</em></dt>
 <dd>Whether the debugger window follows the emulator window. The window
 opens as told for this run; the file keeps its value until the
-<strong>Attach to Emulator Window</strong> menu item is toggled. The Qt window
-with the debugger.</dd>
+<strong>Attach to Emulator Window</strong> menu item is toggled or <strong>Sticky
+debugger window</strong> in Preferences &gt; User Interface is changed. The
+Qt window with the debugger.</dd>
 <dt><code>debugger.physical_addresses</code> <em>true|false</em></dt>
 <dd>Whether the debugger names an address’s memory by where it sits in
 the Next’s memory (<code>$060000</code>, <code>BRAM7+$0000</code>) instead of by page and

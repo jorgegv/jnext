@@ -69,6 +69,7 @@ PreferencesDialog::PreferencesDialog(const AppConfigData& current, QWidget* pare
     tabs->addTab(build_network_tab(), tr("Network"));
     tabs->addTab(build_nextpi_tab(), tr("NextPi"));
     tabs->addTab(build_paths_tab(), tr("Paths"));
+    tabs->addTab(build_user_interface_tab(), tr("User Interface"));
 #ifdef ENABLE_DEBUGGER
     tabs->addTab(build_debugger_tab(), tr("Debugger"));
     tabs->addTab(build_debug_keys_tab(key_issues), tr("Debugger Keys"));
@@ -129,6 +130,7 @@ PreferencesDialog::PreferencesDialog(const AppConfigData& current, QWidget* pare
     last_load_dir_edit_->setText(current.last_load_dir);
     sd_card_path_edit_->setText(current.sd_card_path);
     sd_card2_path_edit_->setText(current.sd_card2_path);
+    sd_manager_style_combo_->setCurrentIndex(sd_manager_style_combo_->findData(static_cast<int>(current.sdmanager_style)));
     screenshot_dir_edit_->setText(current.screenshot_dir);
     if (source_dirs_edit_) source_dirs_edit_->setPlainText(current.source_dirs.join(QLatin1Char('\n')));
     if (source_scheme_combo_)
@@ -565,6 +567,34 @@ QWidget* PreferencesDialog::build_nextpi_tab() {
     return tab;
 }
 
+// GH #586 - User Interface: how the windows of the emulator are laid out.
+QWidget* PreferencesDialog::build_user_interface_tab() {
+    auto* tab = new QWidget(this);
+    auto* form = new QFormLayout(tab);
+    // GH #586 - the SD card file manager's layout; an open window follows Apply.
+    sd_manager_style_combo_ = new QComboBox(tab);
+    sd_manager_style_combo_->setObjectName(QStringLiteral("sdManagerStyleCombo"));
+    sd_manager_style_combo_->setToolTip(
+        tr("Dual pane shows the card beside a folder of your computer. Single pane shows only the card: "
+           "drag files to and from your file browser. --set sdcard_manager.style=dual|single sets it for one run."));
+    sd_manager_style_combo_->addItem(tr("Dual pane"), static_cast<int>(sdmanager::Style::Dual));
+    sd_manager_style_combo_->addItem(tr("Single pane"), static_cast<int>(sdmanager::Style::Single));
+    form->addRow(tr("SD card file manager style:"), sd_manager_style_combo_);
+#ifdef ENABLE_DEBUGGER
+    // The debugger window follows the emulator window (the debugger's own Window > Attach to emulator window).
+    sticky_debugger_check_ = new QCheckBox(tr("Sticky debugger window"), tab);
+    sticky_debugger_check_->setObjectName(QStringLiteral("stickyDebuggerCheck"));
+    sticky_debugger_check_->setChecked(true);
+    sticky_debugger_check_->setToolTip(
+        tr("The debugger window follows the emulator window when you move or resize it. "
+           "The same setting as the debugger's Window > Attach to Emulator Window. "
+           "--set debugger.attached=true|false sets it for one run. "
+           "No effect on Wayland, where an application cannot place its own windows."));
+    form->addRow(sticky_debugger_check_);
+#endif
+    return tab;
+}
+
 QWidget* PreferencesDialog::build_paths_tab() {
     auto* tab = new QWidget(this);
     auto* form = new QFormLayout(tab);
@@ -785,6 +815,7 @@ AppConfigData PreferencesDialog::collect() const {
     cfg.last_load_dir  = last_load_dir_edit_->text();
     cfg.sd_card_path   = sd_card_path_edit_->text();
     cfg.sd_card2_path  = sd_card2_path_edit_->text();
+    cfg.sdmanager_style = static_cast<sdmanager::Style>(sd_manager_style_combo_->currentData().toInt());
     cfg.screenshot_dir = screenshot_dir_edit_->text();
     // GH #420 - trimmed, blank lines and exact duplicates dropped, order kept. No
     // existence check: a missing directory just finds nothing.
@@ -873,6 +904,14 @@ QWidget* PreferencesDialog::build_debugger_tab() {
     remote_form->addRow(tr("Program:"), remote_program_edit_);
     form->addRow(remote);
     return tab;
+}
+
+void PreferencesDialog::set_sticky_debugger(bool on) {
+    if (sticky_debugger_check_) sticky_debugger_check_->setChecked(on);
+}
+
+bool PreferencesDialog::sticky_debugger() const {
+    return sticky_debugger_check_ && sticky_debugger_check_->isChecked();
 }
 
 // ---------------------------------------------------------------------------

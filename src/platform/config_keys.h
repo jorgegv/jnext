@@ -80,6 +80,7 @@ enum class KeyId : uint8_t {
     SdManagerCard,
     SdManagerCardDir,
     SdManagerHostDir,
+    SdManagerStyle,
     ScreenshotQuickDir,
     ScreenshotQuickFormat,
     SnapshotQuickKeep,
@@ -220,6 +221,10 @@ inline constexpr Key KEYS[] = {
     { KeyId::SdManagerHostDir, "sdcard_manager", "host_dir", Type::Path, 0, 0,
       "PATH", nullptr, QT, false, Owner::AppConfig, nullptr,
       "Host folder the SD card file manager last showed" },
+    { KeyId::SdManagerStyle, "sdcard_manager", "style", Type::Word, 0, 0,
+      "dual|single", nullptr, QT, false, Owner::AppConfig, nullptr,
+      "Layout of the SD card file manager: dual = the card beside a host folder, single = the card only, "
+      "with drag and drop" },
     { KeyId::ScreenshotQuickDir, "screenshot", "quick_dir", Type::Path, 0, 0,
       "PATH", nullptr, QT, false, Owner::AppConfig, nullptr,
       "Quick Screenshot directory (empty = ~/.jnext/screenshots)" },

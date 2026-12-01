@@ -423,6 +423,20 @@ void DebuggerManager::set_source_dirs(const QStringList& configured) {
     if (source_dirs() != before) push_source_dirs(true);
 }
 
+bool DebuggerManager::saved_attach() const {
+    return debugger_window_ ? debugger_window_->attach_saved()
+                            : DebuggerWindow::read_saved_attach();
+}
+
+void DebuggerManager::set_saved_attach(bool on) {
+    if (debugger_window_) debugger_window_->set_attach_enabled(on);
+    else {
+        // A change made in the dialog takes over from a run's `--set debugger.attached=`.
+        DebuggerWindow::write_saved_attach(on);
+        attach_override_.reset();
+    }
+}
+
 void DebuggerManager::set_source_scheme(SourceScheme scheme) {
     source_scheme_ = scheme;
     if (remote_mgr_) remote_mgr_->set_source_scheme(scheme);

@@ -372,6 +372,7 @@ ValueRule config_value_rule(config_keys::KeyId id)
         case K::RemotePort:
         case K::RemoteConnectTimeoutMs:
         case K::RemoteResponseTimeoutMs:
+        case K::SdManagerStyle:
         case K::EspEnabled:
         case K::NextpiEnabled:
         case K::NextpiRelease:

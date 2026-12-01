@@ -172,6 +172,13 @@ public:
     void set_physical_override(bool physical) { physical_override_ = physical; }
     void set_attach_override(bool attached) { attach_override_ = attached; }
 
+    /// The saved "Sticky debugger window" setting (`[debugger] attached`), what the
+    /// Preferences box shows. Never builds the window.
+    bool saved_attach() const;
+    /// Change it from Preferences: through the window's own toggle when it exists
+    /// (file, menu tick, snap or detach), else straight into the file.
+    void set_saved_attach(bool on);
+
     /// GH #278 WP3 — the backend this adapter drives, for the DebuggerWindow's
     /// own controls (rewind toolbar and menu, trace menu, action greying),
     /// which read it rather than the Emulator.

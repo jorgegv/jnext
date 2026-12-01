@@ -14,6 +14,7 @@
 #include "platform/config_keys.h"
 #include "platform/fast_boot.h"
 #include "platform/pointer_capture.h"
+#include "platform/sdcard_manager.h"
 #include "platform/source_scheme.h"
 #include "core/screenshot.h"
 #include "gui/crt_shader_policy.h"
@@ -138,6 +139,8 @@ struct AppConfigData {
     QString sdmanager_card;
     QString sdmanager_card_dir;
     QString sdmanager_host_dir;
+    // GH #586 - the file manager's layout (`[sdcard_manager] style`); a Preferences control (User Interface tab).
+    sdmanager::Style sdmanager_style = sdmanager::Style::Dual;
     // GH #420 - the debugger's Source tab also looks for source files in these
     // directories. Saved as ONE string joined with source_search::kListSeparator
     // (the spelling `--set paths.source_dirs` takes). Carried through untouched by

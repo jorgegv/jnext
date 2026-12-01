@@ -1819,6 +1819,12 @@ use the key: the Qt window, the SDL-only build (both interactive) or
     longer exists, the nearest existing parent is used, then the Load
     directory, then the home directory. The Qt window.
 
+`sdcard_manager.style` *dual\|single*
+:   The layout of the SD card file manager, like the **Preferences**
+    User Interface tab: `dual` (the default) shows the card beside a
+    host folder, `single` shows only the card, managed by drag and drop
+    with the system’s file browser. The Qt window.
+
 `screenshot.quick_dir` *PATH*
 :   The Quick Screenshot directory; empty means `~/.jnext/screenshots`.
     The Qt window.
@@ -1905,8 +1911,9 @@ use the key: the Qt window, the SDL-only build (both interactive) or
 `debugger.attached` *true\|false*
 :   Whether the debugger window follows the emulator window. The window
     opens as told for this run; the file keeps its value until the
-    **Attach to Emulator Window** menu item is toggled. The Qt window
-    with the debugger.
+    **Attach to Emulator Window** menu item is toggled or **Sticky
+    debugger window** in Preferences \> User Interface is changed. The
+    Qt window with the debugger.
 
 `debugger.physical_addresses` *true\|false*
 :   Whether the debugger names an address’s memory by where it sits in

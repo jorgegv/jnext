@@ -664,6 +664,7 @@ static int run_main(int argc, char* argv[]) {
         case KeyId::SdManagerCard:
         case KeyId::SdManagerCardDir:
         case KeyId::SdManagerHostDir:
+        case KeyId::SdManagerStyle:
         case KeyId::ScreenshotQuickDir:
         case KeyId::ScreenshotQuickFormat:
         case KeyId::SourceColourScheme:

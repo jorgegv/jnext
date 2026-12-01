@@ -19,7 +19,7 @@ class ShortcutCaptureButton;
 
 /// Preferences dialog (Task 66 — Configurability).
 ///
-/// Six tabs (five without ENABLE_DEBUGGER): **Startup** (machine type, CPU speed, emulator speed, the
+/// Nine tabs (seven without ENABLE_DEBUGGER): **Startup** (machine type, CPU speed, emulator speed, the
 /// issue-#35 too-slow degradation policy, window scale, CRT filter, start
 /// muted, tape fast-load), **Input** (Task 79 —
 /// per-connector Joy 1 / Joy 2 host source: SDL gamepad vs cursor keys),
@@ -52,6 +52,12 @@ public:
                                const std::vector<HostChord>& host_chords = {},
                                const std::vector<JoyDeviceInfo>& joy_devices = {});
 
+#ifdef ENABLE_DEBUGGER
+    /// Debugger > Sticky debugger window: the debugger's saved `[debugger] attached`.
+    void set_sticky_debugger(bool on);
+    bool sticky_debugger() const;
+#endif
+
 signals:
     /// Emitted on OK (then the dialog closes) and on Apply (dialog stays open).
     void apply_requested(const AppConfigData& cfg);
@@ -63,6 +69,7 @@ private:
     QWidget* build_network_tab();
     QWidget* build_nextpi_tab();
     QWidget* build_paths_tab();
+    QWidget* build_user_interface_tab();   // GH #586
 #ifdef ENABLE_DEBUGGER
     QWidget* build_debugger_tab();   // GH #422 stage 2
     QWidget* build_debug_keys_tab(const std::vector<jnext::dbgkeys::LoadIssue>& key_issues);
@@ -123,6 +130,7 @@ private:
     QLineEdit* last_load_dir_edit_  = nullptr;
     QLineEdit* sd_card_path_edit_   = nullptr;
     QLineEdit* sd_card2_path_edit_  = nullptr;
+    QComboBox* sd_manager_style_combo_ = nullptr;   // GH #586
     QLineEdit* screenshot_dir_edit_ = nullptr;
 
     // GH #420 - Paths > Source search path (a debugger build only); one directory per
@@ -134,6 +142,9 @@ private:
     // source_scheme_ is ALWAYS present, seeded from `current`, because collect() must hand
     // it back: a build with no Debugger tab must not reset a saved scheme.
     QComboBox*   source_scheme_combo_ = nullptr;
+    // "Sticky debugger window": the debugger window's own `[debugger] attached` key, NOT an
+    // AppConfigData field (AppConfig never writes it); MainWindow reads and applies it.
+    QCheckBox*   sticky_debugger_check_ = nullptr;
     SourceScheme source_scheme_ = SourceScheme::Auto;
 
     // Debugger > Remote target (a debugger build only). remote_saved_ is what collect() hands

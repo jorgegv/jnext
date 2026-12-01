@@ -52,6 +52,7 @@
 #include "debug/debug_keymap.h"
 #include <QCheckBox>
 #include <QComboBox>
+#include <QTabWidget>
 #include <QDialogButtonBox>
 #include <QLineEdit>
 #include <QMessageBox>
@@ -2068,6 +2069,43 @@ void test_remote_host_refused()
           ok, why);
 }
 
+// PA-43: GH #586 - the User Interface tab's "SD card file manager style" combo offers exactly Dual pane and Single pane, starts
+// from the saved value, an untouched Apply carries it through, and the edit comes back.
+// Oracle: the owner's decision on the issue (two styles, saved between runs); the dialog's own collect().
+void test_sd_manager_style_control()
+{
+    AppConfigData initial;
+    initial.sdmanager_style = sdmanager::Style::Single;
+    PreferencesDialog dlg(initial);
+    auto* combo = dlg.findChild<QComboBox*>(QStringLiteral("sdManagerStyleCombo"));
+    auto* tabs = dlg.findChild<QTabWidget*>();
+    const bool on_ui_tab = combo && tabs && tabs->tabText(tabs->indexOf(combo->parentWidget())) == QStringLiteral("User Interface");
+    const bool items = on_ui_tab && combo->count() == 2 && combo->itemText(0) == QStringLiteral("Dual pane") &&
+                       combo->itemText(1) == QStringLiteral("Single pane");
+    const bool filled = combo && static_cast<sdmanager::Style>(combo->currentData().toInt()) == sdmanager::Style::Single;
+    bool kept = false, edited = false;
+    if (combo) {
+        AppConfigData got;
+        bool emitted = false;
+        QObject::connect(&dlg, &PreferencesDialog::apply_requested,
+                         [&](const AppConfigData& cfg) { emitted = true; got = cfg; });
+        auto* buttons = dlg.findChild<QDialogButtonBox*>();
+        auto* apply = buttons ? buttons->button(QDialogButtonBox::Apply) : nullptr;
+        if (apply) {
+            apply->click();
+            kept = emitted && got.sdmanager_style == sdmanager::Style::Single;
+            emitted = false;
+            combo->setCurrentIndex(combo->findData(static_cast<int>(sdmanager::Style::Dual)));
+            apply->click();
+            edited = emitted && got.sdmanager_style == sdmanager::Style::Dual;
+        }
+    }
+    check("PA-43", "the User Interface tab has the SD card file manager style combo with exactly Dual pane and Single pane, starting from the saved value (Single); an untouched Apply carries Single through and the edit (Dual) comes back",
+          items && filled && kept && edited,
+          std::string("combo=") + (combo ? "yes" : "no") + " items=" + std::to_string(items) + " filled=" + std::to_string(filled) +
+          " kept=" + std::to_string(kept) + " edited=" + std::to_string(edited));
+}
+
 int main(int argc, char** argv)
 {
     qputenv("QT_QPA_PLATFORM", "offscreen");
@@ -2109,6 +2147,7 @@ int main(int argc, char** argv)
     test_fast_boot_hide_control();
     test_remote_target_passthrough();
     test_remote_host_refused();
+    test_sd_manager_style_control();
 
     std::printf("Total: %4d  Passed: %4d  Failed: %4d  Skipped: %4d\n",
                 g_total, g_pass, g_fail, 0);

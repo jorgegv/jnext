@@ -6,6 +6,8 @@
 #include <QCheckBox>
 #include <QComboBox>
 #include <QDir>
+#include <QDateTime>
+#include <QDrag>
 #include <QDragEnterEvent>
 #include <QDragMoveEvent>
 #include <QDropEvent>
@@ -15,6 +17,7 @@
 #include <QFileSystemModel>
 #include <QHBoxLayout>
 #include <QInputDialog>
+#include <QIcon>
 #include <QLabel>
 #include <QListView>
 #include <QMenu>
@@ -23,6 +26,7 @@
 #include <QPushButton>
 #include <QScrollBar>
 #include <QStandardItemModel>
+#include <QTemporaryDir>
 #include <QTimer>
 #include <QToolButton>
 #include <QUrl>
@@ -30,11 +34,13 @@
 
 #include <algorithm>
 #include <filesystem>
+#include <memory>
 
 #include "core/emulator.h"
 #include "core/sdcard_card_ops.h"
 #include "core/sdcard_carry.h"
 #include "core/sdcard_file_add.h"
+#include "core/sdcard_provisioner.h"
 #include "gui/sdcard_card_model.h"
 #include "peripheral/sd_card.h"
 #include "peripheral/sd_write_journal.h"
@@ -48,12 +54,51 @@ namespace {
 
 namespace sm = sdmanager;
 
+// ---- the drag-out store (GH #586) ----
+// Under jnext's own state directory, never the system temp (a RAM tmpfs on many systems; card files run to 4 GiB).
+// One session directory per process, removed at exit; one directory per drag, kept after the drag because the target
+// may still be copying. Session directories a crash left behind are swept when the next one is made.
+constexpr qint64 kStaleDragOutSecs = 24 * 3600;
+
+std::unique_ptr<QTemporaryDir>& drag_out_session() {
+    static std::unique_ptr<QTemporaryDir> s;
+    return s;
+}
+
+QString drag_out_root() { return QString::fromStdString(sdcard::default_state_dir()) + QStringLiteral("/drag-out"); }
+
+void sweep_stale_drag_out(const QString& root) {
+    const QDateTime now = QDateTime::currentDateTime();
+    const QFileInfoList old = QDir(root).entryInfoList({QStringLiteral("session-*")}, QDir::Dirs | QDir::NoDotAndDotDot | QDir::NoSymLinks);   // never follow a link
+    for (const QFileInfo& fi : old)
+        if (fi.lastModified().secsTo(now) > kStaleDragOutSecs) QDir(fi.absoluteFilePath()).removeRecursively();
+}
+
+/// A new empty directory for one drag; "" (and `err`) when it cannot be made.
+QString new_drag_out_dir(QString& err) {
+    static int seq = 0;
+    auto& s = drag_out_session();
+    if (!s) {
+        const QString root = drag_out_root();
+        QDir().mkpath(root);
+        sweep_stale_drag_out(root);
+        s = std::make_unique<QTemporaryDir>(root + QStringLiteral("/session-XXXXXX"));
+        if (!s->isValid()) { err = s->errorString(); s.reset(); return {}; }
+    }
+    const QString dir = s->filePath(QStringLiteral("drag-%1").arg(++seq));
+    if (!QDir().mkpath(dir)) { err = QStringLiteral("cannot create %1").arg(dir); return {}; }
+    return dir;
+}
+
 /// A QListView that takes drops: the owner decides what it accepts and what a drop does.
 class DropView : public QListView {
 public:
     std::function<bool(const QMimeData&)> accepts;
     std::function<void(const QMimeData&, bool shift)> dropped;
     std::function<void(const QModelIndex&)> activate;   ///< Enter / Return on the current row
+    /// GH #586 (Single): what a drag out of this list carries, made when the drag STARTS. Absent = the model's own
+    /// payload (the internal drag to the host pane).
+    std::function<QMimeData*()> make_drag;
 
 public:
     /// What a test drives: the viewport's event path, which is how a real drop reaches dropEvent (a scroll area
@@ -67,6 +112,18 @@ protected:
             return;
         }
         QListView::keyPressEvent(e);
+    }
+    void startDrag(Qt::DropActions supported) override {
+        if (!make_drag) { QListView::startDrag(supported); return; }
+        const QModelIndexList sel = selectedIndexes();
+        if (sel.isEmpty()) return;
+        QMimeData* md = make_drag();   // the files exist before the drag does: no platform timing is relied on
+        if (!md) return;
+        auto* drag = new QDrag(this);
+        drag->setMimeData(md);
+        const QIcon icon = qvariant_cast<QIcon>(model()->data(sel.first(), Qt::DecorationRole));
+        if (!icon.isNull()) drag->setPixmap(icon.pixmap(32, 32));
+        drag->exec(Qt::CopyAction, Qt::CopyAction);
     }
     void dragEnterEvent(QDragEnterEvent* e) override { take(e); }
     void dragMoveEvent(QDragMoveEvent* e) override { take(e); }
@@ -97,11 +154,12 @@ struct WaitCursor {
 
 }  // namespace
 
-SdManagerDialog::SdManagerDialog(Emulator& emu, const sm::Remembered& remembered, const QString& host_fallback, QWidget* parent)
-    : QDialog(parent), emu_(emu), host_fallback_(host_fallback) {
+SdManagerDialog::SdManagerDialog(Emulator& emu, const sm::Remembered& remembered, const QString& host_fallback, QWidget* parent,
+                                 sm::Style style)
+    : QDialog(parent), emu_(emu), host_fallback_(host_fallback), style_(style) {
     setWindowTitle(tr("SD Card File Manager"));
     setObjectName(QStringLiteral("sdcard_manager_dialog"));
-    resize(default_size());
+    resize(default_size(style));
 
     // ---- the card pane ----
     slot_combo_ = new QComboBox;
@@ -129,7 +187,10 @@ SdManagerDialog::SdManagerDialog(Emulator& emu, const sm::Remembered& remembered
     card_view_->setEditTriggers(QAbstractItemView::NoEditTriggers);
     card_view_->setAcceptDrops(true);
     card_view_->setContextMenuPolicy(Qt::CustomContextMenu);
-    card_view->accepts = [](const QMimeData& m) { return m.hasUrls(); };
+    // Files and folders of the host, from this window's host pane or from the system's file browser. Every URL must be a
+    // local file (a drag that carries an http or smb URL could only be dropped to be ignored), and the card's own
+    // payload is never taken back (a Single-pane drag-out carries URLs too).
+    card_view->accepts = [](const QMimeData& m) { return accepts_host_drop(m); };
     card_view->dropped = [this](const QMimeData& m, bool shift) { drop_on_card(m, shift); };
 
     // Each pane is a bold title (what it is), its folder's path and its list, and nothing else: the selector, the
@@ -143,6 +204,31 @@ SdManagerDialog::SdManagerDialog(Emulator& emu, const sm::Remembered& remembered
     auto* left = new QVBoxLayout;
     left->addWidget(make_title(tr("SD Card"), "card_title"));
     left->addWidget(card_path_);
+    // Files dropped on the main window wait here for Copy Here (hidden when nothing is pending).
+    pending_bar_ = new QWidget;
+    pending_bar_->setObjectName(QStringLiteral("pending_bar"));
+    auto* pending_row = new QHBoxLayout(pending_bar_);
+    pending_row->setContentsMargins(0, 0, 0, 0);
+    pending_label_ = new QLabel;
+    pending_label_->setObjectName(QStringLiteral("pending_label"));
+    pending_label_->setWordWrap(true);
+    pending_label_->setTextFormat(Qt::PlainText);
+    pending_label_->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
+    pending_copy_here_ = new QPushButton(tr("Copy Here"));
+    pending_copy_here_->setObjectName(QStringLiteral("pending_copy_here"));
+    auto* pending_cancel = new QPushButton(tr("Cancel"));
+    pending_cancel->setObjectName(QStringLiteral("pending_cancel"));
+    pending_row->addWidget(pending_label_, 1);
+    pending_row->addWidget(pending_copy_here_);
+    pending_row->addWidget(pending_cancel);
+    pending_bar_->setVisible(false);
+    left->addWidget(pending_bar_);
+    connect(pending_copy_here_, &QPushButton::clicked, this, [this] { copy_pending(); });
+    connect(pending_cancel, &QPushButton::clicked, this, [this] { cancel_pending(); });
+    drop_hint_ = new QLabel(tr("Drag files and folders here from your file browser to copy them onto the card (hold Shift to "
+                               "move them). Drag items out of this list to copy them to your computer."));
+    drop_hint_->setObjectName(QStringLiteral("drop_hint"));
+    drop_hint_->setWordWrap(true);
     left->addWidget(card_view_, 1);
 
     // ---- the host pane ----
@@ -172,7 +258,8 @@ SdManagerDialog::SdManagerDialog(Emulator& emu, const sm::Remembered& remembered
     host_view->dropped = [this](const QMimeData& m, bool shift) { drop_on_host(m, shift); };
 
     auto* right = new QVBoxLayout;
-    right->addWidget(make_title(tr("Host filesystem"), "host_title"));
+    host_title_ = make_title(tr("Host filesystem"), "host_title");
+    right->addWidget(host_title_);
     right->addWidget(host_path_);
     right->addWidget(host_view_, 1);
 
@@ -197,6 +284,7 @@ SdManagerDialog::SdManagerDialog(Emulator& emu, const sm::Remembered& remembered
     middle->addStretch(1);
 
     auto* panes = new QHBoxLayout;
+    panes_ = panes;
     panes->addLayout(left, 1);
     panes->addLayout(middle);
     panes->addLayout(right, 1);
@@ -210,6 +298,7 @@ SdManagerDialog::SdManagerDialog(Emulator& emu, const sm::Remembered& remembered
     bottom->addStretch(1);
     bottom->addWidget(close);
     auto* outer = new QVBoxLayout(this);
+    outer->addWidget(drop_hint_);   // Single only: one row over the pane, the whole width of the window
     outer->addLayout(panes, 1);
     outer->addWidget(card_note_);   // the permanent note, or why the card is read-only: one row under both panes
     outer->addLayout(bottom);
@@ -263,6 +352,8 @@ SdManagerDialog::SdManagerDialog(Emulator& emu, const sm::Remembered& remembered
     connect(host_view_, &QAbstractItemView::doubleClicked, this, [this](const QModelIndex& i) { activate_host(i); });
     connect(card_view_->selectionModel(), &QItemSelectionModel::selectionChanged, this, [this] { update_actions(); });
     connect(host_view_->selectionModel(), &QItemSelectionModel::selectionChanged, this, [this] { update_actions(); });
+
+    apply_style();
 
     // ---- what to open on: THE EMULATOR WINS ----
     const sm::Resolved r = sm::resolve_remembered(remembered, sm::card_slots(emu_), host_fallback.toStdString(),
@@ -436,6 +527,83 @@ void SdManagerDialog::activate_host(const QModelIndex& i) {
 
 QSize SdManagerDialog::default_size() { return QSize(1080, 624); }
 
+QSize SdManagerDialog::default_size(sm::Style style) {
+    return style == sm::Style::Single ? QSize(default_size().width() / 2, default_size().height()) : default_size();
+}
+
+void SdManagerDialog::apply_style() {
+    const bool single = style_ == sm::Style::Single;
+    for (QWidget* w : std::initializer_list<QWidget*>{host_title_, host_path_, host_view_, to_host_button_, to_card_button_,
+                                                      new_folder_host_button_})
+        w->setVisible(!single);
+    drop_hint_->setVisible(single);
+    panes_->setStretch(2, single ? 0 : 1);   // the hidden host column claims no width
+    // One pane: the arrow of the button would point at nothing, and there is no host folder to copy to.
+    new_folder_card_button_->setText(single ? tr("New Folder") : tr("< New Folder"));
+    if (QAction* a = findChild<QAction*>(QStringLiteral("card_copy"))) a->setVisible(!single);
+    // Dragging items OUT to the system's file browser is the Single pane's way to get files off the card; the dual
+    // window keeps its internal drag to the host pane.
+    static_cast<DropView*>(card_view_)->make_drag = single ? std::function<QMimeData*()>([this] { return prepare_drag_out(); })
+                                                          : std::function<QMimeData*()>();
+}
+
+void SdManagerDialog::set_style(sm::Style style) {
+    if (style == style_) return;
+    style_ = style;
+    apply_style();
+    resize(default_size(style_).width(), height());
+}
+
+bool SdManagerDialog::drag_out_active_for_test() const { return static_cast<DropView*>(card_view_)->make_drag != nullptr; }
+
+void SdManagerDialog::reset_drag_out_session_for_test() { drag_out_session().reset(); }
+
+// GH #586: the drag out of the card pane. The selection is copied (never moved: the card is only READ) into a new
+// directory of the drag-out store BEFORE the drag starts, and the payload names what was made. A failure shows its
+// report, removes the directory and starts no drag.
+QMimeData* SdManagerDialog::prepare_drag_out() {
+    // As copy_to_host(): what was selected and the identity of each entry as listed, before anything can re-list.
+    const QStringList paths = selected_card_paths();
+    const QStringList stamps = selected_card_stamps(paths);
+    CardNow c;
+    if (!card_now(false, c) || paths.isEmpty()) return nullptr;
+    QString err;
+    const QString dir = new_drag_out_dir(err);
+    if (dir.isEmpty()) {
+        box(tr("SD Card File Manager"), tr("Cannot prepare the files to drag: %1").arg(err), QMessageBox::Ok, QMessageBox::Warning);
+        return nullptr;
+    }
+    sm::TransferRequest req;
+    req.from = sm::Side::Card;
+    req.image = c.image;
+    req.dest_dir = dir.toStdString();
+    for (int i = 0; i < paths.size(); ++i)
+        req.items.push_back({SdCardModel::card_bytes(paths[i]), SdCardModel::card_shown(paths[i]).toStdString(), false,
+                             SdCardModel::card_bytes(stamps[i])});
+    req.held_files = sm::held_host_files(emu_);
+    sm::TransferHooks h = hooks();
+    // The directory is new and empty, so nothing should exist; if something ever asks, the drag is abandoned: no box
+    // can open while the user holds the mouse button.
+    h.ask_overwrite = [](const std::string&, bool) { return sm::OverwriteAnswer::Cancel; };
+    sm::TransferReport rep;
+    {
+        WaitCursor wait;
+        rep = sm::run_transfer(req, h);
+    }
+    if (!rep.failed.empty() || !rep.error.empty() || rep.cancelled || !rep.not_attempted.empty()) {
+        show_report(tr("Drag out"), rep);
+        QDir(dir).removeRecursively();
+        return nullptr;
+    }
+    QList<QUrl> urls;
+    for (const QFileInfo& fi : QDir(dir).entryInfoList(QDir::AllEntries | QDir::NoDotAndDotDot | QDir::Hidden | QDir::System))
+        urls << QUrl::fromLocalFile(fi.absoluteFilePath());
+    auto* m = new QMimeData;
+    m->setData(QString::fromLatin1(SdCardModel::kMime), SdCardModel::encode_items(QString::fromStdString(c.image), paths, stamps));
+    m->setUrls(urls);
+    return m;
+}
+
 void SdManagerDialog::navigate_host(const QString& dir) {
     host_dir_ = dir;
     host_model_->set_dir(dir);
@@ -568,6 +736,7 @@ void SdManagerDialog::update_actions() {
     en("host_delete", host_sel);
     en("host_new_folder", !host_dir_.isEmpty());
     new_folder_card_button_->setEnabled(card_write);
+    pending_copy_here_->setEnabled(card_write && !pending_.isEmpty());
     new_folder_host_button_->setEnabled(!host_dir_.isEmpty());
 }
 
@@ -757,12 +926,20 @@ bool SdManagerDialog::drop_on_host(const QMimeData& data, bool move) {
     return run_and_report(req);
 }
 
-bool SdManagerDialog::drop_on_card(const QMimeData& data, bool move) {
-    CardNow c;
-    if (!card_now(true, c)) return false;
+bool SdManagerDialog::accepts_host_drop(const QMimeData& m) {
+    if (!m.hasUrls() || m.hasFormat(QString::fromLatin1(SdCardModel::kMime))) return false;
+    const QList<QUrl> urls = m.urls();
+    return !urls.isEmpty() && std::all_of(urls.begin(), urls.end(), [](const QUrl& u) { return u.isLocalFile(); });
+}
+
+QStringList SdManagerDialog::local_paths(const QMimeData& data) {
     QStringList paths;
     for (const QUrl& u : data.urls())
         if (u.isLocalFile()) paths << u.toLocalFile();
+    return paths;
+}
+
+bool SdManagerDialog::copy_paths_to_card(const QStringList& paths, bool move, const CardNow& c) {
     if (paths.isEmpty()) return false;
     sm::TransferRequest req;
     req.from = sm::Side::Host;
@@ -772,6 +949,43 @@ bool SdManagerDialog::drop_on_card(const QMimeData& data, bool move) {
     for (const QString& p : paths) req.items.push_back({p.toStdString(), QFileInfo(p).fileName().toStdString(), false, std::string()});
     req.held_files = sm::held_host_files(emu_);
     return run_and_report(req);
+}
+
+bool SdManagerDialog::drop_on_card(const QMimeData& data, bool move) {
+    CardNow c;
+    if (!card_now(true, c)) return false;
+    return copy_paths_to_card(local_paths(data), move, c);
+}
+
+void SdManagerDialog::set_pending_copy(const QStringList& paths) {
+    pending_ = paths;
+    if (pending_.isEmpty()) { cancel_pending(); return; }
+    QStringList names;
+    for (int i = 0; i < pending_.size() && i < 3; ++i) names << QFileInfo(pending_[i]).fileName();
+    QString text = tr("Open the folder on the SD card to copy to, then click Copy Here: %1").arg(names.join(QStringLiteral(", ")));
+    if (pending_.size() > 3) text += tr(" and %n more", nullptr, pending_.size() - 3);
+    pending_label_->setText(text);
+    pending_bar_->setVisible(true);
+    update_actions();
+    show();
+    raise();
+    activateWindow();
+}
+
+bool SdManagerDialog::copy_pending() {
+    if (pending_.isEmpty()) return false;
+    CardNow c;
+    if (!card_now(true, c)) return false;   // refused: the pending copy stays, the user can fix the cause
+    const QStringList paths = pending_;
+    const bool ok = copy_paths_to_card(paths, false, c);   // never a move
+    cancel_pending();
+    return ok;
+}
+
+void SdManagerDialog::cancel_pending() {
+    pending_.clear();
+    pending_bar_->setVisible(false);
+    update_actions();
 }
 
 void SdManagerDialog::rename_selected(Side side) {
