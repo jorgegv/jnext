@@ -283,6 +283,8 @@ void DebuggerManager::open_window_() {
 
     // Create the debugger window lazily.
     ensure_window();
+    // A kept window takes over what another window (the remote session's) saved meanwhile.
+    debugger_window_->adopt_saved_settings();
     // The listener is not installed while the window is closed, so a cold
     // boot then was never pushed: counting starts when the window opens.
     restart_tstate_count();
@@ -424,11 +426,11 @@ void DebuggerManager::set_source_dirs(const QStringList& configured) {
 }
 
 bool DebuggerManager::saved_attach() const {
-    return debugger_window_ ? debugger_window_->attach_saved()
-                            : DebuggerWindow::read_saved_attach();
+    return DebuggerWindow::read_saved_attach();   // the file: every window writes its toggles at once
 }
 
 void DebuggerManager::set_saved_attach(bool on) {
+    if (remote_mgr_) remote_mgr_->set_saved_attach(on);   // the window on screen
     if (debugger_window_) debugger_window_->set_attach_enabled(on);
     else {
         // A change made in the dialog takes over from a run's `--set debugger.attached=`.

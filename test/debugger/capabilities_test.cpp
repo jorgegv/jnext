@@ -2246,6 +2246,159 @@ void test_hostile() {
 
 }  // namespace
 
+// ── RTQ-SET: the [debugger] window settings are one value for the local and the remote window ──
+//
+// No VHDL (host UI). Oracle: the owner's contract that Preferences > Sticky debugger window and the
+// Window > Attach / Debug > Physical Addresses items are ONE saved setting each (jnext.conf), whichever
+// debugger window is on screen; a window only ever writes what the user toggled in it. The file is read
+// as raw bytes: QSettings instances of one process share a cache.
+void test_saved_settings() {
+    const QByteArray prev = qgetenv("JNEXT_CONFIG_DIR");
+    std::vector<std::unique_ptr<QTemporaryDir>> homes;
+    auto fresh = [&](const char* contents) {
+        homes.push_back(std::make_unique<QTemporaryDir>());
+        qputenv("JNEXT_CONFIG_DIR", homes.back()->path().toUtf8());
+        std::ofstream f((homes.back()->path() + QStringLiteral("/jnext.conf")).toStdString());
+        f << contents;
+    };
+    auto has = [&](const char* line) {
+        std::ifstream f((homes.back()->path() + QStringLiteral("/jnext.conf")).toStdString());
+        const std::string t = "\n" + std::string((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
+        return t.find(std::string("\n") + line + "\n") != std::string::npos;
+    };
+    auto item = [](DebuggerWindow* w, const char* text) -> QAction* {
+        if (!w) return nullptr;
+        for (QAction* a : w->findChildren<QAction*>())
+            if (a->text().remove(QLatin1Char('&')) == QLatin1String(text)) return a;
+        return nullptr;
+    };
+    auto end_session = [](RFix& fx) {
+        fx.lf.mgr->show_local();
+        fx.settle();
+    };
+    auto fmt = [](const char* f, auto... a) { char b[300]; std::snprintf(b, sizeof b, f, a...); return std::string(b); };
+    const char* const kOn = "[debugger]\nattached=true\nphysical_addresses=false\n";
+
+    // RTQ-SET-01: Preferences during a remote session (debugger opened on the remote) reaches the window on
+    // screen, and survives the disconnect and the close
+    {
+        fresh(kOn);
+        RFix fx(/*open_debugger=*/false);
+        bool shown = false, remote_off = false, pref_reads = false, local_off = false, file_off = false;
+        if (fx.ok()) {
+            shown = fx.show();
+            DebuggerWindow* rw = fx.rw();
+            fx.lf.mgr->set_saved_attach(false);   // what MainWindow does on Preferences OK
+            remote_off = rw && !rw->attach_enabled();
+            pref_reads = !fx.lf.mgr->saved_attach();
+            end_session(fx);
+            DebuggerWindow* lw = fx.lf.mgr->debugger_window_ptr();
+            local_off = lw && !lw->attach_enabled();
+            fx.lf.mgr->set_enabled(false, /*prompt_on_corrupt=*/false);
+            file_off = has("attached=false");
+        }
+        check("RTQ-SET-01", "a Preferences change of Sticky debugger window during a remote session reaches the "
+                            "remote window, reads back as saved, and survives the disconnect and the close",
+              shown && remote_off && pref_reads && local_off && file_off,
+              fmt("shown=%d remote_off=%d pref_reads=%d local_off=%d file_off=%d", shown, remote_off, pref_reads, local_off, file_off));
+    }
+
+    // RTQ-SET-02: Attach toggled in the remote window, local window open and hidden meanwhile: survives its close
+    {
+        fresh(kOn);
+        RFix fx;
+        bool shown = false, toggled = false, local_off = false, file_off = false;
+        if (fx.ok()) {
+            shown = fx.show();
+            QAction* a = item(fx.rw(), "Attach to Emulator Window");
+            if (a) { a->trigger(); toggled = !a->isChecked() && has("attached=false"); }
+            end_session(fx);
+            DebuggerWindow* lw = fx.lf.mgr->debugger_window_ptr();
+            local_off = lw && !lw->attach_enabled() && item(lw, "Attach to Emulator Window") &&
+                        !item(lw, "Attach to Emulator Window")->isChecked();
+            fx.lf.mgr->set_enabled(false, /*prompt_on_corrupt=*/false);
+            file_off = has("attached=false");
+        }
+        check("RTQ-SET-02", "Window > Attach switched off in the remote window is not overwritten by the hidden "
+                            "local window: the local window follows it and the file keeps attached=false after its close",
+              shown && toggled && local_off && file_off,
+              fmt("shown=%d toggled=%d local_off=%d file_off=%d", shown, toggled, local_off, file_off));
+    }
+
+    // RTQ-SET-03: Physical Addresses toggled in the remote window, same shape
+    {
+        fresh(kOn);
+        RFix fx;
+        bool shown = false, toggled = false, local_phys = false, file_phys = false;
+        if (fx.ok()) {
+            shown = fx.show();
+            QAction* a = item(fx.rw(), "Physical Addresses");
+            if (a) { a->trigger(); toggled = a->isChecked() && has("physical_addresses=true"); }
+            end_session(fx);
+            DebuggerWindow* lw = fx.lf.mgr->debugger_window_ptr();
+            local_phys = lw && lw->address_style() == jnext::dbg::AddressStyle::Physical &&
+                         item(lw, "Physical Addresses") && item(lw, "Physical Addresses")->isChecked();
+            fx.lf.mgr->set_enabled(false, /*prompt_on_corrupt=*/false);
+            file_phys = has("physical_addresses=true");
+        }
+        check("RTQ-SET-03", "Debug > Physical Addresses switched on in the remote window is not overwritten by the "
+                            "hidden local window: the local window follows it and the file keeps physical_addresses=true",
+              shown && toggled && local_phys && file_phys,
+              fmt("shown=%d toggled=%d local_phys=%d file_phys=%d", shown, toggled, local_phys, file_phys));
+    }
+
+    // RTQ-SET-04: Preferences with the local window open and hidden: both windows and the file agree, also after the close
+    {
+        fresh(kOn);
+        RFix fx;
+        bool shown = false, remote_off = false, file_mid = false, local_off = false, file_off = false;
+        if (fx.ok()) {
+            shown = fx.show();
+            fx.lf.mgr->set_saved_attach(false);
+            remote_off = fx.rw() && !fx.rw()->attach_enabled();
+            file_mid = has("attached=false");
+            end_session(fx);
+            DebuggerWindow* lw = fx.lf.mgr->debugger_window_ptr();
+            local_off = lw && !lw->attach_enabled();
+            fx.lf.mgr->set_enabled(false, /*prompt_on_corrupt=*/false);
+            file_off = has("attached=false");
+        }
+        check("RTQ-SET-04", "a Preferences change with the local window open (hidden) and a remote shown reaches the "
+                            "remote window and the local one, and no close writes the old value back",
+              shown && remote_off && file_mid && local_off && file_off,
+              fmt("shown=%d remote_off=%d file_mid=%d local_off=%d file_off=%d", shown, remote_off, file_mid, local_off, file_off));
+    }
+    // RTQ-SET-05: the remote window closed by the user (the debugger closes with it): the hidden local window's
+    // save at that close does not write its older values back
+    {
+        fresh(kOn);
+        RFix fx;
+        bool shown = false, both = false, closed = false, file_ok = false, reopened = false;
+        if (fx.ok()) {
+            shown = fx.show();
+            QAction* a = item(fx.rw(), "Attach to Emulator Window");
+            QAction* p = item(fx.rw(), "Physical Addresses");
+            if (a && p) { a->trigger(); p->trigger(); both = true; }
+            fx.rw()->close();
+            fx.settle();
+            closed = !fx.lf.mgr->showing_remote() && !fx.lf.mgr->is_enabled();
+            file_ok = has("attached=false") && has("physical_addresses=true");
+            fx.lf.mgr->set_enabled(true);   // reopen: the kept local window must show what the file says
+            DebuggerWindow* lw = fx.lf.mgr->debugger_window_ptr();
+            reopened = lw && !lw->attach_enabled() && lw->address_style() == jnext::dbg::AddressStyle::Physical &&
+                       item(lw, "Physical Addresses") && item(lw, "Physical Addresses")->isChecked() &&
+                       item(lw, "Attach to Emulator Window") && !item(lw, "Attach to Emulator Window")->isChecked();
+            fx.lf.mgr->set_enabled(false, /*prompt_on_corrupt=*/false);
+        }
+        check("RTQ-SET-05", "closing the remote window (the debugger closes with it) does not let the hidden local "
+                            "window write its older attached and physical_addresses back, and reopening the debugger "
+                            "shows the saved values",
+              shown && both && closed && file_ok && reopened,
+              fmt("shown=%d both=%d closed=%d file_ok=%d reopened=%d", shown, both, closed, file_ok, reopened));
+    }
+    if (prev.isNull()) qunsetenv("JNEXT_CONFIG_DIR"); else qputenv("JNEXT_CONFIG_DIR", prev);
+}
+
 int main(int argc, char** argv) {
     qputenv("QT_QPA_PLATFORM", "offscreen");
     QTemporaryDir cfg;
@@ -2272,6 +2425,7 @@ int main(int argc, char** argv) {
     test_compose();
     test_paths();
     test_hostile();
+    test_saved_settings();
 
     std::printf("\n=====================================\n");
     std::printf("Total: %4d  Passed: %4d  Failed: %4d  Skipped:    0\n", g_total, g_pass, g_fail);

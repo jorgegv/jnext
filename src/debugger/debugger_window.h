@@ -54,7 +54,7 @@ public:
     /// WP5: every panel).
     /// GH #417: `attach_override` (`--set debugger.attached=`) is the attach state for
     /// THIS run. It governs the window, never the file: jnext.conf keeps what it had
-    /// until the Attach menu item is toggled (save_geometry() writes `attach_saved_`).
+    /// until the Attach menu item is toggled (the toggle writes the key at once).
     ///
     /// GH #360: `physical_override` (`--set debugger.physical_addresses=`) likewise
     /// is the address style for THIS run; the file keeps its value until the
@@ -119,7 +119,8 @@ public:
 
     /// What jnext.conf says (or the last toggle wrote): the Preferences "Sticky
     /// debugger window" box shows this, never the run's `--set` override.
-    bool attach_saved() const { return attach_saved_; }
+    /// Take over what jnext.conf says now, after another window (the remote session's) changed it.
+    void adopt_saved_settings();
     /// The Attach toggle: saves the key, ticks the item, snaps into place or remembers the
     /// detached position. DebuggerManager::set_saved_attach() (Preferences) drives it.
     void set_attach_enabled(bool on);
