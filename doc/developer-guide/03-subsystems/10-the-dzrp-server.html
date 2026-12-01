@@ -202,7 +202,7 @@
   <div class="md-source__repository">
     GitHub
     <ul class="md-source__facts jnext-facts">
-      <li class="md-source__fact" title="the jnext version this guide was rendered from">This version: v1.4.36</li>
+      <li class="md-source__fact" title="the jnext version this guide was rendered from">This version: v1.4.37</li>
       <li class="md-source__fact" id="jnext-latest-fact" title="version.yaml on GitHub main, fetched live and uncached">Latest version: &mdash;</li>
     </ul>
   </div>
@@ -283,7 +283,7 @@
   <div class="md-source__repository">
     GitHub
     <ul class="md-source__facts jnext-facts">
-      <li class="md-source__fact" title="the jnext version this guide was rendered from">This version: v1.4.36</li>
+      <li class="md-source__fact" title="the jnext version this guide was rendered from">This version: v1.4.37</li>
       <li class="md-source__fact" id="jnext-latest-fact" title="version.yaml on GitHub main, fetched live and uncached">Latest version: &mdash;</li>
     </ul>
   </div>
@@ -3439,7 +3439,9 @@ socket call of its own.</p>
 <p><strong>The session.</strong> <code>CMD_INIT</code> carries version 2.2.0 and the program name
 <code>jnext v&lt;version&gt; (session &lt;token&gt;)</code>; <code>CMD_GET_SUPPORTED_COMMANDS</code> follows when
 the remote speaks it, and its bitfield (1 to 32 bytes) becomes the command set.
-<code>CMD_CLOSE</code> ends the session. Sequence numbers run 1 to 15 and never 0; a reply is
+<code>CMD_CLOSE</code> ends the session. A disconnect writes it and waits for its reply (bounded by the
+response timeout), as DeZog does: a stub that answers after the link closed would hand the
+reply to the next connection the module gives the same link id. Sequence numbers run 1 to 15 and never 0; a reply is
 matched to the oldest outstanding command by the <strong>whole</strong> seq byte, as DeZog
 does, and any other reply (a wrong seq, one with nothing outstanding) ends the
 session. A command with no reply within the response timeout (default 2 s,

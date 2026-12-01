@@ -59,8 +59,9 @@ if want sdcard-card-choice-func; then
     hold() {   # hold <label> <cfg> <args...>: a headless jnext holding its cards (no ZRCP)
         local label=$1 cfg=$2; shift 2
         JNEXT_CONFIG_DIR="$cfg" "$JNEXT" --headless --machine 48k --rewind-buffer-size 0 "$@" \
-            --delayed-automatic-exit 900 > "$W/$label.log" 2>&1 &
+            --delayed-automatic-exit 86400 > "$W/$label.log" 2>&1 &
         HOLD_PID=$!
+        hold_backstop "$HOLD_PID"
         HOLD_PIDS+=("$HOLD_PID")
         local i
         for i in $(seq 150); do

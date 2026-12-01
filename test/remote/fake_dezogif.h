@@ -72,6 +72,11 @@ public:
     bool          async_break = true;   ///< the stub's PC-poll break works
     bool          pause_reply_first = false;   ///< 00.27 (#48): the waking command is answered BEFORE the poll break's NTF_PAUSE; false = 00.26, NTF first
     bool          reset_next = false;   ///< the next command is treated as one outside the dispatch table: no reply, a session reset
+    /// The reply to CMD_CLOSE leaves at the stub's NEXT turn (service()), on the connection current THEN: the stub
+    /// latches the module link id at message start (transport_esp.asm esp_latch_tx), does not forget the id on
+    /// `<id>,CLOSED` (:2590-2597) and the module reuses a freed id (:2599-2603; esp_at.cpp accept_connections).
+    /// So if the client has gone and another connection waits, that one is accepted and gets the reply.
+    bool          late_close_reply = false;
     bool          run_first = false;    ///< run the program before reading commands in service()
     int           steps = 400;          ///< instructions executed per service() while running
     int           force_reason = -1;    ///< >= 0: the reason byte of the next RST 0 trap
@@ -104,6 +109,8 @@ public:
 
     struct Temp { bool on = false; std::uint16_t addr = 0; std::uint8_t orig = 0; };
     Temp temps[2];
+    bool          close_reply_due_ = false;   ///< late_close_reply: CMD_CLOSE read, reply not yet sent
+    std::uint8_t  close_reply_seq_ = 0;
 
 private:
     void handle(const jnext::remote::dzrp::Command& c);

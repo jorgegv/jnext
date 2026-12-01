@@ -217,7 +217,12 @@ void FakeDezogif::handle_cmd(const Command& c) {
         }
         case CMD_CLOSE:
             for (Temp& t : temps) t = Temp{};
-            reply(c.seq);
+            if (late_close_reply) {
+                close_reply_due_ = true;
+                close_reply_seq_ = c.seq;
+            } else {
+                reply(c.seq);
+            }
             break;
         case CMD_GET_REGISTERS: {
             const Z80Registers r = emu_.cpu().get_registers();
@@ -403,6 +408,27 @@ void FakeDezogif::handle_cmd(const Command& c) {
 }
 
 void FakeDezogif::service() {
+    if (close_reply_due_) {   // the deferred CMD_CLOSE reply goes out first, on whichever connection is current now
+        close_reply_due_ = false;
+        std::uint8_t buf[4096];
+        std::size_t  n = 0;
+        if (t_ && t_->state() == ::esp::TransportState::Connected) n = t_->recv(buf, sizeof(buf));   // learns of a close
+        if (!t_ || t_->state() != ::esp::TransportState::Connected) {
+            auto a = lsn.accept();
+            if (a) {
+                t_ = std::move(a);
+                fp_.reset();
+                n = 0;
+            }
+        }
+        reply(close_reply_seq_);
+        for (std::size_t off = 0; off < n;) {   // bytes the live client sent meanwhile
+            const std::size_t k = fp_.feed(buf + off, n - off, kT0);
+            off += k;
+            if (fp_.ready()) handle(fp_.take());
+            else if (k == 0 || fp_.failed()) break;
+        }
+    }
     auto read_commands = [&] {
         for (int round = 0; round < 64; ++round) {
             if (!t_ || t_->state() != ::esp::TransportState::Connected) {

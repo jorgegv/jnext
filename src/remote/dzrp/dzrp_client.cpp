@@ -177,10 +177,17 @@ DzrpClient::DzrpClient(std::unique_ptr<ClientLink> link, ClientConfig cfg)
 
 DzrpClient::~DzrpClient() {
     if (state_ == SessionState::Ready && link_) {
-        // One CMD_CLOSE, only if the gate would let it through; never a wait.
+        // One CMD_CLOSE, only if the gate would let it through, and its reply is awaited (bounded by the
+        // response timeout, as DeZog does): a stub that answers after the link closed would hand the reply to
+        // the next connection that the module gives the same link id. Destroyed from inside the wait hook,
+        // request() refuses: then fire and forget.
         if (in_set(CMD_CLOSE) && !(is_dezogif(profile_) && running_)) {
-            std::uint32_t t = 0;
-            if (submit(CMD_CLOSE, {}, t) == Status::Ok) link_->poll(0);
+            if (in_hook_) {
+                std::uint32_t t = 0;
+                if (submit(CMD_CLOSE, {}, t) == Status::Ok) link_->poll(0);
+            } else {
+                request(CMD_CLOSE);
+            }
         }
     }
     if (link_) link_->close();
@@ -603,7 +610,7 @@ void DzrpClient::check_timeouts() {
     if (now() - c.sent < cfg_.response_timeout) return;
     std::string why = "no reply to " + command_name(c.id) + " (seq " + std::to_string(c.seq) +
                       ") within " + std::to_string(cfg_.response_timeout.count()) + " ms";
-    if (is_dezogif(profile_))
+    if (is_dezogif(profile_) && c.id != CMD_CLOSE)
         why += " - a dezogif_ng stub resets its session on a command it does not serve";
     teardown(SessionState::Failed, Status::Timeout, Status::Timeout, why);
 }

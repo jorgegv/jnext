@@ -291,6 +291,16 @@ sd_card_sidecars() {
     done
 }
 
+# hold_backstop <pid>: the wall-clock backstop of a long-lived background jnext (a lock holder). It
+# kills <pid> after $HOLD_BACKSTOP_SECS (default 900) of WALL time, so a row that forgets a holder still
+# ends. The holder's own --delayed-automatic-exit counts EMULATED seconds, which a headless run
+# burns at full speed (900 of them are 40-75 s of CPU, and ran out mid-row under CI load): that
+# one is set far beyond any row and is not the bound. The watchdog ends as soon as <pid> does.
+hold_backstop() {
+    ( timeout --kill-after=5s "${HOLD_BACKSTOP_SECS:-900}s" tail --pid="$1" -f /dev/null >/dev/null 2>&1
+      [[ $? != 124 ]] || kill -KILL "$1" 2>/dev/null || true ) >/dev/null 2>&1 &
+}
+
 # sd_extra_cfg <name>: a config dir of its own, $RUN_DIR/extra/<name>, holding a HARD LINK of this
 # row's SD clone (same inode: nothing is copied) and its sidecars; prints the path (GH #555). A jnext
 # locks the card it boots, so a row that runs two jnext at once on the card gives every instance but
