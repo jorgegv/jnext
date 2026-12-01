@@ -200,7 +200,7 @@
   <div class="md-source__repository">
     GitHub
     <ul class="md-source__facts jnext-facts">
-      <li class="md-source__fact" title="the jnext version this guide was rendered from">This version: v1.4.36</li>
+      <li class="md-source__fact" title="the jnext version this guide was rendered from">This version: v1.4.37</li>
       <li class="md-source__fact" id="jnext-latest-fact" title="version.yaml on GitHub main, fetched live and uncached">Latest version: &mdash;</li>
     </ul>
   </div>
@@ -281,7 +281,7 @@
   <div class="md-source__repository">
     GitHub
     <ul class="md-source__facts jnext-facts">
-      <li class="md-source__fact" title="the jnext version this guide was rendered from">This version: v1.4.36</li>
+      <li class="md-source__fact" title="the jnext version this guide was rendered from">This version: v1.4.37</li>
       <li class="md-source__fact" id="jnext-latest-fact" title="version.yaml on GitHub main, fetched live and uncached">Latest version: &mdash;</li>
     </ul>
   </div>
@@ -4776,9 +4776,8 @@ one this page was checked against.</p>
 <h3 id="1-what-you-need">1. What you need<a class="headerlink" href="#1-what-you-need" title="Permanent link">&para;</a></h3>
 <p>On the Next:</p>
 <ul>
-<li>A Next whose core is <strong>03.01.10 or later</strong> (the stub needs the NMI that does not use the stack), with a machine
-  configuration that has the <strong>Multiface</strong> enabled: the stub <em>is</em> the Multiface ROM, and it is the NMI (yellow) button
-  that starts it.</li>
+<li>A Next whose core is <strong>03.01.10 or later</strong> (the stub needs the NMI that does not use the stack). The stub <em>is</em> the
+  Multiface ROM, and it is the NMI (yellow) button that starts it.</li>
 <li>The Next on your WiFi network, with its on-board ESP-01 module (step 5).</li>
 <li>An SD card you can put in a computer (a card reader), or another way to copy files to it: the files are plain files
   in two folders (step 3).</li>
@@ -4957,7 +4956,7 @@ Way B the stub stays installed (undo it as in step 4).</p>
 <tr>
 <td>The connect ends with <code>connect to tcp:HOST:PORT timed out after 5000 ms</code>, or never answers</td>
 <td>The Next's TCP server is not reachable: the stub is not up, the address is wrong, or something blocks the route</td>
-<td>Check the Next shows the waiting screen with <code>Connect at ADDRESS:11000</code> (press <strong>NMI</strong> if it shows NextZXOS: the stub starts only when you press the button); use that address; check both are on the same network and that nothing blocks TCP 11000 (a router with "client isolation", a firewall between the networks); try the address from another machine</td>
+<td>Check the Next shows the waiting screen with <code>Connect at ADDRESS:11000</code> (press <strong>NMI</strong> if it shows NextZXOS: the stub starts only when you press the button); use that address; check both are on the same network and that nothing blocks TCP 11000</td>
 </tr>
 <tr>
 <td>The TCP connection is made but the stub never answers the first command, and the window does not open</td>
@@ -4987,7 +4986,7 @@ Way B the stub stays installed (undo it as in step 4).</p>
 <tr>
 <td>The window freezes and says the link is lost, with <strong>Reconnect</strong> and <strong>Disconnect</strong></td>
 <td>The Next stopped answering within the Reply timeout</td>
-<td><strong>Reconnect</strong>. If it does not connect, wait a few minutes: a Next whose old connection vanished refuses new ones until the module drops it (about five to thirty minutes), and its keys still work (<strong>B</strong> toggles the border) while it is idle. <strong>Disconnect</strong> returns to the local debugger. Raise the Reply timeout only for a slow network</td>
+<td><strong>Reconnect</strong>. If it does not connect, either wait a few minutes (a Next whose old connection vanished refuses new ones until the module drops it, about five to thirty minutes; its keys still work, <strong>B</strong> toggles the border, while it is idle), or, if you are in a hurry, power-cycle the Next: with Way A, install the stub again (<code>.mfinstall --load wifi</code>) and start it with the NMI button before connecting. <strong>Disconnect</strong> returns to the local debugger. Raise the Reply timeout only for a slow network</td>
 </tr>
 <tr>
 <td><strong>No WiFi address. Set the Next up first: run wifi2.bas</strong> on the stub's screen</td>
