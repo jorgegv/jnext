@@ -8,7 +8,7 @@ VHDL-derived compliance test suite for the JNEXT ZX Spectrum Next emulator. All 
 |-----------------------|---------:|---------:|-------:|--------:|--------:|--------------------------------------------------------|
 | FUSE Z80              |     1356 |     1356 |      0 |       0 |    100% | 🟢 All tests pass. |
 | Z80N CPU              |       85 |       85 |      0 |       0 |    100% | 🟢 All tests pass. |
-| Disassembly PC-line hint (GH #367) |       51 |       51 |      0 |       0 |    100% | 🟢 All tests pass. |
+| Disassembly PC-line hint (GH #367) |       68 |       68 |      0 |       0 |    100% | 🟢 All tests pass. |
 | step_successors_test  |       21 |       21 |      0 |       0 |    100% | 🟢 All tests pass. ⚠ TODO: add "step_successors_test" to the label map in refresh-subsystem-status.sh. |
 | source_step_walk_test |       22 |       22 |      0 |       0 |    100% | 🟢 All tests pass. ⚠ TODO: add "source_step_walk_test" to the label map in refresh-subsystem-status.sh. |
 | stack_proof_test      |       32 |       32 |      0 |       0 |    100% | 🟢 All tests pass. ⚠ TODO: add "stack_proof_test" to the label map in refresh-subsystem-status.sh. |
@@ -200,7 +200,7 @@ VHDL-derived compliance test suite for the JNEXT ZX Spectrum Next emulator. All 
 | Source debugging (POSIX file types) |       11 |       11 |      0 |       0 |    100% | 🟢 All tests pass. |
 | Debugger Backend (GH #276) |     1607 |     1607 |      0 |       0 |    100% | 🟢 All tests pass. |
 | Audio (debugger introspection, GH #529) |      333 |      333 |      0 |       0 |    100% | 🟢 All tests pass. |
-| Debugger target seam (epic #486) |      174 |      174 |      0 |       0 |    100% | 🟢 All tests pass. |
+| Debugger target seam (epic #486) |      176 |      176 |      0 |       0 |    100% | 🟢 All tests pass. |
 | Startup stop (--debugger, --break-at, GH #548) |       48 |       48 |      0 |       0 |    100% | 🟢 All tests pass. |
 | Start-up error box (GH #555) |       13 |       13 |      0 |       0 |    100% | 🟢 All tests pass. |
 | Debugger persistent BPs |       22 |       22 |      0 |       0 |    100% | 🟢 All tests pass. |
@@ -211,9 +211,9 @@ VHDL-derived compliance test suite for the JNEXT ZX Spectrum Next emulator. All 
 | Debugger socket transport (GH #287) |       90 |       90 |      0 |       0 |    100% | 🟢 All tests pass. |
 | Browser page debug channel (GH #545) |       16 |       16 |      0 |       0 |    100% | 🟢 All tests pass. |
 | DZRP remote debugger adapter (GH #12) |      170 |      170 |      0 |       0 |    100% | 🟢 All tests pass. |
-| DZRP remote debugger client (GH #511) |       89 |       89 |      0 |       0 |    100% | 🟢 All tests pass. |
+| DZRP remote debugger client (GH #511) |       90 |       90 |      0 |       0 |    100% | 🟢 All tests pass. |
 | remote_target_test    |      373 |      373 |      0 |       0 |    100% | 🟢 All tests pass. ⚠ TODO: add "remote_target_test" to the label map in refresh-subsystem-status.sh. |
-| remote_session_test   |       12 |       12 |      0 |       0 |    100% | 🟢 All tests pass. ⚠ TODO: add "remote_session_test" to the label map in refresh-subsystem-status.sh. |
+| remote_session_test   |       13 |       13 |      0 |       0 |    100% | 🟢 All tests pass. ⚠ TODO: add "remote_session_test" to the label map in refresh-subsystem-status.sh. |
 | GDB RSP remote debugger adapter (GH #281) |      126 |      126 |      0 |       0 |    100% | 🟢 All tests pass. |
 | Debugger DSL front end (GH #26) |      292 |      292 |      0 |       0 |    100% | 🟢 All tests pass. |
 | Debugger DSL evaluator (GH #26) |       79 |       79 |      0 |       0 |    100% | 🟢 All tests pass. |
@@ -270,13 +270,13 @@ VHDL-derived compliance test suite for the JNEXT ZX Spectrum Next emulator. All 
 | Debugger Accelerators |        8 |        8 |      0 |       0 |    100% | 🟢 All tests pass. |
 | Debugger Key Bindings |       48 |       48 |      0 |       0 |    100% | 🟢 All tests pass. |
 | Debugger Menus        |       83 |       83 |      0 |       0 |    100% | 🟢 All tests pass. |
-| debugger_capabilities_test |      117 |      117 |      0 |       0 |    100% | 🟢 All tests pass. ⚠ TODO: add "debugger_capabilities_test" to the label map in refresh-subsystem-status.sh. |
-| remote_target_dialog_test |       41 |       41 |      0 |       0 |    100% | 🟢 All tests pass. ⚠ TODO: add "remote_target_dialog_test" to the label map in refresh-subsystem-status.sh. |
+| debugger_capabilities_test |      130 |      130 |      0 |       0 |    100% | 🟢 All tests pass. ⚠ TODO: add "debugger_capabilities_test" to the label map in refresh-subsystem-status.sh. |
+| remote_target_dialog_test |       42 |       42 |      0 |       0 |    100% | 🟢 All tests pass. ⚠ TODO: add "remote_target_dialog_test" to the label map in refresh-subsystem-status.sh. |
 | Debugger Disasm Copy  |       44 |       44 |      0 |       0 |    100% | 🟢 All tests pass. |
 | Debugger Panels (GH #278) |      231 |      231 |      0 |       0 |    100% | 🟢 All tests pass. |
 | Debugger Verbs (GH #278) |      203 |      203 |      0 |       0 |    100% | 🟢 All tests pass. |
 | Debugger Source panel |      301 |      301 |      0 |       0 |    100% | 🟢 All tests pass. |
 | Debugger Variables panel |       55 |       55 |      0 |       0 |    100% | 🟢 All tests pass. |
-| **Total**             | **19690**| **19690**|  **0** |   **0** | **100%**| 🟢 All tests pass. |
+| **Total**             | **19725**| **19725**|  **0** |   **0** | **100%**| 🟢 All tests pass. |
 
 **SKIP:** A row its suite could not exercise on the host that ran it. A SKIP fails the run (owner, 2026-10-06). A planned row whose feature does not exist yet is PLANNED in its `*-TEST-PLAN-DESIGN.md`, not a SKIP.
