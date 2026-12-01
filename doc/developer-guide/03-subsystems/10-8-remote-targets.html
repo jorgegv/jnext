@@ -3374,7 +3374,7 @@ guest connections. Measured on the KS2 (2026-12): the wait from <code>CMD_CONTIN
 80 -&gt; 40 ms. Reading a line as two requests (240 + 16 bytes) was tried and is slower with the knob on, so a line is one request.
 <code>remote_target_probe</code> and <code>dzrp_client_probe</code> take <code>--quickack on|off</code> to repeat the comparison.</p>
 <p>A source step on a real Next after that and the leg proof (<a href="09-5-source-level-debugging/05-breakpoints-steps-history.html">3.9.5.5</a>): Step Over of a C line
-0.23 s, Step Out of a function 0.30 s, Step Into 0.13-0.18 s a line (0.48 s into a new function), each with the window's own reads
+0.23 s, Step Out of a function 0.19 s, Step Into 0.14-0.17 s a line (0.49 s into a new function), each with the window's own reads
 (they were 1.1-1.5 s, 3.5 s and 1.0 s with the knob off and one leg per frame instruction). The debugger's panels that are not on
 show (a tabbed-away or closed dock) are not refreshed at a stop and refresh when they come on show: the NextREG panel, 256
 commands, costs about 1.9 s only while its tab is on show.</p>

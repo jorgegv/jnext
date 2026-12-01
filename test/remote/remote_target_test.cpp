@@ -6570,6 +6570,34 @@ static void rsdz_rows() {
                   ok, why + " " + census + (cond ? "" : " pc=" + std::to_string(f.z ? f.z->d->registers().PC : 0)));
         }
     }
+    {   // RSDZ-46 / RSDZ-47: a user breakpoint inside a PROVED callee (CALL 9000; NOP / callee: NOP, NOP, RET), as RSDZ-44/45 on the real program
+        // ORACLE. The reference machine's LOCAL Over from the same stop with the same subscription.
+        for (int cond = 0; cond < 2; ++cond) {
+            Bytes code(0x10, 0x00);
+            code[0] = 0xCD; code[1] = 0x00; code[2] = 0x90;   // CALL 9000
+            DzFx f(code, {{1, 0x8000}, {2, 0x8003}});
+            bool ok = f.err.empty();
+            std::string trace, census, why;
+            if (ok) {
+                for (const auto& b : {std::make_pair(0x9000, 0x00), std::make_pair(0x9001, 0x00), std::make_pair(0x9002, 0xC9)}) {
+                    f.ref.emu.mmu().write(static_cast<std::uint16_t>(b.first), static_cast<std::uint8_t>(b.second));
+                    f.z->f.poke(static_cast<std::uint16_t>(b.first), static_cast<std::uint8_t>(b.second));
+                }
+                jnext::dbg::Subscription sub = exec_sub(0x9001);
+                if (cond) sub.condition = [](const jnext::dbg::Event&, const Debugger&) { return false; };
+                f.ref.dbg->subscribe(f.rc, sub);
+                f.z->d->subscribe(f.z->a, sub);
+                ok = f.step(SS::Over, trace, census);
+                if (!ok) why = trace;
+                ok = ok && f.z->d->registers().PC == (cond ? 0x8003 : 0x9001);
+            }
+            check(cond ? "RSDZ-47" : "RSDZ-46",
+                  cond ? "dezogif_ng: Over of CALL 9000 (callee NOP, NOP, RET: proved) with a user breakpoint at 9001 whose condition is false lands at 0x8003 as the "
+                         "local step does; the leg is resumed after the false breakpoint (a step-off and the resume: 3 CMD_CONTINUE)"
+                       : "dezogif_ng: Over of CALL 9000 (callee NOP, NOP, RET: proved) with a user breakpoint at 9001 stops there with reason Breakpoint, as the local step does (1 CMD_CONTINUE)",
+                  ok && census == (cond ? "3/73 " : "1/69 "), why + " " + census);
+        }
+    }
     rsdz_check("RSDZ-41", "dezogif_ng, cvars: Over of line 56 (8DAC: five PUSH, four CALL, calls sum) lands as the local step; census pinned",
                {{"master/sccz80-cvars", 0x8DAC, "O", "1/6 "}});
 }

@@ -920,14 +920,14 @@ section (2026-11-30, 19:00); the stage columns are this session.
 
 | Verb (cvars) | Before (2.4a) | Stage 2 only (ack off) | Stages 1 + 2 (ack on) | Stages 1-3 (the leg proof) |
 |---|---|---|---|---|
-| source Over 8DD9 -> 8DE1 (verb + window) | 1470 ms, 4 legs | 1148 ms, 4 legs | 504 ms | **225 ms**, 1 leg (verb 157 + window 68) |
-| source Out 8D3E -> 8DD9 | 4967 ms, 17 legs | 3496 ms, 17 legs | 1509 ms | **299 ms**, 2 legs (verb 224 + window 75) |
-| source Into x4, landing 1 (8DE1) | about 1000 ms | 995 ms | 442 ms | **176 ms** |
-| source Into, landing 2 (8D9D) | | 332 ms | 137 ms | **135 ms** |
+| source Over 8DD9 -> 8DE1 (verb + window) | 1470 ms, 4 legs | 1148 ms, 4 legs | 504 ms | **230 ms**, 1 leg (verb 159 + window 70) |
+| source Out 8D3E -> 8DD9 | 4967 ms, 17 legs | 3496 ms, 17 legs | 1509 ms | **194 ms**, 1 leg (verb 146 + window 46; 299 ms with 2 legs before the frame proof) |
+| source Into x4, landing 1 (8DE1) | about 1000 ms | 995 ms | 442 ms | **173 ms** |
+| source Into, landing 2 (8D9D) | | 332 ms | 137 ms | **138 ms** |
 | source Into, landing 3 (8DAC) | | 409 ms | 170 ms | **166 ms** |
-| source Into, landing 4 (8CB9, into sum) | | 2186 ms | 1123 ms | **483 ms** (verb 235 + window 245: a new function) |
-| instruction Step Out, no frame (S) | 541 ms | 361 ms | 163 ms | 148 ms |
-| upload of the 2-page program (S) | 920 ms | 758 ms | | 635 ms |
+| source Into, landing 4 (8CB9, into sum) | | 2186 ms | 1123 ms | **489 ms** (verb 239 + window 250: a new function) |
+| instruction Step Out, no frame (S) | 541 ms | 361 ms | 163 ms | 156 ms |
+| upload of the 2-page program (S) | 920 ms | 758 ms | | 641 ms |
 
 **The stage 1 A/B** (four arms, three runs each, run 1 with a wire log; `A/` in the run directory): the wait from `CMD_CONTINUE` to the stop notice
 is 55.9 ms with the host's delayed ACK and **15.8 ms** with `TCP_QUICKACK` (median of 44); a 256-byte `CMD_READ_MEM` 63.2 -> **23.2 ms** (154
@@ -948,10 +948,12 @@ x 256 and 67 `CMD_READ_MEM` at a connect; 1 read after the change): about 1.9 s 
 that is not on show is no longer refreshed (it refreshes when its tab comes to the front, `RTD-COST-03`); the probe's `refresh` step still reads the
 256 on purpose (1.9 s).
 
-**What is not met.** 0.5 s is met by every verb (the slowest, Step Into a new function, 0.48 s). 0.25 s is met by Step Over (0.23 s) and the
-Step Into landings that stay in a function (0.14-0.18 s); Step Out (0.30 s) needs one more leg than the floor (a proof that the rest of the
-frame leaves by its return address would make it one) and Step Into a new function (0.48 s) spends half of it on the window (the call
-stack and the C frames of a function the window has not seen).
+**What is met.** 0.5 s is met by every verb (the slowest, Step Into a new function, 0.49 s). 0.25 s is met by Step Over (0.23 s), Step Out
+(0.19 s, one leg to the word at the frame's slot once the rest of the frame is proved) and the Step Into landings that stay in a function
+(0.14-0.17 s). **Missed: Step Into a new function (0.49 s)**: its verb is two legs (a stop at the CALL, then the single step into the callee:
+a callee with source lines of its own is a stop the step must make, so the proof is refused for Into) and its window spends 250 ms on the
+call stack and the C frames of a function the window has not seen. Below 0.25 s there needs a stub change (a longer chunk, or the send-complete
+handshake), which this work does not touch.
 
 ## 3. Remote jnext over loopback (R2.8)
 
