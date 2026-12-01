@@ -211,7 +211,8 @@ z88dk](../source-debugger/02-building-with-z88dk.md) says why and what else work
    **Add**, leave the type on Execute, and enter `main.c:19`.
 3. Press **F5: Continue**. The program runs on the Next and the window stops at `main.c:19`, shown in the Source tab.
 
-   ![The debugger window on the Next, stopped at main.c:19 in the Source tab](../../img/real-next-source.png)
+    ![The debugger window on the Next, stopped at main.c:19 in the Source tab](../../img/real-next-source.png)
+
 4. **Step Over** (Ctrl+F7) runs one line; **Step Into** (Ctrl+F6) enters `square`; **Step Out** (Ctrl+F8) returns. Each step is
    several round trips over WiFi and takes about a third of a second.
 5. **Continue** again and, while the program loops, press **Pause** to stop it where it is.
