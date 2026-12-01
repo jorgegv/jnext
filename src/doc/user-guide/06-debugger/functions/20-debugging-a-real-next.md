@@ -78,8 +78,8 @@ A real Next adds these, each with its tooltip, `Not available on dezogif v2.2.1:
 The registers **IM, IFF1, IFF2, HALT and MEMPTR** show `?`: the stub cannot read them back. The window
 refreshes its panels at each stop only, and only the ones you can see: a panel on a tab that is not showing is read when you bring
 the tab to the front. Each read over WiFi costs real time, so expect a step over a C line to take about a quarter of a second and a
-Step Out of a function about a fifth (measured on a Next Issue 4 over WiFi); reading all 256 NextREGs for the NextREG panel takes about two
-seconds, once, when its tab comes to the front.
+Step Out of a function about a fifth (measured on a Next Issue 4 over WiFi); the NextREG panel reads only the registers you can see, about a fifth of a second
+more per step while its tab is in front (all 256 would be about two seconds).
 
 ## While the program runs
 

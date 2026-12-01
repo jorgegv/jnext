@@ -940,13 +940,20 @@ the knob on (the verbs of the on/on arm 520 / 1640 / 2250 ms against 430 / 1440 
 **What changed per leg** (code reading plus the wire logs): a leg after the first fix was `CMD_SET_BREAKPOINTS`, `CMD_CONTINUE` and its stop (56 -> 16 ms),
 `CMD_GET_REGISTERS`, the verify (no read for the patch the stop ran into, one exact read for each run of the others), `CMD_RESTORE_MEM`, and the
 PC window line (the verify no longer fetches it first). With the proof a source step is 1 to 2 legs instead of 4 to 17 (the emulated rig's
-census, `RSDZ-*` rows: cvars Over 4 -> 1 `CMD_CONTINUE`, Out 17 -> 2, Into 4 + 1 + 1 + 10 -> 1 + 1 + 1 + 2, and Over of line 56, five `PUSH` and
+census, `RSDZ-*` rows: cvars Over 4 -> 1 `CMD_CONTINUE`, Out 17 -> 2, then 1 with the frame proof, Into 4 + 1 + 1 + 10 -> 1 + 1 + 1 + 2, and Over of line 56, five `PUSH` and
 four `CALL`, 108 -> 1).
 
 **The NextREG panel.** The window's refresh at a stop read all 256 NextREGs whichever tab was on show (the emulated census: `CMD_GET_TBBLUE_REG`
 x 256 and 67 `CMD_READ_MEM` at a connect; 1 read after the change): about 1.9 s of every stop that the window showed on the KS2. A panel
 that is not on show is no longer refreshed (it refreshes when its tab comes to the front, `RTD-COST-03`); the probe's `refresh` step still reads the
 256 on purpose (1.9 s).
+
+**The NextREG panel after L6.** The panel reads only the rows on screen (and the rows that scroll into view). On the KS2 a NextREG read is 7.4 ms
+(25 reads in one session: 185 ms, `E/nr25.out`; the 10 fixed reads of the probe excluded), against 1.9 s for 256: with the tab in front a step pays about
+0.2 s more, not 1.9 s. `RTD-COST-03` and `-04` pin it on the emulated rig (the rows on screen, with the stub's values; scrolling reads the new rows).
+
+**Paging.** A routine, or a statement, that can change the mapping (any OUT, NEXTREG $50-$57/$8E/$8F) is not run through: the proof refuses it and the step goes
+leg by leg as before. The cost shows in sdcc's banked calls (`banked_call` pages with OUT): the RSDZ-15/16 steps went back from 14/22 legs to 22/24 for the Over.
 
 **State left.** Every run ended with its own disconnect (`CMD_CLOSE`); the last was the `dezogif` scenario, so the stub is stopped and idle with that scenario's two-page
 program in RAM, the probe's NextREG select latch on 0x0F and DE' restored, as in 2.8. Nothing was written to the SD card.

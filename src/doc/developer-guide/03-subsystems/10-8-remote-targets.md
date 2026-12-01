@@ -127,8 +127,8 @@ guest connections. Measured on the KS2 (2026-12): the wait from `CMD_CONTINUE` t
 A source step on a real Next after that and the leg proof ([3.9.5.5](09-5-source-level-debugging/05-breakpoints-steps-history.md)): Step Over of a C line
 0.23 s, Step Out of a function 0.19 s, Step Into 0.14-0.17 s a line (0.49 s into a new function), each with the window's own reads
 (they were 1.1-1.5 s, 3.5 s and 1.0 s with the knob off and one leg per frame instruction). The debugger's panels that are not on
-show (a tabbed-away or closed dock) are not refreshed at a stop and refresh when they come on show: the NextREG panel, 256
-commands, costs about 1.9 s only while its tab is on show.
+show (a tabbed-away or closed dock) are not refreshed at a stop and refresh when they come on show; the NextREG panel reads only the rows on screen
+(about 7 ms a register, so about 0.2 s with the tab in front instead of 1.9 s) and the rows that scroll into view.
 
 ## Tests
 

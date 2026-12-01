@@ -3488,7 +3488,11 @@ leg. Back and Reverse Continue need the local machine's rewind and are <code>Uns
   takes the slot, <code>EX (SP)</code> and any stack operation above the slot are still stops). The proof is refused for <code>l_case</code>-style routines
   (the jump is not to the return address), inline-data returns, <code>LD SP,(nn)</code>, recursion, joins at different depths, code beyond
   its bounds, and when the callee's code can run the statement's own code or one of the leg's stops (a recursion); a call that is
-  refused is single-stepped as before. A step that leaves the frame it started in (Step Out; a step that began inside a callee it single-stepped
+  refused is single-stepped as before. The proof also refuses code that can change what the CPU maps: any <code>OUT</code> (the port is not known
+  statically and may be 0x7FFD, 0xDFFD, 0x1FFD or 0x243B) and <code>NEXTREG</code> to $50-$57, $8E or $8F; a statement that has one runs none of its
+  calls through (the callee's bytes were read through the mapping the walk started with). Code that pages (sdcc's banked calls) therefore steps leg by leg;
+  proofs are kept per call and per mapping. A callee that can end the step by a source line of its own (Into, and an Over or Out that has
+  returned above the depth it started at) is not run through either. A step that leaves the frame it started in (Step Out; a step that began inside a callee it single-stepped
   into) runs to the word at the frame's slot in one leg when <code>prove_frame_exit()</code> proves the rest of the routine leaves by it (the word is read
   when the leg starts, as a banked-call trampoline swaps it), and falls back to the walk otherwise. Into also refuses a callee that has a source boundary of its own, as it must stop there.
   A stop inside a callee the leg runs through (a user breakpoint) is judged by the user's subscriptions as locally, and the leg
