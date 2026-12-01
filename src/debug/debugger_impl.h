@@ -377,6 +377,9 @@ struct Debugger::Impl {
     void log_mutate(ClientId by, const std::string& what,
                     long long old_value, long long new_value);
 
+    /// The same, when the old value is not known (the target does not report the register: `?` for "old").
+    void log_mutate_old_unknown(ClientId by, const std::string& what, long long new_value);
+
     /// The same, for a write whose "old -> new" is not one value (a block poke,
     /// a pattern-RAM run). `detail` completes the line after the target.
     void log_mutate_range(ClientId by, const std::string& what,

@@ -707,7 +707,15 @@ void DebuggerManager::finish_connect_() {
         return;
     }
     remote_backend()->add_service(*sess->target());
-    sess->note_shown(remote_backend()->state().paused, remote_backend()->registers().PC);
+    {
+        // the PC in the log is the target's, never the zeros registers() returns while Core is not known
+        const jnext::dbggate::CapabilityView view = jnext::dbggate::CapabilityView::of(*remote_backend());
+        if (view.valid(jnext::dbg::RegisterValidity::Field::Core))
+            sess->note_shown(remote_backend()->state().paused, remote_backend()->registers().PC);
+        else
+            sess->note_shown_registers_unknown(remote_backend()->state().paused,
+                                               jnext::dbggate::registers_unknown_reason(view).toStdString());
+    }
     const jnext::dbg::TargetInfo info = sess->target()->info();
     const QString name = jnext::dbggate::display_text(info.name, jnext::dbggate::kNameChars);
     const QString version = jnext::dbggate::display_text(info.version, jnext::dbggate::kNameChars);

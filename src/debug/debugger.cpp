@@ -198,6 +198,14 @@ Result Debugger::log(ClientId by, LogLevel level, const std::string& text) {
 // `MUTATE <what> <old> -> <new> by <client>`", and the BACKEND emits it, not the
 // writer. Both helpers below are that one line; every write verb calls one of
 // them, so there is no path by which a mutation is unlogged.
+void Debugger::Impl::log_mutate_old_unknown(ClientId by, const std::string& what, long long new_value) {
+    bump_revision();
+    char buf[96];
+    std::snprintf(buf, sizeof(buf), "MUTATE %s ? -> 0x%llX by %u", what.c_str(),
+                  static_cast<unsigned long long>(new_value), static_cast<unsigned>(by));
+    self->log(CLIENT_NONE, LogLevel::Info, buf);
+}
+
 void Debugger::Impl::log_mutate(ClientId by, const std::string& what,
                                 long long old_value, long long new_value) {
     bump_revision();   // GH #428

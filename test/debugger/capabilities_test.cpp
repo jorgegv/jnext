@@ -1475,6 +1475,32 @@ void test_core_unknown() {
               "valid=" + std::to_string(valid_rows) + "/" + std::to_string(valid_frames) + " unknown=" + std::to_string(unknown_rows) +
                   "/" + std::to_string(unknown_frames) + " paused=" + std::to_string(fx.facade->state().paused) + " header=" + (header ? s(header->text()) : "none"));
     }
+    // RTQ-139: the Call Stack redraws on a validity flip alone (no stop, no tick)
+    {
+        FakeFix fx(true);
+        fx.fake.regs.PC = 0x8100;
+        fx.fake.regs.SP = 0x6000;
+        fx.fake.ram[0x8000] = 0xCD; fx.fake.ram[0x8001] = 0x00; fx.fake.ram[0x8002] = 0x81;
+        fx.fake.ram[0x6000] = 0x03; fx.fake.ram[0x6001] = 0x80;
+        fx.fake.caps.set(Capability::Run, false);
+        fx.fake.why_text = "no program loaded: upload one";
+        fx.build();
+        DebuggerWindow* w = fx.dbg();
+        auto* table = w->callstack_panel()->findChild<QTableWidget*>();
+        const CapabilityView valid_view = CapabilityView::of(*fx.facade);
+        put_on_show(w, w->callstack_panel());
+        fx.tick();
+        const int rows_valid = table ? table->rowCount() : -1;
+        fx.fake.validity.set(RegisterValidity::Field::Core, false);
+        w->set_capability_view_for_test(core_unknown_view(valid_view));   // no tick: the panel redraws by itself
+        const int rows_off = table ? table->rowCount() : -1;
+        fx.fake.validity = RegisterValidity::all();
+        w->set_capability_view_for_test(std::nullopt);
+        const int rows_on = table ? table->rowCount() : -1;
+        check("RTQ-139", "Call Stack: Core going invalid and valid again, with no stop, empties then refills the frames",
+              rows_valid > 0 && rows_off == 0 && rows_on > 0,
+              "valid=" + std::to_string(rows_valid) + " off=" + std::to_string(rows_off) + " on=" + std::to_string(rows_on));
+    }
     // RTQ-135 / RTQ-136: the operand menus; RTQ-137: Follow in the Source tab
     {
         LocalFix fx;

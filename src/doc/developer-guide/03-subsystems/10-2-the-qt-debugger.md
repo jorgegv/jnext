@@ -674,7 +674,7 @@ mask (`registers_unknown_reason()` is the one reason text): the Stack lists no S
 the Memory panel paints no SP row; the Disassembly marks no PC line and draws no transfer hint (it still lists
 memory), refuses Go to PC with the reason, refuses a Follow whose target comes from a register or a flag (RET, RETI,
 RETN, JP (HL)/(IX)/(IY), a memory operand through (HL), (DE), (BC), (IX+d), (SP)) while the targets written in the
-instruction (JP/CALL nn, JR, DJNZ, RST, LD (nn)) still follow, and offers no register-indirect entry in its operand
+instruction (JP/CALL nn, JR, DJNZ, RST, the unprefixed LD (nn)) still follow, and offers no register-indirect entry in its operand
 menu; the Source tab's location reads "PC not known: <reason>", its Follow refuses the same way and its operand menu
 offers no register-indirect entry; the Call Stack lists no frame (the backend does not walk a remote target's stack from
 zero SP and PC, and Step Out finds no innermost frame) and its header gives the reason. What does not read the mask is

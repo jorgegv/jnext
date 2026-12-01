@@ -721,6 +721,48 @@ static Row text_agreement() {
 static Follow fol(const Z80Registers& r, uint16_t at, const Img& i) { return follow_target(r, at, reader(i), reader(i)); }
 static bool is_code(const Follow& f, uint16_t a) { return f.kind == Follow::Kind::Code && f.addr == a; }
 
+// ---- follow_needs_registers(): which Follow targets come from a register or a flag --------------
+// A debugger whose Core registers are unknown refuses exactly these. Oracle: UM0080 (where each instruction's target is
+// written): in the instruction itself (own target) or in a register / flag / the stack.
+static bool needs(const Img& i, uint16_t at = 0x8000) { return follow_needs_registers(at, reader(i), reader(i)); }
+
+static Row fnr_own(std::initializer_list<std::vector<uint8_t>> codes) {
+    Row row;
+    for (const auto& c : codes) { Img i; for (size_t k = 0; k < c.size(); ++k) i.m[0x8000 + k] = c[k]; row.need(!needs(i), "opcode " + hx(c.front()) + " must not need registers"); }
+    return row;
+}
+static Row fnr_reg(std::initializer_list<std::vector<uint8_t>> codes) {
+    Row row;
+    for (const auto& c : codes) { Img i; for (size_t k = 0; k < c.size(); ++k) i.m[0x8000 + k] = c[k]; row.need(needs(i), "opcode " + hx(c.front()) + " must need registers"); }
+    return row;
+}
+static Row fnr_cc(uint8_t base, bool three) {
+    Row row;
+    for (int cc = 0; cc < 8; ++cc) {
+        Img i;
+        if (three) i.put(0x8000, {static_cast<uint8_t>(base | (cc << 3)), 0x34, 0x12});
+        else       i.put(0x8000, {static_cast<uint8_t>(base | (cc << 3))});
+        row.need(base == 0xC0 ? needs(i) : !needs(i), std::string(kCC[cc].name) + " " + hx(base));
+    }
+    return row;
+}
+static Row fnr_jr_cc() {
+    Row row;
+    for (int cc = 0; cc < 4; ++cc) { Img i; i.put(0x8000, {static_cast<uint8_t>(0x20 | (cc << 3)), 0x05}); row.need(!needs(i), "JR cc " + std::to_string(cc)); }
+    return row;
+}
+static Row fnr_rst() {
+    Row row;
+    for (int n = 0; n < 8; ++n) { Img i; i.m[0x8000] = static_cast<uint8_t>(0xC7 | (n << 3)); row.need(!needs(i), "RST " + std::to_string(n * 8)); }
+    return row;
+}
+static Row fnr_none() {
+    Row row;
+    { Img i; i.m[0x8000] = 0x00; row.need(!needs(i), "NOP has no target, so needs nothing"); }
+    { Img i; i.put(0x8000, {0xED, 0x98}); row.need(!needs(i), "JP (C) has no Follow target"); }
+    return row;
+}
+
 static Row folw_unconditional() {
     Row row;
     {   Img i; i.put(0x8000, {0xC3, 0x34, 0x12}); row.need(is_code(fol(regs(), 0x8000, i), 0x1234), "JP nn"); }
@@ -1238,6 +1280,27 @@ int main(int argc, char** argv) {
     Row f9 = folw_none_and_text(true);
     f9.need(g_f9_cases == 1792 && g_f9_code == 134, "cases " + std::to_string(g_f9_cases) + " code " + std::to_string(g_f9_code));
     check("FOLW-09", "Follow: Code iff disasm_one()'s text is a JP/JR/CALL/DJNZ/RST/RET (not JP (C)), over 1792 opcodes", f9);
+
+    check("FOLW-10", "follow_needs_registers: JR e carries its own target", fnr_own({{0x18, 0x05}}));
+    check("FOLW-11", "follow_needs_registers: JR cc (NZ, Z, NC, C) carries its own target", fnr_jr_cc());
+    check("FOLW-12", "follow_needs_registers: DJNZ carries its own target", fnr_own({{0x10, 0x05}}));
+    check("FOLW-13", "follow_needs_registers: JP cc (all 8) carries its own target", fnr_cc(0xC2, true));
+    check("FOLW-14", "follow_needs_registers: CALL nn and JP nn carry their own target", fnr_own({{0xCD, 0x34, 0x12}, {0xC3, 0x34, 0x12}}));
+    check("FOLW-15", "follow_needs_registers: CALL cc (all 8) carries its own target", fnr_cc(0xC4, true));
+    check("FOLW-16", "follow_needs_registers: the 8 RST carry their own target", fnr_rst());
+    check("FOLW-17", "follow_needs_registers: the four unprefixed LD (nn) forms carry their own address",
+          fnr_own({{0x22, 0x00, 0x90}, {0x2A, 0x00, 0x90}, {0x32, 0x00, 0x90}, {0x3A, 0x00, 0x90}}));
+    check("FOLW-18", "follow_needs_registers: RET reads the word at SP", fnr_reg({{0xC9}}));
+    check("FOLW-19", "follow_needs_registers: RET cc (all 8) reads SP and the flags", fnr_cc(0xC0, false));
+    check("FOLW-20", "follow_needs_registers: RETI, RETN and their aliases read SP",
+          fnr_reg({{0xED, 0x4D}, {0xED, 0x45}, {0xED, 0x55}, {0xED, 0x5D}, {0xED, 0x65}, {0xED, 0x6D}, {0xED, 0x75}, {0xED, 0x7D}}));
+    check("FOLW-21", "follow_needs_registers: JP (HL) jumps to a register", fnr_reg({{0xE9}}));
+    check("FOLW-22", "follow_needs_registers: JP (IX) and JP (IY) jump to a register", fnr_reg({{0xDD, 0xE9}, {0xFD, 0xE9}}));
+    check("FOLW-23", "follow_needs_registers: a memory operand through (HL) (LD A,(HL), INC (HL), LD (HL),n) is a register's address", fnr_reg({{0x7E}, {0x34}, {0x36, 0x01}}));
+    check("FOLW-24", "follow_needs_registers: a memory operand through (IX+d) / (IY+d) is a register's address", fnr_reg({{0xDD, 0x7E, 0x05}, {0xFD, 0x34, 0x05}}));
+    check("FOLW-25", "follow_needs_registers: the prefixed static LD (nn) forms (ED 43, DD 22) are refused with the rest (documented, conservative)",
+          fnr_reg({{0xED, 0x43, 0x00, 0x90}, {0xDD, 0x22, 0x00, 0x90}}));
+    check("FOLW-26", "follow_needs_registers: an instruction with no Follow target needs nothing", fnr_none());
 
     check("PCXF-01", "pc_transfer: JP nn, CALL nn, JR e and the 8 RSTs are taken, with target and direction, not hidden", pcxf_unconditional());
     check("PCXF-02", "pc_transfer: JP cc / CALL cc / JR cc / DJNZ taken iff their condition holds, target as pc_hint", pcxf_conditional());

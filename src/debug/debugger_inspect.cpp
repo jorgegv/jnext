@@ -171,7 +171,11 @@ Result Debugger::set_register(ClientId by, RegId reg, uint16_t value) {
 
     const Result res = impl_->target.set_register(reg, value);
     if (res != Result::Ok) return res;
-    impl_->log_mutate(by, std::string("reg ") + name, old_value, value);
+    // With the Core registers not known, registers() is zeros: the old value is not 0, it is not known.
+    if (register_validity().valid(RegisterValidity::Field::Core))
+        impl_->log_mutate(by, std::string("reg ") + name, old_value, value);
+    else
+        impl_->log_mutate_old_unknown(by, std::string("reg ") + name, value);
     impl_->note_mutation();
     return Result::Ok;
 }

@@ -455,6 +455,21 @@ static void rows() {
                   tap.count("at tcp:127.0.0.1:11000, running") == 1,
               std::to_string(tap.count("remote target: window on")));
     }
+    // RSN-13
+    {
+        Rig rig;
+        LogTap tap;
+        RemoteSession s(settings(), [&rig] { rig.pump(); }, rig.seams());
+        s.start();
+        run_connect(s, rig);
+        s.note_shown_registers_unknown(true, "no program loaded: upload one");
+        s.note_shown_registers_unknown(false, "ignored");
+        check("RSN-13", "note_shown_registers_unknown(): a paused target says \"paused, registers not known: <reason>\" and claims no PC "
+                        "(no \"paused at $\"); a running one says \"running\"",
+              tap.count("at tcp:127.0.0.1:11000, paused, registers not known: no program loaded: upload one") == 1 &&
+                  tap.count("paused at $") == 0 && tap.count("at tcp:127.0.0.1:11000, running") == 1,
+              std::to_string(tap.count("remote target: window on")));
+    }
 }
 
 int main() {
