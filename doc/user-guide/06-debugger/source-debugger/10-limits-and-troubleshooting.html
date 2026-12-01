@@ -4832,7 +4832,8 @@ the two pragmas: see <a href="02-building-with-z88dk.html#banked-code">Building 
 <li><strong>A step is synchronous and bounded.</strong> A step that never reaches another
   statement (a loop on one line, a <code>HALT</code> with interrupts disabled) stops by itself
   at a disabled-interrupt <code>HALT</code>, or after a million instructions or 100 frames,
-  and says so in the log.</li>
+  and says so in the log. On a remote target it stops when the target sends no stop
+  within its response timeout (<code>remote.response_timeout_ms</code>, 2 seconds by default).</li>
 <li><strong>With sccz80 and 80cc, <code>-debug</code> changes the code</strong>, so addresses and timing
   differ from your release build. sdcc's <code>-debug</code> leaves the code unchanged.</li>
 <li><strong>Headless and SDL builds attach the map but do not show it.</strong> Only the Qt

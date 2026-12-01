@@ -3,8 +3,8 @@
 This page takes you from nothing installed to a first source-level session on a **real ZX Spectrum Next**, debugged over
 WiFi from JNEXT's debugger window: build the dezogif_ng WiFi debug stub, install it on the Next, connect, upload a program
 and step through it. What the window then does and does not do on a real Next is in
-[Debugging a real Next](21-debugging-a-real-next.md). dezogif_ng does not publish ready-made binaries yet, so the procedure
-builds the ROM yourself; this page was checked against dezogif_ng **build 00.27** (the number its screen shows).
+[Debugging a real Next](21-debugging-a-real-next.md). dezogif_ng does not publish ready-made binaries yet, so you
+build the ROM yourself; this page was checked against dezogif_ng **build 00.27** (the number its screen shows).
 
 ### 1. What you need
 
@@ -236,7 +236,7 @@ Way B the stub stays installed (undo it as in step 4).
 | What you see | Cause | What to do |
 |---|---|---|
 | The connect ends with `connect to tcp:HOST:PORT timed out after 5000 ms` | The Next's TCP server is not reachable: the stub is not up, the address is wrong, or something blocks the route | Check the Next shows the waiting screen with `Connect at ADDRESS:11000` (press **NMI** if it shows NextZXOS: the stub starts only when you press the button); use that address; check both are on the same network and that nothing blocks TCP 11000 |
-| The connect ends at once with `connect to tcp:HOST:PORT failed: connect failed: Connection refused` (the last words are the operating system's own text; Windows words them differently) | Nothing is listening on port 11000: the Next is on the network but the stub is not running (it shows NextZXOS) | Press **NMI** on the Next to start the stub, then connect again |
+| The connect ends at once with `connect to tcp:HOST:PORT failed: Connection refused` (the last words are the operating system's own text; Windows words them differently) | Nothing is listening on port 11000: the Next is on the network but the stub is not running (it shows NextZXOS) | Press **NMI** on the Next to start the stub, then connect again |
 | The connect ends with `no reply to CMD_INIT (seq 1) within 2000 ms`: the TCP connection is made but the stub never answers the first command, and the window does not open | The stub is not in its idle waiting state (it has gone silent, as seen on a real Next) | Press the **NMI** button on the Next so that the stub is on its screen and waiting, then connect again |
 | `unsupported DZRP remote "dezogif v..." (DZRP ...); only the WiFi dezogif_ng stub (DZRP 2.1.0 over TCP) is supported`, or the same with another name | The ROM on the Next is not the WiFi build (it is the serial build, or another dezogif), or a build that does not answer as `dezogif v2.2.1` | Read the first line of the stub's screen: it must say `dezogif_ng WiFi build NN.NN`. Install the WiFi ROM (step 4) and check the build number (step 2) |
 | The program stops when you connect | You connected while a program ran: the ESP-01's `CONNECT` line reached it, and any byte breaks a running program | Connect only while the stub is stopped (press **NMI** first). The stop is harmless; upload or continue as usual |
