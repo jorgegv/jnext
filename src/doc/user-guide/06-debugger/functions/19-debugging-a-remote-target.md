@@ -39,8 +39,9 @@ There are three ways, and they all end the same way:
 The options and their rules are in [Starting from the command line](18-starting-from-the-command-line.md) and in
 [Preferences](../../04-configuration/01-preferences.md).
 
-**Connecting pauses the remote**: it stops where it was, the debugger window opens on it, and its title and a
-permanent status-bar label read `Remote: <name> <version> at tcp:HOST:PORT`. **Disconnect** (the dialog's button or
+**Connecting pauses the remote**: it stops where it was, the debugger window opens on it, and its title reads
+`JNEXT Debugger - Remote: <name> <version> at tcp:HOST:PORT` (for example `JNEXT Debugger - Remote: jnext v1.4.34 at tcp:127.0.0.1:11000`)
+and a permanent status-bar label reads `Remote: <name> <version> <protocol> at tcp:HOST:PORT` (for example `Remote: jnext v1.4.34 2.2.0 at tcp:127.0.0.1:11000`). **Disconnect** (the dialog's button or
 the notice described below), or closing the debugger window, returns to the local debugger; the remote runs again
 if the pause was the window's own, as with DeZog.
 

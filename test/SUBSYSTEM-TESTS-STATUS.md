@@ -9,17 +9,21 @@ VHDL-derived compliance test suite for the JNEXT ZX Spectrum Next emulator. All 
 | FUSE Z80              |     1356 |     1356 |      0 |       0 |    100% | 🟢 All tests pass. |
 | Z80N CPU              |       85 |       85 |      0 |       0 |    100% | 🟢 All tests pass. |
 | Disassembly PC-line hint (GH #367) |       51 |       51 |      0 |       0 |    100% | 🟢 All tests pass. |
+| step_successors_test  |       21 |       21 |      0 |       0 |    100% | 🟢 All tests pass. ⚠ TODO: add "step_successors_test" to the label map in refresh-subsystem-status.sh. |
+| source_step_walk_test |       22 |       22 |      0 |       0 |    100% | 🟢 All tests pass. ⚠ TODO: add "source_step_walk_test" to the label map in refresh-subsystem-status.sh. |
+| stack_proof_test      |       32 |       32 |      0 |       0 |    100% | 🟢 All tests pass. ⚠ TODO: add "stack_proof_test" to the label map in refresh-subsystem-status.sh. |
+| stack_walk_test       |       14 |       14 |      0 |       0 |    100% | 🟢 All tests pass. ⚠ TODO: add "stack_walk_test" to the label map in refresh-subsystem-status.sh. |
 | Debugger memory find/block helper (GH #370) |       15 |       15 |      0 |       0 |    100% | 🟢 All tests pass. |
 | Debugger sprite-pattern and tile decoders (GH #371) |       19 |       19 |      0 |       0 |    100% | 🟢 All tests pass. |
 | CPU INT pulse         |       11 |       11 |      0 |       0 |    100% | 🟢 All tests pass. |
 | CPU runtime binding (GH #551) |       18 |       18 |      0 |       0 |    100% | 🟢 All tests pass. |
-| CPU/Z80N IM2 regr.    |       82 |       82 |      0 |       0 |    100% | 🟢 All tests pass. |
+| CPU/Z80N IM2 regr.    |       83 |       83 |      0 |       0 |    100% | 🟢 All tests pass. |
 | Rewind                |      373 |      373 |      0 |       0 |    100% | 🟢 All tests pass. |
 | Rewind call stack     |       22 |       22 |      0 |       0 |    100% | 🟢 All tests pass. |
 | Copper                |       88 |       88 |      0 |       0 |    100% | 🟢 All tests pass. |
 | Copper (integration)  |       32 |       32 |      0 |       0 |    100% | 🟢 All tests pass. |
-| Memory/MMU            |      285 |      285 |      0 |       0 |    100% | 🟢 All tests pass. |
-| Memory/MMU (int)      |      137 |      137 |      0 |       0 |    100% | 🟢 All tests pass. |
+| Memory/MMU            |      302 |      302 |      0 |       0 |    100% | 🟢 All tests pass. |
+| Memory/MMU (int)      |      148 |      148 |      0 |       0 |    100% | 🟢 All tests pass. |
 | NextREG (bare)        |       26 |       26 |      0 |       0 |    100% | 🟢 All tests pass. |
 | NextREG (integration) |      379 |      379 |      0 |       0 |    100% | 🟢 All tests pass. |
 | esxDOS stub           |      351 |      351 |      0 |       0 |    100% | 🟢 All tests pass. |
@@ -39,7 +43,7 @@ VHDL-derived compliance test suite for the JNEXT ZX Spectrum Next emulator. All 
 | UART (integration, ESP) |        4 |        4 |      0 |       0 |    100% | 🟢 All tests pass. |
 | UART (POSIX-only rows) |       51 |       51 |      0 |       0 |    100% | 🟢 All tests pass. |
 | NextPi launcher + TCP link (all OSes) |      103 |      103 |      0 |       0 |    100% | 🟢 All tests pass. |
-| ESP-01 socket transport |      246 |      246 |      0 |       0 |    100% | 🟢 All tests pass. |
+| ESP-01 socket transport |      250 |      250 |      0 |       0 |    100% | 🟢 All tests pass. |
 | ESP-01 socket SIGPIPE (POSIX) |        2 |        2 |      0 |       0 |    100% | 🟢 All tests pass. |
 | ESP-01 AT command engine |      499 |      499 |      0 |       0 |    100% | 🟢 All tests pass. |
 | ESP-01 jnext UART adapter |       30 |       30 |      0 |       0 |    100% | 🟢 All tests pass. |
@@ -131,17 +135,17 @@ VHDL-derived compliance test suite for the JNEXT ZX Spectrum Next emulator. All 
 | SIGINT/SIGTERM quit request |       14 |       14 |      0 |       0 |    100% | 🟢 All tests pass. |
 | Logging               |       22 |       22 |      0 |       0 |    100% | 🟢 All tests pass. |
 | Logging (gate)        |       27 |       27 |      0 |       0 |    100% | 🟢 All tests pass. |
-| CLI options / docs    |       53 |       53 |      0 |       0 |    100% | 🟢 All tests pass. |
-| CLI options (real binary) |       30 |       30 |      0 |       0 |    100% | 🟢 All tests pass. |
-| jnext.conf key table (GH #417) |       31 |       31 |      0 |       0 |    100% | 🟢 All tests pass. |
+| CLI options / docs    |       54 |       54 |      0 |       0 |    100% | 🟢 All tests pass. |
+| CLI options (real binary) |       34 |       34 |      0 |       0 |    100% | 🟢 All tests pass. |
+| jnext.conf key table (GH #417) |       33 |       33 |      0 |       0 |    100% | 🟢 All tests pass. |
 | Video recorder (ffmpeg cmd) |       46 |       46 |      0 |       0 |    100% | 🟢 All tests pass. |
 | Video recorder (child process) |        9 |        9 |      0 |       0 |    100% | 🟢 All tests pass. |
-| NEX loader (screen ingest) |      171 |      171 |      0 |       0 |    100% | 🟢 All tests pass. |
+| NEX loader (screen ingest) |      177 |      177 |      0 |       0 |    100% | 🟢 All tests pass. |
 | NEX loader (V1.3)     |      118 |      118 |      0 |       0 |    100% | 🟢 All tests pass. |
 | Extended NEX streaming |       62 |       62 |      0 |       0 |    100% | 🟢 All tests pass. |
 | TAP loader (container) |       68 |       68 |      0 |       0 |    100% | 🟢 All tests pass. |
 | TAP loader (auto play/stop) |       16 |       16 |      0 |       0 |    100% | 🟢 All tests pass. |
-| ZIP program archives  |      103 |      103 |      0 |       0 |    100% | 🟢 All tests pass. |
+| ZIP program archives  |      114 |      114 |      0 |       0 |    100% | 🟢 All tests pass. |
 | Cycle batching equivalence (fixtures) |       23 |       23 |      0 |       0 |    100% | 🟢 All tests pass. |
 | Cycle batching equivalence (peripherals) |       38 |       38 |      0 |       0 |    100% | 🟢 All tests pass. |
 | Raster-poll batch equivalence (engaged cases) |       13 |       13 |      0 |       0 |    100% | 🟢 All tests pass. |
@@ -154,7 +158,7 @@ VHDL-derived compliance test suite for the JNEXT ZX Spectrum Next emulator. All 
 | Cycle batching equivalence (ESP and debugger client) |       13 |       13 |      0 |       0 |    100% | 🟢 All tests pass. |
 | Cycle batching equivalence (ESP, native builds) |        3 |        3 |      0 |       0 |    100% | 🟢 All tests pass. |
 | sdcard_live_change_test |        2 |        2 |      0 |       0 |    100% | 🟢 All tests pass. ⚠ TODO: add "sdcard_live_change_test" to the label map in refresh-subsystem-status.sh. |
-| Call-stack tracker fetch feed |       15 |       15 |      0 |       0 |    100% | 🟢 All tests pass. |
+| Call-stack tracker fetch feed |       21 |       21 |      0 |       0 |    100% | 🟢 All tests pass. |
 | Call-stack tracker rebuild |       11 |       11 |      0 |       0 |    100% | 🟢 All tests pass. |
 | Debugger idle-block gate |       16 |       16 |      0 |       0 |    100% | 🟢 All tests pass. |
 | Cycle batching equivalence (cold boot) |        2 |        2 |      0 |       0 |    100% | 🟢 All tests pass. |
@@ -184,7 +188,7 @@ VHDL-derived compliance test suite for the JNEXT ZX Spectrum Next emulator. All 
 | Profiler              |       32 |       32 |      0 |       0 |    100% | 🟢 All tests pass. |
 | Resume Guard          |       11 |       11 |      0 |       0 |    100% | 🟢 All tests pass. |
 | src/debug Qt-free lint (GH #278) |       13 |       13 |      0 |       0 |    100% | 🟢 All tests pass. |
-| Debugger Step Out     |       50 |       50 |      0 |       0 |    100% | 🟢 All tests pass. |
+| Debugger Step Out     |       56 |       56 |      0 |       0 |    100% | 🟢 All tests pass. |
 | Source maps + symbols |      131 |      131 |      0 |       0 |    100% | 🟢 All tests pass. |
 | Source debugging (skoolkit/Ghidra export) |       47 |       47 |      0 |       0 |    100% | 🟢 All tests pass. |
 | z88dk -debug map adapter |      157 |      157 |      0 |       0 |    100% | 🟢 All tests pass. |
@@ -193,8 +197,9 @@ VHDL-derived compliance test suite for the JNEXT ZX Spectrum Next emulator. All 
 | C value formatting (frames and values) |      125 |      125 |      0 |       0 |    100% | 🟢 All tests pass. |
 | Source debugging (backend) |      539 |      539 |      0 |       0 |    100% | 🟢 All tests pass. |
 | Source debugging (POSIX file types) |       11 |       11 |      0 |       0 |    100% | 🟢 All tests pass. |
-| Debugger Backend (GH #276) |     1605 |     1605 |      0 |       0 |    100% | 🟢 All tests pass. |
+| Debugger Backend (GH #276) |     1607 |     1607 |      0 |       0 |    100% | 🟢 All tests pass. |
 | Audio (debugger introspection, GH #529) |      333 |      333 |      0 |       0 |    100% | 🟢 All tests pass. |
+| Debugger target seam (epic #486) |      174 |      174 |      0 |       0 |    100% | 🟢 All tests pass. |
 | Startup stop (--debugger, --break-at, GH #548) |       48 |       48 |      0 |       0 |    100% | 🟢 All tests pass. |
 | Start-up error box (GH #555) |       13 |       13 |      0 |       0 |    100% | 🟢 All tests pass. |
 | Debugger persistent BPs |       22 |       22 |      0 |       0 |    100% | 🟢 All tests pass. |
@@ -202,10 +207,12 @@ VHDL-derived compliance test suite for the JNEXT ZX Spectrum Next emulator. All 
 | Debugger BP Enable/Disable |       23 |       23 |      0 |       0 |    100% | 🟢 All tests pass. |
 | Debugger resume step-off |       19 |       19 |      0 |       0 |    100% | 🟢 All tests pass. |
 | Raster State (beam + ULA fetch) |       86 |       86 |      0 |       0 |    100% | 🟢 All tests pass. |
-| Debugger socket transport (GH #287) |       85 |       85 |      0 |       0 |    100% | 🟢 All tests pass. |
+| Debugger socket transport (GH #287) |       88 |       88 |      0 |       0 |    100% | 🟢 All tests pass. |
 | Browser page debug channel (GH #545) |       16 |       16 |      0 |       0 |    100% | 🟢 All tests pass. |
-| DZRP remote debugger adapter (GH #12) |      168 |      168 |      0 |       0 |    100% | 🟢 All tests pass. |
-| DZRP remote debugger client (GH #511) |       75 |       75 |      0 |       0 |    100% | 🟢 All tests pass. |
+| DZRP remote debugger adapter (GH #12) |      170 |      170 |      0 |       0 |    100% | 🟢 All tests pass. |
+| DZRP remote debugger client (GH #511) |       87 |       87 |      0 |       0 |    100% | 🟢 All tests pass. |
+| remote_target_test    |      368 |      368 |      0 |       0 |    100% | 🟢 All tests pass. ⚠ TODO: add "remote_target_test" to the label map in refresh-subsystem-status.sh. |
+| remote_session_test   |       11 |       11 |      0 |       0 |    100% | 🟢 All tests pass. ⚠ TODO: add "remote_session_test" to the label map in refresh-subsystem-status.sh. |
 | GDB RSP remote debugger adapter (GH #281) |      126 |      126 |      0 |       0 |    100% | 🟢 All tests pass. |
 | Debugger DSL front end (GH #26) |      292 |      292 |      0 |       0 |    100% | 🟢 All tests pass. |
 | Debugger DSL evaluator (GH #26) |       79 |       79 |      0 |       0 |    100% | 🟢 All tests pass. |
@@ -214,7 +221,7 @@ VHDL-derived compliance test suite for the JNEXT ZX Spectrum Next emulator. All 
 | Breakpoint file codec (GH #376) |       48 |       48 |      0 |       0 |    100% | 🟢 All tests pass. |
 | ZRCP remote debugger adapter (GH #280) |      243 |      243 |      0 |       0 |    100% | 🟢 All tests pass. |
 | CRT display effect rules (pure) |       18 |       18 |      0 |       0 |    100% | 🟢 All tests pass. |
-| GUI Preferences (AppConfig) |      182 |      182 |      0 |       0 |    100% | 🟢 All tests pass. |
+| GUI Preferences (AppConfig) |      187 |      187 |      0 |       0 |    100% | 🟢 All tests pass. |
 | Audio gain configuration |       22 |       22 |      0 |       0 |    100% | 🟢 All tests pass. |
 | Audio gain Preferences |       10 |       10 |      0 |       0 |    100% | 🟢 All tests pass. |
 | Mouse Release Gesture (GH #365) |       23 |       23 |      0 |       0 |    100% | 🟢 All tests pass. |
@@ -223,13 +230,13 @@ VHDL-derived compliance test suite for the JNEXT ZX Spectrum Next emulator. All 
 | ESP-01 status cell (GUI) |       15 |       15 |      0 |       0 |    100% | 🟢 All tests pass. |
 | --no-sdcard in the window (GH #540) |        4 |        4 |      0 |       0 |    100% | 🟢 All tests pass. |
 | File menu: SD card set actions (GH #555) |       27 |       27 |      0 |       0 |    100% | 🟢 All tests pass. |
-| sdcard_manager_window_test |       53 |       53 |      0 |       0 |    100% | 🟢 All tests pass. ⚠ TODO: add "sdcard_manager_window_test" to the label map in refresh-subsystem-status.sh. |
+| sdcard_manager_window_test |       80 |       80 |      0 |       0 |    100% | 🟢 All tests pass. ⚠ TODO: add "sdcard_manager_window_test" to the label map in refresh-subsystem-status.sh. |
 | File > Save Bug Report... in the window (GH #492) |        6 |        6 |      0 |       0 |    100% | 🟢 All tests pass. |
 | NEX V1.3 GUI warning dialog |        4 |        4 |      0 |       0 |    100% | 🟢 All tests pass. |
 | Finder/desktop file open (GUI) |       14 |       14 |      0 |       0 |    100% | 🟢 All tests pass. |
 | POK Trainers GUI dialog (GH #381) |       17 |       17 |      0 |       0 |    100% | 🟢 All tests pass. |
 | RZX Menus             |       16 |       16 |      0 |       0 |    100% | 🟢 All tests pass. |
-| GUI load-failure dialogs |       50 |       50 |      0 |       0 |    100% | 🟢 All tests pass. |
+| GUI load-failure dialogs |       53 |       53 |      0 |       0 |    100% | 🟢 All tests pass. |
 | Recent Files menu (GH #406) |       38 |       38 |      0 |       0 |    100% | 🟢 All tests pass. |
 | Esc/BREAK + fullscreen routing |        6 |        6 |      0 |       0 |    100% | 🟢 All tests pass. |
 | Host hotkeys on Alt (Ctrl to guest) |       73 |       73 |      0 |       0 |    100% | 🟢 All tests pass. |
@@ -247,7 +254,7 @@ VHDL-derived compliance test suite for the JNEXT ZX Spectrum Next emulator. All 
 | SD-card/NextPi download dialog (GH #358) |       20 |       20 |      0 |       0 |    100% | 🟢 All tests pass. |
 | Quit runs closeEvent cleanup |       12 |       12 |      0 |       0 |    100% | 🟢 All tests pass. |
 | Toolbar SVG icon set + icon lint |       28 |       28 |      0 |       0 |    100% | 🟢 All tests pass. |
-| GUI Preferences (Apply) |      106 |      106 |      0 |       0 |    100% | 🟢 All tests pass. |
+| GUI Preferences (Apply) |      109 |      109 |      0 |       0 |    100% | 🟢 All tests pass. |
 | Debugger Video Panel  |      122 |      122 |      0 |       0 |    100% | 🟢 All tests pass. |
 | Debugger Audio Panel  |       98 |       98 |      0 |       0 |    100% | 🟢 All tests pass. |
 | Debugger Quit Gate    |       11 |       11 |      0 |       0 |    100% | 🟢 All tests pass. |
@@ -260,12 +267,14 @@ VHDL-derived compliance test suite for the JNEXT ZX Spectrum Next emulator. All 
 | Debugger Dockable Panels (GH #377, GUI) |       26 |       26 |      0 |       0 |    100% | 🟢 All tests pass. |
 | Debugger Accelerators |        8 |        8 |      0 |       0 |    100% | 🟢 All tests pass. |
 | Debugger Key Bindings |       48 |       48 |      0 |       0 |    100% | 🟢 All tests pass. |
-| Debugger Menus        |       75 |       75 |      0 |       0 |    100% | 🟢 All tests pass. |
+| Debugger Menus        |       83 |       83 |      0 |       0 |    100% | 🟢 All tests pass. |
+| debugger_capabilities_test |      117 |      117 |      0 |       0 |    100% | 🟢 All tests pass. ⚠ TODO: add "debugger_capabilities_test" to the label map in refresh-subsystem-status.sh. |
+| remote_target_dialog_test |       38 |       38 |      0 |       0 |    100% | 🟢 All tests pass. ⚠ TODO: add "remote_target_dialog_test" to the label map in refresh-subsystem-status.sh. |
 | Debugger Disasm Copy  |       44 |       44 |      0 |       0 |    100% | 🟢 All tests pass. |
-| Debugger Panels (GH #278) |      230 |      230 |      0 |       0 |    100% | 🟢 All tests pass. |
+| Debugger Panels (GH #278) |      231 |      231 |      0 |       0 |    100% | 🟢 All tests pass. |
 | Debugger Verbs (GH #278) |      203 |      203 |      0 |       0 |    100% | 🟢 All tests pass. |
 | Debugger Source panel |      299 |      299 |      0 |       0 |    100% | 🟢 All tests pass. |
 | Debugger Variables panel |       55 |       55 |      0 |       0 |    100% | 🟢 All tests pass. |
-| **Total**             | **18624**| **18624**|  **0** |   **0** | **100%**| 🟢 All tests pass. |
+| **Total**             | **19651**| **19651**|  **0** |   **0** | **100%**| 🟢 All tests pass. |
 
 **SKIP:** A row its suite could not exercise on the host that ran it. A SKIP fails the run (owner, 2026-10-06). A planned row whose feature does not exist yet is PLANNED in its `*-TEST-PLAN-DESIGN.md`, not a SKIP.

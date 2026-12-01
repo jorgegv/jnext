@@ -4779,8 +4779,9 @@ servers are listed under <a href="#which-remotes-it-accepts">Which remotes it ac
 </ul>
 <p>The options and their rules are in <a href="18-starting-from-the-command-line.html">Starting from the command line</a> and in
 <a href="../../04-configuration/01-preferences.html">Preferences</a>.</p>
-<p><strong>Connecting pauses the remote</strong>: it stops where it was, the debugger window opens on it, and its title and a
-permanent status-bar label read <code>Remote: &lt;name&gt; &lt;version&gt; at tcp:HOST:PORT</code>. <strong>Disconnect</strong> (the dialog's button or
+<p><strong>Connecting pauses the remote</strong>: it stops where it was, the debugger window opens on it, and its title reads
+<code>JNEXT Debugger - Remote: &lt;name&gt; &lt;version&gt; at tcp:HOST:PORT</code> (for example <code>JNEXT Debugger - Remote: jnext v1.4.34 at tcp:127.0.0.1:11000</code>)
+and a permanent status-bar label reads <code>Remote: &lt;name&gt; &lt;version&gt; &lt;protocol&gt; at tcp:HOST:PORT</code> (for example <code>Remote: jnext v1.4.34 2.2.0 at tcp:127.0.0.1:11000</code>). <strong>Disconnect</strong> (the dialog's button or
 the notice described below), or closing the debugger window, returns to the local debugger; the remote runs again
 if the pause was the window's own, as with DeZog.</p>
 <h3 id="when-the-link-is-lost">When the link is lost<a class="headerlink" href="#when-the-link-is-lost" title="Permanent link">&para;</a></h3>
