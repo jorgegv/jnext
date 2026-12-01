@@ -432,6 +432,17 @@ static void tgt01_dispatch_rows() {
     }
     {
         Remote m;
+        m.t.validity.set(jnext::dbg::RegisterValidity::Field::Core, false);   // no program loaded: registers() is zeros, not a reading
+        const Result r = m.d.set_register(m.a, RegId::HL, 0x1234);
+        const auto lines = m.rec.mutates();
+        check("TGT-01-35", "set_register with the Core registers not known (RegisterWrite served): the write reaches the target and the MUTATE line "
+                           "gives the old value as ?, not as 0",
+              r == Result::Ok && m.t.count(("set_register" + reg_arg(RegId::HL, 0x1234)).c_str()) == 1 && lines.size() == 1 &&
+                  lines[0] == "MUTATE reg HL ? -> 0x1234 by " + std::to_string(m.a),
+              lines.empty() ? std::string("no line") : lines[0]);
+    }
+    {
+        Remote m;
         m.t.ram[0x9000] = 0xAA; m.t.ram[0x9001] = 0xBB; m.t.ram[0x9002] = 0xCC;
         uint8_t b[3] = {};
         const auto r = m.d.peek(MemSpace::cpu(), 0x9000, 3, b);
@@ -3462,6 +3473,18 @@ static void tgt09o_rows() {
         check("TGT-09-12", "divergence pin: a stack whose nearest word follows no CALL (an adjusted return) plus an older CALL frame: W is the "
                            "older frame's return address",
               m.t.resumed_with.size() == 1 && resumed_w(m, 0));
+    }
+    {   // TGT-09-23
+        // Core invalid (the stub has no program): there is no SP or PC to walk from, so no frame, no return-address resume
+        // and no read watch; Step Out takes the instruction-by-instruction path.
+        Stepper m;
+        frame(m);
+        m.t.validity.set(jnext::dbg::RegisterValidity::Field::Core, false);
+        const Result r = m.d.step_out(m.a);
+        check("TGT-09-23", "Step Out with the Core registers not known walks no frame: no read watch is added and no resume carries the walked return "
+                           "address {W}; the instruction path runs",
+              r == Result::Ok && m.t.count("add_watchpoint") == 0 && !(m.t.resumed_with.size() >= 1 && resumed_w(m, 0)),
+              std::to_string(m.t.resumed_with.size()) + " resumes, " + std::to_string(m.t.count("add_watchpoint")) + " watches");
     }
     {   // TGT-09-22
         // A PUSH addr; RET routine leaves by a RET that does not read the walked slot: the step must not end at the pushed address.

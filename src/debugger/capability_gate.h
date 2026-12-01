@@ -170,6 +170,13 @@ QString unavailable_text(const CapabilityView& v, Capability c);
 /// The same as a tooltip: forced rich text with the content escaped.
 QString unavailable_tooltip(const CapabilityView& v, Capability c);
 
+/// Why the registers are not known (the Core group invalid, e.g. a stub with no program loaded): the target's own
+/// reason for not running, else "registers not known". Plain text, for the CPU, Stack, Disassembly and Source panels.
+QString registers_unknown_reason(const CapabilityView& v);
+
+/// The same as a tooltip: forced rich text with the content escaped.
+QString registers_unknown_tooltip(const CapabilityView& v);
+
 /// A plain-text label laid over a panel while its capability is missing; the panel stays the dock's
 /// widget and is not refreshed meanwhile.
 class PanelPlaceholder : public QLabel {

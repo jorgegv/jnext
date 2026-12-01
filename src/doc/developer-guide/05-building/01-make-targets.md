@@ -253,6 +253,7 @@ staleness check guarding it:
 | `docs-devguide-diagrams` | the guide's committed SVGs from Graphviz `.dot` sources | (same check) |
 | (none) | the guide's file and line cites, checked against the code | `docs-devguide-cites-check` |
 | `docs-screenshots` | the user guide's Qt screenshots (`img/debugger-*.png`, the main window, Preferences) from the running debugger | none — see below |
+| `docs-screenshots-real-next` | the eight pictures of the real-Next set-up page (`img/real-next-*.png`): an emulated Next running the dezogif_ng fixtures, and docshot connected to it | none — see below |
 
 `make docs-check` runs the first three guards and the cite check and aggregates their results, so
 one stale document never hides another behind it. It is a prerequisite of both test
@@ -265,6 +266,11 @@ and it has no staleness guard — a byte comparison would fail on any Qt or font
 update rather than on a stale image.
 [1.3](../01-orientation/03-the-rules-that-shape-the-code.md) explains what it
 covers, what it does not, and why the gate was declined.
+
+`docs-screenshots-real-next` is its separate sibling: it needs an unprivileged network namespace (`unshare`), two
+emulators and the dezogif_ng fixtures under `test/fixtures/dezogif_ng`, and a failure there must not hold back the
+other pictures. It has no staleness guard either; `tools/docshot/real-next-shots.sh` writes no image unless every
+check on it passed.
 
 ## Packaging and version
 

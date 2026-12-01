@@ -71,6 +71,8 @@ public:
     /// The window now shows this remote (the owner's switch succeeded): ONE info line naming it and where it
     /// stands, `paused at $XXXX` (the PC the window's first refresh reads) or `running`. Ready sessions only.
     void note_shown(bool paused, std::uint16_t pc) const;
+    /// The same when the target's registers are not known (no program loaded on a stub): no PC is claimed.
+    void note_shown_registers_unknown(bool paused, const std::string& reason) const;
     const RemoteSettings& settings() const { return settings_; }
 
 private:

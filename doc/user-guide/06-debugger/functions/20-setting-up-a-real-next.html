@@ -4844,12 +4844,14 @@ different reach. Do the first-time step, then choose one.</p>
 to confirm; answer yes, then choose <strong>Exit without changes</strong> (arrow keys and ENTER). It refuses to save a copy when the
 installed ROM is already dezogif_ng's, so that the debug stub is never saved as "the stock ROM": if you have installed the
 stub by hand before, restore the stock ROM first. This copy (<code>/mfselect/original.rom</code>) is what the way back needs.</p>
+<p><img alt="mfselect's first run asks whether to save the installed Multiface ROM as the original" src="../../img/real-next-mfselect-first-run.png" /></p>
 <p><strong>Way A, recommended: <code>.mfinstall --load wifi</code>, until power-off.</strong> From the NextZXOS command line:</p>
 <pre><code>.mfinstall --load wifi
 </code></pre>
-<p>The screen blanks for a moment in the middle of the operation; that is expected. The last line says whether it worked and
-names the live ROM, for example <code>Live ROM: dezogif_ng WiFi 00.27</code>. The stub is then live at the next NMI button press,
+<p>The screen blanks for a moment in the middle of the operation; that is expected. After the blank the screen says
+<code>Live ROM: dezogif_ng WiFi 00.27</code> and <code>Live now. Press NMI to enter.</code> The stub is then live at the next NMI button press,
 with no reset and no power cycle.</p>
+<p><img alt="The screen after .mfinstall --load wifi: Live ROM: dezogif_ng WiFi 00.27, Live now. Press NMI to enter." src="../../img/real-next-mfinstall.png" /></p>
 <ul>
 <li><em>What it changes on the card</em>: nothing. The ROM is written into the Multiface's memory, never to the card.</li>
 <li><em>How long it lasts</em>: until power-off. After the next power-on the card's ROM is what loads again, so run the command
@@ -4862,6 +4864,7 @@ with no reset and no power cycle.</p>
 <p><strong>Way B: <code>mfselect</code>, permanently.</strong> Run <code>.nexload /mfselect/mfselect.nex</code>, choose <strong>dezogif_ng WiFi (ESP-01)</strong> and press
 ENTER. It replaces <code>machines/next/enNextMf.rom</code> <strong>on the card</strong> with the stub, verifies the copy by reading it back, and
 tells you to <strong>power-cycle</strong>: the Multiface ROM is read at power-on. The stub is then there on every boot.</p>
+<p><img alt="mfselect's menu with dezogif_ng WiFi (ESP-01) selected" src="../../img/real-next-mfselect-menu.png" /></p>
 <ul>
 <li><em>What it changes on the card</em>: the one file <code>machines/next/enNextMf.rom</code>.</li>
 <li><em>How to undo it</em>: run <code>mfselect</code> again, choose <strong>Official Multiface NMI ROM</strong>, and power-cycle.</li>
@@ -4880,21 +4883,7 @@ saves you from looking it up again.</p>
 <h3 id="6-start-the-stub">6. Start the stub<a class="headerlink" href="#6-start-the-stub" title="Permanent link">&para;</a></h3>
 <p>Boot NextZXOS and press the Next's <strong>NMI button</strong> (the yellow one; dezogif_ng calls it M1). The stub takes the screen and
 the Next is stopped, waiting for a debugger. The screen looks like this:</p>
-<pre><code>dezogif_ng WiFi build 00.27
-DZRP v2.1.0
-Core: 03.02.03
-ESP Baudrate: 460800
-Video timing: 0
-
-Remote debugger ACTIVE
-Connect at 192.168.1.42:11000
-No debug session yet.
-
-Keys:
-R = Reset
-B = Border off
-C = PC break on
-</code></pre>
+<p><img alt="The dezogif_ng stub waiting for a debugger: Connect at 192.168.1.42:11000, No debug session yet." src="../../img/real-next-stub-waiting.png" /></p>
 <p>(The core, the baud rate and the address are your Next's own.) <strong>B</strong> toggles the idle border colour change, and <strong>C</strong> the PC break, which lets <strong>Pause</strong> stop a running program. The line to read is <strong><code>Connect at ADDRESS:11000</code></strong>: that
 is the address and port JNEXT connects to. The WiFi status is checked again about once a minute while the stub is idle, so
 a Next that came up before its router corrects the line by itself. Instead of an address you may see <strong>No WiFi address.
@@ -4904,7 +4893,9 @@ border cycles in colour.</p>
 <p>To start the stub afresh later, hold Symbol Shift (or CTRL) while pressing the button.</p>
 <h3 id="7-connect-from-jnext">7. Connect from JNEXT<a class="headerlink" href="#7-connect-from-jnext" title="Permanent link">&para;</a></h3>
 <p>Use <strong>Debug &gt; Remote Target...</strong>: type the <strong>Host</strong> (the address from the stub's screen) and the <strong>Port</strong> (11000), leave
-the two timeouts at 5000 and 2000 ms, and press <strong>Connect</strong>. Or start JNEXT already connected to the Next:</p>
+the two timeouts at 5000 and 2000 ms, and press <strong>Connect</strong>.</p>
+<p><img alt="The Remote Target dialog connected to 192.168.1.42, port 11000" src="../../img/real-next-remote-dialog.png" /></p>
+<p>Or start JNEXT already connected to the Next:</p>
 <pre><code class="language-console">$ jnext --remote-target tcp:192.168.1.42:11000
 </code></pre>
 <p>(<a href="18-starting-from-the-command-line.html">Starting from the command line</a> has the option's rules.) <strong>Connect while the stub is
@@ -4914,6 +4905,7 @@ included), so a connection made then stops it.</p>
 its title and in the status bar (the stub's program name; the build number is on the Next's screen), and the stub's screen
 reads <strong>Session opened - CMD_INIT</strong>. The panels show the Next as it is: registers showing <code>?</code>, memory slots 0 to 7 at the
 stub's defaults. Run, the steps and Run to Cursor are greyed with <em>no program loaded: upload one</em>.</p>
+<p><img alt="The debugger window on the Next before an upload: registers show ?, Run and the steps are greyed" src="../../img/real-next-connected.png" /></p>
 <h3 id="8-upload-a-program-and-debug-it-with-a-z88dk-c-program">8. Upload a program and debug it, with a z88dk C program<a class="headerlink" href="#8-upload-a-program-and-debug-it-with-a-z88dk-c-program" title="Permanent link">&para;</a></h3>
 <p>The program is the one of <a href="../source-debugger/01-a-first-session.html">A first session</a> (four small files: <code>main.c</code>,
 <code>util.c</code>, <code>util.h</code>, <code>asmfn.asm</code>). Build it on your computer with the line that gives the Source tab its C lines:</p>
@@ -4928,9 +4920,14 @@ z88dk</a> says why and what else works).</p>
    and source lines loaded from <code>prog.map</code>, and the greyed items come to life. The Next's SD card is never written.</li>
 <li>The Source tab shows z88dk's start-up code at the entry, as in the first session. In the <strong>Breakpoints</strong> panel press
    <strong>Add</strong>, leave the type on Execute, and enter <code>main.c:19</code>.</li>
-<li>Press <strong>F5: Continue</strong>. The program runs on the Next and the window stops at <code>main.c:19</code>, shown in the Source tab.</li>
-<li><strong>Step Over</strong> (Ctrl+F7) runs one line; <strong>Step Into</strong> (Ctrl+F6) enters <code>square</code>; <strong>Step Out</strong> (Ctrl+F8) returns. Each step is
-   several round trips over WiFi and takes about a third of a second.</li>
+<li>
+<p>Press <strong>F5: Continue</strong>. The program runs on the Next and the window stops at <code>main.c:19</code>, shown in the Source tab.</p>
+<p><img alt="The debugger window on the Next, stopped at main.c:19 in the Source tab" src="../../img/real-next-source.png" /></p>
+</li>
+<li>
+<p><strong>Step Over</strong> (Ctrl+F7) runs one line; <strong>Step Into</strong> (Ctrl+F6) enters <code>square</code>; <strong>Step Out</strong> (Ctrl+F8) returns. Each step is
+   several round trips over WiFi and takes about a third of a second.</p>
+</li>
 <li><strong>Continue</strong> again and, while the program loops, press <strong>Pause</strong> to stop it where it is.</li>
 </ol>
 <p>The addresses and the exact stops depend on the z88dk build (<a href="../source-debugger/01-a-first-session.html">A first session</a>
@@ -5015,6 +5012,8 @@ Way B the stub stays installed (undo it as in step 4).</p>
 </tr>
 </tbody>
 </table>
+<p>When the link is lost the window freezes and offers Reconnect and Disconnect:</p>
+<p><img alt="The link-lost notice with Reconnect and Disconnect" src="../../img/real-next-link-lost.png" /></p>
 <p>If <strong>Pause</strong> does not stop a program, JNEXT's log says so and tells you to press the Next's NMI button (<a href="21-debugging-a-real-next.html#while-the-program-runs">While the program
 runs</a>).</p>
 

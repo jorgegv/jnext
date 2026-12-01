@@ -222,9 +222,9 @@ moved; the greying of a paged label whose page is not what `source_page()` repor
 refresh, because a page can be mapped with no revision change. It never jumps to an unmapped label (Show in Disassembly, Memory and Source are all disabled for one): the Disassembly and the
 Source tab show the CPU's map. Rows: `QSYML-*`.
 
-**Refresh cadence.** Running, `DebuggerManager::refresh_panels()` (`debugger_manager.cpp:1529`)
+**Refresh cadence.** Running, `DebuggerManager::refresh_panels()` (`debugger_manager.cpp:1537`)
 redraws the window on every `REFRESH_INTERVAL`-th tick (12, `REFRESH_INTERVAL`, `debugger_manager.h:539`: ~4 Hz). Paused, it
-redraws only when a *stamp* changed since the last redraw (`paused_stamp()`, `debugger_manager.cpp:1514`; `PausedStamp`,
+redraws only when a *stamp* changed since the last redraw (`paused_stamp()`, `debugger_manager.cpp:1522`; `PausedStamp`,
 `debugger_manager.h:394`), and calls `update_actions()` on every tick, since their inputs (an RZX started from
 the main window, the rewind buffer freed) have no verb. A paused machine with nothing happening used to redraw
 everything, the Video tab's composited frame included, fifty times a second. A panel that is not on show (a closed
@@ -259,9 +259,9 @@ The stamp is:
   changes made on user input (the CPU-speed menu writing NR 0x07). Mouse *movement* is not counted: hover
   and Kempston mouse capture must not redraw a paused window;
 - a flag, `source_file_changed`: whether the loaded source file's modification time differs from the one
-  loaded (`SourcePanel::file_changed_on_disk()`, `source_panel.cpp:610`), so an edit on disk still shows.
+  loaded (`SourcePanel::file_changed_on_disk()`, `source_panel.cpp:626`), so an edit on disk still shows.
 
-`refresh_window()` (`debugger_manager.cpp:1509`) takes the stamp after the redraw, because a panel may itself touch the backend and
+`refresh_window()` (`debugger_manager.cpp:1517`) takes the stamp after the redraw, because a panel may itself touch the backend and
 that must not read as a change at the next tick. A change of the Source tab's own view that moves nothing in the
 machine (a colour scheme, `follow_pc()`) repaints the tab itself. `take_panel_refresh_count()` counts the
 redraws; the `ticks:` line reports it as `panel-refreshes=`. The emulator window's half of the same issue,
@@ -669,7 +669,17 @@ shows `?` for the slots and the paging fields; the Memory selector disables its 
 Disassembly and Source tab refuse a click or key that would add an execute breakpoint, or run to the cursor,
 with the reason while removing a breakpoint stays allowed (the operand menu's Break on Read / Write entries follow
 `Watchpoints` and its Watch entries `Memory`, in both views); the Breakpoints Add dialog disables the types the
-target cannot hold; the Call Stack says why its list is reconstructed; the Disassembly's Mem column header reads "MMU only" when the
+target cannot hold; the Call Stack says why its list is reconstructed; the panels that would read the zeros `registers()` returns while `Core` is invalid as an SP or a PC honour the same
+mask (`registers_unknown_reason()` is the one reason text): the Stack lists no SP-relative row and shows the reason;
+the Memory panel paints no SP row; the Disassembly marks no PC line and draws no transfer hint (it still lists
+memory), refuses Go to PC with the reason, refuses a Follow whose target comes from a register or a flag (RET, RETI,
+RETN, JP (HL)/(IX)/(IY), a memory operand through (HL), (DE), (BC), (IX+d), (SP)) while the targets written in the
+instruction (JP/CALL nn, JR, DJNZ, RST, the unprefixed LD (nn)) still follow, and offers no register-indirect entry in its operand
+menu; the Source tab's location reads "PC not known: <reason>", its Follow refuses the same way and its operand menu
+offers no register-indirect entry; the Call Stack lists no frame (the backend does not walk a remote target's stack from
+zero SP and PC, and Step Out finds no innermost frame) and its header gives the reason. What does not read the mask is
+the script host: a script's `PC`, `SP` and register names read the backend's `registers()`, which is zeros while `Core`
+is invalid; the Disassembly's Mem column header reads "MMU only" when the
 target lacks `FetchOverlays` (it sends the slot's page alone, so overlays are not in the identity).
 
 Everything a target answers is untrusted text, a network peer's from the remote epic on: `display_text()`

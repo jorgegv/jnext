@@ -137,6 +137,12 @@ It has nothing to do with the images that are emulator *output* —
 `boot-splash`, `machine-*`, `layers-*` and the rest — which jnext already
 renders itself with `--delayed-screenshot`.
 
+The real-Next set-up page's eight pictures (`real-next-*.png`) are a separate target, `make
+docs-screenshots-real-next`: `tools/docshot/real-next-shots.sh` runs the page's whole procedure in emulated
+Nexts inside a private network namespace (the emulator's own screens come from `--script` screenshots) and
+docshot's Group 5 (`--remote tcp:HOST:PORT --remote-pid PID`) connects the real `DebuggerManager` to the stub
+through Debug > Remote Target... for the four Qt ones.
+
 Every toolbar button in `gui-main-window.png` draws its icon. The icons are
 the monochrome SVG set in `src/gui/icons/`, compiled into the binary and
 rendered by jnext itself (`src/toolbar_icons/`, see [1.2](02-repository-layout.md)),

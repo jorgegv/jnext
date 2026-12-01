@@ -3400,6 +3400,11 @@ staleness check guarding it:</p>
 <td>the user guide's Qt screenshots (<code>img/debugger-*.png</code>, the main window, Preferences) from the running debugger</td>
 <td>none — see below</td>
 </tr>
+<tr>
+<td><code>docs-screenshots-real-next</code></td>
+<td>the eight pictures of the real-Next set-up page (<code>img/real-next-*.png</code>): an emulated Next running the dezogif_ng fixtures, and docshot connected to it</td>
+<td>none — see below</td>
+</tr>
 </tbody>
 </table>
 <p><code>make docs-check</code> runs the first three guards and the cite check and aggregates their results, so
@@ -3412,6 +3417,10 @@ and it has no staleness guard — a byte comparison would fail on any Qt or font
 update rather than on a stale image.
 <a href="../01-orientation/03-the-rules-that-shape-the-code.html">1.3</a> explains what it
 covers, what it does not, and why the gate was declined.</p>
+<p><code>docs-screenshots-real-next</code> is its separate sibling: it needs an unprivileged network namespace (<code>unshare</code>), two
+emulators and the dezogif_ng fixtures under <code>test/fixtures/dezogif_ng</code>, and a failure there must not hold back the
+other pictures. It has no staleness guard either; <code>tools/docshot/real-next-shots.sh</code> writes no image unless every
+check on it passed.</p>
 <h2 id="packaging-and-version">Packaging and version<a class="headerlink" href="#packaging-and-version" title="Permanent link">&para;</a></h2>
 <p><code>package-src</code>, <code>package-rpm</code>, <code>package-deb</code>, <code>package-flatpak</code>, <code>package-macos</code>,
 <code>package-web</code> (and <code>pages-site</code>, the GitHub Pages demo site built from the web zip) and the five <code>package-win*</code> variants each build one distributable.

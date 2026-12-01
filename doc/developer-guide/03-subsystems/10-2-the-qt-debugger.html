@@ -3571,9 +3571,9 @@ bindable actions (<code>follow</code>, <code>go_back</code>, <code>go_forward</c
 moved; the greying of a paged label whose page is not what <code>source_page()</code> reports at its address is redone on every
 refresh, because a page can be mapped with no revision change. It never jumps to an unmapped label (Show in Disassembly, Memory and Source are all disabled for one): the Disassembly and the
 Source tab show the CPU's map. Rows: <code>QSYML-*</code>.</p>
-<p><strong>Refresh cadence.</strong> Running, <code>DebuggerManager::refresh_panels()</code> (<code>debugger_manager.cpp:1529</code>)
+<p><strong>Refresh cadence.</strong> Running, <code>DebuggerManager::refresh_panels()</code> (<code>debugger_manager.cpp:1537</code>)
 redraws the window on every <code>REFRESH_INTERVAL</code>-th tick (12, <code>REFRESH_INTERVAL</code>, <code>debugger_manager.h:539</code>: ~4 Hz). Paused, it
-redraws only when a <em>stamp</em> changed since the last redraw (<code>paused_stamp()</code>, <code>debugger_manager.cpp:1514</code>; <code>PausedStamp</code>,
+redraws only when a <em>stamp</em> changed since the last redraw (<code>paused_stamp()</code>, <code>debugger_manager.cpp:1522</code>; <code>PausedStamp</code>,
 <code>debugger_manager.h:394</code>), and calls <code>update_actions()</code> on every tick, since their inputs (an RZX started from
 the main window, the rewind buffer freed) have no verb. A paused machine with nothing happening used to redraw
 everything, the Video tab's composited frame included, fifty times a second. A panel that is not on show (a closed
@@ -3608,9 +3608,9 @@ The stamp is:</p>
   changes made on user input (the CPU-speed menu writing NR 0x07). Mouse <em>movement</em> is not counted: hover
   and Kempston mouse capture must not redraw a paused window;</li>
 <li>a flag, <code>source_file_changed</code>: whether the loaded source file's modification time differs from the one
-  loaded (<code>SourcePanel::file_changed_on_disk()</code>, <code>source_panel.cpp:610</code>), so an edit on disk still shows.</li>
+  loaded (<code>SourcePanel::file_changed_on_disk()</code>, <code>source_panel.cpp:626</code>), so an edit on disk still shows.</li>
 </ul>
-<p><code>refresh_window()</code> (<code>debugger_manager.cpp:1509</code>) takes the stamp after the redraw, because a panel may itself touch the backend and
+<p><code>refresh_window()</code> (<code>debugger_manager.cpp:1517</code>) takes the stamp after the redraw, because a panel may itself touch the backend and
 that must not read as a change at the next tick. A change of the Source tab's own view that moves nothing in the
 machine (a colour scheme, <code>follow_pc()</code>) repaints the tab itself. <code>take_panel_refresh_count()</code> counts the
 redraws; the <code>ticks:</code> line reports it as <code>panel-refreshes=</code>. The emulator window's half of the same issue,
@@ -3974,7 +3974,17 @@ shows <code>?</code> for the slots and the paging fields; the Memory selector di
 Disassembly and Source tab refuse a click or key that would add an execute breakpoint, or run to the cursor,
 with the reason while removing a breakpoint stays allowed (the operand menu's Break on Read / Write entries follow
 <code>Watchpoints</code> and its Watch entries <code>Memory</code>, in both views); the Breakpoints Add dialog disables the types the
-target cannot hold; the Call Stack says why its list is reconstructed; the Disassembly's Mem column header reads "MMU only" when the
+target cannot hold; the Call Stack says why its list is reconstructed; the panels that would read the zeros <code>registers()</code> returns while <code>Core</code> is invalid as an SP or a PC honour the same
+mask (<code>registers_unknown_reason()</code> is the one reason text): the Stack lists no SP-relative row and shows the reason;
+the Memory panel paints no SP row; the Disassembly marks no PC line and draws no transfer hint (it still lists
+memory), refuses Go to PC with the reason, refuses a Follow whose target comes from a register or a flag (RET, RETI,
+RETN, JP (HL)/(IX)/(IY), a memory operand through (HL), (DE), (BC), (IX+d), (SP)) while the targets written in the
+instruction (JP/CALL nn, JR, DJNZ, RST, the unprefixed LD (nn)) still follow, and offers no register-indirect entry in its operand
+menu; the Source tab's location reads "PC not known: <reason>", its Follow refuses the same way and its operand menu
+offers no register-indirect entry; the Call Stack lists no frame (the backend does not walk a remote target's stack from
+zero SP and PC, and Step Out finds no innermost frame) and its header gives the reason. What does not read the mask is
+the script host: a script's <code>PC</code>, <code>SP</code> and register names read the backend's <code>registers()</code>, which is zeros while <code>Core</code>
+is invalid; the Disassembly's Mem column header reads "MMU only" when the
 target lacks <code>FetchOverlays</code> (it sends the slot's page alone, so overlays are not in the identity).</p>
 <p>Everything a target answers is untrusted text, a network peer's from the remote epic on: <code>display_text()</code>
 drops control and format characters, folds whitespace, shows invalid UTF-8 as U+FFFD and cuts a name at 64

@@ -16,6 +16,8 @@
 // ===========================================================================
 
 #include "core/emulator.h"
+#include "core/log.h"
+#include <spdlog/sinks/ringbuffer_sink.h>
 #include "core/emulator_config.h"
 #include "core/saveable.h"
 #include "debug/debugger.h"
@@ -1125,6 +1127,34 @@ void rows() {
                   asked && st.f.peek(0x8003) == 0xC7 && count_id(st.sent, CMD_RESTORE_MEM) == 0 &&
                       DzrpTarget::leftover_for_test(key) == 1);
             DzrpTarget::seed_leftover_for_test(key, {});
+        }
+        {   // RTD-39: a dezogif_ng stub with no program loaded (Core not known): the log's "window on" line claims no PC
+            auto ring = std::make_shared<spdlog::sinks::ringbuffer_sink_mt>(1024);
+            Log::debugger()->sinks().push_back(ring);
+            jnext::remote::test::FakeDezogif f;
+            Fix                              fx(true);
+            StubService                      svc(&f);
+            fx.stub = &f;
+            fx.dbg->add_service(svc);
+            RemoteTargetDialog* d = fx.dialog();
+            button(d, "remoteConnectButton")->click();
+            fx.until([&] { return fx.connected(); });
+            fx.settle();
+            int unknown = 0, claimed = 0;
+            std::string line;
+            for (const auto& l : ring->last_formatted())
+                if (l.find("remote target: window on") != std::string::npos) {
+                    line = l;
+                    if (l.find(", paused, registers not known: no program loaded: upload one") != std::string::npos) ++unknown;
+                    if (l.find("paused at $") != std::string::npos) ++claimed;
+                }
+            fx.mgr->disconnect_remote();
+            fx.settle();
+            auto& sk = Log::debugger()->sinks();
+            sk.erase(std::remove(sk.begin(), sk.end(), ring), sk.end());
+            check("RTD-39", "connecting to a dezogif_ng stub with no program loaded: the \"window on\" log line says \"paused, registers not known: "
+                            "no program loaded: upload one\" and never \"paused at $0000\"",
+                  unknown == 1 && claimed == 0, line);
         }
         {   // RTD-28 / RTD-29: the same question through the MANAGER's connect path, over a stub behind a memory link
             jnext::remote::test::FakeDezogif f;

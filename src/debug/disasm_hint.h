@@ -53,6 +53,12 @@ struct Follow {
 /// when `at` is the PC, a peek(MemSpace::cpu()) reader otherwise).
 Follow follow_target(const Z80Registers& r, uint16_t at, const DisasmReadFn& code, const DisasmReadFn& data);
 
+/// True when Follow on the instruction at `at` needs the registers: it has a target, and that target comes from a
+/// register (RET/RETI/RETN via SP, JP (HL)/(IX)/(IY), a memory operand through (HL), (DE), (BC), (IX+d), (SP)) or from a
+/// flag (RET cc). The targets written in the instruction itself (JP/CALL nn and cc, JR, DJNZ, RST, LD (nn)) are not.
+/// A debugger whose Core registers are not known (they read as zeros) uses it to refuse those and offer the rest.
+bool follow_needs_registers(uint16_t at, const DisasmReadFn& code, const DisasmReadFn& data);
+
 /// "[taken]", "[not taken]", "[taken -> T]" (RET cc only, T named by `namer` or $XXXX),
 /// "[(A)=$VV]" / "[(A)=$VVVV]" (A named by `namer` or $XXXX; the value is never named);
 /// "" for None.

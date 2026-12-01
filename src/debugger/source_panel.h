@@ -274,6 +274,10 @@ private:
     QString step_tips_[5];              ///< the five step buttons' own tooltips, restored when un-greyed
     /// True (after saying why, in a tooltip on the gutter) when `s` is missing on the target.
     bool refuse_(jnext::dbggate::Surface s);
+    /// The Core registers are not known (registers() returns zeros): a Follow that would read one refuses, with the reason.
+    bool registers_known_() const { return caps_.valid(jnext::dbg::RegisterValidity::Field::Core); }
+    bool refuse_registers_();
+    bool follow_needs_registers_(int line) const;
     QPushButton* into_btn_ = nullptr;
     QPushButton* over_btn_ = nullptr;
     QPushButton* out_btn_ = nullptr;

@@ -214,6 +214,20 @@ Follow follow_target(const Z80Registers& r, uint16_t at, const DisasmReadFn& cod
     return f;
 }
 
+bool follow_needs_registers(uint16_t at, const DisasmReadFn& code, const DisasmReadFn& data) {
+    const Follow f = follow_target(Z80Registers{}, at, code, data);   // zeros: only whether there is a target matters
+    if (f.kind == Follow::Kind::None) return false;
+    Walk w;
+    if (!walk_prefixes(Z80Registers{}, at, code, &w) || w.prefixes > 0) return true;
+    const uint8_t op = code(w.a);
+    const bool own = op == 0xC3 || op == 0xCD || op == 0x18 || op == 0x10          // JP nn, CALL nn, JR e, DJNZ e
+                  || (op & 0xE7) == 0x20                                           // JR cc
+                  || (op & 0xC7) == 0xC2 || (op & 0xC7) == 0xC4                    // JP cc, CALL cc
+                  || (op & 0xC7) == 0xC7                                           // RST p
+                  || op == 0x22 || op == 0x2A || op == 0x32 || op == 0x3A;         // LD (nn),HL / HL,(nn) / (nn),A / A,(nn)
+    return !own;
+}
+
 Transfer pc_transfer(const Z80Registers& r, const DisasmReadFn& code, const DisasmReadFn& data) {
     Transfer t;
     const Hint h = pc_hint(r, code, data);

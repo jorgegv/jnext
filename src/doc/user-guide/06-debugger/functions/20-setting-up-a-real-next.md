@@ -104,15 +104,19 @@ to confirm; answer yes, then choose **Exit without changes** (arrow keys and ENT
 installed ROM is already dezogif_ng's, so that the debug stub is never saved as "the stock ROM": if you have installed the
 stub by hand before, restore the stock ROM first. This copy (`/mfselect/original.rom`) is what the way back needs.
 
+![mfselect's first run asks whether to save the installed Multiface ROM as the original](../../img/real-next-mfselect-first-run.png)
+
 **Way A, recommended: `.mfinstall --load wifi`, until power-off.** From the NextZXOS command line:
 
 ```
 .mfinstall --load wifi
 ```
 
-The screen blanks for a moment in the middle of the operation; that is expected. The last line says whether it worked and
-names the live ROM, for example `Live ROM: dezogif_ng WiFi 00.27`. The stub is then live at the next NMI button press,
+The screen blanks for a moment in the middle of the operation; that is expected. After the blank the screen says
+`Live ROM: dezogif_ng WiFi 00.27` and `Live now. Press NMI to enter.` The stub is then live at the next NMI button press,
 with no reset and no power cycle.
+
+![The screen after .mfinstall --load wifi: Live ROM: dezogif_ng WiFi 00.27, Live now. Press NMI to enter.](../../img/real-next-mfinstall.png)
 
 - *What it changes on the card*: nothing. The ROM is written into the Multiface's memory, never to the card.
 - *How long it lasts*: until power-off. After the next power-on the card's ROM is what loads again, so run the command
@@ -125,6 +129,8 @@ with no reset and no power cycle.
 **Way B: `mfselect`, permanently.** Run `.nexload /mfselect/mfselect.nex`, choose **dezogif_ng WiFi (ESP-01)** and press
 ENTER. It replaces `machines/next/enNextMf.rom` **on the card** with the stub, verifies the copy by reading it back, and
 tells you to **power-cycle**: the Multiface ROM is read at power-on. The stub is then there on every boot.
+
+![mfselect's menu with dezogif_ng WiFi (ESP-01) selected](../../img/real-next-mfselect-menu.png)
 
 - *What it changes on the card*: the one file `machines/next/enNextMf.rom`.
 - *How to undo it*: run `mfselect` again, choose **Official Multiface NMI ROM**, and power-cycle.
@@ -150,22 +156,7 @@ Nothing else may use the ESP-01 while you debug: NextSync, NXtel and similar rec
 Boot NextZXOS and press the Next's **NMI button** (the yellow one; dezogif_ng calls it M1). The stub takes the screen and
 the Next is stopped, waiting for a debugger. The screen looks like this:
 
-```
-dezogif_ng WiFi build 00.27
-DZRP v2.1.0
-Core: 03.02.03
-ESP Baudrate: 460800
-Video timing: 0
-
-Remote debugger ACTIVE
-Connect at 192.168.1.42:11000
-No debug session yet.
-
-Keys:
-R = Reset
-B = Border off
-C = PC break on
-```
+![The dezogif_ng stub waiting for a debugger: Connect at 192.168.1.42:11000, No debug session yet.](../../img/real-next-stub-waiting.png)
 
 (The core, the baud rate and the address are your Next's own.) **B** toggles the idle border colour change, and **C** the PC break, which lets **Pause** stop a running program. The line to read is **`Connect at ADDRESS:11000`**: that
 is the address and port JNEXT connects to. The WiFi status is checked again about once a minute while the stub is idle, so
@@ -179,7 +170,11 @@ To start the stub afresh later, hold Symbol Shift (or CTRL) while pressing the b
 ### 7. Connect from JNEXT
 
 Use **Debug > Remote Target...**: type the **Host** (the address from the stub's screen) and the **Port** (11000), leave
-the two timeouts at 5000 and 2000 ms, and press **Connect**. Or start JNEXT already connected to the Next:
+the two timeouts at 5000 and 2000 ms, and press **Connect**.
+
+![The Remote Target dialog connected to 192.168.1.42, port 11000](../../img/real-next-remote-dialog.png)
+
+Or start JNEXT already connected to the Next:
 
 ```console
 $ jnext --remote-target tcp:192.168.1.42:11000
@@ -193,6 +188,8 @@ The dialog shows "Connecting...", then "Connected to ...". The debugger window o
 its title and in the status bar (the stub's program name; the build number is on the Next's screen), and the stub's screen
 reads **Session opened - CMD_INIT**. The panels show the Next as it is: registers showing `?`, memory slots 0 to 7 at the
 stub's defaults. Run, the steps and Run to Cursor are greyed with *no program loaded: upload one*.
+
+![The debugger window on the Next before an upload: registers show ?, Run and the steps are greyed](../../img/real-next-connected.png)
 
 ### 8. Upload a program and debug it, with a z88dk C program
 
@@ -213,6 +210,9 @@ z88dk](../source-debugger/02-building-with-z88dk.md) says why and what else work
 2. The Source tab shows z88dk's start-up code at the entry, as in the first session. In the **Breakpoints** panel press
    **Add**, leave the type on Execute, and enter `main.c:19`.
 3. Press **F5: Continue**. The program runs on the Next and the window stops at `main.c:19`, shown in the Source tab.
+
+    ![The debugger window on the Next, stopped at main.c:19 in the Source tab](../../img/real-next-source.png)
+
 4. **Step Over** (Ctrl+F7) runs one line; **Step Into** (Ctrl+F6) enters `square`; **Step Out** (Ctrl+F8) returns. Each step is
    several round trips over WiFi and takes about a third of a second.
 5. **Continue** again and, while the program loops, press **Pause** to stop it where it is.
@@ -247,6 +247,10 @@ Way B the stub stays installed (undo it as in step 4).
 | **ESP-01 setup failed. Check it is fitted and enabled.** | The module is absent, disabled, or its speed was changed (`.ESPBAUD`) | Power-cycle; do not run NextSync, NXtel or `.UART` before the stub |
 | **Core Version not supported, should be >= 03.01.10** | The Next's core is older than the stub needs | Update the Next's core |
 | The NMI button shows the stock Multiface and not the stub's screen | The stub is not installed (Way A lasts only until power-off) | Run `.mfinstall --load wifi` again (step 4) |
+
+When the link is lost the window freezes and offers Reconnect and Disconnect:
+
+![The link-lost notice with Reconnect and Disconnect](../../img/real-next-link-lost.png)
 
 If **Pause** does not stop a program, JNEXT's log says so and tells you to press the Next's NMI button ([While the program
 runs](21-debugging-a-real-next.md#while-the-program-runs)).

@@ -3,6 +3,7 @@
 #include "debug/debugger.h"
 #include "debugger/memory_text.h"
 
+#include <QLabel>
 #include <QVBoxLayout>
 #include <QHeaderView>
 #include <QFont>
@@ -20,6 +21,13 @@ void StackPanel::create_ui() {
 
     auto* layout = new QVBoxLayout(this);
     layout->setContentsMargins(4, 4, 4, 4);
+
+    reason_ = new QLabel(this);
+    reason_->setObjectName(QStringLiteral("stack_reason"));
+    reason_->setTextFormat(Qt::PlainText);
+    reason_->setWordWrap(true);
+    reason_->hide();
+    layout->addWidget(reason_);
 
     table_ = new QTableWidget(STACK_ROWS, 5, this);
     table_->setFont(mono);
@@ -56,8 +64,29 @@ void StackPanel::set_paused(bool paused) {
     paused_ = paused;
 }
 
+void StackPanel::set_capabilities(const jnext::dbggate::CapabilityView& view) {
+    const bool core_changed = caps_.valid(jnext::dbg::RegisterValidity::Field::Core) !=
+                              view.valid(jnext::dbg::RegisterValidity::Field::Core);
+    caps_ = view;
+    if (core_changed) refresh();   // a change of the validity alone is not a new stop
+}
+
 void StackPanel::refresh() {
     if (!dbg_ || !paused_) return;
+
+    // No SP is known (the Core registers are invalid, e.g. a stub with no program loaded; registers() then returns
+    // zeros): no row is SP-relative, so none is listed.
+    if (!caps_.valid(jnext::dbg::RegisterValidity::Field::Core)) {
+        reason_->setText(jnext::dbggate::registers_unknown_reason(caps_));
+        reason_->show();
+        for (int r = 0; r < STACK_ROWS; ++r)
+            for (int c = 0; c < 5; ++c) {
+                table_->item(r, c)->setText(QStringLiteral("--"));
+                table_->item(r, c)->setBackground(palette_tint::surface(palette(), QColor(Qt::white)));
+            }
+        return;
+    }
+    reason_->hide();
 
     uint16_t sp = dbg_->registers().SP;   // INS-01
     const auto sinfo = dbg_->mmu_slots();   // GH #360: the memory each row's address reaches now
