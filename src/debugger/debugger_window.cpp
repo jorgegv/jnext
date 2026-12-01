@@ -1737,6 +1737,9 @@ void DebuggerWindow::create_panels() {
     graphics_panel_ = new GraphicsPanel(&dbg_);   // GH #371
     copper_panel_ = new CopperPanel(&dbg_);
     nextreg_panel_ = new NextRegPanel(&dbg_);
+    connect(nextreg_panel_, &NextRegPanel::view_changed, this, [this]() {
+        if (panel_on_show(nextreg_panel_)) nextreg_panel_->refresh();   // a row scrolled into view is read then
+    });
     audio_panel_ = new AudioPanel(&dbg_);
     watch_panel_ = new WatchPanel();
 

@@ -1143,16 +1143,30 @@ void rows() {
             check("RTD-COST-01", "default layout, a dezogif_ng stub: the refresh of the window at the connect asks for no NextREG while the NextREG tab is not "
                                  "on show, and no sprite or call-stack read for a hidden tab (the census is pinned)",
                   w && w->isVisible() && nr_hidden && nr == 0 && ids == "1x1 3x1 8x1 ", "hidden " + std::to_string(nr_hidden) + " nr " + std::to_string(nr) + " " + ids);
-            // RTD-COST-03: showing the NextREG tab refreshes it (values equal the stub's); the tab hidden again stops the reads
-            bool vals = false, stop_after = false;
-            int shown_reads = -1;
-            if (w && w->nextreg_panel()) {
+            // RTD-COST-03 / RTD-COST-04: showing the NextREG tab reads the rows on screen, with the stub's values; scrolling reads the rows that
+            // come into view; the tab hidden again reads none
+            // ORACLE. The machine behind the fake (its NextREG values) and DZRP 2.1.0 (one CMD_GET_TBBLUE_REG per register).
+            bool vals = false, stop_after = false, scrolled = false;
+            int shown_reads = -1, scroll_reads = -1;
+            QTableWidget* tbl = w && w->nextreg_panel() ? w->nextreg_panel()->findChild<QTableWidget*>() : nullptr;
+            const auto cell_is_stub = [&](int row) {
+                return tbl && tbl->item(row, 2) &&
+                       tbl->item(row, 2)->text() == QString::asprintf("%02X", f.emu().nextreg().peek(static_cast<std::uint8_t>(row)));
+            };
+            if (tbl) {
                 fx.sent.clear();
                 put_on_show(w, w->nextreg_panel());
-                fx.until([&] { return count_id(fx.sent, CMD_GET_TBBLUE_REG) >= 256; }, 40);
+                fx.until([&] { return count_id(fx.sent, CMD_GET_TBBLUE_REG) >= 1; }, 40);
                 fx.settle();
                 shown_reads = count_id(fx.sent, CMD_GET_TBBLUE_REG);
-                vals = w->panel_on_show(w->nextreg_panel());
+                const int first = tbl->rowAt(0), last = tbl->rowAt(tbl->viewport()->height() - 1);
+                vals = w->panel_on_show(w->nextreg_panel()) && first == 0 && last > 0;
+                for (int r = first; r >= 0 && r <= last; ++r) vals = vals && cell_is_stub(r);
+                fx.sent.clear();
+                tbl->scrollToItem(tbl->item(0x7F, 2), QAbstractItemView::PositionAtTop);
+                fx.settle();
+                scroll_reads = count_id(fx.sent, CMD_GET_TBBLUE_REG);
+                scrolled = cell_is_stub(0x7F);
                 for (QDockWidget* dk : w->findChildren<QDockWidget*>())
                     if (dk->widget() == w->nextreg_panel()) dk->hide();   // the tab closed: not on show
                 fx.settle();
@@ -1160,8 +1174,12 @@ void rows() {
                 w->refresh_panels();
                 stop_after = !w->panel_on_show(w->nextreg_panel()) && count_id(fx.sent, CMD_GET_TBBLUE_REG) == 0;
             }
-            check("RTD-COST-03", "showing the NextREG tab after the connect refreshes it (256 CMD_GET_TBBLUE_REG); a refresh with the tab hidden again reads none",
-                  vals && shown_reads == 256 && stop_after, "reads " + std::to_string(shown_reads) + " on " + std::to_string(vals) + " off " + std::to_string(stop_after));
+            check("RTD-COST-03", "showing the NextREG tab after the connect reads only the rows on screen (1 to 64 CMD_GET_TBBLUE_REG, not 256) and they show the stub's values; "
+                                 "a refresh with the tab hidden again reads none",
+                  vals && shown_reads >= 1 && shown_reads <= 64 && stop_after,
+                  "reads " + std::to_string(shown_reads) + " on " + std::to_string(vals) + " off " + std::to_string(stop_after));
+            check("RTD-COST-04", "scrolling the NextREG table to NR 0x7F reads the rows that came into view (1 to 64 commands) and NR 0x7F shows the stub's value",
+                  scrolled && scroll_reads >= 1 && scroll_reads <= 64, "reads " + std::to_string(scroll_reads) + " shown " + std::to_string(scrolled));
             fx.mgr->disconnect_remote();
             fx.settle();
             fx.dbg->remove_service(svc);

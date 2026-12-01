@@ -1255,6 +1255,8 @@ static void test_throttle() {
     fx.enable();
     NextRegPanel* nr = fx.dbg()->findChild<NextRegPanel*>();
     put_on_show(fx.dbg(), nr);   // a tab that is not on show is not refreshed at a stop (GH #591)
+    // only the rows on screen are read (GH #591): bring NR 0x7F into view
+    if (auto* t = nr->findChild<QTableWidget*>()) t->scrollToItem(t->item(0x7F, 2), QAbstractItemView::PositionAtTop);
     auto shown = [&]() { return table_cell(nr, 0x7F, 2); };
 
     // Sync to the throttle's phase: tick until a refresh shows 11.
@@ -1482,6 +1484,7 @@ static void test_idle_refresh() {
     {
         NextRegPanel* nr = win->findChild<NextRegPanel*>();
         put_on_show(win, nr);   // a tab that is not on show is not refreshed at a stop (GH #591)
+        if (auto* t = nr->findChild<QTableWidget*>()) t->scrollToItem(t->item(0x7F, 2), QAbstractItemView::PositionAtTop);
         fx.tick();
         fx.mgr->take_panel_refresh_count();
         fx.emu.nextreg().write(0x7F, 0x6B);
