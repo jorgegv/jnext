@@ -1080,13 +1080,19 @@ bool DzrpTarget::take_pauses() {
 }
 
 bool DzrpTarget::wait_stop() {
-    if (stop_) return true;
-    if (lost_) return false;
-    const Status st = cl_->wait_pause();
-    if (st == Status::Ok) take_pauses();
-    else if (st == Status::LinkLost)
-        lose(cl_->error().empty() ? std::string("the session ended") : cl_->error());
-    return stop_.has_value();
+    // A stop the target absorbs (the one-shot of a step-off on dezogif_ng) is not a stop: the program went on, so the wait
+    // goes on with it, its response timeout counted from that continue. At most one step-off per resume: two timeouts at most.
+    for (;;) {
+        if (stop_) return true;
+        if (lost_) return false;
+        const Status st = cl_->wait_pause();
+        if (st == Status::LinkLost) {
+            lose(cl_->error().empty() ? std::string("the session ended") : cl_->error());
+            return false;
+        }
+        if (st != Status::Ok) return false;   // no NTF_PAUSE for a whole response timeout
+        take_pauses();
+    }
 }
 
 bool DzrpTarget::read_cached(uint32_t addr, size_t n, uint8_t* buf) const {

@@ -101,6 +101,11 @@ std::uint8_t FakeDezogif::live_bank1(std::uint16_t addr) {
 void FakeDezogif::ntf_pause(std::uint8_t reason, std::uint16_t addr) {
     Bytes p = {NTF_PAUSE, reason, static_cast<std::uint8_t>(addr), static_cast<std::uint8_t>(addr >> 8),
                reason == BREAK_MANUAL ? std::uint8_t{0} : live_bank1(addr), 0};
+    if (ntf_delay > 0 && reason != BREAK_MANUAL) {
+        held_ntf_  = p;
+        held_left_ = ntf_delay;
+        return;
+    }
     notify(p);
 }
 
@@ -408,6 +413,10 @@ void FakeDezogif::handle_cmd(const Command& c) {
 }
 
 void FakeDezogif::service() {
+    if (!held_ntf_.empty() && --held_left_ <= 0) {
+        notify(held_ntf_);
+        held_ntf_.clear();
+    }
     if (close_reply_due_) {   // the deferred CMD_CLOSE reply goes out first, on whichever connection is current now
         close_reply_due_ = false;
         std::uint8_t buf[4096];
