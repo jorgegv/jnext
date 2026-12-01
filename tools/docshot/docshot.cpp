@@ -1063,7 +1063,8 @@ bool capture_real_next(const Options& opt) {
     const auto lost_button = [&] { auto* b = rw->findChild<QPushButton*>(QStringLiteral("lost_reconnect")); return b && b->isVisible(); };
     const bool lost = pump_until(mgr, backend, lost_button, 15000);
     kill(static_cast<pid_t>(opt.remote_pid), SIGCONT);
-    if (!lost || !rw->findChild<QPushButton*>(QStringLiteral("lost_disconnect"))->isVisible())
+    auto* lost_disconnect = rw->findChild<QPushButton*>(QStringLiteral("lost_disconnect"));
+    if (!lost || !lost_disconnect || !lost_disconnect->isVisible())
         return fail(QStringLiteral("no link-lost notice with Reconnect and Disconnect (status '%1')").arg(mgr->remote_status().text));
     auto* notice = rw->findChild<QLabel*>(QStringLiteral("lost_label"));
     if (!notice || !notice->text().contains(QStringLiteral("tcp:%1:%2").arg(host_text).arg(port)) || !notice->text().contains(QLatin1String("lost")))
