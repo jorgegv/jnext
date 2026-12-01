@@ -4583,6 +4583,26 @@ file, choose <strong>File &gt; Get Info</strong>, pick JNEXT under <strong>Open 
 would, and joins <strong>File &gt; Recent Files</strong>. If JNEXT is already running, it asks
 first, because whatever is running now would be lost; <strong>Cancel</strong> is the default
 and leaves the machine as it was.</p>
+<h2 id="dropping-files-on-the-window">Dropping files on the window<a class="headerlink" href="#dropping-files-on-the-window" title="Permanent link">&para;</a></h2>
+<p>Drag files or folders from your computer's file browser and drop them anywhere on JNEXT's
+window. When the drop is complete JNEXT asks what to do with them, with up to three buttons:</p>
+<ul>
+<li><strong>Run It</strong> loads the file, as <strong>File &gt; Load NEX File…</strong> would: the machine cold-boots into it,
+  replacing whatever is running now, and the file joins <strong>File &gt; Recent Files</strong>. It is offered
+  only for <strong>one file</strong> of a kind JNEXT loads (<code>.nex</code>, <code>.jns</code>, <code>.sna</code>, <code>.szx</code>, <code>.z80</code>, <code>.tap</code>,
+  <code>.tzx</code>, <code>.wav</code>, <code>.rzx</code>, a <code>.zip</code> archive of programs, or a <code>.pok</code> trainer file). A folder,
+  several files and any other kind of file get <strong>Copy to the SD Card…</strong> only.</li>
+<li><strong>Copy to the SD Card…</strong> is offered when an SD card is in a slot. It opens the
+  <a href="13-the-sd-card-file-manager.html">SD card file manager</a> with a bar over the card list naming
+  what you dropped. Open the folder of the card you want, then click <strong>Copy Here</strong>. Nothing is
+  written to the card until you do, and the usual questions apply (a name that is already
+  there, a read-only card). A drop is always a copy: your files are never moved or deleted.</li>
+<li><strong>Cancel</strong>, the default, does nothing.</li>
+</ul>
+<p>If the files are not something JNEXT loads and there is no card, JNEXT says so in the status bar
+and asks nothing. Only files and folders of your own computer are accepted: a drag from a web
+page or a network location is refused as soon as it reaches the window. A run started
+unattended ignores drops.</p>
 <h2 id="programs-in-zip-archives">Programs in ZIP archives<a class="headerlink" href="#programs-in-zip-archives" title="Permanent link">&para;</a></h2>
 <p>A program downloaded as <code>game.tap.zip</code> or <code>game.nex.zip</code> loads without
 unzipping it, from the command line (<code>jnext game.tap.zip</code>) and from <strong>File &gt;
