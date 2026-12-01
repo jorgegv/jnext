@@ -1732,6 +1732,19 @@ only the final rename failed) is finished with no request and never refetched; a
 Oversize or Stale one is discarded; a Resumable one is continued, appended at an
 explicit 64-bit offset.
 
+The new-version check is one more caller of `DownloadFn`, and the only one that
+runs on a worker thread. `update_check::run` (`src/core/update_check.cpp`, Qt-free)
+fetches GitHub's latest-release reply into a scratch file through
+`default_http_download`, refuses one over 1 MiB, and reads only its `tag_name`,
+which it accepts only as `[v]N.N.N`; the dialog shows the re-formatted version, never
+the reply's text. `UpdateChecker` (`src/gui/update_checker.cpp`) owns the
+`std::thread`, delivers the result to the GUI thread as a queued call, and on
+destruction cancels through the `ProgressFn` (within a tick), joins, and lets a result
+not yet delivered die with its context. `main.cpp` starts it once, after
+`apply_startup_config`, in the Qt arm only (`startup.check_for_updates`). No networking
+library is added for it. `$JNEXT_UPDATE_CHECK_URL` replaces the URL; the regression
+library and the PGO training point it at a dead `file://` URL, so no run calls GitHub.
+
 `provision_sd_card` wraps the SD distro zip in a retry loop: one attempt is the
 `DownloadFn` call plus the extraction of the image from the zip, because the
 distribution server sometimes answers with a short page that "downloads" fine and

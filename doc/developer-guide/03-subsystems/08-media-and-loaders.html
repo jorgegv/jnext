@@ -5019,6 +5019,18 @@ caught after the download: the NextPi MD5, the zip entry CRC. One classifier
 only the final rename failed) is finished with no request and never refetched; an
 Oversize or Stale one is discarded; a Resumable one is continued, appended at an
 explicit 64-bit offset.</p>
+<p>The new-version check is one more caller of <code>DownloadFn</code>, and the only one that
+runs on a worker thread. <code>update_check::run</code> (<code>src/core/update_check.cpp</code>, Qt-free)
+fetches GitHub's latest-release reply into a scratch file through
+<code>default_http_download</code>, refuses one over 1 MiB, and reads only its <code>tag_name</code>,
+which it accepts only as <code>[v]N.N.N</code>; the dialog shows the re-formatted version, never
+the reply's text. <code>UpdateChecker</code> (<code>src/gui/update_checker.cpp</code>) owns the
+<code>std::thread</code>, delivers the result to the GUI thread as a queued call, and on
+destruction cancels through the <code>ProgressFn</code> (within a tick), joins, and lets a result
+not yet delivered die with its context. <code>main.cpp</code> starts it once, after
+<code>apply_startup_config</code>, in the Qt arm only (<code>startup.check_for_updates</code>). No networking
+library is added for it. <code>$JNEXT_UPDATE_CHECK_URL</code> replaces the URL; the regression
+library and the PGO training point it at a dead <code>file://</code> URL, so no run calls GitHub.</p>
 <p><code>provision_sd_card</code> wraps the SD distro zip in a retry loop: one attempt is the
 <code>DownloadFn</code> call plus the extraction of the image from the zip, because the
 distribution server sometimes answers with a short page that "downloads" fine and

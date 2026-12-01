@@ -534,7 +534,7 @@ if command -v wine >/dev/null 2>&1 && command -v python3 >/dev/null 2>&1; then
                     --delayed-automatic-exit 1) >"$win_dl_log.raw" 2>&1
         tr -d '\r' <"$win_dl_log.raw" >"$win_dl_log"
         rm -rf "$WIN_CONSOLE_PREFIX/drive_c/jnext-271-cfg"
-        if ! grep -q "downloading via WinHTTP" "$win_dl_log"; then
+        if ! grep -q "download: via WinHTTP" "$win_dl_log"; then
             bad package-win-download-prefix "the run never reached the WinHTTP download path" "$win_dl_log"
         elif grep -q "download failed: download failed" "$win_dl_log"; then
             bad package-win-download-prefix "WinHTTP backend double-prefixes the error (GH #271 regressed)" "$win_dl_log"

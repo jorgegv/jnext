@@ -943,6 +943,8 @@ regression_lib_init() {
         RUN_DIR="$HOME/.jnext/runs/$$-$(date +%s)-$RANDOM"
     fi
     export JNEXT_CONFIG_DIR="$RUN_DIR"
+    # GH #593 - the Qt rows must not call GitHub: the new-version check then fails silently.
+    export JNEXT_UPDATE_CHECK_URL=file:///nonexistent-no-fetch/jnext-latest-release.json
     # (XDG_CONFIG_HOME is kept for any other Qt state.)
     #
     # ...but NOT for git. git resolves its global configuration and its default

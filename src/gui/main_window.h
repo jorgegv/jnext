@@ -13,6 +13,8 @@
 #include <vector>
 #include <SDL3/SDL.h>
 #include "core/emulator_config.h"
+#include "core/sdcard_provisioner.h"   // GH #593: DownloadFn
+#include "core/update_check.h"          // GH #593
 #include "gui/app_config.h"
 #include "input/joy_assign.h"
 #include "gui/host_shortcuts.h"       // GH #403
@@ -24,6 +26,7 @@
 class Emulator;
 class EmulatorWidget;
 class MouseDispatcher;
+class UpdateChecker;
 class QTimer;
 class QMouseEvent;
 class QWheelEvent;
@@ -456,6 +459,15 @@ public:
     /// speed is whatever the program or the menu set it to, not the dialog's value.
     void apply_startup_config(const AppConfigData& cfg, bool program_cpu_speed = true);
 
+    /// GH #593 - looks for a newer release on a worker thread (never in the
+    /// constructor: main() starts it, when the setting is on). `fetch` and `url` are the
+    /// seams the tests replace.
+    void start_update_check(sdcard::DownloadFn fetch = sdcard::default_http_download,
+                            std::string url = update_check::check_url());
+    /// The worker's result: a strictly newer release shows a non-modal box, every
+    /// other outcome only a log line. Public so the UI suite can drive it.
+    void on_update_check_result(const update_check::Result& result);
+
     /// Access to the live, on-disk-backed preferences (Preferences dialog
     /// reads/writes through this).
     AppConfig& app_config() { return app_config_; }
@@ -541,6 +553,7 @@ private:
     void on_scale(int factor);
     void on_fullscreen(bool checked);
     void on_about();
+    void on_user_guide();
 
     // Tape menu slots
     void on_tape_open();
@@ -787,6 +800,7 @@ private:
     QAction* go_back_sd_action_    = nullptr;
     QAction* delete_backup_action_ = nullptr;
     QAction* sd_manager_action_    = nullptr;   // GH #558: File > SD Card File Manager...
+    UpdateChecker*          update_checker_ = nullptr;   // GH #593: parented to the window
     QPointer<class SdManagerDialog> sd_dialog_;   // the file manager window (modeless, one instance), null while closed
     enum class CardOp { None, Upgrade, GoBack };
     CardOp   card_op_ = CardOp::None;           // set while the card is out for one of them

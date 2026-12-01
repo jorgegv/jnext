@@ -131,6 +131,7 @@ PreferencesDialog::PreferencesDialog(const AppConfigData& current, QWidget* pare
     sd_card_path_edit_->setText(current.sd_card_path);
     sd_card2_path_edit_->setText(current.sd_card2_path);
     sd_manager_style_combo_->setCurrentIndex(sd_manager_style_combo_->findData(static_cast<int>(current.sdmanager_style)));
+    check_for_updates_check_->setChecked(current.check_for_updates);
     screenshot_dir_edit_->setText(current.screenshot_dir);
     if (source_dirs_edit_) source_dirs_edit_->setPlainText(current.source_dirs.join(QLatin1Char('\n')));
     if (source_scheme_combo_)
@@ -580,6 +581,14 @@ QWidget* PreferencesDialog::build_user_interface_tab() {
     sd_manager_style_combo_->addItem(tr("Dual pane"), static_cast<int>(sdmanager::Style::Dual));
     sd_manager_style_combo_->addItem(tr("Single pane"), static_cast<int>(sdmanager::Style::Single));
     form->addRow(tr("SD card file manager style:"), sd_manager_style_combo_);
+    // GH #593 - the new-version check; read at the next start.
+    check_for_updates_check_ = new QCheckBox(tr("Check for new versions at start-up"), tab);
+    check_for_updates_check_->setObjectName(QStringLiteral("checkForUpdatesCheck"));
+    check_for_updates_check_->setToolTip(
+        tr("When JNEXT starts, ask GitHub for the newest release and say so if it is newer than this one. "
+           "Nothing is sent but the request itself. Takes effect at the next start. "
+           "--set startup.check_for_updates=true|false sets it for one run."));
+    form->addRow(QString(), check_for_updates_check_);
 #ifdef ENABLE_DEBUGGER
     // The debugger window follows the emulator window (the debugger's own Window > Attach to emulator window).
     sticky_debugger_check_ = new QCheckBox(tr("Sticky debugger window"), tab);
@@ -816,6 +825,7 @@ AppConfigData PreferencesDialog::collect() const {
     cfg.sd_card_path   = sd_card_path_edit_->text();
     cfg.sd_card2_path  = sd_card2_path_edit_->text();
     cfg.sdmanager_style = static_cast<sdmanager::Style>(sd_manager_style_combo_->currentData().toInt());
+    cfg.check_for_updates = check_for_updates_check_->isChecked();
     cfg.screenshot_dir = screenshot_dir_edit_->text();
     // GH #420 - trimmed, blank lines and exact duplicates dropped, order kept. No
     // existence check: a missing directory just finds nothing.

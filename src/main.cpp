@@ -659,6 +659,7 @@ static int run_main(int argc, char* argv[]) {
         case KeyId::StartupCrtFilter:
         case KeyId::StartupCrtShader:
         case KeyId::StartupCrtShaderStyle:
+        case KeyId::StartupCheckForUpdates:
         case KeyId::PathsLastLoadDir:
         case KeyId::PathsScreenshotDir:
         case KeyId::SdManagerCard:
@@ -3618,6 +3619,9 @@ static int run_main(int argc, char* argv[]) {
                 gui_app_config.data().mouse_release);
             if (auto* mw = app.main_window()) {
                 mw->apply_startup_config(gui_app_config.data());
+                // GH #593 - the new-version check: once per start of the window, on a
+                // worker thread, never in --headless (it has no window) or the SDL build.
+                if (gui_app_config.data().check_for_updates) mw->start_update_check();
                 // GH #417 - the --set debugger entries: this session's keys and attach
                 // state, not the file's.
                 if (session_debug_keys_given) mw->set_session_debug_keys(session_debug_keys);

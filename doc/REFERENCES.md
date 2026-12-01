@@ -60,6 +60,7 @@ is easy to get wrong and jnext did:
 | nextpi-sandbox — the QEMU `raspi0` set-up (kernel command line, USB audio) jnext's launcher follows | <https://github.com/vmorilla/nextpi-sandbox> |
 | Wireshark extcap — the named-pipe server (`CreateNamedPipe`, duplex, byte mode) a child opens with `fopen("wb")` on Windows; the precedent for the Pi audio pipe (GH #331) | <https://gitlab.com/wireshark/wireshark/-/blob/master/extcap.c> |
 | QEMU for Windows — builds `qemu-system-arm.exe` that the Windows NextPi launcher runs (install hint, GH #316) | <https://qemu.weilnetz.de/w64/> |
+| QEMU for Windows, the index with both installers: `w64` (Intel/AMD PCs) and `aarch64` (Windows on ARM PCs) (GH #593) | <https://qemu.weilnetz.de/> |
 | QEMU Raspberry Pi boards: the implemented and missing devices of `raspi0` (SPI controller implemented) | <https://www.qemu.org/docs/master/system/arm/raspi.html> |
 | QEMU's BCM2835 SPI0 model, `hw/ssi/bcm2835_spi.c`: polled and interrupt transfers; DMA and LoSSI unimplemented | <https://gitlab.com/qemu-project/qemu/-/blob/master/hw/ssi/bcm2835_spi.c> |
 | heise on QEMU 9.0: SPI and I2C controllers added for every Raspberry Pi model | <https://heise.de/-9697761> |
@@ -142,3 +143,6 @@ still has the fact if the page disappears.
 | Reference | URL |
 |---|---|
 | The JNext project site, the target of the "JNext" attribution link of the web player (GH #563) | <https://www.jnext.es> |
+| The online user guide, the target of Help > User Guide (GH #593) | <https://www.jnext.es/user-guide/> |
+| The JNext releases page, the target of the new-version dialog (GH #593) | <https://github.com/jorgegv/jnext/releases> |
+| GitHub's latest-release API, what the new-version check reads; it never returns a draft or a pre-release (GH #593) | <https://api.github.com/repos/jorgegv/jnext/releases/latest> |
