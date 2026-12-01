@@ -23,9 +23,9 @@ half-finished edits.
 
 There is one project convention about where they go, and it is not negotiable:
 **worktrees live outside the repository directory** — not inside it, not even
-git-ignored. The convention is a sibling directory next to the repository
-checkout, holding one subdirectory per worktree; if your clone is at
-`<somewhere>/jnext`, the worktrees go in `<somewhere>/jnext-worktrees/<name>`.
+git-ignored. The convention is one directory per project, outside the repository
+checkout, holding one subdirectory per worktree (this project's maintainer uses
+`~/tmp/worktrees/jnext/<name>`); wherever you put it, it is never inside the clone.
 
 The reason is mechanical rather than aesthetic. Anything that walks the
 repository's file list walks the worktrees too, and several things here do: the
@@ -45,41 +45,40 @@ Two practical notes on working with them:
   working directory stable across commands and avoids the shell-state surprises
   that come from half-remembering which directory you are in.
 
-## The full triplet, green, on the branch
+## What runs on the branch, and what runs on `main`
 
-Before review, on the branch, in this order:
+Before review, on the branch, the author runs what the change touches:
 
 ```console
-$ make clean && make gui-release
-$ make unit-test
-$ ./build/test/fuse_z80_test build/test/fuse       # 1356/1356
-$ make regression
+$ make test-affected                       # the suites the diff reaches, a smoke set, docs-check, cli-check, one boot row
+$ make regression-rows ROWS="<row> ..."    # the regression rows the change touches (non-PGO Release build)
+$ make unit-test                           # every Linux suite, once, just before landing
 ```
 
-No FAIL and no SKIP anywhere: a SKIP is a row that was not tested, and the
-harnesses exit non-zero on one. Commit before
-`make regression`: a green run on a tree with no uncommitted non-doc change
-leaves a **stamp**, and a dirty tree gets none.
+`make test-affected` also prints which of `unit-test-sdl`, `unit-test-win` and `unit-test-wasm` the change needs
+(an SDL-frontend or shared platform change, Win32 code, `__EMSCRIPTEN__` code); the author runs the ones it names.
+It is not a gate and says so ([4.1](../04-testing/01-the-test-triplet.md)). There is no PGO build, no full
+`make regression` and no `make regression-win` on a branch: the batch gate on `main`, a CI run on the commit to be
+pushed, runs the whole triplet once per batch of landings.
 
-Starting with `make clean` is deliberate, not caution. The regression suite runs
-`build/gui-release/jnext`, and a stale binary produces both false FAILs — it
-lacks a fix the test expects — and, much worse, false PASSes, because it also
-lacks the bug the test would have caught. Rebuilding first makes "the tests ran
-against this source" true by construction rather than by discipline, and ccache
-makes it cheap enough that there is no reason to skip it; see
+No FAIL and no SKIP anywhere: a SKIP is a row that was not tested, and the
+harnesses exit non-zero on one.
+
+Rebuilding before the tests is deliberate, not caution. The targets build what
+they run, and a stale binary produces both false FAILs (it lacks a fix the test
+expects) and, much worse, false PASSes, because it also lacks the bug the test
+would have caught. Building first makes "the tests ran against this source" true
+by construction rather than by discipline, and ccache makes it cheap; see
 [5.2](../05-building/02-build-configurations.md).
 
-**Run the full regression only when it can tell you something new.** The
-suite runs its rows in parallel and keeps its real-time-paced rows in a quiet
-phase of their own, so it needs no `JNEXT_TEST_JOBS`; but a full run still
-loads the whole machine, and only one runs per host at a time — a second one
-waits for the first. So: the author runs it once on the final non-doc state; a
-fix round that changed only documentation keeps its stamp; a clean merge of
-`main` into the branch is not re-run (CI on `main` is the full safety net); and
-mutation testing and diagnosis use targeted rows,
+**Run the full regression only where it can tell you something new.** A full
+run loads the whole machine, and only one runs per host at a time: a second one
+waits for the first. A fix round that changed only documentation needs no code
+gate at all (`make docs-check`), a clean merge of `main` into the branch is not
+re-run, and mutation testing and diagnosis use targeted rows,
 `make regression-rows ROWS="<row> ..."`, which builds the binaries the rows run
 (the Qt `jnext` is the non-PGO Release build; `ROWS_PGO=1` for the PGO one)
-and never takes the lock. A full run whose only FAILs are timing rows that
+and never takes the lock. On `main`, a full run whose only FAILs are timing rows that
 failed on a loaded host is not lost either: `make regression-confirm` re-runs
 just those rows solo and stamps the run if they pass.
 

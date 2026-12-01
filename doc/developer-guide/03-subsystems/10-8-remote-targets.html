@@ -3338,7 +3338,8 @@ since. The bytes of the other patches are read as exact runs (ranges up to 160 b
 256-byte lines, and a byte the program rewrote over a patch (self-modifying code) is left as written; so no cached line ever holds a
 <code>0xC7</code>. While a source step runs its legs (<code>Target::set_lean_stops</code>) the stop reads the registers and the window around PC and not the
 stack window: an intermediate leg never asks for the stack, and the step's last stop is read on demand by the panels.
-The rules and their reasons are in <a href="09-1-the-backend-api.html">3.9.1</a>, <em>The remote jnext target</em>.</p>
+The rules and their reasons are in <a href="09-1-the-backend-api.html">3.9.1</a>, <em>The remote jnext target</em>.
+The sprite list (jnext profile only: the Next cannot read sprites back) is cached as the raw five attribute bytes of each sprite and decoded on this side by <code>SpriteEngine::sprite_info_from_attr()</code>, the same decode (<code>decode_info()</code>) the local engine's <code>sprite_info()</code> uses, so a remote and a local sprite row cannot disagree.</p>
 <h2 id="run-control">Run control<a class="headerlink" href="#run-control" title="Permanent link">&para;</a></h2>
 <p>The facade reconciles the subscription table with the remote's breakpoints whenever it changes
 (<code>gates_changed()</code>): execute breakpoints become <code>CMD_ADD_BREAKPOINT</code> (one object per distinct address and page, shared by the entries that

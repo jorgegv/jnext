@@ -135,7 +135,7 @@ an entry with no CMake counterpart would make the unit harness refuse to run.
 ## The traceability self-tests
 
 ```console
-$ make traceability-selftest          # citation extractor + dup-ID gate, 239 pinned rows
+$ make traceability-selftest          # citation extractor + dup-ID gate, pinned rows
 $ make traceability-accounting-check  # the suite-accounting gate, ~0.01 s
 ```
 
@@ -195,21 +195,18 @@ verdict on the real tree is trusted at all:
   on a raw and on an escaped em dash, green when the only em dashes are in
   comments, red on an arrow, green once declared, red on a stale declaration,
   and the `src/esp01/test/` boundary between the two rules.
-- `test/00regression/lint-traps.sh` carries **86 pinned cases: 57 that must
-  flag and 29 that must not.** There is one fixture file per case,
+- `test/00regression/lint-traps.sh` carries **pinned cases, some that must flag and some that must not.** There is one fixture file per case,
   deliberately, because a combined fixture still passed when a case was lost,
   whereas with one file per case the lost case is named. It also cross-checks
   its own prose case table against the fixture files that exist, in both
   directions, so that the documentation and the fixtures cannot drift apart.
-- `test/lint-timeouts.sh` carries **64 pinned cases: 33 that must flag and 31
-  that must not**, in the same one-file-per-case shape and with the same
+- `test/lint-timeouts.sh` carries **pinned cases that must flag and cases that must not**, in the same one-file-per-case shape and with the same
   table-versus-fixtures cross-check. Its rules were mutation-tested one at a
   time; the run killed 22 of 23 mutations and found a real hole — reverting the
   comment stripper changed nothing, because every comment fixture was inert for
   a second reason as well. The two cases that close it exist because of the
   mutation, not because anyone thought of them first.
-- `test/lint-pipe-grepq.sh` carries **42 pinned cases: 25 that must flag, 15
-  that must not, and 2 that pin its coverage check**. They include both scope
+- `test/lint-pipe-grepq.sh` carries **pinned cases: those that must flag, those that must not, and a few that pin its coverage check**. They include both scope
   rules — the same `echo "$o" | grep -q` line is flagged in a file that sets
   `pipefail` (anywhere in the file, including after the line), flagged in a
   file under `test/00regression/` with no `pipefail` line (the harness sources
@@ -222,8 +219,7 @@ verdict on the real tree is trusted at all:
 - `test/lint-sed-inplace.sh` (row 7 of the preflight) refuses a `sed -i` with
   no attached suffix in the test scripts macOS runs, because BSD sed reads the
   next word as the suffix and fails with "-I or -i may not be used with stdin".
-  It carries **64 pinned cases: 31 that must flag, 30 that must not, and 3 that
-  pin its coverage check**. It also refuses a second BSD-sed hazard, a block
+  It carries **pinned cases of the same three kinds: must flag, must not, and its coverage check**. It also refuses a second BSD-sed hazard, a block
   closed straight after a command (`{n;p}`, which GNU sed accepts and BSD sed
   rejects; write `{n;p;}`); a brace inside an address, an `s`/`y` part or an
   awk program is not flagged. Bare `-i`, `-ni`, `-i ''`, a path-qualified `sed`

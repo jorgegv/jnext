@@ -146,8 +146,7 @@ twin (CI `macos-regression`).
 [the regression suite](../04-testing/03-the-regression-suite.md#platform-runs-macos-windows-under-wine-and-webassembly-under-node).
 
 `make regression-package PACKAGE=rpm|deb|win|win-qt5|win32-qt5` builds that
-package, unpacks the artifact (never installs it) and runs the screenshots plus
-17 functional rows against the `jnext` inside it; `release.yml` runs it after
+package, unpacks the artifact (never installs it) and runs the screenshots plus the functional rows that run against the `jnext` inside it; `release.yml` runs it after
 each package build. See
 [testing the packages](03-packaging-and-release.md#testing-the-packages).
 

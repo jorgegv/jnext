@@ -217,11 +217,11 @@ machine, but the machine around the CPU keeps running).
 (`strip_prefixes_()`): one `on_m1_cycle`, one contended 4 T fetch, R + 1, PC + 1
 per byte. What is left is the byte that decides the instruction: an ED goes
 through the ordinary ED branch (Z80N or FUSE), and a DD/FD followed by anything
-else is a one-hop instruction for FUSE. A slot walks at most 64 hops
-(`kMaxPrefixHops`, the size of the M1 fetch buffer), so every run of 64 hops or
-fewer is one slot, T-state for T-state what FUSE would charge.
+else is a one-hop instruction for FUSE. A slot strips at most 64 prefixes
+(`kMaxPrefixHops`, the size of the M1 fetch buffer), so a run of up to 64 DD/FD bytes
+followed by the opcode is one slot, T-state for T-state what FUSE would charge.
 
-A longer run is cut right after a prefix M1. The slot ends there with
+A run of 65 or more is cut right after a prefix M1 (the 65th). The slot ends there with
 `prefix_pending()` set to that DD or FD: the T80N's own state at that boundary
 (PC past the prefix, `XY_State` pending). The next slot resumes in the middle of
 the instruction: the pending prefix is index 0 of the M1 buffer at PC - 1 (not
