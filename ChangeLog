@@ -10,7 +10,7 @@
 - Help > User Guide opens the online guide; JNEXT says when a newer release is out (Preferences, User Interface)
 
 ### Developer Features
-- Debugger: debug another JNEXT or a real Next over WiFi (dezogif_ng): breakpoints, stepping, source-level debugging, C variables, the call stack and NEX upload
+- Debugger: debug a real ZX Spectrum Next over WiFi (dezogif_ng): breakpoints, stepping, source-level debugging, C variables, the call stack and NEX upload; another JNEXT works too
 
 ### Bug Fixes
 - Games using the NextDAW music driver (Eldritch Force, King of Anglers) no longer hang or reset
