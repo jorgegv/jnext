@@ -5540,7 +5540,7 @@ read-only reason, or the writes file) are under the panes, so the two panes are 
 <code>sdcard_manager.card</code>, <code>sdcard_manager.card_dir</code> (stored <code>%XX</code>-escaped) and <code>sdcard_manager.host_dir</code>, plain <code>AppConfig</code>
 fields, settable with <code>--set</code> like <code>paths.last_load_dir</code>; they are read back only through <code>resolve_remembered()</code>, which checks
 them. The message boxes, the text prompts and the trash go through hooks the tests replace (<code>set_box_hook_for_test</code>,
-<code>set_text_hook_for_test</code>, <code>set_trash_hook_for_test</code>); a headless session has no trash. Rows: <code>SDMW-01..80</code>
+<code>set_text_hook_for_test</code>, <code>set_trash_hook_for_test</code>); a headless session has no trash. Rows: <code>SDMW-01..83</code>
 (<code>sdcard_manager_window_test</code>, offscreen), <code>AC-104..108</code> (<code>app_config_test</code>), <code>PA-41</code> (<code>preferences_apply_test</code>).</p>
 <p><strong>The style, and dragging in and out.</strong> <code>sdcard_manager.style</code> (<code>dual|single</code>, <code>sdmanager::Style</code>, an <code>AppConfig</code> field
 with a Preferences combo on the User Interface tab; <code>--set</code> lasts one run, as <code>source.colour_scheme</code> does) is passed to the dialog's
@@ -5570,9 +5570,9 @@ box inside the handler would stall the drag source (XDND, OLE). A drop there is 
 test seam), and re-checks the answer against what was offered. Run is <code>handle_load_path()</code>, the route of File &gt; Load.
 Copy is <code>on_sd_manager()</code> followed by <code>SdManagerDialog::set_pending_copy()</code>: the dialog keeps the paths and shows its
 <code>pending_bar</code>, and the write happens only in <code>copy_pending()</code> (Copy Here), which passes <code>card_now(true)</code> (busy, a card that
-changed, read-only: a refusal KEEPS the pending copy) and then <code>copy_paths_to_card(paths, false)</code>, the same writer as a drop
+changed, read-only: a refusal KEEPS the pending copy) and then <code>copy_paths_to_card(paths, false, c)</code>, the same writer as a drop
 on the card pane, with its overwrite questions and held-file refusals. MainWindow never calls a card operation itself.
-Rows: <code>SDMW-72..80</code> (<code>sdcard_manager_window_test</code>).</p>
+The "replaces whatever is running" line of the box is left out for a <code>.pok</code> (it resets nothing). Rows: <code>SDMW-72..83</code> (<code>sdcard_manager_window_test</code>).</p>
 <p><strong>The manager in the main window.</strong> <code>MainWindow::on_sd_manager()</code> (File ▸ SD Card File Manager..., and the Main toolbar
 button after Load, both without a hotkey) raises the open window if there is one (<code>sd_dialog_</code>, a <code>QPointer</code>: one
 instance); refuses with a box while <code>card_op_</code> is set (the eject-work-insert actions own the card then) or with no machine;
