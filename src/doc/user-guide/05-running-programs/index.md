@@ -86,10 +86,11 @@ Drag files or folders from your computer's file browser and drop them anywhere o
 window. When the drop is complete JNEXT asks what to do with them, with up to three buttons:
 
 - **Run It** loads the file, as **File > Load NEX File…** would: the machine cold-boots into it,
-  replacing whatever is running now, and the file joins **File > Recent Files**. It is offered
-  only for **one file** of a kind JNEXT loads (`.nex`, `.jns`, `.sna`, `.szx`, `.z80`, `.tap`,
-  `.tzx`, `.wav`, `.rzx`, a `.zip` archive of programs, or a `.pok` trainer file). A folder,
-  several files and any other kind of file get **Copy to the SD Card…** only.
+  replacing whatever is running now, and the file joins **File > Recent Files**. For a `.pok`
+  trainer file it opens the trainers for the program that is running and resets nothing. It is
+  offered only for **one file** of a kind JNEXT loads (`.nex`, `.jns`, `.sna`, `.szx`, `.z80`,
+  `.tap`, `.tzx`, `.wav`, `.rzx`, a `.zip` archive of programs, or a `.pok` trainer file). A
+  folder, several files and any other kind of file get **Copy to the SD Card…** only.
 - **Copy to the SD Card…** is offered when an SD card is in a slot. It opens the
   [SD card file manager](13-the-sd-card-file-manager.md) with a bar over the card list naming
   what you dropped. Open the folder of the card you want, then click **Copy Here**. Nothing is

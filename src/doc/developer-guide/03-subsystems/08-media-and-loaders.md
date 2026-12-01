@@ -2245,7 +2245,7 @@ read-only reason, or the writes file) are under the panes, so the two panes are 
 `sdcard_manager.card`, `sdcard_manager.card_dir` (stored `%XX`-escaped) and `sdcard_manager.host_dir`, plain `AppConfig`
 fields, settable with `--set` like `paths.last_load_dir`; they are read back only through `resolve_remembered()`, which checks
 them. The message boxes, the text prompts and the trash go through hooks the tests replace (`set_box_hook_for_test`,
-`set_text_hook_for_test`, `set_trash_hook_for_test`); a headless session has no trash. Rows: `SDMW-01..80`
+`set_text_hook_for_test`, `set_trash_hook_for_test`); a headless session has no trash. Rows: `SDMW-01..83`
 (`sdcard_manager_window_test`, offscreen), `AC-104..108` (`app_config_test`), `PA-41` (`preferences_apply_test`).
 
 **The style, and dragging in and out.** `sdcard_manager.style` (`dual|single`, `sdmanager::Style`, an `AppConfig` field
@@ -2277,9 +2277,9 @@ box inside the handler would stall the drag source (XDND, OLE). A drop there is 
 test seam), and re-checks the answer against what was offered. Run is `handle_load_path()`, the route of File > Load.
 Copy is `on_sd_manager()` followed by `SdManagerDialog::set_pending_copy()`: the dialog keeps the paths and shows its
 `pending_bar`, and the write happens only in `copy_pending()` (Copy Here), which passes `card_now(true)` (busy, a card that
-changed, read-only: a refusal KEEPS the pending copy) and then `copy_paths_to_card(paths, false)`, the same writer as a drop
+changed, read-only: a refusal KEEPS the pending copy) and then `copy_paths_to_card(paths, false, c)`, the same writer as a drop
 on the card pane, with its overwrite questions and held-file refusals. MainWindow never calls a card operation itself.
-Rows: `SDMW-72..80` (`sdcard_manager_window_test`).
+The "replaces whatever is running" line of the box is left out for a `.pok` (it resets nothing). Rows: `SDMW-72..83` (`sdcard_manager_window_test`).
 
 **The manager in the main window.** `MainWindow::on_sd_manager()` (File ▸ SD Card File Manager..., and the Main toolbar
 button after Load, both without a hotkey) raises the open window if there is one (`sd_dialog_`, a `QPointer`: one

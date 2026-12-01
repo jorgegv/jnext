@@ -1858,7 +1858,9 @@ MainWindow::DropChoice MainWindow::drop_choice_dialog(const QStringList& paths, 
     QMessageBox box(QMessageBox::Question, tr("Dropped Files"), tr("What should JNEXT do with %1?").arg(what),
                     QMessageBox::NoButton, this);
     box.setTextFormat(Qt::PlainText);
-    if (can_run) box.setInformativeText(tr("Run It replaces whatever is running now."));
+    // A .pok opens its trainers for the running program and resets nothing; every other file cold-boots.
+    if (can_run && !jnext::pok::is_pok_path(paths.first().toStdString()))
+        box.setInformativeText(tr("Run It replaces whatever is running now."));
     QPushButton* run = can_run ? box.addButton(tr("Run It"), QMessageBox::AcceptRole) : nullptr;
     QPushButton* copy = can_copy ? box.addButton(tr("Copy to the SD Card..."), QMessageBox::ActionRole) : nullptr;
     QPushButton* cancel = box.addButton(QMessageBox::Cancel);
