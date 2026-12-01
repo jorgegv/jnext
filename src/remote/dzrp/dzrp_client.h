@@ -122,7 +122,8 @@ public:
     using WaitHook = std::function<void()>;
 
     explicit DzrpClient(std::unique_ptr<ClientLink> link, ClientConfig cfg = {});
-    /// Ready: writes CMD_CLOSE once (if the gate lets it), flushes one pass, closes the link.
+    /// Ready: writes CMD_CLOSE once (if the gate lets it), waits for its reply (bounded by the response
+    /// timeout; no wait when destroyed from the wait hook), closes the link.
     ~DzrpClient();
     DzrpClient(const DzrpClient&)            = delete;
     DzrpClient& operator=(const DzrpClient&) = delete;

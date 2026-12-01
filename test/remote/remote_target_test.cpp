@@ -7327,6 +7327,16 @@ static void probe_dzg_rows() {
               !r.runaway && r.rc == 0 && ok == want && out_has(r.out, "scenario dezogif: 19 steps, 0 failed") && rig.f.resets == 0,
               std::string(r.runaway ? "RUNAWAY " : "") + "rc " + std::to_string(r.rc) + " ok=" + join_names(ok) + " " + flat(r.out));
     }
+    {   // RTP-DZG-08: the CMD_CLOSE reply leaves at the stub's next turn, on the connection current then
+        DzProbeRig rig([](FakeDezogif& f) { f.late_close_reply = true; });
+        const RtpRun r = run_rtp(rig.args(), rig.env());
+        const auto ok  = rtp_lines(r.out, "ok");
+        check("RTP-DZG-08", "the dezogif scenario against a stub whose CMD_CLOSE reply is sent at its next turn, on the connection current then "
+                            "(a reconnect gets the old session's reply unless the client awaited it): exit 0, the 19 steps, 0 failed, reconnect ok",
+              !r.runaway && r.rc == 0 && ok == want && out_has(r.out, "scenario dezogif: 19 steps, 0 failed") &&
+                  rtp_lines(r.out, "FAILED").empty() && rig.f.resets == 0,
+              std::string(r.runaway ? "RUNAWAY " : "") + "rc " + std::to_string(r.rc) + " ok=" + join_names(ok) + " " + flat(r.out));
+    }
     {   // RTP-DZG-02: a wrong landing
         DzProbeRig rig;
         ProbeEnv env = rig.env();

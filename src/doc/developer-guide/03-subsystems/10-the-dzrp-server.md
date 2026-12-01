@@ -183,7 +183,9 @@ socket call of its own.
 **The session.** `CMD_INIT` carries version 2.2.0 and the program name
 `jnext v<version> (session <token>)`; `CMD_GET_SUPPORTED_COMMANDS` follows when
 the remote speaks it, and its bitfield (1 to 32 bytes) becomes the command set.
-`CMD_CLOSE` ends the session. Sequence numbers run 1 to 15 and never 0; a reply is
+`CMD_CLOSE` ends the session. A disconnect writes it and waits for its reply (bounded by the
+response timeout), as DeZog does: a stub that answers after the link closed would hand the
+reply to the next connection the module gives the same link id. Sequence numbers run 1 to 15 and never 0; a reply is
 matched to the oldest outstanding command by the **whole** seq byte, as DeZog
 does, and any other reply (a wrong seq, one with nothing outstanding) ends the
 session. A command with no reply within the response timeout (default 2 s,
