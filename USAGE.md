@@ -1770,6 +1770,11 @@ Keep the window black while fast boot runs; any key, a pause or a
 debugger stop shows the screen at once. Default false. The Qt window and
 the SDL-only build.
 
+`startup.check_for_updates` *true\|false*  
+Look for a newer JNEXT release on GitHub when the window opens, and say
+so in a dialog with a link to the releases page; silent when offline.
+Default true. The Qt window only.
+
 `startup.when_slow_prefer` *audio\|video*  
 What a host too slow for real time sacrifices; **--when-slow-prefer**.
 The Qt window and the SDL-only build.

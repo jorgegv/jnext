@@ -1200,6 +1200,17 @@
     <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
       
         <li class="md-nav__item">
+  <a href="#new-versions" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        New versions
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#the-same-settings-from-the-command-line" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -4786,7 +4797,7 @@ where the Source tab looks for the files a source map names when they are not
 beside the map (<a href="../06-debugger/source-debugger/05-loading-a-source-map.html#where-the-source-tab-finds-the-files">where the Source tab finds the files</a>);
 a list given with <code>--source-dir</code> or <code>--set paths.source_dirs</code> replaces it for that run (the
 file is not changed).</p>
-<p><strong>User Interface</strong> holds the <strong>SD card file manager style</strong>: <strong>Dual pane</strong> (the card beside a folder of your computer, the default) or <strong>Single pane</strong> (the card alone, with drag and drop to and from your file browser); see <a href="../05-running-programs/13-the-sd-card-file-manager.html#two-styles">5.13</a>. <strong>Apply</strong> changes a window that is already open; <code>--set sdcard_manager.style=dual|single</code> gives it for one run (the file is not changed). In a build with the debugger the tab also holds <strong>Sticky debugger window</strong>, on by default: the debugger window follows the
+<p><strong>User Interface</strong> holds the <strong>SD card file manager style</strong>: <strong>Dual pane</strong> (the card beside a folder of your computer, the default) or <strong>Single pane</strong> (the card alone, with drag and drop to and from your file browser); see <a href="../05-running-programs/13-the-sd-card-file-manager.html#two-styles">5.13</a>. <strong>Apply</strong> changes a window that is already open; <code>--set sdcard_manager.style=dual|single</code> gives it for one run (the file is not changed). The tab also holds <strong>Check for new versions at start-up</strong>, on by default (see <a href="#new-versions">New versions</a>); <code>--set startup.check_for_updates=true|false</code> gives it for one run. In a build with the debugger the tab also holds <strong>Sticky debugger window</strong>, on by default: the debugger window follows the
 emulator window as you move or resize it. Untick it and the debugger window stays where you put it. It
 is the same setting as the debugger's <strong>Window ▸ Attach to Emulator Window</strong>, takes effect at once and is
 remembered between sessions. <code>--set debugger.attached=true|false</code> gives it for one run (the file is not
@@ -4805,6 +4816,19 @@ Apply. The values are read at the next connect; they change nothing in a session
 <p><strong>Debugger Keys</strong> rebinds the debugger's own keys — see
 <a href="../06-debugger/functions/09-changing-the-keys.html">6.3.9</a>. The tab is only
 present in a build with the debugger compiled in.</p>
+<h2 id="new-versions">New versions<a class="headerlink" href="#new-versions" title="Permanent link">&para;</a></h2>
+<p>Each time the window opens, JNEXT asks GitHub whether a newer release exists.
+It does this in the background, so nothing waits for it. The request is one
+HTTPS fetch of GitHub's public release information, and it carries nothing about
+you beyond what any web request carries: your network address and the name of
+the program. If the newest release is newer than the one you are running, a
+small window says so and offers <strong>Open Releases Page</strong>, which opens the page
+where every JNEXT package is published. If you are offline, or anything goes
+wrong, JNEXT says nothing: the log holds one line, starting <code>update check:</code>.</p>
+<p>The check is made by the Qt window only; the SDL-only build, <code>--headless</code> and
+the web page never make it. To turn it off, untick <strong>Check for new versions at
+start-up</strong> in <strong>Settings ▸ Preferences ▸ User Interface</strong> (it takes effect at the next
+start), or use <code>--set startup.check_for_updates=false</code> for one run.</p>
 <h2 id="the-same-settings-from-the-command-line">The same settings from the command line<a class="headerlink" href="#the-same-settings-from-the-command-line" title="Permanent link">&para;</a></h2>
 <p>Every setting in this dialog can be given for one run with <code>--set
 section.key=value</code>, using the keys of <a href="02-the-configuration-file.html">the configuration

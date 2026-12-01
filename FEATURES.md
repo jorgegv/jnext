@@ -133,6 +133,7 @@ One line per feature. Details are in the user guide (`doc/user-guide`) and the d
 - Quick Screenshot (Alt+K): no dialog, timestamped name, configurable directory and format
 - Quick Save (Alt+Shift+F5) / Quick Load (Alt+Shift+F9): one-key `.jns` snapshots (`--quick-snapshot-keep N|unlimited`)
 - File > Recent Files (last ten) and File > Reload Last File (Alt+L)
+- Help > User Guide opens the online guide; a dialog at start-up when a newer release is out (Preferences > User Interface, `--set startup.check_for_updates`)
 - Video recording to MP4 via FFmpeg pipe (`--record`)
 - Direct audio recording to WAV (`--wav-record`, no FFmpeg required)
 - Preferences dialog (Settings → Preferences…, Alt+P) saved to `~/.jnext/jnext.conf`; CLI flags always override

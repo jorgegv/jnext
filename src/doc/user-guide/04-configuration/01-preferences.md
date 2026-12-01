@@ -66,7 +66,7 @@ beside the map ([where the Source tab finds the files](../06-debugger/source-deb
 a list given with `--source-dir` or `--set paths.source_dirs` replaces it for that run (the
 file is not changed).
 
-**User Interface** holds the **SD card file manager style**: **Dual pane** (the card beside a folder of your computer, the default) or **Single pane** (the card alone, with drag and drop to and from your file browser); see [5.13](../05-running-programs/13-the-sd-card-file-manager.md#two-styles). **Apply** changes a window that is already open; `--set sdcard_manager.style=dual|single` gives it for one run (the file is not changed). In a build with the debugger the tab also holds **Sticky debugger window**, on by default: the debugger window follows the
+**User Interface** holds the **SD card file manager style**: **Dual pane** (the card beside a folder of your computer, the default) or **Single pane** (the card alone, with drag and drop to and from your file browser); see [5.13](../05-running-programs/13-the-sd-card-file-manager.md#two-styles). **Apply** changes a window that is already open; `--set sdcard_manager.style=dual|single` gives it for one run (the file is not changed). The tab also holds **Check for new versions at start-up**, on by default (see [New versions](#new-versions)); `--set startup.check_for_updates=true|false` gives it for one run. In a build with the debugger the tab also holds **Sticky debugger window**, on by default: the debugger window follows the
 emulator window as you move or resize it. Untick it and the debugger window stays where you put it. It
 is the same setting as the debugger's **Window ▸ Attach to Emulator Window**, takes effect at once and is
 remembered between sessions. `--set debugger.attached=true|false` gives it for one run (the file is not
@@ -88,6 +88,22 @@ Apply. The values are read at the next connect; they change nothing in a session
 **Debugger Keys** rebinds the debugger's own keys — see
 [6.3.9](../06-debugger/functions/09-changing-the-keys.md). The tab is only
 present in a build with the debugger compiled in.
+
+## New versions
+
+Each time the window opens, JNEXT asks GitHub whether a newer release exists.
+It does this in the background, so nothing waits for it. The request is one
+HTTPS fetch of GitHub's public release information, and it carries nothing about
+you beyond what any web request carries: your network address and the name of
+the program. If the newest release is newer than the one you are running, a
+small window says so and offers **Open Releases Page**, which opens the page
+where every JNEXT package is published. If you are offline, or anything goes
+wrong, JNEXT says nothing: the log holds one line, starting `update check:`.
+
+The check is made by the Qt window only; the SDL-only build, `--headless` and
+the web page never make it. To turn it off, untick **Check for new versions at
+start-up** in **Settings ▸ Preferences ▸ User Interface** (it takes effect at the next
+start), or use `--set startup.check_for_updates=false` for one run.
 
 ## The same settings from the command line
 

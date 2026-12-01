@@ -181,19 +181,19 @@ int main()
                                            std::string&) { ++calls; return true; };
         const auto pre = update_check::run(spy, "u", dir, running, [] { return true; });
 
-        int ticks = 0;
-        bool saw_false = false;
-        int false_at = -1;
+        // The fetch calls its ProgressFn up to 50 times and raises the flag after the third call.
+        bool flag = false, saw_false = false;
+        int ticks = 0, false_at = -1;
         const sdcard::DownloadFn loop = [&](const std::string&, const std::string&, const sdcard::ProgressFn& p,
                                             std::string& err) {
             for (int i = 1; i <= 50; ++i) {
                 ticks = i;
                 if (!p(0, 0)) { saw_false = true; false_at = i; err = "cancelled by user"; return false; }
+                if (i == 3) flag = true;
             }
             return false;
         };
-        int asked = 0;
-        const auto mid = update_check::run(loop, "u", dir, running, [&] { return ++asked > 3; });
+        const auto mid = update_check::run(loop, "u", dir, running, [&] { return flag; });
         check("UPD-11", "run is cancelled before the fetch, and its ProgressFn stops the fetch once cancelled()",
               pre.outcome == Outcome::Failed && calls == 0 && mid.outcome == Outcome::Failed && saw_false &&
                   false_at == 4 && ticks == 4,
