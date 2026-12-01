@@ -7063,6 +7063,31 @@ void test_source_sync() {
                           "BP column's own pixel on that row equals an unlinked row's (never tinted)",
               tinted && bare, "tinted=" + std::to_string(tinted) + " bare=" + std::to_string(bare));
     }
+    for (int running = 0; running < 2; ++running) {   // QSRC-449 / QSRC-450: a program landing re-centres the Disassembly on a paused machine only
+        Fixture fx;
+        Z80Registers r = fx.emu.cpu().get_registers();
+        r.PC = 0x0000;
+        fx.emu.cpu().set_registers(r);
+        fx.enable();
+        DisasmPanel* dp = fx.dbg()->disasm_panel();
+        if (running) fx.mgr->on_run();
+        const uint16_t before = dp->view_address();
+        r.PC = 0x8000;   // the local load's order (qt_app.cpp pre_frames): the PC is set, then the sidecars are reported
+        fx.emu.cpu().set_registers(r);
+        fx.mgr->report_sidecars(jnext::dbg::Debugger::SidecarLoad{});
+        const uint16_t after = dp->view_address();
+        if (!running) {
+            dp->activate_follow_pc();
+            const uint16_t go_to_pc = dp->view_address();
+            check("QSRC-449", "a program landing (PC $0000 -> $8000, no pause edge) in a paused machine re-centres the Disassembly: its view equals Go to PC's "
+                              "and is not the old one",
+                  after == go_to_pc && after != before,
+                  "before=" + std::to_string(before) + " after=" + std::to_string(after) + " goto=" + std::to_string(go_to_pc));
+        } else {
+            check("QSRC-450", "the same landing while the machine runs leaves the Disassembly view where it was",
+                  after == before, "before=" + std::to_string(before) + " after=" + std::to_string(after));
+        }
+    }
     {   // QSRC-179: a multi-line selection, and a line any of whose locations is the address
         Fixture fx;
         fx.enable();

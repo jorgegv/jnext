@@ -22,6 +22,7 @@
 #include "debugger/breakpoint_model.h"
 #include "debugger/debugger_manager.h"
 #include "debugger/debugger_window.h"
+#include "debugger/disasm_panel.h"
 #include "debugger/put_on_show.h"
 #include "debugger/nextreg_panel.h"
 #include <QDockWidget>
@@ -994,6 +995,29 @@ void rows() {
         const QString msg = fx.win->statusBar() ? fx.win->statusBar()->currentMessage() : QString();
         check("RTD-35", "the success message names the file and the pages written: \"Uploaded prog.nex (2 pages)\" for one 16K bank",
               wrote && up && msg == QLatin1String("Uploaded prog.nex (2 pages)"), msg.toStdString());
+    }
+    // RTD-36
+    {
+        const QString dir = g_tmp->filePath(QStringLiteral("rtd36"));
+        QDir().mkpath(dir);
+        nexw::Spec spec;
+        spec.pc = 0x8000;
+        const bool wrote = nexw::write((dir + QStringLiteral("/prog.nex")).toStdString(), spec);
+        Fix fx;
+        RemoteTargetDialog* d = fx.dialog();
+        button(d, "remoteConnectButton")->click();
+        fx.until([&] { return fx.connected(); });
+        fx.settle();
+        DebuggerWindow* w = fx.rw();
+        DisasmPanel* dp = w ? w->disasm_panel() : nullptr;
+        const uint16_t before = dp ? dp->view_address() : 0xFFFF;
+        const bool up = fx.mgr->upload_remote_program(dir + QStringLiteral("/prog.nex"));
+        const uint16_t after = dp ? dp->view_address() : 0xFFFF;
+        if (dp) dp->activate_follow_pc();
+        const uint16_t go_to_pc = dp ? dp->view_address() : 0xFFFE;
+        check("RTD-36", "an upload to the stopped remote (PC $0000 -> $8000, no pause edge): the remote Disassembly's view equals Go to PC's and is not the old one",
+              wrote && up && dp && after == go_to_pc && after != before,
+              "before=" + std::to_string(before) + " after=" + std::to_string(after) + " goto=" + std::to_string(go_to_pc));
     }
     // RTD-22..26: bytes a lost session left in a dezogif_ng stub are offered back on the next connect, never written unasked
     {

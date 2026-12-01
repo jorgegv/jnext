@@ -1443,7 +1443,12 @@ void DebuggerManager::report_sidecars(const jnext::dbg::Debugger::SidecarLoad& r
         dbg_.log(client_, jnext::dbg::LogLevel::Warn, "load: " + result.problem);
     if (!result.problem.empty() && main_window_->statusBar())
         main_window_->statusBar()->showMessage(QString::fromStdString(result.problem), 10000);
-    if (debugger_window_) refresh_window();   // GH #428: also takes the paused stamp
+    if (debugger_window_) {
+        // A program that lands in a paused machine stops at its entry, and every stop re-centres the views; the
+        // landing is no pause edge (paused before and after), so apply_pause_state() never sees it. A running one waits.
+        if (dbg_.state().paused) debugger_window_->activate_follow_pc();
+        refresh_window();   // GH #428: also takes the paused stamp
+    }
 }
 
 void DebuggerManager::run_source_step(jnext::dbg::Debugger::SourceStep kind,
