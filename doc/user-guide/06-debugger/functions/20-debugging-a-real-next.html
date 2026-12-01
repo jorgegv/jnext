@@ -3066,10 +3066,126 @@
     <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
       
         <li class="md-nav__item">
-  <a href="#what-you-need" class="md-nav__link">
+  <a href="#set-up-step-by-step" class="md-nav__link">
     <span class="md-ellipsis">
       
-        What you need
+        Set-up, step by step
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Set-up, step by step">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#1-what-you-need" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        1. What you need
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#2-get-and-build-the-wifi-rom" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        2. Get and build the WiFi ROM
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#3-copy-the-files-to-the-nexts-sd-card" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        3. Copy the files to the Next's SD card
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#4-install-the-stub" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        4. Install the stub
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#5-put-the-next-on-your-wifi-and-find-its-address" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        5. Put the Next on your WiFi, and find its address
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#6-start-the-stub" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        6. Start the stub
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#7-connect-from-jnext" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        7. Connect from JNEXT
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#8-upload-a-program-and-debug-it-with-a-z88dk-c-program" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        8. Upload a program and debug it, with a z88dk C program
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#9-disconnect-and-go-back-to-nextzxos" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        9. Disconnect, and go back to NextZXOS
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#troubleshooting" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Troubleshooting
       
     </span>
   </a>
@@ -3077,43 +3193,10 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#install-the-wifi-rom" class="md-nav__link">
+  <a href="#about-the-upload" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Install the WiFi ROM
-      
-    </span>
-  </a>
-  
-</li>
-      
-        <li class="md-nav__item">
-  <a href="#start-the-stub" class="md-nav__link">
-    <span class="md-ellipsis">
-      
-        Start the stub
-      
-    </span>
-  </a>
-  
-</li>
-      
-        <li class="md-nav__item">
-  <a href="#connect" class="md-nav__link">
-    <span class="md-ellipsis">
-      
-        Connect
-      
-    </span>
-  </a>
-  
-</li>
-      
-        <li class="md-nav__item">
-  <a href="#upload-a-program" class="md-nav__link">
-    <span class="md-ellipsis">
-      
-        Upload a program
+        About the upload
       
     </span>
   </a>
@@ -4741,46 +4824,259 @@
 the <a href="https://github.com/jorgegv/dezogif_ng">dezogif_ng</a> debug stub, JNEXT's window connects to it, and from there it is
 the same window as for <a href="19-debugging-a-remote-target.html">another JNEXT</a>: registers, memory, memory slots, NextREGs,
 breakpoints, stepping, Run, Pause. A real Next has no debugger inside it, so what the stub cannot do is greyed, with the
-reason in the tooltip; the sections below say what and why. The first thing to know is that <strong>the Next has no program
-to debug until you upload one</strong>.</p>
-<h2 id="what-you-need">What you need<a class="headerlink" href="#what-you-need" title="Permanent link">&para;</a></h2>
+reason in the tooltip; the reference sections after the procedure say what and why. The first thing to know is that
+<strong>the Next has no program to debug until you upload one</strong>.</p>
+<p>This page starts with a step-by-step procedure, from nothing installed to a first source-level session, then has a
+troubleshooting section and the reference material. dezogif_ng does not publish ready-made binaries yet, so the
+procedure builds the ROM yourself; the build was tested with dezogif_ng <strong>build 00.27</strong>, the build number its screen shows
+and the one this page was checked against.</p>
+<h2 id="set-up-step-by-step">Set-up, step by step<a class="headerlink" href="#set-up-step-by-step" title="Permanent link">&para;</a></h2>
+<h3 id="1-what-you-need">1. What you need<a class="headerlink" href="#1-what-you-need" title="Permanent link">&para;</a></h3>
+<p>On the Next:</p>
 <ul>
-<li>A Next whose core is <strong>03.01.10 or later</strong> (the stub needs the NMI that does not use the stack).</li>
-<li>The Next on your network: set its WiFi up once with <code>/apps/wifi/setup/wifi2.bas</code> (the ESP-01 keeps its own
-  credentials). The stub listens on the Next's address, TCP port 11000.</li>
-<li>The <strong>WiFi build</strong> of the dezogif_ng ROM installed on the Next (next section).</li>
-<li>JNEXT with the Qt debugger window.</li>
+<li>A Next whose core is <strong>03.01.10 or later</strong> (the stub needs the NMI that does not use the stack), with a machine
+  configuration that has the <strong>Multiface</strong> enabled: the stub <em>is</em> the Multiface ROM, and it is the NMI (yellow) button
+  that starts it.</li>
+<li>The Next on your WiFi network, with its on-board ESP-01 module (step 5).</li>
+<li>An SD card you can put in a computer (a card reader), or another way to copy files to it: the files are plain files
+  in two folders (step 3).</li>
 </ul>
+<p>On the computer you build on:</p>
+<ul>
+<li><code>git</code>, <code>make</code>, <code>python3</code> (the build uses it to make the ROM's checksum), and <strong>sjasmplus</strong> (dezogif_ng's own build is
+  made with version 1.23.1).</li>
+<li><strong>z88dk</strong> (<code>zcc</code>), only to build the two small NextZXOS tools that install the ROM (<code>.mfinstall</code> and <code>mfselect</code>). The
+  ROM itself needs only sjasmplus. The z88dk used for the build here is 2.4.</li>
+<li>A network path from the computer running JNEXT to the Next (same network, nothing between them that blocks TCP port 11000).</li>
+</ul>
+<p>On the computer you debug from: JNEXT with the Qt debugger window.</p>
 <p>Only the WiFi build is served. A serial (UART) build, another dezogif version that does not answer DZRP 2.1.0 as
 <code>dezogif v2.2.1</code>, CSpect and ZEsarUX are refused when you connect, with a reason that names what they are; a program that
 uses the Next's ESP-01 itself cannot be debugged over WiFi, since there is only one.</p>
-<h2 id="install-the-wifi-rom">Install the WiFi ROM<a class="headerlink" href="#install-the-wifi-rom" title="Permanent link">&para;</a></h2>
-<p>dezogif_ng's own documentation is the reference for building and installing it
-(<a href="https://github.com/jorgegv/dezogif_ng">github.com/jorgegv/dezogif_ng</a>): you build the ROM with sjasmplus and copy its
-<code>build/deploy/</code> folder to the SD card's root. The ROM is the Multiface ROM, so it is installed the way the Multiface
-firmware is:</p>
+<h3 id="2-get-and-build-the-wifi-rom">2. Get and build the WiFi ROM<a class="headerlink" href="#2-get-and-build-the-wifi-rom" title="Permanent link">&para;</a></h3>
+<pre><code class="language-console">$ git clone https://github.com/jorgegv/dezogif_ng
+$ cd dezogif_ng
+$ make mfinstall
+</code></pre>
+<p><code>make mfinstall</code> builds the WiFi ROM, the serial ROM (it builds both, and you will use only the WiFi one), the
+<code>.mfinstall</code> dot command and <code>mfselect</code>, and ends by printing the list of files to copy. Running <code>make</code> with no target
+lists every target; <code>make mf-rom-wifi</code> alone builds only the WiFi ROM (<code>build/enNextMf-wifi.rom</code>, 8192 bytes) and needs
+no z88dk, but then you have no tool to install it with, so use <code>make mfinstall</code>. If <code>sjasmplus</code> or <code>zcc</code> is not on your <code>PATH</code>,
+the build stops with an error naming the missing program; <code>make SJASMPLUS=/path/to/sjasmplus</code> points the build at one.</p>
+<p>Where everything lands: the card's files are in <strong><code>build/deploy/</code></strong>, already laid out as the card expects them:</p>
+<pre><code>build/deploy/
+    dot/mfinstall
+    mfselect/dezowifi.rom
+    mfselect/dezowifi.sum
+    mfselect/dezouart.rom
+    mfselect/dezouart.sum
+    mfselect/mfinstall.yml
+    mfselect/mfselect.nex
+</code></pre>
+<p>Nothing needs renaming. The <code>.rom</code> and <code>.sum</code> files come from the same build and must stay together: a <code>.rom</code> with a
+<code>.sum</code> from another build is refused by the tools.</p>
+<p><strong>Check the build number.</strong> The ROM carries its build in a text field, and the stub's screen shows it later as
+<code>dezogif_ng WiFi build 00.27</code>. On the computer:</p>
+<pre><code class="language-console">$ grep -a -o 'DeZoGiFnG_WIFI_[0-9A-F]*' build/deploy/mfselect/dezowifi.rom
+DeZoGiFnG_WIFI_0027
+</code></pre>
+<p>The last four digits are the build number, shown on the Next as <code>00.27</code> (high byte, dot, low byte). It is also the
+<code>build_number</code> line of <code>version.yaml</code> in the checkout. This is the number to quote if you ask for help.</p>
+<h3 id="3-copy-the-files-to-the-nexts-sd-card">3. Copy the files to the Next's SD card<a class="headerlink" href="#3-copy-the-files-to-the-nexts-sd-card" title="Permanent link">&para;</a></h3>
+<p>Put the Next's SD card in a card reader, and copy the <em>contents</em> of <code>build/deploy/</code> to the <strong>root of the card</strong>, keeping
+the folders:</p>
+<pre><code class="language-console">$ cp -r build/deploy/* /path/to/the/mounted/card/
+</code></pre>
+<p>so that the card has <code>/dot/mfinstall</code> and the <code>/mfselect/</code> folder with the six files above. The folder name
+<code>/mfselect/</code> is fixed: the tools look for their files there and nowhere else, and <code>.mfinstall</code> itself must be in <code>/dot/</code>
+(NextZXOS looks up dot commands there). Unmount the card properly (so that every write has reached it), put it back in the
+Next, and boot NextZXOS.</p>
+<p>The card is the Next's own, not JNEXT's. These files are new files in two folders; no existing ROM is touched by the copy.</p>
+<h3 id="4-install-the-stub">4. Install the stub<a class="headerlink" href="#4-install-the-stub" title="Permanent link">&para;</a></h3>
+<p>The stub <em>is</em> the Next's Multiface ROM, so installing it means replacing the Multiface ROM. There are two ways, with
+different reach. Do the first-time step, then choose one.</p>
+<p><strong>First time only: let <code>mfselect</code> keep a copy of the stock ROM.</strong> From the NextZXOS command line:</p>
+<pre><code>.nexload /mfselect/mfselect.nex
+</code></pre>
+<p>On its first run <code>mfselect</code> offers to save the Multiface ROM that is currently installed as the original, and asks you
+to confirm; answer yes, then choose <strong>Exit without changes</strong> (arrow keys and ENTER). It refuses to save a copy when the
+installed ROM is already dezogif_ng's, so that the debug stub is never saved as "the stock ROM": if you have installed the
+stub by hand before, restore the stock ROM first. This copy (<code>/mfselect/original.rom</code>) is what the way back needs.</p>
+<p><strong>Way A, recommended: <code>.mfinstall --load wifi</code>, until power-off.</strong> From the NextZXOS command line:</p>
+<pre><code>.mfinstall --load wifi
+</code></pre>
+<p>The screen blanks for a moment in the middle of the operation; that is expected. The last line says whether it worked and
+names the live ROM, for example <code>Live ROM: dezogif_ng WiFi 00.27</code>. The stub is then live at the next NMI button press,
+with no reset and no power cycle.</p>
 <ul>
-<li><strong><code>.mfinstall --load wifi</code></strong> from the NextZXOS command line installs it into the Next's Multiface memory, live at the
-  next NMI button press, until power-off (<code>.mfinstall --auto</code> in <code>AUTOEXEC.BAS</code> installs whatever <code>mfselect/mfinstall.yml</code> names, at every start);</li>
-<li><strong><code>mfselect</code></strong> replaces the Multiface ROM file on the card with it for good.</li>
+<li><em>What it changes on the card</em>: nothing. The ROM is written into the Multiface's memory, never to the card.</li>
+<li><em>How long it lasts</em>: until power-off. After the next power-on the card's ROM is what loads again, so run the command
+  again each session; <code>.mfinstall --auto</code> does it from a <code>c:/nextzxos/autoexec.bas</code> saved with <code>LINE 10</code> (the file
+  <code>mfselect/mfinstall.yml</code> says which build <code>--auto</code> installs; it ships saying <code>wifi</code>, and
+  <code>.mfinstall --configure none</code> makes <code>--auto</code> do nothing).</li>
+<li><em>How to undo it</em>: <code>.mfinstall --unload</code> puts the stock ROM back at once (it needs the copy made above), or
+  switch the Next off.</li>
 </ul>
-<p>The card is the Next's own, not JNEXT's.</p>
-<h2 id="start-the-stub">Start the stub<a class="headerlink" href="#start-the-stub" title="Permanent link">&para;</a></h2>
-<p>Boot NextZXOS, then press the Next's <strong>NMI button</strong> (the yellow one). The stub takes the screen and shows its status;
-the Next is now stopped, waiting for a debugger. Press the button again only to stop a program the stub cannot
-pause itself (see the Copper note below).</p>
-<h2 id="connect">Connect<a class="headerlink" href="#connect" title="Permanent link">&para;</a></h2>
-<p>Use <strong>Debug &gt; Remote Target...</strong> with the Next's address and port 11000, or start with
-<code>jnext --remote-target tcp:ADDRESS:11000</code> (<a href="18-starting-from-the-command-line.html">Starting from the command line</a>).
-<strong>Connect while the stub is stopped</strong>: while a program runs on the Next, any byte that reaches it breaks the program
-(the ESP-01's own <code>CONNECT</code> line included), so a connection made then stops it. The window opens on the Next with the title and the status bar naming
-<code>dezogif v2.2.1</code>.</p>
-<h2 id="upload-a-program">Upload a program<a class="headerlink" href="#upload-a-program" title="Permanent link">&para;</a></h2>
+<p><strong>Way B: <code>mfselect</code>, permanently.</strong> Run <code>.nexload /mfselect/mfselect.nex</code>, choose <strong>dezogif_ng WiFi (ESP-01)</strong> and press
+ENTER. It replaces <code>machines/next/enNextMf.rom</code> <strong>on the card</strong> with the stub, verifies the copy by reading it back, and
+tells you to <strong>power-cycle</strong>: the Multiface ROM is read at power-on. The stub is then there on every boot.</p>
+<ul>
+<li><em>What it changes on the card</em>: the one file <code>machines/next/enNextMf.rom</code>.</li>
+<li><em>How to undo it</em>: run <code>mfselect</code> again, choose <strong>Official Multiface NMI ROM</strong>, and power-cycle.</li>
+</ul>
+<p>While the stub is installed, the NMI button no longer opens the stock Multiface; that is the price of the permanent way,
+and the reason Way A is the recommended one.</p>
+<h3 id="5-put-the-next-on-your-wifi-and-find-its-address">5. Put the Next on your WiFi, and find its address<a class="headerlink" href="#5-put-the-next-on-your-wifi-and-find-its-address" title="Permanent link">&para;</a></h3>
+<p>The stub never joins a network: it only uses the ESP-01 as it finds it. Set the WiFi up <strong>once</strong>, with NextZXOS's own
+wizard, <code>/apps/wifi/setup/wifi2.bas</code> (run it from the Browser, or <code>LOAD "/apps/wifi/setup/wifi2.bas"</code>): choose
+<strong>1 Set Manual SSID</strong>, enter the network and its passphrase. Not <code>wifi.bas</code>, which is the older wizard. The ESP-01 keeps
+the credentials in its own memory, so this is once per machine, not once per session.</p>
+<p>Re-run the wizard to check: <strong>Connected to:</strong> must name your network and <strong>IP Address:</strong> must show an address. The stub
+shows the same address on its own screen (next step). A fixed address for the Next (a DHCP reservation on your router)
+saves you from looking it up again.</p>
+<p>Nothing else may use the ESP-01 while you debug: NextSync, NXtel and similar reconfigure the module under the stub.</p>
+<h3 id="6-start-the-stub">6. Start the stub<a class="headerlink" href="#6-start-the-stub" title="Permanent link">&para;</a></h3>
+<p>Boot NextZXOS and press the Next's <strong>NMI button</strong> (the yellow one; dezogif_ng calls it M1). The stub takes the screen and
+the Next is stopped, waiting for a debugger. The screen looks like this:</p>
+<pre><code>dezogif_ng WiFi build 00.27
+DZRP v2.1.0
+Core: 03.02.03
+ESP Baudrate: 460800
+Video timing: 0
+
+Remote debugger ACTIVE
+Connect at 192.168.1.42:11000
+No debug session yet.
+
+Keys:
+R = Reset
+B = Border
+C = PC break
+</code></pre>
+<p>(The core, the baud rate and the address are your Next's own.) The line to read is <strong><code>Connect at ADDRESS:11000</code></strong>: that
+is the address and port JNEXT connects to. The WiFi status is checked again about once a minute while the stub is idle, so
+a Next that came up before its router corrects the line by itself. Instead of an address you may see <strong>No WiFi address.
+Set the Next up first: run wifi2.bas</strong> (step 5 is not done, or the Next has not joined yet) or <strong>ESP-01 setup failed. Check
+it is fitted and enabled.</strong> (the module is absent, disabled or not answering at the speed the stub uses). While idle the
+border cycles in colour.</p>
+<p>To start the stub afresh later, hold Symbol Shift (or CTRL) while pressing the button.</p>
+<h3 id="7-connect-from-jnext">7. Connect from JNEXT<a class="headerlink" href="#7-connect-from-jnext" title="Permanent link">&para;</a></h3>
+<p>Use <strong>Debug &gt; Remote Target...</strong>: type the <strong>Host</strong> (the address from the stub's screen) and the <strong>Port</strong> (11000), leave
+the two timeouts at 5000 and 2000 ms, and press <strong>Connect</strong>. Or start JNEXT on the Next directly:</p>
+<pre><code class="language-console">$ jnext --remote-target tcp:192.168.1.42:11000
+</code></pre>
+<p>(<a href="18-starting-from-the-command-line.html">Starting from the command line</a> has the option's rules.) <strong>Connect while the stub is
+stopped</strong>: while a program runs on the Next, any byte that reaches it breaks the program (the ESP-01's own <code>CONNECT</code> line
+included), so a connection made then stops it.</p>
+<p>The dialog shows "Connecting...", then "Connected to ...". The debugger window opens on the Next, with <code>dezogif v2.2.1</code> in
+its title and in the status bar (the stub's program name; the build number is on the Next's screen), and the stub's screen
+reads <strong>Session opened - CMD_INIT</strong>. The panels show the Next as it is: registers all zero, memory slots 1 to 7 at the
+stub's defaults. Run, the steps and Run to Cursor are greyed with <em>no program loaded: upload one</em>.</p>
+<h3 id="8-upload-a-program-and-debug-it-with-a-z88dk-c-program">8. Upload a program and debug it, with a z88dk C program<a class="headerlink" href="#8-upload-a-program-and-debug-it-with-a-z88dk-c-program" title="Permanent link">&para;</a></h3>
+<p>The program is the one of <a href="../source-debugger/01-a-first-session.html">A first session</a> (four small files: <code>main.c</code>,
+<code>util.c</code>, <code>util.h</code>, <code>asmfn.asm</code>). Build it on your computer with the line that gives the Source tab its C lines:</p>
+<pre><code class="language-console">$ zcc +zxn -clib=new -debug -m --list -subtype=nex -create-app -o prog main.c util.c asmfn.asm
+</code></pre>
+<p><code>-debug -m</code> writes the map, <code>--list</code> the listings, <code>-create-app</code> the <code>prog.nex</code> you upload. Keep <code>prog.nex</code>, <code>prog.map</code>,
+<code>prog_CODE.bin</code> and the <code>.lis</code> files together, and the sources where the compiler saw them (<a href="../source-debugger/02-building-with-z88dk.html">Building programs with
+z88dk</a> says why and what else works).</p>
+<ol>
+<li>In the debugger window choose <strong>Debug &gt; Upload Program...</strong> and pick <code>prog.nex</code>. The window waits while the pages are sent
+   over WiFi, then stops at the program's entry point: the log lines name the symbols
+   and source lines loaded from <code>prog.map</code>, and the greyed items come to life. The Next's SD card is never written.</li>
+<li>The Source tab shows z88dk's start-up code at the entry, as in the first session. In the <strong>Breakpoints</strong> panel press
+   <strong>Add</strong>, leave the type on Execute, and enter <code>main.c:19</code>.</li>
+<li>Press <strong>F5: Continue</strong>. The program runs on the Next and the window stops at <code>main.c:19</code>, shown in the Source tab.</li>
+<li><strong>Step Over</strong> (Ctrl+F7) runs one line; <strong>Step Into</strong> (Ctrl+F6) enters <code>square</code>; <strong>Step Out</strong> (Ctrl+F8) returns. Each step is
+   several round trips over WiFi and takes a fraction of a second (about a quarter of a second for a step over a C line, a
+   fifth for a Step Out).</li>
+<li><strong>Continue</strong> again and, while the program loops, press <strong>Pause</strong> to stop it where it is.</li>
+</ol>
+<p>The addresses and the exact stops depend on the z88dk build (<a href="../source-debugger/01-a-first-session.html">A first session</a>
+lists those of z88dk 2.4). Uploading puts the program in the Next's RAM only; to run the same program again, upload it again
+(every new connection starts again from "no program loaded").</p>
+<h3 id="9-disconnect-and-go-back-to-nextzxos">9. Disconnect, and go back to NextZXOS<a class="headerlink" href="#9-disconnect-and-go-back-to-nextzxos" title="Permanent link">&para;</a></h3>
+<p>Press <strong>Disconnect</strong> in <strong>Debug &gt; Remote Target...</strong>, or close the debugger window. A program that is running is paused first,
+the breakpoints are taken out, and the window closes; a program that is stopped is left stopped. The stub's screen
+reads <strong>Session closed - CMD_CLOSE</strong> and it is again waiting for a debugger: you can connect again, from this JNEXT or another.</p>
+<p>The Next is now running the stub, not NextZXOS. To go back to NextZXOS, press <strong>R</strong> on the stub's screen (it resets the
+Next) or power-cycle the Next. Then, with Way A, the Next is back to its stock Multiface ROM at the next power-on; with
+Way B the stub stays installed (undo it as in step 4).</p>
+<h2 id="troubleshooting">Troubleshooting<a class="headerlink" href="#troubleshooting" title="Permanent link">&para;</a></h2>
+<table>
+<thead>
+<tr>
+<th>What you see</th>
+<th>Cause</th>
+<th>What to do</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>The connect ends with <code>connect to tcp:HOST:PORT timed out after 5000 ms</code>, or never answers</td>
+<td>The Next's TCP server is not reachable: the stub is not up, the address is wrong, or something blocks the route</td>
+<td>Check the Next shows the waiting screen with <code>Connect at ADDRESS:11000</code> (press <strong>NMI</strong> if it shows NextZXOS: the stub starts only when you press the button); use that address; check both are on the same network and that nothing blocks TCP 11000 (a router with "client isolation", a firewall between the networks); try the address from another machine</td>
+</tr>
+<tr>
+<td>The TCP connection is made but the stub never answers the first command, and the window does not open</td>
+<td>The stub is not in its idle waiting state (it has gone silent, as seen on a real Next)</td>
+<td>Press the <strong>NMI</strong> button on the Next so that the stub is on its screen and waiting, then connect again</td>
+</tr>
+<tr>
+<td><code>unsupported DZRP remote "dezogif v..." (DZRP ...); only the WiFi dezogif_ng stub (DZRP 2.1.0 over TCP) is supported</code>, or the same with another name</td>
+<td>The ROM on the Next is not the WiFi build (it is the serial build, or another dezogif), or a build that does not answer as <code>dezogif v2.2.1</code></td>
+<td>Read the first line of the stub's screen: it must say <code>dezogif_ng WiFi build NN.NN</code>. Install the WiFi ROM (step 4) and check the build number (step 2)</td>
+</tr>
+<tr>
+<td>The program stops when you connect</td>
+<td>You connected while a program ran: the ESP-01's <code>CONNECT</code> line reached it, and any byte breaks a running program</td>
+<td>Connect only while the stub is stopped (press <strong>NMI</strong> first). The stop is harmless; upload or continue as usual</td>
+</tr>
+<tr>
+<td>The stub's screen says <strong>Command not supported</strong></td>
+<td>The stub was sent a command it does not serve. A second command sent before the first was answered is one cause</td>
+<td>Nothing to do: the stub resets its session and JNEXT can connect again. No reset of the Next is needed</td>
+</tr>
+<tr>
+<td>The stub's screen says <strong>Session lost - client gone</strong></td>
+<td>The stub noticed that the client went away without closing (JNEXT closed, the network dropped, the computer slept)</td>
+<td>Nothing to do: the stub went back to idle by itself. Connect again</td>
+</tr>
+<tr>
+<td>The window freezes and says the link is lost, with <strong>Reconnect</strong> and <strong>Disconnect</strong></td>
+<td>The Next stopped answering within the Reply timeout</td>
+<td><strong>Reconnect</strong>. If it does not connect, wait a few minutes: a Next whose old connection vanished refuses new ones until the module drops it (about five to thirty minutes), and its keys still work (<strong>B</strong> toggles the border) while it is idle. <strong>Disconnect</strong> returns to the local debugger. Raise the Reply timeout only for a slow network</td>
+</tr>
+<tr>
+<td><strong>No WiFi address. Set the Next up first: run wifi2.bas</strong> on the stub's screen</td>
+<td>The ESP-01 has no address</td>
+<td>Step 5. Check <strong>Connected to:</strong> and <strong>IP Address:</strong> in <code>wifi2.bas</code>; power-cycle the Next; check nothing else uses the ESP-01</td>
+</tr>
+<tr>
+<td><strong>ESP-01 setup failed. Check it is fitted and enabled.</strong></td>
+<td>The module is absent, disabled, or its speed was changed (<code>.ESPBAUD</code>)</td>
+<td>Power-cycle; do not run NextSync, NXtel or <code>.UART</code> before the stub</td>
+</tr>
+<tr>
+<td><strong>Core Version not supported, should be &gt;= 03.01.10</strong></td>
+<td>The Next's core is older than the stub needs</td>
+<td>Update the Next's core</td>
+</tr>
+<tr>
+<td>The NMI button shows the stock Multiface and not the stub's screen</td>
+<td>The stub is not installed (Way A lasts only until power-off)</td>
+<td>Run <code>.mfinstall --load wifi</code> again (step 4)</td>
+</tr>
+</tbody>
+</table>
+<p>If <strong>Pause</strong> does not stop a program, JNEXT's log says so and tells you to press the Next's NMI button (<a href="#while-the-program-runs">While the program
+runs</a>).</p>
+<h2 id="about-the-upload">About the upload<a class="headerlink" href="#about-the-upload" title="Permanent link">&para;</a></h2>
 <p>Right after the connect there is <strong>no program</strong>: the stub has a machine to look at but nothing to debug. Run, Step Into,
 Step Over, Step Out, Run to Cursor and the registers' Core group say so: <em>"no program loaded: upload one"</em>.</p>
-<p><strong>Debug &gt; Upload Program...</strong> puts a <code>.nex</code> file on the Next and stops at its entry point, in RAM only (the Next's SD card is
-never written). Once SP, PC and the memory slots are set the greyed items come to life. How an upload behaves, what is
-refused (16K banks 45 to 47 are the stub's own; a V1.3 file; an expanded-RAM file) and what is not replicated is in
+<p><strong>Debug &gt; Upload Program...</strong> puts a <code>.nex</code> file on the Next and stops at its entry point, in RAM only. Once SP, PC and the
+memory slots are set the greyed items come to life. How an upload behaves, what is refused (16K banks 45 to 47 are the
+stub's own; a V1.3 file; an expanded-RAM file) and what is not replicated is in
 <a href="18-starting-from-the-command-line.html">Starting from the command line</a>. Every new connection starts again from "no program
 loaded" (the window sets that state at each connect and clears it once an upload has set SP, PC and the slots), so upload
 again after a reconnect.</p>
