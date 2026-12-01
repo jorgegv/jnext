@@ -20,9 +20,14 @@ void UpdateChecker::start()
 {
     if (worker_.joinable()) return;
     worker_ = std::thread([this] {
-        update_check::Result r = update_check::run(
-            fetch_, url_, scratch_.path().toStdString(), JNEXT_VERSION_STRING,
-            [this] { return cancel_.load(); });
+        // An unusable scratch directory has an empty path: fail rather than write into the cwd.
+        update_check::Result r;
+        if (!scratch_.isValid()) {
+            r.error = "no temporary directory";
+        } else {
+            r = update_check::run(fetch_, url_, scratch_.path().toStdString(), JNEXT_VERSION_STRING,
+                                  [this] { return cancel_.load(); });
+        }
         QMetaObject::invokeMethod(this, [this, r] { emit finished(r); }, Qt::QueuedConnection);
     });
 }

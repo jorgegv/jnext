@@ -112,8 +112,19 @@ Result run(const sdcard::DownloadFn& fetch, const std::string& url, const std::s
         if (cancelled && cancelled()) return failed("cancelled");
         const std::filesystem::path file = std::filesystem::path(scratch_dir) / "latest.json";
         std::string err;
-        const sdcard::ProgressFn progress = [&](uint64_t, uint64_t) { return !(cancelled && cancelled()); };
-        if (!fetch(url, file.string(), progress, err)) return failed(err.empty() ? "download failed" : err);
+        // The transfer itself is bounded too: past kMaxReply bytes the ProgressFn ends it.
+        bool too_big = false;
+        const sdcard::ProgressFn progress = [&](uint64_t got, uint64_t) {
+            if (got > kMaxReply) too_big = true;
+            return !too_big && !(cancelled && cancelled());
+        };
+        const bool fetched = fetch(url, file.string(), progress, err);
+        if (too_big) {
+            std::error_code rm;
+            std::filesystem::remove(file, rm);
+            return failed("reply too large");
+        }
+        if (!fetched) return failed(err.empty() ? "download failed" : err);
         std::error_code ec;
         const auto size = std::filesystem::file_size(file, ec);
         if (ec) return failed("no reply file");

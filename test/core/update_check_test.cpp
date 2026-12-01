@@ -78,11 +78,14 @@ int main()
     const auto never = [] { return false; };
 
     {   // UPD-01
-        Version a, b;
+        Version a, b, c, d;
         const bool ok_a = update_check::parse_version("1.4.40", a);
         const bool ok_b = update_check::parse_version("v1.5.0", b);
-        check("UPD-01", "parse_version accepts 1.4.40 and v1.5.0",
-              ok_a && ok_b && same(a, 1, 4, 40) && same(b, 1, 5, 0));
+        const bool ok_c = update_check::parse_version("1.4.99999", c);   // the widest field (5 digits)
+        const bool ok_d = update_check::parse_version("v0.99.146", d);   // 3-digit fields, as the project has shipped
+        check("UPD-01", "parse_version accepts 1.4.40, v1.5.0, a 5-digit field (1.4.99999) and 3-digit ones (v0.99.146)",
+              ok_a && ok_b && ok_c && ok_d && same(a, 1, 4, 40) && same(b, 1, 5, 0) && same(c, 1, 4, 99999) &&
+                  same(d, 0, 99, 146));
     }
     {   // UPD-02
         const char* bad[] = {"", "v", "1.4", "1.4.40.1", "1.4.x", "v1.4.40-rc1", " 1.4.40", "1.4.40 ",
@@ -213,6 +216,49 @@ int main()
         const std::string api = "https://api.github.com/repos/jorgegv/jnext/releases/latest";
         check("UPD-12", "check_url: the API by default, the env override when set, the API when empty",
               a == api && b == "file:///x" && c == api, a + " | " + b + " | " + c);
+    }
+
+    {   // UPD-13
+        const std::string dir = scratch();
+        std::string pad = reply("v99.0.0");
+        pad.resize(256 * 1024, ' ');                       // a realistic, grown reply
+        std::string edge = reply("v99.0.0");
+        edge.resize(update_check::kMaxReply, ' ');         // exactly the cap
+        const auto a = update_check::run(writing(pad), "u", dir, running, never);
+        const auto b = update_check::run(writing(edge), "u", dir, running, never);
+        check("UPD-13", "run accepts a valid reply padded to 256 KB and one of exactly kMaxReply bytes (Newer)",
+              a.outcome == Outcome::Newer && b.outcome == Outcome::Newer && update_check::kMaxReply >= 1024 * 1024,
+              a.error + " | " + b.error);
+        std::filesystem::remove_all(dir);
+    }
+    {   // UPD-14
+        const char* bodies[] = {
+            "{\"name\":\"tag_name\",\"tag_name\":\"v1.4.26\"}",       // a value spelled tag_name before the key
+            "{\"n\":\"a\\\"tag_name\",\"tag_name\":\"v1.4.26\"}",   // an escaped quote closing into a match
+            "{\"tag_name\":null,\"tag_name\":\"v1.4.26\"}"};            // a non-string first, then the real key
+        std::string bad;
+        for (const char* b : bodies) {
+            std::string t;
+            if (!update_check::latest_tag(b, t) || t != "v1.4.26") bad += std::string("[") + b + "]";
+        }
+        check("UPD-14", "latest_tag skips a non-key tag_name and a non-string value, then reads the real key",
+              bad.empty(), bad);
+    }
+    {   // UPD-15
+        const std::string dir = scratch();
+        bool at_cap_goes_on = false, over_stops = false;
+        const sdcard::DownloadFn big = [&](const std::string&, const std::string& dest, const sdcard::ProgressFn& p,
+                                           std::string& err) {
+            std::ofstream(dest, std::ios::binary) << reply("v99.0.0");
+            at_cap_goes_on = p(update_check::kMaxReply, 0);
+            over_stops = !p(update_check::kMaxReply + 1, 0);
+            if (over_stops) { err = "cancelled by user"; return false; }
+            return true;
+        };
+        const auto r = update_check::run(big, "u", dir, running, never);
+        check("UPD-15", "the ProgressFn ends the transfer once more than kMaxReply bytes arrived (not at kMaxReply), and the run says the reply is too large",
+              at_cap_goes_on && over_stops && r.outcome == Outcome::Failed && r.error.find("reply too large") != std::string::npos, r.error);
+        std::filesystem::remove_all(dir);
     }
 
     std::printf("\n==============================================\n");

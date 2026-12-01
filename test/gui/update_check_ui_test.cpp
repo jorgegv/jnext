@@ -122,8 +122,8 @@ int main(int argc, char** argv)
         const QList<QMessageBox*> bs = boxes(&w);
         QMessageBox* b = bs.size() == 1 ? bs[0] : nullptr;
         const bool props = b && !b->isModal() && b->textFormat() == Qt::PlainText &&
-                           b->text().contains(QStringLiteral("v99.0.0")) &&
-                           b->text().contains(QStringLiteral(JNEXT_VERSION_STRING)) && b->isVisible();
+                           b->text().contains(QStringLiteral("JNEXT v99.0.0 is available")) &&
+                           b->text().contains(QStringLiteral("running v" JNEXT_VERSION_STRING)) && b->isVisible();
         QAbstractButton* open = nullptr;
         if (b)
             for (QAbstractButton* x : b->buttons())
@@ -213,6 +213,23 @@ int main(int argc, char** argv)
               started && saw_cancel && took.count() < 2000 && delivered == 0,
               "started=" + std::to_string(started.load()) + " cancel=" + std::to_string(saw_cancel.load()) +
                   " ms=" + std::to_string(took.count()) + " delivered=" + std::to_string(delivered));
+    }
+
+    {   // UPDUI-06
+        const QByteArray old_tmp = qgetenv("TMPDIR");
+        qputenv("TMPDIR", "/nonexistent-no-tmpdir-593");
+        std::atomic<bool> fetched{false};
+        const sdcard::DownloadFn fetch = [&](const std::string&, const std::string&, const sdcard::ProgressFn&,
+                                             std::string&) { fetched = true; return false; };
+        UpdateChecker uc(fetch, "https://x.example/latest");
+        qputenv("TMPDIR", old_tmp);
+        QSignalSpy spy(&uc, &UpdateChecker::finished);
+        uc.start();
+        const bool arrived = spy.wait(5000);
+        const update_check::Result got = arrived ? qvariant_cast<update_check::Result>(spy.at(0).at(0)) : update_check::Result{};
+        check("UPDUI-06", "an UpdateChecker whose temporary directory cannot be made fails without fetching (nothing is written to the current directory)",
+              arrived && got.outcome == update_check::Outcome::Failed && !fetched,
+              std::string("arrived=") + std::to_string(arrived) + " fetched=" + std::to_string(fetched.load()));
     }
 
     std::printf("\n==============================================\n");

@@ -2730,6 +2730,12 @@ namespace {
 constexpr const char* kUserGuideUrl = "https://www.jnext.es/user-guide/";   // GH #593
 
 // Opens `url` in the desktop browser; with none registered, says where it is.
+//
+// THIS SPAWN IS EXEMPT FROM THE `LANG=C` CHILD RULE, and that is recorded rather than
+// hidden. QDesktopServices::openUrl starts the user's browser (on Linux Qt runs xdg-open
+// itself, inheriting jnext's environment); forcing LANG=C would start it in English. The
+// rule exists so that parsed output is deterministic, and nothing here reads the child's
+// output: only openUrl's bool is used.
 void open_in_browser(QWidget* parent, const QString& url)
 {
     if (QDesktopServices::openUrl(QUrl(url))) return;
@@ -2771,7 +2777,7 @@ void MainWindow::on_update_check_result(const update_check::Result& r) {
     // Non-modal: it never blocks the emulator or a timed exit. r.latest is the
     // re-formatted vX.Y.Z, never the reply's own text.
     auto* box = new QMessageBox(QMessageBox::Information, tr("New Version Available"),
-        tr("JNEXT %1 is available. You are running %2.")
+        tr("JNEXT %1 is available. You are running v%2.")
             .arg(QString::fromStdString(r.latest), QStringLiteral(JNEXT_VERSION_STRING)),
         QMessageBox::NoButton, this);
     box->setObjectName(QStringLiteral("updateAvailableBox"));

@@ -98,7 +98,7 @@ you beyond what any web request carries: your network address and the name of
 the program. If the newest release is newer than the one you are running, a
 small window says so and offers **Open Releases Page**, which opens the page
 where every JNEXT package is published. If you are offline, or anything goes
-wrong, JNEXT says nothing: the log holds one line, starting `update check:`.
+wrong, JNEXT says nothing: the log says why, in a line starting `update check:`.
 
 The check is made by the Qt window only; the SDL-only build, `--headless` and
 the web page never make it. To turn it off, untick **Check for new versions at
