@@ -115,7 +115,8 @@ struct MemSpace {
         /// The config-mode window onto SRAM: `index` = NR 0x04 (a 16 KB bank),
         /// SRAM pages 2*index + cpu_a(13) (zxnext.vhd:3044-3050).
         Config,
-        /// No memory answers: the read returns the floating bus (jnext: 0xFF).
+        /// No memory answers: the read returns the SRAM port-A data latch, the last byte the SRAM
+        /// served (0xFF at power-on; an inspection read saves and restores it).
         /// Slots 2-7 holding an MMU page >= 0xE0 (zxnext.vhd:3060-3061) and a
         /// Layer 2 page >= 0xE0 (:3101-3102). `index` 0.
         Floating,

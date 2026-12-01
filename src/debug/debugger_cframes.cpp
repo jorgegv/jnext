@@ -7,6 +7,7 @@
 
 #include "debug/debugger.h"
 #include "debug/debugger_impl.h"
+#include "debug/page_view.h"
 #include "debug/variable_store.h"
 
 #include <cstdio>
@@ -39,8 +40,9 @@ std::vector<Debugger::CFrame> Debugger::c_frames() const
     // program's stack holds words that look like calls), and these frames' bases must be exact: without them the entry
     // bytes of frame 0 and the saved frame pointers supply the bases, as for a debugger attached mid-run.
     std::vector<CallFrame> tracked;                            // oldest first
-    for (const CallFrame& cf : impl_->emu.call_stack().frames())
-        if (!cf.reconstructed) tracked.push_back(cf);
+    if (impl_->emu)   // a non-local facade tracks no frames: the no-tracker path below
+        for (const CallFrame& cf : impl_->emu->call_stack().frames())
+            if (!cf.reconstructed) tracked.push_back(cf);
     const size_t n = tracked.size();
     const Z80Registers regs = registers();
     const CFrameHelpers& helpers = store->helpers();
@@ -59,7 +61,7 @@ std::vector<Debugger::CFrame> Debugger::c_frames() const
     // `n` bytes of a function's entry, through its own space.
     const auto entry_bytes = [&](const CFunction& f, uint8_t* b, size_t len) {
         if (!f.entry.resolved) return false;
-        const auto r = peek(f.entry.at.space, space_offset(f.entry.at.space, f.entry.at.address), len, b);
+        const auto r = read_page_view(*this, f.entry.at.space, space_offset(f.entry.at.space, f.entry.at.address), len, b);
         return r.status == Result::Ok && r.value == len;
     };
     const auto style_of = [&](int function, std::string* why) {
@@ -174,7 +176,7 @@ std::vector<Debugger::CFrame> Debugger::c_frames() const
                 } else if (helpers.framepointer.resolved) {
                     const auto& at = helpers.framepointer.at;
                     uint8_t w[2] = {};
-                    const auto r = peek(at.space, space_offset(at.space, at.address), 2, w);
+                    const auto r = read_page_view(*this, at.space, space_offset(at.space, at.address), 2, w);
                     if (r.status == Result::Ok && r.value == 2) {
                         f.fp = static_cast<uint16_t>(w[0] | (w[1] << 8));
                     } else {

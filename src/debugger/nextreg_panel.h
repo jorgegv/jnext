@@ -26,9 +26,18 @@ public:
 
     QSize sizeHint() const override { return QSize(400, 500); }
 
+signals:
+    /// The rows on screen changed (scrolled, resized): the window refreshes the panel if its tab is on show.
+    void view_changed();
+
+protected:
+    void resizeEvent(QResizeEvent* e) override;
+
 private:
     void create_ui();
     void populate_names();
+    /// The rows to read: those on screen while the panel is visible (a read is a round trip on a remote target), else all.
+    void visible_rows(int& first, int& last) const;
 
     jnext::dbg::Debugger* dbg_;
     jnext::dbg::ClientId  client_ = jnext::dbg::CLIENT_NONE;

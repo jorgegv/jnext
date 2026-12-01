@@ -92,6 +92,10 @@ where it stopped.
   memory, and DeZog's `-dbg cmd_exec_asm`. JNEXT answers them empty and logs a
   warning, so DeZog never hangs waiting.
 
+JNEXT can also be the client: its own debugger window can debug another JNEXT that serves DZRP, see
+[Debugging another JNEXT](19-debugging-a-remote-target.md), or a real Next running the dezogif_ng stub, see
+[Debugging a real Next](20-debugging-a-real-next.md).
+
 ## Headless runs
 
 With `--headless`, a client that holds the machine paused holds its frames

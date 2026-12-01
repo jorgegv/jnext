@@ -2110,6 +2110,8 @@
       
         
       
+        
+      
     
     
     
@@ -2361,6 +2363,34 @@
     
   
     3.10.7 Extending the debug subsystem
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="10-8-remote-targets.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    3.10.8 Remote targets (the debugger as a DZRP client)
   
 
     
@@ -3401,7 +3431,7 @@ that never happens. The vector comes from
 <code>on_int_ack()</code> when one is installed, and from <code>int_vector_</code> otherwise. NMI has
 a path of its own, including the Next's stackless mode (NR 0xC0 bit 3), which
 suppresses the stack writes and substitutes the live NR 0xC3:0xC2 pair on the
-matching RETN/RETI.</p>
+matching RETN (RETI pops the real stack and leaves the latch set).</p>
 <p>The core has no NMOS <code>LD A,I</code> / <code>LD A,R</code> race (an interrupt accepted straight after
 either instruction clearing P/V). The T80N writes P/V from IFF2 at T3 of the instruction
 (<code>t80n.vhd:1175</code>, <code>t80n.vhd:1193</code>, <code>t80n.vhd:1206</code>) and an accepted interrupt clears IFF2 only at the end

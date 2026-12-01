@@ -26,4 +26,5 @@ target_link_libraries(jnext_debugger PUBLIC
     jnext_peripheral
     jnext_input
     jnext_script
+    jnext_remote
     spdlog::spdlog)

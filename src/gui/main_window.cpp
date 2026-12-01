@@ -479,6 +479,22 @@ void MainWindow::set_emulator(Emulator* emu) {
         });
         push_source_dirs();
         push_source_scheme();
+        // GH #517 - Debug > Remote Target...: the manager's one action, here beside Debugger. A dialog connect
+        // that succeeds remembers its values, as paths.last_load_dir is.
+        if (debug_menu_ && debugger_mgr_->remote_target_action())
+            debug_menu_->addAction(debugger_mgr_->remote_target_action());
+        push_remote_settings();
+        connect(debugger_mgr_, &DebuggerManager::remote_settings_used, this,
+                [this](const jnext::remote::dzrp::RemoteSettings& st) {
+            AppConfigData& d = app_config_.data();
+            d.remote_host = st.spec.host;
+            d.remote_port = st.spec.port;
+            d.remote_connect_timeout_ms = static_cast<int>(st.connect_timeout.count());
+            d.remote_response_timeout_ms = static_cast<int>(st.response_timeout.count());
+            remote_ = { d.remote_host, d.remote_port, d.remote_connect_timeout_ms, d.remote_response_timeout_ms,
+                        remote_.program };
+            app_config_.save();
+        });
         connect(debugger_mgr_, &DebuggerManager::source_dir_save_requested, this,
                 [this](const QString& dir) {
             // Only the saved list: the located directory is in force through the manager's
@@ -524,7 +540,7 @@ void MainWindow::toggle_pause() {
     if (debugger_) {
         const bool paused = debugger_->state().paused;
 #ifdef ENABLE_DEBUGGER
-        if (debugger_mgr_ && debugger_mgr_->is_enabled()) {
+        if (debugger_mgr_ && debugger_mgr_->is_enabled() && !debugger_mgr_->showing_remote()) {
             // The window is open: the same verbs as its F5 / F9 keys, so the
             // corruption modal, the step-off and the pause-edge presentation
             // all apply.
@@ -1392,6 +1408,7 @@ void MainWindow::create_menus() {
     // shortcut (#115). Alt+D was ALSO the reason keyboard.cpp could not give
     // the guest Alt+D — that constraint is unchanged, only its owner moved.
     QMenu* debug_menu = menuBar()->addMenu(tr("De&bug"));
+    debug_menu_ = debug_menu;
 
     magic_bp_action_ = debug_menu->addAction(tr("Magic &Breakpoint"));
     magic_bp_action_->setCheckable(true);
@@ -3468,6 +3485,9 @@ void MainWindow::apply_startup_config(const AppConfigData& cfg, bool program_cpu
     push_source_dirs();
     source_scheme_ = cfg.source_scheme;   // GH #422 stage 2
     push_source_scheme();
+    remote_ = { cfg.remote_host, cfg.remote_port, cfg.remote_connect_timeout_ms, cfg.remote_response_timeout_ms,
+                cfg.remote_program };   // GH #517
+    push_remote_settings();
     sd_manager_style_ = cfg.sdmanager_style;   // GH #586: an open window follows at once
     if (sd_dialog_) sd_dialog_->set_style(sd_manager_style_);
     // Machine type and silent are deliberately NOT applied here: main.cpp
@@ -3695,6 +3715,19 @@ void MainWindow::push_source_dirs() {
 #endif
 }
 
+void MainWindow::push_remote_settings() {
+#ifdef ENABLE_DEBUGGER
+    if (!debugger_mgr_) return;
+    jnext::remote::dzrp::RemoteSettings st;
+    st.spec.host = remote_.host;
+    st.spec.port = static_cast<std::uint16_t>(remote_.port);
+    st.connect_timeout = std::chrono::milliseconds(remote_.connect_timeout_ms);
+    st.response_timeout = std::chrono::milliseconds(remote_.response_timeout_ms);
+    debugger_mgr_->set_remote_settings(st);
+    debugger_mgr_->set_remote_program(remote_.program);
+#endif
+}
+
 void MainWindow::push_source_scheme() {
 #ifdef ENABLE_DEBUGGER
     if (debugger_mgr_) debugger_mgr_->set_source_scheme(source_scheme_);
@@ -3792,7 +3825,7 @@ void MainWindow::keyPressEvent(QKeyEvent* event) {
         // Modifiers are matched EXACTLY now; this block used to switch on the
         // key alone, so Shift+F7 in this window triggered Step Over. It no
         // longer does, which is what lets Shift+F7 mean Step Back.
-        if (debugger_mgr_ && debugger_mgr_->is_enabled()) {
+        if (debugger_mgr_ && debugger_mgr_->is_enabled() && !debugger_mgr_->showing_remote()) {
             using namespace jnext::dbgkeys;
             const Combo pressed = combo_from_event(key, modifiers);
             const Keymap& km = debug_keys_;
@@ -4037,7 +4070,7 @@ void MainWindow::keyReleaseEvent(QKeyEvent* event) {
 #ifdef ENABLE_DEBUGGER
             // When the debugger is active F5/F6/F7/F8 belong to it — fall
             // through so the debugger's own release handling can run.
-            if (!(debugger_mgr_ && debugger_mgr_->is_enabled() &&
+            if (!(debugger_mgr_ && debugger_mgr_->is_enabled() && !debugger_mgr_->showing_remote() &&
                   (key == Qt::Key_F5 || key == Qt::Key_F6 ||
                    key == Qt::Key_F7 || key == Qt::Key_F8))) {
                 event->accept();
@@ -4049,7 +4082,7 @@ void MainWindow::keyReleaseEvent(QKeyEvent* event) {
 #endif
         }
 #ifdef ENABLE_DEBUGGER
-        if (debugger_mgr_ && debugger_mgr_->is_enabled()) {
+        if (debugger_mgr_ && debugger_mgr_->is_enabled() && !debugger_mgr_->showing_remote()) {
             if (key == Qt::Key_F5 || key == Qt::Key_F6 || key == Qt::Key_F7 ||
                 key == Qt::Key_F8 || key == Qt::Key_F9) {
                 event->accept();

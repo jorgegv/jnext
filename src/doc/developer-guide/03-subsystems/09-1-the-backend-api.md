@@ -1,6 +1,6 @@
 # 3.9.1 The backend API
 
-Four headers in `src/debug/` are the whole interface a frontend sees:
+Five headers in `src/debug/` are the whole interface a frontend sees:
 
 | Header | Declares |
 |---|---|
@@ -8,8 +8,10 @@ Four headers in `src/debug/` are the whole interface a frontend sees:
 | `events.h` | the event vocabulary: `EventKind` and its sub-kinds, `Event`, `EventFilter`, `Subscription`, `SubscriptionInfo`, `Condition`, `Handler`, `Action`, `Hit`, `ClientId`, `EventId` |
 | `inspect.h` | the inspection value types: `MemSpace`, `SlotInfo`, `RegId`, `RunState`, `PauseReason`, `Time`, `MachineInfo`, `RewindRange`, `InputState`, `Layer`, `ClipLayer`, `PaletteId` and the rest |
 | `result.h` | `Result`, the closed set of refusals, and `Expected<T>` |
+| `target.h` | the target seam: `Target`, `TargetInfo`, `TargetKind`, `Capability`, `CapabilitySet`, `RegisterValidity` |
 
-They are a frozen interface. A verb is added only by owner decision, and each
+The first four are a frozen interface; `target.h` is published and lint-checked like
+them but not frozen, because the remote targets extend it. A verb is added only by owner decision, and each
 declaration says which capability id of `doc/design/DEBUG-SUBSYSTEM-ARCHITECTURE.md`
 §4 it serves. `doc/design/debug-subsystem/b0-cap-traceability.md` maps each
 capability id to its declarations, though not completely: `rgb333_to_argb()`,
@@ -354,8 +356,8 @@ supplies the code, filled by a format adapter and replaced only by a complete, s
 | `effective_page(addr)` | the physical 8K page the MMU maps behind a logical address |
 | `load_program_sidecars(path)` | attaches `<stem>.Memory.txt`, `<stem>.sld` and `<stem>.map` of a program just loaded; returns a `SidecarLoad` (`symbols`, `sources`, `symbols_unreadable`, `sources_pending`, `problem`) |
 | `subscribe_source_line(by, "file:line", like)` | a source breakpoint: a group of `Execute` subscriptions, one per start of the line, each with the `space` it was compiled for (CAP-EVT, above) |
-| `run_to_source_line(by, "file:line")` | resume until any start of the line is reached (every start is armed; the first one reached stops the machine) (CAP-CTL, above) |
-| `source_step(by, kind)` | steps by statement: `Into`, `Over`, `Out`, `Back`, `ReverseContinue`; limits `SOURCE_STEP_LIMIT` and `SOURCE_STEP_FRAME_LIMIT` |
+| `run_to_source_line(by, "file:line")` | resume until any start of the line is reached (every start is armed; the first one reached stops the machine) (CAP-CTL, above); over a target the starts are page-qualified breakpoints |
+| `source_step(by, kind)` | steps by statement: `Into`, `Over`, `Out`, `Back`, `ReverseContinue`; limits `SOURCE_STEP_LIMIT` and `SOURCE_STEP_FRAME_LIMIT`. Over a target: legs of `CMD_CONTINUE` to the addresses where the statement can end, synchronous (Back and Reverse Continue are `Unsupported`) |
 | `executed_source_lines(file)` | the lines of a file any of whose ranges the guest executed (the coverage section, below) |
 
 Where the mechanism lives, in [3.9.5](09-5-source-level-debugging/index.md):
@@ -429,11 +431,283 @@ rules and the foreign-reader tests are in [3.9.5.4.7](09-5-source-level-debuggin
 `log`, `set_loop_driver`, `on_cold_boot_begin` and `on_cold_boot_done`.
 [3.9.3](09-3-sessions-the-pump-and-reconstruct.md) describes them.
 
+## The target seam
+
+A `Debugger` is built over a machine in one of two ways. `Debugger(Emulator&)` is the
+local facade every loop owner uses. `Debugger(Target&)` is a facade over a machine
+that is not an in-process `Emulator`, for example a remote jnext or a Next speaking
+DZRP; it is always *non-local*, and the target must outlive it.
+
+`Target` (`target.h`) carries only the machine primitives such a machine can answer,
+and only those the facade calls: the registers and one register write, memory reads
+and writes by `MemSpace`, the eight MMU slots and the ROM select, NextREG reads and
+writes, port reads and writes, the sprite attribute and pattern stores, the sprite
+palette and the sprite clip window, plus `run_state()` and one stepping primitive.
+`LocalTarget` (`local_target.h`, internal) implements them over the `Emulator`; it
+holds the `Emulator&` and nothing derived from it, because a hard reset rebuilds the
+machine in place.
+
+Every public verb of `Debugger` is one of three kinds:
+
+- **Machine verbs** keep their argument checks, the RZX and inside-delivery
+  refusals and the `MUTATE` attribution in the facade, in the same order as before,
+  and call the target for the action. The old byte of a write is read through the
+  target before it. `apply_register()` is the one register table: the facade uses it
+  on a copy for the old value and the name, `LocalTarget` for the write.
+- **Host-side verbs** (symbols, annotations, exports, source maps, sessions, the
+  disassembler) are unchanged and read the machine only through the facade.
+- **Local-only verbs** need the local stop machinery (`DebugState`, the event hooks,
+  rewind, trace, coverage, captures, the loop driver). On a non-local facade a
+  verb that can refuse returns `Unsupported`; a query returns its empty value.
+
+A non-local facade installs no hook anywhere: its `pump()` runs the registered
+services, hands the target's reported stops to the event delivery and compacts the
+event table. `pause()` and `run()` reach the target, `subscribe()` accepts `Execute` and
+`Mem` (any other kind is `Unsupported`), and the source-level steps and run to source line stay
+`Unsupported`; the instruction steps and Run to Cursor are served (3.9.4). `state()` is the target's `run_state()` with a pause reason composed from
+the armed verb and the reported stop (below), and `source_page()` and `effective_page()`
+come from the target's slots, there being no fetch prediction.
+
+### Run control, breakpoints and watchpoints over a target
+
+`Target` carries eight primitives for this: `resume(Temporaries)`, `pause()`, `take_stop()`,
+`wait_stop()`, `add_breakpoint()` / `remove_breakpoint()` and `add_watchpoint()` / `remove_watchpoint()`.
+`resume()` takes up to two temporary breakpoints (DZRP's two per `CMD_CONTINUE`; `{}` for a plain run), and a
+stop at one is reported as `TargetStop::Why::Temporary`. `wait_stop()` blocks, for at most the target's own
+response timeout, until a stop is pending: unlike `take_stop()` it is NOT a cheap read, and only a
+synchronous verb (a single step) calls it.
+`LocalTarget` answers `Unsupported` (or false): the local facade has its own stop machinery
+and never calls them. `info()`, `capabilities()`, `why_unavailable()`, `register_validity()`,
+`run_state()` and `take_stop()` are cheap reads of state the target already holds, with no I/O:
+`pump()` calls `run_state()` once per serviced command.
+
+The subscription table is mirrored into the target by one function, `reconcile_remote()`,
+called from `gates_changed()`, which every table change already ends with (subscribe,
+unsubscribe, enable and disable, the master and client switches, `once`, a stop's transient
+clear, a detach). The target holds one breakpoint or watchpoint per distinct key (address and
+page, or range, page and access), however many subscriptions share it, and holds none for a
+disabled entry. A full 64 KB `Mem` watch is two target watches under one key, a remote
+watch size being 16 bits. `subscribe()` refuses what a target cannot hold before any
+target call: an `Execute` range or a space that is not `cpu()` or a RAM `Page{p}` (ROM and DivMMC
+RAM have no DZRP name), `Mem` page sets, a page outside 0 to 223, an inverted range
+(`RefusedUnavailable`), and an entry the target then refuses is never left in the table. An
+`Execute` entry in `Page{p}` is held under page `p` (DZRP's `bank+1`), and a reported breakpoint
+stop in a known page carries `Page{page}` as the event's space, so a page-qualified filter
+matches it.
+
+`subscribe_source_line()` works on a target the same way: each start becomes a page-qualified
+`Execute`, and a group the target refuses whole (every member) is `RefusedUnavailable` with no
+entry left behind.
+
+`load_program_sidecars()` and `load_source_map()` run on a non-local facade too, with one more
+rule: the program on the target is judged against the sources (see
+[3.9.5.6](09-5-source-level-debugging/06-lifetime.md)), never pending, and a target with no
+registers (no program loaded, a lost link) gets nothing loaded and nothing read.
+
+A stop the target reports (`TargetStop`: manual, breakpoint, watch read or write, other with
+the remote's text) goes through `deliver_to_subscribers()`, the code a local stop uses, so
+conditions, handlers, `once`, `Log` and the hit list are the same. The remote has already
+stopped, so a hit nothing claims (a false condition, a `Continue` or `Log` verdict) is
+resumed at once, one round trip per hit, unless a `pause()` was made since the last resume:
+the last verb wins (a step's temporaries are sent again with that resume). `state()` reports the armed `User`, `Step` or (at its target) `RunTo` verb first, then the stop a
+subscription made, then a stop that is nobody's verb as `User` with no owner (and the remote's
+words), so no client's detach resumes it.
+
+## The remote jnext target
+
+`DzrpTarget` (`src/remote/dzrp/dzrp_target.cpp`) is the `Target` for another jnext, or for the
+dezogif_ng stub on a real Next, reached over DZRP. Its owner builds a ready `DzrpClient`, installs the client's wait hook (the local
+facade's `pump()`) and registers the target as a service of the remote facade; the target
+connects nothing itself.
+
+- **Capabilities** come from the commands the remote advertises: each needs every command
+  of its row present (`CMD_ADD_BREAKPOINT` and `CMD_REMOVE_BREAKPOINT` for execute
+  breakpoints, and so on), else the capability is absent with "the remote does not serve
+  CMD_x". `CommandsWhileRunning` and `MemoryWhileRunning` are a property of the jnext profile.
+  The registers' validity is `Core` and `IM`: the wire carries no flags, `HALT`, `MEMPTR`, `Q` or
+  `IncDecZ`. The dezogif_ng profile is described under "The dezogif_ng profile" below.
+- **The cache** keeps CPU memory and pages in 256-byte lines, NextREGs in lines of 16, and
+  the sprites, patterns, palettes and clip window whole. It is dropped at every resume,
+  at every `service_once()` while the target runs, and after a NextREG or port access or
+  a slot write, which can move memory. The first read after a stop sends the registers and
+  the memory around PC and SP in one round trip; a miss fetches every missing line of the
+  request in one burst. A memory write is pipelined with the re-read of the lines it touched in
+  the same view, so the next read shows what the remote holds (a byte dropped on ROM) and needs no
+  fetch; it also drops every cached line of the other view (a Cpu write drops the Page lines and
+  every other Cpu line, which another slot mapping the same page would otherwise serve stale; a
+  Page write drops the Cpu lines). A NextREG or port access drops the whole cache.
+- **Slots**: a RAM slot is `Page{n}` with the NextREG value; a ROM slot is named through the
+  CPU view (`MemSpace::cpu()` plus the slot's offset), because the wire says "ROM" without the
+  ROM's index. `rom_select()` is `cpu()`, and `Rom{i}` and `DivMmcRam{b}` reads are
+  `Unsupported`.
+- **Not writable remotely**: `IFF1` and `IFF2` (the one command sets both) and sprite
+  attributes and patterns (no command writes them); all `Unsupported` with nothing sent.
+- **Stops**: `NTF_PAUSE` is read in `service_once()`; one stop is owed per `CMD_CONTINUE` and
+  one per `CMD_PAUSE` sent to a target believed paused (the remote's own client may have resumed it
+  behind this one's back, and the pause then stops it), and a notification beyond that, or with
+  nothing owed, is dropped with a warning. Each accepted stop drops the cache.
+  `CMD_CONTINUE` carries eleven bytes, all zero.
+- **Failure**: a timeout, a lost link or a reply of the wrong length (a protocol error) ends the
+  session. The target is then lost: its capabilities are empty with "link lost: ...", every
+  verb is `Unsupported` (not `RefusedUnavailable`, under which the facade would log a `MUTATE`
+  for a short page write), and `connected()` and `lost_reason()` say so.
+- **Program upload** (`src/remote/dzrp/nex_upload.{h,cpp}`): `upload_program()` puts a NEX on the
+  target and leaves it stopped at the entry point, in the state `--load` leaves a local machine in.
+  `plan_nex_upload()` is the pure half: it reads only the `NexLoader` and refuses a V1.3 file
+  (experimental, an opt-in the Qt action does not give), PC 0, an entry bank of 112 or more and, for
+  the dezogif_ng profile, banks 45-47 (pages 90-95 hold its own pages); it warns of a file handle, a
+  V1.3 command-line buffer and, on dezogif_ng, banks of 48 or more (an expanded Next). The sequence
+  sends nothing until every check has passed, then writes the pages (`DzrpTarget::write_bank()`,
+  `CMD_WRITE_BANK_MEM`), one request each so that a refusal stops the rest; sets the eight slots; writes
+  the two bytes of the PC below SP (only at $4000 and above, as a local write below it lands in ROM);
+  sets the registers of `NexLoader::entry_state()` (PC last), turns the interrupts off
+  (`CMD_INTERRUPT_ON_OFF`) and attaches the program's sidecars. The pages past the unexpanded 768 KB (page 96 on) are read back after the write, because DZRP
+  cannot tell the target's RAM size and a write to a page it lacks is refused on the target's side only: a NEX that asks for
+  more RAM than the target has fails there, as `--load` refuses it, instead of reporting success with banks missing. A failure after the first page names
+  the page and says the target's memory now holds part of the file.
+  On a dezogif_ng remote the pages go by `CMD_WRITE_BANK` (a page byte and the 8 KB): its reply is an error byte and a text
+  (kept to 80 printable characters), and an empty reply ends the session. Pages 91-94 (`dezogif_reserved_page()`, the stub's
+  own, shared with the slot checks) are refused before any frame, and a NEX holding banks 45-47 or entering in one is
+  refused by the plan. The stub serves no page read, so there is no read-back: a bank of 48 or more is a warning, as it
+  cannot be confirmed. `CMD_INTERRUPT_ON_OFF` sets the bit of the stub's interrupt state its resume uses, and setting
+  SP, PC and the slots is what gives the session a program to run. Not replicated, because DZRP has
+  no verb or the target keeps its own: NextREG resets and CPU speed, loading screens, palette, bar and
+  delays, the border, the file handle, the V1.3 command-line buffer, R and MEMPTR. `upload_unavailable()`
+  answers without I/O why an upload cannot start (a lost link, an unserved profile, a running program).
+
+### The dezogif_ng profile
+
+A dezogif_ng stub answers nothing but `CMD_PAUSE` while the program runs, has no watchpoints, and keeps
+no breakpoint list: a "breakpoint" is an `RST 0` byte the client patches into the program's memory
+(`CMD_SET_BREAKPOINTS`, 13) and takes out again (`CMD_RESTORE_MEM`, 14). Everything the target does for
+this profile follows from that.
+
+- **Capabilities**: `Pause`, `ExecuteBreakpoints` (which needs 13 and 14, not 40 and 41),
+  `RegisterWrite`, `Memory`, `MmuSlots`, `NextRegs`, `Ports` and `SpritePaletteClip`, plus `Run` once
+  the program exists, and `InstructionStep` and `RunToCursor` (a step is a run to temporary breakpoints, below).
+  Each missing one has its own reason: no watchpoints; nothing but `CMD_PAUSE`
+  while the program runs; the stub is not executing while it runs, so reads show the last stop;
+  no page or ROM views; the Next cannot read sprites back. Validity is `Core` once the program exists, never `IM` (the stub
+  reports only what `CMD_SET_REGISTER` last wrote), never the flags.
+- **No program yet**: `CMD_INIT` leaves none. The target clears that state only when SP and PC and
+  every one of slots 1 to 7 have been written since `CMD_INIT` (the slots it rewrote), never by
+  looking at register values. Until then `Run` and both step capabilities are absent ("no program loaded:
+  upload one") and `resume()` sends nothing.
+- **Slots**: `mmu_slots()` and NextREG 0x50 to 0x57 answer from `CMD_GET_REGISTERS` (the wire's NextREG 0x57
+  is the stub's own bank, not the program's slot 7). `set_mmu_slot` refuses, sending nothing, any RAM in
+  slot 0 (the stub's return path runs there), pages 91 to 94 (the stub's own banks), ROM in slots 2 to 7 and
+  pages above 223.
+- **While the program runs** nothing reaches the wire but `CMD_PAUSE`. The cache is the last stop's snapshot:
+  reads are served from it, an uncached read or any write answers `RefusedRunning`, and the client's
+  gate never logs a refusal for a panel refresh.
+- **Pause**: sent once per run; an NTF_PAUSE ends the wait. If the stub's PC break is off or broken it never
+  answers, so after the response timeout the target logs that the NMI button is needed and sends
+  no second pause for that run. See the client half in the DZRP chapter for how the unanswered
+  `CMD_PAUSE` is retired.
+- **Breakpoints are patches the target owns.** Before `CMD_CONTINUE` every enabled breakpoint goes out in one
+  CMD 13 as a long address (the address and `bank + 1`, never a 64K address: the restore must reach the bank
+  that was patched even if the program remaps the slot meanwhile); the stub answers each original byte.
+  `CMD_CONTINUE` itself always carries zero for the stub's own two temporaries. A `PAGE_ANY` breakpoint takes
+  the page mapped at that moment; one on ROM, below 0x2000 or on pages 91 to 94 is refused or left out, and
+  at most 16381 are accepted.
+- **At every stop** the target reads the registers and slots, then the lines that hold its patches, then sends
+  one CMD 14 with the originals in reverse order, so memory read at a stop never shows a breakpoint. The
+  stub's CMD 14 writes whatever it is given (the specification says only where the byte is still `RST 0`), so
+  the target checks first: a byte the program rewrote over a patch is left as written. The stop is classified
+  from the target's own records, never from the stub's reason byte (a stub cannot tell its temporaries from
+  a user breakpoint, and a program's own `RST 0` looks like a hit): a patch hit is a `Breakpoint` with
+  the patch's bank as its page, a manual break is `Manual`, anything else is `Other` ("RST 0 at ...: not a
+  breakpoint of this session"). The stub's reported bank byte is never used (it says 0x5F for slot 7).
+- **Stepping is a run to temporaries, and the temporaries are patches too.** `resume(Temporaries)` puts the
+  step's one or two addresses into the same CMD 13 as the user breakpoints, never into the stub's own two
+  temporary slots (the stub's manual-break path does not clear those, so a Pause during a step would leave
+  `RST 0` bytes behind). Every stop takes them out like any other patch, whatever ended it: the target
+  hit, a Pause, a disconnect during the step. An address the stub cannot patch (ROM, slot 0, the reserved
+  pages) refuses the whole run, sending nothing. Two rules follow DeZog: an `RST $08` at the PC steps to
+  PC+2 only (PC+1 is its function byte, and a patch there would corrupt it), and a step whose set holds the
+  PC (`DJNZ $`, a block repeat) arms the other address only, so the instruction runs to its end. A step
+  of `JR $` has nowhere to go and is refused.
+- **Leaving a breakpoint** (a run or a step that starts on an address the target is about to patch): a patch
+  at the PC would trap at once, so the first run carries a one-shot patch on where the instruction goes
+  (its successors, never the PC) and leaves the PC's own patch out. That stop is absorbed: the breakpoints and
+  the run's temporaries go in, and the program continues. A listener never sees it, unless the stop
+  is one of the run's own temporaries or a user breakpoint (reported as such), or a Pause asked meanwhile (the
+  user's stop). When the instruction cannot be stepped off (it only branches to itself, or somewhere the stub
+  cannot patch), a plain run goes without the PC's breakpoint and a warning says so, and a step is refused.
+- **Editing breakpoints while the program runs**: the stub reads nothing else, so the target pauses the
+  program (one `CMD_PAUSE`), changes the one patch (13 for an add; 3, the verify and 14 for a remove),
+  and continues. No stop reaches any listener. If a real breakpoint hit raced the pause it is reported as a
+  normal stop. If the PC break is dead the edit is only queued, with a warning, and applies at the next
+  stop.
+- **A lost link leaves the patches in the stub.** `lose()` (and a disconnect that cannot pause the program)
+  records every patch that may be in the program, the recorded ones and those of a CMD 13 whose reply never
+  came (their original byte is unknown), in a process-wide list keyed by the endpoint, and logs each by address and
+  page. The list lives only while jnext runs. The next target to that endpoint answers `leftover_count()` and
+  `leftover_text()`; the UI layer asks the user once (`offer_leftover()` in `remote_target_dialog.cpp`, a Yes/No question, No
+  by default) and calls exactly one of `restore_leftover()` or `discard_leftover()`. A restore reads each byte through
+  the CPU view and writes it back with one CMD 14 only where it still reads `RST 0`; a changed byte, an unknown
+  original and a page no slot maps are skipped and logged, and the list is spent either way. Nothing is written
+  without the answer, and with no window it only logs the list. The offer is made only when the new target is a stub (`is_stub()`): a jnext at that address gets no question and the list stays; the callback of `offer_leftover()` lets the manager drop the answer if the session was replaced while the box was open.
+- **Disconnecting from a stopped program** sends `CMD_CLOSE` only: the last client's detach does not resume it
+  (`resumes_on_detach()` is false on this profile), so the program is left where it stopped.
+- **Disconnecting while the program runs** pauses it first, takes the patches out and lets the client
+  write `CMD_CLOSE`; with the PC break dead nothing is sent and a warning says how many patches stay in the
+  program (press the NMI button and reconnect).
+
+**Port I/O is a hazard on this profile.** `port_in` and `port_out` reach the real Next: a write to
+0x7FFD, 0xDFFD, 0x1FFD, 0xEFF7, 0x253B, 0xE3, 0x123B or the Multiface ports can remap or disable the stub, and
+0x133B to 0x163B belong to its own UART. Nothing on the remote facade calls them today; whoever adds a caller
+must filter these.
+
+A target's answers are untrusted, since a remote target feeds them from a network.
+The facade clamps every byte count to the request, returns exactly `SPRITE_COUNT`
+sprites whatever the target sent, treats a pattern-RAM view that is not exactly
+`PATTERN_RAM_BYTES` long or has no data as empty, and carries the identity strings of
+`target_info()` as they came. A read that comes back short under `Ok` is reported as
+`RefusedUnavailable`; a write or register edit the target refused outright returns the target's
+status, with no `MUTATE` line and no revision bump.
+
+## The capability model
+
+`Debugger::capabilities()` says which verbs a facade serves. A local facade has every
+`Capability` (36 bits, in two groups: what a remote may serve, then what is local-only). A
+non-local facade has the target's set intersected with the sixteen capabilities the facade serves (the whole first group)
+over a target (`Run`, `Pause`, `InstructionStep`, `RunToCursor`, `ExecuteBreakpoints`, `Watchpoints`, `CommandsWhileRunning`,
+`RegisterWrite`, `Memory`, `MemoryWhileRunning`, `PhysicalMemory`, `MmuSlots`, `NextRegs`, `Ports`,
+`SpriteData`, `SpritePaletteClip`); a target that claims more gets no more, and a bit of that group
+the target lacks is explained by the target's own reason (for a debuggee-less remote, "no program loaded: upload one").
+
+Every served machine verb checks its capability through one function, after its argument
+checks, the RZX refusal and the read-only refusals (so a null buffer or `poke(Rom)` keeps its own
+answer), and refuses with `Unsupported` without calling the target when it is missing. A direct-value query without its
+capability returns its empty value instead: zeroed registers, default slots, `MemSpace::cpu()`
+from `rom_select()`, 0 from `nextreg_peek()`, a default sprite list, an empty pattern-RAM view.
+`peek()` and `poke()` need `Memory` for the CPU space and `PhysicalMemory` for pages, ROM images
+and DivMMC RAM.
+
+`why_unavailable(c)` is empty when the facade has `c`. For a local-only capability it is the fixed
+text of the compatibility table in the design; for one a remote may serve, it is the target's own
+reason when the target lacks it, and a fixed "not served" text when the target has it and the
+facade does not.
+
+Which register fields the target really reports is a separate mask, `register_validity()`: all
+locally; the target's, with unknown bits dropped, otherwise. `registers()` returns zeros without
+asking the target when the `Core` field is not valid. A target with no debuggee (a dezogif session
+before its client has set SP, PC and the program's slots) shows this as a capability set without
+`Run`, `InstructionStep` and `RunToCursor` (reason "no program loaded: upload one") and a validity
+mask without `Core`; it adds no capability bit, and its memory, NextREG, port and slot verbs stay
+served. `RunState::cycle` and `frame` are meaningful exactly when `MachineTime` is: `state()` returns 0
+for both without it, as `registers()` returns zeros under an invalid `Core`.
+
+The Qt debugger turns these answers into greyed controls, placeholders and `?` fields: [3.10.2](10-2-the-qt-debugger.md).
+
 ## Behind the facade
 
 `Debugger` holds one `unique_ptr<Impl>` and nothing else, so adding state never
 edits a header five frontends compile against. `Impl` is defined in the internal
-`src/debug/debugger_impl.h`, which is also where `core/emulator.h` is included.
+`src/debug/debugger_impl.h`, which is also where `core/emulator.h` is included. It
+holds the `Target&` and an `Emulator*` that is null on a non-local facade; the local
+stop machinery is reached through that pointer.
 No path through `run_frame()` calls a `Debugger` method: the hook sites read the
 internals directly, through the pointers the constructor publishes into
 `DebugState`.

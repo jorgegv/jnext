@@ -91,6 +91,32 @@ target_link_libraries(disasm_hint_test PRIVATE jnext_debug jnext_cpu)
 target_include_directories(disasm_hint_test PRIVATE ${CMAKE_SOURCE_DIR}/src)
 add_test(NAME disasm_hint_tests COMMAND disasm_hint_test ${CMAKE_CURRENT_BINARY_DIR}/fuse)
 
+# GH #516 - step_successors(): the addresses a step drops temporary breakpoints on. Pure; Z80Cpu is
+# the oracle. Links jnext_debug + jnext_cpu only, so it runs in every configuration.
+add_executable(step_successors_test debug/step_successors_test.cpp)
+target_link_libraries(step_successors_test PRIVATE jnext_debug jnext_cpu)
+target_include_directories(step_successors_test PRIVATE ${CMAKE_SOURCE_DIR}/src)
+add_test(NAME step_successors_tests COMMAND step_successors_test)
+
+# GH #520 - the pure half of a remote source step: the static walk, a call frame's fate, the shared
+# boundary test. Links jnext_debug + jnext_cpu only, so it runs in every configuration.
+add_executable(source_step_walk_test debug/source_step_walk_test.cpp)
+target_link_libraries(source_step_walk_test PRIVATE jnext_debug jnext_cpu)
+target_include_directories(source_step_walk_test PRIVATE ${CMAKE_SOURCE_DIR}/src)
+add_test(NAME source_step_walk_tests COMMAND source_step_walk_test)
+
+# GH #591 - stack_proof(): does a routine return to the instruction after its CALL; Z80Cpu as the oracle.
+add_executable(stack_proof_test debug/stack_proof_test.cpp)
+target_link_libraries(stack_proof_test PRIVATE jnext_debug jnext_cpu)
+target_include_directories(stack_proof_test PRIVATE ${CMAKE_SOURCE_DIR}/src)
+add_test(NAME stack_proof_tests COMMAND stack_proof_test)
+
+# GH #520 - walk_stack(): the call stack of a machine not watched run, found by walking the stack.
+add_executable(stack_walk_test debug/stack_walk_test.cpp)
+target_link_libraries(stack_walk_test PRIVATE jnext_debug jnext_cpu)
+target_include_directories(stack_walk_test PRIVATE ${CMAKE_SOURCE_DIR}/src)
+add_test(NAME stack_walk_tests COMMAND stack_walk_test)
+
 # GH #370 - the Memory panel's find / fill / block-split helper (Qt-free, no file I/O).
 add_executable(mem_tools_test debug/mem_tools_test.cpp)
 target_link_libraries(mem_tools_test PRIVATE jnext_debug)
@@ -974,6 +1000,9 @@ target_link_libraries(nex_loader_test PRIVATE
     jnext_audio jnext_port jnext_peripheral jnext_input
     jnext_save jnext_debug spdlog::spdlog zot_tzx ZLIB::ZLIB)
 target_include_directories(nex_loader_test PRIVATE ${CMAKE_SOURCE_DIR}/src)
+# NEXB-ENTRY-01/02 read the committed z88dk ground-truth fixtures.
+target_compile_definitions(nex_loader_test PRIVATE
+    JNEXT_Z88DK_FIXTURE_DIR="${CMAKE_SOURCE_DIR}/test/fixtures/z88dk")
 add_test(NAME nex_loader_tests COMMAND nex_loader_test)
 
 # NEX V1.3 format support (issue #162). Runtime-generated fixtures drive the
@@ -1898,6 +1927,20 @@ target_compile_definitions(debugger_backend_test PRIVATE
     JNEXT_SJASMBREAK_DIR="${CMAKE_SOURCE_DIR}/test/fixtures/sjasmbreak")
 add_test(NAME debugger_backend_tests COMMAND debugger_backend_test)
 
+# GH #513 (epic #486 R1.1): the target seam. TGT-LOC rows pin the local facade;
+# TGT-01..04 drive `Debugger(Target&)` over a fake target. Linked like
+# debugger_backend_test.
+add_executable(debug_target_test debug/debug_target_test.cpp)
+target_link_libraries(debug_target_test PRIVATE
+    jnext_platform
+    jnext_core jnext_cpu jnext_memory jnext_video
+    jnext_audio jnext_port jnext_peripheral jnext_input
+    jnext_save jnext_debug spdlog::spdlog zot_tzx ZLIB::ZLIB)
+target_include_directories(debug_target_test PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_compile_definitions(debug_target_test PRIVATE
+    JNEXT_Z88DK_FIXTURE_DIR="${CMAKE_SOURCE_DIR}/test/fixtures/z88dk")
+add_test(NAME debug_target_tests COMMAND debug_target_test)
+
 # GH #529 - the debugger's audio introspection: the note helper (ANO), the
 # invisibility of the debugger's audio features to the Z80 (AIZ) and
 # Debugger::audio_state() (ADS). Drives a real machine, no ROM, no SD image.
@@ -1990,7 +2033,7 @@ add_test(NAME raster_state_tests COMMAND raster_state_test)
 # real Debugger over a 48K Emulator, so it links the emulator like
 # debugger_backend_test (minus jnext_platform: no loop owner is driven).
 if(NOT EMSCRIPTEN)
-    add_executable(remote_transport_test remote/remote_transport_test.cpp)
+    add_executable(remote_transport_test remote/remote_transport_test.cpp remote/dzrp_probe.cpp)
     target_link_libraries(remote_transport_test PRIVATE
         jnext_remote
         jnext_core jnext_cpu jnext_memory jnext_video
@@ -2012,6 +2055,67 @@ target_link_libraries(dzrp_adapter_test PRIVATE
     jnext_save jnext_debug spdlog::spdlog zot_tzx ZLIB::ZLIB)
 target_include_directories(dzrp_adapter_test PRIVATE ${CMAKE_SOURCE_DIR}/src)
 add_test(NAME dzrp_adapter_tests COMMAND dzrp_adapter_test)
+# GH #511 (epic #486) - the DZRP CLIENT: framing, session, profiles and the gate over memory links
+# against scripted peers and a real DzrpServer. No socket anywhere, so it runs in every
+# configuration, WebAssembly under node included; the TCP link rows are in remote_transport_test.
+add_executable(dzrp_client_test remote/dzrp_client_test.cpp remote/dzrp_probe.cpp)
+target_link_libraries(dzrp_client_test PRIVATE
+    jnext_remote
+    jnext_core jnext_cpu jnext_memory jnext_video
+    jnext_audio jnext_port jnext_peripheral jnext_input
+    jnext_save jnext_debug spdlog::spdlog zot_tzx ZLIB::ZLIB)
+target_include_directories(dzrp_client_test PRIVATE ${CMAKE_SOURCE_DIR}/src)
+add_test(NAME dzrp_client_tests COMMAND dzrp_client_test)
+# GH #515 (epic #486) - DzrpTarget: a Debugger over a remote jnext, end to end over a memory link against
+# the shipped DzrpServer on a real machine (and a scripted peer for the hostile rows), each scenario also
+# run on a reference machine through the local facade. No socket anywhere, so it runs in every
+# configuration, WebAssembly under node included. GH #522: fake_dezogif.cpp is the dezogif_ng test peer
+# (a real jnext machine behind an in-memory listener: no socket, so no os gate).
+add_executable(remote_target_test remote/remote_target_test.cpp remote/fake_dezogif.cpp remote/remote_probe.cpp remote/dzrp_probe.cpp)
+target_link_libraries(remote_target_test PRIVATE
+    jnext_platform
+    jnext_remote
+    jnext_core jnext_cpu jnext_memory jnext_video
+    jnext_audio jnext_port jnext_peripheral jnext_input
+    jnext_save jnext_debug spdlog::spdlog zot_tzx ZLIB::ZLIB)
+target_include_directories(remote_target_test PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_compile_definitions(remote_target_test PRIVATE
+    JNEXT_Z88DK_FIXTURE_DIR="${CMAKE_SOURCE_DIR}/test/fixtures/z88dk")
+add_test(NAME remote_target_tests COMMAND remote_target_test)
+# GH #517 (epic #486) - RemoteSession: one connection to a remote jnext's DZRP server (start, Ready, Failed, Lost,
+# destruction, reconnect), over memory links against the shipped DzrpServer and a scripted peer. No socket (RSN-04's
+# lookup is a seam), so it runs on every OS but WebAssembly (suite os: native).
+if(NOT EMSCRIPTEN)   # its manifest line is '# os: native' (RSN-04 starts a real lookup thread)
+    add_executable(remote_session_test remote/remote_session_test.cpp)
+    target_link_libraries(remote_session_test PRIVATE
+        jnext_remote
+        jnext_core jnext_cpu jnext_memory jnext_video
+        jnext_audio jnext_port jnext_peripheral jnext_input
+        jnext_save jnext_debug spdlog::spdlog zot_tzx ZLIB::ZLIB)
+    target_include_directories(remote_session_test PRIVATE ${CMAKE_SOURCE_DIR}/src)
+    add_test(NAME remote_session_tests COMMAND remote_session_test)
+endif()
+# dzrp_client_probe - test-support BINARY (GH #511), the R0.5 checkpoint tool a human runs against a
+# real Next: not an add_test(), invisible to test/unit-tests.conf (the sdfile_tool pattern). It is not
+# packaged and not built for WebAssembly.
+if(NOT EMSCRIPTEN)
+    add_executable(dzrp_client_probe remote/dzrp_client_probe.cpp remote/dzrp_probe.cpp)
+    target_link_libraries(dzrp_client_probe PRIVATE jnext_remote spdlog::spdlog)
+    target_include_directories(dzrp_client_probe PRIVATE ${CMAKE_SOURCE_DIR}/src)
+endif()
+# remote_target_probe - test-support BINARY (GH #518), the end-to-end driver of the debugger's remote stack
+# (RemoteSession, DzrpTarget, Debugger) against another jnext: run by `remote-jnext-func`, not an add_test(),
+# invisible to test/unit-tests.conf, not packaged, not built for WebAssembly. Its logic runs in-process in
+# remote_target_test (RTP rows).
+if(NOT EMSCRIPTEN)
+    add_executable(remote_target_probe remote/remote_target_probe.cpp remote/remote_probe.cpp remote/dzrp_probe.cpp)
+    target_link_libraries(remote_target_probe PRIVATE
+        jnext_remote
+        jnext_core jnext_cpu jnext_memory jnext_video
+        jnext_audio jnext_port jnext_peripheral jnext_input
+        jnext_save jnext_debug spdlog::spdlog zot_tzx ZLIB::ZLIB)
+    target_include_directories(remote_target_probe PRIVATE ${CMAKE_SOURCE_DIR}/src)
+endif()
 # GH #545 - the browser page's debug channel: remote::PipeChannel (the second esp::EspListener,
 # fed by the host) through the real Server, and DebugServers serving DZRP / ZRCP / GDB over it.
 # Plain C++ with no socket, so it runs in every configuration, WebAssembly under node included.
@@ -2842,6 +2946,34 @@ if(ENABLE_DEBUGGER)
             Qt${JNEXT_QT_MAJOR}::Test)
         target_include_directories(debugger_menu_test PRIVATE ${CMAKE_SOURCE_DIR}/src ${CMAKE_SOURCE_DIR}/test)
         add_test(NAME debugger_menu_tests COMMAND debugger_menu_test)
+
+        # Epic #486 R1.3/R1.4: the debugger window greyed by the target's capabilities and retargeted. A real
+        # Emulator and a fake target behind the real manager and window; the retargeting rows (stage B) also
+        # drive a MainWindow, hence jnext_gui. Offscreen QPA in main().
+        add_executable(debugger_capabilities_test debugger/capabilities_test.cpp)
+        set_target_properties(debugger_capabilities_test PROPERTIES AUTOMOC ON)
+        target_link_libraries(debugger_capabilities_test PRIVATE
+            jnext_gui jnext_debugger
+            jnext_core jnext_cpu jnext_memory jnext_video
+            jnext_audio jnext_port jnext_peripheral jnext_input
+            jnext_save jnext_debug spdlog::spdlog zot_tzx ZLIB::ZLIB
+            Qt${JNEXT_QT_MAJOR}::Test)
+        target_include_directories(debugger_capabilities_test PRIVATE ${CMAKE_SOURCE_DIR}/src ${CMAKE_SOURCE_DIR}/test)
+        add_test(NAME debugger_capabilities_tests COMMAND debugger_capabilities_test)
+
+        # GH #517 (epic #486 R2.5): the Remote Target dialog and the manager's connect machinery, over the shipped
+        # DzrpServer behind a memory link seam and a scripted peer; a MainWindow for the settings a connect remembers.
+        # Offscreen QPA in main().
+        add_executable(remote_target_dialog_test debugger/remote_target_dialog_test.cpp remote/fake_dezogif.cpp)
+        set_target_properties(remote_target_dialog_test PROPERTIES AUTOMOC ON)
+        target_link_libraries(remote_target_dialog_test PRIVATE
+            jnext_gui jnext_debugger jnext_remote
+            jnext_core jnext_cpu jnext_memory jnext_video
+            jnext_audio jnext_port jnext_peripheral jnext_input
+            jnext_save jnext_debug spdlog::spdlog zot_tzx ZLIB::ZLIB
+            Qt${JNEXT_QT_MAJOR}::Test)
+        target_include_directories(remote_target_dialog_test PRIVATE ${CMAKE_SOURCE_DIR}/src ${CMAKE_SOURCE_DIR}/test)
+        add_test(NAME remote_target_dialog_tests COMMAND remote_target_dialog_test)
     endif()
 endif()
 

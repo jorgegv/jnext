@@ -37,37 +37,64 @@ are sub-issues of their own; R6 is one placeholder sub-issue, opened only if R5.
 
 #### Sub-issue 1: DZRP client core (framing, session, TCP link)
 
-- [ ] **R0.2** DZRP client framing: command encoder and response/notification parser in `dzrp_frame.*`, cross-checked against the server's parser
-- [ ] **R0.3** DZRP client session core (`DzrpClient`): CMD_INIT/CLOSE, sequence numbers 1..15, pipelining window, timeouts, NTF_PAUSE/NTF_LOG, profiles, send gate, wait hook, session token
-- [ ] **R0.4** Client links: outbound TCP over `esp::make_socket_transport`, an in-memory link pair for the suites, and the `test/dzrp_client_probe` driver R0.5 runs
+- [x] **R0.2** DZRP client framing: command encoder and response/notification parser in `dzrp_frame.*`, cross-checked against the server's parser
+- [x] **R0.3** DZRP client session core (`DzrpClient`): CMD_INIT/CLOSE, sequence numbers 1..15, pipelining window, timeouts, NTF_PAUSE/NTF_LOG, profiles, send gate, wait hook, session token
+- [x] **R0.4** Client links: outbound TCP over `esp::make_socket_transport`, an in-memory link pair for the suites, and the `test/dzrp_client_probe` driver R0.5 runs
 
 #### Sub-issue 2: early hardware checkpoint on the KS2 (board issue 4, the Kickstarter 2 board) (owner)
 
-- [ ] **R0.5** Owner-run on the KS2 (board issue 4) over dezogif_ng's WiFi ROM: connect while stopped, CMD_INIT, registers, memory, NextREGs, then one unsupported command to confirm the silent reset (Q10); confirms §2.4 before R1-R4 build on it
+- [x] **R0.5** Owner-run on the KS2 (board issue 4) over dezogif_ng's WiFi ROM: connect while stopped, CMD_INIT, registers, memory, NextREGs, then one unsupported command to confirm the silent reset (Q10); confirms §2.4 before R1-R4 build on it (record: `doc/testing/REMOTE-TARGET-VALIDATION.md` §1; §2.4 confirmed; new: `CMD_INIT` rewrites the slots, and a session starts with no debuggee, D24)
 
 #### Sub-issue 3: the target seam and the capability model
 
-- [ ] **R0.1** Target-seam inventory: classify every `Debugger` verb (machine / host-side / local-only); write the owner-approved `debug/target.h` and facade additions (Q1)
-- [ ] **R1.1** `Target` interface and `LocalTarget`: the machine half of `Debugger::Impl` behind it, behaviour-neutral, bench A/B
-- [ ] **R1.2** Capability model: `Debugger::capabilities()`, a reason per missing capability, register and run-state validity
+- [x] **R0.1** Target-seam inventory: classify every `Debugger` verb (machine / host-side / local-only); write the owner-approved `debug/target.h` and facade additions (Q1)
+- [x] **R1.1** `Target` interface and `LocalTarget`: the machine half of `Debugger::Impl` behind it, behaviour-neutral, bench A/B
+- [x] **R1.2** Capability model: `Debugger::capabilities()`, a reason per missing capability, register and run-state validity
 
 #### Sub-issue 4: Qt greying and window retargeting
 
-- [ ] **R1.3** Qt greying: actions, panel placeholders and unknown registers driven by capabilities; fake-capability Qt suite
-- [ ] **R1.4** Debugger window retargeting: one window, Local or Remote target (Q8), title and status bar, caches reset on a switch
+- [x] **R1.3** Qt greying: actions, panel placeholders and unknown registers driven by capabilities; fake-capability Qt suite
+- [x] **R1.4** Debugger window retargeting: one window, Local or Remote target (Q8), title and status bar, caches reset on a switch
 
 ### Phase R2: remote jnext over DZRP
 
 #### Sub-issue 5: `DzrpTarget` for a remote jnext
 
-- [ ] **R2.1** `DzrpTarget` inspection: registers, CPU memory, banks, slots, NextREGs, sprites; stop-time snapshot cache with pipelined refresh
-- [ ] **R2.2** Run control and execute breakpoints (normal mode, CMD 40/41); conditions, handlers and hit counts evaluated by the client
-- [ ] **R2.3** Watchpoints over CMD 42/43 as `Mem` subscriptions
-- [ ] **R2.7** Loopback parity suite for the R2 capabilities (inspection, run control, execute breakpoints, watchpoints): the remote facade over an in-process `DzrpServer` against `LocalTarget`; sub-issues 6, 9, 10, 11 and 13 add their rows to the same suite
+- [x] **R2.1** `DzrpTarget` inspection: registers, CPU memory, banks, slots, NextREGs, sprites; stop-time snapshot cache with pipelined refresh
+- [x] **R2.2** Run control and execute breakpoints (normal mode, CMD 40/41); conditions, handlers and hit counts evaluated by the client
+- [x] **R2.3** Watchpoints over CMD 42/43 as `Mem` subscriptions
+- [x] **R2.7** Loopback parity suite for the R2 capabilities (inspection, run control, execute breakpoints, watchpoints): the remote facade over an in-process `DzrpServer` against `LocalTarget`; sub-issues 6, 9, 10, 11 and 13 add their rows to the same suite
+
+**Delivered (#515)** (`DzrpTarget`, `src/remote/dzrp/dzrp_target.{h,cpp}`; rows `RTG-INS/RUN/WP` in `remote_target_test`, `TGT-05` in `debug_target_test`). Deviations from the design text above, and decisions the later sub-issues build on:
+
+- A ROM slot is named `MemSpace::cpu()` plus the slot offset (`slot << 13`), not "ROM as bank 0xFF": the wire says "ROM" without the ROM's index, and a guessed `Rom{k}` would mis-key ROM source maps. `rom_select()` is `cpu()`, `Rom{i}` and `DivMmcRam{b}` reads are `Unsupported` (no command names them). A RAM slot is `Page{v}`.
+- `CMD_CONTINUE` goes out with eleven payload bytes (DeZog's and dezogif_ng's length): at #515 all zero, no temporary and no alternate command; #516 puts the step's temporaries in bytes 0-5 (alternate command still 0).
+- The served set over a target was fourteen capabilities at #515 (`Run`, `Pause`, `ExecuteBreakpoints`, `Watchpoints`, `CommandsWhileRunning`, `MemoryWhileRunning` added to the #513 set); `InstructionStep` and `RunToCursor` waited for R2.4, which made it sixteen. Five #513 rows pinned the interim set and moved with it: TGT-01-13, -14, -18, TGT-02-02, -16.
+- One reconcile in `gates_changed()` mirrors the subscription table into the target (one target object per distinct key; a disabled entry is removed, not filtered; a full-range watch is two target watches). A stop goes through `deliver_to_subscribers()`, and one nothing claims is resumed at once unless a `pause()` was made since the last resume.
+- The cache is dropped at every resume, at every `service_once()` while running, and after anything that can move memory (a NextREG or port access, a slot write); the first read after a stop sends the registers and the memory around PC and SP in one round trip. A memory write is pipelined with the re-read of the lines it touched in the same view and drops the cached lines of the other view (and every other Cpu line, which an aliased slot would serve stale); a NextREG or port access drops the whole cache. One `NTF_PAUSE` is owed per `CMD_CONTINUE` and per `CMD_PAUSE` sent to a target believed paused.
+- A lost link, a timeout or a reply of the wrong length makes every verb `Unsupported` (never `RefusedUnavailable`) and empties the capabilities with "link lost: ...". IFF1/IFF2 and sprite writes are `Unsupported` (CMD_INTERRUPT_ON_OFF sets both flags; no command writes sprites). A non-jnext profile gets an empty capability set until the dezogif_ng profile sub-issue.
+- A NextREG line of 16 is fetched with 16 pipelined frames, so with the jnext window of 15 the first reply arrives after 15 of them.
+
+**Delivered (#522, Stage A)** (`DzrpTarget`'s dezogif_ng profile, `DzrpClient`'s open-ended `CMD_PAUSE`, `test/remote/fake_dezogif.{h,cpp}`; rows `DZC-PAU`, `RTG-DZG`, `RTG-SMB`). Deviations from the design text and corrections to section 2.4, read from dezogif_ng @ eb58524:
+
+- Patches are client-owned, temporaries included (D1): `CMD_CONTINUE` always carries eleven zero bytes, so the stub's own temporary records are never used. The stub's MANUAL break path (`mf.asm`) does not clear them, and `set_tmp_breakpoint` keeps a stale record when the byte is already 0xC7.
+- Every patch is sent as a long address (`addr`, `bank + 1`), never a 64K one (D2), and restored by the same long address, so a program that remaps the slot cannot send the restore to the wrong bank.
+- CMD 14 writes UNCONDITIONALLY (the spec's "only if 0xC7" is not implemented): the client reads the byte first and leaves a rewritten one (D3).
+- The stop is classified from the client's patch records; the reason byte is trusted only for MANUAL (D4). NTF_PAUSE's bank byte is read from the live MMU and says 0x5F for slot 7: the page comes from the patch.
+- The gate's set stays 1-23, 40, 41 (D5, DZC-ID-03 unchanged); the target's own use set is 1, 2, 3, 4, 6, 7, 8, 9, 10, 11, 13, 14, 16, 17 (and 20/21 for a port verb).
+- A `CMD_PAUSE` sent while the program runs is open-ended on the client (D6): retired at a drain stop, or a response timeout after a manual one; one late empty reply is dropped.
+- An edit while running is an absorbed pause that applies only the edit's delta (D7); with the PC break dead the edit is queued and "pending" is a warning line (D8). Reserved pages are 91-94 (D9: 93 is rewritten by `copy_modify_altrom` like 92); slot 0 must stay ROM (D10). ROM breakpoints stay refused although the stub can patch the Alt ROM (D11); no port guard, documented in the developer guide (D12). No debuggee clears on SP, PC and slots 1-7 written this session (D13). Disconnect while running pauses, restores, closes (D14); the snapshot stays while running (D15); a patch at the interrupted PC is kept at an absorbed pause (D16).
+**Delivered (#522, Stage B)** (temporaries, the step-off, the step rules; rows `RTG-DZG-08`, `-14`, `RTG-SMB-03`, `-04`, `-11`, `-15`, `-16`, `-19`, `-20`, `-21`, `-28` to `-32`):
+
+- `InstructionStep` and `RunToCursor` are claimed once a debuggee exists. A step's temporaries are client patches in the CMD 13 (D1), so a Pause, a disconnect or a hit leaves no `RST 0` in the program.
+- A continue from a breakpoint steps off it with a one-shot patch on the instruction's successors (never the PC); that stop is absorbed, and a Pause asked meanwhile is honoured as the user's stop.
+- Departures from the sub-issue plan: an `RST $08` at the PC rewrites a step's set (the successors name PC+1 or the ROM's 8) to PC+2 only, but leaves a run to a cursor elsewhere as asked; a Single Step of `RST $08` lands on PC+2 while the facade's record of the step's temporaries says 0x0008: `service_target_stops` takes that `Temporary` stop through its `Other` arm, but a Step, Over or Out verb reports its own reason first, so `state()` still says Step (read from `Debugger::state()`; a row cannot tell the two apart).
 
 #### Sub-issue 6: instruction stepping by temporary breakpoints
 
-- [ ] **R2.4** One successor function, oracle-tested against jnext's Z80 core, and Step Into / Over / Out / Run to Cursor on a remote target
+- [x] **R2.4** One successor function, oracle-tested against jnext's Z80 core, and Step Into / Over / Out / Run to Cursor on a remote target
+
+**Delivered (#516)** (`src/debug/step_successors.{h,cpp}`, `step_successors_test`; rows `RTG-STEP` in `remote_target_test`, `TGT-06` in `debug_target_test`). The served set over a target is now sixteen (the whole first group). Single Step is synchronous, bounded by the response timeout and then a pause (`DI : HALT` lands on the HALT, as locally); Step Over, Step Out and Run to Cursor are asynchronous; every verb answers `RefusedRunning` on a running remote and `JP (C)` is refused. `Target::resume(Temporaries)`, `Target::wait_stop()` and `TargetStop::Why::Temporary` were added. Step Over of an esxDOS `RST $08` arms pc+1 and pc+2 locally and remotely. Divergences from the local step, pinned on both sides: an interrupt taken during a remote step runs its handler to completion before the step ends; a prefix chain longer than the core's 65-prefix slot is one remote step but one local step per slot; a stop on a watchpoint during a Single Step reports the watch, as locally; DZRP cannot express a pause inside a prefix chain, so a step from such a PC is computed without the pending prefix. Section 11's Step row: an interrupt taken during the step runs to completion.
 
 #### Sub-issue 7: connect UI, `--remote-target` and Preferences
 
@@ -76,58 +103,97 @@ are sub-issues of their own; R6 is one placeholder sub-issue, opened only if R5.
 
 #### Sub-issue 8: remote jnext end to end: functional rows and docs
 
-- [ ] **R2.8** Functional rows: `remote-jnext-func` (test probe over TCP) and `remote-qt-func` (GUI started with `--remote-target`)
-- [ ] **R2.9** Docs: user guide page, developer guide chapter, FEATURES.md
+- [x] **R2.8** Functional rows: `remote-jnext-func` (test probe over TCP) and `remote-qt-func` (GUI started with `--remote-target`)
+- [x] **R2.9** Docs: user guide page, developer guide chapter, FEATURES.md
+
+**Delivered (#518)** (`test/remote/remote_target_probe`, `remote_probe.{h,cpp}`, `RTP-01..07` in `remote_target_test`; rows `remote-jnext-func`, `remote-qt-func`; user guide page 19, developer guide 3.10.8). Deviations from the design text above:
+
+- The user guide page is `19-debugging-a-remote-target.md`: page 18 was taken by "Starting from the command line".
+- `remote-qt-func` was written by #517 (the `--remote-target` wiring, later-wins order, loss and exit 0) and is EXTENDED here, under `QT_QPA_PLATFORM=offscreen` and not `xvfb-run -d`: the row reads log lines and DZRP traffic and needs no X, so it is `os=linux` as #517 declared it (the probe row is the one that runs on all three OSes). Its target is a jnext on a NEX with no SD card (`--no-sdcard --debugger --load`, held at the NEX entry): a second jnext on the same card is refused by the card lock, even read-only. The row now also asserts that the GUI's log says its window is on the remote at the NEX header's entry PC, and that the GUI's own DZRP server still serves a client after the loss.
+- The probe builds on `RemoteSession` (#517), not on its own connect loop, and shares only `dzrp_probe`'s strict number parsers with the R0.5 tool. The scenario `jnext` has 17 steps; the first failed step ends it and the session is still closed. `RTP-01..07` run its logic in-process against a known fault each.
+- One log line, `remote target: window on "NAME" at ADDR, paused at $XXXX`, comes from `RemoteSession::note_shown()` (the debugger layer may not include `core/log.h`), called by the manager when the switch has succeeded.
+- A `once` breakpoint is disabled after its hit, not removed from the subscription list: the probe checks that it is no longer live, and that the Step Over that lands on its address is not stopped by it.
+- Finding fixed on the way: a stop whose `NTF_PAUSE` the client routed during the ack of a `CONTINUE` was reported as a pause before the facade had taken it, so a false condition (and every Step Out iteration) pushed a spurious `Paused`; over a real socket the first push ended the probe's wait early. `DzrpTarget::run_state()` now counts a queued or untaken stop as running (`RTG-RUN-24`).
+- The loopback timing (section 12's "measure in R2.8") is in `doc/testing/REMOTE-TARGET-VALIDATION.md`, section 3.
+
+**Delivered (#524)** (`test/fixtures/dezogif_ng/`, `remote_target_probe --scenario dezogif`, rows `RTP-DZG-01..06`, `RTG-DZG-17`, `RTG-DZG-18`; the row `remote-dezogif-wifi-func`; user guide page 20, developer guide 3.10.8). Decisions and deviations:
+
+- The WiFi ROM only (D25), build 00.27 at dezogif_ng `2b19ddb`, rebuilt reproducibly (the recipe is in the fixture's README) and pinned by sha256; the owner approved committing it with dezogif_ng's `LICENSE` and `NOTICE` copied verbatim (2026-11-29).
+- One boot, three phases in one row: the recorded R0.5 facts (`dzrp_client_probe`), the 19-step facade scenario (the program is the #518 one, in a NEX the probe builds with `nex_writer.h` and uploads with `upload_program`), and the reset premise of the send gate (`--send-unsupported 24`). The row also reads the stub's frames from the jnext log (`esp01=trace`) for the order of a poll break's `NTF_PAUSE` (#48) and the bank byte of a stop.
+- The guest's port is fixed, so the row binds a free random loopback address (127.0.0.1 where only that exists) instead of competing for 127.0.0.1:11000; it keeps the `serial` tag.
+- Not exercised by the scenario: dezogif_ng #47 (the `NTF_PAUSE` bank byte of a stop at 0xE000 and up), because its program never stops there; the client never uses the byte (`RTG-SMB-06`).
+- `FakeDezogif` models both orders of the poll break (`pause_reply_first`: 00.27), and a command that resets the stub (`reset_next`).
+- `doc/testing/REMOTE-TARGET-VALIDATION.md` section 4 compares the emulated stub with the owner's KS2 and records the 00.27 run on it.
 
 ### Phase R3: source-level debugging on a remote target
 
 #### Sub-issue 9: remote program, sidecars and build match
 
-- [ ] **R3.1** Program and sidecars for a remote target; fetch identity from the MMU slots
-- [ ] **R3.2** Build-match check at connect and after a load: target code bytes against the program file
+- [x] **R3.1** Program and sidecars for a remote target; fetch identity from the MMU slots
+- [x] **R3.2** Build-match check at connect and after a load: target code bytes against the program file
+
+**Delivered (#519)** (`debugger_source.cpp`: `Impl::remote_identity()`; `SourceMap::code_spans()`; `NexLoader::bank_data()`; rows `RSRC-` in `remote_target_test`, `TGT-07` in `debug_target_test`, `NEXB-DATA` in `nex_loader_test`). Deviations from the design text above, and decisions the later sub-issues build on:
+
+- The build match is the facade's own identity rule on a non-local facade (the non-local branch of `verify_identity()`), so the sidecar attach, the hand load and the user's map are judged by one rule and no verb was added to the frozen `debugger.h`: a verdict is reported through `SidecarLoad::problem`, `SourceMapLoad::identity`/`error` and `source_map_status()`. Confirming is the existing hand load (`load_source_map(path, true)`), which the GUI's "Load it anyway?" dialog already offers.
+- It compares the program file when it is a NEX (its banks, through `NexLoader::bank_data()`, re-read at every judgement) and the map's own binary identity (a "bare binary with a map" has no load address but through its map). Only **code** ranges count: z88dk data, bss and smc lines are source-mapped too and a running program writes them. A page the file lacks, a read that failed, or a space that is not a RAM page is "not compared", never a mismatch.
+- `PhysicalMemory` served: each page holding code is read once, whatever the slots map. Otherwise (dezogif) the page is read where a slot shows it now, and a page mapped nowhere is not read.
+- A target with no `Core` registers (no program loaded, a lost link) gets nothing loaded and nothing read; the caller loads again once there is state (the upload does). A target judges at the call: a tape program or a `verify_at_first_execution` map is never pending, a dot command's map is refused.
+- Line breakpoints work on a target: a start is a page-qualified `Execute` held under its page (DZRP `bank+1`), and a breakpoint stop in a known page carries `Page{page}` as the event's space.
+- Moved: the `remote.program` key, its dialog field and the call at connect go to #517 (the facade call is `load_program_sidecars()`); the "MMU only" label in the Disassembly goes to #514's capability surface.
 
 #### Sub-issue 10: source line stepping on a remote target
 
-- [ ] **R3.3** Source line stepping (Into, Over, Out) by exit-point breakpoints
+- [x] **R3.3** Source line stepping (Into, Over, Out) by exit-point breakpoints
+
+**Delivered (#520)** (`debugger_source_remote.cpp`, `source_step_walk.{h,cpp}`, `stack_walk.{h,cpp}`, `debugger_remote_stack.cpp`; rows `SSW-`, `SWK-`, `TGT-08`, `TGT-09`, `RSSTEP-`, `RCS-`). Source Step Into, Over and Out and Source "Run to Here" work on a target. Deviations from the design text above, and decisions the later sub-issues build on:
+
+- A step is a loop of legs (one `CMD_CONTINUE` to the statement's exits; the first two as temporaries, the rest `CMD 40` breakpoints, diffed from leg to leg). Depth is the local `CallStack` kept as a shadow and fed every instruction the engine single-steps; a call made where no boundary can end the step runs between a breakpoint at its return point and a read watch on its return slot (`frame_fate()` decides what a stop there meant). Without `Watchpoints` every frame instruction is single-stepped: exact and slower (what a dezogif target gets).
+- The shadow is seeded from the target's rebuilt call stack, `Debugger::call_stack()` on a target (R3.4's walk, `walk_stack()`): `CallStack::reconstruct()` put a false frame one below the real slot on every z88dk fixture. `call_stack()` is rebuilt at most once per resume and revision; `Target::prefetch_cpu()` bounds its reads to two bursts. Step Out by return address is the Call Stack sub-issue's.
+- `run_to_source_line()` arms every start as a transient page-qualified breakpoint and resumes with no temporaries; `state()` reads `RunTo` at any of `armed_targets`.
+- The step is synchronous like Single Step: it ends at the response timeout with no stop (paused, logged; a `HALT` is named), at `REMOTE_SOURCE_STEP_LEG_LIMIT` legs, or on a lost link (`Unsupported`).
+- Divergences from the local step: an interrupt handler runs through inside a leg (no stop in a mapped handler); the seed has no interrupt frames; code that leaves a call without reading its return slot is not seen by an opaque leg (the step ends at the timeout); a callee larger than the walk's budget that calls back into mapped code runs as an Over; a `JP (C)` at the PC refuses the step.
 
 #### Sub-issue 11: stack walking and C variables on a remote target
 
-- [ ] **R3.4** Call stack by stack walking (assembler return addresses, C frame pointers); Step Out by return address
-- [ ] **R3.5** C variables on a remote target; bulk reads where the target advertises them
-- [ ] **R3.6** Tests and docs for remote source-level debugging (needs sub-issues 8 and 10 too)
+- [x] **R3.4** Call stack by stack walking (assembler return addresses, C frame pointers); Step Out by return address
+- [x] **R3.5** C variables on a remote target; bulk reads where the target advertises them
+- [x] **R3.6** Tests and docs for remote source-level debugging (needs sub-issues 8 and 10 too)
+
+**Delivered (#521)** (`debugger_control.cpp` `step_out`, `page_view.h`, `debugger_inspect.cpp`; rows `TGT-09-05..22`, `RCS-20..34`, `RCV-`, `RTPS-`, `RCS-QT-01`). The walk of R3.4 and `call_stack()` on a target are #520's (decision (b)); this issue is Step Out by return address, C values without page access and the probe.
+- Step Out is one `CMD_CONTINUE` to the return address of the innermost walked frame plus a read watch on its slot where the target has watchpoints; no frame or an unbreakable address is the loop, which now enters calls once SP is above the armed SP (the local predicate). Divergences: a routine that consumes its return slot never stops on a target without watchpoints (Pause); from an interrupt handler it runs to the nearest CALL frame's return; the local Step Out stops at sccz80's `l_debug_pop_frame` RET inside the function, the remote one in the caller. RTG-STEP-12 was re-pinned to the by-return form.
+- R3.5 is `read_page_view()`/`poke_page_view()`: a `Page{p}` is read or written through the lowest slot that shows it; none showing it is refused with "page N is not mapped now". Nothing sends a bulk command a peer does not advertise (`RCV-10`, `RCV-14`).
+- R3.6 is the probe scenario `source` (12 steps, `RTPS-01..03`) and the `remote-jnext-func` row extended with it. Overlays (DivMMC automap, alt ROM, Layer 2) on a real Next show other bytes than the slot's page in the CPU view; the page view reads what the CPU sees.
 
 ### Phase R4: remote Next with dezogif_ng (proof of concept)
 
 #### Sub-issue 12: dezogif_ng profile and simple-mode breakpoints
 
-- [ ] **R4.1** dezogif_ng profile: identity rule, static command set, never-unsupported and running-state send rules, IM and IFF unknown, reserved banks, bank views greyed (Q7)
-- [ ] **R4.2** Simple-mode breakpoints (CMD 13/14): set before continue, restore at stop, continue off a breakpoint, forbidden addresses, edits while running
+- [x] **R4.1** dezogif_ng profile: identity rule, static command set, never-unsupported and running-state send rules, IM and IFF unknown, reserved banks, bank views greyed (Q7)
+- [x] **R4.2** Simple-mode breakpoints (CMD 13/14): set before continue, restore at stop, continue off a breakpoint, forbidden addresses, edits while running
 
 #### Sub-issue 13: program upload
 
-- [ ] **R4.3** Program upload, part of the PoC (Q5): a NEX onto the target (CMD_WRITE_BANK or WRITE_BANK_MEM, SET_SLOT, SET_REGISTER); greyed on the dezogif 2.2 profile
+- [x] **R4.3** Program upload, part of the PoC (Q5): a NEX onto the target (CMD_WRITE_BANK or WRITE_BANK_MEM, SET_SLOT, SET_REGISTER)
 
 #### Sub-issue 14: emulated dezogif_ng rig rows and real-Next docs
 
-- [ ] **R4.5** Emulated-rig rows: the vendored dezogif_ng ROM fixtures (Q4) in jnext, WiFi over the emulated ESP-01; UART over the joy-port pty only with R4.4
-- [ ] **R4.7** Docs: "Debugging a real Next" user guide page, man page, developer guide
+- [x] **R4.5** Emulated-rig rows: the vendored dezogif_ng ROM fixtures (Q4) in jnext, WiFi over the emulated ESP-01
+- [x] **R4.7** Docs: "Debugging a real Next" user guide page, man page, developer guide
 
 #### Sub-issue 15: hardware validation on the KS2 (owner)
 
-- [ ] **R4.6** Hardware validation on the owner's KS2 (board issue 4) over WiFi, with a latency record (owner)
+- [x] **R4.6** Hardware validation on the owner's KS2 (board issue 4) over WiFi, with a latency record (owner)
 
-#### Sub-issue 16: serial link (optional, after the PoC)
-
-- [ ] **R4.4** Serial link (the owner's PoC link is WiFi, Q3): host serial port (POSIX termios, Win32 COM), 921600 8N1, the 0xA5 preamble, `remote.stub`
+(Sub-issue 16, the serial link, R4.4, was dropped by the owner on 2026-11-27, D25; the sub-issue and task numbers are not reused.)
 
 ### Phase R5: proof-of-concept verdict (owner decision gate)
 
 #### Sub-issue 17: PoC verdict
 
-- [ ] **R5.1** PoC report: what works, what is missing, measured costs, the shim options
-- [ ] **R5.2** Owner decision: a custom shim or not, and its scope. No shim code before it
+- [x] **R5.1** PoC report: what works, what is missing, measured costs, the shim options (§9, R5.1)
+- [x] **R5.2** Owner decision: a custom shim or not, and its scope. No shim code before it (decided 2026-11-30: (a), no shim, §9)
 
-### Phase R6: custom shim (only if R5.2 says yes)
+### Phase R6: custom shim (only if R5.2 says yes; not needed: R5.2 chose (a), #528 closed as not planned)
 
 #### Sub-issue 18: custom shim (placeholder)
 
@@ -148,21 +214,20 @@ merged into the epic branch; a note says where part of the work can start earlie
 | 1 DZRP client core | R0.2, R0.3, R0.4 | none | none (but see the note on R0.1 below) |
 | 2 Hardware checkpoint (owner) | R0.5 | 1 | none (but see the note on R0.1 below) |
 | 3 Target seam and capabilities | R0.1, R1.1, R1.2 | 2 (R1.1 waits for R0.5; R0.1 may start at once) | none |
-| 4 Qt greying and retargeting | R1.3, R1.4 | 3 | 5, 6, 9, 10, 12, 13, 16 |
+| 4 Qt greying and retargeting | R1.3, R1.4 | 3 | 5, 6, 9, 10, 12, 13 |
 | 5 `DzrpTarget` for a remote jnext | R2.1, R2.2, R2.3, R2.7 | 1, 3 | 4 |
 | 6 Stepping by temporary breakpoints | R2.4 | 3, 5 (the pure successor function and its oracle suite may start after 3) | 4, 7, 9 |
-| 7 Connect UI, CLI, Preferences | R2.5, R2.6 | 4, 5 | 6, 9, 10, 12, 13, 16 |
-| 8 Remote jnext end to end | R2.8, R2.9 | 6, 7 | 9, 10, 12, 13, 16 |
-| 9 Remote program, sidecars, build match | R3.1, R3.2 | 5 | 4, 6, 7, 8, 12, 16 |
-| 10 Source line stepping | R3.3 | 6, 9 | 4, 7, 8, 12, 13, 14, 16 |
-| 11 Stack walking, C variables, source docs | R3.4, R3.5, R3.6 | 8, 9, 10 (R3.4 and R3.5 need only 9; R3.6 needs 8 and 10) | 12, 13, 14, 16 |
+| 7 Connect UI, CLI, Preferences | R2.5, R2.6 | 4, 5 | 6, 9, 10, 12, 13 |
+| 8 Remote jnext end to end | R2.8, R2.9 | 6, 7 | 9, 10, 12, 13 |
+| 9 Remote program, sidecars, build match | R3.1, R3.2 | 5 | 4, 6, 7, 8, 12 |
+| 10 Source line stepping | R3.3 | 6, 9 | 4, 7, 8, 12, 13, 14 |
+| 11 Stack walking, C variables, source docs | R3.4, R3.5, R3.6 | 8, 9, 10 (R3.4 and R3.5 need only 9; R3.6 needs 8 and 10) | 12, 13, 14 |
 | 12 dezogif_ng profile, simple-mode breakpoints | R4.1, R4.2 | 5, 6 | 4, 7, 8, 9, 10, 11 |
-| 13 Program upload | R4.3 | 9, 12 | 4, 7, 8, 10, 11, 16 |
-| 14 Emulated rig rows, real-Next docs | R4.5, R4.7 | 8, 12, 13 | 10, 11, 16 |
-| 15 Hardware validation (owner) | R4.6 | 11, 14 | 16 |
-| 16 Serial link (optional, post-PoC) | R4.4 | 12 | 4, 7, 8, 9, 10, 11, 13, 14, 15, 17, 18 |
-| 17 PoC verdict (owner gate) | R5.1, R5.2 | 15 | 16 |
-| 18 Custom shim (placeholder) | R6.1, R6.2, R6.3 | 17, and R5.2 saying yes | 16 |
+| 13 Program upload | R4.3 | 9, 12 | 4, 7, 8, 10, 11 |
+| 14 Emulated rig rows, real-Next docs | R4.5, R4.7 | 8, 12, 13 | 10, 11 |
+| 15 Hardware validation (owner) | R4.6 | 11, 14 | none |
+| 17 PoC verdict (owner gate) | R5.1, R5.2 | 15 | none |
+| 18 Custom shim (placeholder) | R6.1, R6.2, R6.3 | 17, and R5.2 saying yes | none |
 
 The parallel column is symmetric and lists no sub-issue that is a direct or indirect
 dependency or dependant of the row. Work inside a sub-issue that can start before its
@@ -187,7 +252,7 @@ date above.
 | Source | Where | State read |
 |---|---|---|
 | jnext | this repository | `main` @ `ad916bc6d` (v1.3.5) |
-| dezogif_ng | `~/src/spectrum/dezogif_ng` | `eb58524`, build `0026`, MIT since `4f988b9` |
+| dezogif_ng | `~/src/spectrum/dezogif_ng` | `eb58524`, build `0026` (the KS2 and the fixtures run `2b19ddb`, build 00.27), MIT since `4f988b9` |
 | maziac's dezogif (upstream of dezogif_ng) | the same checkout, remote `upstream` | fork point `dee4255` (`fbb3629` "Version 2.2.1"); `upstream/main` @ `71c7ad0` (2026-09-10, `v2.3.0-rc2`) |
 | DeZog (source, not the bundle) | `~/src/spectrum/dezog.jorgegv` | fork branch `zxnext-socket-transport` @ `6b46a0c1`; `upstream/main` @ `0de07af6` (3.8.0-rc7) |
 | DZRP specification | DeZog `design/DeZogProtocol.md` | `upstream/main` @ `0de07af6`, DZRP 2.2.0 |
@@ -276,8 +341,8 @@ nobody has measured are marked **(unmeasured)**.
 | Answers **DZRP 2.1.0**, machine 4, name **`"dezogif v2.2.1"`**: `PRG_VERSION` is upstream's version string, which the fork "has never moved" | `src/commands.asm:26-35`, `cmd_init.response`; `src/data_const.asm:11-19` |
 | Serves commands **1 to 23** only through its jump table, plus 40 (answers id 0 = refused) and 41 (acknowledged) | `commands.asm` `cmd_jump_table` (`:41-65`), `get_cmd_pointer.not_supported` (`:117-126`), `cmd_add_breakpoint` |
 | **No** 24 (`GET_SUPPORTED_COMMANDS`), 25/26 (bank memory), 27/28, 39, 42/43 (watchpoints), 50/51 (state) | same; `:74-77` "not supported, and silent" |
-| **An unsupported command ends the session**: `cmd_not_supported` sends no reply and jumps to `drain_main`, which falls into `main`, which "RE-INITIALISE[S] THE DEBUGGEE'S SAVED STATE" | `commands.asm` `cmd_not_supported`; `src/main.asm:117-147` |
-| Breakpoints are client-owned `RST 0` patches: CMD 13 sets a list and returns the original bytes, CMD 14 restores them (only where the byte is still 0xC7, spec) | `cmd_set_breakpoints`, `cmd_restore_mem`; `doc/DEZOG-BREAKPOINTS-DESIGN.md` §1, §3 |
+| **An unsupported command ends the session**: `cmd_not_supported` sends no reply and jumps to `drain_main`, which falls into `main`, which "RE-INITIALISE[S] THE DEBUGGEE'S SAVED STATE": only `prgm_state` (to `PRGM_IDLE`), the clock speed, the interrupt state, the layer 2 port and the slot 0 backup; PC, SP and the general registers are left as they were | `commands.asm` `cmd_not_supported`; `src/main.asm:117-147` |
+| Breakpoints are client-owned `RST 0` patches: CMD 13 sets a list and returns the original bytes, CMD 14 restores them (the spec says only where the byte is still 0xC7; **dezogif_ng writes unconditionally**, so the client verifies first, #522; build 00.27 restores only over 0xC7, dezogif_ng #46, but answers the same `CMD_INIT`, so the check stays, R5.1) | `cmd_set_breakpoints`, `cmd_restore_mem`; `doc/DEZOG-BREAKPOINTS-DESIGN.md` §1, §3 |
 | CMD_CONTINUE takes up to two temporary breakpoints, patched by the stub | `cmd_continue` |
 | `CMD_PAUSE` only acknowledges; the stop itself comes from the Copper-NMI poll while running | `cmd_pause` banner |
 | **While the program runs, any received byte is a break or nothing.** With the async break armed, the per-frame poll breaks on ANY byte (reason `MANUAL_BREAK`; it cannot tell a `CMD_PAUSE` from the ESP-01's unsolicited `CONNECT`/`CLOSED` lines), and only then is the command read; with the break off (a Copper-using program without the two instructions, the "C" key) nothing reads the link and the command times out | `doc/ASYNCHRONOUS-BREAK-DESIGN.md` "BREAK ON ANY BYTE"; README (doc) |
@@ -285,6 +350,8 @@ nobody has measured are marked **(unmeasured)**.
 | Reserves 8K banks 91 (loopback), 92 (temp), 94 (MAIN, refused by CMD_WRITE_BANK); runs MAIN in slot 7 and uses slot 6 as a swap window while stopped | `src/constants.asm` `LOOPBACK_BANK`, `TMP_BANK`, `MAIN_BANK`, `MAIN_SLOT`, `SWAP_SLOT`; `cmd_write_bank` banner |
 | Reports slot 7 from its backup and slot 0 as ROM while stopped | `cmd_get_registers`; `SLOT_BACKUP` struct comment |
 | Patches the 48K ROM into the Alt ROM (bytes 0x0000-0x0007 and 0x0066-0x0073) so ROM code can be stepped | `src/altrom.asm` `copy_modify_altrom` |
+| **`CMD_INIT` writes the machine's slots** (confirmed on the KS2, R0.5): `slot_backup.slot0` = ROM, `slot_backup.slot7` = 1, and NR 0x51-0x56 = ROM, 10, 11, 4, 5, 0 (the ZX128 defaults), also on a re-attach to a live debuggee. The slots a client reads right after `CMD_INIT` are that table, not the interrupted program's mapping. The client-visible slot 7 (the one `CMD_READ_MEM` pages in for 0xE000-0xFFFF) is the backup value 1; NR 0x57 reads 0x5E (`MAIN_BANK`), the stub's own slot 7 | `commands.asm:150-166`, `:712-720`; `constants.asm:15,17`; `REMOTE-TARGET-VALIDATION.md` §1.2, §1.3 A |
+| **A session starts with no debuggee** (D24). Registers are saved only by an NMI over a RUNNING debuggee (`.break_into_debuggee` then `save_registers`) and by `dbg_enter` (an RST 0 breakpoint), and written by `CMD_SET_REGISTER`; with `prgm_state` `PRGM_IDLE` the NMI re-initialises the stub or returns at once. So the registers read after a FRESH entry from NextZXOS are the zero initialisers of `backup.*` (observed on the KS2), but after a previous session (`CMD_CLOSE`, an error through `drain_main`) they are that session's stale values: zero is not a property of every session, so "no debuggee" is a client-side per-session state, never inferred from register values. `CMD_INIT` sets `PRGM_LOADING`; a `CMD_CONTINUE` before SP and PC are set would resume whatever `backup.*` holds (source only, not tried on hardware) | `mf_rom.asm:386-423`; `mf.asm:105-112`; `breakpoints.asm:144-146`; `data.asm:68-91`; `main.asm:142-156`; `commands.asm` `cmd_init`, `cmd_continue`, `cmd_close`; `backup.asm:58-145`; `REMOTE-TARGET-VALIDATION.md` §1.3 B |
 | UART build: 921600 baud on the joy port, each message preceded by 0xA5 | `constants.asm` `BAUDRATE`; `transport_uart.asm` `TRANSPORT_MESSAGE_START` |
 | WiFi build: TCP server on port 11000 via the ESP-01, link up to 460800 baud, about 6.6 ms round trip and 20 KB/s | README (doc) |
 | PC Pause works over WiFi, and over the cable on joy port 2 only; the serial break "has not run on hardware" | README (doc); dezogif_ng #43 |
@@ -304,8 +371,8 @@ nobody has measured are marked **(unmeasured)**.
 
 So `CMD_INIT` alone cannot tell dezogif_ng from the upstream at the fork point, and the
 difference matters (Pause). The **link** can: a 2.1.0 `"dezogif ..."` reached over TCP can only
-be dezogif_ng's WiFi build; over a serial cable it may be either. §3 turns this into the
-identity rule.
+be dezogif_ng's WiFi build. jnext supports no cable (owner, 2026-11-27, D25), so every
+`"dezogif ..."` that is not 2.1.0 over TCP is refused. §3 turns this into the identity rule.
 
 DeZog's client for this stub (`ZxNextSerialRemote`, `src/remotes/dzrpbuffer/zxnextserialremote.ts`)
 adds the rules a client must keep: no breakpoint in ROM (bank 0xFE/0xFF) nor at 0x0000-0x0007
@@ -322,7 +389,7 @@ cannot be read back (`Z80RegistersZxNextDecoder` returns NaN).
 - `CMD_CONTINUE` carries at most **two** temporary breakpoints; its step-over and step-out
   "alternate commands" are specified but "At the moment there are no plans to implement" them.
 - DZRP 2.2.0 makes `CMD_GET_SUPPORTED_COMMANDS` mandatory **for remotes that answer 2.2.0**,
-  so probing with it is safe there (jnext, the upstream dezogif today); a 2.1.0 remote such as
+  so probing with it is safe there (jnext); a 2.1.0 remote such as
   dezogif_ng has no way to say what it supports, and probing it destroys its session (§2.4).
 
 ---
@@ -338,7 +405,7 @@ cannot be read back (`Z80RegistersZxNextDecoder` returns NaN).
         |  Target (R1.1)                    |  Target
   LocalTarget -> Emulator              DzrpTarget (jnext_remote)
                                             |  DzrpClient (R0.3)
-                                            |  link: TCP (R0.4) | serial (R4.4) | memory pipe (tests)
+                                            |  link: TCP (R0.4) | memory pipe (tests)
                                        remote jnext (DzrpServer)  |  real Next (dezogif_ng)
 ```
 
@@ -386,24 +453,21 @@ cannot be read back (`Z80RegistersZxNextDecoder` returns NaN).
 - **The local emulator stalls during a blocking wait.** One thread: while a fetch waits, the
   local emulator runs no frames. The stop-time burst exists to make that rare; each wait is
   bounded by the response timeout (§12).
-- **Profiles, chosen from `CMD_INIT` and the link** (D4, D14, D19). The client never sends a
+- **Profiles, chosen from `CMD_INIT` and the link** (D4, D14, D19, D25). The client never sends a
   command outside its profile's set, because one unsupported command resets a dezogif_ng
-  session (§2.4) and a Pause resets the old upstream's (§2.4a).
+  session (§2.4).
 
   | `CMD_INIT` answer | Link | Profile | Command set | Breakpoints |
   |---|---|---|---|---|
   | `"jnext v..."`, 2.2.0 or later | any | jnext | from `CMD_GET_SUPPORTED_COMMANDS` | normal (40/41) |
   | `"dezogif ..."`, 2.1.0 | TCP | dezogif_ng (only its WiFi build has TCP, §2.4a) | fixed, §2.4 | simple (13/14) |
-  | `"dezogif ..."`, 2.1.0 | serial | ambiguous: dezogif_ng UART build or the upstream at DZRP 2.1.0 | the intersection: §2.4's set minus 7, 18, 19; Pause by the NMI button only, unless the user declares the stub is dezogif_ng (`remote.stub`, R4.4), which selects the dezogif_ng set | simple |
-  | `"dezogif ..."`, 2.2.0 or later | any | dezogif 2.2 (the upstream today, a future dezogif_ng) | from `CMD_GET_SUPPORTED_COMMANDS`, safe at 2.2.0 | simple (no 40/41 in the bitfield); normal if the bitfield ever has 40/41 |
+  | any other `"dezogif ..."` (2.2.0 or later, or 2.1.0 over a link that is not TCP) | any | refused: the reason names the WiFi dezogif_ng stub as the supported one | none | n/a |
   | anything else | any | refused, naming the remote | none | n/a |
 
-  The dezogif 2.2 row is untested until a stub answering 2.2.0 is on hand (the upstream is
-  UART-only, so it needs R4.4); the owner keeps it, labelled untested (Q6, 2026-11-18). Every profile
-  accepts `NTF_LOG` and logs it.
-- **Nothing but Pause while a dezogif program runs** (D18). From §2.4: on any dezogif profile
-  the send gate allows only `CMD_PAUSE` while the program runs (and only where the profile has
-  Pause); everything else waits for the stop, or is done inside an absorbed pause (R4.2).
+  Only the WiFi dezogif_ng is supported (owner, 2026-11-27, D25). When upstream dezogif gains a
+  WiFi transport, a profile is added then. Every profile accepts `NTF_LOG` and logs it.
+- **Nothing but Pause while a dezogif program runs** (D18). From §2.4: on the dezogif profile
+  the send gate allows only `CMD_PAUSE` while the program runs; everything else waits for the stop, or is done inside an absorbed pause (R4.2).
 - **Two breakpoint dialects** (D5), chosen by the profile and never mixed in one session (spec,
   "Modes"): normal mode (40/41, the remote owns the list) for jnext; simple mode (13/14, the
   client owns the list and patches around every continue) for dezogif_ng.
@@ -444,12 +508,12 @@ changes nothing a user sees.
   id, payload)` and an incremental `ResponseParser` that yields responses (seq 1..15 in the low
   four bits) and notifications (seq 0, first byte the id), with the same rules
   `FrameParser` enforces (16 MiB cap, chunk timeout from the last byte that advanced the frame).
-  A `swallow_until(0xA5)` pre-stage is a parser option for the serial dezogif profile (R4.4),
-  built here so the parser has one shape.
+  A `swallow_until(0xA5)` pre-stage for a serial dezogif profile was built here and then
+  removed with that profile (D25); the WiFi build has no preamble.
 - **Tests.** New suite `dzrp_client_test`, rows `DZC-01..`: round trips through the
   server's `FrameParser` and `encode_response()` (both directions, every length edge: 0, 1,
   2^16, the cap), truncated and stalled frames, a notification interleaved between responses,
-  the 0xA5 pre-stage with leading zero runs. Declared in `test/unit-tests.conf` with its count.
+  a leading 0xA5 or 0x00 being a length byte. Declared in `test/unit-tests.conf` with its count.
 - **Acceptance.** The server's parser accepts every command the encoder builds and the client
   parser accepts every response the server's encoder builds, byte for byte.
 - **Depends on.** Nothing.
@@ -460,7 +524,7 @@ changes nothing a user sees.
   a link, sends `CMD_INIT` (version 2.2.0, name `"jnext v<version>"`), parses the reply into a
   `RemoteInfo{name, version, machine}` and selects a profile from §3's table (D4, D19:
   the answer and the link type). The name it sends carries the process's session token (D17).
-  Keeps a pipelining window (configurable; default 15 for jnext, 1 for the dezogif profiles until
+  Keeps a pipelining window (configurable; default 15 for jnext, 1 for the dezogif_ng profile until
   R4.6 measures otherwise), a per-command timeout, a queue of NTF_PAUSE notifications, and
   logs `NTF_LOG`. **Every send goes through one gate** that refuses (1) a command outside the
   profile's set (the never-unsupported rule) and (2) on a dezogif profile, any command but
@@ -475,10 +539,9 @@ changes nothing a user sees.
 - **Tests.** `dzrp_client_test` rows over a scripted peer: version gate, each profile, unknown
   remote refused, sequence wrap 15 -> 1, a reply with a wrong sequence number (protocol error,
   link closed), timeout, NTF_PAUSE between a command and its reply, CMD_CLOSE on teardown. Gate
-  rows: with the dezogif_ng profile, asking for command 24, 25 or 42 sends nothing; with the
-  ambiguous serial profile, asking for 7, 18 or 19 sends nothing; with a dezogif profile and the
+  rows: with the dezogif_ng profile, asking for command 24, 25 or 42 sends nothing; with a dezogif profile and the
   program running, any command but 7 sends nothing. Identity rows: each line of §3's table,
-  including the same `"dezogif v2.2.1"` answer over TCP and over serial giving two profiles.
+  including a 2.1.0 `"dezogif v2.2.1"` answer giving dezogif_ng over TCP and refused over a serial-kind link, and a 2.2.0 one refused over TCP, both with the remote's name and version and the WiFi dezogif_ng reason.
   Wait-hook rows: a blocking read to an in-process `DzrpServer` over the memory pair completes
   with the hook installed and times out without it; a wait started inside the hook is refused.
   Self-connection row: a server receiving its own process's token answers error 1.
@@ -489,11 +552,11 @@ changes nothing a user sees.
 ### R0.4 Client links
 
 - **Design.** A `ClientLink` interface (`src/remote/client_link.h`): `open`, `read`, `write`,
-  `poll(wait_ms)`, `state`, `describe()`. Three implementations: `TcpLink` over
+  `poll(wait_ms)`, `state`, `describe()`. Two implementations: `TcpLink` over
   `esp::make_socket_transport()` with a client `AddressPolicy` (loopback and private ranges
   allowed: the user names the host), `MemoryLinkPair` for the suites (two ends of an in-memory
   pipe, the second end handed to a `remote::Server` through `FakeListener`,
-  `src/remote/fake_transport.h`), and later `SerialLink` (R4.4). No new socket code (D13).
+  `src/remote/fake_transport.h`). No new socket code (D13).
   A link never pumps its peer: in-process peers are served by R0.3's wait hook (D17).
   This task also ships `test/dzrp_client_probe`, the test-only driver R0.5 runs on the KS2 and
   R2.8's `remote_target_probe` grows from; it has one test-only switch,
@@ -529,6 +592,12 @@ changes nothing a user sees.
   debuggee's bytes, and the one unsupported command (no reply, session reset, a fresh session
   served afterwards), whether the hardware agrees with §2.4. Any disagreement is folded into §2.4
   and the affected tasks before R1.1 starts.
+- **Result (2026-11-27, KS2, core 3.02.01, dezogif_ng build 00.26).** `doc/testing/REMOTE-TARGET-VALIDATION.md`
+  §1: the `CMD_INIT` answer, the slot reporting, the Alt ROM and 48K ROM reads and the silent
+  reset AGREE with §2.4; round trip median 7.4 to 7.5 ms. NOT checked: `CMD_READ_MEM` returning
+  a debuggee's bytes, because there was no debuggee (R4.6 checks it after an upload). New and
+  folded in (§2.4, §11, R1.2, R2.1, R2.5, R3.2, R4.1, R4.3, R4.5, R4.6, §12, §13 Q11, D24):
+  `CMD_INIT` rewrites the slots, and a session starts with no debuggee.
 - **Depends on.** R0.3, R0.4. Blocks R1.1 (by owner decision 2026-11-17).
 
 ---
@@ -557,18 +626,58 @@ knows how to grey out what a target cannot do.
   the seam and the three method classes.
 - **Acceptance.** No test count changes except new rows; no behaviour change; bench within noise.
 - **Depends on.** R0.1 (owner-approved header); R0.5 (the hardware checkpoint, owner decision 2026-11-17).
+- **Measured (#513 Stage B).** The delivery path is unchanged by construction: `git diff` of
+  `src/core src/cpu src/memory src/video src/audio src/peripheral src/port src/platform src/gui
+  src/debugger src/remote` against the epic is empty, and `drain_boundary()`, `execute_gate()` and
+  `deliver_to_subscribers()` compile at `-O2` to the same instruction stream as before (base and
+  branch objects of `debugger_events.cpp` compared with `objdump`: the one difference is the
+  displacement of the `emu` load, which is no longer the first member of `Impl`, plus padding).
+  Wall-time, `build/gui-release-non-pgo` of the epic tip `81bb24f6b` against the branch, taken on a
+  quiet host (1-minute load 0.7-2.2 from start to end of every run; it was 1.4-1.7 at the first
+  pair): three sequential `make bench` pairs (the order of the pair swapped in the third) and one
+  interleaved `ab-hotlatch` run. Branch-minus-base medians, per workload, run 1 / 2 / 3 (percent
+  of T-states/s): boot-48k +1.5 / +1.3 / -1.2; boot-nextzxos +3.0 / +0.9 / +2.1; copper-demo -2.9 /
+  -4.5 / +2.8; beast -2.9 / -0.8 / +3.1; bifrost -1.7 / -1.3 / +13 (a 32% spread); halt-idle-35 -2.3 /
+  +0.2 / +5.8; halt-idle-28 -5.5 / -0.8 / +0.9; ctc-dac-28 -3.4 / -1.2 / +1.1. The sign changes from
+  run to run and with the order of the pair, and the interleaved run (`test/bench/hotlatch-55809a6f7.txt`)
+  gives U vs B +0.2% (boot-nextzxos), -1.7% (copper-demo), -3.4% (beast, spreads 6 to 12%),
+  +0.3% (boot-48k): no consistent cost beyond the noise. Not a clean pass of the letter of the rule: no
+  run of this host was free of VOID workloads (spread above 5%) in both trees. R1.1 is ticked on the
+  codegen evidence above plus this.
 
 ### R1.2 Capability model
 
-- **Design.** `enum class Capability` (published, in `target.h`) with one bit per row of §11's
-  table, `Debugger::capabilities()`, `Debugger::why_unavailable(Capability) -> std::string`,
-  and a `RegisterValidity` mask beside `registers()` (IFF1/IFF2, IM, HALT, MEMPTR/Q) and a
-  validity flag in `RunState` for `cycle` and `frame`. `LocalTarget` reports everything.
+- **Design.** `enum class Capability` (published, in `target.h`) with one bit per capability of §11
+  (two groups in an explicit order, not a row-for-row copy: see the note under section 11), `Debugger::capabilities()`, `Debugger::why_unavailable(Capability) -> std::string`,
+  and a `RegisterValidity` mask beside `registers()` (IFF1/IFF2, IM, HALT, MEMPTR/Q), with
+  `cycle` and `frame` of `RunState` valid exactly when the `MachineTime` capability is (D5 of
+  the #513 plan: `inspect.h` is frozen, so no `RunState` field is added). `LocalTarget` reports
+  everything.
 - **Tests.** Backend suite rows: local reports all; a fake target reporting none makes every
   machine verb return `Unsupported` (one row per verb class) and never touches memory.
 - **Acceptance.** No verb of a remote facade can silently succeed for a capability the target
   lacks.
 - **Depends on.** R1.1.
+- **No debuggee** (D24, from R0.5; a separate bullet, after Depends, so it does not rewrite the
+  Design sentence, which #513 words differently). A dezogif target is "no debuggee" from every
+  `CMD_INIT` until its client has set SP, PC and the program's slots in this session ("the
+  program's slots": every slot the client means the program to use, set by `CMD_SET_SLOT` after
+  this `CMD_INIT`; R4.3's upload sets those of the NEX's bank mapping). In Stage A's terms, with no
+  new `Capability` bit (`CAPABILITY_COUNT` unchanged): the target's capability set lacks `Run`,
+  `InstructionStep` and `RunToCursor` (all three need `CMD_CONTINUE` and valid registers, R2.4),
+  with `why_unavailable` of each = "no program loaded: upload one"; its `RegisterValidity` has
+  `Core` cleared, so `registers()` returns zeros marked invalid; the slots stay available (they
+  are true) and the MMU panel labels them "CMD_INIT defaults" until the state clears;
+  `set_mmu_slot`, memory and NextREG verbs are not gated by it. What #513 does for it (Stage C, R1.2;
+  Stage B only built the seam and left `capabilities()` and the validity accessors undefined):
+  `register_validity()` passes the target's validity mask through (unknown bits dropped), and
+  `capabilities()` is the target's set intersected with what the facade serves (the served set of
+  #513's section 3, eight bits), so `why_unavailable(Run)` answers with the target's own reason;
+  the panel's reason rule is R1.3's. The reason texts are one per capability, from section 11's
+  "When unavailable" column (the #513 inventory's reason column is per verb), so R1.3 shows one text each. The state is the target's own and is never derived from register values.
+  `LocalTarget` and remote jnext never report it. Row for it, added to the Tests above: a fake
+  reporting "no debuggee" has `Run`, `InstructionStep` and `RunToCursor` unavailable with that
+  reason and `Core` invalid, and still serves memory, NextREG reads and `set_mmu_slot`.
 
 ### R1.3 Qt greying
 
@@ -577,7 +686,8 @@ knows how to grey out what a target cannot do.
   the capability it needs. `DebuggerWindow::apply_capabilities()` disables the actions (tooltip
   "Not available on <target>: <reason>") and shows a placeholder page in a panel that cannot be
   served (the reason, not an empty table). The CPU panel shows `?` for an invalid register;
-  the Call Stack panel marks a reconstructed stack (R3.4).
+  the Call Stack panel marks a reconstructed stack (R3.4). When `Core` is invalid the CPU panel
+  shows the reason of `why_unavailable(Capability::Run)` ("no program loaded: upload one", D24).
 - **Tests.** New Qt suite `debugger_capabilities_test` (`?`-gated `qt+dbg`), rows `RTQ-`: for
   each capability, a fake target lacking only it greys exactly the actions and panels the
   table says, and restoring it ungreys them.
@@ -587,11 +697,12 @@ knows how to grey out what a target cannot do.
 
 ### R1.4 Debugger window retargeting
 
-- **Design.** One debugger window, one target at a time (owner, Q8, 2026-11-18: acceptable). `DebuggerManager` owns an
-  optional remote `Debugger` and switches the window between the local and the remote facade;
-  the panels' `set_backend()` (or a rebuild of the window) moves them. The title and the status
-  bar name the target ("Remote: jnext v1.3.5 at 127.0.0.1:14000"). Switching resets the
-  panels' caches and the breakpoint model; breakpoints are per target.
+- **Design.** One debugger window shown, one target at a time (owner, Q8, 2026-11-18: acceptable). Built as one
+  session per facade: `DebuggerManager::show_remote(target)` creates a facade, a second manager, its own
+  `BreakpointModel` and its own window; the local window is hidden and comes back with its state
+  (`show_local()`), so no panel is ever rebound and breakpoints are per target by construction. The title and the status
+  bar name the target ("Remote: jnext v1.3.5 at 127.0.0.1:14000"). A lost link leaves the window on the
+  lost target (greyed, panels showing the reason); only Disconnect returns to local.
 - **Tests.** Qt suite rows: switch to a fake remote and back, panels read the right facade,
   local breakpoints survive a remote session.
 - **Acceptance.** No panel keeps a pointer to the old facade after a switch (a row closes the
@@ -613,7 +724,9 @@ CI proves it on loopback. This is also the PoC's client, minus the dezogif profi
   stop-time burst. Physical pages and ROM: `CMD_READ_BANK_MEM` / `CMD_WRITE_BANK_MEM`
   (25/26, ROM as bank 0xFF). Slots: `CMD_SET_SLOT`. NextREGs: `CMD_GET_TBBLUE_REG` per register
   (pipelined), writes by `CMD_SET_NEXTREGS` (27) when advertised. Sprites: 16-19. Paging ports
-  for the MMU panel from NextREGs where the Next exposes them. Snapshot cache per D3.
+  for the MMU panel from NextREGs where the Next exposes them. Snapshot cache per D3. On a
+  dezogif target in the "no debuggee" state (R1.2) the burst leaves out the registers (invalid
+  anyway) and fetches the slots as usual (they are `CMD_INIT`'s defaults, labelled so).
 - **Tests.** New suite `remote_target_test`, created here and extended by R2.2 to R2.4 and
   R2.7 (the in-process setup and wait hook of R2.7's design), rows `RTG-`: each primitive against `LocalTarget`
   on the same machine state; the snapshot burst is one pipelined write (row counts frames
@@ -672,10 +785,10 @@ CI proves it on loopback. This is also the PoC's client, minus the dezogif profi
 
 ### R2.5 Connect and disconnect in the GUI
 
-- **Design.** Debug > Remote Target... opens a dialog: link (TCP, later serial), host and port
-  (or device and baud), connect timeout, response timeout; Connect, Disconnect. On connect the
+- **Design.** Debug > Remote Target... opens a dialog: link (TCP), host and port,
+  connect timeout, response timeout; Connect, Disconnect. On connect the
   window retargets (R1.4) and pauses the remote (DeZog's convention; the jnext server's
-  `CMD_INIT` pauses already, dezogif_ng is stopped by construction). Errors are a status-bar
+  `CMD_INIT` pauses already, dezogif_ng is stopped by construction, but has no debuggee until its client sets one up, D24). Errors are a status-bar
   message plus the log line. A lost link freezes the panels with a banner and offers
   Reconnect; it never takes the local emulator down.
 - **Tests.** Qt suite rows over a `MemoryLinkPair`: connect, refuse (unknown remote), lose the
@@ -687,19 +800,17 @@ CI proves it on loopback. This is also the PoC's client, minus the dezogif profi
 
 ### R2.6 CLI and Preferences
 
-- **Design.** One enabler flag, `--remote-target URI` with `tcp:HOST:PORT` (and from R4.4
-  `serial:DEVICE[@BAUD]`), which opens the debugger window on that target at start. The
+- **Design.** One enabler flag, `--remote-target URI` with `tcp:HOST:PORT`, which opens the debugger window on that target at start. The
   Preferences "Debugger" tab (`src/gui/preferences_dialog.cpp`, `build_debugger_tab()`) gains a
   "Remote target" group holding the dialog's fields. Each field is a
-  `KeyId` entry plus a `KEYS[]` row in `src/platform/config_keys.h` (section `remote`): `link`
-  (Word `tcp|serial`), `host` (Text), `port` (Int 1..65535), `serial_device` (Path),
-  `serial_baud` (Int), `connect_timeout_ms` (Int), `response_timeout_ms` (Int), all `QT`,
+  `KeyId` entry plus a `KEYS[]` row in `src/platform/config_keys.h` (section `remote`): `host`
+  (Text), `port` (Int 1..65535), `connect_timeout_ms` (Int), `response_timeout_ms` (Int), all `QT`,
   `needs_debugger = true`, and `flag = nullptr`: `Key::flag` means "a dedicated option with the
   same effect" (`config_keys.h:111`), and `--remote-target` does more than set these keys (it
   also connects at start), so every field is set by `--set remote.KEY=VALUE` and the man page
   says which keys `--remote-target` fills from its URI. The URI grammar is exactly
-  `tcp:HOST:PORT` and `serial:DEVICE[@BAUD]`; the program file is a separate key
-  (`remote.program`, R3.1) and `remote.stub` comes with R4.4. `cli_options.h` gains the
+  `tcp:HOST:PORT`; the program file is a separate key
+  (`remote.program`, R3.1). `cli_options.h` gains the
   `--remote-target` entry; headless and the SDL frontend refuse it with a message (there is no
   debugger window to drive).
 - **Tests.** `cli_options_test` (via `make cli-check`), `app_config_test` (AC-94/95/96 cover a
@@ -781,7 +892,7 @@ over plain DZRP.
 
 ### R3.2 Build-match check
 
-- **Design.** At connect and after an upload, compare the target's bytes with the program
+- **Design.** At connect and after an upload (on a "no debuggee" session, D24, only once that state has cleared, never against `CMD_INIT`'s default mapping), compare the target's bytes with the program
   file: for a NEX, its banks (through `NexLoader`, `src/core/nex_loader.h`) sampled at every
   source-mapped code range; for a bare binary with a map, the bytes the map's code ranges cover.
   A mismatch shows a banner ("the program on the target is not the build these sources
@@ -858,21 +969,28 @@ protocol path against the real stub running in jnext.
 ### R4.1 dezogif_ng profile
 
 - **Design.** The dezogif_ng profile (`dzrp_client.cpp`), selected by §3's identity rule (2.1.0
-  `"dezogif ..."` over TCP, or over serial with `remote.stub=dezogif_ng`); the ambiguous serial
-  profile is the same minus 7, 18 and 19. Commands 1-23 except 22, plus nothing above; while the
+  `"dezogif ..."` over TCP). Commands 1-23 except 22, plus nothing above; while the
   program runs, only `CMD_PAUSE` (D18); breakpoints in simple mode (R4.2); IM, IFF1, IFF2, HALT invalid; no watchpoints, no
   bank memory, no state; sprite attributes and patterns unavailable (the stub returns zeros);
-  pipelining window 1 until R4.6 measures more; reserved banks 91, 92 and 94 refused for writes
+  pipelining window 1 (R4.6 measured it on the KS2: a second command in flight was not answered by the stub (it shows "Command not supported"; KS2 and emulated rig, 2026-11-30), so no wider window holds); reserved banks 91, 92 and 94 refused for writes
   and marked in the memory views; slot 7 reads come from the stub's backup and are correct for
-  the debuggee (`cmd_get_registers`); physical page and ROM image views greyed in the PoC (owner,
+  the debuggee (`cmd_get_registers`); **"no debuggee" (D24) from every `CMD_INIT`**: the profile
+  offers no Run and shows registers invalid (R1.2) until the client has set SP, PC (`CMD_SET_REGISTER`)
+  and the program's slots (`CMD_SET_SLOT`) in this session, and the gate refuses `CMD_CONTINUE`
+  before that (design change from the round-3 text); physical page and ROM image views greyed in the PoC (owner,
   Q7, 2026-11-18). Capabilities per §11.
 - **Tests.** `dzrp_client_test` rows with a scripted dezogif peer (the fake shim for the
-  hardware dialect): handshake, the gate refuses every command outside the set (a test that a
+  hardware dialect; its fresh connect state is R0.5's: zero registers, slots `FF FF 0A 0B 04 05
+  00 01`; rows: Run unavailable and `CMD_CONTINUE` refused before the client sets SP, PC and
+  slots, offered after): handshake, the gate refuses every command outside the set (a test that a
   stray 24 would be caught before it is sent, because the real stub would answer nothing and
   reset); the running-state rule; the peer emits `NTF_LOG` and the client logs it.
-- **Acceptance.** Against the scripted peer, a full session (connect, registers, memory, a
+- **Acceptance.** Against the scripted peer, a full session (connect, the client sets SP, PC and
+  slots by `CMD_SET_REGISTER` and `CMD_SET_SLOT`, which clears "no debuggee"; registers, memory, a
   breakpoint, continue, hit, step, Pause, disconnect) sends only commands of the profile's set,
   and nothing but command 7 while running; the capability set matches §11's dezogif_ng column.
+- **Scope of the "no debuggee" rule.** The dezogif_ng profile, the only dezogif profile
+  (observed on the KS2). A 2.2.0 stub is refused (D25), so Q11 is closed.
 - **Depends on.** R2.7.
 
 ### R4.2 Simple-mode breakpoints
@@ -887,10 +1005,10 @@ protocol path against the real stub running in jnext.
   (`checkBreakpoint`); RST 08 stepped as one instruction; a DJNZ's temporary at the PC dropped
   (`calcStepBp`). A breakpoint added, removed, enabled or disabled while the program runs is NOT sent at once:
   any byte would break the program (async break armed) or go unanswered (break off, §2.4).
-  Where the profile has Pause, the edit is done as an **absorbed pause**: `CMD_PAUSE`, wait for
+  Where the async break works, the edit is done as an **absorbed pause**: `CMD_PAUSE`, wait for
   `NTF_PAUSE`, restore and re-set the list (14, then 13), `CMD_CONTINUE`, and the window does not
   show that stop (the program is stopped for those round trips; said in the tooltip).
-  Without Pause (the ambiguous serial profile, the break off) the edit is **queued** and applied
+  If the async break is off (the "C" key, or a Copper program without the two instructions) the edit is **queued** and applied
   at the next stop, and the breakpoint shows "pending" until then. A NTF_PAUSE
   at a temporary that is also a user breakpoint is reported as a step (DeZog's correction).
 - **Tests.** Scripted-peer rows for each rule, and for edits while running: with Pause the
@@ -905,53 +1023,35 @@ protocol path against the real stub running in jnext.
 
 - **Design.** Load a NEX onto the target the way DeZog does: each bank by `CMD_WRITE_BANK`
   (dezogif) or `CMD_WRITE_BANK_MEM` (jnext), slots by `CMD_SET_SLOT`, SP and PC by
-  `CMD_SET_REGISTER`, then the session is stopped at the entry point. The NEX is parsed by
+  `CMD_SET_REGISTER`, then the session is stopped at the entry point. **Upload is how a dezogif_ng
+  session gets a debuggee** (D24): the NMI saves nothing from NextZXOS, so there is nothing to
+  attach to. The upload must set every register it relies on (the stub's values are zero or
+  another session's) and every slot of the program, because `CMD_INIT` has already overwritten
+  slots 1-6 with the ZX128 defaults. SP, PC and the slots set in this session is the event that
+  clears "no debuggee" (R1.2, R4.1), so the first `CMD_CONTINUE` follows it. The NEX is parsed by
   `NexLoader` (`src/core/nex_loader.h`). Refuses a NEX that needs bank 94 (MAIN) or 91/92 on
   dezogif. The same uploader serves a jnext target, so "Load program" works on both. Part of
-  the PoC (owner, Q5, 2026-11-18). **On the dezogif 2.2 profile upload is greyed out**: that
-  stub's bitfield advertises neither 5 (2.2.0 removed it) nor 26 (§2.4a), and the only other way,
-  mapping each bank with `CMD_SET_SLOT` and writing it with `CMD_WRITE_MEM`, would have to pick a
-  slot clear of the stub's own (slot 6 swap, slot 7 MAIN on dezogif_ng; unknown on that stub)
-  with no such stub on hand to test against. Revisited when one is (Q6 keeps the profile
-  untested).
+  the PoC (owner, Q5, 2026-11-18).
 - **Tests.** `RTG-` rows on the loopback (jnext target): uploaded memory equals a local
   `--load` of the same NEX at its entry point; scripted-peer row for the dezogif command
   sequence.
 - **Acceptance.** After an upload the target stops at the NEX's entry point with its banks,
-  slots, SP and PC as a local `--load` of the same file sets them, and the build-match check
+  slots, SP and PC as a local `--load` of the same file sets them, `Run` is available and the
+  registers read valid on dezogif_ng, and the build-match check
   (R3.2) passes; a NEX touching banks 91, 92 or 94 is refused before any byte is sent to
   dezogif_ng.
 - **Depends on.** R4.1; R3.2 for the build-match part of the acceptance.
-
-### R4.4 Serial link (optional, after the PoC)
-
-- **Status.** Not part of the PoC: the owner's PoC link is WiFi (Q3, answered 2026-11-17). Kept
-  for cable rigs and for the upstream dezogif, which is UART-only (§2.4a).
-- **Design.** `SerialLink : ClientLink` (`src/remote/serial_link.{h,cpp}` plus a Windows twin):
-  POSIX termios raw 8N1, no flow control, arbitrary baud through the platform's custom-rate
-  call where the standard set lacks 921600; Win32 `CreateFile("\\\\.\\COMn")` with
-  `SetCommState`. The dezogif serial profile enables the 0xA5 pre-stage (R0.2). Pause over the
-  cable is offered only when the stub reports joy port 2 (the README's "PC break: ready") and
-  is marked unverified on hardware (dezogif_ng #43); otherwise the status bar says to press
-  the NMI button. A new key `remote.stub` (Word `auto|dezogif_ng`, R2.6's pattern) lets the user
-  declare that a 2.1.0 `"dezogif ..."` remote on a cable is dezogif_ng, which lifts the ambiguous
-  profile's restrictions (§3). No child process is spawned, so the LANG=C rule does not apply.
-- **Tests.** `RLK-` rows on a pty pair in a new sibling suite `remote_serial_link_test`,
-  declared `# os: posix` in `test/unit-tests.conf` (`remote_transport_test` is `# os: native`,
-  and CLAUDE.md moves such rows to an os-gated sibling suite, never to a SKIP); the Windows
-  twin compiles in `make unit-test-win` and its behaviour is tested only on hardware (stated in
-  the suite's comment and in §12).
-- **Acceptance.** Over a pty pair the session of R4.1's acceptance runs with the 0xA5 pre-stage
-  and 921600 configured; the ambiguous profile never sends 7, 18 or 19 unless `remote.stub`
-  declares dezogif_ng; `make unit-test-win` builds the Windows twin.
-- **Depends on.** R4.1.
+- **Delivered, Stage A (#523, jnext profile).** The full entry register set of `NexLoader::entry_state()` (not SP and PC
+  only), the two bytes of the PC below SP, `CMD_INTERRUPT_ON_OFF` [0] and PC last; pages by `CMD_WRITE_BANK_MEM`, one request
+  each; refusal at 16K granularity (banks 45-47 on dezogif_ng, in the plan), PC 0, an entry bank of 112 or more and V1.3;
+  no border (the local loader writes it only with a loading screen); no "upload at connect" key (D-523-9); Debug > Upload
+  Program... in the remote window. The dezogif_ng half (CMD 5, CMD 23 serving, RTG-UPL-20..25) waits for #522.
 
 ### R4.5 Emulated-rig rows
 
 - **Design.** The real dezogif_ng running in jnext, driven by the probe. **The ROMs are vendored
   prebuilt fixtures** (owner, Q4, 2026-11-18), not built from source, so there is no sjasmplus
-  dependency: `test/fixtures/dezogif_ng/` holds the WiFi ROM (`enNextMf-wifi.rom`) and, for the
-  optional UART row, the UART ROM (`enNextMf.rom`) of one dezogif_ng build, with its `LICENSE`
+  dependency: `test/fixtures/dezogif_ng/` holds the WiFi ROM (`enNextMf-wifi.rom`) of one dezogif_ng build, with its `LICENSE`
   and `NOTICE` (MIT, maziac 2020 and jorgegv 2026), a `README` naming the build number and the
   dezogif_ng commit, and a sha256 manifest the row checks before use (a mismatch is a FAIL).
   Updating them is a deliberate fixture change with a new build number. No git submodule. A
@@ -960,36 +1060,44 @@ protocol path against the real stub running in jnext.
   `--esp --esp-listen-address 127.0.0.1 --delayed-nmi-frames ...` (WiFi ROM) and the probe on
   `tcp:127.0.0.1:11000` (row `remote-dezogif-wifi-func`, tagged `serial` because the guest's
   port is fixed at 11000). That WiFi row is the primary one, matching the owner's PoC link.
-  Only once R4.4 lands, a second row runs the UART ROM with `--joy-uart-pty` and the probe on
-  the logged pty (`remote-dezogif-uart-func`, `os=linux`). The probe connects while the stub is
+  The probe connects while the stub is
   stopped: a TCP connect while the program runs makes the ESP-01 print `CONNECT`, which the
-  async break takes as a break (§2.4). Scenario: connect, upload a demo NEX (R4.3), registers,
+  async break takes as a break (§2.4). Scenario: connect (fresh boot and delayed NMI: rows assert
+  R0.5's state: zero registers, slots `FF FF 0A 0B 04 05 00 01`, Run unavailable), upload a demo NEX (R4.3), registers,
   memory and slots, breakpoint, continue, hit, step, a breakpoint edit while running (absorbed
   pause, R4.2), pause of a running program, disconnect. The NextZXOS
   image is the one jnext provisions; no image is committed or uploaded, in any form.
-- **Tests.** The WiFi row (and the UART row with R4.4).
-- **Acceptance.** Both rows green as targeted rows; they fail when the client sends an
+- **Tests.** The WiFi row.
+- **Acceptance.** The row green as targeted rows; they fail when the client sends an
   unsupported command (mutation: drop the gate, the stub resets and the row goes red).
-- **Depends on.** R4.2, R4.3, R2.8 (the probe); R4.4 for the optional UART row.
+- **Depends on.** R4.2, R4.3, R2.8 (the probe).
 
 ### R4.6 Hardware validation (owner)
 
 - **Design.** A manual protocol in `doc/testing/REMOTE-TARGET-VALIDATION.md` (the shape of
   `DZRP-VALIDATION.md`, started by R0.5): the R4.5 scenario on the owner's **KS2, board issue 4**,
-  over WiFi (dezogif_ng's WiFi ROM on the ESP-01), with a C program and source stepping; record
+  over WiFi (dezogif_ng's WiFi ROM on the ESP-01), with a C program uploaded by R4.3 and source
+  stepping; first repeat R0.5's connect checks on a stub freshly entered from NextZXOS (NMI first:
+  after an earlier session the registers are stale, not zero) as the "before" of the upload, and
+  check that `CMD_READ_MEM` returns the uploaded program's bytes (R0.5 could not: no debuggee); record
   round-trip time, stop-refresh time, Step Over and line-step wall time, an absorbed-pause
   breakpoint edit, and the largest pipelining window that holds. Every record names the board
   (KS2, issue 4), the core version and the dezogif_ng build. Results set the dezogif_ng
-  profile's window and timeouts. The cable is checked only if R4.4 is done.
+  profile's window and timeouts.
 - **Acceptance.** Every row of §11's dezogif_ng column that says "yes" has a recorded result on
   the KS2 (pass, or a defect folded back into the plan), and the latency figures are in the
   record.
+- **Delivered (#525)** (record: `REMOTE-TARGET-VALIDATION.md` section 2; probe: scenario `dezogif-source`, `--wire-log`,
+  `dzrp_client_probe --window/--burst`; rows `DZC-PRB-09..11`, `RTP-DZS-01..05`, `RTP-WIRE-01`). Every "yes" row passed on the KS2
+  (board issue 4, core 3.02.01, build 00.27). Findings: the window stays at 1 (a second command in flight times out); the response and
+  connect timeouts stand (slowest command 343 ms, slowest connect 119 ms); a step is about 290 ms, made of the stub's run (55 ms) and three or four 256-byte reads of about 66 ms each (a stub-side wait of about 49 ms for
+  the last 16 bytes), a source line step 1.5 s to 4.9 s; Step Out without a tracked frame took 6.5 s (98 reads of the stack walk), fixed afterwards: Step Out reads only the innermost frame and a dezogif_ng stack walk reads exact short runs (re-measured on the KS2: Step Out 0.4 to 0.6 s, stop-refresh window reads 1.6 s to 0.24 s).
 
 ### R4.7 Docs for the real Next
 
-- User guide page "Debugging a real Next" (install dezogif_ng, WiFi or cable, what greys out,
-  the Copper and joystick caveats from §2.4); man page for `serial:` URIs; developer guide: the
-  dezogif profiles and the simple-mode dance. FEATURES.md entry.
+- User guide page "Debugging a real Next" (install dezogif_ng's WiFi ROM, what greys out,
+  the Copper and joystick caveats from §2.4); man page for `tcp:` URIs; developer guide: the
+  dezogif profile and the simple-mode dance. FEATURES.md entry.
 - **Acceptance.** `make docs-check` green; the user guide page covers installing the WiFi ROM,
   connecting, every "no" of §11's dezogif_ng column with its reason, the running-program rule
   (edits cause a short absorbed pause) and the Copper and joystick caveats.
@@ -1005,10 +1113,194 @@ protocol path against the real stub running in jnext.
   DZRP 2.2.0: maziac's upstream already answers 2.2.0 and serves `CMD_GET_SUPPORTED_COMMANDS`
   (`71c7ad0`, §2.4a), so (b) is merging that and adding what neither stub has (25/26 bank
   memory, 28 block reads) in dezogif_ng, the owner's own project; the client then uses them
-  through the bitfield with no change (the dezogif 2.2 profile); (c) a jnext shim in this
+  through the bitfield (the client then needs a profile for it, D25: today a 2.2.0 dezogif is refused); (c) a jnext shim in this
   repository (R6).
+  **Decided (owner, 2026-11-30): (a).** dezogif_ng stays independent of this project: its design is hard to extend with more
+  features for lack of free memory. The client-side speed-ups go into the epic as #591 (R5.1 item 4).
+
+### R5.1 Proof-of-concept report (2026-11-30)
+
+**Summary.**
+- Works on the KS2 (dezogif_ng 00.27, WiFi): every §11 "yes" cell, including the uploaded C session (item 1).
+- Gaps: hardware (sprite data, Copper, paging ports, watchpoints in practice); DZRP (rewind, time, trace, coverage, most panels);
+  the stub (page views, reads while running, Pause limits, window 1); the client (ROM breakpoints, IM, paging state) (item 2).
+- Cost: a step about 0.3 s, a source line step 1.5 to 5 s (a step is 6 ms on a remote jnext). Not bandwidth: replies over 240 bytes wait
+  about 49 ms for a second chunk, and without watchpoints a line step is 4 to 17 legs (item 3).
+- A stub ((b) or (c)) would add page views, bitfield discovery and DeZog 3.8; no speed by itself, no watchpoints (item 5).
+- Recommended and decided: (a), with the client-side levers (item 4, R5.2).
+
+Evidence: `doc/testing/REMOTE-TARGET-VALIDATION.md` ("record §n" below); dezogif_ng's source at build 00.27 (`2b19ddb`) for the
+causes. Times are wall times on the development host over WiFi, medians of three runs. **(source)** marks a reading of the stub's
+code that was not run; **(estimate)** marks arithmetic on the record's figures, not a measurement.
+
+**1. What the PoC does on hardware.** KS2 (board issue 4), core 3.02.01, dezogif_ng WiFi build 00.27 over the ESP-01, TCP 11000
+(record §2.1).
+
+- Every "yes" cell of §11's Remote Next column passed, in all three runs of each scenario (record §2.3): the "no debuggee" state,
+  upload, registers and register write, memory read and write while stopped, MMU slots, execute breakpoints (continue from one,
+  edit while running as an absorbed pause), Run, Pause, Step Into / Over / Out, Run to Cursor, the send gate while running,
+  conditions, the NextREG panel, sprite palette and clip, ports.
+- The C session: a z88dk sccz80 program uploaded as a NEX, its build match verified against the bytes on the Next, line breakpoints,
+  run to line, source Into / Over / Out landing where the reference machine's local source step lands, C frames, locals and globals
+  read and written, the call stack reconstructed (record §2.3).
+- Upload: two 8K pages in 0.75 s (the probe's NEX) and 0.92 s (the C program) after #525, about 17 to 21 KB/s (record §2.4a);
+  13 to 17 KB/s before (record §2.5).
+- After the #525 fixes, both scenarios passed again, 19 and 20 steps (record §2.4a). The same vendored ROM in the emulated rig passes
+  the same scenario (record §4.2).
+
+**2. What is missing against §11**, by cause. "Stub" = dezogif_ng's code, "protocol" = DZRP itself (§2.5, the same on a remote
+jnext), "hardware" = no stub can change it, "client" = jnext's choice.
+
+| §11 cell (Remote Next) | Cause | Changeable by |
+|---|---|---|
+| Read / write watchpoints | stub: no CMD 42/43; hardware: no memory-watch facility (none in the core's `src/` or `nextreg.txt`), so a stub could only trap every instruction (R6.3 says "where feasible"). Also the main COST cause of source steps (item 3) | not in practice |
+| Physical page and ROM image views | stub: no CMD 25/26; owner, Q7 | (b) or (c) |
+| Sprite attributes and patterns (answered with zeros) | hardware: ports 0x57 and 0x5B are write-only (`ports.txt:66-67`) | nothing |
+| Memory read while running; any command but Pause while running | stub: it executes only while stopped, and with the async break armed any byte breaks (§2.4) | a different stub design |
+| Pause only with the async break | stub and hardware: the break is a Copper-raised NMI, lost by a Copper-using program without the two instructions, or by the "C" key (§2.4) | nothing (the Copper is the program's) |
+| Breakpoints and steps in ROM | client: jnext keeps DeZog's rule for the original dezogif (§2.4a). dezogif_ng has landed ROM-space breakpoints in its Alt ROM image since build 00.1A, refusing only its 22 trampoline bytes, run on a real Next in its own suite (issue #27, `3977c15`; its `doc/HARDWARE-TESTING.md`) **(source; never tried by jnext)** | client (lever L4) |
+| IM `?` | stub: it never saves IM (`data.asm`, `backup.im`: "IM cannot be saved") **(source)**, and the profile reads it as unknown, as DeZog does (§2.4a). The hardware has it: NR 0xC0 bits 2:1, read-only (`nextreg.txt`), and the stub sets IM only for `CMD_SET_REGISTER` (L5) **(source)** | client (L5) |
+| IFF1, IFF2, HALT, MEMPTR `?` | protocol | nothing |
+| Pipelining window 1 | stub: a second command in flight is not answered ("Command not supported" on the stub screen, record §2.6); its transport holds at most one captured frame and drops a second (`transport_esp.asm` point 8) **(source; the exact path of the record's failure was not traced)** | stub transport |
+| Copper panel | hardware: Copper memory is write-only (NR 0x60 and 0x63 are "(W)", `nextreg.txt`); stub: it owns the list for its async break (§2.4) | nothing |
+| Paging ports (0x7FFD, 0xDFFD, 0x1FFD) | hardware: the ports are write-only (`ports.txt:12-15`); no DZRP command reads them. The core reads most of their state back: NR 0x8E (RAM bank, ROM select, paging mode), NR 0x69 bit 6 (shadow screen), NR 0x08 bit 7 (lock), NR 0x8F (mapping mode) (`nextreg.txt`); within a session the stub leaves them as the debuggee wrote them (L7) **(source)** | client, mostly (L7) |
+| NextREG select latch | stub: it saves the debuggee's 0x243B at the stop and restores it on resume, in its own bank (`breakpoints.asm:124-128`, the NMI path in `mf_rom.asm`, `backup.asm:120-123`, `backup.io_next_reg`) **(source)**; while stopped, port 0x243B holds the stub's and the client's own selections (record §2.8) | stub (a `CMD_READ_PORT` of 0x243B could answer the saved value) |
+| Rewind, cycle-exact, machine time, trace, coverage, reset, video / audio / CTC / DMA panels, input, capture, machine state, IO and interrupt events, scripts, magic breakpoint | protocol: no DZRP command (§2.5) | nothing within the 2026-11-10 decision |
+| Overlays in the fetch identity | protocol: the slot's bank only | nothing |
+
+Not checked on the KS2: log actions, `once` and hit counts (the conditions' mechanism, record §2.3); the skoolkit and ghidra
+exports (host-side, record §2.3); D-523-11, an expanded-RAM bank aliasing the stub's bank 94 (record §2.3).
+
+A finding against §2.4: its row "dezogif_ng writes unconditionally" holds for build 00.26. Build 00.27 restores only over a byte that
+is still 0xC7 (dezogif_ng #46, `cmd_restore_mem`) **(source)**. The client cannot tell the two builds apart (both answer
+`"dezogif v2.2.1"`, §2.4), so its verification read stays. The remedy is cheap and needs no protocol change: the name is the
+stub's `PRG_VERSION` macro, upstream's string, which the fork has never moved (`data_const.asm`), and the client accepts any
+`"dezogif v..."` at DZRP 2.1.0 over TCP (`dzrp_client.cpp`), so a moving version string plus a client that reads it would do
+(item 5, stub-side changes).
+
+**3. Measured costs.**
+
+| Figure | KS2 | Record |
+|---|---|---|
+| Round trip, small reply | median 7.4 ms, floor 6.3 ms | §1.4, §2.4 |
+| Connect (TCP, `CMD_INIT`, facade) | 33 to 36 ms | §2.4 |
+| Step Into | 294 ms (448 ms in the second session, slower WiFi) | §2.4, §2.4a |
+| Step Over a CALL | 494 ms with the probe's checks; the wire chain alone 344 ms | §2.4, §2.5 |
+| Step Out, no tracked frame | 6.5 s before #525, 0.41 to 0.64 s after | §2.4a |
+| Source Step Over / Out / Into (4 landings) | 1.46 s / 4.9 to 5.0 s / 4.8 s | §2.4, §2.4a |
+| Stop refresh, window reads | 1.64 s before #525, 0.24 s after | §2.4a |
+| NextREG panel, 256 reads (only while it is the shown tab) | 1.83 to 1.86 s, 7.2 ms each | §2.4, §2.4a |
+| Upload, two 8K pages | 0.75 s / 0.92 s after #525 (0.92 s / 1.10 s before) | §2.4a |
+| Absorbed pause (edit while running) | 84 ms (37 to 172 ms) | §2.4 |
+| `CMD_PAUSE` to its `NTF_PAUSE` | 68 to 132 ms | §2.4 |
+| For comparison: a step on a remote jnext over loopback | about 6 ms | §3 |
+
+Where the time goes (record §2.5). The window is 1 and the client is never idle more than 8.1 ms: the wall time is the stub's. A
+step is a chain of single round trips: `CMD_CONTINUE` acknowledged in 6.3 ms, then 48 ms more to the `NTF_PAUSE`; registers 7.4 ms;
+three or four 256-byte reads of 61 to 80 ms each; `CMD_RESTORE_MEM` 7.4 ms; the next `CMD_SET_BREAKPOINTS` 6.4 ms. The reads are
+three quarters of a step. A reply of at most 240 bytes costs about 17 ms (one byte about 7 ms); a 256-byte one costs about 66 ms,
+because its last 16 bytes arrive about 49 ms after the first 240; longer replies come in chunks 15 to 22 ms apart (11 KB/s). It is
+not bandwidth. The stub sends a reply in `AT+CIPSEND` chunks of `ESP_TX_CHUNK` = 240 bytes and waits for the module's `SEND OK`
+before the next, a 20 to 50 ms window by the stub author's own hardware measure (`transport_esp.asm` points 2, 7 and 8)
+**(source)**: a 256-byte cache line is two chunks. Of a step's reads, the one before `CMD_RESTORE_MEM` is the client's check that
+each patched byte is still 0xC7 (#522), one whole line per patch (`DzrpTarget::dz_restore`); the ones after it are the stop burst,
+whole lines around the PC and SP (`DzrpTarget::prime`).
+
+A source step costs its legs times a step. Counted from the `CMD_CONTINUE` frames of `wire-C1.log`, before and after #525 alike
+(record §2.4, §2.4a): Over 4 legs of about 300 to 400 ms (3 to 5 reads per stop), Out 17 of 265 to 345 ms (3 or 4 reads), the four Into
+landings 16 of 267 to 417 ms (3 to 5 reads). The legs are many because dezogif_ng has no watchpoints: a call where no boundary can end the step runs opaque only with a read watch on its
+return slot (`debugger_source_remote.cpp`, `remote_source_step`), so here it is followed instruction by instruction.
+
+Fixed on the way (#525, record §2.7, §2.4a): Step Out walks only to the innermost frame and a dezogif_ng stack walk reads exact runs
+of at most 240 bytes (6.5 s to about 0.5 s; the stop refresh's window reads 1.64 s to 0.24 s); a disconnect sends `CMD_CLOSE`
+only (before, the stopped program ran about 60 ms unobserved); an upload reads the registers at most three times (`CMD_GET_REGISTERS`
+39 to 19 in S, 73 to 52 in C; about 180 ms off). Unchanged, as expected: steps, source steps, the NextREG panel.
+
+**4. Client-side levers, no stub change (candidates, not done).** Each figure is an **(estimate)** from item 3. They are the
+work of #591, with the owner's targets (2026-11-30): a source line step of 0.5 s or less, aiming at 0.25 s (5 s is inadmissible,
+1 s very slow).
+
+- **L1, exact short reads on dezogif_ng.** Read the stop burst (0x50 bytes around the PC, 0x20 at SP) and the patch check (one byte
+  per patch) as runs of at most 240 bytes, the `prefetch_spots` mechanism #525 added for the stack walk, instead of whole lines:
+  about 2 x 7 to 17 ms plus 7 ms per patch instead of 3 to 4 x 66 ms. A step about 340 ms to 100 to 130 ms; Source Out 4.9 s to
+  about 2 s. Cost: small (dezogif profile only). Risk: later misses (the disassembly view) become more short reads, each still one
+  chunk.
+- **L1b, the same with less change.** Keep 256-byte lines, fetch each as 240 + 16 bytes: about 24 ms instead of 66 ms. A step about
+  180 ms. Cost: smallest; the cache model is untouched.
+- **L2, fewer legs per source step without watchpoints.** Run a call opaque on a breakpoint at its return address alone, judged
+  at the stop by SP (DeZog's way, and what instruction Step Out already does here in 0.4 to 0.6 s). Source Out about 17 legs to 2 or
+  3 (4.9 s to under 1 s at today's leg cost); Over and Into likewise for calls into helpers. Cost: medium (the source-step engine,
+  rows for recursion and the `__z88dk_callee` prologues). Risk: wrong landings in code that moves or consumes its return address,
+  which is what the watch guards against today.
+- **L3, the host's delayed ACK (a hypothesis, untested).** Both stub-side waits, about 49 ms before a reply's second chunk and about
+  48 ms between `CMD_CONTINUE`'s reply and the `NTF_PAUSE` (the stub flushes that reply, waiting for `SEND OK`, before it resumes,
+  `transport_esp.asm` point 2 **(source)**), fit a `SEND OK` that waits for the host's TCP acknowledgement, which Linux delays (by an
+  adaptive timer, nominally about 40 ms) when the host has nothing to send: after a one-chunk reply the client's next command carries the ACK at once, after the
+  first of two chunks or after `CMD_CONTINUE`'s reply the client sends nothing. Three things fit it: the module forwards a
+  reply before it reports `SEND OK` (`transport_esp.asm` point 8); the chunks of a long reply arrive 15 to 22 ms apart against 49
+  ms for the second chunk of a 256-byte one (record §2.5), as an ACK timer that adapts to streaming would, where a fixed cost per
+  chunk would not; and the emulated rig, whose ESP-01 answers `SEND OK` with no TCP acknowledgement in the loop, steps in 132.6 ms
+  against 345.3 ms on the KS2 with comparable round trips (record §4.2; that difference was not investigated there). If so, acknowledging at once (`TCP_QUICKACK` on
+  Linux, re-armed after each read; `SIO_TCP_SET_ACK_FREQUENCY` on Windows; nothing per socket on macOS) cuts both: a step about
+  340 ms to about 120 ms alone, 70 to 90 ms with L1. Cost: a probe flag and one KS2 run to confirm or refute, before any design.
+  Risk: platform-specific; the ESP-01 AT firmware's `SEND OK` semantics are documented nowhere the stub trusts (`transport_esp.asm`,
+  `ESP_TX_PASSES`).
+- **L4, ROM breakpoints.** Lift the client's ROM refusal for dezogif_ng, keeping 0x0000-0x0007 and 0x0066-0x0073 refused. Buys §11
+  cells (breakpoints and steps in ROM), not speed. Cost: small to medium (gate, R4.2 rules, rig rows, a KS2 check). Risk: the
+  breakpoint lands in the stub's Alt ROM image, the 48K ROM (§2.4); what a debuggee paging another ROM runs was not checked, and
+  pre-00.1A builds discard the write (the client cannot tell the build until the stub's version string moves, item 5).
+- **L5, IM from NR 0xC0** at each stop (one 7 ms read). The stub executes `IM n` only in `CMD_SET_REGISTER`
+  (`commands.asm:383-402`, the only `IM` instructions in its source), so at a stop NR 0xC0 bits 2:1 should be the debuggee's mode
+  **(source; not run)**.
+- **L6, NextREG panel.** Read only the registers the Next defines, or the rows in view, instead of all 256 (7.2 ms each).
+- **L7, paging ports from NextREGs.** Show 0x7FFD, 0xDFFD and 0x1FFD as NR 0x8E, 0x69, 0x08 and 0x8F give them back (four 7 ms
+  reads at a stop). Holds within one session **(source)**: the stub zeroes NR 0x69 in `show_ui`, called at `CMD_INIT` and at
+  `main` (`commands.asm:189`, `main.asm:204`), before any upload, and writes NR 0x8E only at a fresh entry, in `copy_altrom`
+  (`main.asm:71`, `altrom.asm`).
+
+**5. The R5.2 options.**
+
+- **(a) Stop at dezogif_ng.** Buys: nothing more from the stub; every lever of item 4 stays open. The §11 gaps of item 2 stay.
+  Effort: none, or the levers (client, this repository, jnext's). Risks: none new. dezogif_ng's transport costs stay unless its
+  owner changes them in dezogif_ng; those changes ("stub-side changes" below) are not protocol changes, so (a) does not exclude them.
+- **(b) Bring dezogif_ng to DZRP 2.2.0.** Merge upstream's 2.2.0 (`71c7ad0`: `CMD_GET_SUPPORTED_COMMANDS` and its bitfield,
+  `NTF_LOG`; 71 upstream commits since the fork point, against 494 of the fork) and add 25/26 (bank memory) and 28 (block reads).
+  Buys: the physical page and ROM image views (§11, after revisiting Q7); discovery by bitfield instead of a static set;
+  one round trip for a stop's reads through 28 (the client already sends 28 when served, `DzrpTarget::mem_requests`), about
+  7 ms per run saved, small against the chunk wait; DeZog 3.8 compatibility (it requires 2.2, §2.4a). Does not buy: watchpoints, sprite data, anything §2.5 lists, reads while running,
+  speed by itself (that is the stub-side transport work below), or a build-telling version string (below too). Effort: stub side
+  medium to large, the owner's (the WiFi ROM has about 167 bytes free, dezogif_ng `CLAUDE.md`, measured on `b23d418`, to
+  re-measure: 24, 25/26 and 28 need space found in code); jnext side one medium sub-issue: a 2.2.0 dezogif_ng profile (reverses
+  part of D25; the identity stays unambiguous, a 2.2.0 `"dezogif"` over TCP is still only dezogif_ng), page views un-greyed, a new
+  vendored fixture, rig rows, a KS2 re-run. Risks: ROM space; diverging further from upstream; two profiles while 2.1.0 builds are
+  in the field.
+- **(c) A jnext shim in this repository (R6).** Buys: what (b) buys (standard DZRP only, D12; the hardware limits stay), plus
+  lockstep versioning and an in-tree build. Costs: a second copy of the owner's own stub to maintain; sjasmplus as a pinned build
+  dependency or a port to z88dk's assembler (R6.2); the same 8K ROM and the same budget; the licensing record (R6.1); every
+  hardware finding made twice. Effort: large (R6.1 to R6.3, plus the stub-side transport work below if speed is wanted). Owner: jnext, with
+  the owner as the only hardware tester. Risks: drift from dezogif_ng; a new toolchain dependency (PULL-REQUEST-PROTOCOL); no
+  measured cost that (b) would not cut as well.
+- **Stub-side changes, orthogonal to (a), (b) and (c).** In dezogif_ng, its owner's, none of them a protocol change:
+  - a version string that moves: `PRG_VERSION` is one line (`data_const.asm`), and the client already accepts any `"dezogif
+    v..."` (`dzrp_client.cpp`), so with a small client change that reads it, the build is known (the #46 check, L4's pre-00.1A
+    builds). It also changes what DeZog displays, which the stub's comment calls a separate decision;
+  - a faster send cycle: an `ESP_TX_CHUNK` above 256 (the stub calls 240 "not a measured optimum"; the firmware allows up to
+    2048; it needs a 16-bit send loop, the 240 was chosen to fit a byte and `DJNZ`), so a cache line is one chunk; or no `SEND OK`
+    wait between the chunks of one reply (if L3 holds, the client removes most of that wait itself);
+  - pipelining: more than one command frame parsed from one `+IPD` and more than one held (point 8), then several replies
+    batched into one chunk (the NextREG panel's 256 one-byte replies).
+
+**Recommendation (the planner's; the decision is the owner's, R5.2).** (a), with the client levers taken in this epic before it
+reaches `main` if the owner wants them: the L3 experiment first, as it is one KS2 run and may remove both stub-side waits; then L1
+(or L1b) and L2, which together bring a step to about a third and a source Step Out from 5 s to about 1 s **(estimate)**; L4 if
+ROM breakpoints matter. The stub-side changes (a moving version string, chunk size, the `SEND OK` wait, pipelining) belong in
+dezogif_ng at its owner's pace, and
+(b) when the page views or DeZog 3.8 are wanted. Not (c): it buys nothing over (b) and adds a fork, a toolchain and a second stub to
+validate on hardware.
 
 ## 10. Phase R6: custom shim (placeholders, gated by R5.2)
+
+**Not needed** (R5.2, owner, 2026-11-30: (a), no shim; #528 closed as not planned). The placeholders below stay as the record.
 
 - **R6.1** Import: dezogif_ng's sources, distributed under jnext's GPL with the MIT notices of
   maziac (2020) and jorgegv (2026) kept (`LICENSE`, `NOTICE`); a licensing note beside
@@ -1028,36 +1320,36 @@ protocol path against the real stub running in jnext.
 ## 11. What degrades on a remote target
 
 "Remote jnext" is another jnext over DZRP 2.2.0 (`DzrpServer`). "Remote Next" is a Next running
-dezogif_ng build 0026 (DZRP 2.1.0) through the dezogif_ng profile (WiFi, the PoC link); the
-ambiguous serial profile of §3 differs only where a cell says so. "Greyed" means the action is disabled with the reason in its
+dezogif_ng build 00.27 (DZRP 2.1.0) through the dezogif_ng profile (WiFi, the PoC link); the
+link is WiFi only (D25). "Greyed" means the action is disabled with the reason in its
 tooltip, or the panel shows a placeholder with the reason (R1.3).
 
 | Capability | Local jnext | Remote jnext | Remote Next (dezogif_ng) | When unavailable |
 |---|---|---|---|---|
-| Run, Pause | yes | yes (CMD 6/7, NTF_PAUSE) | Run yes; Pause only with the async break: WiFi ROM yes, cable on joy port 2 yes but unverified on hardware, else the NMI button; not for a Copper-using program without the two instructions; never on the ambiguous serial profile unless `remote.stub=dezogif_ng` | Pause stays enabled; on timeout the status bar says "press the NMI button" |
-| Step Into / Over / Out (instruction) | exact (`debugger_step`) | by temporary breakpoints, one round trip per step; Out by return address or DeZog's loop | same; not in ROM, not at 0x0000-0x0007 / 0x0066-0x0073; RST 08 steps over | step actions disabled at a forbidden PC, with the reason |
-| Run to Cursor | yes | yes | yes, cursor in RAM only | disabled on a ROM or forbidden line |
+| Run, Pause | yes | yes (CMD 6/7, NTF_PAUSE) | Run yes, once the client has set SP, PC and slots ("no debuggee" before, D24); Pause only with the async break (WiFi ROM yes), else the NMI button; not for a Copper-using program without the two instructions | Pause stays enabled; on timeout the status bar says "press the NMI button" |
+| Step Into / Over / Out (instruction) | exact (`debugger_step`) | by temporary breakpoints, one round trip per step; Out by return address or DeZog's loop | same; not before the client has set SP, PC and slots (D24); not in ROM, not at 0x0000-0x0007 / 0x0066-0x0073; RST 08 steps over | step actions disabled at a forbidden PC, with the reason |
+| Run to Cursor | yes | yes | yes, cursor in RAM only, and not before the client has set SP, PC and slots (D24) | disabled on a ROM or forbidden line |
 | Run to end of frame / scanline, run to cycle | yes | no (no time in DZRP) | no | greyed: "cycle-exact: local only" |
 | Step Back, Frame Back, rewind slider, source Back, Reverse Continue | yes | no | no | Rewind menu and history actions greyed |
-| Execute breakpoints | anywhere | anywhere (CMD 40/41); page-qualified in RAM, a ROM breakpoint armed in every ROM bank | RAM only (RST 0 patches, CMD 13/14), patched only while running; an edit while running is an absorbed pause, or queued ("pending") without Pause (R4.2) | the gutter refuses the click with the reason |
+| Execute breakpoints | anywhere | anywhere (CMD 40/41); page-qualified in RAM, a ROM breakpoint armed in every ROM bank | RAM only (RST 0 patches, CMD 13/14), patched only while running; an edit while running is an absorbed pause, or queued ("pending") without the async break (R4.2) | the gutter refuses the click with the reason |
 | Any command while the program runs | yes | yes | only `CMD_PAUSE`: any other byte would break the program or go unanswered (§2.4, D18) | edits absorbed or queued; reads show the last stop, marked stale |
 | Conditions, log actions, `once`, hit counts | evaluated in the emulator | evaluated by the client at each hit, auto-continue (a round trip per hit) | same | enabled; tooltip states the cost |
 | Read / write watchpoints | yes | yes (CMD 42/43) | no | Watch-breakpoint actions greyed |
-| Port, NextREG-write, interrupt, frame, Copper, DMA events | yes | no | no | not offered (script-only today) |
-| Registers PC SP AF BC DE HL IX IY and shadows, I, R | yes | yes | yes | n/a |
+| Port, NextREG-write, interrupt, frame, Copper, DMA events | yes | no | no | the Breakpoints Add dialog's IO, Interrupt, NMI and Audio Write types and Debug > Run to Next Interrupt greyed (MachineEvents) |
+| Registers PC SP AF BC DE HL IX IY and shadows, I, R | yes | yes | yes once the client has set SP, PC and slots; invalid before ("no debuggee", D24) | CPU panel shows the reason of Run: "no program loaded: upload one" |
 | IM | yes | yes | unknown | CPU panel shows `?` |
 | IFF1, IFF2, HALT, MEMPTR | yes | unknown (not in DZRP) | unknown | CPU panel shows `?` |
 | Register write | yes | yes | yes | n/a |
 | Memory read / write, CPU view | yes | yes | yes, while stopped | n/a |
 | Memory read while running | yes (4 Hz refresh) | yes, at the target's next tick | no (the stub is not executing) | panels show the last stop, marked stale |
 | Physical page and ROM image views | yes | yes (CMD 25/26, ROM bank 0xFF) | no in the PoC (owner, Q7) | the Memory panel's page view greyed |
-| Overlays in the fetch identity (DivMMC, Multiface, Alt ROM, Layer 2 read map) | yes | no (DZRP sends the slot's bank only) | no; ROM slots show the stub's patched Alt ROM | source lookup uses the slot's page; Disassembly labels the identity "MMU only" |
-| MMU slots | yes | yes | yes (slot 7 from the stub's backup) | n/a |
+| Overlays in the fetch identity (DivMMC, Multiface, Alt ROM, Layer 2 read map) | yes | no (DZRP sends the slot's bank only) | no; ROM slots show the stub's patched Alt ROM | source lookup uses the slot's page; the Disassembly's Mem column header reads "MMU only" |
+| MMU slots | yes | yes | yes (slot 7 from the stub's backup); right after `CMD_INIT` they are its ZX128 defaults, labelled so (§2.4) | n/a |
 | NextREG panel | yes | yes, one command per register, pipelined | yes, one round trip per register, refreshed on stop only | n/a |
-| Sprite attributes, patterns | yes | yes (CMD 18/19) | no (answered with zeros) | Sprites panel shows palette and clip only |
+| Sprite attributes, patterns | yes | yes (CMD 18/19) | no (answered with zeros) | Sprites panel shows the reason (it has no palette or clip view) |
 | Sprite palette and clip | yes | yes | yes | n/a |
 | Copper panel | yes | no command | no (write-only on hardware; the stub owns the list) | placeholder |
-| Video panel (layers, raster) | yes | no | no | placeholder |
+| Video panel (layers, raster), Graphics panel | yes | no | no | placeholder |
 | Audio panel (AY, mute) | yes | no | no | placeholder |
 | Trace log | yes | no | no | Trace menu greyed |
 | Memory and source coverage | yes | no | no | Coverage menu greyed; no tint |
@@ -1067,10 +1359,30 @@ tooltip, or the panel shows a placeholder with the reason (R1.3).
 | Symbols, user labels and comments, map loading, skoolkit / ghidra export and import | yes | yes (host-side) | yes | exports omit coverage data |
 | Debugger scripts (DSL) | yes | no (scripts run inside the emulator's event delivery) | no | Script menu greyed |
 | Magic breakpoint toggle | yes | no (the target's own setting) | no | greyed |
-| Load program | yes | upload (R4.3) | upload (R4.3), part of the PoC; greyed on the dezogif 2.2 profile | n/a once R4.3 lands; greyed before |
+| Load program | yes | upload (R4.3) | upload (R4.3), part of the PoC | n/a once R4.3 lands; greyed before |
 | Reset | yes | no (no reset in DZRP) | no | greyed |
 | Machine time (T-states, frame, raster position) | yes | no | no | status fields show `?` |
 | Build match against the program file | n/a | yes (R3.2) | yes (R3.2) | banner on mismatch |
+| Ports (`port_in`, `port_out`) | yes | yes (CMD 20/21) | yes (CMD 20/21, inside the served 1-23) | n/a |
+| Input injection (keys, joystick, NMI button) | yes | no | no | Input actions greyed |
+| Capture (screenshot, flush) | yes | no | no | Capture actions greyed |
+| Machine state (bookmarks, snapshots, state bytes) | yes | no (DZRP 50/51 are not used in R1) | no | Bookmark and snapshot actions greyed |
+| CTC and DMA state | yes | no | no | placeholder |
+| Paging ports and the NextREG select latch | yes | no | no | fields show `?` |
+
+The six rows from Ports down were added by the R0.1 inventory (section 15): verbs of `Debugger`
+that no earlier row covered. Notes on how the table maps onto `Capability` (`src/debug/target.h`):
+the enum is NOT a row-for-row copy of the table: it has two groups (what a remote may serve, then
+local-only), each in an explicit order fixed by `static_assert`s in `src/debug/debug_types_check.cpp`;
+"Run, Pause" is two bits (`Run`, `Pause`); other rows map to one bit or several (Step Back ... and
+"Run to end of frame ..." are `Rewind` and `CycleExact`). Rows with NO bit: the register rows
+("Registers PC SP AF BC DE HL IX IY and shadows, I, R", IM, IFF1/IFF2/HALT/MEMPTR) are
+`RegisterValidity` fields (Core, IM, IFF1, IFF2, Halted, Memptr), not capability bits; "Conditions,
+log actions, `once`, hit counts" is never greyed; "Source tab, line breakpoints, source Into / Over /
+Out", "C variables, read and write" and "Symbols, user labels and comments, map loading, skoolkit /
+ghidra export and import" are host-side and need only the capabilities of the primitives they call;
+"Build match" is a host-side check (R3.2). `RunState::cycle` and `RunState::frame`, like `time()`, are
+valid exactly when the `MachineTime` capability is.
 
 ---
 
@@ -1079,21 +1391,20 @@ tooltip, or the panel shows a placeholder with the reason (R1.3).
 | Risk | Consequence | Mitigation |
 |---|---|---|
 | The frozen header needs additions | R1 cannot start without them | approved by the owner (Q1, 2026-11-18); R0.1 writes exactly the approved set, and anything more goes back to the owner |
-| Latency: synchronous panels over a 6.6 ms (WiFi, doc) or 20 ms (a Qt jnext tick) round trip | a slow or stalling window | the stop-time pipelined burst; misses at 256-byte granularity; measure in R4.6 and R2.8; widen the burst before making panels asynchronous |
+| Latency: synchronous panels over a 6.6 ms (WiFi, doc) or 20 ms (a Qt jnext tick) round trip | a slow or stalling window | the stop-time pipelined burst; misses at 256-byte granularity; measured in R4.6 (a step about 290 ms, the 256-NextREG panel 1.8 s, record section 2.4) and R2.8; widen the burst before making panels asynchronous |
 | One unsupported command resets dezogif_ng's session (verified, `main.asm:117-147`) | a client bug loses the user's session | the send gate (R0.3) and its rows; the emulated-rig mutation row (R4.5) |
 | A patched 0xC7 reaches the disassembler | wrong instruction lengths, wrong step breakpoints | restore before the cache is filled (R4.2), asserted by a row |
-| Self-modifying code over a breakpoint | CMD 14 leaves a changed byte alone (spec); a breakpoint silently disappears | documented in the user guide; the breakpoint panel re-reads the byte at the next stop |
+| Self-modifying code over a breakpoint | the premise (CMD 14 leaves a changed byte alone, spec) is false for dezogif_ng: the CLIENT verifies each byte is still 0xC7 before restoring (#522); a breakpoint the program overwrote disappears | documented in the user guide; the breakpoint panel re-reads the byte at the next stop |
 | A wrong successor sends a step running away | lost stop; on dezogif the program runs free | the opcode-table oracle suite (R2.4); Pause where available |
 | `JP (C)` and unknowable indirect transfers | no static successor | stop at the instruction and single-step it |
 | Stack-walk heuristic finds data that looks like a return address | a wrong frame in the Call Stack | labelled "reconstructed"; C frames use frame pointers |
 | CMD_CONTINUE carries two temporaries only | line steps with more exits | transient breakpoints beyond two (R3.3) |
-| Pause over the cable never tested on hardware (dezogif_ng #43) | Pause may not work on a cable rig | offered only on joy port 2, labelled unverified, NMI fallback message |
-| Windows and macOS serial are not testable on this host | a platform-only failure (only if R4.4 is done) | compile in `unit-test-win`; hardware check by a tester |
 | The emulated ESP binds the guest's fixed port 11000 | parallel rows collide | the row is tagged `serial` |
 | The vendored dezogif_ng ROM fixtures drift from the stub the owner runs | the emulated rig tests a different build from the KS2 | the fixtures' README names the build; R4.6 records the KS2's build; a mismatch is updated as a deliberate fixture change (owner, Q4) |
+| A dezogif session has no debuggee until its client sets one up, and `CMD_INIT` rewrites slots 1-6 (R0.5) | zero or stale registers shown as a CPU state; a `CMD_CONTINUE` resuming `backup.*` | the "no debuggee" state (R1.2, D24): Run unavailable, registers invalid, no continue before SP, PC and slots are set (R4.1, R4.3); rows in R4.1 and R4.5 |
 | R0.5 sends one unsupported command on purpose | that session on the KS2 is lost | done last and once, by the owner's decision (Q10), with a reconnect afterwards; only the test probe can bypass the gate |
-| `CMD_INIT` cannot tell dezogif_ng from the upstream at the fork point (both 2.1.0 `"dezogif v2.2.1"`), and a Pause resets the old upstream's session (§2.4a) | a Pause destroys the session on an old upstream stub | the identity rule (§3, D19): TCP means dezogif_ng; on serial the conservative profile has no Pause unless the user declares the stub |
-| The upstream dezogif is already on DZRP 2.2.0 (`71c7ad0`), and dezogif_ng may follow | a fixed profile would be wrong for it | the dezogif 2.2 profile uses the bitfield, which 2.2.0 makes safe; kept, labelled untested until such a stub is on hand (owner, Q6) |
+| `CMD_INIT` cannot tell dezogif_ng from the upstream at the fork point (both 2.1.0 `"dezogif v2.2.1"`), and a Pause resets the old upstream's session (§2.4a) | a Pause destroys the session on an old upstream stub | the identity rule (§3, D19, D25): only 2.1.0 over TCP is accepted, and the upstream has no TCP transport, so it is never reached |
+| The upstream dezogif is already on DZRP 2.2.0 (`71c7ad0`), and dezogif_ng may follow | a user points the client at a 2.2.0 dezogif | refused with the WiFi dezogif_ng reason (D25); a profile is added when upstream supports WiFi |
 | A blocking fetch stalls the local emulator (one thread) | the local machine's frames and sound stop while a remote read waits | the stop-time burst makes misses rare; each wait is bounded by the response timeout (setting, R2.6); the wait hook keeps the local servers served; measured in R2.8 and R4.6 |
 | Waiting on a server in the same process | without the wait hook the in-process loopback suite cannot get a reply | the wait hook (D17), with rows that fail without it |
 | A session with oneself | every remote stop stops the local machine | refused by the session token (D17) |
@@ -1115,15 +1426,15 @@ for R5. The owner later withdrew an idea of a dezogif_ng git submodule; the plan
   a `Target`, `capabilities()`, `why_unavailable()`, `target_info()`, a register validity mask,
   and the new published header `src/debug/target.h` (R0.1).
 - **Q3. Link on the KS2. ANSWERED (owner, 2026-11-17): WiFi**, dezogif_ng's WiFi ROM over the
-  ESP-01. R4.4 (serial) is optional and after the PoC; the emulated-rig rows use the WiFi path
-  as the primary one.
+  ESP-01. Serial was later dropped (D25); the emulated-rig rows use the WiFi path.
 - **Q4. dezogif_ng in CI. ANSWERED (owner, 2026-11-18): vendor** the prebuilt MIT ROMs as pinned
   test fixtures (build number, sha256, their notice), not built from source; no sjasmplus
   dependency (R4.5, D20).
 - **Q5. Upload in the PoC. ANSWERED (owner, 2026-11-18): yes**, uploading the program to the
   Next is part of the PoC (R4.3, sub-issue 13).
 - **Q6. Other dezogif stubs and DZRP remotes. ANSWERED (owner, 2026-11-18): keep** the dezogif
-  DZRP 2.2.0 profile, labelled untested (§3, D14). Every other remote (CSpect, ZEsarUX's DZRP,
+  DZRP 2.2.0 profile, labelled untested. **REVERSED by the owner, 2026-11-27 (D25): the
+  2.2.0 profile is dropped**; only the WiFi dezogif_ng is supported. Every other remote (CSpect, ZEsarUX's DZRP,
   ...) stays refused.
 - **Q7. Bank views on dezogif_ng. ANSWERED (owner, 2026-11-18): greyed out** in the PoC (R4.1,
   §11).
@@ -1136,6 +1447,8 @@ for R5. The owner later withdrew an idea of a dezogif_ng git submodule; the plan
 - **Q10. The silent reset on hardware. ANSWERED (owner, 2026-11-18): yes**, the early hardware
   checkpoint sends dezogif_ng ONE unsupported command, once, to confirm the silent session reset
   on the KS2 (R0.5).
+- **Q11. "No debuggee" on the dezogif 2.2 profile. CLOSED (owner, 2026-11-27, D25):** the
+  profile is dropped, so the question does not arise; D24 applies to dezogif_ng only.
 
 ---
 
@@ -1153,16 +1466,263 @@ for R5. The owner later withdrew an idea of a dezogif_ng git submodule; the plan
 | D8 | Call stack on a remote rebuilt by walking the stack at each stop | the tracker needs every instruction; `c_frames()` already has a no-tracker path | running a tracker on the target |
 | D9 | Tests at three levels: in-process loopback against the shipped server, a scripted dezogif peer, and the real dezogif_ng ROM in jnext; hardware by the owner | a fake alone would test our reading of the stub against itself | a fake shim only |
 | D10 | A test-only probe executable drives the remote facade in functional rows | tests the shipped client code end to end without new user features | making jnext a DZRP relay (not in scope); driving the GUI with xdotool for protocol rows |
-| D11 | TCP first (R0.4); serial (R4.4) optional, after the PoC | TCP covers remote jnext and dezogif_ng's WiFi build, which is the owner's PoC link (Q3) | serial inside the PoC |
+| D11 | TCP is the only link (R0.4); serial dropped (D25) | TCP covers remote jnext and dezogif_ng's WiFi build, which is the owner's PoC link (Q3) | serial inside the PoC, or after it (dropped, D25) |
 | D12 | The custom shim is a placeholder phase gated by R5.2, standard DZRP only | the 2026-11-10 decision makes it conditional and abandons extensions | planning a shim protocol now |
 | D13 | The TCP link reuses `esp::make_socket_transport()` with a client address policy | non-blocking, Windows-twinned, already tested; `jnext_remote` stays Qt-free | new socket code; Qt sockets |
-| D14 | Recognised: jnext, dezogif_ng, and `"dezogif"` remotes at 2.2.0 or later (bitfield, untested); every other remote refused | scope read literally ("clients for other emulators" abandoned), while a dezogif stub is the same target class as dezogif_ng and costs nothing extra once the bitfield path exists | refusing the upstream dezogif (the owner chose to keep it, Q6, 2026-11-18); generic DZRP remotes |
+| D14 | Recognised: jnext and dezogif_ng (2.1.0 `"dezogif"` over TCP); every other remote refused, a non-matching `"dezogif"` with the WiFi dezogif_ng reason (revised by D25) | scope read literally ("clients for other emulators" abandoned) | generic DZRP remotes; the 2.2.0 dezogif bitfield profile of the first version (reversed by the owner, D25) |
 | D15 | One enabler flag `--remote-target URI`, every other field through `--set remote.*`; Qt only | CLAUDE.md's GUI-setting rule with the smallest flag surface | one dedicated flag per field |
 | D16 | Remote verbs a target cannot serve return `Result::Unsupported` and are greyed with a reason | the facade's rule "every verb that can refuse says so" | hiding panels |
 | D17 | Blocking waits call a wait hook (the local facade's `pump()`); connect and `CMD_INIT` are asynchronous; a session with oneself is refused by a per-process session token | single-threaded, an in-process server is drained only by the local `pump()` (`transport.h` `Server`); a self-session has no use | a client thread (architecture §5's reasons against threads hold); asynchronous panels; detecting self by address and port (misses a LAN address of the same host) |
 | D18 | On a dezogif profile, nothing but `CMD_PAUSE` is sent while the program runs; breakpoint edits are an absorbed pause, or queued without Pause | any byte breaks the running program or goes unanswered (`ASYNCHRONOUS-BREAK-DESIGN.md`, "BREAK ON ANY BYTE") | DeZog's way, sending `CMD_SET_BREAKPOINTS` at once (an unannounced break with the async break, a timeout without it) |
-| D19 | The 2.1.0 `"dezogif"` identity is resolved by the link: TCP = dezogif_ng; serial = a conservative profile (no 7, 18, 19) unless the user declares dezogif_ng (`remote.stub`) | both forks answer 2.1.0 `"dezogif v2.2.1"`, and only dezogif_ng has a TCP transport (§2.4a) | a probe command to tell them apart (every candidate costs a session on one of them); always asking the user |
+| D19 | The 2.1.0 `"dezogif"` identity is resolved by the link: TCP = dezogif_ng; any other link is refused (revised by D25; the conservative serial profile and `remote.stub` are gone) | both forks answer 2.1.0 `"dezogif v2.2.1"`, and only dezogif_ng has a TCP transport (§2.4a) | a probe command to tell them apart (every candidate costs a session on one of them); always asking the user |
+| D25 | Real Next over WiFi only: the serial and dezogif 2.2.0 profiles, R4.4 (sub-issue 16) and `remote.stub` are dropped (owner, 2026-11-27, GH #581; Q6 reversed, Q11 closed). When upstream dezogif supports WiFi, a profile is added then | "the better option is to only allow the Wifi option, so only dezogif_ng ... Drop the serial support, it's clumsy and less practical when Wifi is available" | Q11 option 1: accept no Run on the 2.2 profile (profile kept, untested); option 2: un-grey a `CMD_SET_SLOT` + `CMD_WRITE_MEM` upload, designed blind; option 3: Run on the client's say-so; keeping the serial link for cable rigs |
 | D20 | The emulated-rig rows use vendored prebuilt dezogif_ng ROMs, pinned by build number and sha256 with their MIT notice; no submodule | owner, Q4 (2026-11-18): no sjasmplus dependency, and a test of a binary the owner also runs on the KS2 | building the ROMs from source (a new pinned toolchain); a git submodule (the owner withdrew that idea) |
-| D21 | Upload is part of the PoC and is greyed on the dezogif 2.2 profile | owner, Q5; that stub advertises neither 5 nor 26, and a `CMD_SET_SLOT` + `CMD_WRITE_MEM` path would be designed blind against an untested stub | the `SET_SLOT` + `WRITE_MEM` fallback now (revisited when such a stub is on hand) |
+| D21 | Upload is part of the PoC (the dezogif 2.2 grey-out is void: that profile is dropped, D25) | owner, Q5 | the `SET_SLOT` + `WRITE_MEM` fallback |
 | D22 | R0.5 sends one unsupported command (24), last and once, through a test-only gate bypass in the probe | owner, Q10: confirm the silent reset on the KS2 at the cost of one session; the product client keeps no bypass | not exercising it (the round-2 plan) |
-| D23 | Tasks are grouped into 18 sub-issues: coupled or sequential tasks on the same files together, parallel ones apart; owner-run tasks and the gate on their own; R6 one placeholder | owner, 2026-11-18 ("group related tasks in the same subissue if possible, considering parallelization") | one sub-issue per task (36 issues, many tiny and strictly sequential) |
+| D23 | Tasks are grouped into 18 sub-issues (16 withdrawn by D25): coupled or sequential tasks on the same files together, parallel ones apart; owner-run tasks and the gate on their own; R6 one placeholder | owner, 2026-11-18 ("group related tasks in the same subissue if possible, considering parallelization") | one sub-issue per task (36 issues, many tiny and strictly sequential) |
+| D24 | A dezogif session is "no debuggee" from every `CMD_INIT` until its client has set SP, PC and the program's slots (those the client means it to use): Run, instruction steps and Run to Cursor unavailable ("no program loaded: upload one"), registers invalid, slots available and labelled `CMD_INIT` defaults; client-side, never inferred from register values. Applies to the dezogif_ng profile, the only dezogif profile (D25) | R0.5 on the KS2 (`REMOTE-TARGET-VALIDATION.md` §1.3): `CMD_INIT` rewrites the slots, and registers are zero only after a fresh entry from NextZXOS (stale after an earlier session), so only the client can say a program is set up | showing zero or stale registers as the target's state; inferring the state from zeros; greying the slots (the slots are the mapping `CMD_READ_MEM` goes through and the upload needs `CMD_SET_SLOT`) |
+
+
+---
+
+## 15. Target-seam inventory (R0.1)
+
+Every public declaration of `jnext::dbg::Debugger` (`src/debug/debugger.h`), one row each
+(overloads included), classified for the target seam of §3 (decision D1):
+
+- **M, machine**: the facade keeps argument validation, the local-only guards (RZX, inside-delivery)
+  and the attribution (MUTATE line, `note_mutation()`); the machine action is a `Target` call.
+- **H, host-side**: unchanged; it reads the machine only through the facade (so through the target).
+  Internals that touch the local machine are guarded for a non-local facade.
+- **L, local-only**: stays on the local `Emulator`. On a non-local facade a refusing verb returns
+  `Result::Unsupported` and a direct-value query returns its empty value, without touching the target.
+
+"Gate" is the `Capability` the verb needs (or "local machine": no bit, local only). "Non-local
+answer in R1" is what a `Debugger(Target&)` returns in this epic's R1; "R2.x serves it" marks the
+verbs the later sub-issues widen. The set a non-local facade serves in R1 is `RegisterWrite`,
+`Memory`, `PhysicalMemory`, `MmuSlots`, `NextRegs`, `Ports`, `SpriteData`, `SpritePaletteClip`
+(`capabilities()` is the target's set intersected with it). The five rows marked ADDED are the
+additions the owner approved (Q1, 2026-11-18); the table has 209 rows for 205 names.
+
+Checked by a script that reads the header's public span and this table (exit 0 = every declaration
+once, nothing extra). Corrections found while reading the bodies are in the reason column:
+`probe_execute`, `raise_host_event`, `load_map`, `pump`, `live_raster` and `attached` are H but
+read the local machine or local `DebugState` (`ds()`) in their bodies, `effective_page` reads
+`emu.mmu()`, and `source_location()` (no argument) reads `emu.cpu()` for the PC; the
+`load_source_map` / `load_program_sidecars` family arms local verification hooks. Stage B guards
+each of those (the compiler lists `emu.` sites but only the definition of `ds()`, so this list is
+the guide for `ds()` callers).
+
+<!-- gh513-inventory-begin -->
+| Method | Class | Gate | Non-local answer in R1 | Reason |
+|---|---|---|---|---|
+| `Debugger` (Emulator&) | H | none | local facade; builds and owns a `LocalTarget` | `Debugger(Emulator&)`, signature unchanged; no caller changes |
+| `Debugger` (Target&) | H | none | non-local facade (`emu` null) | ADDED (Q1): `Debugger(Target&)`, TGT-01; the target outlives the facade |
+| `~Debugger` | H | none | local mirrors torn down only when local | unhooks the machine; the non-local teardown touches no machine |
+| `pause` | M | Pause | `Unsupported` (R2.2 serves it) | target primitive; the stop machinery is local `DebugState` |
+| `run` | M | Run | `Unsupported` (R2.2) | same |
+| `step_into` | M | InstructionStep | `Unsupported` (R2.4) | local path routes its one step through `Target::step_instruction` |
+| `step_over` | M | InstructionStep | `Unsupported` (R2.4) | remote: temporary breakpoints by the facade's strategy |
+| `step_out` | M | InstructionStep | `Unsupported` (R2.4) | same |
+| `run_to` | M | RunToCursor | `Unsupported` (R2.2) | temporary breakpoint plus run |
+| `run_to_source_line` | M | RunToCursor | `Unsupported` (R2.2) | resolves the line host-side, then `run_to` |
+| `run_to_cycle` | L | CycleExact | `Unsupported` | no time in DZRP |
+| `run_to_frame` | L | CycleExact | `Unsupported` | no time in DZRP |
+| `run_to_end_of_frame` | L | CycleExact | `Unsupported` | no time in DZRP |
+| `run_to_end_of_scanline` | L | CycleExact | `Unsupported` | no time in DZRP |
+| `step_back` | L | Rewind | `Unsupported` | rewind ring lives in the local `Emulator` |
+| `rewind_to_frame` | L | Rewind | `Unsupported` | same |
+| `resume_blocked_by_corruption` | L | local machine | `nullopt` | corruption latch is a local-machine state error |
+| `acknowledge_corruption` | L | local machine | `Unsupported` | same |
+| `reset` | L | Reset | `Unsupported` | no reset in DZRP; local path is the loop driver |
+| `state` | M | none (target run state) | `Target::run_state()`, `pause_reason` None | host composes the pause reason from local stop evidence; a remote stop is `NTF_PAUSE` |
+| `magic_breakpoint` | L | MagicBreakpoint | `false` | the target's own setting |
+| `set_magic_breakpoint` | L | MagicBreakpoint | `Unsupported` | same |
+| `load` | L | Load | `Unsupported` | goes through the local loop driver (upload is R4.3) |
+| `program_loads` | H | none | unchanged | host-side counter |
+| `note_program_replaced` | H | none | unchanged | host-side; drops source guards |
+| `armed` | L | local machine | `false` | arm bits drive local event hooks |
+| `set_persistent_breakpoints` | L | local machine | `Unsupported` | local hook policy |
+| `persistent_breakpoints` | L | local machine | `false` | local hook policy |
+| `registers` | M | none (validity: Core) | `Target::registers()` | CMD_GET_REGISTERS carries Core; the other fields are `RegisterValidity` |
+| `set_register` | M | RegisterWrite | dispatched | facade keeps the MUTATE line and argument checks |
+| `peek` | M | Memory (Cpu); PhysicalMemory (Page, Rom, DivMmcRam) | dispatched | facade refuses identity-only kinds; local keeps the F1 read-arbiter path |
+| `poke` | M | Memory (Cpu); PhysicalMemory (Page) | dispatched | facade keeps RZX and ROM-sentinel refusals and the MUTATE text |
+| `mmu_slots` | M | MmuSlots | dispatched | CMD_GET_SLOTS |
+| `set_mmu_slot` | M | MmuSlots | dispatched | CMD_SET_SLOT; slot range checked by the facade |
+| `paging_ports` | L | PagingLatches | empty value | port latches are not in DZRP |
+| `rom_select` | M | PhysicalMemory | dispatched; without the capability `MemSpace::cpu()` | DZRP ROM bank 0xFF names the image |
+| `nextreg_peek` | M | NextRegs | dispatched | CMD_GET_TBBLUE_REG, the read path |
+| `nextreg_write` | M | NextRegs | dispatched | facade keeps the MUTATE line |
+| `nextreg_selected` | L | PagingLatches | empty value | the NR select latch (port 0x243B) is not in DZRP |
+| `port_in` | M | Ports | dispatched | CMD_READ_PORT (remote jnext, dezogif_ng 1-23) |
+| `port_out` | M | Ports | dispatched | CMD_WRITE_PORT; the soft-reset delivery guard is local-only |
+| `raster` | L | Video | empty value | no raster position in DZRP |
+| `time` | L | MachineTime | empty value | no time in DZRP |
+| `time_epoch` | L | MachineTime | empty value | same |
+| `sprites` | M | SpriteData | dispatched; the facade pads to `SPRITE_COUNT` | CMD_GET_SPRITES (dezogif_ng answers zeros) |
+| `sprite_attr_raw` | M | SpriteData | dispatched | same |
+| `set_sprite_attr_raw` | M | SpriteData | dispatched | same |
+| `pattern_ram` | M | SpriteData | dispatched; empty view unless the size is `PATTERN_RAM_BYTES` | CMD_GET_SPRITE_PATTERNS |
+| `write_pattern_ram` | M | SpriteData | dispatched | CMD 19 family |
+| `sprite_palette_rgb333` | M | SpritePaletteClip | dispatched | DZRP serves the sprite palette only |
+| `sprite_clip` | M | SpritePaletteClip | dispatched | DZRP serves the sprite clip |
+| `copper` | L | Copper | empty value | no Copper command |
+| `ay_registers` | L | Audio | `Unsupported` | no audio command |
+| `turbosound_enabled` | L | Audio | empty value | no audio command |
+| `ay_mode` | L | Audio | empty value | no audio command |
+| `stereo_mode` | L | Audio | empty value | no audio command |
+| `audio_mute_mask` | L | Audio | empty value | no audio command |
+| `audio_state` | L | Audio | empty value | no audio command |
+| `audio_channel_mute_mask` | L | Audio | empty value | no audio command |
+| `audio_scope_enabled` | L | Audio | empty value | no audio command |
+| `audio_log_enabled` | L | Audio | empty value | no audio command |
+| `stems_recording` | L | Audio | empty value | no audio command |
+| `psg_recording` | L | Audio | empty value | no audio command |
+| `set_audio_mute_mask` | L | Audio | `Unsupported` | no audio command |
+| `set_audio_channel_mute_mask` | L | Audio | `Unsupported` | no audio command |
+| `clear_audio_drops` | L | Audio | `Unsupported` | no audio command |
+| `set_audio_scope_enabled` | L | Audio | `Unsupported` | no audio command |
+| `stems_record_start` | L | Audio | `Unsupported` | no audio command |
+| `stems_record_stop` | L | Audio | `Unsupported` | no audio command |
+| `set_audio_log_enabled` | L | Audio | `Unsupported` | no audio command |
+| `audio_log_clear` | L | Audio | `Unsupported` | no audio command |
+| `audio_log_resize` | L | Audio | `Unsupported` | no audio command |
+| `audio_log_export` | L | Audio | `Unsupported` | no audio command |
+| `psg_record_start` | L | Audio | `Unsupported` | no audio command |
+| `psg_record_stop` | L | Audio | `Unsupported` | no audio command |
+| `audio_scope_samples` | L | Audio | `Unsupported` | no audio command |
+| `audio_log_entries` | L | Audio | `Unsupported` | no audio command |
+| `ctc_state` | L | CtcDma | empty value | no CTC command |
+| `dma_state` | L | CtcDma | empty value | no DMA command |
+| `disassemble` | H | Memory (reads) | plain Cpu reads through the target | no fetch prediction without a local machine |
+| `instruction_length` | H | Memory (reads) | same | same |
+| `is_call_like` | H | Memory (reads) | same | same |
+| `memory_reader` | H | Memory (reads) | plain Cpu reads through the target | local keeps the PC-instruction prediction (FetchOverlays) |
+| `operand_reader` | H | Memory (reads) | same | local keeps `predict_data_reader` |
+| `call_stack` | L | CallStackTracked | empty value | a remote stack is rebuilt by walking (`c_frames`) |
+| `call_stack_enabled` | L | CallStackTracked | `false` | tracker lives in the local `Emulator` |
+| `set_call_stack_enabled` | L | CallStackTracked | `Unsupported` | same |
+| `trace_enabled` | L | Trace | `false` | no trace in DZRP |
+| `set_trace_enabled` | L | Trace | `Unsupported` | same |
+| `trace_clear` | L | Trace | `Unsupported` | same |
+| `trace_resize` | L | Trace | `Unsupported` | same |
+| `trace_entries` | L | Trace | `Unsupported` | same |
+| `trace_export` | L | Trace | `Unsupported` | same |
+| `framebuffer` | L | Video | empty value | no video in DZRP |
+| `render_layer` | L | Video | `Unsupported` | same |
+| `palette` | L | Video | empty value | DZRP has the sprite palette only |
+| `palette_priority` | L | Video | empty value | same |
+| `set_palette` | L | Video | `Unsupported` | same |
+| `active_ula_palette_bank` | L | Video | empty value | same |
+| `ula_screen_regs` | L | Video | empty value | no video in DZRP |
+| `clip_window` | L | Video | empty value | no video in DZRP |
+| `input_state` | L | Input | empty value | no input command |
+| `subscriptions` | H | none | unchanged | host-side event table; empty on a non-local facade |
+| `events_fired_since` | H | none | unchanged | host-side latch ring; empty on a non-local facade |
+| `set_border` | L | Video | `Unsupported` | CMD_SET_BORDER is removed in DZRP 2.2.0 |
+| `machine` | L | MachineTime | empty value | no machine info in DZRP |
+| `coverage_enable` | L | Coverage | `Unsupported` | no coverage in DZRP |
+| `coverage_enabled` | L | Coverage | `false` | no coverage in DZRP |
+| `coverage_clear` | L | Coverage | `Unsupported` | no coverage in DZRP |
+| `coverage` | L | Coverage | empty value | no coverage in DZRP |
+| `mem_coverage_enable` | L | Coverage | `Unsupported` | no coverage in DZRP |
+| `mem_coverage_enabled` | L | Coverage | `false` | no coverage in DZRP |
+| `mem_coverage_clear` | L | Coverage | `Unsupported` | no coverage in DZRP |
+| `mem_coverage` | L | Coverage | `Unsupported` | no coverage in DZRP |
+| `mem_coverage_fetch` | L | Coverage | empty value | no coverage in DZRP |
+| `mem_coverage_spaces` | L | Coverage | empty value | no coverage in DZRP |
+| `executed_source_lines` | L | Coverage | empty value | no coverage in DZRP |
+| `subscribe` | M | by kind: Execute -> ExecuteBreakpoints; Mem -> Watchpoints; Host -> none (host-side); every other kind -> MachineEvents | `Unsupported` for every kind (R2.2/R2.3 widen it) | remote breakpoints and watchpoints are R2; other kinds need machine hooks |
+| `unsubscribe` | H | none | unchanged | host-side event table |
+| `set_enabled` | H | none | unchanged | same |
+| `subscribe_source_line` | M | ExecuteBreakpoints | `Unsupported` (R2.2) | expands to execute subscriptions |
+| `unsubscribe_group` | H | none | unchanged | host-side event table |
+| `set_group_enabled` | H | none | unchanged | same |
+| `master_enabled` | H | none | unchanged | host-side switch; the local mirror into `DebugState` is guarded |
+| `set_master_enabled` | H | none | unchanged | same |
+| `client_enabled` | H | none | unchanged | host-side switch |
+| `set_client_enabled` | H | none | unchanged | same |
+| `probe_execute` | H | none | empty vector | host-side table query, but its body stamps the event from the local machine: guarded |
+| `raise_host_event` | H | none | `Ok`, nothing delivered | no Host subscriber can exist (`subscribe` refuses); the body reads the local clock: guarded |
+| `press_key` (name) | L | Input | `Unsupported` | no input command |
+| `press_key` (MatrixKey) | L | Input | `Unsupported` | no input command |
+| `set_key` | L | Input | `Unsupported` | no input command |
+| `set_extended_key` | L | Input | `Unsupported` | no input command |
+| `set_joystick` | L | Input | `Unsupported` | no input command |
+| `press_nmi` | L | Input | `Unsupported` | no input command |
+| `screenshot` | L | Capture | `Unsupported` | captures read the local renderer |
+| `flush_captures` | L | Capture | `Unsupported` | same |
+| `ula_screen_dump` | L | Video | empty value | reads local video memory |
+| `bookmark_save` | L | MachineState | `Unsupported` | state images are local (DZRP 50/51 unused in R1) |
+| `bookmark_restore` | L | MachineState | `Unsupported` | same |
+| `bookmarks` | L | MachineState | empty value | same |
+| `save_snapshot` | L | MachineState | `Unsupported` | same |
+| `at_frame_boundary` | L | MachineState | `false` | frame boundary is a local-machine notion |
+| `save_state_bytes` | L | MachineState | `Unsupported` | state images are local |
+| `load_state_bytes` | L | MachineState | `Unsupported` | same |
+| `rewind_enabled` | L | Rewind | `false` | rewind ring is local |
+| `set_rewind_enabled` | L | Rewind | `Unsupported` | same |
+| `rewind_range` | L | Rewind | empty value | same |
+| `rewind_blocked` | L | Rewind | `Result::Unsupported` inside the optional | same |
+| `resize_rewind_buffer` | L | Rewind | `Unsupported` | same |
+| `load_map` | H | none | unchanged | host-side symbol table; binds `emu.predict_fetch` into the toolchain symbols (`debugger.cpp:275`): guarded |
+| `clear_symbols` | H | none | unchanged | same |
+| `lookup` | H | none | unchanged | same |
+| `lookup_name` | H | none | unchanged | same |
+| `symbols` | H | none | unchanged | same |
+| `set_user_label` | H | none | unchanged | host-side annotations |
+| `remove_user_label` | H | none | unchanged | same |
+| `set_user_comment` | H | none | unchanged | same |
+| `annotations` | H | none | unchanged | same |
+| `annotations_revision` | H | none | unchanged | same |
+| `load_annotations` | H | none | unchanged | same |
+| `save_annotations` | H | none | unchanged | same |
+| `replace_annotations` | H | none | unchanged | same |
+| `toolchain_symbols` | H | none | unchanged | host-side symbol table |
+| `export_skoolkit` | H | none | unchanged | host-side export; coverage data omitted |
+| `export_ghidra` | H | none | unchanged | same |
+| `import_skoolkit` | H | none | unchanged | host-side import |
+| `import_ghidra` | H | none | unchanged | same |
+| `load_source_map` | H | none | unchanged | host-side; the local verify hooks it arms (`verify_at_first_execution`) are guarded |
+| `clear_source_map` | H | none | unchanged | host-side; local guard teardown guarded |
+| `source_map` | H | none | unchanged | host-side |
+| `source_map_status` | H | none | unchanged | host-side |
+| `variables` | H | none | unchanged | host-side variable store |
+| `c_frames` | H | CallStackTracked (tracked frames only) | existing no-tracker path | reads the local tracker when present (`debugger_cframes.cpp`) |
+| `c_locals` | H | Memory (reads and writes through the facade) | unchanged | reads through the facade |
+| `c_globals` | H | Memory (reads and writes through the facade) | unchanged | reads through the facade (same `Env` / `eval_var` path as `c_locals`) |
+| `read_c_value` | H | Memory (reads and writes through the facade) | unchanged | reads through the facade (same path) |
+| `write_c_value` | H | Memory (reads and writes through the facade) | unchanged | writes through `poke` |
+| `write_c_value_row` | H | Memory (reads and writes through the facade) | unchanged | writes through `poke` (same path as `write_c_value`) |
+| `c_variables_status` | H | none | unchanged | host-side |
+| `c_children` | H | Memory (reads and writes through the facade) | unchanged | reads through the facade |
+| `c_children_row` | H | Memory (reads and writes through the facade) | unchanged | reads through the facade (same path as `c_children`) |
+| `source_location` (addr) | H | none | unchanged | host-side lookup |
+| `source_location` (no argument) | H | none | unchanged | host-side; Stage B reads the PC through `registers()`, not `emu.cpu()` (`debugger_source.cpp:651`) |
+| `source_location` (space, addr) | H | none | unchanged | host-side lookup |
+| `effective_page` | H | MmuSlots | the slot's `effective_page` | local reads `emu.mmu().get_effective_page` (the slot's page, not the fetch prediction; `debugger_source.cpp:607`): guarded |
+| `source_page` | H | MmuSlots | the slot's `space`; without MmuSlots `cpu()` | local keeps `predict_fetch`; plan section 11 "Overlays in the fetch identity" |
+| `load_program_sidecars` | H | none | unchanged | host-side; arms local verification windows: guarded |
+| `source_step` | M | Into/Over/Out: InstructionStep; Back, ReverseContinue: Rewind (L) | `Unsupported` (R2.4 serves Into/Over/Out; Back and ReverseContinue stay local) | strategy is host-side; the single steps are target primitives |
+| `attach` | H | none | unchanged | host-side client list; the local arm bits mirror into `DebugState` guarded |
+| `detach` | H | none | unchanged | same |
+| `set_listener` | H | none | unchanged | host-side |
+| `add_service` | H | none | unchanged | host-side |
+| `remove_service` | H | none | unchanged | host-side |
+| `pump` | H | none | unchanged | drains services, compacts the event table; its hint and drain arm read local `DebugState` (`ds().paused()`, `debugger_session.cpp:528/576/595`): guarded |
+| `stop_policy` | H | none | unchanged | host-side |
+| `set_stop_policy` | H | none | unchanged | host-side |
+| `set_live_raster` | H | none | unchanged | host-side; the local mirror is guarded |
+| `live_raster` | H | none | unchanged | host-side flag, read from local `DebugState` (`ds().live_raster()`, `debugger_session.cpp:627`): guarded, a non-local facade keeps its own value in `Impl` |
+| `attached` | H | none | unchanged | host-side flag, read from local `DebugState` (`ds().attached()`, `debugger_session.cpp:641`): guarded, same |
+| `log` | H | none | unchanged | host-side listener fan-out |
+| `set_loop_driver` | L | local machine | `Unsupported` | the loop owner is a local construct |
+| `on_cold_boot_begin` | L | local machine | `Unsupported` | local cold-boot machinery |
+| `on_cold_boot_done` | L | local machine | `Unsupported` | same |
+| `state_revision` | H | none | unchanged | host-side counter |
+| `capabilities` | H | none | `kNonLocalServed` intersected with the target's set | ADDED (Q1), TGT-02; direct value |
+| `why_unavailable` | H | none | the section 11 reason for the capability; "" when available | ADDED (Q1), TGT-02 |
+| `target_info` | H | none | the target's `TargetInfo`, verbatim | ADDED (Q1), TGT-03 |
+| `register_validity` | H | none | the target's mask, bits above `Count` dropped | ADDED (Q1), TGT-04 (the register validity mask) |
+<!-- gh513-inventory-end -->

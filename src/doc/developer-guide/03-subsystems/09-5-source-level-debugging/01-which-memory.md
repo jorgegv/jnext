@@ -21,6 +21,14 @@ instruction and goes into the trace and the call frames; the prediction is
 asked before one and feeds every lookup. The Execute filter has one predicate,
 used in three places.*
 
+## On a target there is no prediction
+
+A facade over a remote target shows only the MMU: `source_page(addr)` is the slot's `Page{p}` for a
+RAM slot and `cpu()` for a ROM slot, and `effective_page()` is the slot's page. Overlays (DivMMC,
+Multiface, Layer 2, the alternate ROM) are invisible, so with one mapped the lookup uses the page
+or ROM underneath, and `why_unavailable(FetchOverlays)` says so. The Disassembly's identity label
+is therefore the MMU's.
+
 ## The kinds
 
 A `MemSpace` is a `Kind` and a 16-bit `index`. Equality is by **decode path**,
@@ -44,7 +52,7 @@ routes, and a debugger that shows which one answered must not collapse them.
 | `AltRom` | `sram_alt_128_n` (0 = Alt ROM0 128k, 1 = Alt ROM1 48k) | The alternate-ROM read override, a 16 KB store: SRAM pages `0x0C + 2*index + cpu_a(13)` | `zxnext.vhd:2924-2925`, `zxnext.vhd:3116-3122`, selector `zxnext.vhd:2981-3008` |
 | `Layer2` | `layer2_active_page` | The Layer 2 CPU read mapping: SRAM page `index + 0x20`, never the BRAMs | `zxnext.vhd:2966-2969`, `zxnext.vhd:2971`, `zxnext.vhd:3100-3107` |
 | `Config` | NR `0x04` | The config-mode window, a 16 KB store: SRAM pages `2*index + cpu_a(13)` | `zxnext.vhd:3044-3050` |
-| `Floating` | 0 | Nothing answers; the read returns the floating bus (`0xFF` in JNEXT) | `zxnext.vhd:3060-3061`, `zxnext.vhd:3101-3102` |
+| `Floating` | 0 | Nothing answers; the read returns the SRAM port-A data latch: the last byte the SRAM served, `0xFF` at power-on (an inspection read saves and restores it) | `zxnext.vhd:3060-3061`, `zxnext.vhd:3101-3102` |
 
 Three facts the table does not show:
 
@@ -60,10 +68,10 @@ Three facts the table does not show:
   take `Cpu`, `Page` and `Rom`. `DivMmcRam{b}` can be *read* (the dot
   commands run from DivMMC bank 2, so their bytes must be checkable): bank `b`
   is `DivMmc::ram_page(b)` (SRAM page `0x10 + b`, `zxnext.vhd:3092-3098`), a bank
-  past `DivMmc::kRamPages` is `InvalidPage` (`debugger_inspect.cpp:310-317`), and
+  past `DivMmc::kRamPages` is `InvalidPage` (`local_target.cpp:204-212`), and
   `poke` of it stays `Unsupported`. Every other kind is *identity-only*: the arbiter
   names it, and `peek` and `poke` refuse it with `Result::Unsupported`
-  (`identity_only()`, `debugger_inspect.cpp:100`, one total `switch` with no
+  (`identity_only()`, `debugger_inspect.cpp:101`, one total `switch` with no
   `default`, so a new kind is a compile error there). `Rom` is read-only
   (`RefusedReadOnly`). Coverage is the exception: `mem_coverage()` accepts the
   identity-only kinds.
@@ -173,7 +181,7 @@ memory go through it ([3.9.5.7](07-frontends.md)).
   `memory_text.h:20`).
 
 The instruction at the PC is a special read. `Debugger::memory_reader()`
-(`debugger_inspect.cpp:1002`) returns the bytes the CPU *will fetch* for that one instruction
+(`debugger_inspect.cpp:834`) returns the bytes the CPU *will fetch* for that one instruction
 (`Emulator::predict_instruction_bytes()`, at most four) and `Mmu::peek()` for everything else,
 because at a DivMMC instant entry the M1 itself maps DivMMC. That is the prediction half of this
 page applied to the bytes instead of the identity.

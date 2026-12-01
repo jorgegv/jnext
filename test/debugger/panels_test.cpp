@@ -34,6 +34,7 @@
 // Run: ./build/test/debugger_panels_test
 // ===========================================================================
 
+#include "put_on_show.h"
 #include "audio/audio_mute.h"
 #include "core/emulator.h"
 #include "core/emulator_config.h"
@@ -1083,6 +1084,29 @@ static void test_callstack_panel() {
                   "a tracked frame is listed CALL, and the rebuilt-frames note stays hidden",
                   built && row_count(&panel) == 1 && cell(&panel, 0, 1) == "CALL" && note && note->isHidden(),
                   fmt("rows=%d type=%s note=%d", row_count(&panel), s(cell(&panel, 0, 1)).c_str(), note != nullptr));
+        }
+        {
+            // RCS-QT-01: a target that cannot track calls but can be read (a remote one): the frames are listed CALL*, the header says
+            // they are reconstructed on a remote target and the note says "at this stop"; a local view keeps the GH #498 text (QCSN-01..04).
+            Emulator emu;
+            const bool built = build(emu, MachineType::ZX48K);
+            run_call(false, emu);
+            jnext::dbg::Debugger dbg(emu);
+            CallStackPanel panel(&dbg);
+            jnext::dbggate::CapabilityView view;
+            view.caps.set(jnext::dbg::Capability::CallStackTracked, false);
+            panel.set_capabilities(view);
+            panel.set_paused(true);
+            panel.refresh();
+            QLabel* note = panel.findChild<QLabel*>("callStackNote");
+            QLabel* head = panel.findChild<QLabel*>("callStackCapability");
+            check("RCS-QT-01",
+                  "without CallStackTracked but with Memory: the header keeps the capability reason, the rebuilt frame is CALL* and the "
+                  "note says the frames were rebuilt 'at this stop' on a remote target",
+                  built && row_count(&panel) == 1 && cell(&panel, 0, 1) == "CALL*" && note && !note->isHidden() &&
+                      note->text().contains("rebuilt from the stack at this stop") && note->text().contains("remote target") && head &&
+                      !head->isHidden() && !head->text().isEmpty() && !head->text().contains("reconstructed"),
+                  note ? s(note->text()) : std::string("no note"));
         }
         {
             // QCSN-03 / QCSN-04: the tooltip of a rebuilt frame's Type cell, and its removal when the same row is
@@ -2973,10 +2997,15 @@ static void test_window_wiring() {
     check("QWIN-01", "the window's MMU panel shows the machine: slot 2's page $21",
           page2 == "21", fmt("slot 2 page '%s' (want 21)", s(page2).c_str()));
 
+    // A tab that is not on show is not refreshed at a stop (GH #591): each panel is put on show, then refreshed, then read.
+    put_on_show(fx.dbg(), spr);
+    fx.dbg()->refresh_panels();
     const QString x0 = cell(spr, 0, 1);
     check("QWIN-02", "the window's Sprites panel shows the machine: sprite 0's X 110",
           x0 == "110", fmt("sprite 0 X '%s' (want 110)", s(x0).c_str()));
 
+    put_on_show(fx.dbg(), cop);
+    fx.dbg()->refresh_panels();
     QLabel* pcl = nullptr;
     for (QLabel* l : cop->findChildren<QLabel*>())
         if (l->text().startsWith("PC: ")) pcl = l;
@@ -2985,6 +3014,7 @@ static void test_window_wiring() {
           parked && pcl && pcl->text() == "PC: 064  Mode: 1",
           fmt("copper pc=%u label '%s' (want PC: 064  Mode: 1)", fx.emu.copper().pc(),
               s(text_of(pcl)).c_str()));
+    put_on_show(fx.dbg(), fx.dbg()->video_panel());   // the layout is saved with the window: leave the default tab current
 }
 
 // ===========================================================================

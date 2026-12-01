@@ -993,6 +993,10 @@ my %NO_MATRIX_SECTION = (
     'fuse_z80_test' => 'data-driven FUSE runner, no per-row IDs',
     'z80n_test'     => 'data-driven FUSE-style runner, opcode names not row IDs',
     'disasm_hint_test' => 'debugger PC-line hint decoder (Z80 semantics, FUSE oracle; no VHDL oracle)',
+    'step_successors_test' => 'debugger step-successor function (Z80Cpu sweeps as oracle; VHDL only for the stackless RETN/RETI rows)',
+    'source_step_walk_test' => 'remote source step static walk, frame fate and shared reached() (Z80 encodings and step_successors as oracle; no VHDL oracle)',
+    'stack_walk_test' => 'remote call-stack walk (Z80 CALL/RST encodings as oracle; no VHDL oracle)',
+    'stack_proof_test' => 'does a routine return to its CALL\'s fall-through: a static proof (Z80Cpu as oracle over every opcode and by execution; no VHDL oracle)',
     'mem_tools_test' => 'debugger Memory panel find/fill/block-split helper (host UI policy; no VHDL oracle)',
 
     # ── Narrative sections ───────────────────────────────────────────
@@ -1250,6 +1254,7 @@ my %NO_MATRIX_SECTION = (
     # `## Copper`, `## Input` — and this suite asserts the FACADE over them, not
     # the hardware again.
     'debugger_backend_test'     => 'debugger backend facade (GH #276, jnext-internal); the T80N core has no debugger',
+    'debug_target_test'         => 'debugger target seam (epic #486, jnext-internal); the T80N core has no debugger',
     'step_out_test'             => 'debugger Step Out execution control (jnext-internal); the T80N core has no debugger',
     'rewind_call_stack_test'    => 'debugger call-stack tracker restored by rewind, emptied by a state load or reset (jnext-internal); the T80N core has no debugger',
     'source_map_test'           => 'source-map and compiler-symbol file adapters (sjasmplus SLD, NextBuild Memory.txt; jnext-internal); the T80N core has no debugger',
@@ -1274,6 +1279,8 @@ my %NO_MATRIX_SECTION = (
     # hardware each command reads or writes is traced in its own section, and
     # the backend facade it goes through in `debugger_backend_test`.
     'dzrp_adapter_test'         => 'DZRP remote-debugger adapter (GH #12; DeZog protocol spec, jnext-internal); the T80N core has no debugger',
+    'dzrp_client_test'          => 'DZRP remote-debugger client (epic #486; DeZog protocol spec, cross-checked against jnext\'s own DzrpServer; jnext-internal); the T80N core has no debugger',
+    'remote_target_test'        => 'DzrpTarget, a debugger over a remote jnext (epic #486; the same scenarios on a reference jnext through its local facade, and DeZog\'s DZRP protocol as jnext\'s own DzrpServer implements it; jnext-internal); the T80N core has no debugger',
     # GH #281 — the GDB RSP adapter. Its oracle is the GDB remote protocol and
     # the z88dk-gdb client's source, not the FPGA; the hardware each packet
     # reads or writes is traced in its own section.
@@ -1303,6 +1310,9 @@ my %NO_MATRIX_SECTION = (
     'debugger_dock_test'        => 'debugger dockable panels, saved layout, Window > Panels and Reset Layout (host GUI)',
     'debugger_keymap_test'      => 'user-redefinable debugger key bindings (host GUI + jnext.conf, GH #1); the commands they invoke are traced by the suites of the hardware each one drives',
     'debugger_menu_test'        => 'debugger menu reachability (host GUI)',
+    'remote_session_test'       => 'RemoteSession, one connection from start() to a lost link (epic #486 GH #517: memory links against the shipped DzrpServer and a scripted peer; jnext-internal); the T80N core has no debugger client',
+    'remote_target_dialog_test' => 'the Remote Target dialog and the debugger manager\'s connect machinery (epic #486 GH #517, host GUI, jnext-internal); the T80N core has no debugger',
+    'debugger_capabilities_test' => 'debugger capability greying and window retargeting (epic #486, host GUI, jnext-internal); the T80N core has no debugger',
     'debugger_disasm_copy_test' => 'disassembly-panel selection and clipboard text (host GUI, GH #21); the disassembler it copies is traced in `## Z80N`',
     'debugger_panels_test'      => 'debugger panel DISPLAY identity before the GH #278 backend refactor (host GUI); the hardware each panel shows is traced by its own subsystem suite',
     'debugger_verbs_test'       => 'debugger verbs, pause edge and rewind/trace/MAP controls identity before the GH #278 backend refactor (host GUI, jnext-internal); the T80N core has no debugger',

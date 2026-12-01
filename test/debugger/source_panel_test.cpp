@@ -30,6 +30,7 @@
 // Run: ./build/test/debugger_source_panel_test
 // ===========================================================================
 
+#include "put_on_show.h"
 #include "core/emulator.h"
 #include "core/emulator_config.h"
 #include "core/saveable.h"
@@ -2224,6 +2225,7 @@ void test_source_map_lifetime() {
         fx.backend->pause(jnext::dbg::CLIENT_NONE);
         const auto rr = fx.backend->rewind_to_frame(jnext::dbg::CLIENT_NONE, before);
         CallStackPanel* cs = fx.dbg()->callstack_panel();
+        if (cs) put_on_show(fx.dbg(), cs);   // a tab that is not on show is not refreshed at a stop (GH #591)
         if (cs) cs->set_paused(true);
         fx.mgr->refresh_panels();
         check("QSRC-61", "a panel holding the symbol table shows no symbol of a program that has "

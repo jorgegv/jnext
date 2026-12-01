@@ -32,6 +32,7 @@
 
 #include <process.h>
 
+#include <atomic>
 #include <cerrno>
 #include <cstring>
 #include <exception>
@@ -370,6 +371,27 @@ std::size_t recv(NativeSocket s, std::uint8_t* buf, std::size_t cap, bool stream
     err    = wsa_text(e);
     return 0;
 }
+
+namespace {
+std::atomic<unsigned> g_ack_applied{0};
+// mstcpip.h's SIO_TCP_SET_ACK_FREQUENCY = _WSAIOW(IOC_VENDOR, 23); MinGW's header may lack it.
+constexpr DWORD kSioTcpSetAckFrequency = 0x98000017u;
+}
+
+bool tcp_ack_after_recv(NativeSocket) { return false; }
+
+bool tcp_ack_frequency(NativeSocket s, std::string& err) {
+    DWORD freq = 1, bytes = 0;
+    if (::WSAIoctl(static_cast<SOCKET>(s), kSioTcpSetAckFrequency, &freq, sizeof(freq), nullptr, 0, &bytes, nullptr,
+                   nullptr) != 0) {
+        err = wsa_text(::WSAGetLastError());
+        return false;
+    }
+    ++g_ack_applied;
+    return true;
+}
+
+unsigned tcp_ack_applied() { return g_ack_applied.load(); }
 
 NativeSocket open_listener(const IpAddress& ip, std::uint16_t port,
                            std::uint16_t& bound_port, std::string& hardening_warning,

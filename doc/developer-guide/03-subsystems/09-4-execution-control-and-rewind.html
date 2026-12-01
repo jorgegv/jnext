@@ -1377,6 +1377,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#stepping-a-target-with-no-emulator" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Stepping a target with no Emulator
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#the-legacy-breakpoint-store" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -2101,6 +2112,8 @@
       
         
       
+        
+      
     
     
     
@@ -2352,6 +2365,34 @@
     
   
     3.10.7 Extending the debug subsystem
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="10-8-remote-targets.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    3.10.8 Remote targets (the debugger as a DZRP client)
   
 
     
@@ -3297,6 +3338,12 @@ slot body without asking for a batch, so a Step over a <code>HALT</code> is one 
 </tr>
 </tbody>
 </table>
+<p>The <code>OVER</code> targets come from <code>step_successors()</code> (<code>src/debug/step_successors.h</code>), a pure function over
+the registers and two byte readers that gives the addresses the PC can hold after one instruction: one for
+a <code>CALL</code>, <code>RST</code> or <code>DJNZ</code> (the next instruction), two for <code>RST $08</code> (the byte after it and the byte after
+its esxDOS function byte, where the call returns). It follows the CPU's own instruction boundaries (a
+DD/FD prefix chain and its opcode are one instruction, however long) and is checked against <code>Z80Cpu</code> over
+every opcode by <code>step_successors_test</code>.</p>
 <p>Run to Here is the same transient <code>Execute</code> subscription at a chosen address,
 through <code>run_to_subscribed()</code>. Run to End of Frame and Run to End of Scanline
 are <code>run_to_cycle()</code> with a computed target.</p>
@@ -3324,6 +3371,7 @@ per-instruction body, ends the step when three things hold:</p>
   undocumented <code>ED</code> aliases);</li>
 <li>the pop unwound the stack strictly past the armed SP.</li>
 </ul>
+<p>The three conditions are one free function, <code>step_out_returned()</code> in <code>debug_state.h</code>, which <code>check_step_out()</code> calls.</p>
 <p>The last condition is what makes a nested call's own <code>RET</code>, or an interrupt
 handler's <code>RETI</code>, return into the routine being stepped out of rather than end
 the step. It is called from <code>step_one_instruction()</code>, not from <code>run_frame()</code>'s
@@ -3351,6 +3399,68 @@ inverses across a halt: one Step can execute thousands of internal NOP slots,
 enough to wrap the trace buffer, while Step Back still undoes raw instructions.
 The primitive keeps its frame-agnostic behaviour deliberately, because many
 suites advance a machine whose frames they drive themselves.</p>
+<h2 id="stepping-a-target-with-no-emulator">Stepping a target with no Emulator<a class="headerlink" href="#stepping-a-target-with-no-emulator" title="Permanent link">&para;</a></h2>
+<p>A facade over a <code>Target</code> has no <code>DebugState</code> and no way to execute one instruction, so Single Step, Step
+Over, Step Out and Run to Cursor are a <code>CMD_CONTINUE</code> with up to two temporary breakpoints
+(<code>Target::resume(Temporaries)</code>) placed by <code>step_successors()</code> at every address the PC can hold after the
+instruction. The facade keeps the verb in flight (<code>Impl::remote_verb</code>, <code>remote_temps</code>); a stop, an explicit
+<code>pause()</code> and every auto-continue (a hit nobody claimed is resumed WITH the step's temporaries) go through
+that one place. Every verb refuses a missing capability (<code>Unsupported</code>, the target's own reason through
+<code>why_unavailable()</code>) and then a running target (<code>RefusedRunning</code>, nothing sent).</p>
+<ul>
+<li><strong>Single Step</strong> is synchronous, as locally: one <code>CMD_CONTINUE</code> to the instruction's <code>Into</code> set (both members for a
+  conditional), waited for through <code>wait_stop()</code>. A stop that does not come within the target's response
+  timeout (<code>DI : HALT</code>) is ended with a pause and lands on the HALT, as the local step does. <code>JP (C)</code>, whose target
+  is read from a port, is refused (<code>RefusedUnavailable</code>, a <code>STEP REFUSED</code> log line). When the stepped instruction
+  itself stops the machine (a watchpoint it hit), that stop is the reason, as locally, not <code>Step</code>.</li>
+<li><strong>Step Over</strong> at a CALL, RST or DJNZ is one asynchronous <code>CMD_CONTINUE</code> to the <code>Over</code> set; anywhere else it is a
+  Single Step. <strong>Run to Cursor</strong> is one <code>CMD_CONTINUE</code> to the address (the CPU space only).</li>
+<li><strong>Step Out</strong> goes by the return address when the walked call stack (<code>call_stack()</code> of a target) has a frame: S is the
+  innermost frame's return slot and W the word a RET would pop from it. It is ONE <code>CMD_CONTINUE</code> whose temporary is W,
+  plus, when the target serves watchpoints, one read watch on S..S+1 (borrowed when a user watch has exactly that
+  tuple). A stop at W with SP = S+2 above the armed SP, or a read of S with SP = S+2 and PC = word(S), is the RET: done.
+  A stop at W with SP below S is a deeper activation and is resumed; anything else (a POP, <code>EX (SP),HL</code>, a <code>JP (HL)</code> back)
+  hands over to the loop below from that state. A return address the target cannot break at (ROM, pages a stub
+  reserves, <code>Target::can_break_at()</code>), or no frame, is <strong>DeZog's loop</strong>: one Step Over per iteration, until an
+  instruction popped past the SP it was armed at (<code>step_out_returned()</code>, the predicate the local Step Out uses). Each
+  iteration steps Over the instruction while SP is at or below the armed SP (a stepped-over call's own RET cannot pass
+  it), and Into once SP is above it (the routine has let go of its frame, so a nested RET can end the step), which is the
+  local walk instruction for instruction. Iterations push no <code>Paused</code>; <code>pause()</code> ends either form. One divergence: sccz80
+  ends a push-frame function with a call to <code>l_debug_pop_frame</code>, whose RET pops past the armed SP, so the local Step Out
+  stops there still inside the function; the by-return step runs to the caller, one instruction later, where the local
+  one's second Step Out lands.</li>
+<li>A stop at a temporary is the verb's stop whatever reason byte the remote gave. User breakpoints at that address are
+  delivered for Step Over, Step Out and Run to Cursor, as the local gate runs them beside the transient, and not for a
+  Single Step, whose landing runs no gate.</li>
+</ul>
+<p>Divergences from the local step, each pinned by a row on both sides:</p>
+<ul>
+<li><strong>Step Out on a target without watchpoints</strong> (every real Next): a routine that consumes its return address and never
+  jumps back to it (z88dk's <code>l_case</code>: <code>POP HL ... JP (HL)</code> into the caller) is not seen; the step does not stop until a
+  Pause. With watchpoints (another jnext) the read of the slot ends it exactly (<code>RCS-23</code>, <code>RCS-24</code>).</li>
+<li><strong>A source step on a target without watchpoints runs through callees it has proved to return</strong> (<code>stack_proof.h</code>, 3.9.5.5): a
+  callee that overwrites its own return address or its code through a pointer the proof does not follow (a <code>CALL</code> through
+  a smashed stack) is followed by the local step to where its <code>RET</code> goes; the remote leg does not reach its stops, and the step
+  ends where the program is at the target's response timeout, with a warning. Remote jnext (watches) is exact.</li>
+<li>
+<p><strong>Step Out from code not entered by a CALL</strong> (an interrupt handler, a <code>PUSH addr : RET</code> dispatch, a false innermost
+  frame found by the walk) runs on to the return address of the nearest CALL frame on the stack, not to the routine's own
+  RET (<code>TGT-09-12</code>, <code>TGT-09-22</code>); with no frame at all it is the loop and ends at the RET as locally does.</p>
+</li>
+<li>
+<p>An interrupt taken during a remote step runs its handler to completion before the temporary is reached; the local
+  step can land on the handler's first instruction. A HALT with interrupts enabled therefore lands after the HALT
+  remotely, while the local step first enters the halt and the next one lands on the handler.</p>
+</li>
+<li>A Single Step on a paused local machine pushes no <code>Paused</code> (the machine never leaves the paused state and its
+  resume generation does not move); the remote one pushes one. Over, Out and Run to Cursor push one on both. The Qt
+  window redraws its panels on a change of the paused stamp (master cycle and registers), so it is current after
+  either.</li>
+<li>A run of DD/FD prefixes longer than the core's 65-prefix slot: the local Single Step stops at the end of each slot,
+  the remote lands after the whole instruction.</li>
+<li>DZRP cannot say that a remote was paused in the middle of such a chain, with a prefix pending. A step started
+  from that PC is computed from the bytes at it alone: with <code>E9</code> at the PC it is <code>JP (HL)</code>, not <code>JP (IX)</code>.</li>
+</ul>
 <h2 id="the-legacy-breakpoint-store">The legacy breakpoint store<a class="headerlink" href="#the-legacy-breakpoint-store" title="Permanent link">&para;</a></h2>
 <p><code>BreakpointSet</code> (<code>src/debug/breakpoints.*</code>) is the core's own PC-breakpoint and
 watchpoint store. The hot loop still obeys it (<code>should_break()</code> before the

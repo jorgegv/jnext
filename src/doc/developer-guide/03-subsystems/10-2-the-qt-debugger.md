@@ -222,12 +222,14 @@ moved; the greying of a paged label whose page is not what `source_page()` repor
 refresh, because a page can be mapped with no revision change. It never jumps to an unmapped label (Show in Disassembly, Memory and Source are all disabled for one): the Disassembly and the
 Source tab show the CPU's map. Rows: `QSYML-*`.
 
-**Refresh cadence.** Running, `DebuggerManager::refresh_panels()` (`debugger_manager.cpp:1153`)
-redraws the window on every `REFRESH_INTERVAL`-th tick (12, `REFRESH_INTERVAL`, `debugger_manager.h:431`: ~4 Hz). Paused, it
-redraws only when a *stamp* changed since the last redraw (`paused_stamp()`, `debugger_manager.cpp:1138`; `PausedStamp`,
-`debugger_manager.h:286`), and calls `update_actions()` on every tick, since their inputs (an RZX started from
+**Refresh cadence.** Running, `DebuggerManager::refresh_panels()` (`debugger_manager.cpp:1522`)
+redraws the window on every `REFRESH_INTERVAL`-th tick (12, `REFRESH_INTERVAL`, `debugger_manager.h:537`: ~4 Hz). Paused, it
+redraws only when a *stamp* changed since the last redraw (`paused_stamp()`, `debugger_manager.cpp:1507`; `PausedStamp`,
+`debugger_manager.h:392`), and calls `update_actions()` on every tick, since their inputs (an RZX started from
 the main window, the rewind buffer freed) have no verb. A paused machine with nothing happening used to redraw
-everything, the Video tab's composited frame included, fifty times a second. The Audio panel is the one
+everything, the Video tab's composited frame included, fifty times a second. A panel that is not on show (a closed
+or tabbed-away dock) is not refreshed at a stop, in the local window as in a remote one; it refreshes when it comes
+on show, and the NextREG panel reads only the rows it displays, again on a scroll or a resize. The Audio panel is the one
 exception to the running cadence: while the window is open, the Audio dock is on show (`panel_on_show()`) and its
 Chips sub-tab is the current one (`AudioPanel::chips_on_show()`), `refresh_panels()` calls
 `AudioPanel::refresh_live()` on every tick, so the decoded chips follow the music. It is a refresh of its own,
@@ -251,15 +253,15 @@ The stamp is:
   breakpoints, the annotation verbs (`set_user_label`, `remove_user_label`, `set_user_comment`,
   `replace_annotations`) and the audio verbs (`psg_record_start`/`stop`, `set_audio_log_enabled`,
   `audio_log_resize`, `set_audio_scope_enabled`, `stems_record_start`/`stop`). A map or SLD load needs no special call: it bumps the revision, so the tick redraws;
-- the host-input epoch (`input_epoch_`): `DebuggerManager::eventFilter()` (`debugger_manager.cpp:199`), installed on `qApp`
+- the host-input epoch (`input_epoch_`): `DebuggerManager::eventFilter()` (`debugger_manager.cpp:244`), installed on `qApp`
   while the debugger is enabled, counts key press and release, shortcut, mouse-button press, release and
   double-click, and wheel events anywhere in the application. It is the generic catch-all for host-side
   changes made on user input (the CPU-speed menu writing NR 0x07). Mouse *movement* is not counted: hover
   and Kempston mouse capture must not redraw a paused window;
 - a flag, `source_file_changed`: whether the loaded source file's modification time differs from the one
-  loaded (`SourcePanel::file_changed_on_disk()`, `source_panel.cpp:575`), so an edit on disk still shows.
+  loaded (`SourcePanel::file_changed_on_disk()`, `source_panel.cpp:610`), so an edit on disk still shows.
 
-`refresh_window()` (`debugger_manager.cpp:1133`) takes the stamp after the redraw, because a panel may itself touch the backend and
+`refresh_window()` (`debugger_manager.cpp:1502`) takes the stamp after the redraw, because a panel may itself touch the backend and
 that must not read as a change at the next tick. A change of the Source tab's own view that moves nothing in the
 machine (a colour scheme, `follow_pc()`) repaints the tab itself. `take_panel_refresh_count()` counts the
 redraws; the `ticks:` line reports it as `panel-refreshes=`. The emulator window's half of the same issue,
@@ -316,14 +318,14 @@ length of the fit (`fit_raised_`, given back by `end_fit_()`), the host's minimu
 widens the window by the scroll range; a column found wider than its widest page afterwards is trimmed back with
 `resizeDocks()` (a dock area keeps its width when the window widens, so there is no share to measure and the result
 does not depend on the order of the passes; bounded by `kMaxInitialFitPasses` = 4
-(`kMaxInitialFitPasses`, `debugger_window.h:237`) and `kMaxWidthFitPasses` = 8 (`kMaxWidthFitPasses`, `debugger_window.h:266`)). The frame, not the client area, must fit the screen
+(`kMaxInitialFitPasses`, `debugger_window.h:295`) and `kMaxWidthFitPasses` = 8 (`kMaxWidthFitPasses`, `debugger_window.h:324`)). The frame, not the client area, must fit the screen
 (`jnext::clamp_window_size_to_screen`). A window manager can answer the fit's requests late and out of order,
 so the fit is bounded in time as well: a resize to a size the fit asked for or started a pass from
 (`fit_sizes_`, `fit_known_size_()`) is the manager's answer, not the user's, and the request is asked again,
 at most `kMaxFitEchoes` = 6 times: the answer queues a pass, and the pass asks again and counts it, once
-(`resizeEvent()`, `debugger_window.cpp:614-624`); any other size is the user's and ends the fit
-(`end_fit_()`, `debugger_window.cpp:595`). The fit also ends by itself `kFitGraceMs` = 1000 ms after its last pass started (every
-pass restarts that wait, `kFitGraceMs`, `debugger_window.cpp:651-656`), after which every size is the user's and the remembered sizes are
+(`resizeEvent()`, `debugger_window.cpp:631-641`); any other size is the user's and ends the fit
+(`end_fit_()`, `debugger_window.cpp:612`). The fit also ends by itself `kFitGraceMs` = 1000 ms after its last pass started (every
+pass restarts that wait, `kFitGraceMs`, `debugger_window.cpp:668-673`), after which every size is the user's and the remembered sizes are
 dropped; the grace does not end the fit while a pass is still queued (`fit_passes_queued_`, `queue_fit_pass_()`), so a stalled event loop cannot
 cut the fit short between a pass and the one it queued. Rows: `GR-06` (a stale answer inside the grace window is asked again), `GR-07` (after it every size is the user's), `GR-08` (an earlier request landing while a pass is queued), `GR-09` (a user resize while the fit runs stands), `GR-10` (each late answer counts once: the 7th stands) and `GR-11` (a loop stalled past the grace window does not end the fit), `GR-12` (the bound holds on the pass's own path), `GR-13` and `GR-14` (the grace waits for the pass a re-ask, or a late answer, queued), in `debugger_window_grow_test`; `GR-09` to `GR-14` use a window no window manager sees.
 
@@ -630,6 +632,117 @@ the Disassembly. The dialogs are stack `QDialog`s parented to the panel and gone
 nothing may stay a child of the panel, because callers and rows find the Addr box and the view selector
 with `findChild<>()`.
 
+## Capabilities and the target
+
+The window can be built over a facade whose target is not the local machine ([3.9.1](09-1-the-backend-api.md),
+*The target seam*): such a facade serves only some of the 36 capabilities, and the window must show
+that instead of offering a control that cannot work. Greying is driven by what the facade says,
+`Debugger::capabilities()`, `why_unavailable()`, `target_info()` and `register_validity()`, read by
+`DebuggerWindow::refresh_capabilities()` into one `CapabilityView`. It is applied only when it differs from
+the last one applied (the 4 Hz running refresh and every paused tick call it, so an unchanged view costs one
+comparison), from `set_debugger_manager()`, `update_actions()` and `refresh_panels()`.
+
+**One table decides.** `src/debugger/capability_gate.h` has `kGates`, one row per `Surface` (a menu item, a
+button, a panel or a panel-internal control) naming the one or two capabilities it needs, and `kNoSurface`,
+each capability that has no surface in this window and why; together they name every capability
+(`RTQ-01`). Nothing else decides which capability a surface needs: the window and the panels ask
+`first_missing(Surface, CapabilitySet)`. Adding a control is a `Surface` row and a registration.
+
+**One helper writes enabled state.** A gated widget is registered with `gate_(Surface, widget)`; every
+writer of its enabled state calls `set_state_(widget, predicate)`, which records the predicate the caller
+means (paused, a source map, the host action) and applies `enabled = predicate && capability`. The tooltip is
+the target's reason while greyed and the widget's own otherwise (`set_normal_tip_()`, which `apply_keymap()`
+uses, so a rebind made while greyed shows after the un-grey). That composition is what keeps a pause edge,
+a `steps_available` re-emission, the Script menu's `aboutToShow` or the host's Reload Last File action
+from re-enabling a greyed control: none of them writes `setEnabled` itself.
+
+**A greyed tooltip is `Not available on <target>: <reason>`**, built by `unavailable_tooltip()` as forced
+rich text with the content HTML-escaped. A panel whose capability is missing is covered by a
+`PanelPlaceholder`, a plain-text label laid over it (the panel stays the dock's widget, which the window and
+the suites rely on); the panel is not refreshed meanwhile, `panel_on_show()` answers false for it, so it asks
+the target for no data, and it refreshes at once when the capability returns. The panels with their own
+fields take the view through `set_capabilities()`: the CPU panel shows `?` for every register field the
+validity mask does not cover (the core pairs, I, R and the flags by `Core`; each half of IFF, IM and the
+halted state by their own bits), a reason line (the target's reason for `Run`, else "registers not known"),
+refuses a register edit without `RegisterWrite` and shows `?` for T-states and the ULA screen; the MMU panel
+shows `?` for the slots and the paging fields; the Memory selector disables its Slot and Page views; the
+Disassembly and Source tab refuse a click or key that would add an execute breakpoint, or run to the cursor,
+with the reason while removing a breakpoint stays allowed (the operand menu's Break on Read / Write entries follow
+`Watchpoints` and its Watch entries `Memory`, in both views); the Breakpoints Add dialog disables the types the
+target cannot hold; the Call Stack says why its list is reconstructed; the Disassembly's Mem column header reads "MMU only" when the
+target lacks `FetchOverlays` (it sends the slot's page alone, so overlays are not in the identity).
+
+Everything a target answers is untrusted text, a network peer's from the remote epic on: `display_text()`
+drops control and format characters, folds whitespace, shows invalid UTF-8 as U+FFFD and cuts a name at 64
+and a reason at 200 characters, and no markup it sends is interpreted.
+
+A facade over a target serves few capabilities, so a suite cannot build "a target lacking exactly X" for most
+of them; `debugger_capabilities_test` takes capabilities away through
+`DebuggerWindow::set_capability_view_for_test()` on the local facade, and proves the production path with
+`Debugger(FakeTarget&)`.
+
+## Retargeting: one session per facade
+
+The debugger can be shown on a second target without rebinding anything. `DebuggerManager::show_remote(target)` builds a
+**session** that owns a facade over the target (`Debugger(Target&)`), a second `DebuggerManager` over it
+(`Role::Session`: it makes no toolbar and does not wire the View > Debugger action), that manager's own
+`BreakpointModel` and its own `DebuggerWindow`. So every panel of a window holds the facade of its own
+target for the window's whole life, a window is never rebound, and breakpoints, annotations, the paused stamp
+and the attached client are per target by construction. The local window is hidden, not rebuilt: its watches,
+history and Source tab file are there when it comes back. Global settings are copied into a session when it starts: the keymap, the source search path and scheme are also
+forwarded while it lasts, the attach and address overrides (which MainWindow sets once, at start-up) are only copied. A
+directory the session's Source tab locates is handed back to the local manager, and the answer "keep it" reaches the
+same save as in the local window, and every later session is given the directories located so far. The script host and the emulator window's
+Reload Last File stay with the local manager. While a remote is shown, the manager's per-tick counters
+(`take_panel_refresh_count()` and the two audio ones) report the session's.
+
+Switching is the local debugger's close, for the machine: a paused local machine is resumed through the same
+corruption gate as closing the debugger (a declined resume refuses the switch, nothing changes) and the local client
+detaches, so the machine runs unarmed. Its breakpoints stay in its model and arm again when the local window
+returns. `show_remote()` refuses (false, nothing changed) while a remote is shown or a switch is under way, and opens
+the debugger when it was closed. The manager's tick (`refresh_panels()`, `check_breakpoint_hit()`) goes to the shown
+session; the emulator window's Pause control and its forwarded debugger keys check `showing_remote()` and act on the
+local machine as if the debugger were closed.
+
+`show_local()` ends the session and shows the local window as opening the debugger does (attach, show, seed from the
+machine, full refresh, data requests re-derived). Closing the remote window, or quitting, ends it and closes the
+debugger as well. Everything the session owns is destroyed by one `deleteLater()` (safe from the window's own slot,
+`closeEvent` or a nested event loop), in the order window, manager, facade, and then `remote_released()` is emitted:
+from that signal on nothing reaches the target. A remote window names its target in its title and a permanent status
+label (`Remote: <name> <version> at <link>`, each field through `display_text()`); the local window is unchanged. A
+lost link does not end the session: the window stays on the target with its actions greyed and its panels showing the
+reason, until the user disconnects.
+
+### Connecting to a remote (Debug > Remote Target)
+
+`DebuggerManager::connect_remote()` builds a `RemoteSession` (`src/remote/dzrp/remote_session.h`, Qt-free) from the
+session copy of the `remote.*` settings (`set_remote_settings()`; MainWindow hands it the saved values under the
+command line's) and starts it. Nothing blocks: the client takes one step per tick, and a connect or a `CMD_INIT` that
+nothing answers ends at the connect or reply timeout (`Failed`, with the reason, which the dialog, the emulator
+window's status bar and the log show). `check_breakpoint_hit()` runs `tick_remote_()` first, once per tick and never
+re-entered (the corruption modal of `show_remote()` runs a nested loop): it steps the pending session and, at the
+Ready edge, queues the switch (`finish_connect_()`) instead of making it inside the tick. A reconnect ends the session
+on show first. `show_remote()` refusing (the resume declined) drops the new session with one `CMD_CLOSE`.
+
+Three session slots keep a target alive as long as its facade: `pending_` (connecting), `shown_` (its target is on show;
+its remote facade is pumped here every tick, since neither the local pump nor the target does it) and `retiring_`
+(sessions whose window is going). Ending a session is one rule: every `show_local()` emits `target_changed(false)`,
+which moves `shown_` to `retiring_`, and each `remote_released()` destroys the oldest one, so a target is destroyed only
+after the facade that used it. `~DebuggerManager` destroys a remote window still alive synchronously before them. A lost link
+(`RemoteSession::State::Lost`, noticed from the target) does not call `show_local()`: the window shows a notice in its
+status bar, `set_lost_notice()`, with Reconnect and Disconnect buttons. The dialog (`RemoteTargetDialog`) is modeless,
+one per manager, reads and writes nothing but the manager's settings and status; each input widget is named for the
+`remote.*` key it edits. A connect started from the dialog remembers its values (`remote_settings_used()`, which MainWindow
+saves), one started by `--remote-target` does not. The suites are `remote_session_test` (RSN) and
+`remote_target_dialog_test` (RTD), and the regression row `remote-qt-func` runs the command-line route against a second jnext.
+
+**Debug > Upload Program...** (`remoteUploadAction`, in the remote window's Debug menu only) asks for a `.nex` and
+calls `DebuggerManager::upload_remote_program()`, which runs `upload_program()` synchronously under a wait cursor
+(no progress dialog: its event loop would re-enter `tick_remote_()`). The action's enabled state and tooltip follow
+`DzrpTarget::upload_unavailable()`, refreshed each remote tick. Success shows "Uploaded <file> (N pages)" in the status
+bars and reports the sidecars; a failure shows "Upload failed: <reason>". There is no setting: `remote.program` still
+only names a program already on the target.
+
 ## Tests
 
 The Qt suites are gated on a Qt + debugger build and run in `make unit-test`:
@@ -637,5 +750,5 @@ The Qt suites are gated on a Qt + debugger build and run in `make unit-test`:
 controls), `debugger_panels_test` (each panel's displayed text), `debugger_video_panel_test`, `debugger_audio_panel_test`,
 `debugger_inspect_watchpoint_test`, `debugger_persistent_bp_test`,
 `debugger_keymap_test`, `debugger_menu_test`, `debugger_disasm_copy_test`,
-`debugger_quit_gate_test`, `debugger_variables_panel_test` (the Variables tab, `QVAR-*`, editing `QVARW-*`), and the window-geometry suites. The regression rows
+`debugger_capabilities_test` (the greying and the retargeting, `RTQ-*`), `debugger_quit_gate_test`, `debugger_variables_panel_test` (the Variables tab, `QVAR-*`, editing `QVARW-*`), and the window-geometry suites. The regression rows
 `qt-host-probe-func` and `qt-host-order-func` exercise `QtApp`'s hosting. The hint's decoder suite, `disasm_hint_test` (`DHINT-*`), is not Qt-gated; the panel's rows are `QDHINT-*` in `debugger_panels_test`, and `operand_reader()`'s are `OPRD-*` in `source_debug_test`. The Memory panel tools' helper suite, `mem_tools_test` (`MEMT-*`), is not Qt-gated either; the panel's rows are `QMPT-*` in `debugger_panels_test` and the window's `QMPW-*` in `debugger_verbs_test`. The Graphics decoders' suite, `gfx_decode_test` (`GFXD-*`, VHDL as oracle), is not Qt-gated; the tab's rows are `QGFX-*` in `debugger_panels_test`.

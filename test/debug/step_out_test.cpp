@@ -297,6 +297,24 @@ int main() {
               ds.step_mode() == StepMode::NONE && !ret_from(ds, 0xFF00, 0xC9));
     }
 
+    // STPOUT-P17 -- SP = $0000: a routine called at SP=0 is armed at $FFFE, and its RET leaves SP = $0000,
+    // which is above the arming point ($10000). The same predicate serves the remote Step Out loop.
+    {
+        DebugState ds = armed_at(0xFFFE);
+        check("STPOUT-P17a", "RET at SP FFFE leaving SP 0000 satisfies Step Out armed at FFFE",
+              ret_from(ds, 0xFFFE, 0xC9));
+        check("STPOUT-P17b", "step_out_returned() (the remote loop's predicate) agrees",
+              step_out_returned(0xFFFE, 0xFFFE, 0x0000, 0xC9, 0x00));
+    }
+    // Armed AT SP = 0 (the main level of an `ld sp,0` program): a nested call's RET lands exactly on the arming point.
+    {
+        DebugState ds = armed_at(0x0000);
+        check("STPOUT-P17c", "armed at SP 0000: a nested RET from FFFE to 0000 is not a return",
+              !ret_from(ds, 0xFFFE, 0xC9));
+        check("STPOUT-P17d", "step_out_returned() (the remote loop's predicate) agrees",
+              !step_out_returned(0x0000, 0xFFFE, 0x0000, 0xC9, 0x00));
+    }
+
     // ────────────────────────── Wiring ────────────────────────────────
 
     // STPOUT-W01 — the headline defect. Arm F8 inside a subroutine, free-run,
@@ -398,6 +416,19 @@ int main() {
               emu.debug_state().paused() && emu.cpu().get_registers().PC == 0x8003);
     }
 
+    // STPOUT-W15 -- a routine CALLed at SP = 0 (an `ld sp,0` program): Step Out stops at the return point.
+    {
+        Emulator emu;
+        build(emu, { 0x00, 0xC9 });
+        Z80Registers r = emu.cpu().get_registers();
+        r.SP = 0x0000;
+        emu.cpu().set_registers(r);
+        enter_sub_and_arm(emu);
+        run_until_paused(emu);
+        check("STPOUT-W15", "Step Out from a routine called at SP=0 stops at 0x8003",
+              emu.debug_state().paused() && emu.cpu().get_registers().PC == 0x8003);
+    }
+
     // STPOUT-W07 — the NEGATIVE control. A subroutine that never returns must
     // keep running, with Step Out still armed. Without this row every other
     // wiring row above could be satisfied by a fix that just pauses always.
@@ -424,6 +455,26 @@ int main() {
         step_until_paused(emu);
         check("STPOUT-W08", "execute_single_instruction() honours Step Out identically",
               emu.debug_state().paused() && emu.cpu().get_registers().PC == 0x8003);
+    }
+
+    // STPOUT-W16 -- the negative control of W15: Step Out armed at SP = 0 in the main loop does not end at
+    // the nested CALL's RET, which lands exactly on the arming point.
+    {
+        Emulator emu;
+        build(emu, { 0x00, 0xC9 });
+        Z80Registers r = emu.cpu().get_registers();
+        r.SP = 0x0000;
+        emu.cpu().set_registers(r);
+        emu.debug_state().set_clients_attached(true);
+        emu.debug_state().set_live_raster(true);
+        emu.debug_state().pause();
+        emu.debug_state().step_out(0x0000);
+        for (int i = 0; i < 3; ++i) emu.run_frame();
+        // PC = 0x8003 is the main loop's JR $ after the CALL: the nested RET ran (it landed on the arming
+        // point) and the step did not end there.
+        check("STPOUT-W16", "Step Out armed at SP=0 keeps running past a nested CALL's RET",
+              !emu.debug_state().paused() && emu.debug_state().step_mode() == StepMode::OUT &&
+                  emu.cpu().get_registers().PC == 0x8003);
     }
 
     // STPOUT-W09 — a PC breakpoint inside the subroutine still wins while the

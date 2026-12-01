@@ -8991,7 +8991,7 @@ bool Emulator::load_nex(const std::string& path)
     //     next to nexload2's.
     if (!loader.delivers_handle_in_bc()) {
         auto regs = cpu_.get_registers();
-        regs.BC = loader.is_v13() ? 0x00FF : 0x0000;
+        regs.BC = loader.entry_state().regs.bc;
         cpu_.set_registers(regs);
     }
 

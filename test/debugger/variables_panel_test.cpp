@@ -18,6 +18,7 @@
 // Run: ./build/test/debugger_variables_panel_test
 // ===========================================================================
 
+#include "put_on_show.h"
 #include "core/emulator.h"
 #include "core/emulator_config.h"
 #include "debug/debugger.h"
@@ -115,6 +116,7 @@ struct Fix {
         mgr = new DebuggerManager(&win, *backend, &win);
         mgr->set_enabled(true);
         QApplication::processEvents();
+        put_on_show(dbg(), dbg()->variables_panel());   // a tab that is not on show is not refreshed at a stop (GH #591)
     }
     ~Fix() {
         DebuggerWindow* w = mgr->debugger_window_ptr();

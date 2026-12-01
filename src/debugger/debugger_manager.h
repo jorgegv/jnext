@@ -1,15 +1,18 @@
 #pragma once
 
 #include <optional>
+#include <QList>
 #include <QStringList>
 #include <QObject>
 #include <QAction>
 #include <QPointer>
 #include <QToolBar>
+#include <deque>
 #include <memory>
 
 #include "debug/debug_keymap.h"
 #include "debug/debugger.h"
+#include "remote/dzrp/remote_session.h"
 #include "platform/source_scheme.h"
 
 class BreakpointModel;
@@ -58,8 +61,11 @@ public:
     /// `Debugger` of that machine; the adapter never constructs its own, and
     /// reaches the machine through nothing else (GH #278 WP7). It must outlive
     /// the manager.
+    /// `Role::Session` is a second manager over a facade of another target (show_remote()): it makes no
+    /// toolbar and does not wire the View > Debugger action, which stay the primary manager's.
+    enum class Role { Primary, Session };
     DebuggerManager(QMainWindow* main_window, jnext::dbg::Debugger& dbg,
-                    QObject* parent = nullptr);
+                    QObject* parent = nullptr, Role role = Role::Primary);
     ~DebuggerManager() override;
 
     /// Is the debugger currently enabled (window visible, breakpoint checks active)?
@@ -89,7 +95,7 @@ public:
     /// (whatever the reason) since the last take. The `ticks:` debug line
     /// reports it; the paused-idle rows pin it at 0 for an idle machine.
     uint64_t take_panel_refresh_count() {
-        const uint64_t n = panel_refresh_count_;
+        const uint64_t n = panel_refresh_count_ + (remote_mgr_ ? remote_mgr_->take_panel_refresh_count() : 0);   // a shown session's ticks are the shown ones
         panel_refresh_count_ = 0;
         return n;
     }
@@ -98,7 +104,7 @@ public:
     /// last take: the Audio panel's per-frame refresh, counted apart from
     /// take_panel_refresh_count() (it is not a refresh_window() call).
     uint64_t take_audio_live_refresh_count() {
-        const uint64_t n = audio_live_refresh_count_;
+        const uint64_t n = audio_live_refresh_count_ + (remote_mgr_ ? remote_mgr_->take_audio_live_refresh_count() : 0);   // a shown session's ticks are the shown ones
         audio_live_refresh_count_ = 0;
         return n;
     }
@@ -106,7 +112,7 @@ public:
     /// GH #536 - calls of AudioPanel::refresh_scopes() made by refresh_panels() since the last take:
     /// the Scopes sub-tab's per-frame refresh, counted apart from the Chips one above.
     uint64_t take_audio_scope_refresh_count() {
-        const uint64_t n = audio_scope_refresh_count_;
+        const uint64_t n = audio_scope_refresh_count_ + (remote_mgr_ ? remote_mgr_->take_audio_scope_refresh_count() : 0);   // a shown session's ticks are the shown ones
         audio_scope_refresh_count_ = 0;
         return n;
     }
@@ -138,7 +144,9 @@ public:
     void set_annotations_file(const QString& path);
     QString annotations_file() const { return annotations_file_; }
     /// The user's labels and comments differ from the file last opened or saved (D11).
-    bool annotations_unsaved() const { return dbg_.annotations_revision() != saved_revision_; }
+    bool annotations_unsaved() const {
+        return dbg_.annotations_revision() != saved_revision_ || (remote_mgr_ && remote_mgr_->annotations_unsaved());
+    }
     /// With unsaved annotations, ask Save / Discard / Cancel. True: go on (nothing unsaved, saved, or
     /// discarded); false: cancelled, or the save failed.
     bool confirm_discard_annotations();
@@ -175,6 +183,56 @@ public:
     /// own controls (rewind toolbar and menu, trace menu, action greying),
     /// which read it rather than the Emulator.
     jnext::dbg::Debugger& backend() const { return dbg_; }
+
+    /// Epic #486 R1.4 - show the debugger on another target: a session of its own (a facade over `target`, its
+    /// breakpoint model, its manager and window; nothing of the local window is rebound), the local
+    /// window hidden. The local machine is released first: a paused one is resumed through the corruption
+    /// gate (a declined resume refuses the switch) and the local client detaches, so it runs unarmed. False,
+    /// nothing changed, when a remote is already shown or a switch is under way. `target` must outlive the
+    /// session (until remote_released()). Opens the debugger when it was closed.
+    bool show_remote(jnext::dbg::Target& target);
+    /// End the remote session (its window is destroyed with deleteLater(), safe from its own slot) and show
+    /// the local window again, as set_enabled(true) does. A no-op without a remote.
+    void show_local();
+    bool showing_remote() const { return remote_mgr_ != nullptr; }
+
+    // ---- GH #517 (epic #486 R2.5): connect the debugger to ANOTHER jnext --------------------------
+    /// What the Remote Target dialog and the status bar show.
+    struct RemoteStatus {
+        enum class Kind { Idle, Connecting, Connected, Failed, Lost };
+        Kind    kind = Kind::Idle;
+        QString text = QStringLiteral("Not connected");
+    };
+    /// The session copy of the remote.* settings (MainWindow hands the merged file + command line values).
+    void set_remote_settings(const jnext::remote::dzrp::RemoteSettings& settings) { remote_settings_ = settings; }
+    const jnext::remote::dzrp::RemoteSettings& remote_settings() const { return remote_settings_; }
+    /// remote.program: the program on the remote whose sidecars (source map, symbols) load after a connect.
+    void set_remote_program(const QString& program) { remote_program_ = program; }
+    /// Start a connection (asynchronous: ticks of check_breakpoint_hit() complete it); `remember`: a success
+    /// announces remote_settings_used() (the dialog's connect).
+    /// False, nothing started, while one is pending. A session already on show is replaced when this one is ready.
+    bool connect_remote(const jnext::remote::dzrp::RemoteSettings& settings, bool remember = false);
+    /// --remote-target: connect with the session settings; a failure opens the dialog with the reason.
+    void connect_at_start();
+    /// End the session on show, or cancel the pending one; the local window comes back.
+    void disconnect_remote();
+    RemoteStatus remote_status() const { return status_; }
+    /// The facade of the remote on show (null without one): the one `add_service` and the per-tick pump go to.
+    jnext::dbg::Debugger* remote_backend() const;
+    /// Debug > Remote Target... (one QAction, in the main window's and both debugger windows' Debug menus).
+    QAction* remote_target_action() const { return remote_target_action_; }
+    /// Debug > Upload Program... (the remote window's menu only; null for a secondary manager).
+    QAction* upload_action() const { return upload_action_; }
+    /// Raise the dialog (created on first use).
+    void show_remote_target_dialog();
+    /// Upload the NEX at `path` to the remote on show and leave it stopped at the entry point (GH #523);
+    /// the action's file dialog calls this. False, with the reason in the status bar, when it did not.
+    bool upload_remote_program(const QString& path);
+    /// Test seams for the connect (memory link, token, resolver, clock); empty = the product path.
+    void set_remote_seams_for_test(const jnext::remote::dzrp::RemoteSeams& seams) { remote_seams_ = seams; }
+    bool remote_busy() const { return pending_ != nullptr || shown_ != nullptr; }
+    /// The remote session's manager (null without one), for the window and its rows.
+    DebuggerManager* remote_manager() const { return remote_mgr_; }
 
     /// GH #278 WP4c — the GUI's breakpoints, as backend subscriptions owned by
     /// the observer client. The Breakpoints panel, the disassembly and the
@@ -252,6 +310,14 @@ public slots:
     void reposition_debugger_window();
 
 signals:
+    /// The shown target changed: true = a remote, false = the local machine.
+    void target_changed(bool remote);
+    /// The remote session is gone (its window, manager and facade destroyed): its target may be freed.
+    void remote_released();
+    /// The remote session's status changed (the dialog follows it).
+    void remote_status_changed();
+    /// A dialog connect reached Ready with these settings: MainWindow remembers them (jnext.conf).
+    void remote_settings_used(const jnext::remote::dzrp::RemoteSettings& settings);
     /// The user answered Yes to saving a directory Locate File... added (GH #420);
     /// MainWindow appends it to the saved list.
     void source_dir_save_requested(const QString& dir);
@@ -266,6 +332,46 @@ protected:
     bool eventFilter(QObject* obj, QEvent* event) override;
 
 private:
+    // Epic #486 R1.4: the one remote session, if any. `remote_session_` owns the facade, the session manager
+    // and its window; `remote_mgr_` is that manager.
+    QPointer<QObject> remote_session_;
+    /// Sessions end_remote_() handed to deleteLater(): ~DebuggerManager destroys the ones whose turn never came.
+    QList<QPointer<QObject>> ending_sessions_;
+    QPointer<DebuggerManager> remote_mgr_;
+    bool switching_ = false;   ///< show_remote() / the end of a session is running: no re-entry
+
+    // GH #517: the connect machinery. `pending_` is a session connecting, `shown_` the one whose target is on
+    // show, `retiring_` those whose facade is being destroyed (FIFO, one pop per remote_released()): a target
+    // always outlives its facade.
+    void tick_remote_();
+    void finish_connect_();
+    void set_status_(RemoteStatus::Kind kind, const QString& text);
+    void report_connect_failure_(const QString& why);
+    void note_lost_();
+    jnext::remote::dzrp::RemoteSettings remote_settings_;
+    jnext::remote::dzrp::RemoteSeams    remote_seams_;
+    QString                             remote_program_;
+    std::unique_ptr<jnext::remote::dzrp::RemoteSession> pending_;
+    std::unique_ptr<jnext::remote::dzrp::RemoteSession> shown_;
+    std::deque<std::unique_ptr<jnext::remote::dzrp::RemoteSession>> retiring_;
+    RemoteStatus status_;
+    QAction*     remote_target_action_ = nullptr;
+    QAction*     upload_action_ = nullptr;
+    void refresh_upload_action_();
+    QPointer<QWidget> remote_dialog_;
+    bool in_remote_tick_ = false;
+    bool switch_queued_ = false;
+    bool lost_noted_ = false;
+    bool remember_connect_ = false;
+    bool start_connect_ = false;   ///< the pending connect is --remote-target's: a failure opens the dialog
+    Role role_ = Role::Primary;
+    /// Leave the remote session. `show_local_window`: re-open the local window (show_local()); else the local
+    /// debugger is disabled as well (the remote window was closed) unless `disable_local` is false (the caller
+    /// is set_enabled(false) itself, which goes on to disable it).
+    void end_remote_(bool show_local_window, bool disable_local = true);
+    /// What set_enabled(true) does to open the window: attach, create, show, seed, refresh.
+    void open_window_();
+
     /// GH #389: the bodies of Map > Import / Export (`skoolkit` selects the format).
     void import_re_files(bool skoolkit);
     void export_re_files(bool skoolkit);
@@ -439,4 +545,6 @@ private:
     bool shown_paused_ = false;
     jnext::dbg::ClientId emulator_window_pause_client_ = jnext::dbg::CLIENT_NONE;   // GH #306
     jnext::script::ScriptHost* script_host_ = nullptr;   // GH #26 WP5
+    /// Counts the remote sessions shown (GH #522): a stale answer is told from the live session by it, never by an address.
+    unsigned remote_gen_ = 0;
 };

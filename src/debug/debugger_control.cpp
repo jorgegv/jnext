@@ -19,6 +19,7 @@
 //     `Debugger::state()` for why the backend has to remember it.
 // ---------------------------------------------------------------------------
 
+#include "debug/step_successors.h"
 #include "debug/debugger_impl.h"
 
 #include <optional>
@@ -38,19 +39,20 @@ namespace dbg {
 Result Debugger::Impl::execute_gate() const {
     // Task 60b/60e: a failed rewind or state load leaves a partially restored
     // machine. Executing against it is what the guard exists to stop.
-    const bool corrupt = !emu.last_state_error().empty();
-    if (guard.needs_confirmation(corrupt, emu.state_error_generation()))
+    const bool corrupt = !emu->last_state_error().empty();
+    if (guard.needs_confirmation(corrupt, emu->state_error_generation()))
         return Result::RefusedCorrupt;
     return Result::Ok;
 }
 
 Result Debugger::Impl::rewind_refusal() const {
+    if (!emu) return Result::Unsupported;
     // Order matters and is §4.1 CTL-09's: RZX first, because it is a refusal
     // about the RECORDING rather than about the buffer, and it must not be
     // reported as "nothing to rewind to".
-    if (emu.rzx_recorder().is_recording() || emu.rzx_player().is_playing())
+    if (emu->rzx_recorder().is_recording() || emu->rzx_player().is_playing())
         return Result::RefusedRzx;
-    const RewindBuffer* rb = emu.rewind_buffer();
+    const RewindBuffer* rb = emu->rewind_buffer();
     if (!rb || rb->empty()) return Result::RefusedUnavailable;
     return Result::Ok;
 }
@@ -60,8 +62,19 @@ Result Debugger::Impl::rewind_refusal() const {
 // ---------------------------------------------------------------------------
 
 Result Debugger::pause(ClientId by) {
+    if (!impl_->emu && !impl_->serves(Capability::Pause)) return Result::Unsupported;
     if (const Result nested = impl_->refuse_inside_delivery("pause"); nested != Result::Ok)
         return nested;
+    if (!impl_->emu) {
+        // TGT-05: ALWAYS sent, even when the target believes it is paused. A remote
+        // jnext's own GUI may have resumed it, and DZRP has no "resumed" notification;
+        // a paused remote ignores a CMD_PAUSE.
+        const Result r = impl_->target.pause();
+        if (r != Result::Ok) return r;
+        impl_->apply_stop(/*from_event=*/false);
+        impl_->arm(PauseReason::Kind::User, by);
+        return Result::Ok;
+    }
     // Idempotent (CTL-01): DebugState::pause() is, and re-pausing an already
     // paused machine re-attributes the stop to the caller, which is what "last
     // verb wins" means.
@@ -81,6 +94,7 @@ Result Debugger::pause(ClientId by) {
 }
 
 Result Debugger::run(ClientId by) {
+    if (!impl_->emu && !impl_->serves(Capability::Run)) return Result::Unsupported;
     if (const Result nested = impl_->refuse_inside_delivery("run"); nested != Result::Ok)
         return nested;
     return impl_->run_verb(by);
@@ -92,6 +106,17 @@ Result Debugger::run(ClientId by) {
 // `log()` reaches every listener), and SES-01's "a crashed DeZog must not leave
 // the machine hung" must not depend on where the detach came from.
 Result Debugger::Impl::run_verb(ClientId by) {
+    if (!emu) {
+        // TGT-05: a target that is already running is a no-op (CTL-02, GH #223), and
+        // nothing is sent. No corruption gate: that is the local machine's.
+        if (!serves(Capability::Run)) return Result::Unsupported;
+        if (!paused_now()) return Result::Ok;
+        const Result r = target.resume(Temporaries{});
+        if (r != Result::Ok) return r;
+        ++remote_resume_gen;
+        arm(PauseReason::Kind::None, by);
+        return Result::Ok;
+    }
     // GH #223 — Run on an already-running machine is a no-op that still returns
     // Ok, and it must return BEFORE the corruption gate: DebugState::resume()
     // clears the one-shot breakpoint, so reaching it here would silently throw
@@ -126,9 +151,142 @@ Result Debugger::Impl::run_verb(ClientId by) {
 // CTL-03 / CTL-04 / CTL-05 — the three steps
 // ---------------------------------------------------------------------------
 
+// The non-local stepping helpers (TGT-06). Every verb gates in this order: the capability
+// (`Unsupported`: the target's own reason is `why_unavailable()`, and a target with no
+// debuggee lacks both bits), then the target running (`RefusedRunning`: a second CMD_CONTINUE
+// while one is out would break the one-notification-per-CONTINUE bookkeeping).
+Result Debugger::Impl::remote_gate(Capability c) const {
+    if (!serves(c)) return Result::Unsupported;
+    if (!paused_now()) return Result::RefusedRunning;
+    return Result::Ok;
+}
+
+bool Debugger::Impl::remote_successors(StepKind kind, Temporaries& out, std::string& why) {
+    const StepSuccessors s = step_successors(
+        target.registers(), self->memory_reader(), self->operand_reader(), kind,
+        [this](uint8_t reg) { return target.nextreg_read(reg); });
+    if (s.status != StepSuccessors::Status::Ok) {
+        why = s.why;
+        return false;
+    }
+    out.count = s.count;
+    out.addr  = s.addr;
+    return true;
+}
+
+bool Debugger::Impl::remote_out_iteration(std::string& why) {
+    const Z80Registers r  = target.registers();
+    const DisasmReadFn rd = self->memory_reader();
+    Temporaries t;
+    // The local Step Out runs instruction by instruction and ends at the first RET that pops past the armed SP, at any depth. While SP is at
+    // or below the armed SP a stepped-over call's own RET cannot pass it, so Over is the same walk in fewer round trips; once SP is above it
+    // (the routine has let go of its frame) a nested RET can end the step, so the call is entered.
+    const StepKind kind = stack_pos(r.SP) > stack_pos(out_armed_sp) ? StepKind::Into : StepKind::Over;
+    if (!remote_successors(kind, t, why)) return false;
+    const Result res = target.resume(t);
+    if (res != Result::Ok) {
+        why = std::string("the target refused to resume: ") + result_name(res);
+        return false;
+    }
+    out_prev_sp  = r.SP;
+    out_prev_op  = rd(r.PC);
+    out_prev_op2 = rd(static_cast<uint16_t>(r.PC + 1));
+    remote_temps = t;
+    ++remote_resume_gen;
+    return true;
+}
+
+void Debugger::Impl::out_release() {
+    if (out_watch_on && !out_watch_borrowed) target.remove_watchpoint(out_watch_h);
+    out_watch_on = out_watch_borrowed = false;
+    out_watch_h  = 0;
+    out_by_return = false;
+}
+
+// A stop of Step Out by return address, at W (the temporary) or by the watch on S. SP and PC are read live.
+//  - `SP == S+2` above the armed SP, and for a watch stop `PC == word(S)`: a RET read the slot: done.
+//  - `SP < S` at W: a deeper activation returned to the same address: resume with the same temporaries.
+//  - anything else (a POP, `EX (SP),HL`, `JP (HL)` back to W): hand over to the loop, from here, with the same armed SP.
+void Debugger::Impl::out_by_return_stop(bool at_watch) {
+    const Z80Registers r = target.registers();
+    const uint16_t sp2 = static_cast<uint16_t>(out_slot + 2);
+    uint8_t wb[2] = {0, 0};
+    (void)self->peek(MemSpace::cpu(), out_slot, 2, wb);
+    const uint16_t word = static_cast<uint16_t>(wb[0] | (wb[1] << 8));
+    const bool ret_read = r.SP == sp2 && r.SP > out_armed_sp && (!at_watch || r.PC == word);
+    if (ret_read) {
+        apply_stop(false);
+        return;
+    }
+    if (!at_watch && r.SP < out_slot) {
+        if (target.resume(remote_temps) == Result::Ok) {
+            ++remote_resume_gen;
+            return;
+        }
+        apply_stop(false);
+        return;
+    }
+    out_release();
+    std::string why;
+    if (!remote_out_iteration(why)) {
+        self->log(CLIENT_NONE, LogLevel::Warn, "target: Step Out stopped: " + why);
+        apply_stop(false);
+    }
+}
+
+// Single Step over a target: ONE CMD_CONTINUE to the instruction's successors, waited for here
+// (CTL-03's contract holds on both facades: the step is done when this returns). A stop that does
+// not come within the target's response timeout (`DI : HALT`, which never reaches a successor) is
+// ended with a pause, and lands where the local step lands: on the HALT.
+Result Debugger::Impl::remote_step_into(ClientId by) {
+    Temporaries t;
+    std::string why;
+    if (!remote_successors(StepKind::Into, t, why)) {
+        self->log(by, LogLevel::Warn, "STEP REFUSED: Single Step refused: " + why);
+        return Result::RefusedUnavailable;
+    }
+    // SES-01 pause ownership, as locally: stepping a paused machine continues its paused stretch.
+    const ClientId origin = pause_origin != CLIENT_NONE ? pause_origin : self->state().pause_reason.by;
+    const Result r = target.resume(t);
+    if (r != Result::Ok) return r;
+    ++remote_resume_gen;
+    arm(PauseReason::Kind::Step, by);
+    pause_origin = origin;
+    remote_verb  = RemoteVerb::Into;
+    remote_temps = t;
+    bool timed_out = false;
+    while (!paused_now()) {
+        if (!serves(Capability::Run)) break;   // the link was lost: a lost target reports itself paused
+        if (target.wait_stop()) {
+            service_target_stops();
+            continue;
+        }
+        if (!serves(Capability::Run)) break;   // the wait itself found the link lost: no timeout pause into it
+        if (timed_out) break;   // the second wait failed too: the link is lost
+        timed_out = true;
+        self->log(by, LogLevel::Warn,
+                  "the single step did not complete within the target's response timeout: paused");
+        if (target.pause() != Result::Ok) break;
+    }
+    if (!paused_now() || !serves(Capability::Run)) {
+        remote_verb  = RemoteVerb::None;
+        remote_temps = Temporaries{};
+        return Result::Unsupported;
+    }
+    // The step's OWN stop, if it had one, is the reason, as locally (REQ-zrcp-05): a subscription's
+    // `Stop` or a watch the stepped instruction hit was latched by the stop; `state()` reads those
+    // only when no verb is armed, so the armed `Step` steps aside.
+    if (event_stop_latched && event_stop_gen == remote_resume_gen) armed_reason = PauseReason::Kind::None;
+    return Result::Ok;
+}
+
 Result Debugger::step_into(ClientId by) {
     if (const Result nested = impl_->refuse_inside_delivery("step_into"); nested != Result::Ok)
         return nested;
+    if (!impl_->emu) {
+        if (const Result g = impl_->remote_gate(Capability::InstructionStep); g != Result::Ok) return g;
+        return impl_->remote_step_into(by);
+    }
     const Result gate = impl_->execute_gate();
     if (gate != Result::Ok) return gate;
 
@@ -160,7 +318,7 @@ Result Debugger::step_into(ClientId by) {
     // primitive: while the debugger holds the machine nothing else calls
     // run_frame(), so the Step has to turn frames over too, and a Step at a HALT
     // has to run the halt out (the CPU leaves it only on an accepted interrupt).
-    impl_->emu.debugger_step();
+    impl_->target.step_instruction();
     impl_->ds().pause();
 
     // The step's OWN stop, if it had one, is the reason: a subscription's
@@ -175,20 +333,43 @@ Result Debugger::step_into(ClientId by) {
 Result Debugger::step_over(ClientId by) {
     if (const Result nested = impl_->refuse_inside_delivery("step_over"); nested != Result::Ok)
         return nested;
+    if (!impl_->emu) {
+        if (const Result g = impl_->remote_gate(Capability::InstructionStep); g != Result::Ok) return g;
+        // Not call-like: a Single Step, as locally. Call-like: one CONTINUE to the instruction(s)
+        // after it (two for `RST $08`), asynchronous.
+        if (!::is_call_like(impl_->target.registers().PC, memory_reader()))
+            return impl_->remote_step_into(by);
+        Temporaries t;
+        std::string why;
+        if (!impl_->remote_successors(StepKind::Over, t, why)) {
+            log(by, LogLevel::Warn, "STEP REFUSED: Step Over refused: " + why);
+            return Result::RefusedUnavailable;
+        }
+        const Result r = impl_->target.resume(t);
+        if (r != Result::Ok) return r;
+        ++impl_->remote_resume_gen;
+        impl_->arm(PauseReason::Kind::Step, by);
+        impl_->remote_verb  = Impl::RemoteVerb::Over;
+        impl_->remote_temps = t;
+        return Result::Ok;
+    }
     const Result gate = impl_->execute_gate();
     if (gate != Result::Ok) return gate;
 
     if (!impl_->ds().paused()) impl_->ds().pause();
 
-    const uint16_t pc = impl_->emu.cpu().get_registers().PC;
+    const uint16_t pc = impl_->emu->cpu().get_registers().PC;
     if (!::is_call_like(pc, memory_reader())) {
         // CTL-04: anything that is not CALL-like behaves as CTL-03, which
         // includes arming `Step` — so this is the whole of the else branch.
         return step_into(by);
     }
 
-    const int len = ::instruction_length(pc, memory_reader());
-    const uint16_t next_pc = static_cast<uint16_t>(pc + len);
+    // The targets come from step_successors(): the instruction after the CALL / RST / DJNZ, and for
+    // `RST $08` (an esxDOS call, which returns past its DEFB function byte) the byte after that too. A
+    // remote Step Over reads the same function, so the two never differ.
+    const jnext::dbg::StepSuccessors succ = jnext::dbg::step_successors(
+        impl_->emu->cpu().get_registers(), memory_reader(), operand_reader(), jnext::dbg::StepKind::Over);
     // GH #276 B2 — a REAL transient `Execute` subscription, replacing
     // `DebugState::step_over`'s single one-shot. §4.3 makes transient
     // subscriptions unlimited in number, exempt from the master switch and
@@ -200,13 +381,15 @@ Result Debugger::step_over(ClientId by) {
     // `step_over_subscribed()` is `step_over()` minus the one-shot: the step
     // MODE is unchanged, so `state().step_mode` still reports `Over` and every
     // CTL-04 row that asserts it still holds.
-    Subscription tgt;
-    tgt.kind      = EventKind::Execute;
-    tgt.filter.lo = next_pc;
-    tgt.filter.hi = next_pc;
-    tgt.transient = true;
-    tgt.action    = Action::Stop;
-    (void)subscribe(by, tgt);
+    for (uint8_t i = 0; i < succ.count; ++i) {
+        Subscription tgt;
+        tgt.kind      = EventKind::Execute;
+        tgt.filter.lo = succ.addr[i];
+        tgt.filter.hi = succ.addr[i];
+        tgt.transient = true;
+        tgt.action    = Action::Stop;
+        (void)subscribe(by, tgt);
+    }
     impl_->ds().step_over_subscribed();
     // ASYNCHRONOUS — the stop arrives later, and it is a step completing rather
     // than a run reaching a target, so the reason is Step (CTL-13's "a step verb
@@ -218,12 +401,69 @@ Result Debugger::step_over(ClientId by) {
 Result Debugger::step_out(ClientId by) {
     if (const Result nested = impl_->refuse_inside_delivery("step_out"); nested != Result::Ok)
         return nested;
+    if (!impl_->emu) {
+        if (const Result g = impl_->remote_gate(Capability::InstructionStep); g != Result::Ok) return g;
+        impl_->out_armed_sp = impl_->target.registers().SP;
+        impl_->out_release();
+        // By return address (R3.4): the innermost frame of the walked stack gives the slot S and the word W a RET
+        // would pop; one CMD_CONTINUE to W, with a read watch on S where the target has watchpoints. With no frame,
+        // or a W the target cannot break at (ROM, pages a stub reserves), it is DeZog's loop, instruction by instruction.
+        {
+            // Only the innermost frame is used: walk to it and no further (a stop's reads cost bytes on a slow link).
+            const std::optional<CallFrame> inner = impl_->remote_innermost_frame();
+            uint8_t wb[2] = {0, 0};
+            if (inner && inner->sp_at_call <= 0xFFFE &&
+                peek(MemSpace::cpu(), inner->sp_at_call, 2, wb).status == Result::Ok) {
+                const uint16_t S = inner->sp_at_call;
+                const uint16_t W = static_cast<uint16_t>(wb[0] | (wb[1] << 8));
+                if (impl_->target.can_break_at(W)) {
+                    Temporaries t;
+                    t.count   = 1;
+                    t.addr[0] = W;
+                    if (impl_->serves(Capability::Watchpoints)) {
+                        const Impl::WpKey key{S, static_cast<uint16_t>(S + 1), PAGE_ANY, static_cast<uint8_t>(Access::Read)};
+                        if (impl_->remote_wps.count(key)) {
+                            impl_->out_watch_on = impl_->out_watch_borrowed = true;
+                        } else {
+                            const auto r = impl_->target.add_watchpoint(S, static_cast<uint16_t>(S + 1), PAGE_ANY, Access::Read);
+                            if (r) {
+                                impl_->out_watch_on = true;
+                                impl_->out_watch_h  = r.value;
+                            }
+                        }
+                    }
+                    const Result res = impl_->target.resume(t);
+                    if (res == Result::Ok) {
+                        impl_->out_by_return = true;
+                        impl_->out_slot      = S;
+                        impl_->out_ret       = W;
+                        impl_->remote_temps  = t;
+                        ++impl_->remote_resume_gen;
+                        impl_->arm(PauseReason::Kind::Step, by);
+                        impl_->remote_verb = Impl::RemoteVerb::Out;
+                        return Result::Ok;
+                    }
+                    impl_->out_release();   // refused: DeZog's loop below
+                }
+            }
+        }
+        // DeZog's loop: one Step Over per iteration until a return pops past the SP armed here
+        // (`step_out_returned()`, the local predicate); `service_target_stops()` runs the loop.
+        std::string why;
+        if (!impl_->remote_out_iteration(why)) {
+            log(by, LogLevel::Warn, "STEP REFUSED: Step Out refused: " + why);
+            return Result::RefusedUnavailable;
+        }
+        impl_->arm(PauseReason::Kind::Step, by);
+        impl_->remote_verb = Impl::RemoteVerb::Out;
+        return Result::Ok;
+    }
     const Result gate = impl_->execute_gate();
     if (gate != Result::Ok) return gate;
 
     if (!impl_->ds().paused()) impl_->ds().pause();
 
-    impl_->ds().step_out(impl_->emu.cpu().get_registers().SP);
+    impl_->ds().step_out(impl_->emu->cpu().get_registers().SP);
     impl_->arm(PauseReason::Kind::Step, by);
     return Result::Ok;
 }
@@ -235,6 +475,21 @@ Result Debugger::step_out(ClientId by) {
 Result Debugger::run_to(ClientId by, uint16_t addr, MemSpace space) {
     if (const Result nested = impl_->refuse_inside_delivery("run_to"); nested != Result::Ok)
         return nested;
+    if (!impl_->emu) {
+        // CMD_CONTINUE's temporaries carry a 64K address only.
+        if (space.kind != MemSpace::Kind::Cpu) return Result::Unsupported;
+        if (const Result g = impl_->remote_gate(Capability::RunToCursor); g != Result::Ok) return g;
+        Temporaries t;
+        t.count   = 1;
+        t.addr[0] = addr;
+        const Result r = impl_->target.resume(t);
+        if (r != Result::Ok) return r;
+        ++impl_->remote_resume_gen;
+        impl_->arm_target(PauseReason::Kind::RunTo, by, addr, EVENT_NONE);
+        impl_->remote_verb  = Impl::RemoteVerb::RunTo;
+        impl_->remote_temps = t;
+        return Result::Ok;
+    }
     const Result gate = impl_->execute_gate();
     if (gate != Result::Ok) return gate;
 
@@ -259,6 +514,7 @@ Result Debugger::run_to(ClientId by, uint16_t addr, MemSpace space) {
 Result Debugger::run_to_source_line(ClientId by, const std::string& file_line) {
     if (const Result nested = impl_->refuse_inside_delivery("run_to_source_line"); nested != Result::Ok)
         return nested;
+    if (!impl_->emu) return impl_->remote_run_to_source_line(by, file_line);
     const Result gate = impl_->execute_gate();
     if (gate != Result::Ok) return gate;
     // Refused with the machine untouched: before the pause, so a running machine
@@ -280,6 +536,7 @@ Result Debugger::run_to_source_line(ClientId by, const std::string& file_line) {
 }
 
 Result Debugger::run_to_cycle(ClientId by, uint64_t master_cycle) {
+    if (!impl_->emu) return Result::Unsupported;
     if (const Result nested = impl_->refuse_inside_delivery("run_to_cycle"); nested != Result::Ok)
         return nested;
     const Result gate = impl_->execute_gate();
@@ -294,6 +551,7 @@ Result Debugger::run_to_cycle(ClientId by, uint64_t master_cycle) {
 }
 
 Result Debugger::run_to_frame(ClientId by, uint32_t frame) {
+    if (!impl_->emu) return Result::Unsupported;
     if (const Result nested = impl_->refuse_inside_delivery("run_to_frame"); nested != Result::Ok)
         return nested;
     // TIME-03, forward only. The frame's start cycle is derivable without the
@@ -326,7 +584,7 @@ Result Debugger::run_to_frame(ClientId by, uint32_t frame) {
     // is already counted, and `base = raw` sent run_to_frame(K+1) to the start
     // of K). `raw - 1` cannot underflow: a frame in progress, or a restored
     // one, means at least one `begin_new_frame()` has run.
-    const uint32_t now = frame_tag(impl_->emu);
+    const uint32_t now = frame_tag(*impl_->emu);
     if (frame <= now) return Result::RefusedUnavailable;   // forward only
 
     // ONE residual, stated rather than hidden: on a never-run machine the
@@ -336,17 +594,18 @@ Result Debugger::run_to_frame(ClientId by, uint32_t frame) {
     // ran nothing would look like the frame had begun. The same holds on a
     // restored start of K: its tag is K, so run_to_frame(K) is refused although
     // K has not begun again.
-    const uint32_t raw  = impl_->emu.frame_num();
-    const bool counted  = impl_->emu.frame_in_progress() ||
-                          impl_->emu.at_restored_frame_start();
+    const uint32_t raw  = impl_->emu->frame_num();
+    const bool counted  = impl_->emu->frame_in_progress() ||
+                          impl_->emu->at_restored_frame_start();
     const uint32_t base = (counted && raw > 0) ? raw - 1u : raw;
-    const MachineTiming& t = impl_->emu.timing();
-    const uint64_t target = impl_->emu.current_frame_cycle()
+    const MachineTiming& t = impl_->emu->timing();
+    const uint64_t target = impl_->emu->current_frame_cycle()
                           + static_cast<uint64_t>(frame - base) * t.master_cycles_per_frame;
     return run_to_cycle(by, target);
 }
 
 Result Debugger::run_to_end_of_frame(ClientId by) {
+    if (!impl_->emu) return Result::Unsupported;
     if (const Result nested = impl_->refuse_inside_delivery("run_to_end_of_frame"); nested != Result::Ok)
         return nested;
     // Moved verbatim from DebuggerManager::on_run_to_eof(), comment included:
@@ -364,21 +623,22 @@ Result Debugger::run_to_end_of_frame(ClientId by) {
     // undrawn, so "Run to EOF" never actually reached the end of the frame.
     if (!impl_->ds().paused()) return Result::RefusedRunning;
 
-    const uint64_t frame_start = impl_->emu.current_frame_cycle();
-    const MachineTiming& t = impl_->emu.timing();
+    const uint64_t frame_start = impl_->emu->current_frame_cycle();
+    const MachineTiming& t = impl_->emu->timing();
     const uint64_t last_vis_vc =
         static_cast<uint64_t>(Renderer::FB_HEIGHT - 1
-                              + impl_->emu.video_timing().vblank_top());
+                              + impl_->emu->video_timing().vblank_top());
     const uint64_t last_vis_mid = last_vis_vc * t.master_cycles_per_line
                                   + t.master_cycles_per_line / 2;
     uint64_t target = frame_start + last_vis_mid;
-    if (impl_->emu.clock().get() >= target)
+    if (impl_->emu->clock().get() >= target)
         target += t.master_cycles_per_frame;
 
     return run_to_cycle(by, target);
 }
 
 Result Debugger::run_to_end_of_scanline(ClientId by) {
+    if (!impl_->emu) return Result::Unsupported;
     if (const Result nested = impl_->refuse_inside_delivery("run_to_end_of_scanline"); nested != Result::Ok)
         return nested;
     // Moved verbatim from DebuggerManager::on_run_to_eosl(), comment included:
@@ -395,14 +655,14 @@ Result Debugger::run_to_end_of_scanline(ClientId by) {
     // visible rows. G164v2 / Task 13.
     if (!impl_->ds().paused()) return Result::RefusedRunning;
 
-    const uint64_t frame_start = impl_->emu.current_frame_cycle();
-    const uint64_t elapsed     = impl_->emu.clock().get() - frame_start;
-    const MachineTiming& t = impl_->emu.timing();
+    const uint64_t frame_start = impl_->emu->current_frame_cycle();
+    const uint64_t elapsed     = impl_->emu->clock().get() - frame_start;
+    const MachineTiming& t = impl_->emu->timing();
     const uint64_t next_line_start =
         ((elapsed / t.master_cycles_per_line) + 1) * t.master_cycles_per_line;
     const uint64_t next_line_vc = next_line_start / t.master_cycles_per_line;
     const int next_fb_row = static_cast<int>(next_line_vc)
-                          - impl_->emu.video_timing().vblank_top();
+                          - impl_->emu->video_timing().vblank_top();
     const uint64_t target = (next_fb_row >= Renderer::FB_HEIGHT)
                           ? frame_start + t.master_cycles_per_frame
                           : frame_start + next_line_start;
@@ -492,6 +752,7 @@ void Debugger::Impl::explain_rewind_refusal(ClientId by, const std::string& verb
 }
 
 Result Debugger::step_back(ClientId by, uint32_t n) {
+    if (!impl_->emu) return Result::Unsupported;
     if (const Result nested = impl_->refuse_inside_delivery("step_back"); nested != Result::Ok)
         return nested;
     const Result refusal = impl_->rewind_refusal();
@@ -502,18 +763,18 @@ Result Debugger::step_back(ClientId by, uint32_t n) {
         // with the same words, as it always was (WP3 review item 1; row
         // CTL-09-06). NOT inside `rewind_refusal()`, which `rewind_blocked()`
         // also calls on every greying tick.
-        if (refusal == Result::RefusedRzx) impl_->emu.rzx_blocks_rewind("step_back");
+        if (refusal == Result::RefusedRzx) impl_->emu->rzx_blocks_rewind("step_back");
         impl_->explain_rewind_refusal(by, "Step Back",
-                                      rewind_refusal_reason(impl_->emu, std::nullopt));
+                                      rewind_refusal_reason(*impl_->emu, std::nullopt));
         return refusal;
     }
 
-    const uint64_t gen = impl_->emu.state_error_generation();
-    if (!impl_->emu.step_back(static_cast<int>(n == 0 ? 1 : n))) {
-        const Result r = rewind_failure(impl_->emu, gen);
+    const uint64_t gen = impl_->emu->state_error_generation();
+    if (!impl_->emu->step_back(static_cast<int>(n == 0 ? 1 : n))) {
+        const Result r = rewind_failure(*impl_->emu, gen);
         if (r != Result::RefusedCorrupt)
             impl_->explain_rewind_refusal(by, "Step Back",
-                                          rewind_refusal_reason(impl_->emu, std::nullopt));
+                                          rewind_refusal_reason(*impl_->emu, std::nullopt));
         return r;
     }
 
@@ -522,14 +783,15 @@ Result Debugger::step_back(ClientId by, uint32_t n) {
 }
 
 Result Debugger::rewind_to_frame(ClientId by, uint32_t frame) {
+    if (!impl_->emu) return Result::Unsupported;
     if (const Result nested = impl_->refuse_inside_delivery("rewind_to_frame"); nested != Result::Ok)
         return nested;
     const Result refusal = impl_->rewind_refusal();
     if (refusal != Result::Ok) {
         // Refused, and said — as step_back() above (row CTL-10-09).
-        if (refusal == Result::RefusedRzx) impl_->emu.rzx_blocks_rewind("rewind_to_frame");
+        if (refusal == Result::RefusedRzx) impl_->emu->rzx_blocks_rewind("rewind_to_frame");
         impl_->explain_rewind_refusal(by, "Rewind to frame " + std::to_string(frame),
-                                      rewind_refusal_reason(impl_->emu, frame));
+                                      rewind_refusal_reason(*impl_->emu, frame));
         return refusal;
     }
 
@@ -538,19 +800,19 @@ Result Debugger::rewind_to_frame(ClientId by, uint32_t frame) {
     // without attempting a restore, which is the same false a torn restore
     // returns — so the range is checked HERE, where the two can still be told
     // apart.
-    const RewindBuffer* rb = impl_->emu.rewind_buffer();
+    const RewindBuffer* rb = impl_->emu->rewind_buffer();
     if (frame < rb->oldest_frame_num() || frame > rb->newest_frame_num()) {
         impl_->explain_rewind_refusal(by, "Rewind to frame " + std::to_string(frame),
-                                      rewind_refusal_reason(impl_->emu, frame));
+                                      rewind_refusal_reason(*impl_->emu, frame));
         return Result::RefusedUnavailable;
     }
 
-    const uint64_t gen = impl_->emu.state_error_generation();
-    if (!impl_->emu.rewind_to_frame(frame)) {
-        const Result r = rewind_failure(impl_->emu, gen);
+    const uint64_t gen = impl_->emu->state_error_generation();
+    if (!impl_->emu->rewind_to_frame(frame)) {
+        const Result r = rewind_failure(*impl_->emu, gen);
         if (r != Result::RefusedCorrupt)
             impl_->explain_rewind_refusal(by, "Rewind to frame " + std::to_string(frame),
-                                          rewind_refusal_reason(impl_->emu, frame));
+                                          rewind_refusal_reason(*impl_->emu, frame));
         return r;
     }
 
@@ -563,21 +825,23 @@ Result Debugger::rewind_to_frame(ClientId by, uint32_t frame) {
 // ---------------------------------------------------------------------------
 
 std::optional<CorruptionIncident> Debugger::resume_blocked_by_corruption() const {
-    const bool corrupt = !impl_->emu.last_state_error().empty();
-    const uint64_t gen = impl_->emu.state_error_generation();
+    if (!impl_->emu) return std::nullopt;
+    const bool corrupt = !impl_->emu->last_state_error().empty();
+    const uint64_t gen = impl_->emu->state_error_generation();
     if (!impl_->guard.needs_confirmation(corrupt, gen)) return std::nullopt;
     CorruptionIncident inc;
-    inc.subsystem  = impl_->emu.last_state_error();
+    inc.subsystem  = impl_->emu->last_state_error();
     inc.generation = gen;
     return inc;
 }
 
 Result Debugger::acknowledge_corruption(uint64_t generation) {
+    if (!impl_->emu) return Result::Unsupported;
     // Acking a generation that is not the live one is not an error — it is a
     // stale acknowledgment, and the guard's own rule (a later generation
     // re-blocks) already makes it harmless. Refused all the same, so a frontend
     // that acks the wrong incident finds out.
-    if (generation != impl_->emu.state_error_generation())
+    if (generation != impl_->emu->state_error_generation())
         return Result::RefusedUnavailable;
     impl_->guard.record_ack(generation);
     return Result::Ok;
@@ -599,6 +863,7 @@ Result Debugger::acknowledge_corruption(uint64_t generation) {
 // ---------------------------------------------------------------------------
 
 Result Debugger::reset(ClientId by, ResetKind kind) {
+    if (!impl_->emu) return Result::Unsupported;
     // A SWITCH WITH NO `default`, and that is the point rather than a style
     // choice. `ResetKind` has no trailing `Count` sentinel and nothing else in
     // the tree switches over it, so before this there was NOTHING that would
@@ -633,7 +898,7 @@ Result Debugger::reset(ClientId by, ResetKind kind) {
     const Result gate = impl_->execute_gate();
     if (gate != Result::Ok) return gate;
 
-    impl_->emu.soft_reset();
+    impl_->emu->soft_reset();
     impl_->log_mutate_range(by, "machine", "soft reset");
     impl_->note_mutation();   // as NR 0x02's soft reset through nextreg_write()
     // A soft reset does not pause a running machine and does not resume a paused
@@ -647,14 +912,16 @@ Result Debugger::reset(ClientId by, ResetKind kind) {
 // ---------------------------------------------------------------------------
 
 bool Debugger::magic_breakpoint() const {
+    if (!impl_->emu) return false;
     // `Emulator::set_magic_breakpoint()` records the arm in `config_` alongside
     // installing the CPU hook (GH #239), so the config IS the state — there is no
     // second flag to read and none to add.
-    return impl_->emu.config().magic_breakpoint;
+    return impl_->emu->config().magic_breakpoint;
 }
 
 Result Debugger::set_magic_breakpoint(bool enabled) {
-    impl_->emu.set_magic_breakpoint(enabled);
+    if (!impl_->emu) return Result::Unsupported;
+    impl_->emu->set_magic_breakpoint(enabled);
     impl_->bump_revision();   // GH #428
     return Result::Ok;
 }
@@ -671,9 +938,10 @@ Result Debugger::set_magic_breakpoint(bool enabled) {
 // disagree with the one the machine actually obeys.
 // ---------------------------------------------------------------------------
 
-bool Debugger::armed() const { return impl_->ds().armed(); }
+bool Debugger::armed() const { if (!impl_->emu) return false; return impl_->ds().armed(); }
 
 Result Debugger::set_persistent_breakpoints(bool enabled) {
+    if (!impl_->emu) return Result::Unsupported;
     impl_->ds().set_persistent_breakpoints(enabled);
     // GH #276 B3 — client intent, re-applied across a reconstruct
     // (`Impl::want_persistent`). Without it `init()` re-latches the CONFIG's
@@ -685,6 +953,7 @@ Result Debugger::set_persistent_breakpoints(bool enabled) {
 }
 
 bool Debugger::persistent_breakpoints() const {
+    if (!impl_->emu) return false;
     return impl_->ds().persistent_breakpoints();
 }
 

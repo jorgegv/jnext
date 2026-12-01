@@ -32,7 +32,7 @@ the guest's own driver talks to. Both are called out below.
 | `.pok` | yes | — | `platform/pok_trainers.*`, `gui/pok_dialog.*` | Not a loader: a list of trainers applied to the machine that is already running, through the debugger backend; Qt window only (see POK trainers) |
 
 Format selection is by **file extension**: for `--load` in `src/main.cpp`
-(the `ext` chain, `src/main.cpp:3623-3681`), and again in the GUI's file dialogs and in the headless
+(the `ext` chain, `src/main.cpp:3730-3793`), and again in the GUI's file dialogs and in the headless
 snapshot writer. There is no content sniffing of programs, and an extension jnext does not
 recognise is a hard error naming the supported set rather than a guess at what
 the file might be. The one exception is an archive (below), which is recognised
@@ -388,8 +388,11 @@ loaders disagree on what `BC` holds at entry, and `load_nex()` follows the one
 that really runs the file: `$00FF` ("no handle") for V1.3 (`nexload2.asm:407`),
 `$0000` for V1.0–V1.2 (`nexload.asm:582-585`).
 
-The rest of the entry state is `NexLoader::apply()`'s, and the comment there
-tabulates it. Both loaders jump through the NextZXOS DivMMC ROM's `RST $20`,
+The entry state is `NexLoader::entry_state()`'s, the one source: the registers, the
+no-handle `BC` above, and the eight MMU slot pages (`FF FF 0A 0B 04 05` and the entry bank's
+two pages). `apply()` and `load_nex()` read it, and so does the program upload to a remote
+target (see the remote jnext target in the backend API chapter), so the three cannot disagree.
+The comment in `NexLoader::apply()` tabulates it. Both loaders jump through the NextZXOS DivMMC ROM's `RST $20`,
 which leaves `AF=$0044`, `HL` = PC, and the entry PC in the word just below
 `SP` (its `push hl : ret`; `load_nex()` writes it). `DE` and `IX` are what each loader's
 own last instructions leave: for V1.0–V1.2, `DE=$6Fxx` from the bank loop and

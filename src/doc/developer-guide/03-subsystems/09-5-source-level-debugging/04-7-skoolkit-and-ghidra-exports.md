@@ -184,16 +184,16 @@ in the writers' files:
 ### Qt: Map ▸ Import and Export
 
 The Qt debugger offers the four verbs in its Map menu, after the annotation entries of 3.9.5.4.6:
-`import_menu` (`debugger_window.cpp:1108`) and
-`export_menu` (`debugger_window.cpp:1113`), each with
+`import_menu` (`debugger_window.cpp:1163`) and
+`export_menu` (`debugger_window.cpp:1168`), each with
 `&skoolkit Control Files...` and `&Ghidra Symbols...` (`I` and `E` are free in the Map popup, `S` and `G`
 are unique in each submenu; `DACC-05` pins the new popups and mnemonics). The slots are
-`on_import_skoolkit` (`debugger_manager.cpp:1025`),
-`on_import_ghidra` (`debugger_manager.cpp:1026`),
-`on_export_skoolkit` (`debugger_manager.cpp:1027`) and
-`on_export_ghidra` (`debugger_manager.cpp:1028`), which share
-`import_re_files` (`debugger_manager.cpp:985`) and
-`export_re_files` (`debugger_manager.cpp:1008`):
+`on_import_skoolkit` (`debugger_manager.cpp:1394`),
+`on_import_ghidra` (`debugger_manager.cpp:1395`),
+`on_export_skoolkit` (`debugger_manager.cpp:1396`) and
+`on_export_ghidra` (`debugger_manager.cpp:1397`), which share
+`import_re_files` (`debugger_manager.cpp:1354`) and
+`export_re_files` (`debugger_manager.cpp:1377`):
 
 - **Import** asks for one or more files with `QFileDialog::getOpenFileNames` (`*.ctl` or `*.txt`), calls
   the backend verb once with all of them, and shows the report (counts, then each note) in an

@@ -1925,6 +1925,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#on-a-target-the-build-match" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        On a target: the build match
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#what-the-backend-cannot-see" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -2091,6 +2102,8 @@
   
     
     
+      
+        
       
         
       
@@ -2359,6 +2372,34 @@
     
   
     3.10.7 Extending the debug subsystem
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../10-8-remote-targets.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    3.10.8 Remote targets (the debugger as a DZRP client)
   
 
     
@@ -3214,7 +3255,7 @@ attachment of that generation:</p>
 <li>The record comes from the <strong>attachment cache</strong>, <code>Impl::attach_cache</code>: one
   <code>Attachment</code> per generation, holding the sidecar <code>SourceMap</code> and <code>SymbolTable</code>
   (shared, immutable), the reason text, and the sidecar identity checks still to
-  make. It keeps the last <code>ATTACH_CACHE_MAX</code> = 4 (<code>ATTACH_CACHE_MAX</code>, <code>debugger_impl.h:207</code>); when
+  make. It keeps the last <code>ATTACH_CACHE_MAX</code> = 4 (<code>ATTACH_CACHE_MAX</code>, <code>debugger_impl.h:237</code>); when
   a fifth is added the oldest record is evicted. <code>cache_push_current()</code> erases a
   generation's existing record and appends the new one, so a replaced record becomes
   the newest and is the last to be evicted.</li>
@@ -3320,51 +3361,77 @@ where the loader puts the bytes.</p>
 bank when the command is typed and runs it from <code>$2000</code> there, so at the moment the map is attached
 nothing says whether the right command is in memory, and a landing says nothing about it either.
 The map therefore has its own rule, on top of the tape machinery above. <code>SourceMap::dot()</code>
-(<code>source_map.h:199</code>) is set by the z88dk adapter (<a href="04-3-z88dk-map.html">3.9.5.4.3</a>, rule 5).</p>
+(<code>source_map.h:216</code>) is set by the z88dk adapter (<a href="04-3-z88dk-map.html">3.9.5.4.3</a>, rule 5).</p>
 <ul>
 <li><strong>Always deferred.</strong> <code>load_source_map()</code> defers a dot map whatever <code>verify_at_first_execution</code> says
-  (<code>verify_at_first_execution</code>, <code>debugger_source.cpp:502</code>), when it has any byte check. <code>add_check()</code> marks the check <code>dot</code> only if
+  (<code>verify_at_first_execution</code>, <code>debugger_source.cpp:765</code>), when it has any byte check. <code>add_check()</code> marks the check <code>dot</code> only if
   one of its units is the DivMMC bank, <code>dot_entry_unit()</code> = <code>DivmmcRam{kNextZxosDotBank}</code> (bank 2,
   <code>kNextZxosDotBank</code>, <code>z88dk_space.h:46</code>); a dot map with no byte check of the DivMMC part has no entry to judge and takes the
-  tape rule (<code>add_check()</code>, <code>debugger_source.cpp:161-176</code>).</li>
-<li><strong>The state.</strong> <code>dot_reset()</code> (<code>debugger_source.cpp:183</code>) puts the check back to "waiting for the entry": every unit
+  tape rule (<code>add_check()</code>, <code>debugger_source.cpp:405-420</code>).</li>
+<li><strong>The state.</strong> <code>dot_reset()</code> (<code>debugger_source.cpp:422</code>) puts the check back to "waiting for the entry": every unit
   is to judge again, but only the entry (the DivMMC unit) is armed: the spans of every other unit (a dotx's
-  main part, in main RAM) are moved to <code>held</code>, not armed. <code>dot_match()</code> (<code>debugger_source.cpp:200</code>) is the entry matching: the DivMMC unit is done,
+  main part, in main RAM) are moved to <code>held</code>, not armed. <code>dot_match()</code> (<code>debugger_source.cpp:447</code>) is the entry matching: the DivMMC unit is done,
   <code>entry_ok</code> is set and the held spans are armed, which from then on follow the tape rule (judged where
   the CPU first runs them).</li>
-<li><strong>The trigger.</strong> <code>sync_verify_window()</code> always includes <code>kDotEntry</code> (<code>$2000</code>, <code>kDotEntry</code>, <code>debugger_source.cpp:114</code>) in the window of a
-  dot check (<code>kDotEntry</code>, <code>debugger_source.cpp:299-302</code>). <code>verify_hook(pc)</code> (<code>debugger_source.cpp:315</code>) judges when <code>pc == kDotEntry</code> and
+<li><strong>The trigger.</strong> <code>sync_verify_window()</code> always includes <code>kDotEntry</code> (<code>$2000</code>, <code>kDotEntry</code>, <code>debugger_source.cpp:119</code>) in the window of a
+  dot check (<code>kDotEntry</code>, <code>debugger_source.cpp:550-553</code>). <code>verify_hook(pc)</code> (<code>debugger_source.cpp:566</code>) judges when <code>pc == kDotEntry</code> and
   <code>predict_fetch(pc)</code> is the entry unit: a match records the verdict <code>Verified</code> and calls <code>dot_match()</code>
   once; a mismatch is <em>another dot command</em>: if the entry had matched it goes back to <code>dot_reset()</code>, the
-  event is <code>NotTheOne</code>, and <strong>nothing is dropped</strong>. <code>apply_deferred()</code> (<code>debugger_source.cpp:372</code>) tells each verdict once
+  event is <code>NotTheOne</code>, and <strong>nothing is dropped</strong>. <code>apply_deferred()</code> (<code>debugger_source.cpp:624</code>) tells each verdict once
   (<code>"The dot command started in &lt;space&gt; is not the one source map '&lt;file&gt;' describes; it stays pending"</code>;
   <code>Verified ... the dot command in &lt;space&gt; matches its binary identity</code>) and keeps the check: it is
-  never finished (<code>checks.push_back</code> at <code>debugger_source.cpp:430</code>), so a later entry that does not match puts the map back
+  never finished (<code>checks.push_back</code> at <code>debugger_source.cpp:682</code>), so a later entry that does not match puts the map back
   to pending.</li>
-<li><strong>A landing does not judge it.</strong> <code>recheck()</code> (<code>debugger_source.cpp:976</code>): for a user's map that is a dot map,
-  <code>verify_user()</code> returns at once, keeping the map live and not stale (<code>verify_user</code>, <code>debugger_source.cpp:990-999</code>); the checks are
-  re-derived by <code>dot_landing(fresh)</code> (<code>debugger_source.cpp:233</code>). A fresh landing (reset, state load, program load, cold
+<li><strong>A landing does not judge it.</strong> <code>recheck()</code> (<code>debugger_source.cpp:1295</code>): for a user's map that is a dot map,
+  <code>verify_user()</code> returns at once, keeping the map live and not stale (<code>verify_user</code>, <code>debugger_source.cpp:1306-1315</code>); the checks are
+  re-derived by <code>dot_landing(fresh)</code> (<code>debugger_source.cpp:481</code>). A fresh landing (reset, state load, program load, cold
   boot) sends the user's dot checks (<code>dot_landing()</code> skips the others) to <code>dot_reset()</code>: pending until the next entry. A ring restore reads back what the
   original run showed at the landed cycle.</li>
-<li><strong>The history.</strong> <code>dot_record()</code> (<code>debugger_source.cpp:213</code>) appends a snapshot <code>{generation, cycle, entry_ok, units,
+<li><strong>The history.</strong> <code>dot_record()</code> (<code>debugger_source.cpp:460</code>) appends a snapshot <code>{generation, cycle, entry_ok, units,
   spans, held}</code> to <code>DeferredCheck::history</code> at every judgement and every change of the check, replacing
   the records of the same generation from that cycle on (a re-run replaces what the first run recorded
-  from there), and keeping at most <code>kDotHistoryMax</code> = 256 (<code>kDotHistoryMax</code>, <code>debugger_impl.h:170</code>; the oldest go, and
+  from there), and keeping at most <code>kDotHistoryMax</code> = 256 (<code>kDotHistoryMax</code>, <code>debugger_impl.h:200</code>; the oldest go, and
   a landing older than the oldest reads pending). <code>dot_landing(false)</code> picks the last record of the
   landed generation strictly <em>before</em> the landed cycle (a verdict at cycle C applies to the instruction
   about to run at C, which a landing at C has not run); none means pending. Records of earlier generations
   are kept, so a rewind back across a reset reads them.</li>
-<li><strong>A hand load made while the command already runs.</strong> <code>load_source_map()</code> calls <code>dot_adopt()</code> (<code>debugger_source.cpp:256</code>)
+<li><strong>A hand load made while the command already runs.</strong> <code>load_source_map()</code> calls <code>dot_adopt()</code> (<code>debugger_source.cpp:505</code>)
   for a dot map: if <code>predict_fetch(PC)</code> is the entry unit and the bank holds this command, it judges like
   a landing and is verified at once (<code>dot_match()</code>); the result is no longer pending and its note is the
-  ordinary identity note (<code>dot_adopt()</code>, <code>debugger_source.cpp:522-528</code>).</li>
+  ordinary identity note (<code>dot_adopt()</code>, <code>debugger_source.cpp:796-802</code>).</li>
 <li><strong>RZX.</strong> An RZX playback start is a landing like any other (<a href="#tier-2-any-other-landing">above</a>), and
   <code>--source-map</code> with a replay accepts only a dot map (<a href="03-loaders.html">3.9.5.3</a>): the map attaches pending
   at start-up and the verify hook does not distinguish a replayed session from a live one
   (<code>replay_mode()</code> is the rewind replay's flag, <code>emulator.h:1467</code>, not RZX's). What the row
   <code>z88dk-dot-source-rzx-func</code> pins is the attach and the refusal, not a verdict reached during playback.</li>
-<li><strong>Where it shows.</strong> <code>SourceMapStatus::dot</code> (<code>debugger.h:1324</code>, set at <code>SourceMapStatus::dot</code>, <code>debugger_source.cpp:603</code>) tells the Source tab to word its pending note
+<li><strong>Where it shows.</strong> <code>SourceMapStatus::dot</code> (<code>debugger.h:1336</code>, set at <code>SourceMapStatus::dot</code>, <code>debugger_source.cpp:875</code>) tells the Source tab to word its pending note
   <em>...when the dot command runs</em> (<a href="07-frontends.html">3.9.5.7</a>).</li>
+</ul>
+<h2 id="on-a-target-the-build-match">On a target: the build match<a class="headerlink" href="#on-a-target-the-build-match" title="Permanent link">&para;</a></h2>
+<p>A facade over a target has no landings and no first execution to wait for, so
+<code>load_program_sidecars()</code> and <code>load_source_map()</code> judge the program where it stands, at the call
+(<code>Impl::remote_identity()</code>, reached through <code>verify_identity()</code>), and a tape program or a
+<code>verify_at_first_execution</code> map is never pending. A dot command's map is refused: it runs from
+DivMMC RAM, which a target does not show.</p>
+<ul>
+<li><strong>No registers, no judgement.</strong> When the target reports no <code>Core</code> registers (no program loaded, a
+  lost link) both calls load nothing, read nothing and say why (<code>SidecarLoad::problem</code>,
+  <code>SourceMapLoad::error</code>): the slots then are not the program's. The caller loads again once there
+  is state; an upload does.</li>
+<li><strong>What is compared.</strong> The program file named by the last sidecar load when it is a NEX, read
+  afresh at every judgement, and the map's own binary identity (section binaries, SHA-256). Of the
+  map only its <strong>code</strong> ranges count (<code>SourceMap::code_spans()</code>: z88dk data, bss and smc sections are
+  skipped, a running program writes them), clipped at their 8 KB slot. NEX bank <code>b</code> holds pages
+  <code>2b</code> and <code>2b+1</code> (<code>NexLoader::bank_data()</code>).</li>
+<li><strong>How it is read.</strong> With <code>PhysicalMemory</code>, each page holding code is read once, whatever the
+  slots map. Without it, a page is read through the CPU view in the first slot that shows it
+  (<code>read_page_view()</code>, the one definition the C values use too), and a page mapped nowhere is not
+  read (a page is never paged in to be read).</li>
+<li><strong>The verdict.</strong> A byte read and different is a mismatch; a page the file lacks, a read that failed
+  or a space that is not a page is <em>not compared</em>, with a note. Any mismatch refuses the map whole,
+  symbols included, naming the first difference (<code>P14+$0000: target $xx, prog.nex $yy</code>); a user's
+  map is made stale the same way. Confirming is the hand load with <code>accept_identity_mismatch</code>. A
+  program that loads other code after the call is not judged again.</li>
 </ul>
 <h2 id="what-the-backend-cannot-see">What the backend cannot see<a class="headerlink" href="#what-the-backend-cannot-see" title="Permanent link">&para;</a></h2>
 <p>Only landings it is told about and loads that go through it. A program the guest
@@ -3377,7 +3444,9 @@ known mismatch (<code>accept_identity_mismatch</code>).</p>
 <p><code>source_debug_test</code>: <code>SRCLIFE-*</code> (ring restores, the attachment cache and its
 eviction, state and snapshot landings, RZX start, the stale user map, rewind past a
 load, a rebuild), <code>SRCDBG-TAPE-*</code> (the verify window and the deferred checks, per
-memory) and <code>SRCDBG-OWN-*</code> (ownership). <code>source_debug_posix_test</code> holds the
+memory) and <code>SRCDBG-OWN-*</code> (ownership). <code>debug_target_test</code> (<code>TGT-07-*</code>, the build match over a fake target) and <code>remote_target_test</code>
+(<code>RSRC-*</code>, the fixtures over the wire against the local facade) cover a target's side.
+<code>source_debug_posix_test</code> holds the
 rows whose sidecars are POSIX file types (a looping link, a FIFO), which wine cannot
 create.</p>
 

@@ -84,6 +84,56 @@ instead of ending the run with exit code 3, as it does without `--debugger`:
 under `--script`, a `stop` or a failed `assert` pauses, while a script's own
 `exit` still exits.
 
+## `--remote-target`: the debugger on another JNEXT
+
+`--remote-target tcp:HOST:PORT` opens the debugger window on another JNEXT, the one serving DZRP at that
+address (started with `--dzrp-port`). Only TCP is supported, and an IPv6 address is written in brackets:
+
+```console
+$ jnext --remote-target tcp:192.168.1.50:11000
+$ jnext --remote-target tcp:[::1]:11000
+```
+
+It sets the Remote target's host and port for that run (`remote.host` and `remote.port`, which
+`--set` also gives; the later of the two wins) and nothing is written to the configuration file.
+A bad address is refused at startup. So is the option together with `--debugger` or `--break-at`
+(each says what the window opens on, and a window has one target), with `--headless`, and in a
+build without the Qt debugger window.
+
+Without the option, **Debug > Remote Target...** does the same from the window: it asks for the host, the
+port and the two timeouts, shows "Connecting...", then "Connected to ..." or "Failed: ..." with the
+reason, and opens the debugger on the other JNEXT, which stays paused. A connect that succeeded
+remembers those values. If the link is lost the window stays on that target, greyed, with a notice offering
+**Reconnect** and **Disconnect**; **Disconnect**, or closing the window, brings the local debugger back.
+With `remote.program` set, the source map and symbols of that program are loaded for the remote.
+
+**Debug > Upload Program...** (in the remote window) puts a `.nex` program on the other JNEXT and stops at its entry
+point, with the memory, the paging, the registers and the interrupts off as `--load` would leave them; the symbols and
+source map beside the file are loaded for it. The window waits while the pages are sent. The item is greyed, with the
+reason as its tooltip, while the program runs (pause it first) or the link is lost. Only NEX files are uploaded, and a
+V1.3 file (experimental) is refused, as is a file with no start address. A NEX that asks for more RAM than the other
+machine has (an expanded Next) is refused too, after the pages that fit are written.
+
+Against a real Next running the dezogif_ng stub, the same item is how a session gets a program to debug (the stub has
+nothing to attach to until one is uploaded). A NEX that uses the banks the stub keeps for itself (16K banks 45 to 47,
+also as its entry bank) is refused, and a bank of 48 or more is warned about in the log, because the stub cannot say
+how much RAM the Next has.
+
+The other machine is **not reset** (the debugger protocol has no reset), so it keeps its own NextREG state: the video layers
+and their settings, the palette, the CPU speed (`--load` sets 28 MHz), the loading screen and border. The file handle and the
+V1.3 command-line buffer are not set either. A program that depends on any of those starts with what the machine already had.
+
+When the other end is a real Next running the dezogif_ng stub, breakpoints are bytes (`RST 0`) that JNEXT
+writes into the program while it runs and takes out again at every stop. If the link is lost while the program
+runs, or a disconnect cannot pause it, some of those bytes stay in the Next's memory, and JNEXT says how many
+and where in its log. The next time you connect to the same Next from this JNEXT, a question lists them:
+"Restore the original bytes?". **Yes** writes each original back, only where the byte still holds the patch (a
+byte the program has changed since is left alone and logged); **No** writes nothing. The question is asked whenever JNEXT has a window,
+however the connect was started (**Debug > Remote Target...** or `--remote-target`), and only when the other end is a
+stub; a JNEXT at that address gets none and the list is kept. JNEXT never writes to the Next without that answer:
+a run with no window never restores anything and only logs what is left. The list is kept only while JNEXT is
+running.
+
 ## `--break-at`: stop somewhere else
 
 `--break-at ADDR|SYMBOL` runs to an address and stops there instead of at the

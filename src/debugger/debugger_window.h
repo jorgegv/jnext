@@ -8,6 +8,7 @@
 #include <optional>
 #include "debug/debug_keymap.h"
 #include "debug/mem_space.h"
+#include "debugger/capability_gate.h"   // epic #486 R1.3
 #include "debugger/dock_layout.h"   // GH #377
 #include "debugger/window_attach.h"
 #include <QHash>
@@ -41,6 +42,7 @@ class QDockWidget;
 class QPushButton;
 class QSlider;
 class QLabel;
+class QMenu;
 class QToolBar;
 
 /// Separate window that hosts all debugger panels.
@@ -52,7 +54,7 @@ public:
     /// WP5: every panel).
     /// GH #417: `attach_override` (`--set debugger.attached=`) is the attach state for
     /// THIS run. It governs the window, never the file: jnext.conf keeps what it had
-    /// until the Attach menu item is toggled (save_geometry() writes `attach_saved_`).
+    /// until the Attach menu item is toggled (the toggle writes the key at once).
     ///
     /// GH #360: `physical_override` (`--set debugger.physical_addresses=`) likewise
     /// is the address style for THIS run; the file keeps its value until the
@@ -117,7 +119,8 @@ public:
 
     /// What jnext.conf says (or the last toggle wrote): the Preferences "Sticky
     /// debugger window" box shows this, never the run's `--set` override.
-    bool attach_saved() const { return attach_saved_; }
+    /// Take over what jnext.conf says now, after another window (the remote session's) changed it.
+    void adopt_saved_settings();
     /// The Attach toggle: saves the key, ticks the item, snaps into place or remembers the
     /// detached position. DebuggerManager::set_saved_attach() (Preferences) drives it.
     void set_attach_enabled(bool on);
@@ -145,6 +148,10 @@ public:
     /// GH #435 - the Variables tab.
     VariablesPanel* variables_panel() { return variables_panel_; }
     NextRegPanel* nextreg_panel() { return nextreg_panel_; }
+    MmuPanel* mmu_panel() { return mmu_panel_; }
+    SpritePanel* sprite_panel() { return sprite_panel_; }
+    GraphicsPanel* graphics_panel() { return graphics_panel_; }
+    CopperPanel* copper_panel() { return copper_panel_; }
     AudioPanel* audio_panel() { return audio_panel_; }
     MemoryPanel* memory_panel() { return memory_panel_; }
     /// GH #26 WP5 — the Script tab.
@@ -158,12 +165,30 @@ public:
         return index >= 0 && index < 8 ? script_key_actions_[index] : nullptr;
     }
 
+    /// Epic #486 R1.3 - test hooks: replace what the facade says (the facade serves only a few
+    /// capabilities over a non-local target, so most bits can only be taken away this way), and read
+    /// what the window registered and applied.
+    void set_capability_view_for_test(std::optional<jnext::dbggate::CapabilityView> v);
+    std::vector<std::pair<jnext::dbggate::Surface, QObject*>> gated_for_test() const;
+    int capability_applies_for_test() const { return view_applies_; }
+    jnext::dbggate::PanelPlaceholder* placeholder_for_test(const QWidget* panel) const;
+    const jnext::dbggate::CapabilityView& capability_view() const { return view_; }
+
     /// GH #498 - is `panel` on show (its dock open and the shown tab of its group, or floating; the
     /// window open)? NOT QWidget::isVisible(): a tabbed-away dock is still isVisible() (GH #377).
     bool panel_on_show(const QWidget* panel) const;
 
+    /// GH #517 - Debug > Remote Target... : the manager's one QAction, added to this window's Debug menu.
+    void add_remote_target_action(QAction* action);
+    /// GH #517 - the notice of a lost remote link, in the status bar beside the target label: the text, and
+    /// the Reconnect and Disconnect buttons. Everything is plain text. An empty text removes it.
+    void set_lost_notice(const QString& text);
+
 signals:
     void window_closed();
+    /// GH #517 - the lost-link notice's buttons.
+    void reconnect_requested();
+    void disconnect_requested();
     /// GH #498 - some panel_on_show() answer may have changed. Emitted once per tab switch of a group
     /// (by the dock that became visible), per close and reopen, and per change of floating.
     void panels_on_show_changed();
@@ -177,6 +202,39 @@ protected:
     bool eventFilter(QObject* watched, QEvent* event) override;
 
 private:
+    // ---- Epic #486 R1.3: greying by capability ----
+    // Every enabled-state writer of a gated widget goes through set_state_(): it records the
+    // predicate the caller means (paused, a source map, a host action) and applies
+    // `enabled = predicate && capability`, with the target's reason as the tooltip while greyed and
+    // the widget's own tooltip otherwise. A panel is gated by a placeholder label laid over it.
+    struct Gated {
+        QObject* w;
+        jnext::dbggate::Surface s;
+        bool ok;          ///< the last predicate
+        QString tip;      ///< the tooltip the widget has when not greyed
+        jnext::dbggate::PanelPlaceholder* ph;   ///< non-null when `w` is a panel: gated by this placeholder
+    };
+    QObject* gate_(jnext::dbggate::Surface s, QObject* w, bool ok = true);
+    void gate_panel_(jnext::dbggate::Surface s, QWidget* panel);
+    void set_state_(QObject* w, bool ok);
+    void set_normal_tip_(QObject* w, const QString& tip);
+    void apply_gate_(Gated& g);
+    void refresh_capabilities();
+    bool placeholdered_(const QWidget* panel) const;
+    void refresh_panels_content_();
+    /// Epic #486 R1.4: a window over a remote target names it in its title and a permanent status label (every
+    /// field through display_text()); a local window is left as it always was.
+    void update_target_banner_();
+    QLabel* target_label_ = nullptr;
+    QMenu*  debug_menu_ = nullptr;
+    QWidget* lost_box_ = nullptr;   ///< GH #517: the lost-link notice (label + two buttons), null until first used
+    QLabel*  lost_label_ = nullptr;
+    std::vector<Gated> gated_;
+    jnext::dbggate::CapabilityView view_;
+    bool view_applied_ = false;
+    int  view_applies_ = 0;
+    std::optional<jnext::dbggate::CapabilityView> view_override_;
+
     void create_panels();
     void create_menus();
     void save_geometry();

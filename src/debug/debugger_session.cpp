@@ -117,6 +117,11 @@ void Debugger::Impl::clients_changed() {
     // raster walk and the render hint read it (`raster_live()`), and where
     // `Debugger::live_raster()` reads it back: one copy, not a cache on `Impl`
     // beside the machine's.
+    if (!emu) {
+        remote_live_raster = any_raster;
+        remote_attached    = live > 0;
+        return;
+    }
     ds().set_live_raster(any_raster);
     // SES-05 / §5 — the `attached` half of `armed()`. Its OWN bit on
     // `DebugState`: see `DebugState::clients_attached()` for why each armed()
@@ -128,6 +133,7 @@ void Debugger::Impl::clients_changed() {
 }
 
 void Debugger::Impl::sync_call_stack(bool force) {
+    if (!emu) return;
     bool asked = false;      // some live client asked for tracking
     bool driven = false;     // a live non-observer client is attached
     for (const auto& c : clients) {
@@ -147,14 +153,14 @@ void Debugger::Impl::sync_call_stack(bool force) {
     // from the map (no edge when a panel then asks), and its C frames derive from the tracker as it
     // always did.
     const bool edge_on = asked && !call_stack_derived && !force;
-    if ((force && on) || on != call_stack_derived) emu.call_stack().set_enabled(on);
+    if ((force && on) || on != call_stack_derived) emu->call_stack().set_enabled(on);
     // GH #498: tracking starts mid-run (a panel came on show, a client asked): rebuild the calls
     // already on the stack. Not on `force`, the re-application after a machine rebuild (a cold boot,
     // a program load): the tracker restarts empty there, and a rebuild would put heuristic frames
     // under a program that has only just started. Every client gets the rebuild.
     if (edge_on)
-        emu.call_stack().reconstruct(emu.cpu().get_registers().SP,
-                                     [this](uint16_t pc) { return emu.predict_fetch(pc); });
+        emu->call_stack().reconstruct(emu->cpu().get_registers().SP,
+                                     [this](uint16_t pc) { return emu->predict_fetch(pc); });
     call_stack_derived = on;
 }
 
@@ -302,14 +308,17 @@ Result Debugger::detach(ClientId cid) {
     // any row can see (mutation K37).
     if (!impl_->notifying) impl_->compact_clients();
 
+    // A target that stays stopped when its last client leaves (dezogif_ng) keeps the pause: the log says so.
+    const bool resumes = impl_->emu || impl_->target.resumes_on_detach();
     impl_->self->log(CLIENT_NONE, LogLevel::Info,
                      "DETACH client " + std::to_string(cid) +
                          (!mine                 ? ""
                           : heir != CLIENT_NONE ? " (its pause passes to client " +
                                                       std::to_string(heir) + ")"
+                          : !resumes            ? " (its pause stays: the target keeps the machine stopped)"
                                                 : " (released its pause)"));
 
-    if (mine && heir == CLIENT_NONE) {
+    if (mine && heir == CLIENT_NONE && resumes) {
         // Through the facade's own verb, so the corruption gate, the armed
         // reason and the transient rules are the ones every other resume gets.
         // Attributed to the DEPARTING client: it is its pause that is being
@@ -408,8 +417,10 @@ PausedInfo Debugger::Impl::paused_info() const {
 // ---------------------------------------------------------------------------
 
 void Debugger::Impl::sync_notifications() {
-    const bool     paused = ds().paused();
-    const uint64_t gen    = ds().resume_generation();
+    // A facade over a target has Paused and Resumed (the target's run state and this
+    // facade's resume count) but no FrameEnded: nothing over DZRP tells the time.
+    const bool     paused = emu ? ds().paused() : target.run_state().paused;
+    const uint64_t gen    = emu ? ds().resume_generation() : remote_resume_gen;
     // The frame's START CYCLE, not the frame number. Not `frame_tag()`: the tag
     // clamps (`raw > 0 ? raw - 1 : 0`) and reads 0 both before anything has run
     // and after frame 0 has ended, so comparing tags never saw the first frame
@@ -419,7 +430,7 @@ void Debugger::Impl::sync_notifications() {
     // ends without the counter moving. `current_frame_cycle()` advances exactly
     // when a frame ends and goes back on a rewind. The PAYLOAD is still the tag,
     // the frame that ended.
-    const uint64_t frame  = emu.current_frame_cycle();
+    const uint64_t frame  = emu ? emu->current_frame_cycle() : 0;
     const uint64_t rev    = events.revision();
 
     if (!notif_primed) {
@@ -475,7 +486,7 @@ void Debugger::Impl::sync_notifications() {
     if (frame != last_frame_cycle) {
         const bool forward = frame > last_frame_cycle;
         last_frame_cycle   = frame;
-        if (forward) notify_frame_ended(frame_tag(emu));
+        if (forward && emu) notify_frame_ended(frame_tag(*emu));
     }
 }
 
@@ -525,7 +536,7 @@ ServiceHint Debugger::pump(const PumpBudget& budget) {
             "pump() called from inside an event delivery - refused (section 5: a "
             "handler may not drive the machine)");
         hint.remote_attached = impl_->any_peer_connected();
-        hint.paused          = impl_->ds().paused();
+        hint.paused          = impl_->paused_now();
         return hint;
     }
 
@@ -573,10 +584,14 @@ ServiceHint Debugger::pump(const PumpBudget& budget) {
         // bounded by `budget_ms`. `budget_ms == 0` therefore means ONE command,
         // not "unbounded" — the zero form is the Qt/SDL "never block" budget and
         // must not become an unbounded drain by omission.
-        while (step == ServiceStep::Serviced && impl_->ds().paused() &&
+        while (step == ServiceStep::Serviced && impl_->paused_now() &&
                elapsed_ms() < budget.budget_ms)
             step = s->service_once(budget.drain_ms);
     }
+
+    // A facade over a target: the stops it reported go through the delivery first,
+    // so a hit's verdict (stop, or resume at once) is known before the edges below.
+    impl_->service_target_stops();
 
     // AFTER the drain, so a stop a command caused in this pump is notified in
     // this pump — and so a `Paused` packet is written by the same
@@ -592,7 +607,7 @@ ServiceHint Debugger::pump(const PumpBudget& budget) {
     if (impl_->events.has_tombstones()) impl_->events.compact();
 
     hint.remote_attached = impl_->any_peer_connected();
-    hint.paused          = impl_->ds().paused();
+    hint.paused          = impl_->paused_now();
     return hint;
 }
 
@@ -624,7 +639,9 @@ Result Debugger::set_live_raster(ClientId cid, bool enabled) {
 
 // The CLIENTS' OR. Since GH #278 WP4c retired `DebugState::active()` it is
 // also exactly `raster_live()`, which had that bit as a second term.
-bool Debugger::live_raster() const { return impl_->ds().live_raster(); }
+bool Debugger::live_raster() const {
+    return impl_->emu ? impl_->ds().live_raster() : impl_->remote_live_raster;
+}
 
 // §5's `attached`: is any ARMING client attached (an observer, REQ-qt-32, is
 // not counted — `clients_changed()`)?
@@ -638,7 +655,9 @@ bool Debugger::live_raster() const { return impl_->ds().live_raster(); }
 // (row SES-01-02). `armed() == attached() || persistent()` holds except while a
 // HOLD arms the machine (a rewind's replay, a magic stop), neither of which is
 // anyone driving it.
-bool Debugger::attached() const { return impl_->ds().attached(); }
+bool Debugger::attached() const {
+    return impl_->emu ? impl_->ds().attached() : impl_->remote_attached;
+}
 
 }  // namespace dbg
 }  // namespace jnext

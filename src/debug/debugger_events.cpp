@@ -29,19 +29,37 @@
 // channel here would be a second one to retire.
 // ---------------------------------------------------------------------------
 
+#include <algorithm>
 #include <cstring>
+#include <set>
 
+#include "core/log.h"
 #include "debug/debugger_impl.h"
 #include "debug/event_table.h"
 
 namespace jnext {
 namespace dbg {
 
+namespace {
+
+// The page a remote Execute entry is held under: a page-qualified space (a source-line
+// breakpoint names the page its location was compiled into) is DZRP's `bank+1` of that
+// page; any other entry is held under its own legacy `page`.
+uint16_t remote_exec_page(const EventFilter& f) {
+    return f.space.kind == MemSpace::Kind::Page ? f.space.index : f.page;
+}
+
+}  // namespace
+
 // ---------------------------------------------------------------------------
 // Gate publication — the one function every table change ends with
 // ---------------------------------------------------------------------------
 
 void Debugger::Impl::gates_changed() {
+    if (!emu) {         // the hot-path gates are the local machine's: a target gets the mirror
+        reconcile_remote();
+        return;
+    }
     // The MMU slot masks, the port flag, and the `Execute` / `Cycle` arms.
     ds().refresh_event_gates();
 
@@ -55,12 +73,12 @@ void Debugger::Impl::gates_changed() {
     // paid ~16 `Move` ring entries per slot and `has_copper_sub_kind()` — written
     // for exactly this — had zero callers. The `Move` term keeps the
     // `NextRegWrite` half because one MOVE latch fans out to both kinds.
-    emu.copper().set_events_armed(
+    emu->copper().set_events_armed(
         /*move=*/events.has_copper_sub_kind(CopperEventKind::Move) ||
                  events.has_kind(EventKind::NextRegWrite),
         /*wait=*/events.has_copper_sub_kind(CopperEventKind::Wait),
         /*halt=*/events.has_copper_sub_kind(CopperEventKind::Halt));
-    emu.dma().set_events_armed(
+    emu->dma().set_events_armed(
         /*start=*/events.has_dma_sub_kind(DmaEventKind::Start),
         /*per_byte=*/events.has_dma_sub_kind(DmaEventKind::Byte),
         /*end=*/events.has_dma_sub_kind(DmaEventKind::End));
@@ -75,6 +93,19 @@ void Debugger::Impl::gates_changed() {
 // ---------------------------------------------------------------------------
 
 Expected<EventId> Debugger::subscribe(ClientId by, const Subscription& sub) {
+    // A facade over a target serves `Execute` and `Mem` (TGT-05) and nothing else:
+    // MachineEvents is local-only (plan section 11).
+    if (!impl_->emu) {
+        if (sub.kind == EventKind::Execute) {
+            if (!impl_->serves(Capability::ExecuteBreakpoints))
+                return make_refused<EventId>(Result::Unsupported);
+        } else if (sub.kind == EventKind::Mem) {
+            if (!impl_->serves(Capability::Watchpoints))
+                return make_refused<EventId>(Result::Unsupported);
+        } else {
+            return make_refused<EventId>(Result::Unsupported);
+        }
+    }
     // GH #276 B5 — a client that has DETACHED cannot own a subscription: its
     // `erase_client()` already ran, so one made now would stay armed for ever
     // with an owner no detach will ever sweep again — the "per-client state left
@@ -154,14 +185,58 @@ Expected<EventId> Debugger::subscribe(ClientId by, const Subscription& sub) {
     Subscription fixed = sub;
     if (fixed.kind == EventKind::Cycle) fixed.once = true;
 
+    // What a target can hold (TGT-05). DZRP's `bank+1` names ONE RAM page or none, a
+    // breakpoint is one address, and a watchpoint is one range: anything else is
+    // refused here, never narrowed or widened (a bank of 224 or more would arrive as
+    // "any page" at the remote).
+    if (!impl_->emu) {
+        const EventFilter& f = fixed.filter;
+        const bool page_ok = f.page == PAGE_ANY || f.page <= 223;
+        if (!page_ok) return make_refused<EventId>(Result::RefusedUnavailable);
+        if (fixed.kind == EventKind::Execute) {
+            // `cpu()` = no space qualifier; a Page space names the RAM page the breakpoint
+            // lives in (the MMU identity, which is all a target shows); every other space
+            // (ROM, DivMMC RAM) is one DZRP cannot name.
+            const bool page_space = f.space.kind == MemSpace::Kind::Page && f.space.index <= 223 &&
+                                    (f.page == PAGE_ANY || f.page == f.space.index);
+            if (f.lo != f.hi || (f.space != MemSpace::cpu() && !page_space))
+                return make_refused<EventId>(Result::RefusedUnavailable);
+        } else if (!f.pages.empty() || f.lo > f.hi) {
+            return make_refused<EventId>(Result::RefusedUnavailable);
+        }
+    }
+
     const EventId id = impl_->events.add(by, fixed);
+    impl_->remote_last_fail = Result::Ok;
     impl_->gates_changed();
+    if (!impl_->emu) {
+        // The table never holds an entry the target refused at subscribe time.
+        const EventTable::Entry* e = impl_->events.find(id);
+        bool armed = true;
+        if (e && e->live) {
+            const EventFilter& f = e->filter;
+            if (e->kind == EventKind::Execute)
+                armed = impl_->remote_bps.count({f.lo, remote_exec_page(f)}) != 0;
+            else
+                armed = impl_->remote_wps.count(
+                            {f.lo, f.hi, f.page, static_cast<uint8_t>(e->access)}) != 0;
+        }
+        if (!armed) {
+            const Result why = impl_->remote_last_fail == Result::Ok
+                                   ? Result::RefusedUnavailable : impl_->remote_last_fail;
+            impl_->events.erase(id);
+            impl_->gates_changed();
+            return make_refused<EventId>(why);
+        }
+    }
     impl_->bump_revision();   // GH #428
     return make_ok<EventId>(id);
 }
 
 Expected<GroupId> Debugger::subscribe_source_line(ClientId by, const std::string& file_line,
                                                   const Subscription& like) {
+    if (!impl_->emu && !impl_->serves(Capability::ExecuteBreakpoints))
+        return make_refused<GroupId>(Result::Unsupported);
     if (impl_->client_gone(by)) return make_refused<GroupId>(Result::RefusedUnavailable);
     if (like.kind != EventKind::Execute) return make_refused<GroupId>(Result::RefusedUnavailable);
     const SourceResolution r = source_map().resolve(file_line);
@@ -175,7 +250,27 @@ Expected<GroupId> Debugger::subscribe_source_line(ClientId by, const std::string
         m.filter.space = s.space;
         impl_->events.add(by, m, group);
     }
+    impl_->remote_last_fail = Result::Ok;
     impl_->gates_changed();
+    if (!impl_->emu) {
+        // No member the target holds (a space DZRP cannot name, a refusal): the group is
+        // refused whole and leaves nothing behind, as `subscribe()` does.
+        bool armed = false;
+        for (const auto& e : impl_->events.entries())
+            if (!e.removed && e.group == group && e.live &&
+                impl_->remote_bps.count({e.filter.lo, remote_exec_page(e.filter)}) != 0)
+                armed = true;
+        if (!armed) {
+            const Result why = impl_->remote_last_fail == Result::Ok
+                                   ? Result::RefusedUnavailable : impl_->remote_last_fail;
+            std::vector<EventId> ids;
+            for (const auto& e : impl_->events.entries())
+                if (!e.removed && e.group == group) ids.push_back(e.id);
+            for (EventId id : ids) impl_->events.erase(id);
+            impl_->gates_changed();
+            return make_refused<GroupId>(why);
+        }
+    }
     impl_->bump_revision();   // GH #428
     return make_ok<GroupId>(group);
 }
@@ -243,6 +338,7 @@ bool Debugger::master_enabled() const {
     // set_master_enabled() below AND across a cold boot by the re-application
     // (`reapply_after_machine_rebuild()`, GH #278 WP4c), so either one is the
     // answer; reported from BreakpointSet, as it always has been.
+    if (!impl_->emu) return impl_->events.master_enabled();
     return impl_->ds().breakpoints().master_enabled();
 }
 
@@ -253,7 +349,7 @@ Result Debugger::set_master_enabled(bool enabled) {
     // suspended only the subscriptions would leave it live. The re-application
     // after a cold boot mirrors the table's value into the rebuilt set
     // (`reapply_after_machine_rebuild()`), so the two cannot drift apart there.
-    impl_->ds().breakpoints().set_master_enabled(enabled);
+    if (impl_->emu) impl_->ds().breakpoints().set_master_enabled(enabled);
     impl_->events.set_master_enabled(enabled);
     impl_->gates_changed();
     impl_->bump_revision();   // GH #428
@@ -279,6 +375,7 @@ Result Debugger::set_client_enabled(ClientId cid, bool enabled) {
 // ---------------------------------------------------------------------------
 
 std::vector<EventId> Debugger::probe_execute(uint16_t pc) const {
+    if (!impl_->emu) return {};
     // A query that arms and fires nothing (a condition's `cvar()` may run `recheck()`, GH #436), and it must cover BOTH models: the GH #221 step-off arm
     // asks "what is there at the address I am standing on", and that may be a
     // legacy PC breakpoint (which has no id: an `EVENT_NONE` entry) or an
@@ -294,16 +391,16 @@ std::vector<EventId> Debugger::probe_execute(uint16_t pc) const {
     // The condition contract (`events.h` `Condition`): a predicate runs only
     // when `!replay_mode_`, and in replay nothing is delivered at all
     // (`execute_gate()`), so nothing would fire: empty, and no condition runs.
-    if (impl_->emu.replay_mode()) return out;
+    if (impl_->emu->replay_mode()) return out;
     if (impl_->ds().breakpoints().has_pc(pc)) out.push_back(EVENT_NONE);
 
     Event ev;
     ev.kind      = EventKind::Execute;
-    ev.cycle     = impl_->emu.clock().get();
-    ev.frame     = frame_tag(impl_->emu);
+    ev.cycle     = impl_->emu->clock().get();
+    ev.frame     = frame_tag(*impl_->emu);
     ev.pc        = pc;
-    ev.phys_page = impl_->emu.mmu().get_effective_page(pc >> 13);
-    ev.space     = impl_->emu.predict_fetch(pc);
+    ev.phys_page = impl_->emu->mmu().get_effective_page(pc >> 13);
+    ev.space     = impl_->emu->predict_fetch(pc);
 
     DebugState::InspectionScope scope(impl_->ds());
     for (const auto& e : impl_->events.entries()) {
@@ -327,7 +424,8 @@ std::vector<EventId> Debugger::probe_execute(uint16_t pc) const {
 Result Debugger::raise_host_event(ClientId by, const std::string& name) {
     if (name.size() > MAX_HOST_EVENT_NAME) return Result::Unsupported;
 
-    if (!impl_->events.has_kind(EventKind::Host)) return Result::Ok;
+    // Nothing is delivered without a local machine: no non-local subscribe is served.
+    if (!impl_->emu || !impl_->events.has_kind(EventKind::Host)) return Result::Ok;
 
     // NOT latched into the ring, and the reason is the ring's shape rather than
     // a shortcut: every ring entry is a fixed 48-byte POD with no room for a
@@ -336,9 +434,9 @@ Result Debugger::raise_host_event(ClientId by, const std::string& name) {
     // a drain exists to establish. So it is delivered directly.
     Event ev;
     ev.kind  = EventKind::Host;
-    ev.cycle = impl_->emu.clock().get();
-    ev.frame = frame_tag(impl_->emu);
-    ev.pc    = impl_->emu.cpu().get_registers().PC;
+    ev.cycle = impl_->emu->clock().get();
+    ev.frame = frame_tag(*impl_->emu);
+    ev.pc    = impl_->emu->cpu().get_registers().PC;
     std::memcpy(ev.host_name, name.c_str(), name.size());
 
     bool stop = false;
@@ -424,14 +522,14 @@ Event Debugger::Impl::build_event(const LatchEntry& le) const {
             // §4.3 — `source` is tagged AT THE DRAIN from the slot's DMA flag.
             // A slot is DMA *or* CPU, never both (emulator.cpp's arbitration),
             // which is what makes one flag per slot sufficient.
-            ev.source = emu.slot_ran_dma() ? EventSource::Dma : EventSource::Cpu;
+            ev.source = emu->slot_ran_dma() ? EventSource::Dma : EventSource::Cpu;
             break;
 
         case EventKind::Port:
             ev.port   = le.addr;
             ev.value  = le.value;
             ev.access = le.access;
-            ev.source = emu.slot_ran_dma() ? EventSource::Dma : EventSource::Cpu;
+            ev.source = emu->slot_ran_dma() ? EventSource::Dma : EventSource::Cpu;
             break;
 
         case EventKind::NextRegWrite:
@@ -565,7 +663,10 @@ void Debugger::Impl::deliver_to_subscribers(Event& ev, bool& stop,
     draining = true;
 
     {
-        DebugState::InspectionScope scope(ds());
+        // The scope keeps a delivery's own reads from latching events on the LOCAL machine;
+        // a facade over a target has none.
+        std::optional<DebugState::InspectionScope> scope;
+        if (emu) scope.emplace(ds());
 
         // INDEX-BASED, not iterator-based: a handler may `subscribe()` (a script
         // arming a follow-up rule) and invalidate any iterator into `subs_`. A
@@ -656,7 +757,7 @@ bool Debugger::Impl::drain_boundary() {
     // fast-forwards with the gate live, and an `Execute` subscription inside the
     // replayed span would otherwise pause the replay short. The ring is still
     // cleared, so the replay does not hand its latches to the next real boundary.
-    if (emu.replay_mode()) {
+    if (emu->replay_mode()) {
         events.clear_ring();
         return false;
     }
@@ -709,9 +810,9 @@ bool Debugger::Impl::drain_boundary() {
     if (events.has_kind(EventKind::Cycle)) {
         Event ev;
         ev.kind  = EventKind::Cycle;
-        ev.cycle = emu.clock().get();
-        ev.frame = frame_tag(emu);
-        ev.pc    = emu.cpu().get_registers().PC;
+        ev.cycle = emu->clock().get();
+        ev.frame = frame_tag(*emu);
+        ev.pc    = emu->cpu().get_registers().PC;
         deliver_to_subscribers(ev, stop, CLIENT_NONE);
     }
 
@@ -722,16 +823,16 @@ bool Debugger::Impl::drain_boundary() {
 }
 
 bool Debugger::Impl::execute_gate(uint16_t pc) {
-    if (emu.replay_mode()) return false;
+    if (emu->replay_mode()) return false;
     if (!events.has_kind(EventKind::Execute)) return false;
 
     Event ev;
     ev.kind      = EventKind::Execute;
-    ev.cycle     = emu.clock().get();
-    ev.frame     = frame_tag(emu);
+    ev.cycle     = emu->clock().get();
+    ev.frame     = frame_tag(*emu);
     ev.pc        = pc;
-    ev.phys_page = emu.mmu().get_effective_page(pc >> 13);
-    ev.space     = emu.predict_fetch(pc);
+    ev.phys_page = emu->mmu().get_effective_page(pc >> 13);
+    ev.space     = emu->predict_fetch(pc);
 
     events.clear_hits();
     bool stop = false;
@@ -746,6 +847,12 @@ bool Debugger::Impl::execute_gate(uint16_t pc) {
 // leaves a transient armed — which is exactly what today's single one-shot does,
 // so the Step Over / Run to Here behaviour is unchanged by the replacement.
 void Debugger::Impl::apply_stop(bool from_event) {
+    // A non-local facade's step verb ends at every stop: its temporaries are dropped by the target.
+    if (!emu) {
+        remote_verb  = RemoteVerb::None;
+        remote_temps = Temporaries{};
+        out_release();
+    }
     if (events.clear_transient()) gates_changed();
     if (!from_event) return;
 
@@ -790,7 +897,7 @@ void Debugger::Impl::note_event_stop(const Event& ev) {
     // rest.
     if (event_stop_latched) return;
     event_stop_latched = true;
-    event_stop_gen     = ds().resume_generation();
+    event_stop_gen     = emu ? ds().resume_generation() : remote_resume_gen;
     event_stop.id      = ev.id;
     event_stop.by      = ev.owner;
     event_stop.addr    = matched_addr(ev);
@@ -874,6 +981,207 @@ std::string Debugger::Impl::log_line_for(const Event& ev) const {
                       unsigned(ev.dropped));
     }
     return buf;
+}
+
+// ---------------------------------------------------------------------------
+// TGT-05 - a facade over a target: the remote mirror and the stop path
+// ---------------------------------------------------------------------------
+
+// ONE function mirrors the subscription table into the target. Every table change
+// already ends in `gates_changed()` (subscribe, unsubscribe, the group verbs,
+// set_enabled, the master and client switches, `once`, a stop's transient clear, a
+// detach), so no verb needs remote code of its own, and a verb added later cannot
+// forget one. The target holds one object per DISTINCT key; the entries that share a
+// key share it. A disabled entry is removed from the target (never filtered at the
+// stop): a disabled breakpoint must not cost a stop and a round trip per hit.
+void Debugger::Impl::reconcile_remote() {
+    if (emu) return;
+    std::set<BpKey> want_bp;
+    std::set<WpKey> want_wp;
+    for (const auto& e : events.entries()) {
+        if (e.removed || !e.live || e.once_fired) continue;
+        if (e.kind == EventKind::Execute)
+            want_bp.insert({e.filter.lo, remote_exec_page(e.filter)});
+        else if (e.kind == EventKind::Mem)
+            want_wp.insert({e.filter.lo, e.filter.hi, e.filter.page,
+                            static_cast<uint8_t>(e.access)});
+    }
+
+    // Removals first: a key that is no longer wanted. The record goes even when the
+    // target fails the removal: keeping it would retry on every later change.
+    for (auto it = remote_bps.begin(); it != remote_bps.end();) {
+        if (want_bp.count(it->first)) { ++it; continue; }
+        const Result r = target.remove_breakpoint(it->second);
+        if (r != Result::Ok)
+            Log::debugger()->warn("target: remove breakpoint 0x{:04X} refused: {}",
+                                  it->first.first, result_name(r));
+        it = remote_bps.erase(it);
+    }
+    for (auto it = remote_wps.begin(); it != remote_wps.end();) {
+        if (want_wp.count(it->first)) { ++it; continue; }
+        for (uint32_t h : it->second) {
+            const Result r = target.remove_watchpoint(h);
+            if (r != Result::Ok)
+                Log::debugger()->warn("target: remove watchpoint 0x{:04X}-0x{:04X} refused: {}",
+                                      std::get<0>(it->first), std::get<1>(it->first),
+                                      result_name(r));
+        }
+        it = remote_wps.erase(it);
+    }
+
+    for (const BpKey& k : want_bp) {
+        if (remote_bps.count(k)) continue;
+        const auto r = target.add_breakpoint(k.first, k.second);
+        if (!r) {
+            remote_last_fail = r.status;
+            Log::debugger()->error("target: add breakpoint 0x{:04X} (page {}) failed: {}",
+                                   k.first, k.second, result_name(r.status));
+            continue;
+        }
+        remote_bps[k] = r.value;
+    }
+    for (const WpKey& k : want_wp) {
+        if (remote_wps.count(k)) continue;
+        const uint16_t lo = std::get<0>(k), hi = std::get<1>(k), page = std::get<2>(k);
+        const Access   access = static_cast<Access>(std::get<3>(k));
+        // A DZRP size is 16 bits: the whole 64K is two watches under one key.
+        std::vector<std::pair<uint16_t, uint16_t>> parts;
+        if (lo == 0x0000 && hi == 0xFFFF) parts = {{0x0000, 0x7FFF}, {0x8000, 0xFFFF}};
+        else parts = {{lo, hi}};
+        std::vector<uint32_t> handles;
+        Result failed = Result::Ok;
+        for (const auto& p : parts) {
+            const auto r = target.add_watchpoint(p.first, p.second, page, access);
+            if (!r) { failed = r.status; break; }
+            handles.push_back(r.value);
+        }
+        if (failed != Result::Ok) {
+            for (uint32_t h : handles) target.remove_watchpoint(h);
+            remote_last_fail = failed;
+            Log::debugger()->error("target: add watchpoint 0x{:04X}-0x{:04X} (page {}) failed: {}",
+                                   lo, hi, page, result_name(failed));
+            continue;
+        }
+        remote_wps[k] = std::move(handles);
+    }
+}
+
+// The target's stops, through the SAME delivery a local stop gets: filters,
+// conditions, handlers, `once`, `Log`, hit records and CTL-13's reason are
+// `deliver_to_subscribers()`, not a copy of it. What differs is the verdict's
+// consequence. Locally a stop nothing claims never happens (the hot loop only pauses
+// on a `Stop`); a remote has already stopped, so a hit whose condition is false (or
+// whose handler said Continue or Log) must be RESUMED here, at once, unless a
+// `pause()` was made since the last resume: the last verb wins, as locally.
+void Debugger::Impl::service_target_stops() {
+    if (emu) return;
+    TargetStop ts;
+    while (target.take_stop(ts)) {
+        events.clear_hits();
+        bool stop     = false;
+        bool by_event = false;
+        const uint16_t page = ts.page == PAGE_ANY ? 0xFF : ts.page;   // no accepted filter holds 0xFF
+        // A source step's leg (R3.3): a stop at one of the addresses the leg armed, or a read of its watch,
+        // is the leg landing. It is recorded for `remote_source_step()` to judge on live registers (the
+        // address only attributes the stop): no delivery and no auto-continue here.
+        if (remote_verb == RemoteVerb::Source) {
+            bool own = false;
+            if (ts.why == TargetStop::Why::Temporary || ts.why == TargetStop::Why::Breakpoint)
+                own = std::find(src_leg_stops.begin(), src_leg_stops.end(), ts.addr) != src_leg_stops.end();
+            else if (ts.why == TargetStop::Why::WatchRead || (ts.why == TargetStop::Why::WatchWrite && src_watch_write))
+                own = src_watch_on && ts.addr >= src_watch_lo && ts.addr <= src_watch_hi;
+            if (own) {
+                src_landed = true;
+                src_stop   = ts;
+                continue;
+            }
+        }
+        // The armed step verb's own stop: at one of its temporaries, whatever reason byte the remote
+        // gave (the jnext server says 0 = Temporary; DeZog corrects the others the same way).
+        if (remote_verb != RemoteVerb::None &&
+            (ts.why == TargetStop::Why::Temporary || ts.why == TargetStop::Why::Breakpoint) &&
+            std::find(remote_temps.addr.begin(), remote_temps.addr.begin() + remote_temps.count, ts.addr) !=
+                remote_temps.addr.begin() + remote_temps.count) {
+            // User subscriptions at the landing are delivered for Over, Out and Run to Cursor, as the
+            // local gate runs them next to the transient; not for Single Step, whose landing runs no
+            // gate (the local step executes one instruction and stops).
+            bool user_stop = false;
+            if (remote_verb != RemoteVerb::Into) {
+                Event ev;
+                ev.kind      = EventKind::Execute;
+                ev.pc        = ts.addr;
+                ev.phys_page = page;
+                deliver_to_subscribers(ev, user_stop, CLIENT_NONE);
+            }
+            if (remote_verb == RemoteVerb::Out && !user_stop && out_by_return) {
+                out_by_return_stop(false);   // done, or resumed, or handed over to the loop
+                continue;
+            }
+            if (remote_verb == RemoteVerb::Out && !user_stop &&
+                !step_out_returned(out_armed_sp, out_prev_sp, target.registers().SP, out_prev_op, out_prev_op2)) {
+                std::string why;
+                if (remote_out_iteration(why)) continue;   // the next iteration: no stop, nothing to deliver
+                Log::debugger()->warn("target: Step Out stopped: {}", why);
+            }
+            apply_stop(user_stop);
+            continue;
+        }
+        switch (ts.why) {
+            case TargetStop::Why::Breakpoint: {
+                Event ev;
+                ev.kind      = EventKind::Execute;
+                ev.pc        = ts.addr;
+                ev.phys_page = page;
+                // The MMU identity: the page the slot holds, which a page-qualified filter
+                // (a source-line breakpoint) compares. Unknown page: no qualifier matches.
+                if (page <= 223) ev.space = MemSpace::page(static_cast<uint8_t>(page));
+                deliver_to_subscribers(ev, stop, CLIENT_NONE);
+                by_event = stop;
+                break;
+            }
+            case TargetStop::Why::WatchRead:
+            case TargetStop::Why::WatchWrite: {
+                Event ev;
+                ev.kind      = EventKind::Mem;
+                ev.addr      = ts.addr;
+                ev.access    = ts.why == TargetStop::Why::WatchWrite ? Access::Write : Access::Read;
+                ev.phys_page = page;
+                // The notification carries the data address only; the PC is read now.
+                ev.pc        = target.registers().PC;
+                deliver_to_subscribers(ev, stop, CLIENT_NONE);
+                by_event = stop;
+                if (!stop && remote_verb == RemoteVerb::Out && out_by_return && out_watch_on && ts.why == TargetStop::Why::WatchRead &&
+                    (ts.addr == out_slot || ts.addr == static_cast<uint16_t>(out_slot + 1))) {
+                    out_by_return_stop(true);
+                    continue;
+                }
+                break;
+            }
+            case TargetStop::Why::Manual:
+                stop = true;
+                break;
+            case TargetStop::Why::Temporary:   // a temporary nobody has armed any more (a pause came first)
+            case TargetStop::Why::Other:
+                stop              = true;
+                remote_other_stop = true;
+                remote_other_gen  = remote_resume_gen;
+                remote_stop_text  = ts.text;
+                break;
+        }
+        if (stop) {
+            apply_stop(by_event);
+            continue;
+        }
+        if (armed_reason == PauseReason::Kind::User) continue;   // a pause() since the last resume wins
+        if (!serves(Capability::Run)) continue;
+        const Result r = target.resume(remote_temps);   // a step's temporaries came back with it
+        if (r != Result::Ok) {
+            Log::debugger()->warn("target: resuming after a stop nobody claimed failed: {}",
+                                  result_name(r));
+            continue;
+        }
+        ++remote_resume_gen;   // the machine left that stop: a latch written under the old value is stale
+    }
 }
 
 }  // namespace dbg

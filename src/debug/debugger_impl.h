@@ -17,10 +17,12 @@
 
 #include <cstdint>
 #include <deque>
+#include <map>
 #include <memory>
 #include <optional>
 #include <string>
-
+#include <tuple>
+#include <utility>
 #include <vector>
 
 #include "core/emulator.h"
@@ -28,9 +30,12 @@
 #include "debug/debug_state.h"
 #include "debug/debugger.h"
 #include "debug/event_table.h"
+#include "debug/local_target.h"
 #include "debug/mem_coverage.h"
 #include "debug/psg_recorder.h"
 #include "debug/resume_guard.h"
+#include "debug/step_successors.h"
+#include "debug/stack_walk.h"
 #include "debug/stem_recorder.h"
 #include "debug/symbol_table.h"
 #include "debug/user_annotations.h"
@@ -39,12 +44,37 @@ namespace jnext {
 namespace dbg {
 
 struct Debugger::Impl {
-    Impl(Emulator& e, Debugger& owner) : emu(e), self(&owner) {
+    /// A LOCAL facade (`Debugger(Emulator&)`): builds and owns the `LocalTarget`.
+    Impl(Emulator& e, Debugger& owner)
+        : local(std::make_unique<LocalTarget>(e)), target(*local), emu(&e), self(&owner) {
         generation_counter = trace_gen_initial = e.debug_state().load_generation();
         attach_gen = user_sources_gen = generation_counter;
     }
+    /// A NON-LOCAL facade (`Debugger(Target&)`, TGT-01): no `Emulator`, so `emu`
+    /// is null and every path that reaches the local machine is guarded.
+    Impl(Target& t, Debugger& owner) : target(t), emu(nullptr), self(&owner) {}
 
-    Emulator& emu;
+    /// Held only by a local facade; declared before `target`, which binds to it.
+    std::unique_ptr<LocalTarget> local;
+    /// The machine half of the facade (epic #486, R1.1): every machine primitive a
+    /// remote can answer goes through it. The local stop machinery (pause state,
+    /// step modes, event delivery hooks, rewind, trace, coverage, captures, the
+    /// loop driver) stays here on `emu` and is local-only.
+    Target& target;
+    /// The in-process machine, or null for a non-local facade. Never cache a
+    /// sub-object of it: a CTL-12 hard reset rebuilds it in place (the pointer
+    /// itself stays valid, see `debugger_reconstruct.cpp`).
+    Emulator* const emu;
+    bool is_local() const { return emu != nullptr; }
+    /// Does this facade serve capability `c`? The ONE gate of every machine verb: it
+    /// reads `Debugger::capabilities()` (target's set intersected with what the facade
+    /// serves), so a target that claims a bit the facade cannot serve gets no verb.
+    bool serves(Capability c) const { return self->capabilities().has(c); }
+    /// An RZX recording or playback is in progress (local machine only: a remote
+    /// has no RZX).
+    bool rzx_active() const {
+        return emu && (emu->rzx_recorder().is_recording() || emu->rzx_player().is_playing());
+    }
 
     /// The facade that owns this `Impl`. A `Condition` takes a
     /// `const Debugger&` and a `Handler` a `Debugger&` (§4.2a makes mutation
@@ -235,6 +265,24 @@ struct Debugger::Impl {
     /// (a `Page` is read whatever the MMU maps over it; any other space is
     /// unreadable, so a byte check in one fails).
     std::optional<bool> verify_identity(const SourceMap& map) const;
+    /// `verify_identity()` on a facade over a target (no machine): the target's code against
+    /// the program file named by `remote_program` (when it is a NEX) and the map's own
+    /// binary identity. Fills `remote_detail`.
+    std::optional<bool> remote_identity(const SourceMap& map) const;
+    /// The program file the last non-local `load_program_sidecars()` named; empty = none.
+    std::string remote_program;
+    /// What the last `remote_identity()` found: the first difference when it said false,
+    /// what matched (and what was not compared) when true, the reasons when it compared
+    /// nothing.
+    mutable std::string remote_detail;
+    /// The refusal text of a false verdict: `local` on the local machine, the target's
+    /// words (with `remote_detail`) otherwise.
+    std::string mismatch_reason(const char* local) const;
+    /// The suffix an attach line carries on a non-local facade for `identity`.
+    std::string remote_note(std::optional<bool> identity) const;
+    /// Why a non-local facade cannot place or judge sources now: the target reports no
+    /// registers (no debuggee, or a lost link). Empty when it can, and always on a local one.
+    std::string remote_no_debuggee() const;
     /// One unit of `map`'s identity (see `DeferredCheck`), through the same two readers,
     /// except that a unit may also be `DivMmcRam{b}` (a dot command's, GH #351; its map
     /// is never judged whole, so `verify_identity()` does not read that space).
@@ -290,8 +338,9 @@ struct Debugger::Impl {
 
     // ── Convenience ─────────────────────────────────────────────────────────
 
-    DebugState&       ds()       { return emu.debug_state(); }
-    const DebugState& ds() const { return emu.debug_state(); }
+    /// Local facade only (callers are guarded).
+    DebugState&       ds()       { return emu->debug_state(); }
+    const DebugState& ds() const { return emu->debug_state(); }
 
     /// Arm the reason the next stop will report. Called by every control verb,
     /// including `run()` (which arms `None`: a stop after a free run is
@@ -310,6 +359,7 @@ struct Debugger::Impl {
         // for the step-off arm: one place, so a verb added later cannot forget.
         event_stop_latched = false;
         event_stop         = PauseReason{};
+        remote_other_stop  = false;
         events.clear_hits();
     }
 
@@ -373,9 +423,107 @@ struct Debugger::Impl {
     /// Stop of the boundary wins; `events.hits()` carries the rest.
     PauseReason event_stop;
     bool        event_stop_latched = false;
-    /// `DebugState::resume_generation()` at the moment the latch was written.
-    /// `state()` ignores a latch whose generation has moved — see there.
+    /// `DebugState::resume_generation()` at the moment the latch was written (a
+    /// non-local facade: `remote_resume_gen`). `state()` ignores a latch whose
+    /// generation has moved, see there.
     uint64_t    event_stop_gen = 0;
+
+    // ── Non-local facade only (TGT-05, epic #486 R2.2/R2.3) ─────────────────
+    //
+    // A facade over a `Target` has no `DebugState`, so the pieces of it that the stop
+    // machinery needs live here. `service_target_stops()` turns the target's `TargetStop`s
+    // into the SAME delivery a local stop gets (`deliver_to_subscribers()`), so
+    // conditions, handlers, `once`, `Log`, hit records and `Paused{matched[]}` are the
+    // local code, not a second copy. `reconcile_remote()` mirrors the subscription table
+    // into the target's own breakpoints and watchpoints.
+
+    /// The number of resumes this facade has made, `DebugState::resume_generation()`'s
+    /// twin: a latch written under an older value describes a stop the machine has left.
+    uint64_t    remote_resume_gen = 0;
+    /// The last `Other` stop (`TargetStop::Why::Other`): "a stop that is nobody's verb of
+    /// mine", with the remote's own words. Valid while `remote_other_gen` is current.
+    bool        remote_other_stop = false;
+    uint64_t    remote_other_gen  = 0;
+    std::string remote_stop_text;
+
+    /// The step verb a non-local facade has in flight (TGT-06, epic #486 R2.4): a remote has no
+    /// instruction step, so Single Step, Step Over, Step Out and Run to Cursor are a CMD_CONTINUE
+    /// with TEMPORARY breakpoints (`remote_temps`) at the places the instruction can land
+    /// (`step_successors()`). Every remote resume the facade makes sends `remote_temps`; a stop
+    /// (`apply_stop()`) and `pause()` clear both.
+    enum class RemoteVerb : uint8_t { None, Into, Over, Out, RunTo, Source };
+    RemoteVerb  remote_verb = RemoteVerb::None;
+    Temporaries remote_temps;
+    /// Step Out's loop: the SP it was armed at, and what the last iteration stepped (`step_out_returned()`).
+    uint16_t    out_armed_sp = 0;
+    uint16_t    out_prev_sp  = 0;
+    uint8_t     out_prev_op  = 0;
+    uint8_t     out_prev_op2 = 0;
+    /// Step Out by return address (R3.4): the slot S of the innermost frame's return address, the word W a RET
+    /// would pop from it, and the read watch on S held for the step (borrowed when a user watch has the same tuple).
+    bool        out_by_return = false;
+    uint16_t    out_slot = 0, out_ret = 0;
+    bool        out_watch_on = false, out_watch_borrowed = false;
+    uint32_t    out_watch_h = 0;
+    /// Remove the step's watch (unless borrowed) and leave by-return mode: a hand-over to the loop, or the end.
+    void out_release();
+    /// A stop by the step's watch (a read of S or S+1) or at W while by-return: done, resumed again, or handed over.
+    void out_by_return_stop(bool at_watch);
+    /// The temporaries for one instruction: its successors in the `kind` sense. False when the
+    /// successors cannot be known; `why` then says why (user-facing).
+    /// The two gates every non-local step verb runs (capability, then not running).
+    Result remote_gate(Capability c) const;
+    bool remote_successors(StepKind kind, Temporaries& out, std::string& why);
+    /// One Step Out iteration: record the instruction at PC and resume to its successors.
+    /// False (nothing sent) when its successors cannot be known or the resume failed.
+    bool remote_out_iteration(std::string& why);
+    /// `step_into()` of a non-local facade (synchronous, bounded by the target's response timeout).
+    Result remote_step_into(ClientId by);
+
+    // ── R3.3 (epic #486): source line stepping on a target, by legs ──────────
+    /// `source_step()` of a non-local facade: synchronous, a loop of CMD_CONTINUE legs between the
+    /// addresses where the step could end (`debugger_source_remote.cpp`). `RemoteVerb::Source`.
+    Result remote_source_step(ClientId by, Debugger::SourceStep kind);
+    /// `run_to_source_line()` of a non-local facade: asynchronous, the line's starts as transient
+    /// page-qualified breakpoints.
+    Result remote_run_to_source_line(ClientId by, const std::string& file_line);
+    /// What the current leg holds, for `service_target_stops()`: the addresses a stop is the leg's
+    /// own at (the step's temporaries and its CMD 40 breakpoints), and the range of its read watch.
+    std::vector<uint16_t> src_leg_stops;
+    bool                  src_watch_on = false;
+    bool                  src_watch_write = false;   // the watch also reports writes (a stored copy of a return address)
+    uint16_t              src_watch_lo = 0, src_watch_hi = 0;
+    /// A stop the leg owns, recorded by `service_target_stops()` for the engine to judge.
+    bool       src_landed = false;
+    TargetStop src_stop;
+
+    // ── R3.4: the call stack of a target, rebuilt from its stack at each stop ─
+    /// `Debugger::call_stack()` of a non-local facade: the walk of `walk_stack()` over the target's
+    /// stack and code, at most once per (resume, revision). While the target runs: the last stop's
+    /// frames. Without `Memory`: empty.
+    const std::vector<CallFrame>& remote_call_stack();
+    StackWalkInput walk_input();
+    std::optional<CallFrame> remote_innermost_frame();
+    std::vector<CallFrame> rcs_frames;
+    bool                   rcs_valid = false;
+    uint64_t               rcs_gen = 0, rcs_rev = 0;
+
+    /// What the target holds for this facade: one object per DISTINCT key, whatever
+    /// number of subscriptions share it. A full-range watch is two target watches under
+    /// one key (a DZRP size is 16 bits).
+    using BpKey = std::pair<uint16_t, uint16_t>;                          // addr, page
+    using WpKey = std::tuple<uint16_t, uint16_t, uint16_t, uint8_t>;      // lo, hi, page, access
+    std::map<BpKey, uint32_t>              remote_bps;
+    std::map<WpKey, std::vector<uint32_t>> remote_wps;
+    /// The status of the last add the target refused or failed, `Ok` when none did
+    /// since `reconcile_remote()` last started: `subscribe()` reads it.
+    Result remote_last_fail = Result::Ok;
+    /// Diff the live Execute and Mem entries against `remote_bps` / `remote_wps`:
+    /// add what is missing, remove what is extra. Called by `gates_changed()`, which
+    /// every table change ends with, so it is the WHOLE remote mirror.
+    void reconcile_remote();
+    /// `pump()`'s stop step: consume the target's pending stops.
+    void service_target_stops();
 
     /// Re-entrancy guard for the drain: a `Handler` may `subscribe()`,
     /// `unsubscribe()` (its own id included) or `raise_host_event()`, and the
@@ -393,7 +541,8 @@ struct Debugger::Impl {
     /// `AudioWrite` subscription exists; GH #538 adds a running .psg recording.
     /// Computed here, never per write.
     void publish_audio_tap() {
-        emu.set_audio_tap(&audio_sink, audio_log_derived || events.has_kind(EventKind::AudioWrite) ||
+        if (!emu) return;
+        emu->set_audio_tap(&audio_sink, audio_log_derived || events.has_kind(EventKind::AudioWrite) ||
                                            psg != nullptr);
     }
     /// Latch one decoded audio write for the live `AudioWrite` subscriptions.
@@ -517,6 +666,12 @@ struct Debugger::Impl {
     /// one function: a change that forgets it leaves the machine armed for a
     /// client that has gone, or unarmed for one that has arrived.
     void clients_changed();
+    /// A non-local facade keeps the two bits `clients_changed()` derives here, because
+    /// there is no `DebugState` to publish them into.
+    bool remote_attached    = false;
+    bool remote_live_raster = false;
+    /// Is the machine paused? The local `DebugState`'s flag, or the target's.
+    bool paused_now() const { return emu ? ds().paused() : target.run_state().paused; }
 
     /// THE ONE WRITER of the call-stack tracker's state (GH #434 F-B, OD-2). A function of the
     /// client list and the live source map, like `clients_changed()`: on while some live client

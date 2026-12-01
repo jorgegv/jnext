@@ -4,6 +4,8 @@
 #include <cctype>
 
 #include "core/log.h"
+#include "remote/dzrp/dzrp_registers.h"
+#include "remote/dzrp/dzrp_session.h"
 #include "version.h"
 
 namespace jnext {
@@ -56,34 +58,6 @@ void put16(std::vector<std::uint8_t>& out, std::uint16_t v) {
     out.push_back(static_cast<std::uint8_t>(v & 0xFF));
     out.push_back(static_cast<std::uint8_t>(v >> 8));
 }
-
-/// `CMD_SET_REGISTER`'s register numbers (spec: "0=PC, 1=SP, 2=AF, 3=BC, 4=DE,
-/// 5=HL, 6=IX, 7=IY, 8=AF', 9=BC', 10=DE', 11=HL', 13=IM, 14=F, 15=A, 16=C,
-/// 17=B, 18=E, 19=D, 20=L, 21=H, 22=IXL, 23=IXH, 24=IYL, 25=IYH, 26=F', 27=A',
-/// 28=C', 29=B', 30=E', 31=D', 32=L', 33=H', 34=R, 35=I") → the backend's
-/// `RegId`. VERIFIED equal to DeZog's own `Z80_REG` enum (`z80registers.ts:14-25`,
-/// 3.7.4 and upstream 3.8.0-rc7 alike), which is what DeZog sends. The one
-/// difference: DeZog names 12 `IR` (I<<8 | R) where the spec says 12 is unused;
-/// DeZog's register panes never offer IR for editing, so only the raw debug
-/// console (`-dbg cmd_set_register 12 …`) can send it, and it is refused as the
-/// spec's "unused" (design §2 row 4: unknown index → warn).
-constexpr int kNoReg = -1;
-constexpr int kRegMap[] = {
-    static_cast<int>(RegId::PC),  static_cast<int>(RegId::SP),  static_cast<int>(RegId::AF),
-    static_cast<int>(RegId::BC),  static_cast<int>(RegId::DE),  static_cast<int>(RegId::HL),
-    static_cast<int>(RegId::IX),  static_cast<int>(RegId::IY),  static_cast<int>(RegId::AF2),
-    static_cast<int>(RegId::BC2), static_cast<int>(RegId::DE2), static_cast<int>(RegId::HL2),
-    kNoReg,                       static_cast<int>(RegId::IM),  static_cast<int>(RegId::F),
-    static_cast<int>(RegId::A),   static_cast<int>(RegId::C),   static_cast<int>(RegId::B),
-    static_cast<int>(RegId::E),   static_cast<int>(RegId::D),   static_cast<int>(RegId::L),
-    static_cast<int>(RegId::H),   static_cast<int>(RegId::IXL), static_cast<int>(RegId::IXH),
-    static_cast<int>(RegId::IYL), static_cast<int>(RegId::IYH), static_cast<int>(RegId::F2),
-    static_cast<int>(RegId::A2),  static_cast<int>(RegId::C2),  static_cast<int>(RegId::B2),
-    static_cast<int>(RegId::E2),  static_cast<int>(RegId::D2),  static_cast<int>(RegId::L2),
-    static_cast<int>(RegId::H2),  static_cast<int>(RegId::R),   static_cast<int>(RegId::I),
-};
-constexpr std::size_t kRegMapSize = sizeof(kRegMap) / sizeof(kRegMap[0]);
-static_assert(kRegMapSize == 36, "DZRP register numbers run 0..35");
 
 /// Why a command the table does not serve is unsupported, where the design
 /// says more than "unsupported" (§2 rows 13, 14, 22).
@@ -462,7 +436,7 @@ void DzrpServer::execute(const Command& cmd) {
 void DzrpServer::cmd_init(const Command& cmd) {
     std::vector<std::uint8_t> out = {0, DZRP_VERSION_MAJOR, DZRP_VERSION_MINOR,
                                      DZRP_VERSION_PATCH, DZRP_MACHINE_ZXNEXT};
-    const std::string name = std::string("jnext v") + JNEXT_VERSION_STRING;
+    std::string name = std::string("jnext v") + JNEXT_VERSION_STRING;
     auto finish = [&](std::uint8_t err) {
         out[0] = err;
         out.insert(out.end(), name.begin(), name.end());
@@ -476,6 +450,20 @@ void DzrpServer::cmd_init(const Command& cmd) {
         Log::debugger()->warn("dzrp: malformed CMD_INIT: payload is {} bytes, needs the "
                               "3-byte version",
                               cmd.payload.size());
+        finish(1);
+        return;
+    }
+
+    // A session with oneself would deadlock the emulation thread (this server is pumped by
+    // the same thread that runs the client): refuse a client whose program name ends with
+    // THIS process's session token, echoing the token so the client can tell. Read from the
+    // RAW payload (printable_name() caps at 64 bytes), and before anything is attached or
+    // paused; an open session is left untouched.
+    if (name_carries_token(cmd.payload.data() + 3, cmd.payload.size() - 3,
+                           process_session_token())) {
+        Log::debugger()->warn("dzrp: CMD_INIT from this process's own DZRP client - refused "
+                              "(a session with oneself)");
+        name = client_program_name(process_session_token());
         finish(1);
         return;
     }
@@ -558,8 +546,8 @@ void DzrpServer::cmd_get_registers(const Command& cmd) {
 void DzrpServer::cmd_set_register(const Command& cmd) {
     const std::uint8_t  index = cmd.payload[0];
     const std::uint16_t value = le16(cmd.payload, 1);
-    const int           reg   = index < kRegMapSize ? kRegMap[index] : kNoReg;
-    if (reg == kNoReg) {
+    const int           reg   = dzrp_reg_of(index);
+    if (reg == kDzrpNoReg) {
         Log::debugger()->warn("dzrp: CMD_SET_REGISTER with unknown register number {} - ignored",
                               index);
     } else if (const Result r = dbg_.set_register(cid_, static_cast<RegId>(reg), value);
@@ -926,6 +914,14 @@ void DzrpServer::cmd_continue(const Command& cmd) {
     }
     for (std::size_t at : {std::size_t{0}, std::size_t{3}}) {
         if (p[at] == 0) continue;
+        if (p.size() < at + 3) {
+            // The 5-byte form (the CSpect reference reads 5) is accepted, but a second temporary needs
+            // its two address bytes: the high one would be a byte past the payload.
+            Log::debugger()->warn("dzrp: CMD_CONTINUE second temporary breakpoint is incomplete "
+                                  "(payload of {} bytes): ignored",
+                                  p.size());
+            continue;
+        }
         Subscription sub;
         sub.kind      = EventKind::Execute;
         sub.filter.lo = sub.filter.hi = le16(p, at + 1);

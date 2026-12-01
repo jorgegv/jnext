@@ -49,6 +49,7 @@
 //
 // Run: ./build/test/debugger_window_size_test
 
+#include "put_on_show.h"
 #include "platform/config_keys.h"
 #include "core/emulator.h"
 #include "core/emulator_config.h"
@@ -886,11 +887,18 @@ static void test_physical_override(const QString& dir)
         f.backend->step_into(jnext::dbg::CLIENT_NONE);
         f.dbg->stack_panel()->set_paused(true);
         f.dbg->callstack_panel()->set_paused(true);
+        // tabs that are not on show are not refreshed at a stop (GH #591): each panel is put on show, refreshed, and read in turn
+        put_on_show(f.dbg, f.dbg->watch_panel());
         f.dbg->refresh_panels();
-        const bool views = cell(f.dbg->watch_panel(), 0, 4) == QLatin1String("$048000") &&
-                           cell(f.dbg->stack_panel(), 0, 4) == QLatin1String("BRAM5+$3FFE") &&   // SP $7FFE, page 0x0B
-                           cell(f.dbg->callstack_panel(), 0, 5) == QLatin1String("$048000") &&
-                           cell(f.dbg->callstack_panel(), 0, 6) == QLatin1String("$049000");
+        const bool v_watch = cell(f.dbg->watch_panel(), 0, 4) == QLatin1String("$048000");
+        put_on_show(f.dbg, f.dbg->stack_panel());
+        f.dbg->refresh_panels();
+        const bool v_stack = cell(f.dbg->stack_panel(), 0, 4) == QLatin1String("BRAM5+$3FFE");   // SP $7FFE, page 0x0B
+        put_on_show(f.dbg, f.dbg->callstack_panel());
+        f.dbg->refresh_panels();
+        const bool v_cs = cell(f.dbg->callstack_panel(), 0, 5) == QLatin1String("$048000") &&
+                          cell(f.dbg->callstack_panel(), 0, 6) == QLatin1String("$049000");
+        const bool views = v_watch && v_stack && v_cs;
         return views && mmu && !rows.empty() && rows[0].addr_text == QLatin1String("$8005 $048005");
     };
     wipe_dir(dir);
@@ -934,7 +942,8 @@ static void test_physical_override(const QString& dir)
           ok && physical && panels_physical && reopened_shown && checked && opened == QLatin1String("false") && saved == QLatin1String("false") &&
               toggled_off == QLatin1String("false") && friendly_after && toggled_on == QLatin1String("true") &&
               reopened_physical,
-          (opened + "|" + saved + "|" + toggled_off + "|" + toggled_on).toStdString());
+          (opened + "|" + saved + "|" + toggled_off + "|" + toggled_on).toStdString() + " pp=" + std::to_string(panels_physical) +
+              " rs=" + std::to_string(reopened_shown) + " rp=" + std::to_string(reopened_physical));
     wipe_dir(dir);
 }
 

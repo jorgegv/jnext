@@ -384,6 +384,21 @@ NexLoader::PreBoot NexLoader::preboot_check(const std::string& path, bool nex_ex
     return version_bcd > kNexLoaderVersionBcd ? PreBoot::TooNew : PreBoot::Ok;
 }
 
+const uint8_t* NexLoader::bank_data(int bank) const
+{
+    constexpr size_t kBankSize = 16384;
+    if (!loaded_ || bank < 0 || bank >= 112 || !header_.banks[bank]) return nullptr;
+    if (bank_data_offset_ < 512) return nullptr;
+    size_t offset = static_cast<size_t>(bank_data_offset_ - 512);
+    for (const int b : kBankOrder) {
+        if (b >= 112 || !header_.banks[b]) continue;
+        if (offset + kBankSize > file_data_.size()) return nullptr;
+        if (b == bank) return file_data_.data() + offset;
+        offset += kBankSize;
+    }
+    return nullptr;
+}
+
 bool NexLoader::load(const std::string& path)
 {
     loaded_ = false;
@@ -665,12 +680,96 @@ bool NexLoader::load(const std::string& path)
     return true;
 }
 
+NexEntryState NexLoader::entry_state() const
+{
+    NexEntryState st;
+    st.has_entry = header_.pc != 0;
+
+    NexEntryRegs& r = st.regs;
+    r.pc  = header_.pc;
+    r.hl  = header_.pc;
+    r.sp  = header_.sp;
+    r.af  = 0x0044;
+    r.iy  = 0x5C3A;
+    r.i   = 0x09;
+    r.im  = 1;
+    r.af2 = 0x0149;
+    r.bc2 = 0x0B00;
+    r.de2 = 0x369B;
+    r.hl2 = 0x339B;
+    // BC when no handle travels in it (file_handle 0, or 0x4000 and above):
+    // see Emulator::load_nex() for the loader sources behind the two values.
+    r.bc  = is_v13() ? 0x00FF : 0x0000;
+
+    if (is_v13()) {
+        // nexload2.asm:379-388 — `ld de,(CLIBUFFER)`, and only when both
+        // the address and the size are non-zero `ld hl,innerBuffer :
+        // ldir`, which leaves DE one past the copied block: DE = address
+        // + size, NOT the address its header comment (:126) promises.
+        // Measured: address $A000, size 16 enters with DE=$A010.
+        const uint16_t addr = header_.cli_buffer_addr;
+        const uint16_t size = header_.cli_buffer_size;
+        r.de = (addr != 0 && size != 0) ? static_cast<uint16_t>(addr + size) : addr;
+        // IX = HL of the last ESXDOS macro call (`push hl : pop ix`,
+        // nexload2.asm:227): with file_handle 0 that is the F_CLOSE of
+        // the `call fclose` at :395 (:1074), with HL = FILEHANDLERET = 0
+        // (:391); otherwise the last bank's F_READ (every bank is read at
+        // $C000, :1002-1004); with no bank, the V1.3 position check's
+        // F_SEEK (:337-341, HL=1).
+        bool any_bank = false;
+        for (int b = 0; b < 112; ++b) any_bank = any_bank || header_.banks[b];
+        r.ix = header_.file_handle == 0 ? 0x0000 : (any_bank ? 0xC000 : 0x0001);
+    } else {
+        // nexload.asm:537-545 — the bank loop pushes AF with A = slot
+        // index and F = the flags of `cp 112`, and pops it into DE: the
+        // last pass leaves D=111 ($6F), E=$A3 (S,5,N,C of 111-112).
+        // progress (:616-621) replaces E with the loading-bar colour when
+        // the bar is on, and the start delay's rasterWait (:575-577,
+        // :623-631) counts E down to 0.
+        const uint8_t e = header_.start_delay != 0 ? 0x00
+                        : header_.loading_bar     ? header_.loading_bar_colour
+                                                  : 0xA3;
+        r.de = static_cast<uint16_t>(0x6F00 | e);
+        // IX = the target of the last fread (:647-651 `push ix : pop hl`
+        // leaves IX alone): the header at $C000 (:288), then — in load
+        // order — the palette at $C200 (:426-428: any screen but one with
+        // the ULA/HiRes/HiColour bits or NOPAL), Layer 2 at $C000 (:441),
+        // ULA at $4000 (:457), LoRes/HiRes/HiColour ending at $6000
+        // (:474, :490, :507), then the banks: 5 at $4000, 2 at $8000,
+        // every other at $C000 (:520-539; loaded 5, 2, 0, 1, 3, 4, 6, 7,
+        // 8...).
+        const uint8_t sf = header_.screen_flags;
+        uint16_t ix = 0xC000;
+        if (sf != 0) {
+            if ((sf & 0x80) == 0 && (sf & 0x1A) == 0) ix = 0xC200;
+            if (sf & 0x01) ix = 0xC000;
+            if (sf & 0x02) ix = 0x4000;
+            if (sf & 0x1C) ix = 0x6000;   // LoRes, HiRes, HiColour
+        }
+        for (int d = 0; d < kTotalBankSlots; ++d) {
+            const int bank = kBankOrder[d];
+            if (bank < 112 && header_.banks[bank])
+                ix = bank == 5 ? 0x4000 : bank == 2 ? 0x8000 : 0xC000;
+        }
+        r.ix = ix;
+    }
+
+    // Slots 2-5 are what both loaders' prologue sets (bank 5 at $4000, bank 2
+    // at $8000); 0/1 are ROM; 6/7 the entry bank (uint8_t arithmetic).
+    st.slot_pages = {0xFF, 0xFF, 5 * 2, 5 * 2 + 1, 2 * 2, 2 * 2 + 1,
+                     static_cast<uint8_t>(header_.entry_bank * 2),
+                     static_cast<uint8_t>(header_.entry_bank * 2 + 1)};
+    return st;
+}
+
 bool NexLoader::apply(Emulator& emu) const
 {
     if (!loaded_) {
         Log::emulator()->error("NEX: apply() called without successful load()");
         return false;
     }
+
+    const NexEntryState entry = entry_state();
 
     // Validate ram_required (NEX V1.1+ field at header offset 8) against the
     // installed Ram size. tbblue's official nexload aborts when ram_required
@@ -806,14 +905,14 @@ bool NexLoader::apply(Emulator& emu) const
     // 0,1 here would replace that with the loader's scratch value and make
     // the load-only path LESS faithful, not more.
     if (nexload_prologue || reset_nextregs) {
-        nr.write(0x52, 5 * 2);        // $4000-$5FFF = bank 5 low
-        nr.write(0x53, 5 * 2 + 1);    // $6000-$7FFF = bank 5 high
-        nr.write(0x54, 2 * 2);        // $8000-$9FFF = bank 2 low
-        nr.write(0x55, 2 * 2 + 1);    // $A000-$BFFF = bank 2 high
+        nr.write(0x52, entry.slot_pages[2]);   // $4000-$5FFF = bank 5 low
+        nr.write(0x53, entry.slot_pages[3]);   // $6000-$7FFF = bank 5 high
+        nr.write(0x54, entry.slot_pages[4]);   // $8000-$9FFF = bank 2 low
+        nr.write(0x55, entry.slot_pages[5]);   // $A000-$BFFF = bank 2 high
     }
     if (reset_nextregs) {
-        nr.write(0x50, 0xFF);         // $0000-$1FFF = ROM
-        nr.write(0x51, 0xFF);         // $2000-$3FFF = ROM
+        nr.write(0x50, entry.slot_pages[0]);   // $0000-$1FFF = ROM
+        nr.write(0x51, entry.slot_pages[1]);   // $2000-$3FFF = ROM
     }
 
     if (reset_nextregs) {
@@ -1574,79 +1673,29 @@ bool NexLoader::apply(Emulator& emu) const
     // mode (measured: identical registers with the flag set).
     // ---------------------------------------------------------------
 
-    if (header_.pc == 0) {
+    if (!entry.has_entry) {
         Log::emulator()->debug(
             "NEX: PC=0 (load-only) - entry register state not established");
     } else {
+        const NexEntryRegs& e = entry.regs;
         auto regs = cpu.get_registers();
-        regs.PC     = header_.pc;
-        regs.HL     = header_.pc;
-        regs.MEMPTR = header_.pc;
-        regs.SP     = header_.sp;
-        regs.AF     = 0x0044;
+        regs.PC     = e.pc;
+        regs.HL     = e.hl;
+        regs.MEMPTR = e.pc;
+        regs.SP     = e.sp;
+        regs.AF     = e.af;
         regs.IFF1   = 0;
         regs.IFF2   = 0;
-        regs.IY     = 0x5C3A;
-        regs.I      = 0x09;
-        regs.IM     = 1;
-        regs.AF2    = 0x0149;
-        regs.BC2    = 0x0B00;
-        regs.DE2    = 0x369B;
-        regs.HL2    = 0x339B;
+        regs.IY     = e.iy;
+        regs.I      = e.i;
+        regs.IM     = e.im;
+        regs.AF2    = e.af2;
+        regs.BC2    = e.bc2;
+        regs.DE2    = e.de2;
+        regs.HL2    = e.hl2;
         regs.halted = false;
-
-        if (v13) {
-            // nexload2.asm:379-388 — `ld de,(CLIBUFFER)`, and only when both
-            // the address and the size are non-zero `ld hl,innerBuffer :
-            // ldir`, which leaves DE one past the copied block: DE = address
-            // + size, NOT the address its header comment (:126) promises.
-            // Measured: address $A000, size 16 enters with DE=$A010.
-            const uint16_t addr = header_.cli_buffer_addr;
-            const uint16_t size = header_.cli_buffer_size;
-            regs.DE = (addr != 0 && size != 0) ? static_cast<uint16_t>(addr + size) : addr;
-            // IX = HL of the last ESXDOS macro call (`push hl : pop ix`,
-            // nexload2.asm:227): with file_handle 0 that is the F_CLOSE of
-            // the `call fclose` at :395 (:1074), with HL = FILEHANDLERET = 0
-            // (:391); otherwise the last bank's F_READ (every bank is read at
-            // $C000, :1002-1004); with no bank, the V1.3 position check's
-            // F_SEEK (:337-341, HL=1).
-            bool any_bank = false;
-            for (int b = 0; b < 112; ++b) any_bank = any_bank || header_.banks[b];
-            regs.IX = header_.file_handle == 0 ? 0x0000 : (any_bank ? 0xC000 : 0x0001);
-        } else {
-            // nexload.asm:537-545 — the bank loop pushes AF with A = slot
-            // index and F = the flags of `cp 112`, and pops it into DE: the
-            // last pass leaves D=111 ($6F), E=$A3 (S,5,N,C of 111-112).
-            // progress (:616-621) replaces E with the loading-bar colour when
-            // the bar is on, and the start delay's rasterWait (:575-577,
-            // :623-631) counts E down to 0.
-            const uint8_t e = header_.start_delay != 0 ? 0x00
-                            : header_.loading_bar     ? header_.loading_bar_colour
-                                                      : 0xA3;
-            regs.DE = static_cast<uint16_t>(0x6F00 | e);
-            // IX = the target of the last fread (:647-651 `push ix : pop hl`
-            // leaves IX alone): the header at $C000 (:288), then — in load
-            // order — the palette at $C200 (:426-428: any screen but one with
-            // the ULA/HiRes/HiColour bits or NOPAL), Layer 2 at $C000 (:441),
-            // ULA at $4000 (:457), LoRes/HiRes/HiColour ending at $6000
-            // (:474, :490, :507), then the banks: 5 at $4000, 2 at $8000,
-            // every other at $C000 (:520-539; loaded 5, 2, 0, 1, 3, 4, 6, 7,
-            // 8...).
-            const uint8_t sf = header_.screen_flags;
-            uint16_t ix = 0xC000;
-            if (sf != 0) {
-                if ((sf & 0x80) == 0 && (sf & 0x1A) == 0) ix = 0xC200;
-                if (sf & 0x01) ix = 0xC000;
-                if (sf & 0x02) ix = 0x4000;
-                if (sf & 0x1C) ix = 0x6000;   // LoRes, HiRes, HiColour
-            }
-            for (int d = 0; d < kTotalBankSlots; ++d) {
-                const int bank = kBankOrder[d];
-                if (bank < 112 && header_.banks[bank])
-                    ix = bank == 5 ? 0x4000 : bank == 2 ? 0x8000 : 0xC000;
-            }
-            regs.IX = ix;
-        }
+        regs.DE     = e.de;
+        regs.IX     = e.ix;
 
         cpu.set_registers(regs);
         // The IM latch NR 0xC0 bits 2:1 read is fed by the IM instructions
@@ -1688,8 +1737,8 @@ bool NexLoader::apply(Emulator& emu) const
     const uint8_t pre_entry_slot6 = mmu.get_page(6);
     const uint8_t pre_entry_slot7 = mmu.get_page(7);
 
-    uint8_t page_slot6 = static_cast<uint8_t>(header_.entry_bank * 2);
-    uint8_t page_slot7 = static_cast<uint8_t>(header_.entry_bank * 2 + 1);
+    const uint8_t page_slot6 = entry.slot_pages[6];
+    const uint8_t page_slot7 = entry.slot_pages[7];
     mmu.set_page(6, page_slot6);
     mmu.set_page(7, page_slot7);
     Log::emulator()->debug("NEX: entry_bank {} mapped to slots 6,7 (pages {}, {})",
