@@ -106,7 +106,7 @@ DzrpTarget::DzrpTarget(std::unique_ptr<DzrpClient> client) : cl_(std::move(clien
 }
 
 DzrpTarget::~DzrpTarget() {
-    dz_stop_for_cleanup();   // then ~DzrpClient writes CMD_CLOSE
+    dz_stop_for_cleanup();   // then ~DzrpClient writes CMD_CLOSE and waits for its reply
 }
 
 bool DzrpTarget::connected() const { return !lost_ && cl_->state() == SessionState::Ready; }

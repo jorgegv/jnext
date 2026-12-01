@@ -24,7 +24,7 @@
 //   * registers the target as a service of the remote facade (`remote.add_service()`),
 //     which makes `pump()` call `service_once()`;
 //   * destroys the remote `Debugger` (and so removes the service) BEFORE the target.
-//     Destroying the target ends the session: the client writes CMD_CLOSE.
+//     Destroying the target ends the session: the client writes CMD_CLOSE and waits for its reply.
 //
 // ── CHEAP READS ─────────────────────────────────────────────────────────────
 // `info()`, `capabilities()`, `why_unavailable()`, `register_validity()`, `run_state()`

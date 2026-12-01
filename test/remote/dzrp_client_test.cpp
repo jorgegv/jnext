@@ -1065,6 +1065,61 @@ static void teardown_rows() {
               up && !c->in_set(0) && c->in_set(1) && c->in_set(3) && c->command_set().count() == 3,
               std::to_string(c->command_set().count()));
     }
+    // SES-26: the destructor awaits CMD_CLOSE's reply before it closes the link. Oracle: DeZog
+    // dzrpqueuedremote.ts disconnect() awaits sendDzrpCmdClose() (dzrpbufferremote.ts, 900 ms), and only then
+    // zxnextsocketremote.ts ends the socket.
+    {
+        Script s;
+        int    close_n = 0, wait_passes = 0;
+        bool   open_at_reply = false, replied = false;
+        std::uint8_t close_seq = 0;
+        s.custom = [&](Script&, const Command& c) {
+            if (c.id != CMD_CLOSE) return false;
+            ++close_n;
+            close_seq = c.seq;
+            return true;   // answered two service() passes later
+        };
+        auto c = make_client(s);
+        bring_up(*c, s);
+        c->set_wait_hook([&] {
+            s.service();
+            if (close_n && ++wait_passes == 2 && !replied) {
+                open_at_reply = s.t && s.t->state() == esp::TransportState::Connected;
+                s.reply(close_seq);
+                replied = true;
+            }
+        });
+        c.reset();
+        s.service();
+        const bool closed_after = s.t && s.t->state() != esp::TransportState::Connected;
+        check("DZC-SES-26", "destroying a Ready client waits for CMD_CLOSE's reply before it closes the link",
+              close_n == 1 && replied && open_at_reply && closed_after,
+              "close_n=" + std::to_string(close_n) + " replied=" + std::to_string(replied) +
+                  " open_at_reply=" + std::to_string(open_at_reply));
+    }
+    // SES-27: a peer that never answers CMD_CLOSE: bounded by the response timeout, no stub hint.
+    {
+        Script s;
+        as_ng(s);
+        LogTap tap;
+        int    calls = 0;
+        const int cap = 20000;   // far above 2000 ms at 1 ms per clock read: a mutated unbounded wait ends here
+        s.custom = [](Script&, const Command& c) { return c.id == CMD_CLOSE; };   // swallowed
+        auto c = make_client(s);
+        bring_up(*c, s);
+        c->set_wait_hook([&] {
+            s.service();
+            if (++calls > cap) s.close();
+        });
+        c.reset();
+        s.service();
+        const bool closed_after = s.t && s.t->state() != esp::TransportState::Connected;
+        int n_close = static_cast<int>(std::count(s.ids.begin(), s.ids.end(), CMD_CLOSE));
+        check("DZC-SES-27", "a peer that never answers CMD_CLOSE: the destructor returns after the response timeout, one CMD_CLOSE was sent, and the log has no 'resets its session' hint",
+              calls <= cap && closed_after && n_close == 1 && tap.count("no reply to CMD_CLOSE") == 1 &&
+                  tap.count("resets its session") == 0,
+              "calls=" + std::to_string(calls) + " close=" + std::to_string(n_close));
+    }
 }
 
 // ==============================================================================================
