@@ -1959,7 +1959,8 @@ void DebuggerWindow::create_panels() {
     // Epic #486 R1.3: the panels a missing capability replaces with its reason (the others, such as the CPU
     // and MMU panels, grey their own fields).
     gate_panel_(Surface::MemoryView, memory_panel_);
-    gate_panel_(Surface::MemoryView, stack_panel_); gate_panel_(Surface::MemoryView, disasm_panel_);   // unreadable target: its reason, never 00/NOP rows
+    gate_panel_(Surface::MemoryView, stack_panel_);
+    gate_panel_(Surface::MemoryView, disasm_panel_);   // unreadable target: its reason, never 00/NOP rows
     gate_panel_(Surface::MemoryView, watch_panel_);
     gate_panel_(Surface::MemoryView, variables_panel_);
     gate_panel_(Surface::NextRegView, nextreg_panel_);
