@@ -948,6 +948,9 @@ x 256 and 67 `CMD_READ_MEM` at a connect; 1 read after the change): about 1.9 s 
 that is not on show is no longer refreshed (it refreshes when its tab comes to the front, `RTD-COST-03`); the probe's `refresh` step still reads the
 256 on purpose (1.9 s).
 
+**State left.** Every run ended with its own disconnect (`CMD_CLOSE`); the last was the `dezogif` scenario, so the stub is stopped and idle with that scenario's two-page
+program in RAM, the probe's NextREG select latch on 0x0F and DE' restored, as in 2.8. Nothing was written to the SD card.
+
 **What is met.** 0.5 s is met by every verb (the slowest, Step Into a new function, 0.49 s). 0.25 s is met by Step Over (0.23 s), Step Out
 (0.19 s, one leg to the word at the frame's slot once the rest of the frame is proved) and the Step Into landings that stay in a function
 (0.14-0.17 s). **Missed: Step Into a new function (0.49 s)**: its verb is two legs (a stop at the CALL, then the single step into the callee:
