@@ -45,6 +45,7 @@
 #include <chrono>
 #include <cstdint>
 #include <cstdio>
+#include <cstdlib>
 #include <functional>
 #include <memory>
 #include <string>
@@ -71,8 +72,11 @@ static int g_pass  = 0;
 static int g_fail  = 0;
 static int g_skip  = 0;
 
+static const char* g_last_id = "(none)";
+
 static void check(const char* id, const char* desc, bool cond, const std::string& detail = {}) {
     report_row_id(id);
+    g_last_id = id;
     ++g_total;
     if (cond) {
         ++g_pass;
@@ -93,8 +97,15 @@ struct AutoMs {   // a row that needs another rate (0 = exact), restored at the 
     ~AutoMs() { g_auto_ms = old; }
 };
 
+static const SteadyClock::time_point g_now_start = g_now;
+
 static SteadyClock::time_point fake_now() {
     g_now += milliseconds(g_auto_ms);
+    if (g_now - g_now_start > std::chrono::hours(1)) {   // an unbounded wait: a named failure, not a harness timeout
+        std::printf("  FAIL (unbounded wait): the fake clock ran past 1 h in the row after %s\n", g_last_id);
+        std::fflush(stdout);
+        std::exit(1);
+    }
     return g_now;
 }
 static void advance(long ms) { g_now += milliseconds(ms); }
@@ -1103,7 +1114,7 @@ static void teardown_rows() {
         as_ng(s);
         LogTap tap;
         int    calls = 0;
-        const int cap = 20000;   // far above 2000 ms at 1 ms per clock read: a mutated unbounded wait ends here
+        const int cap = 2500;   // the bound makes ~1000 calls (2 ms per pass): a mutated unbounded wait ends here
         s.custom = [](Script&, const Command& c) { return c.id == CMD_CLOSE; };   // swallowed
         auto c = make_client(s);
         bring_up(*c, s);
@@ -1111,14 +1122,17 @@ static void teardown_rows() {
             s.service();
             if (++calls > cap) s.close();
         });
+        const auto t0 = g_now;
         c.reset();
+        const long elapsed = static_cast<long>(std::chrono::duration_cast<milliseconds>(g_now - t0).count());
+        const long T       = static_cast<long>(cfg().response_timeout.count());
         s.service();
         const bool closed_after = s.t && s.t->state() != esp::TransportState::Connected;
         int n_close = static_cast<int>(std::count(s.ids.begin(), s.ids.end(), CMD_CLOSE));
         check("DZC-SES-27", "a peer that never answers CMD_CLOSE: the destructor returns after the response timeout, one CMD_CLOSE was sent, and the log has no 'resets its session' hint",
-              calls <= cap && closed_after && n_close == 1 && tap.count("no reply to CMD_CLOSE") == 1 &&
+              calls <= cap && elapsed >= T && elapsed <= T + 50 && closed_after && n_close == 1 && tap.count("no reply to CMD_CLOSE") == 1 &&
                   tap.count("resets its session") == 0,
-              "calls=" + std::to_string(calls) + " close=" + std::to_string(n_close));
+              "elapsed=" + std::to_string(elapsed) + " ms calls=" + std::to_string(calls) + " close=" + std::to_string(n_close));
     }
 }
 
