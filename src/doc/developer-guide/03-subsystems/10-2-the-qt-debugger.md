@@ -669,7 +669,10 @@ shows `?` for the slots and the paging fields; the Memory selector disables its 
 Disassembly and Source tab refuse a click or key that would add an execute breakpoint, or run to the cursor,
 with the reason while removing a breakpoint stays allowed (the operand menu's Break on Read / Write entries follow
 `Watchpoints` and its Watch entries `Memory`, in both views); the Breakpoints Add dialog disables the types the
-target cannot hold; the Call Stack says why its list is reconstructed; the Disassembly's Mem column header reads "MMU only" when the
+target cannot hold; the Call Stack says why its list is reconstructed; every panel that would read the zeros `registers()`
+returns while `Core` is invalid as an SP or a PC honours the same mask (`registers_unknown_reason()` is the one
+reason text): the Stack lists no SP-relative row and shows the reason, the Disassembly marks no PC line and
+draws no transfer hint (it still lists memory), and the Source tab's location reads "PC not known: <reason>"; the Disassembly's Mem column header reads "MMU only" when the
 target lacks `FetchOverlays` (it sends the slot's page alone, so overlays are not in the identity).
 
 Everything a target answers is untrusted text, a network peer's from the remote epic on: `display_text()`

@@ -2627,6 +2627,7 @@ void DebuggerWindow::refresh_capabilities() {
     if (cpu_panel_) cpu_panel_->set_capabilities(view_);
     if (mmu_panel_) mmu_panel_->set_capabilities(view_);
     if (disasm_panel_) disasm_panel_->set_capabilities(view_);
+    if (stack_panel_) stack_panel_->set_capabilities(view_);
     if (source_panel_) source_panel_->set_capabilities(view_);
     if (memory_panel_) memory_panel_->set_capabilities(view_);
     if (breakpoint_panel_) breakpoint_panel_->set_capabilities(view_);

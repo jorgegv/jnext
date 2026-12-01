@@ -377,6 +377,9 @@ void DisasmPanel::disassemble_from(uint16_t addr, int count)
     // moves nothing — not the +3 floating-bus latch Mmu::read() would.
     const DisasmReadFn read_fn = dbg_->memory_reader();   // INS-11: a peek
 
+    // No PC is known while the Core registers are invalid (registers() then returns zeros): no line is the current
+    // one and no transfer hint is drawn; the memory is still listed.
+    const bool pc_known = caps_.valid(jnext::dbg::RegisterValidity::Field::Core);
     uint16_t current_pc = dbg_->registers().PC;
     const BreakpointModel* bps = bp_model_.data();
     const auto sinfo = dbg_->mmu_slots();   // GH #360: the Mem column of the non-PC lines
@@ -384,15 +387,16 @@ void DisasmPanel::disassemble_from(uint16_t addr, int count)
     // GH #542 - where the PC instruction sends the PC; the operand route at the PC is the one
     // follow_data_reader() names. Computed even if the PC line is out of view: the destination
     // line is marked either way.
-    const disasm_hint::Transfer xfer = disasm_hint::pc_transfer(
-        dbg_->registers(), read_fn, follow_data_reader(dbg_, current_pc));
+    const disasm_hint::Transfer xfer = pc_known
+        ? disasm_hint::pc_transfer(dbg_->registers(), read_fn, follow_data_reader(dbg_, current_pc))
+        : disasm_hint::Transfer{};
 
     uint16_t cur = addr;
     for (int i = 0; i < count; ++i) {
         DisasmEntry entry;
         entry.line = disasm_one(cur, read_fn);
         entry.is_destination = xfer.taken && xfer.dir != disasm_hint::Transfer::Dir::Here && cur == xfer.target;
-        entry.is_current_pc = (cur == current_pc);
+        entry.is_current_pc = pc_known && (cur == current_pc);
         // GH #225 — two questions, not one: does a breakpoint EXIST here,
         // and can it fire? paintEvent draws a filled dot for the second and a
         // hollow ring for a breakpoint that is only the first.

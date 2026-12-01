@@ -501,10 +501,7 @@ void CpuPanel::refresh() {
         reason_label_->setVisible(false);
         reason_label_->clear();
     } else {
-        QString why = jnext::dbggate::display_text(caps_.why[static_cast<size_t>(Capability::Run)],
-                                                   jnext::dbggate::kReasonChars);
-        if (why.isEmpty()) why = tr("registers not known");
-        reason_label_->setText(why);
+        reason_label_->setText(jnext::dbggate::registers_unknown_reason(caps_));
         reason_label_->setVisible(true);
     }
     auto word = [&](QLabel* l, uint16_t v) { l->setText(core ? QString::asprintf("%04X", v) : unknown); };

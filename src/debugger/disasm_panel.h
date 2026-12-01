@@ -66,7 +66,26 @@ public:
     /// Epic #486 R1.3 - what the target can do: without ExecuteBreakpoints a click that would ADD a
     /// breakpoint is refused with the reason (removing one stays allowed); without RunToCursor Enter,
     /// Run to Here and run_to_selected() are refused the same way.
-    void set_capabilities(const jnext::dbggate::CapabilityView& view) { caps_ = view; update(); }
+    void set_capabilities(const jnext::dbggate::CapabilityView& view) {
+        // the PC line and its hint follow the Core validity: a change of it alone is not a new stop, so redraw here
+        const bool core_changed = caps_.valid(jnext::dbg::RegisterValidity::Field::Core) !=
+                                  view.valid(jnext::dbg::RegisterValidity::Field::Core);
+        caps_ = view;
+        if (core_changed && dbg_) refresh();
+        update();
+    }
+
+    /// Test seam: how many of the listed lines are marked as the PC line, as a transfer destination, or carry a hint.
+    struct Marks { int pc = 0; int destination = 0; int hint = 0; };
+    Marks marks_for_test() const {
+        Marks m;
+        for (const DisasmEntry& e : entries_) {
+            m.pc += e.is_current_pc ? 1 : 0;
+            m.destination += e.is_destination ? 1 : 0;
+            m.hint += (!e.hint.empty() || e.xfer.taken) ? 1 : 0;
+        }
+        return m;
+    }
 
     /// The tooltip text of the last refusal (a click, Enter or Run to Here the target cannot do).
     const QString& last_refusal() const { return last_refusal_; }

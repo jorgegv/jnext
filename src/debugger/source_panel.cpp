@@ -548,8 +548,11 @@ void SourcePanel::update_buttons(bool paused)
 
 void SourcePanel::set_capabilities(const jnext::dbggate::CapabilityView& view)
 {
+    const bool core_changed = caps_.valid(jnext::dbg::RegisterValidity::Field::Core) !=
+                              view.valid(jnext::dbg::RegisterValidity::Field::Core);
     caps_ = view;
     update_buttons(buttons_paused_);
+    if (core_changed && dbg_) refresh();   // the label names the PC, or says it is not known: a change of the validity alone is not a new stop
 }
 
 bool SourcePanel::refuse_(jnext::dbggate::Surface s)
@@ -700,6 +703,11 @@ void SourcePanel::refresh_()
     }
     if (!browse_file_.empty()) {
         refresh_file_browse_(pc_loc, pc, note);
+        return;
+    }
+    // No PC is known (the Core registers are invalid, registers() returns zeros): say so, never "$0000 ()".
+    if (!browse_addr_ && !caps_.valid(jnext::dbg::RegisterValidity::Field::Core)) {
+        show_message(tr("PC not known: %1").arg(jnext::dbggate::registers_unknown_reason(caps_)));
         return;
     }
     const SourceLocation* location = pc_loc;

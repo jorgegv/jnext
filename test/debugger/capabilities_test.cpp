@@ -843,6 +843,68 @@ void test_validity() {
                   reason && reason->isHidden(),
               "PC=" + s(after(cpu, QStringLiteral("PC: "))));
     }
+    // RTQ-127 .. RTQ-129: with the Core registers invalid (a stub with no program loaded: registers() returns zeros) no panel
+    // may read those zeros as an SP or a PC. The CPU panel shows `?` (RTQ-50); the Stack lists no SP row, the Disassembly marks
+    // no PC line and no transfer hint, the Source tab says the PC is not known.
+    {
+        FakeFix fx(true);
+        fx.fake.regs.PC = 0x4321;
+        fx.fake.regs.SP = 0x6000;
+        fx.fake.ram[0x4321] = 0x18;   // JR $4331: a transfer, so the PC line carries a hint and its target a destination mark
+        fx.fake.ram[0x4322] = 0x0E;
+        fx.fake.caps.set(Capability::Run, false);
+        fx.fake.why_text = "no program loaded: upload one";
+        fx.build();
+        fx.dbg()->disasm_panel()->activate_follow_pc();
+        fx.tick();
+        const auto before = fx.dbg()->disasm_panel()->marks_for_test();
+        auto* table = fx.dbg()->stack_panel()->findChild<QTableWidget*>();
+        const QString first_before = table ? table->item(0, 0)->text() : QString();
+        fx.fake.validity.set(RegisterValidity::Field::Core, false);
+        fx.tick();
+        fx.dbg()->disasm_panel()->activate_follow_pc();
+        fx.tick();
+        const auto after_marks = fx.dbg()->disasm_panel()->marks_for_test();
+        auto* sreason = fx.dbg()->stack_panel()->findChild<QLabel*>(QStringLiteral("stack_reason"));
+        bool all_dashes = table != nullptr;
+        for (int r = 0; table && r < table->rowCount(); ++r)
+            for (int c = 0; c < table->columnCount(); ++c)
+                all_dashes = all_dashes && table->item(r, c)->text() == QLatin1String("--");
+        check("RTQ-127", "Core invalid: the Stack lists no SP-relative row and shows the target's reason; with it valid the rows are listed",
+              first_before == QLatin1String("6000") && all_dashes && sreason && !sreason->isHidden() &&
+                  sreason->text() == QLatin1String("no program loaded: upload one"),
+              "before=" + s(first_before) + " dashes=" + std::to_string(all_dashes) + " reason=" + (sreason ? s(sreason->text()) : "none"));
+        check("RTQ-128", "Core invalid: the Disassembly marks no PC line, no transfer destination and no hint (it still lists memory); "
+                         "with it valid the PC line, its destination and its hint are there",
+              before.pc == 1 && before.destination == 1 && before.hint >= 1 &&
+                  after_marks.pc == 0 && after_marks.destination == 0 && after_marks.hint == 0,
+              "before pc/dest/hint=" + std::to_string(before.pc) + "/" + std::to_string(before.destination) + "/" + std::to_string(before.hint) +
+                  " after=" + std::to_string(after_marks.pc) + "/" + std::to_string(after_marks.destination) + "/" + std::to_string(after_marks.hint));
+    }
+    {
+        // the Source tab's location label, with a map loaded (the window as a user has it after an upload)
+        LocalFix fx;
+        if (!fx.ok) {
+            check("RTQ-129", "Source label with the PC unknown", false, "fixture failed");
+        } else {
+            jnext::dbggate::CapabilityView v = jnext::dbggate::CapabilityView::of(*fx.backend);
+            fx.dbg()->set_capability_view_for_test(v);
+            fx.tick();
+            SourcePanel* loc = fx.dbg()->source_panel();
+            put_on_show(fx.dbg(), loc);
+            const QString known = loc ? loc->location_text() : QString();
+            v.validity.set(RegisterValidity::Field::Core, false);
+            v.why[static_cast<size_t>(Capability::Run)] = "no program loaded: upload one";
+            fx.dbg()->set_capability_view_for_test(v);
+            fx.tick();
+            const QString unknown = loc ? loc->location_text() : QString();
+            check("RTQ-129", "Core invalid: the Source tab's location says the PC is not known, with the reason, instead of an address; "
+                             "with it valid the label names the PC's line",
+                  loc && known.contains(QLatin1String("main.bas")) &&
+                      unknown == QLatin1String("PC not known: no program loaded: upload one"),
+                  "known=" + s(known) + " unknown=" + s(unknown) + " browsing=" + std::to_string(loc && loc->browsing()));
+        }
+    }
     // RTQ-51: each half of IFF has its own bit
     {
         FakeFix fx(true);

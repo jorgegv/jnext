@@ -90,6 +90,12 @@ QString unavailable_tooltip(const CapabilityView& v, Capability c) {
     return QStringLiteral("<qt>") + unavailable_text(v, c).toHtmlEscaped() + QStringLiteral("</qt>");
 }
 
+QString registers_unknown_reason(const CapabilityView& v) {
+    QString why = display_text(v.why[static_cast<size_t>(Capability::Run)], kReasonChars);
+    if (why.isEmpty()) why = QStringLiteral("registers not known");
+    return why;
+}
+
 PanelPlaceholder::PanelPlaceholder(QWidget* panel) : QLabel(panel) {
     setObjectName(QStringLiteral("capability_placeholder"));
     setTextFormat(Qt::PlainText);
