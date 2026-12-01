@@ -418,7 +418,13 @@ in the machine-side class, plus a stated policy.
   call `simulate_mf_fkey_press()` for F3/F5/F6/F7/F8, and
   `Emulator::on_hotkey_*()` for F1/F4/F9/F10 — the four that act on the machine
   itself rather than on the matrix: hard reset, soft reset, Multiface NMI and
-  DivMMC NMI.
+  DivMMC NMI. One `tick()` is one `i_CLK_EN` period of the VHDL, a
+  `CLK_28_DEBOUNCE_EN` pulse (2^18 CLK_28 cycles, about 9.36 ms), so the long-press
+  `PERIOD` is `BUTTON_PERIOD_MS / CLOCK_EN_PERIOD_MS` = 1000 / 10 = 100 ticks (about
+  936 ms; `emu_fnkeys.vhd:55`, `kPeriodTicks`). The F-key bits are latched on entering
+  `S_MF_ROW_A11` (F1..F5) and `S_MF_ROW_A12` (F6..F10), and the F2/F3/F7/F8 side effects
+  fire on the rising edge of their bit there, not at `S_MF_DONE`, whose vector carries
+  only the F9 term. Nothing in production ticks the FSM on a clock.
 
 ## Alt is the host namespace, Ctrl is the guest's
 

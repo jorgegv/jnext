@@ -83,6 +83,7 @@ since. The bytes of the other patches are read as exact runs (ranges up to 160 b
 `0xC7`. While a source step runs its legs (`Target::set_lean_stops`) the stop reads the registers and the window around PC and not the
 stack window: an intermediate leg never asks for the stack, and the step's last stop is read on demand by the panels.
 The rules and their reasons are in [3.9.1](09-1-the-backend-api.md), *The remote jnext target*.
+The sprite list (jnext profile only: the Next cannot read sprites back) is cached as the raw five attribute bytes of each sprite and decoded on this side by `SpriteEngine::sprite_info_from_attr()`, the same decode (`decode_info()`) the local engine's `sprite_info()` uses, so a remote and a local sprite row cannot disagree.
 
 ## Run control
 

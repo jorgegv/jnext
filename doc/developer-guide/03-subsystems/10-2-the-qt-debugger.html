@@ -202,7 +202,7 @@
   <div class="md-source__repository">
     GitHub
     <ul class="md-source__facts jnext-facts">
-      <li class="md-source__fact" title="the jnext version this guide was rendered from">This version: v1.4.34</li>
+      <li class="md-source__fact" title="the jnext version this guide was rendered from">This version: v1.4.35</li>
       <li class="md-source__fact" id="jnext-latest-fact" title="version.yaml on GitHub main, fetched live and uncached">Latest version: &mdash;</li>
     </ul>
   </div>
@@ -283,7 +283,7 @@
   <div class="md-source__repository">
     GitHub
     <ul class="md-source__facts jnext-facts">
-      <li class="md-source__fact" title="the jnext version this guide was rendered from">This version: v1.4.34</li>
+      <li class="md-source__fact" title="the jnext version this guide was rendered from">This version: v1.4.35</li>
       <li class="md-source__fact" id="jnext-latest-fact" title="version.yaml on GitHub main, fetched live and uncached">Latest version: &mdash;</li>
     </ul>
   </div>
@@ -3996,6 +3996,18 @@ directory the session's Source tab locates is handed back to the local manager, 
 same save as in the local window, and every later session is given the directories located so far. The script host and the emulator window's
 Reload Last File stay with the local manager. While a remote is shown, the manager's per-tick counters
 (<code>take_panel_refresh_count()</code> and the two audio ones) report the session's.</p>
+<p><strong>The saved settings are one record, not one per window.</strong> The sticky window (<code>[debugger] attached</code>, the Window &gt; Attach
+toggle) and Debug &gt; Physical Addresses (<code>physical_addresses</code>) live in <code>jnext.conf</code>, and whichever window toggles one
+writes it at once (<code>DebuggerWindow::set_attach_enabled()</code>, <code>write_saved_attach()</code>). The local window, hidden while a
+remote is shown, may therefore be stale when it returns: <code>open_window_()</code> calls <code>adopt_saved_settings()</code>, which re-reads
+both and applies a difference (tick, snap or detach, address style). The Preferences box (User Interface tab, Sticky debugger
+window) shows <code>DebuggerManager::saved_attach()</code>: the file, never a run's <code>--set debugger.attached=</code> override and never a
+window it would have to build, and <code>apply</code> writes it only when the box changed, so an untouched OK keeps the override.
+<code>set_saved_attach()</code> goes through the toggle of the window on screen (the remote session's when one is shown) and,
+with no window, straight into the file, dropping the override. Where the window goes is <code>position_next_to()</code>, whose
+arithmetic is the pure <code>window_attach.h</code>: it does nothing on a window system that forbids a client placing its own
+toplevels (Wayland), stands down while the main window is fullscreen, clamps to the screen and flips to the left when the
+right has no room.</p>
 <p>Switching is the local debugger's close, for the machine: a paused local machine is resumed through the same
 corruption gate as closing the debugger (a declined resume refuses the switch, nothing changes) and the local client
 detaches, so the machine runs unarmed. Its breakpoints stay in its model and arm again when the local window

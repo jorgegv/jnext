@@ -202,7 +202,7 @@
   <div class="md-source__repository">
     GitHub
     <ul class="md-source__facts jnext-facts">
-      <li class="md-source__fact" title="the jnext version this guide was rendered from">This version: v1.4.34</li>
+      <li class="md-source__fact" title="the jnext version this guide was rendered from">This version: v1.4.35</li>
       <li class="md-source__fact" id="jnext-latest-fact" title="version.yaml on GitHub main, fetched live and uncached">Latest version: &mdash;</li>
     </ul>
   </div>
@@ -283,7 +283,7 @@
   <div class="md-source__repository">
     GitHub
     <ul class="md-source__facts jnext-facts">
-      <li class="md-source__fact" title="the jnext version this guide was rendered from">This version: v1.4.34</li>
+      <li class="md-source__fact" title="the jnext version this guide was rendered from">This version: v1.4.35</li>
       <li class="md-source__fact" id="jnext-latest-fact" title="version.yaml on GitHub main, fetched live and uncached">Latest version: &mdash;</li>
     </ul>
   </div>
@@ -3168,8 +3168,9 @@
 
 
 <h1 id="54-continuous-integration">5.4 Continuous integration<a class="headerlink" href="#54-continuous-integration" title="Permanent link">&para;</a></h1>
-<p>Two workflows run by themselves. <code>ci.yml</code> tests, and runs on every push to
-<code>main</code> and every pull request. <code>release.yml</code> builds and publishes packages, and
+<p>Two workflows run by themselves. <code>ci.yml</code> tests, and runs on every push to <code>main</code>, every pull request and by hand (<code>workflow_dispatch</code>: how the batch gate on a temporary <code>gate-v&lt;version&gt;</code> branch, an epic branch
+and an issue branch are run before they land, <a href="../04-testing/01-the-test-triplet.html">4.1</a>); only a push to <code>main</code> saves the
+caches, the other runs read them. <code>release.yml</code> builds and publishes packages, and
 runs on a <code>v*</code> tag push.</p>
 <p>The rest are dispatched by hand, from Actions → <em>Run workflow</em>. They exist
 because a platform whose build only runs at release time is a platform whose
@@ -3252,17 +3253,15 @@ dependency set and checks out the repository with submodules; then</p>
   gui-release</code>, <code>make unit-test</code> and <code>make unit-test-sdl</code>;</li>
 <li><strong><code>unit-win</code></strong> installs the MinGW cross toolchain and wine and runs
   <code>make unit-test-win</code>: the SDL-only suites as Windows executables under wine. It
-  builds no PGO binary, so on an SD-image cache miss <code>make unit-test-win</code>
-  provisions the image itself (<code>make sdcard-image</code>);</li>
+  builds no PGO binary, so <code>make unit-test-win</code> provisions the image itself (<code>make sdcard-image</code>, from the cached distribution zip);</li>
 <li><strong><code>unit-wasm</code></strong> runs <code>make unit-test-wasm</code>: the SDL-only suites as WebAssembly
-  under node, in the same SDK cache as <code>regression-wasm</code>. It builds no PGO binary, so on an
-  SD-image cache miss the target provisions the image itself. Run as root in the
+  under node, in the same SDK cache as <code>regression-wasm</code>. It builds no PGO binary, so the target provisions the image itself from the cached distribution zip. Run as root in the
   container, the runner drops CAP_DAC_OVERRIDE with <code>setpriv</code> (util-linux);</li>
 <li><strong><code>regression</code></strong> runs <code>make clean &amp;&amp; make gui-release</code> and <code>make regression</code>;</li>
 <li><strong><code>regression-wasm</code></strong> runs <code>make regression-wasm</code>: the regression suite's
   screenshot rows against the SDL-only core built for WebAssembly and run under
   node (<code>make wasm-core</code>, with its WCORE rows, is a prerequisite, so the leg has no
-  step of its own for it). It uses the SD-image cache, as every leg that boots
+  step of its own for it). It uses the distribution-zip cache, as every leg that boots
   NextZXOS does. The Emscripten SDK is provisioned by the target itself
   (<code>test/provision-emsdk.sh</code>, pinned by three sha256) into
   <code>~/.cache/jnext/tools/emsdk-6.0.13</code>, which the leg caches under a key carrying
@@ -3272,8 +3271,7 @@ dependency set and checks out the repository with submodules; then</p>
   the warm start, WEBAPI-01 to WEBAPI-34 for the JavaScript API, WEBPKG-BR-01 to WEBPKG-BR-07 for the shipped zip, WIDGET-01 to WIDGET-38 for the widget, BCARD-01 to BCARD-47 for the card flow, WBW-01 to WBW-22 for the kept writes, BOUT-01 to BOUT-20 for the files JNEXT writes, BDBG-01 to BDBG-30 for the debugger protocols served by a page, WEBNMI-01 to WEBNMI-04 for the NMI button, BCFILE-01 to BCFILE-06 and PAGES-01 to PAGES-05 for a program on the card and the Pages site, BSN-01 to BSN-11 for snapshots, BRZ-01 to BRZ-12 for RZX, BCRT-01 to BCRT-13 for the CRT effect, TKB-01 to TKB-17 for the on-screen keyboard, and WBENCH-01 to WBENCH-12, the arithmetic of the browser bench;
   <a href="06-the-browser-build.html">5.6</a>). Besides the emsdk cache it caches Playwright
   (<code>~/.cache/jnext/tools/playwright-1.65.0</code>, keyed by the version and the two pin
-  prefixes) and uses the SD-image cache: the run turns the cached distribution
-  image into a minimal card in a scratch directory that is deleted at the end,
+  prefixes) and uses the distribution-zip cache: the run turns the cached distribution zip into a minimal card in a scratch directory that is deleted at the end,
   and the leg's one artifact step uploads exactly <code>build/wasm-core/jnext-*-web.zip</code>,
   which cannot carry it. The run also builds the browser package (<code>make package-web</code>
   is a prerequisite of <code>wasm-browser-test</code>, so there is no step of its own), and its
@@ -3287,8 +3285,7 @@ others' evidence. On failure a leg uploads the screenshot diffs and the test
 summary under its own artifact name.</p>
 <p><code>make gui-release</code> comes first in both test legs for a reason. It is a PGO build
 (<a href="05-performance-and-optimisation.html#profile-guided-optimisation">5.5</a>) whose
-training needs the SD image, so the image is restored from the cache before it — and if
-the cache misses, the training downloads it through jnext's own provisioner.
+training needs the SD image, so the job derives the image from the distribution zip restored from the cache (on a miss <code>make sd-distro-fetch</code> fetches it: the mirror, else specnext.com, sha256-pinned).
 <code>make regression</code>'s provisioning row then finds it, and <code>make unit-test</code> needs
 the same image for <code>sd_rom_extractor_test</code> — which is why the unit leg builds
 <code>gui-release</code> although none of its suites runs it.</p>
@@ -3300,10 +3297,7 @@ place to find out. It is build-only by design.</p>
 <p><strong><code>package</code></strong> runs <code>make package-test</code> in its own parallel job, because it is
 several minutes of package builds using a toolchain the test job has no other
 use for. Each package is a PGO build, so the job also installs wine, for the
-Windows legs' training, and restores the SD image from the same cache entry as
-the <code>test</code> job. Every release and manual-build job that builds a PGO binary
-does the same; the macOS jobs keep their own entry, since a macOS runner's home
-directory differs from a container's. One detail matters here: a missing packaging tool is a SKIP, and a SKIP fails the
+Windows legs' training, and restores the same distribution-zip cache entry as the <code>test</code> job. Every release and manual-build job that builds a PGO binary does the same, macOS included (one entry shared by every job and OS; each job derives its own card from it). One detail matters here: a missing packaging tool is a SKIP, and a SKIP fails the
 run (locally too — the old CI-only <code>$CI</code> split is gone), so a row that has
 quietly stopped running cannot read as a pass. The Flatpak build is not a row of
 this job; the <code>flatpak</code> job below builds it, and only the tool-free
@@ -3433,9 +3427,7 @@ it with <code>make z88dk-gdb</code>, no CI step needed.) Either <code>make unit-
 without one; there is no honest way to run most of the suite and still call the
 job green.</p>
 <p>So CI runs <strong>jnext's own provisioner</strong> — the same code path an end user reaches
-with <code>--sdcard-download-confirm</code>, downloading and FAT32-patching the official
-public NextZXOS distribution image into its default location, cached on the
-runner. Reimplementing that download in YAML would be exactly the mistake the
+with <code>--sdcard-download-confirm</code>, deriving and FAT32-patching the card from the official public NextZXOS distribution zip, which is cached (one entry shared by every job and OS, see <a href="../04-testing/03-the-regression-suite.html">4.3</a>). Reimplementing that download in YAML would be exactly the mistake the
 make-target rule exists to prevent. It also has a second benefit: because the
 image is always the pristine distribution copy rather than a locally
 contaminated fixture, every declared regression row runs, including the one

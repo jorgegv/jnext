@@ -29,11 +29,13 @@ The triplet is the core of the **batch gate**, which adds `make unit-test-sdl`,
   caches only from a push to `main`, so a gate run reads main's warm ccache and
   evicts nothing. When GitHub cannot run it, the list above is run locally or on
   the remote-run host as a fallback.
-- **On a branch, nobody runs it.** The author runs the suites and regression
-  rows the change touches, plus `make unit-test` before each review. The
+- **On a branch, nobody runs it.** The author runs `make test-affected` (below) and the regression
+  rows the change touches, plus `make unit-test` once just before landing. The
   reviewer runs the targeted rows again.
 - **When it is red:** the failure is traced to the landing that caused it, which
-  is fixed forward or reverted, and the gate runs again. Nothing is pushed red.
+  is fixed forward or reverted, and only what failed (the failing suites and rows, plus the suites of
+  whatever the fix touches) is re-run on the new tip, not the whole gate; a failure only CI can show
+  (macOS, Qt5, packages) is re-checked by a new CI dispatch. Nothing is pushed red.
 
 There must be no FAIL and no SKIP in any layer. A SKIP is a row that was not
 tested, so every harness exits non-zero on one, in every mode (owner decision,
@@ -67,9 +69,9 @@ the suites at all.
 `make unit-test` does not go looking for test binaries. It runs exactly the
 suites declared in `test/unit-tests.conf`, in parallel (by default one suite
 per CPU), each one bounded by a 300 s timeout that measures the suite, not the
-host's queue. That manifest currently declares **257 suites totalling 18430
-rows**: the suite count is pinned in the file's own `# expect: 257` line, and the
-row total is the sum of the per-suite counts in that same file. The committed
+host's queue. The counts are not written here, because they change with every branch: the suite
+count is the file's own `# expect:` line, and the row total is the sum of the per-suite counts
+in that same file; a run's summary prints both. The committed
 dashboard, `test/SUBSYSTEM-TESTS-STATUS.md`, lists the live counts per subsystem.
 [4.2](02-declared-suites-and-pinned-counts.md) explains what those pins are for.
 
@@ -112,10 +114,10 @@ $ make regression
 ```
 
 This layer launches the real `jnext` binary headless and looks at what comes
-out of it. It reports **319 rows**, made up of 8 preflight lints, 1 SD-image
-provisioning row, 68 screenshot rows and 242 functional rows. The last two
-numbers come from the `# expect: 68` and `# expect: 242` pins in
-`regression_tests.conf` and `functional_tests.conf`, and the arithmetic that
+out of it. Its total is the preflight lints, 1 SD-image
+provisioning row, the screenshot rows and the functional rows. The last two
+counts are the `# expect:` pins in
+`regression_tests.conf` and `functional_tests.conf` (read them there or from a run's summary, never from this guide), and the arithmetic that
 ties them to the total is the harness's own end-of-run accounting assertion.
 
 A screenshot row compares a whole frame, pixel for pixel, against a committed

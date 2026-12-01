@@ -202,7 +202,7 @@
   <div class="md-source__repository">
     GitHub
     <ul class="md-source__facts jnext-facts">
-      <li class="md-source__fact" title="the jnext version this guide was rendered from">This version: v1.4.34</li>
+      <li class="md-source__fact" title="the jnext version this guide was rendered from">This version: v1.4.35</li>
       <li class="md-source__fact" id="jnext-latest-fact" title="version.yaml on GitHub main, fetched live and uncached">Latest version: &mdash;</li>
     </ul>
   </div>
@@ -283,7 +283,7 @@
   <div class="md-source__repository">
     GitHub
     <ul class="md-source__facts jnext-facts">
-      <li class="md-source__fact" title="the jnext version this guide was rendered from">This version: v1.4.34</li>
+      <li class="md-source__fact" title="the jnext version this guide was rendered from">This version: v1.4.35</li>
       <li class="md-source__fact" id="jnext-latest-fact" title="version.yaml on GitHub main, fetched live and uncached">Latest version: &mdash;</li>
     </ul>
   </div>
@@ -3183,11 +3183,13 @@ $ make regression
   caches only from a push to <code>main</code>, so a gate run reads main's warm ccache and
   evicts nothing. When GitHub cannot run it, the list above is run locally or on
   the remote-run host as a fallback.</li>
-<li><strong>On a branch, nobody runs it.</strong> The author runs the suites and regression
-  rows the change touches, plus <code>make unit-test</code> before each review. The
+<li><strong>On a branch, nobody runs it.</strong> The author runs <code>make test-affected</code> (below) and the regression
+  rows the change touches, plus <code>make unit-test</code> once just before landing. The
   reviewer runs the targeted rows again.</li>
 <li><strong>When it is red:</strong> the failure is traced to the landing that caused it, which
-  is fixed forward or reverted, and the gate runs again. Nothing is pushed red.</li>
+  is fixed forward or reverted, and only what failed (the failing suites and rows, plus the suites of
+  whatever the fix touches) is re-run on the new tip, not the whole gate; a failure only CI can show
+  (macOS, Qt5, packages) is re-checked by a new CI dispatch. Nothing is pushed red.</li>
 </ul>
 <p>There must be no FAIL and no SKIP in any layer. A SKIP is a row that was not
 tested, so every harness exits non-zero on one, in every mode (owner decision,
@@ -3215,9 +3217,9 @@ the suites at all.</p>
 <p><code>make unit-test</code> does not go looking for test binaries. It runs exactly the
 suites declared in <code>test/unit-tests.conf</code>, in parallel (by default one suite
 per CPU), each one bounded by a 300 s timeout that measures the suite, not the
-host's queue. That manifest currently declares <strong>257 suites totalling 18430
-rows</strong>: the suite count is pinned in the file's own <code># expect: 257</code> line, and the
-row total is the sum of the per-suite counts in that same file. The committed
+host's queue. The counts are not written here, because they change with every branch: the suite
+count is the file's own <code># expect:</code> line, and the row total is the sum of the per-suite counts
+in that same file; a run's summary prints both. The committed
 dashboard, <code>test/SUBSYSTEM-TESTS-STATUS.md</code>, lists the live counts per subsystem.
 <a href="02-declared-suites-and-pinned-counts.html">4.2</a> explains what those pins are for.</p>
 <p>These suites link the emulator libraries directly and drive the classes through
@@ -3249,10 +3251,10 @@ not a third independent execution.</p>
 <pre><code class="language-console">$ make regression
 </code></pre>
 <p>This layer launches the real <code>jnext</code> binary headless and looks at what comes
-out of it. It reports <strong>319 rows</strong>, made up of 8 preflight lints, 1 SD-image
-provisioning row, 68 screenshot rows and 242 functional rows. The last two
-numbers come from the <code># expect: 68</code> and <code># expect: 242</code> pins in
-<code>regression_tests.conf</code> and <code>functional_tests.conf</code>, and the arithmetic that
+out of it. Its total is the preflight lints, 1 SD-image
+provisioning row, the screenshot rows and the functional rows. The last two
+counts are the <code># expect:</code> pins in
+<code>regression_tests.conf</code> and <code>functional_tests.conf</code> (read them there or from a run's summary, never from this guide), and the arithmetic that
 ties them to the total is the harness's own end-of-run accounting assertion.</p>
 <p>A screenshot row compares a whole frame, pixel for pixel, against a committed
 reference PNG. That is exactly as strong and as blunt as it sounds: it catches

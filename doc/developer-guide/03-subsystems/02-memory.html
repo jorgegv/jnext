@@ -202,7 +202,7 @@
   <div class="md-source__repository">
     GitHub
     <ul class="md-source__facts jnext-facts">
-      <li class="md-source__fact" title="the jnext version this guide was rendered from">This version: v1.4.34</li>
+      <li class="md-source__fact" title="the jnext version this guide was rendered from">This version: v1.4.35</li>
       <li class="md-source__fact" id="jnext-latest-fact" title="version.yaml on GitHub main, fetched live and uncached">Latest version: &mdash;</li>
     </ul>
   </div>
@@ -283,7 +283,7 @@
   <div class="md-source__repository">
     GitHub
     <ul class="md-source__facts jnext-facts">
-      <li class="md-source__fact" title="the jnext version this guide was rendered from">This version: v1.4.34</li>
+      <li class="md-source__fact" title="the jnext version this guide was rendered from">This version: v1.4.35</li>
       <li class="md-source__fact" id="jnext-latest-fact" title="version.yaml on GitHub main, fetched live and uncached">Latest version: &mdash;</li>
     </ul>
   </div>
@@ -3197,7 +3197,7 @@ arbiter), Multiface window, DivMMC ROM and RAM, Layer 2 read-over, alt-ROM
 override, config-mode routing (NR 0x03 / NR 0x04), and only then the slot's own
 pointer. It returns a <code>Route</code>: the <code>MemSpace</code> that supplied the byte, the offset
 within that store, and the byte's address (null when nothing answers, which reads
-back 0xFF). The spaces are <code>Page{n}</code> (an MMU RAM page, or on the Next the bank-5 /
+back the SRAM data latch, below). The spaces are <code>Page{n}</code> (an MMU RAM page, or on the Next the bank-5 /
 bank-7 BRAM pages), <code>Rom{i}</code>, <code>BootRom</code>, <code>MultifaceRom</code> / <code>MultifaceRam</code>,
 <code>DivMmcRom</code> / <code>DivMmcRam{bank}</code>, <code>AltRom{i}</code>, <code>Layer2{page}</code>, <code>Config{bank}</code> and
 <code>Floating</code>. Equality is by decode path, not by physical store: <code>Layer2{p}</code> and

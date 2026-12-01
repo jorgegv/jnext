@@ -202,7 +202,7 @@
   <div class="md-source__repository">
     GitHub
     <ul class="md-source__facts jnext-facts">
-      <li class="md-source__fact" title="the jnext version this guide was rendered from">This version: v1.4.34</li>
+      <li class="md-source__fact" title="the jnext version this guide was rendered from">This version: v1.4.35</li>
       <li class="md-source__fact" id="jnext-latest-fact" title="version.yaml on GitHub main, fetched live and uncached">Latest version: &mdash;</li>
     </ul>
   </div>
@@ -283,7 +283,7 @@
   <div class="md-source__repository">
     GitHub
     <ul class="md-source__facts jnext-facts">
-      <li class="md-source__fact" title="the jnext version this guide was rendered from">This version: v1.4.34</li>
+      <li class="md-source__fact" title="the jnext version this guide was rendered from">This version: v1.4.35</li>
       <li class="md-source__fact" id="jnext-latest-fact" title="version.yaml on GitHub main, fetched live and uncached">Latest version: &mdash;</li>
     </ul>
   </div>
@@ -3395,6 +3395,19 @@ actually invoked it, which is how a permanently-failing packaging row managed to
 survive 46 tags unnoticed. It now runs as its own parallel CI job,
 and its hermetic half, <code>package-contract-test</code>, is a prerequisite of
 <code>make unit-test</code>.</p>
+<p><strong>Shipped binaries are stripped, and a recipe checks it.</strong> The rpm and deb are
+installed with <code>CPACK_STRIP_FILES</code> (cpack then sets <code>CMAKE_INSTALL_DO_STRIP</code>), the
+Windows zips are stripped with the MinGW <code>strip --strip-all</code>, and the macOS bundle's
+executable is stripped by the install step before <code>macdeployqt</code> and the code
+signature. The package recipes then run <code>packaging/verify-stripped.sh &lt;path&gt;</code> on the
+result (an <code>.rpm</code>, <code>.deb</code> or <code>.zip</code>, unpacked into a scratch directory; a directory;
+or one binary), which fails when any executable or shared library still has an ELF
+<code>.symtab</code>, a COFF symbol table, a <code>.debug_*</code> section or a Mach-O <code>__DWARF</code> segment (a
+Mach-O executable may define only <code>__mh_execute_header</code> and weak symbols, a dylib no
+local one). It finds binaries by magic bytes, never by name, and a path that holds no
+binary at all fails too: a check of nothing is not a pass. <code>verify-stripped-test.sh</code>
+(part of <code>package-contract-test</code>, hence of <code>make unit-test</code>) pins both directions
+for the three formats on stub tools.</p>
 <h2 id="licence-texts">Licence texts<a class="headerlink" href="#licence-texts" title="Permanent link">&para;</a></h2>
 <p>Every package carries a <code>licenses/</code> folder with the licence of the third-party
 code compiled into jnext. The list is one file, <code>packaging/licenses.list</code>
@@ -3594,7 +3607,7 @@ from your own download, the card digest from <code>make-minimal-card</code> on i
 number only if the builder changed what it writes. The tests (MINIMG-01 and the
 <code>minimal-sdcard-image-func</code> regression row) fail on a partial update.</p>
 <p>Tests: <code>minimal_card_test</code> (<code>MCARD-01..16</code> and <code>18..41</code>, on a synthetic distribution built in the test; <code>MCARD-17</code>, recipe 3 unchanged, is in <code>fat32_image_test</code>; every tree, the wasm one included), the
-<code>make minimal-image-test</code> shell suite (25 rows, <code>MINIMG-21..26</code> for <code>--dirs</code>, <code>MINIMG-28..30</code> for <code>/dot</code> and the Pages list: the tool on the cached image and on a synthetic zip, read back with mtools, sfdisk and python's zipfile) and the <code>minimal-sdcard-image-func</code> regression row,
+<code>make minimal-image-test</code> shell suite (<code>MINIMG-21..26</code> for <code>--dirs</code>, <code>MINIMG-28..30</code> for <code>/dot</code> and the Pages list: the tool on the cached image and on a synthetic zip, read back with mtools, sfdisk and python's zipfile) and the <code>minimal-sdcard-image-func</code> regression row,
 which boots the card to the NextZXOS menu and warm-starts a NEX, both compared with the
 full card's references, and the <code>minimal-sdcard-dot-func</code> row, which runs <code>.more readme.md</code> on the card and compares it with the full card (and with the same card without <code>/dot</code>, which must differ).</p>
 <h2 id="the-browser-package">The browser package<a class="headerlink" href="#the-browser-package" title="Permanent link">&para;</a></h2>

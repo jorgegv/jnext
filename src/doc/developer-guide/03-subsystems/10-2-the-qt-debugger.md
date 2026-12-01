@@ -696,6 +696,19 @@ same save as in the local window, and every later session is given the directori
 Reload Last File stay with the local manager. While a remote is shown, the manager's per-tick counters
 (`take_panel_refresh_count()` and the two audio ones) report the session's.
 
+**The saved settings are one record, not one per window.** The sticky window (`[debugger] attached`, the Window > Attach
+toggle) and Debug > Physical Addresses (`physical_addresses`) live in `jnext.conf`, and whichever window toggles one
+writes it at once (`DebuggerWindow::set_attach_enabled()`, `write_saved_attach()`). The local window, hidden while a
+remote is shown, may therefore be stale when it returns: `open_window_()` calls `adopt_saved_settings()`, which re-reads
+both and applies a difference (tick, snap or detach, address style). The Preferences box (User Interface tab, Sticky debugger
+window) shows `DebuggerManager::saved_attach()`: the file, never a run's `--set debugger.attached=` override and never a
+window it would have to build, and `apply` writes it only when the box changed, so an untouched OK keeps the override.
+`set_saved_attach()` goes through the toggle of the window on screen (the remote session's when one is shown) and,
+with no window, straight into the file, dropping the override. Where the window goes is `position_next_to()`, whose
+arithmetic is the pure `window_attach.h`: it does nothing on a window system that forbids a client placing its own
+toplevels (Wayland), stands down while the main window is fullscreen, clamps to the screen and flips to the left when the
+right has no room.
+
 Switching is the local debugger's close, for the machine: a paused local machine is resumed through the same
 corruption gate as closing the debugger (a declined resume refuses the switch, nothing changes) and the local client
 detaches, so the machine runs unarmed. Its breakpoints stay in its model and arm again when the local window

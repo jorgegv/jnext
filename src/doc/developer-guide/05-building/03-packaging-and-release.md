@@ -133,6 +133,20 @@ survive 46 tags unnoticed. It now runs as its own parallel CI job,
 and its hermetic half, `package-contract-test`, is a prerequisite of
 `make unit-test`.
 
+**Shipped binaries are stripped, and a recipe checks it.** The rpm and deb are
+installed with `CPACK_STRIP_FILES` (cpack then sets `CMAKE_INSTALL_DO_STRIP`), the
+Windows zips are stripped with the MinGW `strip --strip-all`, and the macOS bundle's
+executable is stripped by the install step before `macdeployqt` and the code
+signature. The package recipes then run `packaging/verify-stripped.sh <path>` on the
+result (an `.rpm`, `.deb` or `.zip`, unpacked into a scratch directory; a directory;
+or one binary), which fails when any executable or shared library still has an ELF
+`.symtab`, a COFF symbol table, a `.debug_*` section or a Mach-O `__DWARF` segment (a
+Mach-O executable may define only `__mh_execute_header` and weak symbols, a dylib no
+local one). It finds binaries by magic bytes, never by name, and a path that holds no
+binary at all fails too: a check of nothing is not a pass. `verify-stripped-test.sh`
+(part of `package-contract-test`, hence of `make unit-test`) pins both directions
+for the three formats on stub tools.
+
 ## Licence texts
 
 Every package carries a `licenses/` folder with the licence of the third-party
@@ -365,7 +379,7 @@ number only if the builder changed what it writes. The tests (MINIMG-01 and the
 `minimal-sdcard-image-func` regression row) fail on a partial update.
 
 Tests: `minimal_card_test` (`MCARD-01..16` and `18..41`, on a synthetic distribution built in the test; `MCARD-17`, recipe 3 unchanged, is in `fat32_image_test`; every tree, the wasm one included), the
-`make minimal-image-test` shell suite (25 rows, `MINIMG-21..26` for `--dirs`, `MINIMG-28..30` for `/dot` and the Pages list: the tool on the cached image and on a synthetic zip, read back with mtools, sfdisk and python's zipfile) and the `minimal-sdcard-image-func` regression row,
+`make minimal-image-test` shell suite (`MINIMG-21..26` for `--dirs`, `MINIMG-28..30` for `/dot` and the Pages list: the tool on the cached image and on a synthetic zip, read back with mtools, sfdisk and python's zipfile) and the `minimal-sdcard-image-func` regression row,
 which boots the card to the NextZXOS menu and warm-starts a NEX, both compared with the
 full card's references, and the `minimal-sdcard-dot-func` row, which runs `.more readme.md` on the card and compares it with the full card (and with the same card without `/dot`, which must differ).
 
