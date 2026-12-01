@@ -401,7 +401,9 @@ void MemoryPanel::paintEvent(QPaintEvent*) {
     const bool cpu_view  = mode_sel == 0;
     const int  mode_slot = (mode_sel >= 1 && mode_sel < PAGE_ITEM) ? mode_sel : 0;   // GH #360
     const auto sinfo     = dbg_->mmu_slots();                                        // GH #360
-    uint16_t sp = dbg_->registers().SP;
+    // no SP row while the Core registers are not known (registers() then returns zeros)
+    const bool sp_known = caps_.valid(jnext::dbg::RegisterValidity::Field::Core);
+    uint16_t sp = sp_known ? dbg_->registers().SP : 0;
     const bool cov_on = dbg_->mem_coverage_enabled();   // GH #388
 
     for (int vrow = 0; vrow < vis; ++vrow) {
@@ -418,7 +420,7 @@ void MemoryPanel::paintEvent(QPaintEvent*) {
             uint16_t row_end   = static_cast<uint16_t>(base_addr + BYTES_PER_ROW - 1);
 
             // SP row highlight
-            if (sp >= row_start && sp <= row_end) {
+            if (sp_known && sp >= row_start && sp <= row_end) {
                 bg = QColor(0xFF, 0xE0, 0xC0);  // light orange
             }
             // VRAM area (0x4000-0x57FF pixel data)

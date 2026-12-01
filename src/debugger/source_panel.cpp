@@ -569,6 +569,19 @@ bool SourcePanel::refuse_(jnext::dbggate::Surface s)
     return true;
 }
 
+bool SourcePanel::refuse_registers_()
+{
+    if (registers_known_()) return false;
+    const QString tip = jnext::dbggate::registers_unknown_tooltip(caps_);
+    if (QWidget* g = editor_->findChild<QWidget*>(QStringLiteral("source_gutter"))) {
+        g->setToolTip(tip);
+        QToolTip::showText(QCursor::pos(), tip, g);
+    } else {
+        QToolTip::showText(QCursor::pos(), tip, this);
+    }
+    return true;
+}
+
 SourceLanguage SourcePanel::source_language() const { return highlighter_->language(); }
 
 // GH #422 - THE way a text enters the editor: the language is chosen first, so the
@@ -1088,6 +1101,7 @@ void SourcePanel::follow()
 
 void SourcePanel::follow_line(int line)
 {
+    if (follow_needs_registers_(line)) { refuse_registers_(); return; }
     const disasm_hint::Follow f = follow_of_line(line);
     if (f.kind == disasm_hint::Follow::Kind::Code) {
         if (dbg_->source_map().lookup(dbg_->source_page(f.addr), f.addr)) show_address(f.addr);
@@ -1236,12 +1250,23 @@ std::optional<uint16_t> SourcePanel::cursor_address() const
     return st.placed.front().address;
 }
 
+bool SourcePanel::follow_needs_registers_(int line) const
+{
+    if (registers_known_() || !dbg_ || shown_file_.empty() || !dbg_->state().paused) return false;
+    if (line < 1 || line > file_line_count(editor_->document())) return false;
+    const LineState st = line_state(line);
+    if (st.placed.empty()) return false;
+    const uint16_t at = st.placed.front().address;
+    return disasm_hint::follow_needs_registers(at, dbg_->memory_reader(), follow_data_reader(dbg_, at));
+}
+
 disasm_hint::Follow SourcePanel::follow_of_line(int line) const
 {
     if (!dbg_ || shown_file_.empty() || !dbg_->state().paused) return {};
     if (line < 1 || line > file_line_count(editor_->document())) return {};
     const LineState st = line_state(line);
     if (st.placed.empty()) return {};
+    if (follow_needs_registers_(line)) return {};   // the target would come from the zeros registers() returns
     const uint16_t at = st.placed.front().address;
     const Z80Registers r = dbg_->registers();
     const DisasmReadFn code = dbg_->memory_reader();
@@ -1470,6 +1495,7 @@ void SourcePanel::fill_context_menu(QMenu& menu, int line, int column)
         if (f.kind == disasm_hint::Follow::Kind::None) {
             a->setEnabled(false);
             if (st.starts.empty()) a->setToolTip(nocode);
+            else if (follow_needs_registers_(line)) a->setToolTip(jnext::dbggate::registers_unknown_tooltip(caps_));
         } else {
             const QString t = QString::asprintf("$%04X", f.addr);
             a->setToolTip(f.kind == disasm_hint::Follow::Kind::Code ? t : tr("%1 in Memory").arg(t));
@@ -1543,7 +1569,7 @@ void SourcePanel::fill_context_menu(QMenu& menu, int line, int column)
             for (const auto& r : reg_table)
                 if (run.compare(QLatin1String(r.name), Qt::CaseInsensitive) == 0) {
                     is_reg = true;
-                    if (paren) ops.regs.push_back({r.name, r.value});
+                    if (paren && registers_known_()) ops.regs.push_back({r.name, r.value});
                 }
             if (!is_reg) {
                 if (const auto num = literal_value(run, before)) {

@@ -96,6 +96,10 @@ QString registers_unknown_reason(const CapabilityView& v) {
     return why;
 }
 
+QString registers_unknown_tooltip(const CapabilityView& v) {
+    return QStringLiteral("<qt>") + registers_unknown_reason(v).toHtmlEscaped() + QStringLiteral("</qt>");
+}
+
 PanelPlaceholder::PanelPlaceholder(QWidget* panel) : QLabel(panel) {
     setObjectName(QStringLiteral("capability_placeholder"));
     setTextFormat(Qt::PlainText);

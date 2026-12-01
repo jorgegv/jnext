@@ -200,7 +200,7 @@ struct LocalFix {
                        "main.bas|10||0|" + pg + "|32768|T|\n" + "main.bas|11||0|" + pg + "|32769|T|\n" +
                        "main.bas|12||0|" + pg + "|32770|T|\n" + "main.bas|13||0|" + pg + "|32771|T|\n");
         std::string main_bas;
-        for (int i = 1; i <= 13; ++i) main_bas += "REM line " + std::to_string(i) + "\n";
+        for (int i = 1; i <= 13; ++i) main_bas += "REM line " + std::to_string(i) + (i == 13 ? " (HL)" : "") + "\n";   // line 13: a register-indirect operand for the Source menu
         write_text(dir + "/main.bas", main_bas);
         backend->load_source_map(dir + "/prog.sld", false);
         if (open_debugger) {
@@ -1330,6 +1330,190 @@ void test_review_a1() {
 }
 
 /// The named-symbol entry "Watch '<sym>' ($addr)": a symbol at the line's address, a real right-click, both views.
+// ── Core registers not known: every consumer of the zeros registers() returns (RTQ-130 .. RTQ-139) ─────────────
+
+/// Does `img` hold at least `n` pixels of `c`?
+bool has_pixels(const QImage& img, QRgb c, int n) {
+    int k = 0;
+    for (int y = 0; y < img.height(); ++y)
+        for (int x = 0; x < img.width(); ++x)
+            if ((img.pixel(x, y) & 0xFFFFFF) == (c & 0xFFFFFF) && ++k >= n) return true;
+    return false;
+}
+
+CapabilityView core_unknown_view(const CapabilityView& base) {
+    CapabilityView v = base;
+    v.validity.set(RegisterValidity::Field::Core, false);
+    v.why[static_cast<size_t>(Capability::Run)] = "no program loaded: upload one";
+    return v;
+}
+
+void test_core_unknown() {
+    const QString reason = QStringLiteral("no program loaded: upload one");
+    // RTQ-130: the Memory panel's SP row
+    // RTQ-131, RTQ-132: Stack and Disassembly redraw on a validity flip alone (no stop), and the Stack's reason goes with it
+    // RTQ-133: Follow in the Disassembly; RTQ-134: Go to PC
+    {
+        FakeFix fx(true);
+        fx.fake.regs.PC = 0x4321;
+        fx.fake.regs.SP = 0x6000;
+        fx.fake.ram[0x4321] = 0x18;   // JR $4331
+        fx.fake.ram[0x4322] = 0x0E;
+        fx.fake.ram[0x4400] = 0xC9;   // RET, to the word at SP
+        fx.fake.ram[0x6000] = 0x34;
+        fx.fake.ram[0x6001] = 0x12;
+        fx.fake.ram[0x4410] = 0xC3;   // JP $5000: its target is written in the instruction
+        fx.fake.ram[0x4411] = 0x00;
+        fx.fake.ram[0x4412] = 0x50;
+        fx.fake.ram[0x0020] = 0x00;
+        fx.build();
+        DebuggerWindow* w = fx.dbg();
+        DisasmPanel* d = w->disasm_panel();
+        auto* table = w->stack_panel()->findChild<QTableWidget*>();
+        auto* sreason = w->stack_panel()->findChild<QLabel*>(QStringLiteral("stack_reason"));
+        const CapabilityView valid_view = CapabilityView::of(*fx.facade);
+        d->activate_follow_pc();
+        fx.tick();
+
+        // RTQ-130: no orange SP row while Core is invalid. SP = $0020 (row 2 of the page opened at $0000).
+        fx.fake.regs.SP = 0x0020;
+        fx.tick();
+        MemoryPanel* mp = w->memory_panel();
+        mp->resize(700, 400);
+        const QRgb orange = qRgb(0xFF, 0xE0, 0xC0);
+        const bool known_orange = has_pixels(mp->grab().toImage(), orange, 200);
+        w->set_capability_view_for_test(core_unknown_view(valid_view));
+        const bool unknown_orange = has_pixels(mp->grab().toImage(), orange, 200);
+        check("RTQ-130", "Memory panel: the row holding SP is orange while Core is valid, and no row is while Core is invalid",
+              known_orange && !unknown_orange,
+              "valid=" + std::to_string(known_orange) + " invalid=" + std::to_string(unknown_orange));
+        fx.fake.regs.SP = 0x6000;
+        w->set_capability_view_for_test(std::nullopt);
+        fx.tick();
+
+        // RTQ-131 / RTQ-132: flip through the window's view with no stop and no tick
+        const QString first_valid = table ? table->item(0, 0)->text() : QString();
+        w->set_capability_view_for_test(core_unknown_view(valid_view));
+        const bool dashes = table && table->item(0, 0)->text() == QLatin1String("--") && sreason && !sreason->isHidden();
+        const auto marks_off = d->marks_for_test();
+        w->set_capability_view_for_test(std::nullopt);
+        const bool back = table && table->item(0, 0)->text() == QLatin1String("6000") && sreason && sreason->isHidden();
+        const auto marks_on = d->marks_for_test();
+        check("RTQ-131", "Stack: Core going invalid and valid again, with no stop, shows then removes the reason and the rows; row 0 is SP again",
+              first_valid == QLatin1String("6000") && dashes && back,
+              "first=" + s(first_valid) + " dashes=" + std::to_string(dashes) + " back=" + std::to_string(back));
+        check("RTQ-132", "Disassembly: Core going invalid and valid again, with no stop, removes then restores the PC line",
+              marks_off.pc == 0 && marks_on.pc == 1,
+              "off=" + std::to_string(marks_off.pc) + " on=" + std::to_string(marks_on.pc));
+
+        // RTQ-133: Follow
+        d->show_address(0x4400);
+        fx.tick();
+        QString before = d->last_refusal();
+        bool jumped_valid = false;
+        {
+            d->follow();   // RET with SP known: to the word at SP
+            jumped_valid = d->selected_address() == 0x1234;
+        }
+        w->set_capability_view_for_test(core_unknown_view(valid_view));
+        d->show_address(0x4400);
+        d->follow();
+        const bool ret_refused = d->selected_address() == 0x4400 && d->last_refusal().contains(reason);
+        d->show_address(0x4410);
+        d->follow();
+        const bool jp_ok = d->selected_address() == 0x5000;
+        w->set_capability_view_for_test(std::nullopt);
+        check("RTQ-133", "Disassembly Follow: RET goes to the word at SP while Core is valid; with Core invalid it is refused with the reason, "
+                         "and JP nn, whose target is in the instruction, still follows",
+              jumped_valid && ret_refused && jp_ok && before.isEmpty(),
+              "valid=" + std::to_string(jumped_valid) + " refused=" + std::to_string(ret_refused) + " jp=" + std::to_string(jp_ok));
+
+        // RTQ-134: Go to PC
+        QPushButton* goto_pc = nullptr;
+        for (QPushButton* b : d->findChildren<QPushButton*>())
+            if (b->text() == QLatin1String("Go to PC")) goto_pc = b;
+        d->show_address(0x4400);
+        const uint16_t where = d->view_address();
+        w->set_capability_view_for_test(core_unknown_view(valid_view));
+        if (goto_pc) goto_pc->click();
+        const bool stayed = d->view_address() == where && d->last_refusal().contains(reason);
+        w->set_capability_view_for_test(std::nullopt);
+        if (goto_pc) goto_pc->click();
+        const bool moved = d->view_address() != where;
+        check("RTQ-134", "Disassembly Go to PC: refused with the reason while Core is invalid (the view stays), centres on the PC while it is valid",
+              goto_pc && stayed && moved, "stayed=" + std::to_string(stayed) + " moved=" + std::to_string(moved));
+    }
+    // RTQ-135 / RTQ-136: the operand menus; RTQ-137: Follow in the Source tab
+    {
+        LocalFix fx;
+        if (!fx.ok) {
+            for (const char* id : {"RTQ-135", "RTQ-136", "RTQ-137"}) check(id, "Core unknown, operands and Follow", false, "fixture failed");
+            return;
+        }
+        DebuggerWindow* w = fx.dbg();
+        DisasmPanel* d = w->disasm_panel();
+        SourcePanel* sp = w->source_panel();
+        show_source(fx);
+        QPlainTextEdit* ed = source_editor(w);
+        const CapabilityView valid_view = CapabilityView::of(*fx.backend);
+        const CapabilityView unknown = core_unknown_view(valid_view);
+        auto has_reg_entry = [](const Popup& p) { return !p.with_prefix(QStringLiteral("Watch (HL)")).empty(); };
+
+        // RTQ-135: Disassembly, a line with (HL): LD A,(HL) at PROG
+        d->show_address(PROG);
+        QApplication::processEvents();
+        int line = 0;
+        for (; line < 24; ++line) {
+            press_text_line(d, line);
+            if (d->selected_address() >= PROG) break;
+        }
+        const Popup known_menu = right_click(d, QPoint(d->breakpoint_x() + 120, y_of(line)));
+        w->set_capability_view_for_test(unknown);
+        d->show_address(PROG);
+        QApplication::processEvents();
+        press_text_line(d, line);
+        const Popup unknown_menu = right_click(d, QPoint(d->breakpoint_x() + 120, y_of(line)));
+        w->set_capability_view_for_test(std::nullopt);
+        check("RTQ-135", "Disassembly operand menu: Watch (HL) is offered while Core is valid and is not while it is invalid",
+              known_menu.seen && unknown_menu.seen && has_reg_entry(known_menu) && !has_reg_entry(unknown_menu),
+              "known=" + std::to_string(has_reg_entry(known_menu)) + " unknown=" + std::to_string(has_reg_entry(unknown_menu)));
+
+        // RTQ-136 / RTQ-137: Source line 13 reads "REM line 13 (HL)", placed at $8003 (LD A,(HL))
+        auto hl_point = [&]() {
+            QTextBlock b = ed->document()->findBlockByNumber(12);
+            QTextCursor c(b);
+            c.setPosition(b.position() + b.text().indexOf(QLatin1String("HL")) + 1);
+            const QRect r = ed->cursorRect(c);
+            return QPoint(r.x(), r.center().y());
+        };
+        sp->show_address(0x8003);   // browse line 13: shown while Core is invalid as well
+        fx.tick();
+        const Popup src_known = right_click(ed->viewport(), hl_point());
+        w->set_capability_view_for_test(unknown);
+        sp->show_address(0x8003);
+        fx.tick();
+        const Popup src_unknown = right_click(ed->viewport(), hl_point());
+        check("RTQ-136", "Source operand menu: Watch (HL) is offered while Core is valid and is not while it is invalid",
+              src_known.seen && src_unknown.seen && has_reg_entry(src_known) && !has_reg_entry(src_unknown),
+              "known=" + std::to_string(has_reg_entry(src_known)) + " unknown=" + std::to_string(has_reg_entry(src_unknown)));
+
+        int memory_requests = 0;
+        QObject::connect(sp, &SourcePanel::show_memory_requested, [&](uint16_t) { ++memory_requests; });
+        sp->follow_line(13);
+        const int refused_requests = memory_requests;
+        QWidget* gutter = ed->findChild<QWidget*>(QStringLiteral("source_gutter"));
+        const bool tip = gutter && gutter->toolTip().contains(reason);
+        w->set_capability_view_for_test(std::nullopt);
+        sp->show_address(0x8003);
+        fx.tick();
+        sp->follow_line(13);
+        check("RTQ-137", "Source Follow on a line whose operand is (HL): refused with the reason while Core is invalid (no Memory request), "
+                         "asks the Memory panel while it is valid",
+              refused_requests == 0 && tip && memory_requests == 1,
+              "refused=" + std::to_string(refused_requests) + " tip=" + std::to_string(tip) + " valid=" + std::to_string(memory_requests));
+    }
+}
+
 void test_named_symbol() {
     LocalFix fx;
     if (!fx.ok) {
@@ -2497,6 +2681,7 @@ int main(int argc, char** argv) {
     test_parity();
     test_dialogs();
     test_review_a1();
+    test_core_unknown();
     test_named_symbol();
     test_retarget();
     test_retarget_b2();

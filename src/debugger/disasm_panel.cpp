@@ -91,6 +91,7 @@ DisasmPanel::DisasmPanel(const jnext::dbg::Debugger* dbg, QWidget* parent)
 
     // Goto PC button — centers the view around current PC
     connect(goto_pc_btn_, &QPushButton::clicked, this, [this]() {
+        if (refuse_registers_()) return;   // no PC is known: nothing to go to
         if (dbg_) record_jump_(dbg_->registers().PC);   // GH #366: the button is a jump the user made
         activate_follow_pc();
     });
@@ -213,6 +214,22 @@ bool DisasmPanel::refuse_(jnext::dbggate::Surface s)
     return true;
 }
 
+bool DisasmPanel::refuse_registers_()
+{
+    if (registers_known_()) return false;
+    const QString tip = jnext::dbggate::registers_unknown_tooltip(caps_);
+    last_refusal_ = tip;
+    QToolTip::showText(QCursor::pos(), tip, this);
+    return true;
+}
+
+bool DisasmPanel::follow_needs_registers_(int line) const
+{
+    if (registers_known_() || !dbg_ || line < 0 || line >= static_cast<int>(entries_.size())) return false;
+    const uint16_t at = entries_[line].line.addr;
+    return disasm_hint::follow_needs_registers(at, dbg_->memory_reader(), follow_data_reader(dbg_, at));
+}
+
 bool DisasmPanel::would_remove_(uint16_t addr, int line) const
 {
     const BreakpointModel* bps = bp_model_.data();
@@ -295,6 +312,7 @@ bool DisasmPanel::go_forward()
 disasm_hint::Follow DisasmPanel::follow_of_line(int line) const
 {
     if (!dbg_ || !paused_ || line < 0 || line >= static_cast<int>(entries_.size())) return {};
+    if (follow_needs_registers_(line)) return {};   // the target would come from the zeros registers() returns
     const uint16_t at = entries_[line].line.addr;
     const Z80Registers r = dbg_->registers();
     const DisasmReadFn code = dbg_->memory_reader();
@@ -315,6 +333,7 @@ void DisasmPanel::follow()
 
 void DisasmPanel::follow_line(int line)
 {
+    if (follow_needs_registers_(line)) { refuse_registers_(); return; }
     const disasm_hint::Follow f = follow_of_line(line);
     if (f.kind == disasm_hint::Follow::Kind::Code) show_address(f.addr);
     else if (f.kind == disasm_hint::Follow::Kind::Data) emit show_in_memory_requested(f.addr);
@@ -1139,6 +1158,7 @@ void DisasmPanel::contextMenuEvent(QContextMenuEvent* event)
         menu.setToolTipsVisible(true);
         if (f.kind == disasm_hint::Follow::Kind::None) {
             follow_act->setEnabled(false);
+            if (follow_needs_registers_(line)) follow_act->setToolTip(jnext::dbggate::registers_unknown_tooltip(caps_));
         } else {
             const QString a = QString::asprintf("$%04X", f.addr);
             follow_act->setToolTip(f.kind == disasm_hint::Follow::Kind::Code ? a : tr("%1 in Memory").arg(a));
@@ -1191,8 +1211,8 @@ void DisasmPanel::contextMenuEvent(QContextMenuEvent* event)
         {"HL", "(HL)", regs.HL}, {"DE", "(DE)", regs.DE}, {"BC", "(BC)", regs.BC},
         {"IX", "(IX", regs.IX}, {"IY", "(IY", regs.IY}, {"SP", "(SP)", regs.SP}
     };
-    for (const auto& rp : reg_pairs)
-        if (std::strstr(mnem, rp.pattern)) ops.regs.push_back({rp.name, rp.val});
+    for (const auto& rp : reg_pairs)   // a register's value is only offered when the registers are known
+        if (registers_known_() && std::strstr(mnem, rp.pattern)) ops.regs.push_back({rp.name, rp.val});
     add_operand_actions(menu, this, ops, watch_panel_, bp_model_.data(), caps_);
 
     menu.exec(event->globalPos());

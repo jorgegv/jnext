@@ -375,6 +375,10 @@ private:
     QPointer<BreakpointModel> bp_model_;
 
     jnext::dbggate::CapabilityView caps_;
+    /// The Core registers are not known (registers() returns zeros): the register-dependent paths refuse, with the reason.
+    bool registers_known_() const { return caps_.valid(jnext::dbg::RegisterValidity::Field::Core); }
+    bool refuse_registers_();
+    bool follow_needs_registers_(int line) const;
     QString last_refusal_;
     /// True (after saying why, in a tooltip at the cursor) when `s` is missing on the target.
     bool refuse_(jnext::dbggate::Surface s);
