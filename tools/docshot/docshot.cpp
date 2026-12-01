@@ -171,6 +171,7 @@
 #include <QMainWindow>
 #include <QScrollArea>
 #include <QScrollBar>
+#include <QStatusBar>
 #include <QStyleFactory>
 #include <QTableWidget>
 #include <QDockWidget>
