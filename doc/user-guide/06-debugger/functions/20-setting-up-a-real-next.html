@@ -4771,8 +4771,7 @@
 WiFi from JNEXT's debugger window: build the dezogif_ng WiFi debug stub, install it on the Next, connect, upload a program
 and step through it. What the window then does and does not do on a real Next is in
 <a href="21-debugging-a-real-next.html">Debugging a real Next</a>. dezogif_ng does not publish ready-made binaries yet, so the procedure
-builds the ROM yourself; the build was tested with dezogif_ng <strong>build 00.27</strong>, the build number its screen shows and the
-one this page was checked against.</p>
+builds the ROM yourself; this page was checked against dezogif_ng <strong>build 00.27</strong> (the number its screen shows).</p>
 <h3 id="1-what-you-need">1. What you need<a class="headerlink" href="#1-what-you-need" title="Permanent link">&para;</a></h3>
 <p>On the Next:</p>
 <ul>
@@ -4804,8 +4803,7 @@ $ make mfinstall
 </code></pre>
 <p><code>make mfinstall</code> builds the WiFi ROM, the serial ROM (it builds both, and you will use only the WiFi one), the
 <code>.mfinstall</code> dot command and <code>mfselect</code>, and ends by printing the list of files to copy. Running <code>make</code> with no target
-lists every target; <code>make mf-rom-wifi</code> alone builds only the WiFi ROM (<code>build/enNextMf-wifi.rom</code>, 8192 bytes) and needs
-no z88dk, but then you have no tool to install it with, so use <code>make mfinstall</code>. If <code>sjasmplus</code> or <code>zcc</code> is not on your <code>PATH</code>,
+lists every target. If <code>sjasmplus</code> or <code>zcc</code> is not on your <code>PATH</code>,
 the build stops with an error naming the missing program; <code>make SJASMPLUS=/path/to/sjasmplus</code> points the build at one.</p>
 <p>Where everything lands: the card's files are in <strong><code>build/deploy/</code></strong>, already laid out as the card expects them:</p>
 <pre><code>build/deploy/
@@ -4959,6 +4957,11 @@ Way B the stub stays installed (undo it as in step 4).</p>
 <td>The connect ends with <code>connect to tcp:HOST:PORT timed out after 5000 ms</code></td>
 <td>The Next's TCP server is not reachable: the stub is not up, the address is wrong, or something blocks the route</td>
 <td>Check the Next shows the waiting screen with <code>Connect at ADDRESS:11000</code> (press <strong>NMI</strong> if it shows NextZXOS: the stub starts only when you press the button); use that address; check both are on the same network and that nothing blocks TCP 11000</td>
+</tr>
+<tr>
+<td>The connect ends at once with <code>connect to tcp:HOST:PORT failed: connect failed: Connection refused</code> (the last words are the operating system's own text; Windows words them differently)</td>
+<td>Nothing is listening on port 11000: the Next is on the network but the stub is not running (it shows NextZXOS)</td>
+<td>Press <strong>NMI</strong> on the Next to start the stub, then connect again</td>
 </tr>
 <tr>
 <td>The connect ends with <code>no reply to CMD_INIT (seq 1) within 2000 ms</code>: the TCP connection is made but the stub never answers the first command, and the window does not open</td>
