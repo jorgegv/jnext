@@ -283,6 +283,8 @@ void DebuggerManager::open_window_() {
 
     // Create the debugger window lazily.
     ensure_window();
+    // A kept window takes over what another window (the remote session's) saved meanwhile.
+    debugger_window_->adopt_saved_settings();
     // The listener is not installed while the window is closed, so a cold
     // boot then was never pushed: counting starts when the window opens.
     restart_tstate_count();
@@ -562,7 +564,6 @@ void DebuggerManager::end_remote_(bool show_local_window, bool disable_local) {
 
     if (show_local_window) {
         // as set_enabled(true) opens the window: attach, show, seed, refresh the panels from the machine now
-        if (debugger_window_) debugger_window_->adopt_saved_settings();   // what the remote window changed
         open_window_();
         update_actions();
     } else if (disable_local) {

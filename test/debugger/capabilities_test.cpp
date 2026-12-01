@@ -2373,7 +2373,7 @@ void test_saved_settings() {
     {
         fresh(kOn);
         RFix fx;
-        bool shown = false, both = false, closed = false, file_ok = false;
+        bool shown = false, both = false, closed = false, file_ok = false, reopened = false;
         if (fx.ok()) {
             shown = fx.show();
             QAction* a = item(fx.rw(), "Attach to Emulator Window");
@@ -2383,11 +2383,18 @@ void test_saved_settings() {
             fx.settle();
             closed = !fx.lf.mgr->showing_remote() && !fx.lf.mgr->is_enabled();
             file_ok = has("attached=false") && has("physical_addresses=true");
+            fx.lf.mgr->set_enabled(true);   // reopen: the kept local window must show what the file says
+            DebuggerWindow* lw = fx.lf.mgr->debugger_window_ptr();
+            reopened = lw && !lw->attach_enabled() && lw->address_style() == jnext::dbg::AddressStyle::Physical &&
+                       item(lw, "Physical Addresses") && item(lw, "Physical Addresses")->isChecked() &&
+                       item(lw, "Attach to Emulator Window") && !item(lw, "Attach to Emulator Window")->isChecked();
+            fx.lf.mgr->set_enabled(false, /*prompt_on_corrupt=*/false);
         }
         check("RTQ-SET-05", "closing the remote window (the debugger closes with it) does not let the hidden local "
-                            "window write its older attached and physical_addresses back",
-              shown && both && closed && file_ok,
-              fmt("shown=%d both=%d closed=%d file_ok=%d", shown, both, closed, file_ok));
+                            "window write its older attached and physical_addresses back, and reopening the debugger "
+                            "shows the saved values",
+              shown && both && closed && file_ok && reopened,
+              fmt("shown=%d both=%d closed=%d file_ok=%d reopened=%d", shown, both, closed, file_ok, reopened));
     }
     if (prev.isNull()) qunsetenv("JNEXT_CONFIG_DIR"); else qputenv("JNEXT_CONFIG_DIR", prev);
 }
