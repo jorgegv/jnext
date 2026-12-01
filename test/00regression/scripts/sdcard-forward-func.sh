@@ -69,8 +69,9 @@ if want sdcard-forward-func; then
     hold() {
         local label=$1; shift
         JNEXT_CONFIG_DIR="$CFG" "$JNEXT" --headless --machine 48k --rewind-buffer-size 0 \
-            "$@" --zrcp-port 0 --delayed-automatic-exit 900 > "$W/$label.log" 2>&1 &
+            "$@" --zrcp-port 0 --delayed-automatic-exit 86400 > "$W/$label.log" 2>&1 &
         HOLD_PID=$!
+        hold_backstop "$HOLD_PID"
         HOLD_PIDS+=("$HOLD_PID")
         wait_listening "$label"
     }
@@ -180,8 +181,9 @@ if want sdcard-forward-func; then
 
     # 11. a holder without ZRCP
     JNEXT_CONFIG_DIR="$CFG" "$JNEXT" --headless --machine 48k --rewind-buffer-size 0 --sdcard "$BASE/f.img" \
-        --delayed-automatic-exit 900 > "$W/h4.log" 2>&1 &
+        --delayed-automatic-exit 86400 > "$W/h4.log" 2>&1 &
     h4=$!
+    hold_backstop "$h4"
     HOLD_PIDS+=("$h4")
     for i in $(seq 150); do grep -q "SD card image mounted" "$W/h4.log" 2>/dev/null && break; sleep 0.2; done
     fi_=$(sha "$BASE/f.img")
@@ -220,8 +222,9 @@ PY
     cp --reflink=auto "$MASTER" "$CFGD/sdcard/${SD_CARD_NAME}"
     sd_card_sidecars "$MASTER" "$CFGD/sdcard/${SD_CARD_NAME}"
     JNEXT_CONFIG_DIR="$CFGD" "$JNEXT" --headless --machine 48k --rewind-buffer-size 0 --zrcp-port 0 \
-        --delayed-automatic-exit 900 > "$W/h9.log" 2>&1 &
+        --delayed-automatic-exit 86400 > "$W/h9.log" 2>&1 &
     h9=$!
+    hold_backstop "$h9"
     HOLD_PIDS+=("$h9"); HOLD_PID=$h9
     wait_listening h9
     di=$(sha "$CFGD/sdcard/${SD_CARD_NAME}")
@@ -239,8 +242,9 @@ PY
 
     # 13. every frontend installs the hook: an SDL holder and a Qt holder each take one forwarded copy
     JNEXT_CONFIG_DIR="$CFG" env -u WAYLAND_DISPLAY SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy "$JNEXT_SDL" --silent \
-        --machine 48k --sdcard "$BASE/h.img" --zrcp-port 0 --delayed-automatic-exit 900 > "$W/h6.log" 2>&1 &
+        --machine 48k --sdcard "$BASE/h.img" --zrcp-port 0 --delayed-automatic-exit 86400 > "$W/h6.log" 2>&1 &
     h6=$!
+    hold_backstop "$h6"
     HOLD_PIDS+=("$h6"); HOLD_PID=$h6
     wait_listening h6
     fwd sdl 0 "$BASE/other" --sdcard ../h.img --sdcard-file-add p2.bin --sdcard-file-dest /SDL.BIN
@@ -248,8 +252,9 @@ PY
     [[ "$(mt "$BASE/h.img" $OFF /SDL.BIN)" == "two" ]] || faults+=("sdl: /SDL.BIN is not on the SDL holder's card")
     cp --reflink=auto "$MASTER" "$BASE/q.img"
     JNEXT_CONFIG_DIR="$CFG" QT_QPA_PLATFORM=offscreen SDL_AUDIODRIVER=dummy "$JNEXT" --silent \
-        --machine 48k --sdcard "$BASE/q.img" --zrcp-port 0 --delayed-automatic-exit 900 > "$W/h7.log" 2>&1 &
+        --machine 48k --sdcard "$BASE/q.img" --zrcp-port 0 --delayed-automatic-exit 86400 > "$W/h7.log" 2>&1 &
     h7=$!
+    hold_backstop "$h7"
     HOLD_PIDS+=("$h7"); HOLD_PID=$h7
     wait_listening h7
     fwd qt 0 "$BASE/other" --sdcard ../q.img --sdcard-file-add p2.bin --sdcard-file-dest /QT.BIN

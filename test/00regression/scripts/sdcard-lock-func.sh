@@ -29,8 +29,9 @@ if want sdcard-lock-func; then
     hold() {
         local label=$1; shift
         JNEXT_CONFIG_DIR="$CFG" "$JNEXT" --headless --machine 48k --rewind-buffer-size 0 \
-            "$@" --delayed-automatic-exit 900 > "$W/$label.log" 2>&1 &
+            "$@" --delayed-automatic-exit 86400 > "$W/$label.log" 2>&1 &
         HOLD_PID=$!
+        hold_backstop "$HOLD_PID"
         HOLD_PIDS+=("$HOLD_PID")
         local i
         for i in $(seq 150); do   # up to 30 s: it has taken its locks once it reports the card

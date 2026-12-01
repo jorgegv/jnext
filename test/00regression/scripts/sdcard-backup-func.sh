@@ -108,8 +108,9 @@ PY
             bk_has "$bk_card" /MINE.TXT || bk_faults+=("3: the user's file is not on the 99.99 card")
             # 5a: another jnext holds the card: both verbs exit 4, nothing changes
             LANG=C JNEXT_CONFIG_DIR="$bk_dir/cfg" JNEXT_SDCARD_DISTRO_URL="file://$bk_dir/sn-emulator-99.99.zip" \
-                "$JNEXT" --headless --machine next --rtc "$NEXTZXOS_RTC" --delayed-automatic-exit 900 </dev/null > "$bk_dir/holder.out" 2>&1 &
+                "$JNEXT" --headless --machine next --rtc "$NEXTZXOS_RTC" --delayed-automatic-exit 86400 </dev/null > "$bk_dir/holder.out" 2>&1 &
             bk_holder=$!
+            hold_backstop "$bk_holder"
             bk_up=0
             for bk_i in $(seq 600); do   # up to 3 minutes: the holder boots slowly on a loaded host
                 if [[ -s "$bk_dir/holder.out" ]] && grep -qF "SD card image mounted" "$bk_dir/holder.out"; then bk_up=1; break; fi
