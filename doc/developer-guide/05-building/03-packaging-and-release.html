@@ -3607,7 +3607,7 @@ from your own download, the card digest from <code>make-minimal-card</code> on i
 number only if the builder changed what it writes. The tests (MINIMG-01 and the
 <code>minimal-sdcard-image-func</code> regression row) fail on a partial update.</p>
 <p>Tests: <code>minimal_card_test</code> (<code>MCARD-01..16</code> and <code>18..41</code>, on a synthetic distribution built in the test; <code>MCARD-17</code>, recipe 3 unchanged, is in <code>fat32_image_test</code>; every tree, the wasm one included), the
-<code>make minimal-image-test</code> shell suite (25 rows, <code>MINIMG-21..26</code> for <code>--dirs</code>, <code>MINIMG-28..30</code> for <code>/dot</code> and the Pages list: the tool on the cached image and on a synthetic zip, read back with mtools, sfdisk and python's zipfile) and the <code>minimal-sdcard-image-func</code> regression row,
+<code>make minimal-image-test</code> shell suite (<code>MINIMG-21..26</code> for <code>--dirs</code>, <code>MINIMG-28..30</code> for <code>/dot</code> and the Pages list: the tool on the cached image and on a synthetic zip, read back with mtools, sfdisk and python's zipfile) and the <code>minimal-sdcard-image-func</code> regression row,
 which boots the card to the NextZXOS menu and warm-starts a NEX, both compared with the
 full card's references, and the <code>minimal-sdcard-dot-func</code> row, which runs <code>.more readme.md</code> on the card and compares it with the full card (and with the same card without <code>/dot</code>, which must differ).</p>
 <h2 id="the-browser-package">The browser package<a class="headerlink" href="#the-browser-package" title="Permanent link">&para;</a></h2>

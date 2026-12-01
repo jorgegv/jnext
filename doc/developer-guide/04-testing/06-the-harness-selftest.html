@@ -3266,7 +3266,7 @@ deliberately.</p>
 cross-checked against CMake's <code>add_test()</code> registrations in both directions, so
 an entry with no CMake counterpart would make the unit harness refuse to run.</p>
 <h2 id="the-traceability-self-tests">The traceability self-tests<a class="headerlink" href="#the-traceability-self-tests" title="Permanent link">&para;</a></h2>
-<pre><code class="language-console">$ make traceability-selftest          # citation extractor + dup-ID gate, 239 pinned rows
+<pre><code class="language-console">$ make traceability-selftest          # citation extractor + dup-ID gate, pinned rows
 $ make traceability-accounting-check  # the suite-accounting gate, ~0.01 s
 </code></pre>
 <p><code>test/traceability-citations-selftest.pl</code> pins the tool that decides which VHDL
@@ -3322,21 +3322,18 @@ verdict on the real tree is trusted at all:</p>
   on a raw and on an escaped em dash, green when the only em dashes are in
   comments, red on an arrow, green once declared, red on a stale declaration,
   and the <code>src/esp01/test/</code> boundary between the two rules.</li>
-<li><code>test/00regression/lint-traps.sh</code> carries <strong>86 pinned cases: 57 that must
-  flag and 29 that must not.</strong> There is one fixture file per case,
+<li><code>test/00regression/lint-traps.sh</code> carries <strong>pinned cases, some that must flag and some that must not.</strong> There is one fixture file per case,
   deliberately, because a combined fixture still passed when a case was lost,
   whereas with one file per case the lost case is named. It also cross-checks
   its own prose case table against the fixture files that exist, in both
   directions, so that the documentation and the fixtures cannot drift apart.</li>
-<li><code>test/lint-timeouts.sh</code> carries <strong>64 pinned cases: 33 that must flag and 31
-  that must not</strong>, in the same one-file-per-case shape and with the same
+<li><code>test/lint-timeouts.sh</code> carries <strong>pinned cases that must flag and cases that must not</strong>, in the same one-file-per-case shape and with the same
   table-versus-fixtures cross-check. Its rules were mutation-tested one at a
   time; the run killed 22 of 23 mutations and found a real hole — reverting the
   comment stripper changed nothing, because every comment fixture was inert for
   a second reason as well. The two cases that close it exist because of the
   mutation, not because anyone thought of them first.</li>
-<li><code>test/lint-pipe-grepq.sh</code> carries <strong>42 pinned cases: 25 that must flag, 15
-  that must not, and 2 that pin its coverage check</strong>. They include both scope
+<li><code>test/lint-pipe-grepq.sh</code> carries <strong>pinned cases: those that must flag, those that must not, and a few that pin its coverage check</strong>. They include both scope
   rules — the same <code>echo "$o" | grep -q</code> line is flagged in a file that sets
   <code>pipefail</code> (anywhere in the file, including after the line), flagged in a
   file under <code>test/00regression/</code> with no <code>pipefail</code> line (the harness sources
@@ -3349,8 +3346,7 @@ verdict on the real tree is trusted at all:</p>
 <li><code>test/lint-sed-inplace.sh</code> (row 7 of the preflight) refuses a <code>sed -i</code> with
   no attached suffix in the test scripts macOS runs, because BSD sed reads the
   next word as the suffix and fails with "-I or -i may not be used with stdin".
-  It carries <strong>64 pinned cases: 31 that must flag, 30 that must not, and 3 that
-  pin its coverage check</strong>. It also refuses a second BSD-sed hazard, a block
+  It carries <strong>pinned cases of the same three kinds: must flag, must not, and its coverage check</strong>. It also refuses a second BSD-sed hazard, a block
   closed straight after a command (<code>{n;p}</code>, which GNU sed accepts and BSD sed
   rejects; write <code>{n;p;}</code>); a brace inside an address, an <code>s</code>/<code>y</code> part or an
   awk program is not flagged. Bare <code>-i</code>, <code>-ni</code>, <code>-i ''</code>, a path-qualified <code>sed</code>

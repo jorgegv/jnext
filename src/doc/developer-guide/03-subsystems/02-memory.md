@@ -47,7 +47,7 @@ arbiter), Multiface window, DivMMC ROM and RAM, Layer 2 read-over, alt-ROM
 override, config-mode routing (NR 0x03 / NR 0x04), and only then the slot's own
 pointer. It returns a `Route`: the `MemSpace` that supplied the byte, the offset
 within that store, and the byte's address (null when nothing answers, which reads
-back 0xFF). The spaces are `Page{n}` (an MMU RAM page, or on the Next the bank-5 /
+back the SRAM data latch, below). The spaces are `Page{n}` (an MMU RAM page, or on the Next the bank-5 /
 bank-7 BRAM pages), `Rom{i}`, `BootRom`, `MultifaceRom` / `MultifaceRam`,
 `DivMmcRom` / `DivMmcRam{bank}`, `AltRom{i}`, `Layer2{page}`, `Config{bank}` and
 `Floating`. Equality is by decode path, not by physical store: `Layer2{p}` and

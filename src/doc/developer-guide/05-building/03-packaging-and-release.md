@@ -379,7 +379,7 @@ number only if the builder changed what it writes. The tests (MINIMG-01 and the
 `minimal-sdcard-image-func` regression row) fail on a partial update.
 
 Tests: `minimal_card_test` (`MCARD-01..16` and `18..41`, on a synthetic distribution built in the test; `MCARD-17`, recipe 3 unchanged, is in `fat32_image_test`; every tree, the wasm one included), the
-`make minimal-image-test` shell suite (25 rows, `MINIMG-21..26` for `--dirs`, `MINIMG-28..30` for `/dot` and the Pages list: the tool on the cached image and on a synthetic zip, read back with mtools, sfdisk and python's zipfile) and the `minimal-sdcard-image-func` regression row,
+`make minimal-image-test` shell suite (`MINIMG-21..26` for `--dirs`, `MINIMG-28..30` for `/dot` and the Pages list: the tool on the cached image and on a synthetic zip, read back with mtools, sfdisk and python's zipfile) and the `minimal-sdcard-image-func` regression row,
 which boots the card to the NextZXOS menu and warm-starts a NEX, both compared with the
 full card's references, and the `minimal-sdcard-dot-func` row, which runs `.more readme.md` on the card and compares it with the full card (and with the same card without `/dot`, which must differ).
 
