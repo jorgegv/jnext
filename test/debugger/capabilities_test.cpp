@@ -2368,6 +2368,27 @@ void test_saved_settings() {
               shown && remote_off && file_mid && local_off && file_off,
               fmt("shown=%d remote_off=%d file_mid=%d local_off=%d file_off=%d", shown, remote_off, file_mid, local_off, file_off));
     }
+    // RTQ-SET-05: the remote window closed by the user (the debugger closes with it): the hidden local window's
+    // save at that close does not write its older values back
+    {
+        fresh(kOn);
+        RFix fx;
+        bool shown = false, both = false, closed = false, file_ok = false;
+        if (fx.ok()) {
+            shown = fx.show();
+            QAction* a = item(fx.rw(), "Attach to Emulator Window");
+            QAction* p = item(fx.rw(), "Physical Addresses");
+            if (a && p) { a->trigger(); p->trigger(); both = true; }
+            fx.rw()->close();
+            fx.settle();
+            closed = !fx.lf.mgr->showing_remote() && !fx.lf.mgr->is_enabled();
+            file_ok = has("attached=false") && has("physical_addresses=true");
+        }
+        check("RTQ-SET-05", "closing the remote window (the debugger closes with it) does not let the hidden local "
+                            "window write its older attached and physical_addresses back",
+              shown && both && closed && file_ok,
+              fmt("shown=%d both=%d closed=%d file_ok=%d", shown, both, closed, file_ok));
+    }
     if (prev.isNull()) qunsetenv("JNEXT_CONFIG_DIR"); else qputenv("JNEXT_CONFIG_DIR", prev);
 }
 
