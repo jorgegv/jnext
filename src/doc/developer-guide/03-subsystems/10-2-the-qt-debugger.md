@@ -259,7 +259,7 @@ The stamp is:
   changes made on user input (the CPU-speed menu writing NR 0x07). Mouse *movement* is not counted: hover
   and Kempston mouse capture must not redraw a paused window;
 - a flag, `source_file_changed`: whether the loaded source file's modification time differs from the one
-  loaded (`SourcePanel::file_changed_on_disk()`, `source_panel.cpp:613`), so an edit on disk still shows.
+  loaded (`SourcePanel::file_changed_on_disk()`, `source_panel.cpp:626`), so an edit on disk still shows.
 
 `refresh_window()` (`debugger_manager.cpp:1509`) takes the stamp after the redraw, because a panel may itself touch the backend and
 that must not read as a change at the next tick. A change of the Source tab's own view that moves nothing in the
@@ -669,10 +669,16 @@ shows `?` for the slots and the paging fields; the Memory selector disables its 
 Disassembly and Source tab refuse a click or key that would add an execute breakpoint, or run to the cursor,
 with the reason while removing a breakpoint stays allowed (the operand menu's Break on Read / Write entries follow
 `Watchpoints` and its Watch entries `Memory`, in both views); the Breakpoints Add dialog disables the types the
-target cannot hold; the Call Stack says why its list is reconstructed; every panel that would read the zeros `registers()`
-returns while `Core` is invalid as an SP or a PC honours the same mask (`registers_unknown_reason()` is the one
-reason text): the Stack lists no SP-relative row and shows the reason, the Disassembly marks no PC line and
-draws no transfer hint (it still lists memory), and the Source tab's location reads "PC not known: <reason>"; the Disassembly's Mem column header reads "MMU only" when the
+target cannot hold; the Call Stack says why its list is reconstructed; the panels that would read the zeros `registers()` returns while `Core` is invalid as an SP or a PC honour the same
+mask (`registers_unknown_reason()` is the one reason text): the Stack lists no SP-relative row and shows the reason;
+the Memory panel paints no SP row; the Disassembly marks no PC line and draws no transfer hint (it still lists
+memory), refuses Go to PC with the reason, refuses a Follow whose target comes from a register or a flag (RET, RETI,
+RETN, JP (HL)/(IX)/(IY), a memory operand through (HL), (DE), (BC), (IX+d), (SP)) while the targets written in the
+instruction (JP/CALL nn, JR, DJNZ, RST, LD (nn)) still follow, and offers no register-indirect entry in its operand
+menu; the Source tab's location reads "PC not known: <reason>", its Follow refuses the same way and its operand menu
+offers no register-indirect entry. What does not read the mask: the script host reads the backend's registers
+(zeros while `Core` is invalid), and a remote target's call-stack reconstruction reads the target's own registers;
+neither is a panel; the Disassembly's Mem column header reads "MMU only" when the
 target lacks `FetchOverlays` (it sends the slot's page alone, so overlays are not in the identity).
 
 Everything a target answers is untrusted text, a network peer's from the remote epic on: `display_text()`
