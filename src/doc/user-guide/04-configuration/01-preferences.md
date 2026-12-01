@@ -68,7 +68,7 @@ file is not changed).
 
 **User Interface** holds the **SD card file manager style**: **Dual pane** (the card beside a folder of your computer, the default) or **Single pane** (the card alone, with drag and drop to and from your file browser); see [5.13](../05-running-programs/13-the-sd-card-file-manager.md#two-styles). **Apply** changes a window that is already open; `--set sdcard_manager.style=dual|single` gives it for one run (the file is not changed). In a build with the debugger the tab also holds **Sticky debugger window**, on by default: the debugger window follows the
 emulator window as you move or resize it. Untick it and the debugger window stays where you put it. It
-is the same setting as the debugger's **Window ▸ Attach to emulator window**, takes effect at once and is
+is the same setting as the debugger's **Window ▸ Attach to Emulator Window**, takes effect at once and is
 remembered between sessions. `--set debugger.attached=true|false` gives it for one run (the file is not
 changed). It has no effect on Wayland.
 

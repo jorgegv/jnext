@@ -175,6 +175,11 @@ one regardless (not in the legacy packages), start JNEXT with `JNEXT_COLOR_SCHEM
 The status bar along the bottom tracks the session: frame rate, the emulated
 CPU clock, the emulator speed, tape state, and the current machine.
 
+**Machine > Emulator Speed** sets how fast the emulation runs against real time: **0.5x**, **1x**
+(the default), **2x**, **4x**, or **Custom…** for any percentage from 10 to 1000. The status bar shows the
+current value, and the same setting is in Preferences and on the command line (`--speed`). **Help > About
+JNEXT…** shows the version you are running.
+
 **Pausing.** To freeze the machine where it is, press the Pause button on the
 toolbar, choose **Machine > Pause**, press the **Pause** key, or press **Alt+U** (**⌘U** on a Mac, whose keyboards mostly have no Pause key); press it again to
 carry on. The button stays pressed, its icon turns into a play triangle, and a
