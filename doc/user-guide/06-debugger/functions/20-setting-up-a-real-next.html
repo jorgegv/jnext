@@ -4939,8 +4939,8 @@ z88dk</a> says why and what else works).</p>
 lists those of z88dk 2.4). Uploading puts the program in the Next's RAM only; to run the same program again, upload it again
 (every new connection starts again from "no program loaded").</p>
 <h3 id="9-disconnect-and-go-back-to-nextzxos">9. Disconnect, and go back to NextZXOS<a class="headerlink" href="#9-disconnect-and-go-back-to-nextzxos" title="Permanent link">&para;</a></h3>
-<p>Press <strong>Disconnect</strong> in <strong>Debug &gt; Remote Target...</strong> (the debugger window stays open, on the local machine), or close the debugger window. A program that is running is paused first,
-the breakpoints are taken out; a program that is stopped is left stopped. The stub's screen
+<p>Press <strong>Disconnect</strong> in <strong>Debug &gt; Remote Target...</strong> (the debugger window stays open, on the local machine), or close the debugger window. A program that is running is paused first
+and its breakpoints are taken out; a program that is stopped is left stopped. The stub's screen
 reads <strong>Session closed - CMD_CLOSE</strong> and it is again waiting for a debugger: you can connect again, from this JNEXT or another.</p>
 <p>The Next is now running the stub, not NextZXOS. To go back to NextZXOS, press <strong>R</strong> on the stub's screen (it resets the
 Next) or power-cycle the Next. Then, with Way A, the Next is back to its stock Multiface ROM at the next power-on; with

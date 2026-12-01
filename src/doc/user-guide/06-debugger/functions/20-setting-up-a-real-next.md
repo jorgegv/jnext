@@ -225,8 +225,8 @@ lists those of z88dk 2.4). Uploading puts the program in the Next's RAM only; to
 
 ### 9. Disconnect, and go back to NextZXOS
 
-Press **Disconnect** in **Debug > Remote Target...** (the debugger window stays open, on the local machine), or close the debugger window. A program that is running is paused first,
-the breakpoints are taken out; a program that is stopped is left stopped. The stub's screen
+Press **Disconnect** in **Debug > Remote Target...** (the debugger window stays open, on the local machine), or close the debugger window. A program that is running is paused first
+and its breakpoints are taken out; a program that is stopped is left stopped. The stub's screen
 reads **Session closed - CMD_CLOSE** and it is again waiting for a debugger: you can connect again, from this JNEXT or another.
 
 The Next is now running the stub, not NextZXOS. To go back to NextZXOS, press **R** on the stub's screen (it resets the
