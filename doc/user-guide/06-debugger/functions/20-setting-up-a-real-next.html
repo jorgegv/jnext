@@ -14,7 +14,7 @@
         <link rel="prev" href="19-debugging-a-remote-target.html">
       
       
-        <link rel="next" href="../scripting/index.html">
+        <link rel="next" href="21-debugging-a-real-next.html">
       
       
         
@@ -25,7 +25,7 @@
     
     
       
-        <title>Debugging a real Next - JNEXT User Guide</title>
+        <title>Setting up a real Next for debugging - JNEXT User Guide</title>
       
     
     
@@ -76,7 +76,7 @@
     <div data-md-component="skip">
       
         
-        <a href="#debugging-a-real-next" class="md-skip">
+        <a href="#setting-up-a-real-next-for-debugging" class="md-skip">
           Skip to content
         </a>
       
@@ -112,7 +112,7 @@
         <div class="md-header__topic" data-md-component="header-topic">
           <span class="md-ellipsis">
             
-              Debugging a real Next
+              Setting up a real Next for debugging
             
           </span>
         </div>
@@ -2418,6 +2418,8 @@
       
         
       
+        
+      
     
     
     
@@ -3022,7 +3024,7 @@
   <span class="md-ellipsis">
     
   
-    Debugging a real Next
+    Setting up a real Next for debugging
   
 
     
@@ -3033,14 +3035,14 @@
           <span class="md-nav__icon md-icon"></span>
         </label>
       
-      <a href="20-debugging-a-real-next.html" class="md-nav__link md-nav__link--active">
+      <a href="20-setting-up-a-real-next.html" class="md-nav__link md-nav__link--active">
         
   
   
   <span class="md-ellipsis">
     
   
-    Debugging a real Next
+    Setting up a real Next for debugging
   
 
     
@@ -3066,18 +3068,6 @@
     <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
       
         <li class="md-nav__item">
-  <a href="#set-up-step-by-step" class="md-nav__link">
-    <span class="md-ellipsis">
-      
-        Set-up, step by step
-      
-    </span>
-  </a>
-  
-    <nav class="md-nav" aria-label="Set-up, step by step">
-      <ul class="md-nav__list">
-        
-          <li class="md-nav__item">
   <a href="#1-what-you-need" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -3087,8 +3077,8 @@
   </a>
   
 </li>
-        
-          <li class="md-nav__item">
+      
+        <li class="md-nav__item">
   <a href="#2-get-and-build-the-wifi-rom" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -3098,8 +3088,8 @@
   </a>
   
 </li>
-        
-          <li class="md-nav__item">
+      
+        <li class="md-nav__item">
   <a href="#3-copy-the-files-to-the-nexts-sd-card" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -3109,8 +3099,8 @@
   </a>
   
 </li>
-        
-          <li class="md-nav__item">
+      
+        <li class="md-nav__item">
   <a href="#4-install-the-stub" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -3120,8 +3110,8 @@
   </a>
   
 </li>
-        
-          <li class="md-nav__item">
+      
+        <li class="md-nav__item">
   <a href="#5-put-the-next-on-your-wifi-and-find-its-address" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -3131,8 +3121,8 @@
   </a>
   
 </li>
-        
-          <li class="md-nav__item">
+      
+        <li class="md-nav__item">
   <a href="#6-start-the-stub" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -3142,8 +3132,8 @@
   </a>
   
 </li>
-        
-          <li class="md-nav__item">
+      
+        <li class="md-nav__item">
   <a href="#7-connect-from-jnext" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -3153,8 +3143,8 @@
   </a>
   
 </li>
-        
-          <li class="md-nav__item">
+      
+        <li class="md-nav__item">
   <a href="#8-upload-a-program-and-debug-it-with-a-z88dk-c-program" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -3164,8 +3154,8 @@
   </a>
   
 </li>
-        
-          <li class="md-nav__item">
+      
+        <li class="md-nav__item">
   <a href="#9-disconnect-and-go-back-to-nextzxos" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -3173,11 +3163,6 @@
       
     </span>
   </a>
-  
-</li>
-        
-      </ul>
-    </nav>
   
 </li>
       
@@ -3192,76 +3177,38 @@
   
 </li>
       
-        <li class="md-nav__item">
-  <a href="#about-the-upload" class="md-nav__link">
-    <span class="md-ellipsis">
-      
-        About the upload
-      
-    </span>
-  </a>
-  
-</li>
-      
-        <li class="md-nav__item">
-  <a href="#what-is-greyed-on-a-real-next-and-why" class="md-nav__link">
-    <span class="md-ellipsis">
-      
-        What is greyed on a real Next, and why
-      
-    </span>
-  </a>
-  
-</li>
-      
-        <li class="md-nav__item">
-  <a href="#while-the-program-runs" class="md-nav__link">
-    <span class="md-ellipsis">
-      
-        While the program runs
-      
-    </span>
-  </a>
-  
-</li>
-      
-        <li class="md-nav__item">
-  <a href="#breakpoints-and-stepping" class="md-nav__link">
-    <span class="md-ellipsis">
-      
-        Breakpoints and stepping
-      
-    </span>
-  </a>
-  
-</li>
-      
-        <li class="md-nav__item">
-  <a href="#what-the-stub-does-to-your-program" class="md-nav__link">
-    <span class="md-ellipsis">
-      
-        What the stub does to your program
-      
-    </span>
-  </a>
-  
-</li>
-      
-        <li class="md-nav__item">
-  <a href="#security" class="md-nav__link">
-    <span class="md-ellipsis">
-      
-        Security
-      
-    </span>
-  </a>
-  
-</li>
-      
     </ul>
   
 </nav>
       
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="21-debugging-a-real-next.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Debugging a real Next
+  
+
+    
+  </span>
+  
+  
+
+      </a>
     </li>
   
 
@@ -4819,18 +4766,13 @@
   
 
 
-<h1 id="debugging-a-real-next">Debugging a real Next<a class="headerlink" href="#debugging-a-real-next" title="Permanent link">&para;</a></h1>
-<p>The debugger window can debug a <strong>real ZX Spectrum Next</strong> over WiFi. The Next runs the WiFi build of
-the <a href="https://github.com/jorgegv/dezogif_ng">dezogif_ng</a> debug stub, JNEXT's window connects to it, and from there it is
-the same window as for <a href="19-debugging-a-remote-target.html">another JNEXT</a>: registers, memory, memory slots, NextREGs,
-breakpoints, stepping, Run, Pause. A real Next has no debugger inside it, so what the stub cannot do is greyed, with the
-reason in the tooltip; the reference sections after the procedure say what and why. The first thing to know is that
-<strong>the Next has no program to debug until you upload one</strong>.</p>
-<p>This page starts with a step-by-step procedure, from nothing installed to a first source-level session, then has a
-troubleshooting section and the reference material. dezogif_ng does not publish ready-made binaries yet, so the
-procedure builds the ROM yourself; the build was tested with dezogif_ng <strong>build 00.27</strong>, the build number its screen shows
-and the one this page was checked against.</p>
-<h2 id="set-up-step-by-step">Set-up, step by step<a class="headerlink" href="#set-up-step-by-step" title="Permanent link">&para;</a></h2>
+<h1 id="setting-up-a-real-next-for-debugging">Setting up a real Next for debugging<a class="headerlink" href="#setting-up-a-real-next-for-debugging" title="Permanent link">&para;</a></h1>
+<p>This page takes you from nothing installed to a first source-level session on a <strong>real ZX Spectrum Next</strong>, debugged over
+WiFi from JNEXT's debugger window: build the dezogif_ng WiFi debug stub, install it on the Next, connect, upload a program
+and step through it. What the window then does and does not do on a real Next is in
+<a href="21-debugging-a-real-next.html">Debugging a real Next</a>. dezogif_ng does not publish ready-made binaries yet, so the procedure
+builds the ROM yourself; the build was tested with dezogif_ng <strong>build 00.27</strong>, the build number its screen shows and the
+one this page was checked against.</p>
 <h3 id="1-what-you-need">1. What you need<a class="headerlink" href="#1-what-you-need" title="Permanent link">&para;</a></h3>
 <p>On the Next:</p>
 <ul>
@@ -5069,106 +5011,8 @@ Way B the stub stays installed (undo it as in step 4).</p>
 </tr>
 </tbody>
 </table>
-<p>If <strong>Pause</strong> does not stop a program, JNEXT's log says so and tells you to press the Next's NMI button (<a href="#while-the-program-runs">While the program
+<p>If <strong>Pause</strong> does not stop a program, JNEXT's log says so and tells you to press the Next's NMI button (<a href="21-debugging-a-real-next.html#while-the-program-runs">While the program
 runs</a>).</p>
-<h2 id="about-the-upload">About the upload<a class="headerlink" href="#about-the-upload" title="Permanent link">&para;</a></h2>
-<p>Right after the connect there is <strong>no program</strong>: the stub has a machine to look at but nothing to debug. Run, Step Into,
-Step Over, Step Out, Run to Cursor and the registers' Core group say so: <em>"no program loaded: upload one"</em>.</p>
-<p><strong>Debug &gt; Upload Program...</strong> puts a <code>.nex</code> file on the Next and stops at its entry point, in RAM only. Once SP, PC and the
-memory slots are set the greyed items come to life. How an upload behaves, what is refused (16K banks 45 to 47 are the
-stub's own; a V1.3 file; an expanded-RAM file) and what is not replicated is in
-<a href="18-starting-from-the-command-line.html">Starting from the command line</a>. Every new connection starts again from "no program
-loaded" (the window sets that state at each connect and clears it once an upload has set SP, PC and the slots), so upload
-again after a reconnect.</p>
-<p>Slots 1 to 7 show the stub's defaults right after a connect (ROM, ROM, 10, 11, 4, 5, 0 and 1); slot 7 is the one
-the window uses for memory reads at 0xE000 and up. The stub itself sits in a bank of its own while it is stopped.</p>
-<h2 id="what-is-greyed-on-a-real-next-and-why">What is greyed on a real Next, and why<a class="headerlink" href="#what-is-greyed-on-a-real-next-and-why" title="Permanent link">&para;</a></h2>
-<p>Everything that <a href="19-debugging-a-remote-target.html#what-works-and-what-is-greyed">greys on another JNEXT</a> is greyed here too.
-A real Next adds these, each with its tooltip, <code>Not available on dezogif v2.2.1: &lt;reason&gt;</code>:</p>
-<table>
-<thead>
-<tr>
-<th>What is greyed</th>
-<th>Reason shown</th>
-</tr>
-</thead>
-<tbody>
-<tr>
-<td>Read and write watchpoints</td>
-<td>dezogif_ng has no watchpoints</td>
-</tr>
-<tr>
-<td>The Memory panel's page and ROM views</td>
-<td>page and ROM views are not available on dezogif_ng</td>
-</tr>
-<tr>
-<td>The Sprites panel</td>
-<td>the Next cannot read sprite attributes or patterns back</td>
-</tr>
-<tr>
-<td>Any edit that would need a command while the program runs, until it stops</td>
-<td>dezogif_ng takes nothing but CMD_PAUSE while the program runs</td>
-</tr>
-<tr>
-<td>Panel data read while the program runs (shown as the last stop, marked stale)</td>
-<td>the stub is not executing while the program runs: reads show the last stop</td>
-</tr>
-<tr>
-<td>Run, the step actions and Run to Cursor, until a program is uploaded</td>
-<td>no program loaded: upload one</td>
-</tr>
-</tbody>
-</table>
-<p>The registers <strong>IM, IFF1, IFF2, HALT and MEMPTR</strong> show <code>?</code>: the stub cannot read them back. The window
-refreshes its panels at each stop only, and only the ones you can see: a panel on a tab that is not showing is read when you bring
-the tab to the front. Each read over WiFi costs real time, so expect a step over a C line to take about a quarter of a second and a
-Step Out of a function about a fifth (measured on a Next Issue 4 over WiFi); the NextREG panel reads only the registers you can see, about a fifth of a second
-more per step while its tab is in front (all 256 would be about two seconds).</p>
-<h2 id="while-the-program-runs">While the program runs<a class="headerlink" href="#while-the-program-runs" title="Permanent link">&para;</a></h2>
-<p>The stub does not execute while your program runs, so <strong>the only thing that can reach a running program is Pause</strong>. In
-practice:</p>
-<ul>
-<li>The panels show the <strong>last stop</strong>, marked as stale, until the program stops again. Nothing is sent to the Next
-  for a panel read while it runs.</li>
-<li><strong>Pause</strong> stops the program (the stub polls for it once per frame). If the program does not stop, the log says so and
-  tells you to press the Next's NMI button.</li>
-<li><strong>An edit to the breakpoints while the program runs</strong> is a short <strong>absorbed pause</strong>: JNEXT pauses the program,
-  applies the change and runs it again, and you see no stop. If Pause cannot reach the program, the edit is queued (the log says
-  <em>queued: applied at the next stop</em>) and applies at the next stop.</li>
-<li>Closing the window or disconnecting while the program runs pauses it first, takes the breakpoints out and then
-  closes.</li>
-</ul>
-<h2 id="breakpoints-and-stepping">Breakpoints and stepping<a class="headerlink" href="#breakpoints-and-stepping" title="Permanent link">&para;</a></h2>
-<p>Breakpoints are <code>RST 0</code> bytes that JNEXT writes into the program while it runs and takes out at every stop, so:</p>
-<ul>
-<li>They work <strong>in RAM only</strong>, not in ROM, and not at 0x0000-0x0007 or 0x0066-0x0073 (the addresses the stub itself uses).</li>
-<li>A program that <strong>rewrites a breakpoint's byte</strong> keeps what it wrote: JNEXT puts a byte back only where it still finds
-  its own patch.</li>
-<li>Step Into, Step Over, Step Out and Run to Cursor use temporary breakpoints as they do on another JNEXT, and a step
-  refuses at a forbidden address with its reason. Step Out runs to the return address of the innermost call found on the
-  stack; when that address is in ROM or another place the stub cannot patch, it steps instruction by instruction instead. A real Next
-  has no watchpoints, so a routine that consumes its return address and jumps into its caller (z88dk's <code>switch</code> helper) does not
-  stop by itself: press Pause. <code>RST 8</code> (esxDOS calls) is stepped as one instruction.</li>
-<li>Continuing from a breakpoint is two continues: one that steps off it and one that runs.</li>
-<li>If the link is lost while the program runs, JNEXT says in its log which bytes were left in the Next, and asks at
-  the next connection whether to restore them (<a href="18-starting-from-the-command-line.html">Starting from the command line</a>).</li>
-</ul>
-<h2 id="what-the-stub-does-to-your-program">What the stub does to your program<a class="headerlink" href="#what-the-stub-does-to-your-program" title="Permanent link">&para;</a></h2>
-<p>While you debug, the Next is not running your program in isolation:</p>
-<ul>
-<li>The stub puts a <strong>Copper list</strong> in place that raises the NMI for Pause. A program that uses the Copper itself
-  loses Pause (the stub cannot merge into a list it cannot read) unless it carries the stub's two Copper
-  instructions, which dezogif_ng's own documentation shows, and then only the NMI button works. The <strong>C</strong> key on
-  the stub's screen turns the Pause feature off.</li>
-<li>The poll costs a little processing time each frame, and the R register, which every instruction advances, the stub's
-  included, shows a different value at a stop from an uninterrupted run.</li>
-<li>16K banks 45 to 47 (8K pages 91 to 94) belong to the stub.</li>
-<li>The joystick ports are <strong>not</strong> taken over in WiFi mode, so a real joystick keeps working while you debug over WiFi (that
-  caveat belongs to the serial build, which is not served here).</li>
-</ul>
-<h2 id="security">Security<a class="headerlink" href="#security" title="Permanent link">&para;</a></h2>
-<p>The stub listens on the Next's address on your network with <strong>no authentication and no encryption</strong>. While it runs, anyone on that
-network can connect to port 11000 and read or write all of the Next's memory. Debug on a network you trust.</p>
 
 
 

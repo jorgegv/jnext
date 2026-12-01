@@ -94,7 +94,7 @@ where it stopped.
 
 JNEXT can also be the client: its own debugger window can debug another JNEXT that serves DZRP, see
 [Debugging another JNEXT](19-debugging-a-remote-target.md), or a real Next running the dezogif_ng stub, see
-[Debugging a real Next](20-debugging-a-real-next.md).
+[Debugging a real Next](21-debugging-a-real-next.md) (set-up: [Setting up a real Next for debugging](20-setting-up-a-real-next.md)).
 
 ## Headless runs
 

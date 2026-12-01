@@ -167,7 +167,7 @@ The remote is on the other side of a network round trip, and JNEXT is one progra
 
 - **JNEXT** (a version that serves DZRP 2.2 or later): everything above.
 - **A real Next running the WiFi build of dezogif_ng**: served, with limits (it has no program until you upload one, and
-  only Pause reaches a running program). See [Debugging a real Next](20-debugging-a-real-next.md).
+  only Pause reaches a running program). See [Setting up a real Next for debugging](20-setting-up-a-real-next.md) and [Debugging a real Next](21-debugging-a-real-next.md).
 - **Any other DZRP server** (CSpect, ZEsarUX, another dezogif build, a serial link) is refused with a reason that
   names what it is.
 - **This JNEXT's own server** is refused: "this is this jnext's own DZRP server". A JNEXT cannot debug itself,
