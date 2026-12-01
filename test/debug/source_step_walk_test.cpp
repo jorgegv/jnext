@@ -524,7 +524,7 @@ struct Model {
         m.sp = cs.live.SP;
         m.have_slot = true;
         m.slot = slot;
-        m.into = into;
+        m.callee_ends = into;
         m.proved = [this](uint16_t call_pc, ProvedCall& out) {
             if (!ask_proofs) return false;
             const CallProof p = prove_call(call_pc, c.mem.data());

@@ -504,7 +504,7 @@ Result Debugger::Impl::remote_source_step(ClientId by, Debugger::SourceStep kind
                 sm.sp        = r.SP;
                 sm.have_slot = have_frame && !newest_consumed;
                 sm.slot      = slot;
-                sm.into      = kind == SS::Into;
+                sm.callee_ends = kind == SS::Into || can_end(d + 1);   // a callee one level deeper can still end an Over or Out that is above its start depth
                 sm.proved    = prove;
                 model        = &sm;
             }

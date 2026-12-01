@@ -52,7 +52,8 @@ struct StackModel {
     uint16_t sp = 0;                 // the live SP at the walk's start
     bool     have_slot = false;
     uint16_t slot = 0;               // the newest frame's return slot
-    bool     into = false;           // an Into step: a callee address that is a source boundary refuses the proof (the step stops there)
+    bool     callee_ends = false;    // a callee's own source lines can end the step (Into; Over and Out at a depth where one more call level still ends it):
+                                     // a callee address that is a source boundary refuses the proof (the step must stop there)
     /// The proof of the CALL / RST at `call_pc`; false: observe it as before.
     std::function<bool(uint16_t call_pc, ProvedCall& out)> proved;
 };

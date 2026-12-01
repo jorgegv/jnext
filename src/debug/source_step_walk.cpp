@@ -334,7 +334,7 @@ StepWalk walk_statement(const Z80Registers& live, const DisasmReadFn& code, cons
         for (const ProvedCall& pc : o.walk.proved_calls) {
             for (uint16_t a : pc.closure) {
                 // A deeper activation of the statement's own code, or a stop of the leg, inside the callee, would end the leg wrongly.
-                if (o.visited.count(a) || o.stops.count(a) || (model->into && site(a) == WalkSite::Boundary)) {
+                if (o.visited.count(a) || o.stops.count(a) || (model->callee_ends && site(a) == WalkSite::Boundary)) {
                     refused.insert(pc.call_pc);
                     bad = true;
                     break;

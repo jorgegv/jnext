@@ -6598,6 +6598,22 @@ static void rsdz_rows() {
                   ok && census == (cond ? "3/73 " : "1/69 "), why + " " + census);
         }
     }
+    {   // RSDZ-48: Over from inside a routine, back into code with no source, then a CALL of a routine WITH source: the callee's line ends the step
+        // ORACLE. The reference machine's LOCAL Over from the same stop: it stops in B (0x8030), where a callee at depth <= the start depth is a boundary.
+        // 8000 CALL 8020 / 8003 CALL 8030 / 8006 JR $ (8000-8005 have no source); A at 8020 (line 1) NOP; RET; B at 8030 (line 2) NOP; RET; line 3 at 8006.
+        Bytes code(0x40, 0x00);
+        const Bytes prog = {0xCD, 0x20, 0x80, 0xCD, 0x30, 0x80, 0x18, 0xFE};
+        std::copy(prog.begin(), prog.end(), code.begin());
+        code[0x20] = 0x00; code[0x21] = 0xC9;
+        code[0x30] = 0x00; code[0x31] = 0xC9;
+        DzFx f(code, {{1, 0x8020}, {2, 0x8030}, {3, 0x8006}});
+        bool ok = f.err.empty() && f.reach(0x8020);
+        std::string trace, census;
+        ok = ok && f.step(SS::Over, trace, census);
+        check("RSDZ-48", "dezogif_ng: Over of A's line (NOP; RET back into unmapped code) whose caller then CALLs B, a routine with a source line of its own: the step ends in B (0x8030) "
+                         "as the local step does, the proof is not used for a callee that can end the step",
+              ok && f.z->d->registers().PC == 0x8030, trace + " " + census);
+    }
     rsdz_check("RSDZ-41", "dezogif_ng, cvars: Over of line 56 (8DAC: five PUSH, four CALL, calls sum) lands as the local step; census pinned",
                {{"master/sccz80-cvars", 0x8DAC, "O", "1/6 "}});
 }
