@@ -4764,7 +4764,9 @@ script rules act exactly as they do when the program runs: a breakpoint stops
 the step, a script's <code>log</code> rule logs and lets it carry on. A step that never
 reaches another statement — a loop on one line, a <code>HALT</code> with interrupts off —
 stops by itself (at a disabled-interrupt <code>HALT</code>, or after a million instructions
-or 100 frames) and says so in the log.</p>
+or 100 frames) and says so in the log. On a remote target the step stops when the
+target sends no stop within its response timeout (<code>remote.response_timeout_ms</code>, the Remote Target dialog's "Reply timeout", 2 seconds
+by default), and says so in the log.</p>
 <p><strong>Over</strong> and <strong>Out</strong> count calls with the call-stack tracker, which runs while
 the debugger window is open, and also while a remote client or a script is attached and the
 loaded z88dk map carries C variable records. <strong>Back</strong> and <strong>Reverse</strong> need the trace log and

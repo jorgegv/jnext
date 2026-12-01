@@ -326,7 +326,8 @@ public:
     virtual void poll() = 0;
 
     virtual TransportState     state() const      = 0;
-    /// Empty unless the last transition was a failure.
+    /// Empty unless the last transition was a failure. A failed connect is the system's
+    /// own text, unprefixed: every consumer names the connect in its own sentence.
     virtual const std::string& last_error() const = 0;
 
     /// Why the current `Failed` state is a POLICY REFUSAL rather than a

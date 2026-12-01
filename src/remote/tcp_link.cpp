@@ -23,8 +23,10 @@ TcpLink::TcpLink(std::string host, std::uint16_t port, TcpLinkOptions opt)
 TcpLink::~TcpLink() { close(); }
 
 std::string TcpLink::describe() const {
-    const bool v6 = host_.find(':') != std::string::npos;
-    return "tcp:" + (v6 ? "[" + host_ + "]" : host_) + ":" + std::to_string(port_);
+    LinkSpec spec;
+    spec.host = host_;
+    spec.port = port_;
+    return format_link_uri(spec);
 }
 
 bool TcpLink::open() {

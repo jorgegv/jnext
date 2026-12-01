@@ -23,8 +23,11 @@
 #  include <unistd.h>
 #endif
 
+#include <cerrno>
 #include <chrono>
 #include <cstdint>
+#include <cstring>
+#include <string>
 #include <thread>
 
 namespace {
@@ -131,6 +134,24 @@ AddressPolicy loopback_ok() {
     AddressPolicy p;
     p.deny_loopback = false;
     return p;
+}
+
+/// What the system says for a refused connect, as the transport computes it (strerror / FormatMessageA).
+inline std::string refused_text() {
+#ifdef _WIN32
+    char*       msg = nullptr;
+    const DWORD n   = ::FormatMessageA(FORMAT_MESSAGE_ALLOCATE_BUFFER | FORMAT_MESSAGE_FROM_SYSTEM | FORMAT_MESSAGE_IGNORE_INSERTS, nullptr,
+                                       static_cast<DWORD>(WSAECONNREFUSED), 0, reinterpret_cast<char*>(&msg), 0, nullptr);
+    std::string out;
+    if (n && msg) {
+        out.assign(msg, n);
+        while (!out.empty() && (out.back() == '\r' || out.back() == '\n')) out.pop_back();
+    }
+    if (msg) ::LocalFree(msg);
+    return out;
+#else
+    return std::strerror(ECONNREFUSED);
+#endif
 }
 
 }  // namespace

@@ -69,6 +69,7 @@
 #include <vector>
 
 #include "../row_id.h"
+#include "refused_text.h"
 
 using jnext::dbg::ClientId;
 using jnext::dbg::Debugger;
@@ -1436,6 +1437,18 @@ static void link_rows() {
                             "connect timeout",
               link.state() == LinkState::Failed && !link.last_error().empty() && ms_since(t0) < 4000,
               link.last_error() + " after " + std::to_string(ms_since(t0)) + "ms");
+        check("RLK-TCP-11", "a refused connect reads exactly \"connect to tcp:127.0.0.1:PORT failed: \" + the system's text, with no \"connect failed\" of the socket's in it",
+              link.last_error() == "connect to tcp:127.0.0.1:" + std::to_string(dead) + " failed: " + refused::text(), link.last_error());
+    }
+    {   // RLK-TCP-12: TcpLink spells its address as format_link_uri does (the session's log line tests that prefix)
+        LinkSpec v6, v4;
+        v6.host = "::1";
+        v6.port = 1;
+        v4.host = "127.0.0.1";
+        v4.port = 11000;
+        check("RLK-TCP-12", "TcpLink::describe() equals format_link_uri() of the same spec: tcp:[::1]:1 and tcp:127.0.0.1:11000",
+              TcpLink("::1", 1).describe() == "tcp:[::1]:1" && TcpLink("::1", 1).describe() == format_link_uri(v6) &&
+                  TcpLink("127.0.0.1", 11000).describe() == "tcp:127.0.0.1:11000" && TcpLink("127.0.0.1", 11000).describe() == format_link_uri(v4));
     }
     {
         // The connect deadline, on a lookup that never returns until released.

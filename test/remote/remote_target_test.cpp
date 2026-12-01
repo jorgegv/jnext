@@ -3176,6 +3176,43 @@ static void smb_b_rows() {
                   log.count("0xA010 (page 5)") == 1);
     }
     {
+        // a run from a breakpoint at the PC whose step-off stop is absorbed and whose real stop lags (the WiFi link's latency):
+        // wait_stop() waits on through the absorbed one (GH #486 real-Next validation); oracle: Target::wait_stop() (target.h)
+        Dz z(prog_loop(0x9000));
+        z.f.ntf_delay = 3;
+        z.tgt->add_breakpoint(0x8000, PAGE_ANY);
+        jnext::dbg::Temporaries t;
+        t.count   = 1;
+        t.addr[0] = 0x8003;
+        z.link->mark();
+        const auto t0  = g_now;
+        const bool res = z.tgt->resume(t) == Result::Ok;
+        const bool got = z.tgt->wait_stop();
+        const auto dt  = g_now - t0;
+        TargetStop ts;
+        const bool taken = z.tgt->take_stop(ts);
+        check("RTG-SMB-37", "a run from a breakpoint at the PC with the step-off's stop absorbed and the next stop 3 turns late: wait_stop() is true, "
+                            "the stop is the Temporary at 0x8003, the link carries two CMD_CONTINUE (step-off, re-arm) and no CMD_PAUSE, "
+                            "and less than one response timeout passed",
+              res && got && taken && ts.why == TargetStop::Why::Temporary && ts.addr == 0x8003 && z.link->count_since(CMD_CONTINUE) == 2 &&
+                  z.link->count_since(CMD_PAUSE) == 0 && dt < cfg().response_timeout);
+    }
+    {
+        // the same, but nothing stops the program after the step-off (NOP at the breakpoint, then JR $): the wait is bounded
+        Dz z(Bytes{0x00, 0x18, 0xFE});
+        z.f.ntf_delay = 3;
+        z.tgt->add_breakpoint(0x8000, PAGE_ANY);
+        z.link->mark();
+        const bool res = z.tgt->resume(jnext::dbg::Temporaries{}) == Result::Ok;
+        const auto t0  = g_now;
+        const bool got = z.tgt->wait_stop();
+        const auto dt  = g_now - t0;
+        check("RTG-SMB-38", "a run from a breakpoint whose step-off stop is absorbed and then runs on with no stop: wait_stop() is false only after "
+                            "a whole response timeout (not at the absorb) and within two, the re-arming CMD_CONTINUE sent",
+              res && !got && z.link->count_since(CMD_CONTINUE) == 2 && dt >= cfg().response_timeout &&
+                  dt < 2 * cfg().response_timeout + std::chrono::milliseconds(500));
+    }
+    {
         // RTG-LFT: what a lost session left in the stub is offered back on the next connect, and written only when asked
         auto reconnect = [](Dz& z) { return dz_reconnect(z); };
         bool kept = false, asked_none = false, applied = false, declined = false, only_c7 = false;
@@ -6697,6 +6734,51 @@ static void rsdz_rows() {
     }
     rsdz_check("RSDZ-41", "dezogif_ng, cvars: Over of line 56 (8DAC: five PUSH, four CALL, calls sum) lands as the local step; census pinned",
                {{"master/sccz80-cvars", 0x8DAC, "O", "1/6 "}});
+    {   // RSDZ-50: Source Out from main with a user breakpoint at its first line, on a link that lags (the real stub's ~60-90 ms)
+        // ORACLE. The reference machine's LOCAL Out from the same stop (the breakpoint at 8CB5 ends it) and Target::wait_stop() (target.h).
+        DzFx f("v2.4/sccz80-debug");
+        bool ok = f.err.empty() && f.reach(0x8CB5);
+        std::string trace, census;
+        int pauses = -1;
+        if (ok) {
+            f.ref.dbg->subscribe(f.rc, exec_sub(0x8CB5));
+            f.z->d->subscribe(f.z->a, exec_sub(0x8CB5));
+            f.z->f.ntf_delay = 3;
+            ok = f.step(SS::Out, trace, census);
+            pauses = f.z->link->count_since(CMD_PAUSE);
+        }
+        int warns = 0;
+        if (f.z)
+            for (const auto& l : f.z->sl.logs)
+                if (l.find("no stop within the target's response timeout") != std::string::npos) ++warns;
+        check("RSDZ-50", "dezogif_ng, sccz80 -debug: Source Out from main (8CB5) with a user breakpoint there and the stop 3 turns late lands as the local step "
+                         "(8CB5, Breakpoint), with no response-timeout warning and no CMD_PAUSE",
+              ok && f.z->d->registers().PC == 0x8CB5 && f.z->d->state().pause_reason.kind == PauseReason::Kind::Breakpoint && warns == 0 && pauses == 0,
+              trace + " warnings " + std::to_string(warns) + " pauses " + std::to_string(pauses));
+    }
+    {   // RSDZ-51: the documented bound: Out from a main that never returns gives up, paused, with a log line, on both
+        DzFx f("v2.4/sccz80-debug");
+        bool ok = f.err.empty() && f.reach(0x8CB5);
+        Result a = Result::Unsupported, b = Result::Unsupported;
+        if (ok) {
+            f.z->f.ntf_delay = 3;
+            a = f.ref.dbg->source_step(f.rc, SS::Out);
+            b = f.z->d->source_step(f.z->a, SS::Out);
+        }
+        int lw = 0, rw = 0;
+        for (const auto& l : f.refl.logs)
+            if (l.find("without reaching a source boundary") != std::string::npos) ++lw;
+        if (f.z)
+            for (const auto& l : f.z->sl.logs)
+                if (l.find("no stop within the target's response timeout") != std::string::npos) ++rw;
+        const std::uint16_t pc = f.z ? f.z->d->registers().PC : 0;
+        check("RSDZ-51", "dezogif_ng, sccz80 -debug: Source Out from main with no breakpoint gives up on both sides, paused, reason Step, Ok: the local log says "
+                         "'without reaching a source boundary', the remote log has the response-timeout line once, and the remote PC is in main's while loop",
+              ok && a == Result::Ok && b == Result::Ok && f.ref.dbg->state().paused && f.z->d->state().paused &&
+                  f.ref.dbg->state().pause_reason.kind == PauseReason::Kind::Step && f.z->d->state().pause_reason.kind == PauseReason::Kind::Step &&
+                  lw == 1 && rw == 1 && pc >= 0x8D22 && pc <= 0x8D2C,
+              "local " + std::to_string(lw) + " remote " + std::to_string(rw) + " pc " + std::to_string(pc));
+    }
 }
 
 struct RunawayError {};   // a probe wait with no bound: the hook ends it instead of hanging the suite

@@ -4770,8 +4770,8 @@
 <p>This page takes you from nothing installed to a first source-level session on a <strong>real ZX Spectrum Next</strong>, debugged over
 WiFi from JNEXT's debugger window: build the dezogif_ng WiFi debug stub, install it on the Next, connect, upload a program
 and step through it. What the window then does and does not do on a real Next is in
-<a href="21-debugging-a-real-next.html">Debugging a real Next</a>. dezogif_ng does not publish ready-made binaries yet, so the procedure
-builds the ROM yourself; this page was checked against dezogif_ng <strong>build 00.27</strong> (the number its screen shows).</p>
+<a href="21-debugging-a-real-next.html">Debugging a real Next</a>. dezogif_ng does not publish ready-made binaries yet, so you
+build the ROM yourself; this page was checked against dezogif_ng <strong>build 00.27</strong> (the number its screen shows).</p>
 <h3 id="1-what-you-need">1. What you need<a class="headerlink" href="#1-what-you-need" title="Permanent link">&para;</a></h3>
 <p>On the Next:</p>
 <ul>
@@ -4959,7 +4959,7 @@ Way B the stub stays installed (undo it as in step 4).</p>
 <td>Check the Next shows the waiting screen with <code>Connect at ADDRESS:11000</code> (press <strong>NMI</strong> if it shows NextZXOS: the stub starts only when you press the button); use that address; check both are on the same network and that nothing blocks TCP 11000</td>
 </tr>
 <tr>
-<td>The connect ends at once with <code>connect to tcp:HOST:PORT failed: connect failed: Connection refused</code> (the last words are the operating system's own text; Windows words them differently)</td>
+<td>The connect ends at once with <code>connect to tcp:HOST:PORT failed: Connection refused</code> (the last words are the operating system's own text; Windows words them differently)</td>
 <td>Nothing is listening on port 11000: the Next is on the network but the stub is not running (it shows NextZXOS)</td>
 <td>Press <strong>NMI</strong> on the Next to start the stub, then connect again</td>
 </tr>

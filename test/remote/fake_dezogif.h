@@ -79,6 +79,9 @@ public:
     bool          late_close_reply = false;
     bool          run_first = false;    ///< run the program before reading commands in service()
     int           steps = 400;          ///< instructions executed per service() while running
+    /// An NTF_PAUSE leaves this many service() calls after its trap (the WiFi link's latency: about 60-90 ms after the
+    /// CMD_CONTINUE on a KS2 and on the emulated stub). The trap's drain and the temporaries' clear still happen at the trap.
+    int           ntf_delay = 0;
     int           force_reason = -1;    ///< >= 0: the reason byte of the next RST 0 trap
     std::uint8_t  im_byte = 0;          ///< what CMD 3 reports as IM
     bool          short_set_breakpoints = false;   ///< a CMD 13 reply one byte short
@@ -109,6 +112,8 @@ public:
 
     struct Temp { bool on = false; std::uint16_t addr = 0; std::uint8_t orig = 0; };
     Temp temps[2];
+    Bytes         held_ntf_;                  ///< ntf_delay: the NTF_PAUSE not sent yet
+    int           held_left_ = 0;
     bool          close_reply_due_ = false;   ///< late_close_reply: CMD_CLOSE read, reply not yet sent
     std::uint8_t  close_reply_seq_ = 0;
 
