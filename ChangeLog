@@ -4,6 +4,7 @@
 
 ### User Features
 - SD card file manager: New Folder buttons and F7; an optional single-pane style with drag and drop to and from your file browser
+- Dropping a file or folder on the emulator window offers to run it or copy it to the SD card
 - Sticky debugger window option (Preferences, User Interface): the debugger window can stop following the emulator window
 - Loading a NextBASIC game, or a tape that needs its data files, says how to run it from the NextZXOS Browser
 
