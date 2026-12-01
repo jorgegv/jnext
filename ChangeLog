@@ -8,8 +8,13 @@
 - Sticky debugger window option (Preferences, User Interface): the debugger window can stop following the emulator window
 - Loading a NextBASIC game, or a tape that needs its data files, says how to run it from the NextZXOS Browser
 
+### Developer Features
+- Debugger: debug another JNEXT or a real Next over WiFi (dezogif_ng): breakpoints, stepping, source-level debugging, C variables, the call stack and NEX upload
+- Debugger on a real Next: a source-line step takes 0.2-0.5 s over WiFi; disconnecting leaves a stopped program stopped
+
 ### Bug Fixes
 - Games using the NextDAW music driver (Eldritch Force, King of Anglers) no longer hang or reset
+- Debugger Step Over of an esxDOS RST $08 lands after its argument byte; RETI no longer takes the stackless-NMI return address
 
 ### Contributors in this release
 - @MickeyG, @TomHarte, @janko-jj
