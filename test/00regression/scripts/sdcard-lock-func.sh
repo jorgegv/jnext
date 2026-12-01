@@ -24,8 +24,9 @@ if want sdcard-lock-func; then
     HOLD_PIDS=()
 
     # hold <label> <jnext args...>: start a long-running jnext in the background; its pid in HOLD_PID.
-    # The automatic exit is only the backstop: the row ends every holder itself, so it is far longer than a run
-    # under full load needs (headless runs at full speed: a short one expired mid-row, and the lock was free).
+    # The row ends every holder itself; the backstop is a WALL-clock watchdog (hold_backstop). The automatic exit
+    # counts emulated seconds, which a headless run burns at full speed (900 of them ran out mid-row under CI
+    # load, and the lock was free), so it is set far beyond any row.
     hold() {
         local label=$1; shift
         JNEXT_CONFIG_DIR="$CFG" "$JNEXT" --headless --machine 48k --rewind-buffer-size 0 \
