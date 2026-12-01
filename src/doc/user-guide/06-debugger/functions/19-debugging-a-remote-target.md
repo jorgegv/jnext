@@ -39,7 +39,7 @@ There are three ways, and they all end the same way:
 The options and their rules are in [Starting from the command line](18-starting-from-the-command-line.md) and in
 [Preferences](../../04-configuration/01-preferences.md).
 
-![The Remote Target dialog (here connected to a real Next; to another JNEXT it reads the same)](../../img/real-next-remote-dialog.png)
+![The Remote Target dialog (here connected to a real Next; to another JNEXT it looks the same)](../../img/real-next-remote-dialog.png)
 
 **Connecting pauses the remote**: it stops where it was, the debugger window opens on it, and its title reads
 `JNEXT Debugger - Remote: <name> <version> at tcp:HOST:PORT` (for example `JNEXT Debugger - Remote: jnext v1.4.34 at tcp:127.0.0.1:11000`)
@@ -54,7 +54,7 @@ its actions are greyed, its panels say why, and a notice in the status bar offer
 The local machine is not touched at any point: it keeps running, and its own debugging servers (`--dzrp-port` and
 the others) keep answering.
 
-![The link-lost notice with Reconnect and Disconnect (here on a real Next; on another JNEXT it reads the same)](../../img/real-next-link-lost.png)
+![The link-lost notice with Reconnect and Disconnect (here on a real Next; on another JNEXT it looks the same)](../../img/real-next-link-lost.png)
 
 ## What works, and what is greyed
 

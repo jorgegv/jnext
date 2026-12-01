@@ -130,7 +130,7 @@ clone B
 probe=$(LANG=C JNEXT_CONFIG_DIR=$RUN/A timeout --foreground --kill-after=5s 120s "$JNEXT" --headless --machine next \
             --sdcard "$RUN/A/sd.img" --rtc "$RTC" --script test/00regression/boot-commit-probe.jds \
             --delayed-automatic-exit-frames 1500 </dev/null 2>&1 || true)
-commit=$(sed -n 's/.*BOOT-COMMIT FRAME=\([0-9][0-9]*\).*/\1/p' <<<"$probe" | head -n 1)
+commit=$(sed -n 's/.*BOOT-COMMIT FRAME=\([0-9][0-9]*\).*/\1/;t found;d;:found;p;q' <<<"$probe")
 [[ -n $commit ]] || die "the firmware never committed a machine type within 1500 frames on this card"
 SHIFT=$(( commit - BOOT_REF_COMMIT ))
 bf() { echo $(( $1 + SHIFT )); }
@@ -231,10 +231,10 @@ for pat in "screenshot saved to '$RUN/shots/real-next-mfinstall.png'" \
     wait_log "$pat" 300 || die "run B: no '$pat' in the log: $(tail -n 3 "$JLOG" | tr '\n' ' ')"
 done
 # the waiting screen is the screen AFTER the stub's WiFi set-up, and the address it prints is the dialog's host
-cifsr=$(grep -anF 'AT <- "AT+CIFSR"' "$JLOG" | head -n 1 | cut -d: -f1)
-shot=$(grep -anF "screenshot saved to '$RUN/shots/real-next-stub-waiting.png'" "$JLOG" | head -n 1 | cut -d: -f1)
+cifsr=$(grep -anF -m1 'AT <- "AT+CIFSR"' "$JLOG" | cut -d: -f1)
+shot=$(grep -anF -m1 "screenshot saved to '$RUN/shots/real-next-stub-waiting.png'" "$JLOG" | cut -d: -f1)
 (( cifsr < shot )) || die "run B: the stub-waiting picture was taken before the stub's AT+CIFSR (log lines $shot < $cifsr)"
-grep -aF 'AT -> ' "$JLOG" | grep -aqF "$IP" || die "run B: the emulated ESP never answered with $IP"
+grep -aqE 'AT -> .*192\.168\.1\.42' "$JLOG" || die "run B: the emulated ESP never answered with $IP"
 sleep 2   # the settle the regression row measured after AT+CIFSR
 
 # ---- docshot, Group 5 ----
