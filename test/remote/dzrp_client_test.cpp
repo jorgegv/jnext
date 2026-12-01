@@ -1129,10 +1129,45 @@ static void teardown_rows() {
         s.service();
         const bool closed_after = s.t && s.t->state() != esp::TransportState::Connected;
         int n_close = static_cast<int>(std::count(s.ids.begin(), s.ids.end(), CMD_CLOSE));
-        check("DZC-SES-27", "a peer that never answers CMD_CLOSE: the destructor returns after the response timeout, one CMD_CLOSE was sent, and the log has no 'resets its session' hint",
+        check("DZC-SES-27", "a peer that never answers CMD_CLOSE: the destructor returns after the response timeout, one CMD_CLOSE was sent, and the log has no stub hint",
               calls <= cap && elapsed >= T && elapsed <= T + 50 && closed_after && n_close == 1 && tap.count("no reply to CMD_CLOSE") == 1 &&
-                  tap.count("resets its session") == 0,
+                  tap.count("out of WiFi reach") == 0,
               "elapsed=" + std::to_string(elapsed) + " ms calls=" + std::to_string(calls) + " close=" + std::to_string(n_close));
+    }
+    // SES-28: the reason of a reply timeout names the causes a Next can have, on a dezogif_ng profile only
+    {
+        const auto swallow = [](Script& sc, const Command& c) {
+            if (c.id != CMD_PAUSE) return false;
+            sc.held.push_back(c);
+            return true;
+        };
+        Script d;
+        as_ng(d);
+        d.custom = swallow;
+        Script j;
+        j.custom = swallow;
+        LogTap tap;
+        auto cd = make_client(d);
+        bring_up(*cd, d);
+        auto cj = make_client(j);
+        bring_up(*cj, j);
+        std::uint32_t u = 0;
+        cd->submit(CMD_PAUSE, {}, u);
+        d.service();
+        advance(cfg().response_timeout.count() + 10);
+        cd->poll(0);
+        const int ng = tap.count(" - the Next may be off or out of WiFi reach, or the stub reset its session on a command it does not serve");
+        std::uint32_t v = 0;
+        cj->request(CMD_CONTINUE, Bytes(11, 0));
+        cj->submit(CMD_PAUSE, {}, v);
+        j.service();
+        advance(cfg().response_timeout.count() + 10);
+        cj->poll(0);
+        check("DZC-SES-28", "an unanswered command on a dezogif_ng profile fails with the reason naming a Next that is off or out of WiFi reach "
+                            "or a stub that reset its session; the jnext profile's reason has no such hint",
+              cd->state() == SessionState::Failed && cj->state() == SessionState::Failed &&
+                  ng == 1 && tap.count("out of WiFi reach") == 1,
+              "ng=" + std::to_string(ng) + " all=" + std::to_string(tap.count("out of WiFi reach")));
     }
 }
 

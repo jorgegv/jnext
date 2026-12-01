@@ -611,7 +611,7 @@ void DzrpClient::check_timeouts() {
     std::string why = "no reply to " + command_name(c.id) + " (seq " + std::to_string(c.seq) +
                       ") within " + std::to_string(cfg_.response_timeout.count()) + " ms";
     if (is_dezogif(profile_) && c.id != CMD_CLOSE)
-        why += " - a dezogif_ng stub resets its session on a command it does not serve";
+        why += " - the Next may be off or out of WiFi reach, or the stub reset its session on a command it does not serve";
     teardown(SessionState::Failed, Status::Timeout, Status::Timeout, why);
 }
 
