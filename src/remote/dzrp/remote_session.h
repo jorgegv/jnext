@@ -74,6 +74,7 @@ public:
     const RemoteSettings& settings() const { return settings_; }
 
 private:
+    void log_connect_failure() const;
     RemoteSettings              settings_;
     std::function<void()>       wait_hook_;
     RemoteSeams                 seams_;

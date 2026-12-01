@@ -296,7 +296,7 @@ ConnectProgress poll_connect(NativeSocket s, std::string& err) {
         return ConnectProgress::Failed;
     }
     if (FD_ISSET(sock, &ex)) {
-        err = "connect failed";
+        err = "no error code reported";
         return ConnectProgress::Failed;
     }
     return ConnectProgress::Connected;

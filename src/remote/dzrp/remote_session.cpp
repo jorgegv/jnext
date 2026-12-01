@@ -37,10 +37,18 @@ bool RemoteSession::start() {
     if (!client_->start()) {
         error_ = client_->error();
         state_ = State::Failed;
-        Log::debugger()->error("remote target: connect to {} failed: {}", address(), error_);
+        log_connect_failure();
         return false;
     }
     return true;
+}
+
+// The link's own failure already reads "connect to <address> ...": say it once. Any other reason (a refusal by the peer) is
+// named as a failed connect.
+void RemoteSession::log_connect_failure() const {
+    const std::string own = "connect to " + address() + " ";
+    if (error_.compare(0, own.size(), own) == 0) Log::debugger()->error("remote target: {}", error_);
+    else Log::debugger()->error("remote target: connect to {} failed: {}", address(), error_);
 }
 
 void RemoteSession::note_shown(bool paused, std::uint16_t pc) const {
@@ -67,7 +75,7 @@ RemoteSession::State RemoteSession::tick() {
         } else if (s == SessionState::Failed || s == SessionState::Closed) {
             error_ = client_->error().empty() ? "the connection was closed" : client_->error();
             state_ = State::Failed;
-            Log::debugger()->error("remote target: connect to {} failed: {}", address(), error_);
+            log_connect_failure();
         }
         break;
     }

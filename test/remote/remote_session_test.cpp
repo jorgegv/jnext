@@ -40,6 +40,7 @@
 #include <vector>
 
 #include "../row_id.h"
+#include "refused_text.h"
 
 using jnext::dbg::Capability;
 using jnext::dbg::Debugger;
@@ -262,6 +263,24 @@ static void rows() {
         check("RSN-02", "a remote that answers CMD_INIT as CSpect: Failed with the profile refusal naming it, no target",
               s.state() == RemoteSession::State::Failed && s.target() == nullptr &&
                   s.error().find("CSpect") != std::string::npos && tap.count("remote target: connect to tcp:127.0.0.1:11000 failed") == 1,
+              s.error());
+    }
+    // RSN-12
+    {
+        const std::uint16_t port = refused::dead_port();
+        LogTap              tap;
+        RemoteSession       s(settings("127.0.0.1", port), [] {}, RemoteSeams{});
+        s.start();
+        for (int i = 0; i < 2000 && s.state() == RemoteSession::State::Connecting; ++i) {
+            s.tick();
+            std::this_thread::sleep_for(std::chrono::milliseconds(2));
+        }
+        const std::string addr = "tcp:127.0.0.1:" + std::to_string(port);
+        const std::string want = "connect to " + addr + " failed: " + refused::text();
+        check("RSN-12", "a real TcpLink to a closed port: error() is \"connect to ADDR failed: <system text>\" and the log holds that sentence once, "
+                        "with the address named once",
+              port != 0 && s.state() == RemoteSession::State::Failed && s.error() == want &&
+                  tap.count("remote target: " + want) == 1 && tap.count("connect to " + addr + " failed: connect to") == 0,
               s.error());
     }
     // RSN-03

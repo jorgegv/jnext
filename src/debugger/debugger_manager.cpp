@@ -610,7 +610,9 @@ void DebuggerManager::report_connect_failure_(const QString& why) {
     const QString shown = jnext::dbggate::display_text(why.toStdString(), jnext::dbggate::kReasonChars);
     set_status_(RemoteStatus::Kind::Failed, tr("Failed: %1").arg(shown));
     if (main_window_ && main_window_->statusBar())
-        main_window_->statusBar()->showMessage(tr("Remote target: connect failed: %1").arg(shown), 8000);
+        // the link's own failure sentence already says "connect to tcp:HOST:PORT ..."; any other reason is named as a failed connect
+        main_window_->statusBar()->showMessage(
+            (why.startsWith(QLatin1String("connect to ")) ? tr("Remote target: %1") : tr("Remote target: connect failed: %1")).arg(shown), 8000);
     remember_connect_ = false;
     if (start_connect_) {
         start_connect_ = false;

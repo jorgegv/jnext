@@ -467,7 +467,7 @@ private:
         state_ = TransportState::Connecting;
         switch (net::begin_connect(sock_, chosen, port_, err)) {
             case net::ConnectProgress::Connected: on_connected(); break;
-            case net::ConnectProgress::Failed:    fail("connect failed: " + err); break;
+            case net::ConnectProgress::Failed:    fail(err); break;
             case net::ConnectProgress::Pending:
                 log_debug("connect to {}:{} in progress", to_string(peer_), port_);
                 break;
@@ -478,7 +478,7 @@ private:
         std::string err;
         switch (net::poll_connect(sock_, err)) {
             case net::ConnectProgress::Connected: on_connected(); break;
-            case net::ConnectProgress::Failed:    fail("connect failed: " + err); break;
+            case net::ConnectProgress::Failed:    fail(err); break;
             case net::ConnectProgress::Pending:
                 log_trace("connect to {}:{} still pending", to_string(peer_), port_);
                 break;

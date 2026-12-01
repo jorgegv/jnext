@@ -39,6 +39,7 @@
 #include "remote/fake_dezogif.h"
 
 #include "../row_id.h"
+#include "../remote/refused_text.h"
 #include "../nex_writer.h"
 #include "../menu_accel.h"
 
@@ -57,6 +58,7 @@
 #include <QPushButton>
 #include <QSettings>
 #include <QSpinBox>
+#include <QThread>
 #include <QStatusBar>
 #include <QTemporaryDir>
 #include <QTimer>
@@ -995,6 +997,46 @@ void rows() {
         const QString msg = fx.win->statusBar() ? fx.win->statusBar()->currentMessage() : QString();
         check("RTD-35", "the success message names the file and the pages written: \"Uploaded prog.nex (2 pages)\" for one 16K bank",
               wrote && up && msg == QLatin1String("Uploaded prog.nex (2 pages)"), msg.toStdString());
+    }
+    // RTD-37 / RTD-38: the failure wording, the dialog's and the main window's status bar
+    {
+        const std::uint16_t port = refused::dead_port();
+        Fix fx;   // the real TcpLink, no link seam
+        jnext::remote::dzrp::RemoteSeams real;
+        real.session_token = TOKEN;
+        fx.mgr->set_remote_seams_for_test(real);
+        RemoteTargetDialog* d = fx.dialog();
+        d->findChild<QSpinBox*>(QStringLiteral("remote.port"))->setValue(port);
+        button(d, "remoteConnectButton")->click();
+        for (int i = 0; i < 2000 && fx.mgr->remote_status().kind != DebuggerManager::RemoteStatus::Kind::Failed; ++i) {
+            fx.tick();
+            QThread::msleep(2);
+        }
+        const std::string want = "connect to tcp:127.0.0.1:" + std::to_string(port) + " failed: " + refused::text();
+        check("RTD-37", "Connect to a port nothing listens on: the dialog reads \"Failed: connect to tcp:127.0.0.1:PORT failed: <system text>\" "
+                        "and the main status bar \"Remote target: connect to ...\" with the same sentence, neither saying \"connect failed\"",
+              port != 0 && status_text(d).toStdString() == "Failed: " + want &&
+                  fx.win->statusBar()->currentMessage().toStdString() == "Remote target: " + want,
+              status_text(d).toStdString() + " | " + fx.win->statusBar()->currentMessage().toStdString());
+    }
+    {
+        // a reason that does not name the connect keeps the "connect failed:" context: a CSpect answer, and a server that refuses this process's own token
+        Fix cs(true);
+        RemoteTargetDialog* d1 = cs.dialog();
+        button(d1, "remoteConnectButton")->click();
+        cs.until([&] { return cs.mgr->remote_status().kind == DebuggerManager::RemoteStatus::Kind::Failed; });
+        const QString m1 = cs.win->statusBar()->currentMessage();
+        Fix tk;
+        tk.token = "";
+        tk.install_seams();
+        RemoteTargetDialog* d2 = tk.dialog();
+        button(d2, "remoteConnectButton")->click();
+        tk.until([&] { return tk.mgr->remote_status().kind == DebuggerManager::RemoteStatus::Kind::Failed; });
+        const QString m2 = tk.win->statusBar()->currentMessage();
+        check("RTD-38", "a CSpect answer and the server's own-token refusal reach the main status bar as \"Remote target: connect failed: <reason>\"",
+              m1.startsWith(QLatin1String("Remote target: connect failed: ")) && m1.contains(QLatin1String("CSpect")) &&
+                  m2.startsWith(QLatin1String("Remote target: connect failed: ")) && m2.contains(QLatin1String("own DZRP server")),
+              m1.toStdString() + " | " + m2.toStdString());
     }
     // RTD-36
     {

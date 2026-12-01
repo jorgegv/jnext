@@ -1323,9 +1323,8 @@ int main() {
                 sleep_ms(2);
             }
             check("NET-ERR-01", "a connect to a closed port ends in Failed", settled);
-            check("NET-ERR-02", "the failure carries an explanatory error string",
-                  !t->last_error().empty() &&
-                      t->last_error().find("connect") != std::string::npos);
+            check("NET-ERR-02", "the failure carries the system's own text for a refused connect, unprefixed",
+                  !t->last_error().empty() && t->last_error() == refused_text(), t->last_error());
         } else {
             for (const char* id : {"NET-ERR-01", "NET-ERR-02"}) {
                 report_row_id(id);
