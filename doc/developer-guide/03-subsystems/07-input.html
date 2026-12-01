@@ -3574,7 +3574,13 @@ window, so they cannot disagree; the debugger window has its own eight
   call <code>simulate_mf_fkey_press()</code> for F3/F5/F6/F7/F8, and
   <code>Emulator::on_hotkey_*()</code> for F1/F4/F9/F10 — the four that act on the machine
   itself rather than on the matrix: hard reset, soft reset, Multiface NMI and
-  DivMMC NMI.</p>
+  DivMMC NMI. One <code>tick()</code> is one <code>i_CLK_EN</code> period of the VHDL, a
+  <code>CLK_28_DEBOUNCE_EN</code> pulse (2^18 CLK_28 cycles, about 9.36 ms), so the long-press
+  <code>PERIOD</code> is <code>BUTTON_PERIOD_MS / CLOCK_EN_PERIOD_MS</code> = 1000 / 10 = 100 ticks (about
+  936 ms; <code>emu_fnkeys.vhd:55</code>, <code>kPeriodTicks</code>). The F-key bits are latched on entering
+  <code>S_MF_ROW_A11</code> (F1..F5) and <code>S_MF_ROW_A12</code> (F6..F10), and the F2/F3/F7/F8 side effects
+  fire on the rising edge of their bit there, not at <code>S_MF_DONE</code>, whose vector carries
+  only the F9 term. Nothing in production ticks the FSM on a clock.</p>
 </li>
 </ul>
 <h2 id="alt-is-the-host-namespace-ctrl-is-the-guests">Alt is the host namespace, Ctrl is the guest's<a class="headerlink" href="#alt-is-the-host-namespace-ctrl-is-the-guests" title="Permanent link">&para;</a></h2>

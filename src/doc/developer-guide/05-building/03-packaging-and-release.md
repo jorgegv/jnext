@@ -133,6 +133,20 @@ survive 46 tags unnoticed. It now runs as its own parallel CI job,
 and its hermetic half, `package-contract-test`, is a prerequisite of
 `make unit-test`.
 
+**Shipped binaries are stripped, and a recipe checks it.** The rpm and deb are
+installed with `CPACK_STRIP_FILES` (cpack then sets `CMAKE_INSTALL_DO_STRIP`), the
+Windows zips are stripped with the MinGW `strip --strip-all`, and the macOS bundle's
+executable is stripped by the install step before `macdeployqt` and the code
+signature. The package recipes then run `packaging/verify-stripped.sh <path>` on the
+result (an `.rpm`, `.deb` or `.zip`, unpacked into a scratch directory; a directory;
+or one binary), which fails when any executable or shared library still has an ELF
+`.symtab`, a COFF symbol table, a `.debug_*` section or a Mach-O `__DWARF` segment (a
+Mach-O executable may define only `__mh_execute_header` and weak symbols, a dylib no
+local one). It finds binaries by magic bytes, never by name, and a path that holds no
+binary at all fails too: a check of nothing is not a pass. `verify-stripped-test.sh`
+(part of `package-contract-test`, hence of `make unit-test`) pins both directions
+for the three formats on stub tools.
+
 ## Licence texts
 
 Every package carries a `licenses/` folder with the licence of the third-party

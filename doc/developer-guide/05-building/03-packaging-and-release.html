@@ -3395,6 +3395,19 @@ actually invoked it, which is how a permanently-failing packaging row managed to
 survive 46 tags unnoticed. It now runs as its own parallel CI job,
 and its hermetic half, <code>package-contract-test</code>, is a prerequisite of
 <code>make unit-test</code>.</p>
+<p><strong>Shipped binaries are stripped, and a recipe checks it.</strong> The rpm and deb are
+installed with <code>CPACK_STRIP_FILES</code> (cpack then sets <code>CMAKE_INSTALL_DO_STRIP</code>), the
+Windows zips are stripped with the MinGW <code>strip --strip-all</code>, and the macOS bundle's
+executable is stripped by the install step before <code>macdeployqt</code> and the code
+signature. The package recipes then run <code>packaging/verify-stripped.sh &lt;path&gt;</code> on the
+result (an <code>.rpm</code>, <code>.deb</code> or <code>.zip</code>, unpacked into a scratch directory; a directory;
+or one binary), which fails when any executable or shared library still has an ELF
+<code>.symtab</code>, a COFF symbol table, a <code>.debug_*</code> section or a Mach-O <code>__DWARF</code> segment (a
+Mach-O executable may define only <code>__mh_execute_header</code> and weak symbols, a dylib no
+local one). It finds binaries by magic bytes, never by name, and a path that holds no
+binary at all fails too: a check of nothing is not a pass. <code>verify-stripped-test.sh</code>
+(part of <code>package-contract-test</code>, hence of <code>make unit-test</code>) pins both directions
+for the three formats on stub tools.</p>
 <h2 id="licence-texts">Licence texts<a class="headerlink" href="#licence-texts" title="Permanent link">&para;</a></h2>
 <p>Every package carries a <code>licenses/</code> folder with the licence of the third-party
 code compiled into jnext. The list is one file, <code>packaging/licenses.list</code>
