@@ -6667,6 +6667,34 @@ static void rsdz_rows() {
         }
         check("RTG-DZR-10", "lean stops end with the source step: the first read after a later plain stop fetches the stack window (the line at SP $FF00) again", ok && sp_line, trace + census);
     }
+    {   // RSDZ-49: the proof of a CALL is made per mapping: the same CALL address proved in one page of slot 6 is not reused when a pager has mapped another
+        // ORACLE. The reference machine's LOCAL Into from the same stop: it stops at 0x8020, inside the second (paged) X.
+        // 8000 LD B,2 / 8002 CALL C000 / 8005 CALL A000 / 8008 DJNZ 8002; A000 (slot 5, no source): NEXTREG $56,$30; RET.
+        // X at C000: page 0 = RET; page $30 = CALL 8020; RET. Lines: 1 at 8000, 2 at 800A, 3 at 8020 (NOP; RET).
+        Bytes code(0x40, 0x00);
+        const Bytes prog = {0x06, 0x02, 0xCD, 0x00, 0xC0, 0xCD, 0x00, 0xA0, 0x10, 0xF8, 0x00};
+        std::copy(prog.begin(), prog.end(), code.begin());
+        code[0x20] = 0x00; code[0x21] = 0xC9;
+        DzFx f(code, {{1, 0x8000}, {2, 0x800A}, {3, 0x8020}});
+        bool ok = f.err.empty();
+        if (ok) {
+            const std::uint8_t pa = f.ref.emu.mmu().get_page(6), pb = 0x30;
+            for (auto* m : {&f.ref.emu.mmu(), &f.z->f.emu().mmu()}) {
+                m->set_page(6, pb);
+                const Bytes xb = {0xCD, 0x20, 0x80, 0xC9};
+                for (std::uint8_t i = 0; i < 4; ++i) m->write(static_cast<std::uint16_t>(0xC000 + i), xb[i]);
+                m->set_page(6, pa);
+                m->write(0xC000, 0xC9);
+                const Bytes pager = {0xED, 0x91, 0x56, pb, 0xC9};
+                for (std::uint8_t i = 0; i < pager.size(); ++i) m->write(static_cast<std::uint16_t>(0xA000 + i), pager[i]);
+            }
+        }
+        std::string trace, census;
+        ok = ok && f.step(SS::Into, trace, census);
+        check("RSDZ-49", "dezogif_ng: Into of a loop that CALLs X (slot 6) and then a pager that maps another X (which CALLs a mapped routine) lands at 0x8020 as the local step does: "
+                         "the proof made for X in the first mapping is not reused in the second",
+              ok && f.z->d->registers().PC == 0x8020, trace + " " + census);
+    }
     rsdz_check("RSDZ-41", "dezogif_ng, cvars: Over of line 56 (8DAC: five PUSH, four CALL, calls sum) lands as the local step; census pinned",
                {{"master/sccz80-cvars", 0x8DAC, "O", "1/6 "}});
 }

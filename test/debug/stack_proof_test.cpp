@@ -307,7 +307,9 @@ static void routine_rows() {
         frame({0xC5, 0xE5, 0xE1, 0xC1, 0xC9}, 0, true, "push bc; push hl; pop hl; pop bc; ret");
         check("CRP-25", "prove_frame_exit(): the rest of a frame that leaves by the word at its slot is proved (and the core returns there); a RET that reads another word, and an LD SP from an unknown register, are not", r); }
     {   Row r;   // F2: code that can change the mapping is not proved
+        expect(r, "nextreg $50", {0xED, 0x91, 0x50, 0x00, 0xC9}, false);
         expect(r, "nextreg $52", {0xED, 0x91, 0x52, 0x00, 0xC9}, false);
+        expect(r, "nextreg $56,A", {0xED, 0x92, 0x56, 0xC9}, false);
         expect(r, "nextreg $57,A", {0xED, 0x92, 0x57, 0xC9}, false);
         expect(r, "nextreg $8E", {0xED, 0x91, 0x8E, 0x00, 0xC9}, false);
         expect(r, "nextreg $8F", {0xED, 0x91, 0x8F, 0x00, 0xC9}, false);
