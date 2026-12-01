@@ -169,7 +169,7 @@ B = Border off
 C = PC break on
 ```
 
-(The core, the baud rate and the address are your Next's own. **B** and **C** toggle the idle border colour change and the PC break, which lets **Pause** stop a running program; the word after each is its current setting.) The line to read is **`Connect at ADDRESS:11000`**: that
+(The core, the baud rate and the address are your Next's own. **B** toggles the idle border colour change, and **C** the PC break, which lets **Pause** stop a running program.) The line to read is **`Connect at ADDRESS:11000`**: that
 is the address and port JNEXT connects to. The WiFi status is checked again about once a minute while the stub is idle, so
 a Next that came up before its router corrects the line by itself. Instead of an address you may see **No WiFi address.
 Set the Next up first: run wifi2.bas** (step 5 is not done, or the Next has not joined yet) or **ESP-01 setup failed. Check
