@@ -555,19 +555,8 @@ Result Debugger::Impl::remote_source_step(ClientId by, Debugger::SourceStep kind
                 const bool ww = slot_watchable && !newest_consumed;
                 landed = run_leg(w.stops, ww, wslot, static_cast<uint16_t>(wslot + 1), &failed);
                 if (landed == Land::Refused) return refuse(std::string());
-                // A stop inside a callee the leg runs through (a user breakpoint there) is the user's to judge, as locally; when it
-                // does not end the step, the leg goes on to the stops it had.
-                while (!failed && landed == Land::Landed && !w.proved_calls.empty()) {
-                    const Z80Registers rc = target.registers();
-                    if (std::binary_search(w.stops.begin(), w.stops.end(), rc.PC)) break;
-                    bool inside = false;
-                    for (const ProvedCall& pc : w.proved_calls)
-                        inside = inside || std::binary_search(pc.closure.begin(), pc.closure.end(), rc.PC);
-                    if (!inside) break;
-                    if (deliver(src_stop, rc)) return finish(Result::Ok);
-                    landed = run_leg(w.stops, ww, wslot, static_cast<uint16_t>(wslot + 1), &failed);
-                    if (landed == Land::Refused) return refuse(std::string());
-                }
+                // A stop inside a callee the leg runs through (a user breakpoint there) never comes back here: the stop path delivers it to
+                // the user's subscriptions (a claim ends the step with its reason) and resumes the leg when none claims it.
                 if (failed) {
                     // A refused breakpoint or watch: the exact one-instruction fallback.
                     was_observe = true;
