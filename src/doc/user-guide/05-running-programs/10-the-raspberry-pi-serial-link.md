@@ -15,8 +15,11 @@ the genuine article.
 You need **QEMU** installed — on macOS `brew install qemu`; on Fedora
 `sudo dnf install qemu-system-arm qemu-img`; on Debian or Ubuntu
 `sudo apt install qemu-system-arm qemu-utils`; on Windows install QEMU for
-Windows and either add its folder to your `PATH` or set the QEMU binary under
-**Settings ▸ Preferences ▸ NextPi**. On Windows the Pi is reached over a local
+Windows from [qemu.weilnetz.de](https://qemu.weilnetz.de/). Take the installer for your own PC: `w64` on an ordinary
+Intel or AMD PC, `aarch64` only on a Windows on ARM PC. What JNEXT runs from it
+is `qemu-system-arm.exe`, QEMU's ARM emulator (the Pi Zero is an ARM board); if
+the installer lets you choose its system emulators, keep **arm** selected. Then either add its folder to your
+`PATH` or set the QEMU binary under **Settings ▸ Preferences ▸ NextPi**. On Windows the Pi is reached over a local
 (loopback) socket, which may raise a firewall prompt the first time. Then either tick **Start
 NextPi** under **Settings ▸ Preferences ▸ NextPi** and restart JNEXT (the tick
 starts NextPi when JNEXT starts the ZX Next), or start it for one run, with any

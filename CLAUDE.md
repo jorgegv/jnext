@@ -74,6 +74,10 @@ code comments.
     mechanisms that achieve it differ, so do not read one platform's spelling
     as the rule. Recorded at that call site too, so this does not read as
     violated by code it does not reach.
+  - Opening the user's browser (`QDesktopServices::openUrl`, which starts
+    `xdg-open` on Linux) is **exempt for cause** too: forcing `LANG=C` would
+    start the browser in English, and nothing reads the child's output, only
+    whether the URL opened (owner, 2026-12-01). Recorded at the call site.
   - **The strongest form of this rule is not to spawn at all.** `AT+PING` was
     first built by running `ping(8)` and is now an in-process ICMP socket
     (`src/esp01/src/esp_ping.cpp`), which deletes the locale question along

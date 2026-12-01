@@ -669,6 +669,14 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     add_test(NAME fatfs_glue_linux_tests COMMAND fatfs_glue_linux_test)
 endif()
 
+# GH #593 - the new-version check, Qt-free: version grammar, comparison, reply
+# scanner, size bound, cancellation. A faked DownloadFn: no network. Runs on every
+# platform, WebAssembly included.
+add_executable(update_check_test core/update_check_test.cpp)
+target_link_libraries(update_check_test PRIVATE jnext_core)
+target_include_directories(update_check_test PRIVATE ${CMAKE_SOURCE_DIR}/src)
+add_test(NAME update_check_tests COMMAND update_check_test)
+
 # FAT32 image read/write + geometry test (Task 27)
 # Native reimplementation of the mtools-based SD-image FAT32 cluster fix.
 # Pure host code; links jnext_core for extract_sd_rom() (SFN-preservation test).
@@ -2481,6 +2489,14 @@ if(ENABLE_QT_UI)
     target_include_directories(main_window_accel_test PRIVATE
         ${CMAKE_SOURCE_DIR}/src ${CMAKE_SOURCE_DIR}/test)
     add_test(NAME main_window_accel_tests COMMAND main_window_accel_test)
+
+    # GH #593 - Help > User Guide, the new-version box and UpdateChecker (worker
+    # thread, queued delivery, cancel on destruction) over a real MainWindow.
+    add_executable(update_check_ui_test gui/update_check_ui_test.cpp)
+    set_target_properties(update_check_ui_test PROPERTIES AUTOMOC ON)
+    target_link_libraries(update_check_ui_test PRIVATE jnext_gui Qt${JNEXT_QT_MAJOR}::Test)
+    target_include_directories(update_check_ui_test PRIVATE ${CMAKE_SOURCE_DIR}/src ${CMAKE_SOURCE_DIR}/test)
+    add_test(NAME update_check_ui_tests COMMAND update_check_ui_test)
 
     # GH #403 - macOS host shortcuts on Command (Control = Symbol Shift). The
     # macOS branch is a parameter of the real code, so it runs on any OS. Reads

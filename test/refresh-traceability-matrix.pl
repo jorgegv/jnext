@@ -1137,6 +1137,8 @@ my %NO_MATRIX_SECTION = (
     # policy predicate/probe/enforcement rows live in nex_loader_test.
     'nex_v13_dialog_test' => 'experimental NEX V1.3 warning dialog (GUI), no core counterpart',
     'desktop_open_test'   => 'files the desktop (macOS Finder) opens with JNext (host GUI), no core counterpart',
+    'update_check_test'   => 'the new-version check: version grammar, reply scanner, size bound, cancel (host software), no core counterpart',
+    'update_check_ui_test' => 'Help > User Guide, the new-version box and its worker thread (host GUI), no core counterpart',
 
     # ── POK trainer files ────────────────────────────────────────────
     # GH #381. The oracle is the World of Spectrum POKformat.txt (a host file

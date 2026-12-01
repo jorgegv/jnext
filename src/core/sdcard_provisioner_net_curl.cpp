@@ -280,7 +280,7 @@ Outcome attempt_download(const std::string& url, const std::string& dest, const 
 
 bool http_download(const std::string& url, const std::string& dest_path,
                    const ProgressFn& progress, std::string& err, const DownloadTimings& timings) {
-    Log::emulator()->info("sdcard: downloading via libcurl: {}", url);
+    Log::emulator()->info("download: via libcurl: {}", url);
     // At most two attempts: the first may ask for the rest of a partial; if the
     // server refuses that (416, or a 206 that is not the range asked for) the
     // second is a plain GET. Never a loop, so a misbehaving server is asked twice.

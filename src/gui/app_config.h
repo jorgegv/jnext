@@ -53,6 +53,7 @@ struct AppConfigData {
     int         fast_boot_seconds      = fast_boot::DEFAULT_SECONDS;
     // GH #544 - keep the window black while fast boot runs. A launch setting.
     bool        fast_boot_hide_screen  = false;
+    bool        check_for_updates      = true;   // GH #593: startup.check_for_updates
 
     // Host-side gain applied after the emulated hardware mix. Unlike
     // `silent`, this can be changed live from Preferences. The CLI option
