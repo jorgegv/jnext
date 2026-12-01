@@ -40,6 +40,7 @@
 //
 // Run: ./build/test/remote_transport_test
 
+#include "esp01/esp_socket_platform.h"
 #include "remote/client_link.h"
 #include "remote/dzrp/dzrp_server.h"
 #include "remote/fake_transport.h"
@@ -1389,6 +1390,32 @@ static void link_rows() {
                             "and kind() is Tcp",
               link.describe() == "tcp:127.0.0.1:" + std::to_string(port) && link.kind() == LinkKind::Tcp &&
                   TcpLink("::1", 5).describe() == "tcp:[::1]:5");
+    }
+    {   // RLK-TCP-10: the debugger's client link asks for immediate ACKs (GH #591); a link told not to does not
+        // ORACLE. Linux applies TCP_QUICKACK after every recv that returned data and the platform shim counts it (esp_socket_test XPT-ACK-01);
+        // the other platforms apply none per recv, so the count is read only where it is a count of something.
+        const auto bytes_through = [&](bool knob) {
+            TcpLinkOptions o;
+            o.ack_every_segment = knob;
+            TcpLink link("127.0.0.1", port, o);
+            link.open();
+            link_until(srv, link, [&] { return link.state() == LinkState::Open; });
+            const unsigned c0 = esp::net::tcp_ack_applied();
+            link.write(reinterpret_cast<const std::uint8_t*>("ping\n"), 5);
+            std::string rx;
+            link_until(srv, link, [&] { rx += read_all(link); return rx == "pong\n"; });
+            return std::make_pair(rx == "pong\n", esp::net::tcp_ack_applied() - c0);
+        };
+        const auto on  = bytes_through(true);
+        const auto off = bytes_through(false);
+#ifdef __linux__
+        const bool applied = on.second >= 1;
+#else
+        const bool applied = true;
+#endif
+        check("RLK-TCP-10", "a TcpLink with ack_every_segment (the default) applies the immediate-ACK knob on a recv that returned data (Linux), one told "
+                            "not to never does; the bytes flow either way",
+              on.first && off.first && applied && off.second == 0, "on " + std::to_string(on.second) + " off " + std::to_string(off.second));
     }
     {
         // Refused: a port that was open and is closed again.

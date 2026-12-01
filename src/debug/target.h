@@ -339,6 +339,12 @@ public:
     /// machine runs, and on a local target, it does nothing.
     virtual void prefetch_cpu(const std::vector<std::pair<uint16_t, uint16_t>>& ranges) const = 0;
 
+    /// A hint: a source step is running its legs, so the stops between them need only the registers and the code
+    /// under the PC primed, not the stack (a target that pays a round trip per read skips what the step never reads).
+    /// The facade sets it for the length of the step; the stop that ends the step is primed like any other by the reads
+    /// of the window. Default: ignored.
+    virtual void set_lean_stops(bool) {}
+
     /// Does the last client's detach resume a machine it had paused? A target whose session ends with the machine
     /// stopped anyway (dezogif_ng: the stub takes the program over on the close) says no: a resume there would only run
     /// the user's program unobserved for a moment before the cleanup pauses it again.

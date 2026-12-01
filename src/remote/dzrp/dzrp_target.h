@@ -183,6 +183,10 @@ private:
     enum class Phase : std::uint8_t { None, StepOff, Final };
     struct Ubp   { std::uint16_t addr; std::uint16_t page; };
     bool dz() const { return cl_->profile() == Profile::DezogifNg; }
+public:
+    /// dezogif_ng: while a source step runs its legs a stop primes the registers and the code under the PC only (not the stack window).
+    void set_lean_stops(bool on) override { lean_stops_ = on; }
+private:
     /// The program runs, or has just stopped and its NTF_PAUSE is read but not serviced: patches are still in it.
     bool dz_running() const { return dz() && (cl_->running() || (!servicing_ && cl_->pause_pending())); }
     /// Every patch a run with these temporaries wants: the user breakpoints on RAM pages, then the temporaries.
@@ -191,7 +195,7 @@ private:
     bool dz_step_off(std::vector<std::uint16_t>& out);
     bool dz_send_patches(std::vector<Patch> list);
     /// Take the given patches out of the program (verify, then CMD 14, newest first). False = lost.
-    bool dz_restore(const std::vector<Patch>& which);
+    bool dz_restore(const std::vector<Patch>& which, int hit_bank = -1, int hit_off = -1);
     jnext::dbg::Result dz_continue();
     jnext::dbg::Result dz_resume(const jnext::dbg::Temporaries& t);
     jnext::dbg::Result dz_pause();
@@ -287,6 +291,7 @@ private:
     mutable std::array<std::uint8_t, 8>   slot_bytes_{};
     mutable std::map<uint32_t, Line>      lines_;   ///< cpu: line; page: 0x10000 + page*32 + line
     mutable std::map<uint32_t, std::uint8_t> spots_;   ///< dezogif_ng only: single CPU bytes read exactly (address -> byte); dropped wherever a CPU line is
+    bool                                  lean_stops_  = false;
     mutable std::array<bool, 16>          nr_valid_{};
     mutable std::array<std::uint8_t, 256> nr_{};
     mutable bool                          spr_valid_ = false;

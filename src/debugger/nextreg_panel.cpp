@@ -2,6 +2,8 @@
 #include "debug/debugger.h"
 #include "debug/nextreg_names.h"
 
+#include <QResizeEvent>
+#include <QScrollBar>
 #include <QVBoxLayout>
 #include <QHeaderView>
 #include <QFont>
@@ -91,6 +93,23 @@ void NextRegPanel::create_ui() {
     });
 
     layout->addWidget(table_);
+    // a row scrolled into view is read then (only the rows on screen are read at a stop)
+    connect(table_->verticalScrollBar(), &QScrollBar::valueChanged, this, [this]() { emit view_changed(); });
+}
+
+void NextRegPanel::resizeEvent(QResizeEvent* e) {
+    QWidget::resizeEvent(e);
+    emit view_changed();
+}
+
+void NextRegPanel::visible_rows(int& first, int& last) const {
+    first = 0;
+    last  = 255;
+    if (!isVisible() || !table_->viewport()->height()) return;
+    const int a = table_->rowAt(0);
+    const int b = table_->rowAt(table_->viewport()->height() - 1);
+    if (a >= 0) first = a;
+    if (b >= 0) last = b;
 }
 
 void NextRegPanel::refresh() {
@@ -99,7 +118,9 @@ void NextRegPanel::refresh() {
     // Block signals during bulk update to avoid triggering cellChanged
     table_->blockSignals(true);
 
-    for (int i = 0; i < 256; ++i) {
+    int first = 0, last = 255;
+    visible_rows(first, last);
+    for (int i = first; i <= last; ++i) {
         // peek(), not cached() and NOT read().
         //
         // Not cached(): that is regs_[i] — the last byte written to that NextREG number

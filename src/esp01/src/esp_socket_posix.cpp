@@ -23,6 +23,8 @@
 
 #include "esp01/esp_socket_platform.h"
 
+#include <atomic>
+
 #include <arpa/inet.h>
 #include <fcntl.h>
 #include <netdb.h>
@@ -316,6 +318,26 @@ std::size_t recv(NativeSocket s, std::uint8_t* buf, std::size_t cap, bool stream
     err    = errno_text(errno);
     return 0;
 }
+
+namespace {
+std::atomic<unsigned> g_ack_applied{0};
+}
+
+bool tcp_ack_after_recv(NativeSocket s) {
+#ifdef TCP_QUICKACK
+    const int on = 1;
+    if (::setsockopt(s, IPPROTO_TCP, TCP_QUICKACK, &on, sizeof(on)) != 0) return false;
+    ++g_ack_applied;
+    return true;
+#else
+    (void)s;
+    return false;
+#endif
+}
+
+bool tcp_ack_frequency(NativeSocket, std::string&) { return false; }
+
+unsigned tcp_ack_applied() { return g_ack_applied.load(); }
 
 NativeSocket open_listener(const IpAddress& ip, std::uint16_t port,
                            std::uint16_t& bound_port, std::string& hardening_warning,

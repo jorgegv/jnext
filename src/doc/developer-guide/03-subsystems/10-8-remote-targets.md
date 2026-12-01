@@ -75,6 +75,13 @@ On the dezogif_ng profile a reply of up to 240 bytes is one chunk (about 17 ms) 
 240 bytes a run, 0.04 ms a byte against 7 ms for a round trip) and each run is read exactly (`CMD_READ_MEM` of its own length)
 into a byte cache (`spots_`) that `read()` consults next to the lines. The spots are dropped wherever a CPU line is: every
 resume, every write, and the verify-and-restore of a patched byte. The jnext profile keeps line prefetch.
+
+On dezogif_ng a stop takes the patches out of the program before anything else (`dz_on_pause`, `dz_restore`). The patch the stop ran
+into (`NTF_PAUSE`'s address, in the bank the slot holds) is restored without a read: its byte was `0xC7` when it executed and nothing has run
+since. The bytes of the other patches are read as exact runs (ranges up to 160 bytes apart are one run, up to 240 bytes), never as
+256-byte lines, and a byte the program rewrote over a patch (self-modifying code) is left as written; so no cached line ever holds a
+`0xC7`. While a source step runs its legs (`Target::set_lean_stops`) the stop reads the registers and the window around PC and not the
+stack window: an intermediate leg never asks for the stack, and the step's last stop is read on demand by the panels.
 The rules and their reasons are in [3.9.1](09-1-the-backend-api.md), *The remote jnext target*.
 
 ## Run control
@@ -108,6 +115,20 @@ assembly program) sent about 100 reads and took 6.5 s before the stack walk was 
 frame, and a full walk reads its candidates as short exact runs. The pipelining window stays at 1 there: a second command in flight
 was not answered (KS2 and emulated rig, 2026-11-30). The raw figures and the step breakdown are in
 `doc/testing/REMOTE-TARGET-VALIDATION.md`, section 2.
+
+**The delayed ACK.** Most of the 49 ms is the host's TCP, not the stub: the ESP-01 module reports a chunk as sent when the peer ACKs it, and
+Linux holds an ACK back for up to 40 ms when it has nothing to send. The debugger's client link therefore asks for immediate
+ACKs (`TcpLinkOptions::ack_every_segment`, on by default: `TCP_QUICKACK` re-armed after every `recv` on Linux, `SIO_TCP_SET_ACK_FREQUENCY` = 1 once per
+connection on Windows, nothing on macOS, which may keep the delay). It is set on this client link only, never on an emulated ESP-01's
+guest connections. Measured on the KS2 (2026-12): the wait from `CMD_CONTINUE` to the stop notice 56 -> 16 ms, a 256-byte read 63 -> 23 ms, 512 bytes
+80 -> 40 ms. Reading a line as two requests (240 + 16 bytes) was tried and is slower with the knob on, so a line is one request.
+`remote_target_probe` and `dzrp_client_probe` take `--quickack on|off` to repeat the comparison.
+
+A source step on a real Next after that and the leg proof ([3.9.5.5](09-5-source-level-debugging/05-breakpoints-steps-history.md)): Step Over of a C line
+0.23 s, Step Out of a function 0.19 s, Step Into 0.14-0.17 s a line (0.49 s into a new function), each with the window's own reads
+(they were 1.1-1.5 s, 3.5 s and 1.0 s with the knob off and one leg per frame instruction). The debugger's panels that are not on
+show (a tabbed-away or closed dock) are not refreshed at a stop and refresh when they come on show; the NextREG panel reads only the rows on screen
+(about 7 ms a register, so about 0.2 s with the tab in front instead of 1.9 s) and the rows that scroll into view.
 
 ## Tests
 

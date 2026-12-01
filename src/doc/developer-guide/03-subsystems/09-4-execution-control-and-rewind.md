@@ -215,6 +215,10 @@ Divergences from the local step, each pinned by a row on both sides:
 - **Step Out on a target without watchpoints** (every real Next): a routine that consumes its return address and never
   jumps back to it (z88dk's `l_case`: `POP HL ... JP (HL)` into the caller) is not seen; the step does not stop until a
   Pause. With watchpoints (another jnext) the read of the slot ends it exactly (`RCS-23`, `RCS-24`).
+- **A source step on a target without watchpoints runs through callees it has proved to return** (`stack_proof.h`, 3.9.5.5): a
+  callee that overwrites its own return address or its code through a pointer the proof does not follow (a `CALL` through
+  a smashed stack) is followed by the local step to where its `RET` goes; the remote leg does not reach its stops, and the step
+  ends where the program is at the target's response timeout, with a warning. Remote jnext (watches) is exact.
 - **Step Out from code not entered by a CALL** (an interrupt handler, a `PUSH addr : RET` dispatch, a false innermost
   frame found by the walk) runs on to the return address of the nearest CALL frame on the stack, not to the routine's own
   RET (`TGT-09-12`, `TGT-09-22`); with no frame at all it is the loop and ends at the RET as locally does.

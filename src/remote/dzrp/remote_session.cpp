@@ -23,6 +23,7 @@ bool RemoteSession::start() {
     TcpLinkOptions opt;
     opt.connect_timeout = settings_.connect_timeout;
     opt.resolver        = seams_.resolver;
+    opt.ack_every_segment = settings_.ack_every_segment;
     std::unique_ptr<ClientLink> link =
         seams_.link ? seams_.link(settings_.spec, opt)
                     : std::make_unique<TcpLink>(settings_.spec.host, settings_.spec.port, opt);

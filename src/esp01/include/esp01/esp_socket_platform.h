@@ -114,6 +114,15 @@ std::size_t send(NativeSocket s, const std::uint8_t* data, std::size_t len,
 std::size_t recv(NativeSocket s, std::uint8_t* buf, std::size_t cap, bool stream,
                  bool& eof, bool& failed, bool& reset, std::string& err);
 
+/// Immediate-ACK knob of a DEBUGGER client's connection (GH #591). `tcp_ack_after_recv` is Linux TCP_QUICKACK: it is
+/// not sticky (the kernel drops it as it re-enters delayed-ACK mode), so the transport calls it after every recv
+/// that returned data. `tcp_ack_frequency` is Windows SIO_TCP_SET_ACK_FREQUENCY = 1, once per connection. Each is a
+/// no-op returning false on the platform that has no use for it; neither ever fails the connection.
+bool tcp_ack_after_recv(NativeSocket s);
+bool tcp_ack_frequency(NativeSocket s, std::string& err);
+/// How many times each was applied successfully, process-wide (a test seam: the sockets are not reachable).
+unsigned tcp_ack_applied();
+
 /// Create a non-blocking LISTENING socket bound to `ip`:`port` (GH #210).
 /// Returns `kInvalidSocket` on failure, with `err` set.
 ///

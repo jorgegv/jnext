@@ -33,6 +33,7 @@ bool TcpLink::open() {
         return false;
     }
     t_ = esp::make_socket_transport(client_policy(), opt_.resolver);
+    if (t_) t_->set_ack_every_segment(opt_.ack_every_segment);
     if (!t_ || !t_->begin_connect(host_, port_)) {
         error_ = "connect to " + describe() + " rejected";
         state_ = LinkState::Failed;

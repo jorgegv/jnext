@@ -1254,6 +1254,9 @@ static void test_throttle() {
     }
     fx.enable();
     NextRegPanel* nr = fx.dbg()->findChild<NextRegPanel*>();
+    put_on_show(fx.dbg(), nr);   // a tab that is not on show is not refreshed at a stop (GH #591)
+    // only the rows on screen are read (GH #591): bring NR 0x7F into view
+    if (auto* t = nr->findChild<QTableWidget*>()) t->scrollToItem(t->item(0x7F, 2), QAbstractItemView::PositionAtTop);
     auto shown = [&]() { return table_cell(nr, 0x7F, 2); };
 
     // Sync to the throttle's phase: tick until a refresh shows 11.
@@ -1297,6 +1300,7 @@ static void test_throttle() {
           "while paused, a NextREG change made through the backend shows at the next tick",
           once == "33" && shown() == "44",
           fmt("after 1st tick %s, 2nd %s", s(once).c_str(), s(shown()).c_str()));
+    put_on_show(fx.dbg(), fx.dbg()->video_panel());   // the layout is saved with the window: leave the default tab current
 }
 
 // ===========================================================================
@@ -1479,6 +1483,8 @@ static void test_idle_refresh() {
     // that causes it does, at the next tick, and the NextREG panel shows it.
     {
         NextRegPanel* nr = win->findChild<NextRegPanel*>();
+        put_on_show(win, nr);   // a tab that is not on show is not refreshed at a stop (GH #591)
+        if (auto* t = nr->findChild<QTableWidget*>()) t->scrollToItem(t->item(0x7F, 2), QAbstractItemView::PositionAtTop);
         fx.tick();
         fx.mgr->take_panel_refresh_count();
         fx.emu.nextreg().write(0x7F, 0x6B);
@@ -1504,6 +1510,7 @@ static void test_idle_refresh() {
               quiet == 0 && n1 >= 1 && before != "6B" && after == "6B",
               fmt("quiet=%llu n1=%llu before=%s after=%s", (unsigned long long)quiet,
                   (unsigned long long)n1, s(before).c_str(), s(after).c_str()));
+        put_on_show(win, win->video_panel());   // the layout is saved with the window: leave the default tab current
     }
 
     // QIDLE-09: a direct core write of the CPU registers (a host action or a

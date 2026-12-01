@@ -34,6 +34,7 @@
 // Run: ./build/test/debugger_panels_test
 // ===========================================================================
 
+#include "put_on_show.h"
 #include "audio/audio_mute.h"
 #include "core/emulator.h"
 #include "core/emulator_config.h"
@@ -2996,10 +2997,15 @@ static void test_window_wiring() {
     check("QWIN-01", "the window's MMU panel shows the machine: slot 2's page $21",
           page2 == "21", fmt("slot 2 page '%s' (want 21)", s(page2).c_str()));
 
+    // A tab that is not on show is not refreshed at a stop (GH #591): each panel is put on show, then refreshed, then read.
+    put_on_show(fx.dbg(), spr);
+    fx.dbg()->refresh_panels();
     const QString x0 = cell(spr, 0, 1);
     check("QWIN-02", "the window's Sprites panel shows the machine: sprite 0's X 110",
           x0 == "110", fmt("sprite 0 X '%s' (want 110)", s(x0).c_str()));
 
+    put_on_show(fx.dbg(), cop);
+    fx.dbg()->refresh_panels();
     QLabel* pcl = nullptr;
     for (QLabel* l : cop->findChildren<QLabel*>())
         if (l->text().startsWith("PC: ")) pcl = l;
@@ -3008,6 +3014,7 @@ static void test_window_wiring() {
           parked && pcl && pcl->text() == "PC: 064  Mode: 1",
           fmt("copper pc=%u label '%s' (want PC: 064  Mode: 1)", fx.emu.copper().pc(),
               s(text_of(pcl)).c_str()));
+    put_on_show(fx.dbg(), fx.dbg()->video_panel());   // the layout is saved with the window: leave the default tab current
 }
 
 // ===========================================================================

@@ -105,6 +105,12 @@ target_link_libraries(source_step_walk_test PRIVATE jnext_debug jnext_cpu)
 target_include_directories(source_step_walk_test PRIVATE ${CMAKE_SOURCE_DIR}/src)
 add_test(NAME source_step_walk_tests COMMAND source_step_walk_test)
 
+# GH #591 - stack_proof(): does a routine return to the instruction after its CALL; Z80Cpu as the oracle.
+add_executable(stack_proof_test debug/stack_proof_test.cpp)
+target_link_libraries(stack_proof_test PRIVATE jnext_debug jnext_cpu)
+target_include_directories(stack_proof_test PRIVATE ${CMAKE_SOURCE_DIR}/src)
+add_test(NAME stack_proof_tests COMMAND stack_proof_test)
+
 # GH #520 - walk_stack(): the call stack of a machine not watched run, found by walking the stack.
 add_executable(stack_walk_test debug/stack_walk_test.cpp)
 target_link_libraries(stack_walk_test PRIVATE jnext_debug jnext_cpu)

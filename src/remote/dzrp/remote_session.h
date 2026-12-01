@@ -34,6 +34,8 @@ struct RemoteSettings {
     LinkSpec                  spec;
     std::chrono::milliseconds connect_timeout{5000};
     std::chrono::milliseconds response_timeout{2000};
+    /// The immediate-ACK knob of the client's TCP link (TcpLinkOptions::ack_every_segment).
+    bool                      ack_every_segment = true;
 };
 
 /// Test seams; every empty member is the product path.

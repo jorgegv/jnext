@@ -2779,14 +2779,12 @@ static void tgt08_rows() {
         m.at_pc(0x8000);
         m.word(0xBFFE, 0x8003);
         m.t.caps = all_but({Capability::Watchpoints});
-        m.t.on_resume.push_back(Stepper::land(0xA000, 0xBFFE));
         m.t.on_resume.push_back(Stepper::land(0x8003, 0xC000));
         const Result r = m.d.source_step(m.a, SS::Over);
-        check("TGT-08-06", "no Watchpoints: Over of a call makes no add_watchpoint and runs the callee as observed "
-                           "single steps (CALL to 0xA000, RET to 0x8003)",
-              r == Result::Ok && m.t.count("add_watchpoint") == 0 && m.t.resumed_with.size() == 2 &&
-                  m.t.resumed_with[0].count == 1 && m.t.resumed_with[0].addr[0] == 0xA000 &&
-                  m.t.resumed_with[1].count == 1 && m.t.resumed_with[1].addr[0] == 0x8003 &&
+        check("TGT-08-06", "no Watchpoints: Over of a call whose callee is a bare RET (proved to return, stack_proof.h) makes no add_watchpoint "
+                           "and is ONE leg to the fall-through 0x8003 (it was two observed single steps before the proof)",
+              r == Result::Ok && m.t.count("add_watchpoint") == 0 && m.t.resumed_with.size() == 1 &&
+                  m.t.resumed_with[0].count == 1 && m.t.resumed_with[0].addr[0] == 0x8003 &&
                   m.d.state().pc == 0x8003);
     }
     {   // TGT-08-07: the timeout
@@ -2951,13 +2949,13 @@ static void tgt08_rows() {
     {   // RSSTEP-38: no Watchpoints, a callee that consumes its return slot (l_case shape: POP HL ... JP (HL))
         SrcStepper m({0x8000, 0x8003, 0x8010});
         m.bytes(0x8000, {0xCD, 0x00, 0xA0});   // CALL $A000 (unmapped)
-        m.bytes(0xA000, {0xE1, 0xE9});         // POP HL ; JP (HL)
+        m.bytes(0xA000, {0xE1, 0x23, 0xE9});   // POP HL ; INC HL ; JP (HL): returns past an inline byte, so the proof refuses it
         m.at_pc(0x8000);
         m.word(0xBFFE, 0x8003);
         m.t.regs.HL = 0x8010;                  // where the JP (HL) goes: a mapped case label
         m.t.caps = all_but({Capability::Watchpoints});
         m.t.on_resume.push_back(Stepper::land(0xA000, 0xBFFE));   // the CALL
-        m.t.on_resume.push_back(Stepper::land(0xA001, 0xC000));   // up to the JP (HL), the POP having run
+        m.t.on_resume.push_back(Stepper::land(0xA002, 0xC000));   // up to the JP (HL), the POP having run
         m.t.on_resume.push_back(Stepper::land(0x8010, 0xC000));   // the JP (HL) itself
         const Result r = m.d.source_step(m.a, SS::Over);
         check("RSSTEP-38", "without Watchpoints Over a call into a callee that pops its return address and jumps to a case "

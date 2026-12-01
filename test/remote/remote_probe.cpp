@@ -66,6 +66,7 @@ struct Options {
     int         timeout_ms         = 2000;
     int         connect_timeout_ms = 5000;
     int         stop_timeout_ms    = 10000;
+    bool        quickack           = true;    ///< --quickack on|off: the immediate-ACK knob of the TCP link
     std::string wire_log;                  ///< --wire-log FILE: one line per frame written or read (headers only, never a payload)
     std::shared_ptr<std::FILE> wire;       ///< the opened file (parse_args: a path that cannot be opened is a usage error)
 };
@@ -98,6 +99,7 @@ void usage(std::FILE* out) {
         "  --timeout-ms N           response timeout (default 2000)\n"
         "  --connect-timeout-ms N   (default 5000)\n"
         "  --stop-timeout-ms N      the longest wait for a stop (default 10000)\n"
+        "  --quickack on|off        acknowledge every segment at once (TCP_QUICKACK; default on)\n"
         "  --help\n"
         "Exit: 0 every step passed; 1 a step failed (or the connect failed); 2 usage error.\n",
         out);
@@ -132,6 +134,10 @@ int parse_args(int argc, char** argv, Options& o, std::FILE* out) {
         } else if (a == "--wire-log") {
             if (!need(v)) return bad(a + " needs a value");
             o.wire_log = v;
+        } else if (a == "--quickack") {
+            if (!need(v)) return bad(a + " needs a value");
+            if (v != "on" && v != "off") return bad(a + " takes on or off: " + v);
+            o.quickack = v == "on";
         } else if (a == "--work-dir") {
             if (!need(v)) return bad(a + " needs a value");
             o.work_dir = v;
@@ -472,7 +478,7 @@ private:
             d = "PC " + hex(pc) + ", want " + hex(kSourceOverLanding);
             return false;
         }
-        d = "PC " + hex(pc);
+        d = "PC " + hex(pc) + visible_ms();
         return true;
     }
 
@@ -654,16 +660,17 @@ private:
             d = "PC " + hex(pc) + ", want " + hex(kSourceOutLanding);
             return false;
         }
-        d = "PC " + hex(pc);
+        d = "PC " + hex(pc) + visible_ms();
         return true;
     }
 
     bool c_source_into(std::string& d) {
-        std::string path;
+        std::string path, into_times;
         for (std::size_t i = 0; i < sizeof kSourceIntoLandings / sizeof kSourceIntoLandings[0]; ++i) {
             if (!verb([&] { return remote_->source_step(cid_, Debugger::SourceStep::Into); }, d)) return false;
             const std::uint16_t pc = remote_->registers().PC;
             path += (path.empty() ? "" : " -> ") + hex(pc);
+            into_times += (into_times.empty() ? "" : "; ") + visible_ms().substr(2);
             if (pc != kSourceIntoLandings[i]) {
                 d = "PC " + hex(pc) + " at Into " + std::to_string(i + 1) + ", want " + hex(kSourceIntoLandings[i]);
                 return false;
@@ -674,7 +681,7 @@ private:
             d = "the last landing is not at vars.c:" + std::to_string(kSourceIntoLine) + " (" + (loc ? std::to_string(loc->line) : std::string("no line")) + ")";
             return false;
         }
-        d = "PC " + path + " (vars.c:" + std::to_string(kSourceIntoLine) + ", inside sum)";
+        d = "PC " + path + " (vars.c:" + std::to_string(kSourceIntoLine) + ", inside sum), " + into_times;
         return true;
     }
 
@@ -897,6 +904,7 @@ private:
         st.spec             = spec_;
         st.connect_timeout  = Ms(o_.connect_timeout_ms);
         st.response_timeout = Ms(o_.timeout_ms);
+        st.ack_every_segment = o_.quickack;
         RemoteSeams seams;
         seams.session_token = env_.base.session_token;
         seams.clock         = env_.base.clock;
@@ -984,8 +992,29 @@ private:
     }
 
     /// One verb, then the stop it ends in: false with `d` set when the verb is refused or no stop comes.
+    double last_verb_ms_ = 0;   ///< the whole of the last verb: the call (a source step is synchronous) and the wait for its stop
+
+    /// What a debugger window reads at a stop (the registers, the code under the PC, the stack, the slots, the call stack, the C frames),
+    /// as text: "verb V ms + window W ms = T ms", the time a user sees a step take.
+    std::string visible_ms() {
+        const double v = last_verb_ms_;
+        const Clock::time_point tb = Clock::now();
+        const Z80Registers r = remote_->registers();
+        Bytes code(0x50), stack(0x20);
+        (void)remote_->peek(MemSpace::cpu(), static_cast<std::uint16_t>(r.PC - 0x10), code.size(), code.data());
+        (void)remote_->peek(MemSpace::cpu(), r.SP, stack.size(), stack.data());
+        (void)remote_->mmu_slots();
+        (void)remote_->call_stack();
+        (void)remote_->c_frames();
+        const double w = std::chrono::duration<double, std::milli>(Clock::now() - tb).count();
+        char b[96];
+        std::snprintf(b, sizeof b, ", verb %.1f ms + window %.1f ms = %.1f ms", v, w, v + w);
+        return b;
+    }
+
     bool verb(const std::function<Result()>& call, std::string& d) {
         const std::size_t n0 = lis_.paused.size();
+        const auto tv        = Clock::now();
         const Result r       = call();
         if (r != Result::Ok) {
             d = "the verb was refused (result " + std::to_string(static_cast<int>(r)) + ")";
@@ -995,6 +1024,7 @@ private:
         const bool got = wait_until([&] { return lis_.paused.size() > n0; }, o_.stop_timeout_ms);
         const double ms = std::chrono::duration<double, std::milli>(Clock::now() - t0).count();
         stop_wait_max_ms_ = std::max(stop_wait_max_ms_, ms);
+        last_verb_ms_     = std::chrono::duration<double, std::milli>(Clock::now() - tv).count();
         if (!got) {
             d = lost() ? "the link was lost before the stop: " + one_line(session_->error())
                        : "no stop within " + std::to_string(o_.stop_timeout_ms) + " ms";

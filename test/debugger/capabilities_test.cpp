@@ -1410,7 +1410,12 @@ void test_retarget() {
             const bool shown = fx.show();
             DebuggerWindow* rw = fx.rw();
             fx.fake.clear();
-            rw ? rw->refresh_panels() : void();
+            if (rw) {   // tabs that are not on show are not refreshed at a stop (GH #591): each is put on show and refreshed in turn
+                put_on_show(rw, rw->nextreg_panel());
+                rw->refresh_panels();
+                put_on_show(rw, rw->sprite_panel());
+                rw->refresh_panels();
+            }
             QApplication::processEvents();
             QLabel* label = rw ? rw->findChild<QLabel*>(QStringLiteral("target_label")) : nullptr;
             check("RTQ-100", "show_remote(): the remote window is shown with its title and status label, the local "
@@ -1918,6 +1923,7 @@ void test_placeholders() {
     // capability is missing, so a refresh of the placeholdered panel would reach the target and the row sees it
     {
         FakeFix fx;
+        put_on_show(fx.dbg(), fx.dbg()->sprite_panel());   // a tab that is not on show is not refreshed at a stop (GH #591)
         fx.dbg()->set_capability_view_for_test(view_without(Capability::SpriteData));
         fx.fake.clear();
         for (int i = 0; i < 5; ++i) fx.dbg()->refresh_panels();   // the window's own refresh: no stamp gate in front

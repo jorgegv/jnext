@@ -39,6 +39,25 @@ struct WalkLimits {
     size_t max_stops        = 16;     // more is Overflow
 };
 
+/// A target with no watchpoints runs a CALL whose callee is PROVED to return to the fall-through (stack_proof.h) inside one leg, and
+/// walks a PUSH instead of stopping at it while the newest frame's return slot is provably untouched. Given to walk_statement for a
+/// walk in Frames / FramesAndStores mode; ignored in Indirect mode.
+struct ProvedCall {
+    uint16_t              call_pc = 0;
+    uint16_t              fall_through = 0;
+    int                   sp_delta = 0;       // SP at the fall-through minus SP before the CALL
+    std::vector<uint16_t> closure;            // every address the callee can execute
+};
+struct StackModel {
+    uint16_t sp = 0;                 // the live SP at the walk's start
+    bool     have_slot = false;
+    uint16_t slot = 0;               // the newest frame's return slot
+    bool     callee_ends = false;    // a callee's own source lines can end the step (Into; Over and Out at a depth where one more call level still ends it):
+                                     // a callee address that is a source boundary refuses the proof (the step must stop there)
+    /// The proof of the CALL / RST at `call_pc`; false: observe it as before.
+    std::function<bool(uint16_t call_pc, ProvedCall& out)> proved;
+};
+
 struct StepWalk {
     enum class Status : uint8_t {
         Ok,
@@ -51,6 +70,7 @@ struct StepWalk {
     std::vector<uint16_t> opaque_calls;   // CALLs whose callee exceeded `callee_budget` (also in `stops`;
                                           // when it is the instruction at PC: ObserveAtPc and only this)
     const char* why = "";                 // Unknowable: user-facing
+    std::vector<ProvedCall> proved_calls; // the CALLs the walk runs through (not stops), when a StackModel was given
 };
 
 /// Walk the statement at `live.PC`.
@@ -67,7 +87,7 @@ struct StepWalk {
 StepWalk walk_statement(const Z80Registers& live, const DisasmReadFn& code, const DisasmReadFn& data,
                         const std::function<uint8_t(uint8_t)>& nextreg,
                         const std::function<WalkSite(uint16_t)>& site,
-                        WalkObserve observe, WalkLimits limits = {});
+                        WalkObserve observe, WalkLimits limits = {}, const StackModel* model = nullptr);
 
 /// Is the instruction at `addr` one the walk hands back in this mode?
 bool walk_observes(uint16_t addr, const DisasmReadFn& code, WalkObserve observe);

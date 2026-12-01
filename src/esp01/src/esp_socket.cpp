@@ -234,7 +234,13 @@ public:
         else
             log_debug("received {} bytes from {}", n, to_string(peer_));
         received_ += n;
+        if (n != 0 && ack_every_ && protocol_ == Protocol::Tcp) net::tcp_ack_after_recv(sock_);
         return n;
+    }
+
+    void set_ack_every_segment(bool on) override {
+        ack_every_ = on;
+        if (on && state_ == TransportState::Connected && protocol_ == Protocol::Tcp) apply_ack_frequency();
     }
 
     void close() override {
@@ -483,8 +489,20 @@ private:
         state_ = TransportState::Connected;
         log_info("{} connection OPENED to {}:{} (host '{}')", protocol_text(protocol_),
                            to_string(peer_), port_, host_);
+        if (ack_every_ && protocol_ == Protocol::Tcp) apply_ack_frequency();
     }
 
+    /// Windows' once-per-connection half of the immediate-ACK knob; a refusal (wine, an old stack) costs a log line.
+    void apply_ack_frequency() {
+        std::string err;
+        if (!net::tcp_ack_frequency(sock_, err) && !err.empty() && !ack_logged_) {
+            ack_logged_ = true;
+            log_debug("immediate-ACK knob refused: {}", err);
+        }
+    }
+
+    bool              ack_every_  = false;
+    bool              ack_logged_ = false;
     AddressPolicy     policy_;
     ResolveFn         resolver_;  ///< null = the platform's getaddrinfo
     TransportState    state_ = TransportState::Idle;

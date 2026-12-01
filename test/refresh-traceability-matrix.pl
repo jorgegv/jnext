@@ -996,6 +996,7 @@ my %NO_MATRIX_SECTION = (
     'step_successors_test' => 'debugger step-successor function (Z80Cpu sweeps as oracle; VHDL only for the stackless RETN/RETI rows)',
     'source_step_walk_test' => 'remote source step static walk, frame fate and shared reached() (Z80 encodings and step_successors as oracle; no VHDL oracle)',
     'stack_walk_test' => 'remote call-stack walk (Z80 CALL/RST encodings as oracle; no VHDL oracle)',
+    'stack_proof_test' => 'does a routine return to its CALL\'s fall-through: a static proof (Z80Cpu as oracle over every opcode and by execution; no VHDL oracle)',
     'mem_tools_test' => 'debugger Memory panel find/fill/block-split helper (host UI policy; no VHDL oracle)',
 
     # ── Narrative sections ───────────────────────────────────────────

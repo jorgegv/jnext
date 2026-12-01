@@ -11,10 +11,13 @@
 #include "debug/debugger.h"
 #include "debug/debugger_impl.h"
 #include "debug/source_step_walk.h"
+#include "debug/stack_order.h"
+#include "debug/stack_proof.h"
 #include "debug/step_successors.h"
 
 #include <algorithm>
 #include <map>
+#include <optional>
 #include <set>
 
 namespace jnext {
@@ -48,6 +51,39 @@ Result Debugger::Impl::remote_source_step(ClientId by, Debugger::SourceStep kind
         uint8_t b[2] = {0, 0};
         self->peek(MemSpace::cpu(), a, 2, b);
         return static_cast<uint16_t>(b[0] | (b[1] << 8));
+    };
+
+    // A target with no watchpoints runs a CALL whose callee is proved to come back to the fall-through inside one leg (stack_proof.h).
+    // The proofs are kept for the length of the step: the code under the PC does not change between its legs.
+    std::map<std::pair<uint16_t, uint64_t>, std::optional<ProvedCall>> proof_cache;   // keyed by the call and the mapping its bytes were read through
+    const auto prove = [&](uint16_t call_pc, ProvedCall& out) {
+        uint64_t map_key = 0;
+        if (serves(Capability::MmuSlots))
+            for (const auto& sl : target.mmu_slots()) map_key = map_key * 1000003u + sl.nr_page + 1;
+        const auto key = std::make_pair(call_pc, map_key);
+        auto it = proof_cache.find(key);
+        if (it == proof_cache.end()) {
+            std::optional<ProvedCall> got;
+            const uint8_t op = rd(call_pc);
+            const bool rst = (op & 0xC7) == 0xC7;
+            const uint16_t callee = rst ? static_cast<uint16_t>(op & 0x38)
+                                        : static_cast<uint16_t>(rd(static_cast<uint16_t>(call_pc + 1)) | (rd(static_cast<uint16_t>(call_pc + 2)) << 8));
+            if (op != 0xCF && target.can_break_at(callee)) {   // RST $08 is esxDOS: the existing rule steps over it
+                const CallProof p = prove_call(call_pc, rd, [this](uint16_t a) { return target.can_break_at(a); });
+                if (p.proved) {
+                    ProvedCall pc;
+                    pc.call_pc      = call_pc;
+                    pc.fall_through = p.fall_through;
+                    pc.sp_delta     = p.sp_delta;
+                    pc.closure      = p.closure;
+                    got             = std::move(pc);
+                }
+            }
+            it = proof_cache.emplace(key, std::move(got)).first;
+        }
+        if (!it->second) return false;
+        out = *it->second;
+        return true;
     };
 
     // The shadow of the local tracker: seeded from the target's rebuilt stack (Over, Out), fed every
@@ -270,6 +306,13 @@ Result Debugger::Impl::remote_source_step(ClientId by, Debugger::SourceStep kind
         return finish(Result::Ok);
     };
 
+    // The stops between the legs need no stack window primed (the target's `set_lean_stops`); the step's end is read on demand.
+    struct LeanStops {
+        Target& t;
+        explicit LeanStops(Target& x) : t(x) { t.set_lean_stops(true); }
+        ~LeanStops() { t.set_lean_stops(false); }
+    } lean_stops(target);
+
     for (;;) {
         if (++legs > REMOTE_SOURCE_STEP_LEG_LIMIT) {
             self->log(by, LogLevel::Warn,
@@ -400,7 +443,32 @@ Result Debugger::Impl::remote_source_step(ClientId by, Debugger::SourceStep kind
         bool opaque = false;
         bool was_observe = false;
 
-        if (!tracked_level && have_frame && (!newest_consumed || copy_mode) && slot_watchable) {
+        // No watch: a frame whose rest is PROVED to leave by its return address (stack_proof.h) is run to that address in one leg.
+        // The address a RET at the frame's slot goes to is the word there NOW (a trampoline may have swapped it since the CALL: sdcc's banked_call).
+        bool frame_proved = false;
+        uint16_t exit_to = 0;
+        if (!use_watch && !tracked_level && have_frame && !newest_consumed && stack_pos(r.SP) <= stack_pos(slot) && slot <= 0xFFFE) {
+            exit_to = peek16(slot);
+            frame_proved = target.can_break_at(exit_to);
+            if (frame_proved) {
+                const int ra_off = static_cast<int>(stack_pos(slot) - stack_pos(r.SP));
+                frame_proved = prove_frame_exit(r.PC, ra_off, rd, [this](uint16_t a) { return target.can_break_at(a); }).proved;
+            }
+        }
+        if (frame_proved) {
+            opaque = true;
+            bool failed = false;
+            landed = run_leg({exit_to}, false, 0, 0, &failed);
+            if (landed == Land::Refused) return refuse(std::string());
+            if (failed) {
+                opaque = false;
+                was_observe = true;
+                bool refused = false;
+                std::string why;
+                landed = observe(&refused, &why);
+                if (landed == Land::Refused) return refuse(why);
+            }
+        } else if (!tracked_level && have_frame && (!newest_consumed || copy_mode) && slot_watchable) {
             // A call made where no boundary can end the step: it runs free between its return point
             // and a read of its return slot.
             opaque = true;
@@ -433,8 +501,19 @@ Result Debugger::Impl::remote_source_step(ClientId by, Debugger::SourceStep kind
                 if (kind == SS::Out) return WalkSite::Boundary;
                 return SourceMap::same_position(*start, *l) ? WalkSite::Explore : WalkSite::Boundary;
             };
+            // No watchpoints: the walk may run through callees that are proved to return and through PUSHes below the frame's slot.
+            StackModel sm;
+            const StackModel* model = nullptr;
+            if (!use_watch && mode != WalkObserve::Indirect) {
+                sm.sp        = r.SP;
+                sm.have_slot = have_frame && !newest_consumed;
+                sm.slot      = slot;
+                sm.callee_ends = kind == SS::Into || can_end(d + 1);   // a callee one level deeper can still end an Over or Out that is above its start depth
+                sm.proved    = prove;
+                model        = &sm;
+            }
             const StepWalk w = walk_statement(
-                r, rd, opr, [this](uint8_t reg) { return target.nextreg_read(reg); }, site, mode);
+                r, rd, opr, [this](uint8_t reg) { return target.nextreg_read(reg); }, site, mode, WalkLimits{}, model);
             if (w.status == StepWalk::Status::Unknowable) return refuse(w.why);
             bool unbreakable_stop = false;
             for (uint16_t a : w.stops) unbreakable_stop = unbreakable_stop || !target.can_break_at(a);
@@ -480,6 +559,8 @@ Result Debugger::Impl::remote_source_step(ClientId by, Debugger::SourceStep kind
                 const bool ww = slot_watchable && !newest_consumed;
                 landed = run_leg(w.stops, ww, wslot, static_cast<uint16_t>(wslot + 1), &failed);
                 if (landed == Land::Refused) return refuse(std::string());
+                // A stop inside a callee the leg runs through (a user breakpoint there) never comes back here: the stop path delivers it to
+                // the user's subscriptions (a claim ends the step with its reason) and resumes the leg when none claims it.
                 if (failed) {
                     // A refused breakpoint or watch: the exact one-instruction fallback.
                     was_observe = true;

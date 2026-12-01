@@ -3438,6 +3438,10 @@ that one place. Every verb refuses a missing capability (<code>Unsupported</code
 <li><strong>Step Out on a target without watchpoints</strong> (every real Next): a routine that consumes its return address and never
   jumps back to it (z88dk's <code>l_case</code>: <code>POP HL ... JP (HL)</code> into the caller) is not seen; the step does not stop until a
   Pause. With watchpoints (another jnext) the read of the slot ends it exactly (<code>RCS-23</code>, <code>RCS-24</code>).</li>
+<li><strong>A source step on a target without watchpoints runs through callees it has proved to return</strong> (<code>stack_proof.h</code>, 3.9.5.5): a
+  callee that overwrites its own return address or its code through a pointer the proof does not follow (a <code>CALL</code> through
+  a smashed stack) is followed by the local step to where its <code>RET</code> goes; the remote leg does not reach its stops, and the step
+  ends where the program is at the target's response timeout, with a warning. Remote jnext (watches) is exact.</li>
 <li>
 <p><strong>Step Out from code not entered by a CALL</strong> (an interrupt handler, a <code>PUSH addr : RET</code> dispatch, a false innermost
   frame found by the walk) runs on to the return address of the nearest CALL frame on the stack, not to the routine's own
