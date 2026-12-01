@@ -131,6 +131,16 @@ between its two panes. Dropping onto the card pane works in both styles. Only fi
 folders of your own computer are accepted: a drag from a web page or a network location is
 refused as soon as it reaches the list.
 
+## Files dropped on the main window
+
+Files and folders dropped on JNEXT's main window can be copied to the card too (see [Dropping files
+on the window](index.md#dropping-files-on-the-window)). Choosing **Copy to the SD Card…** opens this window, in either
+style, with a bar over the card list that names the dropped items, **Copy Here** and **Cancel**. Open the
+folder you want on the card and click **Copy Here**; nothing is written before that. **Cancel**, or
+closing the window, forgets the drop. If the card is read-only (the **Read-only** box is ticked, or
+the card cannot be written) or a card operation is running, **Copy Here** is greyed and the drop waits
+until you untick the box or the operation is done. A newer drop replaces one that is waiting.
+
 ## What you can do
 
 | To | Do this |

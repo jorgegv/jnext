@@ -190,11 +190,7 @@ SdManagerDialog::SdManagerDialog(Emulator& emu, const sm::Remembered& remembered
     // Files and folders of the host, from this window's host pane or from the system's file browser. Every URL must be a
     // local file (a drag that carries an http or smb URL could only be dropped to be ignored), and the card's own
     // payload is never taken back (a Single-pane drag-out carries URLs too).
-    card_view->accepts = [](const QMimeData& m) {
-        if (!m.hasUrls() || m.hasFormat(QString::fromLatin1(SdCardModel::kMime))) return false;
-        const QList<QUrl> urls = m.urls();
-        return !urls.isEmpty() && std::all_of(urls.begin(), urls.end(), [](const QUrl& u) { return u.isLocalFile(); });
-    };
+    card_view->accepts = [](const QMimeData& m) { return accepts_host_drop(m); };
     card_view->dropped = [this](const QMimeData& m, bool shift) { drop_on_card(m, shift); };
 
     // Each pane is a bold title (what it is), its folder's path and its list, and nothing else: the selector, the
@@ -208,6 +204,27 @@ SdManagerDialog::SdManagerDialog(Emulator& emu, const sm::Remembered& remembered
     auto* left = new QVBoxLayout;
     left->addWidget(make_title(tr("SD Card"), "card_title"));
     left->addWidget(card_path_);
+    // Files dropped on the main window wait here for Copy Here (hidden when nothing is pending).
+    pending_bar_ = new QWidget;
+    pending_bar_->setObjectName(QStringLiteral("pending_bar"));
+    auto* pending_row = new QHBoxLayout(pending_bar_);
+    pending_row->setContentsMargins(0, 0, 0, 0);
+    pending_label_ = new QLabel;
+    pending_label_->setObjectName(QStringLiteral("pending_label"));
+    pending_label_->setWordWrap(true);
+    pending_label_->setTextFormat(Qt::PlainText);
+    pending_label_->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
+    pending_copy_here_ = new QPushButton(tr("Copy Here"));
+    pending_copy_here_->setObjectName(QStringLiteral("pending_copy_here"));
+    auto* pending_cancel = new QPushButton(tr("Cancel"));
+    pending_cancel->setObjectName(QStringLiteral("pending_cancel"));
+    pending_row->addWidget(pending_label_, 1);
+    pending_row->addWidget(pending_copy_here_);
+    pending_row->addWidget(pending_cancel);
+    pending_bar_->setVisible(false);
+    left->addWidget(pending_bar_);
+    connect(pending_copy_here_, &QPushButton::clicked, this, [this] { copy_pending(); });
+    connect(pending_cancel, &QPushButton::clicked, this, [this] { cancel_pending(); });
     drop_hint_ = new QLabel(tr("Drag files and folders here from your file browser to copy them onto the card (hold Shift to "
                                "move them). Drag items out of this list to copy them to your computer."));
     drop_hint_->setObjectName(QStringLiteral("drop_hint"));
@@ -719,6 +736,7 @@ void SdManagerDialog::update_actions() {
     en("host_delete", host_sel);
     en("host_new_folder", !host_dir_.isEmpty());
     new_folder_card_button_->setEnabled(card_write);
+    pending_copy_here_->setEnabled(card_write && !pending_.isEmpty());
     new_folder_host_button_->setEnabled(!host_dir_.isEmpty());
 }
 
@@ -908,12 +926,20 @@ bool SdManagerDialog::drop_on_host(const QMimeData& data, bool move) {
     return run_and_report(req);
 }
 
-bool SdManagerDialog::drop_on_card(const QMimeData& data, bool move) {
-    CardNow c;
-    if (!card_now(true, c)) return false;
+bool SdManagerDialog::accepts_host_drop(const QMimeData& m) {
+    if (!m.hasUrls() || m.hasFormat(QString::fromLatin1(SdCardModel::kMime))) return false;
+    const QList<QUrl> urls = m.urls();
+    return !urls.isEmpty() && std::all_of(urls.begin(), urls.end(), [](const QUrl& u) { return u.isLocalFile(); });
+}
+
+QStringList SdManagerDialog::local_paths(const QMimeData& data) {
     QStringList paths;
     for (const QUrl& u : data.urls())
         if (u.isLocalFile()) paths << u.toLocalFile();
+    return paths;
+}
+
+bool SdManagerDialog::copy_paths_to_card(const QStringList& paths, bool move, const CardNow& c) {
     if (paths.isEmpty()) return false;
     sm::TransferRequest req;
     req.from = sm::Side::Host;
@@ -923,6 +949,43 @@ bool SdManagerDialog::drop_on_card(const QMimeData& data, bool move) {
     for (const QString& p : paths) req.items.push_back({p.toStdString(), QFileInfo(p).fileName().toStdString(), false, std::string()});
     req.held_files = sm::held_host_files(emu_);
     return run_and_report(req);
+}
+
+bool SdManagerDialog::drop_on_card(const QMimeData& data, bool move) {
+    CardNow c;
+    if (!card_now(true, c)) return false;
+    return copy_paths_to_card(local_paths(data), move, c);
+}
+
+void SdManagerDialog::set_pending_copy(const QStringList& paths) {
+    pending_ = paths;
+    if (pending_.isEmpty()) { cancel_pending(); return; }
+    QStringList names;
+    for (int i = 0; i < pending_.size() && i < 3; ++i) names << QFileInfo(pending_[i]).fileName();
+    QString text = tr("Open the folder on the SD card to copy to, then click Copy Here: %1").arg(names.join(QStringLiteral(", ")));
+    if (pending_.size() > 3) text += tr(" and %n more", nullptr, pending_.size() - 3);
+    pending_label_->setText(text);
+    pending_bar_->setVisible(true);
+    update_actions();
+    show();
+    raise();
+    activateWindow();
+}
+
+bool SdManagerDialog::copy_pending() {
+    if (pending_.isEmpty()) return false;
+    CardNow c;
+    if (!card_now(true, c)) return false;   // refused: the pending copy stays, the user can fix the cause
+    const QStringList paths = pending_;
+    const bool ok = copy_paths_to_card(paths, false, c);   // never a move
+    cancel_pending();
+    return ok;
+}
+
+void SdManagerDialog::cancel_pending() {
+    pending_.clear();
+    pending_bar_->setVisible(false);
+    update_actions();
 }
 
 void SdManagerDialog::rename_selected(Side side) {

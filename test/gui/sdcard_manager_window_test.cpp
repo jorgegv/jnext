@@ -26,6 +26,8 @@
 #include <QCheckBox>
 #include <QComboBox>
 #include <QCoreApplication>
+#include <QDragEnterEvent>
+#include <QDragMoveEvent>
 #include <QDropEvent>
 #include <QMenu>
 #include <QTimer>
@@ -71,6 +73,8 @@ extern "C" {
 #include "third_party/fatfs/ff.h"
 #include "third_party/fatfs/diskio.h"
 }
+
+#include <sys/stat.h>   // mkfifo (SDMW-73)
 
 #include <algorithm>
 #include <chrono>
@@ -2377,6 +2381,414 @@ int main(int argc, char** argv)
         check("SDMW-71", "through the main window: the style in effect (as --set gives it) opens the SD card file manager in Single (host pane hidden); an Apply with Dual switches the open window live and an Apply with Single switches it back; a window opened later uses the style then in effect",
               opened_single && live_dual && live_single && reopened_dual,
               std::to_string(opened_single) + std::to_string(live_dual) + std::to_string(live_single) + std::to_string(reopened_dual));
+    }
+    // GH #590: files dropped on the MAIN window offer Run It / Copy to the SD Card. Oracle: the issue text (a drop of
+    // local files shows the choice after the drop; Run only for one file JNEXT loads; the card is written only after the
+    // user confirms the destination) and the behaviour of the paths reused (File > Load, a drop on the card pane).
+    const fs::path d590 = fresh_dir("mw590");
+    write_host_file(d590 / "a.tap", kHost1);
+    write_host_file(d590 / "b.tap", kHost2);
+    write_host_file(d590 / "UP.NEX", kX);
+    write_host_file(d590 / "z.zip", kX);
+    write_host_file(d590 / "t.pok", kX);
+    write_host_file(d590 / "x.bas", kX);
+    write_host_file(d590 / "u.xyz", kX);
+    write_host_file(d590 / "<b>x.tap", kX);
+    fs::create_directories(d590 / "dir.tap");
+    write_host_file(d590 / "dir.tap" / "inner.bin", kA);
+    fs::create_directories(d590 / "folder");
+    write_host_file(d590 / "folder" / "f1.bin", kB);
+    fs::create_directories(d590 / "folder" / "nested");
+    write_host_file(d590 / "folder" / "nested" / "f2.bin", kA);
+    std::error_code lec590;
+    fs::create_directory_symlink(d590 / "folder", d590 / "linkdir", lec590);
+    const bool fifo590 = ::mkfifo((d590 / "fifo.tap").c_str(), 0600) == 0;
+    auto p590 = [&](const char* n) { return QString::fromStdString((d590 / n).string()); };
+    // 0 enter, 1 move, 2 drop: was it accepted? The source proposes a MOVE with Shift held, as a file manager does;
+    // `reported` is the action the window answered with.
+    // Any message box that opens is closed and counted: a row that expects none asserts the count is 0, so a
+    // mutant that opens one fails the row instead of hanging the suite.
+    struct BoxWatch {
+        int seen = 0;
+        QTimer t;
+        BoxWatch()
+        {
+            QObject::connect(&t, &QTimer::timeout, [this] {
+                for (QWidget* w : QApplication::topLevelWidgets())
+                    if (auto* mb = qobject_cast<QMessageBox*>(w))
+                        if (mb->isVisible()) { ++seen; mb->reject(); }
+            });
+            t.start(20);
+        }
+    };
+    auto mw_drag = [](MainWindow& w, const QMimeData& m, int kind, Qt::DropAction* reported = nullptr) {
+#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
+        QDragEnterEvent en(QPoint(4, 4), Qt::CopyAction | Qt::MoveAction, &m, Qt::LeftButton, Qt::ShiftModifier);
+        QDragMoveEvent mv(QPoint(4, 4), Qt::CopyAction | Qt::MoveAction, &m, Qt::LeftButton, Qt::ShiftModifier);
+        QDropEvent dr(QPointF(4, 4), Qt::CopyAction | Qt::MoveAction, &m, Qt::LeftButton, Qt::ShiftModifier);
+#else
+        QDragEnterEvent en(QPoint(4, 4), Qt::CopyAction | Qt::MoveAction, &m, Qt::LeftButton, Qt::ShiftModifier);
+        QDragMoveEvent mv(QPoint(4, 4), Qt::CopyAction | Qt::MoveAction, &m, Qt::LeftButton, Qt::ShiftModifier);
+        QDropEvent dr(QPoint(4, 4), Qt::CopyAction | Qt::MoveAction, &m, Qt::LeftButton, Qt::ShiftModifier);
+#endif
+        QDropEvent* ev = &dr;
+        if (kind == 0) ev = &en;
+        else if (kind == 1) ev = &mv;
+        ev->ignore();
+        ev->setDropAction(Qt::MoveAction);
+        QCoreApplication::sendEvent(&w, ev);
+        if (reported) *reported = ev->dropAction();
+        return ev->isAccepted();
+    };
+    // SDMW-72
+    {
+        Img a(G);
+        Rig rig;
+        rig.emu.sd_card().mount(a.p, false);
+        MainWindow win;
+        win.set_debugger(rig.dbg.get());
+        win.set_emulator(&rig.emu);
+        int calls = 0;
+        QStringList got;
+        win.set_drop_choice_callback([&](const QStringList& p, bool, bool) { ++calls; got = p; return MainWindow::DropChoice::Cancel; });
+        const std::string sha = sha_file(a.p);
+        std::unique_ptr<QMimeData> ok(uri_list({(d590 / "a.tap").string()}));
+        std::unique_ptr<QMimeData> web(new QMimeData), mixed(new QMimeData), text(new QMimeData);
+        web->setUrls({QUrl(QStringLiteral("http://example.invalid/a.nex"))});
+        mixed->setUrls({QUrl::fromLocalFile(p590("a.tap")), QUrl(QStringLiteral("http://example.invalid/a.nex"))});
+        text->setText(QStringLiteral("hello"));
+        std::unique_ptr<QMimeData> own(card_mime(a.p, {"/FILE.BIN"}));
+        own->setUrls({QUrl::fromLocalFile(p590("a.tap"))});   // the card's own drag-out carries URLs too
+        Qt::DropAction act_en = Qt::MoveAction, act_mv = Qt::MoveAction, act_dr = Qt::MoveAction;
+        const bool accepts = win.acceptDrops() && mw_drag(win, *ok, 0, &act_en) && mw_drag(win, *ok, 1, &act_mv);
+        bool refused = true;
+        for (const QMimeData* m : {web.get(), mixed.get(), text.get(), own.get()})
+            refused = refused && !mw_drag(win, *m, 0) && !mw_drag(win, *m, 1) && !mw_drag(win, *m, 2);
+        QCoreApplication::processEvents();
+        const bool none_yet = calls == 0;
+        // a drop reaches the window only after an accepted drag-enter, as in a real drag
+        const bool dropped = mw_drag(win, *ok, 0) && mw_drag(win, *ok, 2, &act_dr);
+        // never a move: a drop here must not make the source delete the user's files
+        const bool copy_only = act_en == Qt::CopyAction && act_mv == Qt::CopyAction && act_dr == Qt::CopyAction;
+        const bool deferred = calls == 0;   // a modal question inside the drop handler would stall the drag source
+        QCoreApplication::processEvents();
+        check("SDMW-72", "real drag-enter, drag-move and drop events on the main window: a local file list is accepted, http alone or mixed with a local file, a mime with no URLs and the card's own drag-out payload are not; an accepted drop asks nothing before it completes, then asks once with exactly the dropped paths; nothing is written to the card; with a Move proposed (Shift held) the window answers Copy at enter, move and drop",
+              accepts && refused && none_yet && dropped && copy_only && deferred && calls == 1 && got == QStringList{p590("a.tap")} && sha_file(a.p) == sha,
+              std::to_string(accepts) + std::to_string(refused) + std::to_string(none_yet) + std::to_string(dropped) + std::to_string(copy_only) + std::to_string(deferred) + std::to_string(calls));
+    }
+    // SDMW-73
+    {
+        Img a(G);
+        Rig rig;
+        rig.emu.sd_card().mount(a.p, false);
+        MainWindow win;
+        win.set_debugger(rig.dbg.get());
+        win.set_emulator(&rig.emu);
+        int calls = 0, loads = 0;
+        bool can_run = false, can_copy = false;
+        win.set_drop_choice_callback([&](const QStringList&, bool r, bool c) { ++calls; can_run = r; can_copy = c; return MainWindow::DropChoice::Cancel; });
+        win.set_load_file_callback([&](const std::string&, bool) { ++loads; });
+        const std::string sha = sha_file(a.p);
+        struct Case { QStringList paths; bool run; const char* what; };
+        std::vector<Case> cases = {
+            {{p590("a.tap")}, true, "tap"},      {{p590("UP.NEX")}, true, "NEX upper case"}, {{p590("z.zip")}, true, "zip"},
+            {{p590("t.pok")}, true, "pok"},      {{p590("x.bas")}, false, "bas"},            {{QString::fromStdString(a.p)}, false, "img"},
+            {{p590("u.xyz")}, false, "xyz"},     {{p590("dir.tap")}, false, "folder named .tap"},
+            {{p590("a.tap"), p590("b.tap")}, false, "two taps"}, {{p590("linkdir")}, false, "link to a folder"}};
+        if (fifo590) cases.push_back({{p590("fifo.tap")}, false, "fifo"});
+        std::string bad;
+        for (const Case& c : cases) {
+            calls = 0;
+            win.offer_drop(c.paths);
+            if (calls != 1 || can_run != c.run || !can_copy) bad += std::string(c.what) + " ";
+        }
+        // no card: Run only, or nothing at all (a message in the status bar, no question)
+        Rig rig2(true);
+        MainWindow win2;
+        win2.set_debugger(rig2.dbg.get());
+        win2.set_emulator(&rig2.emu);
+        int calls2 = 0;
+        bool run2 = false, copy2 = true;
+        win2.set_drop_choice_callback([&](const QStringList&, bool r, bool c) { ++calls2; run2 = r; copy2 = c; return MainWindow::DropChoice::Cancel; });
+        win2.offer_drop({p590("a.tap")});
+        const bool run_only = calls2 == 1 && run2 && !copy2;
+        win2.statusBar()->clearMessage();
+        win2.offer_drop({p590("u.xyz")});
+        const bool nothing = calls2 == 1 && !win2.statusBar()->currentMessage().isEmpty();
+        check("SDMW-73", "what a drop offers, as passed to the question: Run It for exactly one regular file of a type JNEXT loads (.tap, upper-case .NEX, .zip, .pok), never for .bas, a card image, an unknown extension, a folder (even one named .tap), several files, a FIFO or a link to a folder; Copy exactly when a card is mounted; with no card and nothing to run no question is asked and the status bar says so; nothing is loaded",
+              bad.empty() && cases.size() >= 10 && run_only && nothing && loads == 0 && sha_file(a.p) == sha && !find_dialog(),
+              bad + std::to_string(run_only) + std::to_string(nothing) + std::to_string(loads));
+    }
+    // SDMW-74: the REAL question
+    {
+        Img a(G);
+        Rig rig;
+        rig.emu.sd_card().mount(a.p, false);
+        MainWindow win;
+        win.set_debugger(rig.dbg.get());
+        win.set_emulator(&rig.emu);
+        int loads = 0;
+        win.set_load_file_callback([&](const std::string&, bool) { ++loads; });
+        const std::string sha = sha_file(a.p);
+        struct Seen { std::string text, info, buttons, def, esc; bool plain = false, found = false; };
+        auto ask = [&](const QStringList& paths, bool can_run, bool can_copy, const char* click, Seen& s) {
+            auto* t = new QTimer;
+            QObject::connect(t, &QTimer::timeout, [&s, t, click] {
+                for (QWidget* w : QApplication::topLevelWidgets()) {
+                    auto* mb = qobject_cast<QMessageBox*>(w);
+                    if (!mb || !mb->isVisible()) continue;
+                    s.found = true;
+                    s.text = mb->text().toStdString();
+                    s.info = mb->informativeText().toStdString();
+                    s.plain = mb->textFormat() == Qt::PlainText;
+                    auto clean = [](QAbstractButton* b) { return b ? b->text().remove(QLatin1Char('&')).toStdString() : std::string("-"); };
+                    std::vector<std::string> names;   // the style lays the buttons out by role: compare the set
+                    for (QAbstractButton* b : mb->buttons()) names.push_back(clean(b));
+                    std::sort(names.begin(), names.end());
+                    for (const std::string& n : names) s.buttons += n + "|";
+                    s.def = clean(mb->defaultButton());
+                    s.esc = clean(mb->escapeButton());
+                    QAbstractButton* target = nullptr;
+                    for (QAbstractButton* b : mb->buttons())
+                        if (clean(b).find(click) != std::string::npos) target = b;
+                    if (target) target->click(); else mb->reject();
+                    t->stop();
+                    t->deleteLater();
+                    return;
+                }
+            });
+            t->start(20);
+            return win.drop_choice_dialog(paths, can_run, can_copy);
+        };
+        Seen s1, s2, s3, s4, s5;
+        const auto c1 = ask({p590("a.tap")}, true, true, "Cancel", s1);
+        const auto c2 = ask({p590("folder")}, false, true, "Cancel", s2);
+        const auto c3 = ask({p590("<b>x.tap")}, true, true, "Cancel", s3);
+        const auto c4 = ask({p590("a.tap")}, true, true, "Run It", s4);
+        const auto c5 = ask({p590("a.tap"), p590("b.tap")}, false, true, "Copy", s5);
+        const bool three = s1.buttons == "Cancel|Copy to the SD Card...|Run It|" && s1.def == "Cancel" && s1.esc == "Cancel" && s1.plain &&
+                           c1 == MainWindow::DropChoice::Cancel && s1.info.find("replaces") != std::string::npos;
+        const bool no_run = s2.found && s2.buttons == "Cancel|Copy to the SD Card...|" && s2.info.empty() && c2 == MainWindow::DropChoice::Cancel;
+        const bool literal = c3 == MainWindow::DropChoice::Cancel && s3.found && s3.plain && s3.text.find("<b>x.tap") != std::string::npos;
+        const bool picks = c4 == MainWindow::DropChoice::Run && c5 == MainWindow::DropChoice::Copy && s5.text.find("2 items") != std::string::npos;
+        Seen s6;
+        ask({p590("t.pok")}, true, true, "Cancel", s6);
+        // a .pok opens its trainers for the running program and resets nothing: no "replaces" warning
+        check("SDMW-83", "the real drop question for one .pok still offers Run It but does not say it replaces what is running (it opens the trainers and resets nothing)",
+              s6.found && s6.buttons == "Cancel|Copy to the SD Card...|Run It|" && s6.info.empty(), s6.info + " [" + s6.buttons + "]");
+        check("SDMW-74", "the real drop question: one file with a card shows Run It, Copy to the SD Card... and Cancel, Cancel is the default and the Escape button, the text is plain; a folder shows no Run It; a name like <b>x.tap shows literally; the buttons return their own choice and several files say how many; nothing is loaded, no manager opens and the card is unchanged",
+              three && no_run && literal && picks && loads == 0 && !find_dialog() && sha_file(a.p) == sha,
+              std::to_string(three) + std::to_string(no_run) + std::to_string(literal) + std::to_string(picks) + " [" + s1.buttons + "] " + s1.def);
+    }
+    // SDMW-75
+    {
+        Img a(G);
+        Rig rig;
+        rig.emu.sd_card().mount(a.p, false);
+        MainWindow win;
+        win.set_debugger(rig.dbg.get());
+        win.set_emulator(&rig.emu);
+        std::vector<std::string> loaded;
+        win.set_load_file_callback([&](const std::string& f, bool) { loaded.push_back(f); });
+        const std::string sha = sha_file(a.p);
+        auto choice = MainWindow::DropChoice::Run;
+        win.set_drop_choice_callback([&](const QStringList&, bool, bool) { return choice; });
+        win.offer_drop({p590("a.tap")});
+        const bool once = loaded == std::vector<std::string>{(d590 / "a.tap").string()};
+        win.load_finished((d590 / "a.tap").string(), true);
+        QCoreApplication::processEvents();
+        AppConfig saved(AppConfig::default_config_path());
+        saved.load();
+        const bool recent = saved.data().recent_files.contains(p590("a.tap"));
+        loaded.clear();
+        BoxWatch watch;
+        win.offer_drop({p590("folder")});   // a lying callback: Run for a folder
+        win.offer_drop({p590("x.bas"), p590("a.tap")});   // and for two files
+        win.offer_drop({p590("a.tap"), p590("b.tap")});   // and for two files that would each load
+        const bool lying = loaded.empty() && watch.seen == 0;
+        check("SDMW-75", "Run It on one .tap hands exactly that path to the load, once, as File > Load does, and it joins Recent Files when the load finishes; a Run answer for a folder or for two files (not offered) loads nothing; no manager opens and the card is unchanged",
+              once && recent && lying && !find_dialog() && sha_file(a.p) == sha,
+              std::to_string(once) + std::to_string(recent) + std::to_string(lying));
+    }
+    // SDMW-76
+    {
+        Img a(G);
+        Rig rig;
+        rig.emu.sd_card().mount(a.p, false);
+        MainWindow win;
+        win.set_debugger(rig.dbg.get());
+        win.set_emulator(&rig.emu);
+        int loads = 0;
+        win.set_load_file_callback([&](const std::string&, bool) { ++loads; });
+        win.set_drop_choice_callback([&](const QStringList&, bool, bool) { return MainWindow::DropChoice::Copy; });
+        const std::string sha = sha_file(a.p);
+        const QStringList paths{p590("u.xyz"), p590("folder")};
+        BoxWatch watch;
+        win.offer_drop(paths);
+        SdManagerDialog* d = find_dialog();
+        const bool opened = d && d->pending_copy() == paths;
+        auto* bar = d ? d->findChild<QWidget*>(QStringLiteral("pending_bar")) : nullptr;
+        const bool bar_shown = bar && bar->isVisible();
+        const bool untouched = sha_file(a.p) == sha;   // nothing is written before Copy Here
+        win.offer_drop(paths);   // a second drop raises the SAME window
+        int dialogs = 0;
+        for (QWidget* w : QApplication::topLevelWidgets()) if (qobject_cast<SdManagerDialog*>(w)) ++dialogs;
+        bool copied = false, cleared = false, hidden = false, source = false;
+        Boxes b;
+        if (d) {
+            wire(*d, b);
+            enter_card(*d, "GAMES");
+            copied = d->copy_pending();
+            const std::string tail = "/GAMES";
+            cleared = d->pending_copy().isEmpty();
+            hidden = bar && !bar->isVisible();
+            copied = copied && on_card(a.p, tail + "/u.xyz") && on_card(a.p, tail + "/folder/f1.bin") && on_card(a.p, tail + "/folder/nested/f2.bin");
+            source = fs::exists(d590 / "u.xyz") && fs::exists(d590 / "folder" / "f1.bin");   // a copy, never a move
+            d->accept();
+        }
+        QCoreApplication::processEvents();
+        check("SDMW-76", "Copy to the SD Card...: the ONE file manager opens (a second drop raises the same window) holding the dropped paths with its bar shown and writes nothing; after the user opens a card folder, Copy Here puts the file and the folder (recursively) there, clears the pending copy and hides the bar; the sources stay; no cold boot, no pause, nothing loaded",
+              opened && bar_shown && untouched && watch.seen == 0 && dialogs == 1 && copied && cleared && hidden && source && rig.boots == 0 && !rig.dbg->state().paused && loads == 0,
+              std::to_string(opened) + std::to_string(bar_shown) + std::to_string(untouched) + std::to_string(dialogs) + std::to_string(copied) +
+                  std::to_string(cleared) + std::to_string(hidden) + std::to_string(source));
+    }
+    // SDMW-77
+    {
+        Img a(G);
+        Rig rig;
+        rig.emu.sd_card().mount(a.p, false);
+        Boxes b;
+        SdManagerDialog d(rig.emu, none_remembered(), QString::fromStdString(host.string()));
+        wire(d, b);
+        bool busy = false;
+        d.set_card_busy([&] { return busy; });
+        const std::string sha = sha_file(a.p);
+        auto* here = child<QPushButton>(d, "pending_copy_here");
+        auto* bar = child<QWidget>(d, "pending_bar");
+        auto* ro = child<QCheckBox>(d, "read_only_box");
+        const QStringList one{p590("u.xyz")};
+        // (a) Cancel
+        d.set_pending_copy(one);
+        const bool shown = bar->isVisible() && here->isEnabled();
+        child<QPushButton>(d, "pending_cancel")->click();
+        const bool a_ok = shown && d.pending_copy().isEmpty() && !bar->isVisible() && !d.copy_pending() && sha_file(a.p) == sha && !on_card(a.p, "/u.xyz");
+        // (b) closing the window
+        {
+            SdManagerDialog d2(rig.emu, none_remembered(), QString::fromStdString(host.string()));
+            wire(d2, b);
+            d2.set_pending_copy(one);
+            d2.accept();
+        }
+        const bool b_ok = sha_file(a.p) == sha;
+        // (c) Read-only ticked: disabled, refused with the reason, kept; unticked, it copies
+        d.set_pending_copy(one);
+        ro->setChecked(true);
+        const size_t boxes0 = b.titles.size();
+        const bool c_dis = !here->isEnabled() && !d.copy_pending();
+        const bool c_said = b.titles.size() == boxes0 + 1 && b.texts.back().find("Read-only box is ticked") != std::string::npos;
+        const bool c_kept = d.pending_copy() == one && bar->isVisible() && sha_file(a.p) == sha;
+        ro->setChecked(false);
+        const bool c_en = here->isEnabled();
+        // (d) busy: disabled, no card call, no box, kept
+        busy = true;
+        d.refresh();
+        const size_t boxes1 = b.titles.size();
+        const bool d_dis = !here->isEnabled() && !d.copy_pending() && b.titles.size() == boxes1 && d.pending_copy() == one && sha_file(a.p) == sha;
+        busy = false;
+        d.refresh();
+        const bool d_back = here->isEnabled() && d.copy_pending() && on_card(a.p, "/u.xyz") && d.pending_copy().isEmpty();
+        check("SDMW-77", "no card write without the confirmation: Cancel clears the pending copy and hides the bar, closing the window writes nothing; with the Read-only box ticked Copy Here is disabled and a copy is refused with the reason while the pending copy is kept, and it copies once unticked; while a card operation is busy Copy Here is disabled and nothing is asked or written",
+              a_ok && b_ok && c_dis && c_said && c_kept && c_en && d_dis && d_back,
+              std::to_string(a_ok) + std::to_string(b_ok) + std::to_string(c_dis) + std::to_string(c_said) + std::to_string(c_kept) + std::to_string(c_en) +
+                  std::to_string(d_dis) + std::to_string(d_back));
+    }
+    // SDMW-78
+    {
+        Img a(G);
+        Rig rig;
+        rig.emu.sd_card().mount(a.p, false);
+        Boxes b;
+        const fs::path hd = fresh_dir("p78");
+        write_host_file(hd / "FILE.BIN", kX);   // the card's root already holds a FILE.BIN with other bytes
+        write_host_file(hd / "rec.bin", kX);
+        held_files::Hold hold((hd / "rec.bin").string());
+        SdManagerDialog d(rig.emu, none_remembered(), QString::fromStdString(host.string()));
+        wire(d, b);
+        b.answer = [](const QString&) { return QMessageBox::No; };
+        d.set_pending_copy({QString::fromStdString((hd / "FILE.BIN").string())});
+        d.copy_pending();
+        const bool asked = b.count("Already exists") == 1;
+        const bool kept_old = extracted(a.p, "/FILE.BIN") == Tree{{"FILE.BIN", kFileBin}};
+        b.titles.clear();
+        b.texts.clear();
+        const std::string sha = sha_file(a.p);
+        d.set_pending_copy({QString::fromStdString((hd / "rec.bin").string()), QString::fromStdString(a.p)});
+        d.copy_pending();
+        const bool refused = !on_card(a.p, "/rec.bin") && !b.texts.empty() && b.texts.back().find("emulator is using") != std::string::npos;
+        check("SDMW-78", "the reused questions: a pending file whose name exists in the folder asks 'Already exists' and No leaves the card's file as it was; a held host file (the mounted image, a file the emulator is using) in the pending copy is refused with the reason and nothing is written",
+              asked && kept_old && refused && sha_file(a.p) == sha, std::to_string(asked) + std::to_string(kept_old) + std::to_string(refused));
+    }
+    // SDMW-81 / 82: what the Copy Here bar says
+    {
+        Img a(G);
+        Rig rig;
+        rig.emu.sd_card().mount(a.p, false);
+        Boxes b;
+        SdManagerDialog d(rig.emu, none_remembered(), QString::fromStdString(host.string()));
+        wire(d, b);
+        auto* label = child<QLabel>(d, "pending_label");
+        d.set_pending_copy({p590("<b>x.tap")});
+        const bool plain = label && label->textFormat() == Qt::PlainText && label->text().contains(QStringLiteral("<b>x.tap"));
+        check("SDMW-81", "the Copy Here bar shows a dropped name that looks like markup (<b>x.tap) literally, as plain text",
+              plain, label ? label->text().toStdString() : std::string("no label"));
+        d.set_pending_copy({p590("n1.bin"), p590("n2.bin"), p590("n3.bin"), p590("n4.bin"), p590("n5.bin")});
+        const QString t = label ? label->text() : QString();
+        check("SDMW-82", "the Copy Here bar names the first 3 dropped items and says 'and 2 more' for five",
+              t.contains(QStringLiteral("n1.bin, n2.bin, n3.bin")) && !t.contains(QStringLiteral("n4.bin")) && !t.contains(QStringLiteral("n5.bin")) &&
+                  t.contains(QStringLiteral("and 2 more")),
+              t.toStdString());
+    }
+    // SDMW-79
+    {
+        Img a(G);
+        Rig rig;
+        rig.emu.sd_card().mount(a.p, false);
+        Boxes b;
+        SdManagerDialog d(rig.emu, none_remembered(), QString::fromStdString(host.string()));
+        wire(d, b);
+        d.set_pending_copy({p590("u.xyz")});
+        d.set_pending_copy({p590("x.bas"), p590("t.pok")});
+        const bool replaced = d.pending_copy() == QStringList{p590("x.bas"), p590("t.pok")};
+        d.copy_pending();
+        check("SDMW-79", "a second drop while a copy is pending replaces it: Copy Here copies only the newest paths",
+              replaced && on_card(a.p, "/x.bas") && on_card(a.p, "/t.pok") && !on_card(a.p, "/u.xyz"),
+              std::to_string(replaced));
+    }
+    // SDMW-80
+    {
+        Img a(G);
+        Rig rig;
+        rig.emu.sd_card().mount(a.p, false);
+        MainWindow win;
+        win.set_debugger(rig.dbg.get());
+        win.set_emulator(&rig.emu);
+        int calls = 0, loads = 0;
+        win.set_load_file_callback([&](const std::string&, bool) { ++loads; });
+        win.set_drop_choice_callback([&](const QStringList&, bool, bool) { ++calls; return MainWindow::DropChoice::Copy; });
+        const std::string sha = sha_file(a.p);
+        win.set_unattended(true);
+        win.offer_drop({p590("a.tap")});
+        const bool unattended_ok = calls == 0 && loads == 0 && !find_dialog();
+        win.set_unattended(false);
+        // re-entrancy: a drop that arrives while the question is open is ignored
+        int entered = 0;
+        win.set_drop_choice_callback([&](const QStringList&, bool, bool) {
+            if (++entered == 1) win.offer_drop({p590("b.tap")});   // once, so an unguarded window cannot recurse
+            return MainWindow::DropChoice::Cancel;
+        });
+        win.offer_drop({p590("a.tap")});
+        check("SDMW-80", "an unattended run ignores a drop (no question, nothing loaded, no manager); a drop that arrives while the question is open is ignored, so the question is entered once; the card is unchanged",
+              unattended_ok && entered == 1 && sha_file(a.p) == sha && !find_dialog(), std::to_string(unattended_ok) + std::to_string(entered));
     }
     check("SDMW-18", "the fixture cards are real volumes of the types the rows claim (FAT32 partitioned, FAT16 partitioned)", gt == FS_FAT32 && t16 == FS_FAT16);
     sd_write_journal::forget_all_for_test();

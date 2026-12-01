@@ -28,6 +28,9 @@ class QTimer;
 class QMouseEvent;
 class QWheelEvent;
 class QFocusEvent;
+class QDragEnterEvent;
+class QDragMoveEvent;
+class QDropEvent;
 class PokDialog;
 #ifdef ENABLE_DEBUGGER
 class DebuggerManager;
@@ -255,6 +258,19 @@ public:
     }
     /// The real dialog: Open / Cancel, Cancel the default and the Esc button.
     bool confirm_desktop_open_dialog(const QString& path);
+
+    /// Files dropped on the window: what the user may do with them. Run It = File > Load (one file of a type JNEXT
+    /// loads); Copy = the SD card file manager, which holds them until the user opens a folder and clicks Copy Here.
+    enum class DropChoice { Run, Copy, Cancel };
+    using DropChoiceCallback = std::function<DropChoice(const QStringList& paths, bool can_run, bool can_copy)>;
+    void set_drop_choice_callback(DropChoiceCallback cb) { drop_choice_callback_ = std::move(cb); }
+    /// The real question: Run It (only when can_run), Copy to the SD Card... (only when can_copy), Cancel (default, Esc).
+    DropChoice drop_choice_dialog(const QStringList& paths, bool can_run, bool can_copy);
+    /// What a drop does, after the drag has finished (dropEvent defers to it). Public so a test can drive it.
+    void offer_drop(const QStringList& paths);
+    /// Run It is offered for exactly one regular file of a loadable type (the program, archive and POK tables).
+    static bool drop_can_run(const QStringList& paths);
+
     QString load_dialog_seed() const;
     /// GH #417 - the directory every file dialog that opens "where the last load was"
     /// starts in (Load, Open Tape, Open POK, Save to Tape): this session's value, else the
@@ -482,6 +498,9 @@ protected:
     void wheelEvent(QWheelEvent* event) override;
     void changeEvent(QEvent* event) override;
     void closeEvent(QCloseEvent* event) override;
+    void dragEnterEvent(QDragEnterEvent* event) override;
+    void dragMoveEvent(QDragMoveEvent* event) override;
+    void dropEvent(QDropEvent* event) override;
 #ifdef Q_OS_MACOS
     void showEvent(QShowEvent* event) override;   // GH #404: register with mac_fullscreen
 #endif
@@ -638,6 +657,8 @@ private:
     /// open_from_desktop() is asking: the question's own event loop can
     /// deliver another desktop open, which must not stack a second question.
     bool desktop_open_asking_ = false;
+    DropChoiceCallback drop_choice_callback_;
+    bool drop_asking_ = false;   // offer_drop() is asking: a second drop must not stack a second question
     EspConfigCallback esp_config_callback_;
 
     // Kempston-mouse host adapter (G43). Mirrors SdlApp's wiring pattern;

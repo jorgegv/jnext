@@ -75,6 +75,10 @@
 #include <QInputDialog>
 #include <QTimer>
 #include <QFileInfo>
+#include <QDragEnterEvent>
+#include <QDragMoveEvent>
+#include <QDropEvent>
+#include <QMimeData>
 
 // ---------------------------------------------------------------------------
 // Qt::Key -> SDL_Scancode mapping
@@ -274,6 +278,7 @@ MainWindow::MainWindow(QWidget* parent)
 {
     setWindowTitle(QString::fromUtf8(JNEXT_WINDOW_TITLE));
     base_window_title_ = windowTitle();
+    setAcceptDrops(true);   // files dropped on the window: run one, or copy to the SD card (see dropEvent)
 
     // Task 66 \u2014 load persisted GUI preferences. This is the production
     // AppConfig ctor (~/.jnext/jnext.conf); MainWindow is only ever
@@ -1784,6 +1789,87 @@ void MainWindow::open_from_desktop(const QString& path, bool at_launch) {
     }
     Log::platform()->info("desktop open: {}{}", path.toStdString(), at_launch ? " (at launch)" : "");
     handle_load_path(path);
+}
+
+// Files dropped anywhere on the window (a child that takes no drops hands them up). Local files only: the same rule as
+// the SD card pane's. The question is asked AFTER the drop completes: a modal box inside the handler would stall the
+// drag source.
+void MainWindow::dragEnterEvent(QDragEnterEvent* e) {
+    if (SdManagerDialog::accepts_host_drop(*e->mimeData())) { e->setDropAction(Qt::CopyAction); e->accept(); }
+    else e->ignore();
+}
+
+void MainWindow::dragMoveEvent(QDragMoveEvent* e) {
+    if (SdManagerDialog::accepts_host_drop(*e->mimeData())) { e->setDropAction(Qt::CopyAction); e->accept(); }
+    else e->ignore();
+}
+
+void MainWindow::dropEvent(QDropEvent* e) {
+    if (!SdManagerDialog::accepts_host_drop(*e->mimeData())) { e->ignore(); return; }
+    const QStringList paths = SdManagerDialog::local_paths(*e->mimeData());
+    e->setDropAction(Qt::CopyAction);   // never a move: a drop here must not delete the user's files
+    e->accept();
+    QTimer::singleShot(0, this, [this, paths] { offer_drop(paths); });
+}
+
+bool MainWindow::drop_can_run(const QStringList& paths) {
+    if (paths.size() != 1) return false;
+    if (!QFileInfo(paths.first()).isFile()) return false;   // follows a link; a FIFO, socket or device is not a file
+    const std::string s = paths.first().toStdString();
+    return program_archive::is_program_ext(s) || program_archive::is_archive_path(s) || jnext::pok::is_pok_path(s);
+}
+
+void MainWindow::offer_drop(const QStringList& paths) {
+    if (paths.isEmpty()) return;
+    if (unattended_) {   // no dialog, as every other dialog here
+        Log::platform()->warn("drop of {} item(s) ignored: unattended run", paths.size());
+        return;
+    }
+    if (drop_asking_) {
+        Log::platform()->warn("drop ignored: already asking about another drop");
+        return;
+    }
+    const bool can_run = drop_can_run(paths);
+    bool can_copy = false;
+    if (emulator_)
+        for (const auto& si : sdmanager::card_slots(*emulator_)) can_copy = can_copy || si.mounted;
+    if (!can_run && !can_copy) {
+        const QString msg = tr("Nothing to do with the dropped files: JNEXT does not load them and no SD card is inserted");
+        statusBar()->showMessage(msg, 8000);
+        Log::platform()->warn("status bar: {}", msg.toStdString());
+        return;
+    }
+    drop_asking_ = true;
+    const DropChoice choice = drop_choice_callback_ ? drop_choice_callback_(paths, can_run, can_copy)
+                                                    : drop_choice_dialog(paths, can_run, can_copy);
+    drop_asking_ = false;
+    if (choice == DropChoice::Run && can_run) {
+        Log::platform()->info("drop: run {}", paths.first().toStdString());
+        handle_load_path(paths.first());
+    } else if (choice == DropChoice::Copy && can_copy) {
+        on_sd_manager();   // opens or raises the one manager; says why when it cannot
+        if (sd_dialog_) sd_dialog_->set_pending_copy(paths);
+    }
+}
+
+MainWindow::DropChoice MainWindow::drop_choice_dialog(const QStringList& paths, bool can_run, bool can_copy) {
+    const QString what = paths.size() == 1 ? tr("\"%1\"").arg(QFileInfo(paths.first()).fileName())
+                                           : tr("these %1 items").arg(paths.size());
+    QMessageBox box(QMessageBox::Question, tr("Dropped Files"), tr("What should JNEXT do with %1?").arg(what),
+                    QMessageBox::NoButton, this);
+    box.setTextFormat(Qt::PlainText);
+    // A .pok opens its trainers for the running program and resets nothing; every other file cold-boots.
+    if (can_run && !jnext::pok::is_pok_path(paths.first().toStdString()))
+        box.setInformativeText(tr("Run It replaces whatever is running now."));
+    QPushButton* run = can_run ? box.addButton(tr("Run It"), QMessageBox::AcceptRole) : nullptr;
+    QPushButton* copy = can_copy ? box.addButton(tr("Copy to the SD Card..."), QMessageBox::ActionRole) : nullptr;
+    QPushButton* cancel = box.addButton(QMessageBox::Cancel);
+    box.setDefaultButton(cancel);
+    box.setEscapeButton(cancel);
+    box.exec();
+    if (run && box.clickedButton() == run) return DropChoice::Run;
+    if (copy && box.clickedButton() == copy) return DropChoice::Copy;
+    return DropChoice::Cancel;
 }
 
 bool MainWindow::confirm_desktop_open_dialog(const QString& path) {
