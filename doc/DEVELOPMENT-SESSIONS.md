@@ -267,4 +267,12 @@
 | 28/11   |      | #577 #580 CI fixes; #573 NEX Layer 2 loading screen banks; #585 mutant-test; #571 no card hash on      |
 |         |      | menu open; #584 DD/FD prefix runs; #579 jnext-sdcard.img, .mmc; CI SD zip cache + mirror.              |
 |         |      | v1.4.16->1.4.25; v1.4.26 PUBLIC RELEASE                                                                |
+| 29/11   |      | epic #486 remote target: capability greying, Remote Target dialog, instruction steps,                  |
+|         |      | sidecars, dezogif_ng profile (#514-#519 #522); #587 NextDAW games (MickeyG); #588 New Folder.          |
+|         |      | v1.4.27->1.4.30                                                                                        |
+| 30/11   |      | epic #486: source steps, call stack and C variables, NEX upload, emulated dezogif_ng rig, KS2          |
+|         |      | validation (#520 #521 #523-#525); #527 shim verdict; #591 0.2-0.5 s real-Next steps.                   |
+| 1/12    |      | #589 sticky debugger window (TomHarte); #586 single-pane SD manager (janko-jj); #590 drop on           |
+|         |      | window; epic #486 merged; #575 #576 guide audits; #592 real-Next set-up guide, KS2 run, pictures;      |
+|         |      | #593 Help > User Guide, new-version alert (PeterJ). v1.4.31->1.4.42; v1.5.0 PUBLIC RELEASE             |
 | TOTAL:  | 666h |                                                                                                        |
