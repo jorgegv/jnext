@@ -135,6 +135,7 @@
 #include "debugger/cpu_panel.h"
 #include "debugger/debugger_manager.h"
 #include "debugger/debugger_window.h"
+#include "debugger/remote_target_dialog.h"
 #include "debugger/disasm_panel.h"
 #include "debugger/script_panel.h"
 #include "debugger/source_panel.h"
@@ -157,12 +158,16 @@
 
 #include <QApplication>
 #include <QDir>
+#include <QElapsedTimer>
 #include <QEventLoop>
 #include <QFile>
 #include <QFileInfo>
 #include <QImage>
+#include <QAction>
 #include <QKeyEvent>
+#include <QLabel>
 #include <QLineEdit>
+#include <QPushButton>
 #include <QMainWindow>
 #include <QScrollArea>
 #include <QScrollBar>
@@ -177,9 +182,14 @@
 #include <QWidget>
 
 #include <cstdarg>
+#ifndef _WIN32
+#include <signal.h>
+#endif
 #include <cstdio>
 #include <cstdlib>
 #include <fstream>
+#include <chrono>
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -611,6 +621,8 @@ struct Options {
     QString sdcard;
     QString fixtures = QStringLiteral("test/fixtures/z88dk");   // GH #426: the z88dk fixtures of Group 4
     std::vector<std::string> only;   // empty = every image
+    QString remote;                  // "tcp:HOST:PORT": Group 5 (a real Next, emulated), instead of every other group
+    long remote_pid = 0;             // the emulated Next's process, which Group 5 stops to show a lost link
 };
 
 bool wanted(const Options& o, const char* name) {
@@ -817,24 +829,9 @@ void capture_sdcard_manager(const Options& opt, const char* name, sdmanager::Sty
 
 // ── Group 4: a z88dk program under the Source tab (GH #426) ───────────
 
-/// Copy the files of a committed z88dk fixture (the build's outputs) and the
-/// sources it was built from into `into`, load the program the way a user does
-/// and run it to a breakpoint on `bp` (a `file:line`).
-///
-/// The load is the production one: the format dispatch every frontend shares
-/// (emulator_apply_load), then Debugger::load_program_sidecars(), which is what
-/// attaches `prog.map`, checks its identity against the section binaries and
-/// reads the listings; DebuggerManager::report_sidecars() is what QtApp calls
-/// next. The breakpoint goes through BreakpointModel::add_source_line(), the
-/// call the Add dialog makes for a `file:line`. The run is the F5 Continue
-/// (DebuggerManager::on_run). Nothing is drawn by hand: the Source tab shows what
-/// its own refresh puts there, and the label text is checked against `expect`
-/// so a toolchain or UI change that moves the stop fails the run instead of
-/// writing a picture of another place.
-bool load_and_stop(Emulator& emu, jnext::dbg::Debugger& backend, DebuggerManager* mgr,
-                   DebuggerWindow* dbg, const QString& fixtures, const char* fixture,
-                   const QStringList& sources, const QString& bp, const QString& expect,
-                   bool coverage, QTemporaryDir& into) {
+/// Copy the files of a committed z88dk fixture (the build's outputs) and the sources it was built from into
+/// `into` (prog.nex, prog.map, the listings and the named sources): the half of load_and_stop() that Group 5 shares.
+bool copy_fixture(const QString& fixtures, const char* fixture, const QStringList& sources, QTemporaryDir& into) {
     const QDir fx(fixtures + QStringLiteral("/") + QString::fromLatin1(fixture));
     const QDir src(fixtures + QStringLiteral("/src"));
     if (!into.isValid() || !fx.exists("prog.nex") || !src.exists()) {
@@ -852,6 +849,27 @@ bool load_and_stop(Emulator& emu, jnext::dbg::Debugger& backend, DebuggerManager
             return false;
         }
     }
+    return true;
+}
+
+/// Copy the fixture into `into` (copy_fixture()), load the program the way a user does
+/// and run it to a breakpoint on `bp` (a `file:line`).
+///
+/// The load is the production one: the format dispatch every frontend shares
+/// (emulator_apply_load), then Debugger::load_program_sidecars(), which is what
+/// attaches `prog.map`, checks its identity against the section binaries and
+/// reads the listings; DebuggerManager::report_sidecars() is what QtApp calls
+/// next. The breakpoint goes through BreakpointModel::add_source_line(), the
+/// call the Add dialog makes for a `file:line`. The run is the F5 Continue
+/// (DebuggerManager::on_run). Nothing is drawn by hand: the Source tab shows what
+/// its own refresh puts there, and the label text is checked against `expect`
+/// so a toolchain or UI change that moves the stop fails the run instead of
+/// writing a picture of another place.
+bool load_and_stop(Emulator& emu, jnext::dbg::Debugger& backend, DebuggerManager* mgr,
+                   DebuggerWindow* dbg, const QString& fixtures, const char* fixture,
+                   const QStringList& sources, const QString& bp, const QString& expect,
+                   bool coverage, QTemporaryDir& into) {
+    if (!copy_fixture(fixtures, fixture, sources, into)) return false;
     const std::string nex = into.filePath(QStringLiteral("prog.nex")).toStdString();
 
     mgr->breakpoints().clear_all();
@@ -898,17 +916,183 @@ bool load_and_stop(Emulator& emu, jnext::dbg::Debugger& backend, DebuggerManager
     return true;
 }
 
+// ── Group 5: a real Next, emulated (the user guide's "Setting up a real Next") ──
+
+#ifndef _WIN32
+/// Run the UI the way QtApp's frame tick does for a remote session (the backend pump, then
+/// DebuggerManager::check_breakpoint_hit(), whose Primary arm is tick_remote_()) until `pred` holds or `ms` pass.
+/// There is no emulated frame to run: the machine under test is the one on the other end of the socket.
+bool pump_until(DebuggerManager* mgr, jnext::dbg::Debugger& backend, const std::function<bool()>& pred, int ms) {
+    QElapsedTimer t;
+    t.start();
+    for (;;) {
+        backend.pump(jnext::dbg::PumpBudget{});
+        mgr->check_breakpoint_hit();
+        QApplication::processEvents();
+        if (pred()) return true;
+        if (t.elapsed() >= ms) return false;
+        settle(10);
+    }
+}
+
+/// The DebuggerWindow sizing of main(), for a window opened later: let the opening fit end, pin the width, grow
+/// until the panel area stops scrolling. False when it still scrolls.
+bool fit_window(DebuggerWindow* dbg) {
+    settle(1500);
+    dbg->resize(kWindowW, dbg->height());
+    settle();
+    auto* scroll = qobject_cast<QScrollArea*>(dbg->centralWidget());
+    for (int pass = 0; scroll && pass < 4; ++pass) {
+        const int hx = scroll->horizontalScrollBar()->maximum();
+        const int vx = scroll->verticalScrollBar()->maximum();
+        if (hx == 0 && vx == 0) break;
+        dbg->resize(dbg->width() + hx, dbg->height() + vx);
+        settle();
+    }
+    return !scroll || (scroll->horizontalScrollBar()->maximum() == 0 && scroll->verticalScrollBar()->maximum() == 0);
+}
+
+QAction* action_named(QWidget* w, const char* text) {
+    for (QAction* a : w->findChildren<QAction*>())
+        if (QString(a->text()).remove(QLatin1Char('&')) == QString::fromLatin1(text)) return a;
+    return nullptr;
+}
+
+/// real-next-remote-dialog, real-next-connected, real-next-source, real-next-link-lost: the debugger connected, through
+/// Debug > Remote Target..., to a dezogif_ng WiFi stub running in an emulated Next that tools/docshot/real-next-shots.sh
+/// has started (`remote` = tcp:HOST:PORT, `pid` its process). Production paths only: the dialog's own Connect button, the
+/// handler behind Debug > Upload Program..., the Run action and a Step Over on a target that stops answering. Every
+/// image is written only after its content check passed, so a UI or stub change that moves a thing the guide's page
+/// quotes fails the run instead of writing a wrong picture.
+bool capture_real_next(const Options& opt) {
+    const auto fail = [](const QString& why) {
+        note("  FAIL real-next: %s\n", qPrintable(why));
+        ++g_failed;
+        return false;
+    };
+    const QStringList parts = opt.remote.split(QLatin1Char(':'));
+    bool port_ok = false;
+    const int port = parts.size() == 3 ? parts[2].toInt(&port_ok) : 0;
+    if (parts.size() != 3 || parts[0] != QLatin1String("tcp") || !port_ok || port < 1 || port > 65535 || opt.remote_pid <= 0)
+        return fail(QStringLiteral("--remote wants tcp:HOST:PORT and --remote-pid PID (the emulated Next's process)"));
+    const QString host_text = parts[1];
+    const auto path = [&](const char* name) {
+        return opt.out_dir + QStringLiteral("/") + QString::fromLatin1(name) + QStringLiteral(".png");
+    };
+
+    // The local machine is the one a user has open while connecting; it stays idle (never run, never opened).
+    Emulator emu;
+    EmulatorConfig cfg;
+    cfg.type = MachineType::ZX48K;
+    if (!emu.init(cfg)) return fail(QStringLiteral("the local machine did not come up"));
+    jnext::dbg::Debugger backend(emu);
+    QMainWindow host;
+    auto* mgr = new DebuggerManager(&host, backend, &host);
+    jnext::remote::dzrp::RemoteSettings st;
+    st.spec.host = host_text.toStdString();
+    st.spec.port = static_cast<std::uint16_t>(port);
+    st.connect_timeout = std::chrono::milliseconds(5000);
+    st.response_timeout = std::chrono::milliseconds(2000);
+    mgr->set_remote_settings(st);
+
+    // 1. Debug > Remote Target...: the dialog seeds itself from the settings (production seed_from_manager()); Connect.
+    mgr->show_remote_target_dialog();
+    auto* dlg = host.findChild<RemoteTargetDialog*>();
+    auto* connect_btn = dlg ? dlg->findChild<QPushButton*>(QStringLiteral("remoteConnectButton")) : nullptr;
+    auto* status = dlg ? dlg->findChild<QLabel*>(QStringLiteral("remoteStatusLabel")) : nullptr;
+    auto* host_edit = dlg ? dlg->findChild<QLineEdit*>(QStringLiteral("remote.host")) : nullptr;
+    if (!dlg || !connect_btn || !status || !host_edit) return fail(QStringLiteral("the Remote Target dialog has no Connect button, status label or host field"));
+    if (host_edit->text() != host_text) return fail(QStringLiteral("the dialog's Host field reads '%1', want '%2'").arg(host_edit->text(), host_text));
+    settle();
+    connect_btn->click();
+    if (!pump_until(mgr, backend, [&] { return mgr->remote_status().kind == DebuggerManager::RemoteStatus::Kind::Connected ||
+                                                 mgr->remote_status().kind == DebuggerManager::RemoteStatus::Kind::Failed; }, 20000) ||
+        mgr->remote_status().kind != DebuggerManager::RemoteStatus::Kind::Connected)
+        return fail(QStringLiteral("no connection: the dialog reads '%1'").arg(status->text()));
+    DebuggerManager* rm = mgr->remote_manager();
+    DebuggerWindow* rw = rm ? rm->debugger_window_ptr() : nullptr;
+    if (!rw) return fail(QStringLiteral("connected, but no remote debugger window"));
+    settle();
+    if (!status->text().startsWith(QLatin1String("Connected to ")) || !status->text().contains(QLatin1String("dezogif v2.2.1")) ||
+        !status->text().contains(QStringLiteral("tcp:%1:%2").arg(host_text).arg(port)))
+        return fail(QStringLiteral("the dialog's status reads '%1'").arg(status->text()));
+    if (wanted(opt, "real-next-remote-dialog")) save_crop(dlg, dlg, path("real-next-remote-dialog"));
+
+    // 2. The window on the Next before any upload.
+    if (!fit_window(rw)) return fail(QStringLiteral("the remote window's panel area still scrolls"));
+    mgr->check_breakpoint_hit();
+    rm->refresh_panels();
+    settle();
+    auto* target = rw->findChild<QLabel*>(QStringLiteral("target_label"));
+    if (!target || !target->text().startsWith(QLatin1String("Remote: dezogif v2.2.1")) ||
+        !target->text().endsWith(QStringLiteral("at tcp:%1:%2").arg(host_text).arg(port)))
+        return fail(QStringLiteral("the status bar's remote label reads '%1'").arg(target ? target->text() : QString()));
+    QAction* run = action_named(rw, "Run / Continue");
+    if (!run || run->isEnabled() || !run->toolTip().contains(QLatin1String("no program loaded: upload one")))
+        return fail(QStringLiteral("Run is not greyed with 'no program loaded: upload one' (tooltip '%1')").arg(run ? run->toolTip() : QString()));
+    if (wanted(opt, "real-next-connected")) save_crop(rw, rw, path("real-next-connected"));
+
+    // 3. Upload Program... (the handler behind the menu item, without the file dialog), run to main.c:19.
+    QTemporaryDir dir;
+    const QStringList sources = {QStringLiteral("main.c"), QStringLiteral("util.c"), QStringLiteral("util.h"),
+                                 QStringLiteral("asmfn.asm")};
+    if (!copy_fixture(opt.fixtures, "v2.4/sccz80-debug", sources, dir)) { ++g_failed; return false; }
+    if (!mgr->upload_remote_program(dir.filePath(QStringLiteral("prog.nex"))))
+        return fail(QStringLiteral("Upload Program failed: %1").arg(rw->statusBar()->currentMessage()));
+    if (!pump_until(mgr, backend, [&] { return rm->backend().state().paused; }, 60000))
+        return fail(QStringLiteral("the uploaded program did not stop at its entry point"));
+    if (rm->breakpoints().add_source_line(QStringLiteral("main.c:19")) == jnext::dbg::GROUP_NONE)
+        return fail(QStringLiteral("no breakpoint on main.c:19 (the upload attached no source map?)"));
+    rm->on_run();
+    SourcePanel* sp = rw->source_panel();
+    const QString want_at = QStringLiteral("main.c:19");
+    if (!sp || !pump_until(mgr, backend, [&] { return rm->backend().state().paused && sp->location_text().startsWith(want_at); }, 30000))
+        return fail(QStringLiteral("the Source tab reads '%1', want it to start '%2'").arg(sp ? sp->location_text() : QString(), want_at));
+    if (QDockWidget* d = dock_by_title(rw, "Source")) d->raise();
+    rm->refresh_panels();
+    settle();
+    if (!target->text().contains(QStringLiteral("tcp:%1:%2").arg(host_text).arg(port)))
+        return fail(QStringLiteral("the status bar no longer names the remote: '%1'").arg(target->text()));
+    note("docshot: stopped: %s\n", qPrintable(sp->location_text().left(sp->location_text().indexOf(QLatin1Char('\n')))));
+    if (wanted(opt, "real-next-source")) save_crop(rw, rw, path("real-next-source"));
+
+    // 4. The Next stops answering (SIGSTOP of the emulated one), and the next command finds it out.
+    if (kill(static_cast<pid_t>(opt.remote_pid), SIGSTOP) != 0) return fail(QStringLiteral("cannot stop the emulated Next (pid %1)").arg(opt.remote_pid));
+    rm->on_step_over();
+    const auto lost_button = [&] { auto* b = rw->findChild<QPushButton*>(QStringLiteral("lost_reconnect")); return b && b->isVisible(); };
+    const bool lost = pump_until(mgr, backend, lost_button, 15000);
+    kill(static_cast<pid_t>(opt.remote_pid), SIGCONT);
+    if (!lost || !rw->findChild<QPushButton*>(QStringLiteral("lost_disconnect"))->isVisible())
+        return fail(QStringLiteral("no link-lost notice with Reconnect and Disconnect (status '%1')").arg(mgr->remote_status().text));
+    auto* notice = rw->findChild<QLabel*>(QStringLiteral("lost_label"));
+    if (!notice || !notice->text().contains(QStringLiteral("tcp:%1:%2").arg(host_text).arg(port)) || !notice->text().contains(QLatin1String("lost")))
+        return fail(QStringLiteral("the notice reads '%1'").arg(notice ? notice->text() : QString()));
+    settle();
+    if (wanted(opt, "real-next-link-lost")) save_crop(rw, rw, path("real-next-link-lost"));
+
+    mgr->disconnect_remote();
+    settle();
+    return g_failed == 0;
+}
+#endif
+
 void usage() {
     std::printf(
         "docshot — regenerate the user guide's Qt screenshots\n"
         "\n"
         "Usage: docshot [--out DIR] [--sdcard IMAGE] [--fixtures DIR] [NAME ...]\n"
+        "       docshot --remote tcp:HOST:PORT --remote-pid PID [--out DIR] [--fixtures DIR] [NAME ...]\n"
         "\n"
         "  --out DIR       where to write the PNGs (default src/doc/user-guide/img)\n"
         "  --sdcard IMAGE  NextZXOS SD image to boot; defaults to $JNEXT_TEST_SD_IMAGE,\n"
         "                  then the location jnext itself falls back to\n"
         "  --fixtures DIR  the z88dk fixtures the source-debugging shots load\n"
         "                  (default test/fixtures/z88dk, relative to the working directory)\n"
+        "  --remote tcp:HOST:PORT\n"
+        "                  capture Group 5 only (the real-Next set-up pictures): connect the debugger to a\n"
+        "                  dezogif_ng stub running in an emulated Next at that address; no SD image is\n"
+        "                  needed. `make docs-screenshots-real-next` starts that Next\n"
+        "  --remote-pid PID the emulated Next's process (Group 5 stops it to show a lost link; POSIX only)\n"
         "  NAME ...        capture only these images (bare names, no .png)\n"
         "\n"
         "Images: debugger-window debugger-cpu-mmu debugger-disassembly\n"
@@ -918,7 +1102,9 @@ void usage() {
         "        gui-main-window preferences-startup\n"
         "        sdcard-manager sdcard-manager-single\n"
         "        debugger-source debugger-source-breakpoints debugger-source-coverage\n"
-        "        debugger-source-borland debugger-source-banked\n");
+        "        debugger-source-borland debugger-source-banked\n"
+        "Images with --remote only: real-next-remote-dialog real-next-connected real-next-source\n"
+        "        real-next-link-lost\n");
 }
 
 } // namespace
@@ -932,20 +1118,44 @@ int main(int argc, char** argv)
         else if (a == "--out" && i + 1 < argc)    opt.out_dir = QString::fromLocal8Bit(argv[++i]);
         else if (a == "--sdcard" && i + 1 < argc) opt.sdcard  = QString::fromLocal8Bit(argv[++i]);
         else if (a == "--fixtures" && i + 1 < argc) opt.fixtures = QString::fromLocal8Bit(argv[++i]);
+#ifndef _WIN32
+        else if (a == "--remote" && i + 1 < argc) opt.remote = QString::fromLocal8Bit(argv[++i]);
+        else if (a == "--remote-pid" && i + 1 < argc) opt.remote_pid = std::strtol(argv[++i], nullptr, 10);
+#endif
         else if (!a.empty() && a[0] == '-')       { usage(); return 2; }
         else                                      opt.only.push_back(a);
+    }
+
+    // Group 5's names belong to --remote, and --remote runs nothing else (the local shots never depend on a remote).
+    {
+        static const char* const kGroup5[] = {"real-next-remote-dialog", "real-next-connected", "real-next-source",
+                                              "real-next-link-lost"};
+        for (const std::string& n : opt.only) {
+            bool g5 = false;
+            for (const char* g : kGroup5) g5 = g5 || n == g;
+            if (g5 != !opt.remote.isEmpty()) {
+                std::fprintf(stderr, g5 ? "docshot: %s is a --remote picture: give --remote tcp:HOST:PORT --remote-pid PID\n"
+                                        : "docshot: %s is not a --remote picture: --remote captures only the real-next-* images\n",
+                             n.c_str());
+                return 2;
+            }
+        }
+        if (!opt.remote.isEmpty() && opt.remote_pid <= 0) {
+            std::fprintf(stderr, "docshot: --remote needs --remote-pid PID\n");
+            return 2;
+        }
     }
 
     // ── SD image: resolve BEFORE JNEXT_CONFIG_DIR is redirected below, since
     // the default location is derived from that very variable.
     QString sd = opt.sdcard;
-    if (sd.isEmpty()) {
+    if (sd.isEmpty() && opt.remote.isEmpty()) {
         if (const char* env = std::getenv("JNEXT_TEST_SD_IMAGE"))
             sd = QString::fromLocal8Bit(env);
     }
-    if (sd.isEmpty())
+    if (sd.isEmpty() && opt.remote.isEmpty())
         sd = QString::fromStdString(sdcard::default_sdcard_image_path());
-    if (!QFileInfo::exists(sd)) {
+    if (opt.remote.isEmpty() && !QFileInfo::exists(sd)) {
         std::fprintf(stderr,
             "docshot: no NextZXOS SD image at %s\n"
             "  The debugger screenshots are pictures of a booted machine; there is no\n"
@@ -998,6 +1208,19 @@ int main(int argc, char** argv)
         DesktopColorScheme::install();
 
     QDir().mkpath(opt.out_dir);
+
+#ifndef _WIN32
+    if (!opt.remote.isEmpty()) {
+        note("capturing (a real Next, emulated, at %s):\n", qPrintable(opt.remote));
+        const bool ok = capture_real_next(opt);
+        note("\n%d image%s written to %s", g_saved, g_saved == 1 ? "" : "s", qPrintable(opt.out_dir));
+        if (g_failed || !ok) note(", FAILED");
+        note("\n");
+        return (g_failed || !ok || (opt.only.empty() ? g_saved != 4 : g_saved != static_cast<int>(opt.only.size()))) ? 1 : 0;
+    }
+#else
+    if (!opt.remote.isEmpty()) return 2;
+#endif
 
     // ── Boot ──────────────────────────────────────────────────────────
     note("docshot: booting NextZXOS (%d frames) from %s\n", kBootFrames, qPrintable(sd));

@@ -44,12 +44,36 @@ With SjASMPlus v1.23.1 this gives the sha256 above (built twice on 2026-11-29 in
 fresh clone, same sha256 both times). `SHA256SUMS` lists `LICENSE`, `NOTICE` and the ROM; the row
 verifies it (`sha256sum -c --strict`) before booting anything.
 
+## deploy/: the card files of the set-up procedure
+
+`deploy/` holds the files of the user guide's "Setting up a real Next" step 3 that the pictures of that page need,
+built from the SAME commit and build time as the ROM above (`make BUILD_TIME=1795972356 mfinstall`, z88dk
+v23854-4d530b6eb7-20251005 for the two NextZXOS tools; sjasmplus 1.23.1 for the ROM):
+
+| File | What |
+|---|---|
+| `deploy/dot/mfinstall` | the `.mfinstall` dot command |
+| `deploy/mfselect/mfselect.nex` | the mfselect menu program |
+| `deploy/mfselect/dezowifi.sum` | the checksum of the WiFi ROM above (the tools refuse a ROM whose `.sum` does not match) |
+| `deploy/mfselect/mfinstall.yml` | `.mfinstall`'s default configuration (`wifi`) |
+
+`dezowifi.rom` is not duplicated: it is `enNextMf-wifi.rom` above (sha256 `7956351a...`, which the build above gives
+byte for byte), put on the card as `/mfselect/dezowifi.rom`. The serial (UART) ROM and its `.sum` are not here: nothing
+reads them. The files are dezogif_ng's own MIT code under the `LICENSE` and `NOTICE` of this directory; the two
+NextZXOS tools are built with z88dk, whose licence (Clarified Artistic License, section 6) leaves the output of its
+programs to whoever generated them. `deploy/SHA256SUMS` lists the four files; `tools/docshot/real-next-shots.sh`
+verifies it (`sha256sum -c --strict`) before it boots anything.
+
+`make docs-screenshots-real-next` puts them on a scratch copy of the test-suite card and runs the whole procedure
+in an emulated Next to take the pictures of that page.
+
 ## Updating it
 
 A deliberate fixture change: a new build number and commit, the new `LICENSE`
 and `NOTICE` copied, `SHA256SUMS` regenerated, the row's expected identity
 strings, and a new record on a real Next
-(`doc/testing/REMOTE-TARGET-VALIDATION.md`).
+(`doc/testing/REMOTE-TARGET-VALIDATION.md`). Rebuild `deploy/` from the same commit, regenerate
+its `SHA256SUMS`, re-run `make docs-screenshots-real-next` and commit the images: four of them show the build number.
 
 ## Never put here
 

@@ -235,6 +235,7 @@ BADGE_FAIL := $(FG_WHITE)$(BG_FAIL)
        kloc-count kloc-count-detailed regression regression-win regression-package wine-stack-x64 wine-stack-x86 regression-macos regression-rows regression-confirm regression-stamp-check regression-ci-check ci-gate-check ccache-stats fuse-pgo unit-test test-affected test-affected-check test-affected-selftest lint-test-scripts lint-assertions lint-makefile-help lint-thread-detach lint-ascii-text lint-user-docs-card lint-user-docs-card-selftest docs-tree-same-selftest harness-selftest traceability-selftest cmake-guard-selftest traceability-accounting-check regression-doc-check worktree-bootstrap bench bench-hotlatch bench-web \
        docs-man docs-check docs-man-check docs-userguide-check docs-userguide read-userguide cli-check \
        docs-screenshots \
+       docs-screenshots-real-next \
        docs-devguide docs-devguide-check docs-devguide-cites-check docs-devguide-diagrams read-devguide \
        docs-schema schema-check snapshot-zip-check traceability-check-run traceability-check-subset \
        bump bump-patch bump-minor bump-major version publish-release \
@@ -1742,7 +1743,8 @@ docs-screenshots: unit-test-build
 	@# way the debugger ones did, which is what made a mixed set untenable.
 	@#
 	@# It does NOT cover an image that is emulator OUTPUT rather than a Qt
-	@# widget — jnext renders those itself with --delayed-screenshot.
+	@# widget — jnext renders those itself with --delayed-screenshot. The real-Next
+	@# set-up pictures, both kinds, are a separate target: docs-screenshots-real-next.
 	$(CMAKE) --build build --target docshot -j$(JOBS)
 	@# The tool needs a NextZXOS image, and jnext opens one read-write: hand it
 	@# a reflink clone so a capture run never mutates the developer's master.
@@ -1789,6 +1791,17 @@ docs-screenshots: unit-test-build
 	 if [ $$rc -ne 0 ]; then printf "$(BADGE_FAIL) FAIL $(RESET) docshot did not write every image\n"; exit $$rc; fi; \
 	 printf "$(BADGE_PASS) OK $(RESET) guide screenshots regenerated in $(GUIDE_SRC)/img\n"; \
 	 printf "        LOOK AT THEM, then run 'make docs-userguide' and commit both copies\n"
+
+# Regenerate the user guide's 8 real-Next set-up pictures: an emulated Next running dezogif_ng, and docshot connected to it
+docs-screenshots-real-next: unit-test-build
+	@# The pictures of src/doc/user-guide/06-debugger/functions/20-setting-up-a-real-next.md (and the three the
+	@# pages "Debugging another JNEXT" and "Debugging a real Next" reuse). A separate target from docs-screenshots on
+	@# purpose: it needs an unprivileged network namespace (the emulated Next is at 192.168.1.42, the page's own
+	@# example address, and no picture carries the host's), two emulators and the committed dezogif_ng fixtures, and a
+	@# failure here must not hold back the other 21 pictures. Like it, it is NOT a prerequisite of anything and has no
+	@# byte gate. tools/docshot/real-next-shots.sh header: what it does and what it checks before writing an image.
+	$(CMAKE) --build build --target docshot -j$(JOBS)
+	bash tools/docshot/real-next-shots.sh
 
 # Serve the rendered user guide over HTTP so it can be read in a browser
 read-userguide:
