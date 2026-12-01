@@ -4920,12 +4920,16 @@ z88dk</a> says why and what else works).</p>
    and source lines loaded from <code>prog.map</code>, and the greyed items come to life. The Next's SD card is never written.</li>
 <li>The Source tab shows z88dk's start-up code at the entry, as in the first session. In the <strong>Breakpoints</strong> panel press
    <strong>Add</strong>, leave the type on Execute, and enter <code>main.c:19</code>.</li>
-<li>Press <strong>F5: Continue</strong>. The program runs on the Next and the window stops at <code>main.c:19</code>, shown in the Source tab.</li>
+<li>
+<p>Press <strong>F5: Continue</strong>. The program runs on the Next and the window stops at <code>main.c:19</code>, shown in the Source tab.</p>
+<p><img alt="The debugger window on the Next, stopped at main.c:19 in the Source tab" src="../../img/real-next-source.png" /></p>
+</li>
+<li>
+<p><strong>Step Over</strong> (Ctrl+F7) runs one line; <strong>Step Into</strong> (Ctrl+F6) enters <code>square</code>; <strong>Step Out</strong> (Ctrl+F8) returns. Each step is
+   several round trips over WiFi and takes about a third of a second.</p>
+</li>
+<li><strong>Continue</strong> again and, while the program loops, press <strong>Pause</strong> to stop it where it is.</li>
 </ol>
-<p><img alt="The debugger window on the Next, stopped at main.c:19 in the Source tab" src="../../img/real-next-source.png" />
-4. <strong>Step Over</strong> (Ctrl+F7) runs one line; <strong>Step Into</strong> (Ctrl+F6) enters <code>square</code>; <strong>Step Out</strong> (Ctrl+F8) returns. Each step is
-   several round trips over WiFi and takes about a third of a second.
-5. <strong>Continue</strong> again and, while the program loops, press <strong>Pause</strong> to stop it where it is.</p>
 <p>The addresses and the exact stops depend on the z88dk build (<a href="../source-debugger/01-a-first-session.html">A first session</a>
 lists those of z88dk 2.4). Uploading puts the program in the Next's RAM only; to run the same program again, upload it again
 (every new connection starts again from "no program loaded").</p>
