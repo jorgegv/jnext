@@ -90,8 +90,8 @@ the SDL-only and Windows trees test it): an absolute name; then the map's direct
 of its parents; then the search directories; tried suffix-major, the longest trailing part of
 the normalised name first, then the directories in order; a leading `..` is dropped.
 `DebuggerManager` owns the list: `set_source_dirs()` (`debugger_manager.cpp:421`) takes the
-configured one (`MainWindow::push_source_dirs()`, `main_window.cpp:3712`, fed by
-`apply_startup_config()`, `:3477`: the saved list with the command line's `--source-dir` or
+configured one (`MainWindow::push_source_dirs()`, `main_window.cpp:3781`, fed by
+`apply_startup_config()`, `:3546`: the saved list with the command line's `--source-dir` or
 `paths.source_dirs` value over it), and **Locate File...** (`SourcePanel::locate_file()`, `source_panel.cpp:464`)
 adds to a second, session-only list through `DebuggerManager::on_source_dir_located()` (`debugger_manager.cpp:449`). The effective
 list (configured, then located, duplicates dropped) is pushed to the panel by
