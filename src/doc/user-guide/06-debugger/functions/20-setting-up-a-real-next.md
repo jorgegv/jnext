@@ -11,9 +11,8 @@ one this page was checked against.
 
 On the Next:
 
-- A Next whose core is **03.01.10 or later** (the stub needs the NMI that does not use the stack), with a machine
-  configuration that has the **Multiface** enabled: the stub *is* the Multiface ROM, and it is the NMI (yellow) button
-  that starts it.
+- A Next whose core is **03.01.10 or later** (the stub needs the NMI that does not use the stack). The stub *is* the
+  Multiface ROM, and it is the NMI (yellow) button that starts it.
 - The Next on your WiFi network, with its on-board ESP-01 module (step 5).
 - An SD card you can put in a computer (a card reader), or another way to copy files to it: the files are plain files
   in two folders (step 3).
@@ -237,13 +236,13 @@ Way B the stub stays installed (undo it as in step 4).
 
 | What you see | Cause | What to do |
 |---|---|---|
-| The connect ends with `connect to tcp:HOST:PORT timed out after 5000 ms`, or never answers | The Next's TCP server is not reachable: the stub is not up, the address is wrong, or something blocks the route | Check the Next shows the waiting screen with `Connect at ADDRESS:11000` (press **NMI** if it shows NextZXOS: the stub starts only when you press the button); use that address; check both are on the same network and that nothing blocks TCP 11000 (a router with "client isolation", a firewall between the networks); try the address from another machine |
+| The connect ends with `connect to tcp:HOST:PORT timed out after 5000 ms`, or never answers | The Next's TCP server is not reachable: the stub is not up, the address is wrong, or something blocks the route | Check the Next shows the waiting screen with `Connect at ADDRESS:11000` (press **NMI** if it shows NextZXOS: the stub starts only when you press the button); use that address; check both are on the same network and that nothing blocks TCP 11000 |
 | The TCP connection is made but the stub never answers the first command, and the window does not open | The stub is not in its idle waiting state (it has gone silent, as seen on a real Next) | Press the **NMI** button on the Next so that the stub is on its screen and waiting, then connect again |
 | `unsupported DZRP remote "dezogif v..." (DZRP ...); only the WiFi dezogif_ng stub (DZRP 2.1.0 over TCP) is supported`, or the same with another name | The ROM on the Next is not the WiFi build (it is the serial build, or another dezogif), or a build that does not answer as `dezogif v2.2.1` | Read the first line of the stub's screen: it must say `dezogif_ng WiFi build NN.NN`. Install the WiFi ROM (step 4) and check the build number (step 2) |
 | The program stops when you connect | You connected while a program ran: the ESP-01's `CONNECT` line reached it, and any byte breaks a running program | Connect only while the stub is stopped (press **NMI** first). The stop is harmless; upload or continue as usual |
 | The stub's screen says **Command not supported** | The stub was sent a command it does not serve. A second command sent before the first was answered is one cause | Nothing to do: the stub resets its session and JNEXT can connect again. No reset of the Next is needed |
 | The stub's screen says **Session lost - client gone** | The stub noticed that the client went away without closing (JNEXT closed, the network dropped, the computer slept) | Nothing to do: the stub went back to idle by itself. Connect again |
-| The window freezes and says the link is lost, with **Reconnect** and **Disconnect** | The Next stopped answering within the Reply timeout | **Reconnect**. If it does not connect, wait a few minutes: a Next whose old connection vanished refuses new ones until the module drops it (about five to thirty minutes), and its keys still work (**B** toggles the border) while it is idle. **Disconnect** returns to the local debugger. Raise the Reply timeout only for a slow network |
+| The window freezes and says the link is lost, with **Reconnect** and **Disconnect** | The Next stopped answering within the Reply timeout | **Reconnect**. If it does not connect, either wait a few minutes (a Next whose old connection vanished refuses new ones until the module drops it, about five to thirty minutes; its keys still work, **B** toggles the border, while it is idle), or, if you are in a hurry, power-cycle the Next: with Way A, install the stub again (`.mfinstall --load wifi`) and start it with the NMI button before connecting. **Disconnect** returns to the local debugger. Raise the Reply timeout only for a slow network |
 | **No WiFi address. Set the Next up first: run wifi2.bas** on the stub's screen | The ESP-01 has no address | Step 5. Check **Connected to:** and **IP Address:** in `wifi2.bas`; power-cycle the Next; check nothing else uses the ESP-01 |
 | **ESP-01 setup failed. Check it is fitted and enabled.** | The module is absent, disabled, or its speed was changed (`.ESPBAUD`) | Power-cycle; do not run NextSync, NXtel or `.UART` before the stub |
 | **Core Version not supported, should be >= 03.01.10** | The Next's core is older than the stub needs | Update the Next's core |
