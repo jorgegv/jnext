@@ -1,64 +1,28 @@
 # Debugging a real Next
 
+**To set a Next up for this (build and install the stub, connect, first session, troubleshooting), start with
+[Setting up a real Next for debugging](20-setting-up-a-real-next.md).**
+
 The debugger window can debug a **real ZX Spectrum Next** over WiFi. The Next runs the WiFi build of
 the [dezogif_ng](https://github.com/jorgegv/dezogif_ng) debug stub, JNEXT's window connects to it, and from there it is
 the same window as for [another JNEXT](19-debugging-a-remote-target.md): registers, memory, memory slots, NextREGs,
 breakpoints, stepping, Run, Pause. A real Next has no debugger inside it, so what the stub cannot do is greyed, with the
-reason in the tooltip; the sections below say what and why. The first thing to know is that **the Next has no program
-to debug until you upload one**.
+reason in the tooltip; the sections below say what and why. The first thing to know is that **the Next has no program to
+debug until you upload one**.
 
-## What you need
-
-- A Next whose core is **03.01.10 or later** (the stub needs the NMI that does not use the stack).
-- The Next on your network: set its WiFi up once with `/apps/wifi/setup/wifi2.bas` (the ESP-01 keeps its own
-  credentials). The stub listens on the Next's address, TCP port 11000.
-- The **WiFi build** of the dezogif_ng ROM installed on the Next (next section).
-- JNEXT with the Qt debugger window.
-
-Only the WiFi build is served. A serial (UART) build, another dezogif version that does not answer DZRP 2.1.0 as
-`dezogif v2.2.1`, CSpect and ZEsarUX are refused when you connect, with a reason that names what they are; a program that
-uses the Next's ESP-01 itself cannot be debugged over WiFi, since there is only one.
-
-## Install the WiFi ROM
-
-dezogif_ng's own documentation is the reference for building and installing it
-([github.com/jorgegv/dezogif_ng](https://github.com/jorgegv/dezogif_ng)): you build the ROM with sjasmplus and copy its
-`build/deploy/` folder to the SD card's root. The ROM is the Multiface ROM, so it is installed the way the Multiface
-firmware is:
-
-- **`.mfinstall --load wifi`** from the NextZXOS command line installs it into the Next's Multiface memory, live at the
-  next NMI button press, until power-off (`.mfinstall --auto` in `AUTOEXEC.BAS` installs whatever `mfselect/mfinstall.yml` names, at every start);
-- **`mfselect`** replaces the Multiface ROM file on the card with it for good.
-
-The card is the Next's own, not JNEXT's.
-
-## Start the stub
-
-Boot NextZXOS, then press the Next's **NMI button** (the yellow one). The stub takes the screen and shows its status;
-the Next is now stopped, waiting for a debugger. Press the button again only to stop a program the stub cannot
-pause itself (see the Copper note below).
-
-## Connect
-
-Use **Debug > Remote Target...** with the Next's address and port 11000, or start with
-`jnext --remote-target tcp:ADDRESS:11000` ([Starting from the command line](18-starting-from-the-command-line.md)).
-**Connect while the stub is stopped**: while a program runs on the Next, any byte that reaches it breaks the program
-(the ESP-01's own `CONNECT` line included), so a connection made then stops it. The window opens on the Next with the title and the status bar naming
-`dezogif v2.2.1`.
-
-## Upload a program
+## About the upload
 
 Right after the connect there is **no program**: the stub has a machine to look at but nothing to debug. Run, Step Into,
 Step Over, Step Out, Run to Cursor and the registers' Core group say so: *"no program loaded: upload one"*.
 
-**Debug > Upload Program...** puts a `.nex` file on the Next and stops at its entry point, in RAM only (the Next's SD card is
-never written). Once SP, PC and the memory slots are set the greyed items come to life. How an upload behaves, what is
-refused (16K banks 45 to 47 are the stub's own; a V1.3 file; an expanded-RAM file) and what is not replicated is in
+**Debug > Upload Program...** puts a `.nex` file on the Next and stops at its entry point, in RAM only. Once SP, PC and the
+memory slots are set the greyed items come to life. How an upload behaves, what is refused (16K banks 45 to 47 are the
+stub's own; a V1.3 file; an expanded-RAM file) and what is not replicated is in
 [Starting from the command line](18-starting-from-the-command-line.md). Every new connection starts again from "no program
 loaded" (the window sets that state at each connect and clears it once an upload has set SP, PC and the slots), so upload
 again after a reconnect.
 
-Slots 1 to 7 show the stub's defaults right after a connect (ROM, ROM, 10, 11, 4, 5, 0 and 1); slot 7 is the one
+Slots 0 to 7 show the stub's defaults right after a connect (ROM, ROM, 10, 11, 4, 5, 0 and 1); slot 7 is the one
 the window uses for memory reads at 0xE000 and up. The stub itself sits in a bank of its own while it is stopped.
 
 ## What is greyed on a real Next, and why
@@ -77,8 +41,7 @@ A real Next adds these, each with its tooltip, `Not available on dezogif v2.2.1:
 
 The registers **IM, IFF1, IFF2, HALT and MEMPTR** show `?`: the stub cannot read them back. The window
 refreshes its panels at each stop only, and only the ones you can see: a panel on a tab that is not showing is read when you bring
-the tab to the front. Each read over WiFi costs real time, so expect a step over a C line to take about a quarter of a second and a
-Step Out of a function about a fifth (measured on a Next Issue 4 over WiFi); the NextREG panel reads only the registers you can see, about a fifth of a second
+the tab to the front. Each read over WiFi costs real time, so expect a step over a C line to take about a third of a second (measured on a Next Issue 4 over WiFi); the NextREG panel reads only the registers you can see, about a fifth of a second
 more per step while its tab is in front (all 256 would be about two seconds).
 
 ## While the program runs
