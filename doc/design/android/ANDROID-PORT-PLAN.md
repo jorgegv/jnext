@@ -31,6 +31,14 @@ measured on Android; nothing in this document was.
   registers for Android developer verification before the 2027 global
   rollout; (3) after Phase 2, decide on Google Play; (4) F-Droid waits until
   it has a policy on AI-written code.
+- 2026-12-02, Q4: package name `io.github.jorgegv.jnext`.
+- 2026-12-02, Q14: the owner has an Android device for Phase 0; asking on #255
+  for handheld testers is approved.
+- 2026-12-02, Q15: milestone v1.6 covers Phases 0-2.
+- 2026-12-02, Q8: the new build dependencies are approved, all pinned by
+  version and sha256.
+- 2026-12-02, Q5, Q6, Q7, Q9, Q10, Q12: the recommended defaults.
+- Q11 (Java or Kotlin) is still open.
 
 ---
 
@@ -690,18 +698,18 @@ Each with the recommended default.
 | Q1 | Which delivery: native SDL3 APK, Qt, libretro, or several? | **DECIDED (owner, 2026-12-02): option A, native SDL3 APK; libretro core only on demand; no Qt** |
 | Q2 | Which channels for the first release? | **DECIDED (owner, 2026-12-02): GitHub Releases APK with Obtainium first; Google Play decided after Phase 2** |
 | Q3 | Register for Android developer verification (government ID, $25, Android Developer Console) before the 2027 global rollout, or leave users to the advanced flow? | **DECIDED (owner, 2026-12-02): register before the 2027 rollout** |
-| Q4 | Package name (permanent: verification, signing and stores bind to it) | **`io.github.jorgegv.jnext`** (follows the repository, needs no domain); `es.jogv.jnext` if the owner prefers the domain |
-| Q5 | Speed floor, as the browser epic had one | **50 fps over the regression NEX set at 3.5 and 28 MHz on a Snapdragon 865-class device**; slower chips supported as best effort; revisited with Phase 0's numbers |
-| Q6 | ABIs and API levels | **arm64-v8a + x86_64; minSdk 26; targetSdk 36**; no 32-bit |
-| Q7 | Which card on the phone? | **The minimal card plus /GAMES and /APPS (40 MiB)**, built on the device from the official zip by the browser's code; the 1 GB card (2 GB with the pristine copy) only through "use my own card" |
-| Q8 | Approve the new build dependencies: Android SDK tools and NDK, Gradle (wrapper) and the Android Gradle Plugin, a distro JDK; SDL3 and libpng from pinned source releases | **Approve**, all pinned by version and sha256 and provisioned like the Emscripten SDK |
-| Q9 | Touch keyboard and joystick: drawn by JNEXT in C++ (one implementation, tested by the existing harnesses) or an Android View overlay? | **C++ in the SDL frontend** |
-| Q10 | Accept extra command-line options from the launching app, and which? | **Yes, an allowlist** (machine, CPU speed, joystick, display and audio keys); nothing that names a path or writes the card |
+| Q4 | Package name (permanent: verification, signing and stores bind to it) | **DECIDED (owner, 2026-12-02):** **`io.github.jorgegv.jnext`** (follows the repository, needs no domain); `es.jogv.jnext` if the owner prefers the domain |
+| Q5 | Speed floor, as the browser epic had one | **DECIDED (owner, 2026-12-02):** **50 fps over the regression NEX set at 3.5 and 28 MHz on a Snapdragon 865-class device**; slower chips supported as best effort; revisited with Phase 0's numbers |
+| Q6 | ABIs and API levels | **DECIDED (owner, 2026-12-02):** **arm64-v8a + x86_64; minSdk 26; targetSdk 36**; no 32-bit |
+| Q7 | Which card on the phone? | **DECIDED (owner, 2026-12-02):** **The minimal card plus /GAMES and /APPS (40 MiB)**, built on the device from the official zip by the browser's code; the 1 GB card (2 GB with the pristine copy) only through "use my own card" |
+| Q8 | Approve the new build dependencies: Android SDK tools and NDK, Gradle (wrapper) and the Android Gradle Plugin, a distro JDK; SDL3 and libpng from pinned source releases | **DECIDED (owner, 2026-12-02):** **Approve**, all pinned by version and sha256 and provisioned like the Emscripten SDK |
+| Q9 | Touch keyboard and joystick: drawn by JNEXT in C++ (one implementation, tested by the existing harnesses) or an Android View overlay? | **DECIDED (owner, 2026-12-02):** **C++ in the SDL frontend** |
+| Q10 | Accept extra command-line options from the launching app, and which? | **DECIDED (owner, 2026-12-02):** **Yes, an allowlist** (machine, CPU speed, joystick, display and audio keys); nothing that names a path or writes the card |
 | Q11 | Java or Kotlin for the glue? | **Java**: SDL's own glue is Java, so one language and no Kotlin toolchain; the glue stays small |
-| Q12 | `.7z` games (ES-DE's Android `zxnext` entry lists `.7z`): add a 7z reader, or ask ES-DE not to list it for JNEXT? | **Ask ES-DE**; `.zip` covers games with data |
+| Q12 | `.7z` games (ES-DE's Android `zxnext` entry lists `.7z`): add a 7z reader, or ask ES-DE not to list it for JNEXT? | **DECIDED (owner, 2026-12-02):** **Ask ES-DE**; `.zip` covers games with data |
 | Q13 | F-Droid, given its pending AI policy | **DECIDED (owner, 2026-12-02): wait until F-Droid has a policy on AI-written code** |
-| Q14 | Test devices: does the owner have an Android phone or handheld? Who else tests? | Owner's device for Phase 0 if any, plus a request on #255 for handheld owners (Snapdragon 865, 8 Gen 2, a budget chip) |
-| Q15 | Scope of milestone v1.6 | **Phases 0-2**: Phase 1 alone serves ES-DE on handhelds, but a phone without a touch keyboard cannot type |
+| Q14 | Test devices: does the owner have an Android phone or handheld? Who else tests? | **DECIDED (owner, 2026-12-02):** Owner's device for Phase 0 if any, plus a request on #255 for handheld owners (Snapdragon 865, 8 Gen 2, a budget chip) |
+| Q15 | Scope of milestone v1.6 | **DECIDED (owner, 2026-12-02):** **Phases 0-2**: Phase 1 alone serves ES-DE on handhelds, but a phone without a touch keyboard cannot type |
 
 ---
 
