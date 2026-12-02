@@ -3,7 +3,7 @@
 ## Unreleased (2026-12-02)
 
 ### User Features
-- SD card file manager: in Single pane, New Folder sits on the folder line and the list uses the full width; tidier Preferences User Interface tab
+- Tidier SD card file manager Single pane and Preferences User Interface tab
 
 ### Bug Fixes
 - Windows: the SD card file manager can browse every drive, not only the one it opened on
