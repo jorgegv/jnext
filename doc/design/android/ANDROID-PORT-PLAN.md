@@ -1,8 +1,11 @@
 # JNEXT on Android: port options and plan (epic #255)
 
-Status: **all open questions DECIDED by the owner** (2026-12-02). A decision document: nothing in
-it is started or approved. Once the owner has settled the open questions in
-section 9, its phases become the sub-issues of #255.
+Status: **DECIDED** (2026-12-02). The owner has taken every decision this
+document asked for (section 9, and "Owner decisions so far" below): option A,
+Phases 0-2 in milestone v1.6. The sub-issues of #255 are planned in
+[`ANDROID-DETAILED-PLAN.md`](ANDROID-DETAILED-PLAN.md), which also lists where
+this report turned out wrong about the tree. This document stays as the
+research record; the detailed plan is the one to work from.
 
 Where it comes from:
 
