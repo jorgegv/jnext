@@ -1,6 +1,6 @@
 # JNEXT on Android: port options and plan (epic #255)
 
-Status: **DRAFT for owner review** (2026-12-02). A decision document: nothing in
+Status: **all open questions DECIDED by the owner** (2026-12-02). A decision document: nothing in
 it is started or approved. Once the owner has settled the open questions in
 section 9, its phases become the sub-issues of #255.
 
@@ -38,7 +38,7 @@ measured on Android; nothing in this document was.
 - 2026-12-02, Q8: the new build dependencies are approved, all pinned by
   version and sha256.
 - 2026-12-02, Q5, Q6, Q7, Q9, Q10, Q12: the recommended defaults.
-- Q11 (Java or Kotlin) is still open.
+- 2026-12-02, Q11: Java for the Android glue, not Kotlin.
 
 ---
 
@@ -705,7 +705,7 @@ Each with the recommended default.
 | Q8 | Approve the new build dependencies: Android SDK tools and NDK, Gradle (wrapper) and the Android Gradle Plugin, a distro JDK; SDL3 and libpng from pinned source releases | **DECIDED (owner, 2026-12-02):** **Approve**, all pinned by version and sha256 and provisioned like the Emscripten SDK |
 | Q9 | Touch keyboard and joystick: drawn by JNEXT in C++ (one implementation, tested by the existing harnesses) or an Android View overlay? | **DECIDED (owner, 2026-12-02):** **C++ in the SDL frontend** |
 | Q10 | Accept extra command-line options from the launching app, and which? | **DECIDED (owner, 2026-12-02):** **Yes, an allowlist** (machine, CPU speed, joystick, display and audio keys); nothing that names a path or writes the card |
-| Q11 | Java or Kotlin for the glue? | **Java**: SDL's own glue is Java, so one language and no Kotlin toolchain; the glue stays small |
+| Q11 | Java or Kotlin for the glue? | **DECIDED (owner, 2026-12-02):** **Java**: SDL's own glue is Java, so one language and no Kotlin toolchain; the glue stays small |
 | Q12 | `.7z` games (ES-DE's Android `zxnext` entry lists `.7z`): add a 7z reader, or ask ES-DE not to list it for JNEXT? | **DECIDED (owner, 2026-12-02):** **Ask ES-DE**; `.zip` covers games with data |
 | Q13 | F-Droid, given its pending AI policy | **DECIDED (owner, 2026-12-02): wait until F-Droid has a policy on AI-written code** |
 | Q14 | Test devices: does the owner have an Android phone or handheld? Who else tests? | **DECIDED (owner, 2026-12-02):** Owner's device for Phase 0 if any, plus a request on #255 for handheld owners (Snapdragon 865, 8 Gen 2, a budget chip) |
