@@ -2083,6 +2083,7 @@ void test_sd_manager_style_control()
     initial.sdmanager_style = sdmanager::Style::Single;
     PreferencesDialog dlg(initial);
     dlg.show();
+    QApplication::processEvents();   // the pages are laid out after the show event
     auto* group = dlg.findChild<QButtonGroup*>(QStringLiteral("sdManagerStyleGroup"));
     auto* dual = dlg.findChild<QRadioButton*>(QStringLiteral("sdManagerStyleDual"));
     auto* single = dlg.findChild<QRadioButton*>(QStringLiteral("sdManagerStyleSingle"));
@@ -2091,8 +2092,11 @@ void test_sd_manager_style_control()
     if (dual && single && tabs)
         for (int i = 0; i < tabs->count(); ++i)
             if (tabs->widget(i)->isAncestorOf(dual) && tabs->widget(i)->isAncestorOf(single) &&
-                tabs->tabText(i) == QStringLiteral("User Interface"))
+                tabs->tabText(i) == QStringLiteral("User Interface")) {
                 on_ui_tab = true;
+                tabs->setCurrentIndex(i);   // only the current page is laid out
+                QApplication::processEvents();
+            }
     const bool items = group && group->exclusive() && group->buttons().size() == 2 && dual->text() == QStringLiteral("Dual pane") &&
                        single->text() == QStringLiteral("Single pane") && group->id(dual) == static_cast<int>(sdmanager::Style::Dual) &&
                        group->id(single) == static_cast<int>(sdmanager::Style::Single);
@@ -2128,7 +2132,9 @@ void test_sd_manager_style_control()
     check("PA-43", "the User Interface tab has the SD card file manager style as two exclusive radio buttons, Dual pane and Single pane, side by side, named by the label on the left; starting from the saved value (Single); an untouched Apply carries Single through and the edit (Dual) comes back",
           on_ui_tab && items && side_by_side && label_ok && filled && kept && edited,
           std::string("radios=") + (dual && single ? "yes" : "no") + " tab=" + std::to_string(on_ui_tab) + " items=" + std::to_string(items) +
-          " side=" + std::to_string(side_by_side) + " label=" + std::to_string(label_ok) + " filled=" + std::to_string(filled) +
+          " side=" + std::to_string(side_by_side) + (dual && single ? "(" + std::to_string(dual->mapTo(&dlg, QPoint(0, 0)).x()) + "," +
+              std::to_string(dual->mapTo(&dlg, QPoint(0, 0)).y()) + " " + std::to_string(single->mapTo(&dlg, QPoint(0, 0)).x()) + "," +
+              std::to_string(single->mapTo(&dlg, QPoint(0, 0)).y()) + ")" : std::string()) + " label=" + std::to_string(label_ok) + " filled=" + std::to_string(filled) +
           " kept=" + std::to_string(kept) + " edited=" + std::to_string(edited));
 }
 
