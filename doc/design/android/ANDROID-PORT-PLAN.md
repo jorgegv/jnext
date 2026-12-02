@@ -22,6 +22,11 @@ Where it comes from:
 Every web fact has a source in section 10. A number marked **estimate** was not
 measured on Android; nothing in this document was.
 
+**Owner decisions so far:**
+
+- 2026-12-02, Q1: **option A**, a native APK from the SDL-only frontend. A
+  libretro core (option C) only on demand, if users ask for it; no Qt.
+
 ---
 
 ## 0. Summary and recommendation
@@ -677,7 +682,7 @@ Each with the recommended default.
 
 | # | question | recommended default |
 |---|---|---|
-| Q1 | Which delivery: native SDL3 APK, Qt, libretro, or several? | **Native SDL3 APK** (A) for #255; a libretro core as its own later epic if wanted; no Qt |
+| Q1 | Which delivery: native SDL3 APK, Qt, libretro, or several? | **DECIDED (owner, 2026-12-02): option A, native SDL3 APK; libretro core only on demand; no Qt** |
 | Q2 | Which channels for the first release? | **GitHub Releases APK** (Obtainium works with it). F-Droid and Play decided after Phase 2 |
 | Q3 | Register for Android developer verification (government ID, $25, Android Developer Console) before the 2027 global rollout, or leave users to the advanced flow? | **Register** before the rollout; it is the owner's identity, so the owner's call |
 | Q4 | Package name (permanent: verification, signing and stores bind to it) | **`io.github.jorgegv.jnext`** (follows the repository, needs no domain); `es.jogv.jnext` if the owner prefers the domain |
