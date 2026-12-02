@@ -2103,9 +2103,9 @@ void test_sd_manager_style_control()
                        group->id(single) == static_cast<int>(sdmanager::Style::Single);
     const bool side_by_side = dual && single && dual->mapTo(&dlg, QPoint(0, 0)).y() == single->mapTo(&dlg, QPoint(0, 0)).y() &&
                               dual->mapTo(&dlg, QPoint(0, 0)).x() < single->mapTo(&dlg, QPoint(0, 0)).x() &&
-                              // packed to the left (the row ends in a stretch): Single starts within one row spacing of Dual's right edge
+                              // packed to the left (the row ends in a stretch): without it the radios share the field and Dual grows past its natural width
                               single->mapTo(&dlg, QPoint(0, 0)).x() <=
-                                  dual->mapTo(&dlg, QPoint(0, 0)).x() + dual->width() + qMax(0, dual->parentWidget()->layout()->spacing()) + 4;
+                                  dual->mapTo(&dlg, QPoint(0, 0)).x() + dual->sizeHint().width() + qMax(0, dual->parentWidget()->layout()->spacing()) + 4;
     bool label_ok = false;
     if (dual) {
         for (auto* form : dlg.findChildren<QFormLayout*>()) {
