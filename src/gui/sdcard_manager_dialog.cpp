@@ -147,6 +147,19 @@ private:
 };
 
 /// A wait cursor for the length of an engine call (the engines have no progress callback).
+#ifdef _WIN32
+/// GH #595: the host pane's drive selector. The list is re-read each time the popup opens, so a USB stick plugged in
+/// while the window is open shows up.
+class DriveCombo : public QComboBox {
+public:
+    std::function<void()> refill;
+    void showPopup() override {
+        if (refill) refill();
+        QComboBox::showPopup();
+    }
+};
+#endif
+
 struct WaitCursor {
     WaitCursor() { QApplication::setOverrideCursor(Qt::WaitCursor); }
     ~WaitCursor() { QApplication::restoreOverrideCursor(); }
@@ -195,6 +208,8 @@ SdManagerDialog::SdManagerDialog(Emulator& emu, const sm::Remembered& remembered
 
     // Each pane is a bold title (what it is), its folder's path and its list, and nothing else: the selector, the
     // Read-only box and the note are below, so the two panes are the same size with their top and bottom edges aligned.
+    // The one exception is Windows, where the host path row carries the drive selector (GH #595); the card path label
+    // is then given the combo's height so the two lists still start at the same y.
     auto make_title = [](const QString& text, const char* name) {
         auto* t = new QLabel(QStringLiteral("<b>") + text.toHtmlEscaped() + QStringLiteral("</b>"));
         t->setObjectName(QString::fromLatin1(name));
@@ -203,7 +218,11 @@ SdManagerDialog::SdManagerDialog(Emulator& emu, const sm::Remembered& remembered
     };
     auto* left = new QVBoxLayout;
     left->addWidget(make_title(tr("SD Card"), "card_title"));
-    left->addWidget(card_path_);
+    // The card path row: the label, and in Single the New Folder button right of it (apply_style moves it).
+    card_path_row_ = new QHBoxLayout;
+    card_path_row_->setContentsMargins(0, 0, 0, 0);
+    card_path_row_->addWidget(card_path_, 1);
+    left->addLayout(card_path_row_);
     // Files dropped on the main window wait here for Copy Here (hidden when nothing is pending).
     pending_bar_ = new QWidget;
     pending_bar_->setObjectName(QStringLiteral("pending_bar"));
@@ -260,7 +279,24 @@ SdManagerDialog::SdManagerDialog(Emulator& emu, const sm::Remembered& remembered
     auto* right = new QVBoxLayout;
     host_title_ = make_title(tr("Host filesystem"), "host_title");
     right->addWidget(host_title_);
+#ifdef _WIN32
+    // GH #595: Windows has drive letters and the host pane could only show the drive it opened on. Built on Windows
+    // only: the other platforms have no drive letters, so there is no widget, hidden or not, to lay out.
+    auto* drive_combo = new DriveCombo;
+    host_drive_combo_ = drive_combo;
+    host_drive_combo_->setObjectName(QStringLiteral("host_drive_combo"));
+    host_drive_combo_->setSizeAdjustPolicy(QComboBox::AdjustToContents);
+    host_drive_combo_->setToolTip(tr("The drive the host pane shows"));
+    drive_combo->refill = [this] { refill_drives(); };
+    card_path_->setMinimumHeight(host_drive_combo_->sizeHint().height());
+    auto* host_path_row = new QHBoxLayout;
+    host_path_row->setContentsMargins(0, 0, 0, 0);
+    host_path_row->addWidget(host_drive_combo_);
+    host_path_row->addWidget(host_path_, 1);
+    right->addLayout(host_path_row);
+#else
     right->addWidget(host_path_);
+#endif
     right->addWidget(host_view_, 1);
 
     // ---- between them ----
@@ -276,6 +312,7 @@ SdManagerDialog::SdManagerDialog(Emulator& emu, const sm::Remembered& remembered
     new_folder_card_button_->setObjectName(QStringLiteral("new_folder_on_card"));
     new_folder_card_button_->setToolTip(tr("Make a folder in the folder the SD card pane shows (F7 in that pane)"));
     auto* middle = new QVBoxLayout;
+    middle_ = middle;
     middle->addStretch(1);
     middle->addWidget(to_host_button_);
     middle->addWidget(to_card_button_);
@@ -345,6 +382,27 @@ SdManagerDialog::SdManagerDialog(Emulator& emu, const sm::Remembered& remembered
     connect(new_folder_host_button_, &QPushButton::clicked, this, [this] { new_folder(Side::Host); });
     connect(new_folder_card_button_, &QPushButton::clicked, this, [this] { new_folder(Side::Card); });
     connect(close, &QPushButton::clicked, this, &QDialog::accept);
+#ifdef _WIN32
+    // A user choice only (setCurrentIndex does not emit activated): the drive's top folder, unless it is the one shown
+    // or it cannot be listed now; then the box goes back to the drive the pane still shows.
+    connect(host_drive_combo_, QOverload<int>::of(&QComboBox::activated), this, [this](int i) {
+        if (i < 0) return;
+        const QString root = host_drive_combo_->itemData(i).toString();
+        const std::vector<std::string> drives = sm::host_drives();
+        if (sm::drive_index(drives, root.toStdString()) == sm::drive_index(drives, host_dir_.toStdString())) {
+            refill_drives();
+            return;
+        }
+        if (!sm::drive_ready(root.toStdString())) {
+            box(tr("SD Card File Manager"),
+                tr("Drive %1 cannot be opened: it has no disk, or it is not ready.").arg(QDir::toNativeSeparators(root)),
+                QMessageBox::Ok, QMessageBox::Warning);
+            refill_drives();
+            return;
+        }
+        navigate_host(root);
+    });
+#endif
     // A double-click and Enter do the same: a folder is entered, the up row goes to the parent.
     card_view->activate = [this](const QModelIndex& i) { activate_card(i); };
     host_view->activate = [this](const QModelIndex& i) { activate_host(i); };
@@ -536,6 +594,20 @@ void SdManagerDialog::apply_style() {
     for (QWidget* w : std::initializer_list<QWidget*>{host_title_, host_path_, host_view_, to_host_button_, to_card_button_,
                                                       new_folder_host_button_})
         w->setVisible(!single);
+#ifdef _WIN32
+    host_drive_combo_->setVisible(!single);
+#endif
+    // GH #595: in Single the middle column holds only stretch, so the list takes the whole width, and the one New
+    // Folder button sits at the right end of the card's folder line. The same widget moves back in Dual (idempotent:
+    // this runs at construction and on every set_style).
+    QPushButton* nf = new_folder_card_button_;
+    if (single) {
+        middle_->removeWidget(nf);
+        if (card_path_row_->indexOf(nf) < 0) card_path_row_->addWidget(nf, 0);
+    } else {
+        card_path_row_->removeWidget(nf);
+        if (middle_->indexOf(nf) < 0) middle_->insertWidget(middle_->indexOf(new_folder_host_button_) + 1, nf);
+    }
     drop_hint_->setVisible(single);
     panes_->setStretch(2, single ? 0 : 1);   // the hidden host column claims no width
     // One pane: the arrow of the button would point at nothing, and there is no host folder to copy to.
@@ -604,9 +676,28 @@ QMimeData* SdManagerDialog::prepare_drag_out() {
     return m;
 }
 
+#ifdef _WIN32
+// GH #595: the drive list as the OS reports it now, with the box on the drive the host pane shows (blank when that
+// drive is gone or there is no folder). No volume name is read: that is I/O on every drive, and a dead network drive can
+// block. drive_ready() is the one call that may block, and only when the user picks a drive.
+void SdManagerDialog::refill_drives() {
+    const std::vector<std::string> drives = sm::host_drives();
+    const QSignalBlocker block(host_drive_combo_);
+    host_drive_combo_->clear();
+    for (const std::string& d : drives) {
+        const QString root = QString::fromStdString(d);
+        host_drive_combo_->addItem(QDir::toNativeSeparators(root), root);
+    }
+    host_drive_combo_->setCurrentIndex(sm::drive_index(drives, host_dir_.toStdString()));
+}
+#endif
+
 void SdManagerDialog::navigate_host(const QString& dir) {
     host_dir_ = dir;
     host_model_->set_dir(dir);
+#ifdef _WIN32
+    refill_drives();
+#endif
     if (dir.isEmpty()) {
         host_path_->setText(QString());
         return;

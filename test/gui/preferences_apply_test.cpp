@@ -51,7 +51,11 @@
 
 #include "debug/debug_keymap.h"
 #include <QCheckBox>
+#include <QButtonGroup>
 #include <QComboBox>
+#include <QFormLayout>
+#include <QLabel>
+#include <QRadioButton>
 #include <QTabWidget>
 #include <QDialogButtonBox>
 #include <QLineEdit>
@@ -2069,22 +2073,43 @@ void test_remote_host_refused()
           ok, why);
 }
 
-// PA-43: GH #586 - the User Interface tab's "SD card file manager style" combo offers exactly Dual pane and Single pane, starts
-// from the saved value, an untouched Apply carries it through, and the edit comes back.
-// Oracle: the owner's decision on the issue (two styles, saved between runs); the dialog's own collect().
+// PA-43: GH #586, #595 - the User Interface tab's "SD card file manager style" control is two exclusive radio buttons, Dual pane and
+// Single pane, side by side; it starts from the saved value, an untouched Apply carries it through, and the edit comes back.
+// Oracle: the owner's decision on the issues (two styles, saved between runs; #595: radio buttons, names on the left); the dialog's
+// own collect().
 void test_sd_manager_style_control()
 {
     AppConfigData initial;
     initial.sdmanager_style = sdmanager::Style::Single;
     PreferencesDialog dlg(initial);
-    auto* combo = dlg.findChild<QComboBox*>(QStringLiteral("sdManagerStyleCombo"));
+    dlg.show();
+    auto* group = dlg.findChild<QButtonGroup*>(QStringLiteral("sdManagerStyleGroup"));
+    auto* dual = dlg.findChild<QRadioButton*>(QStringLiteral("sdManagerStyleDual"));
+    auto* single = dlg.findChild<QRadioButton*>(QStringLiteral("sdManagerStyleSingle"));
     auto* tabs = dlg.findChild<QTabWidget*>();
-    const bool on_ui_tab = combo && tabs && tabs->tabText(tabs->indexOf(combo->parentWidget())) == QStringLiteral("User Interface");
-    const bool items = on_ui_tab && combo->count() == 2 && combo->itemText(0) == QStringLiteral("Dual pane") &&
-                       combo->itemText(1) == QStringLiteral("Single pane");
-    const bool filled = combo && static_cast<sdmanager::Style>(combo->currentData().toInt()) == sdmanager::Style::Single;
+    bool on_ui_tab = false;
+    if (dual && single && tabs)
+        for (int i = 0; i < tabs->count(); ++i)
+            if (tabs->widget(i)->isAncestorOf(dual) && tabs->widget(i)->isAncestorOf(single) &&
+                tabs->tabText(i) == QStringLiteral("User Interface"))
+                on_ui_tab = true;
+    const bool items = group && group->exclusive() && group->buttons().size() == 2 && dual->text() == QStringLiteral("Dual pane") &&
+                       single->text() == QStringLiteral("Single pane") && group->id(dual) == static_cast<int>(sdmanager::Style::Dual) &&
+                       group->id(single) == static_cast<int>(sdmanager::Style::Single);
+    const bool side_by_side = dual && single && dual->mapTo(&dlg, QPoint(0, 0)).y() == single->mapTo(&dlg, QPoint(0, 0)).y() &&
+                              dual->mapTo(&dlg, QPoint(0, 0)).x() < single->mapTo(&dlg, QPoint(0, 0)).x();
+    bool label_ok = false;
+    if (dual) {
+        for (auto* form : dlg.findChildren<QFormLayout*>()) {
+            QWidget* box = dual->parentWidget();
+            QWidget* host = form->parentWidget();
+            if (!host || !host->isAncestorOf(box)) continue;
+            if (auto* l = qobject_cast<QLabel*>(form->labelForField(box))) label_ok = l->text() == QStringLiteral("SD card file manager style:");
+        }
+    }
+    const bool filled = single && single->isChecked() && !dual->isChecked();
     bool kept = false, edited = false;
-    if (combo) {
+    if (dual && single) {
         AppConfigData got;
         bool emitted = false;
         QObject::connect(&dlg, &PreferencesDialog::apply_requested,
@@ -2095,14 +2120,15 @@ void test_sd_manager_style_control()
             apply->click();
             kept = emitted && got.sdmanager_style == sdmanager::Style::Single;
             emitted = false;
-            combo->setCurrentIndex(combo->findData(static_cast<int>(sdmanager::Style::Dual)));
+            dual->click();
             apply->click();
-            edited = emitted && got.sdmanager_style == sdmanager::Style::Dual;
+            edited = emitted && got.sdmanager_style == sdmanager::Style::Dual && !single->isChecked();
         }
     }
-    check("PA-43", "the User Interface tab has the SD card file manager style combo with exactly Dual pane and Single pane, starting from the saved value (Single); an untouched Apply carries Single through and the edit (Dual) comes back",
-          items && filled && kept && edited,
-          std::string("combo=") + (combo ? "yes" : "no") + " items=" + std::to_string(items) + " filled=" + std::to_string(filled) +
+    check("PA-43", "the User Interface tab has the SD card file manager style as two exclusive radio buttons, Dual pane and Single pane, side by side, named by the label on the left; starting from the saved value (Single); an untouched Apply carries Single through and the edit (Dual) comes back",
+          on_ui_tab && items && side_by_side && label_ok && filled && kept && edited,
+          std::string("radios=") + (dual && single ? "yes" : "no") + " tab=" + std::to_string(on_ui_tab) + " items=" + std::to_string(items) +
+          " side=" + std::to_string(side_by_side) + " label=" + std::to_string(label_ok) + " filled=" + std::to_string(filled) +
           " kept=" + std::to_string(kept) + " edited=" + std::to_string(edited));
 }
 
@@ -2117,7 +2143,12 @@ void test_check_for_updates_control()
     auto* box = dlg.findChild<QCheckBox*>(QStringLiteral("checkForUpdatesCheck"));
     auto* tabs = dlg.findChild<QTabWidget*>();
     const bool on_ui_tab = box && tabs && tabs->tabText(tabs->indexOf(box->parentWidget())) == QStringLiteral("User Interface");
-    const bool filled = box && !box->isChecked() && box->text() == QStringLiteral("Check for new versions at start-up");
+    // GH #595: the name is the form label on the left; the box carries no text of its own.
+    QLabel* name = nullptr;
+    if (box)
+        for (auto* form : dlg.findChildren<QFormLayout*>())
+            if (form->parentWidget() && form->parentWidget()->isAncestorOf(box)) name = qobject_cast<QLabel*>(form->labelForField(box));
+    const bool filled = box && !box->isChecked() && box->text().isEmpty() && name && name->text() == QStringLiteral("Check for new versions at start-up:");
     bool kept = false, ticked = false;
     if (box) {
         AppConfigData got;
@@ -2139,6 +2170,47 @@ void test_check_for_updates_control()
           on_ui_tab && filled && kept && ticked,
           std::string("box=") + (box ? "yes" : "no") + " tab=" + std::to_string(on_ui_tab) + " filled=" + std::to_string(filled) +
           " kept=" + std::to_string(kept) + " ticked=" + std::to_string(ticked));
+}
+
+// PA-45: GH #595 - the User Interface tab is one QFormLayout of (name label, control) rows: no spanning row, no empty label, no check box
+// or radio button carrying its setting's name as its own text, and every label is the buddy of its control. A later row follows the
+// same shape because this one lists the tab's rows exactly.
+// Oracle: the owner's spec on the issue (names in the left column, controls in the right).
+void test_user_interface_tab_layout()
+{
+    AppConfigData initial;
+    PreferencesDialog dlg(initial);
+    auto* box = dlg.findChild<QCheckBox*>(QStringLiteral("checkForUpdatesCheck"));
+    QFormLayout* form = nullptr;
+    if (box)
+        for (auto* f : dlg.findChildren<QFormLayout*>())
+            if (f->parentWidget() && f->parentWidget()->isAncestorOf(box)) form = f;
+    bool shaped = form != nullptr, no_span = true, buddies = true;
+    QStringList labels;
+    if (form) {
+        for (int r = 0; r < form->rowCount(); ++r) {
+            QLayoutItem* li = form->itemAt(r, QFormLayout::LabelRole);
+            QLayoutItem* fi = form->itemAt(r, QFormLayout::FieldRole);
+            if (form->itemAt(r, QFormLayout::SpanningRole)) no_span = false;
+            auto* l = li ? qobject_cast<QLabel*>(li->widget()) : nullptr;
+            if (!l || l->text().isEmpty() || !fi || !fi->widget()) { shaped = false; continue; }
+            labels << l->text();
+            if (l->buddy() != fi->widget()) buddies = false;
+        }
+    }
+    QStringList want{QStringLiteral("SD card file manager style:"), QStringLiteral("Check for new versions at start-up:")};
+    if (dlg.findChild<QCheckBox*>(QStringLiteral("stickyDebuggerCheck"))) want << QStringLiteral("Sticky debugger window:");
+    bool texts_clean = true;
+    if (form)
+        for (auto* w : form->parentWidget()->findChildren<QAbstractButton*>()) {
+            const QString t = w->text();
+            if (qobject_cast<QCheckBox*>(w) && !t.isEmpty()) texts_clean = false;
+            if (qobject_cast<QRadioButton*>(w) && t != QStringLiteral("Dual pane") && t != QStringLiteral("Single pane")) texts_clean = false;
+        }
+    check("PA-45", "the User Interface tab is one form of (name, control) rows: every row has a label that is its control's buddy, no spanning row, no check box or radio button carries its setting's name, and the rows are exactly the style, the update check and (with the debugger) the sticky window",
+          shaped && no_span && buddies && texts_clean && labels == want,
+          std::string("form=") + (form ? "yes" : "no") + " shaped=" + std::to_string(shaped) + " no_span=" + std::to_string(no_span) +
+          " buddies=" + std::to_string(buddies) + " clean=" + std::to_string(texts_clean) + " labels=" + labels.join("|").toStdString());
 }
 
 int main(int argc, char** argv)
@@ -2184,6 +2256,7 @@ int main(int argc, char** argv)
     test_remote_host_refused();
     test_sd_manager_style_control();
     test_check_for_updates_control();
+    test_user_interface_tab_layout();
 
     std::printf("Total: %4d  Passed: %4d  Failed: %4d  Skipped: %4d\n",
                 g_total, g_pass, g_fail, 0);

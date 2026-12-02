@@ -127,6 +127,8 @@
 #include <QDialog>
 #include <QDialogButtonBox>
 #include <QFileDialog>
+#include <QFormLayout>
+#include <QLabel>
 #include <QMessageBox>
 #include <QPlainTextEdit>
 #include <QSettings>
@@ -3316,7 +3318,7 @@ static void test_sticky_debugger()
     };
 
     // Open Preferences, let `act` touch the box, then OK or Cancel. Records what the box showed.
-    struct Shown { bool found = false; bool checked = false; QString text; QString tab; };
+    struct Shown { bool found = false; bool checked = false; QString text; QString label; QString tab; };
     auto prefs = [](MainWindowFixture& fx, bool press_ok, const std::function<void(QCheckBox*)>& act) {
         Shown s;
         QAction* pa = nullptr;
@@ -3329,6 +3331,10 @@ static void test_sticky_debugger()
             s.found = true;
             s.checked = box->isChecked();
             s.text = box->text();
+            // GH #595: the name is the form label on the left of the box.
+            for (auto* form : dlg->findChildren<QFormLayout*>())
+                if (form->parentWidget() && form->parentWidget()->isAncestorOf(box))
+                    if (auto* l = qobject_cast<QLabel*>(form->labelForField(box))) s.label = l->text();
             if (auto* tabs = dlg->findChild<QTabWidget*>())
                 for (int i = 0; i < tabs->count(); ++i)
                     if (tabs->widget(i)->isAncestorOf(box)) s.tab = tabs->tabText(i);
@@ -3383,7 +3389,7 @@ static void test_sticky_debugger()
         }
         check("STICKY-01", "Preferences > User Interface has a \"Sticky debugger window\" check box on the User Interface tab, ticked when "
                            "jnext.conf has no [debugger] attached key",
-              s.found && s.checked && s.text == QLatin1String("Sticky debugger window")
+              s.found && s.checked && s.text.isEmpty() && s.label == QLatin1String("Sticky debugger window:")
                   && s.tab == QLatin1String("User Interface"),
               fmt("found=%d checked=%d tab=%s", s.found, s.checked, s.tab.toStdString().c_str()));
     }

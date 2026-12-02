@@ -36,6 +36,7 @@
 #include <QItemSelectionModel>
 #include <QKeyEvent>
 #include <QLabel>
+#include <QLayout>
 #include <QStatusBar>
 #include <QListView>
 #include <QMimeData>
@@ -2727,6 +2728,103 @@ int main(int argc, char** argv)
         const bool refused = !on_card(a.p, "/rec.bin") && !b.texts.empty() && b.texts.back().find("emulator is using") != std::string::npos;
         check("SDMW-78", "the reused questions: a pending file whose name exists in the folder asks 'Already exists' and No leaves the card's file as it was; a held host file (the mounted image, a file the emulator is using) in the pending copy is refused with the reason and nothing is written",
               asked && kept_old && refused && sha_file(a.p) == sha, std::to_string(asked) + std::to_string(kept_old) + std::to_string(refused));
+    }
+    // SDMW-84..86 (GH #595): Single pane's New Folder sits on the card path row; no drive selector off Windows.
+    // Oracle: the issue's spec (the button on the card's folder line, right-aligned, the list the whole width).
+    {
+        auto single_geometry = [&](SdManagerDialog& d, std::string& why) {
+            auto* nf = child<QPushButton>(d, "new_folder_on_card");
+            auto* cp = child<QLabel>(d, "card_path");
+            auto* cv = child<QListView>(d, "card_view");
+            if (!nf || !cp || !cv) { why = "missing widget"; return false; }
+            auto x = [&](QWidget* w) { return w->mapTo(&d, QPoint(0, 0)).x(); };
+            auto y = [&](QWidget* w) { return w->mapTo(&d, QPoint(0, 0)).y(); };
+            const bool vis = nf->isVisible();
+            const bool row = std::abs((y(nf) + nf->height() / 2) - (y(cp) + cp->height() / 2)) <= 1 && y(nf) + nf->height() <= y(cv);
+            const bool left_of = x(cp) + cp->width() <= x(nf);
+            const bool right_aligned = x(nf) + nf->width() == x(cv) + cv->width();
+            const bool natural = nf->width() == nf->sizeHint().width();
+            const bool edge = x(cv) + cv->width() == d.width() - d.layout()->contentsMargins().right();
+            why = std::string("vis=") + (vis ? "1" : "0") + " row=" + (row ? "1" : "0") + " left=" + (left_of ? "1" : "0") +
+                  " ralign=" + (right_aligned ? "1" : "0") + " natural=" + (natural ? "1" : "0") + " edge=" + (edge ? "1" : "0") +
+                  " nf.x=" + std::to_string(x(nf)) + " nf.w=" + std::to_string(nf->width()) + " cv.x=" + std::to_string(x(cv)) +
+                  " cv.w=" + std::to_string(cv->width()) + " d.w=" + std::to_string(d.width());
+            return vis && row && left_of && right_aligned && natural && edge;
+        };
+        auto dual_geometry = [&](SdManagerDialog& d, std::string& why) {
+            auto* nf = child<QPushButton>(d, "new_folder_on_card");
+            auto* nh = child<QPushButton>(d, "new_folder_on_host");
+            auto* ch = child<QPushButton>(d, "copy_to_host");
+            auto* cc = child<QPushButton>(d, "copy_to_card");
+            auto* cp = child<QLabel>(d, "card_path");
+            auto* cv = child<QListView>(d, "card_view");
+            auto* hv = child<QListView>(d, "host_view");
+            if (!nf || !nh || !ch || !cc || !cp || !cv || !hv) { why = "missing widget"; return false; }
+            auto x = [&](QWidget* w) { return w->mapTo(&d, QPoint(0, 0)).x(); };
+            auto y = [&](QWidget* w) { return w->mapTo(&d, QPoint(0, 0)).y(); };
+            const bool between = x(nf) >= x(cv) + cv->width() && x(nf) + nf->width() <= x(hv);
+            const bool order = y(ch) < y(cc) && y(cc) < y(nh) && y(nh) < y(nf);
+            const bool off_row = !(y(nf) < y(cv));   // not on the path row above the list
+            const bool aligned = y(cv) == y(hv) && cv->size() == hv->size();
+            const bool text = nf->text() == QStringLiteral("< New Folder");
+            why = std::string("between=") + (between ? "1" : "0") + " order=" + (order ? "1" : "0") + " off_row=" + (off_row ? "1" : "0") +
+                  " aligned=" + (aligned ? "1" : "0") + " text=" + (text ? "1" : "0");
+            (void)cp;
+            return between && order && off_row && aligned && text;
+        };
+        {
+            Img a(G);
+            Rig rig;
+            rig.emu.sd_card().mount(a.p, false);
+            Boxes b;
+            SdManagerDialog d(rig.emu, none_remembered(), QString::fromStdString(host.string()), nullptr, sm::Style::Single);
+            wire(d, b);
+            d.show();
+            QCoreApplication::processEvents();
+            std::string why;
+            const bool ok = single_geometry(d, why);
+            check("SDMW-84", "in Single pane the New Folder button is on the card path line, right of the path, right-aligned with the list at its natural width, and the list reaches the window's right content edge",
+                  ok, why);
+        }
+        {
+            Img a(G);
+            Rig rig;
+            rig.emu.sd_card().mount(a.p, false);
+            Boxes b;
+            SdManagerDialog d(rig.emu, none_remembered(), QString::fromStdString(host.string()));
+            wire(d, b);
+            d.show();
+            QCoreApplication::processEvents();
+            std::string w1, w2, w3, w4;
+            const bool d0 = dual_geometry(d, w1);
+            d.set_style(sm::Style::Single);
+            QCoreApplication::processEvents();
+            const bool s1 = single_geometry(d, w2);
+            d.set_style(sm::Style::Dual);
+            QCoreApplication::processEvents();
+            const bool d1 = dual_geometry(d, w3);
+            SdManagerDialog e(rig.emu, none_remembered(), QString::fromStdString(host.string()), nullptr, sm::Style::Single);
+            wire(e, b);
+            e.show();
+            QCoreApplication::processEvents();
+            e.set_style(sm::Style::Dual);
+            QCoreApplication::processEvents();
+            const bool d2 = dual_geometry(e, w4);
+            check("SDMW-85", "switching the style live moves the one New Folder button both ways: Dual (between the panes under the host button, nothing on the path line, panes aligned) to Single (on the card path line) and back, and a window built in Single and switched to Dual has the Dual layout",
+                  d0 && s1 && d1 && d2, w1 + " | " + w2 + " | " + w3 + " | " + w4);
+        }
+        {
+            Img a(G);
+            Rig rig;
+            rig.emu.sd_card().mount(a.p, false);
+            Boxes b;
+            SdManagerDialog d(rig.emu, none_remembered(), QString::fromStdString(host.string()));
+            wire(d, b);
+            const auto combos = d.findChildren<QComboBox*>();
+            const bool only_slot = combos.size() == 1 && combos[0]->objectName() == QStringLiteral("slot_combo");
+            check("SDMW-86", "off Windows the window has no drive selector: no child named host_drive_combo, and the slot combo is its only combo box",
+                  !d.findChild<QObject*>(QStringLiteral("host_drive_combo")) && only_slot, std::to_string(combos.size()) + " combos");
+        }
     }
     // SDMW-81 / 82: what the Copy Here bar says
     {

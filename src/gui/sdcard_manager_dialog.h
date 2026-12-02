@@ -25,6 +25,7 @@ class QModelIndex;
 class QPushButton;
 class QTimer;
 class QToolButton;
+class QVBoxLayout;
 class SdCardModel;
 class SdHostModel;
 
@@ -182,6 +183,9 @@ private:
     bool trash(const QString& path, QString& err);
     QMimeData* prepare_drag_out();            ///< see prepare_drag_out_for_test()
     void apply_style();                       ///< show or hide what the style changes
+#ifdef _WIN32
+    void refill_drives();                     ///< GH #595: the drive selector's entries, on the drive the host pane shows
+#endif
 
     Emulator& emu_;
     std::function<bool()> card_busy_;
@@ -202,6 +206,11 @@ private:
     QLabel* host_path_ = nullptr;
     QLabel* host_title_ = nullptr;
     QHBoxLayout* panes_ = nullptr;
+    QHBoxLayout* card_path_row_ = nullptr;    ///< the card path label; in Single also the New Folder button (GH #595)
+    QVBoxLayout* middle_ = nullptr;           ///< the buttons between the panes
+#ifdef _WIN32
+    QComboBox* host_drive_combo_ = nullptr;   ///< GH #595: Windows only, built nowhere else
+#endif
     QLabel* drop_hint_ = nullptr;             ///< Single only: how to use the window
     sdmanager::Style style_ = sdmanager::Style::Dual;
     QListView* card_view_ = nullptr;

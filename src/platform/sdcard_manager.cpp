@@ -14,6 +14,16 @@
 #include "peripheral/sd_write_journal.h"
 #include "remote/zrcp/zrcp_server.h"
 
+#ifdef _WIN32
+#  ifndef WIN32_LEAN_AND_MEAN
+#    define WIN32_LEAN_AND_MEAN
+#  endif
+#  ifndef NOMINMAX
+#    define NOMINMAX
+#  endif
+#  include <windows.h>
+#endif
+
 namespace sdmanager {
 
 namespace fs = std::filesystem;
@@ -874,6 +884,54 @@ jnext::remote::zrcp::SdFileAddReply remote_add(Emulator& emu, const jnext::remot
     const sdcard::FileAddStatus st = sdcard::add_to_image(si.image, r.host, r.card_path, r.force, err, &summary);
     if (st != sdcard::FileAddStatus::Ok) return no(static_cast<int>(st), err);
     return no(0, sdcard::file_add_success_text(r.host, si.image, journal ? journal->file() : std::string(), summary));
+}
+
+// ===========================================================================
+// Host drives (Windows drive selector)
+// ===========================================================================
+
+std::vector<std::string> host_drives() {
+    std::vector<std::string> out;
+#ifdef _WIN32
+    // Bit n of the mask is the drive 'A'+n; no drive is touched.
+    const DWORD mask = GetLogicalDrives();
+    for (int i = 0; i < 26; ++i)
+        if (mask & (DWORD{1} << i)) out.push_back(std::string{static_cast<char>('A' + i), ':', '/'});
+#endif
+    return out;
+}
+
+int drive_index(const std::vector<std::string>& drives, const std::string& dir) {
+    // An explicit ASCII test, never isalpha: the result must not depend on the locale.
+    if (dir.size() < 3) return -1;
+    const char c = dir[0];
+    const bool letter = (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z');
+    if (!letter || dir[1] != ':' || (dir[2] != '/' && dir[2] != '\\')) return -1;
+    const char up = static_cast<char>(c >= 'a' ? c - 'a' + 'A' : c);
+    for (size_t i = 0; i < drives.size(); ++i)
+        if (drives[i].size() >= 2 && drives[i][0] == up && drives[i][1] == ':') return static_cast<int>(i);
+    return -1;
+}
+
+bool drive_ready(const std::string& root) {
+#ifdef _WIN32
+    // No "There is no disk in the drive" box for an empty reader. A persistent network drive that does not
+    // answer can still block here until Windows gives up; accepted (a worker thread is the rejected
+    // alternative: rare case, much more code).
+    DWORD old = 0;
+    const BOOL changed = SetThreadErrorMode(SEM_FAILCRITICALERRORS | SEM_NOOPENFILEERRORBOX, &old);
+#endif
+    bool ok = false;
+    try {
+        std::error_code ec;
+        ok = fs::is_directory(fs::path(root), ec) && !ec;
+    } catch (const std::exception&) {
+        ok = false;
+    }
+#ifdef _WIN32
+    if (changed) SetThreadErrorMode(old, nullptr);
+#endif
+    return ok;
 }
 
 }  // namespace sdmanager
