@@ -146,7 +146,6 @@ private:
     }
 };
 
-/// A wait cursor for the length of an engine call (the engines have no progress callback).
 #ifdef _WIN32
 /// GH #595: the host pane's drive selector. The list is re-read each time the popup opens, so a USB stick plugged in
 /// while the window is open shows up.
@@ -160,6 +159,7 @@ public:
 };
 #endif
 
+/// A wait cursor for the length of an engine call (the engines have no progress callback).
 struct WaitCursor {
     WaitCursor() { QApplication::setOverrideCursor(Qt::WaitCursor); }
     ~WaitCursor() { QApplication::restoreOverrideCursor(); }

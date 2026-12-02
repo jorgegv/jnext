@@ -2262,7 +2262,7 @@ read-only reason, or the writes file) are under the panes, so the two panes are 
 fields, settable with `--set` like `paths.last_load_dir`; they are read back only through `resolve_remembered()`, which checks
 them. The message boxes, the text prompts and the trash go through hooks the tests replace (`set_box_hook_for_test`,
 `set_text_hook_for_test`, `set_trash_hook_for_test`); a headless session has no trash. Rows: `SDMW-01..86`
-(`sdcard_manager_window_test`, offscreen), `AC-104..108` (`app_config_test`), `PA-43..45` (`preferences_apply_test`).
+(`sdcard_manager_window_test`, offscreen), `AC-104..106`, `AC-110..111` (`app_config_test`), `PA-43..45` (`preferences_apply_test`).
 
 **The host drive selector (Windows only).** On Windows the host path row is `[drive combo][path label]`, and the combo
 (`host_drive_combo`, a `DriveCombo` whose `showPopup()` re-reads the list, so a stick plugged in later appears) exists

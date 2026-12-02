@@ -5586,7 +5586,7 @@ read-only reason, or the writes file) are under the panes, so the two panes are 
 fields, settable with <code>--set</code> like <code>paths.last_load_dir</code>; they are read back only through <code>resolve_remembered()</code>, which checks
 them. The message boxes, the text prompts and the trash go through hooks the tests replace (<code>set_box_hook_for_test</code>,
 <code>set_text_hook_for_test</code>, <code>set_trash_hook_for_test</code>); a headless session has no trash. Rows: <code>SDMW-01..86</code>
-(<code>sdcard_manager_window_test</code>, offscreen), <code>AC-104..108</code> (<code>app_config_test</code>), <code>PA-43..45</code> (<code>preferences_apply_test</code>).</p>
+(<code>sdcard_manager_window_test</code>, offscreen), <code>AC-104..106</code>, <code>AC-110..111</code> (<code>app_config_test</code>), <code>PA-43..45</code> (<code>preferences_apply_test</code>).</p>
 <p><strong>The host drive selector (Windows only).</strong> On Windows the host path row is <code>[drive combo][path label]</code>, and the combo
 (<code>host_drive_combo</code>, a <code>DriveCombo</code> whose <code>showPopup()</code> re-reads the list, so a stick plugged in later appears) exists
 only inside <code>#ifdef _WIN32</code>: the member, the layout, the hiding in Single and the card path label's minimum height (the

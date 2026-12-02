@@ -1848,7 +1848,7 @@ int main() {
         struct Case { std::string dir; int want; };
         const std::vector<Case> cases = {
             {"D:/games", 1}, {"d:\\games", 1}, {"G:/", 2}, {"C:\\", 0}, {"E:/x", -1}, {"//server/share/x", -1},
-            {"\\\\?\\C:\\x", -1}, {"C:", -1}, {"C:x", -1}, {"", -1}, {"/home/u", -1}, {"1:/x", -1}, {"\xC4:/x", -1}};
+            {"\\\\?\\C:\\x", -1}, {"C:", -1}, {"C:x", -1}, {"", -1}, {"/home/u", -1}, {"1:/x", -1}, {"\xC4:/x", -1}, {"Cx/games", -1}, {"C//x", -1}};
         std::string bad;
         for (const Case& c : cases)
             if (sm::drive_index(d, c.dir) != c.want) bad += "[" + c.dir + "=" + std::to_string(sm::drive_index(d, c.dir)) + "] ";
