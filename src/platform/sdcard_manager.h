@@ -241,4 +241,18 @@ std::string decode_card_dir(const std::string& stored);
 Resolved resolve_remembered(const Remembered& r, const std::array<SlotInfo, 2>& s,
                             const std::string& host_fallback, const std::string& host_home);
 
+/// The host's drive roots, "A:/".."Z:/" ascending, from GetLogicalDrives(): a bitmask, no drive is touched.
+/// Windows only has drive letters: empty on every other platform.
+std::vector<std::string> host_drives();
+
+/// The index in `drives` of the drive `dir` is on: an ASCII letter (either case), ':' and then '/' or '\\'.
+/// -1 for anything else (a UNC or \\?\ path, "C:" or "C:x" drive-relative forms, a POSIX path, "", a drive
+/// not in `drives`).
+int drive_index(const std::vector<std::string>& drives, const std::string& dir);
+
+/// Can `root` be listed now (fs::is_directory, no exception)? False for a drive with no medium, a drive that
+/// is gone, a network drive that does not answer. On Windows the check runs with the thread's critical-error
+/// boxes suppressed, so an empty card reader or optical drive never raises the system's "no disk" box.
+bool drive_ready(const std::string& root);
+
 }  // namespace sdmanager

@@ -8,6 +8,7 @@
 #include "gui/host_chords.h"
 #include "input/joy_assign.h"
 
+class QButtonGroup;
 class QComboBox;
 class QSpinBox;
 class QSlider;
@@ -131,7 +132,7 @@ private:
     QLineEdit* last_load_dir_edit_  = nullptr;
     QLineEdit* sd_card_path_edit_   = nullptr;
     QLineEdit* sd_card2_path_edit_  = nullptr;
-    QComboBox* sd_manager_style_combo_ = nullptr;   // GH #586
+    QButtonGroup* sd_manager_style_group_ = nullptr;   // GH #586, #595: two radio buttons
     QLineEdit* screenshot_dir_edit_ = nullptr;
 
     // GH #420 - Paths > Source search path (a debugger build only); one directory per

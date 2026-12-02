@@ -2196,7 +2196,7 @@ anything that opens a host file and keeps it open, or appends to it again by pat
 the manager adds what only the configuration knows: each slot's configured image (an ejected card 0 keeps its path), the NEX
 a read overlay serves, the loaded TAP, TZX and WAV and the esxDOS root. Each of them, and any folder holding one, is refused as
 a copy or move source, as a Replace target and as a delete target, by file identity, whichever slot the pane shows. The host side of a delete or a Replace goes to the trash through a
-hook; there is no permanent fallback. Rows: `SDMT-01..37`, `SDMR-01..05`, `SDCOH-01..04` (`sdcard_manager_test`).
+hook; there is no permanent fallback. Rows: `SDMT-01..41`, `SDMR-01..05`, `SDCOH-01..04` (`sdcard_manager_test`).
 
 **A copy asked for by another process.** `sdmanager::remote_add()` is the ZRCP `sd-file-add` of a running jnext: what
 `--sdcard-file-add` means, done on a card this process has mounted. It makes the manager's own checks, in order, and the
@@ -2261,14 +2261,29 @@ read-only reason, or the writes file) are under the panes, so the two panes are 
 `sdcard_manager.card`, `sdcard_manager.card_dir` (stored `%XX`-escaped) and `sdcard_manager.host_dir`, plain `AppConfig`
 fields, settable with `--set` like `paths.last_load_dir`; they are read back only through `resolve_remembered()`, which checks
 them. The message boxes, the text prompts and the trash go through hooks the tests replace (`set_box_hook_for_test`,
-`set_text_hook_for_test`, `set_trash_hook_for_test`); a headless session has no trash. Rows: `SDMW-01..83`
-(`sdcard_manager_window_test`, offscreen), `AC-104..108` (`app_config_test`), `PA-41` (`preferences_apply_test`).
+`set_text_hook_for_test`, `set_trash_hook_for_test`); a headless session has no trash. Rows: `SDMW-01..86`
+(`sdcard_manager_window_test`, offscreen), `AC-104..106`, `AC-110..111` (`app_config_test`), `PA-43..45` (`preferences_apply_test`).
+
+**The host drive selector (Windows only).** On Windows the host path row is `[drive combo][path label]`, and the combo
+(`host_drive_combo`, a `DriveCombo` whose `showPopup()` re-reads the list, so a stick plugged in later appears) exists
+only inside `#ifdef _WIN32`: the member, the layout, the hiding in Single and the card path label's minimum height (the
+combo is taller than a label, and the two lists must still start at the same y) are all compiled out elsewhere, because
+Linux and macOS have no drive letters, so a hidden widget would be dead weight and a run-time test would leave a POSIX
+layout one wrong condition away from changing. The logic is toolkit-free in `src/platform/sdcard_manager.*`, so a suite can
+run it under wine: `sdmanager::host_drives()` (`GetLogicalDrives()`, a bitmask: no drive is touched, and no volume label is
+read, since that is I/O on every drive; empty off Windows), `drive_index()` (which listed drive a path is on: an ASCII
+letter, `:` and a separator, else -1) and `drive_ready()` (`fs::is_directory` under `SetThreadErrorMode`, so an empty card
+reader raises no system box). Picking a drive that is not ready shows a `box()` message and puts the combo back; a persistent
+network drive that does not answer can still block `drive_ready()` until Windows gives up, which is accepted. A folder on a
+vanished drive falls back through `resolve_remembered()` like any vanished folder. Rows: `SDMT-39..41` (run under wine by
+`make unit-test-win`), `SDMW-86` (no selector off Windows). The dialog's Windows code is built by `make win-release-non-pgo`
+and has no run-time suite.
 
 **The style, and dragging in and out.** `sdcard_manager.style` (`dual|single`, `sdmanager::Style`, an `AppConfig` field
-with a Preferences combo on the User Interface tab; `--set` lasts one run, as `source.colour_scheme` does) is passed to the dialog's
+with a pair of radio buttons on the User Interface tab; `--set` lasts one run, as `source.colour_scheme` does) is passed to the dialog's
 constructor and to `set_style()`, which `MainWindow::apply_startup_config()` calls on an open window, so Apply is live.
 `apply_style()` hides the host pane (title, path, list), both Copy buttons, the host's New Folder and the card menu's
-Copy, shows the `drop_hint` label, renames the card's button `New Folder` and wires the drag-out; a switch keeps the host
+Copy, shows the `drop_hint` label, renames the card's button `New Folder`, MOVES that one button from the middle column to the card path row (right of the path label, so the middle column holds only stretch and the list takes the full width; back below the host's button in Dual) and wires the drag-out; a switch keeps the host
 folder and changes only the width, to `default_size(style)` (Single is half the dual width). The card pane accepts a drop
 only when `SdManagerDialog::accepts_host_drop()` says so: the payload has URLs, every one a local file, and not the card's own `kMime` (a drag-out payload carries both):
 a drag of an http or smb URL is refused at drag-enter instead of being accepted and ignored. That predicate is the ONE accept rule; the main window uses it too (below). `drop_on_card()` (`card_now()`, `local_paths()`, then `copy_paths_to_card()`) is the same

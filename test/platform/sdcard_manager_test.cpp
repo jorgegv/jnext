@@ -59,6 +59,7 @@ extern "C" {
 }
 
 #include <algorithm>
+#include <cctype>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -1815,6 +1816,86 @@ int main() {
         const bool h2c_stale = h2c(false, true) && h2c(true, true);
         check("SDMT-38", "a card entry that changes while the overwrite question is open (renamed away and re-created under its name) is refused after the answer with 'changed on the card since it was listed', copy and move, in both directions: nothing is trashed, extracted or replaced; with no change the same answer proceeds",
               ctl && c2h_stale && h2c_stale, std::string(ctl ? "ctl=1 " : "ctl=0 ") + (c2h_stale ? "c2h=1 " : "c2h=0 ") + (h2c_stale ? "h2c=1 " : "h2c=0 ") + diag);
+    }
+
+    // ======================= host drives (GH #595: the Windows drive selector) =======================
+    // Oracle: the GetLogicalDrives contract (bit n of the mask is the drive 'A'+n) and the issue ("Linux and macOS have
+    // no drive letters"); the Windows path grammar (a drive-absolute path is a letter, ':' and a separator; Microsoft,
+    // "File path formats on Windows systems"); fs::is_directory for "can this root be listed".
+    {
+        const std::vector<std::string> drv = sm::host_drives();
+        std::string list;
+        for (const std::string& d : drv) list += d + " ";
+#ifdef _WIN32
+        bool shaped = !drv.empty(), ascending = true;
+        for (size_t i = 0; i < drv.size(); ++i) {
+            const std::string& d = drv[i];
+            if (!(d.size() == 3 && d[0] >= 'A' && d[0] <= 'Z' && d[1] == ':' && d[2] == '/')) shaped = false;
+            if (i && !(drv[i - 1][0] < d[0])) ascending = false;
+        }
+        const std::string tmp_root = fs::temp_directory_path().root_name().string();
+        const std::string tmp_drive =
+            tmp_root.size() == 2 ? std::string{static_cast<char>(std::toupper(static_cast<unsigned char>(tmp_root[0]))), ':', '/'} : std::string();
+        const bool has_tmp = !tmp_drive.empty() && std::find(drv.begin(), drv.end(), tmp_drive) != drv.end();
+        check("SDMT-39", "the host's drives are 'X:/' roots, ascending, and include the drive of the temporary directory (Windows)", shaped && ascending && has_tmp,
+              "drives=" + list + "tmp=" + tmp_drive);
+#else
+        check("SDMT-39", "the host has no drive letters: the drive list is empty (POSIX)", drv.empty(), "drives=" + list);
+#endif
+    }
+    {
+        const std::vector<std::string> d{"C:/", "D:/", "G:/"};
+        struct Case { std::string dir; int want; };
+        const std::vector<Case> cases = {
+            {"D:/games", 1}, {"d:\\games", 1}, {"G:/", 2}, {"C:\\", 0}, {"E:/x", -1}, {"//server/share/x", -1},
+            {"\\\\?\\C:\\x", -1}, {"C:", -1}, {"C:x", -1}, {"", -1}, {"/home/u", -1}, {"1:/x", -1}, {"\xC4:/x", -1}, {"Cx/games", -1}, {"C//x", -1}};
+        std::string bad;
+        for (const Case& c : cases)
+            if (sm::drive_index(d, c.dir) != c.want) bad += "[" + c.dir + "=" + std::to_string(sm::drive_index(d, c.dir)) + "] ";
+        const bool empty_list = sm::drive_index({}, "C:/") == -1;
+        // The letter test is its own condition: a listed root whose first byte is no ASCII letter is still not a drive.
+        const std::vector<std::string> odd{"1:/", "\xC4:/", "{:/", "C:/"};
+        const bool non_letters = sm::drive_index(odd, "1:/x") == -1 && sm::drive_index(odd, "\xC4:/x") == -1 &&
+                                 sm::drive_index(odd, "{:/x") == -1 && sm::drive_index(odd, "c:/x") == 3;
+        check("SDMT-40", "drive_index finds the drive a path is on: a letter of either case, ':' and either separator; a UNC or device path, a drive-relative form, a POSIX path, a non-letter or non-ASCII first byte, a drive not listed and an empty list are -1",
+              bad.empty() && empty_list && non_letters, bad + (empty_list ? "" : "empty-list-wrong ") + (non_letters ? "" : "non-letters-wrong"));
+    }
+    {
+        const fs::path dir = fresh_dir("drvrdy");
+        const fs::path file = dir / "afile";
+        { std::ofstream(file) << "x"; }
+        const bool dir_ok = sm::drive_ready(dir.string());
+        const bool file_no = !sm::drive_ready(file.string());
+        const bool gone_no = !sm::drive_ready((dir / "gone").string());
+        bool arm = false;
+        std::string detail;
+#ifdef _WIN32
+        const std::vector<std::string> drv = sm::host_drives();
+        const std::string root = fs::temp_directory_path().root_path().string();
+        std::string freel;
+        for (char c = 'Z'; c >= 'A' && freel.empty(); --c) {
+            const std::string r{c, ':', '/'};
+            if (std::find(drv.begin(), drv.end(), r) == drv.end()) freel = r;
+        }
+        if (freel.empty()) {
+            detail = "no free drive letter: the vanished-drive arm cannot run";
+        } else {
+            const bool root_ok = sm::drive_ready(root);
+            const bool free_no = !sm::drive_ready(freel);
+            const fs::path fb = fresh_dir("drvfb");
+            std::array<sm::SlotInfo, 2> none{};
+            sm::Remembered r;
+            r.host_dir = freel + "games";
+            const std::string got = sm::resolve_remembered(r, none, fb.string(), "").host_dir;
+            arm = root_ok && free_no && got == fb.string();
+            detail = "root_ok=" + std::to_string(root_ok) + " free_no=" + std::to_string(free_no) + " free=" + freel + " got=" + got;
+        }
+#else
+        arm = sm::drive_ready("/");
+        detail = "root=" + std::to_string(arm);
+#endif
+        check("SDMT-41", "drive_ready is true for a listable folder and false for a file and for a missing path; (Windows) a drive letter not in the list is not ready and a remembered folder on it falls back to the Load directory; (POSIX) '/' is ready",
+              dir_ok && file_no && gone_no && arm, "dir=" + std::to_string(dir_ok) + " file_no=" + std::to_string(file_no) + " gone_no=" + std::to_string(gone_no) + " " + detail);
     }
 
     // ======================= remote_add: a copy asked for by another process (GH #568) =======================

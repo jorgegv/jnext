@@ -24,11 +24,10 @@ dragging files out only read the card.
 | Window size | 1080 by 624 pixels | 540 by 624 pixels |
 | Card to your computer | **Copy >**, or a drag onto the host pane. This style has no drag out to your file browser | Drag items out of the list into your file browser (copy only) |
 | Your computer to the card | **< Copy**, a drag onto the card pane, or files dropped on the card pane from your file browser | Files dropped on the card pane from your file browser |
-| New folder | **< New Folder** and **New Folder >**, or **F7** in a pane | **New Folder**, or **F7** in the list |
-| Hidden | nothing | the host pane, both **Copy** buttons, **New Folder >** and the **Copy to the host folder** entry of the card menu |
+| New folder | **< New Folder** and **New Folder >**, or **F7** in a pane | **New Folder**, at the right of the card's folder line, or **F7** in the list |
+| Hidden | nothing | the host pane (with the drive selector, on Windows), both **Copy** buttons, **New Folder >** and the **Copy to the host folder** entry of the card menu |
 
-To choose, open **Preferences ▸ User Interface** and set **SD card file manager style** to **Dual
-pane** or **Single pane**; **Apply** changes a window that is already open, and the choice
+To choose, open **Preferences ▸ User Interface** and choose **Dual pane** or **Single pane** under **SD card file manager style**; **Apply** changes a window that is already open, and the choice
 is kept. For one run only, start JNEXT with `--set sdcard_manager.style=single` (or `dual`).
 The default is **Dual pane**. Renaming, deleting, **F5** refresh, overwrite questions and
 read-only cards work the same in both styles.
@@ -79,6 +78,13 @@ into the file browser is not available in this style: use **Copy >**, or switch 
 
 - **The host pane** (right) is an ordinary folder of your computer.
 
+    **Windows only:** the host pane has a **drive selector** to the left of its folder
+    path. It lists the computer's drives (C:, D:, a USB stick, a network drive); choose one to
+    show its top folder. A drive with no disk, or one that does not answer, is refused
+    with a message and the pane stays where it was. The list is read again each time you
+    open it. Linux and macOS have no drive letters and no selector: other disks are
+    folders, reached through the up row (`/media` or `/mnt` on Linux, `/Volumes` on macOS).
+
 Each pane has a title above it, **SD Card** over the card pane and **Host filesystem**
 over the host pane. Both panes are lists, the same size, with their top and bottom edges
 aligned; the folder each shows is written under its title. The slot selector and the **Read-only** box are
@@ -86,7 +92,7 @@ in the bottom row, with **Close**, and one line under the panes tells you the ru
 changing the card (or why it is read-only).
 
 Double-click a folder, or select it and press **Enter**, to enter it. Every folder
-except the top one (the card's root, or the root of your computer's file system) starts
+except the top one (the card's root, or the root of your computer's file system; on Windows, the top of the drive) starts
 with an **up row**, `..` with a left-and-up arrow: a double-click or **Enter** on it
 goes to the parent folder. It is not an entry: it cannot be selected, copied, dragged,
 renamed or deleted. The panes show only the folder you are in, one level at a time. The
@@ -102,7 +108,7 @@ window is open, the selector and the pane show the new card's top folder (or the
 ## Single pane
 
 If you only want to manage the card, you can have the window show **the card alone**. Open
-**Preferences ▸ User Interface** and set **SD card file manager style** to **Single pane** (the
+**Preferences ▸ User Interface** and choose **Single pane** under **SD card file manager style** (the
 default is **Dual pane**, the window described above), or start JNEXT with
 `--set sdcard_manager.style=single` for one run. Pressing **Apply** changes a window that is
 already open.
@@ -111,8 +117,9 @@ already open.
 
 In this style the host pane, the **Copy** buttons and the **Copy to the host folder** entry of the card menu are
 hidden, and a hint above the list says how it is used. The window opens at half the width, 540
-by 624 pixels. **New Folder** (and **F7** in the list), **Rename**, **Delete** and **Refresh**
-work as before. Files move by drag and drop with your computer's own file browser:
+by 624 pixels, and the list uses the whole width. **New Folder** sits at the right end of the
+line that names the card's folder, above the list; it, **F7** in the list, **Rename**,
+**Delete** and **Refresh** work as before. Files move by drag and drop with your computer's own file browser:
 
 - **To the card:** drag files and folders from your file browser onto the list. They are copied
     (folders with everything in them); hold **Shift** while you drop to **move** them. The same
@@ -271,7 +278,9 @@ The window opens on the card, the card folder and the host folder (which the dua
 also after JNEXT is restarted. The machine wins: if the card it remembers is no longer
 mounted, it opens on the card that is (the first one), at its top folder; a folder
 that has gone is replaced by the top folder (the card) or the nearest folder that
-still exists (the host). No message is shown for any of this.
+still exists (the host); a host folder on a drive that is gone (Windows) falls back the
+same way, to the folder you last loaded a program from, or to your home folder. No
+message is shown for any of this.
 
 The three values are kept in the settings file and can be set from the command line
 like any other setting:

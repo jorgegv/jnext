@@ -4822,17 +4822,16 @@ dragging files out only read the card.</p>
 <tr>
 <td>New folder</td>
 <td><strong>&lt; New Folder</strong> and <strong>New Folder &gt;</strong>, or <strong>F7</strong> in a pane</td>
-<td><strong>New Folder</strong>, or <strong>F7</strong> in the list</td>
+<td><strong>New Folder</strong>, at the right of the card's folder line, or <strong>F7</strong> in the list</td>
 </tr>
 <tr>
 <td>Hidden</td>
 <td>nothing</td>
-<td>the host pane, both <strong>Copy</strong> buttons, <strong>New Folder &gt;</strong> and the <strong>Copy to the host folder</strong> entry of the card menu</td>
+<td>the host pane (with the drive selector, on Windows), both <strong>Copy</strong> buttons, <strong>New Folder &gt;</strong> and the <strong>Copy to the host folder</strong> entry of the card menu</td>
 </tr>
 </tbody>
 </table>
-<p>To choose, open <strong>Preferences ▸ User Interface</strong> and set <strong>SD card file manager style</strong> to <strong>Dual
-pane</strong> or <strong>Single pane</strong>; <strong>Apply</strong> changes a window that is already open, and the choice
+<p>To choose, open <strong>Preferences ▸ User Interface</strong> and choose <strong>Dual pane</strong> or <strong>Single pane</strong> under <strong>SD card file manager style</strong>; <strong>Apply</strong> changes a window that is already open, and the choice
 is kept. For one run only, start JNEXT with <code>--set sdcard_manager.style=single</code> (or <code>dual</code>).
 The default is <strong>Dual pane</strong>. Renaming, deleting, <strong>F5</strong> refresh, overwrite questions and
 read-only cards work the same in both styles.</p>
@@ -4874,6 +4873,12 @@ tooltip says so.</p>
 </li>
 <li>
 <p><strong>The host pane</strong> (right) is an ordinary folder of your computer.</p>
+<p><strong>Windows only:</strong> the host pane has a <strong>drive selector</strong> to the left of its folder
+path. It lists the computer's drives (C:, D:, a USB stick, a network drive); choose one to
+show its top folder. A drive with no disk, or one that does not answer, is refused
+with a message and the pane stays where it was. The list is read again each time you
+open it. Linux and macOS have no drive letters and no selector: other disks are
+folders, reached through the up row (<code>/media</code> or <code>/mnt</code> on Linux, <code>/Volumes</code> on macOS).</p>
 </li>
 </ul>
 <p>Each pane has a title above it, <strong>SD Card</strong> over the card pane and <strong>Host filesystem</strong>
@@ -4882,7 +4887,7 @@ aligned; the folder each shows is written under its title. The slot selector and
 in the bottom row, with <strong>Close</strong>, and one line under the panes tells you the rule for
 changing the card (or why it is read-only).</p>
 <p>Double-click a folder, or select it and press <strong>Enter</strong>, to enter it. Every folder
-except the top one (the card's root, or the root of your computer's file system) starts
+except the top one (the card's root, or the root of your computer's file system; on Windows, the top of the drive) starts
 with an <strong>up row</strong>, <code>..</code> with a left-and-up arrow: a double-click or <strong>Enter</strong> on it
 goes to the parent folder. It is not an entry: it cannot be selected, copied, dragged,
 renamed or deleted. The panes show only the folder you are in, one level at a time. The
@@ -4895,15 +4900,16 @@ always shows what the machine has mounted; if the card in the slot is swapped wh
 window is open, the selector and the pane show the new card's top folder (or the card that is left after an eject).</p>
 <h2 id="single-pane">Single pane<a class="headerlink" href="#single-pane" title="Permanent link">&para;</a></h2>
 <p>If you only want to manage the card, you can have the window show <strong>the card alone</strong>. Open
-<strong>Preferences ▸ User Interface</strong> and set <strong>SD card file manager style</strong> to <strong>Single pane</strong> (the
+<strong>Preferences ▸ User Interface</strong> and choose <strong>Single pane</strong> under <strong>SD card file manager style</strong> (the
 default is <strong>Dual pane</strong>, the window described above), or start JNEXT with
 <code>--set sdcard_manager.style=single</code> for one run. Pressing <strong>Apply</strong> changes a window that is
 already open.</p>
 <p><img alt="The SD card file manager, single pane" src="../img/sdcard-manager-single.png" /></p>
 <p>In this style the host pane, the <strong>Copy</strong> buttons and the <strong>Copy to the host folder</strong> entry of the card menu are
 hidden, and a hint above the list says how it is used. The window opens at half the width, 540
-by 624 pixels. <strong>New Folder</strong> (and <strong>F7</strong> in the list), <strong>Rename</strong>, <strong>Delete</strong> and <strong>Refresh</strong>
-work as before. Files move by drag and drop with your computer's own file browser:</p>
+by 624 pixels, and the list uses the whole width. <strong>New Folder</strong> sits at the right end of the
+line that names the card's folder, above the list; it, <strong>F7</strong> in the list, <strong>Rename</strong>,
+<strong>Delete</strong> and <strong>Refresh</strong> work as before. Files move by drag and drop with your computer's own file browser:</p>
 <ul>
 <li><strong>To the card:</strong> drag files and folders from your file browser onto the list. They are copied
     (folders with everything in them); hold <strong>Shift</strong> while you drop to <strong>move</strong> them. The same
@@ -5070,7 +5076,9 @@ mode, and says no more about that file after a replace or a delete.</p>
 also after JNEXT is restarted. The machine wins: if the card it remembers is no longer
 mounted, it opens on the card that is (the first one), at its top folder; a folder
 that has gone is replaced by the top folder (the card) or the nearest folder that
-still exists (the host). No message is shown for any of this.</p>
+still exists (the host); a host folder on a drive that is gone (Windows) falls back the
+same way, to the folder you last loaded a program from, or to your home folder. No
+message is shown for any of this.</p>
 <p>The three values are kept in the settings file and can be set from the command line
 like any other setting:</p>
 <pre><code>jnext --set sdcard_manager.host_dir=$HOME/games

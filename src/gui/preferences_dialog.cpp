@@ -18,7 +18,9 @@
 #include <QComboBox>
 #include <QSpinBox>
 #include <QSlider>
+#include <QButtonGroup>
 #include <QCheckBox>
+#include <QRadioButton>
 #include <QLineEdit>
 #include <QPlainTextEdit>
 #include <QGroupBox>
@@ -130,7 +132,7 @@ PreferencesDialog::PreferencesDialog(const AppConfigData& current, QWidget* pare
     last_load_dir_edit_->setText(current.last_load_dir);
     sd_card_path_edit_->setText(current.sd_card_path);
     sd_card2_path_edit_->setText(current.sd_card2_path);
-    sd_manager_style_combo_->setCurrentIndex(sd_manager_style_combo_->findData(static_cast<int>(current.sdmanager_style)));
+    if (QAbstractButton* b = sd_manager_style_group_->button(static_cast<int>(current.sdmanager_style))) b->setChecked(true);
     check_for_updates_check_->setChecked(current.check_for_updates);
     screenshot_dir_edit_->setText(current.screenshot_dir);
     if (source_dirs_edit_) source_dirs_edit_->setPlainText(current.source_dirs.join(QLatin1Char('\n')));
@@ -573,25 +575,39 @@ QWidget* PreferencesDialog::build_user_interface_tab() {
     auto* tab = new QWidget(this);
     auto* form = new QFormLayout(tab);
     // GH #586 - the SD card file manager's layout; an open window follows Apply.
-    sd_manager_style_combo_ = new QComboBox(tab);
-    sd_manager_style_combo_->setObjectName(QStringLiteral("sdManagerStyleCombo"));
-    sd_manager_style_combo_->setToolTip(
+    // GH #595 - two radio buttons side by side; every row of this tab is (name on the left, control on the right).
+    const QString style_tip =
         tr("Dual pane shows the card beside a folder of your computer. Single pane shows only the card: "
-           "drag files to and from your file browser. --set sdcard_manager.style=dual|single sets it for one run."));
-    sd_manager_style_combo_->addItem(tr("Dual pane"), static_cast<int>(sdmanager::Style::Dual));
-    sd_manager_style_combo_->addItem(tr("Single pane"), static_cast<int>(sdmanager::Style::Single));
-    form->addRow(tr("SD card file manager style:"), sd_manager_style_combo_);
+           "drag files to and from your file browser. --set sdcard_manager.style=dual|single sets it for one run.");
+    auto* style_box = new QWidget(tab);
+    style_box->setToolTip(style_tip);
+    auto* style_row = new QHBoxLayout(style_box);
+    style_row->setContentsMargins(0, 0, 0, 0);
+    sd_manager_style_group_ = new QButtonGroup(this);
+    sd_manager_style_group_->setObjectName(QStringLiteral("sdManagerStyleGroup"));
+    sd_manager_style_group_->setExclusive(true);
+    auto add_style = [&](const QString& text, const char* name, sdmanager::Style st) {
+        auto* r = new QRadioButton(text, style_box);
+        r->setObjectName(QString::fromLatin1(name));
+        r->setToolTip(style_tip);
+        sd_manager_style_group_->addButton(r, static_cast<int>(st));
+        style_row->addWidget(r);
+    };
+    add_style(tr("Dual pane"), "sdManagerStyleDual", sdmanager::Style::Dual);
+    add_style(tr("Single pane"), "sdManagerStyleSingle", sdmanager::Style::Single);
+    style_row->addStretch(1);
+    form->addRow(tr("SD card file manager style:"), style_box);
     // GH #593 - the new-version check; read at the next start.
-    check_for_updates_check_ = new QCheckBox(tr("Check for new versions at start-up"), tab);
+    check_for_updates_check_ = new QCheckBox(tab);
     check_for_updates_check_->setObjectName(QStringLiteral("checkForUpdatesCheck"));
     check_for_updates_check_->setToolTip(
         tr("When JNEXT starts, ask GitHub for the newest release and say so if it is newer than this one. "
            "Nothing is sent but the request itself. Takes effect at the next start. "
            "--set startup.check_for_updates=true|false sets it for one run."));
-    form->addRow(QString(), check_for_updates_check_);
+    form->addRow(tr("Check for new versions at start-up:"), check_for_updates_check_);
 #ifdef ENABLE_DEBUGGER
     // The debugger window follows the emulator window (the debugger's own Window > Attach to emulator window).
-    sticky_debugger_check_ = new QCheckBox(tr("Sticky debugger window"), tab);
+    sticky_debugger_check_ = new QCheckBox(tab);
     sticky_debugger_check_->setObjectName(QStringLiteral("stickyDebuggerCheck"));
     sticky_debugger_check_->setChecked(true);
     sticky_debugger_check_->setToolTip(
@@ -599,7 +615,7 @@ QWidget* PreferencesDialog::build_user_interface_tab() {
            "The same setting as the debugger's Window > Attach to Emulator Window. "
            "--set debugger.attached=true|false sets it for one run. "
            "No effect on Wayland, where an application cannot place its own windows."));
-    form->addRow(sticky_debugger_check_);
+    form->addRow(tr("Sticky debugger window:"), sticky_debugger_check_);
 #endif
     return tab;
 }
@@ -824,7 +840,7 @@ AppConfigData PreferencesDialog::collect() const {
     cfg.last_load_dir  = last_load_dir_edit_->text();
     cfg.sd_card_path   = sd_card_path_edit_->text();
     cfg.sd_card2_path  = sd_card2_path_edit_->text();
-    cfg.sdmanager_style = static_cast<sdmanager::Style>(sd_manager_style_combo_->currentData().toInt());
+    cfg.sdmanager_style = static_cast<sdmanager::Style>(sd_manager_style_group_->checkedId());
     cfg.check_for_updates = check_for_updates_check_->isChecked();
     cfg.screenshot_dir = screenshot_dir_edit_->text();
     // GH #420 - trimmed, blank lines and exact duplicates dropped, order kept. No

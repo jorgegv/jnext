@@ -635,7 +635,7 @@ bool wanted(const Options& o, const char* name) {
 
 // ── The two non-debugger Qt widgets (GH #275) ─────────────────────────
 
-/// Capture gui-main-window.png and preferences-startup.png.
+/// Capture gui-main-window.png, preferences-startup.png and preferences-user-interface.png.
 ///
 /// CALLED BEFORE the debugger host is built, and the MainWindow is destroyed
 /// again on the way out. Both halves matter.
@@ -708,7 +708,9 @@ void capture_gui_shots(Emulator& emu, jnext::dbg::Debugger& backend, const Optio
         save_crop(&win, &win, path("gui-main-window"));
     }
 
-    if (wanted(opt, "preferences-startup")) {
+    // A Preferences page by NAME: the file name says which page it shows, so the page is asserted rather than assumed,
+    // and a renamed or reordered tab set fails loudly here instead of quietly producing a picture of another tab.
+    const auto capture_preferences = [&](const char* image, const char* tab) {
         // A DEFAULT-CONSTRUCTED config, not the one on disk. Two reasons: the
         // picture must be the same on every machine, and a capture must never
         // publish the paths out of a developer's own jnext.conf. (JNEXT_CONFIG_DIR
@@ -717,26 +719,23 @@ void capture_gui_shots(Emulator& emu, jnext::dbg::Debugger& backend, const Optio
         PreferencesDialog dlg(defaults);
         dlg.show();
         settle();
-
-        // Select the Startup page by NAME. The dialog opens on it today, but
-        // the file this writes is called preferences-STARTUP, so the page it
-        // shows is asserted rather than assumed — a reordered tab set must
-        // fail loudly here, not quietly produce a picture of the Audio tab.
         auto* tabs = dlg.findChild<QTabWidget*>();
         int idx = -1;
         if (tabs) {
             for (int i = 0; i < tabs->count(); ++i)
-                if (tabs->tabText(i) == QStringLiteral("Startup")) { idx = i; break; }
+                if (tabs->tabText(i) == QString::fromLatin1(tab)) { idx = i; break; }
         }
         if (idx < 0) {
-            note("  FAIL preferences-startup.png: no 'Startup' tab (the tab set changed)\n");
+            note("  FAIL %s.png: no '%s' tab (the tab set changed)\n", image, tab);
             ++g_failed;
         } else {
             tabs->setCurrentIndex(idx);
             settle();
-            save_crop(&dlg, &dlg, path("preferences-startup"));
+            save_crop(&dlg, &dlg, path(image));
         }
-    }
+    };
+    if (wanted(opt, "preferences-startup")) capture_preferences("preferences-startup", "Startup");
+    if (wanted(opt, "preferences-user-interface")) capture_preferences("preferences-user-interface", "User Interface");
 }
 
 /// sdcard-manager.png and sdcard-manager-single.png (GH #558, GH #586; `name` is the image, `style` the layout): the SD card file manager on a FIXTURE card and a FIXTURE host folder. Neither is the
@@ -1101,7 +1100,7 @@ void usage() {
         "        debugger-video debugger-nextreg debugger-memory debugger-stack\n"
         "        debugger-watches debugger-breakpoints\n"
         "        debugger-sprites debugger-graphics debugger-copper debugger-audio debugger-script\n"
-        "        gui-main-window preferences-startup\n"
+        "        gui-main-window preferences-startup preferences-user-interface\n"
         "        sdcard-manager sdcard-manager-single\n"
         "        debugger-source debugger-source-breakpoints debugger-source-coverage\n"
         "        debugger-source-borland debugger-source-banked\n"
@@ -1245,7 +1244,7 @@ int main(int argc, char** argv)
     //
     // Strictly here: after the boot, before anything below touches the
     // machine. See capture_gui_shots() for why both halves of that matter.
-    if (wanted(opt, "gui-main-window") || wanted(opt, "preferences-startup")) {
+    if (wanted(opt, "gui-main-window") || wanted(opt, "preferences-startup") || wanted(opt, "preferences-user-interface")) {
         note("capturing (main window / Preferences):\n");
         capture_gui_shots(emu, backend, opt);
     }
