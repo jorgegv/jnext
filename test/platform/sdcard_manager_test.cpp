@@ -1853,8 +1853,12 @@ int main() {
         for (const Case& c : cases)
             if (sm::drive_index(d, c.dir) != c.want) bad += "[" + c.dir + "=" + std::to_string(sm::drive_index(d, c.dir)) + "] ";
         const bool empty_list = sm::drive_index({}, "C:/") == -1;
+        // The letter test is its own condition: a listed root whose first byte is no ASCII letter is still not a drive.
+        const std::vector<std::string> odd{"1:/", "\xC4:/", "{:/", "C:/"};
+        const bool non_letters = sm::drive_index(odd, "1:/x") == -1 && sm::drive_index(odd, "\xC4:/x") == -1 &&
+                                 sm::drive_index(odd, "{:/x") == -1 && sm::drive_index(odd, "c:/x") == 3;
         check("SDMT-40", "drive_index finds the drive a path is on: a letter of either case, ':' and either separator; a UNC or device path, a drive-relative form, a POSIX path, a non-letter or non-ASCII first byte, a drive not listed and an empty list are -1",
-              bad.empty() && empty_list, bad + (empty_list ? "" : "empty-list-wrong"));
+              bad.empty() && empty_list && non_letters, bad + (empty_list ? "" : "empty-list-wrong ") + (non_letters ? "" : "non-letters-wrong"));
     }
     {
         const fs::path dir = fresh_dir("drvrdy");
