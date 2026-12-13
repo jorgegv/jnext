@@ -474,8 +474,9 @@ recording and, on a miss, records one (`begin_warm_start_recording()` and
    refuses,
 4. checks `nextzxos_resident()` (once, at the checkpoint: frame 400, or the
    frame the firmware commits a machine type if that is later; before any key)
-   and `warm_start_capture_ready()` (when the recipe is done or gave up; its
-   message names what the recipe was waiting for), and
+   and `warm_start_recording_acceptable()` (when the recipe is done or gave up:
+   a recipe that gave up is refused outright, naming what it was waiting for;
+   one that finished must also pass `warm_start_capture_ready()`), and
 5. serialises it with `save_state()` — the same `Saveable` stream the rewind
    buffer uses.
 
@@ -562,6 +563,12 @@ the current channel is stream 2, `TV_FLAG` bit 0 is clear (upper screen),
 edit line, a typed command), and no auto-typed key is still queued (the queue is
 saved state and would replay into the program). Any failure is logged at error,
 names the check, and falls back to the synthetic machine.
+
+The six questions cannot tell the recipe's own statement from any other: a
+customised menu whose second item runs a program leaves a statement executing
+too (`ERR_NR` `$FF`, `PPC` `$FFFE`) and satisfies all six. So the criterion does
+not decide alone: `warm_start_recording_acceptable()` refuses a recipe that gave
+up (it never typed its own statement), whatever the machine looks like.
 
 **Why that statement.** The state a warm-started program meets must be the one
 a dot command's program entry has: NextZXOS's *Command Line* executing a typed

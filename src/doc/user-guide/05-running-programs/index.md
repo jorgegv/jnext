@@ -343,8 +343,10 @@ machine instead. The reasons are:
 - no SD card image is mounted, so there is no firmware to boot;
 - the card has no firmware on it, or the boot does not end with NextZXOS
   resident;
-- NextZXOS could not be brought to its Command Line (for example a customised
-  start-up menu);
+- NextZXOS could not be brought to its Command Line. JNEXT presses the cursor
+  key down once from the top of the start-up menu and then ENTER, so the Command
+  Line must be the second item. On a menu arranged differently JNEXT does not
+  record the machine that item starts: it reports this reason and falls back;
 - the saved machine will not load back, or is not NextZXOS-resident once it
   has been through a file.
 
