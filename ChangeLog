@@ -6,6 +6,7 @@
 - Tidier SD card file manager Single pane and Preferences User Interface tab
 
 ### Bug Fixes
+- Warm start no longer saves a program started by a rearranged NextZXOS menu; it reports the failure and falls back
 - Windows: the SD card file manager can browse every drive, not only the one it opened on
 
 ## v1.5.0 (2026-12-01)
