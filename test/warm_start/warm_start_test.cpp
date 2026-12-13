@@ -395,6 +395,7 @@ struct FakeZxos {
     int  welcome_draw  = 0;     // frames the resident welcome is still drawing (PC moving)
     int  menu_lag      = 30;    // frames to draw the menu after SPACE (or after boot)
     bool calculator_second = false;   // DOWN+ENTER opens Calculator, not the Command Line
+    bool program_second = false;      // DOWN+ENTER launches a program that keeps running (not the Command Line)
     bool hz60          = false;
     // observations
     int  ignored = 0;           // key-downs the machine was too busy to take
@@ -402,7 +403,7 @@ struct FakeZxos {
     int  typed = 0;
     int  frame = 0;
     // internal
-    enum S { BOOT, WELCOME, MENU_LOAD, MENU, CL_LOAD, CL, EXEC, CALC } st = BOOT;
+    enum S { BOOT, WELCOME, MENU_LOAD, MENU, CL_LOAD, CL, EXEC, CALC, PROGRAM } st = BOOT;
     int  t = 0, cursor = 0;
     std::vector<int> prev;
     std::vector<std::vector<int>> seq;   // every key-down the machine saw, in order
@@ -462,7 +463,7 @@ FakeZxos::S run_fake(Emulator& e, FakeZxos& z, int frames)
             if (space) ++z.spaces;   // would open page 2 on the real menu: counted as a fault below
             if (dn) z.cursor = 1;
             else if (enter) {
-                if (z.cursor == 1) { z.st = z.calculator_second ? FakeZxos::CALC : FakeZxos::CL_LOAD; z.t = 0; }
+                if (z.cursor == 1) { z.st = z.program_second ? FakeZxos::PROGRAM : z.calculator_second ? FakeZxos::CALC : FakeZxos::CL_LOAD; z.t = 0; }
             }
             break;
         case FakeZxos::CL_LOAD:
@@ -477,6 +478,11 @@ FakeZxos::S run_fake(Emulator& e, FakeZxos& z, int frames)
             break;
         case FakeZxos::CALC:
             cpu(0x0C8F, 0x5BA1); sv(0x5CCB, 0x5CCB, 0x19, 0, 0x20);
+            break;
+        case FakeZxos::PROGRAM:
+            // Measured: a menu entry that runs a program leaves a BASIC statement
+            // executing (ERR_NR $FF, PPC $FFFE, TV_FLAG 0) with the PC moving.
+            cpu(static_cast<uint16_t>(0x8000 + f), 0x5FD2); sv(0x5CCB, 0x5CCB, 0xFF, 0xFFFE, 0x00);
             break;
         case FakeZxos::EXEC:
             cpu(0x0C8F, 0xFF4D); sv(0x5CCB, 0x5CCB, 0xFF, 0xFFFE, 0x00);
@@ -1569,6 +1575,48 @@ int main()
                           std::string::npos,
                   det("end=%d waiting=%s", static_cast<int>(end),
                       e.warm_start_recipe_waiting_for().c_str()));
+        }
+    }
+
+    // ── A recipe that gave up is never recorded, however the machine looks ──
+    {
+        {   // The second menu item is a program that keeps running, not the Command Line.
+            Emulator e; FakeZxos z; z.program_second = true;
+            const FakeZxos::S end = run_fake(e, z, 1500);
+            std::string cap, acc;
+            const bool crit_ok = e.warm_start_capture_ready(cap);
+            const bool acceptable = e.warm_start_recording_acceptable(acc);
+            check("WSR-GUP-01",
+                  "a customised menu whose second item runs a program: the recipe gives up "
+                  "waiting for the Command Line, and the recording is refused naming the recipe",
+                  end == FakeZxos::PROGRAM && e.warm_start_recipe_gave_up() && !acceptable &&
+                      acc.find("recipe gave up") != std::string::npos &&
+                      e.warm_start_recipe_waiting_for().find("Command Line") != std::string::npos,
+                  det("end=%d gave_up=%d acceptable=%d why=%s", static_cast<int>(end),
+                      e.warm_start_recipe_gave_up() ? 1 : 0, acceptable ? 1 : 0, acc.c_str()));
+            check("WSR-GUP-02",
+                  "...and that machine does satisfy the capture criterion by itself (a running "
+                  "statement), which is why the criterion cannot be what decides",
+                  crit_ok, cap);
+        }
+        {   // The control: the recipe finishes on the stock menu and the recording is accepted.
+            Emulator e; FakeZxos z;
+            const FakeZxos::S end = run_fake(e, z, 1500);
+            std::string why;
+            const bool acceptable = e.warm_start_recording_acceptable(why);
+            check("WSR-GUP-03",
+                  "a recipe that reaches its typed statement is not a gave-up recipe, and "
+                  "its recording is accepted",
+                  end == FakeZxos::EXEC && !e.warm_start_recipe_gave_up() && acceptable, why);
+        }
+        {   // A recipe that gave up in an earlier phase is refused too.
+            Hold h; h.on(kScrMenu, 12);
+            h.until_done({0x0C8F, 0x5BE7, 0x5CCB, 0x5CCB, 0xFF, 0x0078, 0x01}, 1500);
+            std::string why;
+            check("WSR-GUP-04",
+                  "a recipe that gave up waiting for the menu after the cursor key is refused",
+                  h.e.warm_start_recipe_gave_up() && !h.e.warm_start_recording_acceptable(why),
+                  why);
         }
     }
 
