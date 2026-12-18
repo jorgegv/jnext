@@ -5280,10 +5280,11 @@ void group26_zxnddma() {
             emu.dma().write_phys(0x040000, 0x5A);
             const uint8_t below = emu.dma().read_phys(0x03FFFF);
             const uint8_t page0 = emu.mmu().read(0xC000);
-            ok = below == 0xFF && page0 == 0x5A;
-            det = fmt("below=%02X c000=%02X", below, page0);
+            const uint8_t back = emu.dma().read_phys(0x040000);
+            ok = below == 0xFF && page0 == 0x5A && back == 0x5A;
+            det = fmt("below=%02X c000=%02X back=%02X", below, page0, back);
         }
-        check("ZDD-80", "48K: 0x03FFFF reads 0xFF (a write there is lost), a write to 0x040000 is RAM page 0 at CPU 0xC000",
+        check("ZDD-80", "48K: 0x03FFFF reads 0xFF (a write there is lost), a write to 0x040000 is RAM page 0 at CPU 0xC000, read back",
               ok, det + "  Mmu::phys_read/phys_write floor");
     }
 
