@@ -527,10 +527,10 @@ static void table_rows() {
                 if (name == "get-version") sm_ver = sum;
             }
         }
-        check("ZRCP-TAB-08", "help's list: every one of the 68 summaries is its description's first sentence (non-empty, no "
+        check("ZRCP-TAB-08", "help's list: every one of the 69 summaries (67 served, 1 declined, sd-file-add) is its description's first sentence (non-empty, no "
                              "trailing space or dot, no \". \", a prefix ending at a sentence end); smartload keeps its .nex, "
                              ".sna, ... list and get-version its 12.0",
-              lines == 68 && bad.empty() &&
+              lines == 69 && bad.empty() &&
                   sm_smart == "Smart-loads a .nex, .sna, .szx, .z80, .jns, .tap, .tzx, .wav or .rzx file into the machine, "
                               "as jnext's --load does" &&
                   sm_ver == "Shows the version: 12.0-jnext-<jnext version> (the ZEsarUX protocol level jnext speaks)",
