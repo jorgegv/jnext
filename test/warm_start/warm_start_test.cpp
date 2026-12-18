@@ -602,8 +602,8 @@ int main()
               pon + " vs " + poff);
 
         std::filesystem::remove_all(warm_start::cache_dir(), ec);
-        const auto s_off = payload(2048, 0x21);
-        const auto s_on  = payload(2048, 0x57);
+        const auto s_off = payload(4096, 0x21);
+        const auto s_on  = payload(4096, 0x57);
         std::string why;
         std::vector<uint8_t> back;
         const bool st_off = warm_start::store(off_id, s_off, why);
