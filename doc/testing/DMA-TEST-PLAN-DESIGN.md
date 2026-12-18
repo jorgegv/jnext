@@ -616,7 +616,7 @@ S6-DMA-DEFAULTS-01/02 the save-state default gate. Row 6.9 (section 6) is the WR
 | ZDD-77 | WR3 enable runs the same 2D physical transfer as $87 |
 | ZDD-78 | auto restart: the second pass runs 1D when $DF 00 was written during the first |
 | ZDD-79 | $D3 after a stop at byte 2 of a 4 x 2 rectangle: rows run from 0x8002 and 0x8102 |
-| ZDD-80 | 48K: 0x03FFFF reads 0xFF, a write to 0x040000 is RAM page 0 at CPU 0xC000, read back |
+| ZDD-80 | 48K: 0x03FFFF reads 0xFF, a write below 0x040000 is dropped (top of RAM intact), a write to 0x040000 is RAM page 0 at CPU 0xC000, read back |
 | ZDD-18 | mode 0, bank 9, X=0x0110 Y=3: 0x064310 (X high ignored) |
 | ZDD-19 | mode 1, bank 9, X=0x0123 and X=0x0323 (only bit 0 of X high counts), Y=0x45: both 0x076345 |
 | ZDD-20 | mode 2, X=319 Y=255: 0x077FFF |

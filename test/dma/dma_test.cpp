@@ -5748,15 +5748,20 @@ void group26_zxnddma() {
         cfg.experimental_core_30303 = true;
         bool ok = false; std::string det = "init failed";
         if (emu.init(cfg)) {
+            const uint8_t top0 = emu.ram().read(0x1FFFFF), mid0 = emu.ram().read(0x1C0000);
             emu.dma().write_phys(0x03FFFF, 0x11);
+            emu.dma().write_phys(0x020000, 0x22);
+            // Below the floor the page index wraps (uint8_t) onto the top of the 2 MB RAM: the
+            // write must be dropped, not land at 0x1FFFFF / 0x1C0000.
+            const bool dropped = emu.ram().read(0x1FFFFF) == top0 && emu.ram().read(0x1C0000) == mid0;
             emu.dma().write_phys(0x040000, 0x5A);
             const uint8_t below = emu.dma().read_phys(0x03FFFF);
             const uint8_t page0 = emu.mmu().read(0xC000);
             const uint8_t back = emu.dma().read_phys(0x040000);
-            ok = below == 0xFF && page0 == 0x5A && back == 0x5A;
-            det = fmt("below=%02X c000=%02X back=%02X", below, page0, back);
+            ok = below == 0xFF && page0 == 0x5A && back == 0x5A && dropped;
+            det = fmt("below=%02X c000=%02X back=%02X dropped=%d", below, page0, back, dropped);
         }
-        check("ZDD-80", "48K: 0x03FFFF reads 0xFF (a write there is lost), a write to 0x040000 is RAM page 0 at CPU 0xC000, read back",
+        check("ZDD-80", "48K: 0x03FFFF reads 0xFF (a write there is lost), a write below 0x040000 is dropped (top of RAM intact), a write to 0x040000 is RAM page 0 at CPU 0xC000, read back",
               ok, det + "  Mmu::phys_read/phys_write floor");
     }
 
