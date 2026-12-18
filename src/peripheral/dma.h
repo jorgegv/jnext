@@ -129,6 +129,46 @@ public:
     /// destination writes have cpu_rd_n='1' (zxnext.vhd:3175).
     std::function<uint8_t(uint16_t addr)> read_mem_wait_tstates;
 
+    // ── zxnDDMA (GH #630, --experimental-core-30303) ───────────────────
+    //
+    // The zxnDMA plus the commands of the 26.11a card's zxnDDMA guide. Spec:
+    // doc/design/ZXNDDMA-INTERIM-REQUIREMENTS.md (requirement IDs DDMA-*, open
+    // points OP-*), standing in for new_dma.vhd until GH #632. Configuration,
+    // like turbo_: set once by Emulator::init() from the config and NOT cleared
+    // by reset(). Off = the 3.02.03 zxnDMA, byte for byte.
+    void set_ddma_enabled(bool e) { ddma_enabled_ = e; }
+    bool ddma_enabled() const { return ddma_enabled_; }
+
+    /// Physical (SRAM) memory access: the 22-bit address {ext(5:0), addr16}.
+    std::function<uint8_t(uint32_t phys)> read_phys;
+    std::function<void(uint32_t phys, uint8_t val)> write_phys;
+
+    /// 28 MHz wait of a physical read (a physical read is always an SRAM read,
+    /// OP-15). Null = no wait.
+    std::function<uint8_t()> phys_read_wait_tstates;
+
+    /// Layer 2 state the X,Y form needs (NR 0x12, NR 0x13, NR 0x70 bits 5:4).
+    struct Layer2XyInfo { uint8_t active_bank = 0; uint8_t shadow_bank = 0; uint8_t mode = 0; };
+    std::function<Layer2XyInfo()> layer2_xy_info;
+
+    /// T-states the emulator charges per transferred byte: the flat
+    /// CHARGED_TSTATES_PER_BYTE, half of it for a fill transfer (DDMA-L-02,
+    /// OP-19); a transparent byte costs the same (DDMA-K-03).
+    uint32_t charged_tstates_per_byte() const {
+        return (ddma_enabled_ && (active_flags_ & kFlagFill)) ? CHARGED_TSTATES_PER_BYTE / 2
+                                                              : CHARGED_TSTATES_PER_BYTE;
+    }
+
+    uint8_t  ddma_flags() const { return ddma_flags_; }
+    uint8_t  port_a_ext() const { return port_a_ext_; }
+    uint8_t  port_b_ext() const { return port_b_ext_; }
+    uint16_t row_length() const { return row_len_; }
+    uint16_t row_count() const { return row_count_; }
+    uint16_t port_a_stride() const { return stride_a_; }
+    uint16_t port_b_stride() const { return stride_b_; }
+    uint8_t  transparent_colour() const { return transparent_; }
+    uint8_t  fill_value() const { return fill_; }
+
     // ── Accessors for debug / testing ─────────────────────────────────
 
     State       state() const { return state_; }
@@ -316,6 +356,57 @@ private:
         TRANSFER,        // DMA owns the bus, moving bytes
         WAITING_CYCLES   // burst-mode prescaler wait with bus released
     };
+
+    // ── zxnDDMA registers and working state (GH #630) ─────────────────
+    //
+    // Mode flags of `$DF` (DDMA-F-*): bit 0 physical, 1 2D, 2 transparent, 3 fill,
+    // 4 Layer 2 X,Y, 5 hidden screen. Bits 7:6 are not kept (OP-06).
+    static constexpr uint8_t kFlagPhysical = 0x01;
+    static constexpr uint8_t kFlagTwoD     = 0x02;
+    static constexpr uint8_t kFlagTransp   = 0x04;
+    static constexpr uint8_t kFlagFill     = 0x08;
+    static constexpr uint8_t kFlagXy       = 0x10;
+    static constexpr uint8_t kFlagHidden   = 0x20;
+
+    /// Follow bytes of the zxnDDMA commands (its own sequencer, exclusive with
+    /// WrSeq: only one of the two is ever non-idle).
+    enum class DdmaSeq : uint8_t {
+        IDLE,
+        EXT_A, EXT_B, FLAGS, X_LO, X_HI, Y,
+        ROWLEN_LO, ROWLEN_HI, ROWS_LO, ROWS_HI,
+        STRA_LO, STRA_HI, STRB_LO, STRB_HI,
+        TRANSP, FILL
+    };
+
+    bool     ddma_enabled_ = false;       // configuration: not cleared by reset()
+    uint8_t  ddma_flags_   = 0;           // `$DF` register (bits 5:0)
+    uint8_t  active_flags_ = 0;           // flags latched at enable (OP-23)
+    uint8_t  port_a_ext_   = 0;           // `$D7`
+    uint8_t  port_b_ext_   = 0;           // `$DB`
+    uint16_t row_len_      = 0;           // `$E3`
+    uint16_t row_count_    = 0;           // `$E7`
+    uint16_t stride_a_     = 0;           // `$EB`
+    uint16_t stride_b_     = 0;           // `$EF` (256 after an X,Y form)
+    uint8_t  transparent_  = 0;           // `$F3`
+    uint8_t  fill_         = 0;           // `$F7`
+    uint8_t  src_ext_      = 0;           // extended byte of the working addresses
+    uint8_t  dst_ext_      = 0;
+    uint32_t src_row_      = 0;           // 24-bit start of the current row
+    uint32_t dst_row_      = 0;
+    uint16_t row_pos_      = 0;           // byte within the row
+    uint16_t row_idx_      = 0;           // rows completed
+    DdmaSeq  ddma_seq_     = DdmaSeq::IDLE;
+    uint16_t ddma_cmd_x_   = 0;           // X while the Y byte is pending
+
+    /// The zxnDDMA transfer loop: the default loop's per-byte order plus
+    /// physical addressing, 2D, transparency and fill. Entered only with the
+    /// option on and non-zero active flags.
+    int  execute_burst_ddma_(int max_bytes);
+    bool decode_ddma_command_(uint8_t val);
+    void ddma_follow_(uint8_t val);
+    void ddma_compute_xy_(uint16_t x, uint8_t y);
+    bool block_done_() const;
+    void latch_ddma_flags_() { active_flags_ = ddma_enabled_ ? ddma_flags_ : 0; }
 
     // ── DMA registers (matching VHDL signal names) ────────────────────
 

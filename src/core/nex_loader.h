@@ -153,10 +153,13 @@ inline bool nex_version_needs_v13_optin(uint8_t version_bcd) {
 /// (`cp` sets NC when the header value >= the core value, so equal falls
 /// through to the next field and greater fails.) NexLoader only WARNS on a
 /// false result — see the call site for why.
-inline bool nex_core_version_ok(uint8_t req_major, uint8_t req_minor, uint8_t req_subminor) {
-    if (req_major != kJnextCoreMajor)       return req_major < kJnextCoreMajor;
-    if (req_minor != kJnextCoreMinor)       return req_minor < kJnextCoreMinor;
-    return req_subminor <= kJnextCoreSubminor;
+inline bool nex_core_version_ok(uint8_t req_major, uint8_t req_minor, uint8_t req_subminor,
+                                uint8_t major = kJnextCoreMajor,
+                                uint8_t minor = kJnextCoreMinor,
+                                uint8_t subminor = kJnextCoreSubminor) {
+    if (req_major != major)       return req_major < major;
+    if (req_minor != minor)       return req_minor < minor;
+    return req_subminor <= subminor;
 }
 
 /// The NEX loading-screen kinds that nexload.asm makes visible after
@@ -246,6 +249,16 @@ struct NexEntryState {
 ///   }
 class NexLoader {
 public:
+    /// The core version this machine reports (NR 0x01 / NR 0x0E), for the
+    /// core-version warning of load(). Default: the constants above (3.02.03);
+    /// --experimental-core-30303 (GH #630) sets 3.03.03 before load().
+    void set_advertised_core(uint8_t major, uint8_t minor, uint8_t subminor) {
+        adv_major_ = major; adv_minor_ = minor; adv_subminor_ = subminor;
+    }
+    uint8_t advertised_core_major() const { return adv_major_; }
+    uint8_t advertised_core_minor() const { return adv_minor_; }
+    uint8_t advertised_core_subminor() const { return adv_subminor_; }
+
     /// Parse and validate a NEX file, reading only its header-described
     /// screen and bank region into memory. Appended self-streamed payloads
     /// remain in the host file and are exposed through payload_offset().
@@ -495,6 +508,9 @@ public:
     }
 
 private:
+    uint8_t adv_major_    = kJnextCoreMajor;
+    uint8_t adv_minor_    = kJnextCoreMinor;
+    uint8_t adv_subminor_ = kJnextCoreSubminor;
     NexHeader header_{};
     std::vector<uint8_t> file_data_;  // header-described data after the 512-byte header
     uint64_t file_size_ = 0;

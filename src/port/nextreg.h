@@ -159,6 +159,18 @@ public:
     void set_write_source(jnext::dbg::EventSource s) { write_source_ = s; }
     jnext::dbg::EventSource write_source() const { return write_source_; }
 
+    /// The core version NR 0x01 / NR 0x0E report (the VHDL g_version /
+    /// g_sub_version generics, zxnext.vhd:5888, :5918): 0x32 / 0x03 = 3.02.03 by
+    /// default; --experimental-core-30303 sets 0x33 / 0x03 (GH #630). Held as
+    /// configuration, applied by reset() and re-applied after load_state(), so a
+    /// state saved under the other setting cannot bring back the other number.
+    void set_core_version(uint8_t version, uint8_t sub_version) {
+        core_version_ = version;
+        core_sub_version_ = sub_version;
+        regs_[0x01] = version;
+        regs_[0x0E] = sub_version;
+    }
+
     void save_state(class StateWriter& w) const;
     void load_state(class StateReader& r);
 
@@ -166,6 +178,8 @@ public:
     void describe_state(jnext::save::StateDesc& d);
 
 private:
+    uint8_t core_version_     = 0x32;  // NR 0x01 (g_version)
+    uint8_t core_sub_version_ = 0x03;  // NR 0x0E (g_sub_version)
     std::array<uint8_t, 256> regs_{};
     uint8_t selected_ = 0x24;  // VHDL zxnext.vhd:4594-4596 reset default
     bool nr_03_config_mode_ = true;  // VHDL zxnext.vhd:1102 power-on default '1'

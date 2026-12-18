@@ -206,9 +206,16 @@ std::string cache_path(uint8_t machine_type)
            ".jwss";
 }
 
+std::string cache_path(const Identity& id)
+{
+    if (!id.experimental_core_30303) return cache_path(id.machine_type);
+    return cache_dir() + "/warm-start-m" + std::to_string(static_cast<int>(id.machine_type)) +
+           "-x30303.jwss";
+}
+
 bool load(const Identity& want, std::vector<uint8_t>& out, std::string& why)
 {
-    const std::string path = cache_path(want.machine_type);
+    const std::string path = cache_path(want);
 
     std::error_code ec;
     const auto size = std::filesystem::file_size(path, ec);
@@ -401,7 +408,7 @@ bool store(const Identity& id, const std::vector<uint8_t>& state, std::string& w
     // replace it with litter, because a fixed path is SELF-HEALING (the next
     // writer truncates and reuses it) and a unique one is not; a lock file
     // would save ~3.4 s of CPU once per suite run and add a hang mode.
-    const std::string final_path = cache_path(id.machine_type);
+    const std::string final_path = cache_path(id);
     const std::string tmp_path   = final_path + ".tmp";
     {
         std::ofstream f(tmp_path, std::ios::binary | std::ios::trunc);
