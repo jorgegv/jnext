@@ -150,8 +150,12 @@ not at cycle granularity, which matters only to a DMA-over-SPI consumer.
 
 `sd_card.{h,cpp}` implements `SpiDevice` over a raw `.img` file, with enough of
 the SPI-mode command set for NextZXOS, esxdos and the firmware boot — including
-CMD18 multi-block streaming, which is how tbblue.fw reads `/TBBLUE.FW`. **The
-image is opened read-write and guest writes persist.** `--sdcard-readonly` opens
+CMD18 multi-block streaming, which is how tbblue.fw reads `/TBBLUE.FW`.
+A chip-select release keeps the card's status (its
+initialisation and a pending CMD55, so the next command is still an application
+command; esxDOS 0.8.9 releases CS between CMD55 and ACMD41) and an open CMD18
+stream, which resumes on reselect; any other transfer returns to idle.
+**The image is opened read-write and guest writes persist.** `--sdcard-readonly` opens
 it read-only, and the card then answers CMD24 with the write-error token exactly
 as a write-protected card would. The same holds when the image cannot be opened
 for writing. A refused block never reaches the host stream, so reads keep working
