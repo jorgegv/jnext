@@ -27,7 +27,10 @@ source "$(dirname "${BASH_SOURCE[0]}")/../debugger-start-functions.inc"
 #   D  --benchmark 20 with a capture at 200
 #   E  Qt, automatic exit at frame 30 before a capture at 5000: names the
 #      automatic exit and no longer says the debugger was paused
-#   F  a refused --break-at at load, capture at 200: "the error above"
+#   F  a refused --break-at at each startup-stop site (power-on, --load, --inject,
+#      --rzx-play) of each frontend: "the error above"
+#   K  the automatic exit before the capture: the pre-fix headless line byte for
+#      byte, and the SDL-only binary the same
 #   G/H/I  SIGTERM with a capture outstanding, in headless, SDL-only and Qt:
 #      qs_case's own checks (dies BY the signal, one "received: quitting")
 #      plus the cause named
@@ -61,7 +64,10 @@ if want missed-capture-cause-func; then
         [[ $rc -eq $want ]] || mc_faults+=("$tag: exit $rc, want $want")
     }
     mc_has() {   # <tag> <needle>
-        grep -aqF -- "$2" <<<"$mc_out" || mc_faults+=("$1: log lacks '$2'")
+        grep -aqF -- "$2" <<<"$mc_out" && return 0
+        local got
+        got=$(grep -aF "NO s" <<<"$mc_out" | head -n 1 | cut -c1-400) || true
+        mc_faults+=("$1: log lacks '$2' (got: ${got:-no NO-capture line})")
     }
     mc_lacks() {   # <tag> <needle>
         ! grep -aqF -- "$2" <<<"$mc_out" || mc_faults+=("$1: log has '$2'")
@@ -98,7 +104,7 @@ if want missed-capture-cause-func; then
         --delayed-snapshot "$mc_dir/c.sna" --delayed-snapshot-frames 200 \
         --delayed-automatic-exit-frames 300
     mc_nofile C "$mc_dir/c.sna"
-    mc_has C "--delayed-snapshot: NO snapshot was written to '$mc_dir/c.sna'; a script exit (status 0) ended the run"
+    mc_has C "--delayed-snapshot: NO snapshot was written to '$mc_dir/c.sna'; a script exit (status 0) ended the run 150 frame(s) before the save was due. Exiting non-zero."
     mc_lacks C "--delayed-automatic-exit fired"
 
     # D: --benchmark
@@ -116,13 +122,53 @@ if want missed-capture-cause-func; then
     mc_has E "before the capture was due"
     mc_lacks E "came due while the debugger was paused"
 
-    # F: a refused --break-at at load
-    mc_run F 1 "$JNEXT" -- --headless "${common[@]}" --break-at no_such_symbol_622 \
-        --load "$DBGSTART_NEX" \
-        --delayed-screenshot "$mc_dir/f.png" --delayed-screenshot-frames 200 \
-        --delayed-automatic-exit-frames 300
-    mc_nofile F "$mc_dir/f.png"
-    mc_has F "the error above ended the run"
+    # F: a refused --break-at ends the run at each of the startup-stop sites of each
+    # frontend: power-on (no program), the --load landing, the --inject landing and
+    # the --rzx-play landing (a garbage .rzx: the load fails, the stop is still refused).
+    printf '\311' >"$mc_dir/inj.bin"
+    printf 'not an rzx' >"$mc_dir/bad.rzx"
+    for fe in headless sdl qt; do
+        case $fe in
+            headless) fpre=("$JNEXT"); fpost=(--headless) ;;
+            sdl)      fpre=(env -u WAYLAND_DISPLAY SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy "$JNEXT_SDL"); fpost=(--silent) ;;
+            qt)       fpre=(env QT_QPA_PLATFORM=offscreen SDL_AUDIODRIVER=dummy "$JNEXT"); fpost=() ;;
+        esac
+        for form in poweron load inject rzx; do
+            case $form in
+                poweron) fargs=() ;;
+                load)    fargs=(--load "$DBGSTART_NEX") ;;
+                inject)  fargs=(--inject "$mc_dir/inj.bin" --inject-org 8000 --inject-pc 8000) ;;
+                rzx)     fargs=(--rzx-play "$mc_dir/bad.rzx") ;;
+            esac
+            ft="F-$fe-$form"
+            # Qt: power-on and rzx share stop_failed; SDL and headless have a site of each.
+            [[ $fe != sdl || -x "$JNEXT_SDL" ]] || continue
+            mc_run "$ft" 1 "${fpre[@]}" -- ${fpost[@]+"${fpost[@]}"} "${common[@]}" --break-at no_such_symbol_622 \
+                ${fargs[@]+"${fargs[@]}"} \
+                --delayed-screenshot "$mc_dir/$ft.png" --delayed-screenshot-frames 5000 \
+                --delayed-automatic-exit-frames 6000
+            mc_nofile "$ft" "$mc_dir/$ft.png"
+            mc_has "$ft" "the error above ended the run"
+        done
+    done
+
+    # K: the automatic exit before the capture is due: the pre-fix headless line,
+    # byte for byte (the frame count is the one the unfixed build printed), and
+    # the SDL-only binary the same.
+    kline="--delayed-automatic-exit fired 150 frame(s) before the capture was due. Exiting non-zero."
+    mc_run K-headless 1 "$JNEXT" -- --headless "${common[@]}" \
+        --delayed-screenshot "$mc_dir/k1.png" --delayed-screenshot-frames 200 \
+        --delayed-automatic-exit-frames 50
+    mc_nofile K-headless "$mc_dir/k1.png"
+    mc_has K-headless "--delayed-screenshot: NO screenshot was written to '$mc_dir/k1.png' (layers: all); $kline"
+    if [[ -x "$JNEXT_SDL" ]]; then
+        mc_run K-sdl 1 env -u WAYLAND_DISPLAY SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy "$JNEXT_SDL" -- \
+            --silent "${common[@]}" \
+            --delayed-screenshot "$mc_dir/k2.png" --delayed-screenshot-frames 200 \
+            --delayed-automatic-exit-frames 50
+        mc_nofile K-sdl "$mc_dir/k2.png"
+        mc_has K-sdl "--delayed-screenshot: NO screenshot was written to '$mc_dir/k2.png' (layers: all); $kline"
+    fi
 
     # G/H/I: SIGTERM with a capture outstanding
     qs_case headless mc-headless-term TERM --delayed-screenshot "$mc_dir/g.png" --delayed-screenshot-frames 100000000

@@ -283,7 +283,7 @@ process exit non-zero rather than quietly writing nothing, so a broken test run
 cannot pass by producing no output. Each frontend records what ended its run in a
 `RunEnd` (`src/platform/run_end.h`, the first cause wins) and
 `missed_capture_message()` names it, so the error blames the real cause (a script
-`exit`, a signal, a window close) and not always the automatic exit. The same holds for any other work the
+`exit`, a signal, a window close). The same holds for any other work the
 command line deferred — a `--load` or `--inject` still waiting, a keypress, an
 NMI, a POK trainer file, a recording, a serial stream or ESP outage edge still to
 come — when the
