@@ -402,6 +402,7 @@ static int run_main(int argc, char* argv[]) {
     std::string load_file;
     std::string nex_cli_args;      // --nex-args: argument line for a V1.3 CLI buffer
     bool     experimental_nex_v13 = false;  // --experimental-nex-v1.3 (GH #228)
+    bool     experimental_core_30303 = false;  // --experimental-core-30303 (GH #629)
     std::string positional_file;   // bare filename arg; shorthand for --load
     std::string sd_card_image;
     bool        sdcard_download_confirm = false;
@@ -892,6 +893,9 @@ static int run_main(int argc, char* argv[]) {
                 break;
             case cli::OptId::ExperimentalNexV13:
                 experimental_nex_v13 = true;
+                break;
+            case cli::OptId::ExperimentalCore30303:
+                experimental_core_30303 = true;
                 break;
             case cli::OptId::Sdcard:
                 // --sdcard is canonical; --sd-card is a silent (undocumented)
@@ -3154,6 +3158,7 @@ static int run_main(int argc, char* argv[]) {
         if (cfg.load_file.empty()) cfg.load_file = rzx_play_file;
         cfg.nex_cli_args = nex_cli_args;
         cfg.allow_experimental_nex_v13 = experimental_nex_v13;
+        cfg.experimental_core_30303 = experimental_core_30303;
         cfg.magic_breakpoint = magic_breakpoint;
         cfg.persistent_breakpoints = persistent_breakpoints;
         // GH #287. CLI-only, like --esp-listen-address: a listening address that

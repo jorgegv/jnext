@@ -173,6 +173,11 @@ struct EmulatorConfig {
     // GUI's Proceed on its warning dialog are the only ways to set this.
     bool allow_experimental_nex_v13 = false;
 
+    // GH #629 -- --experimental-core-30303: experimental core 3.03.03 mode
+    // (28 MHz zero wait states so far). Off = the 3.02.03 behaviour jnext
+    // models today. Configuration only: not serialized, no Preferences row.
+    bool experimental_core_30303 = false;
+
     // Task 79 — host input source for each Next joystick connector
     // (index 0 = Joy 1 / port 0x1F, index 1 = Joy 2 / port 0x37). Resolved
     // from --joy1-source/--joy2-source and (Qt build) ~/.jnext config with
