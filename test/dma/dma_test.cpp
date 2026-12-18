@@ -5619,9 +5619,11 @@ void group26_zxnddma() {
         const uint32_t p2 = burst(0x01, 2, 2, true, false, &wp);   // physical, 2-cycle read, +1 each
         const uint32_t f2 = burst(0x08, 2, 2, true, true, &wf);    // fill: no read cycles, no wait
         const uint32_t t4 = burst(0x20, 3, 3, false, false, nullptr);   // 4 + 4 cycles
-        check("ZDD-81", "zxnDDMA loop cycles: 2+2 with wait 4 x 5 = 20; 3+3 never waits 24; physical 2+2 20; fill 4 x 2 = 8; 4+4 = 32",
-              m2 == 20 && w2 == 4 && m3 == 24 && w3 == 0 && p2 == 20 && wp == 4 && f2 == 8 && wf == 0 && t4 == 32,
-              fmt("m2=%u/%u m3=%u/%u p2=%u/%u f2=%u/%u t4=%u  dma.vhd:307-379, GH #633", m2, w2, m3, w3, p2, wp, f2, wf, t4));
+        uint32_t wp3 = 9;
+        const uint32_t p3 = burst(0x01, 1, 1, true, false, &wp3);  // physical, 3-cycle read: callback not consulted
+        check("ZDD-81", "zxnDDMA loop cycles: 2+2 with wait 4 x 5 = 20; 3+3 never waits 24; physical 2+2 20, 3+3 24 with no wait; fill 4 x 2 = 8; 4+4 = 32",
+              m2 == 20 && w2 == 4 && m3 == 24 && w3 == 0 && p2 == 20 && wp == 4 && f2 == 8 && wf == 0 && t4 == 32 && p3 == 24 && wp3 == 0,
+              fmt("m2=%u/%u m3=%u/%u p2=%u/%u p3=%u/%u f2=%u/%u t4=%u  dma.vhd:307-379, GH #633", m2, w2, m3, w3, p2, wp, p3, wp3, f2, wf, t4));
     }
 
     // ZDD-82 — the write of a byte lands after its read cycles and the earlier bytes' cycles (the clock

@@ -606,7 +606,7 @@ S6-DMA-DEFAULTS-01/02 the save-state default gate. Row 6.9 (section 6) is the WR
 | ZDD-69 | $C3 after an enable clears both the flags register and the latched copy |
 | ZDD-70 | a $DF written mid-fill leaves the cost at the fill rate: byte 2 costs its 3 write cycles (the latched flags) |
 | ZDD-82 | zxnDDMA loop: byte n's write sees 6(n-1) + 3 CPU clocks accumulated |
-| ZDD-81 | zxnDDMA loop cycles: 2+2 with wait 20; 3+3 never waits 24; physical 2+2 20; fill 8; 4+4 32 |
+| ZDD-81 | zxnDDMA loop cycles: 2+2 with wait 20; 3+3 never waits 24; physical 2+2 20, 3+3 24 with no wait; fill 8; 4+4 32 |
 | ZDD-71 | transparent flag clear: bytes equal to the key colour are all written |
 | ZDD-72 | zxnDDMA loop ($DF $20): dma_delay mid-transfer releases the bus (twin of 20.2) |
 | ZDD-73 | zxnDDMA loop: burst mode moves one byte per enable |
