@@ -124,9 +124,12 @@ if want missed-capture-cause-func; then
 
     # F: a refused --break-at ends the run at each of the startup-stop sites of each
     # frontend: power-on (no program), the --load landing, the --inject landing and
-    # the --rzx-play landing (a garbage .rzx: the load fails, the stop is still refused).
+    # the --rzx-play landing.
     printf '\311' >"$mc_dir/inj.bin"
-    printf 'not an rzx' >"$mc_dir/bad.rzx"
+    # a valid recording to play (a failed load never refuses the stop: it waits)
+    timeout --foreground --kill-after=5s 120s "$JNEXT" --headless "${common[@]}" \
+        --rzx-record "$mc_dir/in.rzx" --delayed-automatic-exit-frames 60 >"$mc_dir/mkrzx.log" 2>&1 || true
+    [[ -s "$mc_dir/in.rzx" ]] || mc_faults+=("F: could not record the .rzx fixture")
     for fe in headless sdl qt; do
         case $fe in
             headless) fpre=("$JNEXT"); fpost=(--headless) ;;
@@ -138,7 +141,7 @@ if want missed-capture-cause-func; then
                 poweron) fargs=() ;;
                 load)    fargs=(--load "$DBGSTART_NEX") ;;
                 inject)  fargs=(--inject "$mc_dir/inj.bin" --inject-org 8000 --inject-pc 8000) ;;
-                rzx)     fargs=(--rzx-play "$mc_dir/bad.rzx") ;;
+                rzx)     fargs=(--rzx-play "$mc_dir/in.rzx") ;;
             esac
             ft="F-$fe-$form"
             # Qt: power-on and rzx share stop_failed; SDL and headless have a site of each.
@@ -153,9 +156,9 @@ if want missed-capture-cause-func; then
     done
 
     # K: the automatic exit before the capture is due: the pre-fix headless line,
-    # byte for byte (the frame count is the one the unfixed build printed), and
+    # byte for byte (149 is the count the unfixed build printed, 70e5154b2), and
     # the SDL-only binary the same.
-    kline="--delayed-automatic-exit fired 150 frame(s) before the capture was due. Exiting non-zero."
+    kline="--delayed-automatic-exit fired 149 frame(s) before the capture was due. Exiting non-zero."
     mc_run K-headless 1 "$JNEXT" -- --headless "${common[@]}" \
         --delayed-screenshot "$mc_dir/k1.png" --delayed-screenshot-frames 200 \
         --delayed-automatic-exit-frames 50
