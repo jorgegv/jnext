@@ -5286,16 +5286,25 @@ void group26_zxnddma() {
     {
         Emulator emu;
         int t = -1;
+        bool skipped = false;
         if (g26_build_next(emu)) {
             g23_set_speed(emu, 2);
             emu.nextreg().write(0x54, 0x20);
             Dma& d = emu.dma();
+            // Even source bytes equal the transparent colour 0xE3 (skipped), odd ones are 0x10 + i (written).
+            for (int i = 0; i < 8; ++i) {
+                emu.mmu().write(0x8000 + i, (i % 2 == 0) ? 0xE3 : static_cast<uint8_t>(0x10 + i));
+                emu.mmu().write(0x9000 + i, 0x55);
+            }
             g26_prog(d, {0x7D, 0x00, 0x80, 0x08, 0x00, 0x14, 0x10, 0xAD, 0x00, 0x90,
                          0xF3, 0xE3, 0xDF, 0x04, 0xCF, 0x87});
             t = emu.execute_single_instruction();
+            skipped = true;
+            for (int i = 0; i < 8; ++i)
+                skipped = skipped && emu.mmu().read(0x9000 + i) == ((i % 2 == 0) ? 0x55 : 0x10 + i);
         }
-        check("ZDD-52", "8-byte transparent burst at 14 MHz = 48 T, the copy's",
-              t == 48, fmt("t=%d  DDMA-K-03/OP-19", t));
+        check("ZDD-52", "8-byte burst at 14 MHz with 4 transparent bytes (left unwritten) = 48 T, the copy's",
+              t == 48 && skipped, fmt("t=%d  DDMA-K-03/OP-19", t));
     }
 
     // ZDD-53 — DDMA-P-03: a physical access reaches the SRAM, never the bank 5 BRAM.
@@ -5750,12 +5759,12 @@ void group26_zxnddma() {
         cfg.experimental_core_30303 = true;
         bool ok = false; std::string det = "init failed";
         if (emu.init(cfg)) {
-            const uint8_t top0 = emu.ram().read(0x1FFFFF), mid0 = emu.ram().read(0x1C0000);
+            const uint8_t top0 = emu.ram().read(0x1FFFFF), mid0 = emu.ram().read(0x1E0000);
             emu.dma().write_phys(0x03FFFF, 0x11);
             emu.dma().write_phys(0x020000, 0x22);
             // Below the floor the page index wraps (uint8_t) onto the top of the 2 MB RAM: the
-            // write must be dropped, not land at 0x1FFFFF / 0x1C0000.
-            const bool dropped = emu.ram().read(0x1FFFFF) == top0 && emu.ram().read(0x1C0000) == mid0;
+            // write must be dropped, not land at 0x1FFFFF / 0x1E0000.
+            const bool dropped = emu.ram().read(0x1FFFFF) == top0 && emu.ram().read(0x1E0000) == mid0;
             emu.dma().write_phys(0x040000, 0x5A);
             const uint8_t below = emu.dma().read_phys(0x03FFFF);
             const uint8_t page0 = emu.mmu().read(0xC000);

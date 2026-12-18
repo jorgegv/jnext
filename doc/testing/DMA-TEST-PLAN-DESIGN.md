@@ -651,7 +651,7 @@ S6-DMA-DEFAULTS-01/02 the save-state default gate. Row 6.9 (section 6) is the WR
 | ZDD-49 | flags set on port 0x6B apply to a transfer started from port 0x0B |
 | ZDD-50 | 2-cycle physical copy of 4 bytes with a 1 T read wait: 4 waits, 20 T; physical fill: 0 waits |
 | ZDD-51 | 8-byte burst at 14 MHz: fill 24 T (8 x 3 write cycles), copy 48 T (8 x (3 + 3)) |
-| ZDD-52 | 8-byte transparent burst at 14 MHz = 48 T, the copy's |
+| ZDD-52 | 8-byte burst at 14 MHz with 4 transparent bytes (left unwritten) = 48 T, the copy's |
 | ZDD-53 | physical write to 0x054000 lands in the SRAM byte, not in bank5_vram; the read returns the SRAM byte |
 | ZDD-54 | physical 0x0B8151 is the byte the CPU sees at 0xE151 with 8K page 60 mapped |
 | ZDD-55 | physical 0x264000 reads the byte written at 0x064000 (2 MB wrap) |
