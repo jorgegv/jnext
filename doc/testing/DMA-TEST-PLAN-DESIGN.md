@@ -197,6 +197,7 @@ R3 identification: bit 7=1, bits 1:0 = "00".
 | 6.6 | Port B start address high | `R4_start_addr_port_B_s(15:8)` via R4_BYTE_1 | Readback port B addr |
 | 6.7 | Port B full 16-bit address | Bits 2+3 -> two follow-up bytes | Transfer to correct dest |
 | 6.8 | Mode "11" treated as "00" (byte) | No special case in VHDL | Verify byte-mode behaviour |
+| 6.9 | Base byte with bit 4 set, bits 3:2 clear locks the decoder | `dma.vhd:603-610` (`R4_BYTE_2`), `:891` (`when others => null`), `:211-229` (reset) | Later bytes (`$C3`, a WR0) change nothing; after reset the same WR0 is taken |
 
 R4 identification: bit 7=1, bits 1:0 = "01". Bits 6:5 = mode. Bit 2 =
 port B addr LO follows, bit 3 = port B addr HI follows.
@@ -558,7 +559,7 @@ drive a real 48K `Emulator`, the DMA programmed through port 0x6B.
 | 3. R1 programming | 6 |
 | 4. R2 programming | 8 |
 | 5. R3 programming | 4 |
-| 6. R4 programming | 8 |
+| 6. R4 programming | 9 |
 | 7. R5 programming | 4 |
 | 8. R6 commands | 16 |
 | 9. Memory-to-memory | 8 |
@@ -577,7 +578,7 @@ drive a real 48K `Emulator`, the DMA programmed through port 0x6B.
 | 22. Edge cases | 6 |
 | 23. 28 MHz SRAM read wait (DMA, GH #106); 23.7 bus-arbitration deadlock (GH #102) | 8 |
 | 25. RZX record/replay of DMA port reads (GH #283) | 12 |
-| **Total** (plan rows, retired and struck ones included; the suite runs 186) | **191** |
+| **Total** (plan rows, retired and struck ones included; the suite runs 187) | **192** |
 
 ## Implementation Notes
 

@@ -266,7 +266,8 @@ private:
         R2_BYTE_0, R2_BYTE_1,
         R3_BYTE_0, R3_BYTE_1,
         R4_BYTE_0, R4_BYTE_1,
-        R6_BYTE_0
+        R6_BYTE_0,
+        R4_BYTE_2   // dma.vhd:608-609: no handler (:891), only reset leaves it
     };
 
     /// States for the sequential register read protocol (from VHDL reg_rd_seq_t).

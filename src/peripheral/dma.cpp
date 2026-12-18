@@ -28,6 +28,7 @@ const char* const kWrSeqNameArr[] = {
     "r3_byte_0", "r3_byte_1",
     "r4_byte_0", "r4_byte_1",
     "r6_byte_0",
+    "r4_byte_2",
 };
 const jnext::save::EnumNames kWrSeqNames{
     kWrSeqNameArr, sizeof(kWrSeqNameArr) / sizeof(kWrSeqNameArr[0])};
@@ -359,6 +360,11 @@ void Dma::write(uint8_t val, bool z80_compat) {
             wr_seq_ = WrSeq::IDLE;
             break;
 
+        // dma.vhd:891: R4_BYTE_2 has no handler (`when others => null`), so the
+        // decoder swallows every byte until reset_i (dma.vhd:211-229).
+        case WrSeq::R4_BYTE_2:
+            break;
+
         default:
             wr_seq_ = WrSeq::IDLE;
             break;
@@ -410,6 +416,8 @@ void Dma::write(uint8_t val, bool z80_compat) {
             wr_seq_ = WrSeq::R4_BYTE_0;
         else if (val & 0x08)
             wr_seq_ = WrSeq::R4_BYTE_1;
+        else if (val & 0x10)
+            wr_seq_ = WrSeq::R4_BYTE_2;     // dma.vhd:608-609: locks until reset
         else
             wr_seq_ = WrSeq::IDLE;
         return;

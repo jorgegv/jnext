@@ -826,6 +826,31 @@ void group6_r4() {
               raw == 3,
               fmt("mode_raw=%d  VHDL dma.vhd:601", raw));
     }
+
+    // 6.9 R4 base byte with bit 4 set and bits 3:2 clear enters R4_BYTE_2
+    // (dma.vhd:603-610), a state only `when others => null` handles
+    // (dma.vhd:891): the write decoder swallows every later byte, $C3
+    // included, until reset_i (dma.vhd:211-229). The zxnDMA guide documents
+    // the same lock (zxnddma.gde:372-375).
+    {
+        fresh(dma);
+        zxn(dma, 0x91);                  // R4 base: bit 7, bit 4, bits 1:0 = 01
+        zxn(dma, 0xC3);                  // would be RESET; swallowed
+        zxn(dma, 0x7D);                  // would be R0 with address + length
+        zxn(dma, 0x00); zxn(dma, 0x80);
+        zxn(dma, 0x04); zxn(dma, 0x00);
+        zxn(dma, 0xCF);
+        const bool locked = dma.src_addr() == 0 && dma.block_length() == 0;
+        dma.reset();                     // reset_i frees the decoder
+        zxn(dma, 0x7D);
+        zxn(dma, 0x00); zxn(dma, 0x80);
+        zxn(dma, 0x04); zxn(dma, 0x00);
+        zxn(dma, 0xCF);
+        check("6.9", "R4 base with bit 4 set and bits 3:2 clear locks the write decoder until reset",
+              locked && dma.src_addr() == 0x8000 && dma.block_length() == 4,
+              fmt("locked=%d src=0x%04X len=%u  VHDL dma.vhd:603-610,:891,:211-229",
+                  locked, dma.src_addr(), dma.block_length()));
+    }
 }
 
 // ══════════════════════════════════════════════════════════════════════
