@@ -3351,7 +3351,7 @@ the first byte's raster phase differs from hardware by them (48K/128K bursts
 phase-lock after a byte or two). The SPI master's <code>spi_wait_n</code> is not modelled.</p>
 <p><strong>A DMA port read samples where the DMA takes the byte.</strong> The DMA latches a
 source byte on the last CLK_CPU falling edge of its read cycle (<code>dma.vhd:163-170</code>;
-the rising edge that ends it at 14 MHz, <code>dma_d_p_s</code>, <code>:181</code>), after every wait and
+the rising edge that ends it at 14 MHz, <code>dma_d_p_s</code>, <code>dma.vhd:181</code>), after every wait and
 stretch of the cycle. <code>execute_burst()</code> therefore asks <code>bus_cycle_contention</code> for an
 I/O read before the callback and publishes the cycle's latch and reload clocks
 (<code>Dma::in_io_read()</code>, <code>read_latch_clock()</code>, <code>read_reload_clock()</code>);

@@ -124,7 +124,7 @@ phase-lock after a byte or two). The SPI master's `spi_wait_n` is not modelled.
 
 **A DMA port read samples where the DMA takes the byte.** The DMA latches a
 source byte on the last CLK_CPU falling edge of its read cycle (`dma.vhd:163-170`;
-the rising edge that ends it at 14 MHz, `dma_d_p_s`, `:181`), after every wait and
+the rising edge that ends it at 14 MHz, `dma_d_p_s`, `dma.vhd:181`), after every wait and
 stretch of the cycle. `execute_burst()` therefore asks `bus_cycle_contention` for an
 I/O read before the callback and publishes the cycle's latch and reload clocks
 (`Dma::in_io_read()`, `read_latch_clock()`, `read_reload_clock()`);
