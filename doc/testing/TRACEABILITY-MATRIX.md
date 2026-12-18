@@ -30,7 +30,7 @@ mentions them, so a test can no longer be absent from this document.
 | Copper                                     |   115 |  115 |    0 |    0 |       0 |          0 |
 | Compositor                                 |   300 |  300 |    0 |    0 |       0 |          0 |
 | Audio                                      |   649 |  649 |    0 |    0 |       0 |          0 |
-| DMA                                        |   263 |  263 |    0 |    0 |       0 |          0 |
+| DMA                                        |   272 |  272 |    0 |    0 |       0 |          0 |
 | DivMMC+SPI                                 |   173 |  173 |    0 |    0 |       0 |          0 |
 | Multiface                                  |    58 |   58 |    0 |    0 |       0 |          0 |
 | CTC+Interrupts                             |   215 |  215 |    0 |    0 |       0 |          0 |
@@ -71,9 +71,9 @@ mentions them, so a test can no longer be absent from this document.
 | Companion: uart_integration_native_test    |     4 |    4 |    0 |    0 |       0 |          0 |
 | Companion: uart_posix_test                 |    51 |   51 |    0 |    0 |       0 |          0 |
 | Companion: nextpi_test                     |   103 |  103 |    0 |    0 |       0 |          0 |
-| **Total**                                  |  6853 | 6853 |    0 |    0 |       0 |          0 |
+| **Total**                                  |  6862 | 6862 |    0 |    0 |       0 |          0 |
 
-Rows the sections above carry: **6853**. Distinct row IDs recorded anywhere in this document (every table, including "Extra coverage"): **6313**. Rows the 271 suites declared in `test/unit-tests.conf` run live: **19823**.
+Rows the sections above carry: **6862**. Distinct row IDs recorded anywhere in this document (every table, including "Extra coverage"): **6322**. Rows the 271 suites declared in `test/unit-tests.conf` run live: **19832**.
 
 The `Rows` column counts rows that publish a **`Status`**, so it equals pass+fail+skip+missing by construction. A further **0** rows live in the 4-column "Extra coverage (not in plan)" tables, which have no `Status` column: their `VHDL file:line` and `Test file:line` ARE recomputed on every run (they were not, for two years — GH #192), and a row asserted nowhere reads `missing` in the location column exactly as it would in a main table. A further **0** rows sit in **0** tables that carry neither column and are therefore not refreshed at all; each says so above itself.
 
@@ -2767,6 +2767,15 @@ Notes and rationale: [DMA-TEST-PLAN-DESIGN.md](DMA-TEST-PLAN-DESIGN.md).
 | ZDD-69 | $C3 after an enable clears both the flags register and the latched copy | — | pass | test/dma/dma_test.cpp:4335 |
 | ZDD-70 | a $DF written mid-fill leaves the per-byte charge at the fill rate (half) | — | pass | test/dma/dma_test.cpp:5164 |
 | ZDD-71 | transparent flag clear: bytes equal to the key colour are all written | — | pass | test/dma/dma_test.cpp:4710 |
+| ZDD-72 | zxnDDMA loop: dma_delay mid-transfer releases the bus (twin of 20.2) | dma.vhd:427-428 | pass | test/dma/dma_test.cpp:5180 |
+| ZDD-73 | zxnDDMA loop: burst mode moves one byte per enable | dma.vhd:441-449 | pass | test/dma/dma_test.cpp:5188 |
+| ZDD-74 | zxnDDMA loop: status bit 0 is set after the first byte | dma.vhd:265 | pass | test/dma/dma_test.cpp:5199 |
+| ZDD-75 | zxnDDMA loop: burst prescaler wait releases the bus, its end re-requests it (twin of 12.5) | dma.vhd:441-460 | pass | test/dma/dma_test.cpp:5209 |
+| ZDD-76 | B to A, physical, ext A=05 B=06: reads 0x068000.., writes 0x054000.. | — | pass | test/dma/dma_test.cpp:5218 |
+| ZDD-77 | WR3 enable runs the same 2D physical transfer as $87 | — | pass | test/dma/dma_test.cpp:5233 |
+| ZDD-78 | auto restart: the second pass runs 1D when $DF 00 was written during the first | — | pass | test/dma/dma_test.cpp:5250 |
+| ZDD-79 | $D3 after a stop at byte 2 of a 4 x 2 rectangle: rows run from 0x8002 and 0x8102 | — | pass | test/dma/dma_test.cpp:5265 |
+| ZDD-80 | 48K: 0x03FFFF reads 0xFF (a write there is lost), a write to 0x040000 is RAM page 0 at CPU 0xC000 | — | pass | test/dma/dma_test.cpp:5286 |
 | ZDD-18 | mode 0, bank 9, X=0x0110 Y=3: 0x064310 (X high ignored) | — | pass | test/dma/dma_test.cpp:4344 |
 | ZDD-19 | mode 1, bank 9, X=0x0123 and X=0x0323 (only bit 0 of X high counts), Y=0x45: both 0x076345 | — | pass | test/dma/dma_test.cpp:4353 |
 | ZDD-20 | mode 2, X=319 Y=255: 0x077FFF | — | pass | test/dma/dma_test.cpp:4361 |
@@ -2817,11 +2826,11 @@ Notes and rationale: [DMA-TEST-PLAN-DESIGN.md](DMA-TEST-PLAN-DESIGN.md).
 | ZDD-65 | fixed Port A, stride 16: reads 0x8000, 0x8000, 0x8010, 0x8010 | — | pass | test/dma/dma_test.cpp:5114 |
 | ZDD-66 | no $C3 after an X,Y transfer: a fixed I/O Port B steps 256 per row (ports 0x00FE, 0x00FE, 0x01FE, 0x01FE) | — | pass | test/dma/dma_test.cpp:5129 |
 | ZDD-67 | flags latched at enable: the transfer in flight keeps 2D (4 bytes at the 2D addresses), the next one runs 1D | — | pass | test/dma/dma_test.cpp:5149 |
-| GH230-11 | zxnDDMA loop: write_io still alive when Emulator::init() would reassign it mid-burst | — | pass | test/dma/dma_test.cpp:5195 |
-| GH230-12 | zxnDDMA loop: the executing write_io reads its own capture after the reassignment | — | pass | test/dma/dma_test.cpp:5198 |
-| GH230-13 | zxnDDMA loop: the burst still delivered the byte to the I/O destination | — | pass | test/dma/dma_test.cpp:5200 |
-| S6-DMA-DEFAULTS-01 | every declared default of the zxnDDMA block equals the value reset() leaves | — | pass | test/dma/dma_test.cpp:5221 |
-| S6-DMA-DEFAULTS-02 | the gate saw 18 defaulted fields and the 36 required fields of the default block | — | pass | test/dma/dma_test.cpp:5228 |
+| GH230-11 | zxnDDMA loop: write_io still alive when Emulator::init() would reassign it mid-burst | — | pass | test/dma/dma_test.cpp:5316 |
+| GH230-12 | zxnDDMA loop: the executing write_io reads its own capture after the reassignment | — | pass | test/dma/dma_test.cpp:5319 |
+| GH230-13 | zxnDDMA loop: the burst still delivered the byte to the I/O destination | — | pass | test/dma/dma_test.cpp:5321 |
+| S6-DMA-DEFAULTS-01 | every declared default of the zxnDDMA block equals the value reset() leaves | — | pass | test/dma/dma_test.cpp:5342 |
+| S6-DMA-DEFAULTS-02 | the gate saw 18 defaulted fields and the 36 required fields of the default block | — | pass | test/dma/dma_test.cpp:5349 |
 | GH230-08 | write_io still alive when Emulator::init() would reassign it mid-burst | — | pass | test/dma/dma_test.cpp:3607 |
 | GH230-09 | executing write_io reads its own capture after the reassignment | — | pass | test/dma/dma_test.cpp:3614 |
 | GH230-10 | the burst still delivered the byte to the I/O destination | — | pass | test/dma/dma_test.cpp:3619 |

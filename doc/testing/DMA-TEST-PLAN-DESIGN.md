@@ -550,7 +550,7 @@ drive a real 48K `Emulator`, the DMA programmed through port 0x6B.
 | GH283-11 | Playback: CAP-EVT Port latch | — | Port{Read} subscription gets the DMA's then the CPU's read, source Dma/Cpu, each with the REPLAYED value (≠ live) |
 | GH283-12 | Playback: Port latch elsewhere | — | A subscription on another port receives nothing |
 
-### 26. zxnDDMA (experimental core 3.03.03, GH #630) (76 tests)
+### 26. zxnDDMA (experimental core 3.03.03, GH #630) (85 tests)
 
 The zxnDDMA is the zxnDMA with the new commands `$D7 $DB $DF $E3 $E7 $EB $EF $F3 $F7` (and `$FB`, ignored) behind
 `--experimental-core-30303`, port 0x6B only. No VHDL exists for it (GH #632 files the request): the oracle is
@@ -583,6 +583,15 @@ S6-DMA-DEFAULTS-01/02 the save-state default gate. Row 6.9 (section 6) is the WR
 | ZDD-69 | $C3 after an enable clears both the flags register and the latched copy |
 | ZDD-70 | a $DF written mid-fill leaves the per-byte charge at the fill rate (the latched flags) |
 | ZDD-71 | transparent flag clear: bytes equal to the key colour are all written |
+| ZDD-72 | zxnDDMA loop ($DF $20): dma_delay mid-transfer releases the bus (twin of 20.2) |
+| ZDD-73 | zxnDDMA loop: burst mode moves one byte per enable |
+| ZDD-74 | zxnDDMA loop: status bit 0 is set after the first byte |
+| ZDD-75 | zxnDDMA loop: burst prescaler wait releases the bus, its end re-requests it (twin of 12.5) |
+| ZDD-76 | B to A physical, ext A=05 B=06: reads 0x068000.., writes 0x054000.. |
+| ZDD-77 | WR3 enable runs the same 2D physical transfer as $87 |
+| ZDD-78 | auto restart: the second pass runs 1D when $DF 00 was written during the first |
+| ZDD-79 | $D3 after a stop at byte 2 of a 4 x 2 rectangle: rows run from 0x8002 and 0x8102 |
+| ZDD-80 | 48K: 0x03FFFF reads 0xFF, a write to 0x040000 is RAM page 0 at CPU 0xC000 |
 | ZDD-18 | mode 0, bank 9, X=0x0110 Y=3: 0x064310 (X high ignored) |
 | ZDD-19 | mode 1, bank 9, X=0x0123 and X=0x0323 (only bit 0 of X high counts), Y=0x45: both 0x076345 |
 | ZDD-20 | mode 2, X=319 Y=255: 0x077FFF |
@@ -667,8 +676,8 @@ S6-DMA-DEFAULTS-01/02 the save-state default gate. Row 6.9 (section 6) is the WR
 | 22. Edge cases | 6 |
 | 23. 28 MHz SRAM read wait (DMA, GH #106); 23.7 bus-arbitration deadlock (GH #102) | 8 |
 | 25. RZX record/replay of DMA port reads (GH #283) | 12 |
-| 26. zxnDDMA (GH #630) | 76 |
-| **Total** (plan rows, retired and struck ones included; the suite runs 263) | **268** |
+| 26. zxnDDMA (GH #630) | 85 |
+| **Total** (plan rows, retired and struck ones included; the suite runs 272) | **277** |
 
 ## Implementation Notes
 

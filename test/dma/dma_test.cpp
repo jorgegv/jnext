@@ -5166,6 +5166,127 @@ void group26_zxnddma() {
               fmt("charge=%u flags=%02X  OP-23, OP-19", charge, d.ddma_flags()));
     }
 
+    // ZDD-72..75 — the arbitration lines the zxnDDMA loop repeats from the default loop, run through it
+    // with $DF $20 (hidden screen, no X,Y: plain 1D semantics, but the DDMA loop).
+    // ZDD-72 — twin of 20.2: an IM2 DMA delay mid-transfer releases the bus (dma.vhd:427-428).
+    {
+        Dma d; g26_fresh(d);
+        g26_std(d, 0x8000, 4, 0x9000);
+        g26_w(d, {0xDF, 0x20, 0xCF, 0x87});
+        d.execute_burst(1);
+        const bool held = d.cpu_busreq_n() == false;
+        d.set_dma_delay(true);
+        d.execute_burst(1);
+        check("ZDD-72", "zxnDDMA loop: dma_delay mid-transfer releases the bus (twin of 20.2)",
+              held && d.cpu_busreq_n() == true, fmt("held=%d busreq_n=%d  dma.vhd:427-428", held, (int)d.cpu_busreq_n()));
+    }
+    // ZDD-73 — twin of burst mode: one byte per enable without a prescaler.
+    {
+        Dma d; g26_fresh(d);
+        g26_w(d, {0x7D, 0x00, 0x80, 0x04, 0x00, 0x14, 0x10, 0xCD, 0x00, 0x90, 0xDF, 0x20, 0xCF, 0x87});
+        const int n = d.execute_burst(16);
+        check("ZDD-73", "zxnDDMA loop: burst mode moves one byte per enable",
+              n == 1 && d.state() == Dma::State::TRANSFERRING, fmt("n=%d state=%d  dma.vhd:441-449", n, (int)d.state()));
+    }
+    // ZDD-74 — twin of 17.4: status bit 0 (at least one byte transferred) after the first byte.
+    {
+        Dma d; g26_fresh(d);
+        g26_std(d, 0x8000, 4, 0x9000);
+        g26_w(d, {0xDF, 0x20, 0xCF, 0x87});
+        d.execute_burst(1);
+        g26_w(d, {0xBF});
+        const uint8_t st = d.read(false);
+        check("ZDD-74", "zxnDDMA loop: status bit 0 is set after the first byte", (st & 1) == 1, fmt("status=%02X  dma.vhd:265", st));
+    }
+    // ZDD-75 — twin of 12.5: a burst prescaler wait releases the bus, the end of the wait takes it back.
+    {
+        Dma d; g26_fresh(d);
+        g26_w(d, {0x7D, 0x00, 0x80, 0x02, 0x00, 0x14, 0x50, 0x21, 0x01, 0xCD, 0x00, 0x90, 0xDF, 0x20, 0xCF, 0x87});
+        d.execute_burst(1000);
+        const bool released = d.cpu_busreq_n() == true;
+        d.set_turbo(0);
+        d.tick_burst_wait(8);
+        check("ZDD-75", "zxnDDMA loop: burst prescaler wait releases the bus, its end re-requests it (twin of 12.5)",
+              released && d.cpu_busreq_n() == false, fmt("released=%d busreq_n=%d  dma.vhd:441-460", released, (int)d.cpu_busreq_n()));
+    }
+
+    // ZDD-76 — DDMA-P-07, OP-01: B to A physical takes the source extended byte from Port B, the destination's from Port A.
+    {
+        Dma d; g26_fresh(d);
+        g26_w(d, {0x79, 0x00, 0x40, 0x04, 0x00, 0x14, 0x10, 0xAD, 0x00, 0x80, 0xD7, 0x05, 0xDB, 0x06, 0xDF, 0x01, 0xCF, 0x87});
+        g26_run(d);
+        check("ZDD-76", "B to A, physical, ext A=05 B=06: reads 0x068000.., writes 0x054000..",
+              g26_of('R') == G26Addrs{0x068000, 0x068001, 0x068002, 0x068003} &&
+                  g26_of('W') == G26Addrs{0x054000, 0x054001, 0x054002, 0x054003},
+              fmt("R=%s W=%s  DDMA-P-07/OP-01", g26_str(g26_of('R')).c_str(), g26_str(g26_of('W')).c_str()));
+    }
+
+    // ZDD-77 — OP-23: a WR3 enable latches the flags like $87 does.
+    {
+        auto prog = [](Dma& d) {
+            g26_std(d, 0x8000, 1, 0x4000);
+            g26_w(d, {0xE3, 0x02, 0x00, 0xE7, 0x02, 0x00, 0xEF, 0x02, 0x00, 0xDF, 0x03, 0xCF});
+        };
+        Dma a; g26_fresh(a); prog(a); g26_w(a, {0x87}); g26_run(a);
+        const G26Addrs ra = g26_of('R'), wa = g26_of('W');
+        Dma b; g26_fresh(b); prog(b); g26_w(b, {0xC0}); g26_run(b);
+        check("ZDD-77", "WR3 enable runs the same 2D physical transfer as $87",
+              ra.size() == 4 && wa.size() == 4 && g26_of('R') == ra && g26_of('W') == wa,
+              fmt("ref R=%zu W=%zu wr3 R=%s W=%s  OP-23", ra.size(), wa.size(), g26_str(g26_of('R')).c_str(),
+                  g26_str(g26_of('W')).c_str()));
+    }
+
+    // ZDD-78 — OP-23: an auto-restart latches the flags again; a $DF 00 written during the first pass governs the second.
+    {
+        Dma d; g26_fresh(d);
+        g26_w(d, {0xA2});
+        g26_std(d, 0x8000, 1, 0x4000);
+        g26_w(d, {0xEB, 0x00, 0x01, 0xE3, 0x02, 0x00, 0xE7, 0x02, 0x00, 0xDF, 0x02, 0xCF, 0x87});
+        d.execute_burst(2);
+        g26_w(d, {0xDF, 0x00});
+        for (int i = 0; i < 4; ++i) d.execute_burst(16);
+        G26Addrs r = g26_of('r');
+        if (r.size() > 6) r.resize(6);
+        check("ZDD-78", "auto restart: the second pass runs 1D when $DF 00 was written during the first",
+              r == G26Addrs{0x8000, 0x8001, 0x8100, 0x8101, 0x8000, 0x8000},
+              fmt("r=%s  OP-23", g26_str(r).c_str()));
+    }
+
+    // ZDD-79 — OP-03: $D3 after a stop part-way through a row makes the working addresses the new row starts.
+    {
+        Dma d; g26_fresh(d);
+        g26_std(d, 0x8000, 1, 0x4000);
+        g26_w(d, {0xEB, 0x00, 0x01, 0xE3, 0x04, 0x00, 0xE7, 0x02, 0x00, 0xDF, 0x02, 0xCF, 0x87});
+        d.execute_burst(2);
+        g26_w(d, {0x83});
+        g26_calls.clear();
+        g26_w(d, {0xD3, 0x87});
+        g26_run(d);
+        check("ZDD-79", "$D3 after a stop at byte 2 of a 4 x 2 rectangle: rows run from 0x8002 and 0x8102",
+              g26_of('r') == G26Addrs{0x8002, 0x8003, 0x8004, 0x8005, 0x8102, 0x8103, 0x8104, 0x8105},
+              fmt("r=%s  OP-03", g26_str(g26_of('r')).c_str()));
+    }
+
+    // ZDD-80 — boundary of the 48K physical map: 0x03FFFF is below the SRAM floor, 0x040000 is RAM page 0 (CPU 0xC000).
+    {
+        Emulator emu;
+        EmulatorConfig cfg;
+        cfg.type = MachineType::ZX48K;
+        cfg.rewind_buffer_frames = 0;
+        cfg.experimental_core_30303 = true;
+        bool ok = false; std::string det = "init failed";
+        if (emu.init(cfg)) {
+            emu.dma().write_phys(0x03FFFF, 0x11);
+            emu.dma().write_phys(0x040000, 0x5A);
+            const uint8_t below = emu.dma().read_phys(0x03FFFF);
+            const uint8_t page0 = emu.mmu().read(0xC000);
+            ok = below == 0xFF && page0 == 0x5A;
+            det = fmt("below=%02X c000=%02X", below, page0);
+        }
+        check("ZDD-80", "48K: 0x03FFFF reads 0xFF (a write there is lost), a write to 0x040000 is RAM page 0 at CPU 0xC000",
+              ok, det + "  Mmu::phys_read/phys_write floor");
+    }
+
     // GH230-11..13 — group 24's twin on the zxnDDMA loop (GH #230 re-entrancy): an I/O write to
     // port 0x253B can soft-reset the machine and reassign dma_.write_io while the loop is on the stack.
     {

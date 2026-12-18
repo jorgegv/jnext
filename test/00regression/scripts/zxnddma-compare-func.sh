@@ -56,11 +56,11 @@ JDS
                 [[ "$(ae 4 1)" == 0 ]] || zc_faults+=("on: way 4 (zxnDDMA opaque) differs from way 1 (CPU): $(ae 4 1) px")
                 [[ "$(ae 5 2)" == 0 ]] || zc_faults+=("on: way 5 (zxnDDMA transparent) differs from way 2 (CPU skip): $(ae 5 2) px")
                 [[ "$(ae 3 1)" == 0 ]] || zc_faults+=("on: way 3 (zxnDMA) differs from way 1: $(ae 3 1) px")
-                [[ "$(ae 4 2)" != 0 ]] || zc_faults+=("on: way 4 equals way 2: the transparent variant is not told from the opaque one")
+                [[ "$(ae 4 2)" =~ ^[1-9][0-9]*$ ]] || zc_faults+=("on: way 4 equals way 2: the transparent variant is not told from the opaque one")
             else
                 [[ "$zc_have" == 0 ]] || zc_faults+=("off: have_zxnddma='$zc_have', want 0")
                 [[ "$(ae 4 5)" == 0 ]] || zc_faults+=("off: ways 4 and 5 differ ($(ae 4 5) px): not both left undrawn")
-                [[ "$(ae 4 1)" != 0 ]] || zc_faults+=("off: way 4 equals way 1: the zxnDDMA drew without the option")
+                [[ "$(ae 4 1)" =~ ^[1-9][0-9]*$ ]] || zc_faults+=("off: way 4 equals way 1: the zxnDDMA drew without the option")
                 [[ "$(ae 3 1)" == 0 ]] || zc_faults+=("off: way 3 (plain zxnDMA) differs from way 1: $(ae 3 1) px")
             fi
         done

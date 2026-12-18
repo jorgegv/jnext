@@ -58,7 +58,7 @@ follows the release notes, the zxnDDMA guide on the NextZXOS card (in
 
 - At 28 MHz, memory reads take no wait state, for the CPU and the DMA.
 - The DMA becomes the **zxnDDMA**: through port 0x6B it takes extended
-  addresses up to 4 MB, 2D transfers with a stride on each side, a fill mode,
+  22-bit physical addresses (2 MB on the emulated board, higher ones wrap), 2D transfers with a stride on each side, a fill mode,
   a transparent byte, and a destination given as an X,Y position in Layer 2.
   The new commands are ignored on port 0x0B and without the option.
 - NextReg 0x01 and 0x0E read 3.03.03, and a NEX that asks for 3.03.03 loads

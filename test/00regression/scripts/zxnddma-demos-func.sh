@@ -9,8 +9,8 @@ source "$(dirname "${BASH_SOURCE[0]}")/../zxnddma-common.inc"
 
 # zxnddma-demos-func (GH #630): a SMOKE row. The card's other six zxnDDMA programs (sprites, clip,
 # lemmings, windows, scroll, scroller), assembled at run time, each run 300 frames under
-# --experimental-core-30303: the run reaches its exit bound with status 0 (the DMA never left
-# holding the bus), logs no error, and the frame at 290 shows more than 4 colours. It proves "runs
+# --experimental-core-30303: the run reaches its exit bound with status 0 (so the program did not hang
+# the frame loop), logs no error, and the frame at 290 shows more than 4 colours. It proves "runs
 # and draws", not pixel correctness: that is zxnddma-compare/examples/modes-func and the unit rows.
 if want zxnddma-demos-func; then
     begin_func zxnddma-demos-func

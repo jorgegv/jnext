@@ -4848,9 +4848,10 @@ the default. <code>V1.0</code>-<code>V1.2</code> files are unaffected either way
 <dd>Experimental core <strong>3.03.03</strong> mode. Implemented so far: <strong>28 MHz
 zero wait states</strong> (at 28 MHz, memory reads take no wait state, for
 the CPU and the DMA), and the <strong>zxnDDMA</strong>: the zxnDMA gains extended
-addressing to 4 MB, 2D transfers, a fill mode, a transparent byte
-and a Layer 2 X,Y destination, through new commands on port 0x6B
-(not 0x0B). NextReg 0x01 and 0x0E then report 3.03.03, and the
+addressing to 22-bit physical addresses (2 MB on the emulated board,
+higher addresses wrap), 2D transfers, a fill mode, a transparent
+byte and a Layer 2 X,Y destination, through new commands on port
+0x6B (not 0x0B). NextReg 0x01 and 0x0E then report 3.03.03, and the
 warm-start cache and the NEX core check follow. The behaviour is
 unsupported and follows the 3.03.03 release notes, the card’s
 zxnDDMA guide and measurements published on real hardware, not the

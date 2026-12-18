@@ -54,6 +54,9 @@ JDS
             zdd_crop "$ze_w/ex1.png" 60 60 250 190 "$ze_w/fill.png"
             ze_k=$(zdd_colours "$ze_w/fill.png")
             [[ "$ze_k" == 1 ]] || ze_faults+=("1: the filled screen has $ze_k colours, want 1")
+            # $49 through the default Layer 2 palette (R=010 G=010 B=01, blue's low bit set): an unfilled bank is index 0, black.
+            ze_fc=$(zdd_px "$ze_w/ex1.png" 100 100)
+            [[ "$ze_fc" == 49496D ]] || ze_faults+=("1: the fill colour is $ze_fc, want 49496D (index \$49)")
             # 2: eight bars, two boxes
             ze_bars=()
             for ze_b in 0 1 2 3 4 5 6 7; do ze_bars+=("$(zdd_px "$ze_w/ex2.png" $(( 20 + 40 * ze_b )) 50)"); done
