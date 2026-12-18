@@ -44,7 +44,7 @@ zdd_size() { magick identify -format '%wx%h' "$1" 2>/dev/null; }
 zdd_crop() { magick "$1" -crop "$(( $4 * 2 ))x$(( $5 * 2 ))+$(( $2 * 2 ))+$(( $3 * 2 ))" +repage "$6"; }
 
 # zdd_ae A B: the number of differing pixels between two same-size images.
-zdd_ae() { compare -metric AE "$1" "$2" null: 2>&1 || true; }
+zdd_ae() { compare -metric AE "$1" "$2" null: 2>&1 | awk '{print $1; exit}' || true; }
 
 # zdd_px SHOT X Y: the colour (RRGGBB) of Layer 2 pixel (X, Y).
 zdd_px() { magick "$1" -format '%[hex:u.p{'"$(( $2 * 2 ))"','"$(( $3 * 2 ))"'}]' info: 2>/dev/null; }

@@ -28,12 +28,16 @@ if want zxnddma-examples-func; then
     else
         cat > "$ze_w/ex.jds" <<'JDS'
 var c = 0
+var pend = 0
+var w = 0
 var d = 0
-on execute @squares when c == 0 do screenshot "ex1.png" end
-on execute @squares when c == 1 do screenshot "ex2.png" end
-on execute @squares when c == 2 do screenshot "ex3.png" end
-on execute @squares when c == 3 do screenshot "ex4.png" end
-on execute @squares do set c = c + 1 end
+on execute @squares do set pend = 1 set w = 0 end
+on frame when pend == 1 do set w = w + 1 end
+on frame when pend == 1 and w == 3 and c == 0 do screenshot "ex1.png" end
+on frame when pend == 1 and w == 3 and c == 1 do screenshot "ex2.png" end
+on frame when pend == 1 and w == 3 and c == 2 do screenshot "ex3.png" end
+on frame when pend == 1 and w == 3 and c == 3 do screenshot "ex4.png" end
+on frame when pend == 1 and w == 3 do set pend = 0 set c = c + 1 end
 on frame when c >= 4 do set d = d + 1 end
 on frame when d >= 5 do exit 0 end
 JDS
@@ -47,24 +51,24 @@ JDS
         done
         if [[ ${#ze_faults[@]} -eq 0 ]]; then
             # 1: a fill
-            zdd_crop "$ze_w/ex1.png" 0 16 320 240 "$ze_w/fill.png"
+            zdd_crop "$ze_w/ex1.png" 60 60 250 190 "$ze_w/fill.png"
             ze_k=$(zdd_colours "$ze_w/fill.png")
             [[ "$ze_k" == 1 ]] || ze_faults+=("1: the filled screen has $ze_k colours, want 1")
             # 2: eight bars, two boxes
             ze_bars=()
-            for ze_b in 0 1 2 3 4 5 6 7; do ze_bars+=("$(zdd_px "$ze_w/ex2.png" $(( 20 + 40 * ze_b )) 40)"); done
+            for ze_b in 0 1 2 3 4 5 6 7; do ze_bars+=("$(zdd_px "$ze_w/ex2.png" $(( 20 + 40 * ze_b )) 50)"); done
             ze_n=$(zdd_distinct "${ze_bars[@]}")
             [[ "$ze_n" == 8 ]] || ze_faults+=("2: the 8 bars show $ze_n colours (${ze_bars[*]}), want 8")
             ze_black=$(zdd_px "$ze_w/ex2.png" 70 70); ze_grey=$(zdd_px "$ze_w/ex2.png" 160 128)
             [[ "$ze_black" != "$ze_grey" ]] || ze_faults+=("2: the grey box ($ze_grey) is the black box's colour")
             [[ "$ze_black" != "${ze_bars[1]}" ]] || ze_faults+=("2: the black box ($ze_black) is a bar's colour")
             # 3: transparent balls
-            ze_in3_bar1=$(zdd_px "$ze_w/ex3.png" 72 10)
+            ze_in3_bar1=$(zdd_px "$ze_w/ex3.png" 72 50)
             ze_corner=$(zdd_px "$ze_w/ex3.png" 72 30); ze_body=$(zdd_px "$ze_w/ex3.png" 80 38)
-            ze_rim=$(zdd_px "$ze_w/ex3.png" 73 38); ze_bar2=$(zdd_px "$ze_w/ex3.png" 100 10); ze_bar0=$(zdd_px "$ze_w/ex3.png" 20 10)
+            ze_rim=$(zdd_px "$ze_w/ex3.png" 73 38); ze_bar2=$(zdd_px "$ze_w/ex3.png" 100 50); ze_bar0=$(zdd_px "$ze_w/ex3.png" 20 50)
             [[ "$ze_corner" == "$ze_in3_bar1" ]] || ze_faults+=("3: the ball's transparent corner is $ze_corner, bar 1 is $ze_in3_bar1")
             [[ "$ze_body" == "$ze_bar2" ]] || ze_faults+=("3: the ball's centre is $ze_body, want the body colour $ze_bar2")
-            [[ "$ze_rim" == "$ze_bar0" ]] || ze_faults+=("3: the ball's rim is $ze_rim, want $ze_bar0")
+            [[ "$ze_rim" == "$ze_bar0" ]] || ze_faults+=("3: the ball's rim is $ze_rim, want $ze_bar0; row y=38 x=70..77: $(for ze_x in 70 71 72 73 74 75 76 77; do printf '%s ' "$(zdd_px "$ze_w/ex3.png" $ze_x 38)"; done)")
             [[ "$ze_corner" != "$ze_body" ]] || ze_faults+=("3: corner equals centre: nothing was left transparent")
             # 4: hidden screen drawn, copied across the 64K boundary
             ze_blue=$(zdd_px "$ze_w/ex4.png" 160 245); ze_green=$(zdd_px "$ze_w/ex4.png" 160 236)

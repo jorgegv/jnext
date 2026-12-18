@@ -33,11 +33,15 @@ if want zxnddma-modes-func; then
     else
         cat > "$zm_w/m.jds" <<'JDS'
 var c = 0
+var pend = 0
+var w = 0
 var d = 0
-on nextreg 0x69 when VALUE == 0x80 and c == 0 do screenshot "m0.png" end
-on nextreg 0x69 when VALUE == 0x80 and c == 1 do screenshot "m1.png" end
-on nextreg 0x69 when VALUE == 0x80 and c == 2 do screenshot "m2.png" end
-on nextreg 0x69 when VALUE == 0x80 do set c = c + 1 end
+on nextreg 0x69 when VALUE == 0x80 do set pend = 1 set w = 0 end
+on frame when pend == 1 do set w = w + 1 end
+on frame when pend == 1 and w == 3 and c == 0 do screenshot "m0.png" end
+on frame when pend == 1 and w == 3 and c == 1 do screenshot "m1.png" end
+on frame when pend == 1 and w == 3 and c == 2 do screenshot "m2.png" end
+on frame when pend == 1 and w == 3 do set pend = 0 set c = c + 1 end
 on frame when c >= 3 do set d = d + 1 end
 on frame when d >= 5 do exit 0 end
 JDS
