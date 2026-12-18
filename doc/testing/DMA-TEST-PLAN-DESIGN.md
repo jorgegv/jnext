@@ -573,7 +573,7 @@ drive a real 48K `Emulator`, the DMA programmed through port 0x6B.
 | GH283-11 | Playback: CAP-EVT Port latch | — | Port{Read} subscription gets the DMA's then the CPU's read, source Dma/Cpu, each with the REPLAYED value (≠ live) |
 | GH283-12 | Playback: Port latch elsewhere | — | A subscription on another port receives nothing |
 
-### 26. zxnDDMA (experimental core 3.03.03, GH #630) (86 tests)
+### 26. zxnDDMA (experimental core 3.03.03, GH #630) (87 tests)
 
 The zxnDDMA is the zxnDMA with the new commands `$D7 $DB $DF $E3 $E7 $EB $EF $F3 $F7` (and `$FB`, ignored) behind
 `--experimental-core-30303`, port 0x6B only. No VHDL exists for it (GH #632 files the request): the oracle is
@@ -605,6 +605,7 @@ S6-DMA-DEFAULTS-01/02 the save-state default gate. Row 6.9 (section 6) is the WR
 | ZDD-68 | physical + 2D with an I/O Port A: four reads of port 0xFFDF, no physical read |
 | ZDD-69 | $C3 after an enable clears both the flags register and the latched copy |
 | ZDD-70 | a $DF written mid-fill leaves the cost at the fill rate: byte 2 costs its 3 write cycles (the latched flags) |
+| ZDD-82 | zxnDDMA loop: byte n's write sees 6(n-1) + 3 CPU clocks accumulated |
 | ZDD-81 | zxnDDMA loop cycles: 2+2 with wait 20; 3+3 never waits 24; physical 2+2 20; fill 8; 4+4 32 |
 | ZDD-71 | transparent flag clear: bytes equal to the key colour are all written |
 | ZDD-72 | zxnDDMA loop ($DF $20): dma_delay mid-transfer releases the bus (twin of 20.2) |
@@ -657,7 +658,7 @@ S6-DMA-DEFAULTS-01/02 the save-state default gate. Row 6.9 (section 6) is the WR
 | ZDD-56 | a physical write to 0x000000 is what the CPU reads at 0x0000: no write protection |
 | ZDD-57 | a physical 2D write of 6 bytes into a Layer 2 bank adds 6 entries to the SRAM beam log |
 | ZDD-58 | NR 0x12 = 9, NR 0x70 = 0x10, X=1 Y=2: the byte lands at 0x064102 |
-| ZDD-59 | 8-byte physical copy: 48 T at 28 MHz and at 14 MHz (the option has no read wait) |
+| ZDD-59 | 8-byte 2-cycle physical copy: 32 T at 28 MHz and at 14 MHz (the option has no read wait) |
 | ZDD-60 | the DMA is a zxnDDMA only with experimental_core_30303 |
 | ZDD-61 | 48K: a physical write to 0x054000 is the first ULA screen byte; below 0x40000 reads 0xFF |
 | ZDD-62 | state saved mid-sequence and mid-2D resumes identically; option off writes 43 bytes, on 74 |
@@ -700,8 +701,8 @@ S6-DMA-DEFAULTS-01/02 the save-state default gate. Row 6.9 (section 6) is the WR
 | 22. Edge cases | 6 |
 | 23. 28 MHz SRAM read wait (DMA, GH #106); 23.7 bus-arbitration deadlock (GH #102) | 11 |
 | 25. RZX record/replay of DMA port reads (GH #283) | 12 |
-| 26. zxnDDMA (GH #630) | 86 |
-| **Total** (plan rows, retired and struck ones included; the suite runs 292) | **297** |
+| 26. zxnDDMA (GH #630) | 87 |
+| **Total** (plan rows, retired and struck ones included; the suite runs 293) | **298** |
 
 ## Implementation Notes
 

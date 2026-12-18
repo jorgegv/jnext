@@ -5403,20 +5403,21 @@ void group26_zxnddma() {
     }
 
     // ZDD-59 — OP-15 under #631: with the option a physical read takes no 28 MHz wait either
-    // (ContentionModel::sram_wait28_armed() is false): 8 x (3 + 3) = 48 T at 28 MHz and at 14 MHz.
+    // (ContentionModel::sram_wait28_armed() is false), even on a 2-cycle read, the only kind the wait
+    // can stretch: 8 x (2 + 2) = 32 T at 28 MHz and at 14 MHz.
     {
         auto copy_t = [](uint8_t speed) -> int {
             Emulator emu;
             if (!g26_build_next(emu)) return -1;
             g23_set_speed(emu, speed);
             Dma& d = emu.dma();
-            g26_prog(d, {0xD7, 0x07, 0xDB, 0x07, 0x7D, 0x00, 0x00, 0x08, 0x00, 0x14, 0x10, 0xAD, 0x00, 0x20,
+            g26_prog(d, {0xD7, 0x07, 0xDB, 0x07, 0x7D, 0x00, 0x00, 0x08, 0x00, 0x54, 0x02, 0x50, 0x02, 0xAD, 0x00, 0x20,
                          0xDF, 0x01, 0xCF, 0x87});
             return emu.execute_single_instruction();
         };
         const int t28 = copy_t(3), t14 = copy_t(2);
-        check("ZDD-59", "8-byte physical copy: 48 T at 28 MHz and at 14 MHz (the option has no read wait)",
-              t28 == 48 && t14 == 48, fmt("t28=%d t14=%d  OP-15, GH #631", t28, t14));
+        check("ZDD-59", "8-byte 2-cycle physical copy: 32 T at 28 MHz and at 14 MHz (the option has no read wait)",
+              t28 == 32 && t14 == 32, fmt("t28=%d t14=%d  OP-15, GH #631", t28, t14));
     }
 
     // ZDD-60 — the option reaches the DMA.
@@ -5621,6 +5622,20 @@ void group26_zxnddma() {
         check("ZDD-81", "zxnDDMA loop cycles: 2+2 with wait 4 x 5 = 20; 3+3 never waits 24; physical 2+2 20; fill 4 x 2 = 8; 4+4 = 32",
               m2 == 20 && w2 == 4 && m3 == 24 && w3 == 0 && p2 == 20 && wp == 4 && f2 == 8 && wf == 0 && t4 == 32,
               fmt("m2=%u/%u m3=%u/%u p2=%u/%u f2=%u/%u t4=%u  dma.vhd:307-379, GH #633", m2, w2, m3, w3, p2, wp, f2, wf, t4));
+    }
+
+    // ZDD-82 — the write of a byte lands after its read cycles and the earlier bytes' cycles (the clock
+    // the emulator timestamps a port 0xFE write with, Emulator::port_fe_write_time): 3, 9, 15 at 3 + 3.
+    {
+        Dma d; g26_fresh(d);
+        std::vector<uint32_t> at;
+        d.write_memory = [&](uint16_t, uint8_t) { at.push_back(d.last_burst_tstates()); };
+        g26_w(d, {0x7D, 0x00, 0x80, 0x03, 0x00, 0x14, 0x10, 0xAD, 0x00, 0x90, 0xDF, 0x20, 0xCF, 0x87});
+        d.execute_burst(16);
+        check("ZDD-82", "zxnDDMA loop: byte n's write sees 6(n-1) + 3 CPU clocks accumulated",
+              at == std::vector<uint32_t>{3, 9, 15} && d.last_burst_tstates() == 18,
+              fmt("n=%zu a0=%u a1=%u a2=%u total=%u  Emulator::port_fe_write_time", at.size(),
+                  at.size() > 0 ? at[0] : 0, at.size() > 1 ? at[1] : 0, at.size() > 2 ? at[2] : 0, d.last_burst_tstates()));
     }
 
     // ZDD-72..75 — the arbitration lines the zxnDDMA loop repeats from the default loop, run through it
