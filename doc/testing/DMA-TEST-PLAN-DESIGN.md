@@ -550,6 +550,91 @@ drive a real 48K `Emulator`, the DMA programmed through port 0x6B.
 | GH283-11 | Playback: CAP-EVT Port latch | — | Port{Read} subscription gets the DMA's then the CPU's read, source Dma/Cpu, each with the REPLAYED value (≠ live) |
 | GH283-12 | Playback: Port latch elsewhere | — | A subscription on another port receives nothing |
 
+### 26. zxnDDMA (experimental core 3.03.03, GH #630) (72 tests)
+
+The zxnDDMA is the zxnDMA with the new commands `$D7 $DB $DF $E3 $E7 $EB $EF $F3 $F7` (and `$FB`, ignored) behind
+`--experimental-core-30303`, port 0x6B only. No VHDL exists for it (GH #632 files the request): the oracle is
+`doc/design/ZXNDDMA-INTERIM-REQUIREMENTS.md`, whose IDs (DDMA-*, OP-*) the rows cite, standing in for the VHDL
+until the published `new_dma.vhd` replaces it. Rows ZDD-01..50 drive the `Dma` with logging callbacks, ZDD-51..61
+the production `Emulator` (T-state charges, the SRAM and BRAM views, the beam log, a 48K), ZDD-62..64 the saved
+state, ZDD-65..67 re-entrancy and registers, GH230-11..13 the GH #230 hazard on the new loop and
+S6-DMA-DEFAULTS-01/02 the save-state default gate. Row 6.9 (section 6) is the WR4 decoder lock, fixed in both modes.
+
+| # | Test (as asserted) |
+|---|---------------------|
+| ZDD-01 | option off: $D7 is dropped, $7D is parsed as WR0 (A=0x8000, len 4) |
+| ZDD-02 | option on, port 0x0B: $D7 is dropped, $7D is parsed as WR0 |
+| ZDD-03 | $D7 05 + physical: one physical read at 0x051000, one write at 0x004000, no 16-bit call |
+| ZDD-04 | $DB 06 + physical: the write is at 0x064000 |
+| ZDD-05 | $DF 01 takes one byte ($7D is WR0); a later $DF 00 turns physical off again |
+| ZDD-06 | $DF 11 05 00 07: three follow bytes, then $CF is a command; write at 0x064507 |
+| ZDD-07 | $E3 $E7 $EB $EF take 16 bits low byte first; the next $7D is WR0 |
+| ZDD-08 | $F3 sets the transparent colour, $F7 the fill value |
+| ZDD-09 | $FB is ignored with no follow byte: $7D is WR0 |
+| ZDD-10 | $DF C1 keeps bits 5:0 (01); $DF D1 consumes 3 bytes and the $CF after them loads |
+| ZDD-11 | detection probe E-cmp:201-215: option on writes the marker physically at 0x0B8151; off writes 16-bit 0x8151 |
+| ZDD-12 | physical increment carries into the extended byte |
+| ZDD-13 | physical decrement borrows from the extended byte |
+| ZDD-14 | physical off: 16-bit wrap through the memory callback, no physical read |
+| ZDD-15 | $D7 C5 addresses 0x050000: extended bits 7:6 are dropped |
+| ZDD-16 | a $D7 written after $CF does not move the loaded transfer |
+| ZDD-17 | physical + 2D with an I/O Port B: four writes to port 0xFFDF, no physical write |
+| ZDD-18 | mode 0, bank 9, X=0x0110 Y=3: 0x064310 (X high ignored) |
+| ZDD-19 | mode 1, bank 9, X=0x0123 and X=0x0323 (only bit 0 of X high counts), Y=0x45: both 0x076345 |
+| ZDD-20 | mode 2, X=319 Y=255: 0x077FFF |
+| ZDD-21 | mode 3 behaves as mode 1 |
+| ZDD-22 | $DF 31 uses bank 14 (0x078000); $DF 21 takes one byte and does not recompute |
+| ZDD-23 | Port B stride: 256 after X,Y, 256 after a later $DF, 16 after $EF, 0 after $C3 |
+| ZDD-24 | WR4 after the X,Y form replaces the start address: write at 0x062000 |
+| ZDD-25 | X,Y without physical: 16-bit write at 0x4507, no physical write |
+| ZDD-26 | NR 0x12 changed after the Y byte does not move the target (bank 9: 0x064000) |
+| ZDD-27 | 2D 3 x 2 with WR0 length 1 moves 6 bytes |
+| ZDD-28 | 2D 3 x 2, strides 16 / 256: rows start at A+16k and B+256k |
+| ZDD-29 | 5 rows of 16K, stride 16K: 0x14000 bytes, byte 0x8000 read at 0x080000, last write at 0x077FFF |
+| ZDD-30 | non-physical 2D: row 2 starts at 0xFF00 + 0x100 = 0x0000 |
+| ZDD-31 | row length 0 x 3 rows moves 3 bytes; 2 x 0 rows moves 2 |
+| ZDD-32 | fixed source reads one address 8 times; a decrementing one reads A, A-1, A+16, A+15 |
+| ZDD-33 | B to A: the source (B) steps 256 per row, the destination (A) 16 |
+| ZDD-34 | 2D 3 x 2: end of block only after byte 6, one interrupt callback, counter 6 |
+| ZDD-35 | burst + prescaler, 2 x 2: one byte per gate opening, none extra at the row boundary |
+| ZDD-36 | auto restart: the second pass reads row 0 again from the start |
+| ZDD-37 | after a rectangle Port A reads back the next row start 0x8200; $D3 $87 draws the next rectangle from it |
+| ZDD-38 | transparent 0xE3: the key bytes are not written, both addresses still move |
+| ZDD-39 | transparent colour set, flag off: all four bytes are written |
+| ZDD-40 | transparent 4-byte transfer, two bytes skipped: 2 Byte events, counter 4 |
+| ZDD-41 | transparent with an I/O destination: only the two non-key bytes reach the port |
+| ZDD-42 | fill: no read callback of any kind (memory or I/O source), every byte is the fill value |
+| ZDD-43 | fill + transparent: a fill value equal to the key writes nothing, any other writes all |
+| ZDD-44 | fill 4 bytes: Port A reads back 0x8004 |
+| ZDD-45 | $C3 clears the flags, both extended bytes, row length and count, both strides, colour and fill |
+| ZDD-46 | after $C3 and $CF: B to A, A=0x8123 (I/O, inc), B=0x5678 (memory, fixed), length 5, burst, read mask Port A |
+| ZDD-47 | reset(): the state stream equals a fresh option-on DMA's, and the option stays on |
+| ZDD-48 | second shape from the short reload: same size and transparency at the new X,Y (X=7 Y=1: base 0x064701) |
+| ZDD-49 | flags set on port 0x6B apply to a transfer started from port 0x0B |
+| ZDD-50 | physical copy of 4 bytes with a 1 T read wait accumulates 4; physical fill accumulates 0 |
+| ZDD-51 | 8-byte burst at 14 MHz: fill 8 T, copy 16 T |
+| ZDD-52 | 8-byte transparent burst at 14 MHz = 16 T |
+| ZDD-53 | physical write to 0x054000 lands in the SRAM byte, not in bank5_vram; the read returns the SRAM byte |
+| ZDD-54 | physical 0x0B8151 is the byte the CPU sees at 0xE151 with 8K page 60 mapped |
+| ZDD-55 | physical 0x264000 reads the byte written at 0x064000 (2 MB wrap) |
+| ZDD-56 | a physical write to 0x000000 is what the CPU reads at 0x0000: no write protection |
+| ZDD-57 | a physical 2D write of 6 bytes into a Layer 2 bank adds 6 entries to the SRAM beam log |
+| ZDD-58 | NR 0x12 = 9, NR 0x70 = 0x10, X=1 Y=2: the byte lands at 0x064102 |
+| ZDD-59 | 8-byte physical copy: 24 T at 28 MHz (8 read waits), 16 T at 14 MHz |
+| ZDD-60 | the DMA is a zxnDDMA only with experimental_core_30303 |
+| ZDD-61 | 48K: a physical write to 0x054000 is the first ULA screen byte; below 0x40000 reads 0xFF |
+| ZDD-62 | state saved mid-sequence and mid-2D resumes identically; option off writes 43 bytes, on 74 |
+| ZDD-63 | hostile flags / row position / row index: flags masked to 0x3F, at most one byte moves, the block ends |
+| ZDD-64 | ordinal 0x7F in ddma_seq: the walk reports a failure and the pre-load sequencer value is kept |
+| ZDD-65 | fixed Port A, stride 16: reads 0x8000, 0x8000, 0x8010, 0x8010 |
+| ZDD-66 | no $C3 after an X,Y transfer: a fixed I/O Port B steps 256 per row (ports 0x00FE, 0x00FE, 0x01FE, 0x01FE) |
+| ZDD-67 | flags latched at enable: the transfer in flight keeps 2D (4 bytes at the 2D addresses), the next one runs 1D |
+| GH230-11 | zxnDDMA loop: write_io still alive when Emulator::init() would reassign it mid-burst |
+| GH230-12 | zxnDDMA loop: the executing write_io reads its own capture after the reassignment |
+| GH230-13 | zxnDDMA loop: the burst still delivered the byte to the I/O destination |
+| S6-DMA-DEFAULTS-01 | every declared default of the zxnDDMA block equals the value reset() leaves |
+| S6-DMA-DEFAULTS-02 | the gate saw 18 defaulted fields and the 36 required fields of the default block |
+
 ## Test Count Summary
 
 | Section | Tests |
@@ -578,7 +663,8 @@ drive a real 48K `Emulator`, the DMA programmed through port 0x6B.
 | 22. Edge cases | 6 |
 | 23. 28 MHz SRAM read wait (DMA, GH #106); 23.7 bus-arbitration deadlock (GH #102) | 8 |
 | 25. RZX record/replay of DMA port reads (GH #283) | 12 |
-| **Total** (plan rows, retired and struck ones included; the suite runs 187) | **192** |
+| 26. zxnDDMA (GH #630) | 72 |
+| **Total** (plan rows, retired and struck ones included; the suite runs 259) | **264** |
 
 ## Implementation Notes
 
