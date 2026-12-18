@@ -1130,7 +1130,13 @@ int main() {
         const std::string la = logged([&] { a.start(0, {e1, e2, e3}); });
         const std::string lb = logged([&] { b.start(0, {}); });
         const std::string pre = "debugger: waiting for a debugger on ";
-        const auto p1 = la.find(pre + e1 + "\n"), p2 = la.find(pre + e2 + "\n"), p3 = la.find(pre + e3 + "\n");
+        // The line ends at the text's end: LF, or CRLF where the sink's stream does that (Windows).
+        const auto at_line = [&](const std::string& e) {
+            const size_t at = la.find(pre + e);
+            const size_t end = at + pre.size() + e.size();
+            return (at != std::string::npos && end < la.size() && (la[end] == '\n' || la[end] == '\r')) ? at : std::string::npos;
+        };
+        const auto p1 = at_line(e1), p2 = at_line(e2), p3 = at_line(e3);
         size_t n = 0;
         for (size_t at = la.find("waiting for a debugger"); at != std::string::npos; at = la.find("waiting for a debugger", at + 1)) ++n;
         const bool ordered = p1 != std::string::npos && p2 != std::string::npos && p3 != std::string::npos && p1 < p2 && p2 < p3;
