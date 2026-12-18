@@ -116,6 +116,15 @@ rows of `make package-test` run it on each artifact, and
 The build trees (`build/win-release/jnext.exe` and the rest) stay unstripped,
 for debugging.
 
+`packaging/verify-linux-metadata.sh <rpm|deb>` checks what GNOME Software and
+apt show: the summary and long description (`packaging/assets/description.txt`,
+read by CPack for both packages), the rpm licence (the metainfo's SPDX
+`project_license`), the rpm's `hicolor-icon-theme` Requires, and that the rpm
+owns no directory but `/usr/share/doc/jnext` and `/usr/share/jnext` (the shared
+ones are listed in `CPACK_RPM_EXCLUDE_FROM_AUTO_FILELIST_ADDITION`).
+`package-rpm`, `package-deb` and the package rows run it;
+`test/packaging/linux-metadata-test.sh` pins it with stubbed tools.
+
 ### Windows cross-build (Fedora MinGW)
 
 `make package-win` cross-compiles with Fedora's MinGW wrapper `mingw64-cmake`.
