@@ -150,6 +150,13 @@ struct Identity {
     /// on, which is the failure mode with no symptom.
     uint8_t machine_type = 0;
 
+    /// `--experimental-core-30303` (GH #630): the recording is of a core 3.03.03
+    /// machine, whose state stream is longer and whose firmware sees another
+    /// core. It selects the cache FILE (`cache_path(const Identity&)`) and is not
+    /// in the on-disk header, so a default run and an option run each keep their
+    /// own recording instead of overwriting one another's.
+    bool experimental_core_30303 = false;
+
     /// `kFormatVersion` at the time of recording.
     uint32_t format_version = kFormatVersion;
 
@@ -193,6 +200,11 @@ std::string cache_dir();
 /// invalidates, so a changed SD image REPLACES the recording instead of
 /// leaving an orphan beside it.
 std::string cache_path(uint8_t machine_type);
+
+/// The cache file of an identity: `cache_path(machine_type)`, or, for an
+/// experimental-core-30303 recording, `warm-start-m<N>-x30303.jwss`. The ONE place
+/// that picks the file name; load(), store() and the log lines go through it.
+std::string cache_path(const Identity& id);
 
 /// Read the cached state for `want`, inflating the payload. Returns false —
 /// with a one-line human reason in `why` — when the file is absent,

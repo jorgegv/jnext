@@ -28,9 +28,22 @@ const char* const kWrSeqNameArr[] = {
     "r3_byte_0", "r3_byte_1",
     "r4_byte_0", "r4_byte_1",
     "r6_byte_0",
+    "r4_byte_2",
 };
 const jnext::save::EnumNames kWrSeqNames{
     kWrSeqNameArr, sizeof(kWrSeqNameArr) / sizeof(kWrSeqNameArr[0])};
+
+// Dma::DdmaSeq — the zxnDDMA follow-byte sequencer (GH #630), serialised only
+// with the option on (its own enum: WrSeq stays the 3.02.03 one).
+const char* const kDdmaSeqNameArr[] = {
+    "idle",
+    "ext_a", "ext_b", "flags", "x_lo", "x_hi", "y",
+    "rowlen_lo", "rowlen_hi", "rows_lo", "rows_hi",
+    "stra_lo", "stra_hi", "strb_lo", "strb_hi",
+    "transp", "fill",
+};
+const jnext::save::EnumNames kDdmaSeqNames{
+    kDdmaSeqNameArr, sizeof(kDdmaSeqNameArr) / sizeof(kDdmaSeqNameArr[0])};
 
 // Dma::RdSeq (dma.h:217) — VHDL reg_rd_seq_t.
 const char* const kRdSeqNameArr[] = {
@@ -115,6 +128,27 @@ void Dma::reset() {
     rd_seq_ = RdSeq::STATUS;
     reg_temp_ = 0;
     z80_compat_ = false;
+
+    // zxnDDMA (DDMA-R-04, OP-12): a machine reset leaves every new register and
+    // working field as `$C3` does. ddma_enabled_ is configuration and stays.
+    ddma_flags_ = 0;
+    active_flags_ = 0;
+    port_a_ext_ = 0;
+    port_b_ext_ = 0;
+    row_len_ = 0;
+    row_count_ = 0;
+    stride_a_ = 0;
+    stride_b_ = 0;
+    transparent_ = 0;
+    fill_ = 0;
+    src_ext_ = 0;
+    dst_ext_ = 0;
+    src_row_ = 0;
+    dst_row_ = 0;
+    row_pos_ = 0;
+    row_idx_ = 0;
+    ddma_seq_ = DdmaSeq::IDLE;
+    ddma_cmd_x_ = 0;
 
     // Bus arbitration: VHDL dma.vhd:211-246 reset defaults.
     //   cpu_busreq_n_s <= '1'  (deasserted)
@@ -255,6 +289,13 @@ void Dma::write(uint8_t val, bool z80_compat) {
 
     z80_compat_ = z80_compat;
 
+    // zxnDDMA follow bytes (GH #630): the two sequencers are exclusive, and a
+    // follow byte is data whatever its pattern (DDMA-C-09), as the 3.02.03 ones are.
+    if (ddma_seq_ != DdmaSeq::IDLE) {
+        ddma_follow_(val);
+        return;
+    }
+
     // If we are in a sub-byte sequence, process the continuation byte
     if (wr_seq_ != WrSeq::IDLE) {
         switch (wr_seq_) {
@@ -359,6 +400,11 @@ void Dma::write(uint8_t val, bool z80_compat) {
             wr_seq_ = WrSeq::IDLE;
             break;
 
+        // dma.vhd:891: R4_BYTE_2 has no handler (`when others => null`), so the
+        // decoder swallows every byte until reset_i (dma.vhd:211-229).
+        case WrSeq::R4_BYTE_2:
+            break;
+
         default:
             wr_seq_ = WrSeq::IDLE;
             break;
@@ -410,6 +456,8 @@ void Dma::write(uint8_t val, bool z80_compat) {
             wr_seq_ = WrSeq::R4_BYTE_0;
         else if (val & 0x08)
             wr_seq_ = WrSeq::R4_BYTE_1;
+        else if (val & 0x10)
+            wr_seq_ = WrSeq::R4_BYTE_2;     // dma.vhd:608-609: locks until reset
         else
             wr_seq_ = WrSeq::IDLE;
         return;
@@ -427,6 +475,7 @@ void Dma::write(uint8_t val, bool z80_compat) {
             state_ = State::TRANSFERRING;
             phase_ = Phase::START_DMA;
             in_waiting_cycles_ = false;
+            latch_ddma_flags_();                 // OP-23
             dma_log()->debug("DMA enabled via R3 -> TRANSFERRING");
             if (start_events_armed_ && debug_state_->armed())
                 latch_start_();                  // §4.3 `Dma{Start}`, site 1/3
@@ -512,6 +561,18 @@ void Dma::process_r6_command(uint8_t val) {
         ce_wait_ = false;
         auto_restart_ = false;
         in_waiting_cycles_ = false;
+        // zxnDDMA DDMA-R-01: the new registers clear too (the start addresses,
+        // direction, port types, modes, length and read mask do not, R-02).
+        ddma_flags_ = 0;
+        active_flags_ = 0;
+        port_a_ext_ = 0;
+        port_b_ext_ = 0;
+        row_len_ = 0;
+        row_count_ = 0;
+        stride_a_ = 0;
+        stride_b_ = 0;
+        transparent_ = 0;
+        fill_ = 0;
         break;
 
     case 0xC7:  // Reset port A timing
@@ -536,6 +597,11 @@ void Dma::process_r6_command(uint8_t val) {
             counter_ = 0;
         else
             counter_ = 0xFFFF;
+        // zxnDDMA OP-03: the working addresses become the new row starts.
+        row_pos_ = 0;
+        row_idx_ = 0;
+        src_row_ = (static_cast<uint32_t>(src_ext_) << 16) | src_;
+        dst_row_ = (static_cast<uint32_t>(dst_ext_) << 16) | dst_;
         break;
 
     case 0xAF:  // Disable interrupts
@@ -580,6 +646,7 @@ void Dma::process_r6_command(uint8_t val) {
         state_ = State::TRANSFERRING;
         phase_ = Phase::START_DMA;
         in_waiting_cycles_ = false;
+        latch_ddma_flags_();                     // OP-23
         if (start_events_armed_ && debug_state_->armed())
             latch_start_();                      // §4.3 `Dma{Start}`, site 2/3
         break;
@@ -596,10 +663,91 @@ void Dma::process_r6_command(uint8_t val) {
         break;
 
     default:
+        // zxnDDMA commands: port 0x6B only, and only with the option (DDMA-G-02,
+        // -G-03); everywhere else the byte is dropped as in 3.02.03. `$FB` is
+        // ignored by the zxnDDMA too, with no follow byte (DDMA-C-08).
+        if (ddma_enabled_ && !z80_compat_ && decode_ddma_command_(val)) break;
         if (dma_log()->should_log(spdlog::level::trace))
             dma_log()->trace("R6: unhandled command {:#04x}", val);
         break;
     }
+}
+
+// ─── zxnDDMA commands (GH #630) ──────────────────────────────────────
+
+bool Dma::decode_ddma_command_(uint8_t val) {
+    switch (val) {
+    case 0xD7: ddma_seq_ = DdmaSeq::EXT_A;     return true;  // DDMA-C-02
+    case 0xDB: ddma_seq_ = DdmaSeq::EXT_B;     return true;  // DDMA-C-03
+    case 0xDF: ddma_seq_ = DdmaSeq::FLAGS;     return true;  // DDMA-C-04
+    case 0xE3: ddma_seq_ = DdmaSeq::ROWLEN_LO; return true;  // DDMA-C-05
+    case 0xE7: ddma_seq_ = DdmaSeq::ROWS_LO;   return true;
+    case 0xEB: ddma_seq_ = DdmaSeq::STRA_LO;   return true;
+    case 0xEF: ddma_seq_ = DdmaSeq::STRB_LO;   return true;
+    case 0xF3: ddma_seq_ = DdmaSeq::TRANSP;    return true;  // DDMA-C-06
+    case 0xF7: ddma_seq_ = DdmaSeq::FILL;      return true;  // DDMA-C-07
+    default:   return false;
+    }
+}
+
+void Dma::ddma_follow_(uint8_t val) {
+    auto lo = [val](uint16_t cur) { return static_cast<uint16_t>((cur & 0xFF00) | val); };
+    auto hi = [val](uint16_t cur) { return static_cast<uint16_t>((cur & 0x00FF) | (val << 8)); };
+    switch (ddma_seq_) {
+    case DdmaSeq::EXT_A:     port_a_ext_ = val;               ddma_seq_ = DdmaSeq::IDLE; break;
+    case DdmaSeq::EXT_B:     port_b_ext_ = val;               ddma_seq_ = DdmaSeq::IDLE; break;
+    case DdmaSeq::FLAGS:
+        // DDMA-F-01: every `$DF` sets every flag; bits 7:6 are not kept (OP-06).
+        // Bit 4 alone decides whether X low, X high and Y follow (DDMA-C-04).
+        ddma_flags_ = val & 0x3F;
+        ddma_seq_ = (val & kFlagXy) ? DdmaSeq::X_LO : DdmaSeq::IDLE;
+        break;
+    case DdmaSeq::X_LO:      ddma_cmd_x_ = val;               ddma_seq_ = DdmaSeq::X_HI; break;
+    case DdmaSeq::X_HI:
+        ddma_cmd_x_ = static_cast<uint16_t>((ddma_cmd_x_ & 0x00FF) | (val << 8));
+        ddma_seq_ = DdmaSeq::Y;
+        break;
+    case DdmaSeq::Y:
+        ddma_compute_xy_(ddma_cmd_x_, val);
+        ddma_cmd_x_ = 0;
+        ddma_seq_ = DdmaSeq::IDLE;
+        break;
+    case DdmaSeq::ROWLEN_LO: row_len_ = lo(row_len_);         ddma_seq_ = DdmaSeq::ROWLEN_HI; break;
+    case DdmaSeq::ROWLEN_HI: row_len_ = hi(row_len_);         ddma_seq_ = DdmaSeq::IDLE; break;
+    case DdmaSeq::ROWS_LO:   row_count_ = lo(row_count_);     ddma_seq_ = DdmaSeq::ROWS_HI; break;
+    case DdmaSeq::ROWS_HI:   row_count_ = hi(row_count_);     ddma_seq_ = DdmaSeq::IDLE; break;
+    case DdmaSeq::STRA_LO:   stride_a_ = lo(stride_a_);       ddma_seq_ = DdmaSeq::STRA_HI; break;
+    case DdmaSeq::STRA_HI:   stride_a_ = hi(stride_a_);       ddma_seq_ = DdmaSeq::IDLE; break;
+    case DdmaSeq::STRB_LO:   stride_b_ = lo(stride_b_);       ddma_seq_ = DdmaSeq::STRB_HI; break;
+    case DdmaSeq::STRB_HI:   stride_b_ = hi(stride_b_);       ddma_seq_ = DdmaSeq::IDLE; break;
+    case DdmaSeq::TRANSP:    transparent_ = val;              ddma_seq_ = DdmaSeq::IDLE; break;
+    case DdmaSeq::FILL:      fill_ = val;                     ddma_seq_ = DdmaSeq::IDLE; break;
+    case DdmaSeq::IDLE:      break;
+    }
+}
+
+// DDMA-X-01..-06, OP-05: the Layer 2 X,Y address is worked out when the Y byte
+// is written, from NR 0x12 / 0x13 / 0x70 as they are then, and written into the
+// Port B start address and extended byte; the Port B stride becomes 256.
+void Dma::ddma_compute_xy_(uint16_t x, uint8_t y) {
+    Layer2XyInfo info;
+    if (layer2_xy_info) info = layer2_xy_info();
+    const uint32_t bank = (ddma_flags_ & kFlagHidden) ? info.shadow_bank : info.active_bank;
+    const uint32_t base = 0x40000u + bank * 0x4000u;
+    const uint32_t a = (info.mode == 0)
+        ? base + static_cast<uint32_t>(y) * 256u + (x & 0xFFu)                    // row by row, X high ignored
+        : base + static_cast<uint32_t>(x & 0x1FFu) * 256u + y;                    // column by column, 9-bit X
+    port_b_addr_ = static_cast<uint16_t>(a & 0xFFFF);
+    port_b_ext_  = static_cast<uint8_t>((a >> 16) & 0xFF);
+    stride_b_    = 256;
+}
+
+// 1D completion is the block length; 2D completion is the row count (DDMA-D-01,
+// OP-02: a 0 count acts as 1). Both `>=` so a hostile restored position ends the block.
+bool Dma::block_done_() const {
+    if (ddma_enabled_ && (active_flags_ & kFlagTwoD))
+        return row_idx_ >= (row_count_ ? row_count_ : 1);
+    return counter_ >= block_len_;
 }
 
 // ─── Read protocol ───────────────────────────────────────────────────
@@ -696,10 +844,20 @@ void Dma::reload_addresses_and_counter_() {
     if (dir_a_to_b_) {
         src_ = port_a_addr_;
         dst_ = port_b_addr_;
+        src_ext_ = port_a_ext_;
+        dst_ext_ = port_b_ext_;
     } else {
         src_ = port_b_addr_;
         dst_ = port_a_addr_;
+        src_ext_ = port_b_ext_;
+        dst_ext_ = port_a_ext_;
     }
+    // zxnDDMA (DDMA-P-07, -S-01, OP-20): the extended bytes load with the
+    // addresses and the rectangle restarts from its first row.
+    src_row_ = (static_cast<uint32_t>(src_ext_) << 16) | src_;
+    dst_row_ = (static_cast<uint32_t>(dst_ext_) << 16) | dst_;
+    row_pos_ = 0;
+    row_idx_ = 0;
 
     if (!z80_compat_)
         counter_ = 0;
@@ -728,6 +886,7 @@ void Dma::finish_block_() {
         // rest of the looping transfer (GH #300 D2). Only LOAD, CONTINUE,
         // 0x8B and RESET set it back to '1' (dma.vhd:654, :671, :691, :639).
         reload_addresses_and_counter_();
+        latch_ddma_flags_();            // OP-23: the restart is an enable
         phase_ = Phase::START_DMA;
         if (start_events_armed_ && debug_state_->armed())
             latch_start_();             // §4.3 `Dma{Start}`, 3/3
@@ -771,7 +930,7 @@ int Dma::execute_burst(int max_bytes) {
         in_waiting_cycles_ = false;
         // dma.vhd:458-464: the wait that follows a block's last byte ends in
         // FINISH_DMA, not in another read (GH #300 D3).
-        if (counter_ >= block_len_) {
+        if (block_done_()) {
             finish_block_();
             return 0;
         }
@@ -784,6 +943,10 @@ int Dma::execute_burst(int max_bytes) {
 
     // If the bus has not been granted yet, no transfer this tick.
     if (phase_ != Phase::TRANSFER) return 0;
+
+    // zxnDDMA (GH #630): a separate loop, entered only with the option and a
+    // non-zero flag set, so the 3.02.03 loop below is untouched.
+    if (ddma_enabled_ && active_flags_ != 0) return execute_burst_ddma_(max_bytes);
 
     int transferred = 0;
 
@@ -937,6 +1100,163 @@ int Dma::execute_burst(int max_bytes) {
     return transferred;
 }
 
+// ─── zxnDDMA transfer loop (GH #630) ─────────────────────────────────
+//
+// The default loop's per-byte order exactly (timer reset, read, write, Byte
+// event, counter, address step, prescaler wait, end check, dma_delay_, burst
+// break), with the zxnDDMA's additions (requirements doc IDs in brackets).
+// Every per-byte decision reads active_flags_, the flags latched at enable
+// (OP-23), never the live `$DF` register.
+int Dma::execute_burst_ddma_(int max_bytes) {
+    const uint8_t flags = active_flags_;
+    const bool phys   = flags & kFlagPhysical;
+    const bool two_d  = flags & kFlagTwoD;
+    const bool transp = flags & kFlagTransp;
+    const bool fill   = flags & kFlagFill;
+
+    int transferred = 0;
+
+    // Constant within a burst, as in the default loop.
+    const uint8_t rc = read_cycles();
+    const uint8_t wc = write_cycles();
+
+    const bool src_is_io = dir_a_to_b_ ? port_a_is_io_ : port_b_is_io_;
+    const bool dst_is_io = dir_a_to_b_ ? port_b_is_io_ : port_a_is_io_;
+    const uint8_t src_mode = dir_a_to_b_ ? port_a_addr_mode_ : port_b_addr_mode_;
+    const uint8_t dst_mode = dir_a_to_b_ ? port_b_addr_mode_ : port_a_addr_mode_;
+    const uint16_t src_stride = dir_a_to_b_ ? stride_a_ : stride_b_;    // strides belong to ports (OP-01)
+    const uint16_t dst_stride = dir_a_to_b_ ? stride_b_ : stride_a_;
+    // A physical address applies to a MEMORY port only (OP-10): an I/O port
+    // keeps its 16-bit port number and its 16-bit wrap.
+    const bool src_phys = phys && !src_is_io;
+    const bool dst_phys = phys && !dst_is_io;
+
+    // One step of a port's working address: 24-bit with carry/borrow into the
+    // extended byte for a physical memory port (DDMA-P-05), else 16-bit.
+    auto step = [](uint16_t& addr, uint8_t& ext, uint8_t mode, bool phys_mem) {
+        if (mode >= 2) return;                       // fixed
+        const int d = (mode == 0x01) ? 1 : -1;
+        if (phys_mem) {
+            const uint32_t full = ((static_cast<uint32_t>(ext) << 16) | addr) + static_cast<uint32_t>(d);
+            addr = static_cast<uint16_t>(full & 0xFFFF);
+            ext  = static_cast<uint8_t>((full >> 16) & 0xFF);
+        } else {
+            addr = static_cast<uint16_t>(addr + d);
+        }
+    };
+    // Row end: every port's row start moves by its OWN stride whatever its
+    // address mode (OP-22), 24-bit in physical memory mode, 16-bit otherwise
+    // (DDMA-D-02, -D-03); the working address becomes the new row start (OP-03).
+    auto next_row = [](uint32_t& row, uint16_t stride, uint16_t& addr, uint8_t& ext, bool phys_mem) {
+        if (phys_mem)
+            row = (row + stride) & 0xFFFFFF;
+        else
+            row = (row & 0xFF0000) | ((row + stride) & 0xFFFF);
+        addr = static_cast<uint16_t>(row & 0xFFFF);
+        ext  = static_cast<uint8_t>((row >> 16) & 0xFF);
+    };
+
+    while (transferred < max_bytes && state_ == State::TRANSFERRING
+           && phase_ == Phase::TRANSFER) {
+        dma_timer_s_ = 0;                            // dma.vhd:309
+
+        // Source: fill reads nothing at all, memory or I/O (DDMA-L-01), and so has
+        // no read cycles (OP-19). The per-byte cycle order is the default loop's:
+        // read cycles (+1 when the 28 MHz SRAM wait stretches a 2-cycle read, the
+        // wait callback consulted only then), then the write cycles below.
+        uint8_t data;
+        uint8_t w = 0;
+        if (fill) {
+            data = fill_;
+        } else if (src_is_io) {
+            data = read_io ? read_io(src_) : 0xFF;
+        } else if (src_phys) {
+            const uint32_t pa = (static_cast<uint32_t>(src_ext_ & 0x3F) << 16) | src_;   // DDMA-P-01
+            data = read_phys ? read_phys(pa) : 0xFF;
+            // A physical read is always an SRAM read (OP-15); the callback's gate is
+            // ContentionModel::sram_wait28_armed() (GH #631), as for the memory read.
+            if (rc == 2 && phys_read_wait_tstates)
+                w = phys_read_wait_tstates();
+        } else {
+            data = read_memory ? read_memory(src_) : 0xFF;
+            if (rc == 2 && read_mem_wait_tstates)
+                w = read_mem_wait_tstates(src_);
+        }
+        last_burst_read_wait_tstates_ += w;
+        if (!fill) last_burst_tstates_ += rc + w;
+
+        // Destination. A transparent byte is not written and raises no event
+        // (DDMA-K-01, OP-07, OP-08, OP-18); both addresses still move (K-02).
+        const bool skip = transp && data == transparent_;
+        if (!skip) {
+            if (dst_is_io) {
+                // GH #230: copy before invoking; see the default loop.
+                if (write_io) {
+                    const auto io_write = write_io;
+                    io_write(dst_, data);
+                }
+            } else if (dst_phys) {
+                if (write_phys)
+                    write_phys((static_cast<uint32_t>(dst_ext_ & 0x3F) << 16) | dst_, data);
+            } else {
+                if (write_memory) write_memory(dst_, data);
+            }
+
+            if (byte_events_armed_ && debug_state_->armed())
+                latch_byte_(src_, dst_, data, src_is_io, dst_is_io);   // OP-18: low 16 bits
+        }
+        last_burst_tstates_ += wc;                   // a transparent byte costs the same (DDMA-K-03)
+
+        counter_++;
+        transferred++;
+        status_at_least_one_ = true;
+
+        // Address step within the row (both ports), then the row end (2D).
+        step(src_, src_ext_, src_mode, src_phys);
+        step(dst_, dst_ext_, dst_mode, dst_phys);
+
+        bool done;
+        if (two_d) {
+            row_pos_++;
+            if (row_pos_ >= (row_len_ ? row_len_ : 1)) {
+                row_pos_ = 0;
+                row_idx_++;
+                next_row(src_row_, src_stride, src_, src_ext_, src_phys);
+                next_row(dst_row_, dst_stride, dst_, dst_ext_, dst_phys);
+            }
+            done = row_idx_ >= (row_count_ ? row_count_ : 1);
+        } else {
+            done = counter_ >= block_len_;
+        }
+
+        if (prescaler_wait_active()) {
+            in_waiting_cycles_ = true;
+            if (mode_ == 2) {
+                phase_        = Phase::WAITING_CYCLES;
+                cpu_busreq_n_ = true;
+                cpu_bao_n_    = cpu_bai_n_;
+            }
+            break;
+        }
+
+        if (done) {
+            finish_block_();
+            break;
+        }
+
+        if (dma_delay_) {
+            phase_ = Phase::START_DMA;
+            cpu_busreq_n_ = true;
+            cpu_bao_n_    = cpu_bai_n_;
+            break;
+        }
+
+        if (mode_ == 2) break;
+    }
+
+    return transferred;
+}
+
 void Dma::tick_burst_wait(uint64_t cpu_clocks) {
     // VHDL dma.vhd:249-255 — DMA_timer_s increments per clock_i (= the CPU
     // clock, zxnext.vhd:1776) by a value that depends on turbo_i (= cpu_speed,
@@ -965,7 +1285,7 @@ void Dma::tick_burst_wait(uint64_t cpu_clocks) {
     // The wait after a block's LAST byte goes straight to FINISH_DMA with the
     // bus still released (dma.vhd:458-464); execute_burst() finishes it.
     if (phase_ == Phase::WAITING_CYCLES && !prescaler_wait_active()
-        && counter_ < block_len_) {
+        && !block_done_()) {
         phase_ = Phase::START_DMA;
         tick_arbitration();
     }
@@ -1044,6 +1364,36 @@ void Dma::describe_state(jnext::save::StateDesc& d)
     d.boolean("bus_busreq_n", bus_busreq_n_);
     d.boolean("dma_delay", dma_delay_);
     d.boolean("daisy_busy", daisy_busy_);
+
+    // zxnDDMA block (GH #630): present only with the option, a configuration
+    // constant for the emulator's lifetime, so the 43-byte default block, its
+    // pinned stream length and the default `.jns` do not change. Every field
+    // declares its reset default, so a `.jns` written without the option loads
+    // with it.
+    if (ddma_enabled_) {
+        d.u8("ddma_flags", ddma_flags_, 0);
+        d.u8("ddma_active_flags", active_flags_, 0);
+        d.u8("port_a_ext", port_a_ext_, 0);
+        d.u8("port_b_ext", port_b_ext_, 0);
+        d.u16("row_len", row_len_, 0);
+        d.u16("row_count", row_count_, 0);
+        d.u16("stride_a", stride_a_, 0);
+        d.u16("stride_b", stride_b_, 0);
+        d.u8("transparent", transparent_, 0);
+        d.u8("fill", fill_, 0);
+        d.u8("src_ext", src_ext_, 0);
+        d.u8("dst_ext", dst_ext_, 0);
+        d.u32("src_row", src_row_, 0);
+        d.u32("dst_row", dst_row_, 0);
+        d.u16("row_pos", row_pos_, 0);
+        d.u16("row_idx", row_idx_, 0);
+        {
+            uint8_t sq = static_cast<uint8_t>(ddma_seq_);
+            d.enum8("ddma_seq", sq, kDdmaSeqNames, 0);
+            ddma_seq_ = static_cast<DdmaSeq>(sq);
+        }
+        d.u16("ddma_cmd_x", ddma_cmd_x_, 0);
+    }
 }
 
 void Dma::save_state(StateWriter& w) const
@@ -1077,6 +1427,12 @@ void Dma::load_state(StateReader& r)
     // hardware can be in.
     turbo_       = static_cast<uint8_t>(turbo_ & 0x03);
     dma_timer_s_ = static_cast<uint16_t>(dma_timer_s_ & 0x3FFF);
+    // zxnDDMA restore masks (GH #630): bits 7:6 of the flags are not state the
+    // hardware keeps (OP-06) and a row start is 24-bit.
+    ddma_flags_   = static_cast<uint8_t>(ddma_flags_ & 0x3F);
+    active_flags_ = static_cast<uint8_t>(active_flags_ & 0x3F);
+    src_row_ &= 0xFFFFFF;
+    dst_row_ &= 0xFFFFFF;
 }
 
 // ---------------------------------------------------------------------------

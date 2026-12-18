@@ -588,6 +588,38 @@ int main()
               warm_start::cache_path(0) + " vs " + warm_start::cache_path(1));
     }
 
+    // ── experimental core 3.03.03 (GH #630): its own cache file ──────
+    {
+        auto on_id  = make_id(mt('a'), 0, 4096);
+        auto off_id = on_id;
+        on_id.experimental_core_30303 = true;
+        const std::string pon  = warm_start::cache_path(on_id);
+        const std::string poff = warm_start::cache_path(off_id);
+        check("WSC-PATH-04", "the option has its own cache file, same directory, same machine type",
+              pon != poff && poff == warm_start::cache_path(off_id.machine_type) &&
+                  pon.rfind(warm_start::cache_dir(), 0) == 0 &&
+                  pon.size() > 12 && pon.compare(pon.size() - 12, 12, "-x30303.jwss") == 0,
+              pon + " vs " + poff);
+
+        std::filesystem::remove_all(warm_start::cache_dir(), ec);
+        const auto s_off = payload(4096, 0x21);
+        const auto s_on  = payload(4096, 0x57);
+        std::string why;
+        std::vector<uint8_t> back;
+        const bool st_off = warm_start::store(off_id, s_off, why);
+        const bool miss   = !warm_start::load(on_id, back, why);   // nothing stored under the option yet
+        check("WSC-X30303-01", "a state cached without the option is never loaded under it",
+              st_off && miss, why);
+
+        const bool st_on = warm_start::store(on_id, s_on, why);
+        std::vector<uint8_t> b_off, b_on;
+        const bool l_off = warm_start::load(off_id, b_off, why);
+        const bool l_on  = warm_start::load(on_id, b_on, why);
+        check("WSC-X30303-02", "both caches coexist and each loads its own bytes",
+              st_on && l_off && l_on && b_off == s_off && b_on == s_on, why);
+        std::filesystem::remove_all(warm_start::cache_dir(), ec);
+    }
+
     // ── Round trip ───────────────────────────────────────────────────
     const auto state = payload(4096, 0x11);
     const auto id    = make_id(mt('a'), 0, state.size());

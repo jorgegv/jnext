@@ -330,6 +330,9 @@ bool Emulator::init(const EmulatorConfig& cfg, bool preserve_memory)
     // the 7FFD paging lock per VHDL zxnext.vhd:2253-2256 / 4930-4935 /
     // 3646-3648.
     mmu_.reset(/*hard=*/!preserve_memory);
+    // GH #630: the experimental core reports 3.03.03 in NR 0x01 / NR 0x0E
+    // (configuration: re-applied by NextReg::reset() and load_state()).
+    nextreg_.set_core_version(cfg.experimental_core_30303 ? 0x33 : 0x32, 0x03);
     nextreg_.reset();
     // GH #263 — the video owners take the same hard/soft split. A soft reset
     // keeps the BRAMs (palette RAM, sprite attribute and pattern RAM — no
@@ -417,6 +420,8 @@ bool Emulator::init(const EmulatorConfig& cfg, bool preserve_memory)
     mixer_.set_dac_gain_db(cfg.audio_gain_dac_db);
     mixer_.set_capture_callback(cfg.audio_capture_callback);
     ctc_.reset();
+    // GH #630: the zxnDDMA is configuration, set before anything touches the DMA.
+    dma_.set_ddma_enabled(cfg.experimental_core_30303);
     dma_.reset();
     spi_.reset();
     i2c_.reset();
@@ -673,7 +678,8 @@ bool Emulator::init(const EmulatorConfig& cfg, bool preserve_memory)
     contention_.set_cpu_speed(static_cast<uint8_t>(cfg.cpu_speed) & 0x03);
     contention_.set_zero_wait28(cfg.experimental_core_30303);
     if (cfg.experimental_core_30303)
-        Log::emulator()->info("experimental core 3.03.03 mode (--experimental-core-30303)");
+        Log::emulator()->info("experimental core 3.03.03 mode (--experimental-core-30303): "
+                              "zxnDDMA on, NR 0x01/0x0E report 3.03.03");
     // ContentionModel's port_7ffd_io_en / port_ulap_io_en gates (build()
     // clears the first) are seeded near the END of init(), with the DivMMC
     // and Multiface enables, once expbus_eff_en is known — see there.
@@ -6986,6 +6992,25 @@ bool Emulator::init(const EmulatorConfig& cfg, bool preserve_memory)
                                                : 0;
     };
 
+    // GH #630 — zxnDDMA physical (SRAM) access, Layer 2 X,Y and its wait. Never
+    // called without --experimental-core-30303 (the DMA decodes no zxnDDMA command).
+    dma_.read_phys  = [this](uint32_t phys) -> uint8_t { return mmu_.phys_read(phys); };
+    dma_.write_phys = [this](uint32_t phys, uint8_t val) { mmu_.phys_write(phys, val); };
+    // A physical read is always an SRAM read (OP-15): it takes the 28 MHz wait
+    // state of any SRAM read, under the same gate as the memory read above
+    // (ContentionModel::sram_wait28_armed(), false under --experimental-core-30303,
+    // GH #631). Dma applies it to 2-cycle reads only.
+    dma_.phys_read_wait_tstates = [this]() -> uint8_t {
+        return contention_.sram_wait28_armed() ? 1 : 0;
+    };
+    dma_.layer2_xy_info = [this]() -> Dma::Layer2XyInfo {
+        Dma::Layer2XyInfo i;
+        i.active_bank = layer2_.active_bank();
+        i.shadow_bank = layer2_.shadow_bank();
+        i.mode        = layer2_.resolution();
+        return i;
+    };
+
     // --- Phase 5 IM2 interrupt wiring ---
     //
     // Phase 2 Wave 2 (Agent E): migrated from legacy raise(Im2Level::*) to
@@ -8444,6 +8469,7 @@ Emulator::WarmStartProgress Emulator::prepare_warm_start(uint32_t max_frames)
     std::array<uint8_t, 32> digest{};
     warm_start::Identity id;
     id.machine_type   = static_cast<uint8_t>(config_.type);
+    id.experimental_core_30303 = config_.experimental_core_30303;   // GH #630: its own cache file
     id.format_version = warm_start::kFormatVersion;
     id.recording_version = warm_start::kRecordingVersion;
 
@@ -8598,7 +8624,7 @@ Emulator::WarmStartProgress Emulator::prepare_warm_start(uint32_t max_frames)
                                      id.sd_image_mtime, warm_start_gen_};
                 Log::emulator()->info("warm start: restored a recorded NextZXOS machine "
                                       "from {} ({} KB)",
-                                      warm_start::cache_path(id.machine_type),
+                                      warm_start::cache_path(id),
                                       (warm_start_state_.size() + 512) / 1024);
                 prog.status = Status::Ready;
                 prog.from_cache = true;
@@ -8717,10 +8743,10 @@ Emulator::WarmStartProgress Emulator::prepare_warm_start(uint32_t max_frames)
         // can tell the compression is doing anything.
         std::error_code sz_ec;
         const auto on_disk =
-            std::filesystem::file_size(warm_start::cache_path(id.machine_type), sz_ec);
+            std::filesystem::file_size(warm_start::cache_path(id), sz_ec);
         Log::emulator()->info("warm start: cached at {} ({} KB on disk, deflated from "
                               "{} KB)",
-                              warm_start::cache_path(id.machine_type),
+                              warm_start::cache_path(id),
                               sz_ec ? 0u : static_cast<unsigned>((on_disk + 512) / 1024),
                               (warm_start_state_.size() + 512) / 1024);
     }
@@ -8833,6 +8859,8 @@ bool Emulator::init_for_load_from_file()
 bool Emulator::load_nex(const std::string& path)
 {
     NexLoader loader;
+    // GH #630: the core-version warning compares against what NR 0x01 / 0x0E say.
+    if (config_.experimental_core_30303) loader.set_advertised_core(3, 3, 3);
     if (!loader.load(path)) return false;
 
     // GH #228 — NEX V1.3 is an experimental format jnext does not officially

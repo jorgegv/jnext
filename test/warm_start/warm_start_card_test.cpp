@@ -221,6 +221,43 @@ int main() {
               ready && before == 1 && again && tap.count(kRecorded) == before,
               det("before=%d after=%d again=%d", before, tap.count(kRecorded), again));
     }
+    // ── WSCARD-05 / 06 (GH #630) ─────────────────────────────────────
+    {
+        warm_start::Identity xid;
+        xid.machine_type = static_cast<uint8_t>(MachineType::ZXN_ISSUE2);
+        xid.experimental_core_30303 = true;
+        const std::string xcache = warm_start::cache_path(xid);
+        const auto plain_before = read_file(cache);
+        EmulatorConfig xc = card_config(card, false);
+        xc.experimental_core_30303 = true;
+        std::vector<uint8_t> xstate;
+        bool ok = false;
+        int recorded = -1;
+        {
+            Emulator e;
+            e.init(xc);
+            LogTap tap(Log::emulator());
+            ok = e.ensure_warm_start_state();
+            xstate = e.warm_start_state();
+            recorded = tap.count(kRecorded);
+        }
+        const auto plain_after = read_file(cache);
+        check("WSCARD-05",
+              "with the option the recording goes to its own cache file and leaves the default file untouched",
+              ok && recorded == 1 && !xstate.empty() && std::filesystem::exists(xcache, ec) &&
+                  !plain_before.empty() && plain_before == plain_after,
+              det("ok=%d recorded=%d xcache=%d plain_same=%d", ok, recorded,
+                  std::filesystem::exists(xcache, ec), plain_before == plain_after));
+        Emulator e2;
+        e2.init(xc);
+        LogTap tap2(Log::emulator());
+        const bool ok2 = e2.ensure_warm_start_state();
+        check("WSCARD-06",
+              "a second option-on emulator loads that cache: no new recording, the same state",
+              ok2 && tap2.count(kRecorded) == 0 && e2.warm_start_state() == xstate,
+              det("ok=%d recorded=%d same=%d", ok2, tap2.count(kRecorded),
+                  e2.warm_start_state() == xstate));
+    }
     // ── WSCARD-04 ────────────────────────────────────────────────────
     {
         // The card was first mounted (WSCARD-01) before this write, so its

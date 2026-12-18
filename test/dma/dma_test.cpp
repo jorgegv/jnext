@@ -26,6 +26,10 @@
 #include "input/keyboard.h"
 #include "port/port_dispatch.h"
 #include "debug/debug_state.h"
+#include "debug/event_table.h"
+#include "save/state_desc_defaults.h"
+#include "save/state_desc_bin.h"
+#include "core/saveable.h"
 
 #include <array>
 #include <cstdarg>
@@ -864,6 +868,31 @@ void group6_r4() {
         check("6.8", "R4 mode 11 stored as raw value 3 (no VHDL special case)",
               raw == 3,
               fmt("mode_raw=%d  VHDL dma.vhd:601", raw));
+    }
+
+    // 6.9 R4 base byte with bit 4 set and bits 3:2 clear enters R4_BYTE_2
+    // (dma.vhd:603-610), a state only `when others => null` handles
+    // (dma.vhd:891): the write decoder swallows every later byte, $C3
+    // included, until reset_i (dma.vhd:211-229). The zxnDMA guide documents
+    // the same lock (zxnddma.gde:372-375).
+    {
+        fresh(dma);
+        zxn(dma, 0x91);                  // R4 base: bit 7, bit 4, bits 1:0 = 01
+        zxn(dma, 0xC3);                  // would be RESET; swallowed
+        zxn(dma, 0x7D);                  // would be R0 with address + length
+        zxn(dma, 0x00); zxn(dma, 0x80);
+        zxn(dma, 0x04); zxn(dma, 0x00);
+        zxn(dma, 0xCF);
+        const bool locked = dma.src_addr() == 0 && dma.block_length() == 0;
+        dma.reset();                     // reset_i frees the decoder
+        zxn(dma, 0x7D);
+        zxn(dma, 0x00); zxn(dma, 0x80);
+        zxn(dma, 0x04); zxn(dma, 0x00);
+        zxn(dma, 0xCF);
+        check("6.9", "R4 base with bit 4 set and bits 3:2 clear locks the write decoder until reset",
+              locked && dma.src_addr() == 0x8000 && dma.block_length() == 4,
+              fmt("locked=%d src=0x%04X len=%u  VHDL dma.vhd:603-610,:891,:211-229",
+                  locked, dma.src_addr(), dma.block_length()));
     }
 }
 
@@ -4346,6 +4375,1472 @@ void group25_gh283_rzx() {
     }
 }
 
+// ══ Group 26 — zxnDDMA (experimental core 3.03.03, GH #630) ═══════════
+//
+// ORACLE: doc/design/ZXNDDMA-INTERIM-REQUIREMENTS.md, standing in for the
+// not-yet-published new_dma.vhd until GH #632. Requirement IDs (DDMA-G/C/F/P/X/
+// D/K/L/R/S/M-n) and open points (OP-n) are that document's, cited on every row
+// the way other rows cite VHDL lines. The card's examples (E-cmp, E-ex, E-ext)
+// are cited by file:line where a row reproduces their bytes.
+//
+// Harness: every callback logs its calls ('r'/'w' = 16-bit memory, 'R'/'W' =
+// physical memory, 'i'/'o' = I/O) with address and value. "Program" = bytes
+// written through port 0x6B (z80_compat = false) unless stated.
+
+struct G26Call { char k; uint32_t a; uint8_t v; };
+std::vector<G26Call>  g26_calls;
+std::vector<uint8_t>  g26_phys(0x400000, 0);
+Dma::Layer2XyInfo     g26_l2;
+uint8_t               g26_phys_wait = 0;
+
+using G26Addrs = std::vector<uint32_t>;
+
+G26Addrs g26_of(char k) {
+    G26Addrs r;
+    for (const auto& c : g26_calls) if (c.k == k) r.push_back(c.a);
+    return r;
+}
+
+std::string g26_str(const G26Addrs& v) {
+    std::string s;
+    for (size_t i = 0; i < v.size() && i < 10; ++i) s += fmt("%s%X", i ? "," : "", v[i]);
+    if (v.size() > 10) s += fmt(",...(%zu)", v.size());
+    return s.empty() ? "-" : s;
+}
+
+void g26_attach(Dma& d) {
+    d.read_memory  = [](uint16_t a) -> uint8_t { g26_calls.push_back({'r', a, g_mem[a]}); return g_mem[a]; };
+    d.write_memory = [](uint16_t a, uint8_t v) { g26_calls.push_back({'w', a, v}); g_mem[a] = v; };
+    d.read_phys    = [](uint32_t a) -> uint8_t {
+        g26_calls.push_back({'R', a, g26_phys[a & 0x3FFFFF]});
+        return g26_phys[a & 0x3FFFFF];
+    };
+    d.write_phys   = [](uint32_t a, uint8_t v) {
+        g26_calls.push_back({'W', a, v});
+        g26_phys[a & 0x3FFFFF] = v;
+    };
+    d.read_io      = [](uint16_t p) -> uint8_t { g26_calls.push_back({'i', p, g_io[p]}); return g_io[p]; };
+    d.write_io     = [](uint16_t p, uint8_t v) { g26_calls.push_back({'o', p, v}); g_io[p] = v; };
+    d.layer2_xy_info = []() { return g26_l2; };
+    d.phys_read_wait_tstates = []() -> uint8_t { return g26_phys_wait; };
+}
+
+void g26_fresh(Dma& d, bool ddma = true) {
+    d.set_ddma_enabled(ddma);
+    d.reset();
+    clear_mem();
+    clear_io();
+    std::fill(g26_phys.begin(), g26_phys.end(), 0);
+    g26_calls.clear();
+    g26_l2 = Dma::Layer2XyInfo{9, 14, 1};
+    g26_phys_wait = 0;
+    g26_attach(d);
+}
+
+void g26_w(Dma& d, std::initializer_list<int> bytes, bool z80c = false) {
+    for (int b : bytes) d.write(static_cast<uint8_t>(b), z80c);
+}
+
+// WR0 (A to B, address + length), WR1, WR2, WR4 (continuous, Port B address).
+void g26_std(Dma& d, uint16_t a, uint16_t len, uint16_t b,
+             uint8_t wr1 = 0x14, uint8_t wr2 = 0x10, uint8_t wr0 = 0x7D) {
+    g26_w(d, {wr0, a & 0xFF, a >> 8, len & 0xFF, len >> 8, wr1, wr2, 0xAD, b & 0xFF, b >> 8});
+}
+
+int g26_run(Dma& d, int cap = 0x40000) {
+    int total = 0;
+    while (d.state() == Dma::State::TRANSFERRING && total < cap) {
+        const int n = d.execute_burst(16);
+        if (n == 0) break;
+        total += n;
+    }
+    return total;
+}
+
+// Burst / prescaler runs: one byte per gate opening; 64 clocks at 3.5 MHz is
+// timer +512, far past any prescaler used here.
+int g26_drive(Dma& d) {
+    int total = 0;
+    for (int i = 0; i < 200 && d.state() == Dma::State::TRANSFERRING; ++i) {
+        total += d.execute_burst(16);
+        d.tick_burst_wait(64);
+    }
+    return total;
+}
+
+// The Layer 2 X,Y address a `$DF` form leaves in Port B (ext : low 16 bits).
+uint32_t g26_xy(Dma& d, uint8_t mode, uint8_t flags, uint8_t xl, uint8_t xh, uint8_t y) {
+    g26_fresh(d);
+    g26_l2.mode = mode;
+    g26_std(d, 0x8000, 1, 0);
+    g26_w(d, {0xDF, flags, xl, xh, y, 0xCF});
+    return (static_cast<uint32_t>(d.port_b_ext()) << 16) | d.dst_addr();
+}
+
+// Every DDMA register in one string, for a failure detail.
+std::string g26_regs(const Dma& d) {
+    return fmt("flags=%02X ea=%02X eb=%02X rl=%04X rc=%04X sa=%04X sb=%04X t=%02X f=%02X",
+               d.ddma_flags(), d.port_a_ext(), d.port_b_ext(), d.row_length(), d.row_count(),
+               d.port_a_stride(), d.port_b_stride(), d.transparent_colour(), d.fill_value());
+}
+
+std::vector<uint8_t> g26_state_of(const Dma& d) {
+    StateWriter m;
+    d.save_state(m);
+    std::vector<uint8_t> buf(m.position());
+    StateWriter w(buf.data(), buf.size());
+    d.save_state(w);
+    return buf;
+}
+
+// Offsets into an option-on state stream: the 43-byte default block, then the
+// zxnDDMA block (Dma::describe_state order).
+constexpr size_t kG26Base      = 43;
+constexpr size_t kG26Flags     = kG26Base + 0;
+constexpr size_t kG26Active    = kG26Base + 1;
+constexpr size_t kG26RowPos    = kG26Base + 24;
+constexpr size_t kG26RowIdx    = kG26Base + 26;
+constexpr size_t kG26SrcRow    = kG26Base + 16;
+constexpr size_t kG26Seq       = kG26Base + 28;
+constexpr size_t kG26Total     = kG26Base + 31;
+
+void g26_put16(std::vector<uint8_t>& s, size_t off, uint16_t v) { std::memcpy(&s[off], &v, 2); }
+void g26_put32(std::vector<uint8_t>& s, size_t off, uint32_t v) { std::memcpy(&s[off], &v, 4); }
+
+bool g26_build_next(Emulator& emu, bool on = true) {
+    EmulatorConfig cfg;
+    cfg.type = MachineType::ZXN_ISSUE2;
+    cfg.rewind_buffer_frames = 0;
+    cfg.experimental_core_30303 = on;
+    return emu.init(cfg);
+}
+
+void g26_prog(Dma& d, std::initializer_list<int> bytes) { g26_w(d, bytes); }
+
+void group26_zxnddma() {
+    set_group("G26 zxnDDMA GH630");
+
+    // ── decoding ─────────────────────────────────────────────────────
+
+    // ZDD-01 — DDMA-G-03: without the option `$D7` is a dropped command and
+    // the bytes after it are ordinary register writes.
+    {
+        Dma d; g26_fresh(d, false);
+        g26_w(d, {0xC3, 0xD7, 0x7D, 0x00, 0x80, 0x04, 0x00, 0xCF});
+        check("ZDD-01", "option off: $D7 is dropped, $7D is parsed as WR0 (A=0x8000, len 4)",
+              d.src_addr() == 0x8000 && d.block_length() == 4 && d.port_a_ext() == 0,
+              fmt("src=%04X len=%u ea=%02X  DDMA-G-03", d.src_addr(), d.block_length(), d.port_a_ext()));
+    }
+
+    // ZDD-02 — DDMA-G-02/-G-03: with the option, port 0x0B (z80_compat) does
+    // not decode the new commands either.
+    {
+        Dma d; g26_fresh(d);
+        g26_w(d, {0xC3, 0xD7, 0x7D, 0x00, 0x80, 0x04, 0x00, 0xCF}, true);
+        check("ZDD-02", "option on, port 0x0B: $D7 is dropped, $7D is parsed as WR0",
+              d.src_addr() == 0x8000 && d.block_length() == 4 && d.port_a_ext() == 0,
+              fmt("src=%04X len=%u ea=%02X  DDMA-G-02/-G-03", d.src_addr(), d.block_length(), d.port_a_ext()));
+    }
+
+    // ZDD-03 — DDMA-C-02, -F-02, -P-01, -P-07.
+    {
+        Dma d; g26_fresh(d);
+        g26_phys[0x051000] = 0x77;
+        g26_w(d, {0xD7, 0x05, 0x7D, 0x00, 0x10, 0x01, 0x00, 0x14, 0x10, 0xAD, 0x00, 0x40,
+                  0xDF, 0x01, 0xCF, 0x87});
+        g26_run(d);
+        check("ZDD-03", "$D7 05 + physical: one physical read at 0x051000, one write at 0x004000, no 16-bit call",
+              g26_of('R') == G26Addrs{0x051000} && g26_of('W') == G26Addrs{0x004000} &&
+                  g26_of('r').empty() && g26_of('w').empty() && g26_phys[0x4000] == 0x77,
+              fmt("R=%s W=%s r=%zu w=%zu  DDMA-C-02/F-02/P-01/P-07", g26_str(g26_of('R')).c_str(),
+                  g26_str(g26_of('W')).c_str(), g26_of('r').size(), g26_of('w').size()));
+    }
+
+    // ZDD-04 — DDMA-C-03.
+    {
+        Dma d; g26_fresh(d);
+        g26_w(d, {0xDB, 0x06, 0x7D, 0x00, 0x10, 0x01, 0x00, 0x14, 0x10, 0xAD, 0x00, 0x40,
+                  0xDF, 0x01, 0xCF, 0x87});
+        g26_run(d);
+        check("ZDD-04", "$DB 06 + physical: the write is at 0x064000",
+              g26_of('W') == G26Addrs{0x064000},
+              fmt("W=%s  DDMA-C-03", g26_str(g26_of('W')).c_str()));
+    }
+
+    // ZDD-05 — DDMA-C-04 / -F-01: `$DF` without bit 4 takes exactly one byte,
+    // and each `$DF` sets every flag.
+    {
+        Dma d; g26_fresh(d);
+        g26_w(d, {0xDF, 0x01, 0x7D, 0x00, 0x90, 0x01, 0x00, 0xCF});
+        const bool parsed = d.src_addr() == 0x9000 && d.block_length() == 1 && d.ddma_flags() == 1;
+        g26_fresh(d);
+        g26_w(d, {0xDF, 0x01, 0xDF, 0x00});
+        g26_std(d, 0x8000, 1, 0x9000);
+        g26_w(d, {0xCF, 0x87});
+        g26_run(d);
+        check("ZDD-05", "$DF 01 takes one byte ($7D is WR0); a later $DF 00 turns physical off again",
+              parsed && g26_of('r') == G26Addrs{0x8000} && g26_of('R').empty() && g26_of('W').empty(),
+              fmt("parsed=%d r=%s R=%zu  DDMA-C-04/F-01", parsed, g26_str(g26_of('r')).c_str(),
+                  g26_of('R').size()));
+    }
+
+    // ZDD-06 — DDMA-C-04, -F-06, -X-04: `$DF` with bit 4 takes X low, X high, Y.
+    {
+        Dma d; g26_fresh(d);
+        g26_std(d, 0x8000, 1, 0x0000);
+        g26_w(d, {0xDF, 0x11, 0x05, 0x00, 0x07, 0xCF, 0x87});
+        g26_run(d);
+        check("ZDD-06", "$DF 11 05 00 07: three follow bytes, then $CF is a command; write at 0x064507",
+              g26_of('W') == G26Addrs{0x064507},
+              fmt("W=%s  DDMA-C-04/F-06/X-04", g26_str(g26_of('W')).c_str()));
+    }
+
+    // ZDD-07 — DDMA-C-05, -C-09: 16-bit follow fields are low byte first.
+    {
+        Dma d; g26_fresh(d);
+        g26_w(d, {0xE3, 0x34, 0x12, 0xE7, 0x78, 0x56, 0xEB, 0xBC, 0x9A, 0xEF, 0xF0, 0xDE,
+                  0x7D, 0x00, 0x80, 0x04, 0x00, 0xCF});
+        check("ZDD-07", "$E3 $E7 $EB $EF take 16 bits low byte first; the next $7D is WR0",
+              d.row_length() == 0x1234 && d.row_count() == 0x5678 && d.port_a_stride() == 0x9ABC &&
+                  d.port_b_stride() == 0xDEF0 && d.src_addr() == 0x8000 && d.block_length() == 4,
+              g26_regs(d) + fmt(" src=%04X len=%u  DDMA-C-05/C-09", d.src_addr(), d.block_length()));
+    }
+
+    // ZDD-08 — DDMA-C-06, -C-07.
+    {
+        Dma d; g26_fresh(d);
+        g26_w(d, {0xF3, 0xE3, 0xF7, 0xAA});
+        check("ZDD-08", "$F3 sets the transparent colour, $F7 the fill value",
+              d.transparent_colour() == 0xE3 && d.fill_value() == 0xAA,
+              g26_regs(d) + "  DDMA-C-06/C-07");
+    }
+
+    // ZDD-09 — DDMA-C-08: `$FB` is ignored and takes no follow byte.
+    {
+        Dma d; g26_fresh(d);
+        g26_w(d, {0xFB, 0x7D, 0x00, 0x80, 0x04, 0x00, 0xCF});
+        check("ZDD-09", "$FB is ignored with no follow byte: $7D is WR0",
+              d.src_addr() == 0x8000 && d.block_length() == 4,
+              fmt("src=%04X len=%u  DDMA-C-08", d.src_addr(), d.block_length()));
+    }
+
+    // ZDD-10 — DDMA-F-08, OP-06: flag bits 7:6 are not kept; bit 4 alone
+    // decides the follow count.
+    {
+        Dma d; g26_fresh(d);
+        g26_std(d, 0x8000, 1, 0x9000);
+        g26_w(d, {0xDF, 0xC1});
+        const uint8_t f1 = d.ddma_flags();
+        g26_w(d, {0xDF, 0xD1, 0x01, 0x00, 0x02});
+        const uint16_t src_before = d.src_addr();
+        g26_w(d, {0xCF});
+        check("ZDD-10", "$DF C1 keeps bits 5:0 (01); $DF D1 consumes 3 bytes and the $CF after them loads",
+              f1 == 0x01 && d.ddma_flags() == 0x11 && src_before == 0 && d.src_addr() == 0x8000,
+              fmt("f1=%02X f2=%02X src_before=%04X src=%04X  DDMA-F-08/OP-06", f1, d.ddma_flags(),
+                  src_before, d.src_addr()));
+    }
+
+    // ZDD-11 — DDMA-G-05: E-cmp:201-215 (the detection probe), both states.
+    {
+        auto probe = [](Dma& d) {
+            g26_w(d, {0x83, 0xC3, 0xD7, 0x04, 0xDB, 0x0B, 0xDF, 0x01,
+                      0x83, 0x83, 0x83, 0x83, 0x83, 0x83, 0x83, 0x83,
+                      0x7D, 0x50, 0x81, 0x01, 0x00, 0x14, 0x10, 0xAD, 0x51, 0x81,
+                      0x82, 0xCF, 0x87});
+            g26_run(d);
+        };
+        Dma on; g26_fresh(on);
+        g26_phys[0x048150] = 0x5A; g_mem[0x8150] = 0x5A;
+        probe(on);
+        const bool on_ok = g26_of('R') == G26Addrs{0x048150} && g26_of('W') == G26Addrs{0x0B8151} &&
+                           g26_of('r').empty() && g26_of('w').empty() && g26_phys[0x0B8151] == 0x5A;
+        const std::string on_d = g26_str(g26_of('R')) + "/" + g26_str(g26_of('W'));
+        Dma off; g26_fresh(off, false);
+        g26_phys[0x048150] = 0x5A; g_mem[0x8150] = 0x5A;
+        probe(off);
+        const bool off_ok = g26_of('w') == G26Addrs{0x8151} && g26_of('R').empty() && g26_of('W').empty() &&
+                            g_mem[0x8151] == 0x5A;
+        check("ZDD-11", "detection probe E-cmp:201-215: option on writes the marker physically at 0x0B8151; off writes 16-bit 0x8151",
+              on_ok && off_ok,
+              fmt("on=%s off_w=%s  DDMA-G-05", on_d.c_str(), g26_str(g26_of('w')).c_str()));
+    }
+
+    // ── physical addressing ──────────────────────────────────────────
+
+    // ZDD-12 — DDMA-P-05: carry from the low 16 bits into the extended byte.
+    {
+        Dma d; g26_fresh(d);
+        g26_w(d, {0xD7, 0x04});
+        g26_std(d, 0xFFFE, 4, 0x2000);
+        g26_w(d, {0xDF, 0x01, 0xCF, 0x87});
+        g26_run(d);
+        check("ZDD-12", "physical increment carries into the extended byte",
+              g26_of('R') == G26Addrs{0x04FFFE, 0x04FFFF, 0x050000, 0x050001},
+              fmt("R=%s  DDMA-P-05", g26_str(g26_of('R')).c_str()));
+    }
+
+    // ZDD-13 — DDMA-P-05: borrow on decrement.
+    {
+        Dma d; g26_fresh(d);
+        g26_w(d, {0xD7, 0x05});
+        g26_std(d, 0x0001, 3, 0x2000, 0x04);
+        g26_w(d, {0xDF, 0x01, 0xCF, 0x87});
+        g26_run(d);
+        check("ZDD-13", "physical decrement borrows from the extended byte",
+              g26_of('R') == G26Addrs{0x050001, 0x050000, 0x04FFFF},
+              fmt("R=%s  DDMA-P-05", g26_str(g26_of('R')).c_str()));
+    }
+
+    // ZDD-14 — DDMA-P-06: without the physical flag the address is 16-bit.
+    {
+        Dma d; g26_fresh(d);
+        g26_w(d, {0xD7, 0x05});
+        g26_std(d, 0xFFFF, 2, 0x2000);
+        g26_w(d, {0xCF, 0x87});
+        g26_run(d);
+        check("ZDD-14", "physical off: 16-bit wrap through the memory callback, no physical read",
+              g26_of('r') == G26Addrs{0xFFFF, 0x0000} && g26_of('R').empty(),
+              fmt("r=%s R=%zu  DDMA-P-06", g26_str(g26_of('r')).c_str(), g26_of('R').size()));
+    }
+
+    // ZDD-15 — DDMA-P-01: extended bits 7:6 are dropped.
+    {
+        Dma d; g26_fresh(d);
+        g26_w(d, {0xD7, 0xC5});
+        g26_std(d, 0x0000, 1, 0x2000);
+        g26_w(d, {0xDF, 0x01, 0xCF, 0x87});
+        g26_run(d);
+        check("ZDD-15", "$D7 C5 addresses 0x050000: extended bits 7:6 are dropped",
+              g26_of('R') == G26Addrs{0x050000},
+              fmt("R=%s  DDMA-P-01", g26_str(g26_of('R')).c_str()));
+    }
+
+    // ZDD-16 — DDMA-P-07, -S-01: the extended byte is loaded at $CF, not live.
+    {
+        Dma d; g26_fresh(d);
+        g26_std(d, 0x1000, 1, 0x2000);
+        g26_w(d, {0xD7, 0x05, 0xDF, 0x01, 0xCF, 0xD7, 0x06, 0x87});
+        g26_run(d);
+        check("ZDD-16", "a $D7 written after $CF does not move the loaded transfer",
+              g26_of('R') == G26Addrs{0x051000},
+              fmt("R=%s  DDMA-P-07/S-01", g26_str(g26_of('R')).c_str()));
+    }
+
+    // ZDD-17 — DDMA-P-08, OP-10, -D-07: physical mode never applies to an I/O port.
+    {
+        Dma d; g26_fresh(d);
+        g26_w(d, {0x7D, 0x00, 0x80, 0x01, 0x00, 0x14, 0x28, 0xAD, 0xDF, 0xFF,
+                  0xDB, 0x07, 0xE3, 0x02, 0x00, 0xE7, 0x02, 0x00, 0xDF, 0x03, 0xCF, 0x87});
+        g26_run(d);
+        check("ZDD-17", "physical + 2D with an I/O Port B: four writes to port 0xFFDF, no physical write",
+              g26_of('o') == G26Addrs{0xFFDF, 0xFFDF, 0xFFDF, 0xFFDF} && g26_of('W').empty(),
+              fmt("o=%s W=%zu  DDMA-P-08/OP-10/D-07", g26_str(g26_of('o')).c_str(), g26_of('W').size()));
+    }
+
+    // ── Layer 2 X,Y ──────────────────────────────────────────────────
+
+    // ZDD-68 — DDMA-P-08, OP-10, -D-07: the same on the SOURCE side (the Port B twin is ZDD-17).
+    {
+        Dma d; g26_fresh(d);
+        g26_w(d, {0x7D, 0xDF, 0xFF, 0x01, 0x00, 0x2C, 0x10, 0xAD, 0x00, 0x40,
+                  0xE3, 0x02, 0x00, 0xE7, 0x02, 0x00, 0xEF, 0x02, 0x00, 0xDF, 0x03, 0xCF, 0x87});
+        g26_run(d);
+        check("ZDD-68", "physical + 2D with an I/O Port A: four reads of port 0xFFDF, no physical read",
+              g26_of('i') == G26Addrs{0xFFDF, 0xFFDF, 0xFFDF, 0xFFDF} && g26_of('R').empty() &&
+                  g26_of('W') == G26Addrs{0x4000, 0x4001, 0x4002, 0x4003},
+              fmt("i=%s R=%zu W=%s  DDMA-P-08/OP-10/D-07", g26_str(g26_of('i')).c_str(), g26_of('R').size(),
+                  g26_str(g26_of('W')).c_str()));
+    }
+
+    // ZDD-69 — DDMA-R-01: $C3 clears the latched copy of the flags too, not only the register.
+    {
+        Dma d; g26_fresh(d);
+        g26_std(d, 0x8000, 1, 0x4000);
+        g26_w(d, {0xE3, 0x02, 0x00, 0xE7, 0x02, 0x00, 0xDF, 0x03, 0xCF, 0x87});
+        const uint8_t before = g26_state_of(d)[kG26Active];
+        g26_w(d, {0xC3});
+        const std::vector<uint8_t> s = g26_state_of(d);
+        check("ZDD-69", "$C3 after an enable clears both the flags register and the latched copy",
+              before == 0x03 && s[kG26Flags] == 0 && s[kG26Active] == 0,
+              fmt("active before=%02X after=%02X flags=%02X  DDMA-R-01", before, s[kG26Active], s[kG26Flags]));
+    }
+
+    // ZDD-18 — DDMA-X-02, -X-03: mode 0, row by row, X high ignored.
+    {
+        Dma d;
+        const uint32_t a = g26_xy(d, 0, 0x10, 0x10, 0x01, 0x03);
+        check("ZDD-18", "mode 0, bank 9, X=0x0110 Y=3: 0x064310 (X high ignored)",
+              a == 0x064310, fmt("a=%06X  DDMA-X-02/X-03", a));
+    }
+
+    // ZDD-19 — DDMA-X-04: mode 1, column by column, 9-bit X.
+    {
+        Dma d;
+        const uint32_t a1 = g26_xy(d, 1, 0x10, 0x23, 0x01, 0x45);
+        const uint32_t a2 = g26_xy(d, 1, 0x10, 0x23, 0x03, 0x45);
+        check("ZDD-19", "mode 1, bank 9, X=0x0123 and X=0x0323 (only bit 0 of X high counts), Y=0x45: both 0x076345",
+              a1 == 0x076345 && a2 == 0x076345, fmt("a1=%06X a2=%06X  DDMA-X-04", a1, a2));
+    }
+
+    // ZDD-20 — DDMA-X-04: mode 2 (640x256) counts byte columns 0-319.
+    {
+        Dma d;
+        const uint32_t a = g26_xy(d, 2, 0x10, 0x3F, 0x01, 0xFF);
+        check("ZDD-20", "mode 2, X=319 Y=255: 0x077FFF",
+              a == 0x077FFF, fmt("a=%06X  DDMA-X-04", a));
+    }
+
+    // ZDD-21 — DDMA-X-04: mode 3 is column by column too.
+    {
+        Dma d;
+        const uint32_t a = g26_xy(d, 3, 0x10, 0x23, 0x01, 0x45);
+        check("ZDD-21", "mode 3 behaves as mode 1",
+              a == 0x076345, fmt("a=%06X  DDMA-X-04", a));
+    }
+
+    // ZDD-22 — DDMA-F-07: the hidden bit selects NR 0x13, and only with bit 4.
+    {
+        Dma d;
+        const uint32_t hidden = g26_xy(d, 1, 0x31, 0, 0, 0);
+        g26_w(d, {0xDF, 0x21, 0xD7, 0x09});
+        check("ZDD-22", "$DF 31 uses bank 14 (0x078000); $DF 21 takes one byte and does not recompute",
+              hidden == 0x078000 && d.ddma_flags() == 0x21 && d.port_a_ext() == 0x09 && d.port_b_ext() == 0x07,
+              fmt("hidden=%06X flags=%02X ea=%02X eb=%02X  DDMA-F-07/X-01", hidden, d.ddma_flags(),
+                  d.port_a_ext(), d.port_b_ext()));
+    }
+
+    // ZDD-23 — DDMA-X-06: the X,Y form sets the Port B stride to 256, which stays.
+    {
+        Dma d; g26_fresh(d);
+        g26_std(d, 0x8000, 1, 0);
+        g26_w(d, {0xDF, 0x10, 0, 0, 0});
+        const uint16_t s1 = d.port_b_stride();
+        g26_w(d, {0xDF, 0x03});
+        const uint16_t s2 = d.port_b_stride();
+        g26_w(d, {0xEF, 0x10, 0x00});
+        const uint16_t s3 = d.port_b_stride();
+        g26_w(d, {0xC3});
+        const uint16_t s4 = d.port_b_stride();
+        check("ZDD-23", "Port B stride: 256 after X,Y, 256 after a later $DF, 16 after $EF, 0 after $C3",
+              s1 == 256 && s2 == 256 && s3 == 16 && s4 == 0,
+              fmt("%u %u %u %u  DDMA-X-06", s1, s2, s3, s4));
+    }
+
+    // ZDD-24 — DDMA-X-09: a later WR4 overwrites the worked-out low 16 bits only.
+    {
+        Dma d; g26_fresh(d);
+        g26_std(d, 0x8000, 1, 0);
+        g26_w(d, {0xDF, 0x11, 0x00, 0x00, 0x00, 0xAD, 0x00, 0x20, 0xCF, 0x87});
+        g26_run(d);
+        check("ZDD-24", "WR4 after the X,Y form replaces the start address: write at 0x062000",
+              g26_of('W') == G26Addrs{0x062000},
+              fmt("W=%s  DDMA-X-09", g26_str(g26_of('W')).c_str()));
+    }
+
+    // ZDD-25 — DDMA-X-05: without the physical flag the low 16 bits go through the MMU.
+    {
+        Dma d; g26_fresh(d);
+        g26_std(d, 0x8000, 1, 0);
+        g26_w(d, {0xDF, 0x10, 0x05, 0x00, 0x07, 0xCF, 0x87});
+        g26_run(d);
+        check("ZDD-25", "X,Y without physical: 16-bit write at 0x4507, no physical write",
+              g26_of('w') == G26Addrs{0x4507} && g26_of('W').empty(),
+              fmt("w=%s W=%zu  DDMA-X-05", g26_str(g26_of('w')).c_str(), g26_of('W').size()));
+    }
+
+    // ZDD-26 — DDMA-X-10, OP-05: worked out at the Y byte, not at $CF.
+    {
+        Dma d; g26_fresh(d);
+        g26_std(d, 0x8000, 1, 0);
+        g26_w(d, {0xDF, 0x11, 0x00, 0x00, 0x00});
+        g26_l2.active_bank = 10;
+        g26_w(d, {0xCF, 0x87});
+        g26_run(d);
+        check("ZDD-26", "NR 0x12 changed after the Y byte does not move the target (bank 9: 0x064000)",
+              g26_of('W') == G26Addrs{0x064000},
+              fmt("W=%s  DDMA-X-10/OP-05", g26_str(g26_of('W')).c_str()));
+    }
+
+    // ── rectangles ───────────────────────────────────────────────────
+
+    // ZDD-27 — DDMA-D-01: the block length is not used in 2D.
+    {
+        Dma d; g26_fresh(d);
+        g26_std(d, 0x8000, 1, 0x2000);
+        g26_w(d, {0xE3, 0x03, 0x00, 0xE7, 0x02, 0x00, 0xDF, 0x03, 0xCF, 0x87});
+        g26_run(d);
+        check("ZDD-27", "2D 3 x 2 with WR0 length 1 moves 6 bytes",
+              g26_of('W').size() == 6, fmt("W=%zu  DDMA-D-01", g26_of('W').size()));
+    }
+
+    // ZDD-28 — DDMA-D-02: strides are added to the row start.
+    {
+        Dma d; g26_fresh(d);
+        g26_w(d, {0xD7, 0x05, 0xDB, 0x06});
+        g26_std(d, 0x0000, 1, 0x4000);
+        g26_w(d, {0xEB, 0x10, 0x00, 0xEF, 0x00, 0x01, 0xE3, 0x03, 0x00, 0xE7, 0x02, 0x00,
+                  0xDF, 0x03, 0xCF, 0x87});
+        g26_run(d);
+        check("ZDD-28", "2D 3 x 2, strides 16 / 256: rows start at A+16k and B+256k",
+              g26_of('R') == G26Addrs{0x050000, 0x050001, 0x050002, 0x050010, 0x050011, 0x050012} &&
+              g26_of('W') == G26Addrs{0x064000, 0x064001, 0x064002, 0x064100, 0x064101, 0x064102},
+              fmt("R=%s W=%s  DDMA-D-02", g26_str(g26_of('R')).c_str(), g26_str(g26_of('W')).c_str()));
+    }
+
+    // ZDD-29 — DDMA-D-03, -P-05: E-ex:420-437, 80K in one run across 64K boundaries.
+    {
+        Dma d; g26_fresh(d);
+        g26_w(d, {0xD7, 0x07, 0xDB, 0x06});
+        g26_std(d, 0x8000, 1, 0x4000);
+        g26_w(d, {0xE3, 0x00, 0x40, 0xE7, 0x05, 0x00, 0xEB, 0x00, 0x40, 0xEF, 0x00, 0x40,
+                  0xDF, 0x01 | 0x02, 0xCF, 0x87});
+        g26_run(d);
+        const G26Addrs r = g26_of('R'), w = g26_of('W');
+        check("ZDD-29", "5 rows of 16K, stride 16K: 0x14000 bytes, byte 0x8000 read at 0x080000, last write at 0x077FFF",
+              r.size() == 0x14000 && w.size() == 0x14000 && r[0x8000] == 0x080000 && w.back() == 0x077FFF,
+              fmt("n=%zu r8000=%X last=%X  DDMA-D-03/P-05", r.size(), r.size() > 0x8000 ? r[0x8000] : 0,
+                  w.empty() ? 0 : w.back()));
+    }
+
+    // ZDD-30 — DDMA-P-06: a non-physical 2D transfer wraps its row start in 16 bits.
+    {
+        Dma d; g26_fresh(d);
+        g26_std(d, 0xFF00, 1, 0x4000);
+        g26_w(d, {0xEB, 0x00, 0x01, 0xE3, 0x02, 0x00, 0xE7, 0x02, 0x00, 0xDF, 0x02, 0xCF, 0x87});
+        g26_run(d);
+        check("ZDD-30", "non-physical 2D: row 2 starts at 0xFF00 + 0x100 = 0x0000",
+              g26_of('r') == G26Addrs{0xFF00, 0xFF01, 0x0000, 0x0001} && g26_of('R').empty(),
+              fmt("r=%s  DDMA-P-06", g26_str(g26_of('r')).c_str()));
+    }
+
+    // ZDD-31 — DDMA-D-04, OP-02: a 0 count still moves one byte.
+    {
+        Dma d; g26_fresh(d);
+        g26_std(d, 0x8000, 1, 0x4000);
+        g26_w(d, {0xE3, 0x00, 0x00, 0xE7, 0x03, 0x00, 0xDF, 0x02, 0xCF, 0x87});
+        g26_run(d);
+        const size_t a = g26_of('w').size();
+        g26_fresh(d);
+        g26_std(d, 0x8000, 1, 0x4000);
+        g26_w(d, {0xE3, 0x02, 0x00, 0xE7, 0x00, 0x00, 0xDF, 0x02, 0xCF, 0x87});
+        g26_run(d);
+        const size_t b = g26_of('w').size();
+        check("ZDD-31", "row length 0 x 3 rows moves 3 bytes; 2 x 0 rows moves 2",
+              a == 3 && b == 2, fmt("a=%zu b=%zu  DDMA-D-04/OP-02", a, b));
+    }
+
+    // ZDD-32 — DDMA-D-06, OP-16: fixed ports inside a row; unsigned strides between rows.
+    {
+        Dma d; g26_fresh(d);
+        g26_std(d, 0x8000, 1, 0x4000, 0x24);
+        g26_w(d, {0xE3, 0x04, 0x00, 0xE7, 0x02, 0x00, 0xDF, 0x02, 0xCF, 0x87});
+        g26_run(d);
+        const G26Addrs fixed = g26_of('r');
+        Dma e; g26_fresh(e);
+        g26_std(e, 0x8000, 1, 0x4000, 0x04);
+        g26_w(e, {0xEB, 0x10, 0x00, 0xE3, 0x02, 0x00, 0xE7, 0x02, 0x00, 0xDF, 0x02, 0xCF, 0x87});
+        g26_run(e);
+        check("ZDD-32", "fixed source reads one address 8 times; a decrementing one reads A, A-1, A+16, A+15",
+              fixed == G26Addrs(8, 0x8000) && g26_of('r') == G26Addrs{0x8000, 0x7FFF, 0x8010, 0x800F},
+              fmt("fixed=%s dec=%s  DDMA-D-06/OP-16", g26_str(fixed).c_str(), g26_str(g26_of('r')).c_str()));
+    }
+
+    // ZDD-33 — DDMA-D-08, OP-01: strides belong to ports, not to source/destination.
+    {
+        Dma d; g26_fresh(d);
+        g26_std(d, 0x4000, 1, 0x9000, 0x14, 0x10, 0x79);   // B to A: source B, destination A
+        g26_w(d, {0xEB, 0x10, 0x00, 0xEF, 0x00, 0x01, 0xE3, 0x02, 0x00, 0xE7, 0x02, 0x00,
+                  0xDF, 0x02, 0xCF, 0x87});
+        g26_run(d);
+        check("ZDD-33", "B to A: the source (B) steps 256 per row, the destination (A) 16",
+              g26_of('r') == G26Addrs{0x9000, 0x9001, 0x9100, 0x9101} &&
+              g26_of('w') == G26Addrs{0x4000, 0x4001, 0x4010, 0x4011},
+              fmt("r=%s w=%s  DDMA-D-08/OP-01", g26_str(g26_of('r')).c_str(), g26_str(g26_of('w')).c_str()));
+    }
+
+    // ZDD-34 — DDMA-D-01, OP-04: the end of block comes after the last byte of the last row.
+    {
+        Dma d; g26_fresh(d);
+        int ints = 0;
+        d.on_interrupt = [&ints]() { ++ints; };
+        g26_std(d, 0x8000, 1, 0x4000);
+        g26_w(d, {0xE3, 0x03, 0x00, 0xE7, 0x02, 0x00, 0xDF, 0x02, 0xCF, 0x87});
+        bool early_ok = true;
+        for (int i = 0; i < 5; ++i) {
+            d.execute_burst(1);
+            if (!(read_status(d) & 0x20) || ints != 0) early_ok = false;   // bit 5 = end-of-block NOT reached
+        }
+        d.execute_burst(1);
+        const bool end = !(read_status(d) & 0x20);
+        check("ZDD-34", "2D 3 x 2: end of block only after byte 6, one interrupt callback, counter 6",
+              early_ok && end && ints == 1 && d.counter() == 6,
+              fmt("early=%d end=%d ints=%d counter=%u  DDMA-D-01/OP-04", early_ok, end, ints, d.counter()));
+    }
+
+    // ZDD-35 — DDMA-D-07, OP-21: burst + prescaler across rows, one byte per gate opening.
+    {
+        Dma d; g26_fresh(d);
+        program_burst_prescaled(d, 0x8000, 0x4000, 1, 1, false);
+        // program_burst_prescaled ended with LOAD + ENABLE: stop, add the 2D values, load again.
+        g26_w(d, {0x83, 0xE3, 0x02, 0x00, 0xE7, 0x02, 0x00, 0xDF, 0x02, 0xCF, 0x87});
+        std::vector<int> per_call;
+        for (int i = 0; i < 8 && d.state() == Dma::State::TRANSFERRING; ++i) {
+            per_call.push_back(d.execute_burst(16));
+            d.tick_burst_wait(64);
+        }
+        const std::vector<int> want{1, 1, 1, 1, 0};
+        check("ZDD-35", "burst + prescaler, 2 x 2: one byte per gate opening, none extra at the row boundary",
+              per_call == want && d.state() == Dma::State::IDLE && g26_of('w').size() == 4,
+              fmt("calls=%zu n0=%d n1=%d n2=%d n3=%d n4=%d state=%d  DDMA-D-07/OP-21", per_call.size(),
+                  per_call.size() > 0 ? per_call[0] : -1, per_call.size() > 1 ? per_call[1] : -1,
+                  per_call.size() > 2 ? per_call[2] : -1, per_call.size() > 3 ? per_call[3] : -1,
+                  per_call.size() > 4 ? per_call[4] : -1, (int)d.state()));
+    }
+
+    // ZDD-36 — DDMA-S-04, OP-20: auto restart repeats the whole rectangle.
+    {
+        Dma d; g26_fresh(d);
+        g26_w(d, {0xA2});
+        g26_std(d, 0x8000, 1, 0x4000);
+        g26_w(d, {0xEB, 0x00, 0x01, 0xE3, 0x02, 0x00, 0xE7, 0x02, 0x00, 0xDF, 0x02, 0xCF, 0x87});
+        for (int i = 0; i < 3; ++i) d.execute_burst(16);
+        G26Addrs r = g26_of('r');
+        if (r.size() > 8) r.resize(8);
+        check("ZDD-36", "auto restart: the second pass reads row 0 again from the start",
+              r == G26Addrs{0x8000, 0x8001, 0x8100, 0x8101, 0x8000, 0x8001, 0x8100, 0x8101},
+              fmt("r=%s  DDMA-S-04/OP-20", g26_str(r).c_str()));
+    }
+
+    // ZDD-37 — DDMA-S-02, -S-05, OP-03: working addresses after a rectangle, and $D3.
+    {
+        Dma d; g26_fresh(d);
+        g26_std(d, 0x8000, 1, 0x4000);
+        g26_w(d, {0xEB, 0x00, 0x01, 0xE3, 0x02, 0x00, 0xE7, 0x02, 0x00, 0xDF, 0x02, 0xCF, 0x87});
+        g26_run(d);
+        g26_w(d, {0xBB, 0x18});                       // read mask: Port A low, high
+        const uint8_t lo = d.read(false), hi = d.read(false);
+        g26_calls.clear();
+        g26_w(d, {0xD3, 0x87});
+        g26_run(d);
+        check("ZDD-37", "after a rectangle Port A reads back the next row start 0x8200; $D3 $87 draws the next rectangle from it",
+              lo == 0x00 && hi == 0x82 && g26_of('r') == G26Addrs{0x8200, 0x8201, 0x8300, 0x8301},
+              fmt("readback=%02X%02X r=%s  DDMA-S-02/S-05/OP-03", hi, lo, g26_str(g26_of('r')).c_str()));
+    }
+
+    // ── transparent colour and fill ──────────────────────────────────
+
+    // ZDD-38 — DDMA-K-01, -K-02.
+    {
+        Dma d; g26_fresh(d);
+        const uint8_t src[4] = {0xE3, 0x01, 0xE3, 0x02};
+        for (int i = 0; i < 4; ++i) { g_mem[0x8000 + i] = src[i]; g_mem[0x9000 + i] = 0x55; }
+        g26_std(d, 0x8000, 4, 0x9000);
+        g26_w(d, {0xDF, 0x04, 0xF3, 0xE3, 0xCF, 0x87});
+        g26_run(d);
+        check("ZDD-38", "transparent 0xE3: the key bytes are not written, both addresses still move",
+              g_mem[0x9000] == 0x55 && g_mem[0x9001] == 0x01 && g_mem[0x9002] == 0x55 && g_mem[0x9003] == 0x02,
+              fmt("dst=%02X %02X %02X %02X  DDMA-K-01/K-02", g_mem[0x9000], g_mem[0x9001], g_mem[0x9002],
+                  g_mem[0x9003]));
+    }
+
+    // ZDD-39 — DDMA-F-04: the colour set but the flag off writes everything.
+    {
+        Dma d; g26_fresh(d);
+        const uint8_t src[4] = {0xE3, 0x01, 0xE3, 0x02};
+        for (int i = 0; i < 4; ++i) { g_mem[0x8000 + i] = src[i]; g_mem[0x9000 + i] = 0x55; }
+        g26_std(d, 0x8000, 4, 0x9000);
+        g26_w(d, {0xF3, 0xE3, 0xCF, 0x87});
+        g26_run(d);
+        check("ZDD-39", "transparent colour set, flag off: all four bytes are written",
+              g_mem[0x9000] == 0xE3 && g_mem[0x9001] == 0x01 && g_mem[0x9002] == 0xE3 && g_mem[0x9003] == 0x02,
+              fmt("dst=%02X %02X %02X %02X  DDMA-F-04", g_mem[0x9000], g_mem[0x9001], g_mem[0x9002],
+                  g_mem[0x9003]));
+    }
+
+    // ZDD-40 — OP-18: a skipped byte raises no Byte event; the counter still counts it.
+    {
+        Dma d; g26_fresh(d);
+        DebugState ds;
+        jnext::dbg::EventTable et;
+        ds.set_event_table(&et);
+        ds.set_clients_attached(true);
+        d.set_debug_state(&ds);
+        d.set_events_armed(false, true, false);
+        const uint8_t src[4] = {0xE3, 0x01, 0xE3, 0x02};
+        for (int i = 0; i < 4; ++i) g_mem[0x8000 + i] = src[i];
+        g26_std(d, 0x8000, 4, 0x9000);
+        g26_w(d, {0xDF, 0x04, 0xF3, 0xE3, 0xCF, 0x87});
+        g26_run(d);
+        size_t bytes = 0;
+        for (size_t i = 0; i < et.size(); ++i)
+            if (et.at(i).kind == jnext::dbg::EventKind::Dma &&
+                et.at(i).sub_kind == static_cast<uint8_t>(jnext::dbg::DmaEventKind::Byte)) ++bytes;
+        d.set_debug_state(nullptr);
+        check("ZDD-40", "transparent 4-byte transfer, two bytes skipped: 2 Byte events, counter 4",
+              bytes == 2 && d.counter() == 4, fmt("events=%zu counter=%u  OP-18", bytes, d.counter()));
+    }
+
+    // ZDD-41 — OP-08: the I/O write is skipped too.
+    {
+        Dma d; g26_fresh(d);
+        const uint8_t src[4] = {0xE3, 0x01, 0xE3, 0x02};
+        for (int i = 0; i < 4; ++i) g_mem[0x8000 + i] = src[i];
+        g26_std(d, 0x8000, 4, 0x1234, 0x14, 0x28);
+        g26_w(d, {0xDF, 0x04, 0xF3, 0xE3, 0xCF, 0x87});
+        g26_run(d);
+        check("ZDD-41", "transparent with an I/O destination: only the two non-key bytes reach the port",
+              g26_of('o') == G26Addrs{0x1234, 0x1234} && g_io[0x1234] == 0x02,
+              fmt("o=%s last=%02X  OP-08", g26_str(g26_of('o')).c_str(), g_io[0x1234]));
+    }
+
+    // ZDD-42 — DDMA-L-01: fill reads nothing, from memory or from an I/O port.
+    {
+        Dma d; g26_fresh(d);
+        for (int i = 0; i < 4; ++i) g_mem[0x9000 + i] = 0x55;
+        g26_std(d, 0x8000, 4, 0x9000);
+        g26_w(d, {0xF7, 0xAA, 0xDF, 0x08, 0xCF, 0x87});
+        g26_run(d);
+        const bool mem_ok = g26_of('r').empty() && g26_of('R').empty() && g26_of('i').empty() &&
+                            g_mem[0x9000] == 0xAA && g_mem[0x9003] == 0xAA;
+        Dma e; g26_fresh(e);
+        g26_std(e, 0x0030, 4, 0x9000, 0x1C);
+        g26_w(e, {0xF7, 0xAA, 0xDF, 0x08, 0xCF, 0x87});
+        g26_run(e);
+        const bool io_ok = g26_of('r').empty() && g26_of('R').empty() && g26_of('i').empty() &&
+                           g_mem[0x9000] == 0xAA && g_mem[0x9003] == 0xAA;
+        check("ZDD-42", "fill: no read callback of any kind (memory or I/O source), every byte is the fill value",
+              mem_ok && io_ok, fmt("mem_ok=%d io_ok=%d  DDMA-L-01", mem_ok, io_ok));
+    }
+
+    // ZDD-43 — OP-07: transparency tests the byte on its way to the destination.
+    {
+        Dma d; g26_fresh(d);
+        g26_std(d, 0x8000, 4, 0x9000);
+        g26_w(d, {0xF7, 0xE3, 0xF3, 0xE3, 0xDF, 0x0C, 0xCF, 0x87});
+        g26_run(d);
+        const size_t same = g26_of('w').size();
+        Dma e; g26_fresh(e);
+        g26_std(e, 0x8000, 4, 0x9000);
+        g26_w(e, {0xF7, 0xAA, 0xF3, 0xE3, 0xDF, 0x0C, 0xCF, 0x87});
+        g26_run(e);
+        check("ZDD-43", "fill + transparent: a fill value equal to the key writes nothing, any other writes all",
+              same == 0 && g26_of('w').size() == 4,
+              fmt("same=%zu other=%zu  OP-07", same, g26_of('w').size()));
+    }
+
+    // ZDD-71 — OP-07: without the transparent flag a byte equal to the key is written like any other.
+    {
+        Dma d; g26_fresh(d);
+        for (int i = 0; i < 4; ++i) g_mem[0x8000 + i] = 0xE3;
+        g26_std(d, 0x8000, 4, 0x9000);
+        g26_w(d, {0xF3, 0xE3, 0xDF, 0x00, 0xCF, 0x87});
+        g26_run(d);
+        check("ZDD-71", "transparent flag clear: bytes equal to the key colour are all written",
+              g26_of('w').size() == 4 && g_mem[0x9000] == 0xE3 && g_mem[0x9003] == 0xE3,
+              fmt("w=%zu b0=%02X  OP-07", g26_of('w').size(), g_mem[0x9000]));
+    }
+
+    // ZDD-44 — OP-09: in fill mode the addresses still move.
+    {
+        Dma d; g26_fresh(d);
+        g26_std(d, 0x8000, 4, 0x9000);
+        g26_w(d, {0xF7, 0xAA, 0xDF, 0x08, 0xCF, 0x87});
+        g26_run(d);
+        g26_w(d, {0xBB, 0x18});
+        const uint8_t lo = d.read(false), hi = d.read(false);
+        check("ZDD-44", "fill 4 bytes: Port A reads back 0x8004",
+              lo == 0x04 && hi == 0x80, fmt("readback=%02X%02X  OP-09", hi, lo));
+    }
+
+    // ── reset ────────────────────────────────────────────────────────
+
+    const std::initializer_list<int> g26_full_setup = {
+        0xD7, 0x05, 0xDB, 0x06, 0xE3, 0x34, 0x12, 0xE7, 0x78, 0x56, 0xEB, 0x01, 0x02,
+        0xEF, 0x03, 0x04, 0xF3, 0x11, 0xF7, 0x22, 0xDF, 0x1F, 0x01, 0x00, 0x02};
+
+    // ZDD-45 — DDMA-R-01: $C3 clears every register of the zxnDDMA.
+    {
+        Dma d; g26_fresh(d);
+        g26_w(d, g26_full_setup);
+        const bool set = d.ddma_flags() != 0 && d.port_a_ext() != 0 && d.port_b_ext() != 0 &&
+                         d.row_length() != 0 && d.row_count() != 0 && d.port_a_stride() != 0 &&
+                         d.port_b_stride() != 0 && d.transparent_colour() != 0 && d.fill_value() != 0;
+        const std::string before = g26_regs(d);
+        g26_w(d, {0xC3});
+        const bool clear = d.ddma_flags() == 0 && d.port_a_ext() == 0 && d.port_b_ext() == 0 &&
+                           d.row_length() == 0 && d.row_count() == 0 && d.port_a_stride() == 0 &&
+                           d.port_b_stride() == 0 && d.transparent_colour() == 0 && d.fill_value() == 0;
+        check("ZDD-45", "$C3 clears the flags, both extended bytes, row length and count, both strides, colour and fill",
+              set && clear, "before: " + before + " after: " + g26_regs(d) + "  DDMA-R-01");
+    }
+
+    // ZDD-46 — DDMA-R-02: $C3 leaves addresses, direction, port types, modes, length, read mask.
+    {
+        Dma d; g26_fresh(d);
+        g26_w(d, g26_full_setup);
+        g26_w(d, {0x79, 0x23, 0x81, 0x05, 0x00, 0x1C, 0x20, 0xCD, 0x78, 0x56, 0xBB, 0x18});
+        g26_w(d, {0xC3, 0xCF});
+        const uint8_t lo = d.read(false), hi = d.read(false);
+        const Dma::DebugView v = d.debug_view();
+        check("ZDD-46", "after $C3 and $CF: B to A, A=0x8123 (I/O, inc), B=0x5678 (memory, fixed), length 5, burst, read mask Port A",
+              !d.dir_a_to_b() && d.dst_addr() == 0x8123 && d.src_addr() == 0x5678 && d.block_length() == 5 &&
+                  v.port_a_io && !v.port_b_io && d.src_addr_mode() == Dma::AddrMode::FIXED &&
+                  d.dst_addr_mode() == Dma::AddrMode::INCREMENT && d.transfer_mode() == Dma::TransferMode::BURST &&
+                  lo == 0x23 && hi == 0x81,
+              fmt("dir=%d dst=%04X src=%04X len=%u io=%d/%d read=%02X%02X  DDMA-R-02", d.dir_a_to_b(), d.dst_addr(),
+                  d.src_addr(), d.block_length(), v.port_a_io, v.port_b_io, hi, lo));
+    }
+
+    // ZDD-47 — DDMA-R-04, OP-12: a machine reset clears the whole block, working state included.
+    {
+        Dma d; g26_fresh(d);
+        g26_std(d, 0x8000, 1, 0x4000);
+        g26_w(d, g26_full_setup);
+        g26_w(d, {0xDF, 0x03, 0xE3, 0x03, 0x00, 0xE7, 0x02, 0x00, 0xCF, 0x87});
+        d.execute_burst(3);                                // stopped half way through the rectangle
+        g26_w(d, {0xDF, 0x11, 0x05});                      // and a follow sequence left pending
+        d.reset();
+        Dma fresh_dma; g26_fresh(fresh_dma);
+        const std::vector<uint8_t> a = g26_state_of(d), b = g26_state_of(fresh_dma);
+        check("ZDD-47", "reset(): the state stream equals a fresh option-on DMA's, and the option stays on",
+              a == b && a.size() == kG26Total && d.ddma_enabled(),
+              fmt("same=%d size=%zu (want %zu) enabled=%d  DDMA-R-04/OP-12", a == b, a.size(), kG26Total,
+                  d.ddma_enabled()));
+    }
+
+    // ZDD-48 — DDMA-R-03, -S-03: the short reload ($1D lo hi, $DF with X,Y, $CF $87).
+    {
+        Dma d; g26_fresh(d);
+        const uint8_t s1[6] = {0xE3, 0x01, 0x02, 0xE3, 0x03, 0x04};
+        const uint8_t s2[6] = {0x05, 0xE3, 0x06, 0xE3, 0x07, 0x08};
+        for (int i = 0; i < 6; ++i) { g26_phys[0x008000 + i] = s1[i]; g26_phys[0x008100 + i] = s2[i]; }
+        g26_std(d, 0x8000, 1, 0x0000);
+        g26_w(d, {0xE3, 0x03, 0x00, 0xE7, 0x02, 0x00, 0xEB, 0x03, 0x00,
+                  0xF3, 0xE3, 0xDF, 0x17, 0x02, 0x00, 0x05, 0xCF, 0x87});
+        g26_run(d);
+        const G26Addrs first = g26_of('W');
+        g26_calls.clear();
+        g26_w(d, {0x1D, 0x00, 0x81, 0xDF, 0x17, 0x07, 0x00, 0x01, 0xCF, 0x87});
+        g26_run(d);
+        const G26Addrs second = g26_of('W');
+        check("ZDD-48",
+              "second shape from the short reload: same size and transparency at the new X,Y (X=7 Y=1: base 0x064701)",
+              first == G26Addrs{0x064206, 0x064207, 0x064306, 0x064307} &&
+                  second == G26Addrs{0x064701, 0x064703, 0x064802, 0x064803},
+              fmt("first=%s second=%s  DDMA-R-03/S-03", g26_str(first).c_str(), g26_str(second).c_str()));
+    }
+
+    // ZDD-49 — OP-13: the state is one engine's, only the decoding is port-gated.
+    {
+        Dma d; g26_fresh(d);
+        g26_std(d, 0x8000, 2, 0x9000);
+        g26_w(d, {0xDF, 0x01});
+        g26_w(d, {0xCF, 0x87}, true);                      // from port 0x0B
+        g26_run(d);
+        const G26Addrs r = g26_of('R');
+        check("ZDD-49", "flags set on port 0x6B apply to a transfer started from port 0x0B",
+              !r.empty() && r.front() == 0x008000 && g26_of('r').empty(),
+              fmt("R=%s r=%zu  OP-13", g26_str(r).c_str(), g26_of('r').size()));
+    }
+
+    // ZDD-50 — OP-15: a 2-cycle physical read takes the SRAM read wait (+1 T, as #633), a fill none.
+    // Both ports are programmed to 2-cycle timing ($54 $02, $50 $02): 4 bytes = 4 x (2 + 1 + 2) = 20 T.
+    {
+        auto prog = [](Dma& d, uint8_t flags) {
+            g26_w(d, {0x7D, 0x00, 0x80, 0x04, 0x00, 0x54, 0x02, 0x50, 0x02, 0xAD, 0x00, 0x90, 0xDF, flags, 0xCF, 0x87});
+        };
+        Dma d; g26_fresh(d);
+        g26_phys_wait = 1;
+        prog(d, 0x01);
+        d.execute_burst(16);
+        const uint32_t copy = d.last_burst_read_wait_tstates(), copy_t = d.last_burst_tstates();
+        Dma e; g26_fresh(e);
+        g26_phys_wait = 1;
+        prog(e, 0x09);
+        e.execute_burst(16);
+        check("ZDD-50", "2-cycle physical copy of 4 bytes with a 1 T read wait: 4 waits, 20 T; physical fill: 0 waits",
+              copy == 4 && copy_t == 20 && e.last_burst_read_wait_tstates() == 0,
+              fmt("copy=%u t=%u fill=%u  OP-15", copy, copy_t, e.last_burst_read_wait_tstates()));
+    }
+
+    // ZDD-51 — DDMA-L-02, OP-19: a fill byte has no read cycles: it costs its write cycles only (3 of the
+    // default 3 + 3), half a copy byte ("twice as fast", the card's guide and its example 1).
+    {
+        auto burst_t = [](bool fill) -> int {
+            Emulator emu;
+            if (!g26_build_next(emu)) return -1;
+            g23_set_speed(emu, 2);                          // 14 MHz: no 28 MHz wait
+            emu.nextreg().write(0x54, 0x20);
+            Dma& d = emu.dma();
+            g26_prog(d, {0x7D, 0x00, 0x80, 0x08, 0x00, 0x14, 0x10, 0xAD, 0x00, 0x90});
+            if (fill) g26_prog(d, {0xF7, 0xAA, 0xDF, 0x08});
+            g26_prog(d, {0xCF, 0x87});
+            return emu.execute_single_instruction();
+        };
+        const int tf = burst_t(true), tc = burst_t(false);
+        check("ZDD-51", "8-byte burst at 14 MHz: fill 24 T (8 x 3 write cycles), copy 48 T (8 x (3 + 3))",
+              tf == 24 && tc == 48, fmt("fill=%d copy=%d  DDMA-L-02/OP-19", tf, tc));
+    }
+
+    // ZDD-52 — DDMA-K-03, OP-19: a transparent byte costs the same as an opaque one.
+    {
+        Emulator emu;
+        int t = -1;
+        bool skipped = false;
+        if (g26_build_next(emu)) {
+            g23_set_speed(emu, 2);
+            emu.nextreg().write(0x54, 0x20);
+            Dma& d = emu.dma();
+            // Even source bytes equal the transparent colour 0xE3 (skipped), odd ones are 0x10 + i (written).
+            for (int i = 0; i < 8; ++i) {
+                emu.mmu().write(0x8000 + i, (i % 2 == 0) ? 0xE3 : static_cast<uint8_t>(0x10 + i));
+                emu.mmu().write(0x9000 + i, 0x55);
+            }
+            g26_prog(d, {0x7D, 0x00, 0x80, 0x08, 0x00, 0x14, 0x10, 0xAD, 0x00, 0x90,
+                         0xF3, 0xE3, 0xDF, 0x04, 0xCF, 0x87});
+            t = emu.execute_single_instruction();
+            skipped = true;
+            for (int i = 0; i < 8; ++i)
+                skipped = skipped && emu.mmu().read(0x9000 + i) == ((i % 2 == 0) ? 0x55 : 0x10 + i);
+        }
+        check("ZDD-52", "8-byte burst at 14 MHz with 4 transparent bytes (left unwritten) = 48 T, the copy's",
+              t == 48 && skipped, fmt("t=%d  DDMA-K-03/OP-19", t));
+    }
+
+    // ZDD-53 — DDMA-P-03: a physical access reaches the SRAM, never the bank 5 BRAM.
+    {
+        Emulator emu;
+        bool ok = false; std::string det = "init failed";
+        if (g26_build_next(emu)) {
+            emu.mmu().bank5_vram()[0] = 0x3C;
+            emu.dma().write_phys(0x054000, 0xA5);
+            const uint8_t sram = emu.ram().read(0x054000), vram = emu.mmu().bank5_vram()[0];
+            const uint8_t rd = emu.dma().read_phys(0x054000);
+            ok = sram == 0xA5 && vram == 0x3C && rd == 0xA5;
+            det = fmt("sram=%02X vram=%02X read=%02X", sram, vram, rd);
+        }
+        check("ZDD-53", "physical write to 0x054000 lands in the SRAM byte, not in bank5_vram; the read returns the SRAM byte",
+              ok, det + "  DDMA-P-03");
+    }
+
+    // ZDD-54 — DDMA-P-04: the SRAM layout is the 3.02.03 one: page n at 0x40000 + n * 0x2000.
+    {
+        Emulator emu;
+        bool ok = false; std::string det = "init failed";
+        if (g26_build_next(emu)) {
+            emu.dma().write_phys(0x0B8151, 0x5B);
+            emu.nextreg().write(0x57, 60);                  // slot 7 (0xE000) -> 8K page 60
+            const uint8_t v = emu.mmu().read(0xE151);
+            ok = v == 0x5B;
+            det = fmt("cpu=%02X", v);
+        }
+        check("ZDD-54", "physical 0x0B8151 is the byte the CPU sees at 0xE151 with 8K page 60 mapped",
+              ok, det + "  DDMA-P-04");
+    }
+
+    // ZDD-55 — DDMA-P-02: issue 2 leaves SRAM address bit 21 unconnected.
+    {
+        Emulator emu;
+        bool ok = false; std::string det = "init failed";
+        if (g26_build_next(emu)) {
+            emu.dma().write_phys(0x064000, 0x96);
+            const uint8_t v = emu.dma().read_phys(0x264000);
+            ok = v == 0x96;
+            det = fmt("read=%02X", v);
+        }
+        check("ZDD-55", "physical 0x264000 reads the byte written at 0x064000 (2 MB wrap)",
+              ok, det + "  DDMA-P-02");
+    }
+
+    // ZDD-56 — OP-11: below 0x40000 the SRAM holds the ROMs, and physical mode writes them.
+    {
+        Emulator emu;
+        bool ok = false; std::string det = "init failed";
+        if (g26_build_next(emu)) {
+            emu.mmu().set_boot_rom_enabled(false);
+            emu.dma().write_phys(0x000000, 0x5A);
+            const uint8_t a = emu.mmu().read(0x0000);
+            emu.dma().write_phys(0x000000, 0xA5);
+            const uint8_t b = emu.mmu().read(0x0000);
+            ok = a == 0x5A && b == 0xA5;
+            det = fmt("cpu=%02X,%02X", a, b);
+        }
+        check("ZDD-56", "a physical write to 0x000000 is what the CPU reads at 0x0000: no write protection",
+              ok, det + "  OP-11");
+    }
+
+    // ZDD-57 — the SRAM beam log sees physical writes (Layer 2 replay).
+    {
+        Emulator emu;
+        bool ok = false; std::string det = "init failed";
+        if (g26_build_next(emu)) {
+            for (int i = 0; i < 6; ++i) emu.ram().write(0x70000 + i, static_cast<uint8_t>(0x11 + i));
+            emu.mmu().attr_mux_start_frame(116, 32);
+            emu.mmu().sram_log_arm();
+            const size_t before = emu.mmu().sram_log().log_size();
+            Dma& d = emu.dma();
+            g26_prog(d, {0xD7, 0x07, 0xDB, 0x06, 0x7D, 0x00, 0x00, 0x01, 0x00, 0x14, 0x10, 0xAD, 0x00, 0x40,
+                         0xE3, 0x03, 0x00, 0xE7, 0x02, 0x00, 0xEB, 0x03, 0x00, 0xEF, 0x00, 0x01,
+                         0xDF, 0x03, 0xCF, 0x87});
+            emu.execute_single_instruction();
+            const size_t after = emu.mmu().sram_log().log_size();
+            ok = emu.mmu().sram_log().recording() && after - before == 6;
+            det = fmt("log %zu -> %zu", before, after);
+        }
+        check("ZDD-57", "a physical 2D write of 6 bytes into a Layer 2 bank adds 6 entries to the SRAM beam log",
+              ok, det + "  sram_beam_log.h writers");
+    }
+
+    // ZDD-58 — DDMA-X-01: the X,Y form through the production port path and NR 0x12 / 0x70.
+    {
+        Emulator emu;
+        bool ok = false; std::string det = "init failed";
+        if (g26_build_next(emu)) {
+            emu.nextreg().write(0x12, 9);
+            emu.nextreg().write(0x70, 0x10);               // 320x256
+            emu.ram().write(0x70000, 0x77);
+            Dma& d = emu.dma();
+            g26_prog(d, {0xD7, 0x07, 0x7D, 0x00, 0x00, 0x01, 0x00, 0x14, 0x10, 0xAD, 0x00, 0x00,
+                         0xDF, 0x11, 0x01, 0x00, 0x02, 0xCF, 0x87});
+            emu.execute_single_instruction();
+            const uint8_t v = emu.ram().read(0x064102);
+            ok = v == 0x77;
+            det = fmt("byte=%02X", v);
+        }
+        check("ZDD-58", "NR 0x12 = 9, NR 0x70 = 0x10, X=1 Y=2: the byte lands at 0x064102",
+              ok, det + "  DDMA-X-01");
+    }
+
+    // ZDD-59 — OP-15 under #631: with the option a physical read takes no 28 MHz wait either
+    // (ContentionModel::sram_wait28_armed() is false), even on a 2-cycle read, the only kind the wait
+    // can stretch: 8 x (2 + 2) = 32 T at 28 MHz and at 14 MHz.
+    {
+        auto copy_t = [](uint8_t speed) -> int {
+            Emulator emu;
+            if (!g26_build_next(emu)) return -1;
+            g23_set_speed(emu, speed);
+            Dma& d = emu.dma();
+            g26_prog(d, {0xD7, 0x07, 0xDB, 0x07, 0x7D, 0x00, 0x00, 0x08, 0x00, 0x54, 0x02, 0x50, 0x02, 0xAD, 0x00, 0x20,
+                         0xDF, 0x01, 0xCF, 0x87});
+            return emu.execute_single_instruction();
+        };
+        const int t28 = copy_t(3), t14 = copy_t(2);
+        check("ZDD-59", "8-byte 2-cycle physical copy: 32 T at 28 MHz and at 14 MHz (the option has no read wait)",
+              t28 == 32 && t14 == 32, fmt("t28=%d t14=%d  OP-15, GH #631", t28, t14));
+    }
+
+    // ZDD-60 — the option reaches the DMA.
+    {
+        Emulator a, b;
+        EmulatorConfig cfg;
+        cfg.type = MachineType::ZXN_ISSUE2;
+        cfg.rewind_buffer_frames = 0;
+        const bool ia = a.init(cfg);
+        cfg.experimental_core_30303 = true;
+        const bool ib = b.init(cfg);
+        check("ZDD-60", "the DMA is a zxnDDMA only with experimental_core_30303",
+              ia && ib && !a.dma().ddma_enabled() && b.dma().ddma_enabled(),
+              fmt("off=%d on=%d", a.dma().ddma_enabled(), b.dma().ddma_enabled()));
+    }
+
+    // ZDD-61 — KNOWN DIVERGENCE note of Mmu::phys_read: on a 48K, SRAM is its RAM pages only.
+    {
+        Emulator emu;
+        EmulatorConfig cfg;
+        cfg.type = MachineType::ZX48K;
+        cfg.rewind_buffer_frames = 0;
+        cfg.experimental_core_30303 = true;
+        bool ok = false; std::string det = "init failed";
+        if (emu.init(cfg)) {
+            emu.dma().write_phys(0x054000, 0x6C);
+            const uint8_t screen = emu.mmu().read(0x4000);
+            const uint8_t below = emu.dma().read_phys(0x010000);
+            ok = screen == 0x6C && below == 0xFF;
+            det = fmt("screen=%02X below=%02X", screen, below);
+        }
+        check("ZDD-61", "48K: a physical write to 0x054000 is the first ULA screen byte; below 0x40000 reads 0xFF",
+              ok, det + "  Mmu::phys_read non-Next mapping");
+    }
+
+    // ── state: save, load, hostile streams ───────────────────────────
+
+    // ZDD-62 — mid-sequence and mid-2D state survives a save and a load.
+    {
+        // (a) a $DF waiting for its Y byte.
+        Dma d1; g26_fresh(d1);
+        g26_std(d1, 0x8000, 1, 0);
+        g26_w(d1, {0xDF, 0x11, 0x05, 0x00});
+        const std::vector<uint8_t> s = g26_state_of(d1);
+        Dma d2; g26_fresh(d2);
+        StateReader r(s.data(), s.size());
+        d2.load_state(r);
+        g26_w(d1, {0x07, 0xCF});
+        g26_w(d2, {0x07, 0xCF});
+        const bool seq_ok = d2.port_b_ext() == d1.port_b_ext() && d2.dst_addr() == d1.dst_addr() &&
+                            d1.dst_addr() == 0x4507 && d1.port_b_ext() == 0x06;
+        // (b) halfway through a rectangle.
+        Dma d3; g26_fresh(d3);
+        g26_std(d3, 0x8000, 1, 0x4000);
+        g26_w(d3, {0xEB, 0x00, 0x01, 0xE3, 0x03, 0x00, 0xE7, 0x02, 0x00, 0xDF, 0x02, 0xCF, 0x87});
+        d3.execute_burst(3);
+        const std::vector<uint8_t> s2 = g26_state_of(d3);
+        Dma d4; g26_fresh(d4);
+        StateReader r2(s2.data(), s2.size());
+        d4.load_state(r2);
+        g26_calls.clear();
+        g26_run(d3);
+        const G26Addrs t3 = g26_of('w');
+        g26_calls.clear();
+        g26_run(d4);
+        const G26Addrs t4 = g26_of('w');
+        const bool mid_ok = t3 == t4 && t3.size() == 3 && d3.state() == Dma::State::IDLE &&
+                            d4.state() == Dma::State::IDLE;
+        // (c) the default block stays 43 bytes, the zxnDDMA block 31 more.
+        Dma off; g26_fresh(off, false);
+        const size_t n_off = g26_state_of(off).size();
+        check("ZDD-62", "state saved mid-sequence and mid-2D resumes identically; option off writes 43 bytes, on 74",
+              seq_ok && mid_ok && n_off == kG26Base && s.size() == kG26Total,
+              fmt("seq=%d mid=%d off=%zu on=%zu", seq_ok, mid_ok, n_off, s.size()));
+    }
+
+    // ZDD-63 — a hostile state stream cannot loop or overrun: it ends the block after one byte.
+    {
+        Dma src; g26_fresh(src);
+        g26_std(src, 0x8000, 4, 0x4000);
+        g26_w(src, {0xE3, 0x04, 0x00, 0xE7, 0x04, 0x00, 0xDF, 0x02, 0xCF, 0x87});
+        src.execute_burst(2);
+        std::vector<uint8_t> s = g26_state_of(src);
+        s[kG26Flags]  = 0xFF;
+        s[kG26Active] = 0x82;
+        g26_put16(s, kG26RowPos, 0xFFFF);
+        g26_put16(s, kG26RowIdx, 0xFFFF);
+        g26_put32(s, kG26SrcRow, 0xFFFFFFFF);
+        Dma d; g26_fresh(d);
+        StateReader r(s.data(), s.size());
+        d.load_state(r);
+        g26_calls.clear();
+        const int n = d.execute_burst(16);
+        check("ZDD-63", "hostile flags / row position / row index: flags masked to 0x3F, at most one byte moves, the block ends",
+              d.ddma_flags() == 0x3F && n <= 1 && d.state() == Dma::State::IDLE &&
+                  !(read_status(d) & 0x20),
+              fmt("flags=%02X n=%d state=%d  OP-06/D-04", d.ddma_flags(), n, (int)d.state()));
+    }
+
+    // ZDD-64 — an out-of-range follow-sequencer ordinal is refused and the field keeps its value.
+    {
+        Dma src; g26_fresh(src);
+        std::vector<uint8_t> s = g26_state_of(src);
+        s[kG26Seq] = 0x7F;
+        Dma d; g26_fresh(d);
+        g26_w(d, {0xDF});                                   // sequencer: waiting for the flags byte
+        StateReader r(s.data(), s.size());
+        jnext::save::BinReadDesc bd(r);
+        Dma probe; g26_fresh(probe);
+        probe.describe_state(bd);
+        const bool refused = bd.failed();
+        StateReader r2(s.data(), s.size());
+        d.load_state(r2);
+        g26_w(d, {0x05});                                   // taken as the flags only if the sequencer kept its value
+        check("ZDD-64", "ordinal 0x7F in ddma_seq: the walk reports a failure and the pre-load sequencer value is kept",
+              refused && d.ddma_flags() == 0x05, fmt("refused=%d flags=%02X", refused, d.ddma_flags()));
+    }
+
+    // ZDD-65 — OP-22: a fixed memory port still steps by its stride between rows.
+    {
+        Dma d; g26_fresh(d);
+        g26_std(d, 0x8000, 1, 0x4000, 0x24);
+        g26_w(d, {0xEB, 0x10, 0x00, 0xE3, 0x02, 0x00, 0xE7, 0x02, 0x00, 0xDF, 0x02, 0xCF, 0x87});
+        g26_run(d);
+        check("ZDD-65", "fixed Port A, stride 16: reads 0x8000, 0x8000, 0x8010, 0x8010",
+              g26_of('r') == G26Addrs{0x8000, 0x8000, 0x8010, 0x8010},
+              fmt("r=%s  OP-22/D-06", g26_str(g26_of('r')).c_str()));
+    }
+
+    // ZDD-66 — OP-22, DDMA-X-06: the stride the X,Y form left applies to a fixed I/O port.
+    {
+        Dma d; g26_fresh(d);
+        g26_std(d, 0x8000, 1, 0x0000);
+        g26_w(d, {0xDF, 0x10, 0x00, 0x00, 0x00, 0xCF, 0x87});
+        g26_run(d);
+        g26_calls.clear();
+        g26_w(d, {0x7D, 0x00, 0x80, 0x01, 0x00, 0x14, 0x28, 0xAD, 0xFE, 0x00, 0xDF, 0x02,
+                  0xE3, 0x02, 0x00, 0xE7, 0x02, 0x00, 0xCF, 0x87});
+        g26_run(d);
+        check("ZDD-66", "no $C3 after an X,Y transfer: a fixed I/O Port B steps 256 per row (ports 0x00FE, 0x00FE, 0x01FE, 0x01FE)",
+              g26_of('o') == G26Addrs{0x00FE, 0x00FE, 0x01FE, 0x01FE},
+              fmt("o=%s  OP-22/X-06", g26_str(g26_of('o')).c_str()));
+    }
+
+    // ZDD-67 — OP-23: a $DF written while a burst waits on its prescaler changes the registers only.
+    {
+        Dma d; g26_fresh(d);
+        program_burst_prescaled(d, 0x8000, 0x4000, 1, 1, false);
+        g26_w(d, {0x83, 0xEB, 0x00, 0x01, 0xE3, 0x02, 0x00, 0xE7, 0x02, 0x00, 0xDF, 0x02, 0xCF, 0x87});
+        g26_calls.clear();
+        d.execute_burst(16);                                // byte 1, then the prescaler wait
+        g26_w(d, {0xDF, 0x00});
+        g26_drive(d);
+        const G26Addrs r = g26_of('r');
+        const uint8_t f_after = d.ddma_flags();
+        // The next enable runs 1D: WR0 length 1 means one byte.
+        g26_calls.clear();
+        g26_w(d, {0xCF, 0x87});
+        d.execute_burst(16);
+        const uint32_t next_t = d.last_burst_tstates();
+        check("ZDD-67", "flags latched at enable: the transfer in flight keeps 2D (4 bytes at the 2D addresses), the next one runs 1D",
+              r == G26Addrs{0x8000, 0x8001, 0x8100, 0x8101} && f_after == 0 && g26_of('r').size() == 1 &&
+                  next_t == 6,
+              fmt("r=%s flags=%02X next=%zu t=%u  OP-23", g26_str(r).c_str(), f_after, g26_of('r').size(), next_t));
+    }
+
+    // ZDD-70 — OP-23/OP-19: the fill cost follows the flags latched at enable, not a later $DF.
+    {
+        Dma d; g26_fresh(d);
+        program_burst_prescaled(d, 0x8000, 0x4000, 4, 1, false);
+        g26_w(d, {0x83, 0xEB, 0x00, 0x01, 0xE3, 0x02, 0x00, 0xE7, 0x02, 0x00, 0xDF, 0x08, 0xCF, 0x87});
+        d.execute_burst(16);                                // byte 1, then the prescaler wait
+        g26_w(d, {0xDF, 0x00});
+        d.tick_burst_wait(64);
+        const int n = d.execute_burst(16);                  // byte 2 of the fill that is still in flight
+        const uint32_t t = d.last_burst_tstates();
+        check("ZDD-70", "a $DF written mid-fill leaves the cost at the fill rate: byte 2 costs its 3 write cycles",
+              n == 1 && t == 3 && d.ddma_flags() == 0,
+              fmt("n=%d t=%u flags=%02X  OP-23, OP-19", n, t, d.ddma_flags()));
+    }
+
+    // ZDD-81 — the per-byte cycles of the zxnDDMA loop are the default loop's (GH #633): read + write cycles
+    // from the WR1/WR2 timing codes, +1 only on a 2-cycle read the wait callback stretches.
+    {
+        auto burst = [](uint8_t flags, int rd_t, int wr_t, bool wait, bool mem_cb, uint32_t* wait_out) -> uint32_t {
+            Dma d; g26_fresh(d);
+            if (wait) {
+                if (mem_cb) d.read_mem_wait_tstates = [](uint16_t) -> uint8_t { return 1; };
+                g26_phys_wait = 1;
+            }
+            g26_w(d, {0x7D, 0x00, 0x80, 0x04, 0x00, 0x54, rd_t, 0x50, wr_t, 0xAD, 0x00, 0x90, 0xDF, flags, 0xCF, 0x87});
+            d.execute_burst(16);
+            if (wait_out) *wait_out = d.last_burst_read_wait_tstates();
+            return d.last_burst_tstates();
+        };
+        uint32_t w2 = 0, w3 = 0, wp = 0, wf = 0;
+        const uint32_t m2 = burst(0x20, 2, 2, true, true, &w2);    // memory, 2-cycle read, +1 each
+        const uint32_t m3 = burst(0x20, 1, 1, true, true, &w3);    // 3-cycle read: callback not consulted
+        const uint32_t p2 = burst(0x01, 2, 2, true, false, &wp);   // physical, 2-cycle read, +1 each
+        const uint32_t f2 = burst(0x08, 2, 2, true, true, &wf);    // fill: no read cycles, no wait
+        const uint32_t t4 = burst(0x20, 3, 3, false, false, nullptr);   // 4 + 4 cycles
+        uint32_t wp3 = 9;
+        const uint32_t p3 = burst(0x01, 1, 1, true, false, &wp3);  // physical, 3-cycle read: callback not consulted
+        check("ZDD-81", "zxnDDMA loop cycles: 2+2 with wait 4 x 5 = 20; 3+3 never waits 24; physical 2+2 20, 3+3 24 with no wait; fill 4 x 2 = 8; 4+4 = 32",
+              m2 == 20 && w2 == 4 && m3 == 24 && w3 == 0 && p2 == 20 && wp == 4 && f2 == 8 && wf == 0 && t4 == 32 && p3 == 24 && wp3 == 0,
+              fmt("m2=%u/%u m3=%u/%u p2=%u/%u p3=%u/%u f2=%u/%u t4=%u  dma.vhd:307-379, GH #633", m2, w2, m3, w3, p2, wp, p3, wp3, f2, wf, t4));
+    }
+
+    // ZDD-82 — the write of a byte lands after its read cycles and the earlier bytes' cycles (the clock
+    // the emulator timestamps a port 0xFE write with, Emulator::port_fe_write_time): 3, 9, 15 at 3 + 3.
+    {
+        Dma d; g26_fresh(d);
+        std::vector<uint32_t> at;
+        d.write_memory = [&](uint16_t, uint8_t) { at.push_back(d.last_burst_tstates()); };
+        g26_w(d, {0x7D, 0x00, 0x80, 0x03, 0x00, 0x14, 0x10, 0xAD, 0x00, 0x90, 0xDF, 0x20, 0xCF, 0x87});
+        d.execute_burst(16);
+        check("ZDD-82", "zxnDDMA loop: byte n's write sees 6(n-1) + 3 CPU clocks accumulated",
+              at == std::vector<uint32_t>{3, 9, 15} && d.last_burst_tstates() == 18,
+              fmt("n=%zu a0=%u a1=%u a2=%u total=%u  Emulator::port_fe_write_time", at.size(),
+                  at.size() > 0 ? at[0] : 0, at.size() > 1 ? at[1] : 0, at.size() > 2 ? at[2] : 0, d.last_burst_tstates()));
+    }
+
+    // ZDD-72..75 — the arbitration lines the zxnDDMA loop repeats from the default loop, run through it
+    // with $DF $20 (hidden screen, no X,Y: plain 1D semantics, but the DDMA loop).
+    // ZDD-72 — twin of 20.2: an IM2 DMA delay mid-transfer releases the bus (dma.vhd:427-428).
+    {
+        Dma d; g26_fresh(d);
+        g26_std(d, 0x8000, 4, 0x9000);
+        g26_w(d, {0xDF, 0x20, 0xCF, 0x87});
+        d.execute_burst(1);
+        const bool held = d.cpu_busreq_n() == false;
+        d.set_dma_delay(true);
+        d.execute_burst(1);
+        check("ZDD-72", "zxnDDMA loop: dma_delay mid-transfer releases the bus (twin of 20.2)",
+              held && d.cpu_busreq_n() == true, fmt("held=%d busreq_n=%d  dma.vhd:427-428", held, (int)d.cpu_busreq_n()));
+    }
+    // ZDD-73 — twin of burst mode: one byte per enable without a prescaler.
+    {
+        Dma d; g26_fresh(d);
+        g26_w(d, {0x7D, 0x00, 0x80, 0x04, 0x00, 0x14, 0x10, 0xCD, 0x00, 0x90, 0xDF, 0x20, 0xCF, 0x87});
+        const int n = d.execute_burst(16);
+        check("ZDD-73", "zxnDDMA loop: burst mode moves one byte per enable",
+              n == 1 && d.state() == Dma::State::TRANSFERRING, fmt("n=%d state=%d  dma.vhd:441-449", n, (int)d.state()));
+    }
+    // ZDD-74 — twin of 17.4: status bit 0 (at least one byte transferred) after the first byte.
+    {
+        Dma d; g26_fresh(d);
+        g26_std(d, 0x8000, 4, 0x9000);
+        g26_w(d, {0xDF, 0x20, 0xCF, 0x87});
+        d.execute_burst(1);
+        g26_w(d, {0xBF});
+        const uint8_t st = d.read(false);
+        check("ZDD-74", "zxnDDMA loop: status bit 0 is set after the first byte", (st & 1) == 1, fmt("status=%02X  dma.vhd:265", st));
+    }
+    // ZDD-75 — twin of 12.5: a burst prescaler wait releases the bus, the end of the wait takes it back.
+    {
+        Dma d; g26_fresh(d);
+        g26_w(d, {0x7D, 0x00, 0x80, 0x02, 0x00, 0x14, 0x50, 0x21, 0x01, 0xCD, 0x00, 0x90, 0xDF, 0x20, 0xCF, 0x87});
+        d.execute_burst(1000);
+        const bool released = d.cpu_busreq_n() == true;
+        d.set_turbo(0);
+        d.tick_burst_wait(8);
+        check("ZDD-75", "zxnDDMA loop: burst prescaler wait releases the bus, its end re-requests it (twin of 12.5)",
+              released && d.cpu_busreq_n() == false, fmt("released=%d busreq_n=%d  dma.vhd:441-460", released, (int)d.cpu_busreq_n()));
+    }
+
+    // ZDD-76 — DDMA-P-07, OP-01: B to A physical takes the source extended byte from Port B, the destination's from Port A.
+    {
+        Dma d; g26_fresh(d);
+        g26_w(d, {0x79, 0x00, 0x40, 0x04, 0x00, 0x14, 0x10, 0xAD, 0x00, 0x80, 0xD7, 0x05, 0xDB, 0x06, 0xDF, 0x01, 0xCF, 0x87});
+        g26_run(d);
+        check("ZDD-76", "B to A, physical, ext A=05 B=06: reads 0x068000.., writes 0x054000..",
+              g26_of('R') == G26Addrs{0x068000, 0x068001, 0x068002, 0x068003} &&
+                  g26_of('W') == G26Addrs{0x054000, 0x054001, 0x054002, 0x054003},
+              fmt("R=%s W=%s  DDMA-P-07/OP-01", g26_str(g26_of('R')).c_str(), g26_str(g26_of('W')).c_str()));
+    }
+
+    // ZDD-77 — OP-23: a WR3 enable latches the flags like $87 does.
+    {
+        auto prog = [](Dma& d) {
+            g26_std(d, 0x8000, 1, 0x4000);
+            g26_w(d, {0xE3, 0x02, 0x00, 0xE7, 0x02, 0x00, 0xEF, 0x02, 0x00, 0xDF, 0x03, 0xCF});
+        };
+        Dma a; g26_fresh(a); prog(a); g26_w(a, {0x87}); g26_run(a);
+        const G26Addrs ra = g26_of('R'), wa = g26_of('W');
+        Dma b; g26_fresh(b); prog(b); g26_w(b, {0xC0}); g26_run(b);
+        check("ZDD-77", "WR3 enable runs the same 2D physical transfer as $87",
+              ra.size() == 4 && wa.size() == 4 && g26_of('R') == ra && g26_of('W') == wa,
+              fmt("ref R=%zu W=%zu wr3 R=%s W=%s  OP-23", ra.size(), wa.size(), g26_str(g26_of('R')).c_str(),
+                  g26_str(g26_of('W')).c_str()));
+    }
+
+    // ZDD-78 — OP-23: an auto-restart latches the flags again; a $DF 00 written during the first pass governs the second.
+    {
+        Dma d; g26_fresh(d);
+        g26_w(d, {0xA2});
+        g26_std(d, 0x8000, 1, 0x4000);
+        g26_w(d, {0xEB, 0x00, 0x01, 0xE3, 0x02, 0x00, 0xE7, 0x02, 0x00, 0xDF, 0x02, 0xCF, 0x87});
+        d.execute_burst(2);
+        g26_w(d, {0xDF, 0x00});
+        for (int i = 0; i < 4; ++i) d.execute_burst(16);
+        G26Addrs r = g26_of('r');
+        if (r.size() > 6) r.resize(6);
+        check("ZDD-78", "auto restart: the second pass runs 1D when $DF 00 was written during the first",
+              r == G26Addrs{0x8000, 0x8001, 0x8100, 0x8101, 0x8000, 0x8000},
+              fmt("r=%s  OP-23", g26_str(r).c_str()));
+    }
+
+    // ZDD-79 — OP-03: $D3 after a stop part-way through a row makes the working addresses the new row starts.
+    {
+        Dma d; g26_fresh(d);
+        g26_std(d, 0x8000, 1, 0x4000);
+        g26_w(d, {0xEB, 0x00, 0x01, 0xE3, 0x04, 0x00, 0xE7, 0x02, 0x00, 0xDF, 0x02, 0xCF, 0x87});
+        d.execute_burst(2);
+        g26_w(d, {0x83});
+        g26_calls.clear();
+        g26_w(d, {0xD3, 0x87});
+        g26_run(d);
+        check("ZDD-79", "$D3 after a stop at byte 2 of a 4 x 2 rectangle: rows run from 0x8002 and 0x8102",
+              g26_of('r') == G26Addrs{0x8002, 0x8003, 0x8004, 0x8005, 0x8102, 0x8103, 0x8104, 0x8105},
+              fmt("r=%s  OP-03", g26_str(g26_of('r')).c_str()));
+    }
+
+    // ZDD-80 — boundary of the 48K physical map: 0x03FFFF is below the SRAM floor, 0x040000 is RAM page 0 (CPU 0xC000).
+    {
+        Emulator emu;
+        EmulatorConfig cfg;
+        cfg.type = MachineType::ZX48K;
+        cfg.rewind_buffer_frames = 0;
+        cfg.experimental_core_30303 = true;
+        bool ok = false; std::string det = "init failed";
+        if (emu.init(cfg)) {
+            const uint8_t top0 = emu.ram().read(0x1FFFFF), mid0 = emu.ram().read(0x1E0000);
+            emu.dma().write_phys(0x03FFFF, 0x11);
+            emu.dma().write_phys(0x020000, 0x22);
+            // Below the floor the page index wraps (uint8_t) onto the top of the 2 MB RAM: the
+            // write must be dropped, not land at 0x1FFFFF / 0x1E0000.
+            const bool dropped = emu.ram().read(0x1FFFFF) == top0 && emu.ram().read(0x1E0000) == mid0;
+            emu.dma().write_phys(0x040000, 0x5A);
+            const uint8_t below = emu.dma().read_phys(0x03FFFF);
+            const uint8_t page0 = emu.mmu().read(0xC000);
+            const uint8_t back = emu.dma().read_phys(0x040000);
+            ok = below == 0xFF && page0 == 0x5A && back == 0x5A && dropped;
+            det = fmt("below=%02X c000=%02X back=%02X dropped=%d", below, page0, back, dropped);
+        }
+        check("ZDD-80", "48K: 0x03FFFF reads 0xFF (a write there is lost), a write below 0x040000 is dropped (top of RAM intact), a write to 0x040000 is RAM page 0 at CPU 0xC000, read back",
+              ok, det + "  Mmu::phys_read/phys_write floor");
+    }
+
+    // GH230-11..13 — group 24's twin on the zxnDDMA loop (GH #230 re-entrancy): an I/O write to
+    // port 0x253B can soft-reset the machine and reassign dma_.write_io while the loop is on the stack.
+    {
+        Dma dma;
+        g26_fresh(dma);
+        g230_dma              = &dma;
+        g230_token            = std::make_shared<int>(0);
+        g230_use_count_seen   = 0;
+        g230_own_capture_seen = 0;
+        g230_calls            = 0;
+        struct Payload { uint8_t b[64]; };
+        Payload mine{};
+        std::memset(mine.b, 0xA5, sizeof(mine.b));
+        dma.write_io = [tok = g230_token, mine](uint16_t p, uint8_t v) {
+            ++g230_calls;
+            g_io[p] = v;
+            g230_dma->write_io = [](uint16_t pp, uint8_t vv) { g_io[pp] = vv; };
+            g230_use_count_seen = g230_token.use_count();
+            const auto held = g230_churn();
+            g230_own_capture_seen = *static_cast<const volatile uint8_t*>(&mine.b[0]);
+            (void)tok;
+            (void)held;
+        };
+        g26_phys[0x008000] = 0xAB;
+        g26_w(dma, {0x7D, 0x00, 0x80, 0x01, 0x00, 0x14, 0x28, 0xAD, 0x3B, 0x25, 0xDF, 0x03, 0xCF, 0x87});
+        g26_run(dma);
+        check("GH230-11", "zxnDDMA loop: write_io still alive when Emulator::init() would reassign it mid-burst",
+              g230_calls == 1 && g230_use_count_seen == 2,
+              fmt("calls=%d use_count=%ld (want 1 / 2)", g230_calls, g230_use_count_seen));
+        check("GH230-12", "zxnDDMA loop: the executing write_io reads its own capture after the reassignment",
+              g230_own_capture_seen == 0xA5, fmt("capture=0x%02X (want 0xA5)", g230_own_capture_seen));
+        check("GH230-13", "zxnDDMA loop: the burst still delivered the byte to the I/O destination",
+              g_io[0x253B] == 0xAB, fmt("io[0x253B]=0x%02X (want 0xAB)", g_io[0x253B]));
+        g230_dma = nullptr;
+        g230_token.reset();
+    }
+
+    // S6-DMA-DEFAULTS-01/02 — the §12.2 gate for the zxnDDMA block: every declared default is the
+    // value reset() leaves, and the gate saw the fields (so a pass cannot mean it checked nothing).
+    {
+        Dma d; g26_fresh(d);
+        g26_std(d, 0x8000, 1, 0x4000);
+        g26_w(d, g26_full_setup);
+        g26_w(d, {0xDF, 0x03, 0xE3, 0x03, 0x00, 0xE7, 0x02, 0x00, 0xCF, 0x87});
+        d.execute_burst(2);
+        g26_w(d, {0xDF, 0x11});                             // a follow sequence left pending
+        d.reset();
+        jnext::save::DefaultCheckDesc dc;
+        d.describe_state(dc);
+        std::string detail;
+        for (const auto& m : dc.mismatches())
+            detail += fmt("%s declared=%s actual=%s; ", m.field.c_str(), m.declared.c_str(), m.actual.c_str());
+        check("S6-DMA-DEFAULTS-01", "every declared default of the zxnDDMA block equals the value reset() leaves",
+              dc.mismatches().empty(), detail);
+        // 18 zxnDDMA fields declare a default (flags, active flags, two extended bytes, row length and
+        // count, two strides, colour, fill, two extended working bytes, two row starts, row position and
+        // index, sequencer, pending X); the 36 fields of the 43-byte default block (dma.cpp describe_state:
+        // 16 up to read_mask, 6 more up to status_end_of_block, 4 up to z80_compat, 3 up to
+        // in_waiting_cycles, 7 bus-arbitration fields) declare none.
+        check("S6-DMA-DEFAULTS-02", "the gate saw 18 defaulted fields and the 36 required fields of the default block",
+              dc.defaulted() == 18 && dc.undefaulted() == 36,
+              fmt("defaulted=%zu undefaulted=%zu", dc.defaulted(), dc.undefaulted()));
+    }
+}
+
 }  // namespace
 
 // ══════════════════════════════════════════════════════════════════════
@@ -4380,6 +5875,7 @@ int main() {
     group24_gh230_write_io_lifetime();
                                    std::printf("  G24 GH230 write_io life  done\n");
     group25_gh283_rzx();           std::printf("  G25 GH283 DMA RZX        done\n");
+    group26_zxnddma();             std::printf("  G26 zxnDDMA GH630        done\n");
 
     std::printf("\n================================================\n");
     std::printf("Total: %4d  Passed: %4d  Failed: %4d  Skipped: %4zu\n",

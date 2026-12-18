@@ -3331,6 +3331,31 @@ step's CPU clocks and sets <code>set_turbo()</code> from the clock's divisor, so
 prescaler of N spaces bytes N×32 master cycles apart. The status byte follows
 the VHDL's two flags exactly: the end of a block sets <em>end of block</em> and an
 auto-restart does not clear it, and the return to idle clears <em>at least one</em>.</p>
+<p><strong>zxnDDMA (<code>--experimental-core-30303</code>).</strong> With the option the same <code>Dma</code> is a
+zxnDDMA, after the 3.03.03 core's blitter. No VHDL has been published for it, so
+the oracle is <code>doc/design/ZXNDDMA-INTERIM-REQUIREMENTS.md</code> (IDs <code>DDMA-*</code> and
+<code>OP-*</code>, cited by the test rows) until the real <code>new_dma.vhd</code> replaces it.
+<code>set_ddma_enabled()</code> is called once by <code>Emulator::init()</code> before <code>reset()</code>; off,
+every new byte below is dropped exactly as before. The new WR6-pattern commands
+(<code>$D7 $DB</code> extended address bytes, <code>$DF</code> mode flags, <code>$E3 $E7</code> row length and
+count, <code>$EB $EF</code> strides, <code>$F3 $F7</code> transparent and fill bytes) are decoded by
+<code>decode_ddma_command_()</code> on port <code>0x6B</code> only, and a follow-up sequencer
+(<code>DdmaSeq</code>) swallows their argument bytes. The mode flags are latched into
+<code>active_flags_</code> when the transfer is enabled, and the loop, the end check and the
+per-byte cycles (the default loop's read + write cycles, accumulated in
+<code>last_burst_tstates()</code>: a fill byte has no read, so it costs its write cycles only) read that copy, so a <code>$DF</code> written mid-transfer only affects the next
+one. A transfer with any flag set runs <code>execute_burst_ddma_()</code> (physical 22-bit
+addresses through <code>read_phys</code>/<code>write_phys</code>, 2D rows with a stride per port, the
+Layer 2 X,Y form through <code>layer2_xy_info</code>); with no flag it takes the default
+loop, which is unchanged. The state block of the new registers is appended to
+<code>describe_state()</code> only when the option is on, so the option-off stream stays the
+43 bytes it was, and every new field declares its reset default for the
+save-state default gate.</p>
+<p>The option also moves three neighbours: <code>NextReg</code> reports 3.03.03 in NR <code>0x01</code>
+and <code>0x0E</code> (a configured constant, re-applied after <code>reset()</code> and <code>load_state</code>),
+the NEX loader compares a file's core requirement against 3.03.03, and the
+warm-start cache keeps a separate file (<code>warm-start-m&lt;N&gt;-x30303.jwss</code>) so a
+state recorded without the option is never loaded under it.</p>
 <h2 id="divmmc">DivMMC<a class="headerlink" href="#divmmc" title="Permanent link">&para;</a></h2>
 <p>DivMMC is the Next's SD-card interface, inherited from a family of third-party
 Spectrum add-ons. It is more than a card reader: it carries its own 8 KB ROM and
