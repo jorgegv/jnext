@@ -539,6 +539,7 @@ int QtApp::run() {
     const auto stop_failed = [this](const std::string& why) {
         Log::platform()->error("{}", why);
         exit_code_ = 1;
+        run_end_.set(run_end::startup_error());
         if (main_window_) main_window_->set_unattended(true);
         // Queued: quit() before exec() starts is lost, and run() has not started it.
         QMetaObject::invokeMethod(qapp_, "quit", Qt::QueuedConnection);
@@ -586,11 +587,14 @@ void QtApp::shutdown() {
         // this exit bound (flush_captures() → NoFrame), so it cannot land after
         // the verdict.
         if (screenshot_queued_ && debugger_) debugger_->flush_captures(jnext::dbg::CLIENT_NONE);
-        Log::platform()->error(
-            "--delayed-screenshot: NO screenshot was written to '{}' (layers: {}). "
-            "The capture came due while the debugger was paused, so no frame was "
-            "ever rendered for it, and the emulator exited first. Exiting non-zero.",
-            screenshot_file_, Renderer::layer_mask_to_string(screenshot_layers_));
+        // The Qt run only ends on a quit() some site recorded; the one route
+        // that records nothing is the user closing the window (File > Quit).
+        Log::platform()->error("{}", missed_capture_message(
+            "--delayed-screenshot: NO screenshot was written to '" + screenshot_file_ +
+                "' (layers: " + Renderer::layer_mask_to_string(screenshot_layers_) + ")",
+            run_end_.cause_or(run_end::window_closed()),
+            screenshot_countdown_.frames_left(emulator_.video_timing().refresh_60hz()),
+            "capture"));
         exit_code_ = 1;
     }
 
@@ -750,6 +754,7 @@ bool QtApp::TickEffects::pre_frames() {
         if (std::string why; !a.startup_stop_.program_landed(a.inject_file_, injected, true, why)) {
             Log::platform()->error("{}", why);
             a.exit_code_ = 1;
+            a.run_end_.set(run_end::startup_error());
             if (a.main_window_) a.main_window_->set_unattended(true);
             a.qapp_->quit();
             return false;   // abandon the tick: not one frame of the program runs
@@ -802,6 +807,7 @@ bool QtApp::TickEffects::pre_frames() {
         if (std::string why; !a.startup_stop_.program_landed(a.load_file_, loaded, false, why)) {
             Log::platform()->error("{}", why);
             a.exit_code_ = 1;
+            a.run_end_.set(run_end::startup_error());
             if (a.main_window_) a.main_window_->set_unattended(true);
             a.qapp_->quit();
             a.load_countdown_ = -1;   // the load is done: the abandoned tick must not repeat it
@@ -1022,6 +1028,7 @@ void QtApp::TickEffects::post_frames(int frames_rendered) {
     if (const int sig = quit_signal::pending(); sig != 0 && !a.quit_signal_handled_) {
         a.quit_signal_handled_ = true;
         Log::platform()->info("{} received: quitting", quit_signal::name(sig));
+        a.run_end_.set(run_end::signal(quit_signal::name(sig)));
         a.main_window_->set_unattended(true);
         emulator_finish_rzx(a.emulator_, a.rzx_record_file_);
         a.qapp_->quit();
@@ -1030,6 +1037,7 @@ void QtApp::TickEffects::post_frames(int frames_rendered) {
     // Delayed automatic exit.
     if (a.exit_countdown_.due()) {
         Log::platform()->info("automatic exit triggered");
+        a.run_end_.set(run_end::auto_exit());
         // Deferred command-line work it cuts off fails the run
         // (platform/auto_exit.h).
         if (!auto_exit_finds_no_deferred_work(a.emulator_, {
