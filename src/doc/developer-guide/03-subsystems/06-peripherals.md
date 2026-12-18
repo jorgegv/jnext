@@ -103,6 +103,25 @@ prescaler of N spaces bytes N×32 master cycles apart. The status byte follows
 the VHDL's two flags exactly: the end of a block sets *end of block* and an
 auto-restart does not clear it, and the return to idle clears *at least one*.
 
+**Bus contention.** At 3.5 MHz, with contention possible, the ULA stops or
+waits the DMA's bus cycles like the CPU's (`zxula.vhd:587-600`), and
+`Emulator::init()` installs `Dma::bus_cycle_contention` to say by how much,
+reusing the CPU's own gate through `Z80Cpu::memory_contention_at()`. On 48K and
+128K timing the clock stops: a memory cycle is stopped on its first clock (the
+strobes fall on a falling edge, `dma.vhd:149-155`), an I/O cycle on every clock
+whose *page* is contended unless the *port* is, and never by the port term, since
+IORQ never falls on a rising edge as the T80's does. On +3 timing the WAIT is
+memory-only and the DMA samples it in the last base clock of the cycle
+(`dma.vhd:140-145`), so the stretch sits there. A `lead` stretch precedes the
+cycle's strobe (the write callback runs after it) and a `tail` follows. A step in
+which the DMA holds the bus but moves no byte is one idle clock, contended by the
+source page. The prescaler timer counts `CLK_CPU` edges, so a clock-stop stretch
+(the DMA's, or the CPU's while a burst-mode DMA waits, read as a difference of
+`Z80Cpu::contention_total()`) does not advance it, while a +3 WAIT clock does.
+A burst starts at the slot start: the bus-acquisition clocks are not charged, so
+the first byte's raster phase differs from hardware by them (48K/128K bursts
+phase-lock after a byte or two). The SPI master's `spi_wait_n` is not modelled.
+
 ## DivMMC
 
 DivMMC is the Next's SD-card interface, inherited from a family of third-party

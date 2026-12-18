@@ -569,6 +569,56 @@ drive a real 48K `Emulator`, the DMA programmed through port 0x6B.
 | GH283-11 | Playback: CAP-EVT Port latch | — | Port{Read} subscription gets the DMA's then the CPU's read, source Dma/Cpu, each with the REPLAYED value (≠ live) |
 | GH283-12 | Playback: Port latch elsewhere | — | A subscription on another port receives nothing |
 
+### 24. DMA bus-cycle contention (GH #634) (33 tests)
+
+The DMA drives MREQ, IORQ and the address while it holds the bus
+(`zxnext.vhd:1828-1835`), so the ULA contends its cycles (`zxula.vhd:587-600`).
+Strobes are falling-edge registers (`dma.vhd:149-155`) and the wait is sampled in
+READ_4/WRITE_4 only (`dma.vhd:140-145`, `:342`, `:410`): 48K/128K timing stops the
+CPU clock on the first clock of a memory cycle and on every clock of an I/O cycle
+whose page (not port) is contended; +3 waits memory cycles in their last base
+clock. `DMA_timer_s` counts `CLK_CPU` edges (`dma.vhd:249-255`): a clock-stop
+stretch (`zxnext_top_issue2.vhd:1104-1131`) is not counted, a +3 WAIT clock is.
+SPI `spi_wait_n`, the ULA+ palette wait and the expansion-bus WAIT are not modelled.
+Rows run a full `Emulator` with the FUSE counter at the ULA origin (h = 2k, k = T-state
+offset); literals derive from kPat48 / kPatP3 (`contention.cpp`).
+
+| # | Test | VHDL Reference | Verification |
+|---|------|----------------|--------------|
+| DWS-01 | 48K bank 5 -> bank 2, 3+3 | zxula.vhd:587-595 | 62 T (phase locks at 8 T/byte) |
+| DWS-02 | 48K bank 2 -> bank 5, 3+3 | zxula.vhd:587-595 | 67 T |
+| DWS-03 | 48K bank 5 -> bank 5, 2+2 | zxula.vhd:587-595 | 122 T |
+| DWS-04 | 48K bank 2 -> bank 2 | zxnext.vhd:4490 | 48 T |
+| DWS-05 | DWS-01 from the raw frame start | zxula.vhd:414, :582 | 48 T |
+| DWS-06 | DWS-01, contention disabled | zxnext.vhd:4481 | 48 T |
+| DWS-07 | DWS-01 at 7 MHz | zxnext.vhd:4481 | 48 T |
+| DWS-08 | I/O source 0x40FF (page contended, port not) | zxula.vhd:587-595 | 124 T |
+| DWS-09 | I/O source 0x40FE (port contended) | zxula.vhd:587-595 | 62 T |
+| DWS-10 | I/O source 0x00FE (ROM page) | zxula.vhd:587-595 | 48 T: no port term for a DMA |
+| DWS-11 | mem -> I/O destination 0x40FE | zxula.vhd:587-595 | 67 T |
+| DWS-12 | 128K bank 7 (odd, contended) | zxnext.vhd:4491 | 62 T |
+| DWS-13 | 128K bank 6 (even) | zxnext.vhd:4491 | 48 T |
+| DWS-14 | +3 bank 5 -> bank 2, 3+3 | zxula.vhd:600 | 69 T |
+| DWS-15 | +3 bank 2 -> bank 5, 3+3 | zxula.vhd:600 | 66 T |
+| DWS-16 | +3 bank 5 -> bank 2, 2+2 | zxula.vhd:600 | 60 T |
+| DWS-17 | +3 I/O source | zxula.vhd:599-600 | 48 T: WAIT is memory-only |
+| DWS-18 | 48K idle held-bus clocks, timer | dma.vhd:249-255, :439-462 | steps 6, 3, 1, 7 T; timer 48, 56, 64, 72 |
+| DWS-19 | +3 idle clocks, timer | zxula.vhd:600 | steps 13, 1, 1, 1 T; timer 104, 112, 120, 128 |
+| DWS-20 | 48K burst at h4, timer | dma.vhd:249-255 | 12 T, timer 48 |
+| DWS-21 | CPU contention during a burst wait (48K) | zxnext_top_issue2.vhd:1104-1131 | LD 11 T +56; NOP 4 T +32 |
+| DWS-22 | same on +3 | zxula.vhd:600 | 12 T, +96 |
+| DWS-23 | bare Dma, stub hook: lead/tail, strobe order | dma.vhd:140-155 | strobes 12, 29, 46, 63; total 68; contention sum 44, then 11 |
+| DWS-24 | bare Dma, I/O -> I/O hook calls | dma.vhd:307-325, :359-379 | kind and clocks per side |
+| DWS-25 | burst crossing the frame end | derive_hc_vc | 48 T, block complete |
+| DWS-26 | CPU contend_read site | zxula.vhd:587-595 | 10 T, timer +32 |
+| DWS-27 | CPU writebyte site | zxula.vhd:587-595 | 11 T, +56 |
+| DWS-28 | CPU io_clock_stretch site | zxula.vhd:587-595 | 18 T, +96 |
+| DWS-29 | CPU contend_read_no_mreq site | zxula.vhd:587-595 | 20 T, +88 |
+| DWS-30 | CPU contend_write_no_mreq site | zxula.vhd:587-595 | 42 T, +152 |
+| DWS-31 | INT acknowledge return path | zxula.vhd:587-595 | 19 T, PC 0x0038, +104 |
+| DWS-32 | NMI acknowledge return path | zxula.vhd:587-595 | 19 T, PC 0x0066, +88 |
+| DWS-33 | memory_contention_at binds its own CPU | zxula.vhd:582-595 | 6 on A's bank 5, 0 on bank 2 |
+
 ## Test Count Summary
 
 | Section | Tests |
@@ -596,8 +646,9 @@ drive a real 48K `Emulator`, the DMA programmed through port 0x6B.
 | 21. Timing bytes | 22 |
 | 22. Edge cases | 6 |
 | 23. 28 MHz SRAM read wait (DMA, GH #106); 23.7 bus-arbitration deadlock (GH #102) | 8 |
+| 24. DMA bus-cycle contention (GH #634) | 33 |
 | 25. RZX record/replay of DMA port reads (GH #283) | 12 |
-| **Total** (plan rows, retired and struck ones included; the suite runs 202) | **207** |
+| **Total** (plan rows, retired and struck ones included; the suite runs 235) | **240** |
 
 ## Implementation Notes
 

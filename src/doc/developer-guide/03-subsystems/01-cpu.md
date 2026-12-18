@@ -179,6 +179,12 @@ value depends on time — the floating bus, NR 0x1E/0x1F, the tape EAR bit — a
 `Z80Cpu::io_clock_into_instruction()` tells those reads where each clock of the
 cycle began, stretches included.
 
+`Z80Cpu::memory_contention_at()` exposes the same memory-cycle gate to the DMA
+(for a bus clock starting at a given FUSE time), and `Z80Cpu::contention_total()`
+is a running total of the stretch added at the six stretching sites, read as a
+difference across `execute()` so that every return path counts; it feeds the
+DMA's prescaler timer, which does not count stopped clocks.
+
 `derive_hc_vc()` only gives the right answer if the FUSE counter and the master
 clock agree: counter × CPU divisor = clock − frame start, at every instruction
 boundary. `Emulator::rebase_fuse_tstates_()` re-establishes that where the

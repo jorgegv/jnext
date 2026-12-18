@@ -4288,6 +4288,436 @@ void group25_gh283_rzx() {
     }
 }
 
+
+// ══ Group 27 — GH #634: ULA contention and +3 WAIT on DMA bus cycles ══════
+//
+// Oracle: zxula.vhd:582-600 (clock stop / +3 wait), dma.vhd:140-155 and :307-379 (strobes on falling edges,
+// WAIT sampled in READ_4/WRITE_4), zxnext.vhd:1828-1844, 4441-4496, and zxnext_top_issue2.vhd:1104-1131 (the
+// CPU clock is stopped, not stretched). Literals are derived by hand in the plan (doc/testing/
+// DMA-TEST-PLAN-DESIGN.md, section 24) from kPat48 / kPatP3 at h = 2k (k = T-state offset from the start).
+// Setup of every full-Emulator row: FUSE counter at the ULA origin (hc, vc) = (0, 0) + n T-states.
+
+bool dws_build(Emulator& emu, MachineType type) {
+    EmulatorConfig cfg;
+    cfg.type = type;
+    cfg.rewind_buffer_frames = 0;
+    return emu.init(cfg);
+}
+
+// The ULA counter origin + n T-states, as the FUSE counter.
+uint32_t dws_origin(Emulator& emu, uint32_t plus) {
+    const auto& t = emu.video_timing();
+    const uint32_t per_line = static_cast<uint32_t>(t.hc_max() + 1) / 2u;
+    const uint32_t into = static_cast<uint32_t>(t.ula_prefetch_origin_hc()) / 2u;
+    return static_cast<uint32_t>(t.display_origin().vc) * per_line + into + plus;
+}
+
+void dws_seek(Emulator& emu, uint32_t plus) { emu.cpu().tstates_ref() = dws_origin(emu, plus); }
+
+// Program a DMA (A->B, continuous unless `r4` says otherwise) through `w`. Port A is the source, port B the
+// destination; timing bytes ta/tb = -1: none (reset "01", 3 cycles); `prescaler` >= 0 follows tb.
+void dws_program(const std::function<void(uint8_t)>& w, bool aio, uint16_t a, bool bio, uint16_t b,
+                 uint16_t len, int ta, int tb, int prescaler = -1, uint8_t r4 = 0xAD) {
+    w(0x7D);
+    w(static_cast<uint8_t>(a & 0xFF)); w(static_cast<uint8_t>(a >> 8));
+    w(static_cast<uint8_t>(len & 0xFF)); w(static_cast<uint8_t>(len >> 8));
+    const uint8_t r1 = aio ? 0x2C : 0x14;
+    if (ta < 0) w(r1); else { w(static_cast<uint8_t>(r1 | 0x40)); w(static_cast<uint8_t>(ta)); }
+    const uint8_t r2 = bio ? 0x28 : 0x10;
+    if (tb < 0) w(r2);
+    else {
+        w(static_cast<uint8_t>(r2 | 0x40)); w(static_cast<uint8_t>(tb));
+        if (prescaler >= 0) w(static_cast<uint8_t>(prescaler));
+    }
+    w(r4);
+    w(static_cast<uint8_t>(b & 0xFF)); w(static_cast<uint8_t>(b >> 8));
+    w(0xCF); w(0x87);
+}
+
+struct DwsRun {
+    bool ok = false;
+    int t = 0;
+};
+
+// One full-Emulator DMA step: build `type`, run `pre`, put the FUSE counter at origin + plus (or at `raw` when
+// raw >= 0), program the burst through the DMA's own write port and run ONE step.
+DwsRun dws_burst(MachineType type, bool aio, uint16_t a, bool bio, uint16_t b, int ta, int tb,
+                 const std::function<void(Emulator&)>& pre = {}, int64_t raw = -1, uint32_t plus = 0,
+                 uint16_t len = 8) {
+    DwsRun r;
+    Emulator emu;
+    if (!dws_build(emu, type)) return r;
+    if (pre) pre(emu);
+    if (raw >= 0) emu.cpu().tstates_ref() = static_cast<uint32_t>(raw); else dws_seek(emu, plus);
+    dws_program([&](uint8_t v) { emu.dma().write(v, false); }, aio, a, bio, b, len, ta, tb);
+    r.t = emu.execute_single_instruction();
+    r.ok = true;
+    return r;
+}
+
+// Bare Dma with a stubbed contention hook, 4 mem->mem bytes (3+3) etc.
+struct DwsCall { uint16_t addr; Dma::BusCycle kind; uint8_t clocks; uint32_t at; };
+
+// A burst-mode DMA behind prescaler 0xFF on `emu`: byte 1 (0x8000 -> 0x9000) runs at FUSE counter 0 (border:
+// no contention), leaving the DMA in its prescaler wait with the bus released and DMA_timer_s = 48.
+void dws_burst_wait(Emulator& emu) {
+    emu.cpu().tstates_ref() = 0;
+    dws_program([&](uint8_t v) { emu.dma().write(v, false); }, false, 0x8000, false, 0x9000, 8, -1, 0x21, 0xFF, 0xCD);
+    emu.execute_single_instruction();
+}
+
+// Then run ONE CPU step at origin + plus with the code `code` at `pc`; returns {T-states, timer delta}.
+struct DwsCpu { int t = 0; int timer = 0; uint16_t pc = 0; uint16_t sp = 0; };
+DwsCpu dws_cpu_step(Emulator& emu, uint32_t plus, uint16_t pc, const std::vector<uint8_t>& code,
+                    uint16_t hl, uint16_t bc, uint16_t sp, bool ei = false, bool nmi = false) {
+    for (size_t i = 0; i < code.size(); ++i) emu.mmu().write(static_cast<uint16_t>(pc + i), code[i]);
+    dws_seek(emu, plus);
+    auto regs = emu.cpu().get_registers();
+    regs.PC = pc; regs.HL = hl; regs.BC = bc; regs.SP = sp;
+    regs.IFF1 = regs.IFF2 = ei ? 1 : 0;
+    regs.IM = 1;
+    regs.halted = false;
+    emu.cpu().set_registers(regs);
+    if (ei) emu.cpu().request_interrupt(0xFF);
+    if (nmi) emu.cpu().request_nmi();
+    const uint16_t before = emu.dma().dma_timer();
+    DwsCpu r;
+    r.t = emu.execute_single_instruction();
+    r.timer = static_cast<int>(emu.dma().dma_timer()) - before;
+    const auto after = emu.cpu().get_registers();
+    r.pc = after.PC; r.sp = after.SP;
+    return r;
+}
+
+Dma* g_dws_dma = nullptr;
+std::vector<uint32_t> g_dws_strobe;
+std::vector<DwsCall> g_dws_calls;
+
+void group27_dma_bus_contention() {
+    set_group("G27 DMA Bus-Cycle Contention");
+
+    // 48K, 3.5 MHz: memory cycles are stretched on their first clock only (zxula.vhd:587-595).
+    {
+        auto fill = [](Emulator& e) { for (int i = 0; i < 16; ++i) e.mmu().write(static_cast<uint16_t>(0x4000 + i), 0x11); };
+        const auto r = dws_burst(MachineType::ZX48K, false, 0x4000, false, 0x8000, -1, -1, fill);
+        check("DWS-01", "48K 3.5 MHz mem->mem 8 bytes 3+3 from bank 5 at the ULA origin: read clock 1 is stopped by "
+              "contention; phase locks to 8 T per byte (zxula.vhd:587-595)",
+              r.ok && r.t == 62, fmt("t=%d (want 62)", r.t));
+    }
+    {
+        const auto r = dws_burst(MachineType::ZX48K, false, 0x8000, false, 0x4000, -1, -1);
+        check("DWS-02", "48K mem->mem 8 bytes 3+3 into bank 5: the write cycle's clock 1 is stopped (zxula.vhd:587-595)",
+              r.ok && r.t == 67, fmt("t=%d (want 67)", r.t));
+    }
+    {
+        const auto r = dws_burst(MachineType::ZX48K, false, 0x4000, false, 0x5000, 0x02, 0x02);
+        check("DWS-03", "48K bank 5 -> bank 5 2+2: every cycle starts at h = 4 and waits 6 (zxula.vhd:587-595)",
+              r.ok && r.t == 122, fmt("t=%d (want 122)", r.t));
+    }
+    {
+        const auto r = dws_burst(MachineType::ZX48K, false, 0x8000, false, 0x9000, -1, -1);
+        check("DWS-04", "48K bank 2 -> bank 2 is not contended (zxnext.vhd:4490): 8 x 6 T",
+              r.ok && r.t == 48, fmt("t=%d (want 48)", r.t));
+    }
+    {
+        const auto r = dws_burst(MachineType::ZX48K, false, 0x4000, false, 0x8000, -1, -1, {}, 0);
+        check("DWS-05", "48K DWS-01 burst from the raw frame start (top border): no contention (zxula.vhd:414, :582)",
+              r.ok && r.t == 48, fmt("t=%d (want 48)", r.t));
+    }
+    {
+        auto off = [](Emulator& e) { e.contention().set_contention_disable(true); };
+        const auto r = dws_burst(MachineType::ZX48K, false, 0x4000, false, 0x8000, -1, -1, off);
+        check("DWS-06", "48K DWS-01 burst with contention disabled (NR 0x08 bit 6): none (zxnext.vhd:4481)",
+              r.ok && r.t == 48, fmt("t=%d (want 48)", r.t));
+    }
+    {
+        auto fast = [](Emulator& e) { g23_set_speed(e, 1); };
+        const auto r = dws_burst(MachineType::ZX48K, false, 0x4000, false, 0x8000, -1, -1, fast);
+        check("DWS-07", "48K DWS-01 burst at 7 MHz: contention only fires at 3.5 MHz (zxnext.vhd:4481)",
+              r.ok && r.t == 48, fmt("t=%d (want 48)", r.t));
+    }
+    // I/O cycles: the page term stretches clock 1 and every later clock unless the PORT is contended.
+    {
+        const auto r = dws_burst(MachineType::ZX48K, true, 0x40FF, false, 0x8000, -1, -1);
+        check("DWS-08", "48K I/O source port 0x40FF (page bank 5, port not contended): the page term stretches every "
+              "clock of the read (zxula.vhd:587-595; dma.vhd:149-155)",
+              r.ok && r.t == 124, fmt("t=%d (want 124)", r.t));
+    }
+    {
+        const auto r = dws_burst(MachineType::ZX48K, true, 0x40FE, false, 0x8000, -1, -1);
+        check("DWS-09", "48K I/O source port 0x40FE (port contended): only clock 1 is stretched (ioreqtw3_n = 0 afterwards)",
+              r.ok && r.t == 62, fmt("t=%d (want 62)", r.t));
+    }
+    {
+        const auto r = dws_burst(MachineType::ZX48K, true, 0x00FE, false, 0x8000, -1, -1);
+        check("DWS-10", "48K I/O source port 0x00FE (ROM page): the port term never fires for a DMA (IORQ falls on a falling edge)",
+              r.ok && r.t == 48, fmt("t=%d (want 48)", r.t));
+    }
+    {
+        const auto r = dws_burst(MachineType::ZX48K, false, 0x8000, true, 0x40FE, -1, -1);
+        check("DWS-11", "48K mem -> I/O destination 0x40FE: write clock 1 page term only (port contended)",
+              r.ok && r.t == 67, fmt("t=%d (want 67)", r.t));
+    }
+    {
+        auto bank7 = [](Emulator& e) { e.port().out(0x7FFD, 0x07); };
+        const auto r = dws_burst(MachineType::ZX128K, false, 0xC000, false, 0x8000, -1, -1, bank7);
+        check("DWS-12", "128K bank 7 at 0xC000 (odd banks contended on 128K timing, zxnext.vhd:4491): as DWS-01",
+              r.ok && r.t == 62, fmt("t=%d (want 62)", r.t));
+    }
+    {
+        auto bank6 = [](Emulator& e) { e.port().out(0x7FFD, 0x06); };
+        const auto r = dws_burst(MachineType::ZX128K, false, 0xC000, false, 0x8000, -1, -1, bank6);
+        check("DWS-13", "128K bank 6 (even bank) is not contended: 8 x 6 T",
+              r.ok && r.t == 48, fmt("t=%d (want 48)", r.t));
+    }
+    // +3: WAIT on the last base clock of a memory cycle, memory only (zxula.vhd:599-600).
+    {
+        const auto r = dws_burst(MachineType::ZX_PLUS3, false, 0x4000, false, 0x8000, -1, -1);
+        check("DWS-14", "+3 mem->mem 3+3 from bank 5: WAIT sampled in READ_4 (kPatP3 at the cycle's last clock)",
+              r.ok && r.t == 69, fmt("t=%d (want 69)", r.t));
+    }
+    {
+        const auto r = dws_burst(MachineType::ZX_PLUS3, false, 0x8000, false, 0x4000, -1, -1);
+        check("DWS-15", "+3 mem->mem 3+3 into bank 5: WAIT sampled in WRITE_4",
+              r.ok && r.t == 66, fmt("t=%d (want 66)", r.t));
+    }
+    {
+        const auto r = dws_burst(MachineType::ZX_PLUS3, false, 0x4000, false, 0x8000, 0x02, 0x02);
+        check("DWS-16", "+3 mem->mem 2+2 from bank 5: the sample clock is the cycle's second",
+              r.ok && r.t == 60, fmt("t=%d (want 60)", r.t));
+    }
+    {
+        const auto r = dws_burst(MachineType::ZX_PLUS3, true, 0x40FF, false, 0x8000, -1, -1);
+        check("DWS-17", "+3 I/O source: the +3 WAIT is memory-only (zxula.vhd:599-600): 8 x 6 T",
+              r.ok && r.t == 48, fmt("t=%d (want 48)", r.t));
+    }
+    // Idle clocks while the DMA holds the bus, and the prescaler timer counting CLK_CPU edges.
+    {
+        Emulator emu;
+        bool ok = dws_build(emu, MachineType::ZX48K);
+        int t[4] = {0, 0, 0, 0};
+        uint16_t tm[4] = {0, 0, 0, 0};
+        if (ok) {
+            for (int i = 0; i < 8; ++i) emu.mmu().write(static_cast<uint16_t>(0x4000 + i), 0x22);
+            dws_seek(emu, 0);
+            dws_program([&](uint8_t v) { emu.dma().write(v, false); }, false, 0x4000, false, 0x8000, 8, -1, 0x21, 0xFF);
+            for (int i = 0; i < 4; ++i) { t[i] = emu.execute_single_instruction(); tm[i] = emu.dma().dma_timer(); }
+        }
+        check("DWS-18", "48K continuous, prescaler 0xFF: idle held-bus clocks are stopped by the source page's "
+              "contention, and the timer counts one edge per clock actually run (dma.vhd:249-255, :439-462)",
+              ok && t[0] == 6 && t[1] == 3 && t[2] == 1 && t[3] == 7 && tm[0] == 48 && tm[1] == 56 && tm[2] == 64 && tm[3] == 72,
+              fmt("t=%d,%d,%d,%d timer=%u,%u,%u,%u (want 6,3,1,7 / 48,56,64,72)",
+                  t[0], t[1], t[2], t[3], tm[0], tm[1], tm[2], tm[3]));
+    }
+    {
+        Emulator emu;
+        bool ok = dws_build(emu, MachineType::ZX_PLUS3);
+        int t[4] = {0, 0, 0, 0};
+        uint16_t tm[4] = {0, 0, 0, 0};
+        if (ok) {
+            for (int i = 0; i < 8; ++i) emu.mmu().write(static_cast<uint16_t>(0x4000 + i), 0x22);
+            dws_seek(emu, 0);
+            dws_program([&](uint8_t v) { emu.dma().write(v, false); }, false, 0x4000, false, 0x8000, 8, -1, 0x21, 0xFF);
+            for (int i = 0; i < 4; ++i) { t[i] = emu.execute_single_instruction(); tm[i] = emu.dma().dma_timer(); }
+        }
+        check("DWS-19", "+3 continuous, prescaler 0xFF: the WAIT clocks of byte 1 are timer edges; idle clocks never wait",
+              ok && t[0] == 13 && t[1] == 1 && t[2] == 1 && t[3] == 1 && tm[0] == 104 && tm[1] == 112 && tm[2] == 120 && tm[3] == 128,
+              fmt("t=%d,%d,%d,%d timer=%u,%u,%u,%u (want 13,1,1,1 / 104,112,120,128)",
+                  t[0], t[1], t[2], t[3], tm[0], tm[1], tm[2], tm[3]));
+    }
+    {
+        Emulator emu;
+        bool ok = dws_build(emu, MachineType::ZX48K);
+        int t = 0, lb = 0;
+        uint16_t tm = 0;
+        if (ok) {
+            for (int i = 0; i < 8; ++i) emu.mmu().write(static_cast<uint16_t>(0x4000 + i), 0x22);
+            dws_seek(emu, 2);
+            dws_program([&](uint8_t v) { emu.dma().write(v, false); }, false, 0x4000, false, 0x8000, 8, -1, 0x21, 0xFF);
+            t = emu.execute_single_instruction();
+            lb = static_cast<int>(emu.dma().last_burst_tstates());
+            tm = emu.dma().dma_timer();
+        }
+        check("DWS-20", "48K continuous, prescaler 0xFF, burst at h4: READ_1 stopped 6 clocks; the timer counts 6 edges, not 12",
+              ok && t == 12 && lb == 12 && tm == 48, fmt("t=%d last_burst=%d timer=%u (want 12/12/48)", t, lb, tm));
+    }
+    {
+        Emulator emu;
+        bool ok = dws_build(emu, MachineType::ZX48K);
+        DwsCpu a, b;
+        if (ok) {
+            dws_burst_wait(emu);
+            a = dws_cpu_step(emu, 0, 0x8100, {0x7E, 0x00}, 0x4000, 0, 0xBF00);
+            const uint16_t t1 = emu.dma().dma_timer();
+            b.t = emu.execute_single_instruction();
+            b.timer = static_cast<int>(emu.dma().dma_timer()) - t1;
+        }
+        check("DWS-21", "48K burst-mode DMA in its prescaler wait, CPU runs LD A,(HL) from bank 2 reading bank 5: "
+              "the CPU's clock-stop contention is not counted by the DMA timer (zxnext_top_issue2.vhd:1104-1131)",
+              ok && a.t == 11 && a.timer == 56 && b.t == 4 && b.timer == 32,
+              fmt("LD t=%d timer=%+d, NOP t=%d timer=%+d (want 11/+56, 4/+32)", a.t, a.timer, b.t, b.timer));
+    }
+    {
+        Emulator emu;
+        bool ok = dws_build(emu, MachineType::ZX_PLUS3);
+        DwsCpu a;
+        if (ok) {
+            dws_burst_wait(emu);
+            a = dws_cpu_step(emu, 0, 0x8100, {0x7E, 0x00}, 0x4000, 0, 0xBF00);
+        }
+        check("DWS-22", "+3 burst-mode DMA in its prescaler wait, CPU LD A,(HL): WAIT clocks are timer edges",
+              ok && a.t == 12 && a.timer == 96, fmt("t=%d timer=%+d (want 12/+96)", a.t, a.timer));
+    }
+    // DWS-23: the bare Dma's lead/tail accounting and the order of the write strobe.
+    {
+        Dma dma;
+        fresh(dma);
+        g_dws_dma = &dma;
+        g_dws_strobe.clear();
+        g_dws_calls.clear();
+        dma.write_memory = [](uint16_t a, uint8_t v) { g_mem[a] = v; g_dws_strobe.push_back(g_dws_dma->last_burst_tstates()); };
+        dma.bus_cycle_contention = [](uint16_t a, Dma::BusCycle k, uint8_t c, uint32_t at) -> Dma::BusStretch {
+            g_dws_calls.push_back({a, k, c, at});
+            return k == Dma::BusCycle::Memory && (a < 0x9000) ? Dma::BusStretch{1, 3} : Dma::BusStretch{5, 2};
+        };
+        dws_program([&](uint8_t v) { dma.write(v, false); }, false, 0x8000, false, 0x9000, 4, -1, -1);
+        dma.execute_burst(16);
+        const bool strobes = g_dws_strobe == std::vector<uint32_t>{12, 29, 46, 63};
+        bool calls = g_dws_calls.size() == 8;
+        const uint32_t rd_at[4] = {0, 17, 34, 51};
+        const uint32_t wr_at[4] = {7, 24, 41, 58};
+        for (int i = 0; calls && i < 4; ++i) {
+            const auto& r = g_dws_calls[2 * i];
+            const auto& w = g_dws_calls[2 * i + 1];
+            calls = calls && r.at == rd_at[i] && w.at == wr_at[i] && r.clocks == 3 && w.clocks == 3
+                    && r.kind == Dma::BusCycle::Memory && w.kind == Dma::BusCycle::Memory
+                    && r.addr == 0x8000 + i && w.addr == 0x9000 + i;
+        }
+        const uint32_t total = dma.last_burst_tstates();
+        const uint32_t cont = dma.last_burst_contention_tstates();
+        // A second burst on a fresh 1-byte block: the contention sum is reset per execute_burst().
+        dws_program([&](uint8_t v) { dma.write(v, false); }, false, 0x8000, false, 0x9000, 1, -1, -1);
+        dma.execute_burst(16);
+        const uint32_t cont2 = dma.last_burst_contention_tstates();
+        g_dws_dma = nullptr;
+        check("DWS-23", "bare Dma, stub hook {1,3} on reads / {5,2} on writes: strobes after the write lead, hook "
+              "called at each cycle start, the burst total and the contention sum (reset per call) are exact",
+              strobes && calls && total == 68 && cont == 44 && cont2 == 11,
+              fmt("strobes=%d calls=%d total=%u cont=%u cont2=%u (want 1 1 68 44 11)",
+                  (int)strobes, (int)calls, total, cont, cont2));
+    }
+    {
+        Dma dma;
+        fresh(dma);
+        g_dws_calls.clear();
+        dma.bus_cycle_contention = [](uint16_t a, Dma::BusCycle k, uint8_t c, uint32_t at) -> Dma::BusStretch {
+            g_dws_calls.push_back({a, k, c, at});
+            return {};
+        };
+        dws_program([&](uint8_t v) { dma.write(v, false); }, true, 0x1234, true, 0x4321, 2, 0x02, 0x00);
+        dma.execute_burst(16);
+        const uint16_t pa = 0x1234, pb = 0x4321;
+        const bool ok = g_dws_calls.size() == 4
+            && g_dws_calls[0].addr == pa && g_dws_calls[0].kind == Dma::BusCycle::Io && g_dws_calls[0].clocks == 2 && g_dws_calls[0].at == 0
+            && g_dws_calls[1].addr == pb && g_dws_calls[1].kind == Dma::BusCycle::Io && g_dws_calls[1].clocks == 4 && g_dws_calls[1].at == 2
+            && g_dws_calls[2].addr == pa && g_dws_calls[2].clocks == 2 && g_dws_calls[2].at == 6
+            && g_dws_calls[3].addr == pb && g_dws_calls[3].clocks == 4 && g_dws_calls[3].at == 8;
+        check("DWS-24", "bare Dma I/O -> I/O, port A timing 10 and port B timing 00: the hook sees kind Io and the "
+              "per-side clock counts at the right offsets (dma.vhd:307-325, :359-379)",
+              ok, fmt("calls=%zu", g_dws_calls.size()));
+    }
+    {
+        Emulator emu;
+        bool ok = dws_build(emu, MachineType::ZX48K);
+        int t = 0;
+        uint8_t last = 0;
+        if (ok) {
+            for (int i = 0; i < 8; ++i) emu.mmu().write(static_cast<uint16_t>(0x4000 + i), static_cast<uint8_t>(0x30 + i));
+            emu.cpu().tstates_ref() = 69884;
+            dws_program([&](uint8_t v) { emu.dma().write(v, false); }, false, 0x4000, false, 0x8000, 8, -1, -1);
+            t = emu.execute_single_instruction();
+            last = emu.mmu().read(0x8007);
+        }
+        check("DWS-25", "48K DMA burst started 4 T before the frame end: positions wrap into the top border, no "
+              "contention, the block completes (derive_hc_vc wraps)",
+              ok && t == 48 && last == 0x37, fmt("t=%d last=0x%02X (want 48 / 0x37)", t, last));
+    }
+    // DWS-26..32: the CPU-side running total at each stretch site and return path.
+    {
+        Emulator emu;
+        bool ok = dws_build(emu, MachineType::ZX48K);
+        DwsCpu a;
+        if (ok) { dws_burst_wait(emu); a = dws_cpu_step(emu, 2, 0x6000, {0x00}, 0x4000, 0, 0xBF00); }
+        check("DWS-26", "contend_read site: NOP fetched from bank 5 at h4 (+6): 10 T, the timer counts 4 edges",
+              ok && a.t == 10 && a.timer == 32, fmt("t=%d timer=%+d (want 10/+32)", a.t, a.timer));
+    }
+    {
+        Emulator emu;
+        bool ok = dws_build(emu, MachineType::ZX48K);
+        DwsCpu a;
+        if (ok) { dws_burst_wait(emu); a = dws_cpu_step(emu, 0, 0x8100, {0x77}, 0x4000, 0, 0xBF00); }
+        check("DWS-27", "fuse_z80_writebyte site: LD (HL),A into bank 5: 11 T, 7 edges",
+              ok && a.t == 11 && a.timer == 56, fmt("t=%d timer=%+d (want 11/+56)", a.t, a.timer));
+    }
+    {
+        Emulator emu;
+        bool ok = dws_build(emu, MachineType::ZX48K);
+        DwsCpu a;
+        if (ok) { dws_burst_wait(emu); a = dws_cpu_step(emu, 0, 0x8100, {0xED, 0x78}, 0x4000, 0x40FF, 0xBF00); }
+        check("DWS-28", "io_clock_stretch site: IN A,(C) on port 0x40FF: 18 T, 12 edges",
+              ok && a.t == 18 && a.timer == 96, fmt("t=%d timer=%+d (want 18/+96)", a.t, a.timer));
+    }
+    {
+        Emulator emu;
+        bool ok = dws_build(emu, MachineType::ZX48K);
+        DwsCpu a;
+        if (ok) { dws_burst_wait(emu); a = dws_cpu_step(emu, 0, 0x8100, {0x34}, 0x4000, 0, 0xBF00); }
+        check("DWS-29", "contend_read_no_mreq site: INC (HL) on bank 5: 20 T, 11 edges",
+              ok && a.t == 20 && a.timer == 88, fmt("t=%d timer=%+d (want 20/+88)", a.t, a.timer));
+    }
+    {
+        Emulator emu;
+        bool ok = dws_build(emu, MachineType::ZX48K);
+        DwsCpu a;
+        if (ok) { dws_burst_wait(emu); a = dws_cpu_step(emu, 0, 0x8100, {0xE3}, 0x4000, 0, 0x4000); }
+        check("DWS-30", "contend_write_no_mreq site: EX (SP),HL with SP in bank 5: 42 T, 19 edges",
+              ok && a.t == 42 && a.timer == 152, fmt("t=%d timer=%+d (want 42/+152)", a.t, a.timer));
+    }
+    {
+        Emulator emu;
+        bool ok = dws_build(emu, MachineType::ZX48K);
+        DwsCpu a;
+        if (ok) { dws_burst_wait(emu); a = dws_cpu_step(emu, 0, 0x8100, {0x00}, 0x4000, 0, 0x5000, true); }
+        check("DWS-31", "INT acknowledge return path: IM 1 ack with SP in bank 5, pushes contended: 19 T, 13 edges",
+              ok && a.t == 19 && a.pc == 0x0038 && a.timer == 104,
+              fmt("t=%d pc=0x%04X timer=%+d (want 19/0x0038/+104)", a.t, a.pc, a.timer));
+    }
+    {
+        Emulator emu;
+        bool ok = dws_build(emu, MachineType::ZX48K);
+        DwsCpu a;
+        if (ok) { dws_burst_wait(emu); a = dws_cpu_step(emu, 0, 0x8100, {0x00}, 0x4000, 0, 0x5000, false, true); }
+        check("DWS-32", "NMI acknowledge return path: SP in bank 5, pushes contended: 19 T, 11 edges",
+              ok && a.t == 19 && a.pc == 0x0066 && a.timer == 88,
+              fmt("t=%d pc=0x%04X timer=%+d (want 19/0x0066/+88)", a.t, a.pc, a.timer));
+    }
+    {
+        Emulator a, b;
+        bool ok = dws_build(a, MachineType::ZX48K) && dws_build(b, MachineType::ZXN_ISSUE2);
+        uint8_t c5 = 0xEE, c2 = 0xEE;
+        if (ok) {
+            const uint32_t t = dws_origin(a, 2);
+            a.cpu().tstates_ref() = t;
+            g23_set_speed(b, 3);
+            b.execute_single_instruction();      // B's CPU is now the bound one
+            c5 = a.cpu().memory_contention_at(t, 0x4000);
+            c2 = a.cpu().memory_contention_at(t, 0x8000);
+        }
+        check("DWS-33", "Z80Cpu::memory_contention_at() binds its own CPU: 6 on A's bank 5 at h4 while B (28 MHz) was bound",
+              ok && c5 == 6 && c2 == 0, fmt("bank5=%u bank2=%u (want 6/0)", c5, c2));
+    }
+}
+
 }  // namespace
 
 // ══════════════════════════════════════════════════════════════════════
@@ -4322,6 +4752,7 @@ int main() {
     group24_gh230_write_io_lifetime();
                                    std::printf("  G24 GH230 write_io life  done\n");
     group25_gh283_rzx();           std::printf("  G25 GH283 DMA RZX        done\n");
+    group27_dma_bus_contention();  std::printf("  G27 DMA Bus Contention   done\n");
 
     std::printf("\n================================================\n");
     std::printf("Total: %4d  Passed: %4d  Failed: %4d  Skipped: %4zu\n",

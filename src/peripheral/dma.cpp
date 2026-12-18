@@ -756,6 +756,7 @@ int Dma::execute_burst(int max_bytes) {
     // last_burst_read_wait_tstates() after a zero-transfer call sees 0.
     last_burst_read_wait_tstates_ = 0;
     last_burst_tstates_ = 0;
+    last_burst_contention_tstates_ = 0;
 
     if (state_ != State::TRANSFERRING) return 0;
 
@@ -843,9 +844,18 @@ int Dma::execute_burst(int max_bytes) {
                 w = read_mem_wait_tstates(src_);
             last_burst_read_wait_tstates_ += w;
         }
-        last_burst_tstates_ += rc + w;
+        // GH #634: ULA contention of the read cycle (the hook is null in a bare Dma).
+        BusStretch rs;
+        if (bus_cycle_contention)
+            rs = bus_cycle_contention(src_, src_is_io ? BusCycle::Io : BusCycle::Memory, rc, last_burst_tstates_);
+        last_burst_tstates_ += rc + w + rs.lead + rs.tail;
+        last_burst_contention_tstates_ += rs.lead + rs.tail;
 
-        // Write byte to destination
+        // Write byte to destination. The strobe acts after the clock-1 stretch (lead), before the tail.
+        BusStretch ws;
+        if (bus_cycle_contention)
+            ws = bus_cycle_contention(dst_, dst_is_io ? BusCycle::Io : BusCycle::Memory, wc, last_burst_tstates_);
+        last_burst_tstates_ += ws.lead;
         if (dst_is_io) {
             // GH #230: copy before invoking. This is the outermost frame of
             // the one route by which a guest can destroy a live callable
@@ -864,7 +874,8 @@ int Dma::execute_burst(int max_bytes) {
             if (write_memory) write_memory(dst_, data);
         }
 
-        last_burst_tstates_ += wc;
+        last_burst_tstates_ += wc + ws.tail;
+        last_burst_contention_tstates_ += ws.lead + ws.tail;
 
         // §4.3 `Dma{Byte}` — one per transferred byte, latched with the
         // addresses this byte USED, i.e. before the increments below move them.

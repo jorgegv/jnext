@@ -6982,6 +6982,33 @@ bool Emulator::init(const EmulatorConfig& cfg, bool preserve_memory)
                                               : 0;
     };
 
+    // GH #634 - ULA contention of one DMA bus cycle (zxula.vhd:587-600). The DMA drives MREQ/IORQ and the address
+    // while it holds the bus (zxnext.vhd:1828-1835); its strobes are falling-edge registers (dma.vhd:149-155), so
+    // MREQ/IORQ fall at the falling edge of the cycle's first clock.
+    //  - 48K/128K memory cycle: the clock-1 decision sees mreq23_n = '1', so the page term stretches clock 1
+    //    (CPU T1 rule); later clocks have MREQ low: no stretch.
+    //  - 48K/128K I/O cycle: MREQ stays high, so the page term fires at clock 1 and, unless the PORT is contended
+    //    (ioreqtw3_n = '0' once IORQ is low), at every later clock, each after the earlier stretches. The port
+    //    term never fires for a DMA (IORQ falls on a falling edge, never at a rising one as the T80's does).
+    //  - +3: o_cpu_wait_n is memory-only (zxula.vhd:599-600); the DMA samples wait_n in the last base clock of
+    //    a memory cycle (READ_4/WRITE_4, dma.vhd:140-145, :342, :410), so the stretch is the page term there.
+    // The FUSE counter equals the burst start in a DMA slot (it advances after the slot), so `ts` is the time
+    // base the CPU's own contention uses.
+    dma_.bus_cycle_contention = [this](uint16_t addr, Dma::BusCycle kind, uint8_t clocks,
+                                       uint32_t at) -> Dma::BusStretch {
+        if (!contention_.contention_possible()) return {};
+        const uint32_t ts = cpu_.tstates_ref() + at;
+        if (contention_.machine_timing() == MachineTimingMode::TimingPlus3) {
+            if (kind == Dma::BusCycle::Io) return {};
+            return {0, cpu_.memory_contention_at(ts + clocks - 1, addr)};
+        }
+        Dma::BusStretch s{cpu_.memory_contention_at(ts, addr), 0};
+        if (kind == Dma::BusCycle::Io && !contention_.port_contend(addr, contention_.port_ulap_io_en()))
+            for (unsigned k = 1; k < clocks; ++k)
+                s.tail += cpu_.memory_contention_at(ts + s.lead + k + s.tail, addr);
+        return s;
+    };
+
     // --- Phase 5 IM2 interrupt wiring ---
     //
     // Phase 2 Wave 2 (Agent E): migrated from legacy raise(Im2Level::*) to
@@ -11669,6 +11696,11 @@ uint64_t Emulator::step_one_instruction()
     uint64_t master_cycles;
     bool dma_stalled_cpu_this_step = false;
     bool cpu_executed = false;   // GH #265 follow-up (finding 4) — see below
+    // GH #634: clocks of this slot in which CLK_CPU was stopped by 48K/128K contention. DMA_timer_s counts CLK_CPU
+    // edges (dma.vhd:249-255) and a stopped clock has none (zxnext_top_issue2.vhd:1104-1131); +3 WAIT clocks and
+    // the 28 MHz wait are edges. Part of the slot's clocks, and non-zero only at 3.5 MHz.
+    uint64_t stopped_clocks = 0;
+    uint32_t contention_before_execute = 0;
     // GH #265 — per-slot state of the in-instruction device sync and the
     // end-of-slot IM2 tick; only the instruction branch below sets them.
     io_sync_valid_        = false;
@@ -11768,9 +11800,20 @@ uint64_t Emulator::step_one_instruction()
             // (6 at reset), +1 on a 2-cycle read the 28 MHz SRAM wait
             // stretches (dma.vhd:307-436; zxnext.vhd:3171-3181 via the
             // dma_.read_mem_wait_tstates lambda in init()).
-            master_cycles = static_cast<uint64_t>(dma_.last_burst_tstates())
+            //
+            // GH #634: ULA contention stretches those cycles (Dma::bus_cycle_contention, installed in init()).
+            // A step in which the DMA holds the bus but moves no byte (continuous/byte-mode prescaler wait) is
+            // one idle clock of the held bus: MREQ/IORQ high, the address already the stepped source
+            // (dma.vhd:415, :439-462), so on 48K/128K timing the source page's contention stops that clock too
+            // (zxula.vhd:587-595); +3 never waits on an idle clock (zxula.vhd:600).
+            const bool timing_p3 = contention_.machine_timing() == MachineTimingMode::TimingPlus3;
+            uint32_t idle = 0;
+            if (dma_.last_burst_tstates() == 0 && !timing_p3)
+                idle = cpu_.memory_contention_at(cpu_.tstates_ref(), dma_.src_addr());
+            master_cycles = static_cast<uint64_t>(dma_.last_burst_tstates() == 0
+                                                      ? 1 + idle : dma_.last_burst_tstates())
                             * clock_.cpu_divisor();
-            if (master_cycles == 0) master_cycles = clock_.cpu_divisor();  // minimum advance
+            if (!timing_p3) stopped_clocks = dma_.last_burst_contention_tstates() + idle;
             dma_stalled_cpu_this_step = true;
         }
     }
@@ -11986,8 +12029,11 @@ uint64_t Emulator::step_one_instruction()
         // from inside cpu_.execute() and cpu_.pc() has moved on by then.
         debug_slot_pc_ = pc_pre_exec;
         multiface_retn_pending_ = false;
+        contention_before_execute = cpu_.contention_total();
         int tstates = cpu_.execute();
         cpu_executed = true;
+        if (contention_.machine_timing() != MachineTimingMode::TimingPlus3)
+            stopped_clocks = cpu_.contention_total() - contention_before_execute;
 
         // GH #340 (E23-08): the identity of what supplied this instruction's
         // first opcode byte, as the M1 recorded it (Mmu::read_m1()), read ONCE
@@ -12233,7 +12279,10 @@ uint64_t Emulator::step_one_instruction()
         const int div = clock_.cpu_divisor();             // 8, 4, 2, 1
         const uint8_t turbo = div == 8 ? 0 : div == 4 ? 1 : div == 2 ? 2 : 3;
         dma_.set_turbo(turbo);
-        dma_.tick_burst_wait(master_cycles >> (3 - turbo));
+        const uint64_t clocks = master_cycles >> (3 - turbo);
+        // Invariant: stopped_clocks <= clocks (a stretch is part of the slot's clocks). The clamp makes a
+        // violation tick 0 instead of wrapping into a huge tick.
+        dma_.tick_burst_wait(clocks - std::min<uint64_t>(stopped_clocks, clocks));
     }
 
     return master_cycles;
