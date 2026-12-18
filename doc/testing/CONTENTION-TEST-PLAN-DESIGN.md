@@ -1025,7 +1025,7 @@ the one predicate `sram_wait28_armed()` replaces the speed test at the four read
 | CT-SW28X-13 | DivMMC ROM and RAM windows = 7 T each, marker | A1 |
 | CT-SW28X-14 | Multiface ROM and RAM halves = 7 T each, marker | A1 |
 | CT-SW28X-15 | Layer 2 read mapping = 7 T, L2 marker | A1 |
-| CT-SW28X-16 | 70 DD + NOP = 71 x 4 T over 2 slots | A1 |
+| CT-SW28X-16 | 70 DD + NOP = 71 x 4 T over 2 slots (the in-buffer M1s; no row reaches `contend_read`'s out-of-buffer arm, which calls the same predicate-gated `sram_wait28_read_tick`) | A1 |
 | CT-SW28X-17 | speeds 0, 1, 2 stay 7 T | A4 |
 | CT-SW28X-18 | 48K contended NOPs: same T-states with the option off and on | A4 |
 | CT-SW28X-19 | soft reset re-seeds the mode | - |

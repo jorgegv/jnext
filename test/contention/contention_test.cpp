@@ -4156,7 +4156,8 @@ static void test_sw28x_zero_wait() {
             const uint64_t t = emu.monotonic_tstates() - before;
             check("CT-SW28X-16",
                   "70 DD then NOP at 28 MHz with the experimental core = 71 x 4 T over 2 slots (3.02.03: "
-                  "71 x 5): no M1 of the chain waits, in or out of the fetch buffer (zxnext.vhd:3171-3181; A1)",
+                  "71 x 5): no M1 of the chain waits, each M1 read as it is fetched into the fetch buffer "
+                  "(zxnext.vhd:3171-3181; A1)",
                   t == 71 * 4 && slots == 2,
                   fmt("t=%llu slots=%d expected=284 slots=2", u(t), slots));
         }
