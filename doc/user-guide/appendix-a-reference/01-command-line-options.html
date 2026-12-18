@@ -4844,6 +4844,13 @@ NEX file whose header version exceeds <code>V1.2</code> is refused with an
 error naming the version found (exit status 1). In the GUI,
 selecting such a file shows a warning dialog instead, with Cancel as
 the default. <code>V1.0</code>-<code>V1.2</code> files are unaffected either way.</dd>
+<dt><strong>--experimental-core-30303</strong></dt>
+<dd>Experimental core <strong>3.03.03</strong> mode. Implemented so far: <strong>28 MHz
+zero wait states</strong> (at 28 MHz, memory reads take no wait state, for
+the CPU and the DMA). The behaviour is unsupported and follows the
+3.03.03 release notes and measurements published on real hardware,
+not the VHDL (none is published). Without this option jnext behaves
+as core 3.02.03. The option is not saved in preferences.</dd>
 <dt><strong>--sdcard</strong> <em>FILE</em></dt>
 <dd>Mount SD-card image <em>FILE</em> (<code>.img</code> or <code>.mmc</code>). Optional; see <a href="../03-first-run/01-why-jnext-needs-an-sd-card-image.html">Why
 JNEXT needs an SD-card

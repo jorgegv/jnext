@@ -485,7 +485,7 @@ R1 matches when `bit7=0 AND bits2:0="100"`. R2 matches when `bit7=0 AND
 bits2:0="000"`. These are mutually exclusive since R0 requires bit0 or bit1
 set, while R1 has bit2=1 and R2 has bits2:0=000.
 
-### 23. 28 MHz SRAM read wait during DMA cycles (GH #106) (6 tests)
+### 23. 28 MHz SRAM read wait during DMA cycles (GH #106) (9 tests)
 
 VHDL `zxnext.vhd:3171-3181`: at `cpu_speed="11"` every memory READ machine
 cycle whose target asserts `sram_req_t` or `cpu_bank5_sched` stretches by
@@ -516,6 +516,9 @@ NR 0x07 gate + `Mmu::sram_read_wait28()` qualifier, burst charged in
 | 23.6 | mem->I/O keeps the read-side wait | zxnext.vhd:3144,3175 | mem->I/O block: all 8 source reads wait; I/O destination irrelevant |
 | 23.7 | ENABLE while a genuine IM2 device request is pending must not permanently stall the CPU, and the LIVE per-instruction `im2_.dma_delay()` resample must track it (GH #102 TX-1696 freeze, session 3; reboot regression, session 4) | zxnext.vhd `dma_holds_bus <= '1' when z80_busak_n = '0'`; dma.vhd:267-269 (`dma_delay_i` defer gate); zxnext.vhd:2001-2010 (`im2_dma_delay`, `rising_edge(i_CLK_CPU)`) | Full-Emulator: CTC0 raised to S_REQ with `dma_int_en` set, then ENABLE issued — DMA stays deferred (`state()==TRANSFERRING`, `dma_holds_bus()==false`) AND the CPU executes a normal instruction that step (PC advances); clearing CTC0's `dma_int_en` (servicing the pending cause) lets the transfer complete on the next step |
 | 23.8 | Layer 2 read mapping (seg 11) over a bank-7 slot waits | zxnext.vhd:3077,3100-3107,1828-1835,3175 | 8-byte burst sourced through the mapping at 28 MHz = 24 T (not 16 T from the slot flag); data copied (GH #391) |
+| 23.9 | Experimental core (`--experimental-core-30303`): SRAM source burst at 28 MHz | zxnext.vhd:1839,1844,3171-3181 (generator switched off; ASSUMPTION A3, GH #631) | 8-byte burst: `last_burst_read_wait_tstates()` = 0, same T-states as the 14 MHz burst with the option, data copied |
+| 23.10 | Experimental core: Layer 2 read mapping (seg 11) over a bank-7 slot | zxnext.vhd:3077,3100-3107 (GH #631) | no wait, T-states of the 14 MHz burst, data copied |
+| 23.11 | Experimental core: bank 5 BRAM (page 0x0A) source | zxnext.vhd:3175 `cpu_bank5_sched` term (ASSUMPTION A2+A3, GH #631) | no wait, T-states of the 14 MHz burst, data copied |
 
 ### 25. RZX record/replay of DMA port reads (GH #283) (12 tests)
 
@@ -575,9 +578,9 @@ drive a real 48K `Emulator`, the DMA programmed through port 0x6B.
 | 20. DMA delay/interrupt | 5 |
 | 21. Timing bytes | 6 |
 | 22. Edge cases | 6 |
-| 23. 28 MHz SRAM read wait (DMA, GH #106); 23.7 bus-arbitration deadlock (GH #102) | 8 |
+| 23. 28 MHz SRAM read wait (DMA, GH #106); 23.7 bus-arbitration deadlock (GH #102) | 11 |
 | 25. RZX record/replay of DMA port reads (GH #283) | 12 |
-| **Total** (plan rows, retired and struck ones included; the suite runs 186) | **191** |
+| **Total** (plan rows, retired and struck ones included; the suite runs 189) | **194** |
 
 ## Implementation Notes
 

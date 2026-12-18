@@ -123,7 +123,9 @@ public:
     /// wait; it reaches the DMA via dma_wait_n <= z80_wait_n and spi_wait_n
     /// (zxnext.vhd:1839,1844). The emulator wires this to the same
     /// cpu_speed==3 gate + Mmu::sram_read_wait28() qualifier as the CPU
-    /// path (GH #92). Null (test harness default) = no extra wait.
+    /// path (GH #92); the gate is ContentionModel::sram_wait28_armed(),
+    /// which is also false under --experimental-core-30303 (GH #631).
+    /// Null (test harness default) = no extra wait.
     /// Only source MEMORY reads consult it: I/O cycles assert IORQ, not
     /// MREQ (sram_memcycle needs cpu_mreq_n='0', zxnext.vhd:3144), and
     /// destination writes have cpu_rd_n='1' (zxnext.vhd:3175).

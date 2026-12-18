@@ -3493,6 +3493,64 @@ void group23_sram_read_wait28() {
                   fmt("t=%d expected=24 copied=%d", t, (int)copied));
         }
     }
+
+    // 23.9-23.11 (GH #631) - --experimental-core-30303 turns the 28 MHz read wait off for DMA source
+    // reads too (zxnext.vhd:1839,1844 + :3171-3181 off; ASSUMPTION A3, and A2 for bank 5). Each burst
+    // is compared with the same burst at 14 MHz with the option on, so the rows stay valid if the
+    // per-byte charge changes; the read-wait accumulator is the absolute assertion.
+    struct ZwRow {
+        const char* id;
+        uint8_t src_page;      // NR 0x52 page for the source slot (0x4000), 0 = leave plain SRAM
+        bool    l2_over_bank7;
+        const char* desc;
+    };
+    const ZwRow zw_rows[] = {
+        {"23.9", 0x20, false,
+         "8-byte mem->mem DMA burst from SRAM at 28 MHz with the experimental core: no source read waits "
+         "and the burst takes the T-states of the same burst at 14 MHz (3.02.03: 24 T vs 16 T); data copied"},
+        {"23.10", 0x0E, true,
+         "8-byte DMA burst through a Layer 2 read mapping (seg 11) over a bank-7 slot at 28 MHz with the "
+         "experimental core: no wait, T-states of the 14 MHz burst; data copied (3.02.03: 24 T)"},
+        {"23.11", 0x0A, false,
+         "8-byte DMA burst sourced from bank 5 BRAM (page 0x0A) at 28 MHz with the experimental core: "
+         "no wait, T-states of the 14 MHz burst; data copied (ASSUMPTION A2+A3)"},
+    };
+    for (const auto& row : zw_rows) {
+        struct Out { int t; uint32_t waits; bool copied; bool ok; };
+        auto run = [&](uint8_t speed) {
+            Out o{0, 0, false, false};
+            Emulator emu;
+            EmulatorConfig cfg;
+            cfg.type = MachineType::ZXN_ISSUE2;
+            cfg.rewind_buffer_frames = 0;
+            cfg.experimental_core_30303 = true;
+            if (!emu.init(cfg)) return o;
+            o.ok = true;
+            g23_set_speed(emu, speed);
+            emu.nextreg().write(0x52, row.src_page);
+            emu.nextreg().write(0x54, 0x22);   // destination page differs from the source's
+            emu.nextreg().write(0x56, 0x20);
+            if (row.l2_over_bank7) emu.port().out(0x123B, 0xC1);   // seg 11 + write-over
+            for (int i = 0; i < 8; ++i)
+                emu.mmu().write(static_cast<uint16_t>(0x4000 + i), static_cast<uint8_t>(0xE0 + i));
+            if (row.l2_over_bank7) emu.port().out(0x123B, 0xC4);   // seg 11 + read-over
+            const uint16_t dst = row.l2_over_bank7 ? 0xC000 : 0x8000;
+            o.t = g23_run_dma_step(emu, 0x4000, dst, 8);
+            o.waits = emu.dma().last_burst_read_wait_tstates();
+            if (row.l2_over_bank7) emu.port().out(0x123B, 0x00);
+            o.copied = true;
+            for (int i = 0; i < 8; ++i)
+                o.copied = o.copied && emu.mmu().read(static_cast<uint16_t>(dst + i))
+                                           == static_cast<uint8_t>(0xE0 + i);
+            return o;
+        };
+        const Out at28 = run(3);
+        const Out at14 = run(2);
+        check(row.id, row.desc,
+              at28.ok && at14.ok && at28.waits == 0 && at28.t == at14.t && at28.copied && at14.copied,
+              fmt("t28=%d t14=%d waits28=%u copied=%d/%d", at28.t, at14.t, at28.waits,
+                  (int)at28.copied, (int)at14.copied));
+    }
 }
 
 // ══ Group 24 — GH #230: write_io lifetime across Emulator::init() ═════

@@ -144,6 +144,16 @@ In the GUI, selecting such a file shows a warning dialog instead, with
 Cancel as the default.
 \f[CR]V1.0\f[R]\-\f[CR]V1.2\f[R] files are unaffected either way.
 .TP
+\f[B]\-\-experimental\-core\-30303\f[R]
+Experimental core \f[B]3.03.03\f[R] mode.
+Implemented so far: \f[B]28 MHz zero wait states\f[R] (at 28 MHz, memory
+reads take no wait state, for the CPU and the DMA).
+The behaviour is unsupported and follows the 3.03.03 release notes and
+measurements published on real hardware, not the VHDL (none is
+published).
+Without this option jnext behaves as core 3.02.03.
+The option is not saved in preferences.
+.TP
 \f[B]\-\-sdcard\f[R] \f[I]FILE\f[R]
 Mount SD\-card image \f[I]FILE\f[R] (\f[CR].img\f[R] or
 \f[CR].mmc\f[R]).
