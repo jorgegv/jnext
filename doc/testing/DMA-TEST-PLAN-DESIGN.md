@@ -550,7 +550,7 @@ drive a real 48K `Emulator`, the DMA programmed through port 0x6B.
 | GH283-11 | Playback: CAP-EVT Port latch | — | Port{Read} subscription gets the DMA's then the CPU's read, source Dma/Cpu, each with the REPLAYED value (≠ live) |
 | GH283-12 | Playback: Port latch elsewhere | — | A subscription on another port receives nothing |
 
-### 26. zxnDDMA (experimental core 3.03.03, GH #630) (72 tests)
+### 26. zxnDDMA (experimental core 3.03.03, GH #630) (76 tests)
 
 The zxnDDMA is the zxnDMA with the new commands `$D7 $DB $DF $E3 $E7 $EB $EF $F3 $F7` (and `$FB`, ignored) behind
 `--experimental-core-30303`, port 0x6B only. No VHDL exists for it (GH #632 files the request): the oracle is
@@ -579,6 +579,10 @@ S6-DMA-DEFAULTS-01/02 the save-state default gate. Row 6.9 (section 6) is the WR
 | ZDD-15 | $D7 C5 addresses 0x050000: extended bits 7:6 are dropped |
 | ZDD-16 | a $D7 written after $CF does not move the loaded transfer |
 | ZDD-17 | physical + 2D with an I/O Port B: four writes to port 0xFFDF, no physical write |
+| ZDD-68 | physical + 2D with an I/O Port A: four reads of port 0xFFDF, no physical read |
+| ZDD-69 | $C3 after an enable clears both the flags register and the latched copy |
+| ZDD-70 | a $DF written mid-fill leaves the per-byte charge at the fill rate (the latched flags) |
+| ZDD-71 | transparent flag clear: bytes equal to the key colour are all written |
 | ZDD-18 | mode 0, bank 9, X=0x0110 Y=3: 0x064310 (X high ignored) |
 | ZDD-19 | mode 1, bank 9, X=0x0123 and X=0x0323 (only bit 0 of X high counts), Y=0x45: both 0x076345 |
 | ZDD-20 | mode 2, X=319 Y=255: 0x077FFF |
@@ -663,8 +667,8 @@ S6-DMA-DEFAULTS-01/02 the save-state default gate. Row 6.9 (section 6) is the WR
 | 22. Edge cases | 6 |
 | 23. 28 MHz SRAM read wait (DMA, GH #106); 23.7 bus-arbitration deadlock (GH #102) | 8 |
 | 25. RZX record/replay of DMA port reads (GH #283) | 12 |
-| 26. zxnDDMA (GH #630) | 72 |
-| **Total** (plan rows, retired and struck ones included; the suite runs 259) | **264** |
+| 26. zxnDDMA (GH #630) | 76 |
+| **Total** (plan rows, retired and struck ones included; the suite runs 263) | **268** |
 
 ## Implementation Notes
 

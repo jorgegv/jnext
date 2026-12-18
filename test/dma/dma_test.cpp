@@ -4311,6 +4311,32 @@ void group26_zxnddma() {
 
     // ── Layer 2 X,Y ──────────────────────────────────────────────────
 
+    // ZDD-68 — DDMA-P-08, OP-10, -D-07: the same on the SOURCE side (the Port B twin is ZDD-17).
+    {
+        Dma d; g26_fresh(d);
+        g26_w(d, {0x7D, 0xDF, 0xFF, 0x01, 0x00, 0x28, 0x10, 0xAD, 0x00, 0x40,
+                  0xE3, 0x02, 0x00, 0xE7, 0x02, 0x00, 0xEF, 0x02, 0x00, 0xDF, 0x03, 0xCF, 0x87});
+        g26_run(d);
+        check("ZDD-68", "physical + 2D with an I/O Port A: four reads of port 0xFFDF, no physical read",
+              g26_of('i') == G26Addrs{0xFFDF, 0xFFDF, 0xFFDF, 0xFFDF} && g26_of('R').empty() &&
+                  g26_of('W') == G26Addrs{0x4000, 0x4001, 0x4002, 0x4003},
+              fmt("i=%s R=%zu W=%s  DDMA-P-08/OP-10/D-07", g26_str(g26_of('i')).c_str(), g26_of('R').size(),
+                  g26_str(g26_of('W')).c_str()));
+    }
+
+    // ZDD-69 — DDMA-R-01: $C3 clears the latched copy of the flags too, not only the register.
+    {
+        Dma d; g26_fresh(d);
+        g26_std(d, 0x8000, 1, 0x4000);
+        g26_w(d, {0xE3, 0x02, 0x00, 0xE7, 0x02, 0x00, 0xDF, 0x03, 0xCF, 0x87});
+        const uint8_t before = g26_state_of(d)[kG26Active];
+        g26_w(d, {0xC3});
+        const std::vector<uint8_t> s = g26_state_of(d);
+        check("ZDD-69", "$C3 after an enable clears both the flags register and the latched copy",
+              before == 0x03 && s[kG26Flags] == 0 && s[kG26Active] == 0,
+              fmt("active before=%02X after=%02X flags=%02X  DDMA-R-01", before, s[kG26Active], s[kG26Flags]));
+    }
+
     // ZDD-18 — DDMA-X-02, -X-03: mode 0, row by row, X high ignored.
     {
         Dma d;
@@ -4672,6 +4698,18 @@ void group26_zxnddma() {
         check("ZDD-43", "fill + transparent: a fill value equal to the key writes nothing, any other writes all",
               same == 0 && g26_of('w').size() == 4,
               fmt("same=%zu other=%zu  OP-07", same, g26_of('w').size()));
+    }
+
+    // ZDD-71 — OP-07: without the transparent flag a byte equal to the key is written like any other.
+    {
+        Dma d; g26_fresh(d);
+        for (int i = 0; i < 4; ++i) g_mem[0x8000 + i] = 0xE3;
+        g26_std(d, 0x8000, 4, 0x9000);
+        g26_w(d, {0xF3, 0xE3, 0xDF, 0x00, 0xCF, 0x87});
+        g26_run(d);
+        check("ZDD-71", "transparent flag clear: bytes equal to the key colour are all written",
+              g26_of('w').size() == 4 && g_mem[0x9000] == 0xE3 && g_mem[0x9003] == 0xE3,
+              fmt("w=%zu b0=%02X  OP-07", g26_of('w').size(), g_mem[0x9000]));
     }
 
     // ZDD-44 — OP-09: in fill mode the addresses still move.
@@ -5112,6 +5150,20 @@ void group26_zxnddma() {
               r == G26Addrs{0x8000, 0x8001, 0x8100, 0x8101} && f_after == 0 && g26_of('r').size() == 1 &&
                   d.charged_tstates_per_byte() == Dma::CHARGED_TSTATES_PER_BYTE,
               fmt("r=%s flags=%02X next=%zu  OP-23", g26_str(r).c_str(), f_after, g26_of('r').size()));
+    }
+
+    // ZDD-70 — OP-23/OP-19: the per-byte charge follows the flags latched at enable, not a later $DF.
+    {
+        Dma d; g26_fresh(d);
+        program_burst_prescaled(d, 0x8000, 0x4000, 4, 1, false);
+        g26_w(d, {0x83, 0xEB, 0x00, 0x01, 0xE3, 0x02, 0x00, 0xE7, 0x02, 0x00, 0xDF, 0x08, 0xCF, 0x87});
+        d.execute_burst(16);                                // byte 1, then the prescaler wait
+        g26_w(d, {0xDF, 0x00});
+        const uint32_t charge = d.charged_tstates_per_byte();
+        g26_drive(d);
+        check("ZDD-70", "a $DF written mid-fill leaves the per-byte charge at the fill rate (half)",
+              charge == Dma::CHARGED_TSTATES_PER_BYTE / 2 && d.ddma_flags() == 0,
+              fmt("charge=%u flags=%02X  OP-23, OP-19", charge, d.ddma_flags()));
     }
 
     // GH230-11..13 — group 24's twin on the zxnDDMA loop (GH #230 re-entrancy): an I/O write to
