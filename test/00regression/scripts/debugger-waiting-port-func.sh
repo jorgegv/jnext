@@ -71,6 +71,13 @@ if want debugger-waiting-port-func; then
         done
     }
 
+    # wp_order <label> <log>: the waiting lines come in the order dzrp, zrcp, gdb.
+    wp_order() {
+        local got
+        got=$(sed -n 's/.*debugger: waiting for a debugger on \([a-z]*\) .*/\1/p' "$2" | tr '\n' ' ')
+        [[ $got == "dzrp zrcp gdb " ]] || fails+=("$1: waiting lines in the order '$got', not dzrp zrcp gdb")
+    }
+
     ports=(--dzrp-port 0 --zrcp-port 0 --gdb-port 0)
 
     # 1: headless.
@@ -79,6 +86,7 @@ if want debugger-waiting-port-func; then
         fails+=("headless: no stop line: $(tail -n 3 "$log" | tr '\n' ' ')")
     wp_end
     wp_check headless "$log" 1 dzrp zrcp gdb
+    wp_order headless "$log"
 
     # 2: SDL-only.
     sdl_bin="$JNEXT_SDL"
@@ -91,6 +99,7 @@ if want debugger-waiting-port-func; then
             fails+=("SDL: no stop line: $(tail -n 3 "$log" | tr '\n' ' ')")
         wp_end
         wp_check SDL "$log" 1 dzrp zrcp gdb
+        wp_order SDL "$log"
     fi
 
     # 3: a non-canonical IPv4 spelling.
