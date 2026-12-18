@@ -53,7 +53,7 @@ interpretation jnext implements is recorded in section 13 as an open point.
 | DDMA-G-02 | The new commands are decoded only on port `$6B` (zxnDMA mode). | G:177, G:244-246, G:460 |
 | DDMA-G-03 | On port `$0B` (Z80-DMA mode), and on a core without the zxnDDMA, the command byte is dropped and the bytes after it are read as ordinary register writes. In jnext "a core without the zxnDDMA" is the default (no `--experimental-core-30303`). | G:245-246, G:462-466 |
 | DDMA-G-04 | The zxnDDMA exists on every board build (issues 2, 4 and 5). | G:12, G:234-236; E-ext:3 |
-| DDMA-G-05 | Software can detect the zxnDDMA without a version check: after `$C3`, send `$D7 $04`, `$DB $0B`, `$DF $01` (every data byte below `$80`), then eight `$83`, then a one-byte memory copy whose destination's low 16 bits are harmless. A zxnDDMA writes the physical address `$0B` : low 16 bits (8K page 60 for a destination in `$8000-$9FFF`); a plain zxnDMA writes the 16-bit address. On a plain DMA, `$D7`/`$DB`/`$DF` are ignored commands, `$04` is a WR1, `$0B` a WR0 whose follow byte is `$DF`'s `$01`, and the `$83`s end any pending follow sequence. | E-cmp:34-45, E-cmp:181-221 |
+| DDMA-G-05 | Software can detect the zxnDDMA without a version check: after `$C3`, send `$D7 $04`, `$DB $0B`, `$DF $01` (every data byte below `$80`), then eight `$83`, then a one-byte memory copy whose destination's low 16 bits are harmless. A zxnDDMA writes the physical address `$0B` : low 16 bits (8K page 60 for a destination in `$8000-$9FFF`); a plain zxnDMA writes the 16-bit address. On a plain DMA, `$D7` and `$DB` are ignored commands, `$04` is a WR1 (memory, no follow byte), `$0B` is a WR0 with bit 3 set (Port A address low follows) whose single follow byte is the `$DF` itself, and `$01` is then a WR0 of its own (direction B to A, no follow byte); the `$83`s end any follow sequence still pending, and the WR0 `$7D` that follows sets the direction back to A to B. | E-cmp:34-45, E-cmp:181-221; dma.vhd:520-531, :738-748 |
 | DDMA-G-06 | With the zxnDDMA enabled jnext reports core 3.03.03: NR `$01` = `$33`, NR `$0E` = `$03`. These stay read-only constants, as in 3.02.03 (read from generics, no write strobe). | GH #629, #630 (the 26.11a distribution ships core 3.03.03); zxnext.vhd:5888, :5918; zxnext_top_issue2.vhd:37-38 (encoding: `X"32"`, `X"03"` for 3.02.03) |
 
 ## 3. Command decoding (DDMA-C)
@@ -122,7 +122,7 @@ interpretation jnext implements is recorded in section 13 as an open point.
 | DDMA-D-03 | In physical mode the start + stride is a 24-bit sum, so rows cross 64K boundaries; one 2D transfer of 5 rows of 16K moves 80K in one straight run. | G:540-541; E-ex:362-368, E-ex:420-437 |
 | DDMA-D-04 | A row length or number of rows of 0 still moves one byte. (interpretation: OP-02) | G:544-545 |
 | DDMA-D-05 | Strides are 16-bit values. | G:538 |
-| DDMA-D-06 | Within a row the address of each port moves as WR1/WR2 say (up, down or fixed). (inferred: E-ext example 3 copies one fixed-address source byte over a 2D area and calls the Port A stride irrelevant because the address is fixed) | G:255-257; E-ext:237-296 (:265, :280) |
+| DDMA-D-06 | Within a row the address of each port moves as WR1/WR2 say (up, down or fixed). (inferred: E-ext example 3 fills a 2D area from one fixed-address source byte that "reads the same byte each time"; what happens to a fixed port BETWEEN rows is OP-22) | G:255-257; E-ext:237-296 (:280-281) |
 | DDMA-D-07 | 2D works with an I/O port and with the burst mode and prescaler (one byte per prescaler period across the rows). | E-ext:298-389 |
 | DDMA-D-08 | Port A's stride follows Port A's address and Port B's stride Port B's address. (The guide calls them the source's and the destination's, assuming A to B: OP-01.) | G:535-536 |
 
@@ -198,6 +198,8 @@ experimental implementation does until #632 reads `new_dma.vhd`.
 | OP-19 | Per-byte cost in emulated time? | jnext's existing flat per-byte charge (`Dma::CHARGED_TSTATES_PER_BYTE`); a fill byte costs half of it; a transparent byte the same as an opaque one. | DDMA-L-02, DDMA-K-03 give only ratios. The zxnDMA's own per-byte cost model is not changed here (it is the 3.02.03 one). |
 | OP-20 | Auto restart in 2D? | Restarts the whole rectangle from the start addresses. | DDMA-S-04 applied to the transfer as a whole. |
 | OP-21 | Burst mode in 2D? | One byte per burst step as in 1D; a row boundary adds no pause of its own. | E-ext:298-389 plays audio through 2D burst at a steady prescaler rate. |
+| OP-22 | Is a port's stride applied between rows when its address mode is fixed (memory fixed, or an I/O port)? | Yes: every port's row start moves by its stride, whatever its address mode; the address mode only governs the steps within a row. A fixed I/O port with a nonzero stride therefore changes port number from row to row. | G:538-541 states the rule with no exception. Every example zeroes the stride of a fixed port (E-ext:265-267, E-ext:307 and :352-354), so the two readings agree on all of them; E-ext:265's "irrelevant, addr is fixed" is a comment on a line that sets 0 anyway (CT-06). Consequence for software, already in G:638-641: after an X,Y transfer (Port B stride 256, DDMA-X-06), send `$C3` or `$EF 0` before a 2D transfer to a fixed port. |
+| OP-23 | Flags written while a transfer is in progress (possible in burst mode, while the DMA waits on its prescaler with the bus released)? | The mode flags are latched when the transfer is enabled (`$87`, WR3 enable, auto restart); a `$DF` during a transfer changes the registers only, for the next enable. An X,Y `$DF` writes the start registers, not the working addresses, so it does not move a running transfer either. | Not documented. Latching keeps one transfer in one mode (no half-2D, half-1D block) and mirrors how WR4 start addresses only take effect at `$CF`. |
 
 ## 14. Contradictions between the sources
 
@@ -208,6 +210,7 @@ experimental implementation does until #632 reads `new_dma.vhd`.
 | CT-03 | Fill is "twice as fast as a fixed source address" (G:492-493) or "twice the speed of a copy" (E-ex:152-153). | The same factor: a copy and a fixed-source copy both have a read and a write phase of the same cycle length (DDMA-M-01). |
 | CT-04 | "24-bit addresses" (G:233-234) against "22 bits" (G:472). | The DMA emits 24 bits; the SRAM selection keeps 22 (G:651-654): DDMA-P-01. |
 | CT-05 | `$EB`/`$EF` are named by port but described as the source's and destination's distance (G:535-536). | OP-01. |
+| CT-06 | The guide adds the stride to every row start (G:538-541), while E-ext:265 calls a fixed port's stride "irrelevant" because its address is fixed, and E-ext:307 says an I/O destination "doesn't advance" with stride 0. | OP-22: applied; the examples all set 0, so they cannot tell the readings apart. |
 
 ## 15. The examples, and which requirements each exercises
 
