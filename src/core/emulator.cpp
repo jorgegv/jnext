@@ -671,6 +671,8 @@ bool Emulator::init(const EmulatorConfig& cfg, bool preserve_memory)
         preserve_memory ? mmu_.machine_type() : cfg.type;
     contention_.build(init_machine_type);
     contention_.set_cpu_speed(static_cast<uint8_t>(cfg.cpu_speed) & 0x03);
+    if (cfg.experimental_core_30303)
+        Log::emulator()->info("experimental core 3.03.03 mode (--experimental-core-30303)");
     // ContentionModel's port_7ffd_io_en / port_ulap_io_en gates (build()
     // clears the first) are seeded near the END of init(), with the DivMMC
     // and Multiface enables, once expbus_eff_en is known — see there.

@@ -219,6 +219,14 @@ version found (exit status 1). In the GUI, selecting such a file shows a
 warning dialog instead, with Cancel as the default. `V1.0`-`V1.2` files
 are unaffected either way.
 
+**--experimental-core-30303**  
+Experimental core **3.03.03** mode. Implemented so far: **28 MHz zero
+wait states** (at 28 MHz, memory reads take no wait state, for the CPU
+and the DMA). The behaviour is unsupported and follows the 3.03.03
+release notes and measurements published on real hardware, not the VHDL
+(none is published). Without this option jnext behaves as core 3.02.03.
+The option is not saved in preferences.
+
 **--sdcard** *FILE*  
 Mount SD-card image *FILE* (`.img` or `.mmc`). Optional; see **SD CARD
 AND ROMS**. **--sdcard1** is the same option, spelt like **--sdcard2**:
