@@ -2825,6 +2825,37 @@ int main() {
                   nr01, want01, nr0e, kJnextCoreSubminor));
     }
 
+    // NEXCORE-08/09 (GH #630) — with --experimental-core-30303 the advertised core is 3.03.03,
+    // so a 3.03.0 requirement is met; without it the 3.02.03 compare is unchanged.
+    {
+        const bool met_on  = nex_core_version_ok(3, 3, 3, 3, 3, 3);
+        const bool met_off = nex_core_version_ok(3, 3, 0);
+        const bool over    = nex_core_version_ok(3, 3, 4, 3, 3, 3);
+        check("NEXCORE-08",
+              "advertised 3.03.03: 3.03.03 is met, 3.03.04 is not; advertised 3.02.03 still refuses 3.03.00",
+              met_on && !met_off && !over,
+              fmt("on=%d off=%d over=%d", met_on ? 1 : 0, met_off ? 1 : 0, over ? 1 : 0));
+    }
+    {
+        Emulator emu;
+        EmulatorConfig cfg;
+        cfg.type = MachineType::ZXN_ISSUE2;
+        cfg.rewind_buffer_frames = 0;
+        cfg.experimental_core_30303 = true;
+        emu.init(cfg);
+        NexLoader loader;
+        loader.set_advertised_core(3, 3, 3);
+        const uint8_t nr01 = emu.nextreg().read(0x01);
+        const uint8_t nr0e = emu.nextreg().read(0x0E);
+        const uint8_t want01 = static_cast<uint8_t>((loader.advertised_core_major() << 4) |
+                                                    (loader.advertised_core_minor() & 0x0F));
+        check("NEXCORE-09",
+              "the 3.03.03 advertised by the loader matches the live NR 0x01 / NR 0x0E with the option on",
+              nr01 == want01 && nr0e == loader.advertised_core_subminor(),
+              fmt("NR$01=0x%02X (want 0x%02X) NR$0E=0x%02X (want 0x%02X)",
+                  nr01, want01, nr0e, loader.advertised_core_subminor()));
+    }
+
     // =================================================================
     // NEXPR — HEADER_DONTRESETNEXTREGS gating (GH #166).
     //
