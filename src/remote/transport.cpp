@@ -188,7 +188,7 @@ bool Server::open(std::unique_ptr<esp::EspListener> listener, const std::string&
     bound_port_ = listener_->port();
     // THE BOUND PORT, not the requested one: with `port` 0 the OS chose it, and
     // this line is how a regression row (and a user) learns which.
-    Log::debugger()->info("{}: listening on {}:{}", cfg_.name, label_, bound_port_);
+    Log::debugger()->info("{}: listening on {}", cfg_.name, endpoint());
     return true;
 }
 
