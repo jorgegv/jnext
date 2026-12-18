@@ -619,16 +619,36 @@ offset); literals derive from kPat48 / kPatP3 (`contention.cpp`).
 | DWS-32 | NMI acknowledge return path | zxula.vhd:587-595 | 19 T, PC 0x0066, +88 |
 | DWS-33 | memory_contention_at binds its own CPU | zxula.vhd:582-595 | 6 on A's bank 5, 0 on bank 2 |
 
-### 27. DMA slots and the real-time TAP deck; a request raised during a burst (GH #634) (2 tests so far)
+### 27. DMA port-read sample time; DMA slots and the real-time TAP deck (GH #634) (17 tests)
 
-A DMA slot's T-states reach the real-time TAP deck (it used to pause for every DMA slot), and a request raised while
-a burst runs is latched at the next instruction's tick, not in the burst (`im2.h:95-103`, `im2.cpp:390`): DMA slots
-never tick the fabric. Full-`Emulator` rows on a 48K.
+The DMA takes a source byte on the last CLK_CPU falling edge of its read cycle (`dma.vhd:163-170`; the rising edge that
+ends it at 14 MHz, `:172-181`). A combinational reader (floating bus) shows the value at that edge; a register reloaded
+on CLK_CPU falling edges (NR 0x1E/0x1F via 0x253B, CTC, UART, the tape EAR bit) the one loaded on the edge before
+(`zxnext.vhd:5871-5876`, `:3450-3462`). Reset timings, offsets from the slot start, registered / combinational: 3.5 MHz
+48i+11 / 48i+19; 7 MHz 24i+5 / 24i+9; 14 MHz 12i+4 / 12i+5; 28 MHz 6i+1 / 6i+2. A DMA slot's T-states also reach the
+real-time TAP deck, and a request raised while a burst runs is latched at the next instruction's tick, not in the burst
+(`im2.h:95-103`, `im2.cpp:390`): DMA slots never tick the fabric (a KNOWN DIVERGENCE from hardware, where the pulse runs
+in real time). n = the NR 0x1F value before the cvc step B, n+1 after.
 
 | # | Test | VHDL Reference | Verification |
 |---|------|----------------|--------------|
+| DWS-34 | Next 3.5 MHz, NR 0x1F via 0x253B, slot at B-160 | dma.vhd:163-170; zxnext.vhd:5871-5882 | bytes 0-3 = n, 4-7 = n+1 |
+| DWS-35 | same, slot at B-150 | same | bytes 0-2 = n, 3-7 = n+1 |
+| DWS-36 | same at 28 MHz, slot at B-14 | same | 0-2 = n, 3-7 = n+1 |
+| DWS-37 | same at 14 MHz, slot at B-27 | dma.vhd:172-181 | 0-1 = n, 2-7 = n+1 |
+| DWS-38 | same at 14 MHz, slot at B-29 | dma.vhd:172-181 | 0-2 = n, 3-7 = n+1 |
+| DWS-39 | 48K floating bus from mc_in 0 of ULA line 0, 3.5 MHz | zxula.vhd:308-340 | FF 81 82 FF FF 87 88 FF |
+| DWS-40 | same at 14 MHz, one master cycle later | dma.vhd:172-181 | FF FF FF 10 11 81 FF FF |
+| DWS-41 | contended 0x40FF burst, FUSE counter tied to the clock | zxula.vhd:587-595, :308-340 | 81 85 89 8D 91 95 99 9D |
+| DWS-42 | bare Dma, I/O read stretched {2,5,3} | dma.vhd:163-170 | in_io_read only inside the callback; latch 9/22, reload 5/18; 26 clocks |
+| DWS-43 | CTC0 timer read through the DMA | ctc_chan.vhd:132-146 | bytes 3 counts apart |
+| DWS-44 | NR 0x22 bit 7, pulse started before the burst, and a request raised before it | zxnext.vhd:2017-2044 | 1,1,1,1,1,0,0,0; all 0 |
+| DWS-45 | NR 0xC8, ULA request at 5160 (and 6000) | im2_peripheral.vhd:154-178 | 0,0,0,0,1,1,1,1; all 0 |
+| DWS-46 | TZX pure tone, port 0xFEFE | zxnext.vhd:3450-3462 | EAR of byte i+4 differs from byte i |
+| DWS-47 | TAP pilot 37-40 T from an edge, port 0xFEFE | same | bytes 0-5 equal, byte 7 differs; deck +48 in all |
 | DWS-48 | Real-time TAP over an 8-byte 3+3 DMA slot | — (deck model) | `ticks_since_edge()` grows by exactly 48 |
-| DWS-50 | ULA request at 5100 during a 16-byte burst reading 0xFEFE, IM 1, EI | zxnext.vhd:2017-2044 (pulse), im2.h:95-103 | step 1 = 96 T, step 2 = the NOP at 0x8000, step 3 = the IM 1 acknowledge (PC 0x0038, SP 0xBEFE, (SP) 0x8001) |
+| DWS-49 | tool read of NR 0x1F after a burst | — | samples at the clock itself (n) |
+| DWS-50 | ULA request at 5100 during a 16-byte burst reading 0xFEFE, IM 1, EI | zxnext.vhd:2017-2044, im2.h:95-103 | step 1 = 96 T, step 2 = the NOP at 0x8000, step 3 = the IM 1 acknowledge (PC 0x0038, SP 0xBEFE, (SP) 0x8001) |
 
 ## Test Count Summary
 
@@ -659,8 +679,8 @@ never tick the fabric. Full-`Emulator` rows on a 48K.
 | 23. 28 MHz SRAM read wait (DMA, GH #106); 23.7 bus-arbitration deadlock (GH #102) | 8 |
 | 24. DMA bus-cycle contention (GH #634) | 33 |
 | 25. RZX record/replay of DMA port reads (GH #283) | 12 |
-| 27. DMA slots and the real-time TAP deck; a request raised during a burst (GH #634) | 2 |
-| **Total** (plan rows, retired and struck ones included; the suite runs 237) | **242** |
+| 27. DMA port-read sample time; DMA slots and the real-time TAP deck (GH #634) | 17 |
+| **Total** (plan rows, retired and struck ones included; the suite runs 252) | **257** |
 
 ## Implementation Notes
 

@@ -3349,6 +3349,17 @@ source page. The prescaler timer counts <code>CLK_CPU</code> edges, so a clock-s
 A burst starts at the slot start: the bus-acquisition clocks are not charged, so
 the first byte's raster phase differs from hardware by them (48K/128K bursts
 phase-lock after a byte or two). The SPI master's <code>spi_wait_n</code> is not modelled.</p>
+<p><strong>A DMA port read samples where the DMA takes the byte.</strong> The DMA latches a
+source byte on the last CLK_CPU falling edge of its read cycle (<code>dma.vhd:163-170</code>;
+the rising edge that ends it at 14 MHz, <code>dma_d_p_s</code>, <code>:181</code>), after every wait and
+stretch of the cycle. <code>execute_burst()</code> therefore asks <code>bus_cycle_contention</code> for an
+I/O read before the callback and publishes the cycle's latch and reload clocks
+(<code>Dma::in_io_read()</code>, <code>read_latch_clock()</code>, <code>read_reload_clock()</code>);
+<code>Emulator::io_read_sample_cycle()</code> turns them into a master cycle. A combinational
+reader (the floating bus) shows the value at the latch edge; a register reloaded on
+falling edges (NR 0x1E/0x1F, CTC, UART, the tape EAR bit) shows the one loaded on the
+edge before, except at 14 MHz. Such a read synchronises the CTC, UART and tape to its
+own edge; it does not latch the IM2 fabric (see the CPU chapter).</p>
 <p>The real-time TAP deck advances through DMA slots as through CPU ones (minus
 what a port 0xFE read already advanced it by), so a tape keeps playing while a
 DMA runs; the tape-out echo and the TZX/WAV level are refreshed in CPU slots only.</p>

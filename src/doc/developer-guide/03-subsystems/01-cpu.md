@@ -338,6 +338,11 @@ keeps its edge for the status latch, but its pulse starts with the next
 instruction: jnext's DMA holds the bus for whole bursts, and letting a pulse
 expire unseen behind one would be a bus-arbitration model jnext does not have,
 not the VHDL.
+A DMA port read synchronises the devices to its sample edge but never latches
+the fabric: the status registers answer from the request's own edge, NR 0x22
+from the pulse already running, and the pulse of a request raised during the
+burst still starts with the next instruction; on hardware it runs in real time
+and a long burst can hide it.
 
 Peripherals do not call the controller directly in new code. They hold an
 `Im2Client` instead — a two-field facade binding one `DevIdx` — so a device

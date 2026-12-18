@@ -78,7 +78,9 @@ in the instruction — `Z80Cpu::io_clock_into_instruction()`, counted on the FUS
 counter the bus cycles advance, contention stretches included — and places the
 read where the VHDL latches it: for port 0x253B, the CLK_CPU falling edge of the
 I/O cycle's third clock. A read made outside an instruction (a test, the debugger) samples at
-`clock_` itself. The floating bus below uses the same helper.
+`clock_` itself; a DMA port read samples at its read cycle's latch edge, the last CLK_CPU
+falling edge of the cycle (the rising edge that ends it at 14 MHz). The floating bus below
+uses the same helper.
 
 `cvc`'s offset is NR 0x64, but not *live*. The counter loads the register once
 per frame, at `hc_ula == 0` of the `c_min_vactive` line

@@ -819,9 +819,22 @@ int Dma::execute_burst(int max_bytes) {
         // Read byte from source
         uint8_t data;
         uint8_t w = 0;
+        BusStretch rs;
         if (src_is_io) {
-            if (read_io) data = read_io(src_);
-            else data = 0xFF;
+            // GH #634: the hook comes FIRST for an I/O read, so the read cycle's length (and the stretch on its
+            // last clock) is known when the callback samples a time-dependent port: the DMA takes the byte in
+            // the cycle's last clock (dma.vhd:163-170), not at the start of the burst. w = 0 for I/O.
+            if (bus_cycle_contention)
+                rs = bus_cycle_contention(src_, BusCycle::Io, rc, last_burst_tstates_);
+            const uint32_t len = rc + rs.lead + rs.tail;
+            read_latch_clock_  = last_burst_tstates_ + len - 1;
+            read_reload_clock_ = read_latch_clock_ - 1 - rs.last;
+            if (read_io) {
+                // Cleared on every way out, an exception included.
+                struct Guard { bool& f; ~Guard() { f = false; } } guard{in_io_read_};
+                in_io_read_ = true;
+                data = read_io(src_);
+            } else data = 0xFF;
         } else {
             if (read_memory) data = read_memory(src_);
             else data = 0xFF;
@@ -843,11 +856,10 @@ int Dma::execute_burst(int max_bytes) {
             if (rc == 2 && read_mem_wait_tstates)
                 w = read_mem_wait_tstates(src_);
             last_burst_read_wait_tstates_ += w;
+            // GH #634: ULA contention of the read cycle (the hook is null in a bare Dma).
+            if (bus_cycle_contention)
+                rs = bus_cycle_contention(src_, BusCycle::Memory, rc, last_burst_tstates_);
         }
-        // GH #634: ULA contention of the read cycle (the hook is null in a bare Dma).
-        BusStretch rs;
-        if (bus_cycle_contention)
-            rs = bus_cycle_contention(src_, src_is_io ? BusCycle::Io : BusCycle::Memory, rc, last_burst_tstates_);
         last_burst_tstates_ += rc + w + rs.lead + rs.tail;
         last_burst_contention_tstates_ += rs.lead + rs.tail;
 

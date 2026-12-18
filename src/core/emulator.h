@@ -3288,8 +3288,13 @@ private:
     /// that clock (Z80Cpu::io_clock_into_instruction()). clock_ only advances
     /// when an instruction completes, so without this every read would see
     /// the position at the instruction's START. Outside an instruction (test
-    /// harness, debugger, DMA) it is clock_.get().
+    /// harness, debugger) it is clock_.get(); a DMA port read samples at its read cycle's latch edge
+    /// (dma.vhd:163-181).
     uint64_t io_read_sample_cycle(unsigned io_clock) const;
+
+    /// A port read that is a bus cycle of the machine: the CPU's `IN` (inside execute()) or a DMA I/O source read
+    /// (inside Dma::read_io). The readers that synchronise devices and tape to the read's own edge test this.
+    bool io_read_in_bus_cycle_() const { return cpu_.executing() || dma_.in_io_read(); }
 
     /// GH #265 — the CPU rising edge at which the bus request of the
     /// instruction now executing asserts: IORQ and WR of a port write

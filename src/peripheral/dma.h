@@ -140,6 +140,7 @@ public:
     struct BusStretch {
         uint8_t lead = 0;
         uint8_t tail = 0;
+        uint8_t last = 0;   ///< the stretch held on the cycle's LAST clock (for the read's sample time)
     };
 
     /// GH #634 - ULA contention of one DMA bus cycle of `clocks` base clocks that starts `at` CPU clocks into the
@@ -244,6 +245,15 @@ public:
     /// GH #634 - the part of last_burst_tstates() that is 48K/128K/+3 contention stretch (lead + tail of every
     /// cycle). Transient, NOT part of the save state.
     uint32_t last_burst_contention_tstates() const { return last_burst_contention_tstates_; }
+
+    /// GH #634 - true for exactly the duration of an I/O source read callback (read_io). While it is true,
+    /// read_latch_clock() / read_reload_clock() are the CPU clocks into the burst (0-based) of the clock in which
+    /// the DMA takes the byte (dma_d_n_s, the last CLK_CPU falling edge of the read cycle, dma.vhd:163-170) and of
+    /// the clock before it, skipping that clock's stretch: the edge a register reloaded on falling edges last
+    /// loaded on. Transient, NOT part of the save state.
+    bool     in_io_read() const { return in_io_read_; }
+    uint32_t read_latch_clock() const { return read_latch_clock_; }
+    uint32_t read_reload_clock() const { return read_reload_clock_; }
 
     // DMA_timer_s — 14-bit prescaler counter.  Exposed for test observation.
     uint16_t dma_timer() const     { return dma_timer_s_; }
@@ -416,6 +426,10 @@ private:
     uint32_t last_burst_tstates_ = 0;
     // Stretch part of last_burst_tstates_ (see last_burst_contention_tstates()); transient, not serialised.
     uint32_t last_burst_contention_tstates_ = 0;
+    // See in_io_read(); transient, not serialised.
+    bool     in_io_read_ = false;
+    uint32_t read_latch_clock_ = 0;
+    uint32_t read_reload_clock_ = 0;
 
     // VHDL dma.vhd:424 / :451 wait gate:
     //   R2_portB_preescaler_s > 0 AND ('0' & preescaler) > DMA_timer_s(13:5)
