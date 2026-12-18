@@ -8,6 +8,7 @@
 ### Bug Fixes
 - Windows: the SD card file manager can browse every drive, not only the one it opened on
 - esxDOS 0.8.9 in 48K/128K personalities finds the SD card
+- DMA transfers take their programmed cycle lengths (were about 3x too fast)
 
 ### Contributors in this release
 - @shaeon
