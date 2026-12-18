@@ -147,6 +147,19 @@ binary at all fails too: a check of nothing is not a pass. `verify-stripped-test
 (part of `package-contract-test`, hence of `make unit-test`) pins both directions
 for the three formats on stub tools.
 
+**Package metadata is checked too.** `packaging/assets/description.txt` is the long
+description of both CPack packages (the rpm `%description` and the deb's body; without
+it CPack ships a generic placeholder). The rpm licence is the metainfo's SPDX
+`project_license`, which is what GNOME Software needs to call it a free licence. The rpm
+owns only its own directories: the shared ones (`/usr/share/applications`, the hicolor
+icon tree, `/usr/share/man`, `/usr/share/metainfo`) are omitted through
+`CPACK_RPM_EXCLUDE_FROM_AUTO_FILELIST_ADDITION`, and it requires `hicolor-icon-theme`,
+the owner of the icon directories. `packaging/verify-linux-metadata.sh <rpm|deb>` checks
+all of that in the `package-rpm` and `package-deb` recipes, and
+`linux-metadata-test.sh` (part of `package-contract-test`) pins it on stub tools. GNOME
+Software (Fedora 45) shows a downloaded `.rpm` file as a plain package, without the application icon
+or an Open button, whatever the package holds: its file view reads only the rpm header.
+
 ## Licence texts
 
 Every package carries a `licenses/` folder with the licence of the third-party

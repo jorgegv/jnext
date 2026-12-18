@@ -4,7 +4,7 @@
   <name>JNEXT</name>
   <summary>Real-time ZX Spectrum Next emulator with an integrated debugger</summary>
   <metadata_license>CC0-1.0</metadata_license>
-  <project_license>GPL-3.0-only</project_license>
+  <project_license>GPL-3.0-or-later</project_license>
   <developer id="io.github.zxjogv">
     <name>ZXjogv</name>
   </developer>

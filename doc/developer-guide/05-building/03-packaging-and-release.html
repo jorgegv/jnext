@@ -3408,6 +3408,18 @@ local one). It finds binaries by magic bytes, never by name, and a path that hol
 binary at all fails too: a check of nothing is not a pass. <code>verify-stripped-test.sh</code>
 (part of <code>package-contract-test</code>, hence of <code>make unit-test</code>) pins both directions
 for the three formats on stub tools.</p>
+<p><strong>Package metadata is checked too.</strong> <code>packaging/assets/description.txt</code> is the long
+description of both CPack packages (the rpm <code>%description</code> and the deb's body; without
+it CPack ships a generic placeholder). The rpm licence is the metainfo's SPDX
+<code>project_license</code>, which is what GNOME Software needs to call it a free licence. The rpm
+owns only its own directories: the shared ones (<code>/usr/share/applications</code>, the hicolor
+icon tree, <code>/usr/share/man</code>, <code>/usr/share/metainfo</code>) are omitted through
+<code>CPACK_RPM_EXCLUDE_FROM_AUTO_FILELIST_ADDITION</code>, and it requires <code>hicolor-icon-theme</code>,
+the owner of the icon directories. <code>packaging/verify-linux-metadata.sh &lt;rpm|deb&gt;</code> checks
+all of that in the <code>package-rpm</code> and <code>package-deb</code> recipes, and
+<code>linux-metadata-test.sh</code> (part of <code>package-contract-test</code>) pins it on stub tools. GNOME
+Software (Fedora 45) shows a downloaded <code>.rpm</code> file as a plain package, without the application icon
+or an Open button, whatever the package holds: its file view reads only the rpm header.</p>
 <h2 id="licence-texts">Licence texts<a class="headerlink" href="#licence-texts" title="Permanent link">&para;</a></h2>
 <p>Every package carries a <code>licenses/</code> folder with the licence of the third-party
 code compiled into jnext. The list is one file, <code>packaging/licenses.list</code>
