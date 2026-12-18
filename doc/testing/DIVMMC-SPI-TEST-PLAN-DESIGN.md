@@ -462,6 +462,18 @@ bit 5 (`:3311-3314`, written in config mode only, `:5191-5194`, read back `:5912
 
 Further rows of the issue (live change, `.jns`, Preferences) are added with their stages.
 
+### 12b. APP_CMD across chip select (GH #628)
+
+APP_CMD (set by CMD55) is card status, not SPI framing: it survives a chip-select release and is
+consumed by the next command (SD Physical Layer spec 4.3.9.1). esxDOS 0.8.9's `ESXMMC.BIN`
+(sha256 `89706de5...259339`, `$1D83-$1E6C`) releases CS between CMD55 and ACMD41 on every pass of its
+init loop. The card is outside the FPGA reset domain (`zxnext.vhd:3308-3309`).
+
+| ID | Suite | Row |
+|----|-------|-----|
+| SD-APPCMD-PORT-01 | divmmc_integration_test | esxDOS 0.8.9 init idiom through ports 0xE7/0xEB: ACMD41 answers 0x00 on the first pass, CMD58 reports HCS, CMD17 reads the pattern sector |
+| SD-APPCMD-PORT-02 | divmmc_integration_test | CMD55, soft reset (CS pulsed), CMD41 still runs as ACMD41 |
+
 ### 13. Port 0xEB -- SPI Data Exchange
 
 Port 0xEB triggers SPI byte exchange. VHDL reference: `spi_master.vhd`.
