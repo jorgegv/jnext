@@ -91,7 +91,11 @@ runs from the instruction loop, and `dma_holds_bus()` both stalls the CPU and
 silences the DMA ports. In burst mode the CPU is released during the prescaler
 wait; in continuous and byte mode it is not. The wait follows every byte, the
 last one of a block included, so a looping sample keeps its spacing across the
-auto-restart. The prescaler timer runs on the CPU clock at the CPU speed's
+auto-restart. A byte costs its read and write cycles (the WR1/WR2 timing
+codes give 4, 3, 2 and 4 CPU clocks; 3 + 3 at reset), which `Dma` adds up in
+`last_burst_tstates()` and the step charges; at 28 MHz a 2-cycle read from SRAM
+or bank 5 takes 3, because the wait pulse ends before a 3- or 4-cycle read
+checks it. The prescaler timer runs on the CPU clock at the CPU speed's
 increment (`zxnext.vhd:1776-1777`, `dma.vhd:250-254`), which is one count per
 28 MHz master cycle at any speed: the emulator hands `tick_burst_wait()` each
 step's CPU clocks and sets `set_turbo()` from the clock's divisor, so a

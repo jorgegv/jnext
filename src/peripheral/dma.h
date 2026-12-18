@@ -117,13 +117,16 @@ public:
     /// GH #106 — extra T-states charged per source MEMORY read cycle.
     /// VHDL zxnext.vhd:3171-3181: at cpu_speed="11" (28 MHz) every memory
     /// READ machine cycle whose target asserts sram_req or cpu_bank5_sched
-    /// stretches +1 T-state — and during dma_holds_bus the bus signals
+    /// stretches +1 T-state for a CPU read — and during dma_holds_bus the bus signals
     /// (cpu_mreq_n/cpu_rd_n/cpu_a) are driven BY the DMA
     /// (zxnext.vhd:1828-1835), so DMA-driven read cycles take the same
     /// wait; it reaches the DMA via dma_wait_n <= z80_wait_n and spi_wait_n
     /// (zxnext.vhd:1839,1844). The emulator wires this to the same
     /// cpu_speed==3 gate + Mmu::sram_read_wait28() qualifier as the CPU
     /// path (GH #92). Null (test harness default) = no extra wait.
+    /// It reports whether the target raises the one-clock wait pulse; Dma
+    /// applies it to 2-cycle reads only (the pulse is gone before a 3- or
+    /// 4-cycle read checks it, dma.vhd:140-145, :337-342).
     /// Only source MEMORY reads consult it: I/O cycles assert IORQ, not
     /// MREQ (sram_memcycle needs cpu_mreq_n='0', zxnext.vhd:3144), and
     /// destination writes have cpu_rd_n='1' (zxnext.vhd:3175).
@@ -204,17 +207,21 @@ public:
     uint8_t turbo() const          { return turbo_; }
 
     /// GH #106 — read-wait T-states accumulated by the LAST execute_burst()
-    /// call (sum of read_mem_wait_tstates over its source memory reads).
+    /// call (sum of the read_mem_wait_tstates actually applied: 2-cycle memory reads).
     /// Reset at the top of every execute_burst(); consumed by the caller in
     /// the same step, so it is transient and NOT part of the save state.
     uint32_t last_burst_read_wait_tstates() const {
         return last_burst_read_wait_tstates_;
     }
 
-    /// The T-states the emulator charges a burst per transferred byte (plus
-    /// the read waits above): Emulator::step_one_instruction() advances the
-    /// clock by this, and the tape-out capture times each transfer by it.
-    static constexpr uint32_t CHARGED_TSTATES_PER_BYTE = 2;
+    /// The CPU clocks the LAST execute_burst() took: per byte the read cycles
+    /// (+1 when the 28 MHz SRAM wait stretches a 2-cycle read) plus the write
+    /// cycles (dma.vhd:307-342, :359-405; zxnext.vhd:3161-3181). Running while
+    /// the burst executes: inside a write callback it holds every earlier byte
+    /// plus this byte's read, i.e. the start of this byte's write cycle.
+    /// Emulator::step_one_instruction() charges it and the tape-out capture
+    /// times each transfer by it. Transient, NOT part of the save state.
+    uint32_t last_burst_tstates() const { return last_burst_tstates_; }
 
     // DMA_timer_s — 14-bit prescaler counter.  Exposed for test observation.
     uint16_t dma_timer() const     { return dma_timer_s_; }
@@ -382,6 +389,9 @@ private:
     // execute_burst() call and consumed by the caller in the same
     // emulator step — deliberately NOT serialized in save_state().
     uint32_t last_burst_read_wait_tstates_ = 0;
+    // CPU clocks of the last burst (see last_burst_tstates()); transient,
+    // NOT serialized.
+    uint32_t last_burst_tstates_ = 0;
 
     // VHDL dma.vhd:424 / :451 wait gate:
     //   R2_portB_preescaler_s > 0 AND ('0' & preescaler) > DMA_timer_s(13:5)

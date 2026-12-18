@@ -1025,8 +1025,9 @@ void emulator_rows() {
         // Round 2 / R2-B1: the DMA drives the bus (zxnext.vhd:1829, :1834), so its
         // writes to port 0xFE latch port_fe_reg one by one. A memory -> port 0xFE
         // transfer of 64 bytes alternating MIC: each write is timed at its place
-        // in the burst (2 T per byte, what a burst is charged), so 63 pulses of
-        // exactly 2 T and no two edges at one time.
+        // in the burst (6 T per byte at the reset timings, 3+3 read and write
+        // cycles, dma.vhd:307-436), so 63 pulses of exactly 6 T and no two
+        // edges at one time.
         auto emu = next_machine();
         const std::string path = tmp("dma.tzx");
         std::filesystem::remove(path);
@@ -1044,18 +1045,18 @@ void emulator_rows() {
         const uint64_t edges = emu->tape_recorder().edges_recorded();
         emu->stop_tape_save();
         const TzxView v = view(read_file(path));
-        size_t two = 0;
-        for (size_t i = 0; i + 1 < v.pulses.size(); ++i) if (v.pulses[i] == 2) ++two;
+        size_t six = 0;
+        for (size_t i = 0; i + 1 < v.pulses.size(); ++i) if (v.pulses[i] == 6) ++six;
         check("TSAVE-55", "a DMA burst writing port 0xFE times each transfer at its place in the "
-              "burst: 64 alternating MIC bytes give 64 edges and 63 pulses of exactly 2 T",
-              edges == 64 && v.pulses.size() == 64 && two == 63 && v.pulses.back() == 3500,
+              "burst: 64 alternating MIC bytes give 64 edges and 63 pulses of exactly 6 T",
+              edges == 64 && v.pulses.size() == 64 && six == 63 && v.pulses.back() == 3500,
               "edges=" + std::to_string(edges) + " pulses=" + std::to_string(v.pulses.size()) +
-                  " two=" + std::to_string(two));
+                  " six=" + std::to_string(six));
     }
     {
-        // The same transfer at 28 MHz: 2 master cycles per byte, under half a
-        // T-state. Every pulse would round to 0 T; the glitch pairs cancel, and
-        // no 0 T pulse reaches the file.
+        // The same transfer at 28 MHz: 6 master cycles per byte (3+3 CPU
+        // clocks), under one T-state: each pulse rounds to 1 T, and no 0 T
+        // pulse reaches the file.
         auto emu = next_machine();
         const std::string path = tmp("dma28.tzx");
         std::filesystem::remove(path);
@@ -1073,13 +1074,14 @@ void emulator_rows() {
         const uint64_t edges = emu->tape_recorder().edges_recorded();
         emu->stop_tape_save();
         const TzxView v = view(read_file(path));
-        size_t zero = 0;
-        for (uint32_t p : v.pulses) if (p == 0) ++zero;
-        check("TSAVE-56", "at 28 MHz the DMA's 64 MIC writes (2 master cycles apart) are all "
-              "captured, and the file holds no 0 T pulse: sub-half-T glitch pairs cancel",
-              edges == 64 && zero == 0 && v.pulses.empty(),
+        size_t zero = 0, one = 0;
+        for (uint32_t p : v.pulses) { if (p == 0) ++zero; if (p == 1) ++one; }
+        check("TSAVE-56", "at 28 MHz the DMA's 64 MIC writes (6 master cycles apart, its fastest "
+              "toggling) are all captured as 63 pulses of 1 T plus the closing pulse, and the "
+              "file holds no 0 T pulse",
+              edges == 64 && zero == 0 && one == 63 && v.pulses.size() == 64,
               "edges=" + std::to_string(edges) + " pulses=" + std::to_string(v.pulses.size()) +
-                  " zero=" + std::to_string(zero));
+                  " zero=" + std::to_string(zero) + " one=" + std::to_string(one));
     }
     {
         // Round 3: a CPU write is timed at its own I/O cycle, also after a DMA
