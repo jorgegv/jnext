@@ -255,6 +255,13 @@ public:
     uint32_t read_latch_clock() const { return read_latch_clock_; }
     uint32_t read_reload_clock() const { return read_reload_clock_; }
 
+    /// GH #634 (N3) - true for exactly the duration of an I/O destination write callback (write_io). While it is
+    /// true, write_strobe_clock() is the CPU clock into the burst (0-based) of the write cycle's first clock after
+    /// its stretch: the falling edge in it is where WR and IORQ fall (dma.vhd:149-155), so a device registers the
+    /// write on the CLK_28 edge after. Transient, NOT part of the save state.
+    bool     in_io_write() const { return in_io_write_; }
+    uint32_t write_strobe_clock() const { return write_strobe_clock_; }
+
     // DMA_timer_s — 14-bit prescaler counter.  Exposed for test observation.
     uint16_t dma_timer() const     { return dma_timer_s_; }
 
@@ -430,6 +437,9 @@ private:
     bool     in_io_read_ = false;
     uint32_t read_latch_clock_ = 0;
     uint32_t read_reload_clock_ = 0;
+    // See in_io_write(); transient, not serialised.
+    bool     in_io_write_ = false;
+    uint32_t write_strobe_clock_ = 0;
 
     // VHDL dma.vhd:424 / :451 wait gate:
     //   R2_portB_preescaler_s > 0 AND ('0' & preescaler) > DMA_timer_s(13:5)

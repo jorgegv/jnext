@@ -134,6 +134,11 @@ falling edges (NR 0x1E/0x1F, CTC, UART, the tape EAR bit) shows the one loaded o
 edge before, except at 14 MHz. Such a read synchronises the CTC, UART and tape to its
 own edge; it does not latch the IM2 fabric (see the CPU chapter).
 
+A DMA port *write* is placed the same way (`Dma::in_io_write()`, `write_strobe_clock()`): IORQ and WR
+fall on the falling edge in the write cycle's first clock, after its stretch, and a CTC or UART registers the write on
+the CLK_28 edge after (`Emulator::sync_for_port_write()`), so the write takes effect at its own byte's
+offset in the burst, not at the slot start.
+
 The real-time TAP deck advances through DMA slots as through CPU ones (minus
 what a port 0xFE read already advanced it by), so a tape keeps playing while a
 DMA runs; the tape-out echo and the TZX/WAV level are refreshed in CPU slots only.

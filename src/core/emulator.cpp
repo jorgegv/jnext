@@ -14176,8 +14176,8 @@ void Emulator::sync_io_devices_to(uint64_t device_edge, uint64_t im2_edge)
 {
     // Only a bus cycle of the instruction in progress can be ahead of the
     // devices: outside execute() they already stand at clock_. A DMA port read is a bus cycle
-    // of the burst too (GH #634): it synchronises them to its own edge.
-    if (!io_read_in_bus_cycle_()) return;
+    // of the burst too (GH #634): it synchronises them to its own edge, and so does a DMA port write.
+    if (!io_read_in_bus_cycle_() && !dma_.in_io_write()) return;
     const uint64_t start  = clock_.get();   // the instruction's first edge
     const uint64_t serial = cpu_.execute_serial();
     if (!io_sync_valid_ || io_sync_serial_ != serial) {
@@ -14313,6 +14313,16 @@ void Emulator::sync_for_port_write()
     // edge after (ctc_chan.vhd:246-254 edge-detects iowr on CLK_28). That
     // edge still counts with the old settings, and the IM2 fabric meets the
     // old settings for every request up to the edge before.
+    if (dma_.in_io_write()) {
+        // GH #634 (N3): a DMA write to a port. WR and IORQ fall on the CLK_CPU falling edge in the write cycle's
+        // first clock (dma.vhd:149-155), half a clock after that clock starts (d / 2 master cycles; d = 1 at
+        // 28 MHz, where the edge is mid-cycle and the cycle is the one the strobe is high in); the device's
+        // CLK_28 registers take it on the edge after, exactly as for a CPU write.
+        const uint64_t d = clock_.cpu_divisor();
+        const uint64_t e = clock_.get() + static_cast<uint64_t>(dma_.write_strobe_clock()) * d + d / 2;
+        sync_io_devices_to(e + 1, e);
+        return;
+    }
     if (!cpu_.executing()) return;
     const uint64_t w = io_request_edge() + 1;
     sync_io_devices_to(w, w - 1);

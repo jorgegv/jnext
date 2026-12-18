@@ -880,6 +880,10 @@ int Dma::execute_burst(int max_bytes) {
             // lambda Emulator::init() installs.
             if (write_io) {
                 const auto io_write = write_io;
+                // GH #634 (N3): the strobe clock, for a device that registers the write at its own edge.
+                write_strobe_clock_ = last_burst_tstates_;
+                struct Guard { bool& f; ~Guard() { f = false; } } guard{in_io_write_};
+                in_io_write_ = true;
                 io_write(dst_, data);
             }
         } else {
