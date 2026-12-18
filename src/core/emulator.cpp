@@ -671,6 +671,7 @@ bool Emulator::init(const EmulatorConfig& cfg, bool preserve_memory)
         preserve_memory ? mmu_.machine_type() : cfg.type;
     contention_.build(init_machine_type);
     contention_.set_cpu_speed(static_cast<uint8_t>(cfg.cpu_speed) & 0x03);
+    contention_.set_zero_wait28(cfg.experimental_core_30303);
     if (cfg.experimental_core_30303)
         Log::emulator()->info("experimental core 3.03.03 mode (--experimental-core-30303)");
     // ContentionModel's port_7ffd_io_en / port_ulap_io_en gates (build()
@@ -6979,8 +6980,8 @@ bool Emulator::init(const EmulatorConfig& cfg, bool preserve_memory)
     // arbiter order; no boot-ROM exemption, GH #391) is
     // Mmu::sram_read_wait28().
     dma_.read_mem_wait_tstates = [this](uint16_t addr) -> uint8_t {
-        return (contention_.cpu_speed() == 3) ? mmu_.sram_read_wait28(addr)
-                                              : 0;
+        return contention_.sram_wait28_armed() ? mmu_.sram_read_wait28(addr)
+                                               : 0;
     };
 
     // --- Phase 5 IM2 interrupt wiring ---

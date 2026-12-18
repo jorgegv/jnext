@@ -82,6 +82,7 @@ One line per feature. Details are in the user guide (`doc/user-guide`) and the d
 - NEX saving (V1.2: PC/SP/border/RAM banks)
 - NEX V1.3 loading (Ped7g's extended format): new loading screens, copper block, optional CRC-32C check, extended header fields
 - NEX V1.3 is gated behind an explicit opt-in: `--experimental-nex-v1.3` at the CLI, a warning dialog in the GUI
+- `--experimental-core-30303`: experimental core 3.03.03 mode, 28 MHz zero wait states (CPU and DMA reads take no wait state)
 - `--nex-args "LINE"`: argument line for a NEX V1.3 program, delivered in its CLI buffer
 - esxDOS answers for a directly loaded NEX: default drive, `run NAME.nex` chain-loading, in-memory file I/O, errors for other calls
 - `--esxdos-stub` gives the same esxDOS answers to programs loaded any other way

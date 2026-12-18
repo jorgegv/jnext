@@ -990,6 +990,51 @@ emulation FASTER (~+20% fps on the boot-next benchmark): a frame is a
 fixed T-state budget, so +1 T per read means FEWER instructions per
 frame, i.e. less host CPU per virtual frame.
 
+## GH #631 append (2026-12-18) - zero wait states at 28 MHz (`--experimental-core-30303`)
+
+Core 3.03.03 is announced as "Zero Wait State 28MHz". No VHDL or description of it is published (the FPGA
+repository has no 3.03 branch; the SD card docs and the wiki say nothing), so the rows below rest on
+assumptions, to be reconciled with the VHDL in GH #632:
+
+- A1 (measured): CPU memory reads take no wait at 28 MHz. The card's `zxnddma_compare.asm` publishes times
+  from a real issue 5 at 28 MHz for its two CPU-only ways: 7.2 ms and 15.6 ms. A hand count of the published
+  code gives exactly those with zero wait (204 853 and about 443 500 T) against 8.3 and 18.8 ms with the
+  3.02.03 wait.
+- A2: bank 5 BRAM and the boot ROM lose the wait too (the same generator, `zxnext.vhd:3171-3181`).
+- A3: DMA reads lose it too (the same generator feeds `dma_wait_n`, `:1839,1844`).
+- A4: nothing else changes (no enable bit; writes, I/O, other speeds and ULA contention as today).
+
+Oracle: the base Z80/T80N timing, i.e. the CT-SW28 rows minus their waits. The mode is
+`ContentionModel::zero_wait28()`, set by `Emulator::init()` from `EmulatorConfig::experimental_core_30303`;
+the one predicate `sram_wait28_armed()` replaces the speed test at the four read-wait sites.
+
+| ID | Check | Assumption |
+|----|-------|------------|
+| CT-SW28X-01 | LD A,(HL) from SRAM = 7 T (default 9) | A1 |
+| CT-SW28X-02 | NOP = 4 T (default 5) | A1 |
+| CT-SW28X-03 | LD HL,nn = 10 T (default 13) | A1 |
+| CT-SW28X-04 | LD IX,nn = 14 T (default 18) | A1 |
+| CT-SW28X-05 | DJNZ not taken = 8 T (default 10) | A1 |
+| CT-SW28X-06 | DJNZ taken = 13 T (default 15) | A1 |
+| CT-SW28X-07 | LD (HL),A = 7 T (default 8) | A4 |
+| CT-SW28X-08 | IN A,(n) = 11 T (default 13) | A4 |
+| CT-SW28X-09 | bank 5 BRAM read = 7 T (default 9) | A2 |
+| CT-SW28X-10 | bank 7 BRAM read = 7 T (default 8), BRAM byte | A1 |
+| CT-SW28X-11 | slot-0 ROM (boot ROM off) = 7 T | A1 |
+| CT-SW28X-12 | boot ROM overlay = 7 T, bootrom byte | A2 |
+| CT-SW28X-13 | DivMMC ROM and RAM windows = 7 T each, marker | A1 |
+| CT-SW28X-14 | Multiface ROM and RAM halves = 7 T each, marker | A1 |
+| CT-SW28X-15 | Layer 2 read mapping = 7 T, L2 marker | A1 |
+| CT-SW28X-16 | 70 DD + NOP = 71 x 4 T over 2 slots | A1 |
+| CT-SW28X-17 | speeds 0, 1, 2 stay 7 T | A4 |
+| CT-SW28X-18 | 48K contended NOPs: same T-states with the option off and on | A4 |
+| CT-SW28X-19 | soft reset re-seeds the mode | - |
+| CT-SW28X-20 | load_state keeps the running mode | - |
+| CT-SW28X-21 | `sram_wait28_armed()` true only at speed 3 with the mode off | - |
+| CT-SW28X-22 | `build()` clears the mode, `rebuild_for_type()` keeps it | - |
+
+DMA source reads: dma_test rows 23.9-23.11.
+
 ## GH #183 append (2026-07-31) — ULA hc-origin phase invariance
 
 **Investigation outcome: no behavioural change.** GH #181 established from
