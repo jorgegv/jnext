@@ -48,7 +48,7 @@ zdd_crop() { magick "$1" -crop "$(( $4 * 2 ))x$(( $5 * 2 ))+$(( $2 * 2 ))+$(( $3
 zdd_ae() {
     local zae_n
     zae_n=$(compare -metric AE "$1" "$2" null: 2>&1 | awk '{print $1; exit}' || true)
-    if [[ "$zae_n" =~ ^[0-9]+$ ]]; then printf '%s\n' "$zae_n"; else printf 'ERR\n'; fi
+    if [[ "$zae_n" =~ ^[0-9]+([.][0-9]+)?([eE][+-]?[0-9]+)?$ ]]; then awk -v n="$zae_n" 'BEGIN { printf "%d\n", n + 0.5 }'; else printf 'ERR %s\n' "$zae_n"; fi
 }
 
 # zdd_px SHOT X Y: the colour (RRGGBB) of Layer 2 pixel (X, Y).
