@@ -3075,6 +3075,9 @@ private:
     bool     tap_sync_valid_  = false;
     uint64_t tap_sync_serial_ = 0;
     uint32_t tap_sync_ts_     = 0;
+    /// Advance the real-time TAP deck over a slot of `slot_tstates` CPU T-states, minus what a port 0xFE read
+    /// inside the slot already advanced it by, and refresh the EAR level. One body for the CPU and the DMA slots.
+    void tap_tick_realtime_(uint32_t slot_tstates);
 
     // GH #395 - automatic tape play/stop. Host deck state: not serialised,
     // reset on every state load (tape position is excluded from rewind and

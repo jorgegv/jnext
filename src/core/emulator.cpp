@@ -12232,12 +12232,7 @@ uint64_t Emulator::step_one_instruction()
         if (tape_.is_playing()) {
             // GH #265 — minus what a port 0xFE read inside the instruction
             // already advanced it by (tap_ear_for_port_read()).
-            const uint32_t done =
-                (tap_sync_valid_ && tap_sync_serial_ == cpu_.execute_serial())
-                    ? tap_sync_ts_ : 0u;
-            tape_.set_gap_hold(tape_gap_hold_(monotonic_tstates()));
-            tape_.tick_realtime(static_cast<uint64_t>(tstates) - done);
-            tape_level_(tape_.tick_realtime(0) != 0);
+            tap_tick_realtime_(static_cast<uint32_t>(tstates));
             // GH #89 — a playing tape is echoed to tape-out (zxnext.vhd:6503):
             // a TZX / WAV save samples it at the end of each instruction, and
             // only while a tape plays, so nothing is paid otherwise.
@@ -12267,6 +12262,12 @@ uint64_t Emulator::step_one_instruction()
     // move the counter with it or contention would lag the raster.
     if (!cpu_executed) advance_fuse_tstates_(master_cycles);
 
+    // GH #634: a DMA slot's T-states reach the real-time TAP deck too (it used to pause for every DMA slot).
+    // Parked and boot-hold slots run no tape-loading code and are left as they are. The tape-out sample and the
+    // TZX/WAV arms stay in the CPU branch.
+    if (dma_stalled_cpu_this_step && tape_.is_playing())
+        tap_tick_realtime_(static_cast<uint32_t>(master_cycles / clock_.cpu_divisor()));
+
     // Tick the DMA prescaler timer. dma.vhd runs on i_CLK_CPU with
     // turbo_i => cpu_speed (zxnext.vhd:1776-1777), so it gets this step's CPU
     // clocks and the speed they ran at: +8/+4/+2/+1 per clock at 3.5/7/14/28
@@ -12286,6 +12287,16 @@ uint64_t Emulator::step_one_instruction()
     }
 
     return master_cycles;
+}
+
+void Emulator::tap_tick_realtime_(uint32_t slot_tstates)
+{
+    const uint32_t done =
+        (tap_sync_valid_ && tap_sync_serial_ == cpu_.execute_serial())
+            ? tap_sync_ts_ : 0u;
+    tape_.set_gap_hold(tape_gap_hold_(monotonic_tstates()));
+    tape_.tick_realtime(static_cast<uint64_t>(slot_tstates) - done);
+    tape_level_(tape_.tick_realtime(0) != 0);
 }
 
 void Emulator::finish_slot_interrupts()

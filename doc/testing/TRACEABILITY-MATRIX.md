@@ -30,7 +30,7 @@ mentions them, so a test can no longer be absent from this document.
 | Copper                                     |   115 |  115 |    0 |    0 |       0 |          0 |
 | Compositor                                 |   300 |  300 |    0 |    0 |       0 |          0 |
 | Audio                                      |   649 |  649 |    0 |    0 |       0 |          0 |
-| DMA                                        |   235 |  235 |    0 |    0 |       0 |          0 |
+| DMA                                        |   237 |  237 |    0 |    0 |       0 |          0 |
 | DivMMC+SPI                                 |   176 |  176 |    0 |    0 |       0 |          0 |
 | Multiface                                  |    58 |   58 |    0 |    0 |       0 |          0 |
 | CTC+Interrupts                             |   215 |  215 |    0 |    0 |       0 |          0 |
@@ -71,9 +71,9 @@ mentions them, so a test can no longer be absent from this document.
 | Companion: uart_integration_native_test    |     4 |    4 |    0 |    0 |       0 |          0 |
 | Companion: uart_posix_test                 |    51 |   51 |    0 |    0 |       0 |          0 |
 | Companion: nextpi_test                     |   103 |  103 |    0 |    0 |       0 |          0 |
-| **Total**                                  |  6834 | 6834 |    0 |    0 |       0 |          0 |
+| **Total**                                  |  6836 | 6836 |    0 |    0 |       0 |          0 |
 
-Rows the sections above carry: **6834**. Distinct row IDs recorded anywhere in this document (every table, including "Extra coverage"): **6291**. Rows the 271 suites declared in `test/unit-tests.conf` run live: **19793**.
+Rows the sections above carry: **6836**. Distinct row IDs recorded anywhere in this document (every table, including "Extra coverage"): **6293**. Rows the 271 suites declared in `test/unit-tests.conf` run live: **19795**.
 
 The `Rows` column counts rows that publish a **`Status`**, so it equals pass+fail+skip+missing by construction. A further **0** rows live in the 4-column "Extra coverage (not in plan)" tables, which have no `Status` column: their `VHDL file:line` and `Test file:line` ARE recomputed on every run (they were not, for two years — GH #192), and a row asserted nowhere reads `missing` in the location column exactly as it would in a main table. A further **0** rows sit in **0** tables that carry neither column and are therefore not refreshed at all; each says so above itself.
 
@@ -2794,6 +2794,8 @@ Notes and rationale: [DMA-TEST-PLAN-DESIGN.md](DMA-TEST-PLAN-DESIGN.md).
 | DWS-31 | INT acknowledge return path: IM 1 ack with SP in bank 5, pushes contended: 19 T, 13 edges | zxula.vhd:587-595 | pass | test/dma/dma_test.cpp:4691 |
 | DWS-32 | NMI acknowledge return path: SP in bank 5, pushes contended: 19 T, 11 edges | zxula.vhd:587-595 | pass | test/dma/dma_test.cpp:4700 |
 | DWS-33 | Z80Cpu::memory_contention_at() binds its own CPU: 6 on A's bank 5 at h4 while B (28 MHz) was bound | zxula.vhd:582-595 | pass | test/dma/dma_test.cpp:4716 |
+| DWS-48 | a real-time TAP keeps playing through a DMA slot: ticks_since_edge() grows by the slot's 48 T | — | pass | test/dma/dma_test.cpp:4755 |
+| DWS-50 | a request raised during a DMA burst is latched at the next instruction's tick, not in the burst: the NOP runs, then the IM 1 acknowledge (im2.h:95-103, im2.cpp:390) | zxnext.vhd:2017-2044 | pass | test/dma/dma_test.cpp:4780 |
 | GH230-08 | write_io still alive when Emulator::init() would reassign it mid-burst | — | pass | test/dma/dma_test.cpp:3948 |
 | GH230-09 | executing write_io reads its own capture after the reassignment | — | pass | test/dma/dma_test.cpp:3955 |
 | GH230-10 | the burst still delivered the byte to the I/O destination | — | pass | test/dma/dma_test.cpp:3960 |

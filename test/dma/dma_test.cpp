@@ -4718,6 +4718,73 @@ void group27_dma_bus_contention() {
     }
 }
 
+
+// ══ Group 28 — GH #634: DMA port reads and the real-time TAP deck in DMA slots ══
+//
+// DWS-48: the real-time TAP deck advances over a DMA slot's T-states (it used to pause for every DMA slot).
+// DWS-50: a request raised while a DMA burst runs is latched at the next INSTRUCTION's tick with its pulse
+// starting there (im2.h:95-103); the DMA slot never ticks the fabric. Both pin rules that hold on `main`
+// (DWS-50) or are the fix itself (DWS-48); neither has a VHDL counterpart beyond the cited lines.
+void group28_dma_port_read_sample() {
+    set_group("G28 DMA Port-Read Sample Time");
+
+    {
+        const std::string path = std::string("/tmp/dws48-") + std::to_string(static_cast<long>(::getpid())) + ".tap";
+        {
+            // One header block (19 bytes): the pilot alone is seconds long.
+            std::vector<uint8_t> tap = {19, 0, 0x00, 3, 'd', 'w', 's', ' ', ' ', ' ', ' ', ' ', ' ', ' ', 4, 0, 0x00, 0x80, 0x00, 0x80, 0};
+            uint8_t sum = 0;
+            for (size_t i = 2; i + 1 < tap.size(); ++i) sum ^= tap[i];
+            tap.back() = sum;
+            std::FILE* f = std::fopen(path.c_str(), "wb");
+            if (f) { std::fwrite(tap.data(), 1, tap.size(), f); std::fclose(f); }
+        }
+        Emulator emu;
+        bool ok = dws_build(emu, MachineType::ZX48K);
+        uint32_t b = 0, e = 0;
+        if (ok) {
+            emu.load_tap(path, /*fast_load=*/false);
+            emu.tape().start_realtime_playback();
+            for (int i = 0; i < 8; ++i) emu.mmu().write(static_cast<uint16_t>(0x8000 + i), 0x55);
+            b = emu.tape().ticks_since_edge();
+            dws_program([&](uint8_t v) { emu.dma().write(v, false); }, false, 0x8000, false, 0x9000, 8, -1, -1);
+            emu.execute_single_instruction();
+            e = emu.tape().ticks_since_edge();
+        }
+        std::remove(path.c_str());
+        check("DWS-48", "a real-time TAP keeps playing through a DMA slot: ticks_since_edge() grows by the slot's 48 T",
+              ok && e - b == 48 && b + 48 < 2168, fmt("before=%u after=%u (want +48)", b, e));
+    }
+
+    {
+        Emulator emu;
+        bool ok = dws_build(emu, MachineType::ZX48K);
+        uint16_t pc2 = 0, pc3 = 0, sp3 = 0, mem = 0;
+        int t1 = 0, t2 = 0, t3 = 0;
+        if (ok) {
+            for (int i = 0; i < 0x20; ++i) emu.mmu().write(static_cast<uint16_t>(0x8000 + i), 0x00);
+            auto r = emu.cpu().get_registers();
+            r.PC = 0x8000; r.SP = 0xBF00; r.IFF1 = r.IFF2 = 1; r.IM = 1;
+            emu.cpu().set_registers(r);
+            emu.clock().tick(5000 - emu.clock().get());
+            emu.im2().raise_req(Im2Controller::DevIdx::ULA, 5100);
+            dws_program([&](uint8_t v) { emu.dma().write(v, false); }, true, 0xFEFE, false, 0xA000, 16, -1, -1);
+            t1 = emu.execute_single_instruction();
+            t2 = emu.execute_single_instruction();
+            pc2 = emu.cpu().get_registers().PC;
+            t3 = emu.execute_single_instruction();
+            const auto r3 = emu.cpu().get_registers();
+            pc3 = r3.PC; sp3 = r3.SP;
+            mem = static_cast<uint16_t>(emu.mmu().read(sp3) | (emu.mmu().read(static_cast<uint16_t>(sp3 + 1)) << 8));
+        }
+        check("DWS-50", "a request raised during a DMA burst is latched at the next instruction's tick, not in the "
+              "burst: the NOP runs, then the IM 1 acknowledge (im2.h:95-103, im2.cpp:390)",
+              ok && t1 == 96 && t2 == 4 && pc2 == 0x8001 && pc3 == 0x0038 && sp3 == 0xBEFE && mem == 0x8001,
+              fmt("t=%d,%d,%d pc=0x%04X,0x%04X sp=0x%04X (sp)=0x%04X (want 96,4,.. 0x8001,0x0038 0xBEFE 0x8001)",
+                  t1, t2, t3, pc2, pc3, sp3, mem));
+    }
+}
+
 }  // namespace
 
 // ══════════════════════════════════════════════════════════════════════
@@ -4753,6 +4820,7 @@ int main() {
                                    std::printf("  G24 GH230 write_io life  done\n");
     group25_gh283_rzx();           std::printf("  G25 GH283 DMA RZX        done\n");
     group27_dma_bus_contention();  std::printf("  G27 DMA Bus Contention   done\n");
+    group28_dma_port_read_sample();std::printf("  G28 DMA Port-Read Sample done\n");
 
     std::printf("\n================================================\n");
     std::printf("Total: %4d  Passed: %4d  Failed: %4d  Skipped: %4zu\n",

@@ -122,6 +122,10 @@ A burst starts at the slot start: the bus-acquisition clocks are not charged, so
 the first byte's raster phase differs from hardware by them (48K/128K bursts
 phase-lock after a byte or two). The SPI master's `spi_wait_n` is not modelled.
 
+The real-time TAP deck advances through DMA slots as through CPU ones (minus
+what a port 0xFE read already advanced it by), so a tape keeps playing while a
+DMA runs; the tape-out echo and the TZX/WAV level are refreshed in CPU slots only.
+
 ## DivMMC
 
 DivMMC is the Next's SD-card interface, inherited from a family of third-party

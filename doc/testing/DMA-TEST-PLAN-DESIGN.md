@@ -619,6 +619,17 @@ offset); literals derive from kPat48 / kPatP3 (`contention.cpp`).
 | DWS-32 | NMI acknowledge return path | zxula.vhd:587-595 | 19 T, PC 0x0066, +88 |
 | DWS-33 | memory_contention_at binds its own CPU | zxula.vhd:582-595 | 6 on A's bank 5, 0 on bank 2 |
 
+### 27. DMA slots and the real-time TAP deck; a request raised during a burst (GH #634) (2 tests so far)
+
+A DMA slot's T-states reach the real-time TAP deck (it used to pause for every DMA slot), and a request raised while
+a burst runs is latched at the next instruction's tick, not in the burst (`im2.h:95-103`, `im2.cpp:390`): DMA slots
+never tick the fabric. Full-`Emulator` rows on a 48K.
+
+| # | Test | VHDL Reference | Verification |
+|---|------|----------------|--------------|
+| DWS-48 | Real-time TAP over an 8-byte 3+3 DMA slot | — (deck model) | `ticks_since_edge()` grows by exactly 48 |
+| DWS-50 | ULA request at 5100 during a 16-byte burst reading 0xFEFE, IM 1, EI | zxnext.vhd:2017-2044 (pulse), im2.h:95-103 | step 1 = 96 T, step 2 = the NOP at 0x8000, step 3 = the IM 1 acknowledge (PC 0x0038, SP 0xBEFE, (SP) 0x8001) |
+
 ## Test Count Summary
 
 | Section | Tests |
@@ -648,7 +659,8 @@ offset); literals derive from kPat48 / kPatP3 (`contention.cpp`).
 | 23. 28 MHz SRAM read wait (DMA, GH #106); 23.7 bus-arbitration deadlock (GH #102) | 8 |
 | 24. DMA bus-cycle contention (GH #634) | 33 |
 | 25. RZX record/replay of DMA port reads (GH #283) | 12 |
-| **Total** (plan rows, retired and struck ones included; the suite runs 235) | **240** |
+| 27. DMA slots and the real-time TAP deck; a request raised during a burst (GH #634) | 2 |
+| **Total** (plan rows, retired and struck ones included; the suite runs 237) | **242** |
 
 ## Implementation Notes
 
