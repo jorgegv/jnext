@@ -1025,8 +1025,9 @@ void emulator_rows() {
         // Round 2 / R2-B1: the DMA drives the bus (zxnext.vhd:1829, :1834), so its
         // writes to port 0xFE latch port_fe_reg one by one. A memory -> port 0xFE
         // transfer of 64 bytes alternating MIC: each write is timed at its place
-        // in the burst (2 T per byte, what a burst is charged), so 63 pulses of
-        // exactly 2 T and no two edges at one time.
+        // in the burst (6 T per byte at the reset timings, 3+3 read and write
+        // cycles, dma.vhd:307-436), so 63 pulses of exactly 6 T and no two
+        // edges at one time.
         auto emu = next_machine();
         const std::string path = tmp("dma.tzx");
         std::filesystem::remove(path);
@@ -1044,17 +1045,19 @@ void emulator_rows() {
         const uint64_t edges = emu->tape_recorder().edges_recorded();
         emu->stop_tape_save();
         const TzxView v = view(read_file(path));
-        size_t two = 0;
-        for (size_t i = 0; i + 1 < v.pulses.size(); ++i) if (v.pulses[i] == 2) ++two;
+        size_t six = 0;
+        for (size_t i = 0; i + 1 < v.pulses.size(); ++i) if (v.pulses[i] == 6) ++six;
         check("TSAVE-55", "a DMA burst writing port 0xFE times each transfer at its place in the "
-              "burst: 64 alternating MIC bytes give 64 edges and 63 pulses of exactly 2 T",
-              edges == 64 && v.pulses.size() == 64 && two == 63 && v.pulses.back() == 3500,
+              "burst: 64 alternating MIC bytes give 64 edges and 63 pulses of exactly 6 T",
+              edges == 64 && v.pulses.size() == 64 && six == 63 && v.pulses.back() == 3500,
               "edges=" + std::to_string(edges) + " pulses=" + std::to_string(v.pulses.size()) +
-                  " two=" + std::to_string(two));
+                  " six=" + std::to_string(six));
     }
     {
-        // The same transfer at 28 MHz: 2 master cycles per byte, under half a
-        // T-state. Every pulse would round to 0 T; the glitch pairs cancel, and
+        // The same transfer at 28 MHz with the DMA's fastest cycle shape: 2+2
+        // timing from a bank-7 source (no 28 MHz read wait, zxnext.vhd:3175),
+        // so a byte is 4 CPU clocks = 4 master cycles (dma.vhd:315,367), the
+        // half-T-state boundary the capture keeps: each pulse rounds to 1 T and
         // no 0 T pulse reaches the file.
         auto emu = next_machine();
         const std::string path = tmp("dma28.tzx");
@@ -1063,23 +1066,64 @@ void emulator_rows() {
         emu->nextreg().write(0x07, 0x03);
         Bytes src(64);
         for (size_t i = 0; i < src.size(); ++i) src[i] = i % 2 ? 0x00 : 0x08;
-        poke(*emu, 0x9000, src);
+        emu->nextreg().write(0x55, 0x0E);                     // slot 5 (0xA000) -> bank-7 BRAM
+        poke(*emu, 0xA000, src);
         poke(*emu, 0x8000, {0xF3, 0x18, 0xFE});
         start_at(*emu, 0x8000);
         emu->run_frame();                                     // settle the speed change
-        for (uint8_t b : {0x7D, 0x00, 0x90, 0x40, 0x00, 0x14, 0x28, 0xAD, 0xFE, 0x00, 0xCF, 0x87})
+        // R1 memory inc, timing "10"; R2 I/O fixed, timing "10".
+        for (uint8_t b : {0x7D, 0x00, 0xA0, 0x40, 0x00, 0x54, 0x02, 0x68, 0x02, 0xAD, 0xFE, 0x00,
+                          0xCF, 0x87})
             emu->port().write(0x006B, b);
         emu->run_frame();
         const uint64_t edges = emu->tape_recorder().edges_recorded();
         emu->stop_tape_save();
         const TzxView v = view(read_file(path));
-        size_t zero = 0;
-        for (uint32_t p : v.pulses) if (p == 0) ++zero;
-        check("TSAVE-56", "at 28 MHz the DMA's 64 MIC writes (2 master cycles apart) are all "
-              "captured, and the file holds no 0 T pulse: sub-half-T glitch pairs cancel",
-              edges == 64 && zero == 0 && v.pulses.empty(),
+        size_t zero = 0, one = 0;
+        for (uint32_t p : v.pulses) { if (p == 0) ++zero; if (p == 1) ++one; }
+        check("TSAVE-56", "at 28 MHz the DMA's 64 MIC writes (2+2 timing from bank 7, 4 master cycles "
+              "apart, its fastest toggling) are all captured as 63 pulses of 1 T plus the closing "
+              "pulse, and the file holds no 0 T pulse",
+              edges == 64 && zero == 0 && one == 63 && v.pulses.size() == 64,
               "edges=" + std::to_string(edges) + " pulses=" + std::to_string(v.pulses.size()) +
-                  " zero=" + std::to_string(zero));
+                  " zero=" + std::to_string(zero) + " one=" + std::to_string(one));
+    }
+    {
+        // The absolute time a DMA write to port 0xFE is given: the start of its
+        // write cycle. 3.5 MHz, reset timings (3-cycle read, 3-cycle write,
+        // dma.vhd:233-234,307-342,359-405, no idle clock between bytes :407-436):
+        // within a 16-byte step byte j's write begins 6j + 3 CPU clocks after the
+        // step began, i.e. (6j + 3) * 8 master cycles. Gap rows cancel a uniform
+        // offset, so this one reads the time itself.
+        auto emu = next_machine();
+        const std::string path = tmp("dma-abs.tzx");
+        std::filesystem::remove(path);
+        emu->start_tape_save(path);
+        Bytes src(64);
+        for (size_t i = 0; i < src.size(); ++i) src[i] = i % 2 ? 0x00 : 0x08;
+        poke(*emu, 0x9000, src);
+        poke(*emu, 0x8000, {0xF3, 0x18, 0xFE});
+        start_at(*emu, 0x8000);
+        Emulator* e = emu.get();
+        std::vector<uint64_t> at;
+        const auto orig = e->dma().write_io;
+        e->dma().write_io = [e, orig, &at](uint16_t p, uint8_t v) {
+            at.push_back(e->port_fe_write_time() - e->clock().get());
+            orig(p, v);
+        };
+        for (uint8_t b : {0x7D, 0x00, 0x90, 0x40, 0x00, 0x14, 0x28, 0xAD, 0xFE, 0x00, 0xCF, 0x87})
+            emu->port().write(0x006B, b);
+        emu->run_frame();
+        e->dma().write_io = orig;
+        emu->stop_tape_save();
+        bool ok = at.size() == 64;
+        for (size_t i = 0; ok && i < at.size(); ++i) ok = at[i] == (6 * (i % 16) + 3) * 8;
+        check("TSAVE-63", "a DMA write to port 0xFE is timed at the start of its write cycle: "
+              "byte j of a step at (6j + 3) x 8 master cycles after the step began (3.5 MHz, "
+              "reset timings)",
+              ok, "writes=" + std::to_string(at.size()) + " first=" +
+                  std::to_string(at.empty() ? 0 : at.front()) + " second=" +
+                  std::to_string(at.size() > 1 ? at[1] : 0));
     }
     {
         // Round 3: a CPU write is timed at its own I/O cycle, also after a DMA

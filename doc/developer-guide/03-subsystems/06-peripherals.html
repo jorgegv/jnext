@@ -202,7 +202,7 @@
   <div class="md-source__repository">
     GitHub
     <ul class="md-source__facts jnext-facts">
-      <li class="md-source__fact" title="the jnext version this guide was rendered from">This version: v1.5.2</li>
+      <li class="md-source__fact" title="the jnext version this guide was rendered from">This version: v1.5.3</li>
       <li class="md-source__fact" id="jnext-latest-fact" title="version.yaml on GitHub main, fetched live and uncached">Latest version: &mdash;</li>
     </ul>
   </div>
@@ -283,7 +283,7 @@
   <div class="md-source__repository">
     GitHub
     <ul class="md-source__facts jnext-facts">
-      <li class="md-source__fact" title="the jnext version this guide was rendered from">This version: v1.5.2</li>
+      <li class="md-source__fact" title="the jnext version this guide was rendered from">This version: v1.5.3</li>
       <li class="md-source__fact" id="jnext-latest-fact" title="version.yaml on GitHub main, fetched live and uncached">Latest version: &mdash;</li>
     </ul>
   </div>
@@ -3320,7 +3320,11 @@ runs from the instruction loop, and <code>dma_holds_bus()</code> both stalls the
 silences the DMA ports. In burst mode the CPU is released during the prescaler
 wait; in continuous and byte mode it is not. The wait follows every byte, the
 last one of a block included, so a looping sample keeps its spacing across the
-auto-restart. The prescaler timer runs on the CPU clock at the CPU speed's
+auto-restart. A byte costs its read and write cycles (the WR1/WR2 timing
+codes give 4, 3, 2 and 4 CPU clocks; 3 + 3 at reset), which <code>Dma</code> adds up in
+<code>last_burst_tstates()</code> and the step charges; at 28 MHz a 2-cycle read from SRAM
+or bank 5 takes 3, because the wait pulse ends before a 3- or 4-cycle read
+checks it. The prescaler timer runs on the CPU clock at the CPU speed's
 increment (<code>zxnext.vhd:1776-1777</code>, <code>dma.vhd:250-254</code>), which is one count per
 28 MHz master cycle at any speed: the emulator hands <code>tick_burst_wait()</code> each
 step's CPU clocks and sets <code>set_turbo()</code> from the clock's divisor, so a

@@ -202,7 +202,7 @@
   <div class="md-source__repository">
     GitHub
     <ul class="md-source__facts jnext-facts">
-      <li class="md-source__fact" title="the jnext version this guide was rendered from">This version: v1.5.2</li>
+      <li class="md-source__fact" title="the jnext version this guide was rendered from">This version: v1.5.3</li>
       <li class="md-source__fact" id="jnext-latest-fact" title="version.yaml on GitHub main, fetched live and uncached">Latest version: &mdash;</li>
     </ul>
   </div>
@@ -283,7 +283,7 @@
   <div class="md-source__repository">
     GitHub
     <ul class="md-source__facts jnext-facts">
-      <li class="md-source__fact" title="the jnext version this guide was rendered from">This version: v1.5.2</li>
+      <li class="md-source__fact" title="the jnext version this guide was rendered from">This version: v1.5.3</li>
       <li class="md-source__fact" id="jnext-latest-fact" title="version.yaml on GitHub main, fetched live and uncached">Latest version: &mdash;</li>
     </ul>
   </div>
@@ -3367,6 +3367,9 @@ part rests on the timings measured on real hardware in the SD card's
 <code>zxnddma_compare.asm</code>, the rest on the assumption that the one generator goes as a
 whole. The mode is <code>EmulatorConfig</code> configuration, re-seeded by <code>Emulator::init()</code>
 (<code>ContentionModel::build()</code> clears it), and is not part of a saved state.</p>
+<p>A DMA read waits only when it is a 2-cycle read: the DMA checks the wait
+through a falling-edge copy in its last read state, and the pulse is gone by
+the time a 3- or 4-cycle read gets there.</p>
 <p>The DivMMC term follows the view of the cycle that asks: the M1 view for an
 opcode fetch, the after-fetch (<code>hold</code>) view for every other read, DMA included.
 <code>Z80Cpu</code> decides each M1's wait when it reads that byte, under the overlay that

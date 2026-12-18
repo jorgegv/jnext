@@ -2276,7 +2276,6 @@ private:
     // GH #89 — set around dma_.execute_burst(), only while capturing, so a
     // port 0xFE write made by the DMA is timed by its place in the burst.
     bool            in_dma_burst_ = false;
-    uint16_t        dma_counter_base_ = 0;
     // Becoming live takes the current level as the baseline: the capture
     // samples only where the level can change (port 0xFE writes, a playing
     // tape), so a change made while it was off must not read as an edge.

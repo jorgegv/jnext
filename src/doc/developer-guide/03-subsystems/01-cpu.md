@@ -207,6 +207,10 @@ part rests on the timings measured on real hardware in the SD card's
 whole. The mode is `EmulatorConfig` configuration, re-seeded by `Emulator::init()`
 (`ContentionModel::build()` clears it), and is not part of a saved state.
 
+A DMA read waits only when it is a 2-cycle read: the DMA checks the wait
+through a falling-edge copy in its last read state, and the pulse is gone by
+the time a 3- or 4-cycle read gets there.
+
 The DivMMC term follows the view of the cycle that asks: the M1 view for an
 opcode fetch, the after-fetch (`hold`) view for every other read, DMA included.
 `Z80Cpu` decides each M1's wait when it reads that byte, under the overlay that
