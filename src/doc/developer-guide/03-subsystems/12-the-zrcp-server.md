@@ -15,7 +15,7 @@ every deviation; §10 lists the deliberate divergences from ZEsarUX).
 | File | What it holds |
 |---|---|
 | `src/remote/zrcp/zrcp_server.{h,cpp}` | `ZrcpServer`, a `remote::Protocol` and a `dbg::Listener`: the line reader, the command table — every one of the 125 names ZEsarUX 12.0's own `ls` prints: 67 served, 1 declined (`exit-emulator`), 57 answered `Error. Unsupported command in jnext:` — the session state, the `run` state machine, the breakpoint slots and the memory-breakpoint map |
-| `src/remote/zrcp/zrcp_format.{h,cpp}` | the reply formatters: the register line at the widths DeZog's `decodezesaruxdata.ts` reads, `MMU=`, disassembly at column 7, hexdump, the `cpu-history` line, quoted-argument splitting |
+| `src/remote/zrcp/zrcp_format.{h,cpp}` | the reply formatters: the register line at the widths DeZog's `decodezesaruxdata.ts` reads, `MMU=`, disassembly at column 7, hexdump, the `cpu-history` line, the `help` list's one-line summary, quoted-argument splitting |
 | `src/remote/zrcp/zrcp_condition.{h,cpp}` | ZEsarUX's breakpoint-condition dialect: its tokeniser and its operator grouping, translated into a fully bracketed DSL expression that `script::compile_expr` ([3.10.6](13-the-debugger-scripting-language.md)) compiles; `SEGn` / `ROM` / `RAM` are evaluated here, since the DSL cannot read whether a slot is ROM |
 | `src/platform/debug_servers.{h,cpp}` | `DebugServers` opens it beside the DZRP and GDB servers — its own listener, its own backend client — in all three loop owners |
 
