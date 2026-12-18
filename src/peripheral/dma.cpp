@@ -755,6 +755,7 @@ int Dma::execute_burst(int max_bytes) {
     // GH #106 — fresh accumulator per call so a caller reading
     // last_burst_read_wait_tstates() after a zero-transfer call sees 0.
     last_burst_read_wait_tstates_ = 0;
+    last_burst_tstates_ = 0;
 
     if (state_ != State::TRANSFERRING) return 0;
 
@@ -786,6 +787,11 @@ int Dma::execute_burst(int max_bytes) {
 
     int transferred = 0;
 
+    // Read/write cycle counts are constant within a burst: dma_holds_bus()
+    // silences the DMA ports, so nothing reprograms the timings mid-burst.
+    const uint8_t rc = read_cycles();
+    const uint8_t wc = write_cycles();
+
     // Determine source and destination properties
     bool src_is_io, dst_is_io;
     uint8_t src_mode, dst_mode;
@@ -811,6 +817,7 @@ int Dma::execute_burst(int max_bytes) {
 
         // Read byte from source
         uint8_t data;
+        uint8_t w = 0;
         if (src_is_io) {
             if (read_io) data = read_io(src_);
             else data = 0xFF;
@@ -826,9 +833,17 @@ int Dma::execute_burst(int max_bytes) {
             // I/O reads are IORQ cycles (sram_memcycle needs
             // cpu_mreq_n='0', zxnext.vhd:3144); the destination write
             // below never waits (cpu_rd_n='0' required, zxnext.vhd:3175).
-            if (read_mem_wait_tstates)
-                last_burst_read_wait_tstates_ += read_mem_wait_tstates(src_);
+            //
+            // The pulse is low one clock after the request edge and the DMA
+            // checks it through the falling-edge copy wait_n_s, only in
+            // READ_4 (dma.vhd:140-145, :307-342; zxnext.vhd:3161-3181): a
+            // 2-cycle read (READ_1 -> READ_4) sees it and stretches one
+            // clock, a 3- or 4-cycle read reaches READ_4 after it is gone.
+            if (rc == 2 && read_mem_wait_tstates)
+                w = read_mem_wait_tstates(src_);
+            last_burst_read_wait_tstates_ += w;
         }
+        last_burst_tstates_ += rc + w;
 
         // Write byte to destination
         if (dst_is_io) {
@@ -848,6 +863,8 @@ int Dma::execute_burst(int max_bytes) {
         } else {
             if (write_memory) write_memory(dst_, data);
         }
+
+        last_burst_tstates_ += wc;
 
         // §4.3 `Dma{Byte}` — one per transferred byte, latched with the
         // addresses this byte USED, i.e. before the increments below move them.

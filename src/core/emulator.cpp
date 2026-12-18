@@ -6967,7 +6967,8 @@ bool Emulator::init(const EmulatorConfig& cfg, bool preserve_memory)
         port_.write(port, val);
         nextreg_.set_write_source(prev_src);
     };
-    // GH #106 — 28 MHz SRAM read wait during DMA cycles. Same gate +
+    // GH #106 — 28 MHz SRAM read wait pulse during DMA cycles (Dma decides
+    // the stretch: 2-cycle reads only). Same gate +
     // qualifier as the CPU path (GH #92, z80_cpu.cpp
     // sram_wait28_read_tick): VHDL zxnext.vhd:3175 requires
     // cpu_speed="11" (ContentionModel's committed NR 0x07), and during
@@ -9840,16 +9841,14 @@ uint64_t Emulator::port_fe_write_time() const
 {
     // A DMA transfer drives the bus itself (zxnext.vhd:1829, :1834), so its
     // write to port 0xFE latches port_fe_reg too. The burst runs before the
-    // clock advances: transfer i lands at burst start + i x the cost the slot
-    // is charged per byte (+ the read waits so far), the same timeline the
-    // clock then moves along. i is the DMA's own byte counter against its
-    // value when the burst began, so a transfer stores nothing for this.
+    // clock advances: a transfer lands at burst start + the CPU clocks the
+    // burst has taken so far (Dma::last_burst_tstates(): every earlier byte
+    // plus this byte's read), i.e. the start of this byte's write cycle, the
+    // same timeline the clock then moves along.
     // A CPU write lands at its bus request edge.
     if (in_dma_burst_)
         return clock_.get() +
-               (static_cast<uint64_t>(static_cast<uint16_t>(dma_.counter() - dma_counter_base_)) *
-                    Dma::CHARGED_TSTATES_PER_BYTE +
-                dma_.last_burst_read_wait_tstates()) * clock_.cpu_divisor();
+               static_cast<uint64_t>(dma_.last_burst_tstates()) * clock_.cpu_divisor();
     return io_request_edge();
 }
 
@@ -11721,7 +11720,6 @@ uint64_t Emulator::step_one_instruction()
         // port_fe_write_time()). Unarmed, a DMA slot pays one flag test.
         const bool mark_burst = tape_capture_live_;
         if (mark_burst) {
-            dma_counter_base_ = dma_.counter();
             in_dma_burst_ = true;
         }
         int transferred = dma_.execute_burst(16);
@@ -11765,13 +11763,12 @@ uint64_t Emulator::step_one_instruction()
         // cpu_busreq_n_ untouched, bus stays held) and the very first
         // granted-but-empty-block edge case.
         if (transferred > 0 || dma_.dma_holds_bus()) {
-            // Execute a burst of transfers; each byte ≈ 2 T-states.
-            // GH #106 — add the 28 MHz SRAM read wait accumulated by the
-            // burst's source memory reads (zxnext.vhd:3171-3181 via the
-            // dma_.read_mem_wait_tstates lambda in init(); +1 T-state per
-            // waiting read, 0 at cpu_speed != 3).
-            master_cycles = (static_cast<uint64_t>(transferred) * Dma::CHARGED_TSTATES_PER_BYTE
-                             + dma_.last_burst_read_wait_tstates())
+            // Execute a burst of transfers; Dma accumulates its CPU clocks:
+            // per byte the read and write cycles of the WR1/WR2 timing codes
+            // (6 at reset), +1 on a 2-cycle read the 28 MHz SRAM wait
+            // stretches (dma.vhd:307-436; zxnext.vhd:3171-3181 via the
+            // dma_.read_mem_wait_tstates lambda in init()).
+            master_cycles = static_cast<uint64_t>(dma_.last_burst_tstates())
                             * clock_.cpu_divisor();
             if (master_cycles == 0) master_cycles = clock_.cpu_divisor();  // minimum advance
             dma_stalled_cpu_this_step = true;

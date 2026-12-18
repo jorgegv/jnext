@@ -169,7 +169,8 @@ milli-hertz. A channel is `running` only in S_RUN or S_RUN_TC, the states in whi
 DMA rate is the NOMINAL pacing rate `MASTER_CLOCK_HZ / (32 x prescaler)`, the same at every CPU speed (the
 DMA timer adds 8, 4, 2 or 1 per CPU clock at 3.5, 7, 14 and 28 MHz, one per master cycle, `dma.vhd:250-255`):
 the gate (`dma.vhd:424`) is a minimum spacing from the read, and the state machine's own cycles come
-on top, so a real stream is slower than the nominal rate.
+on top (read + write cycles per byte, at least 4 CPU clocks, and the emulator
+charges them), so a real stream is slower than the nominal rate.
 
 **The sample stream.** `dac_stream_stats()` (`src/debug/dac_stream.h`, a published header with no core
 dependency) turns the audio log into one row per DAC writer: the measured rate, the interval minimum,
