@@ -30,8 +30,8 @@ mentions them, so a test can no longer be absent from this document.
 | Copper                                     |   115 |  115 |    0 |    0 |       0 |          0 |
 | Compositor                                 |   300 |  300 |    0 |    0 |       0 |          0 |
 | Audio                                      |   649 |  649 |    0 |    0 |       0 |          0 |
-| DMA                                        |   272 |  272 |    0 |    0 |       0 |          0 |
-| DivMMC+SPI                                 |   173 |  173 |    0 |    0 |       0 |          0 |
+| DMA                                        |   292 |  292 |    0 |    0 |       0 |          0 |
+| DivMMC+SPI                                 |   176 |  176 |    0 |    0 |       0 |          0 |
 | Multiface                                  |    58 |   58 |    0 |    0 |       0 |          0 |
 | CTC+Interrupts                             |   215 |  215 |    0 |    0 |       0 |          0 |
 | UART+I2C/RTC                               |   268 |  268 |    0 |    0 |       0 |          0 |
@@ -41,9 +41,9 @@ mentions them, so a test can no longer be absent from this document.
 | Rewind                                     |   373 |  373 |    0 |    0 |       0 |          0 |
 | Floating Bus                               |    59 |   59 |    0 |    0 |       0 |          0 |
 | VideoTiming                                |   113 |  113 |    0 |    0 |       0 |          0 |
-| Contention                                 |   180 |  180 |    0 |    0 |       0 |          0 |
+| Contention                                 |   202 |  202 |    0 |    0 |       0 |          0 |
 | LoRes                                      |   101 |  101 |    0 |    0 |       0 |          0 |
-| SD Card                                    |    97 |   97 |    0 |    0 |       0 |          0 |
+| SD Card                                    |   105 |  105 |    0 |    0 |       0 |          0 |
 | Companion: sdcard_posix_test               |    10 |   10 |    0 |    0 |       0 |          0 |
 | Companion: sdcard_writes_test              |    30 |   30 |    0 |    0 |       0 |          0 |
 | NMI Source Pipeline                        |    78 |   78 |    0 |    0 |       0 |          0 |
@@ -61,7 +61,7 @@ mentions them, so a test can no longer be absent from this document.
 | Companion: copper_integration_test         |    32 |   32 |    0 |    0 |       0 |          0 |
 | Companion: tilemap_fetch_split_test        |    12 |   12 |    0 |    0 |       0 |          0 |
 | Companion: lores_integration_test          |     2 |    2 |    0 |    0 |       0 |          0 |
-| Companion: divmmc_integration_test         |    15 |   15 |    0 |    0 |       0 |          0 |
+| Companion: divmmc_integration_test         |    18 |   18 |    0 |    0 |       0 |          0 |
 | Companion: ctc_interrupts_test             |    93 |   93 |    0 |    0 |       0 |          0 |
 | Companion: nextreg_integration_test        |   384 |  384 |    0 |    0 |       0 |          0 |
 | Companion: nmi_integration_test            |    10 |   10 |    0 |    0 |       0 |          0 |
@@ -71,9 +71,9 @@ mentions them, so a test can no longer be absent from this document.
 | Companion: uart_integration_native_test    |     4 |    4 |    0 |    0 |       0 |          0 |
 | Companion: uart_posix_test                 |    51 |   51 |    0 |    0 |       0 |          0 |
 | Companion: nextpi_test                     |   103 |  103 |    0 |    0 |       0 |          0 |
-| **Total**                                  |  6862 | 6862 |    0 |    0 |       0 |          0 |
+| **Total**                                  |  6918 | 6918 |    0 |    0 |       0 |          0 |
 
-Rows the sections above carry: **6862**. Distinct row IDs recorded anywhere in this document (every table, including "Extra coverage"): **6322**. Rows the 271 suites declared in `test/unit-tests.conf` run live: **19832**.
+Rows the sections above carry: **6918**. Distinct row IDs recorded anywhere in this document (every table, including "Extra coverage"): **6375**. Rows the 271 suites declared in `test/unit-tests.conf` run live: **19886**.
 
 The `Rows` column counts rows that publish a **`Status`**, so it equals pass+fail+skip+missing by construction. A further **0** rows live in the 4-column "Extra coverage (not in plan)" tables, which have no `Status` column: their `VHDL file:line` and `Test file:line` ARE recomputed on every run (they were not, for two years — GH #192), and a row asserted nowhere reads `missing` in the location column exactly as it would in a main table. A further **0** rows sit in **0** tables that carry neither column and are therefore not refreshed at all; each says so above itself.
 
@@ -85,7 +85,7 @@ The `Rows` column counts rows that publish a **`Status`**, so it equals pass+fai
 
 Every suite `test/unit-tests.conf` declares is accounted for: it is either traced by a section above or listed below with the authority it is actually written against. **Anything else is a hard failure** — `test/refresh-traceability-matrix.pl` refuses to run (exit 2) and rewrites nothing, in the manner of `test/run-unit-tests.sh` refusing when its manifest and CMake disagree. That refusal is the anti-drift mechanism: the traced-suite count sat at 28 for the whole v0.98 series while the manifest grew 49 → 80, because each of the ~31 additions arrived as one more name on a warning line that already listed fifty.
 
-These 218 suites (13594 live rows) have no VHDL-derived plan row to map, so they have no section here. They are still declared, counted and run; their runtime view is `test/SUBSYSTEM-TESTS-STATUS.md`.
+These 218 suites (13595 live rows) have no VHDL-derived plan row to map, so they have no section here. They are still declared, counted and run; their runtime view is `test/SUBSYSTEM-TESTS-STATUS.md`.
 
 | Suite | Rows | Authority it is written against |
 |-------|-----:|---------------------------------|
@@ -211,7 +211,7 @@ These 218 suites (13594 live rows) have no VHDL-derived plan row to map, so they
 | `halt_batch_corpus_7_test` | 5 | cycle-batching equivalence over every kept NEX program (GH #452): batching off vs on, per frame, video + audio + full state; the oracle is the unbatched path of the same emulator (jnext-internal) |
 | `halt_batch_corpus_8_test` | 5 | cycle-batching equivalence over every kept NEX program (GH #452): batching off vs on, per frame, video + audio + full state; the oracle is the unbatched path of the same emulator (jnext-internal) |
 | `tzx_loader_test` | 163 | TZX container format: libspectrum TZX reader + the TZX specification as oracles (host loader), no core counterpart |
-| `tape_save_test` | 60 | TZX / WAV writer (GH #89): the TZX 1.20 and RIFF/WAVE layouts, with FUSE/libspectrum as the foreign reader (host saver); its hardware rows, the tape-out signal (TSAVE-30, TSAVE-43), cite zxnext.vhd:6503 in their own source |
+| `tape_save_test` | 61 | TZX / WAV writer (GH #89): the TZX 1.20 and RIFF/WAVE layouts, with FUSE/libspectrum as the foreign reader (host saver); its hardware rows, the tape-out signal (TSAVE-30, TSAVE-43), cite zxnext.vhd:6503 in their own source |
 | `snapshot_im_test` | 4 | snapshot loaders seeding the NR 0xC0 IM latch (host loaders; nextreg.txt NR 0xC0) |
 | `snapshot_machine_test` | 26 | which machine a .sna/.szx/.z80 loads as (libspectrum header tables, GH #323; host loaders) and the +3 / AY / NTSC state they restore; its hardware rows (SNM-27, 30, 31, 33) cite zxnext.vhd, zxula_timing.vhd and ports.txt in their own source |
 | `pok_trainers_test` | 61 | the WoS POK trainer file format and jnext's apply/remove policy (host side); its bank-to-page rows cite zxnext.vhd in their own source |
@@ -500,8 +500,8 @@ Notes and rationale: [MEMORY-MMU-TEST-PLAN-DESIGN.md](MEMORY-MMU-TEST-PLAN-DESIG
 | BOOT-NEX-04 | loading_delay honoured: 109 post-early bank-slot waits of loading_delay frames each when a screen is present; zero frames when no screen is present | — | pass | test/mmu/mmu_test.cpp:4052 |
 | BOOT-NEX-05 | start_delay honoured unconditionally before code-entry, on top of any inter-bank loading_delay total | — | pass | test/mmu/mmu_test.cpp:4068 |
 | BOOT-NEX-06 | loading_bar_colour byte is written verbatim, not a fixed default — nexload.asm:617,619-620 `ld a,(LoadCol):ld e,a` | — | pass | test/mmu/mmu_test.cpp:4036 |
-| BOOT-SD-01 | mount/unmount round-trip: img1→img2→img1 yields correct sector-0 content each time | — | pass | test/sdcard/sdcard_test.cpp:1573 |
-| BOOT-SD-02 | unmount mid-CMD18 stream + re-mount + CMD17 works (state machine cleaned up) | — | pass | test/sdcard/sdcard_test.cpp:2768 |
+| BOOT-SD-01 | mount/unmount round-trip: img1→img2→img1 yields correct sector-0 content each time | — | pass | test/sdcard/sdcard_test.cpp:1576 |
+| BOOT-SD-02 | unmount mid-CMD18 stream + re-mount + CMD17 works (state machine cleaned up) | — | pass | test/sdcard/sdcard_test.cpp:3003 |
 | BOOT-TAPESAVE-01 | TapSaver::build_block header block: LE length prefix (payload+2), flag 0x00, payload verbatim, XOR checksum — hand-computed TAP image (G33 Phase 1) | — | pass | test/mmu/mmu_test.cpp:4119 |
 | BOOT-TAPESAVE-02 | TapSaver data block (non-trivial XOR checksum) + append_block file ordering: file bytes == header-block \|\| data-block, hand-computed images (G33 Phase 1) | — | pass | test/mmu/mmu_test.cpp:4188 |
 | BOOT-TAPESAVE-03 | TapSaver → TapLoader::parse_blocks round-trip: 2 blocks, correct boundaries/flags, payload identity, loader checksum verification, zero parse warnings (G33 Phase 1) | — | pass | test/mmu/mmu_test.cpp:4236 |
@@ -2562,278 +2562,298 @@ Notes and rationale: [DMA-TEST-PLAN-DESIGN.md](DMA-TEST-PLAN-DESIGN.md).
 
 | Test ID | Description | VHDL file:line | Status | Test file:line |
 |---------|-------------|----------------|--------|----------------|
-| 1.1 | Write 0x6B latches ZXN mode: counter=0 on LOAD | dma.vhd:664-665 | pass | test/dma/dma_test.cpp:247 |
-| 1.2 | Write 0x0B latches Z80 mode: counter=0xFFFF on LOAD | dma.vhd:666-667 | pass | test/dma/dma_test.cpp:257 |
-| 1.3 | Emulator::init failed (48K) | zxnext.vhd:1816-1817, dma.vhd:482-483 | pass | test/dma/dma_test.cpp:277 |
-| 1.4 | Emulator::init failed (48K) | zxnext.vhd:1816-1817, dma.vhd:484-485 | pass | test/dma/dma_test.cpp:295 |
-| 1.6 | Mode re-latched on each port access | dma.vhd:664-668 | pass | test/dma/dma_test.cpp:323 |
-| 2.1 | R0 bit2=1 dir A->B: src=portA, dst=portB | dma.vhd:656-658 | pass | test/dma/dma_test.cpp:351 |
-| 2.2 | R0 bit2=0 dir B->A: src=portB, dst=portA | dma.vhd:659-662 | pass | test/dma/dma_test.cpp:367 |
-| 2.3 | R0 addr LO sub-byte only | dma.vhd:739 | pass | test/dma/dma_test.cpp:380 |
-| 2.4 | R0 addr HI sub-byte | dma.vhd:752 | pass | test/dma/dma_test.cpp:393 |
-| 2.5 | R0 full 16-bit port A address | dma.vhd:739,752 | pass | test/dma/dma_test.cpp:407 |
-| 2.6 | R0 block length LO sub-byte | dma.vhd:763 | pass | test/dma/dma_test.cpp:419 |
-| 2.7 | R0 block length HI sub-byte | dma.vhd:772 | pass | test/dma/dma_test.cpp:432 |
-| 2.8 | R0 selective re-program: only addr LO updated | dma.vhd:518-538 | pass | test/dma/dma_test.cpp:448 |
-| 3.1 | R1 bit3=0: portA reads memory | dma.vhd:542 | pass | test/dma/dma_test.cpp:477 |
-| 3.2 | R1 bit3=1: portA reads I/O | dma.vhd:542 | pass | test/dma/dma_test.cpp:496 |
-| 3.3 | R1 addr mode 01 = increment | dma.vhd:543 | pass | test/dma/dma_test.cpp:506 |
-| 3.4 | R1 addr mode 00 = decrement | dma.vhd:543 | pass | test/dma/dma_test.cpp:515 |
-| 3.5 | R1 addr mode 10 = fixed | dma.vhd:543 | pass | test/dma/dma_test.cpp:524 |
-| 3.6 | R1 timing byte stored (00/01/10/11) | dma.vhd:776 | pass | test/dma/dma_test.cpp:537 |
-| 4.1 | R2 bit3=0: portB writes memory | dma.vhd:559 | pass | test/dma/dma_test.cpp:562 |
-| 4.2 | R2 bit3=1: portB writes I/O | dma.vhd:559 | pass | test/dma/dma_test.cpp:581 |
-| 4.3 | R2 addr mode 01 = increment | dma.vhd:560 | pass | test/dma/dma_test.cpp:591 |
-| 4.4 | R2 addr mode 00 = decrement | dma.vhd:560 | pass | test/dma/dma_test.cpp:600 |
-| 4.5 | R2 addr mode 10 = fixed | dma.vhd:560 | pass | test/dma/dma_test.cpp:609 |
-| 4.6 | R2 timing byte stored (00/01/10/11) | dma.vhd:790 | pass | test/dma/dma_test.cpp:622 |
-| 4.7 | R2 prescaler sub-byte consumed; sequencer returns to IDLE | dma.vhd:799 | pass | test/dma/dma_test.cpp:644 |
-| 4.8 | Prescaler=0 default: full block in one burst (no wait) | dma.vhd:424 | pass | test/dma/dma_test.cpp:658 |
-| 5.1 | R3 bit6=1 -> TRANSFERRING | dma.vhd:576-579 | pass | test/dma/dma_test.cpp:680 |
-| 5.2 | R3 bit6=0 -> IDLE | dma.vhd:576 | pass | test/dma/dma_test.cpp:689 |
-| 5.3 | R3 mask sub-byte consumed; subsequent R0 still parsed | dma.vhd:576-582 | pass | test/dma/dma_test.cpp:703 |
-| 5.4 | R3 match sub-byte consumed; subsequent R0 still parsed | dma.vhd:576-582 | pass | test/dma/dma_test.cpp:718 |
-| 6.1 | R4 mode 00 = byte | dma.vhd:601 | pass | test/dma/dma_test.cpp:741 |
-| 6.2 | R4 mode 01 = continuous | dma.vhd:601 | pass | test/dma/dma_test.cpp:750 |
-| 6.3 | R4 mode 10 = burst | dma.vhd:601 | pass | test/dma/dma_test.cpp:759 |
-| 6.4 | Reset default R4 mode = continuous | dma.vhd:236 | pass | test/dma/dma_test.cpp:768 |
-| 6.5 | R4 portB addr LO sub-byte | dma.vhd:816 | pass | test/dma/dma_test.cpp:783 |
-| 6.6 | R4 portB addr HI sub-byte | dma.vhd:827 | pass | test/dma/dma_test.cpp:799 |
-| 6.7 | R4 full 16-bit port B address | dma.vhd:816,827 | pass | test/dma/dma_test.cpp:813 |
-| 6.8 | R4 mode 11 stored as raw value 3 (no VHDL special case) | dma.vhd:601 | pass | test/dma/dma_test.cpp:829 |
-| 6.9 | R4 base with bit 4 set and bits 3:2 clear locks the write decoder until reset | dma.vhd:603-610,891,211-229 | pass | test/dma/dma_test.cpp:853 |
-| 7.1 | R5 auto-restart: state=TRANSFERRING and addrs reloaded | dma.vhd:473-491 | pass | test/dma/dma_test.cpp:882 |
-| 7.2 | R5 auto-restart off (default): state=IDLE after block | dma.vhd:238,494 | pass | test/dma/dma_test.cpp:896 |
-| 8.1 | 0xC3 RESET: state=IDLE | dma.vhd:638 | pass | test/dma/dma_test.cpp:935 |
-| 8.2 | 0xC7 resets port A timing to 01 | dma.vhd:648 | pass | test/dma/dma_test.cpp:945 |
-| 8.3 | 0xCB resets port B timing to 01 | dma.vhd:651 | pass | test/dma/dma_test.cpp:956 |
-| 8.4 | LOAD clears status_endofblock_n (bit5=1) | dma.vhd:654 | pass | test/dma/dma_test.cpp:971 |
-| 8.5 | LOAD A->B: src=0x1234, dst=0x5678 | dma.vhd:656-658 | pass | test/dma/dma_test.cpp:985 |
-| 8.6 | LOAD B->A: src=0x5678, dst=0x1234 | dma.vhd:660-662 | pass | test/dma/dma_test.cpp:1000 |
-| 8.7 | LOAD ZXN: counter=0 | dma.vhd:664-665 | pass | test/dma/dma_test.cpp:1011 |
-| 8.8 | LOAD Z80: counter=0xFFFF | dma.vhd:666-667 | pass | test/dma/dma_test.cpp:1021 |
-| 8.9 | CONTINUE: counter reset, addrs preserved | dma.vhd:670-676 | pass | test/dma/dma_test.cpp:1035 |
-| 8.10 | CONTINUE ZXN: counter=0 | dma.vhd:673-674 | pass | test/dma/dma_test.cpp:1047 |
-| 8.11 | CONTINUE Z80: counter=0xFFFF | dma.vhd:675-676 | pass | test/dma/dma_test.cpp:1057 |
-| 8.12 | ENABLE -> TRANSFERRING | dma.vhd:725 | pass | test/dma/dma_test.cpp:1066 |
-| 8.13 | DISABLE -> IDLE | dma.vhd:728 | pass | test/dma/dma_test.cpp:1076 |
-| 8.14 | 0x8B status reinit: byte = 0x3A | dma.vhd:691-692,902 | pass | test/dma/dma_test.cpp:1093 |
-| 8.15 | 0xBB mask=0x01: read sequence locked to status | dma.vhd:731,859-860 | pass | test/dma/dma_test.cpp:1109 |
-| 8.16 | 0xBF forces next read = status byte | dma.vhd:696-699 | pass | test/dma/dma_test.cpp:1125 |
-| 9.1 | A->B inc both, 4 bytes copied in order | dma.vhd:379-391 | pass | test/dma/dma_test.cpp:1148 |
-| 9.2 | B->A inc both, 4 bytes copied portB->portA | dma.vhd:660-662,389-391 | pass | test/dma/dma_test.cpp:1168 |
-| 9.3 | A->B src decrement: reads walk backwards | dma.vhd:384-387 | pass | test/dma/dma_test.cpp:1189 |
-| 9.4 | A->B fixed src: identical bytes written N times | dma.vhd:379-396 | pass | test/dma/dma_test.cpp:1210 |
-| 9.5 | A->B fixed dst: last byte remains in single slot | dma.vhd:389-396 | pass | test/dma/dma_test.cpp:1229 |
-| 9.6 | Block length = 1 transfers 1 byte (ZXN) | dma.vhd:426 | pass | test/dma/dma_test.cpp:1243 |
-| 9.7 | Block length = 256 transfers 256 bytes | dma.vhd:426 | pass | test/dma/dma_test.cpp:1257 |
-| 9.8 | Block length = 0 transfers 1 byte (ZXN) | dma.vhd:361,426 | pass | test/dma/dma_test.cpp:1274 |
-| 10.1 | Mem->IO A inc, B fixed: last byte at fixed IO port | dma.vhd:559 | pass | test/dma/dma_test.cpp:1305 |
-| 10.2 | Mem->IO A inc, B inc: 3 consecutive IO ports written | dma.vhd:559,389-391 | pass | test/dma/dma_test.cpp:1324 |
-| 10.3 | Mem->IO: read phase asserts MREQ (mem callback), write phase asserts IORQ (io callback) | dma.vhd:186-190,290-296 | pass | test/dma/dma_test.cpp:1355 |
-| 10.4 | IO->Mem: byte arrives from IO to memory | dma.vhd:542 | pass | test/dma/dma_test.cpp:1378 |
-| 10.5 | IO->IO: single byte arrives at destination IO port | dma.vhd:542,559 | pass | test/dma/dma_test.cpp:1397 |
-| 10.6 | IO port B delivered with full 16-bit address | dma.vhd:36 | pass | test/dma/dma_test.cpp:1417 |
-| 11.1 | Both inc A->B: src=0x8004 dst=0x9004 after 4 bytes | dma.vhd:379-391 | pass | test/dma/dma_test.cpp:1439 |
-| 11.2 | Both dec A->B: src=0x7FFF dst=0x8FFF after 4 bytes | dma.vhd:384-396 | pass | test/dma/dma_test.cpp:1458 |
-| 11.3 | Src inc, dst dec: dst walks backwards while src ascends | dma.vhd:379-396 | pass | test/dma/dma_test.cpp:1477 |
-| 11.4 | Src dec, dst fixed: dst=0x9000 holds last source byte (0x20) | dma.vhd:384-396 | pass | test/dma/dma_test.cpp:1497 |
-| 11.5 | Both fixed: addresses unchanged after transfer | dma.vhd:379-396 | pass | test/dma/dma_test.cpp:1517 |
-| 11.6 | Src wraps 0xFFFF -> 0x0000 (16-bit address) | dma.vhd:36,381 | pass | test/dma/dma_test.cpp:1538 |
-| 12.1 | Continuous: whole block in one execute_burst | dma.vhd:426-430,601 | pass | test/dma/dma_test.cpp:1564 |
-| 12.2 | Burst prescaler=0: 1 byte per execute_burst | dma.vhd:424 | pass | test/dma/dma_test.cpp:1587 |
-| 12.3 | Burst prescaler>0: is_active() false during wait | dma.vhd:424-425 | pass | test/dma/dma_test.cpp:1609 |
-| 12.4 | Burst WAITING_CYCLES: cpu_busreq_n deasserted (bus released) | dma.vhd:445 | pass | test/dma/dma_test.cpp:1632 |
-| 12.5 | After prescaler expires: cpu_busreq_n re-asserted | dma.vhd:451-460 | pass | test/dma/dma_test.cpp:1657 |
-| 12.6 | R4 mode=00 transfers full block_len bytes (VHDL dma.vhd:426 block-length check is mode-agnostic) | dma.vhd:426 | pass | test/dma/dma_test.cpp:1684 |
-| 12.7 | Continuous+prescaler: one byte then wait (TRANSFERRING) | dma.vhd:424 | pass | test/dma/dma_test.cpp:1716 |
-| 12.8 | Prescaler vs timer scales with turbo_i (8x clocks at 28MHz) | dma.vhd:424 | pass | test/dma/dma_test.cpp:1735 |
-| 13.1 | Prescaler=0: no WAITING_CYCLES (runs to IDLE) | dma.vhd:424 | pass | test/dma/dma_test.cpp:1807 |
-| 13.2 | turbo=00 (3.5MHz): timer += 8 per clock | dma.vhd:251 | pass | test/dma/dma_test.cpp:1819 |
-| 13.3 | turbo=01 (7MHz): timer += 4 per clock | dma.vhd:252 | pass | test/dma/dma_test.cpp:1830 |
-| 13.4 | turbo=10 (14MHz): timer += 2 per clock | dma.vhd:253 | pass | test/dma/dma_test.cpp:1841 |
-| 13.5 | turbo=11 (28MHz): timer += 1 per clock | dma.vhd:254 | pass | test/dma/dma_test.cpp:1852 |
-| 13.6 | Prescaler comparison uses timer bits(13:5) | dma.vhd:424 | pass | test/dma/dma_test.cpp:1866 |
-| 13.9 | Burst+prescaler: the last byte is followed by a wait; end of block only after it | dma.vhd:423-436,458-464,471 | pass | test/dma/dma_test.cpp:1892 |
-| 13.10 | Auto-restart: no byte of the next pass before a prescaler wait | dma.vhd:423-436,458-464,473-488 | pass | test/dma/dma_test.cpp:1919 |
-| 13.11 | Last byte's wait ends with the bus still released, into FINISH_DMA | dma.vhd:454-464,493-494,262 | pass | test/dma/dma_test.cpp:1942 |
-| 13.12 | 3.5 MHz: burst prescaler 104 spaces bytes 3328 master cycles | zxnext.vhd:1776-1777, dma.vhd:250-254,451 | pass | test/dma/dma_test.cpp:1961 |
-| 13.13 | 7 MHz: burst prescaler 104 spaces bytes 3328 master cycles | zxnext.vhd:1776-1777, dma.vhd:250-254,451 | pass | test/dma/dma_test.cpp:1968 |
-| 13.14 | 14 MHz: burst prescaler 104 spaces bytes 3328 master cycles | zxnext.vhd:1776-1777, dma.vhd:250-254,451 | pass | test/dma/dma_test.cpp:1975 |
-| 13.15 | 28 MHz: burst prescaler 104 spaces bytes 3328 master cycles | zxnext.vhd:1776-1777, dma.vhd:250-254,451 | pass | test/dma/dma_test.cpp:1982 |
-| 14.1 | ZXN LOAD: counter=0 | dma.vhd:664-665 | pass | test/dma/dma_test.cpp:2040 |
-| 14.2 | Z80 LOAD: counter=0xFFFF | dma.vhd:666-667 | pass | test/dma/dma_test.cpp:2049 |
-| 14.3 | ZXN: counter=N after N-byte block | dma.vhd:361 | pass | test/dma/dma_test.cpp:2061 |
-| 14.4 | ZXN block_len=5: 5 bytes transferred | dma.vhd:426 | pass | test/dma/dma_test.cpp:2073 |
-| 14.5 | Z80 block_len=5: 6 bytes (block_len+1) | dma.vhd:426,666-667 | pass | test/dma/dma_test.cpp:2088 |
-| 14.6 | ZXN block_len=0: 1 byte transferred | dma.vhd:361,426 | pass | test/dma/dma_test.cpp:2103 |
-| 14.7 | Z80 block_len=0: 1 byte transferred | dma.vhd:361,426,667 | pass | test/dma/dma_test.cpp:2115 |
-| 14.8 | Counter readback = 5 after 5-byte block | dma.vhd:933-947 | pass | test/dma/dma_test.cpp:2133 |
-| 15.1 | TRANSFER: cpu_busreq_n asserted (false) | dma.vhd:278 | pass | test/dma/dma_test.cpp:2156 |
-| 15.2 | WAITING_ACK gates transfer on cpu_bai_n | dma.vhd:296 | pass | test/dma/dma_test.cpp:2172 |
-| 15.3 | IDLE: cpu_busreq_n deasserted (true) | dma.vhd:225,262 | pass | test/dma/dma_test.cpp:2181 |
-| 15.4 | bus_busreq_n=0 at START_DMA: DMA defers | dma.vhd:269 | pass | test/dma/dma_test.cpp:2195 |
-| 15.5 | daisy_busy=true at START_DMA: DMA defers | dma.vhd:269 | pass | test/dma/dma_test.cpp:2209 |
-| 15.6 | dma_delay=1 at START_DMA: DMA defers | dma.vhd:269 | pass | test/dma/dma_test.cpp:2222 |
-| 15.7 | dma_holds_bus=true while transferring | zxnext.vhd | pass | test/dma/dma_test.cpp:2235 |
-| 16.1 | Auto-restart: src/dst reloaded to 0x8000/0x9000 | dma.vhd:473-481 | pass | test/dma/dma_test.cpp:2264 |
-| 16.2 | Auto-restart ZXN: counter reloaded to 0 | dma.vhd:482-486 | pass | test/dma/dma_test.cpp:2277 |
-| 16.3 | Auto-restart A->B reload uses R0 as src, R4 as dst | dma.vhd:474-476 | pass | test/dma/dma_test.cpp:2290 |
-| 16.4 | Auto-restart B->A reload: src=portB, dst=portA | dma.vhd:478-479 | pass | test/dma/dma_test.cpp:2309 |
-| 16.5 | CONTINUE preserves src/dst | dma.vhd:670-676 | pass | test/dma/dma_test.cpp:2323 |
-| 16.6 | LOAD restores start addrs; CONTINUE keeps current addrs | dma.vhd:656-662 | pass | test/dma/dma_test.cpp:2343 |
-| 16.7 | Auto-restart: status keeps end-of-block (0x1B) across passes | dma.vhd:471,473-488,412 | pass | test/dma/dma_test.cpp:2364 |
-| 17.1 | Status bits [4:1] = 1101 | dma.vhd:902 | pass | test/dma/dma_test.cpp:2392 |
-| 17.2 | Initial endofblock_n = 1 (bit5 set) | dma.vhd:242 | pass | test/dma/dma_test.cpp:2403 |
-| 17.3 | After block: endofblock_n = 0 (bit5 clear) | dma.vhd:471 | pass | test/dma/dma_test.cpp:2416 |
-| 17.4 | Mid-block, after the first byte: atleastone = 1 (0x3B) | dma.vhd:412,423-425 | pass | test/dma/dma_test.cpp:2432 |
-| 17.5 | 0x8B reinit: status = 0x3A | dma.vhd:691-692 | pass | test/dma/dma_test.cpp:2446 |
-| 17.6 | 0xC3 reset: status = 0x3A | dma.vhd:638-641 | pass | test/dma/dma_test.cpp:2460 |
-| 17.7 | Default mask 0x7F: 7-field cycle then wrap | dma.vhd:239 | pass | test/dma/dma_test.cpp:2484 |
-| 17.8 | Read sequence advances mask bits 0..6 in order | dma.vhd:902-922 | pass | test/dma/dma_test.cpp:2503 |
-| 17.9 | Mask 0x07: 3 fields (status, cnt LO/HI) then wrap | dma.vhd:696-717 | pass | test/dma/dma_test.cpp:2521 |
-| 17.10 | Mask with two bits: wraps after last enabled field | dma.vhd:919-922 | pass | test/dma/dma_test.cpp:2542 |
-| 17.11 | After a completed block (IDLE): status = 0x1A | dma.vhd:471,493-494,265 | pass | test/dma/dma_test.cpp:2558 |
-| 17.12 | DISABLE mid-block: IDLE clears atleastone (0x3B -> 0x3A) | dma.vhd:727-728,265 | pass | test/dma/dma_test.cpp:2574 |
-| 17.13 | ENABLE (0x87) mid-block keeps atleastone (0x3B -> 0x3B) | dma.vhd:724-725,265 | pass | test/dma/dma_test.cpp:2592 |
-| 17.14 | R3 enable mid-block keeps atleastone (0x3B -> 0x3B) | dma.vhd:578-580,265 | pass | test/dma/dma_test.cpp:2607 |
-| 18.1 | Read field: status byte | dma.vhd:902 | pass | test/dma/dma_test.cpp:2645 |
-| 18.2 | Read field: counter LO = 0x00 (ZXN just LOADed) | dma.vhd:933 | pass | test/dma/dma_test.cpp:2655 |
-| 18.3 | Read field: counter HI = 0x00 (ZXN just LOADed) | dma.vhd:935 | pass | test/dma/dma_test.cpp:2665 |
-| 18.4 | Read field: portA LO = src LO (0x34) under A->B | dma.vhd:910-912 | pass | test/dma/dma_test.cpp:2676 |
-| 18.5 | Read field: portA HI = src HI (0x12) under A->B | dma.vhd:913-915 | pass | test/dma/dma_test.cpp:2686 |
-| 18.6 | Read field: portB LO = dst LO (0x78) under A->B | dma.vhd:916-918 | pass | test/dma/dma_test.cpp:2696 |
-| 18.7 | Read field: portB HI = dst HI (0x56) under A->B | dma.vhd:919-921 | pass | test/dma/dma_test.cpp:2706 |
-| 18.8 | B->A: portA reads dst, portB reads src | dma.vhd:910-921 | pass | test/dma/dma_test.cpp:2721 |
-| 19.1 | Hardware reset defaults | dma.vhd:213-242 | pass | test/dma/dma_test.cpp:2749 |
-| 19.2 | 0xC3 soft reset: state=IDLE and status=0x3A | dma.vhd:638-641 | pass | test/dma/dma_test.cpp:2767 |
-| 19.3 | 0xC3 preserves R0 and R4 start addresses | dma.vhd:638-645 | pass | test/dma/dma_test.cpp:2785 |
-| 19.4 | 0xC3 resets both port timings to 01 | dma.vhd:641-642 | pass | test/dma/dma_test.cpp:2797 |
-| 19.5 | 0xC3 resets prescaler: transfer runs to IDLE in one burst | dma.vhd:643 | pass | test/dma/dma_test.cpp:2814 |
-| 19.6 | 0xC3 clears auto-restart: transfer ends at IDLE | dma.vhd:645 | pass | test/dma/dma_test.cpp:2828 |
-| 20.1 | dma_delay=1 blocks START_DMA; deasserting proceeds | dma.vhd:269 | pass | test/dma/dma_test.cpp:2854 |
-| 20.2 | dma_delay mid-transfer: cpu_busreq_n released | dma.vhd:427-428 | pass | test/dma/dma_test.cpp:2870 |
-| 20.5 | Prescaler wait is tested before dma_delay: the bus is kept and the next byte moves | dma.vhd:424-428,441-449 | pass | test/dma/dma_test.cpp:2905 |
-| 21.1 | Timing 00 -> 4 cycles | dma.vhd:313 | pass | test/dma/dma_test.cpp:2941 |
-| 21.2 | Timing 01 -> 3 cycles | dma.vhd:314 | pass | test/dma/dma_test.cpp:2949 |
-| 21.3 | Timing 10 -> 2 cycles | dma.vhd:315 | pass | test/dma/dma_test.cpp:2957 |
-| 21.4 | Timing 11 -> 4 cycles (when others) | dma.vhd:316 | pass | test/dma/dma_test.cpp:2965 |
-| 21.5 | Read timing selects R1 (A->B) vs R2 (B->A) | dma.vhd:311 | pass | test/dma/dma_test.cpp:2981 |
-| 21.6 | Write timing selects R2 (A->B) vs R1 (B->A) | dma.vhd:371 | pass | test/dma/dma_test.cpp:2995 |
-| 22.1 | DISABLE mid-transfer -> IDLE | dma.vhd:728 | pass | test/dma/dma_test.cpp:3017 |
-| 22.2 | ENABLE without LOAD: state=TRANSFERRING | dma.vhd:725 | pass | test/dma/dma_test.cpp:3028 |
-| 22.3 | Multiple LOADs: last values used | dma.vhd:656-668 | pass | test/dma/dma_test.cpp:3047 |
-| 22.4 | CONTINUE during auto-restart: counter reset, addrs kept | dma.vhd:670-676 | pass | test/dma/dma_test.cpp:3065 |
-| 22.5 | R1 base byte does not update R0 direction | dma.vhd:542 | pass | test/dma/dma_test.cpp:3083 |
-| 22.6 | 0x00 matches R2 (dec), not R0 | dma.vhd:518-520,559 | pass | test/dma/dma_test.cpp:3096 |
-| 23.1 | Emulator::init failed (Next machine) | zxnext.vhd:1828-1835,1839,1844 | pass | test/dma/dma_test.cpp:3186 |
-| 23.2 | Emulator::init failed (Next machine) | zxnext.vhd:3175 | pass | test/dma/dma_test.cpp:3218 |
-| 23.3 | Emulator::init failed (Next machine) | zxnext.vhd | pass | test/dma/dma_test.cpp:3252 |
-| 23.4 | Wait hook: one call per source memory READ at the stepped source address; accumulator = 8 for an 8-byte mem->mem block — writes never wait (zxnext.vhd:3175 cpu_rd_n='0') | zxnext.vhd:3175, zxnext.vhd:3171-3181 | pass | test/dma/dma_test.cpp:3278 |
-| 23.5 | I/O-source block: the wait hook is never consulted — I/O reads assert IORQ, not MREQ; sram_memcycle needs cpu_mreq_n='0' (zxnext.vhd:3144) | zxnext.vhd:3144 | pass | test/dma/dma_test.cpp:3309 |
-| 23.6 | mem->I/O block: all 8 source memory reads wait; the I/O destination write is irrelevant to the read-side wait (zxnext.vhd:3144,3175) | zxnext.vhd:3144,3175 | pass | test/dma/dma_test.cpp:3341 |
-| 23.7 | Emulator::init failed (Next machine) | dma.vhd:267-269, zxnext.vhd:2001-2010 | pass | test/dma/dma_test.cpp:3400 |
-| 23.8 | Emulator::init failed (Next machine) | zxnext.vhd:3077,3100-3107,1828-1835,3175 | pass | test/dma/dma_test.cpp:3516 |
-| GH283-01 | Emulator::init failed (48K) | zxnext.vhd:2405,2643 | pass | test/dma/dma_test.cpp:3701 |
-| GH283-02 | under RZX recording every DMA port read is captured, in order, with the value the DMA delivered | — | pass | test/dma/dma_test.cpp:3707 |
-| GH283-03 | a recorded DMA port read keeps the DMA's timing: 4-byte burst = 8 T, and the T-state counter moves by those 8 T only | — | pass | test/dma/dma_test.cpp:3716 |
-| GH283-04 | Emulator::init failed (48K) | — | pass | test/dma/dma_test.cpp:3730 |
-| GH283-05 | and the live port is not read: a replay never consults the hardware the recording was made against | — | pass | test/dma/dma_test.cpp:3755 |
-| GH283-06 | Emulator::init failed (48K) | — | pass | test/dma/dma_test.cpp:3769 |
-| GH283-07 | Emulator::init failed (48K) | — | pass | test/dma/dma_test.cpp:3786 |
-| GH283-08 | RZX playback: an IO_READ watchpoint stops the machine on the DMA's replayed read of the watched port | — | pass | test/dma/dma_test.cpp:3862 |
-| GH283-09 | RZX playback: an IO_READ watchpoint stops the machine after the CPU's replayed IN of the watched port | — | pass | test/dma/dma_test.cpp:3880 |
-| GH283-10 | and a watchpoint on another port does not stop either replayed read | — | pass | test/dma/dma_test.cpp:3898 |
-| GH283-11 | RZX playback: a Port subscription sees the DMA's read and then the CPU's, each carrying the REPLAYED value, not the live one | — | pass | test/dma/dma_test.cpp:3932 |
-| GH283-12 | and a subscription on another port sees neither | — | pass | test/dma/dma_test.cpp:3944 |
-| ZDD-01 | option off: $D7 is dropped, $7D is parsed as WR0 (A=0x8000, len 4) | — | pass | test/dma/dma_test.cpp:4102 |
-| ZDD-02 | option on, port 0x0B: $D7 is dropped, $7D is parsed as WR0 | — | pass | test/dma/dma_test.cpp:4112 |
-| ZDD-03 | $D7 05 + physical: one physical read at 0x051000, one write at 0x004000, no 16-bit call | — | pass | test/dma/dma_test.cpp:4124 |
-| ZDD-04 | $DB 06 + physical: the write is at 0x064000 | — | pass | test/dma/dma_test.cpp:4137 |
-| ZDD-05 | $DF 01 takes one byte ($7D is WR0); a later $DF 00 turns physical off again | — | pass | test/dma/dma_test.cpp:4153 |
-| ZDD-06 | $DF 11 05 00 07: three follow bytes, then $CF is a command; write at 0x064507 | — | pass | test/dma/dma_test.cpp:4165 |
-| ZDD-07 | $E3 $E7 $EB $EF take 16 bits low byte first; the next $7D is WR0 | — | pass | test/dma/dma_test.cpp:4175 |
-| ZDD-08 | $F3 sets the transparent colour, $F7 the fill value | — | pass | test/dma/dma_test.cpp:4185 |
-| ZDD-09 | $FB is ignored with no follow byte: $7D is WR0 | — | pass | test/dma/dma_test.cpp:4194 |
-| ZDD-10 | $DF C1 keeps bits 5:0 (01); $DF D1 consumes 3 bytes and the $CF after them loads | — | pass | test/dma/dma_test.cpp:4209 |
-| ZDD-11 | detection probe E-cmp:201-215: option on writes the marker physically at 0x0B8151; off writes 16-bit 0x8151 | — | pass | test/dma/dma_test.cpp:4235 |
-| ZDD-12 | physical increment carries into the extended byte | — | pass | test/dma/dma_test.cpp:4249 |
-| ZDD-13 | physical decrement borrows from the extended byte | — | pass | test/dma/dma_test.cpp:4261 |
-| ZDD-14 | physical off: 16-bit wrap through the memory callback, no physical read | — | pass | test/dma/dma_test.cpp:4273 |
-| ZDD-15 | $D7 C5 addresses 0x050000: extended bits 7:6 are dropped | — | pass | test/dma/dma_test.cpp:4285 |
-| ZDD-16 | a $D7 written after $CF does not move the loaded transfer | — | pass | test/dma/dma_test.cpp:4296 |
-| ZDD-17 | physical + 2D with an I/O Port B: four writes to port 0xFFDF, no physical write | — | pass | test/dma/dma_test.cpp:4307 |
-| ZDD-68 | physical + 2D with an I/O Port A: four reads of port 0xFFDF, no physical read | — | pass | test/dma/dma_test.cpp:4320 |
-| ZDD-69 | $C3 after an enable clears both the flags register and the latched copy | — | pass | test/dma/dma_test.cpp:4335 |
-| ZDD-70 | a $DF written mid-fill leaves the per-byte charge at the fill rate (half) | — | pass | test/dma/dma_test.cpp:5164 |
-| ZDD-71 | transparent flag clear: bytes equal to the key colour are all written | — | pass | test/dma/dma_test.cpp:4710 |
-| ZDD-72 | zxnDDMA loop: dma_delay mid-transfer releases the bus (twin of 20.2) | dma.vhd:427-428 | pass | test/dma/dma_test.cpp:5180 |
-| ZDD-73 | zxnDDMA loop: burst mode moves one byte per enable | dma.vhd:441-449 | pass | test/dma/dma_test.cpp:5188 |
-| ZDD-74 | zxnDDMA loop: status bit 0 is set after the first byte | dma.vhd:265 | pass | test/dma/dma_test.cpp:5199 |
-| ZDD-75 | zxnDDMA loop: burst prescaler wait releases the bus, its end re-requests it (twin of 12.5) | dma.vhd:441-460 | pass | test/dma/dma_test.cpp:5209 |
-| ZDD-76 | B to A, physical, ext A=05 B=06: reads 0x068000.., writes 0x054000.. | — | pass | test/dma/dma_test.cpp:5218 |
-| ZDD-77 | WR3 enable runs the same 2D physical transfer as $87 | — | pass | test/dma/dma_test.cpp:5233 |
-| ZDD-78 | auto restart: the second pass runs 1D when $DF 00 was written during the first | — | pass | test/dma/dma_test.cpp:5250 |
-| ZDD-79 | $D3 after a stop at byte 2 of a 4 x 2 rectangle: rows run from 0x8002 and 0x8102 | — | pass | test/dma/dma_test.cpp:5265 |
-| ZDD-80 | 48K: 0x03FFFF reads 0xFF (a write there is lost), a write to 0x040000 is RAM page 0 at CPU 0xC000, read back | — | pass | test/dma/dma_test.cpp:5287 |
-| ZDD-18 | mode 0, bank 9, X=0x0110 Y=3: 0x064310 (X high ignored) | — | pass | test/dma/dma_test.cpp:4344 |
-| ZDD-19 | mode 1, bank 9, X=0x0123 and X=0x0323 (only bit 0 of X high counts), Y=0x45: both 0x076345 | — | pass | test/dma/dma_test.cpp:4353 |
-| ZDD-20 | mode 2, X=319 Y=255: 0x077FFF | — | pass | test/dma/dma_test.cpp:4361 |
-| ZDD-21 | mode 3 behaves as mode 1 | — | pass | test/dma/dma_test.cpp:4369 |
-| ZDD-22 | $DF 31 uses bank 14 (0x078000); $DF 21 takes one byte and does not recompute | — | pass | test/dma/dma_test.cpp:4378 |
-| ZDD-23 | Port B stride: 256 after X,Y, 256 after a later $DF, 16 after $EF, 0 after $C3 | — | pass | test/dma/dma_test.cpp:4396 |
-| ZDD-24 | WR4 after the X,Y form replaces the start address: write at 0x062000 | — | pass | test/dma/dma_test.cpp:4407 |
-| ZDD-25 | X,Y without physical: 16-bit write at 0x4507, no physical write | — | pass | test/dma/dma_test.cpp:4418 |
-| ZDD-26 | NR 0x12 changed after the Y byte does not move the target (bank 9: 0x064000) | — | pass | test/dma/dma_test.cpp:4431 |
-| ZDD-27 | 2D 3 x 2 with WR0 length 1 moves 6 bytes | — | pass | test/dma/dma_test.cpp:4444 |
-| ZDD-28 | 2D 3 x 2, strides 16 / 256: rows start at A+16k and B+256k | — | pass | test/dma/dma_test.cpp:4456 |
-| ZDD-29 | 5 rows of 16K, stride 16K: 0x14000 bytes, byte 0x8000 read at 0x080000, last write at 0x077FFF | — | pass | test/dma/dma_test.cpp:4471 |
-| ZDD-30 | non-physical 2D: row 2 starts at 0xFF00 + 0x100 = 0x0000 | — | pass | test/dma/dma_test.cpp:4483 |
-| ZDD-31 | row length 0 x 3 rows moves 3 bytes; 2 x 0 rows moves 2 | — | pass | test/dma/dma_test.cpp:4500 |
-| ZDD-32 | fixed source reads one address 8 times; a decrementing one reads A, A-1, A+16, A+15 | — | pass | test/dma/dma_test.cpp:4515 |
-| ZDD-33 | B to A: the source (B) steps 256 per row, the destination (A) 16 | — | pass | test/dma/dma_test.cpp:4527 |
-| ZDD-34 | 2D 3 x 2: end of block only after byte 6, one interrupt callback, counter 6 | — | pass | test/dma/dma_test.cpp:4547 |
-| ZDD-35 | burst + prescaler, 2 x 2: one byte per gate opening, none extra at the row boundary | — | pass | test/dma/dma_test.cpp:4564 |
-| ZDD-36 | auto restart: the second pass reads row 0 again from the start | — | pass | test/dma/dma_test.cpp:4581 |
-| ZDD-37 | after a rectangle Port A reads back the next row start 0x8200; $D3 $87 draws the next rectangle from it | — | pass | test/dma/dma_test.cpp:4597 |
-| ZDD-38 | transparent 0xE3: the key bytes are not written, both addresses still move | — | pass | test/dma/dma_test.cpp:4612 |
-| ZDD-39 | transparent colour set, flag off: all four bytes are written | — | pass | test/dma/dma_test.cpp:4626 |
-| ZDD-40 | transparent 4-byte transfer, two bytes skipped: 2 Byte events, counter 4 | — | pass | test/dma/dma_test.cpp:4651 |
-| ZDD-41 | transparent with an I/O destination: only the two non-key bytes reach the port | — | pass | test/dma/dma_test.cpp:4663 |
-| ZDD-42 | fill: no read callback of any kind (memory or I/O source), every byte is the fill value | — | pass | test/dma/dma_test.cpp:4683 |
-| ZDD-43 | fill + transparent: a fill value equal to the key writes nothing, any other writes all | — | pass | test/dma/dma_test.cpp:4698 |
-| ZDD-44 | fill 4 bytes: Port A reads back 0x8004 | — | pass | test/dma/dma_test.cpp:4723 |
-| ZDD-45 | $C3 clears the flags, both extended bytes, row length and count, both strides, colour and fill | — | pass | test/dma/dma_test.cpp:4745 |
-| ZDD-46 | after $C3 and $CF: B to A, A=0x8123 (I/O, inc), B=0x5678 (memory, fixed), length 5, burst, read mask Port A | — | pass | test/dma/dma_test.cpp:4757 |
-| ZDD-47 | reset(): the state stream equals a fresh option-on DMA's, and the option stays on | — | pass | test/dma/dma_test.cpp:4777 |
-| ZDD-48 | second shape from the short reload: same size and transparency at the new X,Y (X=7 Y=1: base 0x064701) | — | pass | test/dma/dma_test.cpp:4798 |
-| ZDD-49 | flags set on port 0x6B apply to a transfer started from port 0x0B | — | pass | test/dma/dma_test.cpp:4813 |
-| ZDD-50 | physical copy of 4 bytes with a 1 T read wait accumulates 4; physical fill accumulates 0 | — | pass | test/dma/dma_test.cpp:4831 |
-| ZDD-51 | 8-byte burst at 14 MHz: fill 8 T, copy 16 T | — | pass | test/dma/dma_test.cpp:4852 |
-| ZDD-52 | 8-byte transparent burst at 14 MHz = 16 T | — | pass | test/dma/dma_test.cpp:4868 |
-| ZDD-53 | physical write to 0x054000 lands in the SRAM byte, not in bank5_vram; the read returns the SRAM byte | — | pass | test/dma/dma_test.cpp:4884 |
-| ZDD-54 | physical 0x0B8151 is the byte the CPU sees at 0xE151 with 8K page 60 mapped | — | pass | test/dma/dma_test.cpp:4899 |
-| ZDD-55 | physical 0x264000 reads the byte written at 0x064000 (2 MB wrap) | — | pass | test/dma/dma_test.cpp:4913 |
-| ZDD-56 | a physical write to 0x000000 is what the CPU reads at 0x0000: no write protection | — | pass | test/dma/dma_test.cpp:4930 |
-| ZDD-57 | a physical 2D write of 6 bytes into a Layer 2 bank adds 6 entries to the SRAM beam log | — | pass | test/dma/dma_test.cpp:4952 |
-| ZDD-58 | NR 0x12 = 9, NR 0x70 = 0x10, X=1 Y=2: the byte lands at 0x064102 | — | pass | test/dma/dma_test.cpp:4972 |
-| ZDD-59 | 8-byte physical copy: 24 T at 28 MHz (8 read waits), 16 T at 14 MHz | — | pass | test/dma/dma_test.cpp:4988 |
-| ZDD-60 | the DMA is a zxnDDMA only with experimental_core_30303 | — | pass | test/dma/dma_test.cpp:5001 |
-| ZDD-61 | 48K: a physical write to 0x054000 is the first ULA screen byte; below 0x40000 reads 0xFF | — | pass | test/dma/dma_test.cpp:5021 |
-| ZDD-62 | state saved mid-sequence and mid-2D resumes identically; option off writes 43 bytes, on 74 | — | pass | test/dma/dma_test.cpp:5061 |
-| ZDD-63 | hostile flags / row position / row index: flags masked to 0x3F, at most one byte moves, the block ends | — | pass | test/dma/dma_test.cpp:5083 |
-| ZDD-64 | ordinal 0x7F in ddma_seq: the walk reports a failure and the pre-load sequencer value is kept | — | pass | test/dma/dma_test.cpp:5104 |
-| ZDD-65 | fixed Port A, stride 16: reads 0x8000, 0x8000, 0x8010, 0x8010 | — | pass | test/dma/dma_test.cpp:5114 |
-| ZDD-66 | no $C3 after an X,Y transfer: a fixed I/O Port B steps 256 per row (ports 0x00FE, 0x00FE, 0x01FE, 0x01FE) | — | pass | test/dma/dma_test.cpp:5129 |
-| ZDD-67 | flags latched at enable: the transfer in flight keeps 2D (4 bytes at the 2D addresses), the next one runs 1D | — | pass | test/dma/dma_test.cpp:5149 |
-| GH230-11 | zxnDDMA loop: write_io still alive when Emulator::init() would reassign it mid-burst | — | pass | test/dma/dma_test.cpp:5317 |
-| GH230-12 | zxnDDMA loop: the executing write_io reads its own capture after the reassignment | — | pass | test/dma/dma_test.cpp:5320 |
-| GH230-13 | zxnDDMA loop: the burst still delivered the byte to the I/O destination | — | pass | test/dma/dma_test.cpp:5322 |
-| S6-DMA-DEFAULTS-01 | every declared default of the zxnDDMA block equals the value reset() leaves | — | pass | test/dma/dma_test.cpp:5343 |
-| S6-DMA-DEFAULTS-02 | the gate saw 18 defaulted fields and the 36 required fields of the default block | — | pass | test/dma/dma_test.cpp:5350 |
-| GH230-08 | write_io still alive when Emulator::init() would reassign it mid-burst | — | pass | test/dma/dma_test.cpp:3607 |
-| GH230-09 | executing write_io reads its own capture after the reassignment | — | pass | test/dma/dma_test.cpp:3614 |
-| GH230-10 | the burst still delivered the byte to the I/O destination | — | pass | test/dma/dma_test.cpp:3619 |
+| 1.1 | Write 0x6B latches ZXN mode: counter=0 on LOAD | dma.vhd:664-665 | pass | test/dma/dma_test.cpp:286 |
+| 1.2 | Write 0x0B latches Z80 mode: counter=0xFFFF on LOAD | dma.vhd:666-667 | pass | test/dma/dma_test.cpp:296 |
+| 1.3 | Emulator::init failed (48K) | zxnext.vhd:1816-1817, dma.vhd:482-483 | pass | test/dma/dma_test.cpp:316 |
+| 1.4 | Emulator::init failed (48K) | zxnext.vhd:1816-1817, dma.vhd:484-485 | pass | test/dma/dma_test.cpp:334 |
+| 1.6 | Mode re-latched on each port access | dma.vhd:664-668 | pass | test/dma/dma_test.cpp:362 |
+| 2.1 | R0 bit2=1 dir A->B: src=portA, dst=portB | dma.vhd:656-658 | pass | test/dma/dma_test.cpp:390 |
+| 2.2 | R0 bit2=0 dir B->A: src=portB, dst=portA | dma.vhd:659-662 | pass | test/dma/dma_test.cpp:406 |
+| 2.3 | R0 addr LO sub-byte only | dma.vhd:739 | pass | test/dma/dma_test.cpp:419 |
+| 2.4 | R0 addr HI sub-byte | dma.vhd:752 | pass | test/dma/dma_test.cpp:432 |
+| 2.5 | R0 full 16-bit port A address | dma.vhd:739,752 | pass | test/dma/dma_test.cpp:446 |
+| 2.6 | R0 block length LO sub-byte | dma.vhd:763 | pass | test/dma/dma_test.cpp:458 |
+| 2.7 | R0 block length HI sub-byte | dma.vhd:772 | pass | test/dma/dma_test.cpp:471 |
+| 2.8 | R0 selective re-program: only addr LO updated | dma.vhd:518-538 | pass | test/dma/dma_test.cpp:487 |
+| 3.1 | R1 bit3=0: portA reads memory | dma.vhd:542 | pass | test/dma/dma_test.cpp:516 |
+| 3.2 | R1 bit3=1: portA reads I/O | dma.vhd:542 | pass | test/dma/dma_test.cpp:535 |
+| 3.3 | R1 addr mode 01 = increment | dma.vhd:543 | pass | test/dma/dma_test.cpp:545 |
+| 3.4 | R1 addr mode 00 = decrement | dma.vhd:543 | pass | test/dma/dma_test.cpp:554 |
+| 3.5 | R1 addr mode 10 = fixed | dma.vhd:543 | pass | test/dma/dma_test.cpp:563 |
+| 3.6 | R1 timing byte stored (00/01/10/11) | dma.vhd:776 | pass | test/dma/dma_test.cpp:576 |
+| 4.1 | R2 bit3=0: portB writes memory | dma.vhd:559 | pass | test/dma/dma_test.cpp:601 |
+| 4.2 | R2 bit3=1: portB writes I/O | dma.vhd:559 | pass | test/dma/dma_test.cpp:620 |
+| 4.3 | R2 addr mode 01 = increment | dma.vhd:560 | pass | test/dma/dma_test.cpp:630 |
+| 4.4 | R2 addr mode 00 = decrement | dma.vhd:560 | pass | test/dma/dma_test.cpp:639 |
+| 4.5 | R2 addr mode 10 = fixed | dma.vhd:560 | pass | test/dma/dma_test.cpp:648 |
+| 4.6 | R2 timing byte stored (00/01/10/11) | dma.vhd:790 | pass | test/dma/dma_test.cpp:661 |
+| 4.7 | R2 prescaler sub-byte consumed; sequencer returns to IDLE | dma.vhd:799 | pass | test/dma/dma_test.cpp:683 |
+| 4.8 | Prescaler=0 default: full block in one burst (no wait) | dma.vhd:424 | pass | test/dma/dma_test.cpp:697 |
+| 5.1 | R3 bit6=1 -> TRANSFERRING | dma.vhd:576-579 | pass | test/dma/dma_test.cpp:719 |
+| 5.2 | R3 bit6=0 -> IDLE | dma.vhd:576 | pass | test/dma/dma_test.cpp:728 |
+| 5.3 | R3 mask sub-byte consumed; subsequent R0 still parsed | dma.vhd:576-582 | pass | test/dma/dma_test.cpp:742 |
+| 5.4 | R3 match sub-byte consumed; subsequent R0 still parsed | dma.vhd:576-582 | pass | test/dma/dma_test.cpp:757 |
+| 6.1 | R4 mode 00 = byte | dma.vhd:601 | pass | test/dma/dma_test.cpp:780 |
+| 6.2 | R4 mode 01 = continuous | dma.vhd:601 | pass | test/dma/dma_test.cpp:789 |
+| 6.3 | R4 mode 10 = burst | dma.vhd:601 | pass | test/dma/dma_test.cpp:798 |
+| 6.4 | Reset default R4 mode = continuous | dma.vhd:236 | pass | test/dma/dma_test.cpp:807 |
+| 6.5 | R4 portB addr LO sub-byte | dma.vhd:816 | pass | test/dma/dma_test.cpp:822 |
+| 6.6 | R4 portB addr HI sub-byte | dma.vhd:827 | pass | test/dma/dma_test.cpp:838 |
+| 6.7 | R4 full 16-bit port B address | dma.vhd:816,827 | pass | test/dma/dma_test.cpp:852 |
+| 6.8 | R4 mode 11 stored as raw value 3 (no VHDL special case) | dma.vhd:601 | pass | test/dma/dma_test.cpp:868 |
+| 6.9 | R4 base with bit 4 set and bits 3:2 clear locks the write decoder until reset | dma.vhd:603-610,891,211-229 | pass | test/dma/dma_test.cpp:892 |
+| 7.1 | R5 auto-restart: state=TRANSFERRING and addrs reloaded | dma.vhd:473-491 | pass | test/dma/dma_test.cpp:921 |
+| 7.2 | R5 auto-restart off (default): state=IDLE after block | dma.vhd:238,494 | pass | test/dma/dma_test.cpp:935 |
+| 8.1 | 0xC3 RESET: state=IDLE | dma.vhd:638 | pass | test/dma/dma_test.cpp:974 |
+| 8.2 | 0xC7 resets port A timing to 01 | dma.vhd:648 | pass | test/dma/dma_test.cpp:984 |
+| 8.3 | 0xCB resets port B timing to 01 | dma.vhd:651 | pass | test/dma/dma_test.cpp:995 |
+| 8.4 | LOAD clears status_endofblock_n (bit5=1) | dma.vhd:654 | pass | test/dma/dma_test.cpp:1010 |
+| 8.5 | LOAD A->B: src=0x1234, dst=0x5678 | dma.vhd:656-658 | pass | test/dma/dma_test.cpp:1024 |
+| 8.6 | LOAD B->A: src=0x5678, dst=0x1234 | dma.vhd:660-662 | pass | test/dma/dma_test.cpp:1039 |
+| 8.7 | LOAD ZXN: counter=0 | dma.vhd:664-665 | pass | test/dma/dma_test.cpp:1050 |
+| 8.8 | LOAD Z80: counter=0xFFFF | dma.vhd:666-667 | pass | test/dma/dma_test.cpp:1060 |
+| 8.9 | CONTINUE: counter reset, addrs preserved | dma.vhd:670-676 | pass | test/dma/dma_test.cpp:1074 |
+| 8.10 | CONTINUE ZXN: counter=0 | dma.vhd:673-674 | pass | test/dma/dma_test.cpp:1086 |
+| 8.11 | CONTINUE Z80: counter=0xFFFF | dma.vhd:675-676 | pass | test/dma/dma_test.cpp:1096 |
+| 8.12 | ENABLE -> TRANSFERRING | dma.vhd:725 | pass | test/dma/dma_test.cpp:1105 |
+| 8.13 | DISABLE -> IDLE | dma.vhd:728 | pass | test/dma/dma_test.cpp:1115 |
+| 8.14 | 0x8B status reinit: byte = 0x3A | dma.vhd:691-692,902 | pass | test/dma/dma_test.cpp:1132 |
+| 8.15 | 0xBB mask=0x01: read sequence locked to status | dma.vhd:731,859-860 | pass | test/dma/dma_test.cpp:1148 |
+| 8.16 | 0xBF forces next read = status byte | dma.vhd:696-699 | pass | test/dma/dma_test.cpp:1164 |
+| 9.1 | A->B inc both, 4 bytes copied in order | dma.vhd:379-391 | pass | test/dma/dma_test.cpp:1187 |
+| 9.2 | B->A inc both, 4 bytes copied portB->portA | dma.vhd:660-662,389-391 | pass | test/dma/dma_test.cpp:1207 |
+| 9.3 | A->B src decrement: reads walk backwards | dma.vhd:384-387 | pass | test/dma/dma_test.cpp:1228 |
+| 9.4 | A->B fixed src: identical bytes written N times | dma.vhd:379-396 | pass | test/dma/dma_test.cpp:1249 |
+| 9.5 | A->B fixed dst: last byte remains in single slot | dma.vhd:389-396 | pass | test/dma/dma_test.cpp:1268 |
+| 9.6 | Block length = 1 transfers 1 byte (ZXN) | dma.vhd:426 | pass | test/dma/dma_test.cpp:1282 |
+| 9.7 | Block length = 256 transfers 256 bytes | dma.vhd:426 | pass | test/dma/dma_test.cpp:1296 |
+| 9.8 | Block length = 0 transfers 1 byte (ZXN) | dma.vhd:361,426 | pass | test/dma/dma_test.cpp:1313 |
+| 10.1 | Mem->IO A inc, B fixed: last byte at fixed IO port | dma.vhd:559 | pass | test/dma/dma_test.cpp:1344 |
+| 10.2 | Mem->IO A inc, B inc: 3 consecutive IO ports written | dma.vhd:559,389-391 | pass | test/dma/dma_test.cpp:1363 |
+| 10.3 | Mem->IO: read phase asserts MREQ (mem callback), write phase asserts IORQ (io callback) | dma.vhd:186-190,290-296 | pass | test/dma/dma_test.cpp:1394 |
+| 10.4 | IO->Mem: byte arrives from IO to memory | dma.vhd:542 | pass | test/dma/dma_test.cpp:1417 |
+| 10.5 | IO->IO: single byte arrives at destination IO port | dma.vhd:542,559 | pass | test/dma/dma_test.cpp:1436 |
+| 10.6 | IO port B delivered with full 16-bit address | dma.vhd:36 | pass | test/dma/dma_test.cpp:1456 |
+| 11.1 | Both inc A->B: src=0x8004 dst=0x9004 after 4 bytes | dma.vhd:379-391 | pass | test/dma/dma_test.cpp:1478 |
+| 11.2 | Both dec A->B: src=0x7FFF dst=0x8FFF after 4 bytes | dma.vhd:384-396 | pass | test/dma/dma_test.cpp:1497 |
+| 11.3 | Src inc, dst dec: dst walks backwards while src ascends | dma.vhd:379-396 | pass | test/dma/dma_test.cpp:1516 |
+| 11.4 | Src dec, dst fixed: dst=0x9000 holds last source byte (0x20) | dma.vhd:384-396 | pass | test/dma/dma_test.cpp:1536 |
+| 11.5 | Both fixed: addresses unchanged after transfer | dma.vhd:379-396 | pass | test/dma/dma_test.cpp:1556 |
+| 11.6 | Src wraps 0xFFFF -> 0x0000 (16-bit address) | dma.vhd:36,381 | pass | test/dma/dma_test.cpp:1577 |
+| 12.1 | Continuous: whole block in one execute_burst | dma.vhd:426-430,601 | pass | test/dma/dma_test.cpp:1603 |
+| 12.2 | Burst prescaler=0: 1 byte per execute_burst | dma.vhd:424 | pass | test/dma/dma_test.cpp:1626 |
+| 12.3 | Burst prescaler>0: is_active() false during wait | dma.vhd:424-425 | pass | test/dma/dma_test.cpp:1648 |
+| 12.4 | Burst WAITING_CYCLES: cpu_busreq_n deasserted (bus released) | dma.vhd:445 | pass | test/dma/dma_test.cpp:1671 |
+| 12.5 | After prescaler expires: cpu_busreq_n re-asserted | dma.vhd:451-460 | pass | test/dma/dma_test.cpp:1696 |
+| 12.6 | R4 mode=00 transfers full block_len bytes (VHDL dma.vhd:426 block-length check is mode-agnostic) | dma.vhd:426 | pass | test/dma/dma_test.cpp:1723 |
+| 12.7 | Continuous+prescaler: one byte then wait (TRANSFERRING) | dma.vhd:424 | pass | test/dma/dma_test.cpp:1755 |
+| 12.8 | Prescaler vs timer scales with turbo_i (8x clocks at 28MHz) | dma.vhd:424 | pass | test/dma/dma_test.cpp:1774 |
+| 13.1 | Prescaler=0: no WAITING_CYCLES (runs to IDLE) | dma.vhd:424 | pass | test/dma/dma_test.cpp:1846 |
+| 13.2 | turbo=00 (3.5MHz): timer += 8 per clock | dma.vhd:251 | pass | test/dma/dma_test.cpp:1858 |
+| 13.3 | turbo=01 (7MHz): timer += 4 per clock | dma.vhd:252 | pass | test/dma/dma_test.cpp:1869 |
+| 13.4 | turbo=10 (14MHz): timer += 2 per clock | dma.vhd:253 | pass | test/dma/dma_test.cpp:1880 |
+| 13.5 | turbo=11 (28MHz): timer += 1 per clock | dma.vhd:254 | pass | test/dma/dma_test.cpp:1891 |
+| 13.6 | Prescaler comparison uses timer bits(13:5) | dma.vhd:424 | pass | test/dma/dma_test.cpp:1905 |
+| 13.9 | Burst+prescaler: the last byte is followed by a wait; end of block only after it | dma.vhd:423-436,458-464,471 | pass | test/dma/dma_test.cpp:1931 |
+| 13.10 | Auto-restart: no byte of the next pass before a prescaler wait | dma.vhd:423-436,458-464,473-488 | pass | test/dma/dma_test.cpp:1958 |
+| 13.11 | Last byte's wait ends with the bus still released, into FINISH_DMA | dma.vhd:454-464,493-494,262 | pass | test/dma/dma_test.cpp:1981 |
+| 13.12 | 3.5 MHz: burst prescaler 104 spaces bytes 3328 master cycles | zxnext.vhd:1776-1777, dma.vhd:250-254,451 | pass | test/dma/dma_test.cpp:2000 |
+| 13.13 | 7 MHz: burst prescaler 104 spaces bytes 3328 master cycles | zxnext.vhd:1776-1777, dma.vhd:250-254,451 | pass | test/dma/dma_test.cpp:2007 |
+| 13.14 | 14 MHz: burst prescaler 104 spaces bytes 3328 master cycles | zxnext.vhd:1776-1777, dma.vhd:250-254,451 | pass | test/dma/dma_test.cpp:2014 |
+| 13.15 | 28 MHz: burst prescaler 104 spaces bytes 3328 master cycles | zxnext.vhd:1776-1777, dma.vhd:250-254,451 | pass | test/dma/dma_test.cpp:2021 |
+| 14.1 | ZXN LOAD: counter=0 | dma.vhd:664-665 | pass | test/dma/dma_test.cpp:2079 |
+| 14.2 | Z80 LOAD: counter=0xFFFF | dma.vhd:666-667 | pass | test/dma/dma_test.cpp:2088 |
+| 14.3 | ZXN: counter=N after N-byte block | dma.vhd:361 | pass | test/dma/dma_test.cpp:2100 |
+| 14.4 | ZXN block_len=5: 5 bytes transferred | dma.vhd:426 | pass | test/dma/dma_test.cpp:2112 |
+| 14.5 | Z80 block_len=5: 6 bytes (block_len+1) | dma.vhd:426,666-667 | pass | test/dma/dma_test.cpp:2127 |
+| 14.6 | ZXN block_len=0: 1 byte transferred | dma.vhd:361,426 | pass | test/dma/dma_test.cpp:2142 |
+| 14.7 | Z80 block_len=0: 1 byte transferred | dma.vhd:361,426,667 | pass | test/dma/dma_test.cpp:2154 |
+| 14.8 | Counter readback = 5 after 5-byte block | dma.vhd:933-947 | pass | test/dma/dma_test.cpp:2172 |
+| 15.1 | TRANSFER: cpu_busreq_n asserted (false) | dma.vhd:278 | pass | test/dma/dma_test.cpp:2195 |
+| 15.2 | WAITING_ACK gates transfer on cpu_bai_n | dma.vhd:296 | pass | test/dma/dma_test.cpp:2211 |
+| 15.3 | IDLE: cpu_busreq_n deasserted (true) | dma.vhd:225,262 | pass | test/dma/dma_test.cpp:2220 |
+| 15.4 | bus_busreq_n=0 at START_DMA: DMA defers | dma.vhd:269 | pass | test/dma/dma_test.cpp:2234 |
+| 15.5 | daisy_busy=true at START_DMA: DMA defers | dma.vhd:269 | pass | test/dma/dma_test.cpp:2248 |
+| 15.6 | dma_delay=1 at START_DMA: DMA defers | dma.vhd:269 | pass | test/dma/dma_test.cpp:2261 |
+| 15.7 | dma_holds_bus=true while transferring | zxnext.vhd | pass | test/dma/dma_test.cpp:2274 |
+| 16.1 | Auto-restart: src/dst reloaded to 0x8000/0x9000 | dma.vhd:473-481 | pass | test/dma/dma_test.cpp:2303 |
+| 16.2 | Auto-restart ZXN: counter reloaded to 0 | dma.vhd:482-486 | pass | test/dma/dma_test.cpp:2316 |
+| 16.3 | Auto-restart A->B reload uses R0 as src, R4 as dst | dma.vhd:474-476 | pass | test/dma/dma_test.cpp:2329 |
+| 16.4 | Auto-restart B->A reload: src=portB, dst=portA | dma.vhd:478-479 | pass | test/dma/dma_test.cpp:2348 |
+| 16.5 | CONTINUE preserves src/dst | dma.vhd:670-676 | pass | test/dma/dma_test.cpp:2362 |
+| 16.6 | LOAD restores start addrs; CONTINUE keeps current addrs | dma.vhd:656-662 | pass | test/dma/dma_test.cpp:2382 |
+| 16.7 | Auto-restart: status keeps end-of-block (0x1B) across passes | dma.vhd:471,473-488,412 | pass | test/dma/dma_test.cpp:2403 |
+| 17.1 | Status bits [4:1] = 1101 | dma.vhd:902 | pass | test/dma/dma_test.cpp:2431 |
+| 17.2 | Initial endofblock_n = 1 (bit5 set) | dma.vhd:242 | pass | test/dma/dma_test.cpp:2442 |
+| 17.3 | After block: endofblock_n = 0 (bit5 clear) | dma.vhd:471 | pass | test/dma/dma_test.cpp:2455 |
+| 17.4 | Mid-block, after the first byte: atleastone = 1 (0x3B) | dma.vhd:412,423-425 | pass | test/dma/dma_test.cpp:2471 |
+| 17.5 | 0x8B reinit: status = 0x3A | dma.vhd:691-692 | pass | test/dma/dma_test.cpp:2485 |
+| 17.6 | 0xC3 reset: status = 0x3A | dma.vhd:638-641 | pass | test/dma/dma_test.cpp:2499 |
+| 17.7 | Default mask 0x7F: 7-field cycle then wrap | dma.vhd:239 | pass | test/dma/dma_test.cpp:2523 |
+| 17.8 | Read sequence advances mask bits 0..6 in order | dma.vhd:902-922 | pass | test/dma/dma_test.cpp:2542 |
+| 17.9 | Mask 0x07: 3 fields (status, cnt LO/HI) then wrap | dma.vhd:696-717 | pass | test/dma/dma_test.cpp:2560 |
+| 17.10 | Mask with two bits: wraps after last enabled field | dma.vhd:919-922 | pass | test/dma/dma_test.cpp:2581 |
+| 17.11 | After a completed block (IDLE): status = 0x1A | dma.vhd:471,493-494,265 | pass | test/dma/dma_test.cpp:2597 |
+| 17.12 | DISABLE mid-block: IDLE clears atleastone (0x3B -> 0x3A) | dma.vhd:727-728,265 | pass | test/dma/dma_test.cpp:2613 |
+| 17.13 | ENABLE (0x87) mid-block keeps atleastone (0x3B -> 0x3B) | dma.vhd:724-725,265 | pass | test/dma/dma_test.cpp:2631 |
+| 17.14 | R3 enable mid-block keeps atleastone (0x3B -> 0x3B) | dma.vhd:578-580,265 | pass | test/dma/dma_test.cpp:2646 |
+| 18.1 | Read field: status byte | dma.vhd:902 | pass | test/dma/dma_test.cpp:2684 |
+| 18.2 | Read field: counter LO = 0x00 (ZXN just LOADed) | dma.vhd:933 | pass | test/dma/dma_test.cpp:2694 |
+| 18.3 | Read field: counter HI = 0x00 (ZXN just LOADed) | dma.vhd:935 | pass | test/dma/dma_test.cpp:2704 |
+| 18.4 | Read field: portA LO = src LO (0x34) under A->B | dma.vhd:910-912 | pass | test/dma/dma_test.cpp:2715 |
+| 18.5 | Read field: portA HI = src HI (0x12) under A->B | dma.vhd:913-915 | pass | test/dma/dma_test.cpp:2725 |
+| 18.6 | Read field: portB LO = dst LO (0x78) under A->B | dma.vhd:916-918 | pass | test/dma/dma_test.cpp:2735 |
+| 18.7 | Read field: portB HI = dst HI (0x56) under A->B | dma.vhd:919-921 | pass | test/dma/dma_test.cpp:2745 |
+| 18.8 | B->A: portA reads dst, portB reads src | dma.vhd:910-921 | pass | test/dma/dma_test.cpp:2760 |
+| 19.1 | Hardware reset defaults | dma.vhd:213-242 | pass | test/dma/dma_test.cpp:2788 |
+| 19.2 | 0xC3 soft reset: state=IDLE and status=0x3A | dma.vhd:638-641 | pass | test/dma/dma_test.cpp:2806 |
+| 19.3 | 0xC3 preserves R0 and R4 start addresses | dma.vhd:638-645 | pass | test/dma/dma_test.cpp:2824 |
+| 19.4 | 0xC3 resets both port timings to 01 | dma.vhd:641-642 | pass | test/dma/dma_test.cpp:2836 |
+| 19.5 | 0xC3 resets prescaler: transfer runs to IDLE in one burst | dma.vhd:643 | pass | test/dma/dma_test.cpp:2853 |
+| 19.6 | 0xC3 clears auto-restart: transfer ends at IDLE | dma.vhd:645 | pass | test/dma/dma_test.cpp:2867 |
+| 20.1 | dma_delay=1 blocks START_DMA; deasserting proceeds | dma.vhd:269 | pass | test/dma/dma_test.cpp:2893 |
+| 20.2 | dma_delay mid-transfer: cpu_busreq_n released | dma.vhd:427-428 | pass | test/dma/dma_test.cpp:2909 |
+| 20.5 | Prescaler wait is tested before dma_delay: the bus is kept and the next byte moves | dma.vhd:424-428,441-449 | pass | test/dma/dma_test.cpp:2944 |
+| 21.1 | Timing 00 -> 4 cycles | dma.vhd:313 | pass | test/dma/dma_test.cpp:2982 |
+| 21.2 | Timing 01 -> 3 cycles | dma.vhd:314 | pass | test/dma/dma_test.cpp:2990 |
+| 21.3 | Timing 10 -> 2 cycles | dma.vhd:315 | pass | test/dma/dma_test.cpp:2998 |
+| 21.4 | Timing 11 -> 4 cycles (when others) | dma.vhd:316 | pass | test/dma/dma_test.cpp:3006 |
+| 21.5 | Read timing selects R1 (A->B) vs R2 (B->A) | dma.vhd:311 | pass | test/dma/dma_test.cpp:3022 |
+| 21.6 | Write timing selects R2 (A->B) vs R1 (B->A) | dma.vhd:371 | pass | test/dma/dma_test.cpp:3036 |
+| 21.7 | Reset timings (3+3): 8 bytes take 48 CPU clocks | dma.vhd:233-234,307-436 | pass | test/dma/dma_test.cpp:3052 |
+| 21.8 | Timing 00/00 (4+4): 8 bytes take 64 CPU clocks | dma.vhd:313,365 | pass | test/dma/dma_test.cpp:3061 |
+| 21.9 | Timing 10/10 (2+2): 8 bytes take 32 CPU clocks | dma.vhd:315,367 | pass | test/dma/dma_test.cpp:3070 |
+| 21.10 | Timing 11/11 (others -> 4+4): 8 bytes take 64 CPU clocks | dma.vhd:316,368 | pass | test/dma/dma_test.cpp:3079 |
+| 21.11 | Stretch follows the SOURCE port's read length: A->B reads 2-cycle (8 x (2+1+4) = 56, 8 waits), B->A reads 4-cycle (8 x (4+2) = 48, hook never consulted) | dma.vhd | pass | test/dma/dma_test.cpp:3100 |
+| 21.12 | 3-cycle read: the wait pulse is gone when READ_4 checks it, no stretch: 48 clocks, 0 waits, hook not consulted | dma.vhd:140-145,337-342, zxnext.vhd:3171-3181 | pass | test/dma/dma_test.cpp:3118 |
+| 21.13 | 4-cycle read (timing 00): no stretch: 8 x (4+3) = 56 clocks, 0 waits, hook not consulted | dma.vhd:140-145,337-342 | pass | test/dma/dma_test.cpp:3133 |
+| 21.14 | 2+2 timing with the wait: every read stretches, 8 x (2+1+2) = 40 clocks, 8 waits | dma.vhd:140-145,337-342 | pass | test/dma/dma_test.cpp:3147 |
+| 21.15 | I/O source with 2-cycle read: IORQ, no sram_req, no stretch: 8 x (2+2) = 32 clocks, hook not consulted | zxnext.vhd:3144 | pass | test/dma/dma_test.cpp:3169 |
+| 21.16 | Burst mode: the first call moves one byte (6 clocks); the next call, still in the prescaler wait, moves none and its clocks are 0 (reset per call) | dma.vhd:407-436,451-461 | pass | test/dma/dma_test.cpp:3184 |
+| 21.17 | Z80 mode, length 4: 5 bytes (counter from -1), 5 x 6 = 30 clocks | dma.vhd:426,666-667 | pass | test/dma/dma_test.cpp:3196 |
+| 21.18 | Restored state with out-of-range timing bytes (0xFE, 0xFF): cost from the 2-bit fields, 8 x (2+4) = 48 clocks | dma.vhd:313-316,365-368 | pass | test/dma/dma_test.cpp:3233 |
+| 21.19 | A write callback sees the clocks up to the start of ITS write cycle: byte i at 6i+3 (read 2+1, then write 3), final 48 | dma.vhd:359,407-436 | pass | test/dma/dma_test.cpp:3260 |
+| 21.20 | Emulator::init failed (Next machine) | dma.vhd:140-145,337-342, zxnext.vhd | pass | test/dma/dma_test.cpp:3290 |
+| 21.21 | Emulator::init failed (Next machine) | dma.vhd:233-234,307-436 | pass | test/dma/dma_test.cpp:3320 |
+| 21.22 | Emulator::init failed (Next machine) | zxnext.vhd:6584-6592,3171-3181 | pass | test/dma/dma_test.cpp:3350 |
+| 22.1 | DISABLE mid-transfer -> IDLE | dma.vhd:728 | pass | test/dma/dma_test.cpp:3374 |
+| 22.2 | ENABLE without LOAD: state=TRANSFERRING | dma.vhd:725 | pass | test/dma/dma_test.cpp:3385 |
+| 22.3 | Multiple LOADs: last values used | dma.vhd:656-668 | pass | test/dma/dma_test.cpp:3404 |
+| 22.4 | CONTINUE during auto-restart: counter reset, addrs kept | dma.vhd:670-676 | pass | test/dma/dma_test.cpp:3422 |
+| 22.5 | R1 base byte does not update R0 direction | dma.vhd:542 | pass | test/dma/dma_test.cpp:3440 |
+| 22.6 | 0x00 matches R2 (dec), not R0 | dma.vhd:518-520,559 | pass | test/dma/dma_test.cpp:3453 |
+| 23.1 | Emulator::init failed (Next machine) | zxnext.vhd:1828-1835, dma.vhd:140-145,337-342 | pass | test/dma/dma_test.cpp:3551 |
+| 23.2 | Emulator::init failed (Next machine) | zxnext.vhd:3175 | pass | test/dma/dma_test.cpp:3584 |
+| 23.3 | Emulator::init failed (Next machine) | zxnext.vhd | pass | test/dma/dma_test.cpp:3618 |
+| 23.4 | Wait hook: one call per 2-cycle source memory READ at the stepped source address; accumulator = 8 for an 8-byte mem->mem block — writes never wait (zxnext.vhd:3175 cpu_rd_n='0') | zxnext.vhd:3175, zxnext.vhd:3171-3181 | pass | test/dma/dma_test.cpp:3645 |
+| 23.5 | I/O-source block with a 2-cycle read: the wait hook is never consulted — I/O reads assert IORQ, not MREQ; sram_memcycle needs cpu_mreq_n='0' (zxnext.vhd:3144) | zxnext.vhd:3144 | pass | test/dma/dma_test.cpp:3677 |
+| 23.6 | mem->I/O block: all 8 2-cycle source memory reads wait; the I/O destination write is irrelevant to the read-side wait (zxnext.vhd:3144,3175) | zxnext.vhd:3144,3175 | pass | test/dma/dma_test.cpp:3710 |
+| 23.7 | Emulator::init failed (Next machine) | dma.vhd:267-269, zxnext.vhd:2001-2010 | pass | test/dma/dma_test.cpp:3769 |
+| 23.8 | Emulator::init failed (Next machine) | zxnext.vhd:3077,3100-3107,1828-1835,3175 | pass | test/dma/dma_test.cpp:3886 |
+| 23.9 | 8-byte mem->mem DMA burst from SRAM at 28 MHz with the experimental core: no source read waits and the burst takes the T-states of the same burst at 14 MHz (3.02.03: 40 T vs 32 T); data copied | zxnext.vhd:1839,1844,3171-3181 | pass | test/dma/dma_test.cpp:3907 |
+| 23.10 | 8-byte DMA burst through a Layer 2 read mapping (seg 11) over a bank-7 slot at 28 MHz with the experimental core: no wait, T-states of the 14 MHz burst; data copied (3.02.03: 40 T) | zxnext.vhd:3077,3100-3107 | pass | test/dma/dma_test.cpp:3910 |
+| 23.11 | 8-byte DMA burst sourced from bank 5 BRAM (page 0x0A) at 28 MHz with the experimental core: no wait, T-states of the 14 MHz burst; data copied (ASSUMPTION A2+A3) | zxnext.vhd:3175 | pass | test/dma/dma_test.cpp:3913 |
+| GH283-01 | Emulator::init failed (48K) | zxnext.vhd:2405,2643 | pass | test/dma/dma_test.cpp:4129 |
+| GH283-02 | under RZX recording every DMA port read is captured, in order, with the value the DMA delivered | — | pass | test/dma/dma_test.cpp:4135 |
+| GH283-03 | a recorded DMA port read keeps the DMA's timing: 4-byte burst = 24 T, and the T-state counter moves by those 24 T only | — | pass | test/dma/dma_test.cpp:4144 |
+| GH283-04 | Emulator::init failed (48K) | — | pass | test/dma/dma_test.cpp:4158 |
+| GH283-05 | and the live port is not read: a replay never consults the hardware the recording was made against | — | pass | test/dma/dma_test.cpp:4183 |
+| GH283-06 | Emulator::init failed (48K) | — | pass | test/dma/dma_test.cpp:4197 |
+| GH283-07 | Emulator::init failed (48K) | — | pass | test/dma/dma_test.cpp:4214 |
+| GH283-08 | RZX playback: an IO_READ watchpoint stops the machine on the DMA's replayed read of the watched port | — | pass | test/dma/dma_test.cpp:4290 |
+| GH283-09 | RZX playback: an IO_READ watchpoint stops the machine after the CPU's replayed IN of the watched port | — | pass | test/dma/dma_test.cpp:4308 |
+| GH283-10 | and a watchpoint on another port does not stop either replayed read | — | pass | test/dma/dma_test.cpp:4326 |
+| GH283-11 | RZX playback: a Port subscription sees the DMA's read and then the CPU's, each carrying the REPLAYED value, not the live one | — | pass | test/dma/dma_test.cpp:4360 |
+| GH283-12 | and a subscription on another port sees neither | — | pass | test/dma/dma_test.cpp:4372 |
+| ZDD-01 | option off: $D7 is dropped, $7D is parsed as WR0 (A=0x8000, len 4) | — | pass | test/dma/dma_test.cpp:4530 |
+| ZDD-02 | option on, port 0x0B: $D7 is dropped, $7D is parsed as WR0 | — | pass | test/dma/dma_test.cpp:4540 |
+| ZDD-03 | $D7 05 + physical: one physical read at 0x051000, one write at 0x004000, no 16-bit call | — | pass | test/dma/dma_test.cpp:4552 |
+| ZDD-04 | $DB 06 + physical: the write is at 0x064000 | — | pass | test/dma/dma_test.cpp:4565 |
+| ZDD-05 | $DF 01 takes one byte ($7D is WR0); a later $DF 00 turns physical off again | — | pass | test/dma/dma_test.cpp:4581 |
+| ZDD-06 | $DF 11 05 00 07: three follow bytes, then $CF is a command; write at 0x064507 | — | pass | test/dma/dma_test.cpp:4593 |
+| ZDD-07 | $E3 $E7 $EB $EF take 16 bits low byte first; the next $7D is WR0 | — | pass | test/dma/dma_test.cpp:4603 |
+| ZDD-08 | $F3 sets the transparent colour, $F7 the fill value | — | pass | test/dma/dma_test.cpp:4613 |
+| ZDD-09 | $FB is ignored with no follow byte: $7D is WR0 | — | pass | test/dma/dma_test.cpp:4622 |
+| ZDD-10 | $DF C1 keeps bits 5:0 (01); $DF D1 consumes 3 bytes and the $CF after them loads | — | pass | test/dma/dma_test.cpp:4637 |
+| ZDD-11 | detection probe E-cmp:201-215: option on writes the marker physically at 0x0B8151; off writes 16-bit 0x8151 | — | pass | test/dma/dma_test.cpp:4663 |
+| ZDD-12 | physical increment carries into the extended byte | — | pass | test/dma/dma_test.cpp:4677 |
+| ZDD-13 | physical decrement borrows from the extended byte | — | pass | test/dma/dma_test.cpp:4689 |
+| ZDD-14 | physical off: 16-bit wrap through the memory callback, no physical read | — | pass | test/dma/dma_test.cpp:4701 |
+| ZDD-15 | $D7 C5 addresses 0x050000: extended bits 7:6 are dropped | — | pass | test/dma/dma_test.cpp:4713 |
+| ZDD-16 | a $D7 written after $CF does not move the loaded transfer | — | pass | test/dma/dma_test.cpp:4724 |
+| ZDD-17 | physical + 2D with an I/O Port B: four writes to port 0xFFDF, no physical write | — | pass | test/dma/dma_test.cpp:4735 |
+| ZDD-68 | physical + 2D with an I/O Port A: four reads of port 0xFFDF, no physical read | — | pass | test/dma/dma_test.cpp:4748 |
+| ZDD-69 | $C3 after an enable clears both the flags register and the latched copy | — | pass | test/dma/dma_test.cpp:4763 |
+| ZDD-70 | a $DF written mid-fill leaves the cost at the fill rate: byte 2 costs its 3 write cycles | — | pass | test/dma/dma_test.cpp:5596 |
+| ZDD-81 | zxnDDMA loop cycles: 2+2 with wait 4 x 5 = 20; 3+3 never waits 24; physical 2+2 20; fill 4 x 2 = 8; 4+4 = 32 | dma.vhd:307-379 | pass | test/dma/dma_test.cpp:5621 |
+| ZDD-71 | transparent flag clear: bytes equal to the key colour are all written | — | pass | test/dma/dma_test.cpp:5138 |
+| ZDD-72 | zxnDDMA loop: dma_delay mid-transfer releases the bus (twin of 20.2) | dma.vhd:427-428 | pass | test/dma/dma_test.cpp:5637 |
+| ZDD-73 | zxnDDMA loop: burst mode moves one byte per enable | dma.vhd:441-449 | pass | test/dma/dma_test.cpp:5645 |
+| ZDD-74 | zxnDDMA loop: status bit 0 is set after the first byte | dma.vhd:265 | pass | test/dma/dma_test.cpp:5656 |
+| ZDD-75 | zxnDDMA loop: burst prescaler wait releases the bus, its end re-requests it (twin of 12.5) | dma.vhd:441-460 | pass | test/dma/dma_test.cpp:5666 |
+| ZDD-76 | B to A, physical, ext A=05 B=06: reads 0x068000.., writes 0x054000.. | — | pass | test/dma/dma_test.cpp:5675 |
+| ZDD-77 | WR3 enable runs the same 2D physical transfer as $87 | — | pass | test/dma/dma_test.cpp:5690 |
+| ZDD-78 | auto restart: the second pass runs 1D when $DF 00 was written during the first | — | pass | test/dma/dma_test.cpp:5707 |
+| ZDD-79 | $D3 after a stop at byte 2 of a 4 x 2 rectangle: rows run from 0x8002 and 0x8102 | — | pass | test/dma/dma_test.cpp:5722 |
+| ZDD-80 | 48K: 0x03FFFF reads 0xFF (a write there is lost), a write to 0x040000 is RAM page 0 at CPU 0xC000, read back | — | pass | test/dma/dma_test.cpp:5744 |
+| ZDD-18 | mode 0, bank 9, X=0x0110 Y=3: 0x064310 (X high ignored) | — | pass | test/dma/dma_test.cpp:4772 |
+| ZDD-19 | mode 1, bank 9, X=0x0123 and X=0x0323 (only bit 0 of X high counts), Y=0x45: both 0x076345 | — | pass | test/dma/dma_test.cpp:4781 |
+| ZDD-20 | mode 2, X=319 Y=255: 0x077FFF | — | pass | test/dma/dma_test.cpp:4789 |
+| ZDD-21 | mode 3 behaves as mode 1 | — | pass | test/dma/dma_test.cpp:4797 |
+| ZDD-22 | $DF 31 uses bank 14 (0x078000); $DF 21 takes one byte and does not recompute | — | pass | test/dma/dma_test.cpp:4806 |
+| ZDD-23 | Port B stride: 256 after X,Y, 256 after a later $DF, 16 after $EF, 0 after $C3 | — | pass | test/dma/dma_test.cpp:4824 |
+| ZDD-24 | WR4 after the X,Y form replaces the start address: write at 0x062000 | — | pass | test/dma/dma_test.cpp:4835 |
+| ZDD-25 | X,Y without physical: 16-bit write at 0x4507, no physical write | — | pass | test/dma/dma_test.cpp:4846 |
+| ZDD-26 | NR 0x12 changed after the Y byte does not move the target (bank 9: 0x064000) | — | pass | test/dma/dma_test.cpp:4859 |
+| ZDD-27 | 2D 3 x 2 with WR0 length 1 moves 6 bytes | — | pass | test/dma/dma_test.cpp:4872 |
+| ZDD-28 | 2D 3 x 2, strides 16 / 256: rows start at A+16k and B+256k | — | pass | test/dma/dma_test.cpp:4884 |
+| ZDD-29 | 5 rows of 16K, stride 16K: 0x14000 bytes, byte 0x8000 read at 0x080000, last write at 0x077FFF | — | pass | test/dma/dma_test.cpp:4899 |
+| ZDD-30 | non-physical 2D: row 2 starts at 0xFF00 + 0x100 = 0x0000 | — | pass | test/dma/dma_test.cpp:4911 |
+| ZDD-31 | row length 0 x 3 rows moves 3 bytes; 2 x 0 rows moves 2 | — | pass | test/dma/dma_test.cpp:4928 |
+| ZDD-32 | fixed source reads one address 8 times; a decrementing one reads A, A-1, A+16, A+15 | — | pass | test/dma/dma_test.cpp:4943 |
+| ZDD-33 | B to A: the source (B) steps 256 per row, the destination (A) 16 | — | pass | test/dma/dma_test.cpp:4955 |
+| ZDD-34 | 2D 3 x 2: end of block only after byte 6, one interrupt callback, counter 6 | — | pass | test/dma/dma_test.cpp:4975 |
+| ZDD-35 | burst + prescaler, 2 x 2: one byte per gate opening, none extra at the row boundary | — | pass | test/dma/dma_test.cpp:4992 |
+| ZDD-36 | auto restart: the second pass reads row 0 again from the start | — | pass | test/dma/dma_test.cpp:5009 |
+| ZDD-37 | after a rectangle Port A reads back the next row start 0x8200; $D3 $87 draws the next rectangle from it | — | pass | test/dma/dma_test.cpp:5025 |
+| ZDD-38 | transparent 0xE3: the key bytes are not written, both addresses still move | — | pass | test/dma/dma_test.cpp:5040 |
+| ZDD-39 | transparent colour set, flag off: all four bytes are written | — | pass | test/dma/dma_test.cpp:5054 |
+| ZDD-40 | transparent 4-byte transfer, two bytes skipped: 2 Byte events, counter 4 | — | pass | test/dma/dma_test.cpp:5079 |
+| ZDD-41 | transparent with an I/O destination: only the two non-key bytes reach the port | — | pass | test/dma/dma_test.cpp:5091 |
+| ZDD-42 | fill: no read callback of any kind (memory or I/O source), every byte is the fill value | — | pass | test/dma/dma_test.cpp:5111 |
+| ZDD-43 | fill + transparent: a fill value equal to the key writes nothing, any other writes all | — | pass | test/dma/dma_test.cpp:5126 |
+| ZDD-44 | fill 4 bytes: Port A reads back 0x8004 | — | pass | test/dma/dma_test.cpp:5151 |
+| ZDD-45 | $C3 clears the flags, both extended bytes, row length and count, both strides, colour and fill | — | pass | test/dma/dma_test.cpp:5173 |
+| ZDD-46 | after $C3 and $CF: B to A, A=0x8123 (I/O, inc), B=0x5678 (memory, fixed), length 5, burst, read mask Port A | — | pass | test/dma/dma_test.cpp:5185 |
+| ZDD-47 | reset(): the state stream equals a fresh option-on DMA's, and the option stays on | — | pass | test/dma/dma_test.cpp:5205 |
+| ZDD-48 | second shape from the short reload: same size and transparency at the new X,Y (X=7 Y=1: base 0x064701) | — | pass | test/dma/dma_test.cpp:5226 |
+| ZDD-49 | flags set on port 0x6B apply to a transfer started from port 0x0B | — | pass | test/dma/dma_test.cpp:5241 |
+| ZDD-50 | 2-cycle physical copy of 4 bytes with a 1 T read wait: 4 waits, 20 T; physical fill: 0 waits | — | pass | test/dma/dma_test.cpp:5261 |
+| ZDD-51 | 8-byte burst at 14 MHz: fill 24 T (8 x 3 write cycles), copy 48 T (8 x (3 + 3)) | — | pass | test/dma/dma_test.cpp:5281 |
+| ZDD-52 | 8-byte transparent burst at 14 MHz = 48 T, the copy's | — | pass | test/dma/dma_test.cpp:5297 |
+| ZDD-53 | physical write to 0x054000 lands in the SRAM byte, not in bank5_vram; the read returns the SRAM byte | — | pass | test/dma/dma_test.cpp:5313 |
+| ZDD-54 | physical 0x0B8151 is the byte the CPU sees at 0xE151 with 8K page 60 mapped | — | pass | test/dma/dma_test.cpp:5328 |
+| ZDD-55 | physical 0x264000 reads the byte written at 0x064000 (2 MB wrap) | — | pass | test/dma/dma_test.cpp:5342 |
+| ZDD-56 | a physical write to 0x000000 is what the CPU reads at 0x0000: no write protection | — | pass | test/dma/dma_test.cpp:5359 |
+| ZDD-57 | a physical 2D write of 6 bytes into a Layer 2 bank adds 6 entries to the SRAM beam log | — | pass | test/dma/dma_test.cpp:5381 |
+| ZDD-58 | NR 0x12 = 9, NR 0x70 = 0x10, X=1 Y=2: the byte lands at 0x064102 | — | pass | test/dma/dma_test.cpp:5401 |
+| ZDD-59 | 8-byte physical copy: 48 T at 28 MHz and at 14 MHz (the option has no read wait) | — | pass | test/dma/dma_test.cpp:5418 |
+| ZDD-60 | the DMA is a zxnDDMA only with experimental_core_30303 | — | pass | test/dma/dma_test.cpp:5431 |
+| ZDD-61 | 48K: a physical write to 0x054000 is the first ULA screen byte; below 0x40000 reads 0xFF | — | pass | test/dma/dma_test.cpp:5451 |
+| ZDD-62 | state saved mid-sequence and mid-2D resumes identically; option off writes 43 bytes, on 74 | — | pass | test/dma/dma_test.cpp:5491 |
+| ZDD-63 | hostile flags / row position / row index: flags masked to 0x3F, at most one byte moves, the block ends | — | pass | test/dma/dma_test.cpp:5513 |
+| ZDD-64 | ordinal 0x7F in ddma_seq: the walk reports a failure and the pre-load sequencer value is kept | — | pass | test/dma/dma_test.cpp:5534 |
+| ZDD-65 | fixed Port A, stride 16: reads 0x8000, 0x8000, 0x8010, 0x8010 | — | pass | test/dma/dma_test.cpp:5544 |
+| ZDD-66 | no $C3 after an X,Y transfer: a fixed I/O Port B steps 256 per row (ports 0x00FE, 0x00FE, 0x01FE, 0x01FE) | — | pass | test/dma/dma_test.cpp:5559 |
+| ZDD-67 | flags latched at enable: the transfer in flight keeps 2D (4 bytes at the 2D addresses), the next one runs 1D | — | pass | test/dma/dma_test.cpp:5580 |
+| GH230-11 | zxnDDMA loop: write_io still alive when Emulator::init() would reassign it mid-burst | — | pass | test/dma/dma_test.cpp:5774 |
+| GH230-12 | zxnDDMA loop: the executing write_io reads its own capture after the reassignment | — | pass | test/dma/dma_test.cpp:5777 |
+| GH230-13 | zxnDDMA loop: the burst still delivered the byte to the I/O destination | — | pass | test/dma/dma_test.cpp:5779 |
+| S6-DMA-DEFAULTS-01 | every declared default of the zxnDDMA block equals the value reset() leaves | — | pass | test/dma/dma_test.cpp:5800 |
+| S6-DMA-DEFAULTS-02 | the gate saw 18 defaulted fields and the 36 required fields of the default block | — | pass | test/dma/dma_test.cpp:5807 |
+| GH230-08 | write_io still alive when Emulator::init() would reassign it mid-burst | — | pass | test/dma/dma_test.cpp:4035 |
+| GH230-09 | executing write_io reads its own capture after the reassignment | — | pass | test/dma/dma_test.cpp:4042 |
+| GH230-10 | the burst still delivered the byte to the I/O destination | — | pass | test/dma/dma_test.cpp:4047 |
 
 ## DivMMC+SPI — `test/divmmc/divmmc_test.cpp`
 
@@ -2944,6 +2964,9 @@ Notes and rationale: [DIVMMC-SPI-TEST-PLAN-DESIGN.md](DIVMMC-SPI-TEST-PLAN-DESIG
 | SDSLOT-16 | an initialised second card survives a soft reset (no re-init needed, zxnext.vhd:3309 only drives port_e7_reg) and needs the handshake again after a hard reset (R1 idle 0x01) | zxnext.vhd:3309 | pass | test/divmmc/divmmc_integration_test.cpp:602 |
 | SDSLOT-17 | a whole-machine save taken just after a CMD17 data token on the second card restores a card that is still streaming: the next bytes of the sector are the same as before the save | — | pass | test/divmmc/divmmc_integration_test.cpp:644 |
 | SDSLOT-18 | a rewind stream without the second card's block (as recorded before it existed) loads: the whole shorter stream is consumed, card 0 resumes its CMD17 stream (bytes 10, 11) and the second socket stays empty | — | pass | test/divmmc/divmmc_integration_test.cpp:690 |
+| SD-APPCMD-PORT-01 | cannot make a scratch directory | — | pass | test/divmmc/divmmc_integration_test.cpp:719 |
+| SD-APPCMD-PORT-02 | CMD55 then a soft reset (CS pulsed, card outside the FPGA reset domain, zxnext.vhd:3308-3309): the next CMD41 still runs as ACMD41 | zxnext.vhd:3308-3309 | pass | test/divmmc/divmmc_integration_test.cpp:780 |
+| SD-APPCMD-PORT-03 | CMD55 then a hard reset (card power-cycled, emulator.cpp:480-488): the next CMD41 is illegal (R1 0x05), the pending APP_CMD is gone | — | pass | test/divmmc/divmmc_integration_test.cpp:803 |
 | SX-01 | Write 0xEB forwards byte to MOSI (VHDL spi_master.vhd:111-112) | spi_master.vhd:111-112 | pass | test/divmmc/divmmc_test.cpp:3179 |
 | SX-02 | Read 0xEB pushes 0xFF on MOSI and triggers one exchange (VHDL spi_master.vhd:109-110) | spi_master.vhd:109-110 | pass | test/divmmc/divmmc_test.cpp:3207 |
 | SX-03 | First read after select returns previous-cycle result (VHDL spi_master.vhd:162-166); with no prior transfer the value is the miso_dat signal-init 0x00 (spi_master.vhd:74) | spi_master.vhd:162-166, spi_master.vhd:74 | pass | test/divmmc/divmmc_test.cpp:3237 |
@@ -4902,75 +4925,97 @@ Notes and rationale: [CONTENTION-TEST-PLAN-DESIGN.md](CONTENTION-TEST-PLAN-DESIG
 | CT-FUSE-04 | IN A,(0xFE) from an uncontended code page stretches the port cycle (on > off, delta within the 6-T wait_s envelope) while the same loop on odd port 0x00FF is untouched (on == off) [zxnext.vhd:4496 port_contend = not cpu_a(0); zxula.vhd:600 keys on iorq_n alone, no rd/wr term] | zxnext.vhd:4496, zxula.vhd:600 | pass | test/contention/contention_test.cpp:2177 |
 | T51-INT-01 | Emulator::init(ZX128K) failed — Task 51 video-timing re-push probe | zxula_timing.vhd:147-280, zxnext.vhd:6694-6703 | pass | test/contention/contention_test.cpp:3306 |
 | T56-INT-01 | Emulator::init(ZX128K) failed — Task 56 50/60 Hz frame-edge commit probe | zxnext.vhd:6697-6703, zxula_timing.vhd:282-298 | pass | test/contention/contention_test.cpp:3383 |
-| CT-SW28-01 | Emulator::init failed (Next machine) | zxnext.vhd:3175 | pass | test/contention/contention_test.cpp:3976 |
-| CT-SW28-02 | Emulator::init failed (Next machine) | zxnext.vhd:3175 | pass | test/contention/contention_test.cpp:3977 |
-| CT-SW28-03 | Emulator::init failed (Next machine) | zxnext.vhd:3175 | pass | test/contention/contention_test.cpp:3978 |
-| CT-SW28-04 | Emulator::init failed (Next machine) | zxnext.vhd:3154,3167,3171-3181 | pass | test/contention/contention_test.cpp:3979 |
-| CT-SW28-05 | Emulator::init failed (Next machine) | zxnext.vhd:3175 | pass | test/contention/contention_test.cpp:4013 |
-| CT-SW28-06 | Emulator::init failed (Next machine) | zxnext.vhd:3171-3181 | pass | test/contention/contention_test.cpp:4017 |
-| CT-SW28-07 | Emulator::init failed (Next machine) | zxnext.vhd:3154,3167,3175 | pass | test/contention/contention_test.cpp:4020 |
-| CT-SW28-08 | Emulator::init failed (Next machine) | zxnext.vhd:3144,3175 | pass | test/contention/contention_test.cpp:4024 |
-| CT-SW28-09 | Emulator::init failed (Next machine) | zxnext.vhd:3144 | pass | test/contention/contention_test.cpp:4028 |
-| CT-SW28-10 | Emulator::init failed (Next machine) | zxnext.vhd:3144,3175 | pass | test/contention/contention_test.cpp:4035 |
-| CT-SW28-11 | Emulator::init failed (Next machine) | zxnext.vhd:3144,3175 | pass | test/contention/contention_test.cpp:4041 |
-| CT-SW28-12 | Emulator::init failed (Next machine) | zxnext.vhd:3144 | pass | test/contention/contention_test.cpp:4045 |
-| CT-SW28-13 | Emulator::init failed (Next machine) | zxnext.vhd:6592,3175 | pass | test/contention/contention_test.cpp:4078 |
-| CT-SW28-14 | Emulator::init failed (Next machine) | zxnext.vhd:6670-6685 | pass | test/contention/contention_test.cpp:4105 |
-| CT-SW28-15 | Emulator::init failed (Next machine) | zxnext.vhd:2964,3061, zxnext.vhd:1864-1865 | pass | test/contention/contention_test.cpp:4135 |
-| CT-SW28-16 | Emulator::init failed (Next machine) | zxnext.vhd:1856 | pass | test/contention/contention_test.cpp:4174 |
-| CT-SW28-17 | Emulator::init failed (Next machine) | zxnext.vhd:3052-3053 | pass | test/contention/contention_test.cpp:4186 |
-| CT-SW28-18 | Emulator::init failed (Next machine) | zxnext.vhd:3175 | pass | test/contention/contention_test.cpp:4211 |
-| CT-SW28-19 | Emulator::init failed (Next machine) | zxnext.vhd:3084-3099 | pass | test/contention/contention_test.cpp:4244 |
-| CT-SW28-20 | Emulator::init failed (Next machine) | zxnext.vhd:3028-3035 | pass | test/contention/contention_test.cpp:4283 |
-| CT-SW28-21 | Emulator::init failed (Next machine) | zxnext.vhd:3077 | pass | test/contention/contention_test.cpp:4319 |
-| CT-SW28-22 | Emulator::init failed (Next machine) | zxnext.vhd:3037-3043 | pass | test/contention/contention_test.cpp:4348 |
-| CT-SW28-23 | Emulator::init failed (Next machine) | zxnext.vhd:3037-3043 | pass | test/contention/contention_test.cpp:4371 |
-| CT-SW28-24 | Emulator::init failed (Next machine) | zxnext.vhd:3042,3049,3092-3099 | pass | test/contention/contention_test.cpp:4396 |
-| CT-SW28-25 | Emulator::init failed (Next machine) | zxnext.vhd:3029-3036 | pass | test/contention/contention_test.cpp:4426 |
-| CT-SW28-26 | Emulator::init failed (Next machine) | zxnext.vhd:3065,3077 | pass | test/contention/contention_test.cpp:4452 |
-| CT-SW28-27 | Emulator::init failed (Next machine) | zxnext.vhd:2969-2971,3100-3107 | pass | test/contention/contention_test.cpp:4481 |
-| CT-SW28-28 | Emulator::init failed (Next machine) | zxnext.vhd | pass | test/contention/contention_test.cpp:4506 |
-| CT-SW28-29 | Emulator::init failed (Next machine) | zxnext.vhd:2969-2971,3100-3107 | pass | test/contention/contention_test.cpp:4531 |
-| CT-SW28-30 | Emulator::init failed (Next machine) | zxnext.vhd:2966-2971 | pass | test/contention/contention_test.cpp:4551 |
-| CT-SW28-31 | Emulator::init failed (Next machine) | zxnext.vhd:2967,3922 | pass | test/contention/contention_test.cpp:4572 |
-| CT-SW28-32 | Emulator::init failed (Next machine) | zxnext.vhd:2968,3919 | pass | test/contention/contention_test.cpp:4593 |
-| CT-GH183-01 | 48K: `contention_tick()` identical at both ticks of every T-state pair `{hc-1, hc}` over the contended span | zxula.vhd:582-583, zxula_timing.vhd:344,423-436 | pass | test/contention/contention_test.cpp:4896 |
-| CT-GH183-02 | 128K: same pair invariance | zxula.vhd:582-583, zxula_timing.vhd:344,423-436 | pass | test/contention/contention_test.cpp:4896 |
-| CT-GH183-03 | 48K: swapping jnext's independent (hc-12, vc) rebase for the VHDL-exact linear counter pair (hc-11) changes the contention delay at ZERO T-states of a full frame — the -12 in ula_prefetch_origin_hc() is unobservable here [zxula_timing.vhd:423-451] | zxula_timing.vhd:423-451 | pass | test/contention/contention_test.cpp:4919 |
-| CT-GH183-04 | 128K: same whole-frame VHDL-exact rebase comparison — zero differing T-states, identical per-frame contention total [zxula_timing.vhd:423-451] | zxula_timing.vhd:423-451 | pass | test/contention/contention_test.cpp:4931 |
-| CT-GH183-05 | +3: the hc_adj(3:1)=000 wait_s extension puts index pair {15,0} astride the i_hc(8) window edge, so the -12 vs -11 rebase relocates exactly 2 T-states per display line (384/frame) with an IDENTICAL per-frame contention total — a sub-T-state blip, not a delay change [zxula.vhd:583] | zxula.vhd:583 | pass | test/contention/contention_test.cpp:4954 |
-| CT-GH183-06 | Emulator::init failed — would verify end-to-end origin invariance [zxula_timing.vhd:423-436] | zxula_timing.vhd:423-436 | pass | test/contention/contention_test.cpp:4977 |
-| CT-GH265-01 | 48K port-contended IN A,(C): the port handler runs after the I/O cycle's stretch, in its last clock (zxnext.vhd:4496; zxula.vhd:587-595; t80na.vhd:214-222) | zxnext.vhd:4496, zxula.vhd:587-595, t80na.vhd:214-222 | pass | test/contention/contention_test.cpp:5075 |
-| CT-GH265-02 | 48K IN A,(C) in the top border: no stretch, 12 T, handler at 11 T (zxula.vhd:414,583) | zxula.vhd:414,583 | pass | test/contention/contention_test.cpp:5091 |
-| CT-OVS-01 | Every IN of a 31-T loop over 4 frames finds the contention counter at clock - frame start: the frame start carries the overshoot (zxula.vhd:582-583 via derive_hc_vc) | zxula.vhd:582-583 | pass | test/contention/contention_test.cpp:5373 |
-| CT-OVS-02 | A DMA step moves the contention counter with the clock (dma_holds_bus: no CPU cycle, zxnext.vhd:1828-1844) | zxnext.vhd:1828-1844 | pass | test/contention/contention_test.cpp:5400 |
-| CT-OVS-03 | A parked frame advances the contention counter with the clock | — | pass | test/contention/contention_test.cpp:5422 |
-| CT-OVS-04 | After a 7 MHz -> 3.5 MHz switch mid-frame every IN finds the contention counter at clock - frame start (zxnext.vhd:5796-5828 commit) | zxnext.vhd:5796-5828 | pass | test/contention/contention_test.cpp:5450 |
-| CT-OVS-05 | A tape-trap frame advances the contention counter with the clock | — | pass | test/contention/contention_test.cpp:5498 |
-| CT-IOC-01 | 48K IN A,(C) of 0x00FE (even port, uncontended page, N:1,C:3) matches FUSE 1.6 in all 8 phases (zxula.vhd:587-595) | zxula.vhd:587-595 | pass | test/contention/contention_test.cpp:5198 |
-| CT-IOC-02 | 48K IN A,(C) of 0x40FE (even port, contended page, C:1,C:3) matches FUSE 1.6 (zxula.vhd:587-595; zxnext.vhd:4489-4496) | zxula.vhd:587-595, zxnext.vhd:4489-4496 | pass | test/contention/contention_test.cpp:5201 |
-| CT-IOC-03 | 48K IN A,(C) of 0x40FF (odd port, contended page, C:1 x4) matches FUSE 1.6 (zxula.vhd:587-595; zxnext.vhd:4489-4493) | zxula.vhd:587-595, zxnext.vhd:4489-4493 | pass | test/contention/contention_test.cpp:5204 |
-| CT-IOC-04 | 48K IN A,(C) of 0x00FF (odd port, uncontended page, N:4) takes 12 T in every phase, as FUSE 1.6 (zxula.vhd:587-595) | zxula.vhd:587-595 | pass | test/contention/contention_test.cpp:5207 |
-| CT-IOC-05 | 48K IN A,(C) of 0x7FFD: no port_7ffd_active on 48K timing, so an odd port in bank 5's page (C:1 x4), as FUSE 1.6 (zxnext.vhd:2594,4489-4496) | zxnext.vhd:2594,4489-4496 | pass | test/contention/contention_test.cpp:5210 |
-| CT-IOC-06 | 48K OUT (C),A to 0x00FE matches FUSE 1.6 (N:1,C:3) (zxula.vhd:587-595) | zxula.vhd:587-595 | pass | test/contention/contention_test.cpp:5214 |
-| CT-IOC-07 | 48K OUT (C),A to 0x40FE matches FUSE 1.6 (C:1,C:3) (zxula.vhd:587-595; zxnext.vhd:4489-4496) | zxula.vhd:587-595, zxnext.vhd:4489-4496 | pass | test/contention/contention_test.cpp:5217 |
-| CT-IOC-08 | 48K OUT (C),A to 0x40FF matches FUSE 1.6 (C:1 x4) (zxula.vhd:587-595; zxnext.vhd:4489-4493) | zxula.vhd:587-595, zxnext.vhd:4489-4493 | pass | test/contention/contention_test.cpp:5220 |
-| CT-IOC-09 | 48K OUT (C),A to 0x00FF takes 12 T in every phase (N:4), as FUSE 1.6 (zxula.vhd:587-595) | zxula.vhd:587-595 | pass | test/contention/contention_test.cpp:5223 |
-| CT-IOC-10 | 48K IN A,(0xFF) with A=0x40 (port 0x40FF, contended page) matches FUSE 1.6 (zxula.vhd:587-595) | zxula.vhd:587-595 | pass | test/contention/contention_test.cpp:5228 |
-| CT-IOC-11 | 48K IN A,(0xFF) with A=0x80 (port 0x80FF, bank 2 page) is never stretched, 11 T, as FUSE 1.6 (zxula.vhd:587-595) | zxula.vhd:587-595 | pass | test/contention/contention_test.cpp:5232 |
-| CT-IOC-12 | 128K IN A,(C) of 0xC0FF with bank 1 at 0xC000 (odd page, contended) matches FUSE 1.6 (C:1 x4; zxnext.vhd:4489-4493) | zxnext.vhd:4489-4493 | pass | test/contention/contention_test.cpp:5236 |
-| CT-IOC-13 | 128K IN A,(C) of 0xC0FE with bank 1 at 0xC000 matches FUSE 1.6 (C:1,C:3; zxula.vhd:587-595) | zxula.vhd:587-595 | pass | test/contention/contention_test.cpp:5240 |
-| CT-IOC-14 | 128K OUT (C),A to 0xC0FF with bank 1 at 0xC000 matches FUSE 1.6 (C:1 x4) | zxnext.vhd:4489-4493 | pass | test/contention/contention_test.cpp:5244 |
-| CT-IOC-15 | 128K IN A,(C) of 0x40FF (bank 5) matches FUSE 1.6 (C:1 x4) | — | pass | test/contention/contention_test.cpp:5248 |
-| CT-IOC-16 | 128K IN A,(C) of 0x80FF (bank 2) takes 12 T in every phase, as FUSE 1.6 (N:4) | — | pass | test/contention/contention_test.cpp:5251 |
-| CT-IOC-17 | 128K IN A,(C) of 0x7FFE (keyboard half-row, even, bank 5) matches FUSE 1.6 (C:1,C:3) | — | pass | test/contention/contention_test.cpp:5254 |
-| CT-IOC-18 | 128K OUT (C),A to 0x7FFD: port_7ffd_active makes it a contended port in a contended page, C:1,C:3 (VHDL; FUSE differs) (zxnext.vhd:2594,4496; zxula.vhd:587-595) | zxnext.vhd:2594,4496, zxula.vhd:587-595 | pass | test/contention/contention_test.cpp:5263 |
-| CT-IOC-19 | 128K OUT (C),A to 0xBF3B (ULA+ on, bank 2 page): a contended port in an uncontended page, N:1,C:3 (zxnext.vhd:2685,4496; zxula.vhd:587-595) | zxnext.vhd:2685,4496, zxula.vhd:587-595 | pass | test/contention/contention_test.cpp:5269 |
-| CT-IOC-20 | 128K OUT (C),A to 0xFF3B (ULA+ on) with bank 1 at 0xC000: contended port and page, C:1,C:3 (zxnext.vhd:2686,4489-4496; zxula.vhd:587-595) | zxnext.vhd:2686,4489-4496, zxula.vhd:587-595 | pass | test/contention/contention_test.cpp:5273 |
-| CT-IOC-21 | 128K OUT (C),A to 0xFF3B with ULA+ off (NR 0x85 b0=0), bank 1 at 0xC000: just an odd port in a contended page, C:1 x4 (zxnext.vhd:2439,2686,4496) | zxnext.vhd:2439,2686,4496 | pass | test/contention/contention_test.cpp:5278 |
-| CT-IOC-22 | 48K timing, MMU7 = page 10 (bank 5): IN A,(C) of 0xE0FF is in a contended page, C:1 x4 (zxnext.vhd:2952,4489-4493) | zxnext.vhd:2952,4489-4493 | pass | test/contention/contention_test.cpp:5288 |
-| CT-IOC-23 | 48K timing, MMU2 = page 4 (bank 2): IN A,(C) of 0x40FF is NOT in a contended page, N:4 (zxnext.vhd:2952,4489-4493) | zxnext.vhd:2952,4489-4493 | pass | test/contention/contention_test.cpp:5293 |
-| CT-IOC-24 | +3 timing: IN A,(C) of 0x40FE and 0x40FF are never stretched, 12 T in every phase (zxula.vhd:599-600) | zxula.vhd:599-600 | pass | test/contention/contention_test.cpp:5309 |
+| CT-SW28-01 | Emulator::init failed (Next machine) | zxnext.vhd:3175 | pass | test/contention/contention_test.cpp:4303 |
+| CT-SW28-02 | Emulator::init failed (Next machine) | zxnext.vhd:3175 | pass | test/contention/contention_test.cpp:4304 |
+| CT-SW28-03 | Emulator::init failed (Next machine) | zxnext.vhd:3175 | pass | test/contention/contention_test.cpp:4305 |
+| CT-SW28-04 | Emulator::init failed (Next machine) | zxnext.vhd:3154,3167,3171-3181 | pass | test/contention/contention_test.cpp:4306 |
+| CT-SW28-05 | Emulator::init failed (Next machine) | zxnext.vhd:3175 | pass | test/contention/contention_test.cpp:4340 |
+| CT-SW28-06 | Emulator::init failed (Next machine) | zxnext.vhd:3171-3181 | pass | test/contention/contention_test.cpp:4344 |
+| CT-SW28-07 | Emulator::init failed (Next machine) | zxnext.vhd:3154,3167,3175 | pass | test/contention/contention_test.cpp:4347 |
+| CT-SW28-08 | Emulator::init failed (Next machine) | zxnext.vhd:3144,3175 | pass | test/contention/contention_test.cpp:4351 |
+| CT-SW28-09 | Emulator::init failed (Next machine) | zxnext.vhd:3144 | pass | test/contention/contention_test.cpp:4355 |
+| CT-SW28-10 | Emulator::init failed (Next machine) | zxnext.vhd:3144,3175 | pass | test/contention/contention_test.cpp:4362 |
+| CT-SW28-11 | Emulator::init failed (Next machine) | zxnext.vhd:3144,3175 | pass | test/contention/contention_test.cpp:4368 |
+| CT-SW28-12 | Emulator::init failed (Next machine) | zxnext.vhd:3144 | pass | test/contention/contention_test.cpp:4372 |
+| CT-SW28-13 | Emulator::init failed (Next machine) | zxnext.vhd:6592,3175 | pass | test/contention/contention_test.cpp:4405 |
+| CT-SW28-14 | Emulator::init failed (Next machine) | zxnext.vhd:6670-6685 | pass | test/contention/contention_test.cpp:4432 |
+| CT-SW28-15 | Emulator::init failed (Next machine) | zxnext.vhd:2964,3061, zxnext.vhd:1864-1865 | pass | test/contention/contention_test.cpp:4462 |
+| CT-SW28-16 | Emulator::init failed (Next machine) | zxnext.vhd:1856 | pass | test/contention/contention_test.cpp:4501 |
+| CT-SW28-17 | Emulator::init failed (Next machine) | zxnext.vhd:3052-3053 | pass | test/contention/contention_test.cpp:4513 |
+| CT-SW28-18 | Emulator::init failed (Next machine) | zxnext.vhd:3175 | pass | test/contention/contention_test.cpp:4538 |
+| CT-SW28-19 | Emulator::init failed (Next machine) | zxnext.vhd:3084-3099 | pass | test/contention/contention_test.cpp:4571 |
+| CT-SW28-20 | Emulator::init failed (Next machine) | zxnext.vhd:3028-3035 | pass | test/contention/contention_test.cpp:4610 |
+| CT-SW28-21 | Emulator::init failed (Next machine) | zxnext.vhd:3077 | pass | test/contention/contention_test.cpp:4646 |
+| CT-SW28-22 | Emulator::init failed (Next machine) | zxnext.vhd:3037-3043 | pass | test/contention/contention_test.cpp:4675 |
+| CT-SW28-23 | Emulator::init failed (Next machine) | zxnext.vhd:3037-3043 | pass | test/contention/contention_test.cpp:4698 |
+| CT-SW28-24 | Emulator::init failed (Next machine) | zxnext.vhd:3042,3049,3092-3099 | pass | test/contention/contention_test.cpp:4723 |
+| CT-SW28-25 | Emulator::init failed (Next machine) | zxnext.vhd:3029-3036 | pass | test/contention/contention_test.cpp:4753 |
+| CT-SW28-26 | Emulator::init failed (Next machine) | zxnext.vhd:3065,3077 | pass | test/contention/contention_test.cpp:4779 |
+| CT-SW28-27 | Emulator::init failed (Next machine) | zxnext.vhd:2969-2971,3100-3107 | pass | test/contention/contention_test.cpp:4808 |
+| CT-SW28-28 | Emulator::init failed (Next machine) | zxnext.vhd | pass | test/contention/contention_test.cpp:4833 |
+| CT-SW28-29 | Emulator::init failed (Next machine) | zxnext.vhd:2969-2971,3100-3107 | pass | test/contention/contention_test.cpp:4858 |
+| CT-SW28-30 | Emulator::init failed (Next machine) | zxnext.vhd:2966-2971 | pass | test/contention/contention_test.cpp:4878 |
+| CT-SW28-31 | Emulator::init failed (Next machine) | zxnext.vhd:2967,3922 | pass | test/contention/contention_test.cpp:4899 |
+| CT-SW28-32 | Emulator::init failed (Next machine) | zxnext.vhd:2968,3919 | pass | test/contention/contention_test.cpp:4920 |
+| CT-SW28X-01 | LD A,(HL) from SRAM at 28 MHz with the experimental core = 7 T (3.02.03: 9): fetch and data read do not wait (zxnext.vhd:3171-3181 off; ASSUMPTION A1, GH #631) | — | pass | test/contention/contention_test.cpp:3991 |
+| CT-SW28X-02 | NOP at 28 MHz with the experimental core = 4 T (3.02.03: 5): the M1 read does not wait (A1) | — | pass | test/contention/contention_test.cpp:3994 |
+| CT-SW28X-03 | LD HL,nn at 28 MHz with the experimental core = 10 T (3.02.03: 13): M1 and both operand reads do not wait (A1) | — | pass | test/contention/contention_test.cpp:3996 |
+| CT-SW28X-04 | LD IX,nn at 28 MHz with the experimental core = 14 T (3.02.03: 18): prefix and opcode M1s and both operand reads do not wait (A1) | — | pass | test/contention/contention_test.cpp:3999 |
+| CT-SW28X-05 | DJNZ not taken at 28 MHz with the experimental core = 8 T (3.02.03: 10): the displacement read does not wait (A1) | — | pass | test/contention/contention_test.cpp:4002 |
+| CT-SW28X-06 | DJNZ taken at 28 MHz with the experimental core = 13 T (3.02.03: 15) (A1) | — | pass | test/contention/contention_test.cpp:4005 |
+| CT-SW28X-07 | LD (HL),A at 28 MHz with the experimental core = 7 T (3.02.03: 8): writes never waited; only the M1 changes (A4) | — | pass | test/contention/contention_test.cpp:4007 |
+| CT-SW28X-08 | IN A,(n) at 28 MHz with the experimental core = 11 T (3.02.03: 13): the I/O cycle never waited, the M1 and the operand read no longer do (A4) | — | pass | test/contention/contention_test.cpp:4010 |
+| CT-SW28X-09 | LD A,(HL) from bank-5 BRAM (page 0x0A) at 28 MHz with the experimental core = 7 T (3.02.03: 9): the cpu_bank5_sched term of the wait expression is off too (zxnext.vhd:3175; ASSUMPTION A2) | zxnext.vhd:3175 | pass | test/contention/contention_test.cpp:4030 |
+| CT-SW28X-10 | LD A,(HL) from bank-7 BRAM (page 0x0E) at 28 MHz with the experimental core = 7 T (3.02.03: 8) and reads the BRAM byte (zxnext.vhd:6670-6685; A1) | zxnext.vhd:6670-6685 | pass | test/contention/contention_test.cpp:4047 |
+| CT-SW28X-11 | LD A,(HL) from slot-0 ROM (bootrom off) at 28 MHz with the experimental core = 7 T (3.02.03: 9) (zxnext.vhd:3052-3053; A1) | zxnext.vhd:3052-3053 | pass | test/contention/contention_test.cpp:4074 |
+| CT-SW28X-12 | Emulator::init failed (Next machine) | zxnext.vhd:1856,3051-3057 | pass | test/contention/contention_test.cpp:4067 |
+| CT-SW28X-13 | DivMMC ROM and RAM window reads at 28 MHz with the experimental core = 7 T each (3.02.03: 9), RAM marker read back (zxnext.vhd:3084-3099; A1) | zxnext.vhd:3084-3099 | pass | test/contention/contention_test.cpp:4091 |
+| CT-SW28X-14 | Multiface ROM and RAM half reads at 28 MHz with the experimental core = 7 T each (3.02.03: 9), RAM marker read back (zxnext.vhd:3028-3035; A1) | zxnext.vhd:3028-3035 | pass | test/contention/contention_test.cpp:4112 |
+| CT-SW28X-15 | Layer 2 read-over read at 28 MHz with the experimental core = 7 T (3.02.03: 9) with the L2 marker read back (zxnext.vhd:3077, :3100-3107; A1) | zxnext.vhd:3077,3100-3107 | pass | test/contention/contention_test.cpp:4130 |
+| CT-SW28X-16 | 70 DD then NOP at 28 MHz with the experimental core = 71 x 4 T over 2 slots (3.02.03: 71 x 5): no M1 of the chain waits, each M1 read as it is fetched into the fetch buffer (zxnext.vhd:3171-3181; A1) | zxnext.vhd:3171-3181 | pass | test/contention/contention_test.cpp:4157 |
+| CT-SW28X-17 | LD A,(HL) with the experimental core at cpu_speed 0, 1 and 2 = 7 T each: the option changes only the 28 MHz wait (A4) | — | pass | test/contention/contention_test.cpp:4178 |
+| CT-SW28X-18 | 71 NOPs from contended bank 5 on a 48K take the same T-states with the experimental core as without, and more than 71 x 4: ULA contention is untouched (A4) | — | pass | test/contention/contention_test.cpp:4209 |
+| CT-SW28X-19 | LD A,(HL) at 28 MHz after a soft reset with the experimental core = 7 T: init() re-seeds the mode from the configuration | — | pass | test/contention/contention_test.cpp:4219 |
+| CT-SW28X-20 | Emulator::init failed (Next machine) | — | pass | test/contention/contention_test.cpp:4236 |
+| CT-SW28X-21 | ContentionModel::sram_wait28_armed() is true only at cpu_speed 3 with zero_wait28 off (the cpu_speed="11" term of zxnext.vhd:3175, switched off by the option) | zxnext.vhd:3175 | pass | test/contention/contention_test.cpp:4273 |
+| CT-SW28X-22 | ContentionModel::build() clears zero_wait28; rebuild_for_type() leaves it alone | — | pass | test/contention/contention_test.cpp:4289 |
+| CT-GH183-01 | 48K: `contention_tick()` identical at both ticks of every T-state pair `{hc-1, hc}` over the contended span | zxula.vhd:582-583, zxula_timing.vhd:344,423-436 | pass | test/contention/contention_test.cpp:5223 |
+| CT-GH183-02 | 128K: same pair invariance | zxula.vhd:582-583, zxula_timing.vhd:344,423-436 | pass | test/contention/contention_test.cpp:5223 |
+| CT-GH183-03 | 48K: swapping jnext's independent (hc-12, vc) rebase for the VHDL-exact linear counter pair (hc-11) changes the contention delay at ZERO T-states of a full frame — the -12 in ula_prefetch_origin_hc() is unobservable here [zxula_timing.vhd:423-451] | zxula_timing.vhd:423-451 | pass | test/contention/contention_test.cpp:5246 |
+| CT-GH183-04 | 128K: same whole-frame VHDL-exact rebase comparison — zero differing T-states, identical per-frame contention total [zxula_timing.vhd:423-451] | zxula_timing.vhd:423-451 | pass | test/contention/contention_test.cpp:5258 |
+| CT-GH183-05 | +3: the hc_adj(3:1)=000 wait_s extension puts index pair {15,0} astride the i_hc(8) window edge, so the -12 vs -11 rebase relocates exactly 2 T-states per display line (384/frame) with an IDENTICAL per-frame contention total — a sub-T-state blip, not a delay change [zxula.vhd:583] | zxula.vhd:583 | pass | test/contention/contention_test.cpp:5281 |
+| CT-GH183-06 | Emulator::init failed — would verify end-to-end origin invariance [zxula_timing.vhd:423-436] | zxula_timing.vhd:423-436 | pass | test/contention/contention_test.cpp:5304 |
+| CT-GH265-01 | 48K port-contended IN A,(C): the port handler runs after the I/O cycle's stretch, in its last clock (zxnext.vhd:4496; zxula.vhd:587-595; t80na.vhd:214-222) | zxnext.vhd:4496, zxula.vhd:587-595, t80na.vhd:214-222 | pass | test/contention/contention_test.cpp:5402 |
+| CT-GH265-02 | 48K IN A,(C) in the top border: no stretch, 12 T, handler at 11 T (zxula.vhd:414,583) | zxula.vhd:414,583 | pass | test/contention/contention_test.cpp:5418 |
+| CT-OVS-01 | Every IN of a 31-T loop over 4 frames finds the contention counter at clock - frame start: the frame start carries the overshoot (zxula.vhd:582-583 via derive_hc_vc) | zxula.vhd:582-583 | pass | test/contention/contention_test.cpp:5700 |
+| CT-OVS-02 | A DMA step moves the contention counter with the clock (dma_holds_bus: no CPU cycle, zxnext.vhd:1828-1844) | zxnext.vhd:1828-1844 | pass | test/contention/contention_test.cpp:5727 |
+| CT-OVS-03 | A parked frame advances the contention counter with the clock | — | pass | test/contention/contention_test.cpp:5749 |
+| CT-OVS-04 | After a 7 MHz -> 3.5 MHz switch mid-frame every IN finds the contention counter at clock - frame start (zxnext.vhd:5796-5828 commit) | zxnext.vhd:5796-5828 | pass | test/contention/contention_test.cpp:5777 |
+| CT-OVS-05 | A tape-trap frame advances the contention counter with the clock | — | pass | test/contention/contention_test.cpp:5825 |
+| CT-IOC-01 | 48K IN A,(C) of 0x00FE (even port, uncontended page, N:1,C:3) matches FUSE 1.6 in all 8 phases (zxula.vhd:587-595) | zxula.vhd:587-595 | pass | test/contention/contention_test.cpp:5525 |
+| CT-IOC-02 | 48K IN A,(C) of 0x40FE (even port, contended page, C:1,C:3) matches FUSE 1.6 (zxula.vhd:587-595; zxnext.vhd:4489-4496) | zxula.vhd:587-595, zxnext.vhd:4489-4496 | pass | test/contention/contention_test.cpp:5528 |
+| CT-IOC-03 | 48K IN A,(C) of 0x40FF (odd port, contended page, C:1 x4) matches FUSE 1.6 (zxula.vhd:587-595; zxnext.vhd:4489-4493) | zxula.vhd:587-595, zxnext.vhd:4489-4493 | pass | test/contention/contention_test.cpp:5531 |
+| CT-IOC-04 | 48K IN A,(C) of 0x00FF (odd port, uncontended page, N:4) takes 12 T in every phase, as FUSE 1.6 (zxula.vhd:587-595) | zxula.vhd:587-595 | pass | test/contention/contention_test.cpp:5534 |
+| CT-IOC-05 | 48K IN A,(C) of 0x7FFD: no port_7ffd_active on 48K timing, so an odd port in bank 5's page (C:1 x4), as FUSE 1.6 (zxnext.vhd:2594,4489-4496) | zxnext.vhd:2594,4489-4496 | pass | test/contention/contention_test.cpp:5537 |
+| CT-IOC-06 | 48K OUT (C),A to 0x00FE matches FUSE 1.6 (N:1,C:3) (zxula.vhd:587-595) | zxula.vhd:587-595 | pass | test/contention/contention_test.cpp:5541 |
+| CT-IOC-07 | 48K OUT (C),A to 0x40FE matches FUSE 1.6 (C:1,C:3) (zxula.vhd:587-595; zxnext.vhd:4489-4496) | zxula.vhd:587-595, zxnext.vhd:4489-4496 | pass | test/contention/contention_test.cpp:5544 |
+| CT-IOC-08 | 48K OUT (C),A to 0x40FF matches FUSE 1.6 (C:1 x4) (zxula.vhd:587-595; zxnext.vhd:4489-4493) | zxula.vhd:587-595, zxnext.vhd:4489-4493 | pass | test/contention/contention_test.cpp:5547 |
+| CT-IOC-09 | 48K OUT (C),A to 0x00FF takes 12 T in every phase (N:4), as FUSE 1.6 (zxula.vhd:587-595) | zxula.vhd:587-595 | pass | test/contention/contention_test.cpp:5550 |
+| CT-IOC-10 | 48K IN A,(0xFF) with A=0x40 (port 0x40FF, contended page) matches FUSE 1.6 (zxula.vhd:587-595) | zxula.vhd:587-595 | pass | test/contention/contention_test.cpp:5555 |
+| CT-IOC-11 | 48K IN A,(0xFF) with A=0x80 (port 0x80FF, bank 2 page) is never stretched, 11 T, as FUSE 1.6 (zxula.vhd:587-595) | zxula.vhd:587-595 | pass | test/contention/contention_test.cpp:5559 |
+| CT-IOC-12 | 128K IN A,(C) of 0xC0FF with bank 1 at 0xC000 (odd page, contended) matches FUSE 1.6 (C:1 x4; zxnext.vhd:4489-4493) | zxnext.vhd:4489-4493 | pass | test/contention/contention_test.cpp:5563 |
+| CT-IOC-13 | 128K IN A,(C) of 0xC0FE with bank 1 at 0xC000 matches FUSE 1.6 (C:1,C:3; zxula.vhd:587-595) | zxula.vhd:587-595 | pass | test/contention/contention_test.cpp:5567 |
+| CT-IOC-14 | 128K OUT (C),A to 0xC0FF with bank 1 at 0xC000 matches FUSE 1.6 (C:1 x4) | zxnext.vhd:4489-4493 | pass | test/contention/contention_test.cpp:5571 |
+| CT-IOC-15 | 128K IN A,(C) of 0x40FF (bank 5) matches FUSE 1.6 (C:1 x4) | — | pass | test/contention/contention_test.cpp:5575 |
+| CT-IOC-16 | 128K IN A,(C) of 0x80FF (bank 2) takes 12 T in every phase, as FUSE 1.6 (N:4) | — | pass | test/contention/contention_test.cpp:5578 |
+| CT-IOC-17 | 128K IN A,(C) of 0x7FFE (keyboard half-row, even, bank 5) matches FUSE 1.6 (C:1,C:3) | — | pass | test/contention/contention_test.cpp:5581 |
+| CT-IOC-18 | 128K OUT (C),A to 0x7FFD: port_7ffd_active makes it a contended port in a contended page, C:1,C:3 (VHDL; FUSE differs) (zxnext.vhd:2594,4496; zxula.vhd:587-595) | zxnext.vhd:2594,4496, zxula.vhd:587-595 | pass | test/contention/contention_test.cpp:5590 |
+| CT-IOC-19 | 128K OUT (C),A to 0xBF3B (ULA+ on, bank 2 page): a contended port in an uncontended page, N:1,C:3 (zxnext.vhd:2685,4496; zxula.vhd:587-595) | zxnext.vhd:2685,4496, zxula.vhd:587-595 | pass | test/contention/contention_test.cpp:5596 |
+| CT-IOC-20 | 128K OUT (C),A to 0xFF3B (ULA+ on) with bank 1 at 0xC000: contended port and page, C:1,C:3 (zxnext.vhd:2686,4489-4496; zxula.vhd:587-595) | zxnext.vhd:2686,4489-4496, zxula.vhd:587-595 | pass | test/contention/contention_test.cpp:5600 |
+| CT-IOC-21 | 128K OUT (C),A to 0xFF3B with ULA+ off (NR 0x85 b0=0), bank 1 at 0xC000: just an odd port in a contended page, C:1 x4 (zxnext.vhd:2439,2686,4496) | zxnext.vhd:2439,2686,4496 | pass | test/contention/contention_test.cpp:5605 |
+| CT-IOC-22 | 48K timing, MMU7 = page 10 (bank 5): IN A,(C) of 0xE0FF is in a contended page, C:1 x4 (zxnext.vhd:2952,4489-4493) | zxnext.vhd:2952,4489-4493 | pass | test/contention/contention_test.cpp:5615 |
+| CT-IOC-23 | 48K timing, MMU2 = page 4 (bank 2): IN A,(C) of 0x40FF is NOT in a contended page, N:4 (zxnext.vhd:2952,4489-4493) | zxnext.vhd:2952,4489-4493 | pass | test/contention/contention_test.cpp:5620 |
+| CT-IOC-24 | +3 timing: IN A,(C) of 0x40FE and 0x40FF are never stretched, 12 T in every phase (zxula.vhd:599-600) | zxula.vhd:599-600 | pass | test/contention/contention_test.cpp:5636 |
 | CT-DELAY-01 | Emulator::init failed for one or more machines — would verify per-frame contention drift bound across 48K/128K/+3 [zxula.vhd:582-595; zxnext.vhd:4481] | zxula.vhd:582-595, zxnext.vhd:4481 | pass | test/contention/contention_test.cpp:1601 |
 | CT-FUSE-05 | Emulator::init failed — would verify single-contention-path invariant [zxnext.vhd:4481] | zxnext.vhd:4481 | pass | test/contention/contention_test.cpp:2231 |
 | CT-TURBO-08 | Combined mid-line NR 0x07 + NR 0x08 b6 writes: each shadow commits on its OWN edge (NR 0x07 on bus-idle CLK_CPU; NR 0x08 b6 on bus-idle CLK_CPU AND hc(8)='1'); independent — one edge satisfied does not commit the other [zxnext.vhd:5796-5828] | zxnext.vhd:5796-5828 | pass | test/contention/contention_test.cpp:2355 |
@@ -5001,13 +5046,13 @@ Notes and rationale: [CONTENTION-TEST-PLAN-DESIGN.md](CONTENTION-TEST-PLAN-DESIG
 | T50-06 | 128K (c_min_hactive=136, 228 T/line): top border does not contend and a display line does — proves the ULA counter origins are taken per-machine from VideoTiming, not hardcoded to the 48K values (zxula_timing.vhd:195,203) | zxula_timing.vhd:195,203 | pass | test/contention/contention_test.cpp:3785 |
 | PFXCH-13 | Emulator::init failed (Next machine) | zxnext.vhd:3171-3181, t80n_mcode.vhd:231-235 | pass | test/contention/contention_test.cpp:3925 |
 | PFXCH-16 | Emulator::init failed (48K machine) | t80n_mcode.vhd:231-235 | pass | test/contention/contention_test.cpp:3959 |
-| CT-SW28-33 | Emulator::init failed (Next machine) | divmmc.vhd:148, zxnext.vhd:3084-3099,3037-3043 | pass | test/contention/contention_test.cpp:4634 |
-| CT-SW28-34 | Emulator::init failed (Next machine) | divmmc.vhd:128-131,141, zxnext.vhd:3084-3099,3037-3043 | pass | test/contention/contention_test.cpp:4663 |
-| CT-SW28-35 | Emulator::init failed (Next machine) | multiface.vhd:169,186, zxnext.vhd:3029-3036,3037-3043 | pass | test/contention/contention_test.cpp:4692 |
-| CT-SW28-36 | Emulator::init failed (Next machine) | divmmc.vhd:128-148, zxnext.vhd:3084-3099 | pass | test/contention/contention_test.cpp:4717 |
-| CT-SW28-37 | Emulator::init failed (Next machine) | divmmc.vhd:128-148, zxnext.vhd:3084-3099 | pass | test/contention/contention_test.cpp:4740 |
-| PENT-07 | --machine pentagon: a bank-5 access is not contended (machine_timing_pentagon gates i_contention_en off); the same access on ZX128K is [zxnext.vhd:4481] | zxnext.vhd:4481 | pass | test/contention/contention_test.cpp:5523 |
-| PENT-25 | default_machine_timing_for(PENTAGON) is TimingPentagon, the 128K's is Timing128 [zxnext.vhd:5769-5770] | zxnext.vhd:5769-5770 | pass | test/contention/contention_test.cpp:5532 |
+| CT-SW28-33 | Emulator::init failed (Next machine) | divmmc.vhd:148, zxnext.vhd:3084-3099,3037-3043 | pass | test/contention/contention_test.cpp:4961 |
+| CT-SW28-34 | Emulator::init failed (Next machine) | divmmc.vhd:128-131,141, zxnext.vhd:3084-3099,3037-3043 | pass | test/contention/contention_test.cpp:4990 |
+| CT-SW28-35 | Emulator::init failed (Next machine) | multiface.vhd:169,186, zxnext.vhd:3029-3036,3037-3043 | pass | test/contention/contention_test.cpp:5019 |
+| CT-SW28-36 | Emulator::init failed (Next machine) | divmmc.vhd:128-148, zxnext.vhd:3084-3099 | pass | test/contention/contention_test.cpp:5044 |
+| CT-SW28-37 | Emulator::init failed (Next machine) | divmmc.vhd:128-148, zxnext.vhd:3084-3099 | pass | test/contention/contention_test.cpp:5067 |
+| PENT-07 | --machine pentagon: a bank-5 access is not contended (machine_timing_pentagon gates i_contention_en off); the same access on ZX128K is [zxnext.vhd:4481] | zxnext.vhd:4481 | pass | test/contention/contention_test.cpp:5850 |
+| PENT-25 | default_machine_timing_for(PENTAGON) is TimingPentagon, the 128K's is Timing128 [zxnext.vhd:5769-5770] | zxnext.vhd:5769-5770 | pass | test/contention/contention_test.cpp:5859 |
 
 ## LoRes — `test/lores/lores_test.cpp`
 
@@ -5123,103 +5168,111 @@ Notes and rationale: [LORES-TEST-PLAN-DESIGN.md](LORES-TEST-PLAN-DESIGN.md).
 
 | Test ID | Description | VHDL file:line | Status | Test file:line |
 |---------|-------------|----------------|--------|----------------|
-| INIT-01 | CMD0 returns R1=0x01 (in-idle) before ACMD41 | (SD SPI spec) | pass | test/sdcard/sdcard_test.cpp:271 |
-| INIT-02 | After init sequence, CMD17 R1=0x00 (ready) | (SD SPI spec) | pass | test/sdcard/sdcard_test.cpp:279 |
-| CMD17-01 | CMD17 sector=1 returns the correct first 4 sector-identity bytes | (SD SPI spec) | pass | test/sdcard/sdcard_test.cpp:305 |
-| CMD18-01 | CMD18 first block at sector=3 has correct identity bytes | (SD SPI spec) | pass | test/sdcard/sdcard_test.cpp:349 |
-| CMD18-02 | CMD18 second and third streamed blocks cover sector+1 and +2 | (SD SPI spec) | pass | test/sdcard/sdcard_test.cpp:357 |
-| CMD18-03 | CMD12 aborts CMD18 stream cleanly; card ready for subsequent CMD17 | (SD SPI spec) | pass | test/sdcard/sdcard_test.cpp:365 |
-| CMD18-06 | CMD18 that hits end-of-image (sectors 14..15) terminates cleanly; no spurious token; follow-up CMD17 works | (SD SPI spec) | pass | test/sdcard/sdcard_test.cpp:405 |
-| CMD18-04 | CS deassert during CMD18 stream aborts cleanly; CMD17 afterward works | (SD SPI spec) | pass | test/sdcard/sdcard_test.cpp:443 |
-| SD-NAC-01 | CMD17: >=1 idle (0xFF) Nac gap byte between R1 and 0xFE token | (SD SPI spec) | pass | test/sdcard/sdcard_test.cpp:465 |
-| SD-NAC-02 | CMD18 first block: >=1 idle (0xFF) Nac gap byte before 0xFE token | (SD SPI spec) | pass | test/sdcard/sdcard_test.cpp:483 |
-| SD-NAC-03 | CMD18 with one host flush byte after R1 still delivers the FIRST requested sector | (SD SPI spec) | pass | test/sdcard/sdcard_test.cpp:506 |
-| SD-NAC-04 | CMD9 SEND_CSD: >=1 idle (0xFF) Nac gap byte between R1 and 0xFE token | (SD SPI spec) | pass | test/sdcard/sdcard_test.cpp:525 |
-| SD-NAC-05 | CMD10 SEND_CID: >=1 idle (0xFF) Nac gap byte between R1 and 0xFE token | (SD SPI spec) | pass | test/sdcard/sdcard_test.cpp:541 |
-| CMD18-05 | open CMD18 stream survives CS deassert; next block streams on reselect without a command (esxDOS cross-call streaming) | (SD SPI spec) | pass | test/sdcard/sdcard_test.cpp:573 |
-| SD-02 | CMD13 SEND_STATUS returns R2 (2-byte): R1=0x00 then R2=0x00 | (SD SPI spec) | pass | test/sdcard/sdcard_test.cpp:611 |
-| SD-12 | CMD16 SET_BLOCKLEN: arg=512 ack (R1=0x00); arg=1024 (>512) is BLOCK_LEN_ERROR → R1 bit 6 PARAMETER_ERROR (§ 4.3.2, § 7.3.2.1) | (SD SPI spec) | pass | test/sdcard/sdcard_test.cpp:647 |
-| SD-13 | CMD23 SET_BLOCK_COUNT acks (R1=0x00); subsequent CMD17 still works | (SD SPI spec) | pass | test/sdcard/sdcard_test.cpp:670 |
-| SD-BUSY-01 | CMD24 accepted: the byte after the 0x05 data-response token is 0x00 (card drives DataOut low while programming, SD spec 7.3.3.1) | (SD SPI spec) | pass | test/sdcard/sdcard_test.cpp:762 |
-| SD-BUSY-02 | the busy window ends with a PARTIAL byte (neither 0x00 nor 0xFF) — DataOut is released part-way through a byte — and the line idles at 0xFF afterwards | (SD SPI spec) | pass | test/sdcard/sdcard_test.cpp:769 |
-| SD-BUSY-03 | esxdos's post-write busy poll (enNxtmmc.rom $1FB9) completes in a handful of SPI reads instead of hitting its 12800-read timeout | (SD SPI spec) | pass | test/sdcard/sdcard_test.cpp:790 |
-| SD-BUSY-05 | a CS deassert ENDS the post-write busy window — on reselect the card reads $FF (programming is modelled as instantaneous, so it has already completed); the firmware never takes this path | (SD SPI spec) | pass | test/sdcard/sdcard_test.cpp:836 |
-| SD-BUSY-04 | a REJECTED CMD24 (0x0D write-error token) is NOT followed by a busy window — nothing was programmed, so the line stays idle at 0xFF | (SD SPI spec) | pass | test/sdcard/sdcard_test.cpp:878 |
-| SDCOH-07 | with a writes file bound, the image's time changing in place (same size) is reported as Rewritten exactly once (latched); a plain mount reports nothing for a time change or for the guest's own write | (SD SPI spec) | pass | test/sdcard/sdcard_test.cpp:933 |
-| SDCOH-09 | an image resized under a mounted card is reported as Resized once, on a plain mount and with a writes file; the card keeps its mount-time size (the sector past the old end is still refused) | (SD SPI spec) | pass | test/sdcard/sdcard_test.cpp:972 |
-| SD-RO-01 | read-only mount: CMD24 is REJECTED with the 0x0D write-error token (SD spec 7.3.3.3), not accepted with 0x05 | (SD SPI spec) | pass | test/sdcard/sdcard_test.cpp:1031 |
-| SD-RO-02 | read-only mount: the host image is byte-identical after a rejected CMD24 — the write is not silently applied | (SD SPI spec) | pass | test/sdcard/sdcard_test.cpp:1039 |
-| SDWP-01 | write_protected(): false unmounted and for a read-write mount, true for mount(path, true), true for a journal-bound read-only mount and false for a journal-bound read-write one, false after unmount and after a read-write remount | (SD SPI spec) | pass | test/sdcard/sdcard_test.cpp:1089 |
-| SD-RO-03 | read-only card: repeated CMD24 answers 0x0D with no busy byte (SD spec 4.3.4, 7.3.3.1) and every sector, written or not, still reads back its original bytes by CMD17 and CMD18 | (SD SPI spec) | pass | test/sdcard/sdcard_test.cpp:1188 |
-| SD-RO-04 | read-only card never hands a block to the host stream (0 write attempts) and never bumps the write generation; a read-write control card does both (1 attempt, accepted 0x05, generation +1) | (SD SPI spec) | pass | test/sdcard/sdcard_test.cpp:1209 |
-| SD-RO-05 | read-only card: the host file's bytes and mtime are unchanged after rejected CMD24s; a read-write control changes both (so both measures can see a write) | (SD SPI spec) | pass | test/sdcard/sdcard_test.cpp:1258 |
-| SD-RO-06 | image the host will not let us write (fallback read-only mount): CMD24 answers 0x0D, no block reaches the stream, and the card still reads its original bytes | (SD SPI spec) | pass | test/sdcard/sdcard_test.cpp:1293 |
-| SD-RO-07 | a CMD24 data phase restored from a snapshot onto a read-only card is refused at the commit point: 0x0D, 0 stream writes, file and read-back unchanged | (SD SPI spec) | pass | test/sdcard/sdcard_test.cpp:1348 |
-| SD-RO-08 | mounting the same card object read-write after a read-only mount (directly, and via unmount) restores CMD24: 0x05, committed to the file and read back | (SD SPI spec) | pass | test/sdcard/sdcard_test.cpp:1390 |
-| SD-14 | CMD24 WRITE_BLOCK round-trip: R1=0x00 + data-response 0x05 + CMD17 readback returns identical 512 bytes | (SD SPI spec) | pass | test/sdcard/sdcard_test.cpp:1448 |
-| MMC-01 | CMD1 (legacy MMC init) sets card to ready; subsequent CMD17 returns R1=0x00 and reads the byte address it was given | (SD SPI spec) | pass | test/sdcard/sdcard_test.cpp:1508 |
-| BOOT-SD-01 | mount/unmount round-trip: img1→img2→img1 yields correct sector-0 content each time | (SD SPI spec) | pass | test/sdcard/sdcard_test.cpp:1573 |
-| SD-15 | mount() does full reset() — persistent_response_byte_ MUST NOT leak across a runtime mount swap. Probe: after CMD0 on img1 (which sets persistent_response_byte_=0x01), mount(img2) must clear it back to 0xFF. A bare send() in IDLE state then returns 0xFF (post-fix) instead of the leaked 0x01 (pre-fix). Round-trip integrity also pinned via subsequent CMD17 on img2. Pre-fix mount() cleared only state_/initialized_/app_cmd_/cmd_idx_; post-fix calls reset() canonically (TASK2-VERIFY5 commit 24a1bc4) | (SD SPI spec) | pass | test/sdcard/sdcard_test.cpp:1680 |
-| SD-16 | CMD16 SET_BLOCKLEN over-long arg R1: initialized card -> 0x40 (parameter error only, idle CLEAR); uninitialized card -> 0x41 (idle + parameter error). Idle bit must derive from initialized_, not be hard-coded (SD spec § 7.3.2.1) | (SD SPI spec) | pass | test/sdcard/sdcard_test.cpp:1730 |
-| SD-17 | CMD24 tolerates leading 0xFF gap bytes between R1 and the 0xFE start-of-data token; readback equals payload byte-for-byte (SD Phys Layer Spec 6.00 § 7.3.3.2) | (SD SPI spec) | pass | test/sdcard/sdcard_test.cpp:1800 |
-| SD-18 | Unhandled CMD20 returns R1 with bit 2 (illegal command) set; bit 0 (idle) clear on initialized card (SD spec § 7.3.2.1; TASK2-VERIFY8 fix) | (SD SPI spec) | pass | test/sdcard/sdcard_test.cpp:1852 |
-| SD-19 | CMD55+ACMD42 (or CMD42 fall-through): R1 bit 2 (illegal cmd) set; bit 0 (idle) clear on initialized card (SD spec § 7.3.2.1; TASK2-VERIFY8 fix derives idle from initialized_) | (SD SPI spec) | pass | test/sdcard/sdcard_test.cpp:1890 |
-| SD-20 | CMD55 followed by non-ACMD (CMD17) falls through to regular CMD switch; R1=0x00 + data block matches sector 2 fixture (SD spec § 4.3.9.1; TASK2-VERIFY9 fix) | (SD SPI spec) | pass | test/sdcard/sdcard_test.cpp:1930 |
-| SD-21 | CMD24 past EOF rejects at R1 with PARAMETER_ERROR (0x40) and skips the data phase; in-bounds case still returns R1=0x00 + data-accepted (0x05) (SD Physical Layer Simplified Spec § 7.3.2.1 Table 7-9 + § 4.3.4) | (SD SPI spec) | pass | test/sdcard/sdcard_test.cpp:2025 |
-| SD-25 | CMD24 past EOF leaves FSM in IDLE — a follow-up CMD13 dispatches cleanly (proves data phase fully suppressed) (SD Physical Layer Simplified Spec § 4.3.4 + § 7.3.2.3) | (SD SPI spec) | pass | test/sdcard/sdcard_test.cpp:2113 |
-| SD-22 | CMD8 R7 register byte 0 = 0x10 (cmd version 1, SD Physical Layer Simplified Spec § 7.3.2.6). Pre-fix hardcoded 0x00 in the cmd-version field. | (SD SPI spec) | pass | test/sdcard/sdcard_test.cpp:2155 |
-| SD-23 | CMD17/CMD18 past EOF set R1 bit 6 PARAMETER_ERROR per SD Phys Layer Spec § 7.3.2.1 Table 7-9. In-bounds R1=0x00. | (SD SPI spec) | pass | test/sdcard/sdcard_test.cpp:2207 |
-| SD-24 | CMD24 ignores stray pre-token bytes (other than 0xFE/0xFF) — data block boundary preserved per SD Phys Layer Spec § 7.3.3.2. Pre-fix absorbed stray byte as data_block_[0], shifting payload. | (SD SPI spec) | pass | test/sdcard/sdcard_test.cpp:2274 |
-| SD-26 | CMD18 mid-stream past-EOF emits data error token 0x08 per SD Phys Layer Spec § 7.3.3.3 (V14-DIVMMC-01). Pre-fix silently aborted with 0xFF. | (SD SPI spec) | pass | test/sdcard/sdcard_test.cpp:2346 |
-| SD-27 | CMD8 R7 byte 0 (R1) reflects `initialized_` per SD Phys Layer Spec § 7.3.2.6 / R1 layout. Post-init CMD8 returns R1=0x00 (ready), not the pre-fix hardcoded 0x01 (idle). | (SD SPI spec) | pass | test/sdcard/sdcard_test.cpp:2404 |
-| SD-28 | CMD24 to RO-mounted image emits data-response 0x0D (write error) per SD Phys Layer Spec § 7.3.3.3; same image mounted RW emits 0x05 (data accepted) — discriminates the silent-write-loss (pre-fix) bug. | (SD SPI spec) | pass | test/sdcard/sdcard_test.cpp:2525 |
-| SD-29 | ACMD41 HCS bit (arg bit 30) is reflected in CMD58 OCR CCS bit (byte 0 bit 6) per SD Phys Layer Spec § 4.2.3 / § 5.1. HCS=0 → CCS=0 (SDSC mode); HCS=1 → CCS=1 (SDHC mode). Pre-fix unconditionally reported CCS=1. | (SD SPI spec) | pass | test/sdcard/sdcard_test.cpp:2594 |
-| SD-30 | receive(non-CMD-byte) in SENDING_DATA / RESPONDING / WRITE_RESP returns the next MISO byte and advances the response stream (full-duplex SPI per spi_master.vhd:104-168). Pre-fix returned 0xFF and left resp_idx_/data_idx_ un-advanced. | spi_master.vhd:104-168 | pass | test/sdcard/sdcard_test.cpp:2667 |
-| SD-31 | receive(non-CMD-byte) in RESPONDING state observes the next response byte on MISO and advances resp_idx_ per VHDL full-duplex semantics (spi_master.vhd:104-168). Pre-fix the receive() default branch returned 0xFF and the R1 byte would never be observable via the write-side channel. | spi_master.vhd:104-168 | pass | test/sdcard/sdcard_test.cpp:2722 |
-| BOOT-SD-02 | unmount mid-CMD18 stream + re-mount + CMD17 works (state machine cleaned up) | (SD SPI spec) | pass | test/sdcard/sdcard_test.cpp:2768 |
-| SD-33-MOUNT | image mount | (SD SPI spec) | pass | test/sdcard/sdcard_test.cpp:2803 |
-| SD-33 | CMD10 CID Manufacturing Date encodes year=2026 month=05 per SD Physical Layer Simplified Spec § 5.2 Table 5-1. Pre-fix CID[14] was 0x65 encoding year_offset=0x16 = 2022 (off-by-4); post-fix CID[14] = 0xA5 encoding year_offset=0x1A = 2026. | (SD SPI spec) | pass | test/sdcard/sdcard_test.cpp:2849 |
-| TASK26-NCR-01 | CMD0 response has exactly 2 idle ($FF) bytes before R1 (SD Phys Layer § 7.5.4 Ncr). Pre-fix emitted 1 idle byte so byte[1] was R1=0x01, not $FF. | (SD SPI spec) | pass | test/sdcard/sdcard_test.cpp:2892 |
-| TASK26-OCR-01 | CMD58 OCR payload contains no $FF byte (tbblue.fw skips $FF as idle and would misalign). Pre-fix OCR[1] (voltage window) = 0xFF. | (SD SPI spec) | pass | test/sdcard/sdcard_test.cpp:2916 |
-| TASK26-CRC-00 | reference CRC-16/XMODEM("123456789") == 0x31C3 (SD data-block CRC variant: poly 0x1021, init 0x0000) | (SD SPI spec) | pass | test/sdcard/sdcard_test.cpp:2933 |
-| TASK26-CRC-01 | CMD17 data block emits the real CRC-16 (poly 0x1021, init 0x0000) over the 512 data bytes, high byte first. Pre-fix emitted dummy 0x0000. | (SD SPI spec) | pass | test/sdcard/sdcard_test.cpp:2956 |
-| SD-LOGHOT-01 | streaming into the next CMD18 block logs its trace line with sdcard at trace | (SD SPI spec) | pass | test/sdcard/sdcard_test.cpp:2997 |
-| SD-LOGHOT-02 | no CMD18 next-block trace line is emitted with the level off | (SD SPI spec) | pass | test/sdcard/sdcard_test.cpp:3005 |
-| SDSC-ADDR-01 | SDSC (ACMD41 HCS=0 → OCR CCS=0): CMD17 argument is a BYTE address (§ 4.7.4) — arg 2*512 delivers sector 2 with a 512-byte CRC | (SD SPI spec) | pass | test/sdcard/sdcard_test.cpp:3040 |
-| SDSC-ADDR-02 | SDHC (ACMD41 HCS=1 → OCR CCS=1): CMD17 argument stays a 512-byte BLOCK address (§ 4.7.4) — arg 2 delivers sector 2 | (SD SPI spec) | pass | test/sdcard/sdcard_test.cpp:3061 |
-| MMC-03 | byte-vs-block addressing duality: argument 1536 is byte 1536 (sector 3) with CCS=0 and block 1536 (past end of a 8 KB image) with CCS=1 (§ 4.7.4) | (SD SPI spec) | pass | test/sdcard/sdcard_test.cpp:3091 |
-| SDSC-ADDR-03 | SDSC CMD17 with a misaligned byte address (a sector index used as one) → R1 bit 5 ADDRESS_ERROR and no data token (§ 4.3.2, § 7.3.2.1) | (SD SPI spec) | pass | test/sdcard/sdcard_test.cpp:3114 |
-| SDSC-ADDR-07 | SDSC CMD18 with a misaligned byte address → R1 bit 5 ADDRESS_ERROR, no data token and no stream started (§ 4.3.2, § 7.3.2.1) | (SD SPI spec) | pass | test/sdcard/sdcard_test.cpp:3133 |
-| SDSC-ADDR-04 | SDSC CMD18 starts at the byte address given and advances one 512-byte block per streamed block (§ 4.7.4, § 4.3.2) | (SD SPI spec) | pass | test/sdcard/sdcard_test.cpp:3153 |
-| SDSC-ADDR-05 | SDSC CMD24 writes at the BYTE address given (§ 4.7.4): a block written at byte 6*512 reads back as sector 6 in an SDHC session | (SD SPI spec) | pass | test/sdcard/sdcard_test.cpp:3196 |
-| SDSC-ADDR-06 | SDSC CMD24 with a misaligned byte address → R1 bit 5 ADDRESS_ERROR and no data phase; the pushed bytes never reach the image (§ 4.3.2, § 4.3.4) | (SD SPI spec) | pass | test/sdcard/sdcard_test.cpp:3228 |
-| SDSC-CMD16-01 | SDSC CMD16 arg=256 is accepted and takes effect: the next CMD17 transfers exactly 256 bytes from the byte address given, with a CRC-16 over those 256 bytes (§ 4.3.2, § 5.3.2 READ_BL_PARTIAL=1, § 7.2.4) | (SD SPI spec) | pass | test/sdcard/sdcard_test.cpp:3277 |
-| SDSC-CMD16-02 | CMD16 over 512 bytes is BLOCK_LEN_ERROR in both capacity classes (R1 bit 6) and leaves the block length unchanged — the next read still transfers 512 bytes (§ 4.3.2, § 7.3.2.1) | (SD SPI spec) | pass | test/sdcard/sdcard_test.cpp:3307 |
-| SDSC-CMD16-03 | SDHC CMD16 arg=256 is accepted (R1=0x00) but does NOT change the transfer length — the next CMD17 still delivers 512 bytes (§ 4.3.2) | (SD SPI spec) | pass | test/sdcard/sdcard_test.cpp:3331 |
-| SDSC-CMD16-04 | SDSC CMD24 after CMD16 256 → R1 bit 6 PARAMETER_ERROR (WRITE_BL_PARTIAL=0, § 5.3.2) with no data phase (§ 4.3.4); the pushed bytes never reach the image | (SD SPI spec) | pass | test/sdcard/sdcard_test.cpp:3367 |
-| SDSC-CMD16-05 | SDSC CMD18 after CMD16 256 streams 256-byte blocks and advances one BLOCK LENGTH between them at BOTH stride sites — three blocks are image bytes 256..511, 512..767, 768..1023, not a hardcoded 512-byte stride (§ 4.3.2, § 4.3.3, § 7.2.4) | (SD SPI spec) | pass | test/sdcard/sdcard_test.cpp:3423 |
-| SDSC-CMD16-06 | SDSC shortened block at the very end of the image is delivered, not refused: the end-of-image bound and the host read both use the current block length, not a fixed 512 (§ 4.3.2, § 7.3.2.1) | (SD SPI spec) | pass | test/sdcard/sdcard_test.cpp:3467 |
-| SDSC-OVL-01 | the sector-indexed read overlay answers a block-addressed card and never a byte-addressed one — not at an address that happens to be sector-aligned, nor at one that merely divides into an overlaid sector | (SD SPI spec) | pass | test/sdcard/sdcard_test.cpp:3536 |
-| SDSC-CMD16-07 | re-negotiating HCS=1 after a standard-capacity CMD16 restores the 512-byte block length (§ 4.3.2): the CMD18 stream transfers 512 bytes per block and strides 512, so a block-addressed card never forms an address that is not a block boundary | (SD SPI spec) | pass | test/sdcard/sdcard_test.cpp:3608 |
-| SDSC-CMD16-08 | CMD0 restores the power-up block length (§ 4.3.2): after CMD16 256, a CMD0 + legacy-MMC CMD1 init — the one flow that initialises without ACMD41 — leaves the next read a full 512-byte block | (SD SPI spec) | pass | test/sdcard/sdcard_test.cpp:3663 |
-| SDSC-ADDR-08 | CMD0 clears the negotiated capacity class: after ACMD41(HCS=1) → CMD0 → legacy-MMC CMD1 the card reports CCS=0 (§ 4.2.3, § 5.1) and is byte-addressed (§ 4.7.4), instead of carrying a declaration from a previous initialisation | (SD SPI spec) | pass | test/sdcard/sdcard_test.cpp:3725 |
-| SDSC-CSD-01 | SDSC CMD9 returns a CSD Version 1.0 register (CSD_STRUCTURE=00, READ_BL_LEN=9, READ_BL_PARTIAL=1) whose (C_SIZE+1)*2^(C_SIZE_MULT+2)*2^READ_BL_LEN decodes to the image size (§ 5.3.2) | (SD SPI spec) | pass | test/sdcard/sdcard_test.cpp:3779 |
-| SDSC-CSD-02 | SDHC CMD9 returns a CSD Version 2.0 register (CSD_STRUCTURE=01, READ_BL_PARTIAL=0) whose 22-bit C_SIZE counts 512 KB units (§ 5.3.3) | (SD SPI spec) | pass | test/sdcard/sdcard_test.cpp:3816 |
-| SDSC-CSD-03 | SDSC CSD v1.0 capacity encoding scales with the image: a 16 MiB card needs C_SIZE_MULT=1 (12-bit C_SIZE cannot reach it at MULT=4) and still decodes to the exact size (§ 5.3.2) | (SD SPI spec) | pass | test/sdcard/sdcard_test.cpp:3853 |
-| SDSC-CSD-04 | an image below one MULT unit is declared at the v1.0 floor (C_SIZE=0, C_SIZE_MULT=0 → 2048 bytes, § 5.3.2) — the only size the encoding cannot round down — and a read inside that declaration but past the real file is still refused with OUT_OF_RANGE (§ 7.3.2.1) | (SD SPI spec) | pass | test/sdcard/sdcard_test.cpp:3904 |
-| S6-SD-CMD18-MID | a save taken 200 bytes into the second sector of a CMD18 stream restores a card that is still streaming: the rest of the stream is byte-identical to an uninterrupted card | (SD SPI spec) | pass | test/sdcard/sdcard_test.cpp:4006 |
-| S6-SD-INFLIGHT-01 | a card part-way through a CMD18 block reports the transfer in flight | (SD SPI spec) | pass | test/sdcard/sdcard_test.cpp:4014 |
-| S6-SD-INFLIGHT-02 | a card that has finished a CMD17 block and been clocked once more owes the host nothing and reports no transfer in flight | (SD SPI spec) | pass | test/sdcard/sdcard_test.cpp:4034 |
-| S6-SD-ADDRESSING | the negotiated capacity class (host_supports_sdhc_ + block_len_) survives save/restore: a byte-addressed card still reads sector 2 from byte address 1024 | (SD SPI spec) | pass | test/sdcard/sdcard_test.cpp:4067 |
-| S6-SD-ADDRESSING-HC | …and the SDHC direction, which is the one that discriminates: a block-addressed card still reads sector 3 from argument 3 after a restore, where a card that had fallen back to reset()'s byte addressing would serve sector 0 | (SD SPI spec) | pass | test/sdcard/sdcard_test.cpp:4104 |
-| S6-SD-BLOCKLEN | the CMD16 block length survives save/restore OBSERVABLY: the restored card's data field is 256 bytes and its CRC is the one over those 256, where a card that had fallen back to reset()'s 512 would still be delivering data when the CRC was read | (SD SPI spec) | pass | test/sdcard/sdcard_test.cpp:4141 |
-| S6-SD-INFLIGHT-03 | a paused-but-open CMD18 stream still reports the transfer in flight after a CS deassert — the case `multi_block_` is tested for independently of `state_`, and the one NextZXOS's esxDOS driver is in between driver calls | (SD SPI spec) | pass | test/sdcard/sdcard_test.cpp:4168 |
-| S6-SD-RESP-FORGED | a stream claiming 255 response bytes restores at most the 32 the DECLARATION allows: the count is checked, never obeyed, so a file can neither size a write nor keep the card responding past the bytes the stream actually carried | (SD SPI spec) | pass | test/sdcard/sdcard_test.cpp:4208 |
-| S6-SD-BLOCKLEN-FORGED | a forged block length is checked against the class's own CMD16 invariant (1..512) and restored to the power-on 512: the one field that SIZES A WRITE cannot be set out of range by a stream, and the card still serves its sectors afterwards | (SD SPI spec) | pass | test/sdcard/sdcard_test.cpp:4308 |
-| S6-SD-CMDIDX-FORGED | a forged command cursor is clamped to the LAST WRITABLE SLOT (5), not to the array's size: `cmd_buf_[cmd_idx_++] = tx` has no bound of its own, so a restored 6 wrote one byte past a 6-byte array through a clamp that was there and was off by one | (SD SPI spec) | pass | test/sdcard/sdcard_test.cpp:4361 |
-| S6-SD-SAVE-PURE | saving twice emits byte-identical streams and leaves the queued CMD9 response advancing exactly as an unsaved card's does: the staging round-trip on the write path is a no-op | (SD SPI spec) | pass | test/sdcard/sdcard_test.cpp:4401 |
-| S6-SD-DEFAULTS-01 | every declared default equals the value reset() leaves, per field (§12.2's gate on the second copy of a power-on value) | (SD SPI spec) | pass | test/sdcard/sdcard_test.cpp:4428 |
-| S6-SD-DEFAULTS-02 | …and the gate actually saw the fields, so a pass cannot mean it saw none: 19 scalars declare a default and exactly one (data_crc, which reset() does not establish) does not | (SD SPI spec) | pass | test/sdcard/sdcard_test.cpp:4432 |
+| INIT-01 | CMD0 returns R1=0x01 (in-idle) before ACMD41 | (SD SPI spec) | pass | test/sdcard/sdcard_test.cpp:274 |
+| INIT-02 | After init sequence, CMD17 R1=0x00 (ready) | (SD SPI spec) | pass | test/sdcard/sdcard_test.cpp:282 |
+| CMD17-01 | CMD17 sector=1 returns the correct first 4 sector-identity bytes | (SD SPI spec) | pass | test/sdcard/sdcard_test.cpp:308 |
+| CMD18-01 | CMD18 first block at sector=3 has correct identity bytes | (SD SPI spec) | pass | test/sdcard/sdcard_test.cpp:352 |
+| CMD18-02 | CMD18 second and third streamed blocks cover sector+1 and +2 | (SD SPI spec) | pass | test/sdcard/sdcard_test.cpp:360 |
+| CMD18-03 | CMD12 aborts CMD18 stream cleanly; card ready for subsequent CMD17 | (SD SPI spec) | pass | test/sdcard/sdcard_test.cpp:368 |
+| CMD18-06 | CMD18 that hits end-of-image (sectors 14..15) terminates cleanly; no spurious token; follow-up CMD17 works | (SD SPI spec) | pass | test/sdcard/sdcard_test.cpp:408 |
+| CMD18-04 | CS deassert during CMD18 stream aborts cleanly; CMD17 afterward works | (SD SPI spec) | pass | test/sdcard/sdcard_test.cpp:446 |
+| SD-NAC-01 | CMD17: >=1 idle (0xFF) Nac gap byte between R1 and 0xFE token | (SD SPI spec) | pass | test/sdcard/sdcard_test.cpp:468 |
+| SD-NAC-02 | CMD18 first block: >=1 idle (0xFF) Nac gap byte before 0xFE token | (SD SPI spec) | pass | test/sdcard/sdcard_test.cpp:486 |
+| SD-NAC-03 | CMD18 with one host flush byte after R1 still delivers the FIRST requested sector | (SD SPI spec) | pass | test/sdcard/sdcard_test.cpp:509 |
+| SD-NAC-04 | CMD9 SEND_CSD: >=1 idle (0xFF) Nac gap byte between R1 and 0xFE token | (SD SPI spec) | pass | test/sdcard/sdcard_test.cpp:528 |
+| SD-NAC-05 | CMD10 SEND_CID: >=1 idle (0xFF) Nac gap byte between R1 and 0xFE token | (SD SPI spec) | pass | test/sdcard/sdcard_test.cpp:544 |
+| CMD18-05 | open CMD18 stream survives CS deassert; next block streams on reselect without a command (esxDOS cross-call streaming) | (SD SPI spec) | pass | test/sdcard/sdcard_test.cpp:576 |
+| SD-02 | CMD13 SEND_STATUS returns R2 (2-byte): R1=0x00 then R2=0x00 | (SD SPI spec) | pass | test/sdcard/sdcard_test.cpp:614 |
+| SD-12 | CMD16 SET_BLOCKLEN: arg=512 ack (R1=0x00); arg=1024 (>512) is BLOCK_LEN_ERROR → R1 bit 6 PARAMETER_ERROR (§ 4.3.2, § 7.3.2.1) | (SD SPI spec) | pass | test/sdcard/sdcard_test.cpp:650 |
+| SD-13 | CMD23 SET_BLOCK_COUNT acks (R1=0x00); subsequent CMD17 still works | (SD SPI spec) | pass | test/sdcard/sdcard_test.cpp:673 |
+| SD-BUSY-01 | CMD24 accepted: the byte after the 0x05 data-response token is 0x00 (card drives DataOut low while programming, SD spec 7.3.3.1) | (SD SPI spec) | pass | test/sdcard/sdcard_test.cpp:765 |
+| SD-BUSY-02 | the busy window ends with a PARTIAL byte (neither 0x00 nor 0xFF) — DataOut is released part-way through a byte — and the line idles at 0xFF afterwards | (SD SPI spec) | pass | test/sdcard/sdcard_test.cpp:772 |
+| SD-BUSY-03 | esxdos's post-write busy poll (enNxtmmc.rom $1FB9) completes in a handful of SPI reads instead of hitting its 12800-read timeout | (SD SPI spec) | pass | test/sdcard/sdcard_test.cpp:793 |
+| SD-BUSY-05 | a CS deassert ENDS the post-write busy window — on reselect the card reads $FF (programming is modelled as instantaneous, so it has already completed); the firmware never takes this path | (SD SPI spec) | pass | test/sdcard/sdcard_test.cpp:839 |
+| SD-BUSY-04 | a REJECTED CMD24 (0x0D write-error token) is NOT followed by a busy window — nothing was programmed, so the line stays idle at 0xFF | (SD SPI spec) | pass | test/sdcard/sdcard_test.cpp:881 |
+| SDCOH-07 | with a writes file bound, the image's time changing in place (same size) is reported as Rewritten exactly once (latched); a plain mount reports nothing for a time change or for the guest's own write | (SD SPI spec) | pass | test/sdcard/sdcard_test.cpp:936 |
+| SDCOH-09 | an image resized under a mounted card is reported as Resized once, on a plain mount and with a writes file; the card keeps its mount-time size (the sector past the old end is still refused) | (SD SPI spec) | pass | test/sdcard/sdcard_test.cpp:975 |
+| SD-RO-01 | read-only mount: CMD24 is REJECTED with the 0x0D write-error token (SD spec 7.3.3.3), not accepted with 0x05 | (SD SPI spec) | pass | test/sdcard/sdcard_test.cpp:1034 |
+| SD-RO-02 | read-only mount: the host image is byte-identical after a rejected CMD24 — the write is not silently applied | (SD SPI spec) | pass | test/sdcard/sdcard_test.cpp:1042 |
+| SDWP-01 | write_protected(): false unmounted and for a read-write mount, true for mount(path, true), true for a journal-bound read-only mount and false for a journal-bound read-write one, false after unmount and after a read-write remount | (SD SPI spec) | pass | test/sdcard/sdcard_test.cpp:1092 |
+| SD-RO-03 | read-only card: repeated CMD24 answers 0x0D with no busy byte (SD spec 4.3.4, 7.3.3.1) and every sector, written or not, still reads back its original bytes by CMD17 and CMD18 | (SD SPI spec) | pass | test/sdcard/sdcard_test.cpp:1191 |
+| SD-RO-04 | read-only card never hands a block to the host stream (0 write attempts) and never bumps the write generation; a read-write control card does both (1 attempt, accepted 0x05, generation +1) | (SD SPI spec) | pass | test/sdcard/sdcard_test.cpp:1212 |
+| SD-RO-05 | read-only card: the host file's bytes and mtime are unchanged after rejected CMD24s; a read-write control changes both (so both measures can see a write) | (SD SPI spec) | pass | test/sdcard/sdcard_test.cpp:1261 |
+| SD-RO-06 | image the host will not let us write (fallback read-only mount): CMD24 answers 0x0D, no block reaches the stream, and the card still reads its original bytes | (SD SPI spec) | pass | test/sdcard/sdcard_test.cpp:1296 |
+| SD-RO-07 | a CMD24 data phase restored from a snapshot onto a read-only card is refused at the commit point: 0x0D, 0 stream writes, file and read-back unchanged | (SD SPI spec) | pass | test/sdcard/sdcard_test.cpp:1351 |
+| SD-RO-08 | mounting the same card object read-write after a read-only mount (directly, and via unmount) restores CMD24: 0x05, committed to the file and read back | (SD SPI spec) | pass | test/sdcard/sdcard_test.cpp:1393 |
+| SD-14 | CMD24 WRITE_BLOCK round-trip: R1=0x00 + data-response 0x05 + CMD17 readback returns identical 512 bytes | (SD SPI spec) | pass | test/sdcard/sdcard_test.cpp:1451 |
+| MMC-01 | CMD1 (legacy MMC init) sets card to ready; subsequent CMD17 returns R1=0x00 and reads the byte address it was given | (SD SPI spec) | pass | test/sdcard/sdcard_test.cpp:1511 |
+| BOOT-SD-01 | mount/unmount round-trip: img1→img2→img1 yields correct sector-0 content each time | (SD SPI spec) | pass | test/sdcard/sdcard_test.cpp:1576 |
+| SD-15 | mount() does full reset() — persistent_response_byte_ MUST NOT leak across a runtime mount swap. Probe: after CMD0 on img1 (which sets persistent_response_byte_=0x01), mount(img2) must clear it back to 0xFF. A bare send() in IDLE state then returns 0xFF (post-fix) instead of the leaked 0x01 (pre-fix). Round-trip integrity also pinned via subsequent CMD17 on img2. Pre-fix mount() cleared only state_/initialized_/app_cmd_/cmd_idx_; post-fix calls reset() canonically (TASK2-VERIFY5 commit 24a1bc4) | (SD SPI spec) | pass | test/sdcard/sdcard_test.cpp:1683 |
+| SD-16 | CMD16 SET_BLOCKLEN over-long arg R1: initialized card -> 0x40 (parameter error only, idle CLEAR); uninitialized card -> 0x41 (idle + parameter error). Idle bit must derive from initialized_, not be hard-coded (SD spec § 7.3.2.1) | (SD SPI spec) | pass | test/sdcard/sdcard_test.cpp:1733 |
+| SD-17 | CMD24 tolerates leading 0xFF gap bytes between R1 and the 0xFE start-of-data token; readback equals payload byte-for-byte (SD Phys Layer Spec 6.00 § 7.3.3.2) | (SD SPI spec) | pass | test/sdcard/sdcard_test.cpp:1803 |
+| SD-18 | Unhandled CMD20 returns R1 with bit 2 (illegal command) set; bit 0 (idle) clear on initialized card (SD spec § 7.3.2.1; TASK2-VERIFY8 fix) | (SD SPI spec) | pass | test/sdcard/sdcard_test.cpp:1855 |
+| SD-19 | CMD55+ACMD42 (or CMD42 fall-through): R1 bit 2 (illegal cmd) set; bit 0 (idle) clear on initialized card (SD spec § 7.3.2.1; TASK2-VERIFY8 fix derives idle from initialized_) | (SD SPI spec) | pass | test/sdcard/sdcard_test.cpp:1893 |
+| SD-20 | CMD55 followed by non-ACMD (CMD17) falls through to regular CMD switch; R1=0x00 + data block matches sector 2 fixture (SD spec § 4.3.9.1; TASK2-VERIFY9 fix) | (SD SPI spec) | pass | test/sdcard/sdcard_test.cpp:1933 |
+| SD-APPCMD-01 | CMD0, CMD8, CMD55, ACMD41 with CS held: R1 0x01, 0x00, 0x00 and the OCR carries HCS (SD spec 4.2.3, 4.3.9.1, 5.1) | (SD SPI spec) | pass | test/sdcard/sdcard_test.cpp:1974 |
+| SD-APPCMD-02 | CS released between CMD55 and ACMD41: the card still runs it as ACMD41 (R1 0x00, HCS latched), APP_CMD being card status that the next command consumes (SD spec 4.3.9.1; esxDOS 0.8.9 ESXMMC.BIN $1DA3-$1DE7) | (SD SPI spec) | pass | test/sdcard/sdcard_test.cpp:1994 |
+| SD-APPCMD-03 | CMD41 without a CMD55: R1 0x05 (idle + illegal command), and the card is still not initialised (CMD17 R1 0x01) (SD spec 7.3.2.1: R1 bit 2) | (SD SPI spec) | pass | test/sdcard/sdcard_test.cpp:2014 |
+| SD-APPCMD-04 | CMD55, CS release, CMD8: CMD8 runs as a regular command (R7 echo 0xAA) and consumes the flag, so a later CMD41 is illegal (R1 0x05) (SD spec 4.3.9.1) | (SD SPI spec) | pass | test/sdcard/sdcard_test.cpp:2035 |
+| SD-APPCMD-05 | a CMD41 frame interrupted by a CS release was never a command, so the pending CMD55 survives it and the full CMD41 that follows runs as ACMD41 (SD spec 7.2: a command is a complete 6-byte frame) | (SD SPI spec) | pass | test/sdcard/sdcard_test.cpp:2056 |
+| SD-APPCMD-07 | CMD55 then reset() or mount(): the pending APP_CMD is cleared, so CMD41 is illegal (R1 0x05); a power-cycled card has no session (SD spec 4.3.9.1; emulator.cpp hard-reset path) | (SD SPI spec) | pass | test/sdcard/sdcard_test.cpp:2084 |
+| SD-APPCMD-08 | initialised card: CMD55 (R1 0x00), CS release, CMD41 still runs as ACMD41 (R1 0x00; 0x04 would be illegal): APP_CMD does not depend on initialisation (SD spec 4.3.9.1) | (SD SPI spec) | pass | test/sdcard/sdcard_test.cpp:2101 |
+| SD-APPCMD-06 | a restored paused CMD18 stream with APP_CMD set: the CS release resumes the stream (sector 3 follows) and keeps the flag, so a CMD41 after it runs as ACMD41 (R1 0x00; 0x04 would be illegal) (SD spec 4.3.9.1; the forge offset is checked on both sides) | (SD SPI spec) | pass | test/sdcard/sdcard_test.cpp:2165 |
+| SD-21 | CMD24 past EOF rejects at R1 with PARAMETER_ERROR (0x40) and skips the data phase; in-bounds case still returns R1=0x00 + data-accepted (0x05) (SD Physical Layer Simplified Spec § 7.3.2.1 Table 7-9 + § 4.3.4) | (SD SPI spec) | pass | test/sdcard/sdcard_test.cpp:2260 |
+| SD-25 | CMD24 past EOF leaves FSM in IDLE — a follow-up CMD13 dispatches cleanly (proves data phase fully suppressed) (SD Physical Layer Simplified Spec § 4.3.4 + § 7.3.2.3) | (SD SPI spec) | pass | test/sdcard/sdcard_test.cpp:2348 |
+| SD-22 | CMD8 R7 register byte 0 = 0x10 (cmd version 1, SD Physical Layer Simplified Spec § 7.3.2.6). Pre-fix hardcoded 0x00 in the cmd-version field. | (SD SPI spec) | pass | test/sdcard/sdcard_test.cpp:2390 |
+| SD-23 | CMD17/CMD18 past EOF set R1 bit 6 PARAMETER_ERROR per SD Phys Layer Spec § 7.3.2.1 Table 7-9. In-bounds R1=0x00. | (SD SPI spec) | pass | test/sdcard/sdcard_test.cpp:2442 |
+| SD-24 | CMD24 ignores stray pre-token bytes (other than 0xFE/0xFF) — data block boundary preserved per SD Phys Layer Spec § 7.3.3.2. Pre-fix absorbed stray byte as data_block_[0], shifting payload. | (SD SPI spec) | pass | test/sdcard/sdcard_test.cpp:2509 |
+| SD-26 | CMD18 mid-stream past-EOF emits data error token 0x08 per SD Phys Layer Spec § 7.3.3.3 (V14-DIVMMC-01). Pre-fix silently aborted with 0xFF. | (SD SPI spec) | pass | test/sdcard/sdcard_test.cpp:2581 |
+| SD-27 | CMD8 R7 byte 0 (R1) reflects `initialized_` per SD Phys Layer Spec § 7.3.2.6 / R1 layout. Post-init CMD8 returns R1=0x00 (ready), not the pre-fix hardcoded 0x01 (idle). | (SD SPI spec) | pass | test/sdcard/sdcard_test.cpp:2639 |
+| SD-28 | CMD24 to RO-mounted image emits data-response 0x0D (write error) per SD Phys Layer Spec § 7.3.3.3; same image mounted RW emits 0x05 (data accepted) — discriminates the silent-write-loss (pre-fix) bug. | (SD SPI spec) | pass | test/sdcard/sdcard_test.cpp:2760 |
+| SD-29 | ACMD41 HCS bit (arg bit 30) is reflected in CMD58 OCR CCS bit (byte 0 bit 6) per SD Phys Layer Spec § 4.2.3 / § 5.1. HCS=0 → CCS=0 (SDSC mode); HCS=1 → CCS=1 (SDHC mode). Pre-fix unconditionally reported CCS=1. | (SD SPI spec) | pass | test/sdcard/sdcard_test.cpp:2829 |
+| SD-30 | receive(non-CMD-byte) in SENDING_DATA / RESPONDING / WRITE_RESP returns the next MISO byte and advances the response stream (full-duplex SPI per spi_master.vhd:104-168). Pre-fix returned 0xFF and left resp_idx_/data_idx_ un-advanced. | spi_master.vhd:104-168 | pass | test/sdcard/sdcard_test.cpp:2902 |
+| SD-31 | receive(non-CMD-byte) in RESPONDING state observes the next response byte on MISO and advances resp_idx_ per VHDL full-duplex semantics (spi_master.vhd:104-168). Pre-fix the receive() default branch returned 0xFF and the R1 byte would never be observable via the write-side channel. | spi_master.vhd:104-168 | pass | test/sdcard/sdcard_test.cpp:2957 |
+| BOOT-SD-02 | unmount mid-CMD18 stream + re-mount + CMD17 works (state machine cleaned up) | (SD SPI spec) | pass | test/sdcard/sdcard_test.cpp:3003 |
+| SD-33-MOUNT | image mount | (SD SPI spec) | pass | test/sdcard/sdcard_test.cpp:3038 |
+| SD-33 | CMD10 CID Manufacturing Date encodes year=2026 month=05 per SD Physical Layer Simplified Spec § 5.2 Table 5-1. Pre-fix CID[14] was 0x65 encoding year_offset=0x16 = 2022 (off-by-4); post-fix CID[14] = 0xA5 encoding year_offset=0x1A = 2026. | (SD SPI spec) | pass | test/sdcard/sdcard_test.cpp:3084 |
+| TASK26-NCR-01 | CMD0 response has exactly 2 idle ($FF) bytes before R1 (SD Phys Layer § 7.5.4 Ncr). Pre-fix emitted 1 idle byte so byte[1] was R1=0x01, not $FF. | (SD SPI spec) | pass | test/sdcard/sdcard_test.cpp:3127 |
+| TASK26-OCR-01 | CMD58 OCR payload contains no $FF byte (tbblue.fw skips $FF as idle and would misalign). Pre-fix OCR[1] (voltage window) = 0xFF. | (SD SPI spec) | pass | test/sdcard/sdcard_test.cpp:3151 |
+| TASK26-CRC-00 | reference CRC-16/XMODEM("123456789") == 0x31C3 (SD data-block CRC variant: poly 0x1021, init 0x0000) | (SD SPI spec) | pass | test/sdcard/sdcard_test.cpp:3168 |
+| TASK26-CRC-01 | CMD17 data block emits the real CRC-16 (poly 0x1021, init 0x0000) over the 512 data bytes, high byte first. Pre-fix emitted dummy 0x0000. | (SD SPI spec) | pass | test/sdcard/sdcard_test.cpp:3191 |
+| SD-LOGHOT-01 | streaming into the next CMD18 block logs its trace line with sdcard at trace | (SD SPI spec) | pass | test/sdcard/sdcard_test.cpp:3232 |
+| SD-LOGHOT-02 | no CMD18 next-block trace line is emitted with the level off | (SD SPI spec) | pass | test/sdcard/sdcard_test.cpp:3240 |
+| SDSC-ADDR-01 | SDSC (ACMD41 HCS=0 → OCR CCS=0): CMD17 argument is a BYTE address (§ 4.7.4) — arg 2*512 delivers sector 2 with a 512-byte CRC | (SD SPI spec) | pass | test/sdcard/sdcard_test.cpp:3275 |
+| SDSC-ADDR-02 | SDHC (ACMD41 HCS=1 → OCR CCS=1): CMD17 argument stays a 512-byte BLOCK address (§ 4.7.4) — arg 2 delivers sector 2 | (SD SPI spec) | pass | test/sdcard/sdcard_test.cpp:3296 |
+| MMC-03 | byte-vs-block addressing duality: argument 1536 is byte 1536 (sector 3) with CCS=0 and block 1536 (past end of a 8 KB image) with CCS=1 (§ 4.7.4) | (SD SPI spec) | pass | test/sdcard/sdcard_test.cpp:3326 |
+| SDSC-ADDR-03 | SDSC CMD17 with a misaligned byte address (a sector index used as one) → R1 bit 5 ADDRESS_ERROR and no data token (§ 4.3.2, § 7.3.2.1) | (SD SPI spec) | pass | test/sdcard/sdcard_test.cpp:3349 |
+| SDSC-ADDR-07 | SDSC CMD18 with a misaligned byte address → R1 bit 5 ADDRESS_ERROR, no data token and no stream started (§ 4.3.2, § 7.3.2.1) | (SD SPI spec) | pass | test/sdcard/sdcard_test.cpp:3368 |
+| SDSC-ADDR-04 | SDSC CMD18 starts at the byte address given and advances one 512-byte block per streamed block (§ 4.7.4, § 4.3.2) | (SD SPI spec) | pass | test/sdcard/sdcard_test.cpp:3388 |
+| SDSC-ADDR-05 | SDSC CMD24 writes at the BYTE address given (§ 4.7.4): a block written at byte 6*512 reads back as sector 6 in an SDHC session | (SD SPI spec) | pass | test/sdcard/sdcard_test.cpp:3431 |
+| SDSC-ADDR-06 | SDSC CMD24 with a misaligned byte address → R1 bit 5 ADDRESS_ERROR and no data phase; the pushed bytes never reach the image (§ 4.3.2, § 4.3.4) | (SD SPI spec) | pass | test/sdcard/sdcard_test.cpp:3463 |
+| SDSC-CMD16-01 | SDSC CMD16 arg=256 is accepted and takes effect: the next CMD17 transfers exactly 256 bytes from the byte address given, with a CRC-16 over those 256 bytes (§ 4.3.2, § 5.3.2 READ_BL_PARTIAL=1, § 7.2.4) | (SD SPI spec) | pass | test/sdcard/sdcard_test.cpp:3512 |
+| SDSC-CMD16-02 | CMD16 over 512 bytes is BLOCK_LEN_ERROR in both capacity classes (R1 bit 6) and leaves the block length unchanged — the next read still transfers 512 bytes (§ 4.3.2, § 7.3.2.1) | (SD SPI spec) | pass | test/sdcard/sdcard_test.cpp:3542 |
+| SDSC-CMD16-03 | SDHC CMD16 arg=256 is accepted (R1=0x00) but does NOT change the transfer length — the next CMD17 still delivers 512 bytes (§ 4.3.2) | (SD SPI spec) | pass | test/sdcard/sdcard_test.cpp:3566 |
+| SDSC-CMD16-04 | SDSC CMD24 after CMD16 256 → R1 bit 6 PARAMETER_ERROR (WRITE_BL_PARTIAL=0, § 5.3.2) with no data phase (§ 4.3.4); the pushed bytes never reach the image | (SD SPI spec) | pass | test/sdcard/sdcard_test.cpp:3602 |
+| SDSC-CMD16-05 | SDSC CMD18 after CMD16 256 streams 256-byte blocks and advances one BLOCK LENGTH between them at BOTH stride sites — three blocks are image bytes 256..511, 512..767, 768..1023, not a hardcoded 512-byte stride (§ 4.3.2, § 4.3.3, § 7.2.4) | (SD SPI spec) | pass | test/sdcard/sdcard_test.cpp:3658 |
+| SDSC-CMD16-06 | SDSC shortened block at the very end of the image is delivered, not refused: the end-of-image bound and the host read both use the current block length, not a fixed 512 (§ 4.3.2, § 7.3.2.1) | (SD SPI spec) | pass | test/sdcard/sdcard_test.cpp:3702 |
+| SDSC-OVL-01 | the sector-indexed read overlay answers a block-addressed card and never a byte-addressed one — not at an address that happens to be sector-aligned, nor at one that merely divides into an overlaid sector | (SD SPI spec) | pass | test/sdcard/sdcard_test.cpp:3771 |
+| SDSC-CMD16-07 | re-negotiating HCS=1 after a standard-capacity CMD16 restores the 512-byte block length (§ 4.3.2): the CMD18 stream transfers 512 bytes per block and strides 512, so a block-addressed card never forms an address that is not a block boundary | (SD SPI spec) | pass | test/sdcard/sdcard_test.cpp:3843 |
+| SDSC-CMD16-08 | CMD0 restores the power-up block length (§ 4.3.2): after CMD16 256, a CMD0 + legacy-MMC CMD1 init — the one flow that initialises without ACMD41 — leaves the next read a full 512-byte block | (SD SPI spec) | pass | test/sdcard/sdcard_test.cpp:3898 |
+| SDSC-ADDR-08 | CMD0 clears the negotiated capacity class: after ACMD41(HCS=1) → CMD0 → legacy-MMC CMD1 the card reports CCS=0 (§ 4.2.3, § 5.1) and is byte-addressed (§ 4.7.4), instead of carrying a declaration from a previous initialisation | (SD SPI spec) | pass | test/sdcard/sdcard_test.cpp:3960 |
+| SDSC-CSD-01 | SDSC CMD9 returns a CSD Version 1.0 register (CSD_STRUCTURE=00, READ_BL_LEN=9, READ_BL_PARTIAL=1) whose (C_SIZE+1)*2^(C_SIZE_MULT+2)*2^READ_BL_LEN decodes to the image size (§ 5.3.2) | (SD SPI spec) | pass | test/sdcard/sdcard_test.cpp:4014 |
+| SDSC-CSD-02 | SDHC CMD9 returns a CSD Version 2.0 register (CSD_STRUCTURE=01, READ_BL_PARTIAL=0) whose 22-bit C_SIZE counts 512 KB units (§ 5.3.3) | (SD SPI spec) | pass | test/sdcard/sdcard_test.cpp:4051 |
+| SDSC-CSD-03 | SDSC CSD v1.0 capacity encoding scales with the image: a 16 MiB card needs C_SIZE_MULT=1 (12-bit C_SIZE cannot reach it at MULT=4) and still decodes to the exact size (§ 5.3.2) | (SD SPI spec) | pass | test/sdcard/sdcard_test.cpp:4088 |
+| SDSC-CSD-04 | an image below one MULT unit is declared at the v1.0 floor (C_SIZE=0, C_SIZE_MULT=0 → 2048 bytes, § 5.3.2) — the only size the encoding cannot round down — and a read inside that declaration but past the real file is still refused with OUT_OF_RANGE (§ 7.3.2.1) | (SD SPI spec) | pass | test/sdcard/sdcard_test.cpp:4139 |
+| S6-SD-CMD18-MID | a save taken 200 bytes into the second sector of a CMD18 stream restores a card that is still streaming: the rest of the stream is byte-identical to an uninterrupted card | (SD SPI spec) | pass | test/sdcard/sdcard_test.cpp:4241 |
+| S6-SD-INFLIGHT-01 | a card part-way through a CMD18 block reports the transfer in flight | (SD SPI spec) | pass | test/sdcard/sdcard_test.cpp:4249 |
+| S6-SD-INFLIGHT-02 | a card that has finished a CMD17 block and been clocked once more owes the host nothing and reports no transfer in flight | (SD SPI spec) | pass | test/sdcard/sdcard_test.cpp:4269 |
+| S6-SD-ADDRESSING | the negotiated capacity class (host_supports_sdhc_ + block_len_) survives save/restore: a byte-addressed card still reads sector 2 from byte address 1024 | (SD SPI spec) | pass | test/sdcard/sdcard_test.cpp:4302 |
+| S6-SD-ADDRESSING-HC | …and the SDHC direction, which is the one that discriminates: a block-addressed card still reads sector 3 from argument 3 after a restore, where a card that had fallen back to reset()'s byte addressing would serve sector 0 | (SD SPI spec) | pass | test/sdcard/sdcard_test.cpp:4339 |
+| S6-SD-BLOCKLEN | the CMD16 block length survives save/restore OBSERVABLY: the restored card's data field is 256 bytes and its CRC is the one over those 256, where a card that had fallen back to reset()'s 512 would still be delivering data when the CRC was read | (SD SPI spec) | pass | test/sdcard/sdcard_test.cpp:4376 |
+| S6-SD-INFLIGHT-03 | a paused-but-open CMD18 stream still reports the transfer in flight after a CS deassert — the case `multi_block_` is tested for independently of `state_`, and the one NextZXOS's esxDOS driver is in between driver calls | (SD SPI spec) | pass | test/sdcard/sdcard_test.cpp:4403 |
+| S6-SD-RESP-FORGED | a stream claiming 255 response bytes restores at most the 32 the DECLARATION allows: the count is checked, never obeyed, so a file can neither size a write nor keep the card responding past the bytes the stream actually carried | (SD SPI spec) | pass | test/sdcard/sdcard_test.cpp:4443 |
+| S6-SD-BLOCKLEN-FORGED | a forged block length is checked against the class's own CMD16 invariant (1..512) and restored to the power-on 512: the one field that SIZES A WRITE cannot be set out of range by a stream, and the card still serves its sectors afterwards | (SD SPI spec) | pass | test/sdcard/sdcard_test.cpp:4543 |
+| S6-SD-CMDIDX-FORGED | a forged command cursor is clamped to the LAST WRITABLE SLOT (5), not to the array's size: `cmd_buf_[cmd_idx_++] = tx` has no bound of its own, so a restored 6 wrote one byte past a 6-byte array through a clamp that was there and was off by one | (SD SPI spec) | pass | test/sdcard/sdcard_test.cpp:4596 |
+| S6-SD-SAVE-PURE | saving twice emits byte-identical streams and leaves the queued CMD9 response advancing exactly as an unsaved card's does: the staging round-trip on the write path is a no-op | (SD SPI spec) | pass | test/sdcard/sdcard_test.cpp:4636 |
+| S6-SD-DEFAULTS-01 | every declared default equals the value reset() leaves, per field (§12.2's gate on the second copy of a power-on value) | (SD SPI spec) | pass | test/sdcard/sdcard_test.cpp:4663 |
+| S6-SD-DEFAULTS-02 | …and the gate actually saw the fields, so a pass cannot mean it saw none: 19 scalars declare a default and exactly one (data_crc, which reset() does not establish) does not | (SD SPI spec) | pass | test/sdcard/sdcard_test.cpp:4667 |
 
 ### Companion POSIX-only suite — `test/sdcard/sdcard_posix_test.cpp`
 
@@ -6716,6 +6769,9 @@ Notes and rationale: [DIVMMC-SPI-TEST-PLAN-DESIGN.md](DIVMMC-SPI-TEST-PLAN-DESIG
 | SDSLOT-16 | an initialised second card survives a soft reset (no re-init needed, zxnext.vhd:3309 only drives port_e7_reg) and needs the handshake again after a hard reset (R1 idle 0x01) | zxnext.vhd:3309 | pass | test/divmmc/divmmc_integration_test.cpp:602 |
 | SDSLOT-17 | a whole-machine save taken just after a CMD17 data token on the second card restores a card that is still streaming: the next bytes of the sector are the same as before the save | — | pass | test/divmmc/divmmc_integration_test.cpp:644 |
 | SDSLOT-18 | a rewind stream without the second card's block (as recorded before it existed) loads: the whole shorter stream is consumed, card 0 resumes its CMD17 stream (bytes 10, 11) and the second socket stays empty | — | pass | test/divmmc/divmmc_integration_test.cpp:690 |
+| SD-APPCMD-PORT-01 | cannot make a scratch directory | — | pass | test/divmmc/divmmc_integration_test.cpp:719 |
+| SD-APPCMD-PORT-02 | CMD55 then a soft reset (CS pulsed, card outside the FPGA reset domain, zxnext.vhd:3308-3309): the next CMD41 still runs as ACMD41 | zxnext.vhd:3308-3309 | pass | test/divmmc/divmmc_integration_test.cpp:780 |
+| SD-APPCMD-PORT-03 | CMD55 then a hard reset (card power-cycled, emulator.cpp:480-488): the next CMD41 is illegal (R1 0x05), the pending APP_CMD is gone | — | pass | test/divmmc/divmmc_integration_test.cpp:803 |
 
 ### Companion integration suite — `test/ctc_interrupts/ctc_interrupts_test.cpp`
 

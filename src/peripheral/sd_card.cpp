@@ -253,7 +253,6 @@ void SdCardDevice::deselect() {
         // cmd_idx_ resets below and receive() accepts commands — CMD12
         // closes the stream properly.
         cmd_idx_ = 0;
-        app_cmd_ = false;
         pending_write_after_r1_ = false;
         persistent_response_byte_ = 0xFF;
         sd_log()->debug(
@@ -273,7 +272,9 @@ void SdCardDevice::deselect() {
     data_idx_ = 0;
     data_crc_count_ = 0;
     data_token_received_ = false;  // V12-DIVMMC-06 (Pass-12 reviewer fix)
-    app_cmd_ = false;
+    // app_cmd_ is NOT cleared: APP_CMD is card status, not SPI framing, so it
+    // survives a CS release like initialized_ does. esxDOS 0.8.9 releases CS
+    // between CMD55 and ACMD41; process_command() consumes the flag.
     multi_block_      = false;
     multi_block_addr_ = 0;
     // CMD24 R1-bridge flag also clears: a CS deassert mid-CMD24 (after R1

@@ -914,6 +914,7 @@ int Dma::execute_burst(int max_bytes) {
     // GH #106 — fresh accumulator per call so a caller reading
     // last_burst_read_wait_tstates() after a zero-transfer call sees 0.
     last_burst_read_wait_tstates_ = 0;
+    last_burst_tstates_ = 0;
 
     if (state_ != State::TRANSFERRING) return 0;
 
@@ -949,6 +950,11 @@ int Dma::execute_burst(int max_bytes) {
 
     int transferred = 0;
 
+    // Read/write cycle counts are constant within a burst: dma_holds_bus()
+    // silences the DMA ports, so nothing reprograms the timings mid-burst.
+    const uint8_t rc = read_cycles();
+    const uint8_t wc = write_cycles();
+
     // Determine source and destination properties
     bool src_is_io, dst_is_io;
     uint8_t src_mode, dst_mode;
@@ -974,6 +980,7 @@ int Dma::execute_burst(int max_bytes) {
 
         // Read byte from source
         uint8_t data;
+        uint8_t w = 0;
         if (src_is_io) {
             if (read_io) data = read_io(src_);
             else data = 0xFF;
@@ -989,9 +996,17 @@ int Dma::execute_burst(int max_bytes) {
             // I/O reads are IORQ cycles (sram_memcycle needs
             // cpu_mreq_n='0', zxnext.vhd:3144); the destination write
             // below never waits (cpu_rd_n='0' required, zxnext.vhd:3175).
-            if (read_mem_wait_tstates)
-                last_burst_read_wait_tstates_ += read_mem_wait_tstates(src_);
+            //
+            // The pulse is low one clock after the request edge and the DMA
+            // checks it through the falling-edge copy wait_n_s, only in
+            // READ_4 (dma.vhd:140-145, :307-342; zxnext.vhd:3161-3181): a
+            // 2-cycle read (READ_1 -> READ_4) sees it and stretches one
+            // clock, a 3- or 4-cycle read reaches READ_4 after it is gone.
+            if (rc == 2 && read_mem_wait_tstates)
+                w = read_mem_wait_tstates(src_);
+            last_burst_read_wait_tstates_ += w;
         }
+        last_burst_tstates_ += rc + w;
 
         // Write byte to destination
         if (dst_is_io) {
@@ -1011,6 +1026,8 @@ int Dma::execute_burst(int max_bytes) {
         } else {
             if (write_memory) write_memory(dst_, data);
         }
+
+        last_burst_tstates_ += wc;
 
         // §4.3 `Dma{Byte}` — one per transferred byte, latched with the
         // addresses this byte USED, i.e. before the increments below move them.
@@ -1099,6 +1116,10 @@ int Dma::execute_burst_ddma_(int max_bytes) {
 
     int transferred = 0;
 
+    // Constant within a burst, as in the default loop.
+    const uint8_t rc = read_cycles();
+    const uint8_t wc = write_cycles();
+
     const bool src_is_io = dir_a_to_b_ ? port_a_is_io_ : port_b_is_io_;
     const bool dst_is_io = dir_a_to_b_ ? port_b_is_io_ : port_a_is_io_;
     const uint8_t src_mode = dir_a_to_b_ ? port_a_addr_mode_ : port_b_addr_mode_;
@@ -1139,8 +1160,12 @@ int Dma::execute_burst_ddma_(int max_bytes) {
            && phase_ == Phase::TRANSFER) {
         dma_timer_s_ = 0;                            // dma.vhd:309
 
-        // Source: fill reads nothing at all, memory or I/O (DDMA-L-01).
+        // Source: fill reads nothing at all, memory or I/O (DDMA-L-01), and so has
+        // no read cycles (OP-19). The per-byte cycle order is the default loop's:
+        // read cycles (+1 when the 28 MHz SRAM wait stretches a 2-cycle read, the
+        // wait callback consulted only then), then the write cycles below.
         uint8_t data;
+        uint8_t w = 0;
         if (fill) {
             data = fill_;
         } else if (src_is_io) {
@@ -1148,15 +1173,17 @@ int Dma::execute_burst_ddma_(int max_bytes) {
         } else if (src_phys) {
             const uint32_t pa = (static_cast<uint32_t>(src_ext_ & 0x3F) << 16) | src_;   // DDMA-P-01
             data = read_phys ? read_phys(pa) : 0xFF;
-            // A physical read is always an SRAM read (OP-15). #631 switches this
-            // site to its zero-wait predicate under the option.
-            if (phys_read_wait_tstates)
-                last_burst_read_wait_tstates_ += phys_read_wait_tstates();
+            // A physical read is always an SRAM read (OP-15); the callback's gate is
+            // ContentionModel::sram_wait28_armed() (GH #631), as for the memory read.
+            if (rc == 2 && phys_read_wait_tstates)
+                w = phys_read_wait_tstates();
         } else {
             data = read_memory ? read_memory(src_) : 0xFF;
-            if (read_mem_wait_tstates)
-                last_burst_read_wait_tstates_ += read_mem_wait_tstates(src_);
+            if (rc == 2 && read_mem_wait_tstates)
+                w = read_mem_wait_tstates(src_);
         }
+        last_burst_read_wait_tstates_ += w;
+        if (!fill) last_burst_tstates_ += rc + w;
 
         // Destination. A transparent byte is not written and raises no event
         // (DDMA-K-01, OP-07, OP-08, OP-18); both addresses still move (K-02).
@@ -1178,6 +1205,7 @@ int Dma::execute_burst_ddma_(int max_bytes) {
             if (byte_events_armed_ && debug_state_->armed())
                 latch_byte_(src_, dst_, data, src_is_io, dst_is_io);   // OP-18: low 16 bits
         }
+        last_burst_tstates_ += wc;                   // a transparent byte costs the same (DDMA-K-03)
 
         counter_++;
         transferred++;

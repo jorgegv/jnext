@@ -29,6 +29,9 @@
 //                         idiom and asserts the FIRST requested sector is
 //                         still delivered.
 //
+//   SD-APPCMD-01..08    — APP_CMD (CMD55) survives a CS release; esxDOS 0.8.9
+//                         releases CS between CMD55 and ACMD41 (GH #628).
+//
 // The fixture writes a small image with distinctive per-sector patterns
 // (sector S has bytes = S*1..S*1+511 mod 256 in its first few positions),
 // which lets each block's bytes be verified in isolation.
@@ -1937,6 +1940,238 @@ static void test_sd_20_cmd55_fallthrough(SdCardDevice& sd) {
           " r1_17=" + std::to_string(r1_17) +
           " tok=" + (tok ? "1" : "0") +
           " b0=" + std::to_string(blk[0]));
+}
+
+// ─── SD-APPCMD-01..06 / APP_CMD survives a CS release ───────────────────
+//
+// APP_CMD is card status (SD Physical Layer Simplified Spec § 4.3.9.1: set
+// by CMD55, relevant only to the NEXT command), not SPI framing. esxDOS
+// 0.8.9's driver (ESXMMC.BIN $1DA3-$1DE7) releases CS between CMD55 and
+// ACMD41 on every pass of its init loop, so the flag has to outlive a
+// deselect. Every row starts from sd.reset(): the card is NOT initialised
+// (the esxDOS case).
+
+// Host idiom of a CS release followed by a reselect: deselect, then one
+// dummy 0xFF clock (FatFs select()).
+static void cs_release_reselect(SdCardDevice& sd) {
+    sd.deselect();
+    spi_write(sd, 0xFF);
+}
+
+static void test_sd_appcmd(SdCardDevice& sd) {
+    const uint32_t kHcs = 0x40000000;
+
+    // SD-APPCMD-01: control row, CS held across CMD55 / ACMD41.
+    {
+        sd.reset();
+        (void)send_cmd_r1(sd, 0, 0);
+        (void)send_cmd_r1(sd, 8, 0x1AA);
+        uint8_t r1_55 = send_cmd_r1(sd, 55, 0);
+        uint8_t r1_41 = send_cmd_r1(sd, 41, kHcs);
+        uint8_t r1_58 = send_cmd_r1(sd, 58, 0);
+        uint8_t ocr0 = spi_read(sd);
+        sd.deselect();
+        check("SD-APPCMD-01",
+              "CMD0, CMD8, CMD55, ACMD41 with CS held: R1 0x01, 0x00, 0x00 "
+              "and the OCR carries HCS (SD spec 4.2.3, 4.3.9.1, 5.1)",
+              r1_55 == 0x01 && r1_41 == 0x00 && r1_58 == 0x00 &&
+                  (ocr0 & 0xC0) == 0xC0,
+              "r1_55=" + std::to_string(r1_55) + " r1_41=" + std::to_string(r1_41) +
+              " r1_58=" + std::to_string(r1_58) + " ocr0=" + std::to_string(ocr0));
+    }
+
+    // SD-APPCMD-02: CS released between CMD55 and ACMD41 (esxDOS 0.8.9).
+    {
+        sd.reset();
+        (void)send_cmd_r1(sd, 0, 0);
+        (void)send_cmd_r1(sd, 8, 0x1AA);
+        uint8_t r1_55 = send_cmd_r1(sd, 55, 0);
+        cs_release_reselect(sd);
+        uint8_t r1_41 = send_cmd_r1(sd, 41, kHcs);
+        uint8_t r1_58 = send_cmd_r1(sd, 58, 0);
+        uint8_t ocr0 = spi_read(sd);
+        sd.deselect();
+        check("SD-APPCMD-02",
+              "CS released between CMD55 and ACMD41: the card still runs it as "
+              "ACMD41 (R1 0x00, HCS latched), APP_CMD being card status that "
+              "the next command consumes (SD spec 4.3.9.1; esxDOS 0.8.9 "
+              "ESXMMC.BIN $1DA3-$1DE7)",
+              r1_55 == 0x01 && r1_41 == 0x00 && r1_58 == 0x00 &&
+                  (ocr0 & 0xC0) == 0xC0,
+              "r1_55=" + std::to_string(r1_55) + " r1_41=" + std::to_string(r1_41) +
+              " r1_58=" + std::to_string(r1_58) + " ocr0=" + std::to_string(ocr0));
+    }
+
+    // SD-APPCMD-03: CMD41 with no CMD55 is illegal and the card stays idle.
+    {
+        sd.reset();
+        (void)send_cmd_r1(sd, 0, 0);
+        (void)send_cmd_r1(sd, 8, 0x1AA);
+        sd.deselect();
+        uint8_t r1_41 = send_cmd_r1(sd, 41, kHcs);
+        uint8_t r1_17 = send_cmd_r1(sd, 17, 0);
+        sd.deselect();
+        check("SD-APPCMD-03",
+              "CMD41 without a CMD55: R1 0x05 (idle + illegal command), and "
+              "the card is still not initialised (CMD17 R1 0x01) "
+              "(SD spec 7.3.2.1: R1 bit 2)",
+              r1_41 == 0x05 && r1_17 == 0x01,
+              "r1_41=" + std::to_string(r1_41) + " r1_17=" + std::to_string(r1_17));
+    }
+
+    // SD-APPCMD-04: the flag is used up by the first command after CMD55, across CS.
+    {
+        sd.reset();
+        (void)send_cmd_r1(sd, 0, 0);
+        (void)send_cmd_r1(sd, 8, 0x1AA);
+        (void)send_cmd_r1(sd, 55, 0);
+        sd.deselect();
+        uint8_t r1_8 = send_cmd_r1(sd, 8, 0x1AA);
+        uint8_t r7[4];
+        for (auto& b : r7) b = spi_read(sd);
+        sd.deselect();
+        uint8_t r1_41 = send_cmd_r1(sd, 41, kHcs);
+        sd.deselect();
+        check("SD-APPCMD-04",
+              "CMD55, CS release, CMD8: CMD8 runs as a regular command (R7 "
+              "echo 0xAA) and consumes the flag, so a later CMD41 is "
+              "illegal (R1 0x05) (SD spec 4.3.9.1)",
+              r1_8 == 0x01 && r7[3] == 0xAA && r1_41 == 0x05,
+              "r1_8=" + std::to_string(r1_8) + " echo=" + std::to_string(r7[3]) +
+              " r1_41=" + std::to_string(r1_41));
+    }
+
+    // SD-APPCMD-05: a frame cut short by CS consumes nothing.
+    {
+        sd.reset();
+        (void)send_cmd_r1(sd, 0, 0);
+        (void)send_cmd_r1(sd, 8, 0x1AA);
+        (void)send_cmd_r1(sd, 55, 0);
+        spi_write(sd, 0x69);
+        spi_write(sd, 0x40);
+        spi_write(sd, 0x00);
+        sd.deselect();
+        uint8_t r1_41 = send_cmd_r1(sd, 41, kHcs);
+        sd.deselect();
+        check("SD-APPCMD-05",
+              "a CMD41 frame interrupted by a CS release was never a "
+              "command, so the pending CMD55 survives it and the full "
+              "CMD41 that follows runs as ACMD41 (SD spec 7.2: a command is "
+              "a complete 6-byte frame)",
+              r1_41 == 0x00, "r1_41=" + std::to_string(r1_41));
+    }
+
+    // SD-APPCMD-07: a reset or a mount ends the card session: APP_CMD is gone.
+    {
+        sd.reset();
+        (void)send_cmd_r1(sd, 0, 0);
+        (void)send_cmd_r1(sd, 8, 0x1AA);
+        (void)send_cmd_r1(sd, 55, 0);
+        sd.reset();
+        uint8_t r1_after_reset = send_cmd_r1(sd, 41, kHcs);
+        sd.deselect();
+        // mount() on a card of its own: the shared fixture stays mounted.
+        std::string img2 = make_image(4);
+        SdCardDevice m;
+        const bool mounted0 = m.mount(img2);
+        (void)send_cmd_r1(m, 0, 0);
+        (void)send_cmd_r1(m, 8, 0x1AA);
+        (void)send_cmd_r1(m, 55, 0);
+        const bool mounted = mounted0 && m.mount(img2);
+        uint8_t r1_after_mount = send_cmd_r1(m, 41, kHcs);
+        m.deselect();
+        std::remove(img2.c_str());
+        check("SD-APPCMD-07",
+              "CMD55 then reset() or mount(): the pending APP_CMD is cleared, "
+              "so CMD41 is illegal (R1 0x05); a power-cycled card has no "
+              "session (SD spec 4.3.9.1; emulator.cpp hard-reset path)",
+              mounted && r1_after_reset == 0x05 && r1_after_mount == 0x05,
+              "reset=" + std::to_string(r1_after_reset) +
+              " mount=" + std::to_string(r1_after_mount));
+    }
+
+    // SD-APPCMD-08: the flag survives CS on an INITIALISED card too.
+    {
+        sd.reset();
+        init_card(sd);
+        uint8_t r1_55 = send_cmd_r1(sd, 55, 0);
+        cs_release_reselect(sd);
+        uint8_t r1_41 = send_cmd_r1(sd, 41, kHcs);
+        sd.deselect();
+        check("SD-APPCMD-08",
+              "initialised card: CMD55 (R1 0x00), CS release, CMD41 still "
+              "runs as ACMD41 (R1 0x00; 0x04 would be illegal): APP_CMD does "
+              "not depend on initialisation (SD spec 4.3.9.1)",
+              r1_55 == 0x00 && r1_41 == 0x00,
+              "r1_55=" + std::to_string(r1_55) + " r1_41=" + std::to_string(r1_41));
+    }
+}
+
+// SD-APPCMD-06: the CMD18 pause path of deselect() leaves APP_CMD alone too.
+// Only a restored state can reach it (a guest's CMD18 consumes the flag), so
+// the flag is forged into a saved paused stream.
+static void test_sd_appcmd_pause() {
+    std::string img = make_image(16);
+    SdCardDevice sd;
+    sd.mount(img);
+    init_card(sd);
+    (void)send_cmd_r1(sd, 18, 2);
+    bool tok = wait_token(sd);
+    uint8_t b2[512] = {};
+    if (tok) read_block(sd, b2);
+
+    auto save = [](SdCardDevice& d) {
+        StateWriter m;
+        d.save_state(m);
+        std::vector<uint8_t> buf(m.position());
+        StateWriter w(buf.data(), buf.size());
+        d.save_state(w);
+        return buf;
+    };
+
+    // app_cmd sits after state(1) cmd_buf(6) cmd_idx(1) resp_count(1)
+    // resp_buf(32) resp_idx(2) data_block(512) data_idx(2) data_crc_count(1)
+    // data_crc(2) data_token_received(1) initialized(1).
+    const std::size_t kAppCmdOffset =
+        1 + 6 + 1 + 1 + 32 + 2 + 512 + 2 + 1 + 2 + 1 + 1;
+
+    std::vector<uint8_t> paused = save(sd);
+
+    // The offset is checked on both sides before it is used.
+    SdCardDevice probe;
+    probe.mount(img);
+    init_card(probe);
+    (void)send_cmd_r1(probe, 55, 0);
+    std::vector<uint8_t> after55 = save(probe);
+    const bool offset_ok = paused.size() > kAppCmdOffset &&
+                           after55.size() > kAppCmdOffset &&
+                           paused[kAppCmdOffset] == 0 &&
+                           after55[kAppCmdOffset] == 1;
+
+    uint8_t first3 = 0xEE;
+    uint8_t r1_41 = 0xEE;
+    bool tok3 = false;
+    if (offset_ok) {
+        paused[kAppCmdOffset] = 1;
+        StateReader r(paused.data(), paused.size());
+        sd.load_state(r);
+        sd.deselect();                     // pause path, flag forged to 1
+        tok3 = wait_token(sd);
+        first3 = spi_read(sd);
+        r1_41 = send_cmd_r1(sd, 41, 0x40000000);
+        sd.deselect();
+    }
+
+    check("SD-APPCMD-06",
+          "a restored paused CMD18 stream with APP_CMD set: the CS release "
+          "resumes the stream (sector 3 follows) and keeps the flag, so a "
+          "CMD41 after it runs as ACMD41 (R1 0x00; 0x04 would be illegal) "
+          "(SD spec 4.3.9.1; the forge offset is checked on both sides)",
+          tok && offset_ok && tok3 && first3 == 0x03 && r1_41 == 0x00,
+          "tok=" + std::to_string(tok) + " offset_ok=" + std::to_string(offset_ok) +
+          " tok3=" + std::to_string(tok3) + " first3=" + std::to_string(first3) +
+          " r1_41=" + std::to_string(r1_41));
+    std::remove(img.c_str());
 }
 
 // ─── New: SD-21 / CMD24 past-EOF write-error response (TASK2-VERIFY12) ──
@@ -4483,6 +4718,8 @@ int main() {
     test_sd_18_unhandled_cmd(sd);    // 6ebfd2b (pass-8)
     test_sd_19_unknown_acmd(sd);     // 6ebfd2b (pass-8)
     test_sd_20_cmd55_fallthrough(sd); // ff84d3e (pass-9)
+    test_sd_appcmd(sd);              // SD-APPCMD-01..05, 07, 08 (GH #628)
+    test_sd_appcmd_pause();          // SD-APPCMD-06 (GH #628)
 
     // BOOT-SD-01 / BOOT-SD-02 / SD-15 use their own local SdCardDevice +
     // images so they don't disturb the shared `sd` and `img` above.

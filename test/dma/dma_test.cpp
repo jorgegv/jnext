@@ -17,6 +17,7 @@
 // Group 23 (GH #106) drives the production wiring through a full Emulator.
 #include "core/emulator.h"
 #include "core/emulator_config.h"
+#include "core/saveable.h"
 #include "memory/contention.h"
 #include "memory/mmu.h"
 
@@ -227,6 +228,44 @@ void g1_program_restart(Emulator& emu, uint16_t port, uint16_t src, uint16_t dst
 
 // Defined with group 23: NR 0x07 write + bus-idle commit.
 void g23_set_speed(Emulator& emu, uint8_t speed);
+// Defined with group 23: program the production Dma and run one step. ta/tb
+// = WR1/WR2 timing byte (-1: none, the reset "01").
+int g23_run_dma_step(Emulator& emu, uint16_t src, uint16_t dst, uint16_t len,
+                     int ta = 0x02, int tb = 0x02);
+
+// Group 21: program a bare Dma, mem inc -> mem inc, continuous, ENABLEd.
+// A = 0x8000, B = 0x9000. ta/tb = WR1/WR2 timing byte (-1: none, the reset
+// "01"); ab false = B->A (R0 0x79).
+void g21_program(Dma& dma, int ta, int tb, bool ab = true, uint16_t len = 8,
+                 bool z80_mode = false) {
+    auto wr = z80_mode ? z80 : zxn;
+    wr(dma, ab ? 0x7D : 0x79);
+    wr(dma, 0x00); wr(dma, 0x80);
+    wr(dma, len & 0xFF); wr(dma, (len >> 8) & 0xFF);
+    if (ta < 0) wr(dma, 0x14); else { wr(dma, 0x54); wr(dma, static_cast<uint8_t>(ta)); }
+    if (tb < 0) wr(dma, 0x10); else { wr(dma, 0x50); wr(dma, static_cast<uint8_t>(tb)); }
+    wr(dma, 0xAD);
+    wr(dma, 0x00); wr(dma, 0x90);
+    wr(dma, 0xCF);
+    wr(dma, 0x87);
+}
+
+// Group 21: the saved state with the same program but port A timing `ta`
+// (LOAD only, no ENABLE), for the hostile-restore row.
+std::vector<uint8_t> g21_saved(Dma& dma, int ta, int tb) {
+    fresh(dma);
+    zxn(dma, 0x7D);
+    zxn(dma, 0x00); zxn(dma, 0x80); zxn(dma, 0x08); zxn(dma, 0x00);
+    zxn(dma, 0x54); zxn(dma, static_cast<uint8_t>(ta));
+    zxn(dma, 0x50); zxn(dma, static_cast<uint8_t>(tb));
+    zxn(dma, 0xAD); zxn(dma, 0x00); zxn(dma, 0x90);
+    zxn(dma, 0xCF);
+    std::vector<uint8_t> buf(4096, 0);
+    StateWriter w(buf.data(), buf.size());
+    dma.save_state(w);
+    buf.resize(w.position());
+    return buf;
+}
 
 // ══════════════════════════════════════════════════════════════════════
 // Group 1 — Port decoding and mode selection
@@ -2924,7 +2963,9 @@ void group20_dma_delay() {
 // ══════════════════════════════════════════════════════════════════════
 // Group 21 — Timing byte effects
 // VHDL dma.vhd:311-327 (read cycle count) and :363-376 (write cycle count).
-// None observable: C++ Dma has no cycle counter exposed.
+// Rows 21.1-21.6 pin the mapping; 21.7-21.22 the per-byte CPU clocks that
+// Dma::last_burst_tstates() accumulates (read + write cycles, +1 on a
+// stretched 2-cycle read).
 // ══════════════════════════════════════════════════════════════════════
 
 void group21_timing_bytes() {
@@ -2996,6 +3037,322 @@ void group21_timing_bytes() {
               ab_write == 4 && ba_write == 2,
               fmt("ab=%u ba=%u  VHDL dma.vhd:371 vs :364",
                   ab_write, ba_write));
+    }
+
+    // 21.7-21.22 The CPU clocks of a burst: per byte the read cycles (source
+    // port's timing) + the write cycles (destination's), +1 on a 2-cycle
+    // memory read the 28 MHz wait stretches. VHDL dma.vhd:307-342 (read
+    // 4/3/2/4 clocks by timing "00"/"01"/"10"/"11"), :359-405 (write), :407-436
+    // (WRITE_4 -> READ_1, no idle clock), :140-145 (wait_n_s), zxnext.vhd:
+    // 3161-3181 (sram_wait_n pulse).
+    {
+        fresh(dma);
+        g21_program(dma, -1, -1);
+        const int n = dma.execute_burst(16);
+        check("21.7", "Reset timings (3+3): 8 bytes take 48 CPU clocks",
+              n == 8 && dma.last_burst_tstates() == 48,
+              fmt("n=%d t=%u want 48  VHDL dma.vhd:233-234,307-436", n,
+                  dma.last_burst_tstates()));
+    }
+    {
+        fresh(dma);
+        g21_program(dma, 0x00, 0x00);
+        const int n = dma.execute_burst(16);
+        check("21.8", "Timing 00/00 (4+4): 8 bytes take 64 CPU clocks",
+              n == 8 && dma.last_burst_tstates() == 64,
+              fmt("n=%d t=%u want 64  VHDL dma.vhd:313,365", n,
+                  dma.last_burst_tstates()));
+    }
+    {
+        fresh(dma);
+        g21_program(dma, 0x02, 0x02);
+        const int n = dma.execute_burst(16);
+        check("21.9", "Timing 10/10 (2+2): 8 bytes take 32 CPU clocks",
+              n == 8 && dma.last_burst_tstates() == 32,
+              fmt("n=%d t=%u want 32  VHDL dma.vhd:315,367", n,
+                  dma.last_burst_tstates()));
+    }
+    {
+        fresh(dma);
+        g21_program(dma, 0x03, 0x03);
+        const int n = dma.execute_burst(16);
+        check("21.10", "Timing 11/11 (others -> 4+4): 8 bytes take 64 CPU clocks",
+              n == 8 && dma.last_burst_tstates() == 64,
+              fmt("n=%d t=%u want 64  VHDL dma.vhd:316,368", n,
+                  dma.last_burst_tstates()));
+    }
+    {
+        // A->B: read A "10" (2) stretched to 3, write B "00" (4): 8 x 7.
+        fresh(dma);
+        int calls_ab = 0;
+        dma.read_mem_wait_tstates = [&calls_ab](uint16_t) -> uint8_t { ++calls_ab; return 1; };
+        g21_program(dma, 0x02, 0x00);
+        const int n1 = dma.execute_burst(16);
+        const uint32_t t_ab = dma.last_burst_tstates();
+        const uint32_t w_ab = dma.last_burst_read_wait_tstates();
+        // B->A on a fresh Dma, same registers: read B "00" (4, no stretch),
+        // write A "10" (2): 8 x 6.
+        fresh(dma);
+        int calls_ba = 0;
+        dma.read_mem_wait_tstates = [&calls_ba](uint16_t) -> uint8_t { ++calls_ba; return 1; };
+        g21_program(dma, 0x02, 0x00, false);
+        const int n2 = dma.execute_burst(16);
+        check("21.11",
+              "Stretch follows the SOURCE port's read length: A->B reads "
+              "2-cycle (8 x (2+1+4) = 56, 8 waits), B->A reads 4-cycle "
+              "(8 x (4+2) = 48, hook never consulted)",
+              n1 == 8 && n2 == 8 && t_ab == 56 && w_ab == 8 && calls_ab == 8
+                  && dma.last_burst_tstates() == 48
+                  && dma.last_burst_read_wait_tstates() == 0 && calls_ba == 0,
+              fmt("ab t=%u w=%u calls=%d; ba t=%u w=%u calls=%d  VHDL dma.vhd:"
+                  "307-342,140-145", t_ab, w_ab, calls_ab,
+                  dma.last_burst_tstates(), dma.last_burst_read_wait_tstates(),
+                  calls_ba));
+    }
+    {
+        fresh(dma);
+        int calls = 0;
+        dma.read_mem_wait_tstates = [&calls](uint16_t) -> uint8_t { ++calls; return 1; };
+        g21_program(dma, -1, -1);
+        const int n = dma.execute_burst(16);
+        check("21.12",
+              "3-cycle read: the wait pulse is gone when READ_4 checks it, "
+              "no stretch: 48 clocks, 0 waits, hook not consulted",
+              n == 8 && dma.last_burst_tstates() == 48
+                  && dma.last_burst_read_wait_tstates() == 0 && calls == 0,
+              fmt("n=%d t=%u w=%u calls=%d  VHDL dma.vhd:140-145,337-342,"
+                  "zxnext.vhd:3171-3181", n, dma.last_burst_tstates(),
+                  dma.last_burst_read_wait_tstates(), calls));
+    }
+    {
+        fresh(dma);
+        int calls = 0;
+        dma.read_mem_wait_tstates = [&calls](uint16_t) -> uint8_t { ++calls; return 1; };
+        g21_program(dma, 0x00, -1);
+        const int n = dma.execute_burst(16);
+        check("21.13",
+              "4-cycle read (timing 00): no stretch: 8 x (4+3) = 56 clocks, "
+              "0 waits, hook not consulted",
+              n == 8 && dma.last_burst_tstates() == 56
+                  && dma.last_burst_read_wait_tstates() == 0 && calls == 0,
+              fmt("n=%d t=%u w=%u calls=%d  VHDL dma.vhd:140-145,337-342", n,
+                  dma.last_burst_tstates(),
+                  dma.last_burst_read_wait_tstates(), calls));
+    }
+    {
+        fresh(dma);
+        dma.read_mem_wait_tstates = [](uint16_t) -> uint8_t { return 1; };
+        g21_program(dma, 0x02, 0x02);
+        const int n = dma.execute_burst(16);
+        check("21.14",
+              "2+2 timing with the wait: every read stretches, 8 x (2+1+2) = "
+              "40 clocks, 8 waits",
+              n == 8 && dma.last_burst_tstates() == 40
+                  && dma.last_burst_read_wait_tstates() == 8,
+              fmt("n=%d t=%u w=%u  VHDL dma.vhd:140-145,337-342", n,
+                  dma.last_burst_tstates(),
+                  dma.last_burst_read_wait_tstates()));
+    }
+    {
+        fresh(dma);
+        int calls = 0;
+        dma.read_mem_wait_tstates = [&calls](uint16_t) -> uint8_t { ++calls; return 1; };
+        zxn(dma, 0x7D);
+        zxn(dma, 0x30); zxn(dma, 0x00);    // port A (I/O) = 0x0030
+        zxn(dma, 0x08); zxn(dma, 0x00);    // len 8
+        zxn(dma, 0x6C); zxn(dma, 0x02);    // R1: I/O, fixed, timing "10"
+        zxn(dma, 0x50); zxn(dma, 0x02);    // R2: memory, inc, timing "10"
+        zxn(dma, 0xAD);
+        zxn(dma, 0x00); zxn(dma, 0x90);
+        zxn(dma, 0xCF); zxn(dma, 0x87);
+        const int n = dma.execute_burst(16);
+        check("21.15",
+              "I/O source with 2-cycle read: IORQ, no sram_req, no stretch: "
+              "8 x (2+2) = 32 clocks, hook not consulted",
+              n == 8 && dma.last_burst_tstates() == 32
+                  && dma.last_burst_read_wait_tstates() == 0 && calls == 0,
+              fmt("n=%d t=%u w=%u calls=%d  VHDL zxnext.vhd:3144", n,
+                  dma.last_burst_tstates(),
+                  dma.last_burst_read_wait_tstates(), calls));
+    }
+    {
+        fresh(dma);
+        program_burst_prescaled(dma, 0x8000, 0x9000, 8, 0x01, false);
+        const int n1 = dma.execute_burst(16);
+        const uint32_t t1 = dma.last_burst_tstates();
+        const int n2 = dma.execute_burst(16);
+        check("21.16",
+              "Burst mode: the first call moves one byte (6 clocks); the "
+              "next call, still in the prescaler wait, moves none and its "
+              "clocks are 0 (reset per call)",
+              n1 == 1 && t1 == 6 && n2 == 0 && dma.last_burst_tstates() == 0,
+              fmt("n1=%d t1=%u n2=%d t2=%u  VHDL dma.vhd:407-436,451-461",
+                  n1, t1, n2, dma.last_burst_tstates()));
+    }
+    {
+        fresh(dma);
+        g21_program(dma, -1, -1, true, 4, true);
+        const int n = run_to_idle(dma);
+        check("21.17",
+              "Z80 mode, length 4: 5 bytes (counter from -1), 5 x 6 = 30 clocks",
+              n == 5 && dma.last_burst_tstates() == 30,
+              fmt("n=%d t=%u want 30  VHDL dma.vhd:426,666-667", n,
+                  dma.last_burst_tstates()));
+    }
+    {
+        // A restored state can hold any byte in a timing field (2 bits
+        // meaningful): the cost uses the masked 2 bits, never the byte.
+        Dma probe;
+        const std::vector<uint8_t> a0 = g21_saved(probe, 0x00, 0x00);
+        const std::vector<uint8_t> a2 = g21_saved(probe, 0x02, 0x00);
+        const std::vector<uint8_t> b2 = g21_saved(probe, 0x00, 0x02);
+        size_t ia = 0, ib = 0;
+        int da = 0, db = 0;
+        for (size_t i = 0; i < a0.size() && i < a2.size() && i < b2.size(); ++i) {
+            if (a0[i] != a2[i]) { ia = i; ++da; }
+            if (a0[i] != b2[i]) { ib = i; ++db; }
+        }
+        bool found = a0.size() == a2.size() && a0.size() == b2.size()
+                     && da == 1 && db == 1;
+        uint32_t t = 0;
+        bool no_oob = false;
+        int n = 0;
+        if (found) {
+            std::vector<uint8_t> hostile = a0;
+            hostile[ia] = 0xFE;      // port A timing: low 2 bits "10" -> 2
+            hostile[ib] = 0xFF;      // port B timing: low 2 bits "11" -> 4
+            Dma d2;
+            fresh(d2);
+            StateReader r(hostile.data(), hostile.size());
+            d2.load_state(r);
+            no_oob = !r.out_of_bounds();
+            zxn(d2, 0x87);
+            n = d2.execute_burst(16);
+            t = d2.last_burst_tstates();
+        }
+        check("21.18",
+              "Restored state with out-of-range timing bytes (0xFE, 0xFF): "
+              "cost from the 2-bit fields, 8 x (2+4) = 48 clocks",
+              found && no_oob && n == 8 && t == 48,
+              fmt("found=%d (da=%d db=%d) oob=%d n=%d t=%u want 48  VHDL "
+                  "dma.vhd:313-316,365-368", (int)found, da, db, (int)!no_oob,
+                  n, t));
+    }
+    {
+        fresh(dma);
+        std::vector<uint32_t> at_write;
+        dma.read_mem_wait_tstates = [](uint16_t) -> uint8_t { return 1; };
+        dma.write_io = [&at_write, &dma](uint16_t, uint8_t) {
+            at_write.push_back(dma.last_burst_tstates());
+        };
+        zxn(dma, 0x7D);
+        zxn(dma, 0x00); zxn(dma, 0x80);
+        zxn(dma, 0x08); zxn(dma, 0x00);
+        zxn(dma, 0x54); zxn(dma, 0x02);    // R1: memory, inc, "10"
+        zxn(dma, 0x28);                    // R2: I/O, fixed, reset "01"
+        zxn(dma, 0xAD);
+        zxn(dma, 0x30); zxn(dma, 0x00);
+        zxn(dma, 0xCF); zxn(dma, 0x87);
+        const int n = dma.execute_burst(16);
+        bool ok = at_write.size() == 8;
+        for (size_t i = 0; ok && i < at_write.size(); ++i)
+            ok = at_write[i] == 6 * i + 3;
+        check("21.19",
+              "A write callback sees the clocks up to the start of ITS write "
+              "cycle: byte i at 6i+3 (read 2+1, then write 3), final 48",
+              n == 8 && ok && dma.last_burst_tstates() == 48,
+              fmt("n=%d first=%u last=%u total=%u  VHDL dma.vhd:359,407-436",
+                  n, at_write.empty() ? 0 : at_write.front(),
+                  at_write.empty() ? 0 : at_write.back(),
+                  dma.last_burst_tstates()));
+    }
+    // 21.20-21.22: the production step charges exactly the burst's clocks.
+    {
+        Emulator emu;
+        EmulatorConfig cfg;
+        cfg.type = MachineType::ZXN_ISSUE2;
+        cfg.rewind_buffer_frames = 0;
+        if (!emu.init(cfg)) {
+            check("21.20", "Emulator::init failed (Next machine)", false,
+                  "init returned false");
+        } else {
+            g23_set_speed(emu, 3);
+            emu.nextreg().write(0x54, 0x20);   // slot 4 -> plain SRAM page
+            for (int i = 0; i < 8; ++i)
+                emu.mmu().write(static_cast<uint16_t>(0x8000 + i),
+                                static_cast<uint8_t>(0x30 + i));
+            const int t = g23_run_dma_step(emu, 0x8000, 0x9000, 8, -1, -1);
+            bool copied = true;
+            for (int i = 0; i < 8; ++i)
+                copied = copied
+                    && emu.mmu().read(static_cast<uint16_t>(0x9000 + i))
+                           == static_cast<uint8_t>(0x30 + i);
+            check("21.20",
+                  "28 MHz, SRAM -> SRAM, reset timings: 48 T, 3-cycle reads "
+                  "are not stretched (dma.vhd:140-145,337-342; zxnext.vhd:"
+                  "3171-3181)",
+                  t == 48 && copied,
+                  fmt("t=%d want 48 copied=%d", t, (int)copied));
+        }
+    }
+    {
+        Emulator emu;
+        EmulatorConfig cfg;
+        cfg.type = MachineType::ZXN_ISSUE2;
+        cfg.rewind_buffer_frames = 0;
+        if (!emu.init(cfg)) {
+            check("21.21", "Emulator::init failed (Next machine)", false,
+                  "init returned false");
+        } else {
+            g23_set_speed(emu, 0);
+            emu.nextreg().write(0x54, 0x20);
+            for (int i = 0; i < 8; ++i)
+                emu.mmu().write(static_cast<uint16_t>(0x8000 + i),
+                                static_cast<uint8_t>(0x40 + i));
+            const uint64_t c0 = emu.clock().get();
+            const int t = g23_run_dma_step(emu, 0x8000, 0x9000, 8, -1, -1);
+            const uint64_t c1 = emu.clock().get();
+            bool copied = true;
+            for (int i = 0; i < 8; ++i)
+                copied = copied
+                    && emu.mmu().read(static_cast<uint16_t>(0x9000 + i))
+                           == static_cast<uint8_t>(0x40 + i);
+            check("21.21",
+                  "3.5 MHz, same block, reset timings: 48 T, and the clock "
+                  "advances 48 x 8 master cycles (dma.vhd:233-234,307-436)",
+                  t == 48 && c1 - c0 == 48 * 8 && copied,
+                  fmt("t=%d want 48, clock +%llu want %d copied=%d", t,
+                      static_cast<unsigned long long>(c1 - c0), 48 * 8,
+                      (int)copied));
+        }
+    }
+    {
+        Emulator emu;
+        EmulatorConfig cfg;
+        cfg.type = MachineType::ZXN_ISSUE2;
+        cfg.rewind_buffer_frames = 0;
+        if (!emu.init(cfg)) {
+            check("21.22", "Emulator::init failed (Next machine)", false,
+                  "init returned false");
+        } else {
+            g23_set_speed(emu, 3);
+            emu.nextreg().write(0x52, 0x0A);   // slot 2 (0x4000) -> bank 5
+            emu.nextreg().write(0x54, 0x20);   // slot 4 (0x8000) -> SRAM
+            for (int i = 0; i < 8; ++i)
+                emu.mmu().write(static_cast<uint16_t>(0x4000 + i),
+                                static_cast<uint8_t>(0x50 + i));
+            const int t = g23_run_dma_step(emu, 0x4000, 0x8000, 8);
+            bool copied = true;
+            for (int i = 0; i < 8; ++i)
+                copied = copied
+                    && emu.mmu().read(static_cast<uint16_t>(0x8000 + i))
+                           == static_cast<uint8_t>(0x50 + i);
+            check("21.22",
+                  "28 MHz, source in bank 5 (cpu_bank5_sched), 2+2 timing: "
+                  "8 x (2+1+2) = 40 T (zxnext.vhd:6584-6592,3171-3181)",
+                  t == 40 && copied,
+                  fmt("t=%d want 40 copied=%d", t, (int)copied));
+        }
     }
 }
 
@@ -3140,15 +3497,21 @@ void g23_set_speed(Emulator& emu, uint8_t speed) {
 // the bus. Returns the step's T-state cost (execute_single_instruction
 // returns master_cycles / cpu_divisor). An 8-byte block completes inside
 // the single execute_burst(16) call of that step.
+// Both ports get timing "10" (2-cycle) by default: the 28 MHz wait stretches
+// a read only when it is 2 cycles long (dma.vhd:140-145,307-342), so group 23
+// needs that timing to show the wait at all. ta/tb = -1: no timing follow
+// byte (the reset "01", 3 cycles).
 int g23_run_dma_step(Emulator& emu, uint16_t src, uint16_t dst,
-                     uint16_t len) {
+                     uint16_t len, int ta, int tb) {
     Dma& d = emu.dma();
     auto w = [&](uint8_t v) { d.write(v, false); };
     w(0x7D);
     w(src & 0xFF); w((src >> 8) & 0xFF);
     w(len & 0xFF); w((len >> 8) & 0xFF);
-    w(0x14);                     // R1: port A memory, increment
-    w(0x10);                     // R2: port B memory, increment
+    if (ta < 0) w(0x14);         // R1: port A memory, increment
+    else { w(0x54); w(static_cast<uint8_t>(ta)); }   // + timing byte
+    if (tb < 0) w(0x10);         // R2: port B memory, increment
+    else { w(0x50); w(static_cast<uint8_t>(tb)); }   // + timing byte
     w(0xAD);                     // R4: continuous, port B addr follows
     w(dst & 0xFF); w((dst >> 8) & 0xFF);
     w(0xCF);                     // LOAD
@@ -3159,10 +3522,12 @@ int g23_run_dma_step(Emulator& emu, uint16_t src, uint16_t dst,
 void group23_sram_read_wait28() {
     set_group("G23 SW28 DMA Wait");
 
-    // 23.1 — 28 MHz burst duration, mem->mem from plain SRAM. 8 bytes at
-    // 2 T each = 16 T base; each of the 8 source reads waits +1
-    // (sram_req_t + cpu_rd_n='0' + cpu_speed="11", zxnext.vhd:3154,3167,
-    // 3175); the 8 destination writes are exempt (cpu_rd_n='1') -> 24 T.
+    // 23.1 — 28 MHz burst duration, mem->mem from plain SRAM, 2-cycle
+    // timing on both ports. 8 bytes at 2+2 T each = 32 T base; each of the
+    // 8 2-cycle source reads waits +1 (sram_req_t + cpu_rd_n='0' +
+    // cpu_speed="11", zxnext.vhd:3154,3167,3175; READ_4 sees the pulse,
+    // dma.vhd:140-145,337-342); the 8 destination writes are exempt
+    // (cpu_rd_n='1') -> 8 x (2+1+2) = 40 T.
     {
         Emulator emu;
         EmulatorConfig cfg;
@@ -3184,17 +3549,18 @@ void group23_sram_read_wait28() {
                     && emu.mmu().read(static_cast<uint16_t>(0x9000 + i))
                            == static_cast<uint8_t>(0xA0 + i);
             check("23.1",
-                  "8-byte mem->mem DMA burst from SRAM at cpu_speed=3 "
-                  "(28 MHz) = 24 T: 8 source reads wait +1 each, 8 dest "
-                  "writes exempt (zxnext.vhd:1828-1835,1839,1844,"
-                  "3171-3181)",
-                  t == 24 && copied,
-                  fmt("t=%d expected=24 copied=%d", t, (int)copied));
+                  "8-byte mem->mem DMA burst (2+2 cycle timing) from SRAM at "
+                  "cpu_speed=3 (28 MHz) = 40 T: 8 2-cycle source reads wait "
+                  "+1 each, 8 dest writes exempt (zxnext.vhd:1828-1835,"
+                  "1839,1844,3171-3181; dma.vhd:140-145,337-342)",
+                  t == 40 && copied,
+                  fmt("t=%d expected=40 copied=%d", t, (int)copied));
         }
     }
 
     // 23.2 — identical burst at cpu_speed=2 (14 MHz): the wait arm
-    // requires cpu_speed="11" (zxnext.vhd:3175) -> unstretched 16 T.
+    // requires cpu_speed="11" (zxnext.vhd:3175) -> unstretched 8 x (2+2) =
+    // 32 T.
     {
         Emulator emu;
         EmulatorConfig cfg;
@@ -3216,18 +3582,18 @@ void group23_sram_read_wait28() {
                     && emu.mmu().read(static_cast<uint16_t>(0x9000 + i))
                            == static_cast<uint8_t>(0xB0 + i);
             check("23.2",
-                  "Same 8-byte burst at cpu_speed=2 (14 MHz) = 16 T "
+                  "Same 8-byte burst at cpu_speed=2 (14 MHz) = 32 T "
                   "exactly — no sram_wait_n stretch below 28 MHz "
                   "(zxnext.vhd:3175 requires cpu_speed=\"11\")",
-                  t == 16 && copied,
-                  fmt("t=%d expected=16 copied=%d", t, (int)copied));
+                  t == 32 && copied,
+                  fmt("t=%d expected=32 copied=%d", t, (int)copied));
         }
     }
 
     // 23.3 — 28 MHz, source in bank-7 BRAM (page 0x0E): the dedicated
     // CPU read port (cpu_bank7_do, zxnext.vhd:6670-6685 + cpu_di mux
     // :1863) appears nowhere in the :3175 wait expression -> DMA source
-    // reads from bank 7 do NOT wait -> 16 T even at 28 MHz.
+    // reads from bank 7 do NOT wait -> 8 x (2+2) = 32 T even at 28 MHz.
     {
         Emulator emu;
         EmulatorConfig cfg;
@@ -3251,11 +3617,11 @@ void group23_sram_read_wait28() {
                            == static_cast<uint8_t>(0xC0 + i);
             check("23.3",
                   "8-byte burst sourced from bank-7 BRAM (page 0x0E) at "
-                  "28 MHz = 16 T — cpu_bank7_do has a dedicated port and "
+                  "28 MHz = 32 T — cpu_bank7_do has a dedicated port and "
                   "is absent from the wait expression (zxnext.vhd:"
                   "6670-6685,1863,3175)",
-                  t == 16 && copied,
-                  fmt("t=%d expected=16 copied=%d", t, (int)copied));
+                  t == 32 && copied,
+                  fmt("t=%d expected=32 copied=%d", t, (int)copied));
         }
     }
 
@@ -3271,14 +3637,16 @@ void group23_sram_read_wait28() {
             return 1;
         };
         program_mem_to_mem_AB(dma, 0x8000, 0x9000, 8);
+        zxn(dma, 0x54); zxn(dma, 0x02);    // port A timing "10": 2-cycle read
         const int n = dma.execute_burst(16);
         bool addrs_ok = seen.size() == 8;
         for (size_t i = 0; addrs_ok && i < seen.size(); ++i)
             addrs_ok = seen[i] == static_cast<uint16_t>(0x8000 + i);
         check("23.4",
-              "Wait hook: one call per source memory READ at the stepped "
-              "source address; accumulator = 8 for an 8-byte mem->mem "
-              "block — writes never wait (zxnext.vhd:3175 cpu_rd_n='0')",
+              "Wait hook: one call per 2-cycle source memory READ at the "
+              "stepped source address; accumulator = 8 for an 8-byte "
+              "mem->mem block — writes never wait (zxnext.vhd:3175 "
+              "cpu_rd_n='0')",
               n == 8 && addrs_ok && dma.last_burst_read_wait_tstates() == 8,
               fmt("n=%d calls=%zu wait=%u  VHDL zxnext.vhd:3171-3181", n,
                   seen.size(), dma.last_burst_read_wait_tstates()));
@@ -3299,7 +3667,7 @@ void group23_sram_read_wait28() {
         zxn(dma, 0x7D);
         zxn(dma, 0x30); zxn(dma, 0x00);    // port A (I/O) = 0x0030
         zxn(dma, 0x08); zxn(dma, 0x00);    // len 8
-        zxn(dma, 0x1C);                    // R1: I/O, inc
+        zxn(dma, 0x5C); zxn(dma, 0x02);    // R1: I/O, inc, timing "10"
         zxn(dma, 0x10);                    // R2: memory, inc
         zxn(dma, 0xAD);
         zxn(dma, 0x00); zxn(dma, 0x90);    // port B = 0x9000
@@ -3307,7 +3675,8 @@ void group23_sram_read_wait28() {
         zxn(dma, 0x87);
         const int n = dma.execute_burst(16);
         check("23.5",
-              "I/O-source block: the wait hook is never consulted — I/O "
+              "I/O-source block with a 2-cycle read: the wait hook is never "
+              "consulted — I/O "
               "reads assert IORQ, not MREQ; sram_memcycle needs "
               "cpu_mreq_n='0' (zxnext.vhd:3144)",
               n == 8 && calls == 0
@@ -3331,7 +3700,7 @@ void group23_sram_read_wait28() {
         zxn(dma, 0x7D);
         zxn(dma, 0x00); zxn(dma, 0x80);    // port A (mem) = 0x8000
         zxn(dma, 0x08); zxn(dma, 0x00);    // len 8
-        zxn(dma, 0x14);                    // R1: memory, inc
+        zxn(dma, 0x54); zxn(dma, 0x02);    // R1: memory, inc, timing "10"
         zxn(dma, 0x18);                    // R2: I/O
         zxn(dma, 0xAD);
         zxn(dma, 0x30); zxn(dma, 0x00);    // port B (I/O) = 0x0030
@@ -3339,7 +3708,7 @@ void group23_sram_read_wait28() {
         zxn(dma, 0x87);
         const int n = dma.execute_burst(16);
         check("23.6",
-              "mem->I/O block: all 8 source memory reads wait; the I/O "
+              "mem->I/O block: all 8 2-cycle source memory reads wait; the I/O "
               "destination write is irrelevant to the read-side wait "
               "(zxnext.vhd:3144,3175)",
               n == 8 && calls == 8
@@ -3488,7 +3857,8 @@ void group23_sram_read_wait28() {
     // sram_active = NOT layer2_A21_A13(8) = 1 (zxnext.vhd:3077,
     // 3100-3107) beats the slot's bank-7 exemption, and the DMA drives the
     // bus signals the wait expression reads (:1828-1835,3175). 8 source
-    // reads wait +1 each -> 24 T (16 T if the slot flag alone decided).
+    // reads wait +1 each -> 8 x (2+1+2) = 40 T (32 T if the slot flag alone
+    // decided).
     {
         Emulator emu;
         EmulatorConfig cfg;
@@ -3515,12 +3885,70 @@ void group23_sram_read_wait28() {
                            == static_cast<uint8_t>(0xD0 + i);
             check("23.8",
                   "8-byte DMA burst sourced through a Layer 2 read mapping "
-                  "(seg 11) over a bank-7 slot at 28 MHz = 24 T: the "
+                  "(seg 11) over a bank-7 slot at 28 MHz = 40 T: the "
                   "mapping's sram_active=1 beats the slot's bank-7 "
                   "exemption (zxnext.vhd:3077,3100-3107,1828-1835,3175)",
-                  t == 24 && copied,
-                  fmt("t=%d expected=24 copied=%d", t, (int)copied));
+                  t == 40 && copied,
+                  fmt("t=%d expected=40 copied=%d", t, (int)copied));
         }
+    }
+
+    // 23.9-23.11 (GH #631) - --experimental-core-30303 turns the 28 MHz read wait off for DMA source
+    // reads too (zxnext.vhd:1839,1844 + :3171-3181 off; ASSUMPTION A3, and A2 for bank 5). Each burst
+    // is compared with the same burst at 14 MHz with the option on, so the rows stay valid if the
+    // per-byte charge changes; the read-wait accumulator is the absolute assertion.
+    struct ZwRow {
+        const char* id;
+        uint8_t src_page;      // NR 0x52 page for the source slot (0x4000), 0 = leave plain SRAM
+        bool    l2_over_bank7;
+        const char* desc;
+    };
+    const ZwRow zw_rows[] = {
+        {"23.9", 0x20, false,
+         "8-byte mem->mem DMA burst from SRAM at 28 MHz with the experimental core: no source read waits "
+         "and the burst takes the T-states of the same burst at 14 MHz (3.02.03: 40 T vs 32 T); data copied"},
+        {"23.10", 0x0E, true,
+         "8-byte DMA burst through a Layer 2 read mapping (seg 11) over a bank-7 slot at 28 MHz with the "
+         "experimental core: no wait, T-states of the 14 MHz burst; data copied (3.02.03: 40 T)"},
+        {"23.11", 0x0A, false,
+         "8-byte DMA burst sourced from bank 5 BRAM (page 0x0A) at 28 MHz with the experimental core: "
+         "no wait, T-states of the 14 MHz burst; data copied (ASSUMPTION A2+A3)"},
+    };
+    for (const auto& row : zw_rows) {
+        struct Out { int t; uint32_t waits; bool copied; bool ok; };
+        auto run = [&](uint8_t speed) {
+            Out o{0, 0, false, false};
+            Emulator emu;
+            EmulatorConfig cfg;
+            cfg.type = MachineType::ZXN_ISSUE2;
+            cfg.rewind_buffer_frames = 0;
+            cfg.experimental_core_30303 = true;
+            if (!emu.init(cfg)) return o;
+            o.ok = true;
+            g23_set_speed(emu, speed);
+            emu.nextreg().write(0x52, row.src_page);
+            emu.nextreg().write(0x54, 0x22);   // destination page differs from the source's
+            emu.nextreg().write(0x56, 0x20);
+            if (row.l2_over_bank7) emu.port().out(0x123B, 0xC1);   // seg 11 + write-over
+            for (int i = 0; i < 8; ++i)
+                emu.mmu().write(static_cast<uint16_t>(0x4000 + i), static_cast<uint8_t>(0xE0 + i));
+            if (row.l2_over_bank7) emu.port().out(0x123B, 0xC4);   // seg 11 + read-over
+            const uint16_t dst = row.l2_over_bank7 ? 0xC000 : 0x8000;
+            o.t = g23_run_dma_step(emu, 0x4000, dst, 8);
+            o.waits = emu.dma().last_burst_read_wait_tstates();
+            if (row.l2_over_bank7) emu.port().out(0x123B, 0x00);
+            o.copied = true;
+            for (int i = 0; i < 8; ++i)
+                o.copied = o.copied && emu.mmu().read(static_cast<uint16_t>(dst + i))
+                                           == static_cast<uint8_t>(0xE0 + i);
+            return o;
+        };
+        const Out at28 = run(3);
+        const Out at14 = run(2);
+        check(row.id, row.desc,
+              at28.ok && at14.ok && at28.waits == 0 && at28.t == at14.t && at28.copied && at14.copied,
+              fmt("t28=%d t14=%d waits28=%u copied=%d/%d", at28.t, at14.t, at28.waits,
+                  (int)at28.copied, (int)at14.copied));
     }
 }
 
@@ -3709,15 +4137,15 @@ void group25_gh283_rzx() {
                   "with the value the DMA delivered",
                   log_ok, fmt("captured=%zu (want 4) first=0x%02X live=0x%02X",
                               log.size(), log.empty() ? 0 : log[0], live));
-            // 4 bytes x 2 T (step_one_instruction's DMA charge), and the T-state
-            // counter advances by exactly that. The CPU's own bus cycle
+            // 4 bytes x (3+3) T (reset timings, dma.vhd:233-234,307-436), and
+            // the T-state counter advances by exactly that. The CPU's own bus cycle
             // (fuse_z80_readport: contention + 4 T per read on that same
             // counter) must not ride along with the hooks.
             check("GH283-03",
                   "a recorded DMA port read keeps the DMA's timing: 4-byte burst "
-                  "= 8 T, and the T-state counter moves by those 8 T only",
-                  t == 8 && ts1 - ts0 == 8,
-                  fmt("t=%d (want 8) tstates %u -> %u (want +8)", t, ts0, ts1));
+                  "= 24 T, and the T-state counter moves by those 24 T only",
+                  t == 24 && ts1 - ts0 == 24,
+                  fmt("t=%d (want 24) tstates %u -> %u (want +24)", t, ts0, ts1));
         }
     }
 
@@ -4815,27 +5243,28 @@ void group26_zxnddma() {
               fmt("R=%s r=%zu  OP-13", g26_str(r).c_str(), g26_of('r').size()));
     }
 
-    // ZDD-50 — OP-15: a physical read takes the SRAM read wait, a fill none.
+    // ZDD-50 — OP-15: a 2-cycle physical read takes the SRAM read wait (+1 T, as #633), a fill none.
+    // Both ports are programmed to 2-cycle timing ($54 $02, $50 $02): 4 bytes = 4 x (2 + 1 + 2) = 20 T.
     {
+        auto prog = [](Dma& d, uint8_t flags) {
+            g26_w(d, {0x7D, 0x00, 0x80, 0x04, 0x00, 0x54, 0x02, 0x50, 0x02, 0xAD, 0x00, 0x90, 0xDF, flags, 0xCF, 0x87});
+        };
         Dma d; g26_fresh(d);
         g26_phys_wait = 1;
-        g26_std(d, 0x8000, 4, 0x9000);
-        g26_w(d, {0xDF, 0x01, 0xCF, 0x87});
+        prog(d, 0x01);
         d.execute_burst(16);
-        const uint32_t copy = d.last_burst_read_wait_tstates();
+        const uint32_t copy = d.last_burst_read_wait_tstates(), copy_t = d.last_burst_tstates();
         Dma e; g26_fresh(e);
         g26_phys_wait = 1;
-        g26_std(e, 0x8000, 4, 0x9000);
-        g26_w(e, {0xDF, 0x09, 0xCF, 0x87});
+        prog(e, 0x09);
         e.execute_burst(16);
-        check("ZDD-50", "physical copy of 4 bytes with a 1 T read wait accumulates 4; physical fill accumulates 0",
-              copy == 4 && e.last_burst_read_wait_tstates() == 0,
-              fmt("copy=%u fill=%u  OP-15", copy, e.last_burst_read_wait_tstates()));
+        check("ZDD-50", "2-cycle physical copy of 4 bytes with a 1 T read wait: 4 waits, 20 T; physical fill: 0 waits",
+              copy == 4 && copy_t == 20 && e.last_burst_read_wait_tstates() == 0,
+              fmt("copy=%u t=%u fill=%u  OP-15", copy, copy_t, e.last_burst_read_wait_tstates()));
     }
 
-    // ── the production wiring: a real Emulator ───────────────────────
-
-    // ZDD-51 — DDMA-L-02, OP-19: a fill byte costs half a copy byte.
+    // ZDD-51 — DDMA-L-02, OP-19: a fill byte has no read cycles: it costs its write cycles only (3 of the
+    // default 3 + 3), half a copy byte ("twice as fast", the card's guide and its example 1).
     {
         auto burst_t = [](bool fill) -> int {
             Emulator emu;
@@ -4849,8 +5278,8 @@ void group26_zxnddma() {
             return emu.execute_single_instruction();
         };
         const int tf = burst_t(true), tc = burst_t(false);
-        check("ZDD-51", "8-byte burst at 14 MHz: fill 8 T, copy 16 T",
-              tf == 8 && tc == 16, fmt("fill=%d copy=%d  DDMA-L-02/OP-19", tf, tc));
+        check("ZDD-51", "8-byte burst at 14 MHz: fill 24 T (8 x 3 write cycles), copy 48 T (8 x (3 + 3))",
+              tf == 24 && tc == 48, fmt("fill=%d copy=%d  DDMA-L-02/OP-19", tf, tc));
     }
 
     // ZDD-52 — DDMA-K-03, OP-19: a transparent byte costs the same as an opaque one.
@@ -4865,8 +5294,8 @@ void group26_zxnddma() {
                          0xF3, 0xE3, 0xDF, 0x04, 0xCF, 0x87});
             t = emu.execute_single_instruction();
         }
-        check("ZDD-52", "8-byte transparent burst at 14 MHz = 16 T",
-              t == 16, fmt("t=%d  DDMA-K-03/OP-19", t));
+        check("ZDD-52", "8-byte transparent burst at 14 MHz = 48 T, the copy's",
+              t == 48, fmt("t=%d  DDMA-K-03/OP-19", t));
     }
 
     // ZDD-53 — DDMA-P-03: a physical access reaches the SRAM, never the bank 5 BRAM.
@@ -4973,7 +5402,8 @@ void group26_zxnddma() {
               ok, det + "  DDMA-X-01");
     }
 
-    // ZDD-59 — OP-15: a physical read waits at 28 MHz like any SRAM read (until #631).
+    // ZDD-59 — OP-15 under #631: with the option a physical read takes no 28 MHz wait either
+    // (ContentionModel::sram_wait28_armed() is false): 8 x (3 + 3) = 48 T at 28 MHz and at 14 MHz.
     {
         auto copy_t = [](uint8_t speed) -> int {
             Emulator emu;
@@ -4985,8 +5415,8 @@ void group26_zxnddma() {
             return emu.execute_single_instruction();
         };
         const int t28 = copy_t(3), t14 = copy_t(2);
-        check("ZDD-59", "8-byte physical copy: 24 T at 28 MHz (8 read waits), 16 T at 14 MHz",
-              t28 == 24 && t14 == 16, fmt("t28=%d t14=%d  OP-15", t28, t14));
+        check("ZDD-59", "8-byte physical copy: 48 T at 28 MHz and at 14 MHz (the option has no read wait)",
+              t28 == 48 && t14 == 48, fmt("t28=%d t14=%d  OP-15, GH #631", t28, t14));
     }
 
     // ZDD-60 — the option reaches the DMA.
@@ -5145,25 +5575,52 @@ void group26_zxnddma() {
         // The next enable runs 1D: WR0 length 1 means one byte.
         g26_calls.clear();
         g26_w(d, {0xCF, 0x87});
-        g26_drive(d);
+        d.execute_burst(16);
+        const uint32_t next_t = d.last_burst_tstates();
         check("ZDD-67", "flags latched at enable: the transfer in flight keeps 2D (4 bytes at the 2D addresses), the next one runs 1D",
               r == G26Addrs{0x8000, 0x8001, 0x8100, 0x8101} && f_after == 0 && g26_of('r').size() == 1 &&
-                  d.charged_tstates_per_byte() == Dma::CHARGED_TSTATES_PER_BYTE,
-              fmt("r=%s flags=%02X next=%zu  OP-23", g26_str(r).c_str(), f_after, g26_of('r').size()));
+                  next_t == 6,
+              fmt("r=%s flags=%02X next=%zu t=%u  OP-23", g26_str(r).c_str(), f_after, g26_of('r').size(), next_t));
     }
 
-    // ZDD-70 — OP-23/OP-19: the per-byte charge follows the flags latched at enable, not a later $DF.
+    // ZDD-70 — OP-23/OP-19: the fill cost follows the flags latched at enable, not a later $DF.
     {
         Dma d; g26_fresh(d);
         program_burst_prescaled(d, 0x8000, 0x4000, 4, 1, false);
         g26_w(d, {0x83, 0xEB, 0x00, 0x01, 0xE3, 0x02, 0x00, 0xE7, 0x02, 0x00, 0xDF, 0x08, 0xCF, 0x87});
         d.execute_burst(16);                                // byte 1, then the prescaler wait
         g26_w(d, {0xDF, 0x00});
-        const uint32_t charge = d.charged_tstates_per_byte();
-        g26_drive(d);
-        check("ZDD-70", "a $DF written mid-fill leaves the per-byte charge at the fill rate (half)",
-              charge == Dma::CHARGED_TSTATES_PER_BYTE / 2 && d.ddma_flags() == 0,
-              fmt("charge=%u flags=%02X  OP-23, OP-19", charge, d.ddma_flags()));
+        d.tick_burst_wait(64);
+        const int n = d.execute_burst(16);                  // byte 2 of the fill that is still in flight
+        const uint32_t t = d.last_burst_tstates();
+        check("ZDD-70", "a $DF written mid-fill leaves the cost at the fill rate: byte 2 costs its 3 write cycles",
+              n == 1 && t == 3 && d.ddma_flags() == 0,
+              fmt("n=%d t=%u flags=%02X  OP-23, OP-19", n, t, d.ddma_flags()));
+    }
+
+    // ZDD-81 — the per-byte cycles of the zxnDDMA loop are the default loop's (GH #633): read + write cycles
+    // from the WR1/WR2 timing codes, +1 only on a 2-cycle read the wait callback stretches.
+    {
+        auto burst = [](uint8_t flags, int rd_t, int wr_t, bool wait, bool mem_cb, uint32_t* wait_out) -> uint32_t {
+            Dma d; g26_fresh(d);
+            if (wait) {
+                if (mem_cb) d.read_mem_wait_tstates = [](uint16_t) -> uint8_t { return 1; };
+                g26_phys_wait = 1;
+            }
+            g26_w(d, {0x7D, 0x00, 0x80, 0x04, 0x00, 0x54, rd_t, 0x50, wr_t, 0xAD, 0x00, 0x90, 0xDF, flags, 0xCF, 0x87});
+            d.execute_burst(16);
+            if (wait_out) *wait_out = d.last_burst_read_wait_tstates();
+            return d.last_burst_tstates();
+        };
+        uint32_t w2 = 0, w3 = 0, wp = 0, wf = 0;
+        const uint32_t m2 = burst(0x20, 2, 2, true, true, &w2);    // memory, 2-cycle read, +1 each
+        const uint32_t m3 = burst(0x20, 1, 1, true, true, &w3);    // 3-cycle read: callback not consulted
+        const uint32_t p2 = burst(0x01, 2, 2, true, false, &wp);   // physical, 2-cycle read, +1 each
+        const uint32_t f2 = burst(0x08, 2, 2, true, true, &wf);    // fill: no read cycles, no wait
+        const uint32_t t4 = burst(0x20, 3, 3, false, false, nullptr);   // 4 + 4 cycles
+        check("ZDD-81", "zxnDDMA loop cycles: 2+2 with wait 4 x 5 = 20; 3+3 never waits 24; physical 2+2 20; fill 4 x 2 = 8; 4+4 = 32",
+              m2 == 20 && w2 == 4 && m3 == 24 && w3 == 0 && p2 == 20 && wp == 4 && f2 == 8 && wf == 0 && t4 == 32,
+              fmt("m2=%u/%u m3=%u/%u p2=%u/%u f2=%u/%u t4=%u  dma.vhd:307-379, GH #633", m2, w2, m3, w3, p2, wp, f2, wf, t4));
     }
 
     // ZDD-72..75 — the arbitration lines the zxnDDMA loop repeats from the default loop, run through it

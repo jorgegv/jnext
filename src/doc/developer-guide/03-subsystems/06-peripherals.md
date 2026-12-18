@@ -91,7 +91,11 @@ runs from the instruction loop, and `dma_holds_bus()` both stalls the CPU and
 silences the DMA ports. In burst mode the CPU is released during the prescaler
 wait; in continuous and byte mode it is not. The wait follows every byte, the
 last one of a block included, so a looping sample keeps its spacing across the
-auto-restart. The prescaler timer runs on the CPU clock at the CPU speed's
+auto-restart. A byte costs its read and write cycles (the WR1/WR2 timing
+codes give 4, 3, 2 and 4 CPU clocks; 3 + 3 at reset), which `Dma` adds up in
+`last_burst_tstates()` and the step charges; at 28 MHz a 2-cycle read from SRAM
+or bank 5 takes 3, because the wait pulse ends before a 3- or 4-cycle read
+checks it. The prescaler timer runs on the CPU clock at the CPU speed's
 increment (`zxnext.vhd:1776-1777`, `dma.vhd:250-254`), which is one count per
 28 MHz master cycle at any speed: the emulator hands `tick_burst_wait()` each
 step's CPU clocks and sets `set_turbo()` from the clock's divisor, so a
@@ -110,8 +114,8 @@ count, `$EB $EF` strides, `$F3 $F7` transparent and fill bytes) are decoded by
 `decode_ddma_command_()` on port `0x6B` only, and a follow-up sequencer
 (`DdmaSeq`) swallows their argument bytes. The mode flags are latched into
 `active_flags_` when the transfer is enabled, and the loop, the end check and the
-per-byte charge (`charged_tstates_per_byte()`: a fill byte costs one T-state, any
-other two) read that copy, so a `$DF` written mid-transfer only affects the next
+per-byte cycles (the default loop's read + write cycles, accumulated in
+`last_burst_tstates()`: a fill byte has no read, so it costs its write cycles only) read that copy, so a `$DF` written mid-transfer only affects the next
 one. A transfer with any flag set runs `execute_burst_ddma_()` (physical 22-bit
 addresses through `read_phys`/`write_phys`, 2D rows with a stride per port, the
 Layer 2 X,Y form through `layer2_xy_info`); with no flag it takes the default
@@ -178,8 +182,12 @@ not at cycle granularity, which matters only to a DMA-over-SPI consumer.
 
 `sd_card.{h,cpp}` implements `SpiDevice` over a raw `.img` file, with enough of
 the SPI-mode command set for NextZXOS, esxdos and the firmware boot — including
-CMD18 multi-block streaming, which is how tbblue.fw reads `/TBBLUE.FW`. **The
-image is opened read-write and guest writes persist.** `--sdcard-readonly` opens
+CMD18 multi-block streaming, which is how tbblue.fw reads `/TBBLUE.FW`.
+A chip-select release keeps the card's status (its
+initialisation and a pending CMD55, so the next command is still an application
+command; esxDOS 0.8.9 releases CS between CMD55 and ACMD41) and an open CMD18
+stream, which resumes on reselect; any other transfer returns to idle.
+**The image is opened read-write and guest writes persist.** `--sdcard-readonly` opens
 it read-only, and the card then answers CMD24 with the write-error token exactly
 as a write-protected card would. The same holds when the image cannot be opened
 for writing. A refused block never reaches the host stream, so reads keep working

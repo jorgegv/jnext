@@ -676,6 +676,7 @@ bool Emulator::init(const EmulatorConfig& cfg, bool preserve_memory)
         preserve_memory ? mmu_.machine_type() : cfg.type;
     contention_.build(init_machine_type);
     contention_.set_cpu_speed(static_cast<uint8_t>(cfg.cpu_speed) & 0x03);
+    contention_.set_zero_wait28(cfg.experimental_core_30303);
     if (cfg.experimental_core_30303)
         Log::emulator()->info("experimental core 3.03.03 mode (--experimental-core-30303): "
                               "zxnDDMA on, NR 0x01/0x0E report 3.03.03");
@@ -6975,7 +6976,8 @@ bool Emulator::init(const EmulatorConfig& cfg, bool preserve_memory)
         port_.write(port, val);
         nextreg_.set_write_source(prev_src);
     };
-    // GH #106 — 28 MHz SRAM read wait during DMA cycles. Same gate +
+    // GH #106 — 28 MHz SRAM read wait pulse during DMA cycles (Dma decides
+    // the stretch: 2-cycle reads only). Same gate +
     // qualifier as the CPU path (GH #92, z80_cpu.cpp
     // sram_wait28_read_tick): VHDL zxnext.vhd:3175 requires
     // cpu_speed="11" (ContentionModel's committed NR 0x07), and during
@@ -6983,10 +6985,11 @@ bool Emulator::init(const EmulatorConfig& cfg, bool preserve_memory)
     // expression reads (zxnext.vhd:1828-1835); per-target qualification
     // (bank-7 BRAM and inactive pages do not wait; overlays resolve in
     // arbiter order; no boot-ROM exemption, GH #391) is
-    // Mmu::sram_read_wait28().
+    // Mmu::sram_read_wait28(). The gate is ContentionModel::sram_wait28_armed(),
+    // which is also false under --experimental-core-30303 (GH #631).
     dma_.read_mem_wait_tstates = [this](uint16_t addr) -> uint8_t {
-        return (contention_.cpu_speed() == 3) ? mmu_.sram_read_wait28(addr)
-                                              : 0;
+        return contention_.sram_wait28_armed() ? mmu_.sram_read_wait28(addr)
+                                               : 0;
     };
 
     // GH #630 — zxnDDMA physical (SRAM) access, Layer 2 X,Y and its wait. Never
@@ -6994,11 +6997,11 @@ bool Emulator::init(const EmulatorConfig& cfg, bool preserve_memory)
     dma_.read_phys  = [this](uint32_t phys) -> uint8_t { return mmu_.phys_read(phys); };
     dma_.write_phys = [this](uint32_t phys, uint8_t val) { mmu_.phys_write(phys, val); };
     // A physical read is always an SRAM read (OP-15): it takes the 28 MHz wait
-    // state of any SRAM read. This site still waits as 3.02.03 does; the zero-wait
-    // predicate of #631 (ContentionModel::sram_wait28_armed()) replaces the
-    // condition when that issue's change is merged in.
+    // state of any SRAM read, under the same gate as the memory read above
+    // (ContentionModel::sram_wait28_armed(), false under --experimental-core-30303,
+    // GH #631). Dma applies it to 2-cycle reads only.
     dma_.phys_read_wait_tstates = [this]() -> uint8_t {
-        return (contention_.cpu_speed() == 3) ? 1 : 0;
+        return contention_.sram_wait28_armed() ? 1 : 0;
     };
     dma_.layer2_xy_info = [this]() -> Dma::Layer2XyInfo {
         Dma::Layer2XyInfo i;
@@ -9870,16 +9873,14 @@ uint64_t Emulator::port_fe_write_time() const
 {
     // A DMA transfer drives the bus itself (zxnext.vhd:1829, :1834), so its
     // write to port 0xFE latches port_fe_reg too. The burst runs before the
-    // clock advances: transfer i lands at burst start + i x the cost the slot
-    // is charged per byte (+ the read waits so far), the same timeline the
-    // clock then moves along. i is the DMA's own byte counter against its
-    // value when the burst began, so a transfer stores nothing for this.
+    // clock advances: a transfer lands at burst start + the CPU clocks the
+    // burst has taken so far (Dma::last_burst_tstates(): every earlier byte
+    // plus this byte's read), i.e. the start of this byte's write cycle, the
+    // same timeline the clock then moves along.
     // A CPU write lands at its bus request edge.
     if (in_dma_burst_)
         return clock_.get() +
-               (static_cast<uint64_t>(static_cast<uint16_t>(dma_.counter() - dma_counter_base_)) *
-                    dma_.charged_tstates_per_byte() +
-                dma_.last_burst_read_wait_tstates()) * clock_.cpu_divisor();
+               static_cast<uint64_t>(dma_.last_burst_tstates()) * clock_.cpu_divisor();
     return io_request_edge();
 }
 
@@ -11751,7 +11752,6 @@ uint64_t Emulator::step_one_instruction()
         // port_fe_write_time()). Unarmed, a DMA slot pays one flag test.
         const bool mark_burst = tape_capture_live_;
         if (mark_burst) {
-            dma_counter_base_ = dma_.counter();
             in_dma_burst_ = true;
         }
         int transferred = dma_.execute_burst(16);
@@ -11795,13 +11795,12 @@ uint64_t Emulator::step_one_instruction()
         // cpu_busreq_n_ untouched, bus stays held) and the very first
         // granted-but-empty-block edge case.
         if (transferred > 0 || dma_.dma_holds_bus()) {
-            // Execute a burst of transfers; each byte ≈ 2 T-states.
-            // GH #106 — add the 28 MHz SRAM read wait accumulated by the
-            // burst's source memory reads (zxnext.vhd:3171-3181 via the
-            // dma_.read_mem_wait_tstates lambda in init(); +1 T-state per
-            // waiting read, 0 at cpu_speed != 3).
-            master_cycles = (static_cast<uint64_t>(transferred) * dma_.charged_tstates_per_byte()
-                             + dma_.last_burst_read_wait_tstates())
+            // Execute a burst of transfers; Dma accumulates its CPU clocks:
+            // per byte the read and write cycles of the WR1/WR2 timing codes
+            // (6 at reset), +1 on a 2-cycle read the 28 MHz SRAM wait
+            // stretches (dma.vhd:307-436; zxnext.vhd:3171-3181 via the
+            // dma_.read_mem_wait_tstates lambda in init()).
+            master_cycles = static_cast<uint64_t>(dma_.last_burst_tstates())
                             * clock_.cpu_divisor();
             if (master_cycles == 0) master_cycles = clock_.cpu_divisor();  // minimum advance
             dma_stalled_cpu_this_step = true;

@@ -266,7 +266,8 @@ std::vector<uint8_t> TapeRecorder::decode_segment(const std::vector<uint64_t>& r
     // Two edges closer than half a T-state make a pulse TZX cannot hold (it
     // would round to 0 T, and a 0 in 0x13 is no pulse at all). Such a glitch
     // returns the line to where it was, so the pair is dropped: at 28 MHz a
-    // CPU or DMA can toggle MIC 1-3 master cycles apart.
+    // CPU can toggle MIC 1-3 master cycles apart (a DMA byte takes at least
+    // 2+2 CPU clocks, 4 master cycles).
     std::vector<uint64_t> edges;
     edges.reserve(raw.size());
     for (uint64_t t : raw) {
