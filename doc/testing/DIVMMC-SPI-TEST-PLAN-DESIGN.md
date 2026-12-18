@@ -473,6 +473,7 @@ init loop. The card is outside the FPGA reset domain (`zxnext.vhd:3308-3309`).
 |----|-------|-----|
 | SD-APPCMD-PORT-01 | divmmc_integration_test | esxDOS 0.8.9 init idiom through ports 0xE7/0xEB: ACMD41 answers 0x00 on the first pass, CMD58 reports HCS, CMD17 reads the pattern sector |
 | SD-APPCMD-PORT-02 | divmmc_integration_test | CMD55, soft reset (CS pulsed), CMD41 still runs as ACMD41 |
+| SD-APPCMD-PORT-03 | divmmc_integration_test | CMD55, hard reset (card power-cycled), CMD41 is illegal (R1 0x05): the pending APP_CMD is gone |
 
 ### 13. Port 0xEB -- SPI Data Exchange
 

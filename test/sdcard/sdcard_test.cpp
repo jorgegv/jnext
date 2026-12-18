@@ -29,7 +29,7 @@
 //                         idiom and asserts the FIRST requested sector is
 //                         still delivered.
 //
-//   SD-APPCMD-01..06    — APP_CMD (CMD55) survives a CS release; esxDOS 0.8.9
+//   SD-APPCMD-01..08    — APP_CMD (CMD55) survives a CS release; esxDOS 0.8.9
 //                         releases CS between CMD55 and ACMD41 (GH #628).
 //
 // The fixture writes a small image with distinctive per-sector patterns
@@ -2059,6 +2059,51 @@ static void test_sd_appcmd(SdCardDevice& sd) {
               "CMD41 that follows runs as ACMD41 (SD spec 7.2: a command is "
               "a complete 6-byte frame)",
               r1_41 == 0x00, "r1_41=" + std::to_string(r1_41));
+    }
+
+    // SD-APPCMD-07: a reset or a mount ends the card session: APP_CMD is gone.
+    {
+        sd.reset();
+        (void)send_cmd_r1(sd, 0, 0);
+        (void)send_cmd_r1(sd, 8, 0x1AA);
+        (void)send_cmd_r1(sd, 55, 0);
+        sd.reset();
+        uint8_t r1_after_reset = send_cmd_r1(sd, 41, kHcs);
+        sd.deselect();
+        // mount() on a card of its own: the shared fixture stays mounted.
+        std::string img2 = make_image(4);
+        SdCardDevice m;
+        const bool mounted0 = m.mount(img2);
+        (void)send_cmd_r1(m, 0, 0);
+        (void)send_cmd_r1(m, 8, 0x1AA);
+        (void)send_cmd_r1(m, 55, 0);
+        const bool mounted = mounted0 && m.mount(img2);
+        uint8_t r1_after_mount = send_cmd_r1(m, 41, kHcs);
+        m.deselect();
+        std::remove(img2.c_str());
+        check("SD-APPCMD-07",
+              "CMD55 then reset() or mount(): the pending APP_CMD is cleared, "
+              "so CMD41 is illegal (R1 0x05); a power-cycled card has no "
+              "session (SD spec 4.3.9.1; emulator.cpp hard-reset path)",
+              mounted && r1_after_reset == 0x05 && r1_after_mount == 0x05,
+              "reset=" + std::to_string(r1_after_reset) +
+              " mount=" + std::to_string(r1_after_mount));
+    }
+
+    // SD-APPCMD-08: the flag survives CS on an INITIALISED card too.
+    {
+        sd.reset();
+        init_card(sd);
+        uint8_t r1_55 = send_cmd_r1(sd, 55, 0);
+        cs_release_reselect(sd);
+        uint8_t r1_41 = send_cmd_r1(sd, 41, kHcs);
+        sd.deselect();
+        check("SD-APPCMD-08",
+              "initialised card: CMD55 (R1 0x00), CS release, CMD41 still "
+              "runs as ACMD41 (R1 0x00; 0x04 would be illegal): APP_CMD does "
+              "not depend on initialisation (SD spec 4.3.9.1)",
+              r1_55 == 0x00 && r1_41 == 0x00,
+              "r1_55=" + std::to_string(r1_55) + " r1_41=" + std::to_string(r1_41));
     }
 }
 
@@ -4673,7 +4718,7 @@ int main() {
     test_sd_18_unhandled_cmd(sd);    // 6ebfd2b (pass-8)
     test_sd_19_unknown_acmd(sd);     // 6ebfd2b (pass-8)
     test_sd_20_cmd55_fallthrough(sd); // ff84d3e (pass-9)
-    test_sd_appcmd(sd);              // SD-APPCMD-01..05 (GH #628)
+    test_sd_appcmd(sd);              // SD-APPCMD-01..05, 07, 08 (GH #628)
     test_sd_appcmd_pause();          // SD-APPCMD-06 (GH #628)
 
     // BOOT-SD-01 / BOOT-SD-02 / SD-15 use their own local SdCardDevice +

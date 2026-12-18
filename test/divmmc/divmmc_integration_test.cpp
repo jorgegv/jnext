@@ -784,6 +784,29 @@ static void test_app_cmd_across_cs() {
               fmt("r1_55=%d r1_41=%d r1_58=%d ocr0=%02x", r1_55, r1_41, r1_58, ocr0));
     }
 
+    // SD-APPCMD-PORT-03: a hard reset power-cycles the card, so APP_CMD goes.
+    {
+        const auto cfg = two_card_config(card, "");
+        Emulator emu;
+        emu.init(cfg);
+        PortSd g{emu};
+        g.sel(0xFE);
+        g.cmd(0, 0);
+        g.cmd(8, 0x1AA);
+        for (int i = 0; i < 4; ++i) (void)g.rx();
+        const int r1_55 = g.cmd(55, 0);
+        g.sel(0xFF);
+        emu.init(cfg);   // a cold boot: the card is power-cycled
+        g.sel(0xFE);
+        const int r1_41 = g.cmd(41, 0x40000000);
+        g.sel(0xFF);
+        check("SD-APPCMD-PORT-03",
+              "CMD55 then a hard reset (card power-cycled, emulator.cpp:480-488): "
+              "the next CMD41 is illegal (R1 0x05), the pending APP_CMD is gone",
+              r1_55 == 0x01 && r1_41 == 0x05,
+              fmt("r1_55=%d r1_41=%d", r1_55, r1_41));
+    }
+
     std::error_code ec;
     fs::remove_all(dir, ec);
 }
