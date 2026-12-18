@@ -551,3 +551,11 @@ register select (`:2596,2647,2773`), `PERS-P05` AY off on the 48K (`:2428`),
 (`:2423`), `PERS-P11` CTC (`:2442`), `PERS-P12` 0xEFF7 (`:2440,2604`), `PERS-P13`
 0x1FFD falling through to 0x7FFD (`:2593,2599`). The firmware parity itself is the
 functional row `machine-port-enables-func`.
+
+Rows `C303-01`..`C303-05` (`nextreg_integration_test`, group `C303-CoreVersion`, GH #630):
+NR 0x01 / NR 0x0E are the core generics (`g_version`, `g_sub_version`). Without
+`--experimental-core-30303` they read 0x32 / 0x03 (core 3.02.03, the VHDL's own value:
+`C303-01`); with it 0x33 / 0x03 (core 3.03.03, the interim requirements document:
+`C303-02`). The value survives a guest soft reset and a hard reset (`C303-03`), a loaded
+NextReg state takes the loading build's value whichever build saved it (`C303-04`), and
+both stay read-only (`C303-05`).

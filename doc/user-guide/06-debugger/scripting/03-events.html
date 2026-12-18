@@ -5299,6 +5299,10 @@ end
 </code></pre>
 <p>(From <a href="12-the-demo-scripts.html#dmajds-the-dma-upload"><code>dma.jds</code></a>: a sprite-pattern
 upload to port 0x5B.)</p>
+<p>With <code>--experimental-core-30303</code> the zxnDDMA can address 4 MB, and <code>SRC</code> and
+<code>DST</code> still hold the low 16 bits of the address. A transparent byte is never
+written, so it raises no <code>dma byte</code>; a fill byte raises one, its <code>VALUE</code> the fill
+value.</p>
 <h2 id="audio-ay_write-audio_write">Audio: <code>ay_write</code>, <code>audio_write</code><a class="headerlink" href="#audio-ay_write-audio_write" title="Permanent link">&para;</a></h2>
 <pre><code>on ay_write do …                              ; every applied AY register write
 on ay_write chip 1 do …                       ; …on chip 1 (0 to 2)

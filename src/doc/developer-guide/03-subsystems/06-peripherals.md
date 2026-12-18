@@ -99,6 +99,34 @@ prescaler of N spaces bytes N×32 master cycles apart. The status byte follows
 the VHDL's two flags exactly: the end of a block sets *end of block* and an
 auto-restart does not clear it, and the return to idle clears *at least one*.
 
+**zxnDDMA (`--experimental-core-30303`).** With the option the same `Dma` is a
+zxnDDMA, after the 3.03.03 core's blitter. No VHDL has been published for it, so
+the oracle is `doc/design/ZXNDDMA-INTERIM-REQUIREMENTS.md` (IDs `DDMA-*` and
+`OP-*`, cited by the test rows) until the real `new_dma.vhd` replaces it.
+`set_ddma_enabled()` is called once by `Emulator::init()` before `reset()`; off,
+every new byte below is dropped exactly as before. The new WR6-pattern commands
+(`$D7 $DB` extended address bytes, `$DF` mode flags, `$E3 $E7` row length and
+count, `$EB $EF` strides, `$F3 $F7` transparent and fill bytes) are decoded by
+`decode_ddma_command_()` on port `0x6B` only, and a follow-up sequencer
+(`DdmaSeq`) swallows their argument bytes. The mode flags are latched into
+`active_flags_` when the transfer is enabled, and the loop, the end check and the
+per-byte charge (`charged_tstates_per_byte()`: a fill byte costs one T-state, any
+other two) read that copy, so a `$DF` written mid-transfer only affects the next
+one. A transfer with any flag set runs `execute_burst_ddma_()` (physical 22-bit
+addresses through `read_phys`/`write_phys`, 2D rows with a stride per port, the
+Layer 2 X,Y form through `layer2_xy_info`); with no flag it takes the default
+loop, which is unchanged. The state block of the new registers is appended to
+`describe_state()` only when the option is on, so the option-off stream stays the
+43 bytes it was, and every new field declares its reset default for the
+save-state default gate.
+
+The option also moves three neighbours: `NextReg` reports 3.03.03 in NR `0x01`
+and `0x0E` (a configured constant, re-applied after `reset()` and `load_state`),
+the NEX loader compares a file's core requirement against 3.03.03, and the
+warm-start cache keeps a separate file (`warm-start-m<N>-x30303.jwss`) so a
+state recorded without the option is never loaded under it.
+
+
 ## DivMMC
 
 DivMMC is the Next's SD-card interface, inherited from a family of third-party
