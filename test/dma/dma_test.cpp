@@ -3638,7 +3638,7 @@ void group23_sram_read_wait28() {
         zxn(dma, 0x7D);
         zxn(dma, 0x30); zxn(dma, 0x00);    // port A (I/O) = 0x0030
         zxn(dma, 0x08); zxn(dma, 0x00);    // len 8
-        zxn(dma, 0x1C);                    // R1: I/O, inc
+        zxn(dma, 0x5C); zxn(dma, 0x02);    // R1: I/O, inc, timing "10"
         zxn(dma, 0x10);                    // R2: memory, inc
         zxn(dma, 0xAD);
         zxn(dma, 0x00); zxn(dma, 0x90);    // port B = 0x9000
@@ -3646,7 +3646,8 @@ void group23_sram_read_wait28() {
         zxn(dma, 0x87);
         const int n = dma.execute_burst(16);
         check("23.5",
-              "I/O-source block: the wait hook is never consulted — I/O "
+              "I/O-source block with a 2-cycle read: the wait hook is never "
+              "consulted — I/O "
               "reads assert IORQ, not MREQ; sram_memcycle needs "
               "cpu_mreq_n='0' (zxnext.vhd:3144)",
               n == 8 && calls == 0
