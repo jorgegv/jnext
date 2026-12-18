@@ -48,11 +48,15 @@ case "$*" in
     *FILEMODES*)        cat "$d/files" ;;
     *) echo "rpm stub: unknown query: $*" >&2; exit 2 ;;
 esac
+[ -e "$d/fail" ] && exit 1
+exit 0
 STUB
 cat > "$BIN/dpkg-deb" <<'STUB'
 #!/usr/bin/env bash
 [ "$1" = -f ] && [ "$3" = Description ] || { echo "dpkg-deb stub: bad args: $*" >&2; exit 2; }
 cat "$2.d/deb-description"
+[ -e "$2.d/fail" ] && exit 1
+exit 0
 STUB
 chmod +x "$BIN"/*
 
@@ -135,6 +139,22 @@ run_case PKGMETA-13 "deb long description differing by one word fails" 1 "$WORK/
     "long description is not packaging/assets/description.txt"
 : > "$WORK/pkg.tar"
 run_case PKGMETA-14 "a path that is neither .rpm nor .deb is a usage error (exit 2)" 2 "$WORK/pkg.tar" -- "usage:"
+
+# ----- gaps found in review round 1
+mkdeb othersum "An emulator"$'\n'"$LONG"
+run_case PKGMETA-19 "deb whose first line is not the metainfo summary fails" 1 "$WORK/othersum.deb" -- \
+    "summary is 'An emulator'"
+mkrpm rpmfail
+: > "$WORK/rpmfail.rpm.d/fail"
+run_case PKGMETA-20 "rpm query printing good output then exiting non-zero fails: query failed" 1 "$WORK/rpmfail.rpm" -- \
+    "query failed"
+mkdeb debfail "$SUMMARY"$'\n'"$LONG"
+: > "$WORK/debfail.deb.d/fail"
+run_case PKGMETA-21 "dpkg-deb query printing good output then exiting non-zero fails: query failed" 1 "$WORK/debfail.deb" -- \
+    "query failed"
+mkrpm nearmiss 'requires=libc.so.6()(64bit)\nhicolor-icon-theme-devel'
+run_case PKGMETA-22 "rpm requiring only hicolor-icon-theme-devel fails (exact match)" 1 "$WORK/nearmiss.rpm" -- \
+    "does not require hicolor-icon-theme"
 
 # ----- real files: the sources the CPack and spec packages are made from agree
 norm() { tr -s '[:space:]' ' ' | sed -e 's/^ //' -e 's/ $//'; }
