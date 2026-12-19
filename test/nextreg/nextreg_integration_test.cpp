@@ -8587,7 +8587,11 @@ static void test_c303_nextreg_read() {
         }
         {
             Emulator emu;
-            if (c303_build(emu, true)) { nr_write(emu, 0x07, 0x03); t28 = c303_exec(emu, 0xC000, {0xED, 0xC7, 0x7F}).t; }
+            if (c303_build(emu, true)) {
+                nr_write(emu, 0x07, 0x03);
+                c303_exec(emu, 0xC000, {0x00});   // the speed change applies from the next instruction on
+                t28 = c303_exec(emu, 0xC000, {0xED, 0xC7, 0x7F}).t;
+            }
         }
         check("C303-11", "option ON: NEXTREG A,n takes 13 T at 3.5 MHz and at 28 MHz ([N2] measured on core 3.03.03)",
               t35 == 13 && t28 == 13, fmt("t3.5=%d t28=%d", t35, t28));
@@ -8607,7 +8611,7 @@ static void test_c303_nextreg_read() {
     }
     {
         // A sled of NOPs finds the NOP boundary where NR 0x1F (the cvc low byte) changes; a second
-        // identical machine runs the NEXTREG A,0x1F 8 NOPs (64 master cycles) before that boundary.
+        // identical machine runs the NEXTREG A,0x1F 2 NOPs (64 master cycles) before that boundary.
         // The change then falls inside the instruction's 107-master-cycle sample window, so A must
         // be the NEW line: a read at the instruction start, or at a stale I/O origin, sees the old one.
         auto prep = [](Emulator& e) {
@@ -8624,11 +8628,11 @@ static void test_c303_nextreg_read() {
             if (v1 != v0) { k = i; before = v0; after = v1; break; }
         }
         uint8_t got = 0;
-        bool placed = k >= 8;
+        bool placed = k >= 2;
         if (placed) {
             Emulator b; prep(b);
-            const uint16_t at = static_cast<uint16_t>(0xC000 + (k - 8));
-            for (int i = 0; i < k - 8; ++i) b.execute_single_instruction();
+            const uint16_t at = static_cast<uint16_t>(0xC000 + (k - 2));
+            for (int i = 0; i < k - 2; ++i) b.execute_single_instruction();
             const uint8_t start = nr_read(b, 0x1F);
             const C303Run x = c303_exec(b, at, {0xED, 0xC7, 0x1F});
             got = x.after.AF >> 8;
@@ -8656,6 +8660,7 @@ static void test_c303_nextreg_read() {
         uint8_t a = 0; uint16_t pc = 0; int t = 0;
         if (ok) {
             nr_write(emu, 0x07, 0x02);
+            c303_exec(emu, 0xC000, {0x00});   // the speed change (14 MHz) applies from the next instruction on
             const C303Run x = c303_exec(emu, 0xC000, {0xDD, 0xED, 0xC7, 0x07});
             a = x.after.AF >> 8; pc = x.after.PC; t = x.t;
         }
