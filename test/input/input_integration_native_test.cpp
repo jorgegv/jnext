@@ -18,9 +18,13 @@
 #include "input/gamepad_host.h"
 
 #include <cstdio>
+#include <memory>
+#include <sstream>
 #include <string>
 
 #include <SDL3/SDL.h>
+#include <spdlog/sinks/ostream_sink.h>
+#include "core/log.h"
 
 #include "../row_id.h"
 #include "gpa_fixture.h"
@@ -97,9 +101,58 @@ static void test_gh311_gpa03() {
     SDL_Quit();
 }
 
+// GPD-05 (GH #626): the raw path's debug trace. A raw virtual stick on Joy 1; the events are
+// SDL_EVENT_JOYSTICK_* as in GPA-03. Oracle: the dispatcher's raw map (axis 1 = Y,
+// button 3 = START), read back from the traced vector.
+static void test_gh626_gpd05() {
+    if (!SDL_Init(SDL_INIT_JOYSTICK | SDL_INIT_GAMEPAD)) {
+        skip("GPD-05", "SDL joystick subsystem unavailable on this host");
+        return;
+    }
+    const SDL_JoystickID c = gpa_attach("jnext stick C", 0x5678, 0x0002, true);
+    if (!c) {
+        skip("GPD-05", "SDL_AttachVirtualJoystick unavailable");
+        SDL_Quit();
+        return;
+    }
+    GamepadHost::set_virtual_only(true);
+    auto& lg = Log::input();
+    const auto saved_level = lg->level();
+    lg->set_level(spdlog::level::debug);
+    std::ostringstream cap;
+    auto sink = std::make_shared<spdlog::sinks::ostream_sink_mt>(cap);
+    sink->set_pattern("%v");
+    lg->sinks().push_back(sink);
+
+    Joystick joy; joy.reset();
+    GamepadHost host(joy);
+    host.enumerate_existing_devices();
+    SDL_Event e{};
+    e.type = SDL_EVENT_JOYSTICK_AXIS_MOTION;
+    e.jaxis.which = c; e.jaxis.axis = 1; e.jaxis.value = 32767;
+    host.handle_event(e);
+    SDL_Event b{};
+    b.type = SDL_EVENT_JOYSTICK_BUTTON_DOWN;
+    b.jbutton.which = c; b.jbutton.button = 3; b.jbutton.down = true;
+    host.handle_event(b);
+    const std::string t = cap.str();
+    check("GPD-05", "debug: a raw stick's axis and button events are traced with their raw numbers and the vector; the connect line is the raw form",
+          t.find("(raw joystick, no SDL gamepad mapping: 2 axes,") != std::string::npos &&
+          t.find("Joy 1 <- raw axis 1 32767 -> bits 0x004") != std::string::npos &&
+          t.find("Joy 1 <- raw button 3 down -> bits 0x084") != std::string::npos,
+          "log=" + t);
+
+    lg->sinks().pop_back();
+    lg->set_level(saved_level);
+    SDL_DetachVirtualJoystick(c);
+    GamepadHost::set_virtual_only(false);
+    SDL_Quit();
+}
+
 int main() {
-    std::printf("input_integration_native_test (GPA-03: a joystick SDL does not map)\n");
+    std::printf("input_integration_native_test (GPA-03, GPD-05: a joystick SDL does not map)\n");
     test_gh311_gpa03();
+    test_gh626_gpd05();
     std::printf("Total: %4d  Passed: %4d  Failed: %4d  Skipped: %4d\n",
                 g_pass + g_fail + g_skip, g_pass, g_fail, g_skip);
     return g_fail ? 1 : 0;
