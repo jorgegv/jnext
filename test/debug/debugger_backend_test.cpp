@@ -5204,8 +5204,8 @@ static void q_trace_halt_rows() {
         check("TRACE-HALT-09", "a slot that is not halted never overwrites a tail, even at its PC, "
                                "and the next halted slot there starts a new run instead of "
                                "replacing the HALT",
-              appended && t.size() == 4 && t.at(1).cycle == 10 && t.at(2).cycle == 30 &&
-                  t.at(3).cycle == 40);
+              appended && t.size() == 4 && t.at(0).cycle == 10 && t.at(1).cycle == 20 &&
+                  t.at(2).cycle == 30 && t.at(3).cycle == 40);
     }
     {
         TraceLog t(8);
