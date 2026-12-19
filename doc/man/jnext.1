@@ -657,6 +657,25 @@ Physical controller for Joy 2 (port 0x37); same form as
 The two connectors cannot name the same controller.
 Interactive (SDL/Qt) frontends only; inert under \f[B]\-\-headless\f[R].
 .TP
+\f[B]\-\-gamepad\-mappings\f[R] \f[I]FILE\f[R]
+Controller mappings in SDL\(cqs \f[CR]gamecontrollerdb.txt\f[R] format,
+applied on top of SDL\(cqs own, to fix a pad whose buttons or directions
+come out wrong.
+One controller per line: its id, a name, then the mapping; copy the text
+after \f[CR]SDL mapping:\f[R] in the \f[CR]Joystick N connected:\f[R]
+log line and correct it.
+Lines starting with \f[CR]#\f[R] are comments; a line whose
+\f[CR]platform:\f[R] names another system is skipped, one with no
+\f[CR]platform:\f[R] applies.
+A file that cannot be read is logged and ignored; empty means SDL\(cqs
+own mappings only.
+The \f[CR]SDL_GAMECONTROLLERCONFIG\f[R] environment variable wins over
+the file.
+Wins over the saved preference for this run.
+Interactive (SDL/Qt) frontends only; inert under \f[B]\-\-headless\f[R].
+The GUI equivalent is \f[I]Gamepad mappings file\f[R] under
+\f[B]Settings > Preferences > Input\f[R], which applies live.
+.TP
 \f[B]\-\-mouse\-release\f[R] \f[I]METHOD\f[R]
 How a captured mouse is released: \f[CR]ctrl\-alt\f[R] (default; Alt+Cmd
 in the Qt GUI on macOS), \f[CR]middle\-click\f[R] or \f[CR]esc\f[R].
@@ -2197,6 +2216,11 @@ The Qt window and the SDL\-only build.
 The controller assigned to Joy 1 and Joy 2 (32 hex digits, optionally
 \f[CR]#N\f[R]); empty is Automatic, which \f[B]\-\-joy1\-device\f[R] and
 \f[B]\-\-joy2\-device\f[R] also take as an empty ID.
+The Qt window and the SDL\-only build.
+.TP
+\f[CR]input.gamepad_mappings\f[R] \f[I]FILE\f[R]
+The controller mappings file; \f[B]\-\-gamepad\-mappings\f[R].
+Empty means SDL\(cqs own only.
 The Qt window and the SDL\-only build.
 .TP
 \f[CR]input.mouse_release\f[R] \f[I]ctrl\-alt|middle\-click|esc\f[R]
@@ -4191,6 +4215,11 @@ Choose the source per connector in the \f[B]Input\f[R] menu, in
 \f[CR]keys\f[R]; the choice is remembered across sessions.
 Only one connector may use the cursor keys at a time, and while it does,
 the arrows and Space stop acting as ZX keys.
+.PP
+A controller whose buttons or directions come out wrong (common for
+8BitDo pads in their Android or Switch modes; their X\-input mode is
+usually correct) can be fixed with a mappings file:
+\f[B]\-\-gamepad\-mappings\f[R].
 .SH THE DEBUGGER
 The debugger opens in its own window (\f[B]Debug > Debugger\f[R] or
 \f[B]View > Debugger\f[R] \- the same entry in both menus \- or Alt+D).
@@ -5413,7 +5442,9 @@ ids for one run.
 An id that is not valid is ignored, with its name.
 Also under \f[CR][input]\f[R], \f[CR]mouse_release\f[R]
 (\f[CR]ctrl\-alt\f[R], \f[CR]middle\-click\f[R] or \f[CR]esc\f[R];
-\f[B]\-\-mouse\-release\f[R] overrides it for one run).
+\f[B]\-\-mouse\-release\f[R] overrides it for one run) and
+\f[CR]gamepad_mappings\f[R] (the controller mappings file; empty means
+none; \f[B]\-\-gamepad\-mappings\f[R] overrides it for one run).
 The quick screenshot is stored under \f[CR][screenshot]\f[R] as
 \f[CR]quick_dir\f[R] (empty means \f[CR]\(ti/.jnext/screenshots\f[R])
 and \f[CR]quick_format\f[R] (\f[CR]png\f[R] or \f[CR]scr\f[R]), edited

@@ -25,6 +25,8 @@ first free USB gamepad, a particular connected gamepad by name, the host cursor
 keys with Space as fire, or nothing. Only one connector can use the cursor keys
 and one gamepad can drive only one connector; the dialog enforces both for
 you. Details in [5.2](../05-running-programs/02-input.md).
+**Gamepad mappings file** names a file of SDL controller mappings that corrects a
+pad whose buttons or directions come out wrong; it applies at once.
 It also holds **Release captured mouse with**: Ctrl+Alt (the default), a middle click or Esc.
 The chosen click or key is not passed to the program while the mouse is captured;
 `--mouse-release` overrides it for one run.
