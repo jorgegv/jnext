@@ -330,7 +330,7 @@ if [ "$TC" = 1 ] && [ "$HAVE_WINE" = 1 ]; then
             if ! stripped "$z" "$LOGDIR/win.log"; then
                 bad package-win "a binary in the zip is not stripped (GH #572)" "$LOGDIR/win.log"
             elif printf '%s' "$list" | grep -qiE "libcurl|libssl|libssh|libidn2|libpsl|libunistring"; then
-                bad package-win "curl/OpenSSL chain DLLs leaked back into the zip (GH #108 Phase B regression)" "$LOGDIR/win.log"
+                bad package-win "curl/libssl chain DLLs leaked back into the zip (GH #108 Phase B regression)" "$LOGDIR/win.log"
             elif ! printf '%s' "$list" | grep -qE '[[:space:]]jnext-[^/]+/48rom\.map$'; then
                 bad package-win "zip has no 48rom.map at its root (the 48K ROM symbol map)" "$LOGDIR/win.log"
             elif printf '%s' "$list" | grep -q "jnext.exe" \
@@ -339,7 +339,7 @@ if [ "$TC" = 1 ] && [ "$HAVE_WINE" = 1 ]; then
                && printf '%s' "$list" | grep -q "platforms/qwindows.dll" \
                && printf '%s' "$list" | grep -qi "SDL3.dll" \
                && ! printf '%s' "$list" | grep -qi "SDL2.dll"; then
-                ok package-win "$(basename "$z") (jnext.exe + Qt6 Core/Svg + SDL3 DLLs + qwindows plugin + 48rom.map, no SDL2 shim, no curl/OpenSSL)"
+                ok package-win "$(basename "$z") (jnext.exe + Qt6 Core/Svg + SDL3 DLLs + qwindows plugin + 48rom.map, no SDL2 shim, no curl/libssl chain, libcrypto allowed: Qt 6.12)"
             else
                 bad package-win ".zip missing bundled DLLs/qwindows plugin/SDL3.dll, or the SDL2 shim leaked back in" "$LOGDIR/win.log"
             fi
