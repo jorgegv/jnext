@@ -1,5 +1,11 @@
 # ChangeLog
 
+## Unreleased (2026-12-19)
+
+### Internal JNEXT Development
+- +3 wait-phase measurement program for real hardware (demo/p3_wait_phase), with contention and regression rows
+- `make test-affected` runs the screenshot-doc check when the screenshot list or its doc changes
+
 ## v1.5.19 (2026-12-19)
 
 ### User Features
