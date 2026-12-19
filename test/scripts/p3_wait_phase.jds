@@ -1,0 +1,50 @@
+# p3_wait_phase.jds: demo/p3_wait_phase run in jnext (GH #636). Pins what jnext's CURRENT model
+# (the +3 wait stretches the access at its T1 position) gives; the same program on a real Next is
+# the measurement. e* is the first delay step after which NR 0x1F reads line 100; it is pinned modulo
+# 8, because the first contended access can lock into the cell before or after (8 T apart) from one
+# jnext build to the next, while D and every residue stay put. The 16 values are
+# [(timing*2 + pad)*4 + row], timing 0 = 128K, 1 = +3, rows R W F I. D = e*(+3) - e*(128K) mod 8
+# = 7 on every row is the T1 placement (0 would be T2, 1 T3). The +3 I row equals the R row once
+# its own 11 T are counted (io_p3_same): +3 I/O is never stretched.
+#
+# Run from the repository root:
+#   build/jnext --headless --machine next --load test/00regression/nex/p3_wait_phase.nex \
+#       --map test/00regression/nex/p3_wait_phase.map --script test/scripts/p3_wait_phase.jds \
+#       --delayed-automatic-exit-frames 12000
+#   exit 0, log line:  PASS p3-wait-phase: ...
+
+on execute @_run_done_hook once when mem16[@_magic] == 0xD5D5 and mem[@_run] == 1 do
+    log "RUN 1 frame ${FRAME} selftest=${mem[@_selftest_ok]} tim_ok=${mem[@_tim_ok]} verdict=${mem[@_verdict]} io=${mem[@_io_p3_same]} anchor=${mem[@_anchor]}"
+    log "ESTAR ${mem[@_estar]} ${mem[@_estar+1]} ${mem[@_estar+2]} ${mem[@_estar+3]} ${mem[@_estar+4]} ${mem[@_estar+5]} ${mem[@_estar+6]} ${mem[@_estar+7]} ${mem[@_estar+8]} ${mem[@_estar+9]} ${mem[@_estar+10]} ${mem[@_estar+11]} ${mem[@_estar+12]} ${mem[@_estar+13]} ${mem[@_estar+14]} ${mem[@_estar+15]}"
+    log "DRES ${mem[@_dres]} ${mem[@_dres+1]} ${mem[@_dres+2]} ${mem[@_dres+3]} ${mem[@_dres+4]} ${mem[@_dres+5]}"
+    assert mem[@_selftest_ok] == 1 "classify() and find_estar() answer their 10 self-test cases"
+    assert mem[@_tim_ok] == 1 "every NR 0x03 timing change read back"
+    assert mem[@_estar+0] < 32 and (mem[@_estar+0] & 7) == 6 "e* 128K pad 0 row R mod 8"
+    assert mem[@_estar+1] < 32 and (mem[@_estar+1] & 7) == 6 "e* 128K pad 0 row W mod 8"
+    assert mem[@_estar+2] < 32 and (mem[@_estar+2] & 7) == 6 "e* 128K pad 0 row F mod 8"
+    assert mem[@_estar+3] < 32 and (mem[@_estar+3] & 7) == 5 "e* 128K pad 0 row I mod 8"
+    assert mem[@_estar+4] < 32 and (mem[@_estar+4] & 7) == 6 "e* 128K pad 1 row R mod 8"
+    assert mem[@_estar+5] < 32 and (mem[@_estar+5] & 7) == 6 "e* 128K pad 1 row W mod 8"
+    assert mem[@_estar+6] < 32 and (mem[@_estar+6] & 7) == 6 "e* 128K pad 1 row F mod 8"
+    assert mem[@_estar+7] < 32 and (mem[@_estar+7] & 7) == 5 "e* 128K pad 1 row I mod 8"
+    assert mem[@_estar+8] < 32 and (mem[@_estar+8] & 7) == 5 "e* +3 pad 0 row R mod 8"
+    assert mem[@_estar+9] < 32 and (mem[@_estar+9] & 7) == 5 "e* +3 pad 0 row W mod 8"
+    assert mem[@_estar+10] < 32 and (mem[@_estar+10] & 7) == 5 "e* +3 pad 0 row F mod 8"
+    assert mem[@_estar+11] < 32 and (mem[@_estar+11] & 7) == 2 "e* +3 pad 0 row I mod 8"
+    assert mem[@_estar+12] < 32 and (mem[@_estar+12] & 7) == 5 "e* +3 pad 1 row R mod 8"
+    assert mem[@_estar+13] < 32 and (mem[@_estar+13] & 7) == 5 "e* +3 pad 1 row W mod 8"
+    assert mem[@_estar+14] < 32 and (mem[@_estar+14] & 7) == 5 "e* +3 pad 1 row F mod 8"
+    assert mem[@_estar+15] < 32 and (mem[@_estar+15] & 7) == 2 "e* +3 pad 1 row I mod 8"
+    assert mem[@_dres+0] == 7 and mem[@_dres+1] == 7 and mem[@_dres+2] == 7 "D = 7 on pad 0 rows R W F"
+    assert mem[@_dres+3] == 7 and mem[@_dres+4] == 7 and mem[@_dres+5] == 7 "D = 7 on pad 1 rows R W F"
+    assert mem[@_verdict] == 1 "the verdict is T1, jnext's placement"
+    assert mem[@_io_p3_same] == 1 "+3 I/O is never stretched"
+    assert mem[@_anchor] == 0 "the anchor is jnext's own value"
+end
+
+on execute @_run_done_hook once when mem16[@_magic] == 0xD5D5 and mem[@_run] == 2 do
+    assert mem[@_stable] == 1 "RUN 2 repeats RUN 1's table"
+    log "RUN 2 frame ${FRAME}"
+    log "PASS p3-wait-phase: 16 e* pinned, D = 7 on every row, +3 I/O unstretched, RUN 2 equals RUN 1"
+    exit 0
+end

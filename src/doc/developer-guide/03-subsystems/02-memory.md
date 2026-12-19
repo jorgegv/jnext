@@ -288,6 +288,19 @@ with a pixel counter under-charged five of the six contended phases and
 displaced contention-locked engines such as BIFROST by about 22 T-states per
 line — which is what the distinction costs when you get it wrong.
 
+On +3 the wait is `o_cpu_wait_n` (`zxula.vhd:600`), held low while MREQ is low
+and the window gate is open. The T80 samples WAIT at the end of T2
+(`t80n.vhd:1741`), so on the FPGA a +3 stretch belongs to the raster position
+of T2, or of T3 when the hold race of the board's clock tree goes the other
+way. jnext evaluates `kPatP3` at the position of T1, as it does the 48K/128K
+clock stop. Which one a real Next does is not known: `demo/p3_wait_phase`
+measures it. It puts the CPU on the contention grid with contended accesses
+in 128K timing and again in +3 timing, then times when NR 0x1F steps to the
+next line. The difference D of the two timings, modulo 8, is 7 for jnext's T1
+model, 0 for T2 and 1 for T3. The program, its screen and how to read it are
+in `demo/p3_wait_phase/README.md`; `p3-wait-phase-func` pins the values jnext
+gives. The hardware result was still pending on 2026-12-19.
+
 Two axes stay separate throughout, following the VHDL. `MachineType`
 (`ZXN_ISSUE2`, `ZX48K`, `ZX128K`, `ZX_PLUS3`, `PENTAGON`) is the `typ_sel` axis and comes
 from `--machine`. `MachineTimingMode` (`Timing48`, `Timing128`, `TimingPlus3`,

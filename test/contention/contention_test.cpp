@@ -5698,6 +5698,69 @@ static void test_io_clock_contention(void) {
     }
 }
 
+// ── CT-P3PH — where the +3 CPU wait lands in an access (GH #636) ──
+//
+// VHDL zxula.vhd:600: o_cpu_wait_n = (mreq_n='0' and mem_contend) and timing_p3
+// and wait_s. The T80 samples WAIT at the end of T2 (t80n.vhd:1741), so the VHDL
+// stretch of a +3 access is the one at T2's (or T3's) raster position, a hold
+// race of the board's clock tree; jnext places it at the position of T1, like
+// the 48K/128K clock stop. demo/p3_wait_phase measures which one a real Next
+// does. Until that is in, jnext keeps its T1 model and CT-P3PH-02 pins it.
+//
+// Phase notation: x = (T-state in the line - 62) mod 8, with the ULA counter
+// hc_ula = 0 at line T 62 (zxnext.vhd; to_ula_counters). The rows start the
+// code at display line 20, x = p for p = 0..7. A stretch is Q(x) on 128K
+// (kPat48: 0,0,6,5,4,3,2,1) and P(x) = (1 - x) mod 8 on +3 (kPatP3 at T1).
+// A contended 3 T read from phase y ends at y + 3 + P(y) = 4 (mod 8) on +3,
+// whatever y is, so two reads put the CPU on the grid.
+
+namespace p3ph {
+struct Run { int total; int h16; };   // T-states of the sequence; hc_ula mod 16 where the next instruction starts
+constexpr uint32_t kLine20 = (64 + 20) * 228;   // raw frame T of display line 20
+constexpr uint32_t kStart  = kLine20 + 62 + 32;  // x = 0 inside the window
+
+static std::vector<Run> runs(MachineType mt, uint16_t at, std::initializer_list<uint8_t> code,
+                             uint16_t hl, int n_instr) {
+    std::vector<Run> out;
+    Emulator emu;
+    if (!make_emu(emu, mt)) return out;
+    uint16_t a = at;
+    for (uint8_t b : code) emu.mmu().write(a++, b);
+    for (int p = 0; p < 8; ++p) {
+        auto regs = emu.cpu().get_registers();
+        regs.PC = at;
+        regs.HL = hl;
+        regs.IFF1 = regs.IFF2 = 0;
+        emu.cpu().set_registers(regs);
+        *fuse_z80_tstates_ptr() = kStart + p;
+        int total = 0;
+        for (int i = 0; i < n_instr; ++i) total += emu.cpu().execute();
+        const int in_line = static_cast<int>(kStart + p + total - kLine20);
+        out.push_back({total, (2 * in_line - 124) & 15});
+    }
+    return out;
+}
+static bool all_h16(const std::vector<Run>& r, int want, std::string& detail) {
+    bool ok = r.size() == 8;
+    detail = "h16:";
+    for (const Run& x : r) { detail += " " + std::to_string(x.h16); ok = ok && x.h16 == want; }
+    detail += " want " + std::to_string(want);
+    return ok;
+}
+} // namespace p3ph
+
+static void test_p3_wait_phase(void) {
+    std::string d;
+    set_group("CT-P3PH");
+    check("CT-P3PH-01", "128K LD E,(HL) twice on bank 5, from all 8 start phases: the next "
+          "instruction starts at hc_ula = 6 (mod 16) (clock stop decided at T1: zxula.vhd:582-595)",
+          p3ph::all_h16(p3ph::runs(MachineType::ZX128K, 0x8000, {0x5E, 0x5E}, 0x7F00, 2), 6, d), d);
+    check("CT-P3PH-02", "+3 LD E,(HL) twice on bank 5, from all 8 start phases: the next "
+          "instruction starts at hc_ula = 8 (mod 16), jnext's T1 placement of the wait "
+          "(contention.cpp kPatP3 at T1; the VHDL sample at the end of T2 would give 6, T3 4)",
+          p3ph::all_h16(p3ph::runs(MachineType::ZX_PLUS3, 0x8000, {0x5E, 0x5E}, 0x7F00, 2), 8, d), d);
+}
+
 // ── CT-OVS — the contention counter follows the clock (verifier finding 4) ─
 //
 // derive_hc_vc() turns the FUSE T-state counter into the raster position
@@ -6021,6 +6084,9 @@ int main() {
     // GH #265 follow-up — verifier findings 2 and 4.
     test_io_clock_contention();
     std::printf("  Group: CT-IOC         — done\n");
+    // GH #636 — the +3 wait phase and the +3 no-MREQ cycles.
+    test_p3_wait_phase();
+    std::printf("  Group: CT-P3PH/NM     — done\n");
     test_overshoot_counter();
     std::printf("  Group: CT-OVS         — done\n");
 
