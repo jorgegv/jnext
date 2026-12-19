@@ -124,6 +124,8 @@ instructions repeat without returning to the fetch cycle.
 Single-step variants (LDIX, LDDX, LDWS) execute once per `cpu.execute()`
 call, decrementing BC by 1.
 
+The core 3.03.03 `NEXTREG A,n` (`ED C7 n`, experimental, `--experimental-core-30303`) is not in this 3.02.03 table or fixture; `nextreg_integration_test` (rows `C303-06`..`C303-16`) covers it.
+
 ### Flag behaviour
 
 | Instruction group     | Flag effect                                         |

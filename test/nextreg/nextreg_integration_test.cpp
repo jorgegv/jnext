@@ -8499,11 +8499,6 @@ C303Run c303_exec(Emulator& emu, uint16_t at, std::initializer_list<uint8_t> byt
     out.after = emu.cpu().get_registers();
     return out;
 }
-void c303_set_a(Emulator& emu, uint8_t v) {
-    Z80Registers r = emu.cpu().get_registers();
-    r.AF = static_cast<uint16_t>((v << 8) | (r.AF & 0xFF));
-    emu.cpu().set_registers(r);
-}
 }  // namespace
 
 static void test_c303_nextreg_read() {

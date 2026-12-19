@@ -133,12 +133,13 @@ naming the option and the value, and exits with status 1.
     wait states** (at 28 MHz, memory reads take no wait state, for the CPU and
     the DMA), and the **zxnDDMA**: the zxnDMA gains extended addressing to
     22-bit physical addresses (2 MB on the emulated board, higher addresses wrap), 2D transfers, a fill mode, a transparent byte and a Layer 2 X,Y
-    destination, through new commands on port 0x6B (not 0x0B). NextReg 0x01
+    destination, through new commands on port 0x6B (not 0x0B), and the
+    **NEXTREG A,n** read instruction (`ED C7 n`: A = NextReg n). NextReg 0x01
     and 0x0E then report 3.03.03, and the warm-start cache and the NEX core
     check follow. The behaviour is unsupported and follows the 3.03.03 release
     notes, the card's zxnDDMA guide and measurements published on real
     hardware, not the VHDL (none is published). Without this option jnext
-    behaves as core 3.02.03 and ignores those commands. The option is not
+    behaves as core 3.02.03 and ignores those commands and runs `ED C7 n` as a NOP. The option is not
     saved in preferences.
 
 **\--sdcard** *FILE*

@@ -61,6 +61,9 @@ follows the release notes, the zxnDDMA guide on the NextZXOS card (in
   22-bit physical addresses (2 MB on the emulated board, higher ones wrap), 2D transfers with a stride on each side, a fill mode,
   a transparent byte, and a destination given as an X,Y position in Layer 2.
   The new commands are ignored on port 0x0B and without the option.
+- The Z80N gains `NEXTREG A,n` (`ED C7 n`), which loads A with the value of
+  NextReg `n`. Without the option those bytes run as a two-byte NOP, as on
+  core 3.02.03.
 - NextReg 0x01 and 0x0E read 3.03.03, and a NEX that asks for 3.03.03 loads
   without the core warning.
 - The warm start keeps its own saved state for the option, so switching the
