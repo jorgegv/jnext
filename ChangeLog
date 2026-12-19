@@ -5,6 +5,7 @@
 ### User Features
 - Tidier SD card file manager: single pane and Preferences User Interface tab
 - Experimental core 3.03.03 mode (--experimental-core-30303): zxnDDMA blitter and 28 MHz zero wait states
+- Gamepad mappings file (--gamepad-mappings, Preferences > Input) to correct a controller's buttons and directions
 
 ### Bug Fixes
 - DMA timing: programmed cycle lengths (were about 3x too fast) and 48K/128K/+3 contention; tapes read through DMA play in real time
@@ -19,7 +20,7 @@
 - ZRCP help list no longer cuts a description at a dot inside its first sentence (smartload, get-version)
 
 ### Contributors in this release
-- @janko-jj, @shaeon
+- @janko-jj, @LeonisX, @shaeon
 
 ## v1.5.0 (2026-12-01)
 

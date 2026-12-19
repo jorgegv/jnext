@@ -187,6 +187,13 @@ public:
         when_slow_prefer_callback_ = std::move(cb);
     }
 
+    // GH #626 - the controller mappings file lives in the GamepadHost the frontend
+    // owns; Preferences hands it the (possibly unchanged) path on every Apply.
+    using GamepadMappingsCallback = std::function<void(const std::string&)>;
+    void set_gamepad_mappings_callback(GamepadMappingsCallback cb) {
+        gamepad_mappings_callback_ = std::move(cb);
+    }
+
     // Task 70 — file load from the menu triggers a full cold boot (as if the
     // file had been passed with --load at startup). The frontend (QtApp)
     // supplies this; MainWindow does not touch the emulator directly for loads.
@@ -648,6 +655,7 @@ private:
     KeyboardLostCallback keyboard_lost_callback_;
     SpeedCallback    speed_callback_;
     WhenSlowPreferCallback when_slow_prefer_callback_;
+    GamepadMappingsCallback gamepad_mappings_callback_;   // GH #626
     LoadFileCallback load_file_callback_;
     // The file handle_load_path() last handed to load_file_callback_, until
     // load_finished() reports on it.

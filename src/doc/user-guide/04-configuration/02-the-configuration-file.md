@@ -79,6 +79,8 @@ together with its name, and the connector falls back to Automatic. The same sect
 holds `mouse_release` (`ctrl-alt`, `middle-click` or `esc`): which gesture releases a
 captured mouse, the **Release captured mouse with** setting of the Preferences **Input** tab;
 `--mouse-release` overrides it for one run, and an unknown word falls back to `ctrl-alt`.
+It also holds `gamepad_mappings`: the controller mappings file (empty means none), the
+**Gamepad mappings file** setting of the Preferences **Input** tab; `--gamepad-mappings` overrides it for one run.
 
 The quick screenshot is stored in the `[screenshot]` section: `quick_dir` (an
 empty value means `~/.jnext/screenshots`) and `quick_format`, either `png` or

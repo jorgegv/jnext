@@ -80,6 +80,9 @@ struct AppConfigData {
     // Edited from the Input menu and Preferences > Input.
     QString     joy_device[2];
     QString     joy_device_name[2];
+    // GH #626 - SDL gamecontrollerdb-format file of controller mappings ("" = SDL's own
+    // only). Persisted as `[input] gamepad_mappings`.
+    QString     gamepad_mappings;
 
     // GH #25 — the emulated ESP-01 WiFi module. Defaults match the CLI's
     // (off, no host restriction), so a machine with no config file is not on

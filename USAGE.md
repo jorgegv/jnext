@@ -621,6 +621,20 @@ Physical controller for Joy 2 (port 0x37); same form as
 the same controller. Interactive (SDL/Qt) frontends only; inert under
 **--headless**.
 
+**--gamepad-mappings** *FILE*  
+Controller mappings in SDL’s `gamecontrollerdb.txt` format, applied on
+top of SDL’s own, to fix a pad whose buttons or directions come out
+wrong. One controller per line: its id, a name, then the mapping; copy
+the text after `SDL mapping:` in the `Joystick N connected:` log line
+and correct it. Lines starting with `#` are comments; a line whose
+`platform:` names another system is skipped, one with no `platform:`
+applies. A file that cannot be read is logged and ignored; empty means
+SDL’s own mappings only. The `SDL_GAMECONTROLLERCONFIG` environment
+variable wins over the file. Wins over the saved preference for this
+run. Interactive (SDL/Qt) frontends only; inert under **--headless**.
+The GUI equivalent is *Gamepad mappings file* under **Settings \>
+Preferences \> Input**, which applies live.
+
 **--mouse-release** *METHOD*  
 How a captured mouse is released: `ctrl-alt` (default; Alt+Cmd in the Qt
 GUI on macOS), `middle-click` or `esc`. The methods are exclusive: only
@@ -1864,6 +1878,10 @@ The host source for Joy 1 and Joy 2; **--joy1-source** and
 The controller assigned to Joy 1 and Joy 2 (32 hex digits, optionally
 `#N`); empty is Automatic, which **--joy1-device** and **--joy2-device**
 also take as an empty ID. The Qt window and the SDL-only build.
+
+`input.gamepad_mappings` *FILE*  
+The controller mappings file; **--gamepad-mappings**. Empty means SDL’s
+own only. The Qt window and the SDL-only build.
 
 `input.mouse_release` *ctrl-alt\|middle-click\|esc*  
 How a captured mouse is released; **--mouse-release**. The Qt window and
@@ -3432,6 +3450,11 @@ Preferences \> Input**, or with **--joy1-source** `keys` /
 one connector may use the cursor keys at a time, and while it does, the
 arrows and Space stop acting as ZX keys.
 
+A controller whose buttons or directions come out wrong (common for
+8BitDo pads in their Android or Switch modes; their X-input mode is
+usually correct) can be fixed with a mappings file:
+**--gamepad-mappings**.
+
 ## THE DEBUGGER
 
 The debugger opens in its own window (**Debug \> Debugger** or **View \>
@@ -4336,27 +4359,28 @@ and `joy2_device_name` (the name shown while that controller is not
 connected). **--joy1-device** and **--joy2-device** override the ids for
 one run. An id that is not valid is ignored, with its name. Also under
 `[input]`, `mouse_release` (`ctrl-alt`, `middle-click` or `esc`;
-**--mouse-release** overrides it for one run). The quick screenshot is
-stored under `[screenshot]` as `quick_dir` (empty means
-`~/.jnext/screenshots`) and `quick_format` (`png` or `scr`), edited
-under **Settings \> Preferences \> Paths**; an unrecognised format keeps
-the default. The Quick Save retention is stored under `[snapshot]` as
-`quick_keep` (a number from 1, or `unlimited`; default 20), edited under
-**Settings \> Preferences \> Paths**; **--quick-snapshot-keep**
-overrides it for one run, and an unrecognised value keeps the default.
-The debugger window’s layout is stored under `[debugger]`: `size`
-(`W, H`), `position` (`X, Y`, written only while the window is
-detached), `attached` (`true`/`false`) and `layout` (the arrangement of
-its panels, one line of plain text; deleting it, or Window \> Reset
-Layout, restores the default). An older `~/.jnext/Debugger.conf` is
-merged into this section once and removed. All section names are
-lowercase. CLI options always take precedence over saved values, and
-headless runs never read it. Every setting above can also be set for one
-run, without touching the file (the Recent Files history, the joystick
-controller names `joy1_device_name` and `joy2_device_name`,
-`[config] version` and the debugger window’s `size`, `position` and
-`layout` are refused), with **--set** *section.key=value* (see
-**Settings for --set**).
+**--mouse-release** overrides it for one run) and `gamepad_mappings`
+(the controller mappings file; empty means none; **--gamepad-mappings**
+overrides it for one run). The quick screenshot is stored under
+`[screenshot]` as `quick_dir` (empty means `~/.jnext/screenshots`) and
+`quick_format` (`png` or `scr`), edited under **Settings \> Preferences
+\> Paths**; an unrecognised format keeps the default. The Quick Save
+retention is stored under `[snapshot]` as `quick_keep` (a number from 1,
+or `unlimited`; default 20), edited under **Settings \> Preferences \>
+Paths**; **--quick-snapshot-keep** overrides it for one run, and an
+unrecognised value keeps the default. The debugger window’s layout is
+stored under `[debugger]`: `size` (`W, H`), `position` (`X, Y`, written
+only while the window is detached), `attached` (`true`/`false`) and
+`layout` (the arrangement of its panels, one line of plain text;
+deleting it, or Window \> Reset Layout, restores the default). An older
+`~/.jnext/Debugger.conf` is merged into this section once and removed.
+All section names are lowercase. CLI options always take precedence over
+saved values, and headless runs never read it. Every setting above can
+also be set for one run, without touching the file (the Recent Files
+history, the joystick controller names `joy1_device_name` and
+`joy2_device_name`, `[config] version` and the debugger window’s `size`,
+`position` and `layout` are refused), with **--set** *section.key=value*
+(see **Settings for --set**).
 
 `~/.jnext/locks/`  
 One small lock file per SD card image and per SD-writes file a running

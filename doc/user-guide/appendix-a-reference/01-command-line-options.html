@@ -200,7 +200,7 @@
   <div class="md-source__repository">
     GitHub
     <ul class="md-source__facts jnext-facts">
-      <li class="md-source__fact" title="the jnext version this guide was rendered from">This version: v1.5.14</li>
+      <li class="md-source__fact" title="the jnext version this guide was rendered from">This version: v1.5.15</li>
       <li class="md-source__fact" id="jnext-latest-fact" title="version.yaml on GitHub main, fetched live and uncached">Latest version: &mdash;</li>
     </ul>
   </div>
@@ -281,7 +281,7 @@
   <div class="md-source__repository">
     GitHub
     <ul class="md-source__facts jnext-facts">
-      <li class="md-source__fact" title="the jnext version this guide was rendered from">This version: v1.5.14</li>
+      <li class="md-source__fact" title="the jnext version this guide was rendered from">This version: v1.5.15</li>
       <li class="md-source__fact" id="jnext-latest-fact" title="version.yaml on GitHub main, fetched live and uncached">Latest version: &mdash;</li>
     </ul>
   </div>
@@ -5232,6 +5232,20 @@ saved choice for this run.</dd>
 <strong>--joy1-device</strong>, an empty ID included. The two connectors cannot
 name the same controller. Interactive (SDL/Qt) frontends only; inert
 under <strong>--headless</strong>.</dd>
+<dt><strong>--gamepad-mappings</strong> <em>FILE</em></dt>
+<dd>Controller mappings in SDL’s <code>gamecontrollerdb.txt</code> format, applied
+on top of SDL’s own, to fix a pad whose buttons or directions come
+out wrong. One controller per line: its id, a name, then the
+mapping; copy the text after <code>SDL mapping:</code> in the
+<code>Joystick N connected:</code> log line and correct it. Lines starting with
+<code>#</code> are comments; a line whose <code>platform:</code> names another system is
+skipped, one with no <code>platform:</code> applies. A file that cannot be read
+is logged and ignored; empty means SDL’s own mappings only. The
+<code>SDL_GAMECONTROLLERCONFIG</code> environment variable wins over the file.
+Wins over the saved preference for this run. Interactive (SDL/Qt)
+frontends only; inert under <strong>--headless</strong>. The GUI equivalent is
+<em>Gamepad mappings file</em> under <strong>Settings &gt; Preferences &gt; Input</strong>,
+which applies live.</dd>
 <dt><strong>--mouse-release</strong> <em>METHOD</em></dt>
 <dd>How a captured mouse is released: <code>ctrl-alt</code> (default; Alt+Cmd in
 the Qt GUI on macOS), <code>middle-click</code> or <code>esc</code>. The methods are
@@ -6404,6 +6418,9 @@ The Qt window.</dd>
 optionally <code>#N</code>); empty is Automatic, which <strong>--joy1-device</strong> and
 <strong>--joy2-device</strong> also take as an empty ID. The Qt window and the
 SDL-only build.</dd>
+<dt><code>input.gamepad_mappings</code> <em>FILE</em></dt>
+<dd>The controller mappings file; <strong>--gamepad-mappings</strong>. Empty means
+SDL’s own only. The Qt window and the SDL-only build.</dd>
 <dt><code>input.mouse_release</code> <em>ctrl-alt|middle-click|esc</em></dt>
 <dd>How a captured mouse is released; <strong>--mouse-release</strong>. The Qt window
 and the SDL-only build.</dd>

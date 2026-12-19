@@ -255,6 +255,9 @@ bool QtApp::init(int argc, char* argv[]) {
     // joysticks (and hides physical ones) so the regression suite can drive
     // the real binary without hardware. Inert when the variable is unset.
     GamepadHost::attach_test_devices_from_env();
+    // GH #626 - the user's controller mappings, before the first enumerate.
+    if (config_set_ && !config_.gamepad_mappings.empty())
+        GamepadHost::load_mappings(config_.gamepad_mappings);
 
     // Create QApplication (must exist before any QWidget).
     // Note: Hi-DPI scaling is left enabled (Qt6 default on Wayland).
@@ -445,6 +448,13 @@ bool QtApp::init(int argc, char* argv[]) {
         [this](audio_pacing::WhenSlowPrefer prefer) {
             set_when_slow_prefer(prefer);
         });
+
+    // GH #626 - Preferences > Input > Gamepad mappings file. Apply always forwards
+    // the path; only a changed path or an edited file re-loads (a reload re-opens
+    // the pads and releases held buttons).
+    main_window_->set_gamepad_mappings_callback([this](const std::string& path) {
+        if (gamepad_host_) gamepad_host_->reload_mappings_if_changed(path);
+    });
 
     // Task 70 — route menu file-loads through a full cold boot (reconstruct +
     // init as if launched with --load <file>). The bool is GH #228: the
