@@ -67,6 +67,16 @@ inline bool make_emu(Emulator& emu, MachineType type) {
     return emu.init(cfg);
 }
 
+// As make_emu(), with --experimental-core-30303 on (GH #631): the 28 MHz read
+// wait generator is off.
+inline bool make_emu_zw28(Emulator& emu, MachineType type) {
+    EmulatorConfig cfg;
+    cfg.type = type;
+    cfg.rewind_buffer_frames = 0;
+    cfg.experimental_core_30303 = true;
+    return emu.init(cfg);
+}
+
 // The bare-class equivalent: a `ContentionModel` configured for the
 // given MachineType, with `mem_active_page` seeded so the contention
 // gate fires when the per-machine memory-decode predicate is true. The

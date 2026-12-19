@@ -58,7 +58,9 @@
 //   * normal MMU slot (RAM pages)                   CPU: own position
 // A DMA transfer (dma_.write_memory), a tape / NEX loader and a debugger poke
 // reach the same four stores through Mmu::write() and take the coarse
-// (line, hc) tag. NOT logged, and why: the dedicated bank 5 / bank 7 VRAM
+// (line, hc) tag. The zxnDDMA's physical writes (--experimental-core-30303,
+// Mmu::phys_write()) are one more writer: they store straight into `ram_`,
+// call sram_log_write_() first, and take the same coarse tag. NOT logged, and why: the dedicated bank 5 / bank 7 VRAM
 // buffers of a Next machine (not SRAM bytes, Layer 2 never fetches them);
 // the DivMMC and Multiface backings (SRAM below 0x40000, outside what Layer 2
 // can address on a Next); the ROM / RAM fills Emulator::init does and the

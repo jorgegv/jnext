@@ -172,6 +172,15 @@ That is what lets `tbblue.fw`'s `load_roms()` write ROM content through the
 config-mode window and have ordinary ROM reads see it afterwards. Without it,
 NextZXOS does not survive its own soft reset.
 
+`Mmu::phys_read()` and `Mmu::phys_write()` are the zxnDDMA's physical window
+(`--experimental-core-30303`): a 22-bit SRAM address, with no slot mapping, no ROM
+write protection and no bank 5/7 BRAM view, wrapping at 2 MB as the issue 2 board's
+unconnected address bit does. On a Next they address `Ram` directly (a write is
+logged to the SRAM beam log like any SRAM store, so a Layer 2 replay sees it, but
+raises no attribute-mux record); on the other machine types only the pages above
+0x40000 exist, as the RAM pages, and anything below reads 0xFF and drops writes.
+
+
 ## Legacy paging
 
 Ports 0x7FFD, 0x1FFD, 0xDFFD and 0xEFF7 do not maintain a separate page map.

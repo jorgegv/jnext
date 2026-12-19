@@ -8392,6 +8392,86 @@ static void test_gh325_personality_port_enables() {
     }
 }
 
+// ── C303 — experimental core 3.03.03 (GH #630) ──────────────────────
+//
+// NR 0x01 / NR 0x0E are the core generics (zxnext.vhd g_version / g_sub_version).
+// ORACLE: doc/design/ZXNDDMA-INTERIM-REQUIREMENTS.md DDMA-G-* (the option reports
+// 3.03.03); 3.02.03 is the VHDL's own value without the option.
+static bool c303_build(Emulator& emu, bool on) {
+    EmulatorConfig cfg;
+    cfg.type = MachineType::ZXN_ISSUE2;
+    cfg.rewind_buffer_frames = 0;
+    cfg.experimental_core_30303 = on;
+    return emu.init(cfg);
+}
+
+static void test_c303_core_version() {
+    set_group("C303-CoreVersion");
+
+    {
+        Emulator emu;
+        const bool ok = c303_build(emu, false);
+        const uint8_t v = ok ? nr_read(emu, 0x01) : 0, sv = ok ? nr_read(emu, 0x0E) : 0;
+        check("C303-01", "without the option NR 0x01 = 0x32 and NR 0x0E = 0x03 (core 3.02.03)",
+              ok && v == 0x32 && sv == 0x03, fmt("nr01=%02X nr0E=%02X", v, sv));
+    }
+    {
+        Emulator emu;
+        const bool ok = c303_build(emu, true);
+        const uint8_t v = ok ? nr_read(emu, 0x01) : 0, sv = ok ? nr_read(emu, 0x0E) : 0;
+        check("C303-02", "with the option NR 0x01 = 0x33 and NR 0x0E = 0x03 (core 3.03.03)",
+              ok && v == 0x33 && sv == 0x03, fmt("nr01=%02X nr0E=%02X", v, sv));
+    }
+    {
+        Emulator emu;
+        bool ok = c303_build(emu, true);
+        uint8_t a = 0, b = 0;
+        if (ok) {
+            guest_soft_reset(emu);
+            a = nr_read(emu, 0x01);
+            hard_reset(emu);
+            b = nr_read(emu, 0x01);
+        }
+        check("C303-03", "the configured core version survives a guest soft reset and a hard reset",
+              ok && a == 0x33 && b == 0x33, fmt("soft=%02X hard=%02X", a, b));
+    }
+    {
+        Emulator on, off;
+        const bool ok = c303_build(on, true) && c303_build(off, false);
+        uint8_t into_off = 0, into_on = 0;
+        if (ok) {
+            // A saved state carries the saver's NR 0x01; the loader's own build decides it.
+            StateWriter m1; on.nextreg().save_state(m1);
+            std::vector<uint8_t> b1(m1.position());
+            StateWriter w1(b1.data(), b1.size()); on.nextreg().save_state(w1);
+            StateReader r1(b1.data(), b1.size());
+            off.nextreg().load_state(r1);
+            into_off = off.nextreg().read(0x01);
+            StateWriter m2; off.nextreg().save_state(m2);
+            std::vector<uint8_t> b2(m2.position());
+            StateWriter w2(b2.data(), b2.size()); off.nextreg().save_state(w2);
+            StateReader r2(b2.data(), b2.size());
+            on.nextreg().load_state(r2);
+            into_on = on.nextreg().read(0x01);
+        }
+        check("C303-04", "loading a NextReg state restores this build's NR 0x01, whichever build saved it",
+              ok && into_off == 0x32 && into_on == 0x33, fmt("on->off=%02X off->on=%02X", into_off, into_on));
+    }
+    {
+        Emulator emu;
+        const bool ok = c303_build(emu, true);
+        uint8_t v = 0, sv = 0;
+        if (ok) {
+            nr_write(emu, 0x01, 0x55);
+            nr_write(emu, 0x0E, 0x66);
+            v = nr_read(emu, 0x01);
+            sv = nr_read(emu, 0x0E);
+        }
+        check("C303-05", "NR 0x01 and NR 0x0E stay read-only with the option on",
+              ok && v == 0x33 && sv == 0x03, fmt("nr01=%02X nr0E=%02X", v, sv));
+    }
+}
+
 int main() {
     std::printf("NextREG Integration Tests (full-machine reset defaults)\n");
     std::printf("====================================\n\n");
@@ -8542,6 +8622,9 @@ int main() {
 
     test_gh325_personality_port_enables();
     std::printf("  Group: PERS-PORT-ENABLES — done\n");
+
+    test_c303_core_version();
+    std::printf("  Group: C303-CoreVersion — done\n");
 
     std::printf("\n====================================\n");
     std::printf("Total: %4d  Passed: %4d  Failed: %4d  Skipped: %4zu\n",
