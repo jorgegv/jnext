@@ -16,9 +16,10 @@
 - A missed --delayed-screenshot or --delayed-snapshot names what ended the run; a .jns delayed snapshot no longer ends a headless run
 - ZRCP help list no longer cuts a description at a dot inside its first sentence (smartload, get-version)
 - NextPi: bytes sent at a speed the Pi is not listening at no longer reach it (`.pisend -q` could leave the Pi at a root shell)
+- Debugger trace no longer fills up with a waiting HALT: exports show the instructions that ran
 
 ### Contributors in this release
-- @shaeon
+- @janko-jj, @shaeon
 
 ## v1.5.0 (2026-12-01)
 

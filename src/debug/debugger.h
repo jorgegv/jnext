@@ -337,9 +337,9 @@ struct LoopDriver {
 //                     audio_channel_mute_mask, audio_log_enabled,
 //                     audio_scope_enabled, stems_recording, ctc_state, dma_state,
 //                     psg_recording
-//   disasm/trace (10): disassemble, instruction_length, is_call_like,
+//   disasm/trace (11): disassemble, instruction_length, is_call_like,
 //                     memory_reader, operand_reader, call_stack, call_stack_enabled,
-//                     trace_enabled, coverage_enabled, coverage
+//                     trace_enabled, trace_recorded, coverage_enabled, coverage
 //   model/symbols (8): input_state, subscriptions, events_fired_since, symbols,
 //                     lookup, lookup_name, ula_screen_dump, bookmarks
 //   target (4):       capabilities, why_unavailable, target_info,
@@ -804,6 +804,11 @@ public:
     /// the trace is off. A copy, not a view: the underlying buffer is circular,
     /// so there is no contiguous range to hand out.
     Expected<std::vector<TraceEntry>> trace_entries() const;
+
+    /// INS-13 — `TraceLog::recorded()`: entries ever stored by this machine's
+    /// trace, never reset by a clear or a landing. Entry `i` of trace_entries()
+    /// is number `trace_recorded() - size + i`. 0 for a remote target.
+    uint64_t trace_recorded() const;
 
     /// INS-13 — write the trace to a file.
     Result trace_export(const std::string& path) const;

@@ -399,17 +399,18 @@ private:
     /// `set-max-size`: a VIEW limit — the newest `hist_max_` entries are shown.
     /// The machine's trace (which jnext's Step Back reads) is never resized.
     std::uint32_t  hist_max_     = 10000;   // ZEsarUX reports a size; the trace log's own default
-    /// `clear`: a VIEW base — the master cycle of the newest machine-trace
-    /// entry at the clear (unique per entry); only entries after it are shown.
-    /// The machine's trace is never cleared.
+    /// `clear`: a VIEW base — the trace's sequence number (`trace_recorded()`)
+    /// at the clear; only entries numbered at or after it are shown. A cycle
+    /// cannot name the point (a Frame Back leaves the ring out of cycle
+    /// order). The machine's trace is never cleared.
     bool           hist_has_base_ = false;
-    std::uint64_t  hist_base_cycle_ = 0;
+    std::uint64_t  hist_base_seq_ = 0;
     /// The master cycle last seen at a callback (`on_service` / `on_notify`).
-    /// The base is a cycle, so it is dropped whenever the clock goes BACKWARDS
+    /// The base is dropped whenever the clock goes BACKWARDS
     /// — an in-place load, a restored snapshot or `.jns`, a Step Back, a rewind,
     /// all inside a pump verb or with the machine paused, so a callback sees
-    /// them before any frame — since a later entry could carry the base's cycle
-    /// again. A cold boot is dropped by `on_reset(Hard)` instead (see there).
+    /// them before any frame — so the whole re-run trace shows, as before the
+    /// clear. A cold boot is dropped by `on_reset(Hard)` instead (see there).
     std::uint64_t  hist_clock_seen_ = 0;
     void           hist_watch_clock();
     std::uint64_t  hist_gen_     = 0;       // bumped by clear / resize / enable / a filter

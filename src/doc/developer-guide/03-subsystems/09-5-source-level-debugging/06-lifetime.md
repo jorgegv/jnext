@@ -123,7 +123,8 @@ Back and Reverse Continue count a trace entry only if it belongs to the current
 generation (`TraceLog::recorded()` plus the markers): `Impl::trace_gens` holds `(first trace sequence number, generation)`
 markers, kept in step with the trace's retained window
 (`note_generation()`, `generation_of_seq()`) and cleared when a cold boot makes a
-new `TraceLog`.
+new `TraceLog`. A HALT run's tail entry is overwritten in place and keeps its
+sequence number.
 
 ## A tape's program: the verify window
 
@@ -149,7 +150,7 @@ where the loader puts the bytes.
   `SuspendScope`). The emulator asks `verify_window_hit(pc)`, two compares, first in
   `run_frame()`'s armed block (`verify_window_hit`, `emulator.cpp:11205`), before `consume_step_off()`, the
   legacy breakpoint test and the execute gate, and in `step_frame_slot()` for a debugger
-  Step (`verify_window_hit`, `emulator.cpp:13253`).
+  Step (`verify_window_hit`, `emulator.cpp:13257`).
 - **The verdict is recorded, not applied.** On a hit, `Impl::verify_hook(pc)` takes
   `predict_fetch(pc)`, finds the spans of each check that contain `pc` in *that exact
   memory*, judges each unit now with `verify_identity_unit()` (through
@@ -225,7 +226,7 @@ The map therefore has its own rule, on top of the tape machinery above. `SourceM
   at start-up and the verify hook does not distinguish a replayed session from a live one
   (`replay_mode()` is the rewind replay's flag, `emulator.h:1467`, not RZX's). What the row
   `z88dk-dot-source-rzx-func` pins is the attach and the refusal, not a verdict reached during playback.
-- **Where it shows.** `SourceMapStatus::dot` (`debugger.h:1336`, set at `SourceMapStatus::dot`, `debugger_source.cpp:875`) tells the Source tab to word its pending note
+- **Where it shows.** `SourceMapStatus::dot` (`debugger.h:1341`, set at `SourceMapStatus::dot`, `debugger_source.cpp:875`) tells the Source tab to word its pending note
   *...when the dot command runs* ([3.9.5.7](07-frontends.md)).
 
 ## On a target: the build match
