@@ -30,7 +30,7 @@ mentions them, so a test can no longer be absent from this document.
 | Copper                                     |   115 |  115 |    0 |    0 |       0 |          0 |
 | Compositor                                 |   300 |  300 |    0 |    0 |       0 |          0 |
 | Audio                                      |   649 |  649 |    0 |    0 |       0 |          0 |
-| DMA                                        |   293 |  293 |    0 |    0 |       0 |          0 |
+| DMA                                        |   369 |  369 |    0 |    0 |       0 |          0 |
 | DivMMC+SPI                                 |   176 |  176 |    0 |    0 |       0 |          0 |
 | Multiface                                  |    58 |   58 |    0 |    0 |       0 |          0 |
 | CTC+Interrupts                             |   215 |  215 |    0 |    0 |       0 |          0 |
@@ -71,9 +71,9 @@ mentions them, so a test can no longer be absent from this document.
 | Companion: uart_integration_native_test    |     4 |    4 |    0 |    0 |       0 |          0 |
 | Companion: uart_posix_test                 |    51 |   51 |    0 |    0 |       0 |          0 |
 | Companion: nextpi_test                     |   103 |  103 |    0 |    0 |       0 |          0 |
-| **Total**                                  |  6919 | 6919 |    0 |    0 |       0 |          0 |
+| **Total**                                  |  6995 | 6995 |    0 |    0 |       0 |          0 |
 
-Rows the sections above carry: **6919**. Distinct row IDs recorded anywhere in this document (every table, including "Extra coverage"): **6376**. Rows the 271 suites declared in `test/unit-tests.conf` run live: **19887**.
+Rows the sections above carry: **6995**. Distinct row IDs recorded anywhere in this document (every table, including "Extra coverage"): **6452**. Rows the 272 suites declared in `test/unit-tests.conf` run live: **19978**.
 
 The `Rows` column counts rows that publish a **`Status`**, so it equals pass+fail+skip+missing by construction. A further **0** rows live in the 4-column "Extra coverage (not in plan)" tables, which have no `Status` column: their `VHDL file:line` and `Test file:line` ARE recomputed on every run (they were not, for two years — GH #192), and a row asserted nowhere reads `missing` in the location column exactly as it would in a main table. A further **0** rows sit in **0** tables that carry neither column and are therefore not refreshed at all; each says so above itself.
 
@@ -85,7 +85,7 @@ The `Rows` column counts rows that publish a **`Status`**, so it equals pass+fai
 
 Every suite `test/unit-tests.conf` declares is accounted for: it is either traced by a section above or listed below with the authority it is actually written against. **Anything else is a hard failure** — `test/refresh-traceability-matrix.pl` refuses to run (exit 2) and rewrites nothing, in the manner of `test/run-unit-tests.sh` refusing when its manifest and CMake disagree. That refusal is the anti-drift mechanism: the traced-suite count sat at 28 for the whole v0.98 series while the manifest grew 49 → 80, because each of the ~31 additions arrived as one more name on a warning line that already listed fifty.
 
-These 218 suites (13595 live rows) have no VHDL-derived plan row to map, so they have no section here. They are still declared, counted and run; their runtime view is `test/SUBSYSTEM-TESTS-STATUS.md`.
+These 219 suites (13610 live rows) have no VHDL-derived plan row to map, so they have no section here. They are still declared, counted and run; their runtime view is `test/SUBSYSTEM-TESTS-STATUS.md`.
 
 | Suite | Rows | Authority it is written against |
 |-------|-----:|---------------------------------|
@@ -143,6 +143,7 @@ These 218 suites (13595 live rows) have no VHDL-derived plan row to map, so they
 | `subsystem_gain_test` | 26 | host per-subsystem gain control (a user setting) |
 | `present_cadence_test` | 34 | host present cadence policy (wall-clock, not core timing) |
 | `render_policy_test` | 14 | host render/skip policy (wall-clock, not core timing) |
+| `run_end_test` | 11 | the missed-capture error names what ended the run (host messages), no core counterpart |
 | `screenshot_test` | 24 | host screenshot file formats and auto-naming, no core counterpart |
 | `bug_report_test` | 35 | bug report writer (GH #492): a host-side diagnostic file; its oracles are the debugger facade, files on disk and the issue rules, with no VHDL counterpart |
 | `bug_view_test` | 19 | bug report viewer tools/jnext-bug-view.py (host tool run as python3 in a child; GH #492): no VHDL counterpart |
@@ -165,7 +166,7 @@ These 218 suites (13595 live rows) have no VHDL-derived plan row to map, so they
 | `output_files_test` | 4 | GH #553 hook that reports the files a run writes to the browser page; host feature, no VHDL oracle |
 | `speed_report_test` | 36 | host speed-percentage reporting |
 | `host_key_latch_test` | 182 | host key latch/debounce compensation; guest matrix is `## Input` |
-| `sdl_app_tick_test` | 17 | SdlApp::tick() host frame-loop iteration (host UI, GH #462) |
+| `sdl_app_tick_test` | 18 | SdlApp::tick() host frame-loop iteration (host UI, GH #462) |
 | `browser_policy_test` | 30 | browser page rAF callback gate and refusals (host UI, GH #463) |
 | `web_api_test` | 41 | browser JavaScript API: options table, argv, man page, load hook (host UI, GH #465) |
 | `sdl_pointer_release_test` | 11 | SDL pointer-release route (host UI, GH #365) |
@@ -232,7 +233,7 @@ These 218 suites (13595 live rows) have no VHDL-derived plan row to map, so they
 | `source_debug_posix_test` | 11 | source-map sidecars that are POSIX file types (jnext-internal); the T80N core has no debugger |
 | `debugger_backend_test` | 1607 | debugger backend facade (GH #276, jnext-internal); the T80N core has no debugger |
 | `debug_target_test` | 176 | debugger target seam (epic #486, jnext-internal); the T80N core has no debugger |
-| `startup_stop_test` | 48 | the --debugger / --break-at startup stop (host side): its stop points are the file formats' own entry PCs and the Breakpoints panel's address rules |
+| `startup_stop_test` | 49 | the --debugger / --break-at startup stop (host side): its stop points are the file formats' own entry PCs and the Breakpoints panel's address rules |
 | `startup_report_test` | 13 | start-up error box policy (GH #555): stderr bytes kept, when a box shows, its text; the design in the issue as oracle (host UI policy, no core counterpart) |
 | `persistent_bp_test` | 22 | debugger breakpoint arming policy (GH #219, jnext-internal); the T80N core has no debugger |
 | `io_watchpoint_test` | 25 | debugger I/O watchpoints (GH #222, jnext-internal); the T80N core has no debugger |
@@ -250,7 +251,7 @@ These 218 suites (13595 live rows) have no VHDL-derived plan row to map, so they
 | `script_events_test` | 169 | debugger scripting language engine (GH #26, jnext-internal); the T80N core has no debugger |
 | `script_record_test` | 35 | debugger session recorder (GH #20 / #26 WP6, jnext-internal); the T80N core has no debugger |
 | `bp_script_test` | 48 | Breakpoints panel breakpoint file, .jds codec (GH #376, jnext-internal); the T80N core has no debugger |
-| `zrcp_adapter_test` | 243 | ZRCP remote-debugger adapter (GH #280; ZEsarUX 12.0 transcripts, jnext-internal); the T80N core has no debugger |
+| `zrcp_adapter_test` | 245 | ZRCP remote-debugger adapter (GH #280; ZEsarUX 12.0 transcripts, jnext-internal); the T80N core has no debugger |
 | `crt_shader_policy_test` | 18 | OpenGL CRT shader decision rules: style numbers, fullscreen placement, ARGB-to-GL byte order (host GUI) |
 | `app_config_test` | 189 | jnext.conf schema/precedence (host settings file) |
 | `audio_gain_config_test` | 22 | gain settings persistence (host settings file) |
@@ -2852,6 +2853,82 @@ Notes and rationale: [DMA-TEST-PLAN-DESIGN.md](DMA-TEST-PLAN-DESIGN.md).
 | GH230-13 | zxnDDMA loop: the burst still delivered the byte to the I/O destination | — | pass | test/dma/dma_test.cpp:5810 |
 | S6-DMA-DEFAULTS-01 | every declared default of the zxnDDMA block equals the value reset() leaves | — | pass | test/dma/dma_test.cpp:5831 |
 | S6-DMA-DEFAULTS-02 | the gate saw 18 defaulted fields and the 36 required fields of the default block | — | pass | test/dma/dma_test.cpp:5838 |
+| DWS-01 | 48K 3.5 MHz mem->mem 8 bytes 3+3 from bank 5 at the ULA origin: read clock 1 is stopped by contention; phase locks to 8 T per byte (zxula.vhd:587-595) | zxula.vhd:587-595 | pass | test/dma/dma_test.cpp:5955 |
+| DWS-02 | 48K mem->mem 8 bytes 3+3 into bank 5: the write cycle's clock 1 is stopped (zxula.vhd:587-595) | zxula.vhd:587-595 | pass | test/dma/dma_test.cpp:5961 |
+| DWS-03 | 48K bank 5 -> bank 5 2+2: every cycle starts at h = 4 and waits 6 (zxula.vhd:587-595) | zxula.vhd:587-595 | pass | test/dma/dma_test.cpp:5966 |
+| DWS-04 | 48K bank 2 -> bank 2 is not contended (zxnext.vhd:4490): 8 x 6 T | zxnext.vhd:4490 | pass | test/dma/dma_test.cpp:5971 |
+| DWS-05 | 48K DWS-01 burst from the raw frame start (top border): no contention (zxula.vhd:414, :582) | zxula.vhd:414,582 | pass | test/dma/dma_test.cpp:5976 |
+| DWS-06 | 48K DWS-01 burst with contention disabled (NR 0x08 bit 6): none (zxnext.vhd:4481) | zxnext.vhd:4481 | pass | test/dma/dma_test.cpp:5982 |
+| DWS-07 | 48K DWS-01 burst at 7 MHz: contention only fires at 3.5 MHz (zxnext.vhd:4481) | zxnext.vhd:4481 | pass | test/dma/dma_test.cpp:5988 |
+| DWS-08 | 48K I/O source port 0x40FF (page bank 5, port not contended): the page term stretches every clock of the read (zxula.vhd:587-595; dma.vhd:149-155) | zxula.vhd:587-595, dma.vhd:149-155 | pass | test/dma/dma_test.cpp:5994 |
+| DWS-09 | 48K I/O source port 0x40FE (port contended): only clock 1 is stretched (ioreqtw3_n = 0 afterwards) | zxula.vhd:587-595 | pass | test/dma/dma_test.cpp:6000 |
+| DWS-10 | 48K I/O source port 0x00FE (ROM page): the port term never fires for a DMA (IORQ falls on a falling edge) | zxula.vhd:587-595 | pass | test/dma/dma_test.cpp:6005 |
+| DWS-11 | 48K mem -> I/O destination 0x40FE: write clock 1 page term only (port contended) | zxula.vhd:587-595 | pass | test/dma/dma_test.cpp:6010 |
+| DWS-12 | 128K bank 7 at 0xC000 (odd banks contended on 128K timing, zxnext.vhd:4491): as DWS-01 | zxnext.vhd:4491 | pass | test/dma/dma_test.cpp:6016 |
+| DWS-13 | 128K bank 6 (even bank) is not contended: 8 x 6 T | zxnext.vhd:4491 | pass | test/dma/dma_test.cpp:6022 |
+| DWS-14 | +3 mem->mem 3+3 from bank 5: WAIT sampled in READ_4 (kPatP3 at the cycle's last clock) | zxula.vhd:600 | pass | test/dma/dma_test.cpp:6028 |
+| DWS-15 | +3 mem->mem 3+3 into bank 5: WAIT sampled in WRITE_4 | zxula.vhd:600 | pass | test/dma/dma_test.cpp:6033 |
+| DWS-16 | +3 mem->mem 2+2 from bank 5: the sample clock is the cycle's second | zxula.vhd:600 | pass | test/dma/dma_test.cpp:6038 |
+| DWS-17 | +3 I/O source: the +3 WAIT is memory-only (zxula.vhd:599-600): 8 x 6 T | zxula.vhd:599-600 | pass | test/dma/dma_test.cpp:6043 |
+| DWS-18 | 48K continuous, prescaler 0xFF: idle held-bus clocks are stopped by the source page's contention, and the timer counts one edge per clock actually run (dma.vhd:249-255, :439-462) | dma.vhd:249-255,439-462 | pass | test/dma/dma_test.cpp:6058 |
+| DWS-19 | +3 continuous, prescaler 0xFF: the WAIT clocks of byte 1 are timer edges; idle clocks never wait | zxula.vhd:600 | pass | test/dma/dma_test.cpp:6075 |
+| DWS-20 | 48K continuous, prescaler 0xFF, burst at h4: READ_1 stopped 6 clocks; the timer counts 6 edges, not 12 | dma.vhd:249-255 | pass | test/dma/dma_test.cpp:6093 |
+| DWS-21 | 48K burst-mode DMA in its prescaler wait, CPU runs LD A,(HL) from bank 2 reading bank 5: the CPU's clock-stop contention is not counted by the DMA timer (zxnext_top_issue2.vhd:1104-1131) | zxnext_top_issue2.vhd:1104-1131 | pass | test/dma/dma_test.cpp:6107 |
+| DWS-22 | +3 burst-mode DMA in its prescaler wait, CPU LD A,(HL): WAIT clocks are timer edges | zxula.vhd:600 | pass | test/dma/dma_test.cpp:6120 |
+| DWS-23 | bare Dma, stub hook {1,3} on reads / {5,2} on writes: strobes after the write lead, hook called at each cycle start, the burst total and the contention sum (reset per call) are exact | dma.vhd:140-155 | pass | test/dma/dma_test.cpp:6155 |
+| DWS-24 | bare Dma I/O -> I/O, port A timing 10 and port B timing 00: the hook sees kind Io and the per-side clock counts at the right offsets (dma.vhd:307-325, :359-379) | dma.vhd:307-325,359-379 | pass | test/dma/dma_test.cpp:6177 |
+| DWS-25 | 48K DMA burst started 4 T before the frame end: positions wrap into the top border, no contention, the block completes (derive_hc_vc wraps) | — | pass | test/dma/dma_test.cpp:6193 |
+| DWS-26 | contend_read site: NOP fetched from bank 5 at h4 (+6): 10 T, the timer counts 4 edges | zxula.vhd:587-595 | pass | test/dma/dma_test.cpp:6203 |
+| DWS-27 | fuse_z80_writebyte site: LD (HL),A into bank 5: 11 T, 7 edges | zxula.vhd:587-595 | pass | test/dma/dma_test.cpp:6211 |
+| DWS-28 | io_clock_stretch site: IN A,(C) on port 0x40FF: 18 T, 12 edges | zxula.vhd:587-595 | pass | test/dma/dma_test.cpp:6219 |
+| DWS-29 | contend_read_no_mreq site: INC (HL) on bank 5: 20 T, 11 edges | zxula.vhd:587-595 | pass | test/dma/dma_test.cpp:6227 |
+| DWS-30 | contend_write_no_mreq site: EX (SP),HL with SP in bank 5: 42 T, 19 edges | zxula.vhd:587-595 | pass | test/dma/dma_test.cpp:6235 |
+| DWS-31 | INT acknowledge return path: IM 1 ack with SP in bank 5, pushes contended: 19 T, 13 edges | zxula.vhd:587-595 | pass | test/dma/dma_test.cpp:6243 |
+| DWS-32 | NMI acknowledge return path: SP in bank 5, pushes contended: 19 T, 11 edges | zxula.vhd:587-595 | pass | test/dma/dma_test.cpp:6252 |
+| DWS-33 | Z80Cpu::memory_contention_at() binds its own CPU: 6 on A's bank 5 at h4 while B (28 MHz) was bound | zxula.vhd:582-595 | pass | test/dma/dma_test.cpp:6268 |
+| DWS-34 | Next 3.5 MHz, DMA reads NR 0x1F, slot 160 cycles before the cvc step: bytes 0-3 before, 4-7 after (a registered reader is sampled at 48i + 11, dma.vhd:163-170) | dma.vhd:163-170 | pass | test/dma/dma_test.cpp:6420 |
+| DWS-35 | same, slot 150 cycles before: bytes 0-2 before, 3-7 after (48i + 11, not the cycle start) | — | pass | test/dma/dma_test.cpp:6426 |
+| DWS-36 | same at 28 MHz, slot 14 cycles before: bytes 0-2 before, 3-7 after (6i + 1) | — | pass | test/dma/dma_test.cpp:6431 |
+| DWS-37 | same at 14 MHz, slot 27 cycles before: bytes 0-1 before, 2-7 after (12i + 4) | dma.vhd:172-181 | pass | test/dma/dma_test.cpp:6436 |
+| DWS-38 | same at 14 MHz, slot 29 cycles before: bytes 0-2 before, 3-7 after (the register loaded on the last falling edge, not the one before) | dma.vhd:172-181 | pass | test/dma/dma_test.cpp:6441 |
+| DWS-39 | 48K 3.5 MHz, DMA reads the floating bus from mc_in 0 of ULA line 0: the byte the ULA has on the bus at each read's latch edge (zxula.vhd:308-340) | zxula.vhd:308-340 | pass | test/dma/dma_test.cpp:6451 |
+| DWS-40 | same at 14 MHz one master cycle later: the combinational reader latches on the rising edge that ends the read cycle (dma_d_p_s, dma.vhd:172-181) | dma.vhd:172-181 | pass | test/dma/dma_test.cpp:6460 |
+| DWS-41 | 48K contended DMA burst (port 0x40FF) with the FUSE counter and the master clock tied: the latch edge follows every stretch of the read cycles | zxula.vhd:587-595,308-340 | pass | test/dma/dma_test.cpp:6477 |
+| DWS-42 | bare Dma, I/O read stretched {lead 2, tail 5, last 3}: in_io_read() is true only inside the read callback, latch clock 9 and 22, reload clock 5 and 18, burst 26 clocks | dma.vhd:163-170 | pass | test/dma/dma_test.cpp:6501 |
+| DWS-43 | Next 3.5 MHz, DMA reads CTC channel 0 (timer, prescaler 16): successive bytes are 3 counts apart, the devices run to each read's own edge (ctc_chan.vhd:132-146) | ctc_chan.vhd:132-146 | pass | test/dma/dma_test.cpp:6521 |
+| DWS-44 | 48K, DMA reads NR 0x22: a pulse running before the burst ends on its own edge inside it (bit 7 1,1,1,1,1,0,0,0); a request raised before the burst starts no pulse in it (all 0) | zxnext.vhd:2017-2044 | pass | test/dma/dma_test.cpp:6551 |
+| DWS-45 | 48K, DMA reads NR 0xC8 with a ULA request raised at 5160: bit 0 flips at the first read whose edge is at least te + 2 (0,0,0,0,1,1,1,1); at 6000 it never does | im2_peripheral.vhd:154-178 | pass | test/dma/dma_test.cpp:6560 |
+| DWS-46 | 48K, a TZX pure tone (24 T pulses) played in real time, DMA reads port 0xFEFE: EAR (bit 6) of byte i+4 differs from byte i (one pulse apart at 6 T per byte) | zxnext.vhd:3450-3462 | pass | test/dma/dma_test.cpp:6591 |
+| DWS-47 | 48K, a TAP pilot 37-40 T from its next edge, DMA reads port 0xFEFE: bytes 0-5 equal, byte 7 past the edge, and the slot end advances the deck only by the rest (48 T in all) | — | pass | test/dma/dma_test.cpp:6634 |
+| DWS-48 | a real-time TAP keeps playing through a DMA slot: ticks_since_edge() grows by the slot's 48 T | — | pass | test/dma/dma_test.cpp:6806 |
+| DWS-49 | after a DMA burst a tool read of NR 0x1F samples at the clock itself (100 cycles before the cvc step), not at a stale burst clock | — | pass | test/dma/dma_test.cpp:6651 |
+| DWS-50 | a request raised during a DMA burst of NR 0xC8 reads is latched at the next instruction's tick, not in the burst (a read syncs the devices but not the fabric): the NOP runs, then the IM 1 acknowledge (im2.h:95-103, im2.cpp:390) | zxnext.vhd:2017-2044 | pass | test/dma/dma_test.cpp:6832 |
+| DWS-51 | same, a request one cycle either side of byte 3's sample edge (5155): at 5153 bit 0 flips at byte 3 (edge = te + 2), at 5154 at byte 4 (edge = te + 1) | im2_peripheral.vhd:154-178 | pass | test/dma/dma_test.cpp:6570 |
+| DWS-52 | 48K, page 10 over 0x2000, DMA reads NR 0xC8 via 0x253B from the ULA origin: the read cycle's last-clock stretch (6) moves the reload edge 6 clocks earlier; a request at S + 161 shows from byte 2, not byte 1 | zxula.vhd:587-595, dma.vhd:163-170 | pass | test/dma/dma_test.cpp:6678 |
+| DWS-53 | 48K 14 MHz, DMA reads the floating bus from mc_in 0 of ULA line 0: sampled at 12i + 5, one cycle before a change (DWS-40 samples at 12i + 6) | zxula.vhd:319-340 | pass | test/dma/dma_test.cpp:6691 |
+| DWS-54 | Next 3.5 MHz, DMA writes CTC channel 0's time constant as byte 1 / byte 2 of a block: the count at the slot's end is 3 lower for the earlier write and equals a bare Ctc written at each strobe edge + 1 (a write within 5 cycles of that edge reads the same here; DWS-56 and DWS-57 pin the edge) | dma.vhd:149-155, ctc_chan.vhd:246-254 | pass | test/dma/dma_test.cpp:6731 |
+| DWS-55 | bare Dma, I/O write stretched {lead 2, tail 5}: in_io_write() is true only inside the write callback, strobe clock 5 and 18 (after each cycle's lead), burst 26 clocks | dma.vhd:149-155 | pass | test/dma/dma_test.cpp:6771 |
+| DWS-56 | 28 MHz, DMA block to CTC0 then a CPU IN of its count at every sample phase: each equals a CTC written at S + (6j+3) + 1, and one phase sees a write one cycle earlier differently (d = 1: no half clock) | dma.vhd:149-155, ctc_chan.vhd:246-254 | pass | test/dma/dma_test.cpp:6740 |
+| DWS-57 | 3.5 MHz, same: each equals a CTC written at S + 8(6j+3) + 4 + 1, and a phase sees a write at the clock start (half a clock earlier) differently | — | pass | test/dma/dma_test.cpp:6747 |
+| ZDD-W01 | zxnDDMA loop, 48K bank 5 -> bank 2 at the ULA origin: the read's clock 1 is stopped by contention as the zxnDMA's (DWS-01: 62 T) | — | pass | test/dma/dma_test.cpp:6880 |
+| ZDD-W02 | zxnDDMA loop, bank 2 -> bank 5: the write's clock 1 is stopped (DWS-02: 67 T) | — | pass | test/dma/dma_test.cpp:6886 |
+| ZDD-W03 | zxnDDMA loop, every byte equals the transparent colour (nothing written): the same 67 T as the opaque copy, a skipped write cycle pays its stretch (DDMA-K-03) | — | pass | test/dma/dma_test.cpp:6902 |
+| ZDD-W04 | zxnDDMA loop, I/O source 0x40FF (page contended, port not): the page term stretches every clock of the read (DWS-08: 124 T) | — | pass | test/dma/dma_test.cpp:6908 |
+| ZDD-W05 | zxnDDMA loop, memory -> I/O destination 0x40FE (port contended): the write's clock 1 only (DWS-11: 67 T) | — | pass | test/dma/dma_test.cpp:6914 |
+| ZDD-W06 | zxnDDMA fill into bank 5 from a bank 5 source address: no read cycle, so no read stretch; the writes alone: 3 + 7 x 8 = 59 T (DDMA-L-02, zxula.vhd:587-595) | zxula.vhd:587-595 | pass | test/dma/dma_test.cpp:6925 |
+| ZDD-W07 | zxnDDMA physical copy 0x054000 -> 0x048000 (low 16 bits 0x4000 and 0x8000): the SRAM is not the ULA's, no contention: 8 x 6 = 48 T (DDMA-P-03) | — | pass | test/dma/dma_test.cpp:6937 |
+| ZDD-W08 | zxnDDMA loop on +3 timing: the WAIT is sampled in the read cycle's last clock (DWS-14: 69 T) | — | pass | test/dma/dma_test.cpp:6943 |
+| ZDD-W09 | zxnDDMA loop at 7 MHz: contention only fires at 3.5 MHz (DWS-07: 48 T) | — | pass | test/dma/dma_test.cpp:6949 |
+| ZDD-W10 | zxnDDMA loop, NR 0x1F read through the DMA 160 master cycles before the cvc step: bytes 0-3 before, 4-7 after (each read sampled at its own latch edge, as DWS-34) | — | pass | test/dma/dma_test.cpp:6999 |
+| ZDD-W11 | bare zxnDDMA, I/O read stretched {lead 2, tail 5, last 3}: in_io_read() only inside the read callback, latch clock 9 and 22, reload 5 and 18, 26 clocks (DWS-42) | — | pass | test/dma/dma_test.cpp:7025 |
+| ZDD-W12 | bare zxnDDMA, I/O write stretched {lead 2, tail 5}: in_io_write() only inside the write callback, strobe clock 5 and 18 (after each cycle's lead), 26 clocks (DWS-55) | — | pass | test/dma/dma_test.cpp:7050 |
+| ZDD-W13 | bare zxnDDMA fill: the hook sees the two write cycles only (no read cycle), at clocks 0 and 3 (DDMA-L-01/L-02) | — | pass | test/dma/dma_test.cpp:7071 |
+| ZDD-W14 | bare zxnDDMA physical -> physical, 2 bytes: the hook is never asked (the SRAM is not the ULA's), both bytes copied (DDMA-P-03) | — | pass | test/dma/dma_test.cpp:7088 |
+| ZDD-W15 | bare zxnDDMA, both bytes transparent: nothing written, the hook is still asked for each write cycle (at clocks 3 and 9) and the burst is 12 clocks (DDMA-K-03) | — | pass | test/dma/dma_test.cpp:7114 |
+| ZDD-W16 | bare zxnDDMA, stub hook {1,3} on reads / {5,2} on writes: strobes after the write lead (clocks 12, 29, 46, 63), burst 68 clocks, contention sum 44 (DWS-23) | — | pass | test/dma/dma_test.cpp:7134 |
+| ZDD-W17 | zxnDDMA loop, continuous, prescaler 0xFF, burst at h4: READ_1 stopped 6 clocks; the timer counts 6 edges, not 12 (DWS-20: the contention sum feeds the slot) | — | pass | test/dma/dma_test.cpp:7157 |
+| ZDD-W18 | zxnDDMA loop, SRAM source at 28 MHz with the experimental core: no read wait, the T-states of the same burst at 14 MHz (GH #631; 3.02.03 would take 40 T vs 32 T) | — | pass | test/dma/dma_test.cpp:6977 |
+| ZDD-W19 | zxnDDMA physical source, continuous, prescaler 0xFF: the held-bus idle clocks address the SRAM, so none is stopped (DWS-18 with a physical source: 6, 1, 1, 1 T; the timer counts every clock) | — | pass | test/dma/dma_test.cpp:7176 |
 | GH230-08 | write_io still alive when Emulator::init() would reassign it mid-burst | — | pass | test/dma/dma_test.cpp:4035 |
 | GH230-09 | executing write_io reads its own capture after the reassignment | — | pass | test/dma/dma_test.cpp:4042 |
 | GH230-10 | the burst still delivered the byte to the I/O destination | — | pass | test/dma/dma_test.cpp:4047 |

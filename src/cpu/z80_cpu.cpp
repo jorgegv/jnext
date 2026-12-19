@@ -126,6 +126,9 @@ static uint32_t s_line_index   = 0;
 // 28 MHz). Published by Emulator::rebase_fuse_tstates_(), which defines the
 // counter's unit; the FUSE opcode harness keeps the default.
 static int      s_tstate_divisor = 8;
+// GH #634: running total of the contention stretch added to `tstates` (monotonic, never reset, u32 wrap is
+// harmless: only differences are read). Swapped in bind_slow_(), one per Z80Cpu.
+static uint32_t s_contention_total = 0;
 
 static void update_frame_geometry_derived() {
     s_line_ticks   = s_tstates_per_line * 2;
@@ -156,6 +159,7 @@ struct Z80CoreRuntime {
     uint32_t line_base_ts = 0;
     uint32_t line_index   = 0;
     int      tstate_divisor = 8;
+    uint32_t contention_total = 0;
 };
 
 namespace {
@@ -371,10 +375,12 @@ libspectrum_byte fuse_z80_readbyte(libspectrum_word address) {
         // VHDL `cpu_mreq_n='0', cpu_iorq_n='1', cpu_rd_n='0'` — memory read.
         s_contention->set_mem_active_page(mem_active_page_for(address));
         auto pos = to_ula_counters(derive_hc_vc(tstates));
-        tstates += s_contention->contention_tick(
+        const uint8_t st = s_contention->contention_tick(
             /*mreq_n*/false, /*iorq_n*/true,
             /*rd_n*/false,  /*wr_n*/true,
             address, pos.hc, pos.vc);
+        tstates += st;
+        s_contention_total += st;
     }
     // GH #92 — 28 MHz SRAM read wait (zxnext.vhd:3171-3181); +1 T-state
     // per data-read machine cycle at cpu_speed="11". Mutually exclusive
@@ -391,10 +397,12 @@ void fuse_z80_writebyte(libspectrum_word address, libspectrum_byte b) {
         // VHDL `cpu_mreq_n='0', cpu_iorq_n='1', cpu_wr_n='0'` — memory write.
         s_contention->set_mem_active_page(mem_active_page_for(address));
         auto pos = to_ula_counters(derive_hc_vc(tstates));
-        tstates += s_contention->contention_tick(
+        const uint8_t st = s_contention->contention_tick(
             /*mreq_n*/false, /*iorq_n*/true,
             /*rd_n*/true,   /*wr_n*/false,
             address, pos.hc, pos.vc);
+        tstates += st;
+        s_contention_total += st;
     }
     tstates += 3;
     // G12 (Nirvana-class attribute mux) — tag this write with the beam
@@ -463,6 +471,7 @@ inline void io_clock_stretch(unsigned k, libspectrum_word port) {
         const uint8_t st = s_contention->io_clock_tick(k, port, pos.hc, pos.vc);
         s_io_stretch[k] = st;
         tstates += st;
+        s_contention_total += st;
     }
 }
 } // namespace
@@ -541,10 +550,12 @@ extern "C" void contend_read(libspectrum_word address, libspectrum_dword time) {
     if (s_contention && s_contention->contention_possible()) {   // C3 gate hoist
         s_contention->set_mem_active_page(mem_active_page_for(address));
         auto pos = to_ula_counters(derive_hc_vc(tstates));
-        tstates += s_contention->contention_tick(
+        const uint8_t st = s_contention->contention_tick(
             /*mreq_n*/false, /*iorq_n*/true,
             /*rd_n*/false,   /*wr_n*/true,
             address, pos.hc, pos.vc);
+        tstates += st;
+        s_contention_total += st;
     }
     // GH #92 — 28 MHz SRAM read wait (zxnext.vhd:3171-3181). contend_read
     // sites are REAL memory-read machine cycles with MREQ+RD asserted:
@@ -572,10 +583,12 @@ extern "C" void contend_read_no_mreq(libspectrum_word address, libspectrum_dword
     if (s_contention && s_contention->contention_possible()) {   // C3 gate hoist
         s_contention->set_mem_active_page(mem_active_page_for(address));
         auto pos = to_ula_counters(derive_hc_vc(tstates));
-        tstates += s_contention->contention_tick(
+        const uint8_t st = s_contention->contention_tick(
             /*mreq_n*/false, /*iorq_n*/true,
             /*rd_n*/true,    /*wr_n*/true,
             address, pos.hc, pos.vc);
+        tstates += st;
+        s_contention_total += st;
     }
     tstates += time;
 }
@@ -584,10 +597,12 @@ extern "C" void contend_write_no_mreq(libspectrum_word address, libspectrum_dwor
     if (s_contention && s_contention->contention_possible()) {   // C3 gate hoist
         s_contention->set_mem_active_page(mem_active_page_for(address));
         auto pos = to_ula_counters(derive_hc_vc(tstates));
-        tstates += s_contention->contention_tick(
+        const uint8_t st = s_contention->contention_tick(
             /*mreq_n*/false, /*iorq_n*/true,
             /*rd_n*/true,    /*wr_n*/true,
             address, pos.hc, pos.vc);
+        tstates += st;
+        s_contention_total += st;
     }
     tstates += time;
 }
@@ -726,7 +741,7 @@ __attribute__((noinline)) void Z80Cpu::bind_slow_() const
         o.tstates_per_line = s_tstates_per_line;  o.tstates_per_frame = s_tstates_per_frame;
         o.line_ticks = s_line_ticks;  o.frame_lines = s_frame_lines;
         o.line_base_ts = s_line_base_ts;  o.line_index = s_line_index;
-        o.tstate_divisor = s_tstate_divisor;
+        o.tstate_divisor = s_tstate_divisor;  o.contention_total = s_contention_total;
     }
     const Z80CoreRuntime& n = *rt_;
     z80 = n.z80;  tstates = n.tstates;  event_next_event = n.event_next_event;
@@ -735,7 +750,7 @@ __attribute__((noinline)) void Z80Cpu::bind_slow_() const
     s_tstates_per_line = n.tstates_per_line;  s_tstates_per_frame = n.tstates_per_frame;
     s_line_ticks = n.line_ticks;  s_frame_lines = n.frame_lines;
     s_line_base_ts = n.line_base_ts;  s_line_index = n.line_index;
-    s_tstate_divisor = n.tstate_divisor;
+    s_tstate_divisor = n.tstate_divisor;  s_contention_total = n.contention_total;
     s_mem = &mem_;
     s_io  = &io_;
     s_bound_ = this;
@@ -753,6 +768,23 @@ void Z80Cpu::set_tstate_divisor(int d)
 { bind_(); z80_set_tstate_divisor(d); }
 uint32_t& Z80Cpu::tstates_ref() const
 { bind_(); return tstates; }
+
+uint32_t Z80Cpu::contention_total() const
+{ bind_(); return s_contention_total; }
+
+// The page term of the CPU's own memory-cycle gate for a bus clock that starts at FUSE time `ts` (GH #634):
+// 48K/128K `o_cpu_contend` with mreq23_n and ioreqtw3_n high; +3 `o_cpu_wait_n` with MREQ low (zxula.vhd:587-600).
+uint8_t Z80Cpu::memory_contention_at(uint32_t ts, uint16_t addr) const
+{
+    bind_();
+    if (!(s_contention && s_contention->contention_possible())) return 0;
+    s_contention->set_mem_active_page(mem_active_page_for(addr));
+    const auto pos = to_ula_counters(derive_hc_vc(ts));
+    return s_contention->contention_tick(
+        /*mreq_n*/false, /*iorq_n*/true,
+        /*rd_n*/true,    /*wr_n*/true,
+        addr, pos.hc, pos.vc);
+}
 
 void Z80Cpu::reset(bool hard) {
     bind_();

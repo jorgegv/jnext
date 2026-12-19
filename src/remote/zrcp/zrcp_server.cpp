@@ -1113,10 +1113,8 @@ void ZrcpServer::cmd_help(const Cmd& c) {
         if (d.cls == CommandClass::Unsupported) continue;
         std::string line = d.name;
         line.resize(width + 2, ' ');
-        // The description up to its first full stop, as ZEsarUX's own list.
-        const std::string help  = d.help;
-        const std::size_t dot   = help.find('.');
-        line += dot == std::string::npos ? help : help.substr(0, dot);
+        // The description's first sentence (help_summary), as ZEsarUX's own list.
+        line += help_summary(d.help);
         out += line + "\n";
     }
     out += "\nYou can get descriptive help for every command with: help command\n";

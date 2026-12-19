@@ -165,6 +165,29 @@ public:
     uint16_t port_b_stride() const { return stride_b_; }
     uint8_t  transparent_colour() const { return transparent_; }
     uint8_t  fill_value() const { return fill_; }
+    /// GH #629: true while the transfer's source is a physical SRAM address (the zxnDDMA physical flag on a
+    /// memory port). Such a cycle reaches the SRAM, not the ULA's block RAMs (DDMA-P-03), so no ULA
+    /// contention applies to it, nor to the held-bus idle clock that addresses it.
+    bool src_is_physical() const {
+        return ddma_enabled_ && (active_flags_ & kFlagPhysical) && !(dir_a_to_b_ ? port_a_is_io_ : port_b_is_io_);
+    }
+
+    /// Kind of one DMA bus cycle, for bus_cycle_contention.
+    enum class BusCycle : uint8_t { Memory, Io };
+
+    /// The stretch of one DMA bus cycle, in CPU clocks: `lead` before the strobe acts (the clock-1 stretch),
+    /// `tail` after it.
+    struct BusStretch {
+        uint8_t lead = 0;
+        uint8_t tail = 0;
+        uint8_t last = 0;   ///< the stretch held on the cycle's LAST clock (for the read's sample time)
+    };
+
+    /// GH #634 - ULA contention of one DMA bus cycle of `clocks` base clocks that starts `at` CPU clocks into the
+    /// burst (zxula.vhd:587-600; dma.vhd:140-155, :307-379): 48K/128K clock stop on the first clock of a memory
+    /// cycle, on every clock of an I/O cycle whose page (not port) is contended; +3 WAIT on the last base clock of a
+    /// memory cycle. Null (bare-class tests) = no contention.
+    std::function<BusStretch(uint16_t addr, BusCycle kind, uint8_t clocks, uint32_t at)> bus_cycle_contention;
 
     // ── Accessors for debug / testing ─────────────────────────────────
 
@@ -180,7 +203,9 @@ public:
         return state_ == State::TRANSFERRING && in_waiting_cycles_ && prescaler_wait_active();
     }
     /// Master cycles until the gate opens (dma_timer_hi9() reaching the prescaler, dma.vhd:424, :451):
-    /// the timer counts one per master cycle at every speed. At least 1 while burst_wait_quiescent().
+    /// the timer counts one per master cycle at every speed, where no clock-stop contention applies, which is where
+    /// the HALT and poll batches run (they refuse contended pages / contention_possible(), emulator.cpp). At least 1
+    /// while burst_wait_quiescent().
     uint32_t    cycles_to_prescaler_gate() const {
         return 32u * port_b_prescaler_ - dma_timer_s_;
     }
@@ -256,6 +281,26 @@ public:
     /// Emulator::step_one_instruction() charges it and the tape-out capture
     /// times each transfer by it. Transient, NOT part of the save state.
     uint32_t last_burst_tstates() const { return last_burst_tstates_; }
+
+    /// GH #634 - the part of last_burst_tstates() that is 48K/128K/+3 contention stretch (lead + tail of every
+    /// cycle). Transient, NOT part of the save state.
+    uint32_t last_burst_contention_tstates() const { return last_burst_contention_tstates_; }
+
+    /// GH #634 - true for exactly the duration of an I/O source read callback (read_io). While it is true,
+    /// read_latch_clock() / read_reload_clock() are the CPU clocks into the burst (0-based) of the clock in which
+    /// the DMA takes the byte (dma_d_n_s, the last CLK_CPU falling edge of the read cycle, dma.vhd:163-170) and of
+    /// the clock before it, skipping that clock's stretch: the edge a register reloaded on falling edges last
+    /// loaded on. Transient, NOT part of the save state.
+    bool     in_io_read() const { return in_io_read_; }
+    uint32_t read_latch_clock() const { return read_latch_clock_; }
+    uint32_t read_reload_clock() const { return read_reload_clock_; }
+
+    /// GH #634 (N3) - true for exactly the duration of an I/O destination write callback (write_io). While it is
+    /// true, write_strobe_clock() is the CPU clock into the burst (0-based) of the write cycle's first clock after
+    /// its stretch: the falling edge in it is where WR and IORQ fall (dma.vhd:149-155), so a device registers the
+    /// write on the CLK_28 edge after. Transient, NOT part of the save state.
+    bool     in_io_write() const { return in_io_write_; }
+    uint32_t write_strobe_clock() const { return write_strobe_clock_; }
 
     // DMA_timer_s — 14-bit prescaler counter.  Exposed for test observation.
     uint16_t dma_timer() const     { return dma_timer_s_; }
@@ -478,6 +523,15 @@ private:
     // CPU clocks of the last burst (see last_burst_tstates()); transient,
     // NOT serialized.
     uint32_t last_burst_tstates_ = 0;
+    // Stretch part of last_burst_tstates_ (see last_burst_contention_tstates()); transient, not serialised.
+    uint32_t last_burst_contention_tstates_ = 0;
+    // See in_io_read(); transient, not serialised.
+    bool     in_io_read_ = false;
+    uint32_t read_latch_clock_ = 0;
+    uint32_t read_reload_clock_ = 0;
+    // See in_io_write(); transient, not serialised.
+    bool     in_io_write_ = false;
+    uint32_t write_strobe_clock_ = 0;
 
     // VHDL dma.vhd:424 / :451 wait gate:
     //   R2_portB_preescaler_s > 0 AND ('0' & preescaler) > DMA_timer_s(13:5)

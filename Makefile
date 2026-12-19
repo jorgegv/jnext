@@ -2065,6 +2065,9 @@ package-rpm:
 	@# GH #572: the rpm's binary must be stripped (CPACK_STRIP_FILES).
 	ver=$$(grep '^version:' version.yaml | awk '{print $$2}') && \
 	 bash packaging/verify-stripped.sh $(BUILD_DIR_RPM_RELEASE)/jnext-$$ver-*.rpm
+	@# GH #620: real description, SPDX licence, no shared directories owned.
+	ver=$$(grep '^version:' version.yaml | awk '{print $$2}') && \
+	 bash packaging/verify-linux-metadata.sh $(BUILD_DIR_RPM_RELEASE)/jnext-$$ver-*.rpm
 	@printf "$(BOLD)RPM(s) produced:$(RESET)\n"; ls -1 $(BUILD_DIR_RPM_RELEASE)/*.rpm
 
 # Provide SDL3 dev files on a distro that ships none (Ubuntu 24.04 LTS); no-op elsewhere
@@ -2086,6 +2089,9 @@ package-deb: sdl3-vendor
 	@# GH #572: the deb's binary must be stripped (CPACK_STRIP_FILES).
 	ver=$$(grep '^version:' version.yaml | awk '{print $$2}') && \
 	 bash packaging/verify-stripped.sh $(BUILD_DIR_DEB_RELEASE)/jnext_$${ver}_*.deb
+	@# GH #620: the deb carries the real long description.
+	ver=$$(grep '^version:' version.yaml | awk '{print $$2}') && \
+	 bash packaging/verify-linux-metadata.sh $(BUILD_DIR_DEB_RELEASE)/jnext_$${ver}_*.deb
 	@printf "$(BOLD)DEB(s) produced:$(RESET)\n"; ls -1 $(BUILD_DIR_DEB_RELEASE)/*.deb
 
 # Build a Flatpak bundle from packaging/flatpak (needs flatpak-builder + the KDE runtime/SDK)

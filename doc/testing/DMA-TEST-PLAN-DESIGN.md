@@ -673,6 +673,134 @@ S6-DMA-DEFAULTS-01/02 the save-state default gate. Row 6.9 (section 6) is the WR
 | S6-DMA-DEFAULTS-01 | every declared default of the zxnDDMA block equals the value reset() leaves |
 | S6-DMA-DEFAULTS-02 | the gate saw 18 defaulted fields and the 36 required fields of the default block |
 
+### 24. DMA bus-cycle contention (GH #634) (33 tests)
+
+The DMA drives MREQ, IORQ and the address while it holds the bus
+(`zxnext.vhd:1828-1835`), so the ULA contends its cycles (`zxula.vhd:587-600`).
+Strobes are falling-edge registers (`dma.vhd:149-155`) and the wait is sampled in
+READ_4/WRITE_4 only (`dma.vhd:140-145`, `:342`, `:410`): 48K/128K timing stops the
+CPU clock on the first clock of a memory cycle and on every clock of an I/O cycle
+whose page (not port) is contended; +3 waits memory cycles in their last base
+clock. `DMA_timer_s` counts `CLK_CPU` edges (`dma.vhd:249-255`): a clock-stop
+stretch (`zxnext_top_issue2.vhd:1104-1131`) is not counted, a +3 WAIT clock is.
+SPI `spi_wait_n`, the ULA+ palette wait and the expansion-bus WAIT are not modelled.
+Rows run a full `Emulator` with the FUSE counter at the ULA origin (h = 2k, k = T-state
+offset); literals derive from kPat48 / kPatP3 (`contention.cpp`).
+
+| # | Test | VHDL Reference | Verification |
+|---|------|----------------|--------------|
+| DWS-01 | 48K bank 5 -> bank 2, 3+3 | zxula.vhd:587-595 | 62 T (phase locks at 8 T/byte) |
+| DWS-02 | 48K bank 2 -> bank 5, 3+3 | zxula.vhd:587-595 | 67 T |
+| DWS-03 | 48K bank 5 -> bank 5, 2+2 | zxula.vhd:587-595 | 122 T |
+| DWS-04 | 48K bank 2 -> bank 2 | zxnext.vhd:4490 | 48 T |
+| DWS-05 | DWS-01 from the raw frame start | zxula.vhd:414, :582 | 48 T |
+| DWS-06 | DWS-01, contention disabled | zxnext.vhd:4481 | 48 T |
+| DWS-07 | DWS-01 at 7 MHz | zxnext.vhd:4481 | 48 T |
+| DWS-08 | I/O source 0x40FF (page contended, port not) | zxula.vhd:587-595 | 124 T |
+| DWS-09 | I/O source 0x40FE (port contended) | zxula.vhd:587-595 | 62 T |
+| DWS-10 | I/O source 0x00FE (ROM page) | zxula.vhd:587-595 | 48 T: no port term for a DMA |
+| DWS-11 | mem -> I/O destination 0x40FE | zxula.vhd:587-595 | 67 T |
+| DWS-12 | 128K bank 7 (odd, contended) | zxnext.vhd:4491 | 62 T |
+| DWS-13 | 128K bank 6 (even) | zxnext.vhd:4491 | 48 T |
+| DWS-14 | +3 bank 5 -> bank 2, 3+3 | zxula.vhd:600 | 69 T |
+| DWS-15 | +3 bank 2 -> bank 5, 3+3 | zxula.vhd:600 | 66 T |
+| DWS-16 | +3 bank 5 -> bank 2, 2+2 | zxula.vhd:600 | 60 T |
+| DWS-17 | +3 I/O source | zxula.vhd:599-600 | 48 T: WAIT is memory-only |
+| DWS-18 | 48K idle held-bus clocks, timer | dma.vhd:249-255, :439-462 | steps 6, 3, 1, 7 T; timer 48, 56, 64, 72 |
+| DWS-19 | +3 idle clocks, timer | zxula.vhd:600 | steps 13, 1, 1, 1 T; timer 104, 112, 120, 128 |
+| DWS-20 | 48K burst at h4, timer | dma.vhd:249-255 | 12 T, timer 48 |
+| DWS-21 | CPU contention during a burst wait (48K) | zxnext_top_issue2.vhd:1104-1131 | LD 11 T +56; NOP 4 T +32 |
+| DWS-22 | same on +3 | zxula.vhd:600 | 12 T, +96 |
+| DWS-23 | bare Dma, stub hook: lead/tail, strobe order | dma.vhd:140-155 | strobes 12, 29, 46, 63; total 68; contention sum 44, then 11 |
+| DWS-24 | bare Dma, I/O -> I/O hook calls | dma.vhd:307-325, :359-379 | kind and clocks per side |
+| DWS-25 | burst crossing the frame end | derive_hc_vc | 48 T, block complete |
+| DWS-26 | CPU contend_read site | zxula.vhd:587-595 | 10 T, timer +32 |
+| DWS-27 | CPU writebyte site | zxula.vhd:587-595 | 11 T, +56 |
+| DWS-28 | CPU io_clock_stretch site | zxula.vhd:587-595 | 18 T, +96 |
+| DWS-29 | CPU contend_read_no_mreq site | zxula.vhd:587-595 | 20 T, +88 |
+| DWS-30 | CPU contend_write_no_mreq site | zxula.vhd:587-595 | 42 T, +152 |
+| DWS-31 | INT acknowledge return path | zxula.vhd:587-595 | 19 T, PC 0x0038, +104 |
+| DWS-32 | NMI acknowledge return path | zxula.vhd:587-595 | 19 T, PC 0x0066, +88 |
+| DWS-33 | memory_contention_at binds its own CPU | zxula.vhd:582-595 | 6 on A's bank 5, 0 on bank 2 |
+
+### 27. DMA port-read sample time, port-write time; DMA slots and the real-time TAP deck (GH #634) (24 tests)
+
+The DMA takes a source byte on the last CLK_CPU falling edge of its read cycle (`dma.vhd:163-170`; the rising edge that
+ends it at 14 MHz, `:172-181`). A combinational reader (floating bus) shows the value at that edge; a register reloaded
+on CLK_CPU falling edges (NR 0x1E/0x1F via 0x253B, CTC, UART, the tape EAR bit) the one loaded on the edge before
+(`zxnext.vhd:5871-5876`, `:3450-3462`). Reset timings, offsets from the slot start, registered / combinational: 3.5 MHz
+48i+11 / 48i+19; 7 MHz 24i+5 / 24i+9; 14 MHz 12i+4 / 12i+5; 28 MHz 6i+1 / 6i+2. A DMA slot's T-states also reach the
+real-time TAP deck, and a request raised while a burst runs is latched at the next instruction's tick, not in the burst
+(`im2.h:95-103`, `im2.cpp:390`): DMA slots never tick the fabric (a KNOWN DIVERGENCE from hardware, where the pulse runs
+in real time). n = the NR 0x1F value before the cvc step B, n+1 after.
+
+A DMA port WRITE is the same bus cycle on the other side (N3). `dma_wr_s` and `dma_rd_s` are falling-edge registers
+(`dma.vhd:149-155`) and `cpu_iorq_n` / `cpu_wr_n` are the DMA's own while it holds the bus (`zxnext.vhd:1828-1835`), so
+IORQ and WR fall on the CLK_CPU falling edge in the write cycle's first clock, after that clock's stretch, and `iowr`
+(`zxnext.vhd:2706`) is high from there. A device edge-detects it on CLK_28 (`ctc_chan.vhd:246-254`) and registers it
+on the edge after, exactly as for a CPU write (`io_request_edge() + 1`). With the strobe at clock W of the slot and
+CLK_28 cycles per CPU clock d (8, 4, 2, 1), the request edge is `S + W*d + d/2` (S = the slot start; d = 1 at 28 MHz,
+where the falling edge is mid-cycle) and the devices run to that edge + 1 before the write lands. 14 MHz changes
+nothing here: `dma_rw_extend` only lengthens the strobe at the cycle's end (`dma.vhd:158-162`). CPU-slot writes are
+unchanged (gate: `in_io_write()` is true only inside the DMA's write callback). Rows DWS-54 to DWS-57.
+
+| # | Test | VHDL Reference | Verification |
+|---|------|----------------|--------------|
+| DWS-34 | Next 3.5 MHz, NR 0x1F via 0x253B, slot at B-160 | dma.vhd:163-170; zxnext.vhd:5871-5882 | bytes 0-3 = n, 4-7 = n+1 |
+| DWS-35 | same, slot at B-150 | same | bytes 0-2 = n, 3-7 = n+1 |
+| DWS-36 | same at 28 MHz, slot at B-14 | same | 0-2 = n, 3-7 = n+1 |
+| DWS-37 | same at 14 MHz, slot at B-27 | dma.vhd:172-181 | 0-1 = n, 2-7 = n+1 |
+| DWS-38 | same at 14 MHz, slot at B-29 | dma.vhd:172-181 | 0-2 = n, 3-7 = n+1 |
+| DWS-39 | 48K floating bus from mc_in 0 of ULA line 0, 3.5 MHz | zxula.vhd:308-340 | FF 81 82 FF FF 87 88 FF |
+| DWS-40 | same at 14 MHz, one master cycle later | dma.vhd:172-181 | FF FF FF 10 11 81 FF FF |
+| DWS-41 | contended 0x40FF burst, FUSE counter tied to the clock | zxula.vhd:587-595, :308-340 | 81 85 89 8D 91 95 99 9D |
+| DWS-42 | bare Dma, I/O read stretched {2,5,3} | dma.vhd:163-170 | in_io_read only inside the callback; latch 9/22, reload 5/18; 26 clocks |
+| DWS-43 | CTC0 timer read through the DMA | ctc_chan.vhd:132-146 | bytes 3 counts apart |
+| DWS-44 | NR 0x22 bit 7, pulse started before the burst, and a request raised before it | zxnext.vhd:2017-2044 | 1,1,1,1,1,0,0,0; all 0 |
+| DWS-45 | NR 0xC8, ULA request at 5160 (and 6000); flips at the first read edge >= te + 2 | im2_peripheral.vhd:154-178 | 0,0,0,0,1,1,1,1; all 0 |
+| DWS-46 | TZX pure tone, port 0xFEFE | zxnext.vhd:3450-3462 | EAR of byte i+4 differs from byte i |
+| DWS-47 | TAP pilot 37-40 T from an edge, port 0xFEFE | same | bytes 0-5 equal, byte 7 differs; deck +48 in all |
+| DWS-48 | Real-time TAP over an 8-byte 3+3 DMA slot | — (deck model) | `ticks_since_edge()` grows by exactly 48 |
+| DWS-49 | tool read of NR 0x1F after a burst | — | samples at the clock itself (n) |
+| DWS-50 | ULA request at 5100 during a 16-byte burst reading NR 0xC8 via 0x253B (a read that syncs), IM 1, EI | zxnext.vhd:2017-2044, im2.h:95-103 | step 1 = 96 T, step 2 = the NOP at 0x8000, step 3 = the IM 1 acknowledge (PC 0x0038, SP 0xBEFE, (SP) 0x8001) |
+| DWS-51 | NR 0xC8, request at 5153 and at 5154 (byte 3's sample edge is 5155) | im2_peripheral.vhd:154-178 | 0,0,0,1,1,1,1,1; 0,0,0,0,1,1,1,1 |
+| DWS-52 | 48K, page 10 over 0x2000, NR 0xC8 via 0x253B from the ULA origin, request at S+161 | zxula.vhd:587-595; dma.vhd:163-170 | 0,0,1,1,1,1,1,1 (reload edge moved by the last-clock stretch 6) |
+| DWS-53 | 48K 14 MHz floating bus from mc_in 0 (12i + 5 sample) | dma.vhd:172-181; zxula.vhd:319-340 | FF FF FF 10 80 81 FF FF |
+| DWS-54 | CTC0 time constant as byte 1 / byte 2 of a DMA block, count at the slot end | dma.vhd:149-155; ctc_chan.vhd:246-254 | count(B) - count(A) = 3 and both equal a bare Ctc written at each strobe edge + 1 (the slot-end read cannot tell the edge from one up to 5 cycles earlier: DWS-56/57) |
+| DWS-55 | bare Dma, I/O write stretched {2,5}: `in_io_write()`, strobe clock | dma.vhd:149-155 | flag only inside the callback; clocks 5 and 18; 26 clocks |
+| DWS-56 | 28 MHz DMA block to CTC0, then a CPU `IN` of its count at all 16 sample phases (NOP / LD A,n padding) | dma.vhd:149-155; ctc_chan.vhd:246-254 | each equals a bare Ctc written at S + (6j+3) + 1; one phase reads differently if the write were 1 cycle earlier |
+| DWS-57 | same at 3.5 MHz | same | each equals a bare Ctc written at S + 8(6j+3) + 4 + 1; one phase reads differently if the write sat at the clock start (4 cycles earlier) |
+
+### 28. zxnDDMA wait sources (GH #629) (19 tests)
+
+The zxnDDMA loop (`Dma::execute_burst_ddma_()`) takes the zxnDMA's wait sources of GH #634 through the same
+`bus_cycle_contention` hook: DDMA-M-01 / OP-19 give it the zxnDMA's cycles and `ZXNDDMA-INTERIM-REQUIREMENTS.md`
+OP-24 records the rest. Oracle: that document; the literals are the DWS-nn ones of the same bursts with a flag set
+(`zxula.vhd:587-600`, `dma.vhd:140-179`). A physical memory cycle reaches the SRAM, never the ULA's block RAMs
+(DDMA-P-03), so it gets no contention.
+
+| ID | What it pins |
+|----|--------------|
+| ZDD-W01 | 48K bank 5 -> bank 2 on the DDMA loop: read clock 1 stopped, 62 T (DWS-01) |
+| ZDD-W02 | bank 2 -> bank 5: write clock 1 stopped, 67 T (DWS-02) |
+| ZDD-W03 | every byte transparent: nothing written, the same 67 T (DDMA-K-03) |
+| ZDD-W04 | I/O source 0x40FF: the page term stretches every clock of the read, 124 T (DWS-08) |
+| ZDD-W05 | memory -> I/O destination 0x40FE: write clock 1 only, 67 T (DWS-11) |
+| ZDD-W06 | fill into bank 5: no read cycle, writes alone 59 T, bytes filled (DDMA-L-02) |
+| ZDD-W07 | physical copy 0x054000 -> 0x048000: no contention, 48 T, data copied (DDMA-P-03) |
+| ZDD-W08 | +3 timing: WAIT in the read's last clock, 69 T (DWS-14) |
+| ZDD-W09 | 7 MHz: no contention, 48 T (DWS-07) |
+| ZDD-W10 | NR 0x1F read through the DDMA loop: each byte sampled at its latch edge (DWS-34) |
+| ZDD-W11 | bare DDMA, stretched I/O read: `in_io_read()`, latch and reload clocks 9/22 and 5/18, 26 clocks (DWS-42) |
+| ZDD-W12 | bare DDMA, stretched I/O write: `in_io_write()`, strobe clocks 5 and 18, 26 clocks (DWS-55) |
+| ZDD-W13 | bare DDMA fill: the hook sees the write cycles only, at clocks 0 and 3 |
+| ZDD-W14 | bare DDMA physical to physical: the hook is never asked, both bytes copied |
+| ZDD-W15 | bare DDMA, all bytes transparent: the hook is asked for each write cycle, 12 clocks (DDMA-K-03) |
+| ZDD-W16 | bare DDMA with a stub hook: strobes after the write lead (12, 29, 46, 63), 68 clocks, contention sum 44 (DWS-23) |
+| ZDD-W17 | the DDMA slot's contention sum feeds the prescaler timer: step 12 T, timer 48 (DWS-20) |
+| ZDD-W18 | 28 MHz SRAM source with `--experimental-core-30303` on the flagged loop: no read wait, the 14 MHz T-states (GH #631) |
+| ZDD-W19 | physical source, prescaler wait: the held-bus idle clocks are not stopped, 6, 1, 1, 1 T (DWS-18) |
+
 ## Test Count Summary
 
 | Section | Tests |
@@ -700,9 +828,12 @@ S6-DMA-DEFAULTS-01/02 the save-state default gate. Row 6.9 (section 6) is the WR
 | 21. Timing bytes | 22 |
 | 22. Edge cases | 6 |
 | 23. 28 MHz SRAM read wait (DMA, GH #106); 23.7 bus-arbitration deadlock (GH #102) | 11 |
+| 24. DMA bus-cycle contention (GH #634) | 33 |
 | 25. RZX record/replay of DMA port reads (GH #283) | 12 |
 | 26. zxnDDMA (GH #630) | 87 |
-| **Total** (plan rows, retired and struck ones included; the suite runs 293) | **298** |
+| 27. DMA port-read sample time, port-write time; DMA slots and the real-time TAP deck (GH #634) | 24 |
+| 28. zxnDDMA wait sources (GH #629) | 19 |
+| **Total** (plan rows, retired and struck ones included; the suite runs 369) | **374** |
 
 ## Implementation Notes
 
