@@ -3451,8 +3451,8 @@ void group_st() {
         dev.next_response = 0x42;
         m.attach_device(0, &dev);
         m.write_cs(0xFE);
-        const int32_t end = m.dma_strobe_end(5);
-        (void)m.dma_read_data(5);
+        const int32_t end = m.dma_strobe_end(5, 8);
+        (void)m.dma_read_data(5, 8);
         check("ST-09",
               "DMA read of 0xEB, master idle: the cycle takes 18 clocks and the device sees two exchanges "
               "(VHDL serial/spi_master.vhd:82,94-97,177; dma.vhd:147-155, core 3.02.03)",
@@ -3549,8 +3549,8 @@ void group_ml() {
         m.attach_device(0, &dev);
         m.write_cs(0xFE);
         m.write_data(0x12, 0);
-        const int32_t end = m.dma_strobe_end(1);
-        (void)m.dma_read_data(1);
+        const int32_t end = m.dma_strobe_end(1, 3);   // a 2-clock cycle
+        (void)m.dma_read_data(1, 3);
         check("ML-06",
               "A DMA strobe inside a running exchange begins exactly 16 clocks after the previous begin, "
               "once, and ends at state_last_d (zxnext.vhd:3274; VHDL serial/spi_master.vhd:82,140,177)",

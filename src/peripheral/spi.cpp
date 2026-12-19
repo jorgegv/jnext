@@ -220,42 +220,41 @@ void SpiMaster::advance(uint32_t edges) {
     since_begin_ = v > kIdle ? kIdle : static_cast<int32_t>(v);
 }
 
-int32_t SpiMaster::dma_strobe_end(int32_t start) const {
+SpiMaster::DmaStrobe SpiMaster::dma_strobe_(int32_t start, int32_t natural) const {
     const int32_t first = start + 1;                  // the edge that first sees the strobe (dma.vhd:149-155)
     const int32_t x = 16 - since_begin_;              // state_last of the running exchange
-    return first > x ? start + 18 : x + 1;
+    // Idle (first > x): the strobe begins at `first`. Busy: it begins at x (state_last), and the cycle is cancelled
+    // there only if it already sits in READ_4/WRITE_4 (dma.vhd:147, 337, 407), i.e. its natural end is at most
+    // x + 1; a longer cycle reaches READ_4 after state_last_d dropped and is held until the held strobe's second
+    // exchange begins at x + 16 (the 3.02.03 retrigger, spi_master.vhd:94-97, 140).
+    if (first > x || natural > x + 1) {
+        const int32_t b = first > x ? first : x;
+        return {b + 17, b + 16, true};
+    }
+    return {x + 1, x, false};
 }
 
-uint8_t SpiMaster::dma_read_data(int32_t start) {
-    const int32_t first = start + 1;
-    const int32_t x = 16 - since_begin_;
-    if (first > x) {
-        // Idle: the DMA latches the byte miso_dat holds, then the held strobe runs a second exchange at
-        // state_last of the first (core 3.02.03; 3.02.04 latches spi_active, 515ec76).
-        const uint8_t seen = rx_data_;
-        exchange_(true, 0xFF);
-        exchange_(true, 0xFF);
-        since_begin_ = -(first + 16);
-        return seen;
-    }
-    // Busy: the exchange begun at state_last; the result of the running one lands after the latch.
-    const uint8_t seen = rx_prev_;
+int32_t SpiMaster::dma_strobe_end(int32_t start, int32_t natural) const {
+    return dma_strobe_(start, natural).end;
+}
+
+uint8_t SpiMaster::dma_read_data(int32_t start, int32_t natural) {
+    const DmaStrobe d = dma_strobe_(start, natural);
+    // Two exchanges: the DMA latches the byte miso_dat holds (the running exchange's result already landed, or
+    // the idle one), then the held strobe runs a second exchange at state_last of the first (core 3.02.03; 3.02.04
+    // latches spi_active, 515ec76). One exchange: the result of the running one lands after the latch.
+    const uint8_t seen = d.two ? rx_data_ : rx_prev_;
     exchange_(true, 0xFF);
-    since_begin_ = -x;
+    if (d.two) exchange_(true, 0xFF);
+    since_begin_ = -d.stamp;
     return seen;
 }
 
-void SpiMaster::dma_write_data(uint8_t val, int32_t start) {
-    const int32_t first = start + 1;
-    const int32_t x = 16 - since_begin_;
-    if (first > x) {
-        exchange_(false, val);
-        exchange_(false, val);
-        since_begin_ = -(first + 16);
-        return;
-    }
+void SpiMaster::dma_write_data(uint8_t val, int32_t start, int32_t natural) {
+    const DmaStrobe d = dma_strobe_(start, natural);
     exchange_(false, val);
-    since_begin_ = -x;
+    if (d.two) exchange_(false, val);
+    since_begin_ = -d.stamp;
 }
 
 SpiDevice* SpiMaster::active_device() const {

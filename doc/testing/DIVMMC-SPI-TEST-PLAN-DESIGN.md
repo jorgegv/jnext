@@ -523,7 +523,7 @@ synchronization. VHDL reference: `spi_master.vhd` lines 121-168.
 | ML-03 | `miso_dat` holds value until next transfer completes | Stable between transfers |
 | ~~ML-04~~ | ~~Input and output shift registers are independent~~ | **WONT 2026-09-24 (GH #201, owner decision)** — the VHDL comment at `spi_master.vhd:145-146` says why they are kept apart: "without synchronization, problems are seen in some sd cards at higher system frequencies". That is a physical-timing workaround inside the FPGA with no software-visible consequence, and jnext has neither register. Same decision. No `check()` row exists. |
 | ML-05 | First read after reset reflects `miso_dat`'s power-on value 0x00 | Signal-declaration init at `spi_master.vhd:74`; `i_reset` is hardwired `'0'` at `zxnext.vhd:3285`, so the synchronous-reset clause at `spi_master.vhd:151-152` — the one that sets `ishift_r` to all ones — never fires on real hardware either. **Corrected 2026-09-24 (GH #201)** — this cell used to read "Reset sets `ishift_r` to all 1s / Safe default", asserting the dead clause as the row's expectation and contradicting the live row it names. |
-| ML-06 | 16 cycles minimum between read/write operations | LIVE (GH #635): `zxnext.vhd:3274`; a DMA strobe inside a running exchange begins at state_last (begin + 16) and ends at 17. |
+| ML-06 | 16 cycles minimum between read/write operations | LIVE (GH #635): `zxnext.vhd:3274`; a DMA strobe (a 2-clock cycle) inside a running exchange begins at state_last (begin + 16) and ends at 17; a longer cycle runs a second exchange (GH #635 review). |
 
 ### 16. SPI MISO Source Multiplexing
 

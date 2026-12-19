@@ -4709,7 +4709,6 @@ static int test_s5b_duplicated_ram_removed()
               "defaults, equal to a freshly built master's values: idle, previous miso_dat 0");
     }
 
-
     return 0;
 }
 

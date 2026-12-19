@@ -6601,12 +6601,12 @@ bool Emulator::init(const EmulatorConfig& cfg, bool preserve_memory)
                 return byte.value_or(0xFF);
             }
             // GH #635: a DMA cycle begins the exchange(s) at its own edge, the CPU at its I/O cycle's.
-            if (dma_.in_io_read()) return spi_.dma_read_data(dma_.io_cycle_edge());
+            if (dma_.in_io_read()) return spi_.dma_read_data(dma_.io_cycle_edge(), dma_.io_cycle_natural());
             return spi_.read_data(spi_cpu_edge_());
         },
         [this](uint16_t, uint8_t val) {
             if ((effective_internal_port_enable(0x83) & 0x08) == 0) return;
-            if (dma_.in_io_write()) { spi_.dma_write_data(val, dma_.io_cycle_edge()); return; }
+            if (dma_.in_io_write()) { spi_.dma_write_data(val, dma_.io_cycle_edge(), dma_.io_cycle_natural()); return; }
             spi_.write_data(val, spi_cpu_edge_());
         });
 
@@ -7050,8 +7050,12 @@ bool Emulator::init(const EmulatorConfig& cfg, bool preserve_memory)
     // (see Dma::bus_cycle_wait). Pure: the exchange itself happens in the port handler.
     dma_.bus_cycle_wait = [this](uint16_t addr, Dma::BusCycle kind, int32_t start, int32_t natural) -> int32_t {
         int32_t end = spi_.wait_release_edge();
-        if (kind == Dma::BusCycle::Io && (addr & 0xFF) == 0xEB && spi_strobe_reaches_master_())
-            end = spi_.dma_strobe_end(start);
+        // The same predicates as the 0xEB handlers: a read is answered by a host stream before the master;
+        // a write always reaches it.
+        if ((addr & 0xFF) == 0xEB
+            && ((kind == Dma::BusCycle::Io && spi_strobe_reaches_master_())
+                || (kind == Dma::BusCycle::IoWrite && (effective_internal_port_enable(0x83) & 0x08) != 0)))
+            end = spi_.dma_strobe_end(start, natural);
         return end > natural ? end : natural;
     };
 

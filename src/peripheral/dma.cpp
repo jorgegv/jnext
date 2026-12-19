@@ -996,6 +996,7 @@ int Dma::execute_burst(int max_bytes) {
             const int32_t natural = e0 + rc + (rs.stop ? 0 : rs.lead + rs.tail);
             spi_extra = bus_cycle_wait ? static_cast<uint32_t>(bus_cycle_wait(src_, BusCycle::Io, e0, natural) - natural) : 0;
             io_cycle_edge_ = e0;
+            io_cycle_natural_ = natural;
             const uint32_t len = rc + rs.lead + rs.tail + spi_extra;
             read_latch_clock_  = last_burst_tstates_ + len - 1;
             read_reload_clock_ = read_latch_clock_ - 1 - rs.last;
@@ -1046,10 +1047,11 @@ int Dma::execute_burst(int max_bytes) {
         // GH #635: the write cycle's first edge and the SPI wait (the strobe cycle on 0xEB included).
         const int32_t we0 = static_cast<int32_t>(last_burst_tstates_ - last_burst_stop_tstates_);
         uint32_t wspi_extra = 0;
+        int32_t wnatural = 0;
         if (bus_cycle_wait) {
-            const int32_t natural = we0 + wc + (ws.stop ? 0 : ws.lead + ws.tail);
-            wspi_extra = static_cast<uint32_t>(bus_cycle_wait(dst_, dst_is_io ? BusCycle::Io : BusCycle::Memory,
-                                                              we0, natural) - natural);
+            wnatural = we0 + wc + (ws.stop ? 0 : ws.lead + ws.tail);
+            wspi_extra = static_cast<uint32_t>(bus_cycle_wait(dst_, dst_is_io ? BusCycle::IoWrite : BusCycle::Memory,
+                                                              we0, wnatural) - wnatural);
         }
         last_burst_tstates_ += ws.lead;
         if (ws.stop) last_burst_stop_tstates_ += ws.lead;
@@ -1068,6 +1070,7 @@ int Dma::execute_burst(int max_bytes) {
                 // GH #634 (N3): the strobe clock, for a device that registers the write at its own edge.
                 write_strobe_clock_ = last_burst_tstates_;
                 io_cycle_edge_ = we0;
+                io_cycle_natural_ = wnatural;
                 struct Guard { bool& f; ~Guard() { f = false; } } guard{in_io_write_};
                 in_io_write_ = true;
                 io_write(dst_, data);
@@ -1237,6 +1240,7 @@ int Dma::execute_burst_ddma_(int max_bytes) {
             const int32_t natural = e0 + rc + (rs.stop ? 0 : rs.lead + rs.tail);
             spi_extra = bus_cycle_wait ? static_cast<uint32_t>(bus_cycle_wait(src_, BusCycle::Io, e0, natural) - natural) : 0;
             io_cycle_edge_ = e0;
+            io_cycle_natural_ = natural;
             const uint32_t len = rc + rs.lead + rs.tail + spi_extra;
             read_latch_clock_  = last_burst_tstates_ + len - 1;
             read_reload_clock_ = read_latch_clock_ - 1 - rs.last;
@@ -1285,11 +1289,12 @@ int Dma::execute_burst_ddma_(int max_bytes) {
         const int32_t we0 = static_cast<int32_t>(last_burst_tstates_ - last_burst_stop_tstates_);
         const bool skip = transp && data == transparent_;
         uint32_t wspi_extra = 0;
+        int32_t wnatural = 0;
         if (bus_cycle_wait) {
             // A transparent byte writes nothing: no strobe reaches a device, but its cycle waits like any other.
-            const int32_t natural = we0 + wc + (ws.stop ? 0 : ws.lead + ws.tail);
+            wnatural = we0 + wc + (ws.stop ? 0 : ws.lead + ws.tail);
             wspi_extra = static_cast<uint32_t>(
-                bus_cycle_wait(dst_, dst_is_io && !skip ? BusCycle::Io : BusCycle::Memory, we0, natural) - natural);
+                bus_cycle_wait(dst_, dst_is_io && !skip ? BusCycle::IoWrite : BusCycle::Memory, we0, wnatural) - wnatural);
         }
         last_burst_tstates_ += ws.lead;
         if (ws.stop) last_burst_stop_tstates_ += ws.lead;
@@ -1300,6 +1305,7 @@ int Dma::execute_burst_ddma_(int max_bytes) {
                     const auto io_write = write_io;
                     write_strobe_clock_ = last_burst_tstates_;   // GH #634: as the default loop
                     io_cycle_edge_ = we0;
+                io_cycle_natural_ = wnatural;
                     struct Guard { bool& f; ~Guard() { f = false; } } guard{in_io_write_};
                     in_io_write_ = true;
                     io_write(dst_, data);

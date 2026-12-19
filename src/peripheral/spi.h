@@ -123,14 +123,19 @@ public:
     /// First edge at which a DMA cycle held by spi_wait_n may end: the edge after state_last (X + 1).
     int32_t wait_release_edge() const { return 17 - since_begin_; }
 
-    /// DMA cycle on 0xEB starting at edge `start`: the edge it ends at (dma.vhd:147-155, 337-356).
-    /// Idle master: the strobe starts one exchange, and, still held at state_last, a second one
-    /// (core 3.02.03; fixed by 3.02.04): the cycle takes 18 clocks. Busy master: it waits for state_last_d.
-    int32_t dma_strobe_end(int32_t start) const;
+    /// DMA cycle on 0xEB starting at edge `start` whose end without the SPI is `natural` (both CLK_CPU edges,
+    /// dma.vhd:147-155, 337-356, 407-436): the edge it ends at.
+    /// - Idle master (the first edge that sees the strobe is past state_last): the strobe starts one exchange and,
+    ///   still held at state_last, a second one (core 3.02.03; fixed by 3.02.04): 18 clocks.
+    /// - Busy master, cycle already in READ_4/WRITE_4 at state_last (natural <= X + 1): one exchange begun at
+    ///   state_last X, cycle ends at X + 1.
+    /// - Busy master, longer cycle (natural > X + 1: reset timing "01" or "00" starting close to X): the strobe is
+    ///   still held when state_last_d drops, so exchanges at X and X + 16 and the cycle ends at X + 17.
+    int32_t dma_strobe_end(int32_t start, int32_t natural) const;
 
-    /// DMA read / write cycle on 0xEB starting at edge `start` (see dma_strobe_end).
-    uint8_t dma_read_data(int32_t start);
-    void dma_write_data(uint8_t val, int32_t start);
+    /// DMA read / write cycle on 0xEB (see dma_strobe_end). A read returns the byte miso_dat holds at the latch.
+    uint8_t dma_read_data(int32_t start, int32_t natural);
+    void dma_write_data(uint8_t val, int32_t start, int32_t natural);
 
     void save_state(class StateWriter& w) const;
     void load_state(class StateReader& r);
@@ -170,4 +175,8 @@ private:
 
     /// One byte-level exchange: the result becomes rx_data_, the previous one rx_prev_.
     void exchange_(bool is_read, uint8_t val);
+    /// The outcome of a DMA strobe on 0xEB: the end edge, the begin edge of the last exchange (the stamp), and
+    /// whether two exchanges run.
+    struct DmaStrobe { int32_t end; int32_t stamp; bool two; };
+    DmaStrobe dma_strobe_(int32_t start, int32_t natural) const;
 };

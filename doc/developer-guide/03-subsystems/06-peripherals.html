@@ -3453,10 +3453,15 @@ zxnDMA and the zxnDDMA loops. A DMA strobe on <code>0xEB</code> from an idle mas
 and, on core 3.02.03, runs <strong>two</strong> exchanges: the strobe is still held at <code>state_last</code>, so
 the master begins again. A read therefore delivers every second response, a write sends
 each byte twice, and a stream runs at 34 clocks per byte. A strobe that starts inside a
-running exchange begins one exchange at <code>state_last</code>. Core 3.02.04 latches the strobe and
+running exchange begins at <code>state_last</code>, and what follows depends on the length of the DMA
+cycle: one that is already in its last state then (a 2-clock cycle, or a longer one that
+started early enough) ends one edge later after a single exchange; a longer one is still held
+when <code>state_last_d</code> drops, so the held strobe begins a second exchange 16 edges on and the
+cycle ends 17 edges after <code>state_last</code>, returning the running exchange's result (this is
+reachable for reads only: the read cycle before a DMA write always waits for <code>state_last_d</code>). Core 3.02.04 latches the strobe and
 does not double; the experimental 3.03.03 mode keeps the 3.02.03 behaviour until its VHDL
-is published. A host stream (a jnext facility) answers port <code>0xEB</code> before the master and
-starts no exchange. A chip-select change inside a running exchange is applied to the whole
+is published. A host stream (a jnext facility) answers a read of port <code>0xEB</code> before the master and
+starts no exchange; a DMA write still reaches the master. A chip-select change inside a running exchange is applied to the whole
 byte at the begin, not to the remaining bits.</p>
 <p><code>sd_card.{h,cpp}</code> implements <code>SpiDevice</code> over a raw <code>.img</code> file, with enough of
 the SPI-mode command set for NextZXOS, esxdos and the firmware boot — including

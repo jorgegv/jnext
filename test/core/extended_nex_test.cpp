@@ -975,6 +975,35 @@ int main() {
               "data=" + std::to_string(data) + " exchanges=" + std::to_string(spi_count.n) +
               " t=" + std::to_string(t));
     }
+    {   // DSPI-16 (GH #635): a DMA WRITE to port $EB during a host stream still reaches the SPI master.
+        // Oracle: the 0xEB write handler has no stream branch (only reads are answered by the stream), so the strobe
+        // is the same as without one (spi_master.vhd:82,94-97; dma.vhd:147-155): each byte is sent twice and the
+        // cycle takes 18 clocks, 3 + 18 + 34 * 2 = 89 clocks for three bytes from an idle master.
+        struct Log : SpiDevice {
+            std::vector<uint8_t> v;
+            uint8_t exchange(uint8_t tx) override { v.push_back(tx); return 0x5A; }
+        } spi_log;
+        auto e = host_emu("host0.nex");
+        Z80Registers rr{};
+        const uint32_t base = e ? map_first(*e, "data/s.bin") : 0;
+        const bool started = base != 0 && h_start(*e, base, 0x02, rr) && !carry(rr);
+        int t = -1;
+        if (started) {
+            e->spi().attach_device(2, &spi_log);
+            e->port().out(0x00E7, 0xFB);
+            const uint8_t src[] = {0xA1, 0xB2, 0xC3};
+            for (int i = 0; i < 3; ++i) e->mmu().write(static_cast<uint16_t>(0x9800 + i), src[i]);
+            const uint8_t prog[] = {0x7D, 0x00, 0x98, 3, 0, 0x14, 0x28, 0xAD, 0xEB, 0x00, 0xCF, 0x87};
+            for (uint8_t v : prog) e->dma().write(v, false);
+            e->execute_single_instruction();
+            t = static_cast<int>(e->dma().last_burst_tstates());
+        }
+        check("DSPI-16",
+              "a DMA write to port $EB while a host stream runs reaches the SPI master as without one: A1 A1 B2 B2 "
+              "C3 C3 and 3 + 18 + 34 * 2 = 89 clocks",
+              started && t == 89 && spi_log.v == std::vector<uint8_t>({0xA1, 0xA1, 0xB2, 0xB2, 0xC3, 0xC3}),
+              "t=" + std::to_string(t) + " log=" + std::to_string(spi_log.v.size()));
+    }
     {   // XNEX-47
         auto e = host_emu("host0.nex");
         Z80Registers rr{};

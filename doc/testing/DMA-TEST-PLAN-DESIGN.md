@@ -932,7 +932,7 @@ core 3.02.03 (b047011) double exchange, fixed by 3.02.04 (515ec76). Times in CLK
 | DSPI-03 | memory -> 0xEB x3: each byte sent twice; 89 clocks |
 | DSPI-04 | a non-0xEB cycle waits for a running exchange: 20 clocks |
 | DSPI-05 | 0xEB read inside a running exchange: pre-result byte, one exchange, 33 clocks |
-| DSPI-06 | case boundary: first edge == state_last is busy, one later is idle |
+| DSPI-06 | case boundary on the bare master: first edge == state_last is busy (a 2-clock cycle: one exchange, ends X+1, byte before the running result; a 3-clock cycle: exchanges at X and X+16, ends X+17, the running result), one later is idle |
 | DSPI-07 | NR 0x83 bit 3 clear: 0xFF, no exchange, base length |
 | DSPI-09 | CPU begin edge: stamp 2 edges old after OUT (C),A / OUT (n),A / IN A,(C) |
 | DSPI-10 | clock stops are not SPI time (48K contended port) |
@@ -941,5 +941,14 @@ core 3.02.03 (b047011) double exchange, fixed by 3.02.04 (515ec76). Times in CLK
 | DSPI-13 | 14 MHz: same 136 and data |
 | DSPI-14 | contention reported as contention, net 136 |
 | DSPI-15 | zxnDDMA loop (experimental): same as DSPI-01/02 |
+| DSPI-17 | the same early/late rule for a DMA write strobe on the bare master |
+| DSPI-18 | reset timing (3 clocks) one edge before state_last of a CPU exchange: 3 exchanges, byte of the CPU exchange, 34 clocks |
+| DSPI-19 | timing 00 (4 clocks) two edges before state_last: the same late case, 35 clocks |
+| DSPI-20 | timing 10 (2 clocks) one edge before state_last: one exchange, byte before the CPU result, 18 clocks |
+| DSPI-21 | contended DESTINATION (0x4000 against 0x8000, 48K): net of contention 136 |
+| DSPI-22 | the 0xEB read cycle's own end in both loops: latch in clock 17, write strobe at 18 |
+| DSPI-23 | zxnDDMA loop memory -> 0xEB x3: as DSPI-03, 89 clocks |
+| DSPI-24 | burst DMA during a HALT: exchange timeline identical with the HALT batch on and off |
+| DSPI-25 | burst DMA during a raster-register poll loop: identical with the poll batch on and off |
 
-The host-stream row (a DMA read of 0xEB during a host stream starts no exchange and is not lengthened) lives in `extended_nex_test`.
+The host-stream rows (a DMA read of 0xEB during a host stream starts no exchange and is not lengthened; a DMA write to 0xEB still reaches the master) live in `extended_nex_test`. A write strobe never starts inside a busy window in a real burst, because the read cycle before it waits for `state_last_d`, so the write's early/late rule is pinned on the bare master (DSPI-17).

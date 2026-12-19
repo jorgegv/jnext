@@ -174,7 +174,7 @@ public:
     }
 
     /// Kind of one DMA bus cycle, for bus_cycle_contention.
-    enum class BusCycle : uint8_t { Memory, Io };
+    enum class BusCycle : uint8_t { Memory, Io, IoWrite /* bus_cycle_wait only: an I/O write cycle */ };
 
     /// The stretch of one DMA bus cycle, in CPU clocks: `lead` before the strobe acts (the clock-1 stretch),
     /// `tail` after it.
@@ -315,6 +315,8 @@ public:
     /// GH #635 - while in_io_read() or in_io_write(): the cycle's first CLK_CPU edge (clock stops excluded), the
     /// `start` bus_cycle_wait was given. Transient, NOT part of the save state.
     int32_t  io_cycle_edge() const { return io_cycle_edge_; }
+    /// The same cycle's natural end (the `natural_end` bus_cycle_wait was given), in the same edges.
+    int32_t  io_cycle_natural() const { return io_cycle_natural_; }
 
     // DMA_timer_s — 14-bit prescaler counter.  Exposed for test observation.
     uint16_t dma_timer() const     { return dma_timer_s_; }
@@ -541,6 +543,7 @@ private:
     uint32_t last_burst_contention_tstates_ = 0;
     uint32_t last_burst_stop_tstates_ = 0;   // GH #635: the stops among the above (BusStretch::stop)
     int32_t  io_cycle_edge_ = 0;
+    int32_t  io_cycle_natural_ = 0;
     // See in_io_read(); transient, not serialised.
     bool     in_io_read_ = false;
     uint32_t read_latch_clock_ = 0;
