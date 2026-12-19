@@ -101,7 +101,8 @@ void GamepadHost::purge_id_registry()
 
 // One debug line per routed controller event: what SDL delivered and the
 // connector's 12-bit vector after dispatch (--log-level input=debug).
-static void trace_routed_event(const JoystickDispatcher& d, const SDL_Event& e)
+static void trace_routed_event(const JoystickDispatcher& d, const SDL_Event& e,
+                               bool applied = true)
 {
     auto& log = Log::input();
     if (!log->should_log(spdlog::level::debug)) return;
@@ -119,6 +120,7 @@ static void trace_routed_event(const JoystickDispatcher& d, const SDL_Event& e)
     const int slot = d.slot_for_instance(iid);
     if (slot < 0) return;
     const unsigned bits = d.bits12(slot);
+    const char* mark = applied ? "" : " (gamepad-mapped, not applied)";
     switch (e.type) {
     case SDL_EVENT_GAMEPAD_BUTTON_DOWN:
     case SDL_EVENT_GAMEPAD_BUTTON_UP: {
@@ -137,17 +139,17 @@ static void trace_routed_event(const JoystickDispatcher& d, const SDL_Event& e)
     }
     case SDL_EVENT_JOYSTICK_BUTTON_DOWN:
     case SDL_EVENT_JOYSTICK_BUTTON_UP:
-        log->debug("Joy {} <- raw button {} {} -> bits 0x{:03x}", slot + 1,
+        log->debug("Joy {} <- raw button {} {}{} -> bits 0x{:03x}", slot + 1,
                    static_cast<int>(e.jbutton.button),
-                   e.jbutton.down ? "down" : "up", bits);
+                   e.jbutton.down ? "down" : "up", mark, bits);
         break;
     case SDL_EVENT_JOYSTICK_AXIS_MOTION:
-        log->debug("Joy {} <- raw axis {} {} -> bits 0x{:03x}", slot + 1,
-                   static_cast<int>(e.jaxis.axis), static_cast<int>(e.jaxis.value), bits);
+        log->debug("Joy {} <- raw axis {} {}{} -> bits 0x{:03x}", slot + 1,
+                   static_cast<int>(e.jaxis.axis), static_cast<int>(e.jaxis.value), mark, bits);
         break;
     default:
-        log->debug("Joy {} <- raw hat {} 0x{:02x} -> bits 0x{:03x}", slot + 1,
-                   static_cast<int>(e.jhat.hat), static_cast<int>(e.jhat.value), bits);
+        log->debug("Joy {} <- raw hat {} 0x{:02x}{} -> bits 0x{:03x}", slot + 1,
+                   static_cast<int>(e.jhat.hat), static_cast<int>(e.jhat.value), mark, bits);
         break;
     }
 }
@@ -169,8 +171,8 @@ void GamepadHost::open_into_slot(SDL_JoystickID iid, int slot)
         SDL_Joystick* js = SDL_GetGamepadJoystick(controllers_[slot]);
         if (js) dispatcher_.map_instance_to_slot(SDL_GetJoystickID(js), slot);
         // The applied mapping is what a bug report about swapped directions
-        // or buttons needs; the prefix up to "SDL mapping" is parsed by the docs
-        // and the regression rows, keep it byte-identical.
+        // or buttons needs. The docs and the regression rows parse only the line
+        // up to "[id]"; the "(gamepad, SDL mapping: ...)" tail is pinned by GPD-01.
         char* mapping = SDL_GetGamepadMapping(controllers_[slot]);
         Log::input()->info("Joystick {} connected: '{}' [{}] (gamepad, SDL mapping: {})",
                            slot + 1, label, id, mapping ? mapping : "(none)");
@@ -365,7 +367,12 @@ void GamepadHost::handle_event(const SDL_Event& e)
         case SDL_EVENT_JOYSTICK_AXIS_MOTION: iid = e.jaxis.which;   break;
         default:                             iid = e.jhat.which;    break;
         }
-        if (!is_raw_instance(iid)) break;
+        if (!is_raw_instance(iid)) {
+            // Traced, never applied: SDL makes a GAMEPAD event only for an element
+            // the mapping binds, so this copy is the only record of an unbound one.
+            trace_routed_event(dispatcher_, e, false);
+            break;
+        }
         if (dispatcher_.handle_sdl_event(e)) trace_routed_event(dispatcher_, e);
         break;
     }

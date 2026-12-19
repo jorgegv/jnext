@@ -152,10 +152,12 @@ connected: 'name' [id]`, and `--joy1-source none` / `--joy2-source none` leave
 a connector unused.
 
 If a controller's directions or buttons come out mixed up, run `jnext
---log-level input=debug --log-file pad.log`, press each direction and button
-once, and attach the log to a bug report. The `Joystick 1 connected:` line
-names the mapping SDL applied to the controller, and each press is logged with
-the button or axis SDL reported and the resulting joystick bits.
+--log-level input=debug --log-file pad.log`, press up, down, left and right and
+then each button once, and attach the log to a bug report. The `Joystick 1
+connected:` line names the mapping SDL applied to the controller. A press can
+log two lines: what SDL's mapping made of it, and the raw input the controller
+sent. A raw line marked "not applied" is an input the mapping ignores or turns
+into something else, which is what a report about mixed-up controls needs.
 
 With no gamepad, point a connector at the host cursor keys instead: arrows to
 move, Space to fire. Choose it in the **Input** menu, in **Settings >
