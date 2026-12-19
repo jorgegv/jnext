@@ -994,11 +994,13 @@ int main(int argc, char** argv) {
             EmulatorWidget w;
             w.show();
             settle();
+            const uint32_t colour = 0xFF204060;
+            const auto frame = make_fb(colour);
+            w.update_frame(frame.data(), FB_W, FB_H);   // the first frame re-applies the scale: do it windowed
+            settle();
             w.setFixedSize(1920, 1080);
             w.set_fullscreen_mode(true);
             w.set_fullscreen_fit(fit);
-            const uint32_t colour = 0xFF204060;
-            const auto frame = make_fb(colour);
             w.update_frame(frame.data(), FB_W, FB_H);
             settle();
             const QImage img = w.grab().toImage().convertToFormat(QImage::Format_ARGB32);
