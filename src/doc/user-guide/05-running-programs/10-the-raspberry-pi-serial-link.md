@@ -173,6 +173,18 @@ program of your own has to do the same. The first time traffic is lost this
 way, JNEXT says so once in its log. Everything the Pi prints while it boots is
 lost the same way, which is harmless: `.pisend -q` starts a fresh conversation.
 
+NextPi under JNEXT always listens and talks at 115200 baud, 8 data bits, no
+parity, 1 stop bit. While the Next's UART 1 is set to anything else, nothing
+crosses in either direction, as on a real Next, where the Pi would hear garbage;
+the first loss is logged once. `.pisend -q` also tries 2,000,000 baud, and that
+attempt is simply lost.
+
+NextPi under QEMU can answer more slowly than a Raspberry Pi Zero, especially on
+a busy computer. `.pisend -q` restarts NextPi's Supervisor and waits about a
+second and a half for its banner, and reports "Unable to read SUP> from Pi!"
+when the restart takes longer. Run it again, if possible when the computer is
+less busy. A miss leaves NextPi at its `SUP>` prompt.
+
 The Pi also cannot be heard while NextREG `0x0B` gives the same UART to the
 joystick port ([5.7](07-the-joystick-port-serial-cable.md)).
 

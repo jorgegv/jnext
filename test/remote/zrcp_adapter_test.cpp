@@ -488,6 +488,55 @@ static void table_rows() {
                   ends_with(help, "\ncommand> "),
               esc(help, 400));
 
+    // ZRCP-TAB-08 (GH #623): help's list ends a summary at a sentence end, not at the first dot.
+    // Oracle: the owner's rule on the issue, applied to the description `help <name>` prints.
+    {
+        const std::string all = c.cmd("help");
+        const std::size_t b   = all.find("Available commands:\n");
+        const std::size_t e   = all.find("\nYou can get descriptive help");
+        std::string bad;
+        int lines = 0;
+        std::string sm_smart, sm_ver;
+        if (b != std::string::npos && e != std::string::npos && e > b) {
+            std::size_t pos = b + std::string("Available commands:\n").size();
+            while (pos < e) {
+                std::size_t nl = all.find('\n', pos);
+                if (nl == std::string::npos || nl > e) nl = e;
+                const std::string ln = all.substr(pos, nl - pos);
+                pos = nl + 1;
+                if (ln.empty()) continue;
+                ++lines;
+                const std::size_t sp   = ln.find(' ');
+                const std::string name = ln.substr(0, sp);
+                const std::size_t st   = ln.find_first_not_of(' ', sp);
+                const std::string sum  = st == std::string::npos ? "" : ln.substr(st);
+                const std::string hr   = c.cmd("help " + name);
+                const std::size_t ds   = hr.find("\n\nDescription\n");
+                const std::size_t de   = hr.rfind("\ncommand> ");
+                std::string full;
+                if (ds != std::string::npos && de != std::string::npos && de > ds + 14)
+                    full = hr.substr(ds + 14, de - ds - 14);
+                bool ok = !sum.empty() && sum.back() != ' ' && sum.back() != '.' && sum.find(". ") == std::string::npos;
+                if (ok) {
+                    if (sum != full)
+                        ok = full.compare(0, sum.size(), sum) == 0 && full.size() > sum.size() && full[sum.size()] == '.' &&
+                             (sum.size() + 1 == full.size() || full[sum.size() + 1] == ' ');
+                }
+                if (!ok) bad += " [" + name + ": " + esc(sum) + " | " + esc(full) + "]";
+                if (name == "smartload") sm_smart = sum;
+                if (name == "get-version") sm_ver = sum;
+            }
+        }
+        check("ZRCP-TAB-08", "help's list: every one of the 69 summaries (67 served, 1 declined, sd-file-add) is its description's first sentence (non-empty, no "
+                             "trailing space or dot, no \". \", a prefix ending at a sentence end); smartload keeps its .nex, "
+                             ".sna, ... list and get-version its 12.0",
+              lines == 69 && bad.empty() &&
+                  sm_smart == "Smart-loads a .nex, .sna, .szx, .z80, .jns, .tap, .tzx, .wav or .rzx file into the machine, "
+                              "as jnext's --load does" &&
+                  sm_ver == "Shows the version: 12.0-jnext-<jnext version> (the ZEsarUX protocol level jnext speaks)",
+              "lines=" + std::to_string(lines) + bad + " smartload=" + esc(sm_smart) + " get-version=" + esc(sm_ver));
+    }
+
     const std::string hgr  = c.cmd("help get-registers");
     const std::string hsr  = c.cmd("help set-register");
     const std::string hun  = c.cmd("help get-io-ports");
@@ -816,6 +865,28 @@ static unsigned dezog_field(const std::string& line, const std::string& label, i
 }
 
 static void format_rows() {
+    {
+        // GH #623. Oracle: the owner's rule on the issue: a summary ends at a full stop followed by a space or the end.
+        struct Case { const char* in; const char* want; };
+        static const Case cases[] = {
+            {"Smart-loads a .nex file. More", "Smart-loads a .nex file"},
+            {"Shows the version: 12.0-jnext", "Shows the version: 12.0-jnext"},
+            {"One sentence.", "One sentence"},
+            {"First. Second. Third", "First"},
+            {"a.b.c. d", "a.b.c"},
+            {"No full stop", "No full stop"},
+            {"", ""},
+            {"v1.2.", "v1.2"},
+            {"Shows version 1.0", "Shows version 1.0"},
+            {"Wait.. Then", "Wait."},
+        };
+        std::string bad;
+        for (const Case& k : cases)
+            if (help_summary(k.in) != k.want) bad += std::string(" [") + k.in + " -> " + help_summary(k.in) + "]";
+        check("ZRCP-FMT-21", "help_summary ends at the first full stop followed by a space or the end of the text; a dot "
+                             "inside a sentence (.nex, 12.0) does not end it",
+              bad.empty(), bad);
+    }
     // [T1]'s get-registers, register for register.
     Z80Registers r{};
     r.PC = 0x0136; r.SP = 0xFFDD; r.AF = 0x03BE; r.BC = 0x4F9D; r.HL = 0x03DA; r.DE = 0x0000;

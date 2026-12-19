@@ -33,6 +33,7 @@ namespace {
 /// the Pi USB driver's FIQ path, which hangs device enumeration under QEMU;
 /// `snd_usb_audio.index=0` makes QEMU's USB sound card ALSA's default, which on
 /// a real Pi is the I2S DAC — so NextPi's `nextpi-play_*` work unchanged.
+/// The `console=` speed must equal `PiUartDevice::kConsoleBaud` (row PI-73).
 constexpr const char* KERNEL_APPEND =
     "console=ttyAMA0,115200 earlyprintk root=/dev/mmcblk0p2 rootfstype=ext4 rootwait "
     "fsck.repair=yes dwc_otg.fiq_enable=0 dwc_otg.fiq_fsm_enable=0 dwc_otg.nak_holdoff=0 "
