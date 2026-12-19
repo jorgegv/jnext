@@ -4340,6 +4340,30 @@ static void wp5_history_rows() {
               esc(many) + " / " + esc(few) + " / " + esc(pcs));
     }
     {
+        // GH #624: a clear issued while halted. The HALT run's newest entry is
+        // overwritten in place with a later cycle, so the clear's base is found
+        // by "newer than", not by equality: only the entry after the clear shows.
+        Rig rig;
+        rig.load({0x00, 0x76});  // NOP / HALT, interrupts off (as ZRCP-HIS-08)
+        Zc c(rig);
+        c.cmd("enter-cpu-step");
+        c.cmd("cpu-history enabled yes");
+        c.cmd("exit-cpu-step");
+        rig.tick();
+        c.cmd("enter-cpu-step");
+        c.cmd("cpu-history clear");
+        c.cmd("exit-cpu-step");
+        rig.tick();
+        c.cmd("enter-cpu-step");
+        const std::string n  = c.cmd("cpu-history get-size");
+        const std::string pc = c.cmd("cpu-history get-pc 0 1");
+        check("ZRCP-HIS-21", "a clear issued while the CPU is halted: after the HALT wait goes on "
+                             "the history holds only the one newest halted slot, not the whole "
+                             "trace (the base entry was overwritten in place)",
+              n == reply_of("1", true) && pc == reply_of("8001 ", true),
+              esc(n) + " / " + esc(pc));
+    }
+    {
         // The trace is the machine's: what the session did not turn on, it
         // does not turn off; what it turned on goes off with it.
         Rig rig;

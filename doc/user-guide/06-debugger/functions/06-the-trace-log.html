@@ -4627,12 +4627,22 @@ flip-flops, the memory page mapped in each of the eight slots and which of them
 held ROM, the memory the instruction was fetched from, the decoded flags and the raw
 opcode bytes. It is a ring buffer of 10 000
 entries, so it always holds the last 10 000 instructions.</p>
+<p>A HALT is recorded once when it runs and once more for the latest moment the CPU
+spent halted in it (or the interrupt that ended it). The repeats in between are
+not recorded, so a program waiting for the next frame cannot push its own
+instructions out of the trace. The cycle count between the two lines is how long
+it waited.</p>
+<p>To capture a routine, stop at its end (a breakpoint on its last instruction or
+on its return address). Breaking by hand later keeps only the newest 10 000
+instructions, which by then are the program's idle loop.</p>
 <ul>
 <li><strong>F2</strong>, the toolbar <code>F2: Trace</code> button (its indicator turns green), or
   <strong>Debug ▸ Trace ▸ Enable Trace</strong> switches it on.</li>
 <li><strong>Debug ▸ Trace ▸ Clear Trace</strong> empties it.</li>
 <li><strong>F3</strong>, the <code>F3: Export Trace</code> button, or <strong>Debug ▸ Trace ▸ Export Trace…</strong>
-  writes it to a text file, one instruction per line. <code>ROM=</code> is a hex mask of
+  writes it to a text file, one instruction per line (lines end in LF: on
+  Windows 8.1 and older, open it in WordPad or a programmer's editor, since
+  Notepad there shows one long line). <code>ROM=</code> is a hex mask of
   the slots that held ROM: bit 0 is slot 0, so <code>ROM=03</code> means slots 0 and 1.
   <code>FETCH=</code> names the memory the instruction itself was fetched from, which a
   slot's page number cannot say when an overlay answers; it is one of the tags

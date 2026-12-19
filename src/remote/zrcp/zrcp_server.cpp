@@ -2346,11 +2346,12 @@ const std::vector<::TraceEntry>& ZrcpServer::history_view() {
     if (!all) return hist_view_;
     // `clear`'s base: only what the machine recorded after it. Not found — it
     // fell out of the ring, or the machine was rebuilt — means every entry is
-    // newer than the clear.
+    // newer than the clear. "Newer" is by cycle (<=, not ==): a HALT run's
+    // newest entry is overwritten in place with a later cycle (GH #624).
     std::size_t from = 0;
     if (hist_has_base_)
         for (std::size_t k = all.value.size(); k-- > 0;)
-            if (all.value[k].cycle == hist_base_cycle_) {
+            if (all.value[k].cycle <= hist_base_cycle_) {
                 from = k + 1;
                 break;
             }

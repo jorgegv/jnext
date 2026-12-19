@@ -3305,7 +3305,8 @@ generation is the newest one), and the stores are judged by <strong>identity</st
 generation (<code>TraceLog::recorded()</code> plus the markers): <code>Impl::trace_gens</code> holds <code>(first trace sequence number, generation)</code>
 markers, kept in step with the trace's retained window
 (<code>note_generation()</code>, <code>generation_of_seq()</code>) and cleared when a cold boot makes a
-new <code>TraceLog</code>.</p>
+new <code>TraceLog</code>. A HALT run's tail entry is overwritten in place and keeps its
+sequence number.</p>
 <h2 id="a-tapes-program-the-verify-window">A tape's program: the verify window<a class="headerlink" href="#a-tapes-program-the-verify-window" title="Permanent link">&para;</a></h2>
 <p>A tape's program is not in memory when <code>load_program_sidecars()</code> returns, so a map
 that carries an identity (an SLD's hash, z88dk byte checks) cannot be judged yet. It

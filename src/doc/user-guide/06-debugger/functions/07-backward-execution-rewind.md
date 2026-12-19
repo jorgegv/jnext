@@ -27,6 +27,9 @@ Once there is history, a rewind toolbar appears at the bottom of the window:
 | Frame Back | **Shift+F6** | Jump to the start of the frame — or, if you are already at one, of the frame before |
 | Slider | — | Drag to any frame in the buffer and release to jump there |
 
+Inside a HALT wait, Step Back first undoes the latest repeat of the HALT, then
+the HALT itself.
+
 A rewind lands you at the *start* of the target frame, paused, with the
 emulator window redrawn to match. The status bar reports the buffer's size in
 frames and megabytes, and when you are rewound it shows which frame you are on,

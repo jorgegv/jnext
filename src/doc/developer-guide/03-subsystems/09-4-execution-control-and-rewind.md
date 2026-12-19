@@ -274,6 +274,13 @@ region of `max_frames × snapshot_bytes` up front, so pages fault in lazily, and
 a point inside a frame restores that frame's snapshot and replays forward to the
 target instruction. That is why turning rewind on also turns on the trace log:
 `step_back()` needs it to know which cycle the target instruction started at.
+A HALT wait is not recorded slot by slot: `TraceLog::record(entry, halt_repeat)`
+takes `halt_repeat` from `Z80Cpu::is_halted()` read before `execute()`, and a
+halted slot at the PC of the run's newest entry overwrites it in place (the
+repeats are NOP M1 cycles of a halted CPU, not instructions; otherwise one frame
+of them fills the 10 000-entry ring). A run therefore holds the HALT and one
+tail entry, `recorded()` is not advanced by an overwrite, and Step Back inside a
+wait first undoes the tail, then the HALT itself.
 Each slot also keeps the call-stack tracker's frames and the debugger's load
 generation (`DebugState::load_generation()`), which are debugger side state and
 not in the serialised stream; a restore puts them back (the generation before

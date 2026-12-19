@@ -123,7 +123,8 @@ Back and Reverse Continue count a trace entry only if it belongs to the current
 generation (`TraceLog::recorded()` plus the markers): `Impl::trace_gens` holds `(first trace sequence number, generation)`
 markers, kept in step with the trace's retained window
 (`note_generation()`, `generation_of_seq()`) and cleared when a cold boot makes a
-new `TraceLog`.
+new `TraceLog`. A HALT run's tail entry is overwritten in place and keeps its
+sequence number.
 
 ## A tape's program: the verify window
 

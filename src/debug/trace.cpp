@@ -212,11 +212,18 @@ bool TraceLog::enabled() const
     return enabled_;
 }
 
-void TraceLog::record(const TraceEntry& entry)
+void TraceLog::record(const TraceEntry& entry, bool halt_repeat)
 {
     if (no_wrap_ && count_ >= capacity_) {
         newest_stored_ = false;
         return;  // freeze when full — preserves earliest entries
+    }
+    // GH #624: a halted slot at the PC of the run's newest entry replaces it.
+    if (halt_repeat && halt_tail_ &&
+        buffer_[(head_ + capacity_ - 1) % capacity_].pc == entry.pc) {
+        buffer_[(head_ + capacity_ - 1) % capacity_] = entry;
+        newest_stored_ = true;
+        return;
     }
     buffer_[head_] = entry;
     head_ = (head_ + 1) % capacity_;
@@ -224,6 +231,7 @@ void TraceLog::record(const TraceEntry& entry)
         ++count_;
     ++recorded_;          // GH #342: entries ever stored (not a record the no-wrap freeze dropped)
     newest_stored_ = true;
+    halt_tail_ = halt_repeat;
 }
 
 void TraceLog::set_newest_fetch(jnext::dbg::MemSpace s)
@@ -238,6 +246,7 @@ void TraceLog::clear()
     head_ = 0;
     count_ = 0;
     newest_stored_ = false;
+    halt_tail_ = false;
 }
 
 void TraceLog::resize(size_t new_capacity)
@@ -247,6 +256,7 @@ void TraceLog::resize(size_t new_capacity)
     head_ = 0;
     count_ = 0;
     newest_stored_ = false;
+    halt_tail_ = false;
 }
 
 size_t TraceLog::size() const

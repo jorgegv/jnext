@@ -3277,7 +3277,8 @@ subscription at that address); any other condition fires on its false-to-true
 edge, as in ZEsarUX, keyed to the master cycle. Memory breakpoints are kept as
 ZEsarUX's per-address type map and turned into one <code>Mem</code> range subscription
 per run of equal type. The history (<code>cpu-history</code>) is a view over the
-machine's trace log: <code>clear</code> and <code>set-max-size</code> move the session's view, never
+machine's trace log (a HALT wait is two entries in it, the HALT and its newest
+halted slot, so <code>ignrephalt no</code> lists two): <code>clear</code> (entries newer than the base cycle) and <code>set-max-size</code> move the session's view, never
 the trace jnext's own Step Back reads. Turning the trace, coverage or call
 tracking on is owned: a client turns off only what it turned on. <code>smartload</code>
 goes through the loop owner's <code>LoopDriver::load</code>, the same path as <code>--load</code>;

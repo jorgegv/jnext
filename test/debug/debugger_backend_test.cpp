@@ -5107,6 +5107,164 @@ static void q_trace_fetch_identity_rows() {
     }
 }
 
+// GH #624 - a HALT run keeps the HALT and its newest halted slot, in place. A
+// repeat is a NOP M1 of a CPU whose Halt_FF is set (t80n.vhd:496-503,
+// :1743-1744), not an instruction; the user guide promises "the last 10 000
+// instructions", which a frame of repeats used to push out of the ring.
+static void q_trace_halt_rows() {
+    auto rec = [](TraceLog& t, uint16_t pc, uint64_t cycle, bool rep, uint16_t page) {
+        TraceEntry e{};
+        e.pc = pc;
+        e.cycle = cycle;
+        t.record(e, rep);
+        t.set_newest_fetch(MemSpace::page(page));
+    };
+    {
+        TraceLog t(8);
+        t.set_enabled(true);
+        rec(t, 1, 5, false, 0x30);      // A
+        rec(t, 2, 10, false, 0x31);     // H: the HALT itself
+        for (uint16_t k = 0; k < 5; ++k)
+            rec(t, 2, 20 + 10 * k, true, static_cast<uint16_t>(0x40 + k));
+        check("TRACE-HALT-01", "five halted slots after a HALT overwrite one tail in place: "
+                               "three entries, the tail holds the newest cycle and fetch "
+                               "identity, recorded() counts the HALT and the first repeat only",
+              t.size() == 3 && t.at(1).cycle == 10 && t.at(2).cycle == 60 &&
+                  t.at(2).fetch_space() == MemSpace::page(0x44) && t.recorded() == 3,
+              "size " + std::to_string(t.size()) + " recorded " + std::to_string(t.recorded()));
+    }
+    {
+        TraceLog t(4);
+        t.set_enabled(true);
+        rec(t, 1, 1, false, 0x30);      // A
+        rec(t, 2, 2, false, 0x30);      // B
+        rec(t, 3, 3, false, 0x30);      // H
+        for (uint64_t k = 0; k < 1000; ++k) rec(t, 3, 10 + k, true, 0x30);
+        const bool full_keeps_a = t.size() == 4 && t.at(0).pc == 1;
+        rec(t, 4, 2000, false, 0x30);   // C
+        check("TRACE-HALT-02", "a thousand halted slots evict nothing from a ring of four; one "
+                               "more real instruction then evicts the oldest as usual",
+              full_keeps_a && t.size() == 4 && t.at(0).pc == 2 && t.at(3).pc == 4);
+    }
+    {
+        TraceLog t(8);
+        t.set_enabled(true);
+        rec(t, 2, 10, false, 0x30);     // H
+        rec(t, 2, 20, true, 0x30);      // tail
+        const size_t before = t.size();
+        rec(t, 7, 30, true, 0x30);      // halted at ANOTHER pc: a new run
+        const bool appended = t.size() == before + 1 && t.at(before).pc == 7;
+        rec(t, 7, 40, true, 0x30);      // and that one is now the tail
+        check("TRACE-HALT-03", "a halted slot at a different PC appends and starts a new run "
+                               "(the PC guard), and becomes the tail",
+              appended && t.size() == before + 1 && t.at(before).cycle == 40);
+    }
+    {
+        TraceLog t(8);
+        t.set_enabled(true);
+        rec(t, 2, 10, false, 0x30);
+        rec(t, 2, 20, true, 0x30);
+        t.clear();
+        rec(t, 2, 30, true, 0x30);
+        const bool after_clear = t.size() == 1 && t.at(0).cycle == 30;
+        rec(t, 2, 40, true, 0x30);      // tail again
+        t.resize(8);
+        rec(t, 2, 50, true, 0x30);
+        check("TRACE-HALT-04", "clear() and resize() end the run: the next halted slot appends "
+                               "into the emptied ring instead of overwriting a stale slot",
+              after_clear && t.size() == 1 && t.at(0).cycle == 50);
+    }
+    {
+        TraceLog t(2);
+        t.set_enabled(true);
+        t.set_no_wrap(true);
+        rec(t, 2, 10, false, 0x30);
+        rec(t, 2, 20, true, 0x30);      // fills the ring
+        rec(t, 2, 30, true, 0x30);      // frozen: must not overwrite the tail
+        check("TRACE-HALT-05", "a full no-wrap ring stays frozen: a further halted slot does not "
+                               "overwrite the tail",
+              t.size() == 2 && t.at(1).cycle == 20 && t.recorded() == 2);
+    }
+    // The emulator's own record site: DI; NOP; HALT, one slot per call.
+    const std::string path = "/tmp/jnext_q_trace_halt_" + std::to_string(::getpid()) + ".txt";
+    {
+        Emulator emu;
+        build(emu);
+        load_prog(emu, { 0xF3, 0x00, 0x76 });
+        Debugger dbg(emu);
+        dbg.set_trace_enabled(true);
+        dbg.trace_clear();
+        uint64_t before_last = 0;
+        for (int k = 0; k < 100; ++k) {
+            before_last = emu.clock().get();
+            emu.execute_single_instruction();
+        }
+        const TraceLog& t = emu.trace_log();
+        check("TRACE-HALT-06", "DI; NOP; HALT then ninety-seven halted slots record four "
+                               "entries: the HALT once and its newest halted slot, stamped "
+                               "with the clock read before that slot",
+              t.size() == 4 && t.at(2).pc == 0x8002 && t.at(3).pc == 0x8002 &&
+                  t.at(3).cycle == before_last && t.at(2).cycle < t.at(3).cycle,
+              "size " + std::to_string(t.size()));
+        const Result rc = dbg.trace_export(path);
+        std::vector<std::string> lines;
+        {
+            std::ifstream f(path);
+            std::string l;
+            while (std::getline(f, l)) lines.push_back(l);
+        }
+        std::remove(path.c_str());
+        char want[40];
+        std::snprintf(want, sizeof(want), "%012llu  $8002",
+                      static_cast<unsigned long long>(before_last));
+        check("TRACE-HALT-08", "the export of that run is four lines, the last two the HALT at "
+                               "$8002 (bytes 76), the last carrying the newest cycle",
+              rc == Result::Ok && lines.size() == 4 &&
+                  lines[2].find("$8002") != std::string::npos &&
+                  lines[3].compare(0, std::strlen(want), want) == 0 &&
+                  lines[2].size() >= 4 && lines[3].size() >= 4 &&
+                  lines[2].compare(lines[2].size() - 4, 4, "  76") == 0 &&
+                  lines[3].compare(lines[3].size() - 4, 4, "  76") == 0,
+              "lines " + std::to_string(lines.size()));
+    }
+    {
+        // EI; HALT; JR $8000 under IM 2, a table of 0x82 so whatever vector
+        // the bus gives lands on the handler at $8282: EI; RETI.
+        Emulator emu;
+        build(emu);
+        load_prog(emu, { 0xFB, 0x76, 0x18, 0xFC });
+        for (uint16_t a = 0x8100; a <= 0x8200; ++a) emu.mmu().write(a, 0x82);
+        emu.mmu().write(0x8282, 0xFB);
+        emu.mmu().write(0x8283, 0xED);
+        emu.mmu().write(0x8284, 0x4D);
+        Z80Registers r = emu.cpu().get_registers();
+        r.IM = 2; r.I = 0x81;
+        emu.cpu().set_registers(r);
+        Debugger dbg(emu);
+        dbg.set_trace_enabled(true);
+        dbg.trace_clear();
+        for (int f = 0; f < 4; ++f) emu.run_frame();
+        const TraceLog& t = emu.trace_log();
+        int ei = 0, longest = 0, run = 0;
+        bool handler_follows = true;
+        for (size_t i = 0; i < t.size(); ++i) {
+            if (t.at(i).pc == 0x8000) ++ei;
+            if (t.at(i).pc == 0x8001) {
+                longest = std::max(longest, ++run);
+                if (i + 1 < t.size() && t.at(i + 1).pc != 0x8282) handler_follows = false;
+            } else {
+                run = 0;
+            }
+        }
+        check("TRACE-HALT-07", "four frames of an interrupt-driven HALT loop keep every pass "
+                               "of the loop: the EI at $8000 appears three times or more, no "
+                               "run of the HALT PC is longer than two, and the interrupt "
+                               "handler follows each run",
+              ei >= 3 && longest <= 2 && handler_follows,
+              "ei " + std::to_string(ei) + " longest " + std::to_string(longest));
+    }
+}
+
 // ═══════════════════════════════════════════════════════════════════════════
 // GH #278 WP4c — REQ-qt-32's non-arming OBSERVER client, the master switch's
 // legacy mirror across a cold boot, and the magic-breakpoint hold that replaced
@@ -20213,6 +20371,7 @@ int main() {
     q_wp3_rewind_rows();          // GH #278 WP3
     q_wp3_trace_export_rows();    // GH #278 WP3
     q_trace_fetch_identity_rows();   // GH #340
+    q_trace_halt_rows();             // GH #624
     q4c_observer_rows();          // GH #278 WP4c
     q4c_master_mirror_rows();     // GH #278 WP4c
     q4c_magic_hold_rows();        // GH #278 WP4c

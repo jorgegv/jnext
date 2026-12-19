@@ -1426,8 +1426,10 @@ DeZog's `zesaruxremote.ts` / `zesaruxcpuhistory.ts` (init, every-step `get`,
    Back and rewind read, and DeZog sends both on every launch, so clearing or
    resizing it would cut another user's Step Back for the rest of the
    process. `clear` records the newest trace entry's master cycle as the
-   view's base (only later entries are shown; if the base has left the ring,
-   every entry is newer). Because the base is a cycle, it is dropped on every
+   view's base (only entries newer than that cycle are shown; if the base has
+   left the ring, every entry is newer). A HALT wait is two trace entries (the
+   HALT and its newest halted slot, overwritten in place, GH #624), so
+   `ignrephalt no` lists two where ZEsarUX lists every repeat. Because the base is a cycle, it is dropped on every
    cold boot (`on_reset(Hard)`, synchronously — a loop owner's deferred cold
    boot runs the new machine's frames before the next callback, review round
    3) and whenever a callback finds the clock moved backwards (an in-place
