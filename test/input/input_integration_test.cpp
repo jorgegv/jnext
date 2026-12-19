@@ -1745,7 +1745,7 @@ static void test_gh626_gamepad_diag() {
                                  "] (gamepad, SDL mapping: " + (m ? m : "(none)") + ")";
         SDL_free(m);
         check("GPD-01", "gamepad connect line ends with the mapping SDL applied, verbatim; a name with {} is literal",
-              count(want) == 1, "log=" + cap.str());
+              count(want) == 1, "want=" + want + " || got=" + cap.str());
     }
 
     auto gbtn = [&](SDL_GamepadButton b, bool down) {
