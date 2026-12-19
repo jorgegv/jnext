@@ -304,7 +304,7 @@ static void show(void)
     ps(18, 0, "VERDICT");
     ps(18, 8, "                ");              /* clear: a longer earlier text must not show through */
     switch (verdict) {
-    case 1: ps(18, 8, "T1 JNEXT TODAY"); break;
+    case 1: ps(18, 8, "T1"); break;
     case 2: ps(18, 8, "T2 VHDL OLD HC"); break;
     case 3: ps(18, 8, "T3 VHDL NEW HC"); break;
     case 4: ps(18, 8, "D=6 FUSE INT"); break;
