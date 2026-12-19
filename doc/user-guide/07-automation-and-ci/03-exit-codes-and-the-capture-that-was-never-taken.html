@@ -200,7 +200,7 @@
   <div class="md-source__repository">
     GitHub
     <ul class="md-source__facts jnext-facts">
-      <li class="md-source__fact" title="the jnext version this guide was rendered from">This version: v1.5.6</li>
+      <li class="md-source__fact" title="the jnext version this guide was rendered from">This version: v1.5.9</li>
       <li class="md-source__fact" id="jnext-latest-fact" title="version.yaml on GitHub main, fetched live and uncached">Latest version: &mdash;</li>
     </ul>
   </div>
@@ -281,7 +281,7 @@
   <div class="md-source__repository">
     GitHub
     <ul class="md-source__facts jnext-facts">
-      <li class="md-source__fact" title="the jnext version this guide was rendered from">This version: v1.5.6</li>
+      <li class="md-source__fact" title="the jnext version this guide was rendered from">This version: v1.5.9</li>
       <li class="md-source__fact" id="jnext-latest-fact" title="version.yaml on GitHub main, fetched live and uncached">Latest version: &mdash;</li>
     </ul>
   </div>
@@ -4621,9 +4621,10 @@
 <p><code>jnext</code> exits 0 on success and non-zero on error. One case deserves calling
 out, because it is the one that silently ruins a CI pipeline everywhere else:</p>
 <blockquote>
-<p><strong>A screenshot that was requested and never taken is an error.</strong> If the
-automatic exit fires before the capture comes due, or before a frame has been
-rendered for it, JNEXT logs an error and exits non-zero. It never writes
+<p><strong>A screenshot that was requested and never taken is an error.</strong> If the run
+ends (the automatic exit, a script's <code>exit</code>, a signal, closing the window)
+before the capture comes due, or before a frame has been rendered for it,
+JNEXT logs an error naming what ended the run and exits non-zero. It never writes
 nothing and reports success, and it never writes a stale frame in place of
 the one you asked for.</p>
 </blockquote>
@@ -4647,8 +4648,8 @@ renders no further frames, and the exit bound finds the capture still waiting:</
       --delayed-automatic-exit-frames 250
 ...
 [platform] [error] --delayed-screenshot: NO screenshot was written to
-  'paused.png' (layers: all); the emulator exited with the capture still
-  pending. Exiting non-zero.
+  'paused.png' (layers: all); --delayed-automatic-exit fired with the capture
+  still pending. Exiting non-zero.
 $ echo $?
 1
 </code></pre>

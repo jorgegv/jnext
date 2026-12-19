@@ -1195,8 +1195,8 @@ capture is taken from the next frame the machine renders, so if it comes
 due while the machine is paused - by the debugger, or by a
 **--magic-breakpoint** - it waits until the machine runs again; it is
 never written from the frame that was on screen before the pause. One
-still waiting when the exit comes is an error (see
-**--delayed-automatic-exit**).
+still waiting when the run ends is an error, and the log names what
+ended it (see **--delayed-automatic-exit**).
 
 **--delayed-screenshot-time** *N*  
 Delay in emulated seconds (default 10; see *Emulated seconds* under
@@ -4424,11 +4424,12 @@ messages). About 15 GB.
 **jnext** exits 0 on success and non-zero on error. A command-line usage
 error (an unknown option, or a value an option does not accept) exits 1.
 In particular it exits non-zero when a **--delayed-screenshot** was
-requested but never taken, rather than silently writing nothing, and
-likewise when a **--record** recording fails to materialize as a usable
-output file, and when **--delayed-automatic-exit** fires before other
-deferred work (a **--load**, an **--inject**, a keypress…) has happened
-— see that option.
+requested but never taken, rather than silently writing nothing (the
+error names what ended the run), and likewise when a **--record**
+recording fails to materialize as a usable output file, and when
+**--delayed-automatic-exit** fires before other deferred work (a
+**--load**, an **--inject**, a keypress…) has happened — see that
+option.
 
 It also exits non-zero when the program given to **--load** (or as a
 bare file name) fails to load, whatever its format, including an RZX

@@ -1367,8 +1367,8 @@ comes due while the machine is paused \- by the debugger, or by a
 \f[B]\-\-magic\-breakpoint\f[R] \- it waits until the machine runs
 again; it is never written from the frame that was on screen before the
 pause.
-One still waiting when the exit comes is an error (see
-\f[B]\-\-delayed\-automatic\-exit\f[R]).
+One still waiting when the run ends is an error, and the log names what
+ended it (see \f[B]\-\-delayed\-automatic\-exit\f[R]).
 .TP
 \f[B]\-\-delayed\-screenshot\-time\f[R] \f[I]N\f[R]
 Delay in emulated seconds (default 10; see \f[I]Emulated seconds\f[R]
@@ -5524,10 +5524,11 @@ A command\-line usage error (an unknown option, or a value an option
 does not accept) exits 1.
 In particular it exits non\-zero when a
 \f[B]\-\-delayed\-screenshot\f[R] was requested but never taken, rather
-than silently writing nothing, and likewise when a \f[B]\-\-record\f[R]
-recording fails to materialize as a usable output file, and when
-\f[B]\-\-delayed\-automatic\-exit\f[R] fires before other deferred work
-(a \f[B]\-\-load\f[R], an \f[B]\-\-inject\f[R], a keypress\&...)
+than silently writing nothing (the error names what ended the run), and
+likewise when a \f[B]\-\-record\f[R] recording fails to materialize as a
+usable output file, and when \f[B]\-\-delayed\-automatic\-exit\f[R]
+fires before other deferred work (a \f[B]\-\-load\f[R], an
+\f[B]\-\-inject\f[R], a keypress\&...)
 has happened \(em see that option.
 .PP
 It also exits non\-zero when the program given to \f[B]\-\-load\f[R] (or

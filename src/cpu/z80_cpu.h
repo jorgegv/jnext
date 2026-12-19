@@ -178,6 +178,12 @@ public:
     /// This CPU's FUSE T-state counter. The reference is valid until another
     /// CPU's entry point runs: use it at once.
     uint32_t& tstates_ref() const;
+    /// GH #634: running total of the contention stretch this CPU has added to its T-state counter (monotonic,
+    /// wraps harmlessly: read it as a difference across execute()).
+    uint32_t contention_total() const;
+    /// GH #634: the stretch the CPU's own memory-cycle gate gives a bus clock that starts at FUSE time `ts` at
+    /// `addr`; 0 where contention cannot fire. Used for DMA bus cycles. Binds this CPU first.
+    uint8_t memory_contention_at(uint32_t ts, uint16_t addr) const;
 
     // hard=false = t80n soft-reset semantics (t80n.vhd:429-447 + empty
     // register-file reset branch at :1493-1498): PC/AF/AF'/I/R/IFF/IM reset,

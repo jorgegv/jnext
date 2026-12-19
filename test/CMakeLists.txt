@@ -1471,6 +1471,12 @@ add_executable(render_policy_test platform/render_policy_test.cpp)
 target_include_directories(render_policy_test PRIVATE ${CMAKE_SOURCE_DIR}/src)
 add_test(NAME render_policy_tests COMMAND render_policy_test)
 
+# Missed-capture cause (GH #622): header-only message composer and first-wins
+# recorder (src/platform/run_end.h) — no Qt, no SDL, no emulator core.
+add_executable(run_end_test platform/run_end_test.cpp)
+target_include_directories(run_end_test PRIVATE ${CMAKE_SOURCE_DIR}/src)
+add_test(NAME run_end_tests COMMAND run_end_test)
+
 # Shared frontend cold-boot sequence (issue #40). The driver under test
 # (src/platform/emulator_boot.h) owns the ORDER of a cold boot for BOTH
 # frontends, so the order is what the suite pins; the frontend steps are

@@ -1215,3 +1215,11 @@ into this suite as part of the 2026-04-26 closure.
 `PENT-07` (`contention_test`, group `CT-PENT-MACHINE`): `--machine pentagon`
 runs with no contention (`machine_timing_pentagon` gates `i_contention_en`,
 `zxnext.vhd:4481`), where the same bank-5 access on a `ZX128K` is contended.
+
+## GH #634: the CPU-side interface the DMA uses
+
+`Z80Cpu::memory_contention_at(ts, addr)` (the CPU's memory-cycle gate for a bus clock at FUSE time `ts`, binding
+its own CPU first) and `Z80Cpu::contention_total()` (a running total of the stretch added at the six stretching
+sites, read as a difference across `execute()`) are pinned from `test/dma/dma_test.cpp`, rows DWS-26..33: one row
+per stretch site and per `execute()` return path (INT and NMI acknowledge), plus the binding row. See
+`DMA-TEST-PLAN-DESIGN.md` section 24.

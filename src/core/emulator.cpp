@@ -3601,7 +3601,7 @@ bool Emulator::init(const EmulatorConfig& cfg, bool preserve_memory)
     // previous instruction.
     nextreg_.set_read_handler(0x22, [this]() -> uint8_t {
         bool pulse_low;
-        if (cpu_.executing()) {
+        if (io_read_in_bus_cycle_()) {
             const uint64_t k = io_read_sample_cycle(kPort253bReloadClock);
             sync_io_devices_to(k, k);
             pulse_low = im2_.pulse_low_before(k);
@@ -6980,6 +6980,36 @@ bool Emulator::init(const EmulatorConfig& cfg, bool preserve_memory)
     dma_.read_mem_wait_tstates = [this](uint16_t addr) -> uint8_t {
         return (contention_.cpu_speed() == 3) ? mmu_.sram_read_wait28(addr)
                                               : 0;
+    };
+
+    // GH #634 - ULA contention of one DMA bus cycle (zxula.vhd:587-600). The DMA drives MREQ/IORQ and the address
+    // while it holds the bus (zxnext.vhd:1828-1835); its strobes are falling-edge registers (dma.vhd:149-155), so
+    // MREQ/IORQ fall at the falling edge of the cycle's first clock.
+    //  - 48K/128K memory cycle: the clock-1 decision sees mreq23_n = '1', so the page term stretches clock 1
+    //    (CPU T1 rule); later clocks have MREQ low: no stretch.
+    //  - 48K/128K I/O cycle: MREQ stays high, so the page term fires at clock 1 and, unless the PORT is contended
+    //    (ioreqtw3_n = '0' once IORQ is low), at every later clock, each after the earlier stretches. The port
+    //    term never fires for a DMA (IORQ falls on a falling edge, never at a rising one as the T80's does).
+    //  - +3: o_cpu_wait_n is memory-only (zxula.vhd:599-600); the DMA samples wait_n in the last base clock of
+    //    a memory cycle (READ_4/WRITE_4, dma.vhd:140-145, :342, :410), so the stretch is the page term there.
+    // The FUSE counter equals the burst start in a DMA slot (it advances after the slot), so `ts` is the time
+    // base the CPU's own contention uses.
+    dma_.bus_cycle_contention = [this](uint16_t addr, Dma::BusCycle kind, uint8_t clocks,
+                                       uint32_t at) -> Dma::BusStretch {
+        if (!contention_.contention_possible()) return {};
+        const uint32_t ts = cpu_.tstates_ref() + at;
+        if (contention_.machine_timing() == MachineTimingMode::TimingPlus3) {
+            if (kind == Dma::BusCycle::Io) return {};
+            const uint8_t wait = cpu_.memory_contention_at(ts + clocks - 1, addr);
+            return {0, wait, wait};
+        }
+        Dma::BusStretch s{cpu_.memory_contention_at(ts, addr), 0, 0};
+        if (kind == Dma::BusCycle::Io && !contention_.port_contend(addr, contention_.port_ulap_io_en()))
+            for (unsigned k = 1; k < clocks; ++k) {
+                s.last = cpu_.memory_contention_at(ts + s.lead + k + s.tail, addr);
+                s.tail += s.last;
+            }
+        return s;
     };
 
     // --- Phase 5 IM2 interrupt wiring ---
@@ -11684,6 +11714,11 @@ uint64_t Emulator::step_one_instruction()
     uint64_t master_cycles;
     bool dma_stalled_cpu_this_step = false;
     bool cpu_executed = false;   // GH #265 follow-up (finding 4) — see below
+    // GH #634: clocks of this slot in which CLK_CPU was stopped by 48K/128K contention. DMA_timer_s counts CLK_CPU
+    // edges (dma.vhd:249-255) and a stopped clock has none (zxnext_top_issue2.vhd:1104-1131); +3 WAIT clocks and
+    // the 28 MHz wait are edges. Part of the slot's clocks, and non-zero only at 3.5 MHz.
+    uint64_t stopped_clocks = 0;
+    uint32_t contention_before_execute = 0;
     // GH #265 — per-slot state of the in-instruction device sync and the
     // end-of-slot IM2 tick; only the instruction branch below sets them.
     io_sync_valid_        = false;
@@ -11783,9 +11818,20 @@ uint64_t Emulator::step_one_instruction()
             // (6 at reset), +1 on a 2-cycle read the 28 MHz SRAM wait
             // stretches (dma.vhd:307-436; zxnext.vhd:3171-3181 via the
             // dma_.read_mem_wait_tstates lambda in init()).
-            master_cycles = static_cast<uint64_t>(dma_.last_burst_tstates())
+            //
+            // GH #634: ULA contention stretches those cycles (Dma::bus_cycle_contention, installed in init()).
+            // A step in which the DMA holds the bus but moves no byte (continuous/byte-mode prescaler wait) is
+            // one idle clock of the held bus: MREQ/IORQ high, the address already the stepped source
+            // (dma.vhd:415, :439-462), so on 48K/128K timing the source page's contention stops that clock too
+            // (zxula.vhd:587-595); +3 never waits on an idle clock (zxula.vhd:600).
+            const bool timing_p3 = contention_.machine_timing() == MachineTimingMode::TimingPlus3;
+            uint32_t idle = 0;
+            if (dma_.last_burst_tstates() == 0 && !timing_p3)
+                idle = cpu_.memory_contention_at(cpu_.tstates_ref(), dma_.src_addr());
+            master_cycles = static_cast<uint64_t>(dma_.last_burst_tstates() == 0
+                                                      ? 1 + idle : dma_.last_burst_tstates())
                             * clock_.cpu_divisor();
-            if (master_cycles == 0) master_cycles = clock_.cpu_divisor();  // minimum advance
+            if (!timing_p3) stopped_clocks = dma_.last_burst_contention_tstates() + idle;
             dma_stalled_cpu_this_step = true;
         }
     }
@@ -12001,8 +12047,11 @@ uint64_t Emulator::step_one_instruction()
         // from inside cpu_.execute() and cpu_.pc() has moved on by then.
         debug_slot_pc_ = pc_pre_exec;
         multiface_retn_pending_ = false;
+        contention_before_execute = cpu_.contention_total();
         int tstates = cpu_.execute();
         cpu_executed = true;
+        if (contention_.machine_timing() != MachineTimingMode::TimingPlus3)
+            stopped_clocks = cpu_.contention_total() - contention_before_execute;
 
         // GH #340 (E23-08): the identity of what supplied this instruction's
         // first opcode byte, as the M1 recorded it (Mmu::read_m1()), read ONCE
@@ -12201,12 +12250,7 @@ uint64_t Emulator::step_one_instruction()
         if (tape_.is_playing()) {
             // GH #265 — minus what a port 0xFE read inside the instruction
             // already advanced it by (tap_ear_for_port_read()).
-            const uint32_t done =
-                (tap_sync_valid_ && tap_sync_serial_ == cpu_.execute_serial())
-                    ? tap_sync_ts_ : 0u;
-            tape_.set_gap_hold(tape_gap_hold_(monotonic_tstates()));
-            tape_.tick_realtime(static_cast<uint64_t>(tstates) - done);
-            tape_level_(tape_.tick_realtime(0) != 0);
+            tap_tick_realtime_(static_cast<uint32_t>(tstates));
             // GH #89 — a playing tape is echoed to tape-out (zxnext.vhd:6503):
             // a TZX / WAV save samples it at the end of each instruction, and
             // only while a tape plays, so nothing is paid otherwise.
@@ -12236,6 +12280,12 @@ uint64_t Emulator::step_one_instruction()
     // move the counter with it or contention would lag the raster.
     if (!cpu_executed) advance_fuse_tstates_(master_cycles);
 
+    // GH #634: a DMA slot's T-states reach the real-time TAP deck too (it used to pause for every DMA slot).
+    // Parked and boot-hold slots run no tape-loading code and are left as they are. The tape-out sample and the
+    // TZX/WAV arms stay in the CPU branch.
+    if (dma_stalled_cpu_this_step && tape_.is_playing())
+        tap_tick_realtime_(static_cast<uint32_t>(master_cycles / clock_.cpu_divisor()));
+
     // Tick the DMA prescaler timer. dma.vhd runs on i_CLK_CPU with
     // turbo_i => cpu_speed (zxnext.vhd:1776-1777), so it gets this step's CPU
     // clocks and the speed they ran at: +8/+4/+2/+1 per clock at 3.5/7/14/28
@@ -12248,10 +12298,23 @@ uint64_t Emulator::step_one_instruction()
         const int div = clock_.cpu_divisor();             // 8, 4, 2, 1
         const uint8_t turbo = div == 8 ? 0 : div == 4 ? 1 : div == 2 ? 2 : 3;
         dma_.set_turbo(turbo);
-        dma_.tick_burst_wait(master_cycles >> (3 - turbo));
+        const uint64_t clocks = master_cycles >> (3 - turbo);
+        // Invariant: stopped_clocks <= clocks (a stretch is part of the slot's clocks). The clamp makes a
+        // violation tick 0 instead of wrapping into a huge tick.
+        dma_.tick_burst_wait(clocks - std::min<uint64_t>(stopped_clocks, clocks));
     }
 
     return master_cycles;
+}
+
+void Emulator::tap_tick_realtime_(uint32_t slot_tstates)
+{
+    const uint32_t done =
+        (tap_sync_valid_ && tap_sync_serial_ == cpu_.execute_serial())
+            ? tap_sync_ts_ : 0u;
+    tape_.set_gap_hold(tape_gap_hold_(monotonic_tstates()));
+    tape_.tick_realtime(static_cast<uint64_t>(slot_tstates) - done);
+    tape_level_(tape_.tick_realtime(0) != 0);
 }
 
 void Emulator::finish_slot_interrupts()
@@ -14127,8 +14190,9 @@ uint64_t Emulator::io_request_edge() const
 void Emulator::sync_io_devices_to(uint64_t device_edge, uint64_t im2_edge)
 {
     // Only a bus cycle of the instruction in progress can be ahead of the
-    // devices: outside execute() they already stand at clock_.
-    if (!cpu_.executing()) return;
+    // devices: outside execute() they already stand at clock_. A DMA port read is a bus cycle
+    // of the burst too (GH #634): it synchronises them to its own edge, and so does a DMA port write.
+    if (!io_read_in_bus_cycle_() && !dma_.in_io_write()) return;
     const uint64_t start  = clock_.get();   // the instruction's first edge
     const uint64_t serial = cpu_.execute_serial();
     if (!io_sync_valid_ || io_sync_serial_ != serial) {
@@ -14146,7 +14210,11 @@ void Emulator::sync_io_devices_to(uint64_t device_edge, uint64_t im2_edge)
         io_sync_edge_ = device_edge;
     }
     irq_scheduler_.run_until(device_edge);
-    im2_.latch_edges_until(im2_edge, start, clock_.cpu_divisor());
+    // KNOWN DIVERGENCE (GH #634): on hardware a request raised during a DMA burst pulses in real time
+    // (zxnext.vhd:2017-2044) and a burst longer than the pulse hides it from the CPU; jnext starts that pulse at
+    // the next instruction (im2.h:95-103). A DMA port read syncs the devices but does not latch the fabric, so
+    // the read cannot move the pulse into the burst.
+    if (cpu_.executing()) im2_.latch_edges_until(im2_edge, start, clock_.cpu_divisor());
 }
 
 void Emulator::run_scheduled_until(uint64_t cycle)
@@ -14168,7 +14236,7 @@ uint32_t Emulator::tape_sample_offset() const
 
 uint64_t Emulator::tape_sample_tstates() const
 {
-    if (!cpu_.executing()) return monotonic_tstates();
+    if (!io_read_in_bus_cycle_()) return monotonic_tstates();
     return monotonic_tstates() - cpu_.tstates_into_instruction()
          + tape_sample_offset();
 }
@@ -14226,7 +14294,7 @@ void Emulator::tape_auto_on_read_()
 uint8_t Emulator::tap_ear_for_port_read()
 {
     tape_.set_gap_hold(tape_gap_hold_(tape_sample_tstates()));
-    if (!cpu_.executing()) return tape_.tick_realtime(0);
+    if (!io_read_in_bus_cycle_()) return tape_.tick_realtime(0);
     if (!tap_sync_valid_ || tap_sync_serial_ != cpu_.execute_serial()) {
         tap_sync_valid_  = true;
         tap_sync_serial_ = cpu_.execute_serial();
@@ -14247,7 +14315,7 @@ void Emulator::sync_for_port_read()
     // loaded in its I/O cycle's third clock (2.5 T-states in, after the
     // cycle's contention stretches), so the device state it holds is the one
     // after the CLK_28 edge before that reload.
-    if (!cpu_.executing()) return;
+    if (!io_read_in_bus_cycle_()) return;
     static constexpr unsigned kCpuFallingReloadClock = 2;
     const uint64_t k = io_read_sample_cycle(kCpuFallingReloadClock);
     sync_io_devices_to(k, k);
@@ -14260,6 +14328,16 @@ void Emulator::sync_for_port_write()
     // edge after (ctc_chan.vhd:246-254 edge-detects iowr on CLK_28). That
     // edge still counts with the old settings, and the IM2 fabric meets the
     // old settings for every request up to the edge before.
+    if (dma_.in_io_write()) {
+        // GH #634 (N3): a DMA write to a port. WR and IORQ fall on the CLK_CPU falling edge in the write cycle's
+        // first clock (dma.vhd:149-155), half a clock after that clock starts (d / 2 master cycles; d = 1 at
+        // 28 MHz, where the edge is mid-cycle and the cycle is the one the strobe is high in); the device's
+        // CLK_28 registers take it on the edge after, exactly as for a CPU write.
+        const uint64_t d = clock_.cpu_divisor();
+        const uint64_t e = clock_.get() + static_cast<uint64_t>(dma_.write_strobe_clock()) * d + d / 2;
+        sync_io_devices_to(e + 1, e);
+        return;
+    }
     if (!cpu_.executing()) return;
     const uint64_t w = io_request_edge() + 1;
     sync_io_devices_to(w, w - 1);
@@ -14267,7 +14345,7 @@ void Emulator::sync_for_port_write()
 
 uint64_t Emulator::im2_status_read_edge()
 {
-    if (!cpu_.executing()) return Im2Controller::kNoTime;
+    if (!io_read_in_bus_cycle_()) return Im2Controller::kNoTime;
     // The port_253b_dat_0 reload edge, in the third clock of the IN's I/O
     // cycle (zxnext.vhd:5871-5876) — the same edge NR 0x1E/0x1F sample at.
     static constexpr unsigned kPort253bReloadClock = 2;
@@ -14672,7 +14750,22 @@ uint64_t Emulator::io_read_sample_cycle(unsigned io_clock) const
     // the instruction, clock `io_clock` of the current I/O cycle began once
     // its stretch (and every earlier one) had been charged.
     const uint64_t now = clock_.get();
-    if (cpu_.tstates_into_instruction() == 0) return now;   // not inside an instruction
+    if (cpu_.tstates_into_instruction() == 0) {
+        // GH #634: a DMA port read, in a DMA slot (dma.vhd:163-181). The DMA takes the byte on the last CLK_CPU
+        // falling edge of its read cycle (the rising edge that ends it at 14 MHz, dma_d_p_s). A combinational
+        // reader (io_clock 3: the floating bus) shows the value at that edge; a register reloaded on CLK_CPU
+        // falling edges (io_clock 2) shows the one loaded on the edge BEFORE (the DMA's edge is the one that
+        // loads it), except at 14 MHz, where the DMA's later rising edge sees the last falling edge's load.
+        if (dma_.in_io_read()) {
+            const uint64_t d = clock_.cpu_divisor();
+            const uint64_t c = dma_.read_latch_clock();
+            if (d == 2)   // 14 MHz: dma_d_s = dma_d_p_s
+                return io_clock >= 3 ? now + (c + 1) * d - 1 : now + c * d + (d + 1) / 2 - 1;
+            const uint64_t k = io_clock >= 3 ? c : dma_.read_reload_clock();
+            return now + k * d + (d + 1) / 2 - 1;
+        }
+        return now;   // not inside an instruction
+    }
     const uint64_t d = clock_.cpu_divisor();
     const uint64_t clk_start =
         now + static_cast<uint64_t>(cpu_.io_clock_into_instruction(io_clock)) * d;
