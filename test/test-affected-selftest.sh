@@ -35,10 +35,10 @@
 #           naming no suite = FULL); the matrix and its generator plan the traceability check
 #   TAF-78..79 GH #564 review: UNIT_TEST_LINTS names lint-test-scripts; the target fails when a lint does
 #   TAF-77  each of ci-gate.sh and regression-package.sh alone plans both makes
-#   TAF-81..82 GH #636: regression_tests.conf and CURRENT-REGRESSION-STATE.md plan make regression-doc-check
 #   TAF-80  GH #504: test/lint-devguide-cites.pl alone plans SUBSET with docs-devguide-cites-check and harness-selftest
 #   TAF-75..76 GH #564: a changed test shell script plans make lint-test-scripts (the preflight lints
 #           a branch never runs); that target runs the four test-script lints
+#   TAF-81..82 GH #636: regression_tests.conf and CURRENT-REGRESSION-STATE.md plan make regression-doc-check
 #   TAF-13  a fixture file is selected by the suite whose sources name its directory, and is FULL
 #           when nothing names it
 # (The MISS line of run-unit-tests.sh is TAF-11's subject; its rows are HS-194d/e in
@@ -293,12 +293,12 @@ printf 'p3-shot next x.nex 3\n' >"$R/test/00regression/regression_tests.conf"; m
 G add -A; G commit -q -m "screenshot conf fixtures"
 printf 'p4-shot next y.nex 3\n' >>"$R/test/00regression/regression_tests.conf"
 grun
-row TAF-81 $([[ $RC -eq 0 && "$(plan_get mode)" == subset && "$(plan_get makes)" == *regression-doc-check* ]] && echo 1 || echo 0) \
-    "a line added to regression_tests.conf plans make regression-doc-check (a make regression prerequisite only), not FULL (GH #636; mode $(plan_get mode), makes $(plan_get makes))"
+row TAF-81 $([[ $RC -eq 0 && "$(plan_get mode)" == subset && "$(plan_get rows)" == p4-shot && "$(plan_get makes)" == *regression-doc-check* ]] && echo 1 || echo 0) \
+    "a line added to regression_tests.conf plans its row (rows $(plan_get rows)) and make regression-doc-check (a make regression prerequisite only), not FULL (GH #636; mode $(plan_get mode), makes $(plan_get makes))"
 G checkout -q -- test/00regression/regression_tests.conf
 echo more >>"$R/doc/testing/CURRENT-REGRESSION-STATE.md"
 grun
-row TAF-82 $([[ $RC -eq 0 && "$(plan_get makes)" == *regression-doc-check* ]] && echo 1 || echo 0) \
+row TAF-82 $([[ $RC -eq 0 && "$(plan_get mode)" == subset && "$(plan_get makes)" == *regression-doc-check* ]] && echo 1 || echo 0) \
     "a change to CURRENT-REGRESSION-STATE.md plans make regression-doc-check (GH #636; makes $(plan_get makes))"
 G checkout -q -- doc/testing/CURRENT-REGRESSION-STATE.md
 
