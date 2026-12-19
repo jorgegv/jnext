@@ -1148,6 +1148,7 @@ my %NO_MATRIX_SECTION = (
     'startup_stop_test' => 'the --debugger / --break-at startup stop (host side): its stop points are the file formats\' own entry PCs and the Breakpoints panel\'s address rules',
     'pok_trainers_test' => 'the WoS POK trainer file format and jnext\'s apply/remove policy (host side); its bank-to-page rows cite zxnext.vhd in their own source',
     'pok_dialog_test'   => 'POK trainers dialog (GUI), no core counterpart',
+    'tape_browser_dialog_test' => 'Tape browser dialog (GUI), no core counterpart',
     'load_error_test' => 'GUI load-failure reporting, the Tape menu, and the file-dialog FILTERS (GUI), no core counterpart',
 
     # ── RZX File-menu dialogs ────────────────────────────────────────
