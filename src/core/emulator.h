@@ -3293,6 +3293,14 @@ private:
     /// (dma.vhd:163-181).
     uint64_t io_read_sample_cycle(unsigned io_clock) const;
 
+    /// GH #635 - the CLK_CPU edge of the current slot at which the SPI master sees a CPU strobe on port
+    /// 0xEB: the start of the I/O cycle's third clock (t80na.vhd:151-154, :334-352), clock stops excluded;
+    /// 0 outside an instruction.
+    int32_t spi_cpu_edge_() const;
+    /// GH #635 - true when a strobe on port 0xEB reaches the SPI master: the port is enabled (NR 0x83 bit 3)
+    /// and no host stream (a jnext facility) answers instead.
+    bool spi_strobe_reaches_master_() const;
+
     /// A port read that is a bus cycle of the machine: the CPU's `IN` (inside execute()) or a DMA I/O source read
     /// (inside Dma::read_io). The readers that synchronise devices and tape to the read's own edge test this.
     bool io_read_in_bus_cycle_() const { return cpu_.executing() || dma_.in_io_read(); }

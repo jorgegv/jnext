@@ -6591,11 +6591,14 @@ bool Emulator::init(const EmulatorConfig& cfg, bool preserve_memory)
                 const auto byte = host_streams_.read_stream_byte();
                 return byte.value_or(0xFF);
             }
-            return spi_.read_data();
+            // GH #635: a DMA cycle begins the exchange(s) at its own edge, the CPU at its I/O cycle's.
+            if (dma_.in_io_read()) return spi_.dma_read_data(dma_.io_cycle_edge());
+            return spi_.read_data(spi_cpu_edge_());
         },
         [this](uint16_t, uint8_t val) {
             if ((effective_internal_port_enable(0x83) & 0x08) == 0) return;
-            spi_.write_data(val);
+            if (dma_.in_io_write()) { spi_.dma_write_data(val, dma_.io_cycle_edge()); return; }
+            spi_.write_data(val, spi_cpu_edge_());
         });
 
     // I2C SCL (0x103B) and SDA (0x113B)
@@ -6998,18 +7001,29 @@ bool Emulator::init(const EmulatorConfig& cfg, bool preserve_memory)
                                        uint32_t at) -> Dma::BusStretch {
         if (!contention_.contention_possible()) return {};
         const uint32_t ts = cpu_.tstates_ref() + at;
+        // GH #635: on 48K/128K timing the stretch is a clock STOP, on +3 a WAIT (edges keep coming).
+        const bool stop = contention_.machine_timing() != MachineTimingMode::TimingPlus3;
         if (contention_.machine_timing() == MachineTimingMode::TimingPlus3) {
             if (kind == Dma::BusCycle::Io) return {};
             const uint8_t wait = cpu_.memory_contention_at(ts + clocks - 1, addr);
             return {0, wait, wait};
         }
-        Dma::BusStretch s{cpu_.memory_contention_at(ts, addr), 0, 0};
+        Dma::BusStretch s{cpu_.memory_contention_at(ts, addr), 0, 0, stop};
         if (kind == Dma::BusCycle::Io && !contention_.port_contend(addr, contention_.port_ulap_io_en()))
             for (unsigned k = 1; k < clocks; ++k) {
                 s.last = cpu_.memory_contention_at(ts + s.lead + k + s.tail, addr);
                 s.tail += s.last;
             }
         return s;
+    };
+
+    // GH #635 - the SPI master's wait on every DMA cycle, and the exchange(s) a strobe on 0xEB starts
+    // (see Dma::bus_cycle_wait). Pure: the exchange itself happens in the port handler.
+    dma_.bus_cycle_wait = [this](uint16_t addr, Dma::BusCycle kind, int32_t start, int32_t natural) -> int32_t {
+        int32_t end = spi_.wait_release_edge();
+        if (kind == Dma::BusCycle::Io && (addr & 0xFF) == 0xEB && spi_strobe_reaches_master_())
+            end = spi_.dma_strobe_end(start);
+        return end > natural ? end : natural;
     };
 
     // --- Phase 5 IM2 interrupt wiring ---
@@ -12301,7 +12315,9 @@ uint64_t Emulator::step_one_instruction()
         const uint64_t clocks = master_cycles >> (3 - turbo);
         // Invariant: stopped_clocks <= clocks (a stretch is part of the slot's clocks). The clamp makes a
         // violation tick 0 instead of wrapping into a huge tick.
-        dma_.tick_burst_wait(clocks - std::min<uint64_t>(stopped_clocks, clocks));
+        const uint64_t edges = clocks - std::min<uint64_t>(stopped_clocks, clocks);
+        dma_.tick_burst_wait(edges);
+        spi_.advance(static_cast<uint32_t>(std::min<uint64_t>(edges, 0xFFFFFFFFull)));   // GH #635: same edges
     }
 
     return master_cycles;
@@ -13104,6 +13120,7 @@ bool Emulator::poll_start_(uint64_t)
     cpu_.repeat_loop(static_cast<uint32_t>(k), pass_ts, nslots, dR);
     clock_.tick(k * P);
     dma_.tick_burst_wait(k * pass_ts);
+    spi_.advance(static_cast<uint32_t>(std::min<uint64_t>(k * pass_ts, 0xFFFFFFFFull)));   // GH #635
     if (debug_state_.raster_live()) video_timing_.advance(static_cast<int>(k * pass_ts));
     batch_first_mc_ = master_cycles;
     batch_pat_n_ = nslots;
@@ -13178,6 +13195,7 @@ bool Emulator::poll_start_(uint64_t)
     cpu_.repeat_halt(static_cast<uint32_t>(extra_repeats), static_cast<uint32_t>(tstates));
     clock_.tick(extra_repeats * p);
     dma_.tick_burst_wait(extra_repeats * static_cast<uint64_t>(tstates));
+    spi_.advance(static_cast<uint32_t>(std::min<uint64_t>(extra_repeats * static_cast<uint64_t>(tstates), 0xFFFFFFFFull)));   // GH #635
     // The per-slot raster walk (run_frame()'s step_one_instruction() tail) is additive over the
     // window: its inputs cannot change with no instruction running (B4 excludes Copper MOVEs).
     if (debug_state_.raster_live()) video_timing_.advance(static_cast<int>(extra_repeats * tstates));
@@ -14741,6 +14759,18 @@ void Emulator::tick_copper_for_master_cycles(uint64_t begin, uint64_t master_cyc
         }
         ++c;
     }
+}
+
+int32_t Emulator::spi_cpu_edge_() const
+{
+    return static_cast<int32_t>(
+        cpu_.io_edge_into_instruction(2, contention_.machine_timing() != MachineTimingMode::TimingPlus3));
+}
+
+bool Emulator::spi_strobe_reaches_master_() const
+{
+    return (effective_internal_port_enable(0x83) & 0x08) != 0
+        && !extended_nex_host_.stream_active() && !host_streams_.stream_active();
 }
 
 uint64_t Emulator::io_read_sample_cycle(unsigned io_clock) const
