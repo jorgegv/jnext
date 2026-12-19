@@ -12,6 +12,7 @@
 - Linux rpm/deb packages show the real description and a free licence in software centres
 - --debugger's waiting line names the bound port and address (port 0, IPv6), as the listening line does
 - A missed --delayed-screenshot or --delayed-snapshot names what ended the run; a .jns delayed snapshot no longer ends a headless run
+- ZRCP help list no longer cuts a description at a dot inside its first sentence (smartload, get-version)
 
 ### Contributors in this release
 - @shaeon
