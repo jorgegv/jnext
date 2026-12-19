@@ -1,6 +1,7 @@
 #include "core/emulator.h"
 #include "core/output_files.h"
 #include <atomic>
+#include "debug/disasm.h"
 #include "debug/ram_page.h"
 #include "debug/event_table.h"
 #include "save/state_desc.h"
@@ -677,6 +678,8 @@ bool Emulator::init(const EmulatorConfig& cfg, bool preserve_memory)
     contention_.build(init_machine_type);
     contention_.set_cpu_speed(static_cast<uint8_t>(cfg.cpu_speed) & 0x03);
     contention_.set_zero_wait28(cfg.experimental_core_30303);
+    cpu_.set_core30303_ops(cfg.experimental_core_30303);
+    disasm_set_core30303(cfg.experimental_core_30303);
     if (cfg.experimental_core_30303)
         Log::emulator()->info("experimental core 3.03.03 mode (--experimental-core-30303): "
                               "zxnDDMA on, NR 0x01/0x0E report 3.03.03, 28 MHz zero wait states");
@@ -5155,6 +5158,12 @@ bool Emulator::init(const EmulatorConfig& cfg, bool preserve_memory)
         } else {
             nextreg_.write(reg, v);
         }
+    };
+
+    // Core 3.03.03 NEXTREG A,n: the same read mux as IN (0x253B), the select
+    // latch untouched. Only reached with the experimental option (CPU gate).
+    port_.nextreg_opcode_read_cb = [this](uint8_t reg) -> uint8_t {
+        return nextreg_.read(reg);
     };
 
     // ULA — port 0xFE (mask 0x00FF, value 0x00FE).
@@ -11945,6 +11954,7 @@ uint64_t Emulator::step_one_instruction()
             // open, since that (and --rewind) is what enables the trace.
             DebugState::InspectionScope inspect(debug_state_);
             const Z80Registers& regs = cpu_.registers();
+            const bool halted_before = cpu_.is_halted();
             TraceEntry te;
             te.cycle = clock_.get();
             te.pc = regs.PC;
@@ -11994,7 +12004,10 @@ uint64_t Emulator::step_one_instruction()
                 },
                 &fctx);
             te.set_fetch_space(jnext::dbg::MemSpace::cpu());   // provisional, see below
-            trace_log_.record(te);
+            // GH #624: a slot of an already-halted CPU is a NOP M1 of Halt_FF
+            // (t80n.vhd:496-503, :1743-1744), not an instruction; the log keeps
+            // the HALT run's newest one only. Read before execute().
+            trace_log_.record(te, halted_before);
             traced = true;
             no_fetch_space = pi.first.space;
         }

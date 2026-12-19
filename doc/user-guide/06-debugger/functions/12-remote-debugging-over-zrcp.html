@@ -200,7 +200,7 @@
   <div class="md-source__repository">
     GitHub
     <ul class="md-source__facts jnext-facts">
-      <li class="md-source__fact" title="the jnext version this guide was rendered from">This version: v1.5.12</li>
+      <li class="md-source__fact" title="the jnext version this guide was rendered from">This version: v1.5.16</li>
       <li class="md-source__fact" id="jnext-latest-fact" title="version.yaml on GitHub main, fetched live and uncached">Latest version: &mdash;</li>
     </ul>
   </div>
@@ -281,7 +281,7 @@
   <div class="md-source__repository">
     GitHub
     <ul class="md-source__facts jnext-facts">
-      <li class="md-source__fact" title="the jnext version this guide was rendered from">This version: v1.5.12</li>
+      <li class="md-source__fact" title="the jnext version this guide was rendered from">This version: v1.5.16</li>
       <li class="md-source__fact" id="jnext-latest-fact" title="version.yaml on GitHub main, fetched live and uncached">Latest version: &mdash;</li>
     </ul>
   </div>
@@ -4846,7 +4846,9 @@ the machine by hand.</p>
   sees: JNEXT's own Step Back keeps its whole history. Because the history is
   JNEXT's trace, <code>cpu-history enabled yes</code> shows what the trace already holds
   (up to 10000 entries) and <code>clear</code> starts the view afresh, where ZEsarUX's
-  history starts empty and records only after <code>started yes</code>. DeZog sends
+  history starts empty and records only after <code>started yes</code>. JNEXT's trace
+  keeps a HALT wait as two entries, so <code>cpu-history</code> with <code>ignrephalt no</code> lists
+  two where ZEsarUX lists every repeat, and a <code>clear</code> during a HALT wait hides the rest of that wait. DeZog sends
   <code>clear</code> itself, so it sees only its own steps.</li>
 <li><strong><code>snapshot-save</code> / <code>snapshot-load</code> keep the snapshot in memory</strong>, for that
   session only; nothing is written to disk. Save it with the machine paused

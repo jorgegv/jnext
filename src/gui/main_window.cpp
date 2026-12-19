@@ -3682,6 +3682,11 @@ void MainWindow::apply_preferences(const AppConfigData& cfg) {
     // instead of stranding it until the next launch.
     if (esp_config_callback_) esp_config_callback_(cfg.esp_enabled, cfg.esp_allowed_hosts);
 
+    // GH #626 - the controller mappings file. Only here, never in apply_startup_config():
+    // the command-line value is already in effect from init, and the saved one would clobber it.
+    // The frontend re-loads only if the path changed.
+    if (gamepad_mappings_callback_) gamepad_mappings_callback_(cfg.gamepad_mappings.toStdString());
+
     const PreferencesApplyOutcome outcome = preferences_apply_outcome(restart_required, confirmed);
     switch (outcome) {
     case PreferencesApplyOutcome::RebootThenApplyLive:

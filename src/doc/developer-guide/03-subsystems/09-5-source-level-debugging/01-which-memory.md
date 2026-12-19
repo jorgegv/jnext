@@ -167,7 +167,7 @@ memory go through it ([3.9.5.7](07-frontends.md)).
 - **The tags are a stable format.** The project file and the ghidra and skoolkit exports key on
   them, so changing a spelling is a format break, not a tidy-up (the header says so, in the
   comment on `parse_space_tag`, `long_address.h:9-11`). The trace export's `FETCH=` column is `space_tag(fetch_space())`
-  (`trace.cpp:324`), never the GUI's style ([3.9.1](../09-1-the-backend-api.md)).
+  (`trace.cpp:342`), never the GUI's style ([3.9.1](../09-1-the-backend-api.md)).
 - **The Next layout.** `physical_text(space, addr)` (`long_address.cpp:111`) says where the byte sits in the Next's
   memory: `$` and six hex digits of the SRAM address (`Page{n}` and `Layer2{n}` are
   `(n + 0x20) << 13 | offset`, `zxnext.vhd:2964`, `zxnext.vhd:2971`; `Rom{i}` `i << 14 | offset`, `zxnext.vhd:3052-3057`;

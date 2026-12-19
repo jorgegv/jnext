@@ -70,6 +70,15 @@ public:
         out(0x243B, reg);
         out(0x253B, val);
     }
+
+    /// Core 3.03.03 `NEXTREG A,n` (`ED C7 n`): the read twin of
+    /// nextreg_opcode_write. Returns the value an `IN A,(0x253B)` of register
+    /// `reg` would, WITHOUT touching the port-0x243B select latch. The default
+    /// is the port pair, only for bare IoInterface stubs; PortDispatch overrides.
+    virtual uint8_t nextreg_opcode_read(uint8_t reg) {
+        out(0x243B, reg);
+        return in(0x253B);
+    }
 };
 
 // Access to FUSE tstates counter (for contention delay injection)
@@ -270,6 +279,12 @@ public:
     // Z80Cpu directly without an Emulator wiring this in.
     void set_machine_timing_48_or_p3(bool v) { machine_48_or_p3_ = v; }
     bool machine_timing_48_or_p3() const { return machine_48_or_p3_; }
+
+    /// Core 3.03.03 experimental ops: decode `ED C7 n` as NEXTREG A,n. Off
+    /// (the 3.02.03 behaviour: a 2-byte NOP) unless Emulator::init() sets it.
+    /// Configuration, not saved state.
+    void set_core30303_ops(bool v) { core30303_ops_ = v; }
+    bool core30303_ops() const { return core30303_ops_; }
 
     // Public memory access for Z80N instruction implementations
     MemoryInterface& memory() { return mem_; }
@@ -545,6 +560,7 @@ private:
     // preserves byte-identical FUSE Z80 test behaviour (1356/1356) for tests
     // that instantiate Z80Cpu without an Emulator.
     bool             machine_48_or_p3_ = true;
+    bool             core30303_ops_ = false;
     // Set after a stackless NMI acknowledge and consumed by RETN (not RETI).
     // During the handler SP remains two below its entry value, exactly as
     // t80n's suppressed NMIACK writes dictate.

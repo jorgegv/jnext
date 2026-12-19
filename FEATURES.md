@@ -15,6 +15,7 @@ One line per feature. Details are in the user guide (`doc/user-guide`) and the d
 - Host USB gamepads (hot-plug) mapped to the Next's two joystick connectors (Kempston/Sinclair/Cursor/MD via NR 0x05)
 - Per-connector joystick source: a chosen controller, the host cursor keys + Space, or None (`--joy1-source`/`--joy2-source`, Input menu, Preferences)
 - Remembered controller identity per connector, so identical pads are told apart (`--joy1-device`/`--joy2-device`)
+- Gamepad mappings file in SDL gamecontrollerdb.txt format to correct a controller's layout (`--gamepad-mappings`, Preferences > Input)
 - DivMMC with 8KB SRAM, automap, and SD card image mounting
 - Live SD-card change without a reset: File > Insert SD Card Image / Eject SD Card, or `--delayed-sdcard-insert-frames N FILE` headless
 - Second SD card slot (D: in NextZXOS): `--sdcard2 FILE`, with `--sdcard2-readonly` and `--sdcard2-writes`
@@ -78,7 +79,7 @@ One line per feature. Details are in the user guide (`doc/user-guide`) and the d
 - Downloads paced at the UART's real baud rate
 
 ## Experimental core 3.03.03
-- `--experimental-core-30303`: 28 MHz zero wait states and the zxnDDMA (extended 22-bit physical addressing, 2 MB on the emulated board, 2D transfers, fill, transparent byte, Layer 2 X,Y destination on port 0x6B); NextReg 0x01/0x0E report 3.03.03; unsupported, off by default
+- `--experimental-core-30303`: 28 MHz zero wait states and the zxnDDMA (extended 22-bit physical addressing, 2 MB on the emulated board, 2D transfers, fill, transparent byte, Layer 2 X,Y destination on port 0x6B) and the `NEXTREG A,n` read instruction (`ED C7 n`); NextReg 0x01/0x0E report 3.03.03; unsupported, off by default
 
 ## File format support
 - NEX (v1.0/1.1/1.2): direct page loading, Layer 2 screen/palette, host-backed streaming for self-streaming NEX applications

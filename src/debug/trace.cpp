@@ -1,6 +1,7 @@
 #include "debug/trace.h"
 
 #include "debug/long_address.h"
+#include "debug/disasm.h"
 
 #include <cstdio>
 #include <fstream>
@@ -47,6 +48,9 @@ static int instruction_length(uint16_t addr, uint8_t (*read)(void* ctx, uint16_t
             // Z80N: NEXTREG nn,A (ED 92 nn) = 3 bytes
             case 0x92:
                 return 3;
+            // Core 3.03.03 NEXTREG A,n (ED C7 n): 3 bytes only in that mode
+            case 0xC7:
+                return disasm_core30303() ? 3 : 2;
             // Z80N: TEST nn (ED 27 nn) = 3 bytes
             case 0x27:
                 return 3;
@@ -212,11 +216,22 @@ bool TraceLog::enabled() const
     return enabled_;
 }
 
-void TraceLog::record(const TraceEntry& entry)
+void TraceLog::record(const TraceEntry& entry, bool halt_repeat)
 {
     if (no_wrap_ && count_ >= capacity_) {
         newest_stored_ = false;
         return;  // freeze when full — preserves earliest entries
+    }
+    // GH #624: a halted slot at the PC of the run's newest entry replaces it,
+    // when it is LATER: a landing that keeps the trace (Frame Back, a snapshot
+    // load) leaves a stale tail from the abandoned future, and an older slot
+    // at its PC starts a new entry.
+    if (halt_repeat && halt_tail_ &&
+        buffer_[(head_ + capacity_ - 1) % capacity_].pc == entry.pc &&
+        buffer_[(head_ + capacity_ - 1) % capacity_].cycle < entry.cycle) {
+        buffer_[(head_ + capacity_ - 1) % capacity_] = entry;
+        newest_stored_ = true;
+        return;
     }
     buffer_[head_] = entry;
     head_ = (head_ + 1) % capacity_;
@@ -224,6 +239,7 @@ void TraceLog::record(const TraceEntry& entry)
         ++count_;
     ++recorded_;          // GH #342: entries ever stored (not a record the no-wrap freeze dropped)
     newest_stored_ = true;
+    halt_tail_ = halt_repeat;
 }
 
 void TraceLog::set_newest_fetch(jnext::dbg::MemSpace s)
@@ -238,6 +254,7 @@ void TraceLog::clear()
     head_ = 0;
     count_ = 0;
     newest_stored_ = false;
+    halt_tail_ = false;
 }
 
 void TraceLog::resize(size_t new_capacity)
@@ -247,6 +264,7 @@ void TraceLog::resize(size_t new_capacity)
     head_ = 0;
     count_ = 0;
     newest_stored_ = false;
+    halt_tail_ = false;
 }
 
 size_t TraceLog::size() const

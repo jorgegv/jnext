@@ -492,6 +492,15 @@ libspectrum_byte fuse_z80_readport(libspectrum_word port) {
     return val;
 }
 
+// Core 3.03.03 NEXTREG A,n: the opcode is not an I/O-bus access, but the
+// time-sampled NextReg read handlers (NR 0x1E/0x1F, 0x22, ...) take their
+// sample point from the CPU's current I/O-cycle origin. Define it as the
+// current tstates with no stretch, so it is never the previous IN/OUT's.
+void fuse_z80_mark_pseudo_io_cycle(void) {
+    s_io_start_ts = tstates;
+    s_io_stretch[0] = s_io_stretch[1] = s_io_stretch[2] = s_io_stretch[3] = 0;
+}
+
 void fuse_z80_writeport(libspectrum_word port, libspectrum_byte b) {
     // A write strobe acts as soon as IORQ and WR are both low, at the start
     // of the second clock (t80na.vhd:151-154, :334-359) — before that
@@ -1226,7 +1235,7 @@ int Z80Cpu::execute() {
     if (opcode == 0xED) {
         uint8_t ext = chain_byte_(static_cast<uint16_t>(pc + 1));
 
-        if (kZ80NOpcodeTable[ext]) {
+        if (kZ80NOpcodeTable[ext] || (ext == static_cast<uint8_t>(Z80NOpcode::NEXTREG_RD) && core30303_ops_)) {
             // Guarded: see the should_log() rationale in PortDispatch::read
             // (src/port/port_dispatch.cpp). An unguarded trace() with
             // arguments costs an out-of-line call on every Z80N opcode with
@@ -1300,7 +1309,7 @@ int Z80Cpu::execute() {
             // — LD r,r' / JP / etc.):
             //   SWAPNIB, MIRROR_A, MUL_DE, BSLA/BSRA/BSRL/BSRF/BRLC_DE_B,
             //   ADD_HL_NN, ADD_DE_NN, ADD_BC_NN, PUSH_NN, OUTINB,
-            //   NEXTREG_NN, NEXTREG_A, PIXELDN, PIXELAD, SETAE, JP_C, LOOP.
+            //   NEXTREG_NN, NEXTREG_A, NEXTREG_RD, PIXELDN, PIXELAD, SETAE, JP_C, LOOP.
             //
             // Pre-fix: Q persisted from the prior FUSE opcode, poisoning
             // SCF/CCF X/Y bits across any Z80N → SCF sequence.

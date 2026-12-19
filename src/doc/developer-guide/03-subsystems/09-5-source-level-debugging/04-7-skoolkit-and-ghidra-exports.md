@@ -103,8 +103,8 @@ plain structs of `src/debug/reexport.h`.
   `view.ghidra.txt` exists because on a 48K or 128K machine every RAM label is paged, so the per-space
   files alone would need one overlay per page to import a 48K program into flat memory.
 - **The Z80N table**, `kZ80nEd` (`disasm.cpp:362`), is read by
-  `z80n_ed_length()` (`disasm.cpp:371`), by `instruction_length()` and by
-  `is_z80n_extension()` (`disasm.cpp:813`).
+  `z80n_ed_length()` (`disasm.cpp:376`), by `instruction_length()` and by
+  `is_z80n_extension()` (`disasm.cpp:823`).
 
 ## 3. The verbs and the directory
 
@@ -212,8 +212,8 @@ are unique in each submenu; `DACC-05` pins the new popups and mnemonics). The sl
 `write_re_exports_at_exit()` (`re_export_at_exit.h:41`)
 is called from the three loop owners' `shutdown()`:
 `write_re_exports_at_exit()` (`headless_app.cpp:1150`),
-`write_re_exports_at_exit()` (`src/platform/sdl_app.cpp:964`) and
-`write_re_exports_at_exit()` (`qt_app.cpp:572`).
+`write_re_exports_at_exit()` (`src/platform/sdl_app.cpp:967`) and
+`write_re_exports_at_exit()` (`qt_app.cpp:582`).
 A failure logs and sets the exit code to 1. `--export-skoolkit`, `--export-ghidra`, `--import-skoolkit`
 and `--import-ghidra` are in `src/core/cli_options.h`.
 

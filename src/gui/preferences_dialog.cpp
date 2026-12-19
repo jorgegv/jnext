@@ -130,6 +130,7 @@ PreferencesDialog::PreferencesDialog(const AppConfigData& current, QWidget* pare
     nextpi_audio_combo_->setEditText(current.nextpi_audio);
     nextpi_qemu_args_edit_->setText(current.nextpi_qemu_args);
     last_load_dir_edit_->setText(current.last_load_dir);
+    gamepad_mappings_edit_->setText(current.gamepad_mappings);
     sd_card_path_edit_->setText(current.sd_card_path);
     sd_card2_path_edit_->setText(current.sd_card2_path);
     if (QAbstractButton* b = sd_manager_style_group_->button(static_cast<int>(current.sdmanager_style))) b->setChecked(true);
@@ -307,6 +308,27 @@ QWidget* PreferencesDialog::build_input_tab() {
     joy2_source_combo_ = make_source_combo(1);
     form->addRow(tr("Joy 1 source (port 0x1F):"), joy1_source_combo_);
     form->addRow(tr("Joy 2 source (port 0x37):"), joy2_source_combo_);
+
+    // GH #626 - a file of SDL controller mappings, for a pad whose buttons or
+    // directions come out wrong. Applied live (the log says what it applied).
+    {
+        auto* row = new QWidget(tab);
+        auto* h = new QHBoxLayout(row);
+        h->setContentsMargins(0, 0, 0, 0);
+        gamepad_mappings_edit_ = new QLineEdit(row);
+        gamepad_mappings_edit_->setObjectName(QStringLiteral("gamepadMappingsEdit"));
+        gamepad_mappings_edit_->setPlaceholderText(tr("none (SDL's own mappings)"));
+        row->setToolTip(tr("A file of SDL controller mappings (gamecontrollerdb.txt format) to correct "
+                           "a controller's buttons or directions. Applies at once; the log says what "
+                           "it applied."));
+        auto* browse_btn = new QPushButton(tr("Browse..."), row);
+        h->addWidget(gamepad_mappings_edit_);
+        h->addWidget(browse_btn);
+        connect(browse_btn, &QPushButton::clicked, this, [this]() {
+            browse_gamepad_mappings(gamepad_mappings_edit_);
+        });
+        form->addRow(tr("Gamepad mappings file:"), row);
+    }
 
     // The host cursor keys can drive only one connector, and one controller
     // only one connector. Picking either on one side resets the other side to
@@ -725,6 +747,13 @@ void PreferencesDialog::browse_sd_image(QLineEdit* target) {
     if (!path.isEmpty()) target->setText(path);
 }
 
+void PreferencesDialog::browse_gamepad_mappings(QLineEdit* target) {
+    QString path = QFileDialog::getOpenFileName(
+        this, tr("Select Gamepad Mappings File"), target->text(),
+        tr("Text files (*.txt);;All Files (*)"));
+    if (!path.isEmpty()) target->setText(path);
+}
+
 // GH #420 - jnext.conf and --set hold the list as ONE string joined by the platform
 // separator, so a directory that contains it would load back as two. Refused here as
 // --source-dir refuses it.
@@ -809,6 +838,7 @@ AppConfigData PreferencesDialog::collect() const {
             cfg.joy_device_name[i] = joy_combo[i]->currentData(Qt::UserRole + 1).toString();
         }
     }
+    cfg.gamepad_mappings = gamepad_mappings_edit_->text();
     cfg.esp_enabled = esp_enabled_check_->isChecked();
     cfg.nextpi_enabled     = nextpi_enabled_check_->isChecked();
     cfg.nextpi_dir         = nextpi_dir_edit_->text().trimmed();

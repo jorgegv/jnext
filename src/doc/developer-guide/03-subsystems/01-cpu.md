@@ -127,6 +127,20 @@ callbacks the standard opcodes use, and the wrapper returns the elapsed
 because the opcode must not disturb the port-0x243B select latch: a following
 `IN A,(0x253B)` still has to read whatever that port last selected.
 
+`ED C7 n`, `NEXTREG A,n` of core 3.03.03 (A = NextReg `n`), is decoded only under
+`--experimental-core-30303`: `Z80Cpu::set_core30303_ops()` (set by `Emulator::init()`)
+adds it to the dispatch test, and `kZ80NOpcodeTable` keeps the 3.02.03 set, where the bytes
+are a two-byte NOP. It reads through `IoInterface::nextreg_opcode_read()`, the read twin of
+the write above (`PortDispatch::nextreg_opcode_read_cb` = `NextReg::read`, the 0x253B read
+mux, select latch untouched, no port watchpoint). Timing is 13 T: 8 for the M1s, 3 for the
+operand, 2 internal; only the total is published, so the split is an assumption. A pseudo
+I/O cycle (`fuse_z80_mark_pseudo_io_cycle()`) starts after the operand read, so the
+time-sampled registers (NR 0x1E/0x1F, 0x22) sample at a defined point and not at the
+previous instruction's I/O origin. The same option sets `disasm_set_core30303()`, the one
+decode flag the disassembler, `instruction_length()`, the step successors, the stack proof and the trace
+length read. RZX cannot record the instruction (it is not an `IN`), so during playback it
+reads emulated state and an input register (NR 0xB0-0xB2) can differ from the recording.
+
 ## Bus callbacks and contention
 
 On a 48K or 128K Spectrum the CPU and the ULA share the same RAM, and the ULA

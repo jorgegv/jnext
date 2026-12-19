@@ -202,7 +202,7 @@
   <div class="md-source__repository">
     GitHub
     <ul class="md-source__facts jnext-facts">
-      <li class="md-source__fact" title="the jnext version this guide was rendered from">This version: v1.5.12</li>
+      <li class="md-source__fact" title="the jnext version this guide was rendered from">This version: v1.5.16</li>
       <li class="md-source__fact" id="jnext-latest-fact" title="version.yaml on GitHub main, fetched live and uncached">Latest version: &mdash;</li>
     </ul>
   </div>
@@ -283,7 +283,7 @@
   <div class="md-source__repository">
     GitHub
     <ul class="md-source__facts jnext-facts">
-      <li class="md-source__fact" title="the jnext version this guide was rendered from">This version: v1.5.12</li>
+      <li class="md-source__fact" title="the jnext version this guide was rendered from">This version: v1.5.16</li>
       <li class="md-source__fact" id="jnext-latest-fact" title="version.yaml on GitHub main, fetched live and uncached">Latest version: &mdash;</li>
     </ul>
   </div>
@@ -3494,6 +3494,17 @@ region of <code>max_frames × snapshot_bytes</code> up front, so pages fault in 
 a point inside a frame restores that frame's snapshot and replays forward to the
 target instruction. That is why turning rewind on also turns on the trace log:
 <code>step_back()</code> needs it to know which cycle the target instruction started at.
+A HALT wait is not recorded slot by slot: <code>TraceLog::record(entry, halt_repeat)</code>
+takes <code>halt_repeat</code> from <code>Z80Cpu::is_halted()</code> read before <code>execute()</code>, and a
+halted slot at the PC of the run's newest entry overwrites it in place (the
+repeats are NOP M1 cycles of a halted CPU, not instructions; otherwise one frame
+of them fills the 10 000-entry ring). A run therefore holds the HALT and one
+tail entry, <code>recorded()</code> is not advanced by an overwrite, and a halted slot
+whose cycle is not later than the tail's (a landing that keeps the trace left a
+stale tail) appends instead. A <code>step_back(1)</code> inside a wait undoes one halted
+slot and stays halted, so the GUI's Step Back, which calls <code>step_back(1)</code> per
+press, goes back one slot per press; only a single <code>step_back(n)</code> with n of 2 or
+more (Source Back, an API client) reaches the HALT itself.
 Each slot also keeps the call-stack tracker's frames and the debugger's load
 generation (<code>DebugState::load_generation()</code>), which are debugger side state and
 not in the serialised stream; a restore puts them back (the generation before

@@ -202,7 +202,7 @@
   <div class="md-source__repository">
     GitHub
     <ul class="md-source__facts jnext-facts">
-      <li class="md-source__fact" title="the jnext version this guide was rendered from">This version: v1.5.12</li>
+      <li class="md-source__fact" title="the jnext version this guide was rendered from">This version: v1.5.16</li>
       <li class="md-source__fact" id="jnext-latest-fact" title="version.yaml on GitHub main, fetched live and uncached">Latest version: &mdash;</li>
     </ul>
   </div>
@@ -283,7 +283,7 @@
   <div class="md-source__repository">
     GitHub
     <ul class="md-source__facts jnext-facts">
-      <li class="md-source__fact" title="the jnext version this guide was rendered from">This version: v1.5.12</li>
+      <li class="md-source__fact" title="the jnext version this guide was rendered from">This version: v1.5.16</li>
       <li class="md-source__fact" id="jnext-latest-fact" title="version.yaml on GitHub main, fetched live and uncached">Latest version: &mdash;</li>
     </ul>
   </div>
@@ -3431,7 +3431,7 @@ and at the root of the macOS image; the Ubuntu deb that links a vendored SDL3
 adds its licence (<code>sdl3.txt</code>). The Windows zips get the folder from
 <code>packaging/windows/bundle-dlls.sh</code>, which also copies the licence files of the
 Fedora package that owns each bundled DLL into <code>licenses/bundled/&lt;package&gt;/</code>
-(Fedora's bzip2, win-iconv and zlib ship none: the texts in
+(Fedora's bzip2, openssl, win-iconv and zlib ship none: the texts in
 <code>packaging/windows/license-fallbacks/</code> stand in) and refuses to bundle when a
 DLL has no licence at all. On macOS,
 <code>packaging/macos/bundle-licenses.sh</code> does the same for the Homebrew libraries
