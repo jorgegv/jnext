@@ -164,7 +164,7 @@ export function parseSlot(text: string): { hosts: string[]; remoteDir?: string; 
   const raw = many?.[1] ?? one?.[1]
   const hosts = raw === undefined ? [] : unquote(raw).split(/\s+/).filter(Boolean)
   const remoteDir = dir?.[1] === undefined ? undefined : unquote(dir[1])
-  const localOff = /JNEXT_SLOT_LOAD_LIMIT=["']?0["']?(\s|$)/.test(text)
+  const localOff = /(^|[\s;])JNEXT_SLOT_LOAD_LIMIT=["']?0["']?(\s|$)/.test(text)
   return { hosts, ...(remoteDir === undefined ? {} : { remoteDir }), ...(localOff ? { localOff } : {}) }
 }
 

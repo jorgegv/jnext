@@ -526,6 +526,10 @@ test('this host says local builds are off when slot.sh sets JNEXT_SLOT_LOAD_LIMI
 test('the slot parser flags only a zero load limit', () => {
   expect(parseSlot('export JNEXT_SLOT_LOAD_LIMIT=0 A=1').localOff).toBe(true)
   expect(parseSlot('export JNEXT_SLOT_LOAD_LIMIT=0\n').localOff).toBe(true)
+  expect(parseSlot('export JNEXT_SLOT_LOAD_LIMIT="0"').localOff).toBe(true)
+  expect(parseSlot("export JNEXT_SLOT_LOAD_LIMIT='0' A=1").localOff).toBe(true)
+  expect(parseSlot('JNEXT_SLOT_LOAD_LIMIT=0').localOff).toBe(true)
+  expect(parseSlot('export XJNEXT_SLOT_LOAD_LIMIT=0').localOff).toBeUndefined()
   expect(parseSlot('export JNEXT_SLOT_LOAD_LIMIT=8').localOff).toBeUndefined()
   expect(parseSlot('export JNEXT_SLOT_LOAD_LIMIT=05').localOff).toBeUndefined()
   expect(parseSlot('export JNEXT_REMOTE_RUN_HOST=a').localOff).toBeUndefined()
