@@ -18,6 +18,12 @@
 # are broken or one is the difference between a missing edge and a wrong graph
 # — then prints the undefined references for each and exits non-zero. A broken
 # combo is a hard failure, never a warning.
+#
+# Each combination's build tree is removed as soon as its result is known (its
+# log is kept): the four trees are 16 + 20 + 21 + 28 GB, and keeping them all
+# filled the CI runner disk during the last link (GH #641). Disk use is one
+# tree at a time. The failure grep also matches ld's own "No space left on
+# device" line, which carries no `error:`.
 
 set -uo pipefail
 
@@ -55,20 +61,24 @@ for combo in "${COMBOS[@]}"; do
         tail -20 "$log" | sed 's/^/    /'
         RESULTS+=("FAIL(configure) qt=$qt dbg=$dbg")
         failed=1
+        rm -rf "$dir"
         continue
     fi
 
     if ! cmake --build "$dir" -j"$JOBS" >> "$log" 2>&1; then
         printf 'BUILD FAILED\n'
         # Undefined references are the signature of this failure class; show
-        # them first, then whatever else the tail holds.
-        grep -E "undefined reference|error:" "$log" | head -15 | sed 's/^/    /'
+        # them first, then whatever else the tail holds. A full disk shows as
+        # ld's "No space left on device", which has no `error:` (GH #641).
+        grep -E "undefined reference|error:|No space left" "$log" | head -15 | sed 's/^/    /'
         RESULTS+=("FAIL(build) qt=$qt dbg=$dbg  (log: $log)")
         failed=1
+        rm -rf "$dir"
         continue
     fi
 
     printf 'OK\n'
+    rm -rf "$dir"
     RESULTS+=("PASS qt=$qt dbg=$dbg")
 done
 
