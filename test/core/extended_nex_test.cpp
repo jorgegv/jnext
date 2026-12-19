@@ -944,6 +944,36 @@ int main() {
               "CRC, the $FE token, then byte 512 (API p.39)",
               started && data && crc1 == 0 && crc2 == 0 && token == 0xFE && next == sbyte(512));
     }
+    {   // DSPI-08 (GH #635): a DMA read of port $EB during a host stream is a host byte and no SPI strobe.
+        // Oracle: the stream is a jnext facility with its own wire sequence (no VHDL); a strobe that never
+        // reaches the SPI master (spi_master.vhd:82,94) starts no exchange and its DMA cycle is not stretched
+        // by it: 16 bytes of 3 + 3 clocks = 96.
+        struct Counter : SpiDevice {
+            int n = 0;
+            uint8_t exchange(uint8_t) override { ++n; return 0x5A; }
+        } spi_count;
+        auto e = host_emu("host0.nex");
+        Z80Registers rr{};
+        const uint32_t base = e ? map_first(*e, "data/s.bin") : 0;
+        const bool started = base != 0 && h_start(*e, base, 0x02, rr) && !carry(rr);
+        int t = -1;
+        bool data = started;
+        if (started) {
+            e->spi().attach_device(2, &spi_count);
+            e->port().out(0x00E7, 0xFB);
+            const uint8_t prog[] = {0x7D, 0xEB, 0x00, 16, 0, 0x2C, 0x10, 0xAD, 0x00, 0x98, 0xCF, 0x87};
+            for (uint8_t v : prog) e->dma().write(v, false);
+            t = e->execute_single_instruction();
+            for (std::size_t k = 0; k < 16 && data; ++k)
+                data = e->mmu().read(static_cast<uint16_t>(0x9800 + k)) == sbyte(k);
+        }
+        check("DSPI-08",
+              "a DMA read of port $EB while a host stream runs takes one host byte per DMA byte, starts no SPI "
+              "exchange and is not lengthened by the SPI rule (16 x 6 = 96 clocks)",
+              started && data && spi_count.n == 0 && t == 96,
+              "data=" + std::to_string(data) + " exchanges=" + std::to_string(spi_count.n) +
+              " t=" + std::to_string(t));
+    }
     {   // XNEX-47
         auto e = host_emu("host0.nex");
         Z80Registers rr{};

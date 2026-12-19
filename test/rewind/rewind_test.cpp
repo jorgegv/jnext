@@ -2323,12 +2323,14 @@ static int test_s5_descriptor_layout()
               "pre-migration golden's sentinel map measures");
     }
 
-    // ── spi — block 14: 3 bytes ──
+    // ── spi — block 14: 3 bytes, then rx_prev and since_begin (GH #635) ──
     {
         static const char* const want[] = {
             "u8 cs 1",
             "u8 rx_data 1",
             "bool sd_swap 1",
+            "u8 rx_prev 1",
+            "u8 since_begin 1",
         };
         s3::RecordDesc rec;
         emu.spi().describe_state(rec);
@@ -2339,7 +2341,7 @@ static int test_s5_descriptor_layout()
         check("S5-DECL-SPI", d.empty(),
               "the declaration walks exactly the fields the golden's block "
               "carries, in that order");
-        check("S5-WIDTH-SPI", rec.width() == 3u,
+        check("S5-WIDTH-SPI", rec.width() == 5u,
               "the declaration is exactly as wide as the block the "
               "pre-migration golden's sentinel map measures");
     }
@@ -4432,10 +4434,10 @@ static int test_s5b_duplicated_ram_removed()
     // backing, so that array IS the store and still travels (§4.3(2)).
     {
         struct { MachineType type; const char* name; size_t want; } cases[] = {
-            { MachineType::ZXN_ISSUE2, "next",   2154901 },
-            { MachineType::ZX48K,      "48k",    2163093 },
-            { MachineType::ZX128K,     "128k",   2163093 },
-            { MachineType::ZX_PLUS3,   "plus3",  2163093 },
+            { MachineType::ZXN_ISSUE2, "next",   2154903 },
+            { MachineType::ZX48K,      "48k",    2163095 },
+            { MachineType::ZX128K,     "128k",   2163095 },
+            { MachineType::ZX_PLUS3,   "plus3",  2163095 },
         };
         bool all_ok = true;
         std::string detail;
@@ -4455,7 +4457,7 @@ static int test_s5b_duplicated_ram_removed()
         }
         if (!all_ok) fprintf(stderr, "  JNSX-S5B-LENGTHS: %s\n", detail.c_str());
         check("JNSX-S5B-LENGTHS", all_ok,
-              "the stream is 2 154 901 bytes on the Next and 2 163 093 on "
+              "the stream is 2 154 903 bytes on the Next and 2 163 095 on "
               "48K/128K/+3 — every deliberate change to the byte stream is a "
               "number in a test rather than a fact in a commit message, and "
               "the machine-dependence is exactly the Multiface array and "
@@ -4466,8 +4468,9 @@ static int test_s5b_duplicated_ram_removed()
               "cvc_offset_delta; GH #450 adds 11: the keyboard's guest view "
               "(held flag, extended copy, eight matrix rows); GH #505 adds 593: "
               "the second SD card's SPI FSM (589 + its 4-byte sentinel); GH #587 "
-              "adds 1: the Mmu's SRAM port-A data latch (sram_a_dat). All "
-              "six deltas are machine-independent, so "
+              "adds 1: the Mmu's SRAM port-A data latch (sram_a_dat); GH #635 adds 2: "
+              "the SPI master's previous miso_dat and begin stamp. All "
+              "seven deltas are machine-independent, so "
               "the 8 192-byte gap between the two numbers is unchanged");
     }
 
@@ -4617,14 +4620,55 @@ static int test_s5b_duplicated_ram_removed()
     // only when nothing else would catch the change is one nobody can reason
     // about.
     check("S5B-WARMSTART-VERSION",
-          warm_start::kFormatVersion == 6,
-          "the warm-start state-stream format version is 6: S5b changed the "
+          warm_start::kFormatVersion == 7,
+          "the warm-start state-stream format version is 7: S5b changed the "
           "shape of Emulator::save_state, S6 changed it again (mf_type + "
           "the SD FSM), GH #290 again (the tail's cvc_offset_delta) and GH "
           "#505 again (the second SD card's FSM), GH #587 again (the Mmu's "
-          "SRAM port-A latch, 1 byte), and "
+          "SRAM port-A latch, 1 byte), GH #635 again (the SPI master's begin "
+          "stamp and previous miso_dat, 2 bytes), and "
           "a cache recorded by an older jnext would otherwise be read "
           "field-for-field wrong");
+
+    // GH #635: the SPI master's two new fields carry declared defaults (idle, previous miso_dat 0); a `.jns`
+    // written before them has neither key and loads the post-construction values (§12.2).
+    {
+        SpiMaster fresh;
+        SpiMaster src;
+        struct Stub : SpiDevice { uint8_t exchange(uint8_t) override { return 0x99; } } stub;
+        src.attach_device(2, &stub);
+        src.write_cs(0xFB);
+        src.write_data(0, 0);
+        src.write_data(0, 0);                   // rx_prev = 0x99, begin stamp 0
+        jnext::save::JsonWriteDesc jw;
+        src.describe_state(jw);
+        std::string doc = jw.str();
+        size_t at = doc.find("\"rx_prev\"");
+        bool renamed = at != std::string::npos;
+        if (renamed) doc.replace(at, std::strlen("\"rx_prev\""), "\"zz_older_a\"");
+        at = doc.find("\"since_begin\"");
+        renamed = renamed && at != std::string::npos;
+        if (renamed) doc.replace(at, std::strlen("\"since_begin\""), "\"zz_older_b\"");
+        SpiMaster dst;
+        dst.attach_device(2, &stub);
+        dst.write_cs(0xFB);
+        dst.write_data(0, 0);
+        dst.write_data(0, 0);                   // dirty: stamp 0, rx_prev 0x99
+        jnext::save::JsonReadDesc jr(doc);
+        dst.describe_state(jr);
+        // rx_prev takes 0 (it was 0x99), since_begin the idle value (it was 0): the post-construction values.
+        std::vector<uint8_t> buf_dst(16, 0xEE), buf_fresh(16, 0xEE);
+        StateWriter wd(buf_dst.data(), buf_dst.size()), wf(buf_fresh.data(), buf_fresh.size());
+        dst.save_state(wd);
+        fresh.save_state(wf);
+        check("JNSX-SPI-DEFAULTS",
+              renamed && !jr.failed() && wd.position() == 5u && wf.position() == 5u &&
+                  buf_dst[3] == 0x00 && buf_dst[4] == SpiMaster::kIdle &&
+                  buf_dst[3] == buf_fresh[3] && buf_dst[4] == buf_fresh[4],
+              "a state document without the SPI master's `rx_prev` and `since_begin` keys loads the declared "
+              "defaults, equal to a freshly built master's values: idle, previous miso_dat 0");
+    }
+
 
     return 0;
 }
