@@ -37,6 +37,7 @@
 
 #include <cstdint>
 #include <cstdio>
+#include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <memory>
@@ -1361,6 +1362,171 @@ int main() {
               !holds("tape03a.tap", program) && !holds("tape03b.tap", program_screen) &&
                   holds("tape03c.tap", program_code) && holds("tape03d.tap", headerless) &&
                   holds("tape03e.tap", screen_elsewhere));
+    }
+
+    // ---- GH #617: browsing the blocks of a tape (TAPB-01..09) ---------------
+    // Oracles. Names and kinds: the ROM tape header layout (flag 0x00, type byte 0..3,
+    // 10-character name; 48K ROM SA-BYTES) and the Spectrum character set (manual
+    // appendix: 0x5E up arrow, 0x60 pound, 0x7F copyright). "The deck plays block k
+    // next": the real 48K ROM LD-BYTES reading the deck in real time (ldrig) and the
+    // fast-load trap; the pilot counts 8063 (header) and 3223 (data) are the ROM's.
+    // FUSE's tape browser gives the semantics: choosing a block makes it the current one.
+    {
+        using namespace ldrig;
+        auto name10 = [](const char* s) {
+            Bytes n(s, s + std::strlen(s));
+            n.resize(10, ' ');
+            return n;
+        };
+        auto hdr = [&](uint8_t type, const Bytes& name) {
+            Bytes p = {type};
+            p.insert(p.end(), name.begin(), name.end());
+            p.insert(p.end(), size_t(6), uint8_t(0));
+            return tap_block(0x00, p);
+        };
+        const Bytes dataA = tap_block(0xFF, {1, 2, 3, 4, 5});
+        const Bytes dataB = tap_block(0xFF, {6, 7, 8, 9});
+        const Bytes hdrA = hdr(3, name10("AAAA")), hdrB = hdr(3, name10("BBBB"));
+
+        {   // TAPB-01
+            const Bytes flag_only = {0x01, 0x00, 0xFF};
+            TapLoader t;
+            const bool ok = t.load(write_file("b01.tap", concat({
+                hdr(0, name10("GAME1")), hdr(1, name10("A")), hdr(2, name10("S")), hdr(3, name10("SCREEN")),
+                hdr(7, name10("X")), tap_block(0xFF, Bytes(6912, 0)), tap_block(0x42, {1, 2, 3}), flag_only,
+                tap_block(0x00, Bytes(20, 0x41)) })));
+            const char* const want[] = {"Program: GAME1", "Number array: A", "Character array: S", "Bytes: SCREEN",
+                                        "Header type 7: X", "6912 bytes", "3 bytes, flag $42", "0 bytes", "20 bytes"};
+            std::string bad;
+            for (size_t i = 0; i < 9; ++i) {
+                const TapeBlockInfo b = t.block_info(i);
+                if (b.kind != "Standard data" || b.detail != want[i]) bad += " [" + std::to_string(i) + "] " + b.detail;
+            }
+            check("TAPB-01", "block_info() lists headers of types 0-3 and an unknown type by name, data blocks by their payload size, a non-standard flag as '$XX', and a flag-only block as 0 bytes",
+                  ok && t.block_count() == 9 && bad.empty() && t.block_info(9).kind.empty(), bad);
+        }
+        {   // TAPB-02
+            const Bytes name = {0x60, 0x5E, 0x7F, 0x80, 0x01, ' ', ' ', ' ', ' ', ' '};
+            TapLoader t;
+            const bool ok = t.load(write_file("b02.tap", hdr(0, name)));
+            check("TAPB-02", "a header name shows the Spectrum pound, up arrow and copyright as their glyphs and every other non-printable byte as '?'",
+                  ok && t.block_info(0).detail == "Program: \xC2\xA3\xE2\x86\x91\xC2\xA9??", t.block_info(0).detail);
+        }
+        {   // TAPB-03
+            const std::string path = write_file("b03.tap", concat({hdrA, dataA, hdrB}));
+            std::string bad;
+            for (int mode = 0; mode < 3; ++mode) {
+                TapLoader t;
+                if (!t.load(path)) { bad += " load"; continue; }
+                if (mode == 1) {                         // real time, mid-block
+                    t.set_fast_load(false);
+                    t.start_realtime_playback();
+                    t.tick_realtime(500000);
+                } else if (mode == 2) {                  // real time, held
+                    t.start_realtime_from_fast(true);
+                }
+                const auto before = t.deck_state();
+                const bool a = t.select_block(t.block_count(), false);
+                const bool b = t.select_block(SIZE_MAX, true);
+                if (a || b || !(t.deck_state() == before)) bad += " mode" + std::to_string(mode);
+            }
+            check("TAPB-03", "choosing a block that does not exist (the count, SIZE_MAX) is refused and leaves a fast, a playing and a held deck exactly as they were",
+                  bad.empty(), bad);
+        }
+        const std::string four = write_file("b04.tap", concat({hdrA, dataA, hdrB, dataB}));
+        {   // TAPB-04
+            Case c; c.path = four; c.flag = 0x00; c.de = 17;
+            bool sel = false; size_t cur_before = 99;
+            c.before = [&](Emulator& e) { sel = e.tape_select_block(2); cur_before = e.tape_current_block(); };
+            Result r = run(c, true, 30);
+            check("TAPB-04", "fast mode: after choosing block 2 the trapped LD-BYTES loads block 2 (B's header) and the current block moves to 3",
+                  r.built && r.reached && sel && carry(r) && r.mem[1] == 'B' && cur_before == 2 && r.block == 3,
+                  "sel=" + std::to_string(sel) + " name=" + std::to_string(r.mem[1]) + " block=" + std::to_string(r.block));
+        }
+        // Tick the real-time TAP deck until it is in `phase` of block `block` (bounded).
+        auto tick_to = [](Emulator& e, uint32_t block, const char* phase) {
+            for (int i = 0; i < 2000000; ++i) {
+                const auto d = e.tape().deck_state();
+                if (d.block == block && d.phase == phase) return true;
+                e.tape().tick_realtime(100);
+            }
+            return false;
+        };
+        {   // TAPB-05
+            Case c; c.path = four; c.flag = 0x00; c.de = 17;
+            bool at = false, sel = false, held = false, playing = true; size_t cur = 99;
+            c.before = [&](Emulator& e) {
+                at = tick_to(e, 0, "data");
+                sel = e.tape_select_block(2);
+                held = e.tape().is_held();
+                playing = e.tape().is_playing();
+                cur = e.tape_current_block();
+            };
+            Result r = run(c, false, 900);
+            check("TAPB-05", "real time, auto play on: choosing block 2 in the middle of block 0 holds the deck there; the real ROM LD-BYTES then loads block 2 (B's header)",
+                  r.built && at && sel && held && !playing && cur == 2 && r.reached && carry(r) && r.mem[1] == 'B',
+                  "held=" + std::to_string(held) + " cur=" + std::to_string(cur) + " name=" + std::to_string(r.mem[1]));
+        }
+        {   // TAPB-06
+            Case c; c.path = four; c.auto_play = false;
+            bool s1 = false, s0 = false;
+            TapLoader::DeckState d1, d0;
+            c.before = [&](Emulator& e) {
+                s1 = e.tape_select_block(1);                 // a data block
+                d1 = e.tape().deck_state();
+                s0 = e.tape_select_block(0);                 // a header
+                d0 = e.tape().deck_state();
+            };
+            Result r = run(c, false, 1);
+            check("TAPB-06", "real time, auto play off: choosing a block plays it at once from its first pilot pulse (3223 for a data block, 8063 for a header)",
+                  r.built && s1 && s0 && d1.playing && !d1.held && d1.phase == "leader" && d1.block == 1 && d1.leader_left == 3223 &&
+                  d0.playing && !d0.held && d0.phase == "leader" && d0.block == 0 && d0.leader_left == 8063,
+                  "d1=" + std::to_string(d1.leader_left) + " d0=" + std::to_string(d0.leader_left));
+        }
+        {   // TAPB-07
+            Case c; c.path = four; c.flag = 0x00; c.de = 17;
+            bool at = false, held = false; size_t cur = 99;
+            c.before = [&](Emulator& e) {
+                at = tick_to(e, 1, "data");                  // in the middle of block 1
+                e.tape_rewind();
+                held = e.tape().is_held();
+                cur = e.tape_current_block();
+            };
+            Result r = run(c, false, 900);
+            check("TAPB-07", "Tape > Rewind in the middle of block 1 goes to block 0: the real ROM LD-BYTES then loads block 0 (A's header), not block 1",
+                  r.built && at && held && cur == 0 && r.reached && carry(r) && r.mem[1] == 'A',
+                  "held=" + std::to_string(held) + " cur=" + std::to_string(cur) + " name=" + std::to_string(r.mem[1]));
+        }
+        {   // TAPB-08
+            Case c; c.path = write_file("b08.tap", concat({hdrA, dataA})); c.flag = 0x00; c.de = 17;
+            bool ended = false, held = false; size_t cur = 99;
+            c.before = [&](Emulator& e) {
+                e.tape().tick_realtime(UINT64_MAX / 8);      // play the whole tape out
+                ended = !e.tape().is_playing() && !e.tape().is_held() && e.tape().at_end();
+                e.tape_rewind();
+                held = e.tape().is_held();
+                cur = e.tape_current_block();
+            };
+            Result r = run(c, false, 900);
+            check("TAPB-08", "Tape > Rewind of a tape played to its end puts the deck at block 0, held for auto play: a ROM LD-BYTES then loads block 0",
+                  r.built && ended && held && cur == 0 && r.reached && carry(r) && r.mem[1] == 'A',
+                  "ended=" + std::to_string(ended) + " held=" + std::to_string(held) + " name=" + std::to_string(r.mem[1]));
+        }
+        {   // TAPB-09
+            const std::string path = write_file("b09.tap", concat({hdrA, dataA, hdrB}));
+            TapLoader p, h, f;
+            const bool ok = p.load(path) && h.load(path) && f.load(path);
+            p.set_fast_load(false); p.next_block(); p.start_realtime_playback();      // playing block 1
+            h.start_realtime_from_fast(false); h.next_block(); h.start_realtime_from_fast(true);   // held at block 1
+            f.next_block();                                                           // fast, cursor at 1
+            p.rewind(); h.rewind(); f.rewind();
+            const auto dp = p.deck_state();
+            check("TAPB-09", "the loader's rewind() goes to block 0 keeping its state: a playing deck plays block 0's header leader, a held one stays held at 0, a fast one only moves its cursor",
+                  ok && dp.block == 0 && dp.playing && dp.phase == "leader" && dp.leader_left == 8063 &&
+                  h.current_block() == 0 && h.is_held() && !h.is_playing() &&
+                  f.current_block() == 0 && !f.is_held() && !f.is_playing(),
+                  "p.block=" + std::to_string(dp.block) + " h.held=" + std::to_string(h.is_held()));
+        }
     }
 
     Log::emulator()->sinks().pop_back();

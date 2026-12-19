@@ -9424,6 +9424,47 @@ bool Emulator::tape_holds_code() const
     return wav_tape_.is_loaded();
 }
 
+size_t Emulator::tape_block_count() const
+{
+    if (tape_.is_loaded()) return tape_.block_count();
+    if (tzx_tape_.is_loaded()) return tzx_tape_.block_count();
+    return 0;
+}
+
+TapeBlockInfo Emulator::tape_block_info(size_t i) const
+{
+    if (tape_.is_loaded()) return tape_.block_info(i);
+    if (tzx_tape_.is_loaded()) return tzx_tape_.block_info(i);
+    return {};
+}
+
+size_t Emulator::tape_current_block() const
+{
+    if (tape_.is_loaded()) return tape_.current_block();
+    if (tzx_tape_.is_loaded()) return tzx_tape_.current_block();
+    return 0;
+}
+
+bool Emulator::tape_select_block(size_t i)
+{
+    bool ok = false;
+    if (tape_.is_loaded()) {
+        ok = tape_.select_block(i, !tape_auto_play_ && !tape_.fast_load());
+    } else if (tzx_tape_.is_loaded()) {
+        ok = tzx_tape_.select_block(i, monotonic_tstates(),
+                                    !tape_auto_play_ && !tzx_tape_.fast_load());
+    }
+    if (ok) Log::emulator()->info("{}: positioned at block {}",
+                                  tape_.is_loaded() ? "TAP" : "TZX", i);
+    return ok;
+}
+
+void Emulator::tape_rewind()
+{
+    if (tape_.is_loaded() || tzx_tape_.is_loaded()) tape_select_block(0);
+    else if (wav_tape_.is_loaded()) wav_tape_.start_playback(monotonic_tstates());
+}
+
 bool Emulator::load_tap(const std::string& path, bool fast_load)
 {
     TapLoader loader;
