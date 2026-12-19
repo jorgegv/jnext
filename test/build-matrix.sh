@@ -70,7 +70,9 @@ for combo in "${COMBOS[@]}"; do
         # Undefined references are the signature of this failure class; show
         # them first, then whatever else the tail holds. A full disk shows as
         # ld's "No space left on device", which has no `error:` (GH #641).
-        grep -E "undefined reference|error:|No space left" "$log" | head -15 | sed 's/^/    /'
+        # Shown first so a long error list cannot push it past the head -15 below.
+        grep -m 3 "No space left" "$log" | sed 's/^/    /'
+        grep -E "undefined reference|error:" "$log" | head -15 | sed 's/^/    /'
         RESULTS+=("FAIL(build) qt=$qt dbg=$dbg  (log: $log)")
         failed=1
         rm -rf "$dir"

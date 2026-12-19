@@ -64,7 +64,6 @@
 - Download stall tests no longer fail on a loaded host
 - CI downloads the SD distribution once, from its cache or an optional private mirror, checked by sha256
 - Claude Code mods for contributors: a Logs pane for unrequested messages and a live Run status pane
-- make build-matrix removes each build tree once built, so a CI runner disk no longer fills
 
 ### Contributors in this release
 - @janko-jj, @koseid72, @neosquid

@@ -13,11 +13,12 @@
 #           every other combo was still built
 #   BMX-04  a configure failure: exit 1, its tree is gone, every other combo was still built
 #   BMX-05  undefined-reference lines are still printed for a failing build
+#   BMX-06  ld's ENOSPC line is shown even behind more than 15 earlier `error:` lines
 set -uo pipefail
 
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
 SCRIPT=$ROOT/test/build-matrix.sh
-EXPECTED_ROWS=5
+EXPECTED_ROWS=6
 
 total=0; passed=0; failed=0
 ids_seen=" "
@@ -53,7 +54,10 @@ if [[ "$1" == "--build" ]]; then
     echo "$tag: $(ls "$(dirname "$dir")" | grep -v '\.log$' | tr '\n' ' ')" >> "$STUB_STATE/siblings"
     if [[ "${STUB_FAIL_BUILD:-}" == "$tag" ]]; then
         echo "[100%] Linking CXX executable jnext"
-        if [[ "${STUB_FAIL_KIND:-enospc}" == "undef" ]]; then
+        if [[ "${STUB_FAIL_KIND:-enospc}" == "many" ]]; then
+            for n in $(seq 1 20); do echo "x$n.cpp:1:1: error: stub $n"; done
+            echo "/usr/bin/ld: final link failed: No space left on device"
+        elif [[ "${STUB_FAIL_KIND:-enospc}" == "undef" ]]; then
             echo "foo.o: undefined reference to \`bar()'"
         else
             echo "/usr/bin/ld: final link failed: No space left on device"
@@ -107,5 +111,8 @@ run_matrix conf STUB_FAIL_CONFIGURE=qtOFF_dbgON
 
 run_matrix undef STUB_FAIL_BUILD=qtON_dbgON STUB_FAIL_KIND=undef
 [[ $RC -eq 1 && "$OUT" == *"undefined reference to"* && $(trees) -eq 0 ]]; row BMX-05 $((! $?)) "undefined reference lines still shown (rc=$RC)"
+
+run_matrix many STUB_FAIL_BUILD=qtON_dbgON STUB_FAIL_KIND=many
+[[ $RC -eq 1 && "$OUT" == *"final link failed: No space left on device"* ]]; row BMX-06 $((! $?)) "ENOSPC line shown behind more than 15 error: lines (rc=$RC)"
 
 finish
