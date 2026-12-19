@@ -24,6 +24,7 @@ enum class Z80NOpcode : uint8_t {
     OUTINB      = 0x90,
     NEXTREG_NN  = 0x91,
     NEXTREG_A   = 0x92,
+    NEXTREG_RD  = 0xC7,   // core 3.03.03 NEXTREG A,n; NOT in the 3.02.03 decode table
     PIXELDN     = 0x93,
     PIXELAD     = 0x94,
     SETAE       = 0x95,

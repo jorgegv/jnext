@@ -106,6 +106,15 @@ public:
         else IoInterface::nextreg_opcode_write(reg, val);
     }
 
+    /// Core 3.03.03 `NEXTREG A,n` read (see IoInterface::nextreg_opcode_read).
+    /// Like the write, no port watchpoint and no RZX override: not an I/O-bus access.
+    std::function<uint8_t(uint8_t /*reg*/)> nextreg_opcode_read_cb;
+
+    uint8_t nextreg_opcode_read(uint8_t reg) override {
+        if (nextreg_opcode_read_cb) return nextreg_opcode_read_cb(reg);
+        return IoInterface::nextreg_opcode_read(reg);
+    }
+
     /// RZX playback: if set, every guest_read() — the CPU's IN and the DMA's
     /// port read — returns the value from this callback instead of dispatching.
     std::function<uint8_t(uint16_t)> rzx_in_override;

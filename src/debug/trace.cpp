@@ -1,6 +1,7 @@
 #include "debug/trace.h"
 
 #include "debug/long_address.h"
+#include "debug/disasm.h"
 
 #include <cstdio>
 #include <fstream>
@@ -47,6 +48,9 @@ static int instruction_length(uint16_t addr, uint8_t (*read)(void* ctx, uint16_t
             // Z80N: NEXTREG nn,A (ED 92 nn) = 3 bytes
             case 0x92:
                 return 3;
+            // Core 3.03.03 NEXTREG A,n (ED C7 n): 3 bytes only in that mode
+            case 0xC7:
+                return disasm_core30303() ? 3 : 2;
             // Z80N: TEST nn (ED 27 nn) = 3 bytes
             case 0x27:
                 return 3;
