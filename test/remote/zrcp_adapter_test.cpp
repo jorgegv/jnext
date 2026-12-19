@@ -4427,7 +4427,12 @@ static void wp5_history_rows() {
         r.PC = 0x8001;                    // shifts the JR $ lattice: no entry lands on F
         rig.emu.cpu().set_registers(r);
         c.cmd("exit-cpu-step");
-        for (int k = 0; k < 30 && rig.dbg->time().master_cycle <= F; ++k) rig.tick();
+        // Run until the NEWEST ENTRY's cycle (the trace's own clock) passes F.
+        for (int k = 0; k < 40; ++k) {
+            rig.tick();
+            const auto cur = rig.dbg->trace_entries();
+            if (cur && !cur.value.empty() && cur.value.back().cycle > F) break;
+        }
         c.cmd("enter-cpu-step");
         const auto mid = rig.dbg->trace_entries();
         bool below = false, above = false;

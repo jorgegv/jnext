@@ -785,7 +785,7 @@ void ZrcpServer::on_resumed(jnext::dbg::ClientId /*by*/) {}
 void ZrcpServer::on_reset(jnext::dbg::ResetKind kind) {
     if (kind != jnext::dbg::ResetKind::Hard) return;
     // The fresh machine counts T-states from 0 again, and its cycles restart: a
-    // history `clear` base (a cycle) is dropped HERE, synchronously. The clock
+    // history `clear` base (a trace count) is dropped HERE, synchronously. The clock
     // watch alone is not enough for a cold boot: a loop owner's deferred one
     // (GUI Reset, F1, a guest NR 0x02 reset, a NEX `.run`, a menu load, an SD
     // swap) ends its tick before the pump, so the new machine runs frames
