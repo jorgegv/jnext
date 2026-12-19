@@ -3606,9 +3606,6 @@ void MainWindow::apply_startup_config(const AppConfigData& cfg, bool program_cpu
     // here needs a restart or a reboot.
     if (when_slow_prefer_callback_) when_slow_prefer_callback_(cfg.when_slow_prefer);
 
-    // GH #626 - the frontend re-loads the mappings file only if the path changed.
-    if (gamepad_mappings_callback_) gamepad_mappings_callback_(cfg.gamepad_mappings.toStdString());
-
     // Sync the CPU-speed / emulator-speed menu radio groups to match.
     if (speed_group_ && program_cpu_speed) {
         for (QAction* a : speed_group_->actions()) {
@@ -3684,6 +3681,11 @@ void MainWindow::apply_preferences(const AppConfigData& cfg) {
     // machine. All this can do is make the NEXT cold boot honour the change
     // instead of stranding it until the next launch.
     if (esp_config_callback_) esp_config_callback_(cfg.esp_enabled, cfg.esp_allowed_hosts);
+
+    // GH #626 - the controller mappings file. Only here, never in apply_startup_config():
+    // the command-line value is already in effect from init, and the saved one would clobber it.
+    // The frontend re-loads only if the path changed.
+    if (gamepad_mappings_callback_) gamepad_mappings_callback_(cfg.gamepad_mappings.toStdString());
 
     const PreferencesApplyOutcome outcome = preferences_apply_outcome(restart_required, confirmed);
     switch (outcome) {

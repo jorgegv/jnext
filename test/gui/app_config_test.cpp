@@ -2005,7 +2005,7 @@ static void test_gamepad_mappings(QTemporaryDir& dir) {
     AppConfig empty(none);
     empty.load();
     const QString pu = fresh_ini_path(dir, "gpm-unix");
-    const QString unix_path = QStringLiteral("/home/u/a b/gamecontrollerdb.txt");
+    const QString unix_path = QStringLiteral("/srv/u/a b/gamecontrollerdb.txt");
     { AppConfig w(pu); w.load(); w.data().gamepad_mappings = unix_path; w.save(); }
     AppConfig back(pu);
     back.load();

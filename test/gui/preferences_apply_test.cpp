@@ -2230,7 +2230,7 @@ void test_user_interface_tab_layout()
 void test_gamepad_mappings_control()
 {
     AppConfigData initial;
-    initial.gamepad_mappings = QStringLiteral("/home/u/a b/gamecontrollerdb.txt");
+    initial.gamepad_mappings = QStringLiteral("/srv/u/a b/gamecontrollerdb.txt");
     PreferencesDialog dlg(initial);
     auto* edit = dlg.findChild<QLineEdit*>(QStringLiteral("gamepadMappingsEdit"));
     auto* tabs = dlg.findChild<QTabWidget*>();
