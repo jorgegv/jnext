@@ -2567,14 +2567,15 @@ static void test_group16_pi_line() {
     using D = PiUartDevice;
 
     {
-        // The sample must land inside the sender's stop bit, [9, 10) of ITS bit
-        // periods: Pi->guest P in [231, 255], guest->Pi P in [231, 256]. 2193 and
+        // The sample must land inside the sender's stop bit: Pi->guest P in
+        // [231, 257] (uart_rx.vhd re-centres on edges, line 188: byte 0x00 bounds
+        // the low end, 0xFF the high end), guest->Pi P in [231, 256]. 2194 and
         // 2096 are values whose 32-bit products wrap into the window.
-        const uint32_t ps[] = {0, 230, 231, 243, 248, 255, 256, 257, 14, 122, 131071, 2193, 2096};
+        const uint32_t ps[] = {0, 230, 231, 243, 248, 255, 256, 257, 258, 14, 122, 131071, 2194, 2096};
         std::string bad;
         for (uint32_t p : ps) {
-            const bool g_want = p == 231 || p == 243 || p == 248 || p == 255;
-            const bool h_want = g_want || p == 256;
+            const bool h_want = p == 231 || p == 243 || p == 248 || p == 255 || p == 256;
+            const bool g_want = h_want || p == 257;
             if (D::carries(D::Direction::ToGuest, p, 0x18) != g_want)
                 bad += fmt("ToGuest(%u) ", p);
             if (D::carries(D::Direction::ToPi, p, 0x18) != h_want)
@@ -2582,8 +2583,8 @@ static void test_group16_pi_line() {
         }
         check("PI-71",
               "the Pi link carries a byte only while UART 1's prescaler puts the receiver's "
-              "9.5-bit stop sample inside the sender's stop bit: Pi to guest 231..255, guest "
-              "to Pi 231..256 at 115200 (uart_rx.vhd S_IDLE/S_STOP_1 sampling)",
+              "stop sample inside the sender's stop bit: Pi to guest 231..257 (uart_rx.vhd "
+              "edge resync, line 188; worst cases 0x00 and 0xFF), guest to Pi 231..256 at 115200",
               bad.empty(), "wrong: " + bad);
     }
 

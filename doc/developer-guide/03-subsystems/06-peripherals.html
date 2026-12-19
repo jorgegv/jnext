@@ -3546,8 +3546,9 @@ while jnext runs neither starts nor stops it. Three pieces:</p>
   line settings: the Pi console is 115200 8N1 (<code>PiUartDevice::kConsoleBaud</code>,
   the speed of the kernel line in <code>core/pi_qemu.cpp</code>), and
   <code>PiUartDevice::carries()</code> drops, and counts, a byte in either direction when
-  UART 1's prescaler or framing would not deliver it intact (the receiver samples
-  the stop bit 9.5 of its own bit periods after the start edge, <code>uart_rx.vhd</code>).
+  UART 1's prescaler or framing would not deliver it intact (the stop-bit
+  sample must fall inside the sender's stop bit; the Next's receiver re-centres
+  on the sender's edges, <code>uart_rx.vhd</code>, so 0x00 and 0xFF bound its window).
   Pi bytes are paced at the Pi's rate (<code>kConsoleFrameTicks</code>), not UART 1's.</li>
 <li><strong><code>core/pi_qemu.{h,cpp}</code></strong> (POSIX launch) and <strong><code>core/pi_qemu_win.cpp</code></strong>
   (Windows launch) spawn <code>qemu-system-arm -M raspi0</code>. The transport is per

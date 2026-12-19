@@ -49,15 +49,19 @@ bool PiUartDevice::carries(Direction d, uint32_t prescaler, uint8_t frame) {
     const uint64_t P = prescaler;
     if (P == 0) return false;
     if (d == Direction::ToGuest) {
-        // Pi sends (bit M/b ticks); the guest samples the stop bit at 9.5 of
-        // its own P-tick periods: 9 <= 9.5*P*b/M < 10 Pi bit periods.
-        if (!(18 * M <= 19 * P * b && 19 * P * b < 20 * M)) return false;
+        // Pi sends (bit T = M/b ticks); uart_rx.vhd re-centres on the sender's
+        // first edge of each period (line 188), so the worst cases are byte
+        // 0x00 (no edge: stop sample at 9.5P must be >= 9T, so P >= 231) and
+        // 0xFF (one edge at T: stop sample at T + 8.5P must be < 10T, so
+        // 17*P*b < 18*M, P <= 257).
+        if (!(18 * M <= 19 * P * b && 17 * P * b < 18 * M)) return false;
         // 8N1 only (bit 1, odd parity, is moot with parity off): parity or a
         // second stop bit makes uart_rx.vhd sample the wrong bit.
         return (frame & 0x1D) == 0x18;
     }
-    // Guest sends (bit P ticks); the Pi samples the stop bit at 9.5 of its
-    // own M/b-tick periods: 9 <= 9.5*M/(b*P) < 10 guest bit periods.
+    // Guest sends (bit P ticks); the Pi's receiver counts from the start edge
+    // with no mid-frame resync, sampling the stop bit at 9.5 of its own
+    // M/b-tick periods: 9 <= 9.5*M/(b*P) < 10 guest bit periods.
     if (!(18 * P * b <= 19 * M && 19 * M < 20 * P * b)) return false;
     // The Pi needs 8 data bits (bits 4:3 = 11); parity or extra stop bits
     // leave the 8 data samples intact.

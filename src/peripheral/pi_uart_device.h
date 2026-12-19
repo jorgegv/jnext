@@ -76,9 +76,11 @@ public:
 
     /// Would a byte sent in direction `d` reach the far end intact with UART 1
     /// at `prescaler` / `frame`? Pure; derivation in doc/testing/UART-I2C-TEST-PLAN-DESIGN.md
-    /// Group 17 (PI-71/72). Baud: the receiver samples the stop bit 9.5 of its
-    /// own bit periods after the start edge (uart_rx.vhd), which must fall
-    /// inside the sender's stop bit.
+    /// Group 17 (PI-71/72). Baud: the receiver's stop-bit sample must fall
+    /// inside the sender's stop bit. Pi to guest: uart_rx.vhd re-centres on the
+    /// sender's edges (line 188), so bytes 0x00 and 0xFF bound P to 231..257;
+    /// guest to Pi: the Pi samples 9.5 of its own bit periods after the start
+    /// edge, P 231..256.
     static bool carries(Direction d, uint32_t prescaler, uint8_t frame);
 
     /// @param endpoint  the host-side descriptors. Never null.
