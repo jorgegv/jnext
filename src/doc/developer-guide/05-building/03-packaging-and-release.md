@@ -172,7 +172,7 @@ and at the root of the macOS image; the Ubuntu deb that links a vendored SDL3
 adds its licence (`sdl3.txt`). The Windows zips get the folder from
 `packaging/windows/bundle-dlls.sh`, which also copies the licence files of the
 Fedora package that owns each bundled DLL into `licenses/bundled/<package>/`
-(Fedora's bzip2, win-iconv and zlib ship none: the texts in
+(Fedora's bzip2, openssl, win-iconv and zlib ship none: the texts in
 `packaging/windows/license-fallbacks/` stand in) and refuses to bundle when a
 DLL has no licence at all. On macOS,
 `packaging/macos/bundle-licenses.sh` does the same for the Homebrew libraries

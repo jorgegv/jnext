@@ -204,7 +204,7 @@ fi
 # licenses/: jnext's third-party texts (packaging/licenses.list) and, per bundled
 # sysroot DLL, the licence files of the Fedora package that owns it
 # (licenses/bundled/<package>/). A package without licence files (Fedora's
-# mingw bzip2, win-iconv and zlib) uses packaging/windows/license-fallbacks/
+# mingw bzip2, openssl, win-iconv and zlib) uses packaging/windows/license-fallbacks/
 # <name>.txt; no fallback either = the bundle is refused. %doc files are never
 # used: the CI containers install none.
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
