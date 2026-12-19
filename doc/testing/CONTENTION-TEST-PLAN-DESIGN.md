@@ -1268,3 +1268,13 @@ its own CPU first) and `Z80Cpu::contention_total()` (a running total of the stre
 sites, read as a difference across `execute()`) are pinned from `test/dma/dma_test.cpp`, rows DWS-26..33: one row
 per stretch site and per `execute()` return path (INT and NMI acknowledge), plus the binding row. See
 `DMA-TEST-PLAN-DESIGN.md` section 24.
+
+## GH #636: where the +3 CPU wait lands
+
+The VHDL samples WAIT at the end of T2 (`t80n.vhd:1741`, `zxula.vhd:600`); jnext applies the +3 stretch at
+T1's raster position, and the hardware answer (T1, T2 or T3) is measured with `demo/p3_wait_phase`.
+Until that is in, `contention_test` (group `CT-P3PH`) pins jnext's model: from all 8 start phases a +3
+`LD E,(HL); LD E,(HL)` on bank 5 leaves the CPU on the grid at hc_ula = 8 (mod 16) (CT-P3PH-02; the VHDL T2
+sample would give 6, T3 4), and the same on 128K at 6 (CT-P3PH-01; clock stop decided at T1,
+`zxula.vhd:582-595`). The same program run in jnext is the functional row `p3-wait-phase-func` (the 16 e\*
+values, D = 7 on every row, +3 I/O never stretched) and the screenshot row `p3-wait-phase`.

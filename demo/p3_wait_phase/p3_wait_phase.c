@@ -219,8 +219,9 @@ static const unsigned char font_data[][8] = {
     { 0x3C, 0x42, 0x02, 0x0C, 0x10, 0x00, 0x10, 0x00 },
     { 0x0C, 0x10, 0x20, 0x20, 0x20, 0x10, 0x0C, 0x00 },
     { 0x30, 0x08, 0x04, 0x04, 0x04, 0x08, 0x30, 0x00 },
+    { 0x00, 0x24, 0x18, 0x7E, 0x18, 0x24, 0x00, 0x00 },
 };
-static const char fmap[] = " ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789:=-+./|?()";
+static const char fmap[] = " ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789:=-+./|?()*";
 
 static void pc(unsigned char row, unsigned char col, char c)
 {
@@ -408,6 +409,17 @@ static void init(void)
     ld a,0xBE
     ld i,a
     im 2
+    __endasm;
+    /* display hygiene for the photo: standard ULA screen, no Layer 2 / tilemap / sprites */
+    ZXN_WRITE_REG(0x68, 0x00);
+    ZXN_WRITE_REG(0x6B, 0x00);
+    ZXN_WRITE_REG(0x15, 0x00);
+    __asm
+    xor a
+    out (0xFF),a                        ; Timex mode 0, ULA frame interrupt enabled
+    ld bc,0x123B
+    out (c),a                           ; Layer 2 off
+    out (0xFE),a                        ; black border
     __endasm;
     cls();
     magic = 0xD5D5;

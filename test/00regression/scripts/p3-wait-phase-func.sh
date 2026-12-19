@@ -22,6 +22,7 @@ if want p3-wait-phase-func; then
     LANG=C timeout --foreground --kill-after=5s 120s "$JNEXT" --headless "${SD_CARD_ARGS[@]}" --machine next \
         --delayed-screenshot "$TMP_DIR/p3shot.png" --delayed-screenshot-frames 1700 --delayed-automatic-exit 80 \
         --load "$PROJECT_DIR/test/00regression/nex/p3_wait_phase.nex" >/dev/null 2>&1 || true
+    echo "WIPLOG $(grep -E 'RUN [12] frame|ESTAR|DRES|ASSERT' <<<"$out" | sed -e 's/^.*\] //' | tr '\n' ';')"
     echo "SHOTB64 $(base64 -w0 "$TMP_DIR/p3shot.png")"
     if [[ $rc -eq 0 ]] && grep -qF "PASS p3-wait-phase: 16 e* pinned, D = 7 on every row" <<<"$out"; then
         pass_row " (16 e* pinned, D = 7 on every row, +3 I/O unstretched)"
