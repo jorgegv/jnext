@@ -136,7 +136,49 @@ void Emulator::render_framebuffer_now()
 {
     renderer_.render_frame(framebuffer_.data(), mmu_, ram_, palette_,
                            layer2_, &sprites_, &tilemap_);
+    publish_outer_border_();     // GH #594: the border strip goes out with its frame
     ++framebuffer_generation_;   // GH #428
+}
+
+// GH #594 -- every raw line of the HDMI window gets the compositor's border
+// pixel from the live registers. Used where no per-line value exists yet.
+void Emulator::refill_outer_border_()
+{
+    outer_work_.fill(renderer_.outer_border_argb_live());
+}
+
+void Emulator::publish_outer_border_()
+{
+    outer_geom_ = video_timing_.hdmi_window();
+    const int ymin = outer_geom_.ymin;
+    const int n    = outer_geom_.ymax - ymin + 1;
+    outer_frame_.assign(outer_work_.begin() + ymin, outer_work_.begin() + ymin + n);
+}
+
+void Emulator::set_full_border(bool on)
+{
+    if (config_.full_border == on) return;
+    config_.full_border = on;
+    ++framebuffer_generation_;   // the shown picture changed: frontends re-upload
+}
+
+const uint32_t* Emulator::display_frame(int& w, int& h)
+{
+    if (!config_.full_border || outer_frame_.empty()) {
+        w = FRAMEBUFFER_WIDTH;
+        h = FRAMEBUFFER_HEIGHT;
+        return framebuffer_.data();
+    }
+    w = full_border::out_width(outer_geom_);
+    h = full_border::out_height(outer_geom_);
+    if (display_buf_gen_ != framebuffer_generation_ ||
+        display_buf_.size() != static_cast<size_t>(w) * static_cast<size_t>(h)) {
+        display_buf_.resize(static_cast<size_t>(w) * static_cast<size_t>(h));
+        full_border::compose(framebuffer_.data(), outer_frame_.data(), outer_geom_,
+                             /*hidden=*/false, display_buf_.data());
+        display_buf_gen_ = framebuffer_generation_;
+    }
+    return display_buf_.data();
 }
 
 namespace {
@@ -7950,6 +7992,14 @@ bool Emulator::init(const EmulatorConfig& cfg, bool preserve_memory)
     // is null and the table pointer is null.
     debug_after_machine_transition_(/*discard_ring=*/false);
 
+    // GH #594 -- a machine with no frame rendered yet already has a border
+    // strip (the live registers' colour). A soft reset keeps the frame on
+    // screen, and with it the strip it was published with.
+    if (!preserve_memory || outer_frame_.empty()) {
+        refill_outer_border_();
+        publish_outer_border_();
+    }
+
     return true;
 }
 
@@ -10454,6 +10504,8 @@ void Emulator::begin_new_frame()
     // Initialize per-line border colour to current value.
     // Port 0xFE writes will update individual lines during execution.
     renderer_.ula().init_border_per_line();
+    // GH #594 -- and the HDMI strip's per-line colour (on_scanline fills it).
+    refill_outer_border_();
     // GH #256 — and the ULA+ / ULAnext / shadow-bank state beside it.
     renderer_.ula().init_control_per_line();
 
@@ -14918,6 +14970,16 @@ void Emulator::on_scanline(int line)
             snapshot_row_render_state(prev_fb_row);
         }
     }
+    // GH #594 -- the HDMI strip's colour for the line that just ended, from the
+    // live registers at the same instant the in-window snapshots above are
+    // taken. Rows outside [0, FB_HEIGHT) have no per-line arrays; this is
+    // what the strip above and below the framebuffer window shows.
+    {
+        const int vc = line - 1;
+        const HdmiWindow hw = video_timing_.hdmi_window();
+        if (vc >= hw.ymin && vc <= hw.ymax)
+            outer_work_[static_cast<size_t>(vc)] = renderer_.outer_border_argb_live();
+    }
     // G164v2 — convert raw VC scanline to framebuffer-row before tagging
     // per-scanline change-log entries. Renderer::render_frame iterates
     // `row` in framebuffer-row space (0..FB_HEIGHT-1) and calls each
@@ -16025,6 +16087,9 @@ bool Emulator::load_state(StateReader& r)
         // the loader's bank writes, all before frame 1: keep the SRAM log off until
         // begin_new_frame() arms it (it re-arms when Layer 2 is on).
         mmu_.sram_log_stop();
+        // GH #594 -- the HDMI strip's per-line colours are not in the stream:
+        // the loaded registers decide them (the render that follows publishes).
+        refill_outer_border_();
     }
 
     // Task 60c — the input subsystem (keyboard/joystick/mouse/md6/…) has now

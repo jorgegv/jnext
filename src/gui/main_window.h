@@ -164,6 +164,9 @@ public:
 
     void set_crt_filter(bool enabled);
     bool crt_filter() const;
+    /// GH #594 - View > Full Border (the Emulator's display setting).
+    void set_full_border(bool on);
+    bool full_border() const;
 
     /// The OpenGL CRT shader, in the style last given to the widget (View menu /
     /// Preferences). Choosing it switches the scanline mode off and the other way
@@ -754,6 +757,7 @@ private:
 
     // CRT filter action
     QAction* crt_filter_action_ = nullptr;
+    QAction* full_border_action_ = nullptr;   // GH #594
     // The CRT effect is one choice: off, scanlines (above), or one of the OpenGL
     // shader's three looks. The actions are kept in step by sync_crt_actions().
     QAction* crt_soft_action_ = nullptr;     ///< null when the build has no OpenGL shader

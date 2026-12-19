@@ -900,10 +900,13 @@ void QtApp::TickEffects::present(bool carries_new_content) {
     // Update the display widget with the in-memory framebuffer (640×256).
     // The widget vertically doubles to 640×512 internally during prescale.
     // GH #544: while the screen is hidden (fast boot), the widget gets one held black frame.
-    const int w = app.emulator_.get_framebuffer_width(), h = app.emulator_.get_framebuffer_height();
+    // GH #594: display_frame() is the 640x256 framebuffer, or the HDMI picture around it.
+    int w = 0, h = 0;
+    const uint32_t* pic = app.emulator_.display_frame(w, h);
     const fast_boot::Shown s = fast_boot::shown_frame(
-        app.emulator_.fast_boot_hides_screen(), app.emulator_.get_framebuffer(), w, h,
+        app.emulator_.fast_boot_hides_screen(), pic, w, h,
         app.emulator_.framebuffer_generation());
+    app.main_window_->emulator_widget()->set_frame_size(w, h);
     app.main_window_->emulator_widget()->update_frame(s.pixels, w, h, carries_new_content, s.generation);
 }
 

@@ -557,6 +557,7 @@ static int run_main(int argc, char* argv[]) {
     bool        when_slow_prefer_set = false;  // was --when-slow-prefer given?
     // GH #499 - the fast boot's length, in seconds (0 = off); `_set` lets the command line win over the saved one.
     int         fast_boot_seconds = fast_boot::DEFAULT_SECONDS;
+    bool        full_border = false, full_border_set = false;   // GH #594 --full-border / --set startup.full_border
     bool        fast_boot_hide = false, fast_boot_hide_set = false;   // GH #544 --set startup.fast_boot_hide_screen
     bool        fast_boot_set = false;         // was --fast-boot (or --set startup.fast_boot_seconds) given?
     // GH #365 — how a captured mouse is released.
@@ -658,7 +659,12 @@ static int run_main(int argc, char* argv[]) {
             speed_percent = static_cast<int>(num);
             speed_percent_set = true;
             break;
+        case KeyId::StartupFullBorder:
+            full_border = on;
+            full_border_set = true;
+            break;
         case KeyId::StartupWindowScale:
+        case KeyId::StartupFullscreenFit:
         case KeyId::StartupCrtFilter:
         case KeyId::StartupCrtShader:
         case KeyId::StartupCrtShaderStyle:
@@ -1092,6 +1098,10 @@ static int run_main(int argc, char* argv[]) {
             case cli::OptId::Silent:
                 silent = true;
                 silent_set = true;
+                break;
+            case cli::OptId::FullBorder:
+                full_border = true;
+                full_border_set = true;
                 break;
             case cli::OptId::TapeRealtime:
                 tape_realtime = true;
@@ -3240,6 +3250,7 @@ static int run_main(int argc, char* argv[]) {
         cfg.rtc_fixed              = !rtc_fixed_arg.empty();
         cfg.rtc_fixed_tm           = rtc_fixed_tm;
         cfg.silent                 = silent;
+        cfg.full_border            = full_border;    // GH #594 (CLI value; the Qt window merges its saved one below)
         cfg.audio_gain_db          = audio_gain.master;
         cfg.audio_gain_beeper_db   = audio_gain.beeper;
         for (int chip = 0; chip < 3; ++chip)
@@ -3284,6 +3295,8 @@ static int run_main(int argc, char* argv[]) {
 #ifdef ENABLE_QT_UI
         if constexpr (std::is_same_v<std::decay_t<decltype(app)>, QtApp>) {
             cfg.silent = merge_cli_precedence(silent_set, silent, gui_app_config.data().silent);
+            cfg.full_border = merge_cli_precedence(full_border_set, full_border,
+                                                   gui_app_config.data().full_border);   // GH #594
             cfg.quick_snapshot_keep = merge_cli_precedence(
                 quick_snapshot_keep_set, quick_snapshot_keep,
                 gui_app_config.data().quick_snapshot_keep);
@@ -3627,6 +3640,8 @@ static int run_main(int argc, char* argv[]) {
                 gui_app_config.data().audio_gain_ay_db[chip] =
                     cfg.audio_gain_ay_db[chip];
             gui_app_config.data().audio_gain_dac_db = cfg.audio_gain_dac_db;
+            // GH #594 - the merged full-border setting, so the window shows what the machine runs.
+            gui_app_config.data().full_border = cfg.full_border;
             // Issue #35 — the degradation policy has a CLI competitor too, and
             // is resolved the same way. It is NOT carried in EmulatorConfig:
             // the emulated machine has no opinion about which of picture and

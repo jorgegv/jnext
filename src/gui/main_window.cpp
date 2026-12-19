@@ -872,6 +872,17 @@ bool MainWindow::crt_shader() const {
     return emulator_widget_->crt_shader();
 }
 
+// GH #594 - View > Full Border and Preferences: the emulator's display setting,
+// the menu check mirroring it. The widget follows the frame size by itself.
+void MainWindow::set_full_border(bool on) {
+    if (emulator_) emulator_->set_full_border(on);
+    if (full_border_action_) full_border_action_->setChecked(on);
+}
+
+bool MainWindow::full_border() const {
+    return emulator_ && emulator_->full_border();
+}
+
 // ---------------------------------------------------------------------------
 // Menus
 // ---------------------------------------------------------------------------
@@ -1495,6 +1506,16 @@ void MainWindow::create_menus() {
         crt_soft_action_->setToolTip(tr("Soft scanlines only, drawn by the GPU"));
         crt_tv_action_->setToolTip(tr("Curved glass, bloom, scanlines and shadow mask, drawn by the GPU"));
     }
+
+    // GH #594: the border around the 320x256 area, as the Next's HDMI output carries it.
+    // No mnemonic, like the CRT entries (the Alt-letter space is full).
+    full_border_action_ = view_menu->addAction(tr("Full Border"));
+    full_border_action_->setCheckable(true);
+    full_border_action_->setToolTip(tr("Show the whole picture the Next's HDMI output carries, "
+                                       "the border around the 320x256 area"));
+    connect(full_border_action_, &QAction::triggered, this, [this](bool checked) {
+        set_full_border(checked);
+    });
 
 #ifdef ENABLE_DEBUGGER
     view_menu->addSeparator();
@@ -3258,11 +3279,10 @@ bool MainWindow::write_screenshot(const QString& path) {
     // vertically doubles it to 640×512 with square pixels (G104). The .SCR
     // route ignores the framebuffer entirely and dumps the ULA screen
     // memory instead (GH #18).
-    const bool ok = save_screenshot(path.toStdString(),
-                                    emulator_->get_framebuffer(),
-                                    emulator_->get_framebuffer_width(),
-                                    emulator_->get_framebuffer_height(),
-                                    emulator_->ula());
+    // GH #594: the picture as shown (full border included when it is on).
+    int dw = 0, dh = 0;
+    const uint32_t* dpix = emulator_->display_frame(dw, dh);
+    const bool ok = save_screenshot(path.toStdString(), dpix, dw, dh, emulator_->ula());
     if (ok) {
         statusBar()->showMessage(tr("Screenshot saved: %1").arg(path), 3000);
     } else {
@@ -3587,6 +3607,8 @@ void MainWindow::apply_startup_config(const AppConfigData& cfg, bool program_cpu
 
     set_mouse_release_method(cfg.mouse_release);   // GH #365
     set_scale(cfg.window_scale);
+    set_full_border(cfg.full_border);                    // GH #594
+    emulator_widget_->set_fullscreen_fit(cfg.fullscreen_fit);
     // One effect: resolve the exclusivity before touching the widget. The shader
     // (any style, Lite = Soft Scanlines) wins over the software Scanlines. In a build
     // without it a saved Soft Scanlines choice is the nearest thing it has: Scanlines.

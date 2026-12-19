@@ -310,6 +310,9 @@ inline void emulator_cold_boot(Emulator& emu, const EmulatorConfig& cfg) {
     // since `cfg` was made). The old machine finishes the file; the new one
     // appends to it.
     boot_cfg.tape_save_file = emu.config().tape_save_file;
+    // GH #594 - the full-border display setting is the user's, changed live from
+    // the View menu or Preferences: the new machine keeps what the old one showed.
+    boot_cfg.full_border = emu.config().full_border;
 
     emu.~Emulator();
     new (&emu) Emulator();

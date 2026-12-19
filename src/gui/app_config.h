@@ -54,6 +54,10 @@ struct AppConfigData {
     // GH #544 - keep the window black while fast boot runs. A launch setting.
     bool        fast_boot_hide_screen  = false;
     bool        check_for_updates      = true;   // GH #593: startup.check_for_updates
+    // GH #594 - the HDMI picture's border around the 320x256 area (live), and fullscreen
+    // that fills the screen at the picture's aspect instead of a whole-number scale.
+    bool        full_border            = false;
+    bool        fullscreen_fit         = false;
 
     // Host-side gain applied after the emulated hardware mix. Unlike
     // `silent`, this can be changed live from Preferences. The CLI option
@@ -207,7 +211,7 @@ inline T merge_cli_precedence(bool cli_provided, const T& cli_value, const T& sa
 }
 
 /// GH #417 - lay command-line `--set` / `--scale` / `--crt` values over `data`:
-/// the eight keys only the Qt window has a use for (window_scale, crt_filter,
+/// the keys only the Qt window has a use for (window_scale, fullscreen_fit, crt_filter,
 /// crt_shader, crt_shader_style, last_load_dir, screenshot_dir, quick_dir,
 /// quick_format), in order, so a later one of a key wins. Every other field is
 /// left alone. The texts are the CANONICAL ones config_keys::parse_assignment()

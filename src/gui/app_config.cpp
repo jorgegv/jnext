@@ -141,6 +141,7 @@ void merge_cli_assignments(AppConfigData& d, const std::vector<config_keys::Assi
         const QString text = QString::fromStdString(a.text);
         switch (a.id) {
         case KeyId::StartupWindowScale:     d.window_scale = text.toInt(); break;
+        case KeyId::StartupFullscreenFit:   d.fullscreen_fit = (a.text == "true"); break;
         case KeyId::StartupCrtFilter:       d.crt_filter = (a.text == "true"); break;
         case KeyId::StartupCrtShader:       d.crt_shader = (a.text == "true"); break;
         case KeyId::StartupCheckForUpdates: d.check_for_updates = (a.text == "true"); break;
@@ -281,6 +282,10 @@ void AppConfig::load() {
             N(KeyId::StartupFastBootHideScreen), data_.fast_boot_hide_screen).toBool();
         data_.check_for_updates = settings_.value(
             N(KeyId::StartupCheckForUpdates), data_.check_for_updates).toBool();
+        data_.full_border = settings_.value(
+            N(KeyId::StartupFullBorder), data_.full_border).toBool();
+        data_.fullscreen_fit = settings_.value(
+            N(KeyId::StartupFullscreenFit), data_.fullscreen_fit).toBool();
 
         const int scale = settings_.value(
             N(KeyId::StartupWindowScale), data_.window_scale).toInt(&ok);
@@ -516,6 +521,8 @@ void AppConfig::save() const {
     settings_.setValue(N(KeyId::StartupFastBootHideScreen), data_.fast_boot_hide_screen);
     settings_.setValue(N(KeyId::StartupCheckForUpdates), data_.check_for_updates);
     settings_.setValue(N(KeyId::StartupWindowScale), data_.window_scale);
+    settings_.setValue(N(KeyId::StartupFullBorder), data_.full_border);
+    settings_.setValue(N(KeyId::StartupFullscreenFit), data_.fullscreen_fit);
     settings_.setValue(N(KeyId::StartupCrtFilter), data_.crt_filter);
     settings_.setValue(N(KeyId::StartupCrtShader), data_.crt_shader);
     settings_.setValue(N(KeyId::StartupCrtShaderStyle), static_cast<int>(data_.crt_shader_style));

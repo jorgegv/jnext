@@ -187,6 +187,7 @@ enum class OptId {
     CpuSpeed,
     Scale,
     Crt,
+    FullBorder,
 };
 
 // Parsed gain values plus the independent "CLI supplied this value" bits used
@@ -506,6 +507,11 @@ inline constexpr Option OPTIONS[] = {
       "CRT effect for this run: off, scanlines, soft, tv or pc\n"
       "(the Preferences pop-up's choices; soft, tv and pc need\n"
       "the GPU shader). Qt window and browser build" },
+    { "--full-border", 0, Doc::Documented, OptId::FullBorder,
+      "",
+      "Show the whole picture the Next's HDMI output carries (the\n"
+      "border around the 320x256 area), in the window and in\n"
+      "screenshots. The same as --set startup.full_border=true" },
     { "--speed", 1, Doc::Documented, OptId::Speed,
       "PERCENT",
       "Emulator speed as % (50=half, 100=normal, 200=2x, 400=4x)" },
