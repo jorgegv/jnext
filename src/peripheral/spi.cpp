@@ -192,8 +192,12 @@ void SpiMaster::exchange_(bool is_read, uint8_t val) {
         // in PortDispatch::read (src/port/port_dispatch.cpp): this is every
         // SPI byte, ~250k on a NextZXOS boot, and unguarded each one was an
         // out-of-line call with the level off (GH #244).
-        if (spi_log()->should_log(spdlog::level::debug))
-            spi_log()->debug("{} tx={:#04x}, rx={:#04x}", is_read ? "read" : "write", val, rx);
+        if (spi_log()->should_log(spdlog::level::debug)) {
+            if (is_read)
+                spi_log()->debug("read -> returning prev={:#04x}, new rx={:#04x}", rx_data_, rx);
+            else
+                spi_log()->debug("write tx={:#04x}, rx={:#04x}", val, rx);
+        }
     }
     rx_prev_ = rx_data_;
     rx_data_ = rx;

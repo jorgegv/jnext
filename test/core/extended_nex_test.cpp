@@ -963,7 +963,8 @@ int main() {
             e->port().out(0x00E7, 0xFB);
             const uint8_t prog[] = {0x7D, 0xEB, 0x00, 16, 0, 0x2C, 0x10, 0xAD, 0x00, 0x98, 0xCF, 0x87};
             for (uint8_t v : prog) e->dma().write(v, false);
-            t = e->execute_single_instruction();
+            e->execute_single_instruction();
+            t = static_cast<int>(e->dma().last_burst_tstates());
             for (std::size_t k = 0; k < 16 && data; ++k)
                 data = e->mmu().read(static_cast<uint16_t>(0x9800 + k)) == sbyte(k);
         }
