@@ -63,7 +63,7 @@ mentions them, so a test can no longer be absent from this document.
 | Companion: lores_integration_test          |     2 |    2 |    0 |    0 |       0 |          0 |
 | Companion: divmmc_integration_test         |    18 |   18 |    0 |    0 |       0 |          0 |
 | Companion: ctc_interrupts_test             |    93 |   93 |    0 |    0 |       0 |          0 |
-| Companion: nextreg_integration_test        |   384 |  384 |    0 |    0 |       0 |          0 |
+| Companion: nextreg_integration_test        |   396 |  396 |    0 |    0 |       0 |          0 |
 | Companion: nmi_integration_test            |    10 |   10 |    0 |    0 |       0 |          0 |
 | Companion: input_integration_test          |    72 |   72 |    0 |    0 |       0 |          0 |
 | Companion: input_integration_native_test   |     3 |    3 |    0 |    0 |       0 |          0 |
@@ -71,9 +71,9 @@ mentions them, so a test can no longer be absent from this document.
 | Companion: uart_integration_native_test    |     4 |    4 |    0 |    0 |       0 |          0 |
 | Companion: uart_posix_test                 |    58 |   58 |    0 |    0 |       0 |          0 |
 | Companion: nextpi_test                     |   104 |  104 |    0 |    0 |       0 |          0 |
-| **Total**                                  |  7028 | 7028 |    0 |    0 |       0 |          0 |
+| **Total**                                  |  7040 | 7040 |    0 |    0 |       0 |          0 |
 
-Rows the sections above carry: **7028**. Distinct row IDs recorded anywhere in this document (every table, including "Extra coverage"): **6477**. Rows the 272 suites declared in `test/unit-tests.conf` run live: **20021**.
+Rows the sections above carry: **7040**. Distinct row IDs recorded anywhere in this document (every table, including "Extra coverage"): **6489**. Rows the 272 suites declared in `test/unit-tests.conf` run live: **20036**.
 
 The `Rows` column counts rows that publish a **`Status`**, so it equals pass+fail+skip+missing by construction. A further **0** rows live in the 4-column "Extra coverage (not in plan)" tables, which have no `Status` column: their `VHDL file:line` and `Test file:line` ARE recomputed on every run (they were not, for two years — GH #192), and a row asserted nowhere reads `missing` in the location column exactly as it would in a main table. A further **0** rows sit in **0** tables that carry neither column and are therefore not refreshed at all; each says so above itself.
 
@@ -85,14 +85,14 @@ The `Rows` column counts rows that publish a **`Status`**, so it equals pass+fai
 
 Every suite `test/unit-tests.conf` declares is accounted for: it is either traced by a section above or listed below with the authority it is actually written against. **Anything else is a hard failure** — `test/refresh-traceability-matrix.pl` refuses to run (exit 2) and rewrites nothing, in the manner of `test/run-unit-tests.sh` refusing when its manifest and CMake disagree. That refusal is the anti-drift mechanism: the traced-suite count sat at 28 for the whole v0.98 series while the manifest grew 49 → 80, because each of the ~31 additions arrived as one more name on a warning line that already listed fifty.
 
-These 219 suites (13628 live rows) have no VHDL-derived plan row to map, so they have no section here. They are still declared, counted and run; their runtime view is `test/SUBSYSTEM-TESTS-STATUS.md`.
+These 219 suites (13631 live rows) have no VHDL-derived plan row to map, so they have no section here. They are still declared, counted and run; their runtime view is `test/SUBSYSTEM-TESTS-STATUS.md`.
 
 | Suite | Rows | Authority it is written against |
 |-------|-----:|---------------------------------|
 | `fuse_z80_test` | 1356 | data-driven FUSE runner, no per-row IDs |
 | `z80n_test` | 85 | data-driven FUSE-style runner, opcode names not row IDs |
 | `disasm_hint_test` | 68 | debugger PC-line hint decoder (Z80 semantics, FUSE oracle; no VHDL oracle) |
-| `step_successors_test` | 21 | debugger step-successor function (Z80Cpu sweeps as oracle; VHDL only for the stackless RETN/RETI rows) |
+| `step_successors_test` | 22 | debugger step-successor function (Z80Cpu sweeps as oracle; VHDL only for the stackless RETN/RETI rows) |
 | `source_step_walk_test` | 22 | remote source step static walk, frame fate and shared reached() (Z80 encodings and step_successors as oracle; no VHDL oracle) |
 | `stack_proof_test` | 32 | does a routine return to its CALL's fall-through: a static proof (Z80Cpu as oracle over every opcode and by execution; no VHDL oracle) |
 | `stack_walk_test` | 14 | remote call-stack walk (Z80 CALL/RST encodings as oracle; no VHDL oracle) |
