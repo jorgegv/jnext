@@ -621,6 +621,23 @@ int main() {
               bad.empty(), bad);
     }
 
+    // SETK-27 (GH #626): input.gamepad_mappings is a Path key (verbatim, spaces and backslashes kept,
+    // empty allowed) with the dedicated flag --gamepad-mappings, for the Qt and SDL-only frontends
+    // only (inert under --headless), and the browser build does not refuse it.
+    {
+        std::string bad;
+        const Key& k = config_keys::info(KeyId::InputGamepadMappings);
+        if (canon("input.gamepad_mappings=C:\\a b\\m.txt") != "C:\\a b\\m.txt") bad += "verbatim ";
+        if (canon("input.gamepad_mappings=") != "") bad += "empty ";
+        if (!k.flag || std::string(k.flag) != "--gamepad-mappings") bad += "flag ";
+        if (k.type != Type::Path) bad += "type ";
+        if (k.frontends != (config_keys::QT | config_keys::SDL)) bad += "frontends ";
+        if (config_keys::browser_refusal(k) != nullptr) bad += "browser ";
+        check("SETK-27", "input.gamepad_mappings is a Path key parsed verbatim (blanks and backslashes kept, empty allowed), "
+                         "flag --gamepad-mappings, frontends Qt and SDL only, not refused by the browser build",
+              bad.empty(), bad);
+    }
+
     std::printf("Total: %4d  Passed: %4d  Failed: %4d  Skipped:    0\n", g_total, g_pass, g_fail);
     return g_fail > 0 ? 1 : 0;
 }
