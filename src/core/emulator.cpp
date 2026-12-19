@@ -136,7 +136,8 @@ void Emulator::render_framebuffer_now()
 {
     renderer_.render_frame(framebuffer_.data(), mmu_, ram_, palette_,
                            layer2_, &sprites_, &tilemap_);
-    publish_outer_border_();     // GH #594: the border strip goes out with its frame
+    if (config_.full_border)     // GH #594: the border strip goes out with its frame (off: no cost)
+        publish_outer_border_();
     ++framebuffer_generation_;   // GH #428
 }
 
@@ -159,6 +160,10 @@ void Emulator::set_full_border(bool on)
 {
     if (config_.full_border == on) return;
     config_.full_border = on;
+    if (on) {   // nothing was tracked while off: the live colour stands in until the next frame's per-line values
+        refill_outer_border_();
+        publish_outer_border_();
+    }
     ++framebuffer_generation_;   // the shown picture changed: frontends re-upload
 }
 
@@ -10505,7 +10510,7 @@ void Emulator::begin_new_frame()
     // Port 0xFE writes will update individual lines during execution.
     renderer_.ula().init_border_per_line();
     // GH #594 -- and the HDMI strip's per-line colour (on_scanline fills it).
-    refill_outer_border_();
+    if (config_.full_border) refill_outer_border_();
     // GH #256 — and the ULA+ / ULAnext / shadow-bank state beside it.
     renderer_.ula().init_control_per_line();
 
@@ -14977,7 +14982,7 @@ void Emulator::on_scanline(int line)
     {
         const int vc = line - 1;
         const HdmiWindow hw = video_timing_.hdmi_window();
-        if (vc >= hw.ymin && vc <= hw.ymax)
+        if (config_.full_border && vc >= hw.ymin && vc <= hw.ymax)
             outer_work_[static_cast<size_t>(vc)] = renderer_.outer_border_argb_live();
     }
     // G164v2 — convert raw VC scanline to framebuffer-row before tagging

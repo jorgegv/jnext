@@ -1305,7 +1305,7 @@ Created 2026-04-24 (UDIS plan closure) to host end-to-end UDIS-class rows that r
 
 ## GH #594: the full-border strip
 
-`FBRD-01..11` (`compositor_integration_test`, group `FBRD-INT`) and `FBC-01..07`
+`FBRD-01..12` (`compositor_integration_test`, group `FBRD-INT`) and `FBC-01..07`
 (`full_border_test`). With the full border on, `Emulator::display_frame()` is the
 640x256 framebuffer with the strip the Next's HDMI output also carries
 (`VideoTiming::hdmi_window()`, `zxula_timing.vhd` `c_hdmi_*`). The strip is outside
@@ -1320,4 +1320,5 @@ ULA border pixel or the NR 0x4A fallback (`zxnext.vhd:7100-7310`):
 - `FBRD-06` a loaded state decides the strip. `FBRD-07` a frame run without rendering publishes nothing.
 - `FBRD-08` ULAnext format 0xFF gives the fallback (`zxula.vhd:498-502`). `FBRD-09` Timex hi-res paper 3 gives ULA palette entry `0x1C` (`zxula.vhd:419,543-553`). `FBRD-10` the host layer mask without the ULA gives the fallback.
 - `FBRD-11` Timex mode x encoder: the framebuffer's border pixel of a display row, the strip and `Ula::border_argb()` agree.
+- `FBRD-12` with the setting off nothing is tracked (zero cost when off): the shown picture is the plain framebuffer, switching on shows one live colour per strip row until the next frame records its own.
 - `FBC-01..07` the pure compose (`src/video/full_border.h`): output size, placement, the 60 Hz crop, per-row strip colour, the Pentagon window, the hidden (fast boot) picture, the interior byte for byte.

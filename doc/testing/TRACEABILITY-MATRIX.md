@@ -57,7 +57,7 @@ mentions them, so a test can no longer be absent from this document.
 | ESP-01 jnext UART adapter                  |    30 |   30 |    0 |    0 |       0 |          0 |
 | Companion: mmu_integration_test            |   148 |  148 |    0 |    0 |       0 |          0 |
 | Companion: ula_integration_test            |    20 |   20 |    0 |    0 |       0 |          0 |
-| Companion: compositor_integration_test     |    62 |   62 |    0 |    0 |       0 |          0 |
+| Companion: compositor_integration_test     |    63 |   63 |    0 |    0 |       0 |          0 |
 | Companion: full_border_test                |     7 |    7 |    0 |    0 |       0 |          0 |
 | Companion: copper_integration_test         |    32 |   32 |    0 |    0 |       0 |          0 |
 | Companion: tilemap_fetch_split_test        |    12 |   12 |    0 |    0 |       0 |          0 |
@@ -72,9 +72,9 @@ mentions them, so a test can no longer be absent from this document.
 | Companion: uart_integration_native_test    |     4 |    4 |    0 |    0 |       0 |          0 |
 | Companion: uart_posix_test                 |    58 |   58 |    0 |    0 |       0 |          0 |
 | Companion: nextpi_test                     |   104 |  104 |    0 |    0 |       0 |          0 |
-| **Total**                                  |  7114 | 7114 |    0 |    0 |       0 |          0 |
+| **Total**                                  |  7115 | 7115 |    0 |    0 |       0 |          0 |
 
-Rows the sections above carry: **7114**. Distinct row IDs recorded anywhere in this document (every table, including "Extra coverage"): **6563**. Rows the 273 suites declared in `test/unit-tests.conf` run live: **20129**.
+Rows the sections above carry: **7115**. Distinct row IDs recorded anywhere in this document (every table, including "Extra coverage"): **6564**. Rows the 273 suites declared in `test/unit-tests.conf` run live: **20130**.
 
 The `Rows` column counts rows that publish a **`Status`**, so it equals pass+fail+skip+missing by construction. A further **0** rows live in the 4-column "Extra coverage (not in plan)" tables, which have no `Status` column: their `VHDL file:line` and `Test file:line` ARE recomputed on every run (they were not, for two years — GH #192), and a row asserted nowhere reads `missing` in the location column exactly as it would in a main table. A further **0** rows sit in **0** tables that carry neither column and are therefore not refreshed at all; each says so above itself.
 
@@ -6814,17 +6814,18 @@ Notes and rationale: [COMPOSITOR-TEST-PLAN-DESIGN.md](COMPOSITOR-TEST-PLAN-DESIG
 | SRST-17 | A soft reset leaves the FLASH phase running: frames 20..30 after a reset at frame 20 stay swapped, frame 31 is not (zxula.vhd:470,474-480 — no reset) | zxula.vhd:470,474-480 | pass | test/compositor/compositor_integration_test.cpp:1902 |
 | SRST-18 | A soft reset does not blank the picture: after a guest reset the debugger stops on, and after F4 while paused, the screen still shows the last frame drawn (zxnext.vhd:6370; zxula_timing.vhd — no reset) | zxnext.vhd:6370, zxula_timing.vhd | pass | test/compositor/compositor_integration_test.cpp:1945 |
 | TRB-01 | NR 0x14=0x02 with ULA paper and text-mode tile both palette colour 0x02 (9-bit 0x005): both transparent, Layer 2 white shows (zxnext.vhd:7100,7109,7121) | zxnext.vhd:7100,7109,7121 | pass | test/compositor/compositor_integration_test.cpp:1997 |
-| FBRD-01 | border colour 2: full-border picture is 720x288, every row's left and right strip is the ULA palette entry for border 2 and equals the framebuffer's border pixel (zxula.vhd:418,543-553; zxnext.vhd:7103) | zxula.vhd:418,543-553, zxnext.vhd:7103 | pass | test/compositor/compositor_integration_test.cpp:2063 |
-| FBRD-02 | ULA off, Copper restarting at cvc 0 with the old colour and moving the new one at cvc 100: the strip equals the framebuffer pixel on every row, old on the 100 rows cvc 0..99 and new on the others (zxnext.vhd:7103; copper timing) | zxnext.vhd:7103 | pass | test/compositor/compositor_integration_test.cpp:2094 |
-| FBRD-03 | ULA off, Copper MOVE NR 0x4A at raw line 24 (cvc 271): the top strip is the old colour on raw lines 16..23 and the new one from line 24 (zxnext.vhd:7103; zxula_timing.vhd:455-466) | zxnext.vhd:7103, zxula_timing.vhd:455-466 | pass | test/compositor/compositor_integration_test.cpp:2115 |
-| FBRD-04 | ULA off, Copper MOVE NR 0x4A at raw line 296 (cvc 232): the bottom strip is the old colour on raw lines 288..295 and the new one from line 296 (zxnext.vhd:7103; zxula_timing.vhd:455-466) | zxnext.vhd:7103, zxula_timing.vhd:455-466 | pass | test/compositor/compositor_integration_test.cpp:2134 |
-| FBRD-05 | the strip equals the real compositor's border pixel for every NR 0x15 priority x NR 0x68 blend x stencil x ULA enable x NR 0x14 match, both outcomes occurring (zxnext.vhd:7100-7352) | zxnext.vhd:7100-7352 | pass | test/compositor/compositor_integration_test.cpp:2173 |
-| FBRD-06 | load_state() then a render: every strip row is the loaded border, not the colour the frame before the load ended with (the refill the load performs) | — | pass | test/compositor/compositor_integration_test.cpp:2202 |
-| FBRD-07 | a frame run with rendering off leaves the strip as the last rendered frame had it; the next rendered frame shows the new border | — | pass | test/compositor/compositor_integration_test.cpp:2221 |
-| FBRD-08 | ULAnext with format 0xFF: the strip is the NR 0x4A fallback, like the framebuffer's border (zxula.vhd:498-502; zxnext.vhd:6987-6991) | zxula.vhd:498-502, zxnext.vhd:6987-6991 | pass | test/compositor/compositor_integration_test.cpp:2236 |
-| FBRD-09 | Timex hi-res paper 3: the strip is ULA palette entry 0x1C (zxula.vhd:419,543-553) and equals the framebuffer's border pixel | zxula.vhd:419,543-553 | pass | test/compositor/compositor_integration_test.cpp:2255 |
-| FBRD-10 | layer mask without the ULA: the strip is the NR 0x4A fallback, as the framebuffer's border is; with the mask lifted it is the border again (renderer.h LayerMask) | — | pass | test/compositor/compositor_integration_test.cpp:2274 |
-| FBRD-11 | Timex standard / hi-colour / hi-res x standard / ULA+ / ULAnext encoders: the framebuffer's left border pixel of a display row, the strip and the ULA's border colour agree (zxula.vhd:414-419,492-553) | zxula.vhd:414-419,492-553 | pass | test/compositor/compositor_integration_test.cpp:2307 |
+| FBRD-01 | border colour 2: full-border picture is 720x288, every row's left and right strip is the ULA palette entry for border 2 and equals the framebuffer's border pixel (zxula.vhd:418,543-553; zxnext.vhd:7103) | zxula.vhd:418,543-553, zxnext.vhd:7103 | pass | test/compositor/compositor_integration_test.cpp:2064 |
+| FBRD-02 | ULA off, Copper restarting at cvc 0 with the old colour and moving the new one at cvc 100: the strip equals the framebuffer pixel on every row, old on the 100 rows cvc 0..99 and new on the others (zxnext.vhd:7103; copper timing) | zxnext.vhd:7103 | pass | test/compositor/compositor_integration_test.cpp:2096 |
+| FBRD-03 | ULA off, Copper MOVE NR 0x4A at raw line 24 (cvc 271): the top strip is the old colour on raw lines 16..23 and the new one from line 24 (zxnext.vhd:7103; zxula_timing.vhd:455-466) | zxnext.vhd:7103, zxula_timing.vhd:455-466 | pass | test/compositor/compositor_integration_test.cpp:2118 |
+| FBRD-04 | ULA off, Copper MOVE NR 0x4A at raw line 296 (cvc 232): the bottom strip is the old colour on raw lines 288..295 and the new one from line 296 (zxnext.vhd:7103; zxula_timing.vhd:455-466) | zxnext.vhd:7103, zxula_timing.vhd:455-466 | pass | test/compositor/compositor_integration_test.cpp:2138 |
+| FBRD-05 | the strip equals the real compositor's border pixel for every NR 0x15 priority x NR 0x68 blend x stencil x ULA enable x NR 0x14 match, both outcomes occurring (zxnext.vhd:7100-7352) | zxnext.vhd:7100-7352 | pass | test/compositor/compositor_integration_test.cpp:2178 |
+| FBRD-06 | load_state() then a render: every strip row is the loaded border, not the colour the frame before the load ended with (the refill the load performs) | — | pass | test/compositor/compositor_integration_test.cpp:2208 |
+| FBRD-07 | a frame run with rendering off leaves the strip as the last rendered frame had it; the next rendered frame shows the new border | — | pass | test/compositor/compositor_integration_test.cpp:2228 |
+| FBRD-08 | ULAnext with format 0xFF: the strip is the NR 0x4A fallback, like the framebuffer's border (zxula.vhd:498-502; zxnext.vhd:6987-6991) | zxula.vhd:498-502, zxnext.vhd:6987-6991 | pass | test/compositor/compositor_integration_test.cpp:2244 |
+| FBRD-09 | Timex hi-res paper 3: the strip is ULA palette entry 0x1C (zxula.vhd:419,543-553) and equals the framebuffer's border pixel | zxula.vhd:419,543-553 | pass | test/compositor/compositor_integration_test.cpp:2264 |
+| FBRD-10 | layer mask without the ULA: the strip is the NR 0x4A fallback, as the framebuffer's border is; with the mask lifted it is the border again (renderer.h LayerMask) | — | pass | test/compositor/compositor_integration_test.cpp:2284 |
+| FBRD-11 | Timex standard / hi-colour / hi-res x standard / ULA+ / ULAnext encoders: the framebuffer's left border pixel of a display row, the strip and the ULA's border colour agree (zxula.vhd:414-419,492-553) | zxula.vhd:414-419,492-553 | pass | test/compositor/compositor_integration_test.cpp:2318 |
+| FBRD-12 | with the full border off the shown picture is the plain 640x256 framebuffer and no strip is tracked: switching it on shows one live colour on every row, and the next frame records the split | — | pass | test/compositor/compositor_integration_test.cpp:2340 |
 
 ### Companion suite — `test/compositor/full_border_test.cpp`
 

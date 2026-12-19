@@ -192,7 +192,7 @@ compositor's rule reduced to one pixel, read from the live registers. The colour
 `render_framebuffer_now()`. `Emulator::display_frame()` returns the plain 640x256 frame when
 the setting is off, and otherwise composes the larger picture with `full_border::compose()`
 (each output row's strip colour fills its margin columns, and the interior is copied byte for
-byte). The colour changes per line, not per column: a border change inside a line shows from
+byte). The tracking runs only while the setting is on (switching it on seeds one live colour for every row until the next frame records its own), so the option costs nothing when off. The colour changes per line, not per column: a border change inside a line shows from
 the next line. Screenshots and the frontends read `display_frame()`; the video recorder stays at
 640x512 and the replay and rewind paths never see the strip.
 

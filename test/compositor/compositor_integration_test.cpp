@@ -2045,6 +2045,7 @@ static void test_fbrd_integration(Emulator& emu) {
     // border colour on every row, equal to the framebuffer's own border pixel.
     {
         fresh(emu);
+        emu.set_full_border(true);   // tracked from the first frame: off costs nothing and tracks nothing
         park_cpu_at_halt(emu);
         emu.port().out(0xFE, 2);
         emu.run_frame();
@@ -2076,6 +2077,7 @@ static void test_fbrd_integration(Emulator& emu) {
     // framebuffer's own pixel, across the split (the strip follows the in-window convention).
     {
         fresh(emu);
+        emu.set_full_border(true);   // tracked from the first frame: off costs nothing and tracks nothing
         park_cpu_at_halt(emu);
         nr_write_port(emu, 0x68, 0x80);
         copper_run(emu, {cu_move(0x4A, 0xE0), cu_wait(100), cu_move(0x4A, 0x1C), CU_HALT});
@@ -2102,6 +2104,7 @@ static void test_fbrd_integration(Emulator& emu) {
     // FBRD-03 — the split is in the top strip (raw line 24 = cvc 271): rows above it keep the old colour.
     {
         fresh(emu);
+        emu.set_full_border(true);   // tracked from the first frame: off costs nothing and tracks nothing
         park_cpu_at_halt(emu);
         nr_write_port(emu, 0x68, 0x80);
         copper_run(emu, {cu_move(0x4A, 0xE0), cu_wait(271), cu_move(0x4A, 0x1C), CU_HALT});
@@ -2121,6 +2124,7 @@ static void test_fbrd_integration(Emulator& emu) {
     // FBRD-04 — the same at the bottom strip (raw line 296 = cvc 232).
     {
         fresh(emu);
+        emu.set_full_border(true);   // tracked from the first frame: off costs nothing and tracks nothing
         park_cpu_at_halt(emu);
         nr_write_port(emu, 0x68, 0x80);
         copper_run(emu, {cu_move(0x4A, 0xE0), cu_wait(232), cu_move(0x4A, 0x1C), CU_HALT});
@@ -2142,6 +2146,7 @@ static void test_fbrd_integration(Emulator& emu) {
     // border pixel of the window with the tilemap enabled but clipped off it (NR 0x1B).
     {
         fresh(emu);
+        emu.set_full_border(true);   // tracked from the first frame: off costs nothing and tracks nothing
         park_cpu_at_halt(emu);
         emu.port().out(0xFE, 2);
         nr_write_port(emu, 0x4A, 0x1C);
@@ -2181,6 +2186,7 @@ static void test_fbrd_integration(Emulator& emu) {
     // the published strip is the SAVED border, not the one the frame after the save ended with.
     {
         fresh(emu);
+        emu.set_full_border(true);   // tracked from the first frame: off costs nothing and tracks nothing
         park_cpu_at_halt(emu);
         emu.port().out(0xFE, 2);
         emu.run_frame();
@@ -2208,6 +2214,7 @@ static void test_fbrd_integration(Emulator& emu) {
     // FBRD-07 — a frame that is not rendered publishes nothing: the strip stays the last rendered frame's.
     {
         fresh(emu);
+        emu.set_full_border(true);   // tracked from the first frame: off costs nothing and tracks nothing
         park_cpu_at_halt(emu);
         emu.port().out(0xFE, 2);
         emu.run_frame();
@@ -2227,6 +2234,7 @@ static void test_fbrd_integration(Emulator& emu) {
     // FBRD-08 — ULAnext format 0xFF: the border is ula_select_bgnd, so the strip is the fallback.
     {
         fresh(emu);
+        emu.set_full_border(true);   // tracked from the first frame: off costs nothing and tracks nothing
         park_cpu_at_halt(emu);
         emu.port().out(0xFE, 2);
         nr_write_port(emu, 0x4A, 0x1C);
@@ -2246,6 +2254,7 @@ static void test_fbrd_integration(Emulator& emu) {
     // ula_pixel = "00011" & attr(5:3) (:543-553) = 0x18 | 4 = 0x1C.
     {
         fresh(emu);
+        emu.set_full_border(true);   // tracked from the first frame: off costs nothing and tracks nothing
         park_cpu_at_halt(emu);
         emu.port().out(0xFE, 2);
         emu.port().out(0xFF, 0x1E);
@@ -2262,6 +2271,7 @@ static void test_fbrd_integration(Emulator& emu) {
     // FBRD-10 — the host layer mask without the ULA removes the border: the strip is the fallback.
     {
         fresh(emu);
+        emu.set_full_border(true);   // tracked from the first frame: off costs nothing and tracks nothing
         park_cpu_at_halt(emu);
         emu.port().out(0xFE, 2);
         nr_write_port(emu, 0x4A, 0x1C);
@@ -2286,6 +2296,7 @@ static void test_fbrd_integration(Emulator& emu) {
         for (const Mode& m : modes)
         for (int enc = 0; enc < 3; ++enc) {
             ula_fixture(emu, 0x07);
+            emu.set_full_border(true);   // tracked from the first frame: off costs nothing and tracks nothing
             emu.port().out(0xFE, 2);
             nr_write_port(emu, 0x4A, 0x1C);
             emu.port().out(0xFF, m.port_ff);
@@ -2309,6 +2320,28 @@ static void test_fbrd_integration(Emulator& emu) {
               "left border pixel of a display row, the strip and the ULA's border colour agree "
               "(zxula.vhd:414-419,492-553)",
               bad.empty(), bad);
+    }
+
+    // FBRD-12 -- off costs nothing and tracks nothing: a split run with the setting off leaves
+    // no per-line colours, so turning it on shows the live colour on every strip row until the
+    // next frame records its own (the zero-cost-when-off requirement).
+    {
+        fresh(emu);
+        copper_run(emu, {cu_move(0x4A, 0xE0), cu_wait(100), cu_move(0x4A, 0x1C), CU_HALT});
+        emu.run_frame();
+        emu.run_frame();
+        int w = 0, h = 0;
+        const uint32_t* off_px = emu.display_frame(w, h);
+        const bool plain = w == 640 && h == Renderer::FB_HEIGHT && off_px == emu.get_framebuffer();
+        const uint32_t top = strip_at(emu, 0);
+        const uint32_t bottom = strip_at(emu, 287);
+        emu.run_frame();
+        const bool split_now = strip_at(emu, 0) != strip_at(emu, 287);
+        check("FBRD-12",
+              "with the full border off the shown picture is the plain 640x256 framebuffer and no strip is tracked: "
+              "switching it on shows one live colour on every row, and the next frame records the split",
+              plain && top == bottom && split_now,
+              fmt("plain=%d top=0x%08X bottom=0x%08X split_next=%d", plain, top, bottom, split_now));
     }
 }
 
