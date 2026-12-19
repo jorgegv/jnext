@@ -934,7 +934,6 @@ core 3.02.03 (b047011) double exchange, fixed by 3.02.04 (515ec76). Times in CLK
 | DSPI-05 | 0xEB read inside a running exchange: pre-result byte, one exchange, 33 clocks |
 | DSPI-06 | case boundary: first edge == state_last is busy, one later is idle |
 | DSPI-07 | NR 0x83 bit 3 clear: 0xFF, no exchange, base length |
-| DSPI-08 | (extended_nex_test) host stream: no exchange, not lengthened |
 | DSPI-09 | CPU begin edge: stamp 2 edges old after OUT (C),A / OUT (n),A / IN A,(C) |
 | DSPI-10 | clock stops are not SPI time (48K contended port) |
 | DSPI-11 | HALT batch ages the stamp |
@@ -942,3 +941,5 @@ core 3.02.03 (b047011) double exchange, fixed by 3.02.04 (515ec76). Times in CLK
 | DSPI-13 | 14 MHz: same 136 and data |
 | DSPI-14 | contention reported as contention, net 136 |
 | DSPI-15 | zxnDDMA loop (experimental): same as DSPI-01/02 |
+
+The host-stream row (a DMA read of 0xEB during a host stream starts no exchange and is not lengthened) lives in `extended_nex_test`.
