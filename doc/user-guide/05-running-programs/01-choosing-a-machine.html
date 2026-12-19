@@ -1328,6 +1328,24 @@
         
       
       
+        <label class="md-nav__link md-nav__link--active" for="__toc">
+          
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    5.1 Choosing a machine
+  
+
+    
+  </span>
+  
+  
+
+          <span class="md-nav__icon md-icon"></span>
+        </label>
+      
       <a href="01-choosing-a-machine.html" class="md-nav__link md-nav__link--active">
         
   
@@ -1344,6 +1362,36 @@
   
 
       </a>
+      
+        
+
+<nav class="md-nav md-nav--secondary" aria-label="Table of contents">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      Table of contents
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#experimental-core-30303" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Experimental core 3.03.03
+      
+    </span>
+  </a>
+  
+</li>
+      
+    </ul>
+  
+</nav>
       
     </li>
   
@@ -4689,6 +4737,25 @@ firmware's machine menu starts: it uses the 128K ROM (<code>128.rom</code> on th
 card). It is not a model of the original Russian clone's hardware.</p>
 </blockquote>
 <hr />
+<h2 id="experimental-core-30303">Experimental core 3.03.03<a class="headerlink" href="#experimental-core-30303" title="Permanent link">&para;</a></h2>
+<p><code>--experimental-core-30303</code> makes the Next machines behave as core 3.03.03, so
+that programs written for it can be tried. It is experimental and unsupported:
+there is no published hardware description for 3.03.03 to follow, so jnext
+follows the release notes, the zxnDDMA guide on the NextZXOS card (in
+<code>docs/zxnDDMA</code>) and the timings measured on real hardware.</p>
+<ul>
+<li>At 28 MHz, memory reads take no wait state, for the CPU and the DMA.</li>
+<li>The DMA becomes the <strong>zxnDDMA</strong>: through port 0x6B it takes extended
+  22-bit physical addresses (2 MB on the emulated board, higher ones wrap), 2D transfers with a stride on each side, a fill mode,
+  a transparent byte, and a destination given as an X,Y position in Layer 2.
+  The new commands are ignored on port 0x0B and without the option.</li>
+<li>NextReg 0x01 and 0x0E read 3.03.03, and a NEX that asks for 3.03.03 loads
+  without the core warning.</li>
+<li>The warm start keeps its own saved state for the option, so switching the
+  option never uses a state recorded without it.</li>
+</ul>
+<p>Without the option jnext behaves as core 3.02.03, as before. The option is
+not saved in the preferences; give it on the command line each time.</p>
 
 
 

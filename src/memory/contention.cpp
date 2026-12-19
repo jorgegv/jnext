@@ -10,6 +10,7 @@ void ContentionModel::build(MachineType type) {
     mem_active_page_           = 0;
     cpu_speed_                 = 0;
     pending_cpu_speed_         = 0;
+    zero_wait28_               = false;
     contention_disable_        = false;
     contention_disable_shadow_ = false;
     port_7ffd_io_en_           = false;

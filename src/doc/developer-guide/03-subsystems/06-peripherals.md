@@ -103,6 +103,33 @@ prescaler of N spaces bytes N×32 master cycles apart. The status byte follows
 the VHDL's two flags exactly: the end of a block sets *end of block* and an
 auto-restart does not clear it, and the return to idle clears *at least one*.
 
+**zxnDDMA (`--experimental-core-30303`).** With the option the same `Dma` is a
+zxnDDMA, after the 3.03.03 core's blitter. No VHDL has been published for it, so
+the oracle is `doc/design/ZXNDDMA-INTERIM-REQUIREMENTS.md` (IDs `DDMA-*` and
+`OP-*`, cited by the test rows) until the real `new_dma.vhd` replaces it.
+`set_ddma_enabled()` is called once by `Emulator::init()` before `reset()`; off,
+every new byte below is dropped exactly as before. The new WR6-pattern commands
+(`$D7 $DB` extended address bytes, `$DF` mode flags, `$E3 $E7` row length and
+count, `$EB $EF` strides, `$F3 $F7` transparent and fill bytes) are decoded by
+`decode_ddma_command_()` on port `0x6B` only, and a follow-up sequencer
+(`DdmaSeq`) swallows their argument bytes. The mode flags are latched into
+`active_flags_` when the transfer is enabled, and the loop, the end check and the
+per-byte cycles (the default loop's read + write cycles, accumulated in
+`last_burst_tstates()`: a fill byte has no read, so it costs its write cycles only) read that copy, so a `$DF` written mid-transfer only affects the next
+one. A transfer with any flag set runs `execute_burst_ddma_()` (physical 22-bit
+addresses through `read_phys`/`write_phys`, 2D rows with a stride per port, the
+Layer 2 X,Y form through `layer2_xy_info`); with no flag it takes the default
+loop, which is unchanged. The state block of the new registers is appended to
+`describe_state()` only when the option is on, so the option-off stream stays the
+43 bytes it was, and every new field declares its reset default for the
+save-state default gate.
+
+The option also moves three neighbours: `NextReg` reports 3.03.03 in NR `0x01`
+and `0x0E` (a configured constant, re-applied after `reset()` and `load_state`),
+the NEX loader compares a file's core requirement against 3.03.03, and the
+warm-start cache keeps a separate file (`warm-start-m<N>-x30303.jwss`) so a
+state recorded without the option is never loaded under it.
+
 **Bus contention.** At 3.5 MHz, with contention possible, the ULA stops or
 waits the DMA's bus cycles like the CPU's (`zxula.vhd:587-600`), and
 `Emulator::init()` installs `Dma::bus_cycle_contention` to say by how much,
@@ -142,6 +169,15 @@ offset in the burst, not at the slot start.
 The real-time TAP deck advances through DMA slots as through CPU ones (minus
 what a port 0xFE read already advanced it by), so a tape keeps playing while a
 DMA runs; the tape-out echo and the TZX/WAV level are refreshed in CPU slots only.
+
+The zxnDDMA loop takes the same wait sources: its non-fill read cycle and every write cycle (a
+transparent byte pays the stretch of an opaque one) ask `bus_cycle_contention`, an I/O read is
+sampled at its latch edge and an I/O write lands at its strobe edge, and a fill byte, having no
+read cycle, asks for its write only. A physical memory cycle, and the held-bus idle clock of a
+physical source, bypass the MMU, whose page selects the contention (`mem_contend`), and are never contended. The 28 MHz read
+wait stays off under `--experimental-core-30303`; ULA contention does not depend on that option.
+The interim requirements document records these choices (OP-24) until the real core's source is
+read.
 
 ## DivMMC
 
