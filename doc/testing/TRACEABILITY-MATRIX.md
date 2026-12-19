@@ -66,14 +66,14 @@ mentions them, so a test can no longer be absent from this document.
 | Companion: nextreg_integration_test        |   384 |  384 |    0 |    0 |       0 |          0 |
 | Companion: nmi_integration_test            |    10 |   10 |    0 |    0 |       0 |          0 |
 | Companion: input_integration_test          |    72 |   72 |    0 |    0 |       0 |          0 |
-| Companion: input_integration_native_test   |     3 |    3 |    0 |    0 |       0 |          0 |
+| Companion: input_integration_native_test   |    14 |   14 |    0 |    0 |       0 |          0 |
 | Companion: uart_integration_test           |    38 |   38 |    0 |    0 |       0 |          0 |
 | Companion: uart_integration_native_test    |     4 |    4 |    0 |    0 |       0 |          0 |
 | Companion: uart_posix_test                 |    58 |   58 |    0 |    0 |       0 |          0 |
 | Companion: nextpi_test                     |   104 |  104 |    0 |    0 |       0 |          0 |
-| **Total**                                  |  7028 | 7028 |    0 |    0 |       0 |          0 |
+| **Total**                                  |  7039 | 7039 |    0 |    0 |       0 |          0 |
 
-Rows the sections above carry: **7028**. Distinct row IDs recorded anywhere in this document (every table, including "Extra coverage"): **6477**. Rows the 272 suites declared in `test/unit-tests.conf` run live: **20021**.
+Rows the sections above carry: **7039**. Distinct row IDs recorded anywhere in this document (every table, including "Extra coverage"): **6488**. Rows the 272 suites declared in `test/unit-tests.conf` run live: **20038**.
 
 The `Rows` column counts rows that publish a **`Status`**, so it equals pass+fail+skip+missing by construction. A further **0** rows live in the 4-column "Extra coverage (not in plan)" tables, which have no `Status` column: their `VHDL file:line` and `Test file:line` ARE recomputed on every run (they were not, for two years — GH #192), and a row asserted nowhere reads `missing` in the location column exactly as it would in a main table. A further **0** rows sit in **0** tables that carry neither column and are therefore not refreshed at all; each says so above itself.
 
@@ -85,7 +85,7 @@ The `Rows` column counts rows that publish a **`Status`**, so it equals pass+fai
 
 Every suite `test/unit-tests.conf` declares is accounted for: it is either traced by a section above or listed below with the authority it is actually written against. **Anything else is a hard failure** — `test/refresh-traceability-matrix.pl` refuses to run (exit 2) and rewrites nothing, in the manner of `test/run-unit-tests.sh` refusing when its manifest and CMake disagree. That refusal is the anti-drift mechanism: the traced-suite count sat at 28 for the whole v0.98 series while the manifest grew 49 → 80, because each of the ~31 additions arrived as one more name on a warning line that already listed fifty.
 
-These 219 suites (13628 live rows) have no VHDL-derived plan row to map, so they have no section here. They are still declared, counted and run; their runtime view is `test/SUBSYSTEM-TESTS-STATUS.md`.
+These 219 suites (13634 live rows) have no VHDL-derived plan row to map, so they have no section here. They are still declared, counted and run; their runtime view is `test/SUBSYSTEM-TESTS-STATUS.md`.
 
 | Suite | Rows | Authority it is written against |
 |-------|-----:|---------------------------------|
@@ -175,10 +175,10 @@ These 219 suites (13628 live rows) have no VHDL-derived plan row to map, so they
 | `quit_signal_test` | 14 | SIGINT/SIGTERM as a quit request (host process behaviour; GH #364) |
 | `log_test` | 22 | jnext logging façade (spdlog wiring) |
 | `log_gate_test` | 27 | jnext log-level gating |
-| `cli_options_test` | 54 | CLI flag table vs the man page (see `make cli-check`) |
+| `cli_options_test` | 55 | CLI flag table vs the man page (see `make cli-check`) |
 | `update_check_test` | 15 | the new-version check: version grammar, reply scanner, size bound, cancel (host software), no core counterpart |
-| `cli_options_native_test` | 34 | CLI rows that run the built jnext binary (split out of cli_options_test, GH #460; see `make cli-check`) |
-| `config_keys_test` | 33 | the table of jnext.conf keys and its --set setter (GH #417, host settings file, no VHDL oracle) |
+| `cli_options_native_test` | 35 | CLI rows that run the built jnext binary (split out of cli_options_test, GH #460; see `make cli-check`) |
+| `config_keys_test` | 34 | the table of jnext.conf keys and its --set setter (GH #417, host settings file, no VHDL oracle) |
 | `video_recorder_cmd_test` | 46 | FFmpeg command-line construction (host encoder) |
 | `video_recorder_cmd_native_test` | 9 | FFmpeg recording through a stand-in child process (host encoder, split out of video_recorder_cmd_test, GH #460) |
 | `nex_loader_test` | 179 | NEX file-format spec (host loader), no core counterpart |
@@ -253,7 +253,7 @@ These 219 suites (13628 live rows) have no VHDL-derived plan row to map, so they
 | `bp_script_test` | 48 | Breakpoints panel breakpoint file, .jds codec (GH #376, jnext-internal); the T80N core has no debugger |
 | `zrcp_adapter_test` | 253 | ZRCP remote-debugger adapter (GH #280; ZEsarUX 12.0 transcripts, jnext-internal); the T80N core has no debugger |
 | `crt_shader_policy_test` | 18 | OpenGL CRT shader decision rules: style numbers, fullscreen placement, ARGB-to-GL byte order (host GUI) |
-| `app_config_test` | 189 | jnext.conf schema/precedence (host settings file) |
+| `app_config_test` | 191 | jnext.conf schema/precedence (host settings file) |
 | `audio_gain_config_test` | 22 | gain settings persistence (host settings file) |
 | `audio_gain_preferences_test` | 10 | gain controls in the Preferences dialog (host GUI) |
 | `mouse_release_test` | 23 | captured-mouse release gesture in the Qt window (host UI, GH #365) |
@@ -287,7 +287,7 @@ These 219 suites (13628 live rows) have no VHDL-derived plan row to map, so they
 | `sdcard_dialog_test` | 20 | SD-card/NextPi download dialog through a dropped network (host GUI, GH #358) |
 | `quit_cleanup_test` | 12 | host shutdown ordering (GUI lifecycle) |
 | `toolbar_icons_test` | 28 | toolbar icon set: SVG loader, Main/Debug toolbars, icon-file lint (host GUI, doc/design/ICONSET-DESIGN.md) |
-| `preferences_apply_test` | 111 | Preferences dialog wiring (host GUI) |
+| `preferences_apply_test` | 112 | Preferences dialog wiring (host GUI) |
 | `debugger_video_panel_test` | 122 | debugger panel RENDERING; the hardware it displays is traced in `## Compositor`/`## Layer2`/`## ULA Video` (GUI-gated build) |
 | `debugger_audio_panel_test` | 98 | debugger panel RENDERING; the hardware it displays is traced in `## Audio` (GUI-gated build) |
 | `debugger_quit_gate_test` | 11 | debugger quit gating (host GUI lifecycle) |
@@ -7459,9 +7459,20 @@ Notes and rationale: [INPUT-TEST-PLAN-DESIGN.md](INPUT-TEST-PLAN-DESIGN.md).
 
 | Test ID | Description | VHDL file:line | Status | Test file:line |
 |---------|-------------|----------------|--------|----------------|
-| GPA-03 | assigning C to Joy 1 binds it live; A2 keeps Joy 2 (sticky); C's button reaches Joy 1 | — | pass | test/input/input_integration_native_test.cpp:90 |
-| GPD-05 | debug: a raw stick's axis and button events are traced with their raw numbers and the vector; the connect line is the raw form | — | pass | test/input/input_integration_native_test.cpp:144 |
-| GPD-10 | debug: a raw hat is traced with its hat index and bitmask value, then centred | — | pass | test/input/input_integration_native_test.cpp:171 |
+| GPA-03 | assigning C to Joy 1 binds it live; A2 keeps Joy 2 (sticky); C's button reaches Joy 1 | — | pass | test/input/input_integration_native_test.cpp:99 |
+| GPD-05 | debug: a raw stick's axis and button events are traced with their raw numbers and the vector; the connect line is the raw form | — | pass | test/input/input_integration_native_test.cpp:153 |
+| GPD-10 | debug: a raw hat is traced with its hat index and bitmask value, then centred | — | pass | test/input/input_integration_native_test.cpp:180 |
+| GMAP-01 | control: with no mappings file, pad A's button 0 is SOUTH and reaches Fire 1 (0x010) | — | pass | test/input/input_integration_native_test.cpp:261 |
+| GMAP-02 | startup: load_mappings(F) before the first enumerate: 1 applied, summary logged, the connect line shows the user's mapping, b0 = EAST = 0x020 | — | pass | test/input/input_integration_native_test.cpp:261 |
+| GMAP-03 | run time: reload_mappings(F) re-opens the pad with the user's mapping (b0 = EAST = 0x020), reload_mappings("") restores SDL's own (0x010) | — | pass | test/input/input_integration_native_test.cpp:261 |
+| GMAP-04 | run time: a raw stick whose id the file maps is re-opened as a gamepad on Joy 1 (b0 = EAST = 0x020, not raw 0x010) | — | pass | test/input/input_integration_native_test.cpp:261 |
+| GMAP-05 | R1: SDL_EVENT_GAMEPAD_REMOVED from a mapping reload does not unplug the pad: it stays on Joy 1 as a raw stick (0x010) | — | pass | test/input/input_integration_native_test.cpp:261 |
+| GMAP-06 | platform filter: a line for this platform is applied, one for another is skipped and not applied | — | pass | test/input/input_integration_native_test.cpp:261 |
+| GMAP-07 | platform 'Mac OS X' is this platform on macOS only | — | pass | test/input/input_integration_native_test.cpp:262 |
+| GMAP-08 | text forms: a BOM, CRLF, trailing blanks, a comment and blank lines are accepted; the stored line is clean | — | pass | test/input/input_integration_native_test.cpp:262 |
+| GMAP-09 | rejections: 7 bad lines counted, exactly 5 warned (lines 1-5, the first with the 32-hex-digit reason), the good line applied | — | pass | test/input/input_integration_native_test.cpp:262 |
+| GMAP-10 | unreadable files (missing with '{}' in the name, a directory, over the cap, at the cap, UTF-16) log one error naming the path and change nothing; an empty file is read and applies nothing | — | pass | test/input/input_integration_native_test.cpp:262 |
+| GMAP-11 | precedence: SDL_GAMECONTROLLERCONFIG wins over the file's line for the same pad, and the log says so | — | pass | test/input/input_integration_native_test.cpp:262 |
 
 ### Companion integration suite — `test/uart/uart_integration_test.cpp`
 
