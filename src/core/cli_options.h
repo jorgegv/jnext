@@ -49,6 +49,7 @@ enum class OptId {
     Load,
     NexArgs,
     ExperimentalNexV13,
+    ExperimentalCore30303,
     Sdcard,
     SdcardDownloadConfirm,
     SdcardDownloadForce,
@@ -294,6 +295,14 @@ inline constexpr Option OPTIONS[] = {
       "Allow loading NEX V1.3 files. V1.3 is an experimental\n"
       "format and is NOT supported in any way; without this flag\n"
       "a NEX above V1.2 is refused. V1.0-V1.2 are unaffected." },
+    // GH #629 -- experimental core 3.03.03 mode; without it jnext behaves as
+    // the 3.02.03 core it models.
+    { "--experimental-core-30303", 0, Doc::Documented, OptId::ExperimentalCore30303,
+      "",
+      "Experimental core 3.03.03 mode: 28 MHz zero wait states and the\n"
+      "zxnDDMA (2D, fill, transparent, X,Y; NextReg 0x01 = 3.03.03).\n"
+      "Unsupported and based on release notes, not the VHDL.\n"
+      "Without it jnext behaves as core 3.02.03." },
     { "--sdcard", 1, Doc::Documented, OptId::Sdcard,
       "FILE",
       "Mount SD card image FILE (.img or .mmc). If omitted, jnext falls\n"

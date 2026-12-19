@@ -323,9 +323,11 @@ inline uint8_t mem_active_page_for(uint16_t address) {
 /// cpu_speed() is ContentionModel's committed NR 0x07 value — the same
 /// bus-idle-latched `cpu_speed` signal the VHDL expression reads
 /// (zxnext.vhd:5816-5820). Null s_contention (FUSE Z80 standalone
-/// harness) or null s_contention_mmu keeps this inert.
+/// harness) or null s_contention_mmu keeps this inert. The speed test is
+/// ContentionModel::sram_wait28_armed(), which also turns the wait off under
+/// --experimental-core-30303 (GH #631).
 inline void sram_wait28_read_tick(libspectrum_word address, bool fetch = false) {
-    if (s_contention && s_contention->cpu_speed() == 3 && s_contention_mmu) {
+    if (s_contention && s_contention->sram_wait28_armed() && s_contention_mmu) {
         tstates += s_contention_mmu->sram_read_wait28(address, fetch);
     }
 }
@@ -337,7 +339,7 @@ inline void sram_wait28_read_tick(libspectrum_word address, bool fetch = false) 
 /// M1's. The wait of an M1 is the overlay's of its own read (divmmc.vhd:124-148,
 /// zxnext.vhd:3084-3099), so it is recorded here and contend_read consumes it.
 inline void record_m1_wait28(uint8_t idx, libspectrum_word address) {
-    s_fetch_wait[idx] = (s_contention && s_contention->cpu_speed() == 3 && s_contention_mmu)
+    s_fetch_wait[idx] = (s_contention && s_contention->sram_wait28_armed() && s_contention_mmu)
         ? s_contention_mmu->sram_read_wait28(address, true) : 0;
 }
 
@@ -568,7 +570,7 @@ extern "C" void contend_read(libspectrum_word address, libspectrum_dword time) {
     if (time == 4) {
         const uint16_t off = static_cast<uint16_t>(address - s_fetch_base);
         if (off < s_fetch_n) {
-            if (s_contention && s_contention->cpu_speed() == 3 && s_contention_mmu)
+            if (s_contention && s_contention->sram_wait28_armed() && s_contention_mmu)
                 tstates += s_fetch_wait[off];
         } else {
             sram_wait28_read_tick(address, true);

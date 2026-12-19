@@ -89,7 +89,7 @@ if (( ${#ROWS[@]} )); then
     # The rows execute an open set of helpers (jnext, sdfile_tool, rewind_test, the SDL binary, the
     # provisioned tools): build all of them rather than keep a list that goes stale into a false kill.
     # Built only now: a suite that killed the mutant has saved this build.
-    $M --no-print-directory unit-test-build sdl-release z88dk-gdb skoolkit ghidra || refuse "the build failed"
+    $M --no-print-directory unit-test-build sdl-release z88dk-gdb sjasmplus skoolkit ghidra || refuse "the build failed"
     JNEXT=$PWD/build/jnext $REG "${ROWS[@]}"; rc=$?
     if (( rc == 1 )); then printf 'mutant-test: KILLED by the rows\n'; exit 1; fi
     if (( rc == 2 )); then refuse "the regression harness faulted (exit 2)"; fi

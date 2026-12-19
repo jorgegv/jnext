@@ -200,7 +200,7 @@
   <div class="md-source__repository">
     GitHub
     <ul class="md-source__facts jnext-facts">
-      <li class="md-source__fact" title="the jnext version this guide was rendered from">This version: v1.5.11</li>
+      <li class="md-source__fact" title="the jnext version this guide was rendered from">This version: v1.5.12</li>
       <li class="md-source__fact" id="jnext-latest-fact" title="version.yaml on GitHub main, fetched live and uncached">Latest version: &mdash;</li>
     </ul>
   </div>
@@ -281,7 +281,7 @@
   <div class="md-source__repository">
     GitHub
     <ul class="md-source__facts jnext-facts">
-      <li class="md-source__fact" title="the jnext version this guide was rendered from">This version: v1.5.11</li>
+      <li class="md-source__fact" title="the jnext version this guide was rendered from">This version: v1.5.12</li>
       <li class="md-source__fact" id="jnext-latest-fact" title="version.yaml on GitHub main, fetched live and uncached">Latest version: &mdash;</li>
     </ul>
   </div>
@@ -5299,6 +5299,10 @@ end
 </code></pre>
 <p>(From <a href="12-the-demo-scripts.html#dmajds-the-dma-upload"><code>dma.jds</code></a>: a sprite-pattern
 upload to port 0x5B.)</p>
+<p>With <code>--experimental-core-30303</code> the zxnDDMA takes 22-bit physical addresses (the 2 MB of the emulated board; higher addresses wrap), and <code>SRC</code> and
+<code>DST</code> still hold the low 16 bits of the address. A transparent byte is never
+written, so it raises no <code>dma byte</code>; a fill byte raises one, its <code>VALUE</code> the fill
+value.</p>
 <h2 id="audio-ay_write-audio_write">Audio: <code>ay_write</code>, <code>audio_write</code><a class="headerlink" href="#audio-ay_write-audio_write" title="Permanent link">&para;</a></h2>
 <pre><code>on ay_write do …                              ; every applied AY register write
 on ay_write chip 1 do …                       ; …on chip 1 (0 to 2)
