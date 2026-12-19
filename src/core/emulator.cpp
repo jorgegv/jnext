@@ -11843,7 +11843,7 @@ uint64_t Emulator::step_one_instruction()
             // (zxula.vhd:587-595); +3 never waits on an idle clock (zxula.vhd:600).
             const bool timing_p3 = contention_.machine_timing() == MachineTimingMode::TimingPlus3;
             uint32_t idle = 0;
-            if (dma_.last_burst_tstates() == 0 && !timing_p3 && !dma_.src_is_physical())   // GH #629: SRAM, DDMA-P-03
+            if (dma_.last_burst_tstates() == 0 && !timing_p3 && !dma_.src_is_physical())   // GH #629: no MMU page, DDMA-P-03, OP-24
                 idle = cpu_.memory_contention_at(cpu_.tstates_ref(), dma_.src_addr());
             master_cycles = static_cast<uint64_t>(dma_.last_burst_tstates() == 0
                                                       ? 1 + idle : dma_.last_burst_tstates())

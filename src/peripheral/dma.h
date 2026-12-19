@@ -166,8 +166,9 @@ public:
     uint8_t  transparent_colour() const { return transparent_; }
     uint8_t  fill_value() const { return fill_; }
     /// GH #629: true while the transfer's source is a physical SRAM address (the zxnDDMA physical flag on a
-    /// memory port). Such a cycle reaches the SRAM, not the ULA's block RAMs (DDMA-P-03), so no ULA
-    /// contention applies to it, nor to the held-bus idle clock that addresses it.
+    /// memory port). Physical mode bypasses the MMU (DDMA-P-03) and `mem_contend` derives from the MMU page of
+    /// cpu_a(15:13) (zxnext.vhd:2952-2959, :4489-4493), so no ULA contention is applied to such a cycle, nor to
+    /// the held-bus idle clock that addresses it (KNOWN DIVERGENCE, see OP-24).
     bool src_is_physical() const {
         return ddma_enabled_ && (active_flags_ & kFlagPhysical) && !(dir_a_to_b_ ? port_a_is_io_ : port_b_is_io_);
     }

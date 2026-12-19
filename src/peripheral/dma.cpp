@@ -1196,9 +1196,10 @@ int Dma::execute_burst_ddma_(int max_bytes) {
         // requirements doc is silent on ULA contention, so a zxnDDMA bus cycle gets the zxnDMA's, via
         // bus_cycle_contention): an I/O read asks the hook first and is sampled at its latch edge; a
         // memory read asks it after the read. A fill byte has no read cycle, so no call. A PHYSICAL read
-        // makes no call: it addresses the SRAM, which the ULA's block RAMs are not part of (DDMA-P-03),
-        // so there is no ULA contention to apply. KNOWN DIVERGENCE: the 3.03.03 VHDL is unpublished
-        // (GH #632); the real core may still gate on the MMU slot of the address it drives.
+        // makes no call: physical mode bypasses the MMU (DDMA-P-03) and mem_contend derives from the MMU
+        // page of cpu_a(15:13) (zxnext.vhd:2952-2959, :4489-4493), so no page contends it. KNOWN DIVERGENCE:
+        // the 3.03.03 VHDL is unpublished (GH #632); the core may contend from (a) the MMU page of the
+        // address's low 16 bits or (b) the bank the physical address falls in (OP-24).
         uint8_t data;
         uint8_t w = 0;
         BusStretch rs;
@@ -1241,7 +1242,7 @@ int Dma::execute_burst_ddma_(int max_bytes) {
         // GH #634: the write cycle takes its stretch from the hook whether or not the byte is written
         // (DDMA-K-03: a transparent transfer takes the same time as an opaque one, so a skipped byte pays
         // the same lead and tail); `lead` precedes the strobe. A physical destination makes no call (as the
-        // physical read, DDMA-P-03).
+        // physical read: no MMU page, DDMA-P-03, OP-24).
         BusStretch ws;
         if (bus_cycle_contention && !dst_phys)
             ws = bus_cycle_contention(dst_, dst_is_io ? BusCycle::Io : BusCycle::Memory, wc, last_burst_tstates_);

@@ -771,13 +771,14 @@ unchanged (gate: `in_io_write()` is true only inside the DMA's write callback). 
 | DWS-56 | 28 MHz DMA block to CTC0, then a CPU `IN` of its count at all 16 sample phases (NOP / LD A,n padding) | dma.vhd:149-155; ctc_chan.vhd:246-254 | each equals a bare Ctc written at S + (6j+3) + 1; one phase reads differently if the write were 1 cycle earlier |
 | DWS-57 | same at 3.5 MHz | same | each equals a bare Ctc written at S + 8(6j+3) + 4 + 1; one phase reads differently if the write sat at the clock start (4 cycles earlier) |
 
-### 28. zxnDDMA wait sources (GH #629) (19 tests)
+### 28. zxnDDMA wait sources (GH #629) (22 tests)
 
 The zxnDDMA loop (`Dma::execute_burst_ddma_()`) takes the zxnDMA's wait sources of GH #634 through the same
 `bus_cycle_contention` hook: DDMA-M-01 / OP-19 give it the zxnDMA's cycles and `ZXNDDMA-INTERIM-REQUIREMENTS.md`
 OP-24 records the rest. Oracle: that document; the literals are the DWS-nn ones of the same bursts with a flag set
-(`zxula.vhd:587-600`, `dma.vhd:140-179`). A physical memory cycle reaches the SRAM, never the ULA's block RAMs
-(DDMA-P-03), so it gets no contention.
+(`zxula.vhd:587-600`, `dma.vhd:140-179`). A physical memory cycle bypasses the MMU (DDMA-P-03) and
+`mem_contend` derives from the MMU page of cpu_a(15:13) (`zxnext.vhd:2952-2959`, `:4489-4493`), so it gets no
+contention (OP-24 lists the two alternative readings).
 
 | ID | What it pins |
 |----|--------------|
@@ -800,6 +801,9 @@ OP-24 records the rest. Oracle: that document; the literals are the DWS-nn ones 
 | ZDD-W17 | the DDMA slot's contention sum feeds the prescaler timer: step 12 T, timer 48 (DWS-20) |
 | ZDD-W18 | 28 MHz SRAM source with `--experimental-core-30303` on the flagged loop: no read wait, the 14 MHz T-states (GH #631) |
 | ZDD-W19 | physical source, prescaler wait: the held-bus idle clocks are not stopped, 6, 1, 1, 1 T (DWS-18) |
+| ZDD-W20 | physical flag with an I/O source at a contended page: not physical (OP-10), idle clocks stopped, 12, 5, 1, 7 T |
+| ZDD-W21 | bare DDMA, I/O source 2 cycles, memory destination 4: the hook gets 2 then 4 clocks |
+| ZDD-W22 | bare DDMA, memory source 4 cycles, I/O destination 2: the hook gets 4 then 2 clocks |
 
 ## Test Count Summary
 
@@ -832,8 +836,8 @@ OP-24 records the rest. Oracle: that document; the literals are the DWS-nn ones 
 | 25. RZX record/replay of DMA port reads (GH #283) | 12 |
 | 26. zxnDDMA (GH #630) | 87 |
 | 27. DMA port-read sample time, port-write time; DMA slots and the real-time TAP deck (GH #634) | 24 |
-| 28. zxnDDMA wait sources (GH #629) | 19 |
-| **Total** (plan rows, retired and struck ones included; the suite runs 369) | **374** |
+| 28. zxnDDMA wait sources (GH #629) | 22 |
+| **Total** (plan rows, retired and struck ones included; the suite runs 372) | **377** |
 
 ## Implementation Notes
 

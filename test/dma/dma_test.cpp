@@ -6841,7 +6841,8 @@ void group28_dma_port_read_sample() {
 //
 // ORACLE: doc/design/ZXNDDMA-INTERIM-REQUIREMENTS.md. DDMA-M-01 / OP-19: a zxnDDMA byte costs the zxnDMA's
 // cycles; DDMA-K-03: a transparent byte costs the same as an opaque one; DDMA-L-02: a fill byte has no read
-// cycle; DDMA-P-03: a physical access reaches the SRAM only, never the ULA's block RAMs. The document is
+// cycle; DDMA-P-03: physical mode bypasses the MMU, and mem_contend derives from the MMU page (zxnext.vhd:2952-2959,
+// :4489-4493), so a physical cycle gets no contention (OP-24; alternatives there). The document is
 // silent on ULA contention, so a zxnDDMA bus cycle inherits the zxnDMA's (GH #634: zxula.vhd:587-600,
 // dma.vhd:140-179), the literals being the DWS-nn ones of the same bursts with a flag set.
 
@@ -6934,8 +6935,8 @@ void group29_ddma_wait_sources() {
             for (int i = 0; i < 8; ++i) copied = copied && e.mmu().read(static_cast<uint16_t>(0x8000 + i)) == 0x30 + i;
         };
         const auto r = zddw_burst(MachineType::ZX48K, false, 0x4000, false, 0x8000, {0xDF, 0x01, 0xD7, 0x05, 0xDB, 0x04}, pre, post);
-        check("ZDD-W07", "zxnDDMA physical copy 0x054000 -> 0x048000 (low 16 bits 0x4000 and 0x8000): the SRAM is "
-              "not the ULA's, no contention: 8 x 6 = 48 T (DDMA-P-03)",
+        check("ZDD-W07", "zxnDDMA physical copy 0x054000 -> 0x048000 (low 16 bits 0x4000 and 0x8000): physical mode "
+              "bypasses the MMU, no contention: 8 x 6 = 48 T (DDMA-P-03, OP-24; reading (a) would give 62 T)",
               r.ok && r.t == 48 && copied, fmt("t=%d copied=%d (want 48/1)", r.t, (int)copied));
     }
     {
@@ -7085,7 +7086,7 @@ void group29_ddma_wait_sources() {
         g26_std(dma, 0x4000, 2, 0x8000);
         g26_w(dma, {0xCF, 0x87});
         g26_run(dma);
-        check("ZDD-W14", "bare zxnDDMA physical -> physical, 2 bytes: the hook is never asked (the SRAM is not the ULA's), "
+        check("ZDD-W14", "bare zxnDDMA physical -> physical, 2 bytes: the hook is never asked (no MMU page, OP-24), "
               "both bytes copied (DDMA-P-03)",
               g_dws_calls.empty() && g26_phys[0x048000] == 0x21 && g26_phys[0x048001] == 0x22,
               fmt("calls=%zu dst=%02X,%02X", g_dws_calls.size(), g26_phys[0x048000], g26_phys[0x048001]));
@@ -7173,11 +7174,72 @@ void group29_ddma_wait_sources() {
             dws_program([&](uint8_t v) { emu.dma().write(v, false); }, false, 0x4000, false, 0x8000, 8, -1, 0x21, 0xFF);
             for (int i = 0; i < 4; ++i) { t[i] = emu.execute_single_instruction(); tm[i] = emu.dma().dma_timer(); }
         }
-        check("ZDD-W19", "zxnDDMA physical source, continuous, prescaler 0xFF: the held-bus idle clocks address the SRAM, "
+        check("ZDD-W19", "zxnDDMA physical source, continuous, prescaler 0xFF: the held-bus idle clocks have no MMU page (DDMA-P-03, OP-24), "
               "so none is stopped (DWS-18 with a physical source: 6, 1, 1, 1 T; the timer counts every clock)",
               ok && t[0] == 6 && t[1] == 1 && t[2] == 1 && t[3] == 1 && tm[0] == 48 && tm[1] == 56 && tm[2] == 64 && tm[3] == 72,
               fmt("t=%d,%d,%d,%d timer=%u,%u,%u,%u (want 6,1,1,1 / 48,56,64,72)",
                   t[0], t[1], t[2], t[3], tm[0], tm[1], tm[2], tm[3]));
+    }
+    // F1: an I/O port is never physical (OP-10, DDMA-P-08): physical flag + I/O source keeps the zxnDMA idle-clock rule.
+    {
+        Emulator emu;
+        EmulatorConfig cfg;
+        cfg.type = MachineType::ZX48K;
+        cfg.rewind_buffer_frames = 0;
+        cfg.experimental_core_30303 = true;
+        bool ok = emu.init(cfg);
+        int t[4] = {0, 0, 0, 0};
+        uint16_t tm[4] = {0, 0, 0, 0};
+        if (ok) {
+            dws_seek(emu, 0);
+            for (int c : {0xDF, 0x01, 0xDB, 0x04}) emu.dma().write(static_cast<uint8_t>(c), false);
+            dws_program([&](uint8_t v) { emu.dma().write(v, false); }, true, 0x40FF, false, 0x8000, 8, -1, 0x21, 0xFF);
+            for (int i = 0; i < 4; ++i) { t[i] = emu.execute_single_instruction(); tm[i] = emu.dma().dma_timer(); }
+        }
+        check("ZDD-W20", "zxnDDMA physical flag with an I/O source at a contended page (an I/O port is never physical, OP-10), "
+              "continuous, prescaler 0xFF: the idle clocks are stopped as without the flag (DWS-08 byte 1 = 12 T, then 5, 1, 7)",
+              ok && t[0] == 12 && t[1] == 5 && t[2] == 1 && t[3] == 7 && tm[0] == 48 && tm[1] == 56 && tm[2] == 64 && tm[3] == 72,
+              fmt("t=%d,%d,%d,%d timer=%u,%u,%u,%u (want 12,5,1,7 / 48,56,64,72)",
+                  t[0], t[1], t[2], t[3], tm[0], tm[1], tm[2], tm[3]));
+    }
+    // F2: the cycle length handed to the hook is the cycle's own (read = port A timing, write = port B timing).
+    {
+        Dma dma;
+        dma.set_ddma_enabled(true);
+        fresh(dma);
+        g_dws_calls.clear();
+        dma.bus_cycle_contention = [](uint16_t a, Dma::BusCycle k, uint8_t c, uint32_t at) -> Dma::BusStretch {
+            g_dws_calls.push_back({a, k, c, at});
+            return {};
+        };
+        for (int c : kZddwTransp) dma.write(static_cast<uint8_t>(c), false);
+        dws_program([&](uint8_t v) { dma.write(v, false); }, true, 0x1234, false, 0x9000, 1, 0x02, 0x00);
+        dma.execute_burst(16);
+        const bool ok = g_dws_calls.size() == 2
+            && g_dws_calls[0].addr == 0x1234 && g_dws_calls[0].kind == Dma::BusCycle::Io && g_dws_calls[0].clocks == 2 && g_dws_calls[0].at == 0
+            && g_dws_calls[1].addr == 0x9000 && g_dws_calls[1].kind == Dma::BusCycle::Memory && g_dws_calls[1].clocks == 4 && g_dws_calls[1].at == 2;
+        check("ZDD-W21", "bare zxnDDMA, I/O source timing 2 cycles, memory destination 4 cycles: the hook gets 2 clocks for "
+              "the read at 0 and 4 for the write at 2 (dma.vhd:307-325, :359-379)",
+              ok, fmt("calls=%zu", g_dws_calls.size()));
+    }
+    {
+        Dma dma;
+        dma.set_ddma_enabled(true);
+        fresh(dma);
+        g_dws_calls.clear();
+        dma.bus_cycle_contention = [](uint16_t a, Dma::BusCycle k, uint8_t c, uint32_t at) -> Dma::BusStretch {
+            g_dws_calls.push_back({a, k, c, at});
+            return {};
+        };
+        for (int c : kZddwTransp) dma.write(static_cast<uint8_t>(c), false);
+        dws_program([&](uint8_t v) { dma.write(v, false); }, false, 0x8000, true, 0x1234, 1, 0x00, 0x02);
+        dma.execute_burst(16);
+        const bool ok = g_dws_calls.size() == 2
+            && g_dws_calls[0].addr == 0x8000 && g_dws_calls[0].kind == Dma::BusCycle::Memory && g_dws_calls[0].clocks == 4 && g_dws_calls[0].at == 0
+            && g_dws_calls[1].addr == 0x1234 && g_dws_calls[1].kind == Dma::BusCycle::Io && g_dws_calls[1].clocks == 2 && g_dws_calls[1].at == 4;
+        check("ZDD-W22", "bare zxnDDMA, memory source timing 4 cycles, I/O destination 2 cycles: the hook gets 4 clocks for "
+              "the read at 0 and 2 for the write at 4",
+              ok, fmt("calls=%zu", g_dws_calls.size()));
     }
 }
 

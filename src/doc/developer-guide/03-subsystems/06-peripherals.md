@@ -174,7 +174,7 @@ The zxnDDMA loop takes the same wait sources: its non-fill read cycle and every 
 transparent byte pays the stretch of an opaque one) ask `bus_cycle_contention`, an I/O read is
 sampled at its latch edge and an I/O write lands at its strobe edge, and a fill byte, having no
 read cycle, asks for its write only. A physical memory cycle, and the held-bus idle clock of a
-physical source, reach the SRAM rather than the ULA's RAM and are never contended. The 28 MHz read
+physical source, bypass the MMU, whose page selects the contention (`mem_contend`), and are never contended. The 28 MHz read
 wait stays off under `--experimental-core-30303`; ULA contention does not depend on that option.
 The interim requirements document records these choices (OP-24) until the real core's source is
 read.
