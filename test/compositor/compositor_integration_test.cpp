@@ -2335,10 +2335,11 @@ static void test_fbrd_integration(Emulator& emu) {
         int w = 0, h = 0;
         const uint32_t* off_px = emu.display_frame(w, h);
         const bool plain = w == 640 && h == Renderer::FB_HEIGHT && off_px == emu.get_framebuffer();
-        const uint32_t top = strip_at(emu, 0);
+        const int mid = kFbTop + 40;   // inside the red part of the split (Copper restarts at framebuffer row 32)
+        const uint32_t top = strip_at(emu, mid);
         const uint32_t bottom = strip_at(emu, 287);
         emu.run_frame();
-        const bool split_now = strip_at(emu, 0) != strip_at(emu, 287);
+        const bool split_now = strip_at(emu, mid) != strip_at(emu, 287);
         check("FBRD-12",
               "with the full border off the shown picture is the plain 640x256 framebuffer and no strip is tracked: "
               "switching it on shows one live colour on every row, and the next frame records the split",
