@@ -306,7 +306,7 @@ On +3 only a cycle with MREQ low waits: the internal T-states of `INC (HL)`, the
 tail of `JR` and `DJNZ`, and the IR cycles have MREQ high, so
 `contend_read_no_mreq()` and `contend_write_no_mreq()` add no stretch there.
 On 48K and 128K they do: the clock stop is keyed on the registered MREQ
-(`zxula.vhd:590,595`).
+(`zxula.vhd:590-595`).
 
 Two axes stay separate throughout, following the VHDL. `MachineType`
 (`ZXN_ISSUE2`, `ZX48K`, `ZX128K`, `ZX_PLUS3`, `PENTAGON`) is the `typ_sel` axis and comes
