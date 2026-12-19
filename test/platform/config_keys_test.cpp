@@ -626,7 +626,7 @@ int main() {
     // only (inert under --headless), and the browser build does not refuse it.
     {
         std::string bad;
-        const Key& k = config_keys::info(KeyId::InputGamepadMappings);
+        const config_keys::Key& k = config_keys::info(KeyId::InputGamepadMappings);
         if (canon("input.gamepad_mappings=C:\\a b\\m.txt") != "C:\\a b\\m.txt") bad += "verbatim ";
         if (canon("input.gamepad_mappings=") != "") bad += "empty ";
         if (!k.flag || std::string(k.flag) != "--gamepad-mappings") bad += "flag ";
