@@ -877,6 +877,8 @@ static void format_rows() {
             {"No full stop", "No full stop"},
             {"", ""},
             {"v1.2.", "v1.2"},
+            {"Shows version 1.0", "Shows version 1.0"},
+            {"Wait.. Then", "Wait."},
         };
         std::string bad;
         for (const Case& k : cases)
