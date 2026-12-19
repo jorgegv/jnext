@@ -3373,7 +3373,7 @@ source page. The prescaler timer counts <code>CLK_CPU</code> edges, so a clock-s
 <code>Z80Cpu::contention_total()</code>) does not advance it, while a +3 WAIT clock does.
 A burst starts at the slot start: the bus-acquisition clocks are not charged, so
 the first byte's raster phase differs from hardware by them (48K/128K bursts
-phase-lock after a byte or two). The SPI master's <code>spi_wait_n</code> is not modelled.</p>
+phase-lock after a byte or two). The SPI master's wait is modelled (see <em>SPI and the SD card</em>).</p>
 <p><strong>A DMA port read samples where the DMA takes the byte.</strong> The DMA latches a
 source byte on the last CLK_CPU falling edge of its read cycle (<code>dma.vhd:163-170</code>;
 the rising edge that ends it at 14 MHz, <code>dma_d_p_s</code>, <code>dma.vhd:181</code>), after every wait and
@@ -3437,9 +3437,27 @@ vectors and tape traps map, whether each is instant or delayed, and whether the
 <h2 id="spi-and-the-sd-card">SPI and the SD card<a class="headerlink" href="#spi-and-the-sd-card" title="Permanent link">&para;</a></h2>
 <p>SPI is the bus the SD card sits on, and <code>spi.{h,cpp}</code> (<code>serial/spi_master.vhd</code>)
 is the master: port <code>0xE7</code> selects a device, port <code>0xEB</code> exchanges a byte. It is
-<strong>zero-latency</strong> — a write completes the whole byte exchange synchronously — so
-<code>spi_wait_n()</code> is constantly asserted. That is faithful at byte granularity but
-not at cycle granularity, which matters only to a DMA-over-SPI consumer.</p>
+a <strong>byte-level</strong> model, not a 16-step state machine: a write or read completes the
+whole byte exchange synchronously, and the master keeps one stamp, the age in <code>CLK_CPU</code>
+edges of the latest begin (<code>since_begin()</code>, saturated at 17 = idle), plus the <code>miso_dat</code>
+value from before the latest result landed. <code>advance()</code> ages the stamp by the same edge
+count that ticks the DMA prescaler timer (clock stops excluded, WAIT clocks counted, the
+HALT and poll batches included). <code>spi_wait_n(t)</code> is low from a begin until <code>state_last</code>,
+16 edges later (<code>spi_master.vhd:94-97,140,177</code>).</p>
+<p>The CPU path is unchanged: data and timing as before, a CPU access inside the busy window
+still exchanges (the hardware drops it), and the begin edge is the third clock of the I/O
+cycle. The wait matters to the <strong>DMA</strong>: <code>dma_wait_n</code> is <code>z80_wait_n and spi_wait_n</code>
+(<code>zxnext.vhd:1844</code>), so every DMA cycle, on any port, ends no earlier than the edge after
+a running exchange's <code>state_last</code>; the hook is <code>Dma::bus_cycle_wait</code>, called by both the
+zxnDMA and the zxnDDMA loops. A DMA strobe on <code>0xEB</code> from an idle master takes 18 clocks
+and, on core 3.02.03, runs <strong>two</strong> exchanges: the strobe is still held at <code>state_last</code>, so
+the master begins again. A read therefore delivers every second response, a write sends
+each byte twice, and a stream runs at 34 clocks per byte. A strobe that starts inside a
+running exchange begins one exchange at <code>state_last</code>. Core 3.02.04 latches the strobe and
+does not double; the experimental 3.03.03 mode keeps the 3.02.03 behaviour until its VHDL
+is published. A host stream (a jnext facility) answers port <code>0xEB</code> before the master and
+starts no exchange. A chip-select change inside a running exchange is applied to the whole
+byte at the begin, not to the remaining bits.</p>
 <p><code>sd_card.{h,cpp}</code> implements <code>SpiDevice</code> over a raw <code>.img</code> file, with enough of
 the SPI-mode command set for NextZXOS, esxdos and the firmware boot — including
 CMD18 multi-block streaming, which is how tbblue.fw reads <code>/TBBLUE.FW</code>.

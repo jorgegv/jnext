@@ -683,7 +683,7 @@ CPU clock on the first clock of a memory cycle and on every clock of an I/O cycl
 whose page (not port) is contended; +3 waits memory cycles in their last base
 clock. `DMA_timer_s` counts `CLK_CPU` edges (`dma.vhd:249-255`): a clock-stop
 stretch (`zxnext_top_issue2.vhd:1104-1131`) is not counted, a +3 WAIT clock is.
-SPI `spi_wait_n`, the ULA+ palette wait and the expansion-bus WAIT are not modelled.
+The SPI master's wait is modelled (group 30, DSPI-01..15: 34 clocks per byte on port 0xEB, core 3.02.03's double exchange); the ULA+ palette wait and the expansion-bus WAIT are not modelled.
 Rows run a full `Emulator` with the FUSE counter at the ULA origin (h = 2k, k = T-state
 offset); literals derive from kPat48 / kPatP3 (`contention.cpp`).
 
@@ -919,3 +919,26 @@ cmake --build build -j$(nproc) 2>&1 | tail -5
 # Run full regression suite (includes DMA)
 bash test/regression.sh
 ```
+
+## Group 30 - the SPI master's wait on DMA cycles (GH #635)
+
+Oracle: `serial/spi_master.vhd:82,86-100,140,164-165,177`, `zxnext.vhd:1844,3274,3284-3298`, `dma.vhd:140-161,337-356,407-436`;
+core 3.02.03 (b047011) double exchange, fixed by 3.02.04 (515ec76). Times in CLK_CPU edges from the slot start, stops excluded.
+
+| ID | Row |
+|----|-----|
+| DSPI-01 | 28 MHz, DMA 0xEB -> memory x4, idle master: 136 clocks (reset timing and both codes 2) |
+| DSPI-02 | same: bytes 0, 2, 4, 6; 8 exchanges |
+| DSPI-03 | memory -> 0xEB x3: each byte sent twice; 89 clocks |
+| DSPI-04 | a non-0xEB cycle waits for a running exchange: 20 clocks |
+| DSPI-05 | 0xEB read inside a running exchange: pre-result byte, one exchange, 33 clocks |
+| DSPI-06 | case boundary: first edge == state_last is busy, one later is idle |
+| DSPI-07 | NR 0x83 bit 3 clear: 0xFF, no exchange, base length |
+| DSPI-08 | (extended_nex_test) host stream: no exchange, not lengthened |
+| DSPI-09 | CPU begin edge: stamp 2 edges old after OUT (C),A / OUT (n),A / IN A,(C) |
+| DSPI-10 | clock stops are not SPI time (48K contended port) |
+| DSPI-11 | HALT batch ages the stamp |
+| DSPI-12 | save/load keeps the stamp and previous miso_dat |
+| DSPI-13 | 14 MHz: same 136 and data |
+| DSPI-14 | contention reported as contention, net 136 |
+| DSPI-15 | zxnDDMA loop (experimental): same as DSPI-01/02 |
