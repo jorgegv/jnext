@@ -3420,11 +3420,6 @@ next line. The difference D of the two timings, modulo 8, is 7 for jnext's T1
 model, 0 for T2 and 1 for T3. The program, its screen and how to read it are
 in <code>demo/p3_wait_phase/README.md</code>; <code>p3-wait-phase-func</code> pins the values jnext
 gives. The hardware result was still pending on 2026-12-19.</p>
-<p>On +3 only a cycle with MREQ low waits: the internal T-states of <code>INC (HL)</code>, the
-tail of <code>JR</code> and <code>DJNZ</code>, and the IR cycles have MREQ high, so
-<code>contend_read_no_mreq()</code> and <code>contend_write_no_mreq()</code> add no stretch there.
-On 48K and 128K they do: the clock stop is keyed on the registered MREQ
-(<code>zxula.vhd:590,595</code>).</p>
 <p>Two axes stay separate throughout, following the VHDL. <code>MachineType</code>
 (<code>ZXN_ISSUE2</code>, <code>ZX48K</code>, <code>ZX128K</code>, <code>ZX_PLUS3</code>, <code>PENTAGON</code>) is the <code>typ_sel</code> axis and comes
 from <code>--machine</code>. <code>MachineTimingMode</code> (<code>Timing48</code>, <code>Timing128</code>, <code>TimingPlus3</code>,
