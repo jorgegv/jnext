@@ -137,7 +137,7 @@ operand, 2 internal; only the total is published, so the split is an assumption.
 I/O cycle (`fuse_z80_mark_pseudo_io_cycle()`) starts after the operand read, so the
 time-sampled registers (NR 0x1E/0x1F, 0x22) sample at a defined point and not at the
 previous instruction's I/O origin. The same option sets `disasm_set_core30303()`, the one
-decode flag the disassembler, `instruction_length()`, the step successors and the trace
+decode flag the disassembler, `instruction_length()`, the step successors, the stack proof and the trace
 length read. RZX cannot record the instruction (it is not an `IN`), so during playback it
 reads emulated state and an input register (NR 0xB0-0xB2) can differ from the recording.
 
