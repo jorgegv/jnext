@@ -189,8 +189,8 @@ it: the raw line names it. A controller that connects as `raw joystick` has no
 mapping at all: write its line from scratch, using the id from its connect line
 without any `#N`.
 
-A file chosen in Preferences applies at once, and the log says how many lines
-it applied and why a line was refused (at most five are listed). Lines starting
+A file chosen in Preferences applies at once, and so does a later edit of it:
+press Apply again. The log says how many lines it applied and why a line was refused (at most five are listed). Lines starting
 with `#` are comments, and a line whose `platform:` names another system is
 skipped, so the community-maintained SDL controller database file
 (`gamecontrollerdb.txt`) can be used as it is. A file that cannot be read is

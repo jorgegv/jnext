@@ -8,7 +8,7 @@
 // The fixture it needs (attach three pads, enumerate, assign C to Joy 1) is the one
 // test_gh311_gamepad_host() builds before GPA-03, helpers shared through gpa_fixture.h.
 //
-// GMAP-01..11 (GH #626): the user's controller mappings file (GamepadHost::load_mappings /
+// GMAP-01..15 (GH #626): the user's controller mappings file (GamepadHost::load_mappings /
 // reload_mappings). They need virtual raw sticks too, and file I/O, so they live here.
 // Oracles: SDL's own API and rules (SDL_gamepad.c: priorities :94-96, :2165-2180; platform
 // match :2363-2372; mapping change tracking :587-694) and the dispatcher's button table
@@ -259,7 +259,8 @@ struct LogCapture {
 
 static void skip_gmap(const char* why) {
     for (const char* id : { "GMAP-01", "GMAP-02", "GMAP-03", "GMAP-04", "GMAP-05", "GMAP-06",
-                            "GMAP-07", "GMAP-08", "GMAP-09", "GMAP-10", "GMAP-11" })
+                            "GMAP-07", "GMAP-08", "GMAP-09", "GMAP-10", "GMAP-11", "GMAP-12",
+                            "GMAP-13", "GMAP-14", "GMAP-15" })
         skip(id, why);
 }
 
@@ -396,13 +397,15 @@ static void test_gh626_gmap_stick_c(const std::filesystem::path& dir) {
 // The file-text rows: GMAP-06..11, on pad A, no host needed (the database is SDL's).
 static void test_gh626_gmap_files(const std::filesystem::path& dir) {
     if (!SDL_Init(SDL_INIT_JOYSTICK | SDL_INIT_GAMEPAD)) {
-        for (const char* id : { "GMAP-06", "GMAP-07", "GMAP-08", "GMAP-09", "GMAP-10", "GMAP-11" })
+        for (const char* id : { "GMAP-06", "GMAP-07", "GMAP-08", "GMAP-09", "GMAP-10", "GMAP-11",
+                                "GMAP-12", "GMAP-13" })
             skip(id, "SDL joystick subsystem unavailable on this host");
         return;
     }
     const SDL_JoystickID a = gpa_attach("jnext pad A", 0x1234, 0x0001, false);
     if (!a) {
-        for (const char* id : { "GMAP-06", "GMAP-07", "GMAP-08", "GMAP-09", "GMAP-10", "GMAP-11" })
+        for (const char* id : { "GMAP-06", "GMAP-07", "GMAP-08", "GMAP-09", "GMAP-10", "GMAP-11",
+                                "GMAP-12", "GMAP-13" })
             skip(id, "SDL_AttachVirtualJoystick unavailable");
         SDL_Quit();
         return;
@@ -538,7 +541,114 @@ static void test_gh626_gmap_files(const std::filesystem::path& dir) {
         SDL_ResetHint(SDL_HINT_GAMECONTROLLERCONFIG);
     }
 
+    // GMAP-12: a rejected line after comments and blank lines is warned with its PHYSICAL line number.
+    {
+        SDL_ReloadGamepadMappings();
+        (void)SDL_IsGamepad(a);
+        log.clear();
+        const std::string f = put("physline.txt",
+            "# first comment\n\n   \n# second comment\nnot a mapping\n" +
+            gA + ",jnext line pad,a:b1,b:b0,\n");
+        const auto r = GamepadHost::load_mappings(f);
+        const std::string t = log.str();
+        check("GMAP-12", "a rejected line after comment and blank lines is warned with its physical line number (5)",
+              r.read && r.applied == 1 && r.rejected == 1 &&
+              t.find("line 5: the first field must be") != std::string::npos &&
+              count_of(t, "' line ") == 1,
+              "log=" + t);
+    }
+    // GMAP-13: an indented line (spaces and a tab) is applied.
+    {
+        SDL_ReloadGamepadMappings();
+        (void)SDL_IsGamepad(a);
+        const std::string head = gA + ",jnext indented pad,a:b1,b:b0,";
+        const std::string f = put("indent.txt", "  \t " + head + "\n");
+        const auto r = GamepadHost::load_mappings(f);
+        const std::string m = db_mapping(a);
+        check("GMAP-13", "an indented line (spaces and a tab) is applied, stored without the indent",
+              r.read && r.applied == 1 && r.rejected == 0 && m.compare(0, head.size(), head) == 0,
+              detail("applied=%d rejected=%d", r.applied, r.rejected) + " map=" + m);
+    }
+
     SDL_DetachVirtualJoystick(a);
+    GamepadHost::set_virtual_only(false);
+    SDL_Quit();
+}
+
+// GMAP-14: a run-time reload re-opens a remapped pad held on Joy 2 (not only Joy 1).
+// GMAP-15: Apply again after editing the same file re-applies; an unchanged file does not.
+static void test_gh626_gmap_reload(const std::filesystem::path& dir) {
+    if (!SDL_Init(SDL_INIT_JOYSTICK | SDL_INIT_GAMEPAD)) {
+        skip("GMAP-14", "SDL joystick subsystem unavailable on this host");
+        skip("GMAP-15", "SDL joystick subsystem unavailable on this host");
+        return;
+    }
+    const SDL_JoystickID a = gpa_attach("jnext pad A", 0x1234, 0x0001, false);
+    const SDL_JoystickID c = gpa_attach("jnext stick C", 0x5678, 0x0002, true);
+    if (!a || !c) {
+        skip("GMAP-14", "SDL_AttachVirtualJoystick unavailable");
+        skip("GMAP-15", "SDL_AttachVirtualJoystick unavailable");
+        if (a) SDL_DetachVirtualJoystick(a);
+        if (c) SDL_DetachVirtualJoystick(c);
+        SDL_Quit();
+        return;
+    }
+    GamepadHost::set_virtual_only(true);
+    LogCapture log;
+    const std::string gA = gpa_guid(a), gC = gpa_guid(c);
+    Joystick joy; joy.reset();
+    {
+        GamepadHost host(joy);
+        host.enumerate_existing_devices();
+        drain(host);
+        const int sa = host.dispatcher().slot_for_instance(a);
+        const int sc = host.dispatcher().slot_for_instance(c);
+        const unsigned raw = press(host, c, sc, 0);
+        const std::string F = u8(dir / "joy2.txt");
+        write_file(dir / "joy2.txt", gC + ",jnext mapped stick,a:b1,b:b0,leftx:a0,lefty:a1,\n");
+        host.reload_mappings(F);
+        drain(host);
+        const int sc2 = host.dispatcher().slot_for_instance(c);
+        const unsigned mapped = press(host, c, sc2, 0);
+        check("GMAP-14", "run time: a raw stick held on Joy 2 whose id the file maps is re-opened as a gamepad on Joy 2 (b0 = EAST = 0x020, was raw 0x010); pad A stays on Joy 1",
+              sa == 0 && sc == 1 && sc2 == 1 && raw == 0x010 && mapped == 0x020 &&
+              host.dispatcher().slot_for_instance(a) == 0,
+              detail("sa=%d sc=%d", sa, sc) + detail(" sc2=%d", sc2) + detail(" raw=0x%03x", static_cast<int>(raw)) +
+              detail(" mapped=0x%03x", static_cast<int>(mapped)));
+        host.reload_mappings("");
+        drain(host);
+    }
+    {
+        GamepadHost::set_virtual_only(true);
+        GamepadHost host(joy);
+        host.enumerate_existing_devices();
+        drain(host);
+        const std::string F = u8(dir / "edit.txt");
+        write_file(dir / "edit.txt", gA + ",jnext first,a:b1,b:b0,\n");
+        log.clear();
+        const bool first = host.reload_mappings_if_changed(F);
+        drain(host);
+        const unsigned v1 = press(host, a, 0, 0);
+        log.clear();
+        const bool again = host.reload_mappings_if_changed(F);
+        drain(host);
+        const bool quiet = log.str().find("Joystick 1 connected:") == std::string::npos &&
+                           log.str().find("Gamepad mappings") == std::string::npos;
+        write_file(dir / "edit.txt", gA + ",jnext second,a:b0,b:b1,\n# edited\n");
+        log.clear();
+        const bool edited = host.reload_mappings_if_changed(F);
+        drain(host);
+        const unsigned v2 = press(host, a, 0, 0);
+        const bool shows = log.str().find("SDL mapping: " + gA + ",jnext second") != std::string::npos;
+        check("GMAP-15", "Apply: a new path re-applies (b0 = EAST 0x020), the same unchanged file does not (nothing logged), the same path with an edited file does (b0 = SOUTH 0x010)",
+              first && v1 == 0x020 && !again && quiet && edited && v2 == 0x010 && shows,
+              detail("first=%d again=%d", first, again) + detail(" edited=%d", edited) +
+              detail(" v1=0x%03x", static_cast<int>(v1)) + detail(" v2=0x%03x", static_cast<int>(v2)) + " log=" + log.str());
+        host.reload_mappings("");
+        drain(host);
+    }
+    SDL_DetachVirtualJoystick(a);
+    SDL_DetachVirtualJoystick(c);
     GamepadHost::set_virtual_only(false);
     SDL_Quit();
 }
@@ -552,11 +662,12 @@ static void test_gh626_gmap() {
     test_gh626_gmap_pad_a(dir);
     test_gh626_gmap_stick_c(dir);
     test_gh626_gmap_files(dir);
+    test_gh626_gmap_reload(dir);
     std::filesystem::remove_all(dir, ec);
 }
 
 int main() {
-    std::printf("input_integration_native_test (GPA-03, GPD-05, GPD-10, GMAP-01..11: a joystick SDL does not map, the mappings file)\n");
+    std::printf("input_integration_native_test (GPA-03, GPD-05, GPD-10, GMAP-01..15: a joystick SDL does not map, the mappings file)\n");
     test_gh311_gpa03();
     test_gh626_gpd05();
     test_gh626_gmap();

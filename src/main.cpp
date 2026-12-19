@@ -3305,9 +3305,9 @@ static int run_main(int argc, char* argv[]) {
                                                      gui_app_config.data().joy_source[0]);
             cfg.joy_source[1] = merge_cli_precedence(joy_source_set[1], joy_source[1],
                                                      gui_app_config.data().joy_source[1]);
-            // GH #626 — controller mappings file: CLI wins (a given empty value means none). Like
-            // mouse_release, the session's copy of the saved values takes the effective one, so an
-            // unrelated Apply in Preferences carries it and does not swap the file back to the saved one.
+            // GH #626 — controller mappings file: the CLI value wins for the run (a given empty
+            // value means none). Nothing from the command line is saved; a Preferences Apply takes
+            // over with the dialog's saved path, as for every other setting.
             if (gamepad_mappings_set)
                 gui_app_config.data().gamepad_mappings = QString::fromStdString(gamepad_mappings);
             cfg.gamepad_mappings = gui_app_config.data().gamepad_mappings.toStdString();

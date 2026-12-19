@@ -450,12 +450,11 @@ bool QtApp::init(int argc, char* argv[]) {
         });
 
     // GH #626 - Preferences > Input > Gamepad mappings file. Apply always forwards
-    // the path; only a change re-loads (a reload re-opens the pads and releases
-    // held buttons).
+    // the path; only a changed path or an edited file re-loads (a reload re-opens
+    // the pads and releases held buttons).
     main_window_->set_gamepad_mappings_callback([this](const std::string& path) {
-        if (path == gamepad_mappings_) return;
         gamepad_mappings_ = path;
-        if (gamepad_host_) gamepad_host_->reload_mappings(path);
+        if (gamepad_host_) gamepad_host_->reload_mappings_if_changed(path);
     });
 
     // Task 70 — route menu file-loads through a full cold boot (reconstruct +

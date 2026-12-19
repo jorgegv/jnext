@@ -418,10 +418,23 @@ bool platform_matches(const std::string& v)
     return std::string(here) == "macOS" && v == "Mac OS X";
 }
 
+std::string mappings_fingerprint(const std::string& path)
+{
+    if (path.empty()) return {};
+    const auto p = std::filesystem::u8path(path);
+    std::error_code ec;
+    const auto size = std::filesystem::file_size(p, ec);
+    if (ec) return path + "|missing";
+    const auto mt = std::filesystem::last_write_time(p, ec);
+    return path + "|" + std::to_string(size) + "|" +
+           (ec ? std::string("?") : std::to_string(mt.time_since_epoch().count()));
+}
+
 }  // namespace
 
 GamepadHost::MappingsLoad GamepadHost::load_mappings(const std::string& path)
 {
+    loaded_mappings_fp_ = mappings_fingerprint(path);
     MappingsLoad r;
     auto fail = [&](const std::string& why) {
         Log::input()->error("Gamepad mappings '{}': cannot read it ({}); using SDL's own mappings", path, why);
@@ -481,8 +494,16 @@ GamepadHost::MappingsLoad GamepadHost::load_mappings(const std::string& path)
     return r;
 }
 
+bool GamepadHost::reload_mappings_if_changed(const std::string& path)
+{
+    if (mappings_fingerprint(path) == loaded_mappings_fp_) return false;
+    reload_mappings(path);
+    return true;
+}
+
 void GamepadHost::reload_mappings(const std::string& path)
 {
+    loaded_mappings_fp_ = mappings_fingerprint(path);
     SDL_ReloadGamepadMappings();
     if (path.empty()) Log::input()->info("Gamepad mappings: none; using SDL's own mappings");
     else load_mappings(path);

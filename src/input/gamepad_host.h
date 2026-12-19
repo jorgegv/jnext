@@ -105,6 +105,11 @@ public:
     /// and the gamepad path).
     void reload_mappings(const std::string& path);
 
+    /// Preferences Apply: reload_mappings(path) only when `path` or the file behind it (size and
+    /// last-write time) differs from the last load, so an unrelated Apply keeps the pads open
+    /// but an edited file takes effect. Returns whether it reloaded.
+    bool reload_mappings_if_changed(const std::string& path);
+
     /// Re-seed the dispatcher's shadow after a state restore (rewind / load).
     void resync() { dispatcher_.resync(); }
 
@@ -124,6 +129,8 @@ private:
     bool               fallback_logged_[JoystickDispatcher::NUM_CONNECTORS] = { false, false };
     bool               seen_devices_ = false;  // enumerate or an ADDED has run
     static inline bool virtual_only_ = false;
+    /// Path + size + mtime of the mappings file at the last load ("" = none loaded).
+    static inline std::string loaded_mappings_fp_;
 
     // iid -> controller id, PROCESS-WIDE. A cold boot rebuilds the host (and
     // so known_) while SDL, its instance ids and the plugged pads carry on; the

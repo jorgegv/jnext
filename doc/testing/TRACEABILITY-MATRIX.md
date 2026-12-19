@@ -66,14 +66,14 @@ mentions them, so a test can no longer be absent from this document.
 | Companion: nextreg_integration_test        |   384 |  384 |    0 |    0 |       0 |          0 |
 | Companion: nmi_integration_test            |    10 |   10 |    0 |    0 |       0 |          0 |
 | Companion: input_integration_test          |    72 |   72 |    0 |    0 |       0 |          0 |
-| Companion: input_integration_native_test   |    14 |   14 |    0 |    0 |       0 |          0 |
+| Companion: input_integration_native_test   |    18 |   18 |    0 |    0 |       0 |          0 |
 | Companion: uart_integration_test           |    38 |   38 |    0 |    0 |       0 |          0 |
 | Companion: uart_integration_native_test    |     4 |    4 |    0 |    0 |       0 |          0 |
 | Companion: uart_posix_test                 |    58 |   58 |    0 |    0 |       0 |          0 |
 | Companion: nextpi_test                     |   104 |  104 |    0 |    0 |       0 |          0 |
-| **Total**                                  |  7039 | 7039 |    0 |    0 |       0 |          0 |
+| **Total**                                  |  7043 | 7043 |    0 |    0 |       0 |          0 |
 
-Rows the sections above carry: **7039**. Distinct row IDs recorded anywhere in this document (every table, including "Extra coverage"): **6488**. Rows the 272 suites declared in `test/unit-tests.conf` run live: **20038**.
+Rows the sections above carry: **7043**. Distinct row IDs recorded anywhere in this document (every table, including "Extra coverage"): **6492**. Rows the 272 suites declared in `test/unit-tests.conf` run live: **20042**.
 
 The `Rows` column counts rows that publish a **`Status`**, so it equals pass+fail+skip+missing by construction. A further **0** rows live in the 4-column "Extra coverage (not in plan)" tables, which have no `Status` column: their `VHDL file:line` and `Test file:line` ARE recomputed on every run (they were not, for two years — GH #192), and a row asserted nowhere reads `missing` in the location column exactly as it would in a main table. A further **0** rows sit in **0** tables that carry neither column and are therefore not refreshed at all; each says so above itself.
 
@@ -7473,6 +7473,10 @@ Notes and rationale: [INPUT-TEST-PLAN-DESIGN.md](INPUT-TEST-PLAN-DESIGN.md).
 | GMAP-09 | rejections: 7 bad lines counted, exactly 5 warned (lines 1-5, the first with the 32-hex-digit reason), the good line applied | — | pass | test/input/input_integration_native_test.cpp:262 |
 | GMAP-10 | unreadable files (missing with '{}' in the name, a directory, over the cap, at the cap, UTF-16) log one error naming the path and change nothing; an empty file is read and applies nothing | — | pass | test/input/input_integration_native_test.cpp:262 |
 | GMAP-11 | precedence: SDL_GAMECONTROLLERCONFIG wins over the file's line for the same pad, and the log says so | — | pass | test/input/input_integration_native_test.cpp:262 |
+| GMAP-12 | a rejected line after comment and blank lines is warned with its physical line number (5) | — | pass | test/input/input_integration_native_test.cpp:262 |
+| GMAP-13 | an indented line (spaces and a tab) is applied, stored without the indent | — | pass | test/input/input_integration_native_test.cpp:263 |
+| GMAP-14 | run time: a raw stick held on Joy 2 whose id the file maps is re-opened as a gamepad on Joy 2 (b0 = EAST = 0x020, was raw 0x010); pad A stays on Joy 1 | — | pass | test/input/input_integration_native_test.cpp:263 |
+| GMAP-15 | Apply: a new path re-applies (b0 = EAST 0x020), the same unchanged file does not (nothing logged), the same path with an edited file does (b0 = SOUTH 0x010) | — | pass | test/input/input_integration_native_test.cpp:263 |
 
 ### Companion integration suite — `test/uart/uart_integration_test.cpp`
 
