@@ -2,7 +2,7 @@
 
 Visual reference for every screenshot regression test in `test/00regression/`. Each entry shows the canonical reference screenshot the test runs are compared against. The full test suite is defined in [test/00regression/regression_tests.conf](../../test/00regression/regression_tests.conf) and run by [test/00regression/regression.sh](../../test/00regression/regression.sh); see [doc/testing/REGRESSION-TEST-SUITE.md](REGRESSION-TEST-SUITE.md) for execution details.
 
-**68 screenshot tests** + `rewind-func` functional test + `fuse_z80_test` (1356 opcode cases) + `z80n_test`. To regenerate references after intentional rendering changes: `bash test/00regression/generate-references.sh [test_name…]`.
+**69 screenshot tests** + `rewind-func` functional test + `fuse_z80_test` (1356 opcode cases) + `z80n_test`. To regenerate references after intentional rendering changes: `bash test/00regression/generate-references.sh [test_name…]`.
 
 This document is checked against the conf by `make regression-doc-check`, which
 is a prerequisite of `make regression`: a conf row with no entry here, an entry
@@ -106,6 +106,11 @@ Next tilemap layer display demo.
 48K memory-contention timing test (cycles-vs-T-states observable).
 
 <img src="../../test/00regression/img/contention-test-reference.png" width="384" alt="contention-test reference"/>
+
+### `p3-wait-phase`
++3 wait-phase measurement program (`demo/p3_wait_phase`): the screen after its sweeps, with the e\* tables, the D values and the verdict for the T-state at which jnext applies the +3 contention wait.
+
+<img src="../../test/00regression/img/p3-wait-phase-reference.png" width="384" alt="p3-wait-phase reference"/>
 
 ### `lores-demo`
 LoRes 128×96 8-bit mode — a colour-ramp grid filling the LoRes area over a green border, so the LoRes-vs-border boundary and the NR 0x32/0x33 origin are both observable. LoRes is not a layer: it substitutes the ULA-slot pixel (GH #63).

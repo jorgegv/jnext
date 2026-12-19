@@ -38,6 +38,7 @@
 #   TAF-80  GH #504: test/lint-devguide-cites.pl alone plans SUBSET with docs-devguide-cites-check and harness-selftest
 #   TAF-75..76 GH #564: a changed test shell script plans make lint-test-scripts (the preflight lints
 #           a branch never runs); that target runs the four test-script lints
+#   TAF-81..82 GH #636: regression_tests.conf and CURRENT-REGRESSION-STATE.md plan make regression-doc-check
 #   TAF-13  a fixture file is selected by the suite whose sources name its directory, and is FULL
 #           when nothing names it
 # (The MISS line of run-unit-tests.sh is TAF-11's subject; its rows are HS-194d/e in
@@ -288,6 +289,18 @@ grun
 row TAF-29 $([[ $RC -eq 0 && "$OUT" == *"unit-test-win NEEDED"*"src/core/net.cpp"* ]] && echo 1 || echo 0) \
     "git mode: removing the last _WIN32 arm still reports unit-test-win needed (the removed lines count)"
 G checkout -q -- src/core/net.cpp
+printf 'p3-shot next x.nex 3\n' >"$R/test/00regression/regression_tests.conf"; mkdir -p "$R/doc/testing"; echo idx >"$R/doc/testing/CURRENT-REGRESSION-STATE.md"
+G add -A; G commit -q -m "screenshot conf fixtures"
+printf 'p4-shot next y.nex 3\n' >>"$R/test/00regression/regression_tests.conf"
+grun
+row TAF-81 $([[ $RC -eq 0 && "$(plan_get mode)" == subset && "$(plan_get rows)" == p4-shot && "$(plan_get makes)" == *regression-doc-check* ]] && echo 1 || echo 0) \
+    "a line added to regression_tests.conf plans its row (rows $(plan_get rows)) and make regression-doc-check (a make regression prerequisite only), not FULL (GH #636; mode $(plan_get mode), makes $(plan_get makes))"
+G checkout -q -- test/00regression/regression_tests.conf
+echo more >>"$R/doc/testing/CURRENT-REGRESSION-STATE.md"
+grun
+row TAF-82 $([[ $RC -eq 0 && "$(plan_get mode)" == subset && "$(plan_get makes)" == *regression-doc-check* ]] && echo 1 || echo 0) \
+    "a change to CURRENT-REGRESSION-STATE.md plans make regression-doc-check (GH #636; makes $(plan_get makes))"
+G checkout -q -- doc/testing/CURRENT-REGRESSION-STATE.md
 
 # TAF-30: --explain-miss names a failing suite the plan would not have selected, and only that one
 printf 'src/a/y.cpp\n' >"$W/files"
@@ -627,5 +640,5 @@ row TAF-80 $([[ "$(plan_get mode)" == subset && "$(plan_get makes)" == "docs-dev
 
 echo ""
 echo "Total: $total  Passed: $passed  Failed: $failed  Skipped: 0"
-[[ "$total" -eq 79 ]] || { echo "  FAIL test-affected-selftest: ran $total rows, expected 79"; exit 1; }
+[[ "$total" -eq 81 ]] || { echo "  FAIL test-affected-selftest: ran $total rows, expected 81"; exit 1; }
 [[ "$failed" -eq 0 ]]
