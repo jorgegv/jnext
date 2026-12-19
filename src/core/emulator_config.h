@@ -174,7 +174,8 @@ struct EmulatorConfig {
     bool allow_experimental_nex_v13 = false;
 
     // GH #629 -- --experimental-core-30303: experimental core 3.03.03 mode
-    // (28 MHz zero wait states so far). Off = the 3.02.03 behaviour jnext
+    // (the zxnDDMA, NR 0x01/0x0E = 3.03.03, the NEX core check, a separate
+    // warm-start file, 28 MHz zero wait states). Off = the 3.02.03 behaviour jnext
     // models today. Configuration only: not serialized, no Preferences row.
     bool experimental_core_30303 = false;
 

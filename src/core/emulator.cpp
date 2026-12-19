@@ -679,7 +679,7 @@ bool Emulator::init(const EmulatorConfig& cfg, bool preserve_memory)
     contention_.set_zero_wait28(cfg.experimental_core_30303);
     if (cfg.experimental_core_30303)
         Log::emulator()->info("experimental core 3.03.03 mode (--experimental-core-30303): "
-                              "zxnDDMA on, NR 0x01/0x0E report 3.03.03");
+                              "zxnDDMA on, NR 0x01/0x0E report 3.03.03, 28 MHz zero wait states");
     // ContentionModel's port_7ffd_io_en / port_ulap_io_en gates (build()
     // clears the first) are seeded near the END of init(), with the DivMMC
     // and Multiface enables, once expbus_eff_en is known — see there.

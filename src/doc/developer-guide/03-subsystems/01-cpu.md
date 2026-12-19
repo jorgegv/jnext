@@ -203,8 +203,8 @@ does not on an inactive one, whatever the slot holds. A boot-ROM read waits as
 the access beneath it would.
 
 The speed test is one predicate, `ContentionModel::sram_wait28_armed()`, used at all
-four sites (`sram_wait28_read_tick`, `record_m1_wait28`, the in-buffer arm of
-`contend_read` and the DMA's `read_mem_wait_tstates` hook). Under
+five sites (`sram_wait28_read_tick`, `record_m1_wait28`, the in-buffer arm of
+`contend_read`, and the DMA's `read_mem_wait_tstates` and `phys_read_wait_tstates` hooks). Under
 `--experimental-core-30303` (core 3.03.03, "zero wait state 28MHz") it is false:
 the generator is off for CPU reads, bank 5, the boot ROM and DMA reads, while
 `Mmu::sram_read_wait28()` stays pure routing. No 3.03 VHDL is published; the CPU
