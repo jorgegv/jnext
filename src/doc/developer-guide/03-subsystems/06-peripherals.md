@@ -245,8 +245,9 @@ running exchange begins at `state_last`, and what follows depends on the length 
 cycle: one that is already in its last state then (a 2-clock cycle, or a longer one that
 started early enough) ends one edge later after a single exchange; a longer one is still held
 when `state_last_d` drops, so the held strobe begins a second exchange 16 edges on and the
-cycle ends 17 edges after `state_last`, returning the running exchange's result (this is
-reachable for reads only: the read cycle before a DMA write always waits for `state_last_d`). Core 3.02.04 latches the strobe and
+cycle ends 17 edges after `state_last`, returning the running exchange's result (a DMA
+write reaches this only in the zxnDDMA fill mode, which has no read cycle: elsewhere the read before a write
+always waits for `state_last_d`). Core 3.02.04 latches the strobe and
 does not double; the experimental 3.03.03 mode keeps the 3.02.03 behaviour until its VHDL
 is published. A host stream (a jnext facility) answers a read of port `0xEB` before the master and
 starts no exchange; a DMA write still reaches the master. A chip-select change inside a running exchange is applied to the whole

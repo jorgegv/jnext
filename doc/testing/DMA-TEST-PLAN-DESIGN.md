@@ -950,5 +950,7 @@ core 3.02.03 (b047011) double exchange, fixed by 3.02.04 (515ec76). Times in CLK
 | DSPI-23 | zxnDDMA loop memory -> 0xEB x3: as DSPI-03, 89 clocks |
 | DSPI-24 | burst DMA during a HALT: exchange timeline identical with the HALT batch on and off |
 | DSPI-25 | burst DMA during a raster-register poll loop: identical with the poll batch on and off |
+| DSPI-26 | 48K contended write cycles: the master is idle (stamp 17) after the burst |
+| DSPI-27 | zxnDDMA fill write to 0xEB 15 edges after a CPU exchange: sent twice, 18 clocks |
 
-The host-stream rows (a DMA read of 0xEB during a host stream starts no exchange and is not lengthened; a DMA write to 0xEB still reaches the master) live in `extended_nex_test`. A write strobe never starts inside a busy window in a real burst, because the read cycle before it waits for `state_last_d`, so the write's early/late rule is pinned on the bare master (DSPI-17).
+The host-stream rows (a DMA read of 0xEB during a host stream starts no exchange and is not lengthened; a DMA write to 0xEB still reaches the master) live in `extended_nex_test`. A write strobe starts inside a busy window only in the zxnDDMA fill mode (no read cycle before it; DSPI-27); elsewhere the read cycle before it waits for `state_last_d`, so the write's early/late rule is pinned on the bare master (DSPI-17).

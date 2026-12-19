@@ -30,7 +30,7 @@ mentions them, so a test can no longer be absent from this document.
 | Copper                                     |   115 |  115 |    0 |    0 |       0 |          0 |
 | Compositor                                 |   300 |  300 |    0 |    0 |       0 |          0 |
 | Audio                                      |   649 |  649 |    0 |    0 |       0 |          0 |
-| DMA                                        |   395 |  395 |    0 |    0 |       0 |          0 |
+| DMA                                        |   397 |  397 |    0 |    0 |       0 |          0 |
 | DivMMC+SPI                                 |   179 |  179 |    0 |    0 |       0 |          0 |
 | Multiface                                  |    58 |   58 |    0 |    0 |       0 |          0 |
 | CTC+Interrupts                             |   215 |  215 |    0 |    0 |       0 |          0 |
@@ -71,9 +71,9 @@ mentions them, so a test can no longer be absent from this document.
 | Companion: uart_integration_native_test    |     4 |    4 |    0 |    0 |       0 |          0 |
 | Companion: uart_posix_test                 |    58 |   58 |    0 |    0 |       0 |          0 |
 | Companion: nextpi_test                     |   104 |  104 |    0 |    0 |       0 |          0 |
-| **Total**                                  |  7071 | 7071 |    0 |    0 |       0 |          0 |
+| **Total**                                  |  7073 | 7073 |    0 |    0 |       0 |          0 |
 
-Rows the sections above carry: **7071**. Distinct row IDs recorded anywhere in this document (every table, including "Extra coverage"): **6520**. Rows the 272 suites declared in `test/unit-tests.conf` run live: **20072**.
+Rows the sections above carry: **7073**. Distinct row IDs recorded anywhere in this document (every table, including "Extra coverage"): **6522**. Rows the 272 suites declared in `test/unit-tests.conf` run live: **20074**.
 
 The `Rows` column counts rows that publish a **`Status`**, so it equals pass+fail+skip+missing by construction. A further **0** rows live in the 4-column "Extra coverage (not in plan)" tables, which have no `Status` column: their `VHDL file:line` and `Test file:line` ARE recomputed on every run (they were not, for two years — GH #192), and a row asserted nowhere reads `missing` in the location column exactly as it would in a main table. A further **0** rows sit in **0** tables that carry neither column and are therefore not refreshed at all; each says so above itself.
 
@@ -2944,7 +2944,7 @@ Notes and rationale: [DMA-TEST-PLAN-DESIGN.md](DMA-TEST-PLAN-DESIGN.md).
 | DSPI-11 | a begin by OUT (0xEB),A, then a frame of HALT of which the HALT batch absorbs repeats: the master is idle at the end (stamp saturated) and a DMA memory byte takes its base 6 clocks | — | pass | test/dma/dma_test.cpp:7480 |
 | DSPI-12 | SpiMaster save/load keeps the begin stamp (2) and the previous miso_dat: a DMA read after the restore is case B and returns 0x55; a new master is idle | — | pass | test/dma/dma_test.cpp:7502 |
 | DSPI-13 | 14 MHz: the burst of DSPI-01 is still 136 clocks and the bytes are 0, 2, 4, 6 | — | pass | test/dma/dma_test.cpp:7514 |
-| DSPI-14 | 48K 3.5 MHz, DMA 0xEB x 4: with port 0x40EB the contention stops are reported as contention (> 0) and the clocks net of them are 136, as with port 0x00EB (no contention) | — | pass | test/dma/dma_test.cpp:7711 |
+| DSPI-14 | 48K 3.5 MHz, DMA 0xEB x 4: with port 0x40EB the contention stops are reported as contention (> 0) and the clocks net of them are 136, as with port 0x00EB (no contention) | — | pass | test/dma/dma_test.cpp:7757 |
 | DSPI-15 | 28 MHz, zxnDDMA loop (experimental core), DMA 0xEB -> memory, 4 bytes, master idle: 136 clocks, bytes 0, 2, 4, 6 and 8 exchanges, as DSPI-01/02 | — | pass | test/dma/dma_test.cpp:7538 |
 | DSPI-17 | a DMA write strobe at the running exchange's state_last: a cycle ending at 17 sends the byte once, one ending at 18 sends it twice (exchanges at 16 and 32) | — | pass | test/dma/dma_test.cpp:7399 |
 | DSPI-18 | 28 MHz, DMA 0xEB -> memory, reset timing (3 clocks) starting 1 edge before state_last of a CPU exchange: the strobe is held through state_last_d, 2 more exchanges (3 in all), the byte is the CPU exchange's result 1, the burst 34 clocks | dma.vhd:147,337 | pass | test/dma/dma_test.cpp:7564 |
@@ -2955,6 +2955,8 @@ Notes and rationale: [DMA-TEST-PLAN-DESIGN.md](DMA-TEST-PLAN-DESIGN.md).
 | DSPI-23 | 28 MHz, zxnDDMA loop, memory -> DMA 0xEB, 3 bytes, master idle: the slave receives A1 A1 B2 B2 C3 C3 and the burst is 89 clocks, as DSPI-03 | — | pass | test/dma/dma_test.cpp:7645 |
 | DSPI-24 | burst DMA 64 bytes -> 0xEB during a HALT: the master clock at each of the 128 exchanges is the same with the HALT batch on (which absorbed repeats) and off | — | pass | test/dma/dma_test.cpp:7686 |
 | DSPI-25 | the same burst during a raster-register poll loop: the exchange timeline is the same with the poll batch on (which absorbed passes) and off | — | pass | test/dma/dma_test.cpp:7691 |
+| DSPI-26 | 48K 3.5 MHz, DMA 0xEB x 4 to 0x4000 (contended write cycles): the master is idle (stamp 17) after the burst, not a begin in the future | — | pass | test/dma/dma_test.cpp:7712 |
+| DSPI-27 | 28 MHz, zxnDDMA fill 0x5C to 0xEB, one byte, 15 edges after a CPU exchange: the byte is sent twice (log 12 5C 5C) and the cycle takes 18 clocks | — | pass | test/dma/dma_test.cpp:7738 |
 | GH230-08 | write_io still alive when Emulator::init() would reassign it mid-burst | — | pass | test/dma/dma_test.cpp:4035 |
 | GH230-09 | executing write_io reads its own capture after the reassignment | — | pass | test/dma/dma_test.cpp:4042 |
 | GH230-10 | the burst still delivered the byte to the I/O destination | — | pass | test/dma/dma_test.cpp:4047 |

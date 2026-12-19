@@ -7694,6 +7694,52 @@ void group30_spi_wait() {
               fmt("n=%zu equal=%d batched on=%llu off=%llu", p_on.size(), static_cast<int>(p_on == p_off),
                   static_cast<unsigned long long>(q_on), static_cast<unsigned long long>(q_off)));
     }
+    // DSPI-26: the stops of a DMA WRITE cycle are not SPI time either: after the 48K DMA 0xEB x 4 -> 0x4000 burst of
+    // DSPI-21 (contended write cycles) the last write waited for state_last_d, so the master is idle (17) at the
+    // slot's end. Counting a write's stops as edges leaves the stamp in the future (-1) and the next burst would wait
+    // for an exchange that is not running.
+    {
+        Emulator emu; DspiStub stub;
+        const bool ok = dspi_build(emu, stub, MachineType::ZX48K, -1);
+        int since = -99, cont = 0;
+        if (ok) {
+            dws_seek(emu, 0);
+            dws_program([&](uint8_t v) { emu.dma().write(v, false); }, true, 0x00EB, false, 0x4000, 4, -1, -1);
+            emu.execute_single_instruction();
+            since = emu.spi().since_begin();
+            cont = static_cast<int>(emu.dma().last_burst_contention_tstates());
+        }
+        check("DSPI-26", "48K 3.5 MHz, DMA 0xEB x 4 to 0x4000 (contended write cycles): the master is idle (stamp 17) after the "
+              "burst, not a begin in the future",
+              ok && cont > 0 && since == SpiMaster::kIdle, fmt("since=%d cont=%d (want 17, >0)", since, cont));
+    }
+    // DSPI-27: a DMA WRITE can start inside a busy window in the zxnDDMA fill mode, which has no read cycle before it. A
+    // CPU exchange 15 edges before the slot puts state_last at edge 1; the 3-clock write starts at 0, is still held
+    // when state_last_d drops, so the held strobe runs a second exchange at 17: the byte is sent twice, the cycle ends at 18.
+    {
+        Emulator emu; DspiStub stub;
+        EmulatorConfig cfg;
+        cfg.type = MachineType::ZXN_ISSUE2;
+        cfg.rewind_buffer_frames = 0;
+        cfg.experimental_core_30303 = true;
+        const bool ok = emu.init(cfg);
+        int t = -1;
+        if (ok) {
+            emu.nextreg().write(0x83, static_cast<uint8_t>(emu.nextreg().cached(0x83) | 0x08));
+            emu.spi().attach_device(2, &stub);
+            emu.port().out(0x00E7, 0xFB);
+            g23_set_speed(emu, 3);
+            emu.spi().write_data(0x12, -15);
+            for (int c : kZddwTransp) emu.dma().write(static_cast<uint8_t>(c), false);
+            for (int c : {0x7D, 0x00, 0x80, 0x01, 0x00, 0x14, 0x28, 0xAD, 0xEB, 0x00, 0xF7, 0x5C, 0xDF, 0x08, 0xCF, 0x87})
+                emu.dma().write(static_cast<uint8_t>(c), false);
+            t = emu.execute_single_instruction();
+        }
+        check("DSPI-27", "28 MHz, zxnDDMA fill 0x5C to 0xEB, one byte, 15 edges after a CPU exchange: the byte is sent twice "
+              "(log 12 5C 5C) and the cycle takes 18 clocks",
+              ok && t == 18 && stub.log == std::vector<uint8_t>({0x12, 0x5C, 0x5C}),
+              fmt("t=%d log size=%zu (want 18, 3)", t, stub.log.size()));
+    }
     // DSPI-14: contention is not SPI time. 48K 3.5 MHz at the ULA origin, DMA 0x40EB (contended page) -> 0x8000: the
     // clocks net of the contention stops are the same 136; with port 0x00EB there is no contention.
     {

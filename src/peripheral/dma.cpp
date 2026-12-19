@@ -1305,7 +1305,7 @@ int Dma::execute_burst_ddma_(int max_bytes) {
                     const auto io_write = write_io;
                     write_strobe_clock_ = last_burst_tstates_;   // GH #634: as the default loop
                     io_cycle_edge_ = we0;
-                io_cycle_natural_ = wnatural;
+                    io_cycle_natural_ = wnatural;
                     struct Guard { bool& f; ~Guard() { f = false; } } guard{in_io_write_};
                     in_io_write_ = true;
                     io_write(dst_, data);
