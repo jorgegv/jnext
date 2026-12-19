@@ -1,0 +1,8 @@
+# p3_wait_phase.jds: the p3_wait_phase measurement program against jnext's current model (GH #636).
+# DEVELOPMENT VERSION: logs the results (calibration run).
+on execute @_run_done_hook once when mem16[@_magic] == 0xD5D5 do
+    log "RUN ${mem[@_run]} selftest=${mem[@_selftest_ok]} tim_ok=${mem[@_tim_ok]} verdict=${mem[@_verdict]} io=${mem[@_io_p3_same]} stable=${mem[@_stable]} anchor=${mem[@_anchor]}"
+    log "ESTAR ${mem[@_estar]} ${mem[@_estar+1]} ${mem[@_estar+2]} ${mem[@_estar+3]} ${mem[@_estar+4]} ${mem[@_estar+5]} ${mem[@_estar+6]} ${mem[@_estar+7]} ${mem[@_estar+8]} ${mem[@_estar+9]} ${mem[@_estar+10]} ${mem[@_estar+11]} ${mem[@_estar+12]} ${mem[@_estar+13]} ${mem[@_estar+14]} ${mem[@_estar+15]}"
+    log "DRES ${mem[@_dres]} ${mem[@_dres+1]} ${mem[@_dres+2]} ${mem[@_dres+3]} ${mem[@_dres+4]} ${mem[@_dres+5]}"
+    exit 0
+end
