@@ -5832,6 +5832,25 @@ static bool all_equal(const std::vector<Sample>& v, std::string& det) {
     det = "samples=" + std::to_string(v.size()) + " mismatched=" + std::to_string(bad) + det;
     return !v.empty() && bad == 0;
 }
+// GH #636 — as record_on_0011(), plus the CLK_28 edge the CTC has ticked to (Ctc::time())
+// against the clock: a device on clock_ must have seen every master cycle once.
+struct CtcSample { uint64_t ctr_mc; uint64_t clk_mc; uint64_t abs_clk; uint64_t ctc_t; };
+static void record_on_0011_ctc(Emulator& emu, std::vector<CtcSample>& out) {
+    emu.port().register_handler(0xFFFF, 0x0011,
+        [&emu, &out](uint16_t) -> uint8_t {
+            const uint64_t start_ctr = *fuse_z80_tstates_ptr()
+                                       - emu.cpu().tstates_into_instruction();
+            out.push_back({start_ctr * static_cast<uint64_t>(emu.clock().cpu_divisor()),
+                           emu.clock().get() - emu.current_frame_cycle(),
+                           emu.clock().get(), emu.ctc().time()});
+            return 0xFF;
+        },
+        nullptr);
+}
+static bool ctc_follows_clock(const std::vector<CtcSample>& v) {
+    for (const auto& s : v) if (s.ctc_t != s.abs_clk) return false;
+    return !v.empty();
+}
 } // namespace ovs
 
 static void test_overshoot_counter(void) {
@@ -5981,6 +6000,95 @@ static void test_overshoot_counter(void) {
         }
         check("CT-OVS-05", "A tape-trap frame advances the contention counter "
               "with the clock", ok, det);
+    }
+
+    // CT-OVS-06..09 (GH #636) — CLK_CPU runs on its own edge grid at 3.5, 7
+    // and 14 MHz (zxnext_top_issue4.vhd:994-1029): every instruction boundary
+    // is a multiple of the divisor from the frame start. A 28 MHz prelude
+    // whose length is not (NEXTREG 7,3; IN A,(C); LD A,0; NEXTREG 7,n = 12 + 7
+    // + 20 = 39 master cycles after the switch, 160 + 39 = 199 from the frame
+    // start) leaves the boundary off it; the CPU then idles to the new
+    // clock's next edge (a pad of 1 master cycle here, both for 3.5 and 7 MHz).
+    // The recording loop's first IN is therefore at 200, and every IN finds
+    // counter * divisor == clock - frame start. Before: the first IN is at 199.
+    auto prelude_loop = [](uint8_t speed) {
+        std::vector<uint8_t> prog = {0xED, 0x91, 0x07, 0x03,      // NEXTREG 7,3 (28 MHz)
+                                     0xED, 0x78,                  // IN A,(C)  (sample 0, at 160)
+                                     0x3E, 0x00,                  // LD A,0
+                                     0xED, 0x91, 0x07, speed};    // NEXTREG 7,speed
+        for (uint8_t b : {0xED, 0x78, 0x3E, 0x00, 0x18, 0xFA}) prog.push_back(b);
+        return prog;
+    };
+    for (int variant = 0; variant < 2; ++variant) {
+        Emulator emu;
+        std::vector<ovs::CtcSample> c;
+        std::vector<ovs::Sample> v;
+        std::string det;
+        bool ok = make_emu(emu, MachineType::ZX48K);
+        if (ok) {
+            ovs::record_on_0011(emu, v);
+            ovs::record_on_0011_ctc(emu, c);
+            const auto prog = prelude_loop(variant == 0 ? 0x00 : 0x01);
+            for (size_t i = 0; i < prog.size(); ++i)
+                emu.mmu().write(static_cast<uint16_t>(0x8000 + i), prog[i]);
+            auto r = emu.cpu().get_registers();
+            r.PC = 0x8000; r.BC = 0x0011; r.IFF1 = r.IFF2 = 0;
+            emu.cpu().set_registers(r);
+            emu.run_frame();
+        }
+        const bool shape = v.size() > 2 && v[0].clk_mc == 160 && (v[0].clk_mc + 39) % 8 != 0
+                           && v[1].clk_mc == 200;
+        const bool good = ok && shape && ovs::all_equal(v, det);
+        det += " first=" + std::to_string(v.size() > 1 ? v[1].clk_mc : 0) + " (want 200)";
+        if (variant == 0)
+            check("CT-OVS-06", "A 28 MHz prelude ending off the 3.5 MHz grid: the CPU idles to the next "
+                  "clock edge, every IN finds counter * 8 == clock - frame start "
+                  "(zxnext_top_issue4.vhd:994-1029 CLK_3M5_CONT)", good, det);
+        else
+            check("CT-OVS-07", "The same into 7 MHz: counter * 4 == clock - frame start "
+                  "(CLK_CPU = CLK_7, zxnext_top_issue4.vhd:1005-1012)", good, det);
+        // CT-OVS-09 shares the 3.5 MHz run: the CTC saw the pad (it ticks on CLK_28, ctc.vhd).
+        if (variant == 0)
+            check("CT-OVS-09", "The pad is time the devices on the master clock see once: at every IN of the "
+                  "3.5 MHz loop the CTC has ticked to the clock (ctc.vhd prescaler on i_CLK_28)",
+                  ok && shape && ovs::ctc_follows_clock(c), "ctc time != clock");
+    }
+
+    // CT-OVS-08 — a soft reset taken at 28 MHz off the grid: NR 0x07 goes back to 3.5 MHz
+    // (zxnext.vhd:1300) on the running clock, which is then idled to the 3.5 MHz edge.
+    {
+        Emulator emu;
+        std::vector<ovs::Sample> v;
+        std::string det;
+        bool ok = make_emu(emu, MachineType::ZX48K);
+        uint64_t before = 0;
+        if (ok) {
+            ovs::record_on_0011(emu, v);
+            const std::vector<uint8_t> pre = {0xED, 0x91, 0x07, 0x03, 0x3E, 0x00};  // NEXTREG 7,3; LD A,0
+            const std::vector<uint8_t> loop = {0xED, 0x78, 0x3E, 0x00, 0x18, 0xFA};
+            for (size_t i = 0; i < pre.size(); ++i)
+                emu.mmu().write(static_cast<uint16_t>(0x8000 + i), pre[i]);
+            for (size_t i = 0; i < loop.size(); ++i)
+                emu.mmu().write(static_cast<uint16_t>(0x8100 + i), loop[i]);
+            auto r = emu.cpu().get_registers();
+            r.PC = 0x8000; r.BC = 0x0011; r.IFF1 = r.IFF2 = 0;
+            emu.cpu().set_registers(r);
+            emu.execute_single_instruction();   // NEXTREG 7,3: 28 MHz from here
+            emu.execute_single_instruction();   // LD A,0: 7 master cycles
+            before = emu.clock().get() - emu.current_frame_cycle();
+            emu.soft_reset();
+            r = emu.cpu().get_registers();
+            r.PC = 0x8100; r.BC = 0x0011; r.IFF1 = r.IFF2 = 0;
+            emu.cpu().set_registers(r);
+            emu.run_frame();
+        }
+        det = "before=" + std::to_string(before) + " first=" + std::to_string(v.empty() ? 0 : v[0].clk_mc);
+        const bool shape = before == 167 && !v.empty() && v[0].clk_mc == 168;
+        std::string d2;
+        const bool eq = ovs::all_equal(v, d2);
+        check("CT-OVS-08", "A soft reset at 28 MHz, 167 master cycles into the frame (off the 3.5 MHz grid): "
+              "the CPU resumes on the next edge (168) and every IN finds counter * 8 == clock - frame start "
+              "(zxnext.vhd:1300)", ok && shape && eq, det + " " + d2);
     }
 }
 

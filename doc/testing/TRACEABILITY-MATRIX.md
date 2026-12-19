@@ -41,7 +41,7 @@ mentions them, so a test can no longer be absent from this document.
 | Rewind                                     |   376 |  376 |    0 |    0 |       0 |          0 |
 | Floating Bus                               |    59 |   59 |    0 |    0 |       0 |          0 |
 | VideoTiming                                |   113 |  113 |    0 |    0 |       0 |          0 |
-| Contention                                 |   209 |  209 |    0 |    0 |       0 |          0 |
+| Contention                                 |   213 |  213 |    0 |    0 |       0 |          0 |
 | LoRes                                      |   101 |  101 |    0 |    0 |       0 |          0 |
 | SD Card                                    |   105 |  105 |    0 |    0 |       0 |          0 |
 | Companion: sdcard_posix_test               |    10 |   10 |    0 |    0 |       0 |          0 |
@@ -71,9 +71,9 @@ mentions them, so a test can no longer be absent from this document.
 | Companion: uart_integration_native_test    |     4 |    4 |    0 |    0 |       0 |          0 |
 | Companion: uart_posix_test                 |    58 |   58 |    0 |    0 |       0 |          0 |
 | Companion: nextpi_test                     |   104 |  104 |    0 |    0 |       0 |          0 |
-| **Total**                                  |  7092 | 7092 |    0 |    0 |       0 |          0 |
+| **Total**                                  |  7096 | 7096 |    0 |    0 |       0 |          0 |
 
-Rows the sections above carry: **7092**. Distinct row IDs recorded anywhere in this document (every table, including "Extra coverage"): **6541**. Rows the 272 suites declared in `test/unit-tests.conf` run live: **20098**.
+Rows the sections above carry: **7096**. Distinct row IDs recorded anywhere in this document (every table, including "Extra coverage"): **6545**. Rows the 272 suites declared in `test/unit-tests.conf` run live: **20102**.
 
 The `Rows` column counts rows that publish a **`Status`**, so it equals pass+fail+skip+missing by construction. A further **0** rows live in the 4-column "Extra coverage (not in plan)" tables, which have no `Status` column: their `VHDL file:line` and `Test file:line` ARE recomputed on every run (they were not, for two years — GH #192), and a row asserted nowhere reads `missing` in the location column exactly as it would in a main table. A further **0** rows sit in **0** tables that carry neither column and are therefore not refreshed at all; each says so above itself.
 
@@ -5109,11 +5109,11 @@ Notes and rationale: [CONTENTION-TEST-PLAN-DESIGN.md](CONTENTION-TEST-PLAN-DESIG
 | CT-GH183-06 | Emulator::init failed — would verify end-to-end origin invariance [zxula_timing.vhd:423-436] | zxula_timing.vhd:423-436 | pass | test/contention/contention_test.cpp:5304 |
 | CT-GH265-01 | 48K port-contended IN A,(C): the port handler runs after the I/O cycle's stretch, in its last clock (zxnext.vhd:4496; zxula.vhd:587-595; t80na.vhd:214-222) | zxnext.vhd:4496, zxula.vhd:587-595, t80na.vhd:214-222 | pass | test/contention/contention_test.cpp:5402 |
 | CT-GH265-02 | 48K IN A,(C) in the top border: no stretch, 12 T, handler at 11 T (zxula.vhd:414,583) | zxula.vhd:414,583 | pass | test/contention/contention_test.cpp:5418 |
-| CT-OVS-01 | Every IN of a 31-T loop over 4 frames finds the contention counter at clock - frame start: the frame start carries the overshoot (zxula.vhd:582-583 via derive_hc_vc) | zxula.vhd:582-583 | pass | test/contention/contention_test.cpp:5857 |
-| CT-OVS-02 | A DMA step moves the contention counter with the clock (dma_holds_bus: no CPU cycle, zxnext.vhd:1828-1844) | zxnext.vhd:1828-1844 | pass | test/contention/contention_test.cpp:5884 |
-| CT-OVS-03 | A parked frame advances the contention counter with the clock | — | pass | test/contention/contention_test.cpp:5906 |
-| CT-OVS-04 | After a 7 MHz -> 3.5 MHz switch mid-frame every IN finds the contention counter at clock - frame start (zxnext.vhd:5796-5828 commit) | zxnext.vhd:5796-5828 | pass | test/contention/contention_test.cpp:5934 |
-| CT-OVS-05 | A tape-trap frame advances the contention counter with the clock | — | pass | test/contention/contention_test.cpp:5982 |
+| CT-OVS-01 | Every IN of a 31-T loop over 4 frames finds the contention counter at clock - frame start: the frame start carries the overshoot (zxula.vhd:582-583 via derive_hc_vc) | zxula.vhd:582-583 | pass | test/contention/contention_test.cpp:5876 |
+| CT-OVS-02 | A DMA step moves the contention counter with the clock (dma_holds_bus: no CPU cycle, zxnext.vhd:1828-1844) | zxnext.vhd:1828-1844 | pass | test/contention/contention_test.cpp:5903 |
+| CT-OVS-03 | A parked frame advances the contention counter with the clock | — | pass | test/contention/contention_test.cpp:5925 |
+| CT-OVS-04 | After a 7 MHz -> 3.5 MHz switch mid-frame every IN finds the contention counter at clock - frame start (zxnext.vhd:5796-5828 commit) | zxnext.vhd:5796-5828 | pass | test/contention/contention_test.cpp:5953 |
+| CT-OVS-05 | A tape-trap frame advances the contention counter with the clock | — | pass | test/contention/contention_test.cpp:6001 |
 | CT-IOC-01 | 48K IN A,(C) of 0x00FE (even port, uncontended page, N:1,C:3) matches FUSE 1.6 in all 8 phases (zxula.vhd:587-595) | zxula.vhd:587-595 | pass | test/contention/contention_test.cpp:5585 |
 | CT-IOC-02 | 48K IN A,(C) of 0x40FE (even port, contended page, C:1,C:3) matches FUSE 1.6 (zxula.vhd:587-595; zxnext.vhd:4489-4496) | zxula.vhd:587-595, zxnext.vhd:4489-4496 | pass | test/contention/contention_test.cpp:5588 |
 | CT-IOC-03 | 48K IN A,(C) of 0x40FF (odd port, contended page, C:1 x4) matches FUSE 1.6 (zxula.vhd:587-595; zxnext.vhd:4489-4493) | zxula.vhd:587-595, zxnext.vhd:4489-4493 | pass | test/contention/contention_test.cpp:5591 |
@@ -5180,8 +5180,12 @@ Notes and rationale: [CONTENTION-TEST-PLAN-DESIGN.md](CONTENTION-TEST-PLAN-DESIG
 | CT-P3NM-01 | +3 INC (HL) on bank 5: its internal no-MREQ T never waits, 15 + P(p+5) (FUSE 1.6 specplus3.c:121 'none'; zxula.vhd:600 needs MREQ low; read and write at T2) | zxula.vhd:600 | pass | test/contention/contention_test.cpp:5787 |
 | CT-P3NM-02 | 128K INC (HL) on bank 5: the no-MREQ T still contends through the registered MREQ (FUSE 1.6 128K '65432100' for both; zxula.vhd:590,595) | zxula.vhd:590,595 | pass | test/contention/contention_test.cpp:5790 |
 | CT-P3NM-03 | +3 JR $+2 run from bank 5: the 5 T tail never waits, 16 + P(p+1) (FUSE 1.6 JR() z80_macros.h:297-302 with no-MREQ 'none'; zxula.vhd:600) | zxula.vhd:600 | pass | test/contention/contention_test.cpp:5793 |
-| PENT-07 | --machine pentagon: a bank-5 access is not contended (machine_timing_pentagon gates i_contention_en off); the same access on ZX128K is [zxnext.vhd:4481] | zxnext.vhd:4481 | pass | test/contention/contention_test.cpp:6007 |
-| PENT-25 | default_machine_timing_for(PENTAGON) is TimingPentagon, the 128K's is Timing128 [zxnext.vhd:5769-5770] | zxnext.vhd:5769-5770 | pass | test/contention/contention_test.cpp:6016 |
+| CT-OVS-06 | A 28 MHz prelude ending off the 3.5 MHz grid: the CPU idles to the next clock edge, every IN finds counter * 8 == clock - frame start (zxnext_top_issue4.vhd:994-1029 CLK_3M5_CONT) | zxnext_top_issue4.vhd:994-1029 | pass | test/contention/contention_test.cpp:6044 |
+| CT-OVS-07 | The same into 7 MHz: counter * 4 == clock - frame start (CLK_CPU = CLK_7, zxnext_top_issue4.vhd:1005-1012) | zxnext_top_issue4.vhd:1005-1012 | pass | test/contention/contention_test.cpp:6048 |
+| CT-OVS-09 | The pad is time the devices on the master clock see once: at every IN of the 3.5 MHz loop the CTC has ticked to the clock (ctc.vhd prescaler on i_CLK_28) | ctc.vhd | pass | test/contention/contention_test.cpp:6052 |
+| CT-OVS-08 | A soft reset at 28 MHz, 167 master cycles into the frame (off the 3.5 MHz grid): the CPU resumes on the next edge (168) and every IN finds counter * 8 == clock - frame start (zxnext.vhd:1300) | zxnext.vhd:1300 | pass | test/contention/contention_test.cpp:6089 |
+| PENT-07 | --machine pentagon: a bank-5 access is not contended (machine_timing_pentagon gates i_contention_en off); the same access on ZX128K is [zxnext.vhd:4481] | zxnext.vhd:4481 | pass | test/contention/contention_test.cpp:6115 |
+| PENT-25 | default_machine_timing_for(PENTAGON) is TimingPentagon, the 128K's is Timing128 [zxnext.vhd:5769-5770] | zxnext.vhd:5769-5770 | pass | test/contention/contention_test.cpp:6124 |
 
 ## LoRes — `test/lores/lores_test.cpp`
 

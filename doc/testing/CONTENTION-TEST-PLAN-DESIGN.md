@@ -1286,3 +1286,16 @@ On +3 the wait needs MREQ low (`zxula.vhd:600`), so the internal T-states of `IN
 (15 + P(p+5) T), the same on 128K (unchanged), and +3 `JR $+2` run from bank 5 (16 + P(p+1)). The totals
 were checked against FUSE 1.6.0 run headless on +3 and 128K snapshots (every start phase, 25 000 loops
 each): the cyclic sequences agree, with jnext's phase p = FUSE's in-line phase + 4 (+3, wait at T1) or + 6 (128K). With the wait moved to T2 the +3 sequence is the same one shifted by one T (FUSE phase + 5).
+
+## GH #636: the CPU clock on its own edge grid
+
+At 3.5, 7 and 14 MHz CLK_CPU is `CLK_3M5_CONT`, `CLK_7` or `CLK_14` (`zxnext_top_issue4.vhd:994-1029`), whose
+edges are multiples of the divisor from the frame start. jnext floors the contention counter at a speed change
+but kept `clock_` where the last 28 MHz instruction ended, so a 28 MHz prelude of 27 master cycles left the
+3.5 MHz life of the program 3 master cycles off the grid. `Emulator::align_cpu_clock_to_edge_()` idles the
+clock to the next edge at the NR 0x07 commit and at a soft reset. `contention_test` (group `CT-OVS`) pins it:
+CT-OVS-06 (28 -> 3.5 MHz, prelude of 39 master cycles after the switch: the first IN at 200, not 199, and
+counter * 8 = clock - frame start at every IN), CT-OVS-07 (the same into 7 MHz, counter * 4), CT-OVS-08 (a soft
+reset 167 master cycles into the frame resumes at 168) and CT-OVS-09 (the CTC, which ticks on CLK_28, has seen
+the pad: `Ctc::time()` = the clock at every IN). The observable consequence, the NR 0x1F step phase, is the
+ANCHOR row of the functional row `p3-wait-phase-func`.

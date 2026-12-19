@@ -2784,6 +2784,16 @@ private:
     /// CPU, a NEX boot hold, a tape trap's synthetic cycles).
     void rebase_fuse_tstates_();
     void advance_fuse_tstates_(uint64_t master_cycles);
+    /// The CPU clock runs on its own edge grid (GH #636). At 3.5 / 7 / 14 MHz CLK_CPU
+    /// is CLK_3M5_CONT / CLK_7 / CLK_14 (zxnext_top_issue4.vhd:994-1029;
+    /// issue 2 :1104-1131), whose edges sit at multiples of the divisor from
+    /// the frame start (a frame is a whole number of 8 master cycles). After a
+    /// speed change, or a soft reset back to 3.5 MHz, an instruction boundary
+    /// can sit off that grid (a 28 MHz prelude of 27 master cycles): the clock
+    /// then idles to the next edge. Ticks `clock_` by that pad and returns it
+    /// (master cycles, < divisor, 0 when already aligned); the caller feeds it
+    /// to the devices that run on `clock_` and re-bases the counter.
+    uint64_t align_cpu_clock_to_edge_();
     /// A tape ROM trap's synthetic cycles: clock, FUSE counter, scheduler.
     void skip_trap_cycles_(uint64_t master_cycles);
 
