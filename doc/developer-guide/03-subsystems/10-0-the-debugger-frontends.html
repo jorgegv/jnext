@@ -3276,7 +3276,8 @@ was released and the machine ran on until <code>--delayed-automatic-exit</code> 
 whatever the frontend; what differs is who shows the pause. In the Qt GUI the
 debugger manager already opens the window for any pause it did not make itself,
 so the stop needs no Qt code. The SDL and headless loop owners have no window: with
-<code>--debugger</code> they set <code>StopPolicy::Pause</code>, log what they wait on, and serve the
+<code>--debugger</code> they set <code>StopPolicy::Pause</code>, log what they wait on (<code>DebugServers::socket_endpoints()</code>: each socket server's
+<code>Server::endpoint()</code>, the text of its <code>listening on</code> line), and serve the
 protocol ports. <code>main.cpp</code> implies DZRP on <code>cli::kDebuggerDefaultDzrpPort</code> (11000)
 through <code>cli::debugger_implied_dzrp_port()</code> only when the run has no debugger window
 and no protocol port was given; a Qt build made without the debugger counts as having

@@ -45,10 +45,11 @@ public:
     /// Attach the client (no-op unless `config.debugger_start`). `programs_coming` counts
     /// what the command line still has to put into the machine (a `--load`, an
     /// `--inject`, an RZX replay): 0 arms now (a pause at power-on, or `--break-at`).
-    /// `has_window`: this run has a debugger window (the Qt GUI), so it does not wait
-    /// for a remote debugger on a port. False with `why` set = exit 1.
+    /// `waiting_on`: the endpoints this run waits on, as `DebugServers::socket_endpoints()` gives
+    /// them, one `debugger: waiting for a debugger on <endpoint>` line each; empty for a run whose
+    /// debugger window is the debugger (the Qt GUI). False with `why` set = exit 1.
     bool start(jnext::dbg::Debugger& dbg, Emulator& emu, const EmulatorConfig& config,
-               int programs_coming, bool has_window, std::string& why);
+               int programs_coming, const std::vector<std::string>& waiting_on, std::string& why);
 
     /// One command-line program is in the machine (call it after the sidecars and
     /// `--source-map`; for `--inject` right after the injection; `injected` = it was an
