@@ -3403,38 +3403,61 @@ void group_st() {
     // ST-02: spi_begin transition           (VHDL spi_master.vhd:82,94-95)
     // ST-03: state counter increment        (VHDL spi_master.vhd:96-97)
     // ST-04: state wrap to idle             (VHDL spi_master.vhd:96-97)
-    // ST-05: spi_wait_n signal exposure     (VHDL spi_master.vhd:177)
-    // ST-06: spi_wait_n signal exposure     (VHDL spi_master.vhd:177)
+    // ST-05, ST-06: LIVE below (GH #635, the byte-level begin stamp).
     // ST-07: pipelined begin condition      (VHDL spi_master.vhd:82)
     // ST-08: mid-transfer rd/wr suppression (VHDL spi_master.vhd:82)
 
-    // ST-09 — DMA wait line surfaced via accessor.
-    // VHDL serial/spi_master.vhd:56,177:
-    //   o_spi_wait_n <= state_idle or state_last_d;
-    // consumed by DMA at zxnext.vhd:3297. JNEXT's SpiMaster is a zero-
-    // latency byte wrapper: every observable moment is "idle", so
-    // spi_wait_n() == true (VHDL '1' = no wait). G137: the accessor
-    // surface lets DMA / unit-tests observe the byte-level invariant.
+    // ST-05 — spi_wait_n is low while an exchange runs (VHDL spi_master.vhd:94-97, 140, 177): a CPU access
+    // that begins at edge 3 holds it low for the clocks after edges 3..18 (state_last is edge 19, :140).
     {
         SpiMaster m; m.reset();
-        bool idle_at_reset = m.spi_wait_n();
+        MockSpiDevice dev;
+        m.attach_device(0, &dev);
+        m.write_cs(0xFE);
+        m.write_data(0x12, 3);
+        bool low = true;
+        for (int t = 3; t <= 18; ++t) low = low && !m.spi_wait_n(t);
+        check("ST-05",
+              "spi_wait_n is low from the begin edge until state_last "
+              "(VHDL serial/spi_master.vhd:94-97,140,177)",
+              low, fmt("begin=3 low over 3..18: %d", low));
+    }
 
+    // ST-06 — spi_wait_n is high when idle, at state_last (+16) and after it (VHDL spi_master.vhd:66,140,177).
+    {
+        SpiMaster m; m.reset();
+        const bool idle_at_reset = m.spi_wait_n();
+        MockSpiDevice dev;
+        m.attach_device(0, &dev);
+        m.write_cs(0xFE);
+        m.write_data(0x12, 3);
+        const bool at_last = m.spi_wait_n(19);      // e + 16
+        const bool after   = m.spi_wait_n(20);      // e + 17
+        m.advance(100);
+        const bool idle_late = m.spi_wait_n();
+        check("ST-06",
+              "spi_wait_n is high at reset, at state_last (e+16), after it, and idle again after advance() "
+              "(VHDL serial/spi_master.vhd:66,140,177)",
+              idle_at_reset && at_last && after && idle_late,
+              fmt("reset=%d e+16=%d e+17=%d late=%d", idle_at_reset, at_last, after, idle_late));
+    }
+
+    // ST-09 — a DMA read of 0xEB with the master idle: the strobe starts an exchange and, still held at
+    // state_last, a second one (core 3.02.03, spi_master.vhd:82,94-97; dma.vhd:147-155): 18 clocks, two
+    // exchanges.
+    {
+        SpiMaster m; m.reset();
         MockSpiDevice dev;
         dev.next_response = 0x42;
         m.attach_device(0, &dev);
         m.write_cs(0xFE);
-        m.write_data(0x12);
-        bool idle_after_write = m.spi_wait_n();
-        (void)m.read_data();
-        bool idle_after_read = m.spi_wait_n();
-
+        const int32_t end = m.dma_strobe_end(5, 8);
+        (void)m.dma_read_data(5, 8);
         check("ST-09",
-              "SPI o_spi_wait_n surfaced via spi_wait_n() accessor; "
-              "byte-wrapper master is always idle when observed "
-              "(VHDL serial/spi_master.vhd:56,177)",
-              idle_at_reset && idle_after_write && idle_after_read,
-              fmt("reset=%d after_w=%d after_r=%d",
-                  idle_at_reset, idle_after_write, idle_after_read));
+              "DMA read of 0xEB, master idle: the cycle takes 18 clocks and the device sees two exchanges "
+              "(VHDL serial/spi_master.vhd:82,94-97,177; dma.vhd:147-155, core 3.02.03)",
+              end - 5 == 18 && dev.exchange_count == 2,
+              fmt("clocks=%d exchanges=%d", end - 5, dev.exchange_count));
     }
 }
 
@@ -3517,10 +3540,23 @@ void group_ml() {
               fmt("got=%02x exp=00", v));
     }
 
-    // ML-06 — category B (VHDL-internal pipeline signal).
-    // 16-cycle minimum between read/write operations
-    // (VHDL spi_master.vhd:86-100 comment) is moot: JNEXT's zero-
-    // latency byte wrapper exposes no such timing constraint.
+    // ML-06 — "read/write to SPI must be separated by 16 cycles (dma has wait to guarantee this)"
+    // (zxnext.vhd:3274; spi_master.vhd:82). A CPU begin at edge 0 and a DMA strobe whose first edge (2) falls
+    // inside the exchange: it begins at state_last (edge 16), once, and its cycle ends at 17.
+    {
+        SpiMaster m; m.reset();
+        MockSpiDevice dev;
+        m.attach_device(0, &dev);
+        m.write_cs(0xFE);
+        m.write_data(0x12, 0);
+        const int32_t end = m.dma_strobe_end(1, 3);   // a 2-clock cycle
+        (void)m.dma_read_data(1, 3);
+        check("ML-06",
+              "A DMA strobe inside a running exchange begins exactly 16 clocks after the previous begin, "
+              "once, and ends at state_last_d (zxnext.vhd:3274; VHDL serial/spi_master.vhd:82,140,177)",
+              end == 17 && dev.exchange_count == 2 && m.since_begin() == -16,
+              fmt("end=%d exchanges=%d last_begin=%d", end, dev.exchange_count, -m.since_begin()));
+    }
 }
 
 // ══════════════════════════════════════════════════════════════════════
