@@ -5779,8 +5779,8 @@ below. The capture is taken from the next frame the machine renders,
 so if it comes due while the machine is paused - by the debugger, or
 by a <strong>--magic-breakpoint</strong> - it waits until the machine runs again;
 it is never written from the frame that was on screen before the
-pause. One still waiting when the exit comes is an error (see
-<strong>--delayed-automatic-exit</strong>).</dd>
+pause. One still waiting when the run ends is an error, and the log
+names what ended it (see <strong>--delayed-automatic-exit</strong>).</dd>
 <dt><strong>--delayed-screenshot-time</strong> <em>N</em></dt>
 <dd>Delay in emulated seconds (default 10; see <em>Emulated seconds</em> under
 HEADLESS MODE). Requires <strong>--delayed-screenshot</strong>.</dd>

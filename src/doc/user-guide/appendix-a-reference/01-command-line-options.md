@@ -1163,8 +1163,8 @@ with status 1.
     so if it comes due while the machine is paused - by the debugger, or
     by a **--magic-breakpoint** - it waits until the machine runs again;
     it is never written from the frame that was on screen before the
-    pause. One still waiting when the exit comes is an error (see
-    **--delayed-automatic-exit**).
+    pause. One still waiting when the run ends is an error, and the log
+    names what ended it (see **--delayed-automatic-exit**).
 
 **--delayed-screenshot-time** *N*
 :   Delay in emulated seconds (default 10; see *Emulated seconds* under

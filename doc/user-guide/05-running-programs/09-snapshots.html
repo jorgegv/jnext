@@ -4897,7 +4897,8 @@ SNA as a <em>Pentagon</em> 128 — the right RAM and paging, a different timing 
 <h2 id="saving">Saving<a class="headerlink" href="#saving" title="Permanent link">&para;</a></h2>
 <p><strong>File ▸ Save Snapshot…</strong> (Alt+Shift+S), or headless:</p>
 <pre><code>jnext --headless --load game.nex \
-      --delayed-snapshot state.jns --delayed-snapshot-frames 600
+      --delayed-snapshot state.jns --delayed-snapshot-frames 600 \
+      --delayed-automatic-exit-frames 601
 </code></pre>
 <p>On a Next the file dialog offers <code>.jns</code> first and adds <code>.jns</code> if you type a
 name with no extension; on a 48K, 128K, Pentagon or +3 it offers <code>.sna</code> first and adds
