@@ -156,8 +156,8 @@ If a controller's directions or buttons come out mixed up, run `jnext
 then each button once, and attach the log to a bug report. The `Joystick 1
 connected:` line names the mapping SDL applied to the controller. A press can
 log two lines: what SDL's mapping made of it, and the raw input the controller
-sent. A raw line marked "not applied" is an input the mapping ignores or turns
-into something else, which is what a report about mixed-up controls needs.
+sent. For a controller SDL maps, every raw line is marked "not applied": it
+shows what the controller itself sent, next to what SDL's mapping made of it.
 
 With no gamepad, point a connector at the host cursor keys instead: arrows to
 move, Space to fire. Choose it in the **Input** menu, in **Settings >
