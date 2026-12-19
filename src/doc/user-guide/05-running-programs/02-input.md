@@ -151,6 +151,14 @@ controller for one run; the id is the one in the log line `Joystick 1
 connected: 'name' [id]`, and `--joy1-source none` / `--joy2-source none` leave
 a connector unused.
 
+If a controller's directions or buttons come out mixed up, run `jnext
+--log-level input=debug --log-file pad.log`, press up, down, left and right and
+then each button once, and attach the log to a bug report. The `Joystick 1
+connected:` line names the mapping SDL applied to the controller. A press can
+log two lines: what SDL's mapping made of it, and the raw input the controller
+sent. For a controller SDL maps, every raw line is marked "not applied": it
+shows what the controller itself sent, next to what SDL's mapping made of it.
+
 With no gamepad, point a connector at the host cursor keys instead: arrows to
 move, Space to fire. Choose it in the **Input** menu, in **Settings >
 Preferences > Input**, or with `--joy1-source keys` / `--joy2-source keys`;

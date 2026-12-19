@@ -14,10 +14,10 @@ namespace {
 // (joystick.h:26), which is NR 0x05 bits 7:6+4:3 decoded per
 // zxnext.vhd:3470-3494.
 const char* const kJoyModeNameArr[] = {
-    "sinclair2",  // Mode::Sinclair2 — keys 0,9,8,7,6 on row 4
+    "sinclair2",  // Mode::Sinclair2 — keys 1..5 on row 3
     "kempston1",  // Mode::Kempston1 — port 0x1F
     "cursor",     // Mode::Cursor
-    "sinclair1",  // Mode::Sinclair1 — keys 1..5 on row 3
+    "sinclair1",  // Mode::Sinclair1 — keys 6,7,8,9,0 on row 4
     "kempston2",  // Mode::Kempston2 — port 0x37
     "md3_left",   // Mode::Md3Left
     "md3_right",  // Mode::Md3Right
