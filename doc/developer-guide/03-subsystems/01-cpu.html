@@ -3342,6 +3342,11 @@ strobe acts as soon as IORQ and WR go low. The order matters to any read whose
 value depends on time — the floating bus, NR 0x1E/0x1F, the tape EAR bit — and
 <code>Z80Cpu::io_clock_into_instruction()</code> tells those reads where each clock of the
 cycle began, stretches included.</p>
+<p><code>Z80Cpu::memory_contention_at()</code> exposes the same memory-cycle gate to the DMA
+(for a bus clock starting at a given FUSE time), and <code>Z80Cpu::contention_total()</code>
+is a running total of the stretch added at the six stretching sites, read as a
+difference across <code>execute()</code> so that every return path counts; it feeds the
+DMA's prescaler timer, which does not count stopped clocks.</p>
 <p><code>derive_hc_vc()</code> only gives the right answer if the FUSE counter and the master
 clock agree: counter × CPU divisor = clock − frame start, at every instruction
 boundary. <code>Emulator::rebase_fuse_tstates_()</code> re-establishes that where the
@@ -3479,7 +3484,12 @@ A request raised while no instruction runs — a DMA burst, a NEX boot hold —
 keeps its edge for the status latch, but its pulse starts with the next
 instruction: jnext's DMA holds the bus for whole bursts, and letting a pulse
 expire unseen behind one would be a bus-arbitration model jnext does not have,
-not the VHDL.</p>
+not the VHDL.
+A DMA port read synchronises the devices to its sample edge but never latches
+the fabric: the status registers answer from the request's own edge, NR 0x22
+from the pulse already running, and the pulse of a request raised during the
+burst still starts with the next instruction; on hardware it runs in real time
+and a long burst can hide it.</p>
 <p>Peripherals do not call the controller directly in new code. They hold an
 <code>Im2Client</code> instead — a two-field facade binding one <code>DevIdx</code> — so a device
 needs to know its own priority slot and nothing else about the fabric.</p>

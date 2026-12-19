@@ -347,6 +347,17 @@ uint64_t first_cpu_edge_after(uint64_t t, uint64_t grid, uint32_t d) {
 
 }  // namespace
 
+bool Im2Controller::pending_request_(const Device& dv, bool unq, uint64_t& te) {
+    if (unq) {
+        if (!dv.int_unq) return false;
+        te = dv.unq_at;
+    } else {
+        if (!(dv.int_req && !dv.int_req_d)) return false;
+        te = dv.req_at;
+    }
+    return true;
+}
+
 void Im2Controller::latch_edges_until(uint64_t edge, uint64_t grid, uint32_t d) {
     if (d == 0) d = 1;
     struct Ev { uint64_t te; int dev; bool unq; };
@@ -356,12 +367,13 @@ void Im2Controller::latch_edges_until(uint64_t edge, uint64_t grid, uint32_t d) 
         const Device& dv = dev_[i];
         // An untimed request (raise_req(d) / raise_unq(d)) is taken as raised
         // on the instruction's first edge.
-        if (dv.int_req && !dv.int_req_d) {
-            const uint64_t te = (dv.req_at == kNoTime) ? grid : dv.req_at;
+        uint64_t t;
+        if (pending_request_(dv, false, t)) {
+            const uint64_t te = (t == kNoTime) ? grid : t;
             if (te <= edge) ev[n++] = Ev{te, i, false};
         }
-        if (dv.int_unq) {
-            const uint64_t te = (dv.unq_at == kNoTime) ? grid : dv.unq_at;
+        if (pending_request_(dv, true, t)) {
+            const uint64_t te = (t == kNoTime) ? grid : t;
             if (te <= edge) ev[n++] = Ev{te, i, true};
         }
     }
@@ -960,8 +972,14 @@ bool Im2Controller::int_status(DevIdx d) const {
 bool Im2Controller::int_status(DevIdx d, uint64_t edge) const {
     if (edge == kNoTime) return int_status(d);
     const Device& dv = dev_[static_cast<int>(d)];
-    return (dv.int_status  && dv.status_at  < edge)
-        || (dv.im2_int_req && dv.im2_req_at < edge);
+    if ((dv.int_status  && dv.status_at  < edge)
+        || (dv.im2_int_req && dv.im2_req_at < edge)) return true;
+    // A timed request not latched yet (raised while no instruction ran the fabric, e.g. during a DMA burst): its
+    // latch sets the status on te + 1 whatever the grid, so a read at an edge past that sees it. For a CPU read
+    // every request with te <= edge was latched just before, and one with te > edge cannot satisfy te + 1 < edge.
+    uint64_t te;
+    return (pending_request_(dv, false, te) && te != kNoTime && te + 1 < edge)
+        || (pending_request_(dv, true,  te) && te != kNoTime && te + 1 < edge);
 }
 
 // -----------------------------------------------------------------------------

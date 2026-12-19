@@ -756,6 +756,7 @@ int Dma::execute_burst(int max_bytes) {
     // last_burst_read_wait_tstates() after a zero-transfer call sees 0.
     last_burst_read_wait_tstates_ = 0;
     last_burst_tstates_ = 0;
+    last_burst_contention_tstates_ = 0;
 
     if (state_ != State::TRANSFERRING) return 0;
 
@@ -818,9 +819,22 @@ int Dma::execute_burst(int max_bytes) {
         // Read byte from source
         uint8_t data;
         uint8_t w = 0;
+        BusStretch rs;
         if (src_is_io) {
-            if (read_io) data = read_io(src_);
-            else data = 0xFF;
+            // GH #634: the hook comes FIRST for an I/O read, so the read cycle's length (and the stretch on its
+            // last clock) is known when the callback samples a time-dependent port: the DMA takes the byte in
+            // the cycle's last clock (dma.vhd:163-170), not at the start of the burst. w = 0 for I/O.
+            if (bus_cycle_contention)
+                rs = bus_cycle_contention(src_, BusCycle::Io, rc, last_burst_tstates_);
+            const uint32_t len = rc + rs.lead + rs.tail;
+            read_latch_clock_  = last_burst_tstates_ + len - 1;
+            read_reload_clock_ = read_latch_clock_ - 1 - rs.last;
+            if (read_io) {
+                // Cleared on every way out, an exception included.
+                struct Guard { bool& f; ~Guard() { f = false; } } guard{in_io_read_};
+                in_io_read_ = true;
+                data = read_io(src_);
+            } else data = 0xFF;
         } else {
             if (read_memory) data = read_memory(src_);
             else data = 0xFF;
@@ -842,10 +856,18 @@ int Dma::execute_burst(int max_bytes) {
             if (rc == 2 && read_mem_wait_tstates)
                 w = read_mem_wait_tstates(src_);
             last_burst_read_wait_tstates_ += w;
+            // GH #634: ULA contention of the read cycle (the hook is null in a bare Dma).
+            if (bus_cycle_contention)
+                rs = bus_cycle_contention(src_, BusCycle::Memory, rc, last_burst_tstates_);
         }
-        last_burst_tstates_ += rc + w;
+        last_burst_tstates_ += rc + w + rs.lead + rs.tail;
+        last_burst_contention_tstates_ += rs.lead + rs.tail;
 
-        // Write byte to destination
+        // Write byte to destination. The strobe acts after the clock-1 stretch (lead), before the tail.
+        BusStretch ws;
+        if (bus_cycle_contention)
+            ws = bus_cycle_contention(dst_, dst_is_io ? BusCycle::Io : BusCycle::Memory, wc, last_burst_tstates_);
+        last_burst_tstates_ += ws.lead;
         if (dst_is_io) {
             // GH #230: copy before invoking. This is the outermost frame of
             // the one route by which a guest can destroy a live callable
@@ -858,13 +880,18 @@ int Dma::execute_burst(int max_bytes) {
             // lambda Emulator::init() installs.
             if (write_io) {
                 const auto io_write = write_io;
+                // GH #634 (N3): the strobe clock, for a device that registers the write at its own edge.
+                write_strobe_clock_ = last_burst_tstates_;
+                struct Guard { bool& f; ~Guard() { f = false; } } guard{in_io_write_};
+                in_io_write_ = true;
                 io_write(dst_, data);
             }
         } else {
             if (write_memory) write_memory(dst_, data);
         }
 
-        last_burst_tstates_ += wc;
+        last_burst_tstates_ += wc + ws.tail;
+        last_burst_contention_tstates_ += ws.lead + ws.tail;
 
         // §4.3 `Dma{Byte}` — one per transferred byte, latched with the
         // addresses this byte USED, i.e. before the increments below move them.
