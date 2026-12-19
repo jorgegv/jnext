@@ -1740,7 +1740,10 @@ static void test_gh626_gamepad_diag() {
     const std::string G = gpa_guid(a);
 
     {
-        char* m = SDL_GetGamepadMappingForID(a);
+        // The mapping of the opened gamepad (it adds platform:), not ForID's.
+        SDL_Gamepad* pad = SDL_OpenGamepad(a);
+        char* m = pad ? SDL_GetGamepadMapping(pad) : nullptr;
+        if (pad) SDL_CloseGamepad(pad);
         const std::string want = "Joystick 1 connected: 'jnext {} pad' [" + G +
                                  "] (gamepad, SDL mapping: " + (m ? m : "(none)") + ")";
         SDL_free(m);
