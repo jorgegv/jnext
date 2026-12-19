@@ -2327,6 +2327,8 @@ static void test_fbrd_integration(Emulator& emu) {
     // next frame records its own (the zero-cost-when-off requirement).
     {
         fresh(emu);
+        park_cpu_at_halt(emu);
+        nr_write_port(emu, 0x68, 0x80);   // ULA off: the fallback colour is the border
         copper_run(emu, {cu_move(0x4A, 0xE0), cu_wait(100), cu_move(0x4A, 0x1C), CU_HALT});
         emu.run_frame();
         emu.run_frame();
