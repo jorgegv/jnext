@@ -90,6 +90,7 @@ std::string bytes_hex(const std::vector<uint8_t>& bytes) {
 
 #include "uart_integration_helpers.h"
 #include "audio_log_capture.h"
+#include "nextpi_support.h"   // nxs::UartLogCapture
 
 static void test_joy_uart_cable_posix() {
     set_group("JOY");
@@ -769,6 +770,292 @@ static void test_pi_uart_link() {
                   "(want 5A) host [%s] (want 5B)",
                   attached ? 1 : 0, same_device ? 1 : 0, a0_after_reset,
                   bytes_hex(heard).c_str(), bytes_hex(to_host).c_str()));
+    }
+}
+
+// Program UART 1's prescaler the way `.pisend` does: select channel 1 (bits 2:0
+// are the prescaler's top 3 bits), then write the low 7 bits and the middle 7.
+// pi_frame()/pi_transmit_frame() re-select channel 1 with top bits 0, so this
+// is only for values below 16384.
+static void pi_set_prescaler(Emulator& emu, uint32_t prescaler) {
+    emu.port().out(0x153B, 0x40);
+    emu.port().out(0x143B, static_cast<uint8_t>(prescaler & 0x7F));
+    emu.port().out(0x143B, static_cast<uint8_t>(0x80 | ((prescaler >> 7) & 0x7F)));
+}
+
+static void test_pi_line_settings() {
+    set_group("PI");
+
+    // PI-67 - THE ISSUE'S SEQUENCE. `.pisend -q` probes 2,000,000 baud (prescaler 14)
+    // and sends CR ^C ^C CR ^D ^D. A 2 Mbaud frame ends before a 115200 receiver's
+    // first data sample, so the Pi never gets those bytes (as a ^C that aborts its
+    // Supervisor's rcfile). Back at prescaler 243 a byte reaches it again.
+    {
+        TempFifoCable cable("pi-line-tx");
+        Emulator emu;
+        emu.init(pi_config(cable.base()));
+        const bool attached = cable.attach();
+
+        emu.nextreg().write(0xA0, 0x30);
+        pi_set_prescaler(emu, 14);
+        for (uint8_t b : {uint8_t{0x0D}, uint8_t{0x03}, uint8_t{0x03}, uint8_t{0x0D},
+                          uint8_t{0x04}, uint8_t{0x04}})
+            pi_transmit_frame(emu, 0x30, b);
+        const std::vector<uint8_t> at_2m = cable.drain();
+        const PiUartDevice* pi = emu.pi_uart();
+        const std::size_t lost = pi ? pi->tx_line_mismatch() : 0;
+        const std::size_t disc = pi ? pi->tx_disconnected() : 0;
+
+        pi_set_prescaler(emu, 243);
+        pi_transmit_frame(emu, 0x30, 0x0D);
+        const std::vector<uint8_t> at_115k = cable.drain();
+
+        check("PI-67",
+              "guest bytes sent while UART 1 is at 2,000,000 baud never reach the Pi, whose "
+              "receiver at 115200 samples after the 2 Mbaud frame has ended (uart_rx.vhd "
+              "stop-bit sampling); at prescaler 243 a byte crosses again",
+              pi && attached && at_2m.empty() && lost == 6 && disc == 0
+                  && at_115k == std::vector<uint8_t>({0x0D}),
+              fmt("pi=%d attached=%d; host heard [%s] at 2M (want none) mismatch=%zu "
+                  "(want 6) disconnected=%zu (want 0); at 115200 [%s] (want 0x0d)",
+                  pi ? 1 : 0, attached ? 1 : 0, bytes_hex(at_2m).c_str(), lost, disc,
+                  bytes_hex(at_115k).c_str()));
+    }
+
+    // PI-68 - THE OTHER WAY. The Pi's "SUP> " arrives at a receiver set to 2 Mbaud,
+    // which samples the stop bit 133 ticks after the start edge, inside the Pi's
+    // 243-tick start bit: every frame errors and uart_rx.vhd discards the byte.
+    // Nothing is queued for later either.
+    {
+        TempFifoCable cable("pi-line-rx");
+        Emulator emu;
+        emu.init(pi_config(cable.base()));
+        const bool attached = cable.attach();
+
+        emu.nextreg().write(0xA0, 0x30);
+        pi_set_prescaler(emu, 14);
+        cable.send({0x53, 0x55, 0x50, 0x3E, 0x20});
+        std::vector<uint8_t> at_2m;
+        for (int f = 0; f < 3; ++f) {
+            const std::vector<uint8_t> got = pi_frame(emu, 0x30);
+            at_2m.insert(at_2m.end(), got.begin(), got.end());
+        }
+        const PiUartDevice* pi = emu.pi_uart();
+        const std::size_t lost      = pi ? pi->rx_line_mismatch() : 0;
+        const std::size_t dropped   = pi ? pi->link().dropped() : 0;
+        const std::size_t delivered = pi ? pi->link().delivered() : 0;
+
+        pi_set_prescaler(emu, 243);
+        cable.send({0x41});
+        std::vector<uint8_t> at_115k;
+        for (int f = 0; f < 3; ++f) {
+            const std::vector<uint8_t> got = pi_frame(emu, 0x30);
+            at_115k.insert(at_115k.end(), got.begin(), got.end());
+        }
+
+        check("PI-68",
+              "Pi bytes arriving while UART 1 is at 2,000,000 baud are lost: the receiver "
+              "samples the stop bit 133 ticks after the start edge, inside the Pi's 243-tick "
+              "start bit, so uart_rx.vhd throws every frame away; none is kept for later",
+              pi && attached && at_2m.empty() && lost == 5 && dropped == 0 && delivered == 0
+                  && at_115k == std::vector<uint8_t>({0x41}),
+              fmt("pi=%d attached=%d; guest read [%s] at 2M (want none) mismatch=%zu (want 5) "
+                  "dropped=%zu delivered=%zu (want 0, 0); at 115200 [%s] (want 0x41)",
+                  pi ? 1 : 0, attached ? 1 : 0, bytes_hex(at_2m).c_str(), lost, dropped,
+                  delivered, bytes_hex(at_115k).c_str()));
+    }
+
+    // PI-69 - THE PI SETS THE RATE. 1000 queued Pi bytes are consumed in one frame at
+    // the Pi's own 115200 8N1 pace (10 * 28e6/115200 = 2431 ticks a byte), whatever
+    // UART 1's prescaler: the same count whether they are delivered (243) or lost (14).
+    {
+        std::size_t consumed[2] = {0, 0};
+        uint64_t    frame_ticks = 0;
+        bool        ok          = true;
+        const uint32_t ps[2]    = {243, 14};
+        for (int i = 0; i < 2; ++i) {
+            TempFifoCable cable(i == 0 ? "pi-pace-a" : "pi-pace-b");
+            Emulator emu;
+            emu.init(pi_config(cable.base()));
+            ok = cable.attach() && ok;
+            emu.nextreg().write(0xA0, 0x30);
+            pi_set_prescaler(emu, ps[i]);
+            cable.send(std::vector<uint8_t>(1000, 0x55));
+            pi_frame(emu, 0x30);
+            const PiUartDevice* pi = emu.pi_uart();
+            if (!pi) { ok = false; continue; }
+            consumed[i] = pi->link().delivered() + pi->rx_line_mismatch();
+            frame_ticks = emu.timing().master_cycles_per_frame;
+        }
+        const long want = static_cast<long>(frame_ticks / PiUartDevice::kConsoleFrameTicks);
+        const long a = static_cast<long>(consumed[0]);
+        const long b = static_cast<long>(consumed[1]);
+        check("PI-69",
+              "Pi bytes leave the link at the Pi's own 115200 8N1 rate (2431 ticks a byte), "
+              "not at UART 1's baud: one frame consumes the same number of 1000 queued "
+              "bytes at prescaler 243 and at 14",
+              ok && frame_ticks > 0 && a - b <= 1 && b - a <= 1
+                  && a >= want - 2 && a <= want + 2,
+              fmt("ok=%d consumed %ld at 243, %ld at 14 (want equal +-1, near %ld = "
+                  "%llu ticks / 2431)",
+                  ok ? 1 : 0, a, b, want, static_cast<unsigned long long>(frame_ticks)));
+    }
+
+    // PI-70 - THE CLOSED GATE COMES FIRST. With NR 0xA0 not connecting UART 1 to the Pi
+    // (zxnext.vhd:2278-2281) there is no wire, hence no line to be mismatched: the loss is
+    // counted as a gate loss even at a wrong speed.
+    {
+        TempFifoCable cable("pi-line-gate");
+        Emulator emu;
+        emu.init(pi_config(cable.base()));
+        const bool attached = cable.attach();
+
+        pi_set_prescaler(emu, 14);
+        cable.send({0xE0});
+        for (int f = 0; f < 2; ++f) pi_frame(emu, 0x00);
+        pi_transmit_frame(emu, 0x00, 0xF0);
+        const PiUartDevice* pi = emu.pi_uart();
+
+        check("PI-70",
+              "with NR 0xA0 = 0x00 the loss at a wrong UART 1 speed is counted as a closed "
+              "gate (zxnext.vhd:2278-2281), not as a line mismatch",
+              pi && attached && pi->link().dropped() == 1 && pi->tx_disconnected() == 1
+                  && pi->tx_line_mismatch() == 0 && pi->rx_line_mismatch() == 0,
+              fmt("pi=%d attached=%d dropped=%zu (want 1) tx_disconnected=%zu (want 1) "
+                  "tx_mismatch=%zu rx_mismatch=%zu (want 0, 0)",
+                  pi ? 1 : 0, attached ? 1 : 0, pi ? pi->link().dropped() : 0,
+                  pi ? pi->tx_disconnected() : 0, pi ? pi->tx_line_mismatch() : 0,
+                  pi ? pi->rx_line_mismatch() : 0));
+    }
+
+    // PI-74 - SAID ONCE. The first loss to a wrong line setting is logged, once, naming the
+    // speed the Pi listens at; the same traffic at prescaler 243 logs nothing of the kind.
+    // A jnext diagnostic, no VHDL counterpart.
+    {
+        auto lines_naming_line = [](const std::string& text) {
+            int n = 0;
+            std::size_t pos = 0;
+            while (pos < text.size()) {
+                std::size_t end = text.find('\n', pos);
+                if (end == std::string::npos) end = text.size();
+                const std::string line = text.substr(pos, end - pos);
+                if (line.find("115200") != std::string::npos
+                        && line.find("UART 1") != std::string::npos)
+                    ++n;
+                pos = end + 1;
+            }
+            return n;
+        };
+        int seen[2] = {-1, -1};
+        const uint32_t ps[2] = {14, 243};
+        for (int i = 0; i < 2; ++i) {
+            nxs::UartLogCapture log;
+            TempFifoCable cable(i == 0 ? "pi-log-a" : "pi-log-b");
+            Emulator emu;
+            emu.init(pi_config(cable.base()));
+            cable.attach();
+            emu.nextreg().write(0xA0, 0x30);
+            pi_set_prescaler(emu, ps[i]);
+            cable.send({0x41, 0x42});
+            for (int f = 0; f < 3; ++f) pi_frame(emu, 0x30);
+            pi_transmit_frame(emu, 0x30, 0x43);
+            pi_transmit_frame(emu, 0x30, 0x44);
+            cable.drain();
+            seen[i] = lines_naming_line(log.text());
+        }
+        check("PI-74",
+              "the first byte lost to a wrong UART 1 speed is logged once, naming the Pi's "
+              "115200 baud; the same traffic at prescaler 243 logs nothing of the kind",
+              seen[0] == 1 && seen[1] == 0,
+              fmt("lines at prescaler 14: %d (want 1); at 243: %d (want 0)", seen[0], seen[1]));
+    }
+    // PI-75 - EACH DIRECTION HAS ITS OWN RULE. At prescaler 243 with parity on (framing 0x1C)
+    // the Pi still hears the guest (8 data bits) but the guest's receiver drops the Pi's
+    // frames (S_PARITY samples the Pi's stop bit). At prescaler 257 with 8N1 the opposite:
+    // uart_rx.vhd's edge resync still receives the Pi's bytes (window 231..257), the Pi
+    // does not hear a prescaler beyond 256.
+    {
+        TempFifoCable cable("pi-line-dir");
+        Emulator emu;
+        emu.init(pi_config(cable.base()));
+        const bool attached = cable.attach();
+        emu.nextreg().write(0xA0, 0x30);
+
+        emu.port().out(0x153B, 0x40);
+        emu.port().out(0x163B, 0x1C);
+        cable.send({0x42});
+        std::vector<uint8_t> a_guest;
+        for (int f = 0; f < 3; ++f) {
+            const std::vector<uint8_t> got = pi_frame(emu, 0x30);
+            a_guest.insert(a_guest.end(), got.begin(), got.end());
+        }
+        pi_transmit_frame(emu, 0x30, 0x41);
+        const std::vector<uint8_t> a_host = cable.drain();
+        const PiUartDevice* pi = emu.pi_uart();
+        const std::size_t a_tx = pi ? pi->tx_line_mismatch() : 99;
+        const std::size_t a_rx = pi ? pi->rx_line_mismatch() : 99;
+
+        emu.port().out(0x153B, 0x40);
+        emu.port().out(0x163B, 0x18);
+        pi_set_prescaler(emu, 257);
+        cable.send({0x44});
+        std::vector<uint8_t> b_guest;
+        for (int f = 0; f < 3; ++f) {
+            const std::vector<uint8_t> got = pi_frame(emu, 0x30);
+            b_guest.insert(b_guest.end(), got.begin(), got.end());
+        }
+        pi_transmit_frame(emu, 0x30, 0x43);
+        const std::vector<uint8_t> b_host = cable.drain();
+        const std::size_t b_tx = pi ? pi->tx_line_mismatch() : 99;
+        const std::size_t b_rx = pi ? pi->rx_line_mismatch() : 99;
+
+        check("PI-75",
+              "the two directions use their own rules: with parity on at 115200 the Pi hears the "
+              "guest but the guest drops the Pi (uart_rx.vhd S_PARITY); at prescaler 257 with 8N1 "
+              "the guest still receives the Pi (edge resync, uart_rx.vhd:188) but the Pi does "
+              "not hear the guest",
+              pi && attached && a_guest.empty() && a_host == std::vector<uint8_t>({0x41})
+                  && a_tx == 0 && a_rx == 1 && b_guest == std::vector<uint8_t>({0x44})
+                  && b_host.empty() && b_tx == 1 && b_rx == 1,
+              fmt("pi=%d attached=%d; parity: guest [%s] (want none) host [%s] (want 0x41) "
+                  "tx=%zu rx=%zu (want 0, 1); 257: guest [%s] (want 0x44) host [%s] (want none) "
+                  "tx=%zu rx=%zu (want 1, 1)",
+                  pi ? 1 : 0, attached ? 1 : 0, bytes_hex(a_guest).c_str(),
+                  bytes_hex(a_host).c_str(), a_tx, a_rx, bytes_hex(b_guest).c_str(),
+                  bytes_hex(b_host).c_str(), b_tx, b_rx));
+    }
+
+    // PI-76 - THE LOG COVERS THE PI'S DIRECTION ALONE. The Pi's late banner arrives while the
+    // guest is still at 2 Mbaud and the guest sends nothing: the loss is still logged, once.
+    {
+        nxs::UartLogCapture log;
+        TempFifoCable cable("pi-log-rx");
+        Emulator emu;
+        emu.init(pi_config(cable.base()));
+        cable.attach();
+        emu.nextreg().write(0xA0, 0x30);
+        pi_set_prescaler(emu, 14);
+        cable.send({0x41, 0x42});
+        for (int f = 0; f < 3; ++f) pi_frame(emu, 0x30);
+        const PiUartDevice* pi = emu.pi_uart();
+        const std::size_t rx = pi ? pi->rx_line_mismatch() : 0;
+        const std::size_t tx = pi ? pi->tx_line_mismatch() : 99;
+        const std::string text = log.text();
+        int n = 0;
+        std::size_t pos = 0;
+        while (pos < text.size()) {
+            std::size_t end = text.find('\n', pos);
+            if (end == std::string::npos) end = text.size();
+            const std::string line = text.substr(pos, end - pos);
+            if (line.find("115200") != std::string::npos && line.find("UART 1") != std::string::npos) ++n;
+            pos = end + 1;
+        }
+        check("PI-76",
+              "bytes lost only in the Pi's direction (the guest sends nothing) are logged once, "
+              "naming the Pi's 115200 baud",
+              pi && rx == 2 && tx == 0 && n == 1,
+              fmt("pi=%d rx_mismatch=%zu (want 2) tx_mismatch=%zu (want 0) log lines=%d (want 1)",
+                  pi ? 1 : 0, rx, tx, n));
     }
 }
 
@@ -2342,6 +2629,7 @@ int main() {
     std::printf("  Group: JOY — done\n");
 
     test_pi_uart_link();
+    test_pi_line_settings();
     test_pi_qemu();
     test_nextpi_review_rows();
     test_nextpi_review2_rows();

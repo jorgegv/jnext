@@ -183,6 +183,19 @@ are gone. The first such loss is logged once at info level, because the common
 case is benign (NextPi's boot log arriving before any program has set NR 0xA0),
 and the uncommon one — a program that never sets it — is otherwise a silent no-op.
 
+**Line settings.** The Pi's console speed is a jnext constant,
+`PiUartDevice::kConsoleBaud` (115200, the kernel line of `core/pi_qemu.cpp`;
+NextPi's own `/boot/cmdline.txt` is ignored by QEMU's `-kernel`). While UART 1's
+prescaler or framing would not carry a byte intact at that speed
+(`PiUartDevice::carries`: the stop-bit sample must fall inside the sender's stop
+bit. Pi to guest, `uart_rx.vhd` re-centres on the sender's first edge of each
+period (line 188), so byte 0x00 bounds prescaler 231 from below and 0xFF 257
+from above, and only 8N1 passes; guest to Pi the Pi's receiver samples 9.5 of
+its bit periods after the start edge: 231..256), the byte is dropped and counted
+in both directions (`tx_line_mismatch`, `rx_line_mismatch`), logged once. Dropping
+stands in for the garbage a real receiver would see. Pi bytes leave at the Pi's
+rate, not UART 1's, so the amount lost at a wrong speed is the Pi's.
+
 ### 3.4 Lifetime, resets and replay
 
 - **Owned by `Emulator`**, declared after `uart_`, so it dies first and the RX sink
