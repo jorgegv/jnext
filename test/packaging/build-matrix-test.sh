@@ -16,12 +16,14 @@
 #   BMX-06  ld's ENOSPC line is shown even behind more than 15 earlier `error:` lines
 #   BMX-07  a non-ENOSPC `final link failed: memory exhausted` line is shown too
 #   BMX-08  the script runs its children under LC_ALL=C even when invoked with another locale
+#   BMX-09  the same with LC_ALL unset and LANG=es_ES.UTF-8 (the owner's host shape): needs the export
+#   BMX-10  ld's `cannot open output file X: No space left on device` line (no `final link failed`) is shown
 #   (BMX-03 and BMX-04 also pin that all four logs are kept and the failing combo's log holds its failure text)
 set -uo pipefail
 
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
 SCRIPT=$ROOT/test/build-matrix.sh
-EXPECTED_ROWS=8
+EXPECTED_ROWS=10
 
 total=0; passed=0; failed=0
 ids_seen=" "
@@ -61,6 +63,8 @@ if [[ "$1" == "--build" ]]; then
         if [[ "${STUB_FAIL_KIND:-enospc}" == "many" ]]; then
             for n in $(seq 1 20); do echo "x$n.cpp:1:1: error: stub $n"; done
             echo "/usr/bin/ld: final link failed: No space left on device"
+        elif [[ "${STUB_FAIL_KIND:-enospc}" == "open" ]]; then
+            echo "/usr/bin/ld: cannot open output file jnext: No space left on device"
         elif [[ "${STUB_FAIL_KIND:-enospc}" == "mem" ]]; then
             echo "/usr/bin/ld: final link failed: memory exhausted"
         elif [[ "${STUB_FAIL_KIND:-enospc}" == "undef" ]]; then
@@ -128,5 +132,11 @@ run_matrix mem STUB_FAIL_BUILD=qtON_dbgON STUB_FAIL_KIND=mem
 
 run_matrix loc LC_ALL=es_ES.UTF-8
 [[ $RC -eq 0 && $(sort -u "$STATE/locale") == "C" ]]; row BMX-08 $((! $?)) "children run under LC_ALL=C (saw: $(sort -u "$STATE/locale" | tr '\n' ' '))"
+
+run_matrix locunset -u LC_ALL LANG=es_ES.UTF-8
+[[ $RC -eq 0 && $(sort -u "$STATE/locale") == "C" ]]; row BMX-09 $((! $?)) "children run under LC_ALL=C with LC_ALL unset and LANG=es_ES.UTF-8 (saw: $(sort -u "$STATE/locale" | tr '\n' ' '))"
+
+run_matrix open STUB_FAIL_BUILD=qtON_dbgON STUB_FAIL_KIND=open
+[[ $RC -eq 1 && "$OUT" == *"cannot open output file jnext: No space left on device"* ]]; row BMX-10 $((! $?)) "ld's cannot-open-output ENOSPC line is shown (rc=$RC)"
 
 finish
