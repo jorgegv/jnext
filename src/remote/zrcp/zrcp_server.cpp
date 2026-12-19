@@ -2360,12 +2360,22 @@ const std::vector<::TraceEntry>& ZrcpServer::history_view() {
                 found = true;
                 break;
             }
-        if (!found)
-            for (std::size_t k = all.value.size(); k-- > 0;)
-                if (all.value[k].cycle < hist_base_cycle_) {
-                    from = k + 1;
+        // The overwritten-tail fallback applies only when the base point lies
+        // INSIDE the ring: the newest entry before it, with a later entry
+        // after it. After a Frame Back whose abandoned future has left the
+        // ring every entry is older than the base: all of them are newer
+        // than the clear.
+        if (!found) {
+            bool later_after = false;
+            for (std::size_t k = all.value.size(); k-- > 0;) {
+                if (all.value[k].cycle > hist_base_cycle_) {
+                    later_after = true;
+                } else if (all.value[k].cycle < hist_base_cycle_) {
+                    if (later_after) from = k + 1;
                     break;
                 }
+            }
+        }
     }
     // `cpu_history_add_element`'s rule, as a view: of a run of consecutive HALTs
     // (or LDIR / LDDR) only the first is kept.

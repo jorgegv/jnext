@@ -5215,9 +5215,12 @@ static void q_trace_halt_rows() {
         rec(t, 2, 30, true, 0x30);      // a landing put the clock back: an older cycle appends
         const bool appended = t.size() == 3 && t.at(1).cycle == 50 && t.at(2).cycle == 30;
         rec(t, 2, 60, true, 0x30);      // later than the new tail: overwrites it
-        check("TRACE-HALT-10", "a halted slot with a cycle older than the tail appends (the clock "
-                               "moved back); a later one then overwrites that new tail",
-              appended && t.size() == 3 && t.at(1).cycle == 50 && t.at(2).cycle == 60);
+        const bool overwrote = t.size() == 3 && t.at(2).cycle == 60;
+        rec(t, 2, 60, true, 0x30);      // EQUAL to the tail (a landing at its cycle): appends
+        check("TRACE-HALT-10", "a halted slot with a cycle older than or equal to the tail appends "
+                               "(the clock moved back); a later one overwrites the tail",
+              appended && overwrote && t.size() == 4 && t.at(1).cycle == 50 &&
+                  t.at(2).cycle == 60 && t.at(3).cycle == 60);
     }
     // The emulator's own record site: DI; NOP; HALT, one slot per call.
     const std::string path = "/tmp/jnext_q_trace_halt_" + std::to_string(::getpid()) + ".txt";

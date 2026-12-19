@@ -3694,7 +3694,7 @@ The write is <code>set-register CVAR(path)=value</code> (<code>cmd_set_register(
 the trimmed rest as the value (a value ZRCP's <code>parse_number()</code> reads, decimal or <code>nnnnH</code>, is converted to decimal text; anything else, <code>-5</code>,
 a fraction, <code>'A'</code>, <code>0x10</code>, goes as typed) and calls <code>write_c_value()</code> in frame 0. Success answers <code>set-register</code>'s own register line; every failure
 is ZEsarUX's <code>Error changing register</code>, with no reason.
-<code>smartload "file"</code> (<code>ZrcpServer::cmd_smartload</code>, <code>zrcp_server.cpp:2736</code>) calls
+<code>smartload "file"</code> (<code>ZrcpServer::cmd_smartload</code>, <code>zrcp_server.cpp:2746</code>) calls
 <code>Debugger::load()</code> (<code>debugger_reconstruct.cpp:472</code>), which calls <code>load_program_sidecars()</code> after a successful load
 (<code>load_program_sidecars()</code>, <code>debugger_reconstruct.cpp:534-538</code>), so a program loaded over ZRCP gets its symbols and
 source map like <code>--load</code>, and a refused sidecar is logged to every client as a Warn line.

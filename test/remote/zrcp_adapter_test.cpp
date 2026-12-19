@@ -4387,6 +4387,30 @@ static void wp5_history_rows() {
               landed && n == reply_of("3", true), esc(n));
     }
     {
+        // GH #624 review round 2: the same landing, but the abandoned future has
+        // LEFT the ring by the time the history is read (the machine ran on
+        // until the ring holds only entries recorded since the landing, all
+        // older than the base cycle). Every one of them is newer than the clear.
+        Rig rig;
+        rig.load({0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x18, 0xFE});
+        rig.dbg->set_rewind_enabled(true);
+        rig.emu.resize_rewind_buffer(8);
+        for (int k = 0; k < 8; ++k) rig.emu.run_frame();
+        const bool landed = rig.emu.rewind_to_frame(rig.emu.rewind_buffer()->oldest_frame_num() + 1);
+        Zc c(rig);
+        c.cmd("enter-cpu-step");
+        c.cmd("cpu-history enabled yes");
+        c.cmd("cpu-history clear");
+        c.cmd("exit-cpu-step");
+        for (int k = 0; k < 3; ++k) rig.tick();
+        c.cmd("enter-cpu-step");
+        const std::string n = c.cmd("cpu-history get-size");
+        check("ZRCP-HIS-23", "after a Frame Back, a clear and enough running that the abandoned "
+                             "future has left the ring, the history holds the whole ring "
+                             "(all of it newer than the clear), not nothing",
+              landed && std::atoi(n.c_str()) > 1000, esc(n));
+    }
+    {
         // The trace is the machine's: what the session did not turn on, it
         // does not turn off; what it turned on goes off with it.
         Rig rig;
