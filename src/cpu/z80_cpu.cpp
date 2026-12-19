@@ -528,35 +528,31 @@ void fuse_z80_writeport(libspectrum_word port, libspectrum_byte b) {
 // of zero (the legacy ula_contention[]/memory_map_read[] tables and
 // their builders/setters were retired in lockstep — G53).
 //
-// All three functions pass `mreq_n=false` even though the no-MREQ macros
-// nominally represent a non-MREQ tail cycle. Rationale (VHDL oracle —
+// All three functions pass `mreq_n=false` into `contention_tick()`, and the
+// two no-MREQ ones do so on 48K/128K only. Rationale (VHDL oracle —
 // zxula.vhd:582-600):
 //
 //   * `wait_s` (line 582-583) gates ON THE WINDOW — `(hc_adj × vc ×
-//     contention_en)` — independent of MREQ. So both data and no-MREQ
-//     macros need to enter contention_tick() during the same window.
+//     contention_en)` — independent of MREQ.
 //   * `o_cpu_contend` for 48K/128K (line 595) fires on:
 //       (mem_c AND mreq23_n='1') OR (port_c AND iorq_n='0' ...)
 //     where `mreq23_n` is the REGISTERED prior-cycle MREQ_n. The path
 //     therefore fires on contended-memory cycles whether the CURRENT
 //     MREQ is asserted or not — the registered version captures the
-//     in-opcode tail.
+//     in-opcode tail. So the no-MREQ macros contend on 48K/128K.
 //   * `o_cpu_wait_n` for +3 (line 600) fires on:
 //       (mreq_n='0' AND mem_c) AND timing_p3 AND wait_s
-//     i.e. only the asserted-MREQ memory path.
+//     i.e. only a cycle with MREQ low, combinationally. The T-states the
+//     no-MREQ macros stand for (INC (HL)'s internal T, the 5 T tail of
+//     JR/DJNZ, IR cycles, LDIR's) have MREQ high, so on +3 they never
+//     wait. FUSE agrees: specplus3.c:121 gives +3 no-MREQ cycles
+//     `spectrum_contend_delay_none`. GH #636: they used to be stretched
+//     here as if MREQ were low (a JR from contended memory took up to 33 T
+//     too long).
 //
-// jnext's `contention_tick()` collapses both paths into a single returned
-// stretch keyed on `(hc, vc)` and triggers the memory side on
-// `mreq_n == false && mem_c`. Passing `mreq_n=false` for all three macro
-// overrides therefore matches the 48K/128K registered-MREQ semantics
-// (Path A) and the +3 asserted-MREQ semantics (the only +3 path) — both
-// machines now produce the same per-cycle stretch the VHDL would emit.
-//
-// The conceptual model: the FUSE macros represent a cycle on the address
-// bus that touches a memory page; the contention gate keys on the page
-// being contended AND the raster window being active, NOT on whether the
-// CPU happens to assert MREQ on the wire that exact T-state. This is the
-// same model the data callbacks above use.
+// `contend_read` (M1 and operand reads, MREQ low) contends on every machine.
+// The data callbacks above use the same model: the contention gate keys on
+// the page being contended AND the raster window being active.
 extern "C" void contend_read(libspectrum_word address, libspectrum_dword time) {
     if (s_contention && s_contention->contention_possible()) {   // C3 gate hoist
         s_contention->set_mem_active_page(mem_active_page_for(address));
@@ -591,7 +587,9 @@ extern "C" void contend_read(libspectrum_word address, libspectrum_dword time) {
 }
 
 extern "C" void contend_read_no_mreq(libspectrum_word address, libspectrum_dword time) {
-    if (s_contention && s_contention->contention_possible()) {   // C3 gate hoist
+    // +3: MREQ is high in these cycles, so the wait never applies (zxula.vhd:600).
+    if (s_contention && s_contention->contention_possible() &&   // C3 gate hoist
+        s_contention->machine_timing() != MachineTimingMode::TimingPlus3) {
         s_contention->set_mem_active_page(mem_active_page_for(address));
         auto pos = to_ula_counters(derive_hc_vc(tstates));
         const uint8_t st = s_contention->contention_tick(
@@ -605,7 +603,9 @@ extern "C" void contend_read_no_mreq(libspectrum_word address, libspectrum_dword
 }
 
 extern "C" void contend_write_no_mreq(libspectrum_word address, libspectrum_dword time) {
-    if (s_contention && s_contention->contention_possible()) {   // C3 gate hoist
+    // +3: MREQ is high in these cycles, so the wait never applies (zxula.vhd:600).
+    if (s_contention && s_contention->contention_possible() &&   // C3 gate hoist
+        s_contention->machine_timing() != MachineTimingMode::TimingPlus3) {
         s_contention->set_mem_active_page(mem_active_page_for(address));
         auto pos = to_ula_counters(derive_hc_vc(tstates));
         const uint8_t st = s_contention->contention_tick(
