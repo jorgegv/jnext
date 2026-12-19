@@ -238,6 +238,17 @@ in the machine-side class, plus a stated policy.
   gamepad-opened device are never dispatched but are traced with a "not
   applied" marker, because an element the mapping leaves unbound has no
   GAMEPAD event at all.
+  The user's mappings file (`--gamepad-mappings`, `[input] gamepad_mappings`)
+  is read by `GamepadHost::load_mappings`, one `SDL_AddGamepadMapping` per line
+  (`SDL_AddGamepadMappingsFromFile` ignores lines without `platform:` and
+  counts only new GUIDs), after `SDL_Init` and before the first enumerate. A
+  run-time change (`reload_mappings`) resets SDL's database, loads the file and
+  re-opens the held slots, because a device can move between the raw and the
+  gamepad path. Preferences Apply goes through `reload_mappings_if_changed`,
+  which reloads only when the path or the file's size and last-write time
+  differ from the last load. `SDL_EVENT_GAMEPAD_REMOVED` is ignored: a real unplug also
+  sends JOYSTICK_REMOVED, while a mapping reload sends GAMEPAD_REMOVED for a
+  pad that is still plugged in.
 
 - **Which controller drives which connector** is policy in
   `joy_assign.{h,cpp}` (pure, no SDL), not an accident of arrival order.

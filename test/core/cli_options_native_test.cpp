@@ -7,7 +7,7 @@
 // descriptions are in the header of cli_options_test.cpp:
 //   CLI-ENV-01, CLI-BIN-01..04, CLI-TAP-01, CLI-JNS-05, CLI-NUM-05..07,
 //   CLI-SET-03..12, CLI-SET-14, CLI-COV-01, CLI-ANN-01, CLI-REX-01, CLI-REX-02, CLI-TKB-02,
-//   CLI-DBG-07..08, CLI-RT-02..05.
+//   CLI-DBG-07..08, CLI-RT-02..05, CLI-GPM-02.
 // `make cli-check` runs both suites (CLI-BIN-04 checks the binary's --help against
 // the man page).
 
@@ -176,6 +176,8 @@ int main() {
                  "jnext binary not built at " + bin);
             skip("CLI-RT-05", "--set remote.port warns under --headless and the run goes on",
                  "jnext binary not built at " + bin);
+            skip("CLI-GPM-02", "--gamepad-mappings and --set input.gamepad_mappings are accepted; --headless warns it has no effect",
+                 "jnext binary not built at " + bin);
         } else if (!have_timeout) {
             skip("CLI-BIN-01", "real binary honours the table",
                  "no timeout(1) on this host; refusing to run unbounded");
@@ -238,6 +240,8 @@ int main() {
             skip("CLI-RT-04", "--remote-target with --debugger or --break-at exits 1 without connecting",
                  "no timeout(1) on this host; refusing to run unbounded");
             skip("CLI-RT-05", "--set remote.port warns under --headless and the run goes on",
+                 "no timeout(1) on this host; refusing to run unbounded");
+            skip("CLI-GPM-02", "--gamepad-mappings and --set input.gamepad_mappings are accepted; --headless warns it has no effect",
                  "no timeout(1) on this host; refusing to run unbounded");
         } else {
             probe.close();
@@ -1018,6 +1022,23 @@ int main() {
                                    "with --headless\"",
                       rc == 0 && e.find("warning: --set remote.port has no effect with --headless") != std::string::npos,
                       "rc=" + std::to_string(rc) + " " + e.substr(0, 160));
+            }
+
+            // CLI-GPM-02 (GH #626): the flag and its --set spelling are accepted with a path holding a blank,
+            // and --headless says the option has no effect (a key of the interactive frontends only).
+            {
+                std::vector<std::string> bad;
+                if (run("--gamepad-mappings \"/a b/m.txt\" --version") != 0) bad.push_back("flag refused");
+                if (run("--set input.gamepad_mappings=\"/a b/m.txt\" --version") != 0) bad.push_back("--set refused");
+                const int rc = run_split("--headless --machine 48k" + sd_arg +
+                                         " --gamepad-mappings x --delayed-automatic-exit-frames 1");
+                const std::string e = slurp(err_path);
+                if (rc != 0) bad.push_back("headless rc " + std::to_string(rc));
+                if (e.find("warning: --gamepad-mappings has no effect with --headless") == std::string::npos)
+                    bad.push_back("no warning: " + e.substr(0, 160));
+                check("CLI-GPM-02", "--gamepad-mappings FILE and --set input.gamepad_mappings=FILE are accepted; under --headless "
+                                    "\"--gamepad-mappings has no effect with --headless\" and the run exits 0",
+                      bad.empty(), join(bad));
             }
 
             // CLI-SET-06: the CPU speed reaches the machine. A 48K run, so the firmware does not

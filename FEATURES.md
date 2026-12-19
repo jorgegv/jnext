@@ -15,6 +15,7 @@ One line per feature. Details are in the user guide (`doc/user-guide`) and the d
 - Host USB gamepads (hot-plug) mapped to the Next's two joystick connectors (Kempston/Sinclair/Cursor/MD via NR 0x05)
 - Per-connector joystick source: a chosen controller, the host cursor keys + Space, or None (`--joy1-source`/`--joy2-source`, Input menu, Preferences)
 - Remembered controller identity per connector, so identical pads are told apart (`--joy1-device`/`--joy2-device`)
+- Gamepad mappings file in SDL gamecontrollerdb.txt format to correct a controller's layout (`--gamepad-mappings`, Preferences > Input)
 - DivMMC with 8KB SRAM, automap, and SD card image mounting
 - Live SD-card change without a reset: File > Insert SD Card Image / Eject SD Card, or `--delayed-sdcard-insert-frames N FILE` headless
 - Second SD card slot (D: in NextZXOS): `--sdcard2 FILE`, with `--sdcard2-readonly` and `--sdcard2-writes`

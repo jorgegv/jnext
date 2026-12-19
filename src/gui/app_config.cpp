@@ -422,6 +422,8 @@ void AppConfig::load() {
         if (pointer_capture::parse_release_method(v.toStdString(), m))
             data_.mouse_release = m;
     }
+    // GH #626 — verbatim path (ini_text keeps Windows backslashes).
+    data_.gamepad_mappings = ini_text(settings_.value(N(KeyId::InputGamepadMappings), data_.gamepad_mappings));
     // GH #311 — assigned controller. An id that does not parse is dropped
     // together with its name, so a hand-edit cannot leave a name with no id.
     const char* dev_keys[2]  = { N(KeyId::InputJoy1Device), N(KeyId::InputJoy2Device) };
@@ -578,6 +580,7 @@ void AppConfig::save() const {
     settings_.setValue(N(KeyId::InputJoy1DeviceName), data_.joy_device_name[0]);
     settings_.setValue(N(KeyId::InputJoy2Device), data_.joy_device[1]);
     settings_.setValue(N(KeyId::InputJoy2DeviceName), data_.joy_device_name[1]);
+    settings_.setValue(N(KeyId::InputGamepadMappings), data_.gamepad_mappings);   // GH #626
     settings_.setValue(N(KeyId::InputMouseRelease),                          // GH #365
                        QString::fromLatin1(pointer_capture::release_method_name(data_.mouse_release)));
     settings_.endGroup();
