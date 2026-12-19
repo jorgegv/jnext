@@ -619,7 +619,7 @@ offset); literals derive from kPat48 / kPatP3 (`contention.cpp`).
 | DWS-32 | NMI acknowledge return path | zxula.vhd:587-595 | 19 T, PC 0x0066, +88 |
 | DWS-33 | memory_contention_at binds its own CPU | zxula.vhd:582-595 | 6 on A's bank 5, 0 on bank 2 |
 
-### 27. DMA port-read sample time, port-write time; DMA slots and the real-time TAP deck (GH #634) (22 tests)
+### 27. DMA port-read sample time, port-write time; DMA slots and the real-time TAP deck (GH #634) (24 tests)
 
 The DMA takes a source byte on the last CLK_CPU falling edge of its read cycle (`dma.vhd:163-170`; the rising edge that
 ends it at 14 MHz, `:172-181`). A combinational reader (floating bus) shows the value at that edge; a register reloaded
@@ -638,7 +638,7 @@ on the edge after, exactly as for a CPU write (`io_request_edge() + 1`). With th
 CLK_28 cycles per CPU clock d (8, 4, 2, 1), the request edge is `S + W*d + d/2` (S = the slot start; d = 1 at 28 MHz,
 where the falling edge is mid-cycle) and the devices run to that edge + 1 before the write lands. 14 MHz changes
 nothing here: `dma_rw_extend` only lengthens the strobe at the cycle's end (`dma.vhd:158-162`). CPU-slot writes are
-unchanged (gate: `in_io_write()` is true only inside the DMA's write callback). Rows DWS-54 and DWS-55.
+unchanged (gate: `in_io_write()` is true only inside the DMA's write callback). Rows DWS-54 to DWS-57.
 
 | # | Test | VHDL Reference | Verification |
 |---|------|----------------|--------------|
@@ -662,8 +662,10 @@ unchanged (gate: `in_io_write()` is true only inside the DMA's write callback). 
 | DWS-51 | NR 0xC8, request at 5153 and at 5154 (byte 3's sample edge is 5155) | im2_peripheral.vhd:154-178 | 0,0,0,1,1,1,1,1; 0,0,0,0,1,1,1,1 |
 | DWS-52 | 48K, page 10 over 0x2000, NR 0xC8 via 0x253B from the ULA origin, request at S+161 | zxula.vhd:587-595; dma.vhd:163-170 | 0,0,1,1,1,1,1,1 (reload edge moved by the last-clock stretch 6) |
 | DWS-53 | 48K 14 MHz floating bus from mc_in 0 (12i + 5 sample) | dma.vhd:172-181; zxula.vhd:319-340 | FF FF FF 10 80 81 FF FF |
-| DWS-54 | CTC0 time constant as byte 1 / byte 2 of a DMA block, count at the slot end | dma.vhd:149-155; ctc_chan.vhd:246-254 | count(B) - count(A) = 3 |
+| DWS-54 | CTC0 time constant as byte 1 / byte 2 of a DMA block, count at the slot end | dma.vhd:149-155; ctc_chan.vhd:246-254 | count(B) - count(A) = 3 and both equal a bare Ctc written at each strobe edge + 1 (the slot-end read cannot tell the edge from one up to 5 cycles earlier: DWS-56/57) |
 | DWS-55 | bare Dma, I/O write stretched {2,5}: `in_io_write()`, strobe clock | dma.vhd:149-155 | flag only inside the callback; clocks 5 and 18; 26 clocks |
+| DWS-56 | 28 MHz DMA block to CTC0, then a CPU `IN` of its count at all 16 sample phases (NOP / LD A,n padding) | dma.vhd:149-155; ctc_chan.vhd:246-254 | each equals a bare Ctc written at S + (6j+3) + 1; one phase reads differently if the write were 1 cycle earlier |
+| DWS-57 | same at 3.5 MHz | same | each equals a bare Ctc written at S + 8(6j+3) + 4 + 1; one phase reads differently if the write sat at the clock start (4 cycles earlier) |
 
 ## Test Count Summary
 
@@ -694,8 +696,8 @@ unchanged (gate: `in_io_write()` is true only inside the DMA's write callback). 
 | 23. 28 MHz SRAM read wait (DMA, GH #106); 23.7 bus-arbitration deadlock (GH #102) | 8 |
 | 24. DMA bus-cycle contention (GH #634) | 33 |
 | 25. RZX record/replay of DMA port reads (GH #283) | 12 |
-| 27. DMA port-read sample time, port-write time; DMA slots and the real-time TAP deck (GH #634) | 22 |
-| **Total** (plan rows, retired and struck ones included; the suite runs 257) | **262** |
+| 27. DMA port-read sample time, port-write time; DMA slots and the real-time TAP deck (GH #634) | 24 |
+| **Total** (plan rows, retired and struck ones included; the suite runs 259) | **264** |
 
 ## Implementation Notes
 

@@ -4795,6 +4795,70 @@ DwsRd dws_c8_run(uint64_t te) {
     return r;
 }
 
+// GH #634 (N3): a DMA block [0x05, 0xFF, 0, 0, 0, 0] to CTC channel 0 (control word with "time constant follows", the
+// constant, four vector writes), then a CPU `IN A,(C)` of channel 0 at master-cycle resolution. Byte j's write strobe is at
+// clock 6j + 3, the CTC registers it at S + (6j + 3) * d + d / 2 + 1; the IN samples the count at its I/O cycle's
+// third clock, C0 + 10 * d + (d + 1) / 2 - 1 (C0 = the IN's start). `a` NOPs and `b` LD A,0 before the IN move the
+// sample edge through every residue mod 16, so one combination lands on the master cycle the count steps on. The
+// expected count is a bare Ctc written at the derived edges and read at the sample edge; the row also requires that a
+// write `shift` cycles early WOULD read differently for some combination (the row cannot be blind to the mutant).
+struct DwsCtcEdge {
+    bool ok = false;
+    int mismatches = 0;     // real count != reference at the derived edges
+    int blind = 0;          // combinations where the shifted reference reads differently
+    int bad_len = 0;        // IN took other than 12 CPU clocks (a wait: the sample formula would not hold)
+    std::string detail;
+};
+
+DwsCtcEdge dws_ctc_edge(int speed, bool bank7, uint32_t shift) {
+    DwsCtcEdge r;
+    const std::vector<uint8_t> blk = {0x05, 0xFF, 0x00, 0x00, 0x00, 0x00};
+    for (int a = 0; a < 4; ++a) {
+        for (int b = 0; b < 4; ++b) {
+            Emulator emu;
+            if (!dws_build(emu, MachineType::ZXN_ISSUE2)) return r;
+            if (speed) g23_set_speed(emu, static_cast<uint8_t>(speed));
+            if (bank7) { emu.mmu().set_page(4, 14); emu.mmu().set_page(5, 15); }
+            for (size_t i = 0; i < blk.size(); ++i) emu.mmu().write(static_cast<uint16_t>(0x8000 + i), blk[i]);
+            uint16_t pc = 0x9000;
+            for (int i = 0; i < a; ++i) emu.mmu().write(pc++, 0x00);
+            for (int i = 0; i < b; ++i) { emu.mmu().write(pc++, 0x3E); emu.mmu().write(pc++, 0x00); }
+            emu.mmu().write(pc++, 0xED); emu.mmu().write(pc++, 0x78);
+            auto rg = emu.cpu().get_registers();
+            rg.PC = 0x9000; rg.BC = 0x183B; rg.IFF1 = rg.IFF2 = 0; rg.halted = false;
+            emu.cpu().set_registers(rg);
+            dws_program([&](uint8_t x) { emu.dma().write(x, false); }, false, 0x8000, true, 0x183B, 6, -1, -1);
+            const uint64_t S = emu.clock().get();
+            const uint32_t d = static_cast<uint32_t>(emu.clock().cpu_divisor());
+            emu.execute_single_instruction();                       // the whole block
+            for (int i = 0; i < a + b; ++i) emu.execute_single_instruction();
+            const uint64_t c0 = emu.clock().get();
+            emu.execute_single_instruction();                       // IN A,(C)
+            if (emu.clock().get() - c0 != 12ull * d) ++r.bad_len;
+            const int real = emu.cpu().get_registers().AF >> 8;
+            const uint32_t k = static_cast<uint32_t>(c0 - S) + 10 * d + (d + 1) / 2 - 1;
+            auto ref = [&](uint32_t sh) -> int {
+                Ctc c;
+                c.reset();
+                uint32_t at = 0;
+                for (size_t j = 0; j < blk.size(); ++j) {
+                    const uint32_t w = static_cast<uint32_t>((6 * j + 3) * d + d / 2 + 1) - sh;
+                    c.tick(w - at);
+                    at = w;
+                    c.write(0, blk[j]);
+                }
+                c.tick(k - at);
+                return c.read(0);
+            };
+            const int rr = ref(0), rs = ref(shift);
+            if (real != rr) { ++r.mismatches; r.detail += fmt("[a%d b%d real=%d ref=%d k=%u] ", a, b, real, rr, k); }
+            if (rr != rs) ++r.blind;
+        }
+    }
+    r.ok = true;
+    return r;
+}
+
 void group28_n5_rows() {
     const std::vector<uint8_t> n4 = {35, 35, 35, 35, 36, 36, 36, 36};
     auto sel1f = [](Emulator& e) { e.port().out(0x243B, 0x1F); };
@@ -5113,9 +5177,25 @@ void group28_n5_rows() {
         const int a = run(blkA), b = run(blkB);
         const int ra = ref(blkA), rb = ref(blkB);
         check("DWS-54", "Next 3.5 MHz, DMA writes CTC channel 0's time constant as byte 1 / byte 2 of a block: the count at "
-              "the slot's end is that of a CTC written at each strobe edge + 1 (3 lower for the earlier write)",
+              "the slot's end is 3 lower for the earlier write and equals a bare Ctc written at each strobe edge + 1 "
+              "(a write within 5 cycles of that edge reads the same here; DWS-56 and DWS-57 pin the edge)",
               a > 0 && b > 0 && a < 0xFF && b < 0xFF && b - a == 3 && a == ra && b == rb,
               fmt("A=%d B=%d ref %d/%d (want B - A = 3, equal to the reference)", a, b, ra, rb));
+    }
+    // DWS-56 / DWS-57: the device edge of a DMA port write, S + W*d + d/2 + 1, read at master-cycle resolution.
+    {
+        const auto r = dws_ctc_edge(3, true, 1);
+        check("DWS-56", "28 MHz, DMA block to CTC0 then a CPU IN of its count at every sample phase: each equals a CTC written "
+              "at S + (6j+3) + 1, and one phase sees a write one cycle earlier differently (d = 1: no half clock)",
+              r.ok && r.mismatches == 0 && r.bad_len == 0 && r.blind >= 1,
+              fmt("mismatches=%d bad_len=%d blind=%d %s", r.mismatches, r.bad_len, r.blind, r.detail.c_str()));
+    }
+    {
+        const auto r = dws_ctc_edge(0, false, 4);
+        check("DWS-57", "3.5 MHz, same: each equals a CTC written at S + 8(6j+3) + 4 + 1, and a phase sees a write at the clock "
+              "start (half a clock earlier) differently",
+              r.ok && r.mismatches == 0 && r.bad_len == 0 && r.blind >= 1,
+              fmt("mismatches=%d bad_len=%d blind=%d %s", r.mismatches, r.bad_len, r.blind, r.detail.c_str()));
     }
     // DWS-55: bare Dma, the write callback's flag and strobe clock.
     {
