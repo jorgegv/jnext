@@ -301,12 +301,6 @@ model, 0 for T2 and 1 for T3. The program, its screen and how to read it are
 in `demo/p3_wait_phase/README.md`; `p3-wait-phase-func` pins the values jnext
 gives. The hardware result was still pending on 2026-12-19.
 
-On +3 only a cycle with MREQ low waits: the internal T-states of `INC (HL)`, the
-tail of `JR` and `DJNZ`, and the IR cycles have MREQ high, so
-`contend_read_no_mreq()` and `contend_write_no_mreq()` add no stretch there.
-On 48K and 128K they do: the clock stop is keyed on the registered MREQ
-(`zxula.vhd:590,595`).
-
 Two axes stay separate throughout, following the VHDL. `MachineType`
 (`ZXN_ISSUE2`, `ZX48K`, `ZX128K`, `ZX_PLUS3`, `PENTAGON`) is the `typ_sel` axis and comes
 from `--machine`. `MachineTimingMode` (`Timing48`, `Timing128`, `TimingPlus3`,

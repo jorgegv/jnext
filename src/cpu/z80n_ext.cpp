@@ -452,13 +452,10 @@ int execute_z80n(uint8_t opcode, Z80Cpu& cpu) {
             // OUTI extended-M1 cycle: per FUSE z80_ed.c:334
             //     contend_read_no_mreq(IR, 1);
             // is emitted BEFORE the readbyte(HL) — IR is on the address bus
-            // during the M1 refresh + extended T-state. Per zxula.vhd:582-595
-            // the 48K/128K gate fires on (hc_adj × vc × contention_en)
-            // regardless of the current MREQ (mreq23_n is the registered
-            // MREQ), so the 1T extended-M1 must traverse the gate to emit
-            // the per-cycle stretch on contended IR addresses. On +3 the wait
-            // needs MREQ low (zxula.vhd:600), so this cycle never waits there
-            // (contend_read_no_mreq skips it, GH #636).
+            // during the M1 refresh + extended T-state. Per zxula.vhd:582-600
+            // the contention gate fires on (hc_adj × vc × contention_en)
+            // regardless of MREQ, so the 1T extended-M1 must traverse the
+            // gate to emit the per-cycle stretch on contended IR addresses.
             //
             // Pre-fix: raw `tstates += 1` advanced the FUSE clock but
             // bypassed the contention gate entirely. Functionally equivalent

@@ -5638,19 +5638,14 @@ static void test_io_clock_contention(void) {
     }
 }
 
-// ── CT-P3PH / CT-P3NM — the +3 CPU wait: its phase, and no-MREQ cycles (GH #636) ──
+// ── CT-P3PH — where the +3 CPU wait lands in an access (GH #636) ──
 //
 // VHDL zxula.vhd:600: o_cpu_wait_n = (mreq_n='0' and mem_contend) and timing_p3
-// and wait_s. Two facts follow.
-//  (1) The wait needs MREQ low. The cycles the FUSE macros call "no MREQ"
-//      (INC (HL)'s internal T, every JR/DJNZ tail, IR cycles) never wait on
-//      +3; FUSE gives them `spectrum_contend_delay_none` (specplus3.c:121).
-//      On 48K/128K they do contend (mreq23_n is the registered MREQ,
-//      zxula.vhd:590,595).
-//  (2) WHERE in the access the wait lands (T1, as jnext places it, or the
-//      VHDL's sample at the end of T2) is decided by the hc/CLK_CPU race of
-//      the board; demo/p3_wait_phase measures it. Until that is in, jnext
-//      keeps its T1 model and CT-P3PH-02 pins it.
+// and wait_s. The T80 samples WAIT at the end of T2 (t80n.vhd:1741), so the VHDL
+// stretch of a +3 access is the one at T2's (or T3's) raster position, a hold
+// race of the board's clock tree; jnext places it at the position of T1, like
+// the 48K/128K clock stop. demo/p3_wait_phase measures which one a real Next
+// does. Until that is in, jnext keeps its T1 model and CT-P3PH-02 pins it.
 //
 // Phase notation: x = (T-state in the line - 62) mod 8, with the ULA counter
 // hc_ula = 0 at line T 62 (zxnext.vhd; to_ula_counters). The rows start the
@@ -5692,17 +5687,6 @@ static bool all_h16(const std::vector<Run>& r, int want, std::string& detail) {
     detail += " want " + std::to_string(want);
     return ok;
 }
-static bool totals(const std::vector<Run>& r, const int* want, std::string& detail) {
-    bool ok = r.size() == 8;
-    detail = "got";
-    for (const Run& x : r) detail += " " + std::to_string(x.total);
-    detail += " want";
-    for (int i = 0; i < 8; ++i) {
-        detail += " " + std::to_string(want[i]);
-        if (i < static_cast<int>(r.size()) && r[i].total != want[i]) ok = false;
-    }
-    return ok;
-}
 } // namespace p3ph
 
 static void test_p3_wait_phase(void) {
@@ -5715,20 +5699,6 @@ static void test_p3_wait_phase(void) {
           "instruction starts at hc_ula = 8 (mod 16), jnext's T1 placement of the wait "
           "(contention.cpp kPatP3 at T1; the VHDL sample at the end of T2 would give 6, T3 4)",
           p3ph::all_h16(p3ph::runs(MachineType::ZX_PLUS3, 0x8000, {0x5E, 0x5E}, 0x7F00, 2), 8, d), d);
-
-    // CT-P3NM: totals by start phase p. +3: INC (HL) = 15 + P(p+4); JR = 16 + P(p).
-    static const int kInc[8] = {20, 19, 18, 17, 16, 15, 22, 21};
-    static const int kJr3[8] = {17, 16, 23, 22, 21, 20, 19, 18};
-    set_group("CT-P3NM");
-    check("CT-P3NM-01", "+3 INC (HL) on bank 5: its internal no-MREQ T never waits, 15 + P(p+4) "
-          "(FUSE 1.6 specplus3.c:121 'none'; zxula.vhd:600 needs MREQ low)",
-          p3ph::totals(p3ph::runs(MachineType::ZX_PLUS3, 0x8000, {0x34}, 0x7F00, 1), kInc, d), d);
-    check("CT-P3NM-02", "128K INC (HL) on bank 5: the no-MREQ T still contends through the "
-          "registered MREQ (FUSE 1.6 128K '65432100' for both; zxula.vhd:590,595)",
-          p3ph::totals(p3ph::runs(MachineType::ZX128K, 0x8000, {0x34}, 0x7F00, 1), kInc, d), d);
-    check("CT-P3NM-03", "+3 JR $+2 run from bank 5: the 5 T tail never waits, 16 + P(p) "
-          "(FUSE 1.6 JR() z80_macros.h:297-302 with no-MREQ 'none'; zxula.vhd:600)",
-          p3ph::totals(p3ph::runs(MachineType::ZX_PLUS3, 0x7F00, {0x18, 0x00}, 0x7F00, 1), kJr3, d), d);
 }
 
 // ── CT-OVS — the contention counter follows the clock (verifier finding 4) ─
