@@ -178,7 +178,7 @@ key-injection rows and the rows that do not run jnext (Linux only); the
 timers inflate a 5 ms sleep to 26 ms; measured, reason beside each tag) and the two libspectrum `snapshot-foreign-*` rows (no
 Homebrew formula) on macOS.
 
-`regression-wasm` runs the 69 screenshot rows (no functional row names emscripten
+`regression-wasm` runs the 70 screenshot rows (no functional row names emscripten
 yet, so all are printed absent) against `build/wasm-core/jnext.js`, linked for node
 (NODERAWFS), through shims that run `test/node-run.sh --jnext`. Every screenshot is
 compared at tolerance 0 against the committed native reference; nothing is
@@ -210,7 +210,7 @@ installing it, and runs the harness against the binary inside:
   (`wine-run.sh --jnext` drops it when no `CMakeCache.txt` sits beside the exe), so a DLL missing from the zip fails the run. A sha256
   manifest of the zip's members proves none changed, and the scratch copy is removed after a green run.
 - Rows: every screenshot row plus 17 functional rows named in the script. Green needs exit 0,
-  no FAIL, no SKIP and exactly lints (8 on Linux, 0 on Windows) + 1 SD provision + 69 + 17.
+  no FAIL, no SKIP and exactly lints (8 on Linux, 0 on Windows) + 1 SD provision + 70 + 17.
 - Never stamped, not in the batch gate; `release.yml` runs it after each package, before the upload.
   The Flatpak is a documented gap.
 
