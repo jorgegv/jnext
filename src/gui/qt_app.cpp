@@ -548,7 +548,10 @@ int QtApp::run() {
         const int coming = (load_countdown_ >= 0 ? 1 : 0) + (inject_countdown_ >= 0 ? 1 : 0) +
                            (rzx_play_file_.empty() ? 0 : 1);
         std::string why;
-        if (!startup_stop_.start(*debugger_, emulator_, config_, coming, kHasDebuggerWindow, why))
+        if (!startup_stop_.start(*debugger_, emulator_, config_, coming,
+                                  kHasDebuggerWindow ? std::vector<std::string>{}
+                                                     : debug_servers_.socket_endpoints(),
+                                  why))
             stop_failed(why);
     }
     const bool rzx_ok = emulator_start_rzx(emulator_, rzx_play_file_, "");

@@ -1061,6 +1061,9 @@ set(CPACK_PACKAGE_VERSION "${PROJECT_VERSION}")
 set(CPACK_PACKAGE_VENDOR "ZXjogv")
 set(CPACK_PACKAGE_CONTACT "zx@jogv.es")
 set(CPACK_PACKAGE_DESCRIPTION_SUMMARY "Real-time ZX Spectrum Next emulator with an integrated debugger")
+# Long description of the rpm (%description) and the deb (GH #620): without it
+# CPack ships its generic placeholder text. Same paragraph as the native spec.
+set(CPACK_PACKAGE_DESCRIPTION_FILE "${CMAKE_SOURCE_DIR}/packaging/assets/description.txt")
 set(CPACK_PACKAGE_HOMEPAGE_URL "https://github.com/jorgegv/jnext")
 set(CPACK_RESOURCE_FILE_LICENSE "${CMAKE_SOURCE_DIR}/LICENSE")
 # Ship stripped binaries (GH #572): cpack installs with CMAKE_INSTALL_DO_STRIP
@@ -1132,7 +1135,26 @@ endif()
 # (DEB-DEFAULT), instead of CPack's default "jnext-<version>-Linux.deb".
 set(CPACK_DEBIAN_FILE_NAME "DEB-DEFAULT")
 
-set(CPACK_RPM_PACKAGE_LICENSE "GPLv3")
+# SPDX id, the metainfo's <project_license> (GH #620): GNOME Software shows a
+# licence libappstream does not know ("GPLv3") as "Special License".
+set(CPACK_RPM_PACKAGE_LICENSE "GPL-3.0-or-later")
+# Shared directories the rpm must not own (GH #620): CPack's default omit list
+# stops at /usr/share, so it listed these, owned by filesystem and
+# hicolor-icon-theme. Checked by packaging/verify-linux-metadata.sh.
+set(CPACK_RPM_EXCLUDE_FROM_AUTO_FILELIST_ADDITION
+    /usr/share/applications
+    /usr/share/icons
+    /usr/share/icons/hicolor
+    /usr/share/icons/hicolor/512x512
+    /usr/share/icons/hicolor/512x512/apps
+    /usr/share/icons/hicolor/scalable
+    /usr/share/icons/hicolor/scalable/apps
+    /usr/share/man
+    /usr/share/man/man1
+    /usr/share/metainfo)
+# The owner of the hicolor directories the icons install into (the native spec
+# requires it too); additive to the auto-generated Requires.
+set(CPACK_RPM_PACKAGE_REQUIRES "hicolor-icon-theme")
 set(CPACK_RPM_PACKAGE_GROUP "Amusements/Emulators")
 set(CPACK_RPM_PACKAGE_AUTOREQ ON)
 # Name the .rpm the RPM way: <name>-<version>-<release>.<arch>.rpm

@@ -502,7 +502,7 @@ void SdlApp::run() {
         const int coming = (load_countdown_ >= 0 ? 1 : 0) + (inject_countdown_ >= 0 ? 1 : 0) +
                            (rzx_play_file_.empty() ? 0 : 1);
         std::string why;
-        if (!startup_stop_.start(*debugger_, emulator_, config_, coming, false, why)) {
+        if (!startup_stop_.start(*debugger_, emulator_, config_, coming, debug_servers_.socket_endpoints(), why)) {
             Log::platform()->error("{}", why);
             exit_code_ = 1;
             run_end_.set(run_end::startup_error());

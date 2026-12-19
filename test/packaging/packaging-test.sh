@@ -172,6 +172,9 @@ contract regression-package test/packaging/regression-package-test.sh regpkg "un
 # --- verify-stripped.sh contract (GH #572) ----------------------------------
 contract verify-stripped test/packaging/verify-stripped-test.sh vstrip "ELF/PE/Mach-O: symbols or debug sections fail; an empty tree fails"
 
+# --- verify-linux-metadata.sh contract (GH #620) ---------------------------
+contract linux-metadata test/packaging/linux-metadata-test.sh linuxmeta "rpm/deb description, SPDX licence, hicolor Requires, no shared directories owned"
+
 # --- CI cache-key contract (GH #494) ----------------------------------------
 contract ci-cache-key test/packaging/ci-cache-key-test.sh cikey "the zip cache key and path name the distribution zip and sha256 jnext pins, one key for all jobs; fedora cache jobs upgrade first"
 
@@ -210,6 +213,8 @@ fi
 # stripped <artifact> <log>: every binary in the package is stripped (GH #572).
 # Unpacked under build/, not /tmp: a Windows zip is ~100 MB unpacked.
 stripped() { TMPDIR="$PWD/build" bash packaging/verify-stripped.sh "$1" >>"$2" 2>&1; }
+# metadata <artifact> <log>: description, licence, Requires, owned directories (GH #620).
+metadata() { bash packaging/verify-linux-metadata.sh "$1" >>"$2" 2>&1; }
 VER=$(artifact_version .) || { bad version "cannot read version.yaml"; summary; exit 1; }
 
 # --- package-src (source tarball + release zip) ------------------------------
@@ -254,6 +259,8 @@ if command -v rpmbuild >/dev/null 2>&1; then
         r=$(want=$(rpm_artifact_name "$VER") && pick_artifact build/rpm-release 'jnext-*.x86_64.rpm' "$want" 2>>"$LOGDIR/rpm.log")
         if [ -n "$r" ] && ! stripped "$r" "$LOGDIR/rpm.log"; then
             bad package-rpm "the rpm's binary is not stripped (GH #572)" "$LOGDIR/rpm.log"
+        elif [ -n "$r" ] && ! metadata "$r" "$LOGDIR/rpm.log"; then
+            bad package-rpm "the rpm's description, licence, Requires or owned directories are wrong (GH #620)" "$LOGDIR/rpm.log"
         elif [ -n "$r" ] && rpm -qlp "$r" 2>/dev/null | grep -q "bin/jnext$" \
            && ! rpm -qlp "$r" 2>/dev/null | grep -q "^/usr/share/jnext/48rom.map$"; then
             bad package-rpm "rpm has no /usr/share/jnext/48rom.map (the 48K ROM symbol map)" "$LOGDIR/rpm.log"
@@ -276,6 +283,8 @@ if command -v dpkg-deb >/dev/null 2>&1; then
         d=$(pick_artifact build/deb-release 'jnext_*_amd64.deb' "jnext_${VER}_amd64.deb" 2>>"$LOGDIR/deb.log")
         if [ -n "$d" ] && ! stripped "$d" "$LOGDIR/deb.log"; then
             bad package-deb "the deb's binary is not stripped (GH #572)" "$LOGDIR/deb.log"
+        elif [ -n "$d" ] && ! metadata "$d" "$LOGDIR/deb.log"; then
+            bad package-deb "the deb's description is wrong (GH #620)" "$LOGDIR/deb.log"
         elif [ -n "$d" ] && dpkg-deb -c "$d" 2>/dev/null | grep -q "bin/jnext$" \
            && ! dpkg-deb -c "$d" 2>/dev/null | grep -q "\./usr/share/jnext/48rom.map$"; then
             bad package-deb "deb has no /usr/share/jnext/48rom.map (the 48K ROM symbol map)" "$LOGDIR/deb.log"
