@@ -3388,7 +3388,10 @@ in the machine-side class, plus a stated policy.</p>
   <code>GamepadHost</code> owns the SDL controller lifecycle; the two dispatchers
   translate SDL button, axis, motion and wheel events into the machine-side
   vectors and counters. Both frontends use the same classes, so behaviour
-  cannot drift between them.</p>
+  cannot drift between them.
+  The connect line of a gamepad ends with the SDL mapping applied, and at
+  <code>--log-level input=debug</code> <code>GamepadHost</code> logs each routed controller event with
+  the connector's 12-bit vector after dispatch.</p>
 </li>
 <li>
 <p><strong>Which controller drives which connector</strong> is policy in

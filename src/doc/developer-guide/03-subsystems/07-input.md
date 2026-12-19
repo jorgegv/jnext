@@ -232,6 +232,9 @@ in the machine-side class, plus a stated policy.
   translate SDL button, axis, motion and wheel events into the machine-side
   vectors and counters. Both frontends use the same classes, so behaviour
   cannot drift between them.
+  The connect line of a gamepad ends with the SDL mapping applied, and at
+  `--log-level input=debug` `GamepadHost` logs each routed controller event with
+  the connector's 12-bit vector after dispatch.
 
 - **Which controller drives which connector** is policy in
   `joy_assign.{h,cpp}` (pure, no SDL), not an accident of arrival order.

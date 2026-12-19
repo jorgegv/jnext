@@ -4918,6 +4918,11 @@ same order. Unplugging a controller lets go of any button it was holding.</p>
 controller for one run; the id is the one in the log line <code>Joystick 1
 connected: 'name' [id]</code>, and <code>--joy1-source none</code> / <code>--joy2-source none</code> leave
 a connector unused.</p>
+<p>If a controller's directions or buttons come out mixed up, run <code>jnext
+--log-level input=debug --log-file pad.log</code>, press each direction and button
+once, and attach the log to a bug report. The <code>Joystick 1 connected:</code> line
+names the mapping SDL applied to the controller, and each press is logged with
+the button or axis SDL reported and the resulting joystick bits.</p>
 <p>With no gamepad, point a connector at the host cursor keys instead: arrows to
 move, Space to fire. Choose it in the <strong>Input</strong> menu, in <strong>Settings &gt;
 Preferences &gt; Input</strong>, or with <code>--joy1-source keys</code> / <code>--joy2-source keys</code>;
