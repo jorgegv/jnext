@@ -4939,6 +4939,17 @@ upstream tbblue did after the 24.11 release), only when it is that exact file.
 That recipe is versioned (<code>kFixedImageRecipe</code>, recorded in a <code>.recipe</code> sidecar
 next to the image). jnext never rebuilds an existing image because its recipe
 is old: the image holds the user's own files.</p>
+<p>The copy that becomes the fixed image is <strong>sparse</strong>: <code>default_copy_file</code> gives the destination the
+source's length through <code>set_sparse_length</code> (<code>src/core/sparse_file.*</code>: <code>truncate(2)</code> on POSIX; on
+Windows <code>FSCTL_SET_SPARSE</code> then <code>SetEndOfFile</code> on an <code>OPEN_EXISTING</code> handle, because MinGW's
+<code>resize_file</code> may write the zeros, and a later create-always open would clear the sparse flag) and
+writes only the 4 KiB blocks that are not all zero. The bytes are those of a full copy, so the recipe
+number did not move. <code>sdcard::create_card</code> (<code>src/core/sdcard_create.*</code>, <code>--sdcard-create</code>) makes a new
+empty card the same way: an exclusive create, the distribution's MBR from <code>fat32_make_mbr</code> (also what
+the minimal card writes), the length, then <code>fat32_format_and_populate</code> with an empty tree and
+<code>au_size = 0</code>, which lets FatFs pick the cluster size from the volume size (512 B at 64 MiB, 8 KiB at
+1 GiB, 16 KiB at 2 GiB, 32 KiB from 4 GiB); every result has more than 65525 clusters or <code>f_mkfs</code>
+refuses. Formatting goes through the FatFs glue, so it counts as a host write for the write generation.</p>
 <p>A distribution is identified by the file name of its zip (<code>sn-emulator-24.11.zip</code>),
 the basename of the effective download address. <code>provision_sd_card</code> records it in
 <code>&lt;fixed&gt;.distro</code> and <code>&lt;raw&gt;.distro</code>; an image with no such sidecar predates them,
