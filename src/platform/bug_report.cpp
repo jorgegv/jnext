@@ -395,6 +395,7 @@ ValueRule config_value_rule(config_keys::KeyId id)
         case K::InputJoy2Device:
         case K::InputJoy1DeviceName:
         case K::InputJoy2DeviceName:
+        case K::InputGamepadMappings:   // a path
         case K::EspAllowedHosts:
         case K::RemoteHost:         // names a machine
         case K::RemoteProgram:      // a path

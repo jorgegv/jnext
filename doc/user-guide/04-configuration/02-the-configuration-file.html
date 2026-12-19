@@ -4684,7 +4684,9 @@ shows while that controller is not connected). They are the same settings as the
 together with its name, and the connector falls back to Automatic. The same section
 holds <code>mouse_release</code> (<code>ctrl-alt</code>, <code>middle-click</code> or <code>esc</code>): which gesture releases a
 captured mouse, the <strong>Release captured mouse with</strong> setting of the Preferences <strong>Input</strong> tab;
-<code>--mouse-release</code> overrides it for one run, and an unknown word falls back to <code>ctrl-alt</code>.</p>
+<code>--mouse-release</code> overrides it for one run, and an unknown word falls back to <code>ctrl-alt</code>.
+It also holds <code>gamepad_mappings</code>: the controller mappings file (empty means none), the
+<strong>Gamepad mappings file</strong> setting of the Preferences <strong>Input</strong> tab; <code>--gamepad-mappings</code> overrides it for one run.</p>
 <p>The quick screenshot is stored in the <code>[screenshot]</code> section: <code>quick_dir</code> (an
 empty value means <code>~/.jnext/screenshots</code>) and <code>quick_format</code>, either <code>png</code> or
 <code>scr</code>. They are the same two settings as the Preferences <strong>Paths</strong> tab;

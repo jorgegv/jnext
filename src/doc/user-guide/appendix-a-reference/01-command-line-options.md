@@ -554,6 +554,21 @@ with status 1.
     name the same controller. Interactive (SDL/Qt) frontends only; inert
     under **--headless**.
 
+**--gamepad-mappings** *FILE*
+:   Controller mappings in SDL’s `gamecontrollerdb.txt` format, applied
+    on top of SDL’s own, to fix a pad whose buttons or directions come
+    out wrong. One controller per line: its id, a name, then the
+    mapping; copy the text after `SDL mapping:` in the
+    `Joystick N connected:` log line and correct it. Lines starting with
+    `#` are comments; a line whose `platform:` names another system is
+    skipped, one with no `platform:` applies. A file that cannot be read
+    is logged and ignored; empty means SDL’s own mappings only. The
+    `SDL_GAMECONTROLLERCONFIG` environment variable wins over the file.
+    Wins over the saved preference for this run. Interactive (SDL/Qt)
+    frontends only; inert under **--headless**. The GUI equivalent is
+    *Gamepad mappings file* under **Settings \> Preferences \> Input**,
+    which applies live.
+
 **--mouse-release** *METHOD*
 :   How a captured mouse is released: `ctrl-alt` (default; Alt+Cmd in
     the Qt GUI on macOS), `middle-click` or `esc`. The methods are
@@ -1869,6 +1884,10 @@ use the key: the Qt window, the SDL-only build (both interactive) or
     optionally `#N`); empty is Automatic, which **--joy1-device** and
     **--joy2-device** also take as an empty ID. The Qt window and the
     SDL-only build.
+
+`input.gamepad_mappings` *FILE*
+:   The controller mappings file; **--gamepad-mappings**. Empty means
+    SDL’s own only. The Qt window and the SDL-only build.
 
 `input.mouse_release` *ctrl-alt\|middle-click\|esc*
 :   How a captured mouse is released; **--mouse-release**. The Qt window

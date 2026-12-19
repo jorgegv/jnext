@@ -1457,6 +1457,17 @@
   
 </li>
         
+          <li class="md-nav__item">
+  <a href="#fixing-a-controllers-layout" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Fixing a controller's layout
+      
+    </span>
+  </a>
+  
+</li>
+        
       </ul>
     </nav>
   
@@ -4925,6 +4936,36 @@ connected:</code> line names the mapping SDL applied to the controller. A press 
 log two lines: what SDL's mapping made of it, and the raw input the controller
 sent. For a controller SDL maps, every raw line is marked "not applied": it
 shows what the controller itself sent, next to what SDL's mapping made of it.</p>
+<h3 id="fixing-a-controllers-layout">Fixing a controller's layout<a class="headerlink" href="#fixing-a-controllers-layout" title="Permanent link">&para;</a></h3>
+<p>Buttons that come out mirrored, or directions that come out swapped, are common
+with 8BitDo pads in their Android (D-input) or Switch modes. Try the pad's
+<strong>X-input</strong> (Windows) mode first: SDL, the library JNEXT uses for controllers,
+maps that layout (the Xbox one) correctly for most pads. The pad's manual gives
+the button combination that selects it.</p>
+<p>Otherwise give JNEXT a mapping file, in <strong>Settings &gt; Preferences &gt; Input &gt;
+Gamepad mappings file</strong> (<strong>Browse...</strong> picks it) or with <code>--gamepad-mappings
+FILE</code> for one run. It is a text file in SDL's <code>gamecontrollerdb.txt</code> format, one
+controller per line: the controller's id, a name, then which button (<code>bN</code>), hat
+(<code>hN.M</code>) or axis (<code>aN</code>) of the controller each standard element is. <code>a</code> is the
+bottom face button, <code>b</code> the right one, <code>x</code> the left one and <code>y</code> the top one.</p>
+<p>The easiest start is the line JNEXT already logs. Copy the text after <code>SDL
+mapping:</code> in the <code>Joystick 1 connected:</code> line (without the closing
+parenthesis) into a text file, correct it, and choose the file. For example, an
+SN30 Pro in Android mode on Linux has its four face buttons mirrored; changing
+<code>a:b0,b:b1,x:b3,y:b4</code> to <code>a:b1,b:b0,x:b4,y:b3</code> fixes that:</p>
+<pre><code>0500d640c82d00000161000000010000,8Bitdo SN30 Controller,a:b1,b:b0,x:b4,y:b3,back:b10,guide:b12,start:b11,leftstick:b13,rightstick:b14,leftshoulder:b6,rightshoulder:b7,dpup:h0.1,dpdown:h0.4,dpleft:h0.8,dpright:h0.2,leftx:a0,lefty:a1,rightx:a2,righty:a3,lefttrigger:a5,righttrigger:a4,platform:Linux,
+</code></pre>
+<p>To find which number a button has, run with <code>--log-level input=debug</code> and press
+it: the raw line names it. A controller that connects as <code>raw joystick</code> has no
+mapping at all: write its line from scratch, using the id from its connect line
+without any <code>#N</code>.</p>
+<p>A file chosen in Preferences applies at once, and so does a later edit of it:
+press Apply again. The log says how many lines it applied and why a line was refused (at most five are listed). Lines starting
+with <code>#</code> are comments, and a line whose <code>platform:</code> names another system is
+skipped, so the community-maintained SDL controller database file
+(<code>gamecontrollerdb.txt</code>) can be used as it is. A file that cannot be read is
+logged and ignored. Mappings in SDL's <code>SDL_GAMECONTROLLERCONFIG</code> environment
+variable win over the file's.</p>
 <p>With no gamepad, point a connector at the host cursor keys instead: arrows to
 move, Space to fire. Choose it in the <strong>Input</strong> menu, in <strong>Settings &gt;
 Preferences &gt; Input</strong>, or with <code>--joy1-source keys</code> / <code>--joy2-source keys</code>;

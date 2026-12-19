@@ -1997,6 +1997,33 @@ static void test_check_for_updates(QTemporaryDir& dir) {
           parsed && !merged.check_for_updates && refused, why + " | " + why_bad);
 }
 
+// ── AC-114 / AC-115: GH #626 - `[input] gamepad_mappings`, the controller mappings file ──────────────────
+// Oracle: the key row (Path type: verbatim); read back from the real file.
+static void test_gamepad_mappings(QTemporaryDir& dir) {
+    set_group("AC-GPM");
+    const QString none = fresh_ini_path(dir, "gpm-none");
+    AppConfig empty(none);
+    empty.load();
+    const QString pu = fresh_ini_path(dir, "gpm-unix");
+    const QString unix_path = QStringLiteral("/srv/u/a b/gamecontrollerdb.txt");
+    { AppConfig w(pu); w.load(); w.data().gamepad_mappings = unix_path; w.save(); }
+    AppConfig back(pu);
+    back.load();
+    const std::string raw = raw_text(pu, "input/gamepad_mappings");
+    check("AC-114", "input.gamepad_mappings defaults to empty (a fresh struct, a load with no key); a path saves under [input] "
+                    "as gamepad_mappings and loads back in a new AppConfig",
+          AppConfigData().gamepad_mappings.isEmpty() && empty.data().gamepad_mappings.isEmpty() &&
+              back.data().gamepad_mappings == unix_path && raw == unix_path.toStdString(),
+          raw);
+    const QString pw = fresh_ini_path(dir, "gpm-win");
+    const QString win_path = QStringLiteral("C:\\Users\\a b\\gamecontrollerdb.txt");
+    { AppConfig w(pw); w.load(); w.data().gamepad_mappings = win_path; w.save(); }
+    AppConfig winback(pw);
+    winback.load();
+    check("AC-115", "a Windows path with backslashes and a blank survives save and load byte for byte",
+          winback.data().gamepad_mappings == win_path, winback.data().gamepad_mappings.toStdString());
+}
+
 int main() {
     QTemporaryDir dir;
     if (!dir.isValid()) {
@@ -2034,6 +2061,7 @@ int main() {
     test_remote_keys(dir);
     test_sdmanager_style(dir);
     test_check_for_updates(dir);
+    test_gamepad_mappings(dir);
 
     std::printf("\n");
     for (const auto& r : g_results) {

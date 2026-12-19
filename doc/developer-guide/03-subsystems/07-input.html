@@ -3394,7 +3394,18 @@ in the machine-side class, plus a stated policy.</p>
   the connector's 12-bit vector after dispatch. The raw JOY* copies of a
   gamepad-opened device are never dispatched but are traced with a "not
   applied" marker, because an element the mapping leaves unbound has no
-  GAMEPAD event at all.</p>
+  GAMEPAD event at all.
+  The user's mappings file (<code>--gamepad-mappings</code>, <code>[input] gamepad_mappings</code>)
+  is read by <code>GamepadHost::load_mappings</code>, one <code>SDL_AddGamepadMapping</code> per line
+  (<code>SDL_AddGamepadMappingsFromFile</code> ignores lines without <code>platform:</code> and
+  counts only new GUIDs), after <code>SDL_Init</code> and before the first enumerate. A
+  run-time change (<code>reload_mappings</code>) resets SDL's database, loads the file and
+  re-opens the held slots, because a device can move between the raw and the
+  gamepad path. Preferences Apply goes through <code>reload_mappings_if_changed</code>,
+  which reloads only when the path or the file's size and last-write time
+  differ from the last load. <code>SDL_EVENT_GAMEPAD_REMOVED</code> is ignored: a real unplug also
+  sends JOYSTICK_REMOVED, while a mapping reload sends GAMEPAD_REMOVED for a
+  pad that is still plugged in.</p>
 </li>
 <li>
 <p><strong>Which controller drives which connector</strong> is policy in

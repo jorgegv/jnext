@@ -92,6 +92,7 @@ enum class KeyId : uint8_t {
     InputJoy1DeviceName,
     InputJoy2DeviceName,
     InputMouseRelease,
+    InputGamepadMappings,
     DebuggerKey,            // the family `debugger_keys.<action id>`
     SourceColourScheme,
     RemoteHost,
@@ -259,6 +260,9 @@ inline constexpr Key KEYS[] = {
     { KeyId::InputMouseRelease, "input", "mouse_release", Type::Word, 0, 0,
       "ctrl-alt|middle-click|esc", "--mouse-release", QT | SDL, false, Owner::AppConfig, nullptr,
       "How a captured mouse is released" },
+    { KeyId::InputGamepadMappings, "input", "gamepad_mappings", Type::Path, 0, 0,
+      "FILE", "--gamepad-mappings", QT | SDL, false, Owner::AppConfig, nullptr,
+      "Controller mappings file in SDL gamecontrollerdb.txt format (empty = SDL's own only)" },
     { KeyId::DebuggerKey, "debugger_keys", "ACTION", Type::Combo, 0, 0,
       "COMBO", nullptr, QT, true, Owner::AppConfig, nullptr,
       "Key combination of a debugger action (run, pause, step_into, step_over, step_out, "
