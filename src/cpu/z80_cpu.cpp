@@ -456,10 +456,12 @@ libspectrum_dword* fuse_z80_tstates_ptr(void) { return &tstates; }
 // inside the cycle after all the stretches that precede it.
 static uint32_t s_io_start_ts = 0;        // FUSE tstates when the I/O cycle began
 static uint8_t  s_io_stretch[4] = {};     // stretch charged at each clock
+static uint32_t s_io_start_contention = 0;  // GH #635: s_contention_total when the I/O cycle began
 
 namespace {
 inline void io_cycle_begin(libspectrum_word port) {
     s_io_start_ts = tstates;
+    s_io_start_contention = s_contention_total;
     s_io_stretch[0] = s_io_stretch[1] = s_io_stretch[2] = s_io_stretch[3] = 0;
     if (s_contention && s_contention->contention_possible())     // C3 gate hoist
         s_contention->set_mem_active_page(mem_active_page_for(port));
@@ -839,6 +841,13 @@ uint32_t Z80Cpu::io_clock_into_instruction(unsigned io_clock) const {
     return t;
 }
 
+uint32_t Z80Cpu::io_edge_into_instruction(unsigned io_clock, bool stops_excluded) const {
+    if (!executing_ || io_clock > 3) return 0u;
+    uint32_t t = static_cast<uint32_t>(s_io_start_ts - exec_start_tstates_) + io_clock;
+    if (stops_excluded) t -= s_io_start_contention - exec_start_contention_;
+    return t;
+}
+
 // The prefix chain of the instruction at `pc` (CB / ED: one more M1; DD / FD:
 // DD and FD bytes, then the instruction's own opcode, and one more after an ED;
 // the d and op of DD CB d op are data reads and not fetched here). Every byte
@@ -913,6 +922,7 @@ int Z80Cpu::execute() {
         ~ExecutingGuard() { flag = false; }
     } executing_guard{executing_};
     exec_start_tstates_ = static_cast<uint32_t>(tstates);
+    exec_start_contention_ = s_contention_total;
     executing_ = true;
     ++execute_serial_;
 

@@ -916,6 +916,7 @@ int Dma::execute_burst(int max_bytes) {
     last_burst_read_wait_tstates_ = 0;
     last_burst_tstates_ = 0;
     last_burst_contention_tstates_ = 0;
+    last_burst_stop_tstates_ = 0;
 
     if (state_ != State::TRANSFERRING) return 0;
 
@@ -983,13 +984,20 @@ int Dma::execute_burst(int max_bytes) {
         uint8_t data;
         uint8_t w = 0;
         BusStretch rs;
+        uint32_t spi_extra = 0;   // GH #635
         if (src_is_io) {
             // GH #634: the hook comes FIRST for an I/O read, so the read cycle's length (and the stretch on its
             // last clock) is known when the callback samples a time-dependent port: the DMA takes the byte in
             // the cycle's last clock (dma.vhd:163-170), not at the start of the burst. w = 0 for I/O.
             if (bus_cycle_contention)
                 rs = bus_cycle_contention(src_, BusCycle::Io, rc, last_burst_tstates_);
-            const uint32_t len = rc + rs.lead + rs.tail;
+            // GH #635: the SPI master's wait (bus_cycle_wait) can hold the cycle past its base length.
+            const int32_t e0 = static_cast<int32_t>(last_burst_tstates_ - last_burst_stop_tstates_);
+            const int32_t natural = e0 + rc + (rs.stop ? 0 : rs.lead + rs.tail);
+            spi_extra = bus_cycle_wait ? static_cast<uint32_t>(bus_cycle_wait(src_, BusCycle::Io, e0, natural) - natural) : 0;
+            io_cycle_edge_ = e0;
+            io_cycle_natural_ = natural;
+            const uint32_t len = rc + rs.lead + rs.tail + spi_extra;
             read_latch_clock_  = last_burst_tstates_ + len - 1;
             read_reload_clock_ = read_latch_clock_ - 1 - rs.last;
             if (read_io) {
@@ -1022,15 +1030,31 @@ int Dma::execute_burst(int max_bytes) {
             // GH #634: ULA contention of the read cycle (the hook is null in a bare Dma).
             if (bus_cycle_contention)
                 rs = bus_cycle_contention(src_, BusCycle::Memory, rc, last_burst_tstates_);
+            if (bus_cycle_wait) {
+                const int32_t e0 = static_cast<int32_t>(last_burst_tstates_ - last_burst_stop_tstates_);
+                const int32_t natural = e0 + rc + w + (rs.stop ? 0 : rs.lead + rs.tail);
+                spi_extra = static_cast<uint32_t>(bus_cycle_wait(src_, BusCycle::Memory, e0, natural) - natural);
+            }
         }
-        last_burst_tstates_ += rc + w + rs.lead + rs.tail;
+        last_burst_tstates_ += rc + w + rs.lead + rs.tail + spi_extra;
         last_burst_contention_tstates_ += rs.lead + rs.tail;
+        if (rs.stop) last_burst_stop_tstates_ += rs.lead + rs.tail;
 
         // Write byte to destination. The strobe acts after the clock-1 stretch (lead), before the tail.
         BusStretch ws;
         if (bus_cycle_contention)
             ws = bus_cycle_contention(dst_, dst_is_io ? BusCycle::Io : BusCycle::Memory, wc, last_burst_tstates_);
+        // GH #635: the write cycle's first edge and the SPI wait (the strobe cycle on 0xEB included).
+        const int32_t we0 = static_cast<int32_t>(last_burst_tstates_ - last_burst_stop_tstates_);
+        uint32_t wspi_extra = 0;
+        int32_t wnatural = 0;
+        if (bus_cycle_wait) {
+            wnatural = we0 + wc + (ws.stop ? 0 : ws.lead + ws.tail);
+            wspi_extra = static_cast<uint32_t>(bus_cycle_wait(dst_, dst_is_io ? BusCycle::IoWrite : BusCycle::Memory,
+                                                              we0, wnatural) - wnatural);
+        }
         last_burst_tstates_ += ws.lead;
+        if (ws.stop) last_burst_stop_tstates_ += ws.lead;
         if (dst_is_io) {
             // GH #230: copy before invoking. This is the outermost frame of
             // the one route by which a guest can destroy a live callable
@@ -1045,6 +1069,8 @@ int Dma::execute_burst(int max_bytes) {
                 const auto io_write = write_io;
                 // GH #634 (N3): the strobe clock, for a device that registers the write at its own edge.
                 write_strobe_clock_ = last_burst_tstates_;
+                io_cycle_edge_ = we0;
+                io_cycle_natural_ = wnatural;
                 struct Guard { bool& f; ~Guard() { f = false; } } guard{in_io_write_};
                 in_io_write_ = true;
                 io_write(dst_, data);
@@ -1053,8 +1079,9 @@ int Dma::execute_burst(int max_bytes) {
             if (write_memory) write_memory(dst_, data);
         }
 
-        last_burst_tstates_ += wc + ws.tail;
+        last_burst_tstates_ += wc + ws.tail + wspi_extra;
         last_burst_contention_tstates_ += ws.lead + ws.tail;
+        if (ws.stop) last_burst_stop_tstates_ += ws.tail;
 
         // §4.3 `Dma{Byte}` — one per transferred byte, latched with the
         // addresses this byte USED, i.e. before the increments below move them.
@@ -1203,12 +1230,18 @@ int Dma::execute_burst_ddma_(int max_bytes) {
         uint8_t data;
         uint8_t w = 0;
         BusStretch rs;
+        uint32_t spi_extra = 0;   // GH #635: the SPI master's wait, as in the default loop
         if (fill) {
             data = fill_;
         } else if (src_is_io) {
             if (bus_cycle_contention)
                 rs = bus_cycle_contention(src_, BusCycle::Io, rc, last_burst_tstates_);
-            const uint32_t len = rc + rs.lead + rs.tail;
+            const int32_t e0 = static_cast<int32_t>(last_burst_tstates_ - last_burst_stop_tstates_);
+            const int32_t natural = e0 + rc + (rs.stop ? 0 : rs.lead + rs.tail);
+            spi_extra = bus_cycle_wait ? static_cast<uint32_t>(bus_cycle_wait(src_, BusCycle::Io, e0, natural) - natural) : 0;
+            io_cycle_edge_ = e0;
+            io_cycle_natural_ = natural;
+            const uint32_t len = rc + rs.lead + rs.tail + spi_extra;
             read_latch_clock_  = last_burst_tstates_ + len - 1;
             read_reload_clock_ = read_latch_clock_ - 1 - rs.last;
             if (read_io) {
@@ -1230,10 +1263,16 @@ int Dma::execute_burst_ddma_(int max_bytes) {
             if (bus_cycle_contention)
                 rs = bus_cycle_contention(src_, BusCycle::Memory, rc, last_burst_tstates_);
         }
+        if (!fill && !src_is_io && bus_cycle_wait) {
+            const int32_t e0 = static_cast<int32_t>(last_burst_tstates_ - last_burst_stop_tstates_);
+            const int32_t natural = e0 + rc + w + (rs.stop ? 0 : rs.lead + rs.tail);
+            spi_extra = static_cast<uint32_t>(bus_cycle_wait(src_, BusCycle::Memory, e0, natural) - natural);
+        }
         last_burst_read_wait_tstates_ += w;
         if (!fill) {
-            last_burst_tstates_ += rc + w + rs.lead + rs.tail;
+            last_burst_tstates_ += rc + w + rs.lead + rs.tail + spi_extra;
             last_burst_contention_tstates_ += rs.lead + rs.tail;
+            if (rs.stop) last_burst_stop_tstates_ += rs.lead + rs.tail;
         }
 
         // Destination. A transparent byte is not written and raises no event
@@ -1246,14 +1285,27 @@ int Dma::execute_burst_ddma_(int max_bytes) {
         BusStretch ws;
         if (bus_cycle_contention && !dst_phys)
             ws = bus_cycle_contention(dst_, dst_is_io ? BusCycle::Io : BusCycle::Memory, wc, last_burst_tstates_);
-        last_burst_tstates_ += ws.lead;
+        // GH #635: the write cycle's first edge and the SPI wait (a transparent byte's cycle waits too).
+        const int32_t we0 = static_cast<int32_t>(last_burst_tstates_ - last_burst_stop_tstates_);
         const bool skip = transp && data == transparent_;
+        uint32_t wspi_extra = 0;
+        int32_t wnatural = 0;
+        if (bus_cycle_wait) {
+            // A transparent byte writes nothing: no strobe reaches a device, but its cycle waits like any other.
+            wnatural = we0 + wc + (ws.stop ? 0 : ws.lead + ws.tail);
+            wspi_extra = static_cast<uint32_t>(
+                bus_cycle_wait(dst_, dst_is_io && !skip ? BusCycle::IoWrite : BusCycle::Memory, we0, wnatural) - wnatural);
+        }
+        last_burst_tstates_ += ws.lead;
+        if (ws.stop) last_burst_stop_tstates_ += ws.lead;
         if (!skip) {
             if (dst_is_io) {
                 // GH #230: copy before invoking; see the default loop.
                 if (write_io) {
                     const auto io_write = write_io;
                     write_strobe_clock_ = last_burst_tstates_;   // GH #634: as the default loop
+                    io_cycle_edge_ = we0;
+                    io_cycle_natural_ = wnatural;
                     struct Guard { bool& f; ~Guard() { f = false; } } guard{in_io_write_};
                     in_io_write_ = true;
                     io_write(dst_, data);
@@ -1268,8 +1320,9 @@ int Dma::execute_burst_ddma_(int max_bytes) {
             if (byte_events_armed_ && debug_state_->armed())
                 latch_byte_(src_, dst_, data, src_is_io, dst_is_io);   // OP-18: low 16 bits
         }
-        last_burst_tstates_ += wc + ws.tail;         // a transparent byte costs the same (DDMA-K-03)
+        last_burst_tstates_ += wc + ws.tail + wspi_extra;   // a transparent byte costs the same (DDMA-K-03)
         last_burst_contention_tstates_ += ws.lead + ws.tail;
+        if (ws.stop) last_burst_stop_tstates_ += ws.tail;
 
         counter_++;
         transferred++;

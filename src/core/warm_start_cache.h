@@ -85,7 +85,12 @@ namespace warm_start {
 /// **6 - GH #587 (2026-11-29).** `Mmu::describe_state` appends `sram_a_dat`
 /// (1 byte), the SRAM port-A data latch a floating read returns. The length
 /// check alone would catch it; the bump is made for the same reason as 3's.
-constexpr uint32_t kFormatVersion = 6;
+///
+/// **7 - GH #635 (2026-12-19).** `SpiMaster::describe_state` appends `rx_prev`
+/// and `since_begin` (2 bytes), the previous `miso_dat` and the age of the last
+/// begin. The length check alone would catch it; the bump is made for the same
+/// reason as 3's.
+constexpr uint32_t kFormatVersion = 7;
 
 /// Recording-procedure version: what the recorder DOES to reach the state it
 /// captures, which neither the stream's shape nor the card's key can show.

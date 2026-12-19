@@ -465,6 +465,12 @@ public:
     /// meaningful inside a port handler during execute(); 0 otherwise.
     uint32_t io_clock_into_instruction(unsigned io_clock) const;
 
+    /// GH #635 - the same place as io_clock_into_instruction(), in CLK_CPU EDGES: with `stops_excluded` the
+    /// 48K/128K clock-stop stretches charged before this I/O cycle are left out (the clock is gated by them,
+    /// zxnext_top_issue2.vhd:1031, 1109), and the stretches of the cycle itself are not counted at all. Only
+    /// meaningful inside a port handler during execute(); 0 otherwise.
+    uint32_t io_edge_into_instruction(unsigned io_clock, bool stops_excluded) const;
+
     void save_state(class StateWriter& w) const;
     void load_state(class StateReader& r);
 
@@ -574,6 +580,7 @@ private:
     // value it started at. See tstates_into_instruction().
     bool             executing_ = false;
     uint32_t         exec_start_tstates_ = 0;
+    uint32_t         exec_start_contention_ = 0;   // GH #635: contention_total() at the same point
     uint64_t         execute_serial_ = 0;
     uint64_t         resumed_serial_ = 0;   // execute_serial_ of the last slot that resumed a prefix
 };

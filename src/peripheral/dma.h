@@ -174,7 +174,7 @@ public:
     }
 
     /// Kind of one DMA bus cycle, for bus_cycle_contention.
-    enum class BusCycle : uint8_t { Memory, Io };
+    enum class BusCycle : uint8_t { Memory, Io, IoWrite /* bus_cycle_wait only: an I/O write cycle */ };
 
     /// The stretch of one DMA bus cycle, in CPU clocks: `lead` before the strobe acts (the clock-1 stretch),
     /// `tail` after it.
@@ -182,6 +182,7 @@ public:
         uint8_t lead = 0;
         uint8_t tail = 0;
         uint8_t last = 0;   ///< the stretch held on the cycle's LAST clock (for the read's sample time)
+        bool    stop = false;  ///< GH #635: a clock STOP (48K/128K), not a WAIT: CLK_CPU has no edges in it
     };
 
     /// GH #634 - ULA contention of one DMA bus cycle of `clocks` base clocks that starts `at` CPU clocks into the
@@ -189,6 +190,14 @@ public:
     /// cycle, on every clock of an I/O cycle whose page (not port) is contended; +3 WAIT on the last base clock of a
     /// memory cycle. Null (bare-class tests) = no contention.
     std::function<BusStretch(uint16_t addr, BusCycle kind, uint8_t clocks, uint32_t at)> bus_cycle_contention;
+
+    /// GH #635 - the SPI master's wait (dma_wait_n <= z80_wait_n and spi_wait_n, zxnext.vhd:1844) holds EVERY DMA
+    /// cycle until a running exchange reaches state_last_d, and a strobe on port 0xEB itself runs one or two
+    /// exchanges (spi_master.vhd:82, 94-97, 177). Times are CLK_CPU edges counted from the start of the slot, clock
+    /// stops excluded (last_burst_tstates() minus the stops): `start` is the cycle's first edge, `natural_end` the
+    /// edge it ends at without the SPI. Returns the edge it ends at, never before `natural_end`; the extra clocks
+    /// are WAIT clocks (in last_burst_tstates(), not in last_burst_contention_tstates()). Null = no SPI wait.
+    std::function<int32_t(uint16_t addr, BusCycle kind, int32_t start, int32_t natural_end)> bus_cycle_wait;
 
     // ── Accessors for debug / testing ─────────────────────────────────
 
@@ -302,6 +311,12 @@ public:
     /// write on the CLK_28 edge after. Transient, NOT part of the save state.
     bool     in_io_write() const { return in_io_write_; }
     uint32_t write_strobe_clock() const { return write_strobe_clock_; }
+
+    /// GH #635 - while in_io_read() or in_io_write(): the cycle's first CLK_CPU edge (clock stops excluded), the
+    /// `start` bus_cycle_wait was given. Transient, NOT part of the save state.
+    int32_t  io_cycle_edge() const { return io_cycle_edge_; }
+    /// The same cycle's natural end (the `natural_end` bus_cycle_wait was given), in the same edges.
+    int32_t  io_cycle_natural() const { return io_cycle_natural_; }
 
     // DMA_timer_s — 14-bit prescaler counter.  Exposed for test observation.
     uint16_t dma_timer() const     { return dma_timer_s_; }
@@ -526,6 +541,9 @@ private:
     uint32_t last_burst_tstates_ = 0;
     // Stretch part of last_burst_tstates_ (see last_burst_contention_tstates()); transient, not serialised.
     uint32_t last_burst_contention_tstates_ = 0;
+    uint32_t last_burst_stop_tstates_ = 0;   // GH #635: the stops among the above (BusStretch::stop)
+    int32_t  io_cycle_edge_ = 0;
+    int32_t  io_cycle_natural_ = 0;
     // See in_io_read(); transient, not serialised.
     bool     in_io_read_ = false;
     uint32_t read_latch_clock_ = 0;

@@ -7243,6 +7243,524 @@ void group29_ddma_wait_sources() {
     }
 }
 
+// ══════════════════════════════════════════════════════════════════════
+// Group 30 - the SPI master's wait on DMA cycles (GH #635)
+// Oracle: serial/spi_master.vhd:82,86-100,140,164-165,177 (begin from idle or state_last, state_last after 16
+// clocks, o_spi_wait_n <= state_idle or state_last_d); zxnext.vhd:1844 (dma_wait_n), :3274, :3284-3298;
+// dma.vhd:140-161,337-356,407-436 (the strobe is held until wait_n); core 3.02.03 (b047011): the strobe still
+// held at state_last begins a second exchange (3.02.04 latches spi_active, 515ec76). Times in CLK_CPU edges
+// from the slot's start, clock stops excluded; hand-derived in doc/testing/DMA-TEST-PLAN-DESIGN.md.
+// ══════════════════════════════════════════════════════════════════════
+
+// A counting SPI slave on the RPI0 chip select: response n is n (1, 2, 3, ...) unless `script` names it; logs
+// every byte it receives.
+class DspiStub : public SpiDevice {
+public:
+    int n = 0;
+    std::vector<uint8_t> script;
+    std::vector<uint8_t> log;
+    uint8_t exchange(uint8_t tx) override {
+        log.push_back(tx);
+        const uint8_t r = static_cast<size_t>(n) < script.size() ? script[static_cast<size_t>(n)]
+                                                                 : static_cast<uint8_t>(n + 1);
+        ++n;
+        return r;
+    }
+};
+
+bool dspi_build(Emulator& emu, DspiStub& stub, MachineType type = MachineType::ZXN_ISSUE2, int speed = 3) {
+    if (!dws_build(emu, type)) return false;
+    emu.nextreg().write(0x83, static_cast<uint8_t>(emu.nextreg().cached(0x83) | 0x08));
+    emu.spi().attach_device(2, &stub);
+    emu.port().out(0x00E7, 0xFB);                      // RPI0 select (SPI-MX-02)
+    if (speed >= 0) g23_set_speed(emu, static_cast<uint8_t>(speed));
+    return true;
+}
+
+// DMA 0xEB (port A I/O, fixed) -> memory 0x8000 (incrementing), `len` bytes, one step; returns the slot's clocks.
+int dspi_read_burst(Emulator& emu, uint16_t port = 0x00EB, uint16_t len = 4) {
+    dws_program([&](uint8_t v) { emu.dma().write(v, false); }, true, port, false, 0x8000, len, -1, -1);
+    return emu.execute_single_instruction();
+}
+
+void group30_spi_wait() {
+    set_group("G30 SPI wait (GH635)");
+
+    // DSPI-01 / DSPI-02: 4 bytes from an idle master: 34 edges per byte (a read cycle of 18, then the memory
+    // write held to the retrigger's state_last_d + 1), for every timing code (all <= 17); the bytes are m0, then
+    // the results of exchanges 2, 4, 6 (the held strobe's second exchange is the one the next latch sees).
+    {
+        Emulator emu; DspiStub stub;
+        const bool ok = dspi_build(emu, stub);
+        const int t = ok ? dspi_read_burst(emu) : -1;
+        std::vector<uint8_t> mem;
+        for (int i = 0; ok && i < 4; ++i) mem.push_back(emu.mmu().read(static_cast<uint16_t>(0x8000 + i)));
+        // The same burst with both timing codes 2: no timing code changes the 34 (all are 17 clocks or less).
+        Emulator emu2; DspiStub stub2;
+        int t2 = -1;
+        if (dspi_build(emu2, stub2)) {
+            dws_program([&](uint8_t v) { emu2.dma().write(v, false); }, true, 0x00EB, false, 0x8000, 4, 0x02, 0x02);
+            t2 = emu2.execute_single_instruction();
+        }
+        check("DSPI-01", "28 MHz, DMA 0xEB -> memory, 4 bytes, master idle: 34 clocks per byte (an 18-clock read cycle, the "
+              "write held to state_last_d of the held strobe's second exchange), with the reset timing and with both codes 2",
+              ok && t == 136 && t2 == 136, fmt("t=%d t(codes 2)=%d (want 136, 136)", t, t2));
+        check("DSPI-02", "same burst: the memory holds m0 = 0, then the results of exchanges 2, 4, 6; the slave saw 8 exchanges",
+              ok && mem == std::vector<uint8_t>({0, 2, 4, 6}) && stub.n == 8,
+              fmt("mem=%02X %02X %02X %02X exchanges=%d", mem.size() > 0 ? mem[0] : 0, mem.size() > 1 ? mem[1] : 0,
+                  mem.size() > 2 ? mem[2] : 0, mem.size() > 3 ? mem[3] : 0, stub.n));
+    }
+    // DSPI-03: memory -> DMA 0xEB (port B I/O, fixed): each byte is sent twice; the first byte's read is 3 clocks,
+    // its write cycle 18, then 34 per byte: 3 + 18 + 34 * 2 = 89.
+    {
+        Emulator emu; DspiStub stub;
+        const bool ok = dspi_build(emu, stub);
+        int t = -1;
+        if (ok) {
+            const uint8_t src[] = {0xA1, 0xB2, 0xC3};
+            for (int i = 0; i < 3; ++i) emu.mmu().write(static_cast<uint16_t>(0x8000 + i), src[i]);
+            dws_program([&](uint8_t v) { emu.dma().write(v, false); }, false, 0x8000, true, 0x00EB, 3, -1, -1);
+            t = emu.execute_single_instruction();
+        }
+        check("DSPI-03", "28 MHz, memory -> DMA 0xEB, 3 bytes, master idle: the slave receives A1 A1 B2 B2 C3 C3 and the "
+              "burst is 3 + 18 + 34 * 2 = 89 clocks",
+              ok && t == 89 && stub.log == std::vector<uint8_t>({0xA1, 0xA1, 0xB2, 0xB2, 0xC3, 0xC3}),
+              fmt("t=%d (want 89) log size=%zu", t, stub.log.size()));
+    }
+    // DSPI-04: a cycle that is not on 0xEB waits too. A CPU exchange begun at slot edge 0 holds state_last until
+    // edge 16: the first read of a memory-to-memory byte (starts at 0) ends at 17 instead of 3, the write (3
+    // clocks) follows: 20 instead of 6.
+    {
+        Emulator emu; DspiStub stub;
+        const bool ok = dspi_build(emu, stub);
+        int t = -1;
+        if (ok) {
+            emu.spi().write_data(0x12, 0);
+            for (int i = 0; i < 2; ++i) emu.mmu().write(static_cast<uint16_t>(0x8000 + i), 0x11);
+            dws_program([&](uint8_t v) { emu.dma().write(v, false); }, false, 0x8000, false, 0x9000, 1, -1, -1);
+            t = emu.execute_single_instruction();
+        }
+        check("DSPI-04", "28 MHz, a CPU exchange begun at the slot's first edge, then a memory -> memory DMA byte: the read "
+              "cycle waits for state_last_d (ends at edge 17) and the byte takes 20 clocks, not 6",
+              ok && t == 20 && stub.n == 1, fmt("t=%d (want 20) exchanges=%d", t, stub.n));
+    }
+    // DSPI-05: a DMA read of 0xEB that starts inside a running exchange (case B) begins one exchange at state_last
+    // and gets the value miso_dat held BEFORE the running one's result landed.
+    {
+        Emulator emu; DspiStub stub;
+        stub.script = {0x55, 0x66, 0x77};
+        const bool ok = dspi_build(emu, stub);
+        int t = -1;
+        uint8_t got = 0;
+        if (ok) {
+            emu.spi().read_data(0);      // miso_dat = 0x55 landed
+            emu.spi().read_data(0);      // returns 0x55; exchange 2 running (result 0x66)
+            t = dspi_read_burst(emu, 0x00EB, 1);
+            got = emu.mmu().read(0x8000);
+        }
+        check("DSPI-05", "28 MHz, DMA 0xEB read inside a running exchange: the byte is the one before the running exchange's "
+              "result (0x55, not 0x66), one exchange more (3 in all), the slot is 33 clocks",
+              ok && got == 0x55 && stub.n == 3 && t == 33, fmt("got=%02X exchanges=%d t=%d (want 55, 3, 33)", got, stub.n, t));
+    }
+    // DSPI-06: the case boundary, on the bare master. A begin at edge 0 reaches state_last X = 16. A strobe whose first
+    // edge is 16 (start 15) is busy: if the cycle is already in READ_4 at state_last (2 clocks, natural end 17) it
+    // runs one exchange and ends at 17 (X + 1, returning the byte before the running exchange's result); a 3-clock
+    // cycle (natural end 18) is still held when state_last_d drops: exchanges at 16 and 32, ends at 33, returning the
+    // running exchange's result. First edge 17 (start 16) is idle: two exchanges, ends at first + 17 = 34.
+    {
+        auto mk = [](SpiMaster& m, DspiStub& s) {
+            s.script = {0x55, 0x66, 0x77, 0x88};
+            m.attach_device(2, &s); m.write_cs(0xFB); m.write_data(0x12, 0);   // miso_dat 0x55 lands at 17
+        };
+        SpiMaster e, l, a;
+        DspiStub se, sl, sa;
+        mk(e, se); mk(l, sl); mk(a, sa);
+        const int32_t end_e = e.dma_strobe_end(15, 17), end_l = l.dma_strobe_end(15, 18), end_a = a.dma_strobe_end(16, 18);
+        const uint8_t v_e = e.dma_read_data(15, 17), v_l = l.dma_read_data(15, 18);
+        (void)a.dma_read_data(16, 18);
+        check("DSPI-06", "a strobe whose first edge is state_last of the running exchange (16): a 2-clock cycle runs one exchange, "
+              "ends at 17 and reads the byte before the running result (0x00); a 3-clock cycle runs two (16, 32), ends at 33 "
+              "and reads the running result 0x55; one edge later (idle) two exchanges, ends at 34",
+              end_e == 17 && se.n == 2 && v_e == 0x00 && e.since_begin() == -16
+              && end_l == 33 && sl.n == 3 && v_l == 0x55 && l.since_begin() == -32
+              && end_a == 34 && sa.n == 3 && a.since_begin() == -33,
+              fmt("early end=%d n=%d v=%02X  late end=%d n=%d v=%02X  idle end=%d n=%d (17,2,00  33,3,55  34,3)",
+                  end_e, se.n, v_e, end_l, sl.n, v_l, end_a, sa.n));
+    }
+    // DSPI-17: the same rule for a WRITE strobe (a DMA write never starts inside a busy window, because the read cycle
+    // before it waits for state_last_d, so this is the bare master): natural end 17 = one exchange, 18 = two.
+    {
+        SpiMaster e, l;
+        DspiStub se, sl;
+        e.attach_device(2, &se); l.attach_device(2, &sl);
+        e.write_cs(0xFB); l.write_cs(0xFB);
+        e.write_data(0x12, 0); l.write_data(0x12, 0);
+        e.dma_write_data(0xA5, 15, 17); l.dma_write_data(0xA5, 15, 18);
+        check("DSPI-17", "a DMA write strobe at the running exchange's state_last: a cycle ending at 17 sends the byte once, one "
+              "ending at 18 sends it twice (exchanges at 16 and 32)",
+              se.n == 2 && se.log.size() == 2 && se.log[1] == 0xA5 && e.since_begin() == -16
+              && sl.n == 3 && sl.log.size() == 3 && sl.log[1] == 0xA5 && sl.log[2] == 0xA5 && l.since_begin() == -32,
+              fmt("early n=%d since=%d  late n=%d since=%d (2, -16  3, -32)", se.n, e.since_begin(), sl.n, l.since_begin()));
+    }
+    // DSPI-07: NR 0x83 bit 3 clear: no strobe reaches the master. The byte is 0xFF, no exchange, base length.
+    {
+        Emulator emu; DspiStub stub;
+        const bool ok = dspi_build(emu, stub);
+        int t = -1;
+        uint8_t got = 0;
+        if (ok) {
+            emu.nextreg().write(0x83, static_cast<uint8_t>(emu.nextreg().cached(0x83) & ~0x08));
+            emu.mmu().write(0x8000, 0x11);
+            t = dspi_read_burst(emu, 0x00EB, 1);
+            got = emu.mmu().read(0x8000);
+        }
+        check("DSPI-07", "NR 0x83 bit 3 clear: a DMA read of 0xEB gets 0xFF, starts no exchange and takes the base 6 clocks "
+              "(port_eb needs port_spi_io_en, zxnext.vhd:2621)",
+              ok && got == 0xFF && stub.n == 0 && t == 6, fmt("got=%02X exchanges=%d t=%d (want FF, 0, 6)", got, stub.n, t));
+    }
+    // DSPI-09: the CPU's begin edge: the start of the I/O cycle's third clock. At 28 MHz the slot is 12 (11) clocks and
+    // the begin edge is 10 (9): the stamp is 2 edges old at the slot's end for OUT (C),A, OUT (n),A and IN A,(C).
+    {
+        auto run = [](const std::vector<uint8_t>& code) -> int {
+            Emulator emu; DspiStub stub;
+            if (!dspi_build(emu, stub)) return -1;
+            for (size_t i = 0; i < code.size(); ++i) emu.mmu().write(static_cast<uint16_t>(0x8000 + i), code[i]);
+            Z80Registers r = emu.cpu().get_registers();
+            r.PC = 0x8000; r.SP = 0xBFF0; r.BC = 0x00EB; r.IFF1 = r.IFF2 = 0;
+            emu.cpu().set_registers(r);
+            emu.execute_single_instruction();
+            return emu.spi().since_begin();
+        };
+        const int a = run({0xED, 0x79}), b = run({0xD3, 0xEB}), c = run({0xED, 0x78});
+        check("DSPI-09", "28 MHz: OUT (C),A, OUT (0xEB),A and IN A,(C) on port 0xEB leave the begin stamp 2 edges old at the "
+              "slot's end (begin = the third clock of the I/O cycle: t80na.vhd:151-154, :334-352)",
+              a == 2 && b == 2 && c == 2, fmt("out(c)=%d out(n)=%d in=%d (want 2 2 2)", a, b, c));
+    }
+    // DSPI-10: clock stops are not SPI time. 48K, 3.5 MHz, port 0x40EB (contended page): the instruction is stretched but the
+    // stamp is still 2 edges old.
+    {
+        Emulator emu; DspiStub stub;
+        const bool ok = dspi_build(emu, stub, MachineType::ZX48K, -1);
+        int t = -1, since = -1;
+        if (ok) {
+            dws_seek(emu, 0);
+            emu.mmu().write(0x8000, 0xED); emu.mmu().write(0x8001, 0x79);
+            Z80Registers r = emu.cpu().get_registers();
+            r.PC = 0x8000; r.SP = 0xBFF0; r.BC = 0x40EB; r.IFF1 = r.IFF2 = 0;
+            emu.cpu().set_registers(r);
+            t = emu.execute_single_instruction();
+            since = emu.spi().since_begin();
+        }
+        check("DSPI-10", "48K 3.5 MHz, OUT (C),A to port 0x40EB (contended page) at the ULA origin: the slot is stretched past 12 "
+              "clocks but the stamp is 2 edges old (the clock is gated by contention, zxnext_top_issue2.vhd:1031,1109)",
+              ok && t > 12 && since == 2, fmt("t=%d since=%d (want t>12, 2)", t, since));
+    }
+    // DSPI-11: HALT repeats absorbed by the batch age the stamp. A begin, one frame of DI HALT: idle at the end; a DMA
+    // memory byte then takes its base 6 clocks.
+    {
+        Emulator emu; DspiStub stub;
+        const bool ok = dspi_build(emu, stub);
+        int t = -1, since = -1;
+        uint64_t batched = 0;
+        if (ok) {
+            // DI; OUT (0xEB),A; HALT: the begin is the last SPI access before the HALT repeats, so only the
+            // edges the batch absorbs can age it past the first repeat.
+            const uint8_t code[] = {0xF3, 0xD3, 0xEB, 0x76};
+            for (size_t i = 0; i < sizeof code; ++i) emu.mmu().write(static_cast<uint16_t>(0x8000 + i), code[i]);
+            Z80Registers r = emu.cpu().get_registers();
+            r.PC = 0x8000; r.SP = 0xBFF0; r.IFF1 = r.IFF2 = 0;
+            emu.cpu().set_registers(r);
+            emu.run_frame();
+            since = emu.spi().since_begin();
+            batched = emu.halt_repeats_batched_for_test();
+            emu.mmu().write(0x9000, 0x11);
+            dws_program([&](uint8_t v) { emu.dma().write(v, false); }, false, 0x9000, false, 0x9100, 1, -1, -1);
+            t = emu.execute_single_instruction();
+        }
+        check("DSPI-11", "a begin by OUT (0xEB),A, then a frame of HALT of which the HALT batch absorbs repeats: the master is idle at the "
+              "end (stamp saturated) and a DMA memory byte takes its base 6 clocks",
+              ok && batched > 0 && since == SpiMaster::kIdle && t == 6,
+              fmt("batched=%llu since=%d t=%d (want >0, 17, 6)", static_cast<unsigned long long>(batched), since, t));
+    }
+    // DSPI-12: the stamp and the previous miso_dat are saved: after a restore a DMA read still sees case B and the old byte.
+    {
+        SpiMaster m1, m2;
+        DspiStub s1, s2;
+        s1.script = {0x55, 0x66}; s2.script = {0x55, 0x66, 0x77};
+        m1.attach_device(2, &s1); m2.attach_device(2, &s2);
+        m1.write_cs(0xFB); m2.write_cs(0xFB);
+        m1.write_data(0, 0); m1.write_data(0, 0);      // miso_dat 0x66, previous 0x55
+        m1.advance(2);
+        std::vector<uint8_t> buf(256, 0);
+        StateWriter w(buf.data(), buf.size());
+        m1.save_state(w);
+        StateReader rd(buf.data(), w.position());
+        m2.load_state(rd);
+        const int32_t since = m2.since_begin();
+        const uint8_t got = m2.dma_read_data(0, 2);
+        SpiMaster fresh_m;
+        check("DSPI-12", "SpiMaster save/load keeps the begin stamp (2) and the previous miso_dat: a DMA read after the restore is "
+              "case B and returns 0x55; a new master is idle",
+              since == 2 && got == 0x55 && fresh_m.since_begin() == SpiMaster::kIdle,
+              fmt("since=%d got=%02X fresh=%d (want 2, 55, 17)", since, got, fresh_m.since_begin()));
+    }
+    // DSPI-13: 14 MHz (dma_rw_extend): the same 136 clocks and the same bytes as DSPI-01/02.
+    {
+        Emulator emu; DspiStub stub;
+        const bool ok = dspi_build(emu, stub, MachineType::ZXN_ISSUE2, 2);
+        const int t = ok ? dspi_read_burst(emu) : -1;
+        std::vector<uint8_t> mem;
+        for (int i = 0; ok && i < 4; ++i) mem.push_back(emu.mmu().read(static_cast<uint16_t>(0x8000 + i)));
+        check("DSPI-13", "14 MHz: the burst of DSPI-01 is still 136 clocks and the bytes are 0, 2, 4, 6",
+              ok && t == 136 && mem == std::vector<uint8_t>({0, 2, 4, 6}), fmt("t=%d (want 136)", t));
+    }
+    // DSPI-15: the zxnDDMA loop (--experimental-core-30303) takes the same SPI wait and exchanges as the zxnDMA's: the
+    // 3.03.03 VHDL is unpublished (GH #632), so it keeps core 3.02.03's two exchanges per strobe until it is read.
+    {
+        Emulator emu; DspiStub stub;
+        EmulatorConfig cfg;
+        cfg.type = MachineType::ZXN_ISSUE2;
+        cfg.rewind_buffer_frames = 0;
+        cfg.experimental_core_30303 = true;
+        const bool ok = emu.init(cfg);
+        int t = -1;
+        std::vector<uint8_t> mem;
+        if (ok) {
+            emu.nextreg().write(0x83, static_cast<uint8_t>(emu.nextreg().cached(0x83) | 0x08));
+            emu.spi().attach_device(2, &stub);
+            emu.port().out(0x00E7, 0xFB);
+            g23_set_speed(emu, 3);
+            for (int c : kZddwTransp) emu.dma().write(static_cast<uint8_t>(c), false);
+            dws_program([&](uint8_t v) { emu.dma().write(v, false); }, true, 0x00EB, false, 0x8000, 4, -1, -1);
+            t = emu.execute_single_instruction();
+            for (int i = 0; i < 4; ++i) mem.push_back(emu.mmu().read(static_cast<uint16_t>(0x8000 + i)));
+        }
+        check("DSPI-15", "28 MHz, zxnDDMA loop (experimental core), DMA 0xEB -> memory, 4 bytes, master idle: 136 clocks, "
+              "bytes 0, 2, 4, 6 and 8 exchanges, as DSPI-01/02",
+              ok && t == 136 && mem == std::vector<uint8_t>({0, 2, 4, 6}) && stub.n == 8,
+              fmt("t=%d exchanges=%d (want 136, 8)", t, stub.n));
+    }
+    // DSPI-18 / 19 / 20: a DMA read of 0xEB that starts one or two edges before state_last of a running CPU exchange,
+    // from a slot's first edge: the stamp is set with a begin 15 (14) edges before the slot, so X = 1 (2). The cycle's
+    // length decides the case (dma.vhd:147, 337): a reset-timing (3) cycle at X - 1 and a timing "00" (4) cycle at X - 2
+    // are still in READ_2/3 when state_last_d drops and wait for the held strobe's second exchange (ends at X + 17); a
+    // timing "10" (2) cycle at X - 1 is in READ_4 and ends at X + 1 with one exchange. Then the memory write waits
+    // for the master (state_last_d of the last exchange).
+    {
+        struct Case { const char* id; int since; int ta; int want_t; uint8_t want_byte; int want_n; };
+        auto run = [](int since, int ta, int& t, uint8_t& byte, int& n) -> bool {
+            Emulator emu; DspiStub stub;
+            if (!dspi_build(emu, stub)) return false;
+            emu.spi().write_data(0x12, -since);                 // response 1: miso_dat = 1, the previous byte 0
+            dws_program([&](uint8_t v) { emu.dma().write(v, false); }, true, 0x00EB, false, 0x8000, 1, ta, -1);
+            t = emu.execute_single_instruction();
+            byte = emu.mmu().read(0x8000);
+            n = stub.n;
+            return true;
+        };
+        int t1 = -1, n1 = 0, t2 = -1, n2 = 0, t3 = -1, n3 = 0;
+        uint8_t b1 = 0xEE, b2 = 0xEE, b3 = 0xEE;
+        const bool ok1 = run(15, -1, t1, b1, n1), ok2 = run(14, 0x00, t2, b2, n2), ok3 = run(15, 0x02, t3, b3, n3);
+        check("DSPI-18", "28 MHz, DMA 0xEB -> memory, reset timing (3 clocks) starting 1 edge before state_last of a CPU exchange: "
+              "the strobe is held through state_last_d, 2 more exchanges (3 in all), the byte is the CPU exchange's result 1, "
+              "the burst 34 clocks",
+              ok1 && t1 == 34 && b1 == 0x01 && n1 == 3, fmt("t=%d byte=%02X n=%d (want 34, 01, 3)", t1, b1, n1));
+        check("DSPI-19", "28 MHz, timing code 00 (4 clocks) starting 2 edges before state_last: the same late case, "
+              "byte 1, 3 exchanges; the read ends at state_last + 17 = 19, the burst at 35",
+              ok2 && t2 == 35 && b2 == 0x01 && n2 == 3, fmt("t=%d byte=%02X n=%d (want 35, 01, 3)", t2, b2, n2));
+        check("DSPI-20", "28 MHz, timing code 10 (2 clocks) starting 1 edge before state_last: ends at state_last + 1 with one "
+              "exchange (2 in all), the byte is the one before the CPU exchange's result (0), the memory write waits for the "
+              "new exchange: 18 clocks",
+              ok3 && t3 == 18 && b3 == 0x00 && n3 == 2, fmt("t=%d byte=%02X n=%d (want 18, 00, 2)", t3, b3, n3));
+    }
+    // DSPI-21: contention is not SPI time on the WRITE cycle either. 48K 3.5 MHz at the ULA origin, DMA 0xEB x 4 to
+    // 0x4000 (contended page, incrementing) against 0x8000: the clocks net of the contention stops are 136 in both.
+    {
+        auto run = [](uint16_t dest, int& cont) -> int {
+            Emulator emu; DspiStub stub;
+            if (!dspi_build(emu, stub, MachineType::ZX48K, -1)) return -1;
+            dws_seek(emu, 0);
+            dws_program([&](uint8_t v) { emu.dma().write(v, false); }, true, 0x00EB, false, dest, 4, -1, -1);
+            const int t = emu.execute_single_instruction();
+            cont = static_cast<int>(emu.dma().last_burst_contention_tstates());
+            return t;
+        };
+        int c1 = 0, c0 = 0;
+        const int t1 = run(0x4000, c1), t0 = run(0x8000, c0);
+        check("DSPI-21", "48K 3.5 MHz, DMA 0xEB x 4 to 0x4000 (contended): the contention is reported (> 0) and the clocks net of it "
+              "are 136, as to 0x8000 (no contention)",
+              t1 > 0 && c1 > 0 && t1 - c1 == 136 && t0 == 136 && c0 == 0,
+              fmt("0x4000 t=%d cont=%d; 0x8000 t=%d cont=%d (want net 136, 136/0)", t1, c1, t0, c0));
+    }
+    // DSPI-22: the 0xEB read cycle's own end, in both loops: from an idle master it is 18 clocks, so the DMA takes the
+    // byte in clock 17 (read_latch_clock) and the write starts at 18 (write_strobe_clock, I/O destination 0x00FE).
+    {
+        auto probe = [](bool ddma, uint32_t& latch, uint32_t& strobe) -> bool {
+            Emulator emu; DspiStub stub;
+            if (ddma) {
+                EmulatorConfig cfg;
+                cfg.type = MachineType::ZXN_ISSUE2;
+                cfg.rewind_buffer_frames = 0;
+                cfg.experimental_core_30303 = true;
+                if (!emu.init(cfg)) return false;
+                emu.nextreg().write(0x83, static_cast<uint8_t>(emu.nextreg().cached(0x83) | 0x08));
+                emu.spi().attach_device(2, &stub);
+                emu.port().out(0x00E7, 0xFB);
+                g23_set_speed(emu, 3);
+                for (int c : kZddwTransp) emu.dma().write(static_cast<uint8_t>(c), false);
+            } else if (!dspi_build(emu, stub)) return false;
+            dws_program([&](uint8_t v) { emu.dma().write(v, false); }, true, 0x00EB, true, 0x00FE, 1, -1, -1);
+            emu.execute_single_instruction();
+            latch = emu.dma().read_latch_clock();
+            strobe = emu.dma().write_strobe_clock();
+            return true;
+        };
+        uint32_t l0 = 0, s0 = 0, l1 = 0, s1 = 0;
+        const bool ok = probe(false, l0, s0) && probe(true, l1, s1);
+        check("DSPI-22", "DMA 0xEB -> port 0x00FE from an idle master, zxnDMA and zxnDDMA loops: the read latches in clock 17 and "
+              "the write strobe is at clock 18",
+              ok && l0 == 17 && s0 == 18 && l1 == 17 && s1 == 18,
+              fmt("dma latch=%u strobe=%u  ddma latch=%u strobe=%u (want 17 18, 17 18)", l0, s0, l1, s1));
+    }
+    // DSPI-23: the zxnDDMA loop's write direction: memory -> 0xEB sends each byte twice, as DSPI-03.
+    {
+        Emulator emu; DspiStub stub;
+        EmulatorConfig cfg;
+        cfg.type = MachineType::ZXN_ISSUE2;
+        cfg.rewind_buffer_frames = 0;
+        cfg.experimental_core_30303 = true;
+        const bool ok = emu.init(cfg);
+        int t = -1;
+        if (ok) {
+            emu.nextreg().write(0x83, static_cast<uint8_t>(emu.nextreg().cached(0x83) | 0x08));
+            emu.spi().attach_device(2, &stub);
+            emu.port().out(0x00E7, 0xFB);
+            g23_set_speed(emu, 3);
+            const uint8_t src[] = {0xA1, 0xB2, 0xC3};
+            for (int i = 0; i < 3; ++i) emu.mmu().write(static_cast<uint16_t>(0x8000 + i), src[i]);
+            for (int c : kZddwTransp) emu.dma().write(static_cast<uint8_t>(c), false);
+            dws_program([&](uint8_t v) { emu.dma().write(v, false); }, false, 0x8000, true, 0x00EB, 3, -1, -1);
+            t = emu.execute_single_instruction();
+        }
+        check("DSPI-23", "28 MHz, zxnDDMA loop, memory -> DMA 0xEB, 3 bytes, master idle: the slave receives A1 A1 B2 B2 C3 C3 "
+              "and the burst is 89 clocks, as DSPI-03",
+              ok && t == 89 && stub.log == std::vector<uint8_t>({0xA1, 0xA1, 0xB2, 0xB2, 0xC3, 0xC3}),
+              fmt("t=%d (want 89) log size=%zu", t, stub.log.size()));
+    }
+    // DSPI-24 / DSPI-25: the begin stamp ages through batched windows like through real slots. 64 bytes memory ->
+    // 0xEB in burst mode (prescaler 3) while the CPU sits in a HALT (DSPI-24) or in a register poll loop (DSPI-25):
+    // the master clock at every exchange is identical with the batch on and off.
+    {
+        struct TStub : SpiDevice {
+            const Emulator* e = nullptr;
+            std::vector<uint64_t> at;
+            uint8_t exchange(uint8_t) override { at.push_back(e->clock().get()); return 0; }
+        };
+        auto run = [](const std::vector<uint8_t>& code, bool batch, std::vector<uint64_t>& at, uint64_t& batched, bool poll) -> bool {
+            Emulator emu; TStub stub;
+            stub.e = &emu;
+            if (!dws_build(emu, MachineType::ZXN_ISSUE2)) return false;
+            emu.set_cycle_batching_for_test(batch, batch, batch);
+            emu.nextreg().write(0x83, static_cast<uint8_t>(emu.nextreg().cached(0x83) | 0x08));
+            emu.spi().attach_device(2, &stub);
+            emu.port().out(0x00E7, 0xFB);
+            g23_set_speed(emu, 3);
+            for (size_t i = 0; i < code.size(); ++i) emu.mmu().write(static_cast<uint16_t>(0x8000 + i), code[i]);
+            Z80Registers r = emu.cpu().get_registers();
+            r.PC = 0x8000; r.SP = 0xBFF0; r.IFF1 = r.IFF2 = 0;
+            emu.cpu().set_registers(r);
+            dws_program([&](uint8_t v) { emu.dma().write(v, false); }, false, 0x9000, true, 0x00EB, 64, -1, 0x21, 0x03, 0xCD);
+            emu.run_frame();
+            at = stub.at;
+            batched = poll ? emu.poll_passes_batched_for_test() : emu.halt_repeats_batched_for_test();
+            return true;
+        };
+        // DI; HALT   and   DI; LD BC,243B; LD A,1F; OUT (C),A; INC B; L: IN A,(C); CP 0; JR NZ,L; JP L
+        const std::vector<uint8_t> halt = {0xF3, 0x76};
+        const std::vector<uint8_t> pollc = {0xF3, 0x01, 0x3B, 0x24, 0x3E, 0x1F, 0xED, 0x79, 0x04, 0xED, 0x78, 0xFE, 0x00, 0x20, 0xFA,
+                                            0xC3, 0x09, 0x80};
+        std::vector<uint64_t> a_on, a_off, p_on, p_off;
+        uint64_t b_on = 0, b_off = 0, q_on = 0, q_off = 0;
+        const bool ok = run(halt, true, a_on, b_on, false) && run(halt, false, a_off, b_off, false)
+                     && run(pollc, true, p_on, q_on, true) && run(pollc, false, p_off, q_off, true);
+        check("DSPI-24", "burst DMA 64 bytes -> 0xEB during a HALT: the master clock at each of the 128 exchanges is the same with "
+              "the HALT batch on (which absorbed repeats) and off",
+              ok && a_on.size() == 128 && a_on == a_off && b_on > 0 && b_off == 0,
+              fmt("n=%zu equal=%d batched on=%llu off=%llu", a_on.size(), static_cast<int>(a_on == a_off),
+                  static_cast<unsigned long long>(b_on), static_cast<unsigned long long>(b_off)));
+        check("DSPI-25", "the same burst during a raster-register poll loop: the exchange timeline is the same with the poll batch "
+              "on (which absorbed passes) and off",
+              ok && p_on.size() == 128 && p_on == p_off && q_on > 0 && q_off == 0,
+              fmt("n=%zu equal=%d batched on=%llu off=%llu", p_on.size(), static_cast<int>(p_on == p_off),
+                  static_cast<unsigned long long>(q_on), static_cast<unsigned long long>(q_off)));
+    }
+    // DSPI-26: the stops of a DMA WRITE cycle are not SPI time either: after the 48K DMA 0xEB x 4 -> 0x4000 burst of
+    // DSPI-21 (contended write cycles) the last write waited for state_last_d, so the master is idle (17) at the
+    // slot's end. Counting a write's stops as edges leaves the stamp in the future (-1) and the next burst would wait
+    // for an exchange that is not running.
+    {
+        Emulator emu; DspiStub stub;
+        const bool ok = dspi_build(emu, stub, MachineType::ZX48K, -1);
+        int since = -99, cont = 0;
+        if (ok) {
+            dws_seek(emu, 0);
+            dws_program([&](uint8_t v) { emu.dma().write(v, false); }, true, 0x00EB, false, 0x4000, 4, -1, -1);
+            emu.execute_single_instruction();
+            since = emu.spi().since_begin();
+            cont = static_cast<int>(emu.dma().last_burst_contention_tstates());
+        }
+        check("DSPI-26", "48K 3.5 MHz, DMA 0xEB x 4 to 0x4000 (contended write cycles): the master is idle (stamp 17) after the "
+              "burst, not a begin in the future",
+              ok && cont > 0 && since == SpiMaster::kIdle, fmt("since=%d cont=%d (want 17, >0)", since, cont));
+    }
+    // DSPI-27: a DMA WRITE can start inside a busy window in the zxnDDMA fill mode, which has no read cycle before it. A
+    // CPU exchange 15 edges before the slot puts state_last at edge 1; the 3-clock write starts at 0, is still held
+    // when state_last_d drops, so the held strobe runs a second exchange at 17: the byte is sent twice, the cycle ends at 18.
+    {
+        Emulator emu; DspiStub stub;
+        EmulatorConfig cfg;
+        cfg.type = MachineType::ZXN_ISSUE2;
+        cfg.rewind_buffer_frames = 0;
+        cfg.experimental_core_30303 = true;
+        const bool ok = emu.init(cfg);
+        int t = -1;
+        if (ok) {
+            emu.nextreg().write(0x83, static_cast<uint8_t>(emu.nextreg().cached(0x83) | 0x08));
+            emu.spi().attach_device(2, &stub);
+            emu.port().out(0x00E7, 0xFB);
+            g23_set_speed(emu, 3);
+            emu.spi().write_data(0x12, -15);
+            for (int c : kZddwTransp) emu.dma().write(static_cast<uint8_t>(c), false);
+            for (int c : {0x7D, 0x00, 0x80, 0x01, 0x00, 0x14, 0x28, 0xAD, 0xEB, 0x00, 0xF7, 0x5C, 0xDF, 0x08, 0xCF, 0x87})
+                emu.dma().write(static_cast<uint8_t>(c), false);
+            t = emu.execute_single_instruction();
+        }
+        check("DSPI-27", "28 MHz, zxnDDMA fill 0x5C to 0xEB, one byte, 15 edges after a CPU exchange: the byte is sent twice "
+              "(log 12 5C 5C) and the cycle takes 18 clocks",
+              ok && t == 18 && stub.log == std::vector<uint8_t>({0x12, 0x5C, 0x5C}),
+              fmt("t=%d log size=%zu (want 18, 3)", t, stub.log.size()));
+    }
+    // DSPI-14: contention is not SPI time. 48K 3.5 MHz at the ULA origin, DMA 0x40EB (contended page) -> 0x8000: the
+    // clocks net of the contention stops are the same 136; with port 0x00EB there is no contention.
+    {
+        auto run = [](uint16_t port, int& cont) -> int {
+            Emulator emu; DspiStub stub;
+            if (!dspi_build(emu, stub, MachineType::ZX48K, -1)) return -1;
+            dws_seek(emu, 0);
+            dws_program([&](uint8_t v) { emu.dma().write(v, false); }, true, port, false, 0x8000, 4, -1, -1);
+            const int t = emu.execute_single_instruction();
+            cont = static_cast<int>(emu.dma().last_burst_contention_tstates());
+            return t;
+        };
+        int c1 = 0, c0 = 0;
+        const int t1 = run(0x40EB, c1), t0 = run(0x00EB, c0);
+        check("DSPI-14", "48K 3.5 MHz, DMA 0xEB x 4: with port 0x40EB the contention stops are reported as contention (> 0) and "
+              "the clocks net of them are 136, as with port 0x00EB (no contention)",
+              t1 > 0 && c1 > 0 && t1 - c1 == 136 && t0 == 136 && c0 == 0,
+              fmt("0x40EB t=%d cont=%d; 0x00EB t=%d cont=%d (want net 136, 136/0)", t1, c1, t0, c0));
+    }
+}
+
 }  // namespace
 
 // ══════════════════════════════════════════════════════════════════════
@@ -7281,6 +7799,7 @@ int main() {
     group27_dma_bus_contention();  std::printf("  G27 DMA Bus Contention   done\n");
     group28_dma_port_read_sample();std::printf("  G28 DMA Port-Read Sample done\n");
     group29_ddma_wait_sources();   std::printf("  G29 zxnDDMA wait sources done\n");
+    group30_spi_wait();            std::printf("  G30 SPI wait (GH635)     done\n");
 
     std::printf("\n================================================\n");
     std::printf("Total: %4d  Passed: %4d  Failed: %4d  Skipped: %4zu\n",

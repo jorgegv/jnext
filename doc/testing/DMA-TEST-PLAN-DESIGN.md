@@ -683,7 +683,7 @@ CPU clock on the first clock of a memory cycle and on every clock of an I/O cycl
 whose page (not port) is contended; +3 waits memory cycles in their last base
 clock. `DMA_timer_s` counts `CLK_CPU` edges (`dma.vhd:249-255`): a clock-stop
 stretch (`zxnext_top_issue2.vhd:1104-1131`) is not counted, a +3 WAIT clock is.
-SPI `spi_wait_n`, the ULA+ palette wait and the expansion-bus WAIT are not modelled.
+The SPI master's wait is modelled (group 30, DSPI-01..15: 34 clocks per byte on port 0xEB, core 3.02.03's double exchange); the ULA+ palette wait and the expansion-bus WAIT are not modelled.
 Rows run a full `Emulator` with the FUSE counter at the ULA origin (h = 2k, k = T-state
 offset); literals derive from kPat48 / kPatP3 (`contention.cpp`).
 
@@ -919,3 +919,38 @@ cmake --build build -j$(nproc) 2>&1 | tail -5
 # Run full regression suite (includes DMA)
 bash test/regression.sh
 ```
+
+## Group 30 - the SPI master's wait on DMA cycles (GH #635)
+
+Oracle: `serial/spi_master.vhd:82,86-100,140,164-165,177`, `zxnext.vhd:1844,3274,3284-3298`, `dma.vhd:140-161,337-356,407-436`;
+core 3.02.03 (b047011) double exchange, fixed by 3.02.04 (515ec76). Times in CLK_CPU edges from the slot start, stops excluded.
+
+| ID | Row |
+|----|-----|
+| DSPI-01 | 28 MHz, DMA 0xEB -> memory x4, idle master: 136 clocks (reset timing and both codes 2) |
+| DSPI-02 | same: bytes 0, 2, 4, 6; 8 exchanges |
+| DSPI-03 | memory -> 0xEB x3: each byte sent twice; 89 clocks |
+| DSPI-04 | a non-0xEB cycle waits for a running exchange: 20 clocks |
+| DSPI-05 | 0xEB read inside a running exchange: pre-result byte, one exchange, 33 clocks |
+| DSPI-06 | case boundary on the bare master: first edge == state_last is busy (a 2-clock cycle: one exchange, ends X+1, byte before the running result; a 3-clock cycle: exchanges at X and X+16, ends X+17, the running result), one later is idle |
+| DSPI-07 | NR 0x83 bit 3 clear: 0xFF, no exchange, base length |
+| DSPI-09 | CPU begin edge: stamp 2 edges old after OUT (C),A / OUT (n),A / IN A,(C) |
+| DSPI-10 | clock stops are not SPI time (48K contended port) |
+| DSPI-11 | HALT batch ages the stamp |
+| DSPI-12 | save/load keeps the stamp and previous miso_dat |
+| DSPI-13 | 14 MHz: same 136 and data |
+| DSPI-14 | contention reported as contention, net 136 |
+| DSPI-15 | zxnDDMA loop (experimental): same as DSPI-01/02 |
+| DSPI-17 | the same early/late rule for a DMA write strobe on the bare master |
+| DSPI-18 | reset timing (3 clocks) one edge before state_last of a CPU exchange: 3 exchanges, byte of the CPU exchange, 34 clocks |
+| DSPI-19 | timing 00 (4 clocks) two edges before state_last: the same late case, 35 clocks |
+| DSPI-20 | timing 10 (2 clocks) one edge before state_last: one exchange, byte before the CPU result, 18 clocks |
+| DSPI-21 | contended DESTINATION (0x4000 against 0x8000, 48K): net of contention 136 |
+| DSPI-22 | the 0xEB read cycle's own end in both loops: latch in clock 17, write strobe at 18 |
+| DSPI-23 | zxnDDMA loop memory -> 0xEB x3: as DSPI-03, 89 clocks |
+| DSPI-24 | burst DMA during a HALT: exchange timeline identical with the HALT batch on and off |
+| DSPI-25 | burst DMA during a raster-register poll loop: identical with the poll batch on and off |
+| DSPI-26 | 48K contended write cycles: the master is idle (stamp 17) after the burst |
+| DSPI-27 | zxnDDMA fill write to 0xEB 15 edges after a CPU exchange: sent twice, 18 clocks |
+
+The host-stream rows (a DMA read of 0xEB during a host stream starts no exchange and is not lengthened; a DMA write to 0xEB still reaches the master) live in `extended_nex_test`. A write strobe starts inside a busy window only in the zxnDDMA fill mode (no read cycle before it; DSPI-27); elsewhere the read cycle before it waits for `state_last_d`, so the write's early/late rule is pinned on the bare master (DSPI-17).

@@ -175,55 +175,86 @@ uint8_t SpiMaster::read_cs() const {
     return cs_;
 }
 
-void SpiMaster::write_data(uint8_t val) {
-    // VHDL spi_master.vhd:82,111-112: writes trigger a full-duplex SPI
-    // exchange — MOSI sends val, MISO is sampled, and miso_dat is updated
-    // at state_last_d. Capture the device's MISO byte in rx_data_ so that
-    // a subsequent read_data() returns it (pipeline delay).
+void SpiMaster::exchange_(bool is_read, uint8_t val) {
+    // VHDL spi_master.vhd:82,111-112,162-166: an access starts a full-duplex exchange (a read sends 0xFF)
+    // and miso_dat takes its result one cycle after the transfer ends, so a read returns the result of the
+    // PREVIOUS exchange; the new one is stored for the next read. The value miso_dat held before this
+    // result lands is kept in rx_prev_ for a DMA read that samples inside that window (GH #635).
     //
-    // Verify3-Audit fix (2026-05-09): when no slave is selected, VHDL
-    // zxnext.vhd:3278-3280 forces `spi_miso <= '1'` (default-else). The
-    // spi_master is always fed `i_spi_wr=1` regardless of CS state, so a
-    // transfer still happens and miso_dat captures all-ones (0xFF). Mirror
-    // that here: a write with no active device still updates rx_data_ to
-    // 0xFF instead of leaving the previous slave's stale byte hanging.
+    // Verify3-Audit fix (2026-05-09): when no slave is selected, VHDL zxnext.vhd:3278-3280 forces
+    // `spi_miso <= '1'`; the transfer still happens and miso_dat captures 0xFF, so a stale byte of the
+    // previous slave never survives.
     SpiDevice* dev = active_device();
+    uint8_t rx = 0xFF;
     if (dev) {
-        rx_data_ = dev->receive(val);
+        rx = is_read ? dev->send() : dev->receive(val);
         // Guarded (here and in read_data) for the should_log() reason given
         // in PortDispatch::read (src/port/port_dispatch.cpp): this is every
         // SPI byte, ~250k on a NextZXOS boot, and unguarded each one was an
         // out-of-line call with the level off (GH #244).
-        if (spi_log()->should_log(spdlog::level::debug))
-            spi_log()->debug("write tx={:#04x}, rx={:#04x}", val, rx_data_);
-    } else {
-        rx_data_ = 0xFF;
+        if (spi_log()->should_log(spdlog::level::debug)) {
+            if (is_read)
+                spi_log()->debug("read -> returning prev={:#04x}, new rx={:#04x}", rx_data_, rx);
+            else
+                spi_log()->debug("write tx={:#04x}, rx={:#04x}", val, rx);
+        }
     }
+    rx_prev_ = rx_data_;
+    rx_data_ = rx;
 }
 
-uint8_t SpiMaster::read_data() {
-    // VHDL spi_master.vhd:162-166: miso_dat is latched from the input
-    // shift register at state_last_d (one cycle AFTER the transfer ends).
-    // This means a read returns the result of the PREVIOUS transfer, not
-    // the one just started. The new transfer's result is stored for the
-    // next read.
-    //
-    // Verify3-Audit fix (2026-05-09): same VHDL `spi_miso <= '1'` when no
-    // SS line is asserted (zxnext.vhd:3278-3280). With no active device,
-    // the new transfer still occurs in VHDL and miso_dat captures 0xFF.
-    // The C++ pre-fix left rx_data_ unchanged → the next read would
-    // surface a stale byte from the prior slave. Force 0xFF to match.
-    uint8_t prev = rx_data_;
-    SpiDevice* dev = active_device();
-    if (dev) {
-        rx_data_ = dev->send();
-        if (spi_log()->should_log(spdlog::level::debug))
-            spi_log()->debug("read -> returning prev={:#04x}, new rx={:#04x}",
-                             prev, rx_data_);
-    } else {
-        rx_data_ = 0xFF;
-    }
+void SpiMaster::write_data(uint8_t val, int32_t edge) {
+    since_begin_ = -edge;
+    exchange_(false, val);
+}
+
+uint8_t SpiMaster::read_data(int32_t edge) {
+    since_begin_ = -edge;
+    const uint8_t prev = rx_data_;
+    exchange_(true, 0xFF);
     return prev;
+}
+
+void SpiMaster::advance(uint32_t edges) {
+    const int64_t v = static_cast<int64_t>(since_begin_) + static_cast<int64_t>(edges);
+    since_begin_ = v > kIdle ? kIdle : static_cast<int32_t>(v);
+}
+
+SpiMaster::DmaStrobe SpiMaster::dma_strobe_(int32_t start, int32_t natural) const {
+    const int32_t first = start + 1;                  // the edge that first sees the strobe (dma.vhd:149-155)
+    const int32_t x = 16 - since_begin_;              // state_last of the running exchange
+    // Idle (first > x): the strobe begins at `first`. Busy: it begins at x (state_last), and the cycle is cancelled
+    // there only if it already sits in READ_4/WRITE_4 (dma.vhd:147, 337, 407), i.e. its natural end is at most
+    // x + 1; a longer cycle reaches READ_4 after state_last_d dropped and is held until the held strobe's second
+    // exchange begins at x + 16 (the 3.02.03 retrigger, spi_master.vhd:94-97, 140).
+    if (first > x || natural > x + 1) {
+        const int32_t b = first > x ? first : x;
+        return {b + 17, b + 16, true};
+    }
+    return {x + 1, x, false};
+}
+
+int32_t SpiMaster::dma_strobe_end(int32_t start, int32_t natural) const {
+    return dma_strobe_(start, natural).end;
+}
+
+uint8_t SpiMaster::dma_read_data(int32_t start, int32_t natural) {
+    const DmaStrobe d = dma_strobe_(start, natural);
+    // Two exchanges: the DMA latches the byte miso_dat holds (the running exchange's result already landed, or
+    // the idle one), then the held strobe runs a second exchange at state_last of the first (core 3.02.03; 3.02.04
+    // latches spi_active, 515ec76). One exchange: the result of the running one lands after the latch.
+    const uint8_t seen = d.two ? rx_data_ : rx_prev_;
+    exchange_(true, 0xFF);
+    if (d.two) exchange_(true, 0xFF);
+    since_begin_ = -d.stamp;
+    return seen;
+}
+
+void SpiMaster::dma_write_data(uint8_t val, int32_t start, int32_t natural) {
+    const DmaStrobe d = dma_strobe_(start, natural);
+    exchange_(false, val);
+    if (d.two) exchange_(false, val);
+    since_begin_ = -d.stamp;
 }
 
 SpiDevice* SpiMaster::active_device() const {
@@ -249,6 +280,11 @@ void SpiMaster::describe_state(jnext::save::StateDesc& d)
     d.u8("cs", cs_);
     d.u8("rx_data", rx_data_);
     d.boolean("sd_swap", sd_swap_);
+    // GH #635: absent in an older .jns = idle master, the previous miso_dat 0.
+    d.u8("rx_prev", rx_prev_, 0x00);
+    uint8_t since = since_begin_ < 0 ? 0 : static_cast<uint8_t>(since_begin_ > kIdle ? kIdle : since_begin_);
+    d.u8("since_begin", since, static_cast<uint8_t>(kIdle));
+    since_begin_ = since > kIdle ? kIdle : since;   // a hostile file cannot make it larger than saturated
 }
 
 void SpiMaster::save_state(StateWriter& w) const

@@ -1,6 +1,6 @@
 # ChangeLog
 
-## Unreleased (2026-12-02)
+## v1.5.19 (2026-12-19)
 
 ### User Features
 - Tidier SD card file manager: single pane and Preferences User Interface tab
@@ -8,7 +8,7 @@
 - Gamepad mappings file (--gamepad-mappings, Preferences > Input) to correct a controller's buttons and directions
 
 ### Bug Fixes
-- DMA timing: programmed cycle lengths (were about 3x too fast) and 48K/128K/+3 contention; tapes read through DMA play in real time
+- DMA timing: programmed cycle lengths (were about 3x too fast), 48K/128K/+3 contention and SPI port pacing; tapes read through DMA play in real time
 - zxnDMA: a WR4 asking for an interrupt control byte now locks the DMA until reset, as on hardware
 - esxDOS 0.8.9 in 48K/128K personalities finds the SD card
 - Windows: the SD card file manager can browse every drive, not only the one it opened on
