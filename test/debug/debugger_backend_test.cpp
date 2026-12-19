@@ -5010,6 +5010,30 @@ static void q_wp3_rewind_rows() {
     }
 }
 
+/// C303-D03 — the trace records ED C7 n (core 3.03.03 NEXTREG A,n) at its encoded length: 3 bytes with
+/// --experimental-core-30303, 2 (a NOP, 3.02.03 t80n_mcode.vhd:2586) without it.
+static void c303_d03_trace_length_rows() {
+    int len[2] = {0, 0};
+    for (int on = 1; on >= 0; --on) {
+        Emulator emu;
+        EmulatorConfig cfg;
+        cfg.type = MachineType::ZXN_ISSUE2;
+        cfg.experimental_core_30303 = on != 0;
+        emu.init(cfg);
+        Debugger dbg(emu);
+        for (uint8_t i = 0; i < 4; ++i) emu.mmu().write(static_cast<uint16_t>(0x8000 + i), i == 0 ? 0xED : i == 1 ? 0xC7 : i == 2 ? 0x56 : 0x00);
+        Z80Registers r = emu.cpu().get_registers();
+        r.PC = 0x8000;
+        emu.cpu().set_registers(r);
+        dbg.set_trace_enabled(true);
+        dbg.trace_clear();
+        emu.execute_single_instruction();
+        len[on] = emu.trace_log().size() ? emu.trace_log().at(0).opcode_len : -1;
+    }
+    check("C303-D03", "the trace entry of ED C7 56 has opcode_len 3 with the core 3.03.03 option and 2 without",
+          len[1] == 3 && len[0] == 2, "on=" + std::to_string(len[1]) + " off=" + std::to_string(len[0]));
+}
+
 /// INS-13 — the export writes EVERY field of the entry (GH #278 WP3): the ones
 /// GH #276 B4 added (I, R, IM, IFF1/IFF2, the word at SP, the eight MMU pages)
 /// were recorded and never written; GH #280 adds the ROM-slot mask (ROM=).
@@ -20409,6 +20433,7 @@ int main() {
     q_wp2_host_order_rows();
     q_wp3_rewind_rows();          // GH #278 WP3
     q_wp3_trace_export_rows();    // GH #278 WP3
+    c303_d03_trace_length_rows();
     q_trace_fetch_identity_rows();   // GH #340
     q_trace_halt_rows();             // GH #624
     q4c_observer_rows();          // GH #278 WP4c

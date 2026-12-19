@@ -301,7 +301,8 @@ inline constexpr Option OPTIONS[] = {
     { "--experimental-core-30303", 0, Doc::Documented, OptId::ExperimentalCore30303,
       "",
       "Experimental core 3.03.03 mode: 28 MHz zero wait states and the\n"
-      "zxnDDMA (2D, fill, transparent, X,Y; NextReg 0x01 = 3.03.03).\n"
+      "zxnDDMA (2D, fill, transparent, X,Y), the NEXTREG A,n read\n"
+      "instruction; NextReg 0x01 = 3.03.03.\n"
       "Unsupported and based on release notes, not the VHDL.\n"
       "Without it jnext behaves as core 3.02.03." },
     { "--sdcard", 1, Doc::Documented, OptId::Sdcard,

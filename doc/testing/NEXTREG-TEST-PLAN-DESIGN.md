@@ -559,3 +559,21 @@ NR 0x01 / NR 0x0E are the core generics (`g_version`, `g_sub_version`). Without
 `C303-02`). The value survives a guest soft reset and a hard reset (`C303-03`), a loaded
 NextReg state takes the loading build's value whichever build saved it (`C303-04`), and
 both stay read-only (`C303-05`).
+
+Rows `C303-06`..`C303-16` and `C303-D04` (`nextreg_integration_test`, group `C303-NextRegRead`, GH #638):
+`NEXTREG A,n` (`ED C7 n`), core 3.03.03 only. No VHDL exists (GH #632). Oracle for OFF: 3.02.03
+`t80n_mcode.vhd:230-235`, `:2586` (a 2-byte 8 T NOP, `C303-06`). Oracle for ON: NextDAAD's author's
+published spec (NextDAAD `src/nextdaad.inc:33-37`, `tests/vidraw_contract.py:5098`, MIT, commit 1f1d48c, in
+`doc/REFERENCES.md`): A = the register's `IN (0x253B)` value (`C303-07` computed NR 0x07, `C303-08` equality with
+the port read), the 0x243B select latch kept (`C303-09`), flags and every other register kept (`C303-10`), 13 T at
+3.5 and 28 MHz (`C303-11`), a write of the previous instruction is read (`C303-12`), NR 0x1F sampled at the end of the
+instruction's own I/O cycle (`C303-13`), operand fetch wraps at 0xFFFF (`C303-14`), `DD ED C7 n` is 4 bytes, 17 T
+(`C303-15`, `t80n.vhd:521-526`), Q stays 0 so SCF takes X/Y from A | F (`C303-16`). `C303-D01` (`reexport_test`),
+`C303-D02` (`step_successors_test`), `C303-D03` (`debugger_backend_test`) and `C303-D04` pin the shared decode mode
+(disassembler, instruction length, step successors, trace length): 3 bytes with the option, 2 without.
+`CRP-32` and `CRP-33` (`stack_proof_test`) add the stack proof to that list: with the decode mode on the table says
+`ED C7 n` writes AF (a superset of what Z80Cpu changes) and `pop af; nextreg a,$56; push af; ret` is not proved; with it
+off the bytes are a NOP and the routine is unchanged. `C303-17` and `C303-18` (`contention_test`, group
+`C303-NextRegRead-Bus`): the operand read in contended RAM costs T(`ED 92 n`) - 4 from the same start (the two
+instructions share their bus cycles up to the operand; only the 2 T against 6 T internal tail differs), and a contended
+`IN` before `NEXTREG A,n` leaves no stretch in the pseudo I/O cycle: the sample point stays 13 T into the instruction.

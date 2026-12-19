@@ -514,6 +514,25 @@ int execute_z80n(uint8_t opcode, Z80Cpu& cpu) {
             return 17;
         }
 
+        case Z80NOpcode::NEXTREG_RD: {
+            // Core 3.03.03 (experimental) ED C7 n: A = NextReg n; flags, other
+            // registers, MEMPTR and the 0x243B select latch kept. 13 T =
+            // 8 (M1) + 3 (operand read) + 2 (internal). Reads through
+            // nextreg_opcode_read (the 0x253B read mux, no latch); the pseudo
+            // I/O cycle starts after the operand read, no stretch.
+            auto regs = cpu.get_registers();
+            uint8_t reg = fuse_z80_readbyte(regs.PC);
+            regs.PC = (regs.PC + 1) & 0xFFFF;
+            cpu.set_registers(regs);
+            fuse_z80_mark_pseudo_io_cycle();
+            uint8_t v = cpu.io().nextreg_opcode_read(reg);
+            regs = cpu.get_registers();
+            regs.AF = static_cast<uint16_t>((regs.AF & 0x00FF) | (v << 8));
+            cpu.set_registers(regs);
+            tstates += 2;
+            return 13;
+        }
+
         case Z80NOpcode::PIXELDN: {
             // ULA screen layout: H = pPbbCCC, L = RRRrrrrr  (where p = H[7],
             // P = H[6], b = H[4:3] = band, C = H[2:0] = cell-row, R = L[7:5]

@@ -5424,6 +5424,66 @@ static void test_gh265_port_read_after_stretch(void) {
     }
 }
 
+// ── C303-17/18 — core 3.03.03 NEXTREG A,n (ED C7 n) and the bus ────────
+//
+// No VHDL exists for core 3.03.03 (GH #632). The instruction reads its operand
+// with the same bus cycle as ED 92 n (NEXTREG n,A: M1, M1, operand read), so
+// its contention up to the end of the operand read is that of ED 92 n; only
+// the internal tail differs (2 T uncontended against 6 T). Oracle for C303-17:
+// T(ED C7 n) = T(ED 92 n) - 4 from the same start. For C303-18 the oracle is
+// the plan's definition of the pseudo I/O cycle: it starts after the operand
+// read with no stretch, so the sample of a time-sampled register is at
+// 11 + 2 = 13 T into the instruction whatever an earlier IN stretched.
+static void test_c303_nextreg_read_bus() {
+    set_group("C303-NextRegRead-Bus");
+
+    {
+        Emulator emu;
+        int t_rd = 0, t_wr = 0;
+        const bool ok = make_emu_zw28(emu, MachineType::ZX48K);
+        if (ok) {
+            auto run = [&emu](uint8_t second) {
+                emu.mmu().write(0x4000, 0xED);   // 0x4000-0x7FFF: contended RAM on a 48K
+                emu.mmu().write(0x4001, second);
+                emu.mmu().write(0x4002, 0x7F);
+                auto regs = emu.cpu().get_registers();
+                regs.PC = 0x4000; regs.IFF1 = 0; regs.IFF2 = 0;
+                emu.cpu().set_registers(regs);
+                seek_to_display_window(emu);
+                return emu.cpu().execute();
+            };
+            t_rd = run(0xC7);
+            t_wr = run(0x92);
+        }
+        check("C303-17",
+              "ED C7 n with its operand in contended RAM takes 4 T less than ED 92 n from the same start, and more than its 13 T",
+              ok && t_rd > 13 && t_rd == t_wr - 4, fmt("rd=%d wr=%d", t_rd, t_wr));
+    }
+    {
+        Emulator emu;
+        int into = -1, in_total = 0;
+        const bool ok = make_emu_zw28(emu, MachineType::ZX48K);
+        if (ok) {
+            emu.nextreg().set_read_handler(0x7F, [&emu, &into]() -> uint8_t {
+                into = static_cast<int>(emu.cpu().io_clock_into_instruction(2));
+                return 0;
+            });
+            emu.mmu().write(0x8000, 0xED); emu.mmu().write(0x8001, 0x78);   // IN A,(C), port 0x0012: contended
+            emu.mmu().write(0x8002, 0xED); emu.mmu().write(0x8003, 0xC7); emu.mmu().write(0x8004, 0x7F);
+            auto regs = emu.cpu().get_registers();
+            regs.PC = 0x8000; regs.BC = 0x0012; regs.IFF1 = 0; regs.IFF2 = 0;
+            emu.cpu().set_registers(regs);
+            seek_to_display_window(emu);
+            *fuse_z80_tstates_ptr() += 2;       // as CT-GH265-01: a clock of the I/O cycle falls in a contended phase
+            in_total = emu.cpu().execute();     // the IN leaves a stretch behind
+            emu.cpu().execute();                // NEXTREG A,$7F
+        }
+        check("C303-18",
+              "a contended IN before NEXTREG A,n does not move the sample point of a time-sampled register: 13 T into the instruction",
+              ok && in_total > 12 && into == 13, fmt("in_total=%d into=%d", in_total, into));
+    }
+}
+
 // ── CT-IOC — I/O cycles clock by clock (verifier finding 2) ────────────
 //
 // VHDL zxula.vhd:587-595: o_cpu_contend = ((mem_contend and mreq23_n='1'
@@ -5954,6 +6014,9 @@ int main() {
     // GH #265 — port reads sample the bus after the I/O-cycle stretch.
     test_gh265_port_read_after_stretch();
     std::printf("  Group: CT-GH265       — done\n");
+
+    test_c303_nextreg_read_bus();
+    std::printf("  Group: C303-NextRegRead-Bus — done\n");
 
     // GH #265 follow-up — verifier findings 2 and 4.
     test_io_clock_contention();

@@ -1,4 +1,5 @@
 #include "debug/stack_proof.h"
+#include "debug/disasm.h"
 
 #include <algorithm>
 #include <map>
@@ -116,6 +117,7 @@ InsnEffect insn_effect(uint16_t a, const DisasmReadFn& code) {
             case 0x8A: e.sp = -2; break;                                                         // PUSH nn
             case 0x90: e.writes = kBC | kDE | kHL | kAF; break;                                  // OUTINB
             case 0x91: case 0x92: break;                                                         // NEXTREG
+            case 0xC7: if (disasm_core30303()) e.writes = kAF; break;                            // NEXTREG A,n (core 3.03.03 only: else a NOP)
             case 0x93: case 0x94: e.writes = kHL; break;                                         // PIXELDN, PIXELAD
             case 0x98: e.plain = false; break;                                                   // JP (C)
             case 0xA4: case 0xA5: case 0xAC: case 0xB4: case 0xB6: case 0xB7: case 0xBC: e.writes = kBC | kDE | kHL | kAF; break;

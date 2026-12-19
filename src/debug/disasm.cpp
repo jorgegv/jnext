@@ -365,10 +365,16 @@ const Z80nEd kZ80nEd[] = {
     {0x90, 2}, {0x91, 4}, {0x92, 3}, {0x93, 2}, {0x94, 2}, {0x95, 2}, {0x98, 2}, {0xA4, 2},
     {0xA5, 2}, {0xAC, 2}, {0xB4, 2}, {0xB6, 2}, {0xB7, 2}, {0xBC, 2},
 };
+bool g_core30303 = false;
 }  // namespace
 
+void disasm_set_core30303(bool on) { g_core30303 = on; }
+bool disasm_core30303() { return g_core30303; }
+
 /// The length of the Z80N instruction `ED <op>`, 0 when `op` is not one.
+/// `ED C7 n` (NEXTREG A,n) exists only in the core 3.03.03 mode.
 static int z80n_ed_length(uint8_t op) {
+    if (op == 0xC7) return g_core30303 ? 3 : 0;
     for (const Z80nEd& e : kZ80nEd) if (e.op == op) return e.len;
     return 0;
 }
@@ -433,6 +439,10 @@ static DisasmLine disasm_ed(uint16_t addr, DisasmReadFn const& read_fn) {
         std::snprintf(buf, sizeof(buf), "NEXTREG $%02X,A", reg);
         return make_line(addr, 3, read_fn, buf);
     }
+    case 0xC7:
+        if (!g_core30303) break;
+        std::snprintf(buf, sizeof(buf), "NEXTREG A,$%02X", read_fn(static_cast<uint16_t>(addr + 2)));
+        return make_line(addr, 3, read_fn, buf);
     case 0x93: return make_line(addr, 2, read_fn, "PIXELDN");
     case 0x94: return make_line(addr, 2, read_fn, "PIXELAD");
     case 0x95: return make_line(addr, 2, read_fn, "SETAE");
