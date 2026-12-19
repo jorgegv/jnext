@@ -65,15 +65,15 @@ mentions them, so a test can no longer be absent from this document.
 | Companion: ctc_interrupts_test             |    93 |   93 |    0 |    0 |       0 |          0 |
 | Companion: nextreg_integration_test        |   379 |  379 |    0 |    0 |       0 |          0 |
 | Companion: nmi_integration_test            |    10 |   10 |    0 |    0 |       0 |          0 |
-| Companion: input_integration_test          |    64 |   64 |    0 |    0 |       0 |          0 |
-| Companion: input_integration_native_test   |     1 |    1 |    0 |    0 |       0 |          0 |
+| Companion: input_integration_test          |    68 |   68 |    0 |    0 |       0 |          0 |
+| Companion: input_integration_native_test   |     2 |    2 |    0 |    0 |       0 |          0 |
 | Companion: uart_integration_test           |    38 |   38 |    0 |    0 |       0 |          0 |
 | Companion: uart_integration_native_test    |     4 |    4 |    0 |    0 |       0 |          0 |
 | Companion: uart_posix_test                 |    51 |   51 |    0 |    0 |       0 |          0 |
 | Companion: nextpi_test                     |   103 |  103 |    0 |    0 |       0 |          0 |
-| **Total**                                  |  6801 | 6801 |    0 |    0 |       0 |          0 |
+| **Total**                                  |  6806 | 6806 |    0 |    0 |       0 |          0 |
 
-Rows the sections above carry: **6801**. Distinct row IDs recorded anywhere in this document (every table, including "Extra coverage"): **6258**. Rows the 272 suites declared in `test/unit-tests.conf` run live: **19773**.
+Rows the sections above carry: **6806**. Distinct row IDs recorded anywhere in this document (every table, including "Extra coverage"): **6263**. Rows the 272 suites declared in `test/unit-tests.conf` run live: **19778**.
 
 The `Rows` column counts rows that publish a **`Status`**, so it equals pass+fail+skip+missing by construction. A further **0** rows live in the 4-column "Extra coverage (not in plan)" tables, which have no `Status` column: their `VHDL file:line` and `Test file:line` ARE recomputed on every run (they were not, for two years — GH #192), and a row asserted nowhere reads `missing` in the location column exactly as it would in a main table. A further **0** rows sit in **0** tables that carry neither column and are therefore not refreshed at all; each says so above itself.
 
@@ -3952,28 +3952,28 @@ Notes and rationale: [INPUT-TEST-PLAN-DESIGN.md](INPUT-TEST-PLAN-DESIGN.md).
 | FNK-01 | F8 press increments NR 0x07 cpu_speed (VHDL :5789-5791) | input/membrane/emu_fnkeys.vhd:53-202 | pass | test/input/input_test.cpp:3418 |
 | HOTKEY-01 | F8/F3/F7 dispatch via simulate_mf_fkey_press → NR side-effects; F5/F6 strobes latched (G147 + G132) | zxnext.vhd:5790-5791,6342-6347 | pass | test/input/input_integration_test.cpp:997 |
 | JOY-WIRE-01 | OUT 0x253B[NR 0x05] propagates to MembraneStick (G126; zxnext.vhd:5157-5158 + membrane_stick.vhd:117-149) | membrane_stick.vhd:124-131 | pass | test/input/input_integration_test.cpp:652 |
-| ROMKB-01 | B 2 ENTER delivered in one host gap reaches the 48K ROM as BORDER 2 (48.rom KEYBOARD 0x02BF-0x02F4: a third key inside 5 frames is dropped) | — | pass | test/input/input_integration_test.cpp:1778 |
-| ROMKB-02 | B 1 1 delivered in one host gap types BORDER 11, not BORDER 1 (48.rom K-REPEAT 0x0310: the same key inside 5 frames is a repeat) | — | pass | test/input/input_integration_test.cpp:1797 |
-| ROMKB-03 | a key the host pressed just before a snapshot load reaches the ROM through the frontends' load helper (the load wipes the matrix), and does not without it | — | pass | test/input/input_integration_test.cpp:1829 |
-| HIC-01 | 128K: a key set between frames is first seen by the main loop after frame N+1's ISR | zxula_timing.vhd:187/199 | pass | test/input/input_integration_test.cpp:2056 |
-| HIC-02 | 128K: the ISR of N+1 reads the key down as its very first instruction and the main loop's last IN before it read it up, in every one of 48 loop phases (FUSE order) | — | pass | test/input/input_integration_test.cpp:2079 |
-| HIC-03 | 48K: key seen only after the ISR (INT at 116,0, zxula_timing.vhd:257/:265) | zxula_timing.vhd:257/265 | pass | test/input/input_integration_test.cpp:2093 |
-| HIC-04 | Pentagon: the main loop polls the whole pre-INT frame and does not see the key (INT at 439,319, zxula_timing.vhd:155/:163) | zxula_timing.vhd:155/163 | pass | test/input/input_integration_test.cpp:2115 |
-| HIC-05 | 128K: a program that pages a bank on its first sight of a key with EI survives (the interrupt vector is read from bank 0) | — | pass | test/input/input_integration_test.cpp:2171 |
-| HIC-06 | 128K: a queued key pulse commits at the next frame's interrupt, like a host key | — | pass | test/input/input_integration_test.cpp:2191 |
-| HIC-07 | Next: NR 0xB0 shows an extended key to the main loop only after the ISR of N+1 (zxnext.vhd:6208) | zxnext.vhd:6208 | pass | test/input/input_integration_test.cpp:2207 |
-| HIC-08 | Next, ULA INT disabled, DI: the first sighting is at the interrupt position, not at the frame edge | zxula_timing.vhd:551 | pass | test/input/input_integration_test.cpp:2242 |
-| HIC-09 | a rewind replay and a load_state of a boundary snapshot with a pending key both commit at the interrupt | — | pass | test/input/input_integration_test.cpp:2281 |
-| HIC-10 | Caps Shift: down to the guest until frame N+1's interrupt, still down for the first scan after it (membrane.vhd:178 hold), released after | membrane.vhd:178 | pass | test/input/input_integration_test.cpp:2307 |
-| HIC-11 | outside run_frame the port, the raw accessors and NR 0xB0 see a key at once; inside a frame before the interrupt input_state() shows it while the guest does not | — | pass | test/input/input_integration_test.cpp:2365 |
-| HIC-12 | 128K: Z (row 0, port $FEFE) pressed between frames is seen by the main loop only after the ISR of N+1 | membrane.vhd:178 | pass | test/input/input_integration_test.cpp:2382 |
-| HIC-13 | Next: an extended key (UP) folded into port $EFFE (membrane.vhd:238) is seen only after the ISR of N+1 | membrane.vhd:238 | pass | test/input/input_integration_test.cpp:2398 |
-| HIC-14 | Next: an extended key released between frames still reads down before N+1's interrupt, through NR 0xB0 and through the port 0xFE fold | membrane.vhd:238, zxnext.vhd:6208 | pass | test/input/input_integration_test.cpp:2422 |
-| HIC-15 | Symbol Shift: down to the guest until frame N+1's interrupt, still down for the first scan after it (membrane.vhd:178 hold), released after | membrane.vhd:178 | pass | test/input/input_integration_test.cpp:2444 |
-| HIC-16 | Next: NR 0xB1 shows an extended key (DELETE) to the main loop only after the ISR of N+1 (zxnext.vhd:6212) | zxnext.vhd:6212 | pass | test/input/input_integration_test.cpp:2459 |
-| HIC-17 | a .jns load (emulator_apply_load) leaves the guest seeing every key released before the next interrupt | — | pass | test/input/input_integration_test.cpp:2486 |
-| HIC-18 | a soft reset leaves the guest seeing every key released before the next interrupt | — | pass | test/input/input_integration_test.cpp:2506 |
-| HIC-19 | 128K, DI: a read whose instruction starts at or after the interrupt position (offset+4) sees the key and every earlier read does not, over a one-T sweep of the read's start | zxula_timing.vhd:551 | pass | test/input/input_integration_test.cpp:2573 |
+| ROMKB-01 | B 2 ENTER delivered in one host gap reaches the 48K ROM as BORDER 2 (48.rom KEYBOARD 0x02BF-0x02F4: a third key inside 5 frames is dropped) | — | pass | test/input/input_integration_test.cpp:1873 |
+| ROMKB-02 | B 1 1 delivered in one host gap types BORDER 11, not BORDER 1 (48.rom K-REPEAT 0x0310: the same key inside 5 frames is a repeat) | — | pass | test/input/input_integration_test.cpp:1892 |
+| ROMKB-03 | a key the host pressed just before a snapshot load reaches the ROM through the frontends' load helper (the load wipes the matrix), and does not without it | — | pass | test/input/input_integration_test.cpp:1924 |
+| HIC-01 | 128K: a key set between frames is first seen by the main loop after frame N+1's ISR | zxula_timing.vhd:187/199 | pass | test/input/input_integration_test.cpp:2151 |
+| HIC-02 | 128K: the ISR of N+1 reads the key down as its very first instruction and the main loop's last IN before it read it up, in every one of 48 loop phases (FUSE order) | — | pass | test/input/input_integration_test.cpp:2174 |
+| HIC-03 | 48K: key seen only after the ISR (INT at 116,0, zxula_timing.vhd:257/:265) | zxula_timing.vhd:257/265 | pass | test/input/input_integration_test.cpp:2188 |
+| HIC-04 | Pentagon: the main loop polls the whole pre-INT frame and does not see the key (INT at 439,319, zxula_timing.vhd:155/:163) | zxula_timing.vhd:155/163 | pass | test/input/input_integration_test.cpp:2210 |
+| HIC-05 | 128K: a program that pages a bank on its first sight of a key with EI survives (the interrupt vector is read from bank 0) | — | pass | test/input/input_integration_test.cpp:2266 |
+| HIC-06 | 128K: a queued key pulse commits at the next frame's interrupt, like a host key | — | pass | test/input/input_integration_test.cpp:2286 |
+| HIC-07 | Next: NR 0xB0 shows an extended key to the main loop only after the ISR of N+1 (zxnext.vhd:6208) | zxnext.vhd:6208 | pass | test/input/input_integration_test.cpp:2302 |
+| HIC-08 | Next, ULA INT disabled, DI: the first sighting is at the interrupt position, not at the frame edge | zxula_timing.vhd:551 | pass | test/input/input_integration_test.cpp:2337 |
+| HIC-09 | a rewind replay and a load_state of a boundary snapshot with a pending key both commit at the interrupt | — | pass | test/input/input_integration_test.cpp:2376 |
+| HIC-10 | Caps Shift: down to the guest until frame N+1's interrupt, still down for the first scan after it (membrane.vhd:178 hold), released after | membrane.vhd:178 | pass | test/input/input_integration_test.cpp:2402 |
+| HIC-11 | outside run_frame the port, the raw accessors and NR 0xB0 see a key at once; inside a frame before the interrupt input_state() shows it while the guest does not | — | pass | test/input/input_integration_test.cpp:2460 |
+| HIC-12 | 128K: Z (row 0, port $FEFE) pressed between frames is seen by the main loop only after the ISR of N+1 | membrane.vhd:178 | pass | test/input/input_integration_test.cpp:2477 |
+| HIC-13 | Next: an extended key (UP) folded into port $EFFE (membrane.vhd:238) is seen only after the ISR of N+1 | membrane.vhd:238 | pass | test/input/input_integration_test.cpp:2493 |
+| HIC-14 | Next: an extended key released between frames still reads down before N+1's interrupt, through NR 0xB0 and through the port 0xFE fold | membrane.vhd:238, zxnext.vhd:6208 | pass | test/input/input_integration_test.cpp:2517 |
+| HIC-15 | Symbol Shift: down to the guest until frame N+1's interrupt, still down for the first scan after it (membrane.vhd:178 hold), released after | membrane.vhd:178 | pass | test/input/input_integration_test.cpp:2539 |
+| HIC-16 | Next: NR 0xB1 shows an extended key (DELETE) to the main loop only after the ISR of N+1 (zxnext.vhd:6212) | zxnext.vhd:6212 | pass | test/input/input_integration_test.cpp:2554 |
+| HIC-17 | a .jns load (emulator_apply_load) leaves the guest seeing every key released before the next interrupt | — | pass | test/input/input_integration_test.cpp:2581 |
+| HIC-18 | a soft reset leaves the guest seeing every key released before the next interrupt | — | pass | test/input/input_integration_test.cpp:2601 |
+| HIC-19 | 128K, DI: a read whose instruction starts at or after the interrupt position (offset+4) sees the key and every earlier read does not, over a one-T sweep of the read's start | zxula_timing.vhd:551 | pass | test/input/input_integration_test.cpp:2668 |
 | FNK-02 | F3 press toggles NR 0x05 bit 2 (5060), readable after the frame edge only (VHDL :5839-5841; eff latch :6697-6700) | zxnext.vhd:5897 | pass | test/input/input_test.cpp:3451 |
 | FNK-03 | F2 press toggles NR 0x05 bit 0 (scandouble), readable after the frame edge only (VHDL :5849-5852; eff latch :6702) | zxnext.vhd:5897 | pass | test/input/input_test.cpp:3479 |
 | FNK-09 | reset held 100 enable ticks -> F1 hard reset (emu_fnkeys.vhd:55, :83-97, :190-192) | emu_fnkeys.vhd:55,83-97,190-192 | pass | test/input/input_test.cpp:3660 |
@@ -7213,28 +7213,32 @@ Notes and rationale: [INPUT-TEST-PLAN-DESIGN.md](INPUT-TEST-PLAN-DESIGN.md).
 | GPA-11 | after a replug and a host rebuild (cold boot) the assignment stays on the same physical pad, ids unchanged | — | pass | test/input/input_integration_test.cpp:1440 |
 | GPA-12 | fallback line: once on entry, silent on a no-change re-resolve, again after a new assignment and after a match | — | pass | test/input/input_integration_test.cpp:1440 |
 | GPA-13 | a lone remaining pad keeps its '#2' id and Joy 2 across a host rebuild | — | pass | test/input/input_integration_test.cpp:1440 |
-| ROMKB-01 | B 2 ENTER delivered in one host gap reaches the 48K ROM as BORDER 2 (48.rom KEYBOARD 0x02BF-0x02F4: a third key inside 5 frames is dropped) | — | pass | test/input/input_integration_test.cpp:1778 |
-| ROMKB-02 | B 1 1 delivered in one host gap types BORDER 11, not BORDER 1 (48.rom K-REPEAT 0x0310: the same key inside 5 frames is a repeat) | — | pass | test/input/input_integration_test.cpp:1797 |
-| ROMKB-03 | a key the host pressed just before a snapshot load reaches the ROM through the frontends' load helper (the load wipes the matrix), and does not without it | — | pass | test/input/input_integration_test.cpp:1829 |
-| HIC-01 | 128K: a key set between frames is first seen by the main loop after frame N+1's ISR | zxula_timing.vhd:187/199 | pass | test/input/input_integration_test.cpp:2056 |
-| HIC-02 | 128K: the ISR of N+1 reads the key down as its very first instruction and the main loop's last IN before it read it up, in every one of 48 loop phases (FUSE order) | — | pass | test/input/input_integration_test.cpp:2079 |
-| HIC-03 | 48K: key seen only after the ISR (INT at 116,0, zxula_timing.vhd:257/:265) | zxula_timing.vhd:257/265 | pass | test/input/input_integration_test.cpp:2093 |
-| HIC-04 | Pentagon: the main loop polls the whole pre-INT frame and does not see the key (INT at 439,319, zxula_timing.vhd:155/:163) | zxula_timing.vhd:155/163 | pass | test/input/input_integration_test.cpp:2115 |
-| HIC-05 | 128K: a program that pages a bank on its first sight of a key with EI survives (the interrupt vector is read from bank 0) | — | pass | test/input/input_integration_test.cpp:2171 |
-| HIC-06 | 128K: a queued key pulse commits at the next frame's interrupt, like a host key | — | pass | test/input/input_integration_test.cpp:2191 |
-| HIC-07 | Next: NR 0xB0 shows an extended key to the main loop only after the ISR of N+1 (zxnext.vhd:6208) | zxnext.vhd:6208 | pass | test/input/input_integration_test.cpp:2207 |
-| HIC-08 | Next, ULA INT disabled, DI: the first sighting is at the interrupt position, not at the frame edge | zxula_timing.vhd:551 | pass | test/input/input_integration_test.cpp:2242 |
-| HIC-09 | a rewind replay and a load_state of a boundary snapshot with a pending key both commit at the interrupt | — | pass | test/input/input_integration_test.cpp:2281 |
-| HIC-10 | Caps Shift: down to the guest until frame N+1's interrupt, still down for the first scan after it (membrane.vhd:178 hold), released after | membrane.vhd:178 | pass | test/input/input_integration_test.cpp:2307 |
-| HIC-11 | outside run_frame the port, the raw accessors and NR 0xB0 see a key at once; inside a frame before the interrupt input_state() shows it while the guest does not | — | pass | test/input/input_integration_test.cpp:2365 |
-| HIC-12 | 128K: Z (row 0, port $FEFE) pressed between frames is seen by the main loop only after the ISR of N+1 | membrane.vhd:178 | pass | test/input/input_integration_test.cpp:2382 |
-| HIC-13 | Next: an extended key (UP) folded into port $EFFE (membrane.vhd:238) is seen only after the ISR of N+1 | membrane.vhd:238 | pass | test/input/input_integration_test.cpp:2398 |
-| HIC-14 | Next: an extended key released between frames still reads down before N+1's interrupt, through NR 0xB0 and through the port 0xFE fold | membrane.vhd:238, zxnext.vhd:6208 | pass | test/input/input_integration_test.cpp:2422 |
-| HIC-15 | Symbol Shift: down to the guest until frame N+1's interrupt, still down for the first scan after it (membrane.vhd:178 hold), released after | membrane.vhd:178 | pass | test/input/input_integration_test.cpp:2444 |
-| HIC-16 | Next: NR 0xB1 shows an extended key (DELETE) to the main loop only after the ISR of N+1 (zxnext.vhd:6212) | zxnext.vhd:6212 | pass | test/input/input_integration_test.cpp:2459 |
-| HIC-17 | a .jns load (emulator_apply_load) leaves the guest seeing every key released before the next interrupt | — | pass | test/input/input_integration_test.cpp:2486 |
-| HIC-18 | a soft reset leaves the guest seeing every key released before the next interrupt | — | pass | test/input/input_integration_test.cpp:2506 |
-| HIC-19 | 128K, DI: a read whose instruction starts at or after the interrupt position (offset+4) sees the key and every earlier read does not, over a one-T sweep of the read's start | zxula_timing.vhd:551 | pass | test/input/input_integration_test.cpp:2573 |
+| GPD-01 | gamepad connect line ends with the mapping SDL applied, verbatim; a name with {} is literal | — | pass | test/input/input_integration_test.cpp:1710 |
+| GPD-02 | debug: DPAD_RIGHT down logs exactly one line with SDL's button name and the post-dispatch vector | — | pass | test/input/input_integration_test.cpp:1710 |
+| GPD-03 | debug: LEFTY +32767 logs the axis name, value and the Down vector | — | pass | test/input/input_integration_test.cpp:1710 |
+| GPD-04 | at the default info level a routed controller event logs nothing | — | pass | test/input/input_integration_test.cpp:1710 |
+| ROMKB-01 | B 2 ENTER delivered in one host gap reaches the 48K ROM as BORDER 2 (48.rom KEYBOARD 0x02BF-0x02F4: a third key inside 5 frames is dropped) | — | pass | test/input/input_integration_test.cpp:1873 |
+| ROMKB-02 | B 1 1 delivered in one host gap types BORDER 11, not BORDER 1 (48.rom K-REPEAT 0x0310: the same key inside 5 frames is a repeat) | — | pass | test/input/input_integration_test.cpp:1892 |
+| ROMKB-03 | a key the host pressed just before a snapshot load reaches the ROM through the frontends' load helper (the load wipes the matrix), and does not without it | — | pass | test/input/input_integration_test.cpp:1924 |
+| HIC-01 | 128K: a key set between frames is first seen by the main loop after frame N+1's ISR | zxula_timing.vhd:187/199 | pass | test/input/input_integration_test.cpp:2151 |
+| HIC-02 | 128K: the ISR of N+1 reads the key down as its very first instruction and the main loop's last IN before it read it up, in every one of 48 loop phases (FUSE order) | — | pass | test/input/input_integration_test.cpp:2174 |
+| HIC-03 | 48K: key seen only after the ISR (INT at 116,0, zxula_timing.vhd:257/:265) | zxula_timing.vhd:257/265 | pass | test/input/input_integration_test.cpp:2188 |
+| HIC-04 | Pentagon: the main loop polls the whole pre-INT frame and does not see the key (INT at 439,319, zxula_timing.vhd:155/:163) | zxula_timing.vhd:155/163 | pass | test/input/input_integration_test.cpp:2210 |
+| HIC-05 | 128K: a program that pages a bank on its first sight of a key with EI survives (the interrupt vector is read from bank 0) | — | pass | test/input/input_integration_test.cpp:2266 |
+| HIC-06 | 128K: a queued key pulse commits at the next frame's interrupt, like a host key | — | pass | test/input/input_integration_test.cpp:2286 |
+| HIC-07 | Next: NR 0xB0 shows an extended key to the main loop only after the ISR of N+1 (zxnext.vhd:6208) | zxnext.vhd:6208 | pass | test/input/input_integration_test.cpp:2302 |
+| HIC-08 | Next, ULA INT disabled, DI: the first sighting is at the interrupt position, not at the frame edge | zxula_timing.vhd:551 | pass | test/input/input_integration_test.cpp:2337 |
+| HIC-09 | a rewind replay and a load_state of a boundary snapshot with a pending key both commit at the interrupt | — | pass | test/input/input_integration_test.cpp:2376 |
+| HIC-10 | Caps Shift: down to the guest until frame N+1's interrupt, still down for the first scan after it (membrane.vhd:178 hold), released after | membrane.vhd:178 | pass | test/input/input_integration_test.cpp:2402 |
+| HIC-11 | outside run_frame the port, the raw accessors and NR 0xB0 see a key at once; inside a frame before the interrupt input_state() shows it while the guest does not | — | pass | test/input/input_integration_test.cpp:2460 |
+| HIC-12 | 128K: Z (row 0, port $FEFE) pressed between frames is seen by the main loop only after the ISR of N+1 | membrane.vhd:178 | pass | test/input/input_integration_test.cpp:2477 |
+| HIC-13 | Next: an extended key (UP) folded into port $EFFE (membrane.vhd:238) is seen only after the ISR of N+1 | membrane.vhd:238 | pass | test/input/input_integration_test.cpp:2493 |
+| HIC-14 | Next: an extended key released between frames still reads down before N+1's interrupt, through NR 0xB0 and through the port 0xFE fold | membrane.vhd:238, zxnext.vhd:6208 | pass | test/input/input_integration_test.cpp:2517 |
+| HIC-15 | Symbol Shift: down to the guest until frame N+1's interrupt, still down for the first scan after it (membrane.vhd:178 hold), released after | membrane.vhd:178 | pass | test/input/input_integration_test.cpp:2539 |
+| HIC-16 | Next: NR 0xB1 shows an extended key (DELETE) to the main loop only after the ISR of N+1 (zxnext.vhd:6212) | zxnext.vhd:6212 | pass | test/input/input_integration_test.cpp:2554 |
+| HIC-17 | a .jns load (emulator_apply_load) leaves the guest seeing every key released before the next interrupt | — | pass | test/input/input_integration_test.cpp:2581 |
+| HIC-18 | a soft reset leaves the guest seeing every key released before the next interrupt | — | pass | test/input/input_integration_test.cpp:2601 |
+| HIC-19 | 128K, DI: a read whose instruction starts at or after the interrupt position (offset+4) sees the key and every earlier read does not, over a one-T sweep of the read's start | zxula_timing.vhd:551 | pass | test/input/input_integration_test.cpp:2668 |
 
 ### Companion native-only suite — `test/input/input_integration_native_test.cpp`
 
@@ -7242,7 +7246,8 @@ Notes and rationale: [INPUT-TEST-PLAN-DESIGN.md](INPUT-TEST-PLAN-DESIGN.md).
 
 | Test ID | Description | VHDL file:line | Status | Test file:line |
 |---------|-------------|----------------|--------|----------------|
-| GPA-03 | assigning C to Joy 1 binds it live; A2 keeps Joy 2 (sticky); C's button reaches Joy 1 | — | pass | test/input/input_integration_native_test.cpp:86 |
+| GPA-03 | assigning C to Joy 1 binds it live; A2 keeps Joy 2 (sticky); C's button reaches Joy 1 | — | pass | test/input/input_integration_native_test.cpp:90 |
+| GPD-05 | debug: a raw stick's axis and button events are traced with their raw numbers and the vector; the connect line is the raw form | — | pass | test/input/input_integration_native_test.cpp:139 |
 
 ### Companion integration suite — `test/uart/uart_integration_test.cpp`
 
