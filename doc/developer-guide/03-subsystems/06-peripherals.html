@@ -3443,7 +3443,7 @@ edges of the latest begin (<code>since_begin()</code>, saturated at 17 = idle), 
 value from before the latest result landed. <code>advance()</code> ages the stamp by the same edge
 count that ticks the DMA prescaler timer (clock stops excluded, WAIT clocks counted, the
 HALT and poll batches included). <code>spi_wait_n(t)</code> is low from a begin until <code>state_last</code>,
-16 edges later (<code>spi_master.vhd:94-97,140,177</code>).</p>
+16 edges later (<code>spi_master.vhd</code>, state_last).</p>
 <p>The CPU path is unchanged: data and timing as before, a CPU access inside the busy window
 still exchanges (the hardware drops it), and the begin edge is the third clock of the I/O
 cycle. The wait matters to the <strong>DMA</strong>: <code>dma_wait_n</code> is <code>z80_wait_n and spi_wait_n</code>
