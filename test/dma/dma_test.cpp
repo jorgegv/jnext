@@ -5092,11 +5092,30 @@ void group28_n5_rows() {
             emu.execute_single_instruction();
             return emu.port().read(0x183B);
         };
-        const int a = run({0x05, 0xFF, 0x00, 0x00, 0x00, 0x00});
-        const int b = run({0x01, 0x05, 0xFF, 0x00, 0x00, 0x00});
+        // The reference: a bare Ctc written at the rule's edges. Byte j's write strobe is at clock 6j + 3 (3+3 cycles, no
+        // contention), master cycle 8 * (6j + 3) + 4 into the slot (the falling edge, half a clock in), and the channel
+        // registers it one cycle later: the CPU path's `request edge + 1`. The slot is 6 bytes = 288 master cycles.
+        auto ref = [](const std::vector<uint8_t>& blk) -> int {
+            Ctc c;
+            c.reset();
+            uint32_t at = 0;
+            for (size_t j = 0; j < blk.size(); ++j) {
+                const uint32_t w = static_cast<uint32_t>(8 * (6 * j + 3) + 4 + 1);
+                c.tick(w - at);
+                at = w;
+                c.write(0, blk[j]);
+            }
+            c.tick(288 - at);
+            return c.read(0);
+        };
+        const std::vector<uint8_t> blkA = {0x05, 0xFF, 0x00, 0x00, 0x00, 0x00};
+        const std::vector<uint8_t> blkB = {0x01, 0x05, 0xFF, 0x00, 0x00, 0x00};
+        const int a = run(blkA), b = run(blkB);
+        const int ra = ref(blkA), rb = ref(blkB);
         check("DWS-54", "Next 3.5 MHz, DMA writes CTC channel 0's time constant as byte 1 / byte 2 of a block: the count at "
-              "the slot's end is 3 lower for the earlier write (one byte = 48 cycles = 3 counts)",
-              a > 0 && b > 0 && a < 0xFF && b < 0xFF && b - a == 3, fmt("A=%d B=%d (want B - A = 3)", a, b));
+              "the slot's end is that of a CTC written at each strobe edge + 1 (3 lower for the earlier write)",
+              a > 0 && b > 0 && a < 0xFF && b < 0xFF && b - a == 3 && a == ra && b == rb,
+              fmt("A=%d B=%d ref %d/%d (want B - A = 3, equal to the reference)", a, b, ra, rb));
     }
     // DWS-55: bare Dma, the write callback's flag and strobe clock.
     {
