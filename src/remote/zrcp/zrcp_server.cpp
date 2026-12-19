@@ -2344,39 +2344,17 @@ const std::vector<::TraceEntry>& ZrcpServer::history_view() {
     hist_view_.clear();
     const auto all = dbg_.trace_entries();
     if (!all) return hist_view_;
-    // `clear`'s base: only what the machine recorded after it. Not found — it
-    // fell out of the ring, or the machine was rebuilt — means every entry is
-    // newer than the clear. The base entry is found by its cycle; when it is
-    // gone because a HALT run's newest entry was overwritten in place with a
-    // later cycle (GH #624), the newest entry not after it is the base. Equality
-    // first: after a landing that keeps the trace the ring is not monotonic,
-    // and "not after" alone would match the abandoned future's entries.
-    std::size_t from = 0;
-    if (hist_has_base_) {
-        bool found = false;
-        for (std::size_t k = all.value.size(); k-- > 0;)
-            if (all.value[k].cycle == hist_base_cycle_) {
-                from = k + 1;
-                found = true;
-                break;
-            }
-        // The overwritten-tail fallback applies only when the base point lies
-        // INSIDE the ring: the newest entry before it, with a later entry
-        // after it. After a Frame Back whose abandoned future has left the
-        // ring every entry is older than the base: all of them are newer
-        // than the clear.
-        if (!found) {
-            bool later_after = false;
-            for (std::size_t k = all.value.size(); k-- > 0;) {
-                if (all.value[k].cycle > hist_base_cycle_) {
-                    later_after = true;
-                } else if (all.value[k].cycle < hist_base_cycle_) {
-                    if (later_after) from = k + 1;
-                    break;
-                }
-            }
-        }
-    }
+    // `clear`'s base: only the entries numbered at or after the trace's count
+    // at the clear (entry i is number recorded - n + i). A base that has left
+    // the ring, or none, means every entry is newer than the clear. By number,
+    // not cycle: a Frame Back keeps the ring and puts the clock back, and a
+    // HALT run's overwritten tail keeps its number (GH #624).
+    const std::uint64_t n      = all.value.size();
+    const std::uint64_t oldest = dbg_.trace_recorded() - n;
+    const std::size_t from =
+        (hist_has_base_ && hist_base_seq_ > oldest)
+            ? static_cast<std::size_t>(std::min<std::uint64_t>(n, hist_base_seq_ - oldest))
+            : 0;
     // `cpu_history_add_element`'s rule, as a view: of a run of consecutive HALTs
     // (or LDIR / LDDR) only the first is kept.
     int halts = 0, ldxrs = 0;
@@ -2470,12 +2448,8 @@ void ZrcpServer::cmd_cpu_history(const Cmd& c) {
         return reply("");
     }
     if (iequals(p, "clear")) {
-        hist_has_base_ = false;
-        const auto all = dbg_.trace_entries();
-        if (all && !all.value.empty()) {
-            hist_has_base_   = true;
-            hist_base_cycle_ = all.value.back().cycle;
-        }
+        hist_has_base_ = true;
+        hist_base_seq_ = dbg_.trace_recorded();
         ++hist_gen_;
         return reply("");
     }

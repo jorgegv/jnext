@@ -4848,7 +4848,7 @@ the machine by hand.</p>
   (up to 10000 entries) and <code>clear</code> starts the view afresh, where ZEsarUX's
   history starts empty and records only after <code>started yes</code>. JNEXT's trace
   keeps a HALT wait as two entries, so <code>cpu-history</code> with <code>ignrephalt no</code> lists
-  two where ZEsarUX lists every repeat. DeZog sends
+  two where ZEsarUX lists every repeat, and a <code>clear</code> during a HALT wait hides the rest of that wait. DeZog sends
   <code>clear</code> itself, so it sees only its own steps.</li>
 <li><strong><code>snapshot-save</code> / <code>snapshot-load</code> keep the snapshot in memory</strong>, for that
   session only; nothing is written to disk. Save it with the machine paused
