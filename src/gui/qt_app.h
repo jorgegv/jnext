@@ -242,6 +242,7 @@ private:
     // per-connector cursor-key routing. Created in init() once the emulator is
     // bound; SDL controller events are polled in on_frame_tick().
     std::unique_ptr<GamepadHost> gamepad_host_;
+    std::string gamepad_mappings_;   // GH #626 - the mappings file in effect
 
     // Pending --inject state
     std::string inject_file_;

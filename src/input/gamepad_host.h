@@ -1,5 +1,6 @@
 #pragma once
 #include <SDL3/SDL.h>
+#include <cstdint>
 #include <functional>
 #include <map>
 #include <string>
@@ -40,10 +41,12 @@ public:
     JoystickDispatcher&       dispatcher()       { return dispatcher_; }
     const JoystickDispatcher& dispatcher() const { return dispatcher_; }
 
-    /// Feed one SDL event. Consumes SDL_EVENT_GAMEPAD_ADDED /
-    /// SDL_EVENT_GAMEPAD_REMOVED and SDL_EVENT_JOYSTICK_ADDED /
+    /// Feed one SDL event. Consumes SDL_EVENT_JOYSTICK_ADDED /
     /// SDL_EVENT_JOYSTICK_REMOVED (open/close + slot mapping) and forwards
-    /// button/axis/hat events to the dispatcher. Other events are ignored.
+    /// button/axis/hat events to the dispatcher. SDL_EVENT_GAMEPAD_ADDED and
+    /// SDL_EVENT_GAMEPAD_REMOVED are ignored: a real unplug always sends the
+    /// JOYSTICK twin too, while a mapping reload sends GAMEPAD_REMOVED for a
+    /// pad that is still plugged in. Other events are ignored.
     void handle_event(const SDL_Event& e);
 
     /// Enumerate every joystick SDL currently knows about and open the ones
@@ -84,6 +87,23 @@ public:
     /// hint that disables its physical joystick backends (the HIDAPI hints do
     /// not cover Linux evdev), so hermetic tests filter instead.
     static void set_virtual_only(bool on) { virtual_only_ = on; }
+
+    /// Outcome of load_mappings().
+    struct MappingsLoad { bool read = false; int applied = 0, other_platform = 0, rejected = 0; };
+    /// Largest mapping file accepted (inclusive).
+    static constexpr std::uintmax_t kMappingsFileMax = 16u * 1024u * 1024u;
+
+    /// Add a gamecontrollerdb.txt-format file to SDL's mapping database, line by
+    /// line (SDL_AddGamepadMappingsFromFile ignores lines without `platform:` and
+    /// does not count updates). Call after SDL_Init(GAMEPAD), before the first
+    /// enumerate_existing_devices(). Logs the outcome; never throws; an unreadable
+    /// file changes nothing.
+    static MappingsLoad load_mappings(const std::string& path);
+
+    /// Run-time change (Preferences): reset SDL's database, load `path` unless it
+    /// is empty, then re-open the held slots (a device may move between the raw
+    /// and the gamepad path).
+    void reload_mappings(const std::string& path);
 
     /// Re-seed the dispatcher's shadow after a state restore (rewind / load).
     void resync() { dispatcher_.resync(); }

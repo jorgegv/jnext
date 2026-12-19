@@ -4,7 +4,10 @@
 
 #include <algorithm>
 #include <array>
+#include <cctype>
 #include <cstdlib>
+#include <filesystem>
+#include <fstream>
 #include <sstream>
 
 GamepadHost::~GamepadHost()
@@ -329,9 +332,13 @@ void GamepadHost::handle_event(const SDL_Event& e)
         break;
 
     case SDL_EVENT_GAMEPAD_REMOVED:
+        // Deliberately a no-op: a real unplug always sends JOYSTICK_REMOVED too,
+        // while SDL_ReloadGamepadMappings sends GAMEPAD_REMOVED for a pad that is
+        // still plugged in, which must not be forgotten.
+        break;
+
     case SDL_EVENT_JOYSTICK_REMOVED: {
-        // e.*device.which is the instance-id here. Close whichever slot owns
-        // it; the paired event then finds nothing and no-ops.
+        // e.jdevice.which is the instance-id here. Close whichever slot owns it.
         const SDL_JoystickID iid = e.jdevice.which;
         for (size_t i = 0; i < known_.size(); ++i) {
             if (known_[i].iid != iid) continue;
@@ -381,6 +388,106 @@ void GamepadHost::handle_event(const SDL_Event& e)
         if (dispatcher_.handle_sdl_event(e)) trace_routed_event(dispatcher_, e);
         break;
     }
+}
+
+namespace {
+
+std::string trim_blanks(const std::string& s)
+{
+    const char* ws = " \t\r";
+    const size_t b = s.find_first_not_of(ws);
+    if (b == std::string::npos) return std::string();
+    return s.substr(b, s.find_last_not_of(ws) - b + 1);
+}
+
+bool is_guid_field(const std::string& f)
+{
+    std::string l;
+    for (char c : f) l += static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    if (l == "default" || l == "xinput") return true;
+    if (f.size() != 32) return false;
+    for (char c : f) if (!std::isxdigit(static_cast<unsigned char>(c))) return false;
+    return true;
+}
+
+bool platform_matches(const std::string& v)
+{
+    const char* here = SDL_GetPlatform();
+    if (!here) return false;
+    if (SDL_strcasecmp(v.c_str(), here) == 0) return true;
+    return std::string(here) == "macOS" && v == "Mac OS X";
+}
+
+}  // namespace
+
+GamepadHost::MappingsLoad GamepadHost::load_mappings(const std::string& path)
+{
+    MappingsLoad r;
+    auto fail = [&](const std::string& why) {
+        Log::input()->error("Gamepad mappings '{}': cannot read it ({}); using SDL's own mappings", path, why);
+        return r;
+    };
+    const auto p = std::filesystem::u8path(path);
+    std::error_code ec;
+    if (!std::filesystem::exists(p, ec)) return fail(ec ? ec.message() : "no such file");
+    if (!std::filesystem::is_regular_file(p, ec)) return fail(ec ? ec.message() : "not a regular file");
+    const std::uintmax_t size = std::filesystem::file_size(p, ec);
+    if (ec) return fail(ec.message());
+    if (size > kMappingsFileMax) return fail("larger than 16 MiB, the limit for a mapping file");
+    std::string text(static_cast<size_t>(size), '\0');
+    {
+        std::ifstream in(p, std::ios::binary);
+        if (!in || (size > 0 && !in.read(&text[0], static_cast<std::streamsize>(size))))
+            return fail("read error");
+    }
+    if (text.find('\0') != std::string::npos)
+        return fail("not a text file (it contains NUL bytes, e.g. UTF-16); save it as UTF-8 or ASCII");
+    r.read = true;
+    if (text.compare(0, 3, "\xEF\xBB\xBF") == 0) text.erase(0, 3);
+
+    std::istringstream lines(text);
+    std::string raw;
+    int n = 0, warned = 0;
+    auto reject = [&](const std::string& why) {
+        ++r.rejected;
+        if (warned++ < 5) Log::input()->warn("Gamepad mappings '{}' line {}: {}", path, n, why);
+    };
+    while (std::getline(lines, raw, '\n')) {
+        ++n;
+        const std::string line = trim_blanks(raw);
+        if (line.empty() || line[0] == '#') continue;
+        if (!is_guid_field(line.substr(0, line.find(',')))) {
+            reject("the first field must be the controller's 32-hex-digit id (without #N)");
+            continue;
+        }
+        const size_t pf = line.find("platform:");
+        if (pf != std::string::npos && (pf == 0 || line[pf - 1] == ',')) {
+            const size_t e = line.find(',', pf);
+            const std::string v = line.substr(pf + 9, e == std::string::npos ? e : e - (pf + 9));
+            if (!platform_matches(v)) { ++r.other_platform; continue; }
+        }
+        if (SDL_AddGamepadMapping(line.c_str()) < 0) {
+            const std::string why = SDL_GetError();
+            reject(why);
+            continue;
+        }
+        ++r.applied;
+    }
+    Log::input()->info("Gamepad mappings '{}': {} applied, {} for other platforms skipped, {} rejected",
+                       path, r.applied, r.other_platform, r.rejected);
+    const char* hint = SDL_GetHint(SDL_HINT_GAMECONTROLLERCONFIG);
+    if (hint && *hint)
+        Log::input()->info("Gamepad mappings: SDL_GAMECONTROLLERCONFIG is set; its mappings win over the file's for the same controller");
+    return r;
+}
+
+void GamepadHost::reload_mappings(const std::string& path)
+{
+    SDL_ReloadGamepadMappings();
+    if (path.empty()) Log::input()->info("Gamepad mappings: none; using SDL's own mappings");
+    else load_mappings(path);
+    for (int s = 0; s < JoystickDispatcher::NUM_CONNECTORS; ++s) close_slot(s);
+    reconcile();
 }
 
 int GamepadHost::attach_test_devices_from_env()

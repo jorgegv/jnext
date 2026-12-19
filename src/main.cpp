@@ -562,6 +562,8 @@ static int run_main(int argc, char* argv[]) {
     // GH #365 — how a captured mouse is released.
     pointer_capture::ReleaseMethod mouse_release = pointer_capture::kDefaultReleaseMethod;
     bool        mouse_release_set = false;     // was --mouse-release given?
+    std::string gamepad_mappings;              // GH #626 - SDL gamecontrollerdb-format file
+    bool        gamepad_mappings_set = false;  // was --gamepad-mappings given?
     int         rewind_buffer_frames = 0;
     bool        trace_enabled = false;
     bool        coverage_enabled = false;
@@ -738,6 +740,10 @@ static int run_main(int argc, char* argv[]) {
         case KeyId::InputMouseRelease:
             pointer_capture::parse_release_method(t, mouse_release);
             mouse_release_set = true;
+            break;
+        case KeyId::InputGamepadMappings:
+            gamepad_mappings = t;
+            gamepad_mappings_set = true;
             break;
         case KeyId::DebuggerKey: {
             // A later entry for one action replaces the earlier one.
@@ -1519,6 +1525,11 @@ static int run_main(int argc, char* argv[]) {
                                     : config_keys::KeyId::InputJoy2Device, arg);
                 break;
             }
+            case cli::OptId::GamepadMappings:
+                gamepad_mappings = v[0];
+                gamepad_mappings_set = true;
+                note_given(config_keys::KeyId::InputGamepadMappings, arg);
+                break;
             case cli::OptId::MouseRelease:
                 if (config_keys::Assignment ma;
                     !via_table(config_keys::KeyId::InputMouseRelease, v[0], ma) ||
@@ -3236,6 +3247,7 @@ static int run_main(int argc, char* argv[]) {
         cfg.audio_gain_dac_db      = audio_gain.dac;
         cfg.joy_source[0]          = joy_source[0];   // Task 79 (CLI value)
         cfg.joy_source[1]          = joy_source[1];
+        cfg.gamepad_mappings       = gamepad_mappings;   // GH #626 (CLI value; SDL-only has no config)
         cfg.joy_device[0].id       = joy_device_id[0];   // GH #311 (CLI value; SDL-only has no config)
         cfg.joy_device[1].id       = joy_device_id[1];
         cfg.esp_enabled            = esp_enabled;     // GH #25 (CLI value)
@@ -3293,6 +3305,9 @@ static int run_main(int argc, char* argv[]) {
                                                      gui_app_config.data().joy_source[0]);
             cfg.joy_source[1] = merge_cli_precedence(joy_source_set[1], joy_source[1],
                                                      gui_app_config.data().joy_source[1]);
+            // GH #626 — controller mappings file: CLI wins (a given empty value means none).
+            cfg.gamepad_mappings = gamepad_mappings_set
+                ? gamepad_mappings : gui_app_config.data().gamepad_mappings.toStdString();
             // GH #311 — controller assignment: the CLI wins per connector. The
             // saved name goes with the id only when the id is the saved one.
             // GH #417: a GIVEN empty id (`--set input.joyN_device=`) is Automatic.

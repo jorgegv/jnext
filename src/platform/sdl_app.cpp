@@ -56,6 +56,9 @@ bool SdlApp::init(int /*argc*/, char* /*argv*/[]) {
     // joysticks (and hides physical ones) so the regression suite can drive
     // the real binary without hardware. Inert when the variable is unset.
     GamepadHost::attach_test_devices_from_env();
+    // GH #626 - the user's controller mappings, before the first enumerate.
+    if (config_set_ && !config_.gamepad_mappings.empty())
+        GamepadHost::load_mappings(config_.gamepad_mappings);
     if (!display_.init(NATIVE_W, NATIVE_H, DISPLAY_H)) return false;
     // Task 47 (--silent): never open an SDL audio device. SdlAudio stays
     // un-initialized, so SdlAudio::queued_ms() returns -1 and
