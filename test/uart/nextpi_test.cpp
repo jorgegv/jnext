@@ -2632,6 +2632,33 @@ void test_nextpi_extra_args_rows() {
               why + fmt("plain sizes %zu %zu", plain_fifo.size(), plain_sock.size()));
     }
 
+    // PI-73 - the link's model of the Pi (PiUartDevice::kConsoleBaud) is the speed of the kernel
+    // line QEMU boots, on both transports (jnext-only, no VHDL counterpart).
+    {
+        PiQemu::Spec spec;
+        spec.dir   = "n";
+        spec.audio = "none";
+        const std::string want = "console=ttyAMA0," + std::to_string(PiUartDevice::kConsoleBaud) + " ";
+        bool all_ok = true;
+        std::string why;
+        for (int t = 0; t < 2; ++t) {
+            const Strs got = t == 0 ? PiQemu::build_args(spec, "base")
+                                    : PiQemu::build_args(spec, std::uint16_t{40123}, "ab");
+            std::string append;
+            for (std::size_t i = 0; i + 1 < got.size(); ++i)
+                if (got[i] == "-append") append = got[i + 1];
+            if (append.find(want) == std::string::npos) {
+                all_ok = false;
+                why += fmt("t%d -append [%s]; ", t, append.c_str());
+            }
+        }
+        check("PI-73",
+              "the kernel line build_args passes to QEMU puts the Pi console at the speed the link "
+              "assumes (PiUartDevice::kConsoleBaud), on the FIFO and the socket transport (jnext-only, "
+              "no VHDL counterpart)",
+              all_ok, why);
+    }
+
     // PIT-66 / PIT-67a-e - the Pi's sound card goes on the Pi's only USB port (`port=1`, no QEMU hub)
     // unless the extras add a USB device, which then needs the hub's ports (GH #489; QEMU 10.2.2
     // behaviour as measured, jnext-only, no VHDL counterpart).

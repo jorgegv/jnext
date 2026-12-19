@@ -168,6 +168,11 @@ public:
     /// Read the prescaler MSB (3 bits).
     uint8_t read_prescaler_msb() const { return prescaler_msb_; }
 
+    /// Full 17-bit prescaler value.
+    uint32_t prescaler() const {
+        return (static_cast<uint32_t>(prescaler_msb_) << 14) | prescaler_lsb_;
+    }
+
     /// Write the framing register (port 0x163B write).
     void write_frame(uint8_t val);
 
@@ -574,11 +579,6 @@ private:
     /// engine): sets tx_busy_, arms tx_timer_byte_, emits via on_tx_byte
     /// or loopback inject_rx(). Caller guarantees !tx_fifo_.empty().
     void start_tx_from_fifo();
-
-    /// Full 17-bit prescaler value.
-    uint32_t prescaler() const {
-        return (static_cast<uint32_t>(prescaler_msb_) << 14) | prescaler_lsb_;
-    }
 
     /// Number of bits in one frame (start + data + parity + stop).
     uint32_t frame_bits() const;

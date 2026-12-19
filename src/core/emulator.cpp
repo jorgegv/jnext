@@ -10832,6 +10832,10 @@ void Emulator::setup_pi_uart()
 
     pi_uart_ = std::make_unique<PiUartDevice>(std::move(endpoint));
     pi_uart_->set_connected_probe([this] { return pi_uart_connected(); });
+    pi_uart_->set_line_probe([this] {
+        const UartChannel& c = uart_.channel(1);
+        return PiUartDevice::GuestLine{c.prescaler(), c.read_frame()};
+    });
     uart_.attach_device(1, pi_uart_.get());   // UART 1 is the Pi header (uart_device.h)
 
     // ONE posture line, naming the FIFOs and the gate a silent Pi is behind.
@@ -10921,6 +10925,17 @@ void Emulator::service_pi_uart_frame()
             "Raspberry Pi serial link: traffic dropped while NR 0xA0 = {:#04x} does not "
             "connect UART 1 to the Pi (bits 5:4 must be 11, e.g. NEXTREG 0xA0,0x30)",
             nr_a0_pi_peripheral_en_);
+    }
+
+    // Same posture for a wrong speed or format: `.pisend -q` probes 2,000,000
+    // baud on purpose, and the loss is correct (a real Pi would hear garbage).
+    if (!pi_uart_line_reported_
+            && (pi_uart_->tx_line_mismatch() > 0 || pi_uart_->rx_line_mismatch() > 0)) {
+        pi_uart_line_reported_ = true;
+        Log::uart()->info(
+            "Raspberry Pi serial link: traffic dropped while UART 1 is not set to the Pi "
+            "console's 115200 baud, 8 data bits, no parity, 1 stop bit (prescaler 243, "
+            "framing 0x18); .pisend -q trying other speeds does this and is harmless");
     }
 }
 

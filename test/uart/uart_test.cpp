@@ -51,6 +51,7 @@
 // Run: ./build/test/uart_test
 
 #include "peripheral/uart.h"
+#include "peripheral/pi_uart_device.h"
 #include "peripheral/i2c.h"
 #include "core/emulator_config.h"   // Task 28 — parse_rtc_datetime
 
@@ -2553,6 +2554,66 @@ static void test_group15_c1_accumulator() {
 }
 
 // ══════════════════════════════════════════════════════════════════════
+// Group 16 - the Pi link's line settings (PiUartDevice::carries)
+// ══════════════════════════════════════════════════════════════════════
+//
+// Oracle: uart_rx.vhd samples the stop bit 9.5 of its own bit periods after the
+// start edge (S_IDLE loads prescaler/2, then one prescaler per bit through
+// S_BITS and S_STOP_1), and a byte accompanied by an error is thrown away. The
+// Pi console runs 115200 8N1 (kernel line `console=ttyAMA0,115200`).
+
+static void test_group16_pi_line() {
+    set_group("PI");
+    using D = PiUartDevice;
+
+    {
+        // The sample must land inside the sender's stop bit: Pi->guest P in
+        // [231, 257] (uart_rx.vhd re-centres on edges, line 188: byte 0x00 bounds
+        // the low end, 0xFF the high end), guest->Pi P in [231, 256]. 2194 and
+        // 2096 are values whose 32-bit products wrap into the window.
+        const uint32_t ps[] = {0, 230, 231, 243, 248, 255, 256, 257, 258, 14, 122, 131071, 2194, 2096};
+        std::string bad;
+        for (uint32_t p : ps) {
+            const bool h_want = p == 231 || p == 243 || p == 248 || p == 255 || p == 256;
+            const bool g_want = h_want || p == 257;
+            if (D::carries(D::Direction::ToGuest, p, 0x18) != g_want)
+                bad += fmt("ToGuest(%u) ", p);
+            if (D::carries(D::Direction::ToPi, p, 0x18) != h_want)
+                bad += fmt("ToPi(%u) ", p);
+        }
+        check("PI-71",
+              "the Pi link carries a byte only while UART 1's prescaler puts the receiver's "
+              "stop sample inside the sender's stop bit: Pi to guest 231..257 (uart_rx.vhd "
+              "edge resync, line 188; worst cases 0x00 and 0xFF), guest to Pi 231..256 at 115200",
+              bad.empty(), "wrong: " + bad);
+    }
+
+    {
+        // Framing at 115200. Bits 7:5 (reset, break, flow control) are ignored;
+        // bit 1 (odd parity) means nothing with parity off (bit 2).
+        struct Row { uint8_t f; bool to_pi; bool to_guest; };
+        const Row rows[] = {
+            {0x18, true, true},   {0x38, true, true},   {0x1A, true, true},
+            {0x1C, true, false},  {0x19, true, false},  {0x1D, true, false},
+            {0x10, false, false}, {0x08, false, false}, {0x00, false, false},
+            {0x58, true, true},   {0x98, true, true},
+        };
+        std::string bad;
+        for (const Row& r : rows) {
+            if (D::carries(D::Direction::ToPi, 243, r.f) != r.to_pi)
+                bad += fmt("ToPi(%02X) ", r.f);
+            if (D::carries(D::Direction::ToGuest, 243, r.f) != r.to_guest)
+                bad += fmt("ToGuest(%02X) ", r.f);
+        }
+        check("PI-72",
+              "the Pi link needs 8 data bits towards the Pi and exactly 8N1 from it: parity "
+              "or a second stop bit makes uart_rx.vhd S_PARITY / S_STOP_2 raise S_ERROR and "
+              "throw the byte away; reset, break and flow bits do not matter",
+              bad.empty(), "wrong: " + bad);
+    }
+}
+
+// ══════════════════════════════════════════════════════════════════════
 // Main
 // ══════════════════════════════════════════════════════════════════════
 
@@ -2575,6 +2636,7 @@ int main() {
     test_group13_nr_a0();       std::printf("  Group NR-A0 done\n");
     test_group14_esp();         std::printf("  Group ESP   done\n");
     test_group15_c1_accumulator(); std::printf("  Group TX-C1 done\n");
+    test_group16_pi_line();     std::printf("  Group PI    done\n");
 
     std::printf("\n===============================\n");
     std::printf("Total: %4d  Passed: %4d  Failed: %4d  Skipped: %4zu\n",

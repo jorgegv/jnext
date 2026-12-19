@@ -12,6 +12,13 @@ PiUartDevice::PiUartDevice(std::unique_ptr<JoyUartEndpoint> endpoint)
             link_.note_dropped();
             return;
         }
+        if (line_) {
+            const GuestLine l = line_();
+            if (!carries(Direction::ToGuest, l.prescaler, l.frame)) {
+                ++rx_line_mismatch_;
+                return;
+            }
+        }
         send_to_guest(byte);
         link_.note_delivered();
     });
@@ -26,7 +33,39 @@ void PiUartDevice::receive(uint8_t byte) {
         ++tx_disconnected_;
         return;
     }
+    if (line_) {
+        const GuestLine l = line_();
+        if (!carries(Direction::ToPi, l.prescaler, l.frame)) {
+            ++tx_line_mismatch_;
+            return;
+        }
+    }
     link_.send_to_host(byte);
+}
+
+bool PiUartDevice::carries(Direction d, uint32_t prescaler, uint8_t frame) {
+    constexpr uint64_t M = 28000000ull;
+    constexpr uint64_t b = kConsoleBaud;
+    const uint64_t P = prescaler;
+    if (P == 0) return false;
+    if (d == Direction::ToGuest) {
+        // Pi sends (bit T = M/b ticks); uart_rx.vhd re-centres on the sender's
+        // first edge of each period (line 188), so the worst cases are byte
+        // 0x00 (no edge: stop sample at 9.5P must be >= 9T, so P >= 231) and
+        // 0xFF (one edge at T: stop sample at T + 8.5P must be < 10T, so
+        // 17*P*b < 18*M, P <= 257).
+        if (!(18 * M <= 19 * P * b && 17 * P * b < 18 * M)) return false;
+        // 8N1 only (bit 1, odd parity, is moot with parity off): parity or a
+        // second stop bit makes uart_rx.vhd sample the wrong bit.
+        return (frame & 0x1D) == 0x18;
+    }
+    // Guest sends (bit P ticks); the Pi's receiver counts from the start edge
+    // with no mid-frame resync, sampling the stop bit at 9.5 of its own
+    // M/b-tick periods: 9 <= 9.5*M/(b*P) < 10 guest bit periods.
+    if (!(18 * P * b <= 19 * M && 19 * M < 20 * P * b)) return false;
+    // The Pi needs 8 data bits (bits 4:3 = 11); parity or extra stop bits
+    // leave the 8 data samples intact.
+    return (frame & 0x18) == 0x18;
 }
 
 void PiUartDevice::poll() {
@@ -35,7 +74,8 @@ void PiUartDevice::poll() {
 }
 
 void PiUartDevice::tick(uint32_t master_cycles, uint32_t byte_ticks) {
-    link_.tick(master_cycles, byte_ticks);
+    (void)byte_ticks;   // the Pi's rate, not the guest's: see the header
+    link_.tick(master_cycles, kConsoleFrameTicks);
     mirror_gate();
 }
 

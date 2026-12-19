@@ -25,8 +25,8 @@
 /// the channel to the joystick connector), and no loopback while attached.
 ///
 /// THE HOST HALF IS `JoyUartLink`, reused rather than copied: the non-blocking
-/// descriptors, the pacing at the guest's own programmed baud, the bounded
-/// queues, peer loss and the replay gate are the same problem with the same
+/// descriptors, the bounded queues, peer loss and the replay gate are the
+/// same problem with the same
 /// answer, and that class is already tested against real FIFOs and ptys. Its
 /// `connector` is meaningless here and fixed at 0.
 ///
@@ -40,6 +40,16 @@
 /// probe installed the wire is always connected, which is what a unit test of
 /// the plumbing wants.
 ///
+/// THE LINE SETTINGS. The Pi console listens and talks at 115200 baud, 8N1
+/// (`kConsoleBaud`: jnext's own kernel line, pi_qemu.cpp). A UART 1 set to
+/// anything else cannot exchange bytes with it: the far end samples every bit
+/// at the wrong place. The device asks a probe for UART 1's prescaler and
+/// framing and drops the byte, counting it, when `carries()` says no wire
+/// would deliver it intact (`.pisend -q` tries 2,000,000 baud, which must not
+/// reach the Pi as the `^C`s it sends). Dropping stands in for the garbage a
+/// real wire would deliver. The Pi's bytes are paced at ITS rate
+/// (`kConsoleFrameTicks`), not the guest's: the sender sets the rate on a wire.
+///
 /// NOTHING HERE IS SERIALISED, for the reasons `JoyUartLink` and
 /// `EspUartAdapter::set_inert` give: a live peer cannot be snapshotted or
 /// rewound. The owner holds the device INERT while a replay re-executes frames.
@@ -47,6 +57,31 @@ class PiUartDevice : public UartDevice {
 public:
     /// "Is the wire between UART 1 and the Pi connected right now?"
     using ConnectedProbe = std::function<bool()>;
+
+    /// UART 1's line settings as the guest programmed them.
+    struct GuestLine {
+        uint32_t prescaler;   ///< full 17-bit prescaler (baud = 28 MHz / prescaler)
+        uint8_t  frame;       ///< framing register (port 0x163B)
+    };
+    using LineProbe = std::function<GuestLine()>;
+
+    enum class Direction { ToPi, ToGuest };
+
+    /// The Pi console's speed: the `console=ttyAMA0,<baud>` of pi_qemu.cpp's
+    /// kernel line (row PI-73 pins that they agree). 8N1.
+    static constexpr uint32_t kConsoleBaud = 115200;
+    /// One Pi byte (10 bits) in 28 MHz ticks: 2431.
+    static constexpr uint32_t kConsoleFrameTicks =
+        static_cast<uint32_t>((10ull * 28000000ull + kConsoleBaud / 2) / kConsoleBaud);
+
+    /// Would a byte sent in direction `d` reach the far end intact with UART 1
+    /// at `prescaler` / `frame`? Pure; derivation in doc/testing/UART-I2C-TEST-PLAN-DESIGN.md
+    /// Group 17 (PI-71/72). Baud: the receiver's stop-bit sample must fall
+    /// inside the sender's stop bit. Pi to guest: uart_rx.vhd re-centres on the
+    /// sender's edges (line 188), so bytes 0x00 and 0xFF bound P to 231..257;
+    /// guest to Pi: the Pi samples 9.5 of its own bit periods after the start
+    /// edge, P 231..256.
+    static bool carries(Direction d, uint32_t prescaler, uint8_t frame);
 
     /// @param endpoint  the host-side descriptors. Never null.
     explicit PiUartDevice(std::unique_ptr<JoyUartEndpoint> endpoint);
@@ -64,7 +99,9 @@ public:
     void poll() override;
 
     /// Per Z80 instruction while host bytes are queued: pace them into UART 1's
-    /// RX FIFO at the channel's live baud.
+    /// RX FIFO at the Pi's own rate. `byte_ticks` (the guest channel's baud) is
+    /// deliberately ignored: the Pi transmits at `kConsoleFrameTicks` whatever
+    /// UART 1 is set to.
     void tick(uint32_t master_cycles, uint32_t byte_ticks) override;
 
     /// REPLAY GATE — see `JoyUartLink::set_inert`. Also holds the tick gate down.
@@ -81,6 +118,15 @@ public:
     /// Guest bytes the Pi never heard because the GPIO gate was closed.
     std::size_t tx_disconnected() const { return tx_disconnected_; }
 
+    /// Guest bytes dropped because UART 1's baud or framing was not the Pi's
+    /// (gate open). Counted after, never instead of, `tx_disconnected()`.
+    std::size_t tx_line_mismatch() const { return tx_line_mismatch_; }
+    /// Pi bytes dropped for the same reason in the other direction.
+    std::size_t rx_line_mismatch() const { return rx_line_mismatch_; }
+
+    /// Without a probe the line always carries (unit tests of the plumbing).
+    void set_line_probe(LineProbe probe) { line_ = std::move(probe); }
+
 private:
     bool connected() const { return !connected_ || connected_(); }
 
@@ -89,6 +135,9 @@ private:
 
     JoyUartLink    link_;
     ConnectedProbe connected_;
+    LineProbe      line_;
+    std::size_t    tx_line_mismatch_ = 0;
+    std::size_t    rx_line_mismatch_ = 0;
     std::size_t    tx_disconnected_ = 0;
     bool           inert_           = false;
 };

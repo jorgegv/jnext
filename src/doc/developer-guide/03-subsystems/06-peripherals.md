@@ -419,7 +419,14 @@ while jnext runs neither starts nor stops it. Three pieces:
   NR 0xA0 GPIO mux (`zxnext.vhd:2278-2281`). The device asks
   `Emulator::pi_uart_connected()` — NR 0xA0 bits 5 and 4 both set, the value
   NextPi's `.pisend` writes — and drops traffic in both directions while it is
-  false, counting it, and logging the first loss once.
+  false, counting it, and logging the first loss once. A second gate is the
+  line settings: the Pi console is 115200 8N1 (`PiUartDevice::kConsoleBaud`,
+  the speed of the kernel line in `core/pi_qemu.cpp`), and
+  `PiUartDevice::carries()` drops, and counts, a byte in either direction when
+  UART 1's prescaler or framing would not deliver it intact (the stop-bit
+  sample must fall inside the sender's stop bit; the Next's receiver re-centres
+  on the sender's edges, `uart_rx.vhd`, so 0x00 and 0xFF bound its window).
+  Pi bytes are paced at the Pi's rate (`kConsoleFrameTicks`), not UART 1's.
 * **`core/pi_qemu.{h,cpp}`** (POSIX launch) and **`core/pi_qemu_win.cpp`**
   (Windows launch) spawn `qemu-system-arm -M raspi0`. The transport is per
   platform (`PiQemu::Spec::transport`): on POSIX the Pi's console is a QEMU
