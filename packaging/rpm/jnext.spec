@@ -10,7 +10,7 @@ Version:        %{jnext_version}
 Release:        1%{?dist}
 Summary:        Real-time ZX Spectrum Next emulator with an integrated debugger
 
-License:        GPLv3
+License:        GPL-3.0-or-later
 URL:            https://github.com/jorgegv/jnext
 Source0:        https://github.com/jorgegv/jnext/archive/refs/tags/v%{version}.tar.gz
 

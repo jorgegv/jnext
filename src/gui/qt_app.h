@@ -14,6 +14,7 @@
 #include "platform/host_probe.h"
 #include "platform/debug_servers.h"
 #include "platform/startup_stop.h"
+#include "platform/run_end.h"
 #include "script/script_host.h"
 #include "input/gamepad_host.h"
 #include "platform/frame_sequencer.h"
@@ -269,6 +270,7 @@ private:
     // Process exit status. Non-zero when a requested screenshot was never
     // taken (see shutdown()); main.cpp returns it.
     int         exit_code_ = 0;
+    RunEnd      run_end_;   // GH #622: what ended the run, for the missed-capture error
 
     // Pending --delayed-automatic-exit state
     cli::Delay  exit_countdown_;  // frames or emulated seconds; unarmed = none pending

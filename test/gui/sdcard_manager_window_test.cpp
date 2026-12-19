@@ -93,6 +93,13 @@ extern "C" {
 #include <string>
 #include <vector>
 
+// Qt 6.12 deprecates the QPoint QDragEnterEvent/QDragMoveEvent constructors in favour of QPointF.
+#if QT_VERSION >= QT_VERSION_CHECK(6, 12, 0)
+#define DRAG_POS(x, y) QPointF(x, y)
+#else
+#define DRAG_POS(x, y) QPoint(x, y)
+#endif
+
 namespace fs = std::filesystem;
 namespace sm = sdmanager;
 using jnext::dbg::ClientId;
@@ -2013,7 +2020,7 @@ int main(int argc, char** argv)
         auto* v = child<QListView>(d, "card_view");
         (void)v;
 #if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
-        QDragEnterEvent en(QPoint(4, 4), Qt::CopyAction | Qt::MoveAction, &m, Qt::LeftButton, mods);
+        QDragEnterEvent en(DRAG_POS(4, 4), Qt::CopyAction | Qt::MoveAction, &m, Qt::LeftButton, mods);
         QDropEvent dr(QPointF(4, 4), Qt::CopyAction | Qt::MoveAction, &m, Qt::LeftButton, mods);
 #else
         QDragEnterEvent en(QPoint(4, 4), Qt::CopyAction | Qt::MoveAction, &m, Qt::LeftButton, mods);
@@ -2424,8 +2431,8 @@ int main(int argc, char** argv)
     };
     auto mw_drag = [](MainWindow& w, const QMimeData& m, int kind, Qt::DropAction* reported = nullptr) {
 #if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
-        QDragEnterEvent en(QPoint(4, 4), Qt::CopyAction | Qt::MoveAction, &m, Qt::LeftButton, Qt::ShiftModifier);
-        QDragMoveEvent mv(QPoint(4, 4), Qt::CopyAction | Qt::MoveAction, &m, Qt::LeftButton, Qt::ShiftModifier);
+        QDragEnterEvent en(DRAG_POS(4, 4), Qt::CopyAction | Qt::MoveAction, &m, Qt::LeftButton, Qt::ShiftModifier);
+        QDragMoveEvent mv(DRAG_POS(4, 4), Qt::CopyAction | Qt::MoveAction, &m, Qt::LeftButton, Qt::ShiftModifier);
         QDropEvent dr(QPointF(4, 4), Qt::CopyAction | Qt::MoveAction, &m, Qt::LeftButton, Qt::ShiftModifier);
 #else
         QDragEnterEvent en(QPoint(4, 4), Qt::CopyAction | Qt::MoveAction, &m, Qt::LeftButton, Qt::ShiftModifier);

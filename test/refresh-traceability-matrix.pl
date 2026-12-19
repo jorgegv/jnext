@@ -1100,6 +1100,7 @@ my %NO_MATRIX_SECTION = (
     'present_count_test'   => 'host present accounting (wall-clock, not core timing)',
     'frame_timer_test'     => 'host GUI frame-timer contract (Qt timer, not core timing)',
     'render_policy_test'   => 'host render/skip policy (wall-clock, not core timing)',
+    'run_end_test'        => 'the missed-capture error names what ended the run (host messages), no core counterpart',
 
     # ── Screenshot output files ──────────────────────────────────────
     # GH #18/#19. Which extension means which format, what an

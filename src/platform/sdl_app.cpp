@@ -132,7 +132,7 @@ bool SdlApp::init(int /*argc*/, char* /*argv*/[]) {
         if (gamepad_host_) gamepad_host_->handle_event(e);
     };
 
-    input_.on_quit = [this]() { running_ = false; };
+    input_.on_quit = [this]() { run_end_.set(run_end::window_closed()); running_ = false; };
     input_.on_window_invalidated = [this]() { display_.request_redraw(); };   // GH #428
 
     // Issue #122 — bind the key router to this machine's Keyboard BEFORE the
@@ -502,9 +502,10 @@ void SdlApp::run() {
         const int coming = (load_countdown_ >= 0 ? 1 : 0) + (inject_countdown_ >= 0 ? 1 : 0) +
                            (rzx_play_file_.empty() ? 0 : 1);
         std::string why;
-        if (!startup_stop_.start(*debugger_, emulator_, config_, coming, false, why)) {
+        if (!startup_stop_.start(*debugger_, emulator_, config_, coming, debug_servers_.socket_endpoints(), why)) {
             Log::platform()->error("{}", why);
             exit_code_ = 1;
+            run_end_.set(run_end::startup_error());
             running_ = false;
         }
     }
@@ -516,6 +517,7 @@ void SdlApp::run() {
             !startup_stop_.program_landed(rzx_play_file_, rzx_ok, false, why)) {
             Log::platform()->error("{}", why);
             exit_code_ = 1;
+            run_end_.set(run_end::startup_error());
             running_ = false;
         }
     }
@@ -556,6 +558,7 @@ bool SdlApp::tick(uint32_t& sleep_ms) {
     // re-raises the signal for the exit status.
     if (const int sig = quit_signal::pending()) {
         Log::platform()->info("{} received: quitting", quit_signal::name(sig));
+        run_end_.set(run_end::signal(quit_signal::name(sig)));
         return false;
     }
     if (!input_.poll()) return false;
@@ -567,6 +570,7 @@ bool SdlApp::tick(uint32_t& sleep_ms) {
         if (std::string why; !startup_stop_.program_landed(inject_file_, injected, true, why)) {
             Log::platform()->error("{}", why);
             exit_code_ = 1;
+            run_end_.set(run_end::startup_error());
             running_ = false;
             return false;
         }
@@ -633,6 +637,7 @@ bool SdlApp::tick(uint32_t& sleep_ms) {
         if (std::string why; !startup_stop_.program_landed(load_file_, loaded, false, why)) {
             Log::platform()->error("{}", why);
             exit_code_ = 1;
+            run_end_.set(run_end::startup_error());
             running_ = false;
             return false;
         }
@@ -800,6 +805,7 @@ bool SdlApp::tick(uint32_t& sleep_ms) {
         const int code = script_host_.exit_code();
         Log::platform()->info("script requested exit {}", code);
         if (code != 0 || exit_code_ == 0) exit_code_ = code;
+        run_end_.set(run_end::script(code));
         running_ = false;
         return running_;
     }
@@ -892,6 +898,7 @@ bool SdlApp::tick(uint32_t& sleep_ms) {
     // fails the run (platform/auto_exit.h).
     if (exit_countdown_.due()) {
         Log::platform()->info("automatic exit triggered");
+        run_end_.set(run_end::auto_exit());
         if (!auto_exit_finds_no_deferred_work(emulator_, {
                 {"--load", load_file_, load_countdown_ >= 0},
                 {"--inject", inject_file_, inject_countdown_ >= 0},
@@ -958,18 +965,21 @@ void SdlApp::shutdown() {
     // GH #492: --bug-report, after the exports, so its log tail ends at the exit.
     if (debugger_ && !write_bug_report_at_exit(emulator_, *debugger_, config_, "sdl", sdl_toolkit_version()) && exit_code_ == 0) exit_code_ = 1;
     // A requested screenshot that was never written is a failure, not a
-    // footnote — same contract as QtApp::shutdown(). Reachable here if the
-    // capture was still deferred (no frame rendered on its tick) when
-    // --delayed-automatic-exit fired.
+    // footnote — same contract as QtApp::shutdown(). Reachable here when the
+    // run ended (run_end_ says how: automatic exit, script exit, signal,
+    // window close, refused startup stop) before the capture came due, or
+    // while it was still deferred (no frame rendered on its tick).
     if (screenshot_countdown_.armed() && !screenshot_file_.empty()) {
         // GH #276 B4 — a capture already handed to the backend is dropped at
         // this exit bound (flush_captures() → NoFrame), so it cannot land after
         // the verdict.
         if (screenshot_queued_ && debugger_) debugger_->flush_captures(jnext::dbg::CLIENT_NONE);
-        Log::platform()->error(
-            "--delayed-screenshot: NO screenshot was written to '{}' (layers: {}); "
-            "the emulator exited with the capture still pending. Exiting non-zero.",
-            screenshot_file_, Renderer::layer_mask_to_string(screenshot_layers_));
+        Log::platform()->error("{}", missed_capture_message(
+            "--delayed-screenshot: NO screenshot was written to '" + screenshot_file_ +
+                "' (layers: " + Renderer::layer_mask_to_string(screenshot_layers_) + ")",
+            run_end_.cause_or("the emulator exited"),
+            screenshot_countdown_.frames_left(emulator_.video_timing().refresh_60hz()),
+            "capture"));
         exit_code_ = 1;
     }
 

@@ -123,6 +123,10 @@ bool decode_arg(const std::string& enc, std::string& out);
 /// newline cannot break the line protocol. `decode_arg` reads it back.
 std::string encode_text(const std::string& raw);
 
+/// `help`'s list: a description's first sentence, i.e. the text up to the first full stop that is
+/// followed by a space or ends the text. A dot inside a sentence (`.nex`, `12.0`) does not end it.
+std::string help_summary(const std::string& help);
+
 /// `text` split on runs of spaces/tabs.
 std::vector<std::string> split_args(const std::string& text);
 
