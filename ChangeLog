@@ -4,7 +4,7 @@
 
 ### User Features
 - Tidier SD card file manager: single pane and Preferences User Interface tab
-- Experimental core 3.03.03 mode (--experimental-core-30303): zxnDDMA blitter and 28 MHz zero wait states
+- Experimental core 3.03.03 mode (--experimental-core-30303): zxnDDMA blitter, 28 MHz zero wait states and the NEXTREG A,n instruction
 - Gamepad mappings file (--gamepad-mappings, Preferences > Input) to correct a controller's buttons and directions
 
 ### Bug Fixes
