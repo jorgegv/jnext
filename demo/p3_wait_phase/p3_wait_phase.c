@@ -95,6 +95,7 @@ static void gen_trial(unsigned char row, unsigned char e)
     emit_poll(99);
     e3(0x21, 0x00, 0x7F);                  /* LD HL,0x7F00 (contended bank 5) */
     e2(0x3E, 0x40);                        /* LD A,0x40 (port 0x40FE) */
+    e1(0x00);                              /* NOP: keeps the first access away from the 128K cell edge */
     switch (row) {
     case 0: e1(0x5E); e1(0x5E); break;                       /* LD E,(HL) x2 */
     case 1: e1(0x73); e1(0x73); break;                       /* LD (HL),E x2 */

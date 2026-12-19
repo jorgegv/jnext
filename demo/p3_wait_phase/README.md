@@ -31,12 +31,12 @@ The program:
 It also checks that +3 I/O cycles are never stretched (`+3 I/O STRETCH: NONE`), as the VHDL has
 the I/O wait term commented out. The code is generated into uncontended RAM (0xC000/0xC200)
 before each trial, every trial is one frame, and the program runs forever: one RUN takes about
-20 s and the screen is redrawn after each RUN.
+30 s at 50 Hz and the screen is redrawn after each RUN.
 
 ## Running it
 
 - On a Next: copy `p3_wait_phase.nex` to the SD card, boot NextZXOS, open it from the Browser.
-  Do not press keys. Wait for RUN 3 or more, then photograph the screen. STABLE must say YES (if
+  Do not press keys. Wait for RUN 3 or more (about 1.5 minutes), then photograph the screen. STABLE must say YES (if
   it says NO, leave it for a few minutes and photograph again). Reset to leave. The title line
   shows the core version and the board.
 - In jnext: `jnext --headless --machine next --load test/00regression/nex/p3_wait_phase.nex
@@ -53,6 +53,9 @@ before each trial, every trial is one frame, and the program runs forever: one R
 - `ANCHOR` is e\*(128K, R, pad 0) minus jnext's value, mod 8. It is information only: non-zero
   points at the NR 0x1F read path or the 128K model, not at the +3 wait.
 - `SELFTEST OK` is the program checking its own classifier before measuring.
+
+The e\* of one build can differ from another's by a whole 8 T cell (the first contended access can
+lock into either cell), which is why only D, a difference modulo 8, is classified.
 
 The result holds for the board and core build it ran on: the T2/T3 outcome is a timing race
 in the FPGA's clock tree.
