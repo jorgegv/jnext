@@ -29,7 +29,7 @@ unsigned char estar[16];       /* [(timing*2 + pad)*4 + row]: timing 0 128K, 1 +
 unsigned char dres[6];         /* [pad*3 + X]: D = e*(+3) - e*(128K) mod 8, X = R W F; 255 = n/a */
 unsigned char verdict;         /* 0 NONE 1 T1 2 T2 3 T3 4 FUSE-INT 5 MIXED 6 BAD SWEEP */
 unsigned char io_p3_same;      /* 1 = +3 I/O row equals the +3 read row on both pads */
-unsigned char stable;          /* 1 = every RUN's estar equals RUN 1's */
+unsigned char stable;          /* 1 = every RUN's e* modulo 8 equals RUN 1's */
 unsigned char anchor;          /* (e*(128K,R,pad0) - jnext's value) mod 8 */
 unsigned char result;          /* the anchor read of the last trial */
 extern void run_done_hook(void);
@@ -95,7 +95,6 @@ static void gen_trial(unsigned char row, unsigned char e)
     emit_poll(99);
     e3(0x21, 0x00, 0x7F);                  /* LD HL,0x7F00 (contended bank 5) */
     e2(0x3E, 0x40);                        /* LD A,0x40 (port 0x40FE) */
-    e1(0x00);                              /* NOP: keeps the first access away from the 128K cell edge */
     switch (row) {
     case 0: e1(0x5E); e1(0x5E); break;                       /* LD E,(HL) x2 */
     case 1: e1(0x73); e1(0x73); break;                       /* LD (HL),E x2 */
@@ -239,6 +238,10 @@ static void ps(unsigned char row, unsigned char col, const char *s)
 {
     while (*s) pc(row, col++, *s++);
 }
+static unsigned char res8(unsigned char v)   /* e* modulo 8; NS/NY kept */
+{
+    return (v >= NR_ESTAR_NOISY) ? v : (unsigned char)(v & 7);
+}
 static void pn(unsigned char row, unsigned char col, unsigned char v)   /* 2 chars */
 {
     if (v == NR_ESTAR_NOISY) { ps(row, col, "NY"); return; }
@@ -274,14 +277,14 @@ static void show(void)
     ps(2, 20, "TIMING"); ps(2, 27, tim_ok ? "OK " : "BAD");
     for (pad = 0; pad < 2; pad++) {
         b = (unsigned char)(4 + pad * 6);
-        ps(b, 0, "E* PAD"); pc(b, 6, (char)('0' + pad));
+        ps(b, 0, "E*8 PAD"); pc(b, 7, (char)('0' + pad));
         ps(b, 9, "128K  +3  JNX128 JNX+3");
         for (r = 0; r < 4; r++) {
             pc(b + 1 + r, 1, rowname[r]);
-            pn(b + 1 + r, 9, estar[(0 * 2 + pad) * 4 + r]);
-            pn(b + 1 + r, 14, estar[(1 * 2 + pad) * 4 + r]);
-            pn(b + 1 + r, 19, jn[(0 * 2 + pad) * 4 + r]);
-            pn(b + 1 + r, 26, jn[(1 * 2 + pad) * 4 + r]);
+            pn(b + 1 + r, 9, res8(estar[(0 * 2 + pad) * 4 + r]));
+            pn(b + 1 + r, 14, res8(estar[(1 * 2 + pad) * 4 + r]));
+            pn(b + 1 + r, 19, res8(jn[(0 * 2 + pad) * 4 + r]));
+            pn(b + 1 + r, 26, res8(jn[(1 * 2 + pad) * 4 + r]));
         }
     }
     for (pad = 0; pad < 2; pad++) {
@@ -374,13 +377,13 @@ static void measure(void)
         verdict = same ? classify(dres[0]) : 5;
     }
     /* +3 I/O is never stretched iff the I row's total time to the step (delay base + e* + its
-       11 T IN) equals the R row's, on both pads */
+       11 T IN) equals the R row's modulo 8, on both pads */
     io_p3_same = 1;
     for (pad = 0; pad < 2; pad++) {
         a = estar[(1 * 2 + pad) * 4 + 0];
         b = estar[(1 * 2 + pad) * 4 + 3];
         if (a >= NR_ESTAR_NOISY || b >= NR_ESTAR_NOISY ||
-            (unsigned int)drow[0] + a != (unsigned int)drow[3] + b + 11) io_p3_same = 0;
+            (((unsigned int)drow[0] + a) & 7) != (((unsigned int)drow[3] + b + 11) & 7)) io_p3_same = 0;
     }
     a = estar[0];
     anchor = (a >= NR_ESTAR_NOISY) ? 253 : (unsigned char)(a - jn[0]) & 7;
@@ -428,12 +431,13 @@ static void init(void)
 
 int main(void)
 {
+    unsigned char i;
     init();
     selftest();
     for (;;) {
         measure();
         if (run == 0) { memcpy(estar1, estar, 16); }
-        else if (memcmp(estar1, estar, 16) != 0) stable = 0;
+        else for (i = 0; i < 16; i++) if (res8(estar1[i]) != res8(estar[i])) stable = 0;
         run++;
         show();
         run_done_hook();

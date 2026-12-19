@@ -7,7 +7,7 @@ NEXDIR    = ../../test/00regression/nex
 # jnext's measured e* values and the per-row delay bases (see README.md, "Recalibrating").
 # JN_VALUES is [(timing*2 + pad)*4 + row]; timing 0 = 128K, 1 = +3; row R W F I.
 JN_VALUES   = 14,14,14,13,14,14,14,13,13,13,13,18,13,13,13,18
-DROW_VALUES = 125,125,94,109
+DROW_VALUES = 129,129,98,113
 DEFS      = -DJN_VALUES="$(JN_VALUES)" -DDROW_VALUES="$(DROW_VALUES)"
 
 .PHONY: all nex tap install clean calib

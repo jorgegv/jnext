@@ -1,6 +1,8 @@
 # p3_wait_phase.jds: demo/p3_wait_phase run in jnext (GH #636). Pins what jnext's CURRENT model
 # (the +3 wait stretches the access at its T1 position) gives; the same program on a real Next is
-# the measurement. e* is the first delay step after which NR 0x1F reads line 100; the 16 values are
+# the measurement. e* is the first delay step after which NR 0x1F reads line 100; it is pinned modulo
+# 8, because the first contended access can lock into the cell before or after (8 T apart) from one
+# jnext build to the next, while D and every residue stay put. The 16 values are
 # [(timing*2 + pad)*4 + row], timing 0 = 128K, 1 = +3, rows R W F I. D = e*(+3) - e*(128K) mod 8
 # = 7 on every row is the T1 placement (0 would be T2, 1 T3). The +3 I row equals the R row once
 # its own 11 T are counted (io_p3_same): +3 I/O is never stretched.

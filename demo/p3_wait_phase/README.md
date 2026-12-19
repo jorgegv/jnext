@@ -31,12 +31,12 @@ The program:
 It also checks that +3 I/O cycles are never stretched (`+3 I/O STRETCH: NONE`), as the VHDL has
 the I/O wait term commented out. The code is generated into uncontended RAM (0xC000/0xC200)
 before each trial, every trial is one frame, and the program runs forever: one RUN takes about
-30 s at 50 Hz and the screen is redrawn after each RUN.
+20 s at 50 Hz and the screen is redrawn after each RUN.
 
 ## Running it
 
 - On a Next: copy `p3_wait_phase.nex` to the SD card, boot NextZXOS, open it from the Browser.
-  Do not press keys. Wait for RUN 3 or more (about 1.5 minutes), then photograph the screen. STABLE must say YES (if
+  Do not press keys. Wait for RUN 3 or more (about a minute), then photograph the screen. STABLE must say YES (if
   it says NO, leave it for a few minutes and photograph again). Reset to leave. The title line
   shows the core version and the board.
 - In jnext: `jnext --headless --machine next --load test/00regression/nex/p3_wait_phase.nex
@@ -45,8 +45,8 @@ before each trial, every trial is one frame, and the program runs forever: one R
 
 ## Reading the screen
 
-- `E*` tables: e\* per row, for 128K and +3, with the value jnext gives beside it (`JNX128`,
-  `JNX+3`). `NS` is no step found in 0..31, `NY` a noisy sweep (the two repetitions differ or the
+- `E*8` tables: e\* modulo 8 per row, for 128K and +3, with the value jnext gives beside it
+  (`JNX128`, `JNX+3`). `NS` is no step found in 0..31, `NY` a noisy sweep (the two repetitions differ or the
   steps are not monotonic).
 - `D PAD0/PAD1`: D per row. `VERDICT` is the hypothesis all six D agree on, `MIXED` if they do
   not, `BAD SWEEP` if a sweep was noisy.
