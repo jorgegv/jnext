@@ -16,6 +16,8 @@
 #include "../row_id.h"
 
 #include <SDL3/SDL.h>
+#include <spdlog/sinks/ringbuffer_sink.h>
+#include "core/log.h"
 
 #include <chrono>
 #include <cmath>
@@ -547,6 +549,42 @@ int main()
               ok && u1 - u0 == 1 && g1 == fbgen && g1 != fast_boot::HIDDEN_GENERATION && real_px,
               "u=" + std::to_string(u0) + "/" + std::to_string(u1) + " gen=" + std::to_string(g1) +
               " fbgen=" + std::to_string(fbgen));
+    }
+
+    // --- SDLT-18 (GH #622): a window close with a capture still to come is named in the error ----------------
+    // Oracle: SDLT-06 (a quit pending before any frame runs 0 frames, so all 200 are still to come) and the
+    // issue's rule that the error names what ended the run.
+    {
+        namespace fs = std::filesystem;
+        const fs::path shot = fs::temp_directory_path() / ("jnext-sdlt18-" + jtp::process_id_string() + ".png");
+        std::error_code ec;
+        fs::remove(shot, ec);
+        auto ring = std::make_shared<spdlog::sinks::ringbuffer_sink_mt>(64);
+        Log::platform()->sinks().push_back(ring);
+        bool ok = false;
+        auto app = make_app(ok);
+        app->set_delayed_screenshot(shot.string(), 200, Renderer::LAYER_ALL);
+        SDL_Event ev;
+        SDL_zero(ev);
+        ev.type = SDL_EVENT_QUIT;
+        const bool pushed = SDL_PushEvent(&ev);
+        uint32_t s = 0;
+        app->tick(s);
+        app->shutdown();
+        bool named = false;
+        std::string seen;
+        for (const auto& l : ring->last_formatted()) {
+            seen += l;
+            if (l.find("closing the window ended the run 200 frame(s) before the capture was due") !=
+                std::string::npos)
+                named = true;
+        }
+        Log::platform()->sinks().pop_back();
+        const bool wrote = fs::exists(shot, ec);
+        fs::remove(shot, ec);
+        check("SDLT-18", "a window close with a --delayed-screenshot still to come: exit 1, no file, the error names the window close and 200 frames",
+              ok && pushed && app->exit_code() == 1 && !wrote && named,
+              "exit=" + std::to_string(app->exit_code()) + " wrote=" + std::to_string(wrote) + " log=" + seen);
     }
 
     std::printf("\n====================================================\n");

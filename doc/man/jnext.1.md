@@ -645,7 +645,11 @@ naming the option and the value, and exits with status 1.
     it. Until then the Pi's bytes are lost on the wire and the guest's never
     reach it, as on the real machine; the first such loss is logged once. While
     NR 0x0B gives UART 1 to the joystick connector, the Pi cannot be heard
-    either. Host bytes are paced at UART 1's current baud; a rewind or an RZX
+    either. Bytes cross only while UART 1 is set to the Pi console's 115200 baud,
+    8 data bits, no parity, 1 stop bit (within a UART's tolerance); at any other
+    setting they are lost both ways, as on a real Next, and the first such loss
+    is logged once. The Pi's bytes arrive at its own 115200 whatever UART 1 is
+    set to. A rewind or an RZX
     playback holds the link inert, and nothing about it is saved in a snapshot.
     A soft or hard reset leaves the Pi running. A Pi asked for with this option
     that cannot start (no QEMU, a failed download) is an error; declining the
@@ -1070,8 +1074,8 @@ naming the option and the value, and exits with status 1.
     due while the machine is paused - by the debugger, or by a
     **\--magic-breakpoint** - it waits until the machine runs again; it is
     never written from the frame that was on screen before the pause. One
-    still waiting when the exit comes is an error (see
-    **\--delayed-automatic-exit**).
+    still waiting when the run ends is an error, and the log names what ended
+    it (see **\--delayed-automatic-exit**).
 
 **\--delayed-screenshot-time** *N*
 :   Delay in emulated seconds (default 10; see *Emulated seconds* under
@@ -4064,7 +4068,7 @@ Capture Layer 2 on its own, then the ULA and sprites together:
 **jnext** exits 0 on success and non-zero on error. A command-line usage error
 (an unknown option, or a value an option does not accept) exits 1. In particular it exits
 non-zero when a **\--delayed-screenshot** was requested but never taken,
-rather than silently writing nothing, and likewise when a **\--record**
+rather than silently writing nothing (the error names what ended the run), and likewise when a **\--record**
 recording fails to materialize as a usable output file, and when
 **\--delayed-automatic-exit** fires before other deferred work (a **\--load**,
 an **\--inject**, a keypress...) has happened — see that option.

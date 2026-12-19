@@ -1700,6 +1700,148 @@ static void test_gh311_gamepad_host() {
     SDL_Quit();
 }
 
+// -- GPD: the connect line's SDL mapping and the input=debug event trace (GH #626) --
+//
+// No VHDL oracle (host-side input; the FPGA only sees i_JOY_LEFT/RIGHT,
+// zxnext.vhd:3441-3442). The oracle is SDL's own API: the mapping SDL reports for
+// the device, and SDL's own names for the gamepad button and axis.
+static void test_gh626_gamepad_diag() {
+    set_group("GPD");
+    static const char* const ids[] = { "GPD-01", "GPD-02", "GPD-03", "GPD-04", "GPD-06",
+                                       "GPD-07", "GPD-08", "GPD-09" };
+    if (!SDL_Init(SDL_INIT_JOYSTICK | SDL_INIT_GAMEPAD)) {
+        for (const char* id : ids) skip(id, "SDL joystick subsystem unavailable on this host");
+        return;
+    }
+    const SDL_JoystickID a = gpa_attach("jnext {} pad", 0x1234, 0x0001, false);
+    if (!a) {
+        for (const char* id : ids) skip(id, "SDL_AttachVirtualJoystick unavailable");
+        SDL_Quit();
+        return;
+    }
+    GamepadHost::set_virtual_only(true);
+
+    auto& lg = Log::input();
+    const auto saved_level = lg->level();
+    lg->set_level(spdlog::level::info);
+    std::ostringstream cap;
+    auto sink = std::make_shared<spdlog::sinks::ostream_sink_mt>(cap);
+    sink->set_pattern("%v");
+    lg->sinks().push_back(sink);
+    auto count = [&](const std::string& needle) {
+        size_t n = 0;
+        const std::string t = cap.str();
+        for (size_t p = t.find(needle); p != std::string::npos; p = t.find(needle, p + 1)) ++n;
+        return n;
+    };
+
+    Joystick joy; joy.reset();
+    GamepadHost host(joy);
+    host.enumerate_existing_devices();
+    const std::string G = gpa_guid(a);
+
+    {
+        // The mapping of the opened gamepad (it adds platform:), not ForID's.
+        SDL_Gamepad* pad = SDL_OpenGamepad(a);
+        char* m = pad ? SDL_GetGamepadMapping(pad) : nullptr;
+        if (pad) SDL_CloseGamepad(pad);
+        const std::string want = "Joystick 1 connected: 'jnext {} pad' [" + G +
+                                 "] (gamepad, SDL mapping: " + (m ? m : "(none)") + ")";
+        SDL_free(m);
+        check("GPD-01", "gamepad connect line ends with the mapping SDL applied, verbatim; a name with {} is literal",
+              count(want) == 1, "want=" + want + " || got=" + [&] { std::string t = cap.str(); for (char& ch : t) if (ch == '\n') ch = '|'; return t; }());
+    }
+
+    auto gbtn = [&](SDL_GamepadButton b, bool down) {
+        SDL_Event e{};
+        e.type = down ? SDL_EVENT_GAMEPAD_BUTTON_DOWN : SDL_EVENT_GAMEPAD_BUTTON_UP;
+        e.gbutton.which = a; e.gbutton.button = b; e.gbutton.down = down;
+        host.handle_event(e);
+    };
+    auto gaxis = [&](SDL_GamepadAxis x, int v) {
+        SDL_Event e{};
+        e.type = SDL_EVENT_GAMEPAD_AXIS_MOTION;
+        e.gaxis.which = a; e.gaxis.axis = x; e.gaxis.value = static_cast<Sint16>(v);
+        host.handle_event(e);
+    };
+
+    // Info level (the default): nothing is traced.
+    gbtn(SDL_GAMEPAD_BUTTON_DPAD_RIGHT, true);
+    gbtn(SDL_GAMEPAD_BUTTON_DPAD_RIGHT, false);
+    gaxis(SDL_GAMEPAD_AXIS_LEFTY, 32767);
+    gaxis(SDL_GAMEPAD_AXIS_LEFTY, 0);
+    check("GPD-04", "at the default info level a routed controller event logs nothing",
+          count("Joy 1 <-") == 0, "log=" + cap.str());
+
+    lg->set_level(spdlog::level::debug);
+    {
+        const std::string dpr = SDL_GetGamepadStringForButton(SDL_GAMEPAD_BUTTON_DPAD_RIGHT);
+        gbtn(SDL_GAMEPAD_BUTTON_DPAD_RIGHT, true);
+        const size_t one_line = count("Joy 1 <-");
+        gbtn(SDL_GAMEPAD_BUTTON_DPAD_RIGHT, false);
+        check("GPD-02", "debug: DPAD_RIGHT down logs exactly one line with SDL's button name and the post-dispatch vector; the release logs the up line",
+              dpr == "dpright" && one_line == 1 &&
+              count("Joy 1 <- gamepad button dpright down -> bits 0x001") == 1 &&
+              count("Joy 1 <- gamepad button dpright up -> bits 0x000") == 1 &&
+              count("Joy 1 <-") == 2,
+              "log=" + cap.str());
+    }
+    gaxis(SDL_GAMEPAD_AXIS_LEFTY, 32767);
+    check("GPD-03", "debug: LEFTY +32767 logs the axis name, value and the Down vector",
+          count("gamepad axis lefty 32767 -> bits 0x004") == 1, "log=" + cap.str());
+    gaxis(SDL_GAMEPAD_AXIS_LEFTY, 0);
+
+    // The JOY* copies SDL posts for a gamepad-opened pad: never applied, traced
+    // at debug with a marker (an element the mapping leaves unbound has only this).
+    auto jaxis = [&](int ax, int v) {
+        SDL_Event e{};
+        e.type = SDL_EVENT_JOYSTICK_AXIS_MOTION;
+        e.jaxis.which = a; e.jaxis.axis = static_cast<Uint8>(ax); e.jaxis.value = static_cast<Sint16>(v);
+        host.handle_event(e);
+    };
+    auto jbtn = [&](int b, bool down) {
+        SDL_Event e{};
+        e.type = down ? SDL_EVENT_JOYSTICK_BUTTON_DOWN : SDL_EVENT_JOYSTICK_BUTTON_UP;
+        e.jbutton.which = a; e.jbutton.button = static_cast<Uint8>(b); e.jbutton.down = down;
+        host.handle_event(e);
+    };
+    auto jhat = [&](int v) {
+        SDL_Event e{};
+        e.type = SDL_EVENT_JOYSTICK_HAT_MOTION;
+        e.jhat.which = a; e.jhat.hat = 0; e.jhat.value = static_cast<Uint8>(v);
+        host.handle_event(e);
+    };
+    cap.str("");
+    jaxis(1, 32767);
+    check("GPD-06", "debug: a JOY* axis copy of a gamepad-opened pad logs one marked line and changes no bits",
+          count("Joy 1 <- raw axis 1 32767 (gamepad-mapped, not applied) -> bits 0x000") == 1 &&
+          count("Joy 1 <-") == 1 && host.dispatcher().bits12(0) == 0, "log=" + cap.str());
+    cap.str("");
+    jbtn(0, true);
+    jbtn(0, false);
+    check("GPD-07", "debug: JOY* button copies (down, up) log marked lines and change no bits",
+          count("Joy 1 <- raw button 0 down (gamepad-mapped, not applied) -> bits 0x000") == 1 &&
+          count("Joy 1 <- raw button 0 up (gamepad-mapped, not applied) -> bits 0x000") == 1 &&
+          count("Joy 1 <-") == 2 && host.dispatcher().bits12(0) == 0, "log=" + cap.str());
+    cap.str("");
+    jhat(SDL_HAT_LEFT);
+    check("GPD-08", "debug: a JOY* hat copy logs one marked line and changes no bits",
+          count("Joy 1 <- raw hat 0 0x08 (gamepad-mapped, not applied) -> bits 0x000") == 1 &&
+          count("Joy 1 <-") == 1 && host.dispatcher().bits12(0) == 0, "log=" + cap.str());
+    jhat(0);
+    lg->set_level(spdlog::level::info);
+    cap.str("");
+    jaxis(1, 32767); jaxis(1, 0); jbtn(0, true); jbtn(0, false); jhat(SDL_HAT_LEFT); jhat(0);
+    check("GPD-09", "at the default info level the JOY* copies log nothing",
+          count("Joy 1 <-") == 0 && host.dispatcher().bits12(0) == 0, "log=" + cap.str());
+
+    lg->sinks().pop_back();
+    lg->set_level(saved_level);
+    SDL_DetachVirtualJoystick(a);
+    GamepadHost::set_virtual_only(false);
+    SDL_Quit();
+}
+
 // -- ROMKB: the real 48K ROM against the Router's backlog drain (GH #386) ----
 //
 // ORACLE: the Spectrum ROM's own KEYBOARD routine (48.rom 0x02BF-0x02F4), not
@@ -2619,6 +2761,9 @@ int main() {
 
     test_gh311_gamepad_host();
     std::printf("  Group: GPA     — done\n");
+
+    test_gh626_gamepad_diag();
+    std::printf("  Group: GPD     — done\n");
 
     std::printf("\n======================================================\n");
     std::printf("Total: %4d  Passed: %4d  Failed: %4d  Skipped: %4zu\n",

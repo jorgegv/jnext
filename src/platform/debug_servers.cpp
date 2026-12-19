@@ -104,6 +104,16 @@ bool DebugServers::start(jnext::dbg::Debugger& dbg, const EmulatorConfig& cfg,
 #endif
 }
 
+std::vector<std::string> DebugServers::socket_endpoints() const {
+    std::vector<std::string> out;
+#ifndef __EMSCRIPTEN__
+    if (dzrp_) out.push_back("dzrp " + dzrp_->server().endpoint());
+    if (zrcp_) out.push_back("zrcp " + zrcp_->server().endpoint());
+    if (gdb_) out.push_back("gdb " + gdb_->server().endpoint());
+#endif
+    return out;
+}
+
 jnext::remote::PipeChannel* DebugServers::channel(cli::DebugProtocol p) {
     switch (p) {
     case cli::DebugProtocol::Dzrp: return dzrp_ch_.get();

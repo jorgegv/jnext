@@ -497,7 +497,10 @@ put UART 1 on GPIO 14/15 wired for a Pi, the value NextPi's `.pisend` writes
 since GH #214, except PI-10..14, 16, 21..25, 27..29, 31, 33 and 38..44 (the
 provisioner, the archive reader and pure policy functions), which run on every OS
 in `test/uart/nextpi_test.cpp` since GH #331 (rows, IDs and assertions unchanged;
-their fixtures are shared through `test/uart/nextpi_fixtures.h`).
+their fixtures are shared through `test/uart/nextpi_fixtures.h`). PI-71 and PI-72
+(the line-settings window, pure) are in `test/uart/uart_test.cpp` and PI-73 (the
+console speed of the kernel line) in `nextpi_test.cpp`; PI-67..70 and PI-74..76 are
+in `uart_posix_test.cpp`.
 PI-01..05 drive the link over real FIFOs, like the JOY rows; each fails (does
 not crash) when no link is attached, so removing `setup_pi_uart()` from `init()`
 turns all five red, and removing the NR 0xA0 probe turns PI-02 red. PI-06..09
@@ -574,6 +577,36 @@ network or a NextPi image.
 | PI-64 | `start_tape_save` to a `.tzx`, a Pi square wave flipping every 20 frames, NR 0xA2 = 0xC3, five frames | the recorder holds 150..300 edges (about 220: one per comparator change): the MIC jack carries `pi_fe_ear` (`zxnext.vhd:6503`, `zxnext_top_issue2.vhd:673`) |
 | PI-65 | an Emulator with a `PiAudio` (no stream), one frame each at NR 0xA2 = 0xC1, 0x01, 0x41, 0xC0 | `tape_mode()` is off at start, on after 0xC1 and 0x41, off after 0x01 (bit 0, I2S disabled) and 0xC0 (enabled, bit 0 clear): `feed_pi_audio` sets it from `I2s::ear_routed` on every pop (`zxnext.vhd:2677-2690`; the buffering is jnext-only) |
 | PI-66 | an Emulator with a `PiAudio` on a FIFO; 11025 frames written and played out at NR 0xA2 = 0xC1, twice; then 4410 frames at 0xC0 | the `audio` logger records exactly 1 "Pi audio stopped while sent to EAR" warning after the first tape-mode underrun and 2 after the second (one per underrun, not one per silent pop after it); the music-mode underrun (counted) logs none (`zxnext.vhd:2677-2690` for the EAR route; the warning is jnext-only) |
+| PI-67 | NR 0xA0 = 0x30, UART 1 prescaler 14 (2,000,000 baud, `.pisend`'s second probe); guest transmits `0D 03 03 0D 04 04`; then prescaler 243 and `0D` | host receives nothing for the six; `tx_line_mismatch()` = 6, `tx_disconnected()` = 0; after 243 the host receives exactly `0D`. A 2 Mbaud frame (140 ticks) ends before a 115200 receiver's first data sample (1.5 bit times = 365 ticks), so no `^C` reaches the Pi. jnext-only for the Pi side |
+| PI-68 | NR 0xA0 = 0x30, prescaler 14; host sends `53 55 50 3E 20`, 3 frames; then prescaler 243, host sends `41`, 3 frames | guest reads nothing at 14; `rx_line_mismatch()` = 5, `link().dropped()` = 0, `delivered()` = 0; then exactly `41`, no stale bytes (derivation below) |
+| PI-69 | 1000 host bytes queued, one frame at prescaler 243 and, on a fresh emulator, at 14 | bytes consumed (`delivered() + rx_line_mismatch()`) equal in both runs (+-1) and within +-2 of frame master cycles / 2431: the Pi sends 8N1 at 115200 = 10 x 28e6/115200 ticks a byte whatever UART 1 is set to |
+| PI-70 | NR 0xA0 = 0x00 and prescaler 14: host sends `E0`, guest transmits `F0`, 2 frames | `dropped()` = 1, `tx_disconnected()` = 1, both mismatch counters 0 (`zxnext.vhd:2278-2281`: no wire, no line to mismatch) |
+| PI-71 | `PiUartDevice::carries` with framing 0x18 at prescalers 0, 230, 231, 243, 248, 255, 256, 257, 258, 14, 122, 131071, 2194, 2096 | Pi to guest true exactly for 231, 243, 248, 255, 256, 257; guest to Pi true exactly for 231, 243, 248, 255, 256 (2194 and 2096 are 32-bit overflow probes) |
+| PI-72 | `carries` at prescaler 243, framing 0x18, 0x38, 0x1A, 0x1C, 0x19, 0x1D, 0x10, 0x08, 0x00, 0x58, 0x98 | guest to Pi true for all with bits 4:3 = 11, false for 0x10, 0x08, 0x00; Pi to guest true only for 8N1 (`frame & 0x1D` = 0x18: 0x18, 0x38, 0x1A, 0x58, 0x98) |
+| PI-73 | `PiQemu::build_args` on the FIFO and the socket transport | the `-append` value contains `console=ttyAMA0,115200 ` (`PiUartDevice::kConsoleBaud`). jnext-only, no VHDL counterpart |
+| PI-74 | a `uart` log capture; two bytes each way at prescaler 14, then the same at 243 | exactly one line naming "115200" and "UART 1" at 14, none at 243. jnext-only, no VHDL counterpart |
+| PI-75 | NR 0xA0 = 0x30; prescaler 243 with framing 0x1C (parity on): guest sends `41`, host sends `42`; then framing 0x18 and prescaler 257: guest sends `43`, host sends `44` | first: the host receives `41` and the guest reads nothing (`tx_line_mismatch()` 0, `rx_line_mismatch()` 1); second: the host receives nothing and the guest reads `44` (`tx_line_mismatch()` 1, `rx_line_mismatch()` 1): the two directions use their own windows and framing rules |
+| PI-76 | prescaler 14, the guest sends nothing, host sends `41 42` over 3 frames | `rx_line_mismatch()` = 2, `tx_line_mismatch()` = 0, exactly one log line naming "115200" and "UART 1". jnext-only |
+
+**Derivation of PI-71 / PI-72** (`serial/uart_rx.vhd`). S_IDLE leaves on `Rx = '0'` (233-234); S_START
+loads `prescaler/2` (184) and leaves on its expiry (241-242); S_BITS, S_PARITY and S_STOP_1 each reload
+`prescaler` (185-186). Without resync the stop bit is sampled 9.5 receiver bit periods after the start
+edge. In every state but S_START the first edge of a period reloads the timer with `prescaler/2` (188-190),
+so the receiver re-centres on the sender's edges. S_STOP_1 samples `Rx`: low goes to S_ERROR (262-266), and
+"a received byte that is accompanied by an error is thrown away" (33). A byte is received when the sample
+falls inside the sender's stop bit. With M = 28,000,000, b = 115200, T = M/b and P the guest's prescaler:
+
+- Pi sends, guest receives. Byte 0x00 has no edge before the stop edge at 9T: sample at 9.5P >= 9T, i.e.
+  `18 M <= 19 P b`, P >= 231. Byte 0xFF has its only edge at T: sample at T + 8.5P < 10T, i.e.
+  `17 P b < 18 M`, P <= 257 (0x00 gives the same bound through D7 at 8.5P < 9T). Every other byte is looser.
+  Window [231, 257].
+- Guest sends, Pi receives (a PL011 counts from the start edge, no mid-frame resync): `9 <= 9.5 T / P < 10`,
+  i.e. `18 P b <= 19 M < 20 P b`, P in [231, 256].
+
+At P = 14 the guest samples at 9.5 x 14 = 133 ticks, inside the Pi's 243-tick start bit (no edges): S_ERROR,
+discarded (PI-68). Framing: S_PARITY (254-260) and S_STOP_2 (272-278) sample the Pi's stop bit or the next
+start bit, so the guest accepts only 8N1 from the Pi; the Pi (a Linux tty at 8N1) needs 8 data bits from
+the guest.
 
 ### Companion suite — `test/uart/nextpi_test.cpp`
 

@@ -103,7 +103,8 @@ The startup stop ([3.9.3](09-3-sessions-the-pump-and-reconstruct.md)) is one obj
 whatever the frontend; what differs is who shows the pause. In the Qt GUI the
 debugger manager already opens the window for any pause it did not make itself,
 so the stop needs no Qt code. The SDL and headless loop owners have no window: with
-`--debugger` they set `StopPolicy::Pause`, log what they wait on, and serve the
+`--debugger` they set `StopPolicy::Pause`, log what they wait on (`DebugServers::socket_endpoints()`: each socket server's
+`Server::endpoint()`, the text of its `listening on` line), and serve the
 protocol ports. `main.cpp` implies DZRP on `cli::kDebuggerDefaultDzrpPort` (11000)
 through `cli::debugger_implied_dzrp_port()` only when the run has no debugger window
 and no protocol port was given; a Qt build made without the debugger counts as having

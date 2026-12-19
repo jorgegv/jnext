@@ -327,6 +327,11 @@ private:
     static constexpr int N = static_cast<int>(DevIdx::COUNT);
     Device dev_[N];
 
+    /// A request waiting to be latched by latch_edges_until(): the qualified arm (`int_req && !int_req_d`, at
+    /// `req_at`) or the unqualified one (`int_unq`, at `unq_at`). Returns false when none; @p te is kNoTime for an
+    /// untimed one. One selection for the latch and for int_status(d, edge)'s pending term.
+    static bool pending_request_(const Device& dv, bool unq, uint64_t& te);
+
     // RETI/RETN/IM decoder (encapsulates im2_control.vhd state machine).
     enum class DecState : uint8_t { S_0, S_ED_T4, S_ED4D_T4, S_ED45_T4,
                                     S_CB_T4, S_SRL_T1, S_SRL_T2, S_DDFD_T4 };

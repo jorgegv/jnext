@@ -59,7 +59,8 @@ SNA as a *Pentagon* 128 — the right RAM and paging, a different timing model.
 
 ```
 jnext --headless --load game.nex \
-      --delayed-snapshot state.jns --delayed-snapshot-frames 600
+      --delayed-snapshot state.jns --delayed-snapshot-frames 600 \
+      --delayed-automatic-exit-frames 601
 ```
 
 On a Next the file dialog offers `.jns` first and adds `.jns` if you type a

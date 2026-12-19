@@ -200,7 +200,7 @@
   <div class="md-source__repository">
     GitHub
     <ul class="md-source__facts jnext-facts">
-      <li class="md-source__fact" title="the jnext version this guide was rendered from">This version: v1.5.5</li>
+      <li class="md-source__fact" title="the jnext version this guide was rendered from">This version: v1.5.11</li>
       <li class="md-source__fact" id="jnext-latest-fact" title="version.yaml on GitHub main, fetched live and uncached">Latest version: &mdash;</li>
     </ul>
   </div>
@@ -281,7 +281,7 @@
   <div class="md-source__repository">
     GitHub
     <ul class="md-source__facts jnext-facts">
-      <li class="md-source__fact" title="the jnext version this guide was rendered from">This version: v1.5.5</li>
+      <li class="md-source__fact" title="the jnext version this guide was rendered from">This version: v1.5.11</li>
       <li class="md-source__fact" id="jnext-latest-fact" title="version.yaml on GitHub main, fetched live and uncached">Latest version: &mdash;</li>
     </ul>
   </div>
@@ -4918,6 +4918,13 @@ same order. Unplugging a controller lets go of any button it was holding.</p>
 controller for one run; the id is the one in the log line <code>Joystick 1
 connected: 'name' [id]</code>, and <code>--joy1-source none</code> / <code>--joy2-source none</code> leave
 a connector unused.</p>
+<p>If a controller's directions or buttons come out mixed up, run <code>jnext
+--log-level input=debug --log-file pad.log</code>, press up, down, left and right and
+then each button once, and attach the log to a bug report. The <code>Joystick 1
+connected:</code> line names the mapping SDL applied to the controller. A press can
+log two lines: what SDL's mapping made of it, and the raw input the controller
+sent. For a controller SDL maps, every raw line is marked "not applied": it
+shows what the controller itself sent, next to what SDL's mapping made of it.</p>
 <p>With no gamepad, point a connector at the host cursor keys instead: arrows to
 move, Space to fire. Choose it in the <strong>Input</strong> menu, in <strong>Settings &gt;
 Preferences &gt; Input</strong>, or with <code>--joy1-source keys</code> / <code>--joy2-source keys</code>;

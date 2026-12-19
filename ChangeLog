@@ -8,8 +8,12 @@
 ### Bug Fixes
 - Windows: the SD card file manager can browse every drive, not only the one it opened on
 - esxDOS 0.8.9 in 48K/128K personalities finds the SD card
-- DMA transfers take their programmed cycle lengths (were about 3x too fast)
+- DMA transfers take their programmed cycle lengths (were about 3x too fast) and 48K/128K/+3 contention; tapes read through DMA play in real time
 - Linux rpm/deb packages show the real description and a free licence in software centres
+- --debugger's waiting line names the bound port and address (port 0, IPv6), as the listening line does
+- A missed --delayed-screenshot or --delayed-snapshot names what ended the run; a .jns delayed snapshot no longer ends a headless run
+- ZRCP help list no longer cuts a description at a dot inside its first sentence (smartload, get-version)
+- NextPi: bytes sent at a speed the Pi is not listening at no longer reach it (`.pisend -q` could leave the Pi at a root shell)
 
 ### Contributors in this release
 - @shaeon

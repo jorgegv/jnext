@@ -200,7 +200,7 @@
   <div class="md-source__repository">
     GitHub
     <ul class="md-source__facts jnext-facts">
-      <li class="md-source__fact" title="the jnext version this guide was rendered from">This version: v1.5.5</li>
+      <li class="md-source__fact" title="the jnext version this guide was rendered from">This version: v1.5.11</li>
       <li class="md-source__fact" id="jnext-latest-fact" title="version.yaml on GitHub main, fetched live and uncached">Latest version: &mdash;</li>
     </ul>
   </div>
@@ -281,7 +281,7 @@
   <div class="md-source__repository">
     GitHub
     <ul class="md-source__facts jnext-facts">
-      <li class="md-source__fact" title="the jnext version this guide was rendered from">This version: v1.5.5</li>
+      <li class="md-source__fact" title="the jnext version this guide was rendered from">This version: v1.5.11</li>
       <li class="md-source__fact" id="jnext-latest-fact" title="version.yaml on GitHub main, fetched live and uncached">Latest version: &mdash;</li>
     </ul>
   </div>
@@ -4805,8 +4805,9 @@ $ jnext --debugger --zrcp-port 10000 game.nex              # ZRCP only
 </code></pre>
 <p>An explicit <code>--dzrp-port</code> is used as given; <code>--debug-listen-address</code> works with
 <code>--debugger</code>. The log says what it waits on
-(<code>debugger: waiting for a debugger on dzrp 127.0.0.1:11000</code>). Waiting uses no
-CPU, and <code>--delayed-automatic-exit</code> still ends the run on time.</p>
+(<code>debugger: waiting for a debugger on dzrp 127.0.0.1:11000</code>): the address and the
+port the server actually bound, which with a port <code>0</code> is the one the system chose.
+Waiting uses no CPU, and <code>--delayed-automatic-exit</code> still ends the run on time.</p>
 <p>Because a session is wanted, a stop in these two frontends pauses and waits
 instead of ending the run with exit code 3, as it does without <code>--debugger</code>:
 under <code>--script</code>, a <code>stop</code> or a failed <code>assert</code> pauses, while a script's own

@@ -142,7 +142,9 @@ struct Rig {
         emu.init(cfg);
         dbg = std::make_unique<Debugger>(emu);
     }
-    bool start(int coming) { return ss.start(*dbg, emu, cfg, coming, true, why); }
+    bool start(int coming, const std::vector<std::string>& waiting_on = {}) {
+        return ss.start(*dbg, emu, cfg, coming, waiting_on, why);
+    }
     // The loop owner's sequence for a `--load`: the load, its sidecars, the landing.
     bool land(const std::string& file) {
         const bool ok = emulator_apply_load(emu, file, realtime);
@@ -1119,6 +1121,33 @@ int main() {
           !StartupStop::reached_here(true, true, false) && !StartupStop::reached_here(false, false, false) &&
               StartupStop::reached_here(true, false, true) && StartupStop::reached_here(false, true, true) &&
               !StartupStop::reached_here(false, false, true));
+
+    // DBGST-54: start() logs one waiting line per endpoint it is given, verbatim and in order, and none for
+    // an empty list (a run whose debugger window is the debugger). The endpoints are the servers' own text.
+    {
+        const std::string e1 = "dzrp 127.0.0.1:34783", e2 = "zrcp [0:0:0:0:0:0:0:1]:40000", e3 = "gdb 127.0.0.1:3333";
+        Rig a, b, c;
+        const std::string la = logged([&] { a.start(0, {e1, e2, e3}); });
+        const std::string lb = logged([&] { b.start(0, {}); });
+        const std::string pre = "debugger: waiting for a debugger on ";
+        // The line ends at the text's end: LF, or CRLF where the sink's stream does that (Windows).
+        const auto at_line = [&](const std::string& e) {
+            const size_t at = la.find(pre + e);
+            const size_t end = at + pre.size() + e.size();
+            return (at != std::string::npos && end < la.size() && (la[end] == '\n' || la[end] == '\r')) ? at : std::string::npos;
+        };
+        const auto p1 = at_line(e1), p2 = at_line(e2), p3 = at_line(e3);
+        size_t n = 0;
+        for (size_t at = la.find("waiting for a debugger"); at != std::string::npos; at = la.find("waiting for a debugger", at + 1)) ++n;
+        // A program still to come (a `--load`) does not hold the line back.
+        const std::string lc = logged([&] { c.start(1, {e1}); });
+        const bool with_program = lc.find(pre + e1) != std::string::npos;
+        const bool ordered = p1 != std::string::npos && p2 != std::string::npos && p3 != std::string::npos && p1 < p2 && p2 < p3;
+        check("DBGST-54", "start() logs one 'waiting for a debugger on <endpoint>' line per endpoint given, verbatim and in order, "
+                          "also when a program is still to come, and none when given none",
+              ordered && n == 3 && with_program && lb.find("waiting for") == std::string::npos,
+              "ordered=" + std::to_string(ordered) + " with_program=" + std::to_string(with_program) + " n=" + std::to_string(n) + " empty-log=[" + lb + "]");
+    }
 
     // DBGST-21: a target that IS the PC the program starts at stops there at once (a resume
     // steps off the instruction it is at, so a plain run-to would run straight past it).

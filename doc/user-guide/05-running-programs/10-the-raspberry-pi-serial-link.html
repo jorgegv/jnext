@@ -200,7 +200,7 @@
   <div class="md-source__repository">
     GitHub
     <ul class="md-source__facts jnext-facts">
-      <li class="md-source__fact" title="the jnext version this guide was rendered from">This version: v1.5.5</li>
+      <li class="md-source__fact" title="the jnext version this guide was rendered from">This version: v1.5.11</li>
       <li class="md-source__fact" id="jnext-latest-fact" title="version.yaml on GitHub main, fetched live and uncached">Latest version: &mdash;</li>
     </ul>
   </div>
@@ -281,7 +281,7 @@
   <div class="md-source__repository">
     GitHub
     <ul class="md-source__facts jnext-facts">
-      <li class="md-source__fact" title="the jnext version this guide was rendered from">This version: v1.5.5</li>
+      <li class="md-source__fact" title="the jnext version this guide was rendered from">This version: v1.5.11</li>
       <li class="md-source__fact" id="jnext-latest-fact" title="version.yaml on GitHub main, fetched live and uncached">Latest version: &mdash;</li>
     </ul>
   </div>
@@ -4902,6 +4902,16 @@ lost and the Next's never reach it. NextPi's own tools set it themselves; a
 program of your own has to do the same. The first time traffic is lost this
 way, JNEXT says so once in its log. Everything the Pi prints while it boots is
 lost the same way, which is harmless: <code>.pisend -q</code> starts a fresh conversation.</p>
+<p>NextPi under JNEXT always listens and talks at 115200 baud, 8 data bits, no
+parity, 1 stop bit. While the Next's UART 1 is set to anything else, nothing
+crosses in either direction, as on a real Next, where the Pi would hear garbage;
+the first loss is logged once. <code>.pisend -q</code> also tries 2,000,000 baud, and that
+attempt is simply lost.</p>
+<p>NextPi under QEMU can answer more slowly than a Raspberry Pi Zero, especially on
+a busy computer. <code>.pisend -q</code> restarts NextPi's Supervisor and waits about a
+second and a half for its banner, and reports "Unable to read SUP&gt; from Pi!"
+when the restart takes longer. Run it again, if possible when the computer is
+less busy. A miss leaves NextPi at its <code>SUP&gt;</code> prompt.</p>
 <p>The Pi also cannot be heard while NextREG <code>0x0B</code> gives the same UART to the
 joystick port (<a href="07-the-joystick-port-serial-cable.html">5.7</a>).</p>
 <h2 id="what-it-does-not-do">What it does not do<a class="headerlink" href="#what-it-does-not-do" title="Permanent link">&para;</a></h2>

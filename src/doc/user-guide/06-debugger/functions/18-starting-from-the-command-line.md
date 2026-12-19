@@ -76,8 +76,9 @@ $ jnext --debugger --zrcp-port 10000 game.nex              # ZRCP only
 
 An explicit `--dzrp-port` is used as given; `--debug-listen-address` works with
 `--debugger`. The log says what it waits on
-(`debugger: waiting for a debugger on dzrp 127.0.0.1:11000`). Waiting uses no
-CPU, and `--delayed-automatic-exit` still ends the run on time.
+(`debugger: waiting for a debugger on dzrp 127.0.0.1:11000`): the address and the
+port the server actually bound, which with a port `0` is the one the system chose.
+Waiting uses no CPU, and `--delayed-automatic-exit` still ends the run on time.
 
 Because a session is wanted, a stop in these two frontends pauses and waits
 instead of ending the run with exit code 3, as it does without `--debugger`:
