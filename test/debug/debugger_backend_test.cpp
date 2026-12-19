@@ -5160,19 +5160,27 @@ static void q_trace_halt_rows() {
               appended && t.size() == before + 1 && t.at(before).cycle == 40);
     }
     {
-        TraceLog t(8);
+        // The stale slot must hold the same PC as the record after the reset, or
+        // the PC guard alone would append and hide a tail that survived: a ring
+        // of two wraps its head to 0 with the tail in slot 1 (clear()), and a
+        // resize() zeroes the slots, so the run there is at PC 0.
+        TraceLog t(2);
         t.set_enabled(true);
-        rec(t, 2, 10, false, 0x30);
-        rec(t, 2, 20, true, 0x30);
+        rec(t, 3, 5, false, 0x30);
+        rec(t, 2, 10, false, 0x30);     // the HALT, in slot 1: head_ wraps to 0
+        rec(t, 2, 20, true, 0x30);      // the tail overwrites slot 1
         t.clear();
         rec(t, 2, 30, true, 0x30);
         const bool after_clear = t.size() == 1 && t.at(0).cycle == 30;
-        rec(t, 2, 40, true, 0x30);      // tail again
-        t.resize(8);
-        rec(t, 2, 50, true, 0x30);
+        TraceLog u(4);
+        u.set_enabled(true);
+        rec(u, 0, 10, false, 0x30);
+        rec(u, 0, 20, true, 0x30);
+        u.resize(8);
+        rec(u, 0, 50, true, 0x30);
         check("TRACE-HALT-04", "clear() and resize() end the run: the next halted slot appends "
                                "into the emptied ring instead of overwriting a stale slot",
-              after_clear && t.size() == 1 && t.at(0).cycle == 50);
+              after_clear && u.size() == 1 && u.at(0).cycle == 50);
     }
     {
         TraceLog t(2);
