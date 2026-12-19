@@ -123,8 +123,8 @@ on failure (`-1`) the table and its owner are as they were.
 ### `--source-map`
 
 `EmulatorConfig::source_map_file` is set from `--source-map FILE`
-(`EmulatorConfig::source_map_file`, `src/main.cpp:1175`, `:3200`). `EmulatorConfig::source_map_no_program` (`emulator_config.h:338`),
-set at `src/main.cpp:3214`, says which of three cases it is: `0` a program loads and the map
+(`EmulatorConfig::source_map_file`, `src/main.cpp:1185`, `:3210`). `EmulatorConfig::source_map_no_program` (`emulator_config.h:344`),
+set at `src/main.cpp:3224`, says which of three cases it is: `0` a program loads and the map
 follows it; `1` there is no `--load`; `2` an RZX replay is the program (`--rzx-play`, or
 `--load R.rzx`, told by the extension).
 
