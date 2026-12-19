@@ -409,8 +409,8 @@ private:
     /// The base is dropped whenever the clock goes BACKWARDS
     /// — an in-place load, a restored snapshot or `.jns`, a Step Back, a rewind,
     /// all inside a pump verb or with the machine paused, so a callback sees
-    /// them before any frame — so the whole re-run trace shows, as before the clear.
-A cold boot is dropped by `on_reset(Hard)` instead (see there).
+    /// them before any frame — so the whole re-run trace shows, as before the
+    /// clear. A cold boot is dropped by `on_reset(Hard)` instead (see there).
     std::uint64_t  hist_clock_seen_ = 0;
     void           hist_watch_clock();
     std::uint64_t  hist_gen_     = 0;       // bumped by clear / resize / enable / a filter
