@@ -17,9 +17,14 @@ if want p3-wait-phase-func; then
         "${SD_CARD_ARGS[@]}" --load "$PROJECT_DIR/test/00regression/nex/p3_wait_phase.nex" \
         --map "$PROJECT_DIR/test/00regression/nex/p3_wait_phase.map" \
         --script "$PROJECT_DIR/test/scripts/p3_wait_phase.jds" \
-        --delayed-automatic-exit-frames 9000 2>&1) && rc=0 || rc=$?
-    if [[ $rc -eq 0 ]]; then
-        pass_row " ($(grep -E 'RUN |ESTAR|DRES' <<<"$out" | tr '\n' ';'))"
+        --delayed-automatic-exit-frames 12000 2>&1) && rc=0 || rc=$?
+    # WIP-SHOT (removed before the final commit): the reference screenshot, as base64 in the log
+    LANG=C timeout --foreground --kill-after=5s 120s "$JNEXT" --headless "${SD_CARD_ARGS[@]}" --machine next \
+        --delayed-screenshot "$TMP_DIR/p3shot.png" --delayed-screenshot-frames 1700 --delayed-automatic-exit 80 \
+        --load "$PROJECT_DIR/test/00regression/nex/p3_wait_phase.nex" >/dev/null 2>&1 || true
+    echo "SHOTB64 $(base64 -w0 "$TMP_DIR/p3shot.png")"
+    if [[ $rc -eq 0 ]] && grep -qF "PASS p3-wait-phase: 16 e* pinned, D = 7 on every row" <<<"$out"; then
+        pass_row " (16 e* pinned, D = 7 on every row, +3 I/O unstretched)"
     else
         fail_row " (exit $rc: $(grep -E 'RUN |ESTAR|DRES|ASSERT|STOP|SCRIPT ERROR|never ran' <<<"$out" | tail -n 5 | tr '\n' ';'))"
     fi

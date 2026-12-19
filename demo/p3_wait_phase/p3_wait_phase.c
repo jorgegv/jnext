@@ -49,7 +49,8 @@ extern void run_done_hook(void);
 static const unsigned char jn[16] = {
     JN_VALUES
 };
-/* delay base per row: delay = drow + e T-states (>= 13) */
+/* delay base per row: delay = drow + e T-states (>= 13). Chosen from jnext's e* so that all 16
+   e* lie in 10..19 (see README.md, "Recalibrating"); the I row's IN A,(n) adds 11 T of its own. */
 static const unsigned char drow[4] = { DROW_VALUES };
 
 static unsigned char sw[REPS][NE];
@@ -110,7 +111,7 @@ static void gen_end(unsigned char pad)
 {
     g = EB;
     emit_select();
-    emit_poll(150);
+    emit_poll(185);
     e3(0x21, 0x00, 0x7F);
     e1(0x5E); e1(0x5E);                    /* the end lock */
     if (pad) e1(0x13);                     /* INC DE: HALT entry +2 T mod 4 */
@@ -370,11 +371,14 @@ static void measure(void)
         for (i = 1; i < 6; i++) if (dres[i] != dres[0]) same = 0;
         verdict = same ? classify(dres[0]) : 5;
     }
+    /* +3 I/O is never stretched iff the I row's total time to the step (delay base + e* + its
+       11 T IN) equals the R row's, on both pads */
     io_p3_same = 1;
     for (pad = 0; pad < 2; pad++) {
         a = estar[(1 * 2 + pad) * 4 + 0];
         b = estar[(1 * 2 + pad) * 4 + 3];
-        if (a >= NR_ESTAR_NOISY || a != b) io_p3_same = 0;
+        if (a >= NR_ESTAR_NOISY || b >= NR_ESTAR_NOISY ||
+            (unsigned int)drow[0] + a != (unsigned int)drow[3] + b + 11) io_p3_same = 0;
     }
     a = estar[0];
     anchor = (a >= NR_ESTAR_NOISY) ? 253 : (unsigned char)(a - jn[0]) & 7;
