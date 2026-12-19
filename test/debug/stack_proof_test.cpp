@@ -13,6 +13,7 @@
 
 #include "debug/stack_proof.h"
 #include "cpu/z80_cpu.h"
+#include "debug/disasm.h"
 
 #include <climits>
 #include <cstdint>
@@ -353,10 +354,44 @@ static void routine_rows() {
         check("CRP-24", "CALL cc (Z) of a proved routine: proved, fall-through the next instruction", r); }
 }
 
+// ---- CRP-32/33: ED C7 n, core 3.03.03 NEXTREG A,n -----------------------------------------------
+// The decode mode (disasm_set_core30303) and the CPU gate are set together, as Emulator::init does.
+// Oracle: Z80Cpu itself (CRP-32: the pairs it changes are a subset of the table's, the PC and length agree).
+static void c303_rows() {
+    {   Row r;
+        Rig g;
+        for (int on = 0; on < 2; ++on) {
+            g.cpu.set_core30303_ops(on != 0);
+            disasm_set_core30303(on != 0);
+            for (const State& st : kStates) {
+                load_state(g, st, 0x8000, {0xED, 0xC7, 0x56, 0x00});
+                const InsnEffect e = insn_effect(0x8000, g.rd());
+                const Z80Registers before = g.cpu.get_registers();
+                exec_instr(g.cpu);
+                const Z80Registers after = g.cpu.get_registers();
+                const unsigned ch = changed_pairs(before, after);
+                r.need((ch & ~e.writes) == 0, "on=" + std::to_string(on) + " changes " + hx(ch) + " beyond the table's " + hx(e.writes));
+                r.need(e.length == (on ? 3 : 2) && after.PC == static_cast<uint16_t>(0x8000 + e.length),
+                       "on=" + std::to_string(on) + " length " + std::to_string(e.length) + " PC " + hx(after.PC));
+                if (!on) r.need(e.writes == 0, "off: the NOP writes nothing in the table");
+            }
+        }
+        g.cpu.set_core30303_ops(false);
+        disasm_set_core30303(false);
+        check("CRP-32", "ED C7 n (core 3.03.03 NEXTREG A,n): the pairs Z80Cpu changes are a subset of the table's with the mode on; with it off the table says NOP (length 2, no writes)", r); }
+    {   Row r;
+        disasm_set_core30303(true);
+        expect(r, "pop af; nextreg a,$56; push af; ret (mode on)", {0xF1, 0xED, 0xC7, 0x56, 0xF5, 0xC9}, false);
+        disasm_set_core30303(false);
+        expect(r, "same bytes, mode off (ED C7 a NOP, 56 = LD D,(HL))", {0xF1, 0xED, 0xC7, 0x56, 0xF5, 0xC9}, true, 0);
+        check("CRP-33", "pop af; nextreg a,$56; push af; ret returns to NR56:F, so it is NOT proved with the core 3.03.03 mode on; with it off the same bytes are a balanced routine and stay proved", r); }
+}
+
 int main() {
     std::printf("stack_proof_test (GH #591)\n");
     oracle_rows();
     routine_rows();
+    c303_rows();
     std::printf("\nTotal: %4d  Passed: %4d  Failed: %4d  Skipped:    0\n", g_total, g_pass, g_fail);
     return g_fail ? 1 : 0;
 }

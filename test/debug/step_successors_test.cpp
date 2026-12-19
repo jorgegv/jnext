@@ -15,6 +15,7 @@
 
 #include "debug/step_successors.h"
 #include "cpu/z80_cpu.h"
+#include "debug/disasm.h"
 
 #include <cstdint>
 #include <cstdio>
@@ -731,6 +732,32 @@ static Row ssc_21() {
     return row;
 }
 
+// ---- C303-D02: ED C7 n, the core 3.03.03 NEXTREG A,n -----------------------------------------
+// The decode mode (the disassembler's) and the CPU's gate are set together, as Emulator::init does.
+// Oracle: Z80Cpu itself, executed once, and the instruction's encoding (ED C7 n: 3 bytes with the
+// option; 3.02.03 runs it as a 2-byte NOP, t80n_mcode.vhd:2586).
+static Row c303_d02() {
+    Row row;
+    static Rig* g = new Rig;
+    for (int on = 0; on < 2; ++on) {
+        g->cpu.set_core30303_ops(on != 0);
+        disasm_set_core30303(on != 0);
+        const State st{0x00, 0x0001, false};
+        const Z80Registers r = setup(*g, {0xED, 0xC7, 0x56, 0x00}, 0x8000, 0xFF00, st);
+        const DisasmReadFn rd = g->rd();
+        const StepSuccessors into = step_successors(r, rd, rd, StepKind::Into);
+        load(*g, r);
+        exec_instr(g->cpu);
+        const uint16_t want = on ? 0x8003 : 0x8002;
+        row.need(g->cpu.pc() == want, "cpu landed " + hx(g->cpu.pc()) + " on=" + std::to_string(on));
+        row.need(into.status == StepSuccessors::Status::Ok && into.count == 1 && into.addr[0] == want,
+                 "set " + set_str(into) + " on=" + std::to_string(on));
+    }
+    g->cpu.set_core30303_ops(false);
+    disasm_set_core30303(false);
+    return row;
+}
+
 int main() {
     check("SSC-01", "every unprefixed opcode lands inside its Into set; count 1, or 2 for a conditional (Z80Cpu x 8 states x 2 PCs)", ssc_01());
     check("SSC-02", "every CB opcode lands inside its Into set", ssc_02());
@@ -753,6 +780,7 @@ int main() {
     check("SSC-19", "duplicate members collapse: JR NZ,$+2, JP Z,pc+3, CALL Z,pc+3, RET Z to pc+1", ssc_19());
     check("SSC-20", "hostile streams: memory full of prefixes is Unknowable and bounded; 100000 random streams stay inside the set", ssc_20());
     check("SSC-21", "block repeats (12 opcodes): {next, itself}; the core repeats on the second count and falls through on the last", ssc_21());
+    check("C303-D02", "ED C7 n (core 3.03.03 NEXTREG A,n): Into = {pc+3} with the decode mode on, {pc+2} off, each the landing of Z80Cpu with the option on / off", c303_d02());
 
     std::printf("\nstep_successors results\n=======================\n");
     std::printf("Total: %4d  Passed: %4d  Failed: %4d  Skipped: %4d\n", g_total, g_pass, g_fail, 0);

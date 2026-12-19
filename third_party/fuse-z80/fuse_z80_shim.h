@@ -90,6 +90,7 @@ extern libspectrum_byte fuse_z80_readbyte(libspectrum_word address);     /* +3T 
 extern void             fuse_z80_writebyte(libspectrum_word address, libspectrum_byte b); /* +3T +contention */
 extern libspectrum_byte fuse_z80_readport(libspectrum_word port);
 extern void             fuse_z80_writeport(libspectrum_word port, libspectrum_byte b);
+extern void             fuse_z80_mark_pseudo_io_cycle(void);
 
 /* RZX playback offset — not used */
 extern int rzx_instructions_offset;

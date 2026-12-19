@@ -103,8 +103,8 @@ plain structs of `src/debug/reexport.h`.
   `view.ghidra.txt` exists because on a 48K or 128K machine every RAM label is paged, so the per-space
   files alone would need one overlay per page to import a 48K program into flat memory.
 - **The Z80N table**, `kZ80nEd` (`disasm.cpp:362`), is read by
-  `z80n_ed_length()` (`disasm.cpp:371`), by `instruction_length()` and by
-  `is_z80n_extension()` (`disasm.cpp:813`).
+  `z80n_ed_length()` (`disasm.cpp:376`), by `instruction_length()` and by
+  `is_z80n_extension()` (`disasm.cpp:823`).
 
 ## 3. The verbs and the directory
 

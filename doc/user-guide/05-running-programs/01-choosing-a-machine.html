@@ -200,7 +200,7 @@
   <div class="md-source__repository">
     GitHub
     <ul class="md-source__facts jnext-facts">
-      <li class="md-source__fact" title="the jnext version this guide was rendered from">This version: v1.5.15</li>
+      <li class="md-source__fact" title="the jnext version this guide was rendered from">This version: v1.5.16</li>
       <li class="md-source__fact" id="jnext-latest-fact" title="version.yaml on GitHub main, fetched live and uncached">Latest version: &mdash;</li>
     </ul>
   </div>
@@ -281,7 +281,7 @@
   <div class="md-source__repository">
     GitHub
     <ul class="md-source__facts jnext-facts">
-      <li class="md-source__fact" title="the jnext version this guide was rendered from">This version: v1.5.15</li>
+      <li class="md-source__fact" title="the jnext version this guide was rendered from">This version: v1.5.16</li>
       <li class="md-source__fact" id="jnext-latest-fact" title="version.yaml on GitHub main, fetched live and uncached">Latest version: &mdash;</li>
     </ul>
   </div>
@@ -4749,6 +4749,9 @@ follows the release notes, the zxnDDMA guide on the NextZXOS card (in
   22-bit physical addresses (2 MB on the emulated board, higher ones wrap), 2D transfers with a stride on each side, a fill mode,
   a transparent byte, and a destination given as an X,Y position in Layer 2.
   The new commands are ignored on port 0x0B and without the option.</li>
+<li>The Z80N gains <code>NEXTREG A,n</code> (<code>ED C7 n</code>), which loads A with the value of
+  NextReg <code>n</code>. Without the option those bytes run as a two-byte NOP, as on
+  core 3.02.03.</li>
 <li>NextReg 0x01 and 0x0E read 3.03.03, and a NEX that asks for 3.03.03 loads
   without the core warning.</li>
 <li>The warm start keeps its own saved state for the option, so switching the
