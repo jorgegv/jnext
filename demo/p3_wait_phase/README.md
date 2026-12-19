@@ -37,8 +37,9 @@ before each trial, every trial is one frame, and the program runs forever: one R
 
 - On a Next: copy `p3_wait_phase.nex` to the SD card, boot NextZXOS, open it from the Browser.
   Do not press keys. Wait for RUN 3 or more (about a minute), then photograph the screen. STABLE is
-  only meaningful from RUN 2 (it starts as YES) and must say YES (if it says NO, leave it for a few
-  minutes and photograph again). Reset to leave. The title line
+  only meaningful from RUN 2 (it starts as YES) and should say YES. NO means some RUN after RUN 1 gave a
+  different e\* table, and it stays NO for good: photograph it as it is, then take a second photo a
+  few RUNs later, so both tables are on record. Reset to leave. The title line
   shows the core version and the board.
 - In jnext: `jnext --headless --machine next --load test/00regression/nex/p3_wait_phase.nex
   --map test/00regression/nex/p3_wait_phase.map --script test/scripts/p3_wait_phase.jds
