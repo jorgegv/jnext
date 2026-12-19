@@ -7439,12 +7439,13 @@ void group30_spi_wait() {
         int t = -1, since = -1;
         uint64_t batched = 0;
         if (ok) {
-            emu.mmu().write(0x8000, 0xF3); emu.mmu().write(0x8001, 0x76);   // DI; HALT
+            // DI; OUT (0xEB),A; HALT: the begin is the last SPI access before the HALT repeats, so only the
+            // edges the batch absorbs can age it past the first repeat.
+            const uint8_t code[] = {0xF3, 0xD3, 0xEB, 0x76};
+            for (size_t i = 0; i < sizeof code; ++i) emu.mmu().write(static_cast<uint16_t>(0x8000 + i), code[i]);
             Z80Registers r = emu.cpu().get_registers();
             r.PC = 0x8000; r.SP = 0xBFF0; r.IFF1 = r.IFF2 = 0;
             emu.cpu().set_registers(r);
-            emu.execute_single_instruction();                             // DI
-            emu.spi().write_data(0x12, 0);
             emu.run_frame();
             since = emu.spi().since_begin();
             batched = emu.halt_repeats_batched_for_test();
@@ -7452,7 +7453,7 @@ void group30_spi_wait() {
             dws_program([&](uint8_t v) { emu.dma().write(v, false); }, false, 0x9000, false, 0x9100, 1, -1, -1);
             t = emu.execute_single_instruction();
         }
-        check("DSPI-11", "a begin, then a frame of DI HALT of which the HALT batch absorbs repeats: the master is idle at the "
+        check("DSPI-11", "a begin by OUT (0xEB),A, then a frame of HALT of which the HALT batch absorbs repeats: the master is idle at the "
               "end (stamp saturated) and a DMA memory byte takes its base 6 clocks",
               ok && batched > 0 && since == SpiMaster::kIdle && t == 6,
               fmt("batched=%llu since=%d t=%d (want >0, 17, 6)", static_cast<unsigned long long>(batched), since, t));
