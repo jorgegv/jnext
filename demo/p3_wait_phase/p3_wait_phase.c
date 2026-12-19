@@ -23,11 +23,11 @@
 /* ---- exported state (read by test/scripts/p3_wait_phase.jds and by the owner) ---- */
 unsigned int  magic;           /* 0xD5D5 once initialised */
 unsigned char run;             /* completed RUNs */
-unsigned char selftest_ok;     /* 1 = classify()/find_estar() answered all 8 cases right */
+unsigned char selftest_ok;     /* 1 = classify()/find_estar() answered all 10 cases right */
 unsigned char tim_ok;          /* 1 = every NR 0x03 timing change read back */
 unsigned char estar[16];       /* [(timing*2 + pad)*4 + row]: timing 0 128K, 1 +3; row R W F I */
 unsigned char dres[6];         /* [pad*3 + X]: D = e*(+3) - e*(128K) mod 8, X = R W F; 255 = n/a */
-unsigned char verdict;         /* 0 NONE 1 T1 2 T2 3 T3 4 FUSE-INT 5 MIXED 6 BAD SWEEP */
+unsigned char verdict;         /* 0 NONE 1 T1 2 T2 3 T3 4 FUSE-INT 5 MIXED 6 BAD SWEEP 7 INVALID TIMING 8 INVALID SELFTEST */
 unsigned char io_p3_same;      /* 1 = +3 I/O row equals the +3 read row on both pads */
 unsigned char stable;          /* 1 = every RUN's e* modulo 8 equals RUN 1's */
 unsigned char anchor;          /* (e*(128K,R,pad0) - jnext's value) mod 8 */
@@ -162,6 +162,11 @@ static void selftest(void)
     if (find_estar(a, b, 32) != NR_ESTAR_NOSTEP) ok = 0;
     a[5] = 100; b[5] = 100;                 /* a step that goes back: non-monotonic */
     if (find_estar(a, b, 32) != NR_ESTAR_NOISY) ok = 0;
+    for (i = 0; i < 32; i++) { a[i] = (i >= 12) ? 100 : 99; b[i] = a[i]; }
+    b[20] = 99;                             /* the two repetitions disagree at one e */
+    if (find_estar(a, b, 32) != NR_ESTAR_NOISY) ok = 0;
+    for (i = 0; i < 32; i++) { a[i] = 100; b[i] = 100; }
+    if (find_estar(a, b, 32) != NR_ESTAR_NOSTEP) ok = 0;   /* the step is below the range */
     if (classify(7) != 1) ok = 0;
     if (classify(0) != 2) ok = 0;
     if (classify(1) != 3) ok = 0;
@@ -304,6 +309,8 @@ static void show(void)
     case 4: ps(18, 8, "D=6 FUSE INT"); break;
     case 5: ps(18, 8, "MIXED"); break;
     case 6: ps(18, 8, "BAD SWEEP"); break;
+    case 7: ps(18, 8, "INVALID TIMING"); break;
+    case 8: ps(18, 8, "INVALID SELFTEST"); break;
     default: ps(18, 8, "NONE"); break;
     }
     ps(19, 0, "+3 I/O STRETCH");
@@ -376,6 +383,9 @@ static void measure(void)
         for (i = 1; i < 6; i++) if (dres[i] != dres[0]) same = 0;
         verdict = same ? classify(dres[0]) : 5;
     }
+    /* a run whose timing setup or classifier is wrong has no hypothesis to offer */
+    if (!tim_ok) verdict = 7;
+    else if (!selftest_ok) verdict = 8;
     /* +3 I/O is never stretched iff the I row's total time to the step (delay base + e* + its
        11 T IN) equals the R row's modulo 8, on both pads */
     io_p3_same = 1;
@@ -404,6 +414,7 @@ static void init(void)
     ZXN_WRITE_REG(0xC6, 0x00);
     ZXN_WRITE_REG(0x22, 0x00);                 /* line interrupt off */
     ZXN_WRITE_REG(0x62, 0x00);                 /* Copper stopped */
+    ZXN_WRITE_REG(0x64, 0x00);                 /* no vertical line offset: lines 99/185 stay in the display */
     ZXN_WRITE_REG(0x50, 0xFF);                 /* ROM in slots 0/1: ports 243B/253B uncontended */
     ZXN_WRITE_REG(0x51, 0xFF);
     memset((void *)0xBE00u, 0xBD, 257);        /* IM2 table: every vector -> 0xBDBD = RETI */

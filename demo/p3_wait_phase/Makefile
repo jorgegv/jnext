@@ -23,7 +23,7 @@ p3_wait_phase.nex: p3_wait_phase.c p3_wait_phase_asm.asm
 
 # the calibration build: sweeps e = 0..255 once per row (delay = DROW + e)
 calib:
-	$(MAKE) -B nex CALIBDEF=-DCALIB
+	$(MAKE) -B nex CALIBDEF=-DCALIB DROW_VALUES=13,13,13,13
 
 install: nex
 	cp p3_wait_phase.nex p3_wait_phase.map $(NEXDIR)/

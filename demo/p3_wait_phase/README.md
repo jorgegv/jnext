@@ -36,8 +36,9 @@ before each trial, every trial is one frame, and the program runs forever: one R
 ## Running it
 
 - On a Next: copy `p3_wait_phase.nex` to the SD card, boot NextZXOS, open it from the Browser.
-  Do not press keys. Wait for RUN 3 or more (about a minute), then photograph the screen. STABLE must say YES (if
-  it says NO, leave it for a few minutes and photograph again). Reset to leave. The title line
+  Do not press keys. Wait for RUN 3 or more (about a minute), then photograph the screen. STABLE is
+  only meaningful from RUN 2 (it starts as YES) and must say YES (if it says NO, leave it for a few
+  minutes and photograph again). Reset to leave. The title line
   shows the core version and the board.
 - In jnext: `jnext --headless --machine next --load test/00regression/nex/p3_wait_phase.nex
   --map test/00regression/nex/p3_wait_phase.map --script test/scripts/p3_wait_phase.jds
@@ -49,10 +50,13 @@ before each trial, every trial is one frame, and the program runs forever: one R
   (`JNX128`, `JNX+3`). `NS` is no step found in 0..31, `NY` a noisy sweep (the two repetitions differ or the
   steps are not monotonic).
 - `D PAD0/PAD1`: D per row. `VERDICT` is the hypothesis all six D agree on, `MIXED` if they do
-  not, `BAD SWEEP` if a sweep was noisy.
-- `ANCHOR` is e\*(128K, R, pad 0) minus jnext's value, mod 8. It is information only: non-zero
-  points at the NR 0x1F read path or the 128K model, not at the +3 wait.
-- `SELFTEST OK` is the program checking its own classifier before measuring.
+  not, `BAD SWEEP` if a sweep was noisy, `INVALID TIMING` if an NR 0x03 timing change did not read
+  back and `INVALID SELFTEST` if the self-test failed: neither of those two is a hypothesis.
+- `TIMING OK` (title block) says every NR 0x03 timing change read back.
+- `ANCHOR` is e\*(128K, R, pad 0) minus jnext's value, mod 8. With a non-zero ANCHOR, D is a +3
+  result only if the offset comes from the NR 0x1F read path (it cancels in D); an offset in the
+  128K clock-stop phase moves e\*(128K) and therefore D, and the run needs a second look.
+- `SELFTEST OK` is the program checking its own classifier and sweep reader before measuring.
 
 The e\* of one build can differ from another's by a whole 8 T cell (the first contended access can
 lock into either cell), which is why only D, a difference modulo 8, is classified.
@@ -68,7 +72,7 @@ in the FPGA's clock tree.
 The delay bases (`DROW_VALUES` in the Makefile) put every jnext e\* in 10..19, so that a cell
 shift of 8 T on hardware still lies inside the swept range 0..31. After a change to jnext's CPU
 or contention model, rebuild with `make -C demo/p3_wait_phase calib` (it sweeps e = 0..255 once,
-with a delay base of 13; `JN_VALUES` and `DROW_VALUES` are unused by the verdict), read the 16
+with every delay base set to 13 by the target; `JN_VALUES` is unused by the verdict), read the 16
 `estar` values from the debugger-script log, and set
 `DROW = 13 + e*_cal - 14` per row (for row I, pick the base so that its 128K and +3 e\* are both
 in 10..19; its `IN A,(n)` adds 11 T of its own), then store the resulting e\* in `JN_VALUES` and in

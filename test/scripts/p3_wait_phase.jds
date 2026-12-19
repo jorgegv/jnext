@@ -17,7 +17,7 @@ on execute @_run_done_hook once when mem16[@_magic] == 0xD5D5 and mem[@_run] == 
     log "RUN 1 frame ${FRAME} selftest=${mem[@_selftest_ok]} tim_ok=${mem[@_tim_ok]} verdict=${mem[@_verdict]} io=${mem[@_io_p3_same]} anchor=${mem[@_anchor]}"
     log "ESTAR ${mem[@_estar]} ${mem[@_estar+1]} ${mem[@_estar+2]} ${mem[@_estar+3]} ${mem[@_estar+4]} ${mem[@_estar+5]} ${mem[@_estar+6]} ${mem[@_estar+7]} ${mem[@_estar+8]} ${mem[@_estar+9]} ${mem[@_estar+10]} ${mem[@_estar+11]} ${mem[@_estar+12]} ${mem[@_estar+13]} ${mem[@_estar+14]} ${mem[@_estar+15]}"
     log "DRES ${mem[@_dres]} ${mem[@_dres+1]} ${mem[@_dres+2]} ${mem[@_dres+3]} ${mem[@_dres+4]} ${mem[@_dres+5]}"
-    assert mem[@_selftest_ok] == 1 "classify() and find_estar() answer their 8 self-test cases"
+    assert mem[@_selftest_ok] == 1 "classify() and find_estar() answer their 10 self-test cases"
     assert mem[@_tim_ok] == 1 "every NR 0x03 timing change read back"
     assert mem[@_estar+0] < 32 and (mem[@_estar+0] & 7) == 6 "e* 128K pad 0 row R mod 8"
     assert mem[@_estar+1] < 32 and (mem[@_estar+1] & 7) == 6 "e* 128K pad 0 row W mod 8"
