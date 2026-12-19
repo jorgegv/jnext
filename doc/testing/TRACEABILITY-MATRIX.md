@@ -38,7 +38,7 @@ mentions them, so a test can no longer be absent from this document.
 | NextREG                                    |    97 |   97 |    0 |    0 |       0 |          0 |
 | IO Port Dispatch                           |   133 |  133 |    0 |    0 |       0 |          0 |
 | Input                                      |   428 |  428 |    0 |    0 |       0 |          0 |
-| Rewind                                     |   373 |  373 |    0 |    0 |       0 |          0 |
+| Rewind                                     |   375 |  375 |    0 |    0 |       0 |          0 |
 | Floating Bus                               |    59 |   59 |    0 |    0 |       0 |          0 |
 | VideoTiming                                |   113 |  113 |    0 |    0 |       0 |          0 |
 | Contention                                 |   180 |  180 |    0 |    0 |       0 |          0 |
@@ -71,9 +71,9 @@ mentions them, so a test can no longer be absent from this document.
 | Companion: uart_integration_native_test    |     4 |    4 |    0 |    0 |       0 |          0 |
 | Companion: uart_posix_test                 |    51 |   51 |    0 |    0 |       0 |          0 |
 | Companion: nextpi_test                     |   103 |  103 |    0 |    0 |       0 |          0 |
-| **Total**                                  |  6801 | 6801 |    0 |    0 |       0 |          0 |
+| **Total**                                  |  6803 | 6803 |    0 |    0 |       0 |          0 |
 
-Rows the sections above carry: **6801**. Distinct row IDs recorded anywhere in this document (every table, including "Extra coverage"): **6258**. Rows the 271 suites declared in `test/unit-tests.conf` run live: **19760**.
+Rows the sections above carry: **6803**. Distinct row IDs recorded anywhere in this document (every table, including "Extra coverage"): **6260**. Rows the 271 suites declared in `test/unit-tests.conf` run live: **19771**.
 
 The `Rows` column counts rows that publish a **`Status`**, so it equals pass+fail+skip+missing by construction. A further **0** rows live in the 4-column "Extra coverage (not in plan)" tables, which have no `Status` column: their `VHDL file:line` and `Test file:line` ARE recomputed on every run (they were not, for two years — GH #192), and a row asserted nowhere reads `missing` in the location column exactly as it would in a main table. A further **0** rows sit in **0** tables that carry neither column and are therefore not refreshed at all; each says so above itself.
 
@@ -85,7 +85,7 @@ The `Rows` column counts rows that publish a **`Status`**, so it equals pass+fai
 
 Every suite `test/unit-tests.conf` declares is accounted for: it is either traced by a section above or listed below with the authority it is actually written against. **Anything else is a hard failure** — `test/refresh-traceability-matrix.pl` refuses to run (exit 2) and rewrites nothing, in the manner of `test/run-unit-tests.sh` refusing when its manifest and CMake disagree. That refusal is the anti-drift mechanism: the traced-suite count sat at 28 for the whole v0.98 series while the manifest grew 49 → 80, because each of the ~31 additions arrived as one more name on a warning line that already listed fifty.
 
-These 218 suites (13586 live rows) have no VHDL-derived plan row to map, so they have no section here. They are still declared, counted and run; their runtime view is `test/SUBSYSTEM-TESTS-STATUS.md`.
+These 218 suites (13595 live rows) have no VHDL-derived plan row to map, so they have no section here. They are still declared, counted and run; their runtime view is `test/SUBSYSTEM-TESTS-STATUS.md`.
 
 | Suite | Rows | Authority it is written against |
 |-------|-----:|---------------------------------|
@@ -230,7 +230,7 @@ These 218 suites (13586 live rows) have no VHDL-derived plan row to map, so they
 | `c_value_test` | 125 | C value formatting, type lookup, paths, visible locals (pure; jnext-internal); the T80N core has no debugger |
 | `source_debug_test` | 539 | debugger source-level stepping and source map store (CAP-SRC, jnext-internal); the T80N core has no debugger |
 | `source_debug_posix_test` | 11 | source-map sidecars that are POSIX file types (jnext-internal); the T80N core has no debugger |
-| `debugger_backend_test` | 1607 | debugger backend facade (GH #276, jnext-internal); the T80N core has no debugger |
+| `debugger_backend_test` | 1615 | debugger backend facade (GH #276, jnext-internal); the T80N core has no debugger |
 | `debug_target_test` | 176 | debugger target seam (epic #486, jnext-internal); the T80N core has no debugger |
 | `startup_stop_test` | 48 | the --debugger / --break-at startup stop (host side): its stop points are the file formats' own entry PCs and the Breakpoints panel's address rules |
 | `startup_report_test` | 13 | start-up error box policy (GH #555): stderr bytes kept, when a box shows, its text; the design in the issue as oracle (host UI policy, no core counterpart) |
@@ -250,7 +250,7 @@ These 218 suites (13586 live rows) have no VHDL-derived plan row to map, so they
 | `script_events_test` | 169 | debugger scripting language engine (GH #26, jnext-internal); the T80N core has no debugger |
 | `script_record_test` | 35 | debugger session recorder (GH #20 / #26 WP6, jnext-internal); the T80N core has no debugger |
 | `bp_script_test` | 48 | Breakpoints panel breakpoint file, .jds codec (GH #376, jnext-internal); the T80N core has no debugger |
-| `zrcp_adapter_test` | 243 | ZRCP remote-debugger adapter (GH #280; ZEsarUX 12.0 transcripts, jnext-internal); the T80N core has no debugger |
+| `zrcp_adapter_test` | 244 | ZRCP remote-debugger adapter (GH #280; ZEsarUX 12.0 transcripts, jnext-internal); the T80N core has no debugger |
 | `crt_shader_policy_test` | 18 | OpenGL CRT shader decision rules: style numbers, fullscreen placement, ARGB-to-GL byte order (host GUI) |
 | `app_config_test` | 189 | jnext.conf schema/precedence (host settings file) |
 | `audio_gain_config_test` | 22 | gain settings persistence (host settings file) |
@@ -4220,354 +4220,356 @@ Notes and rationale: [INPUT-TEST-PLAN-DESIGN.md](INPUT-TEST-PLAN-DESIGN.md).
 | RW-RT-03 | save_state writes exactly the measured snap_size bytes (pass 1) | (jnext-internal) | pass | test/rewind/rewind_test.cpp:345 |
 | RT-04 | save_state writes exactly the measured snap_size bytes again after a load (pass 2) | (jnext-internal) | pass | test/rewind/rewind_test.cpp:355 |
 | RT-05 | save -> load -> save produces byte-identical snapshots (determinism) | (jnext-internal) | pass | test/rewind/rewind_test.cpp:368 |
-| SBD-01 | no rewind buffer is allocated when rewind is disabled | (jnext-internal) | pass | test/rewind/rewind_test.cpp:382 |
-| SBD-02 | step_back reports failure when rewind is disabled | (jnext-internal) | pass | test/rewind/rewind_test.cpp:391 |
-| RW-V16-01 | post-init shadow == true (NR 0x85 default 0x8F → b0=1) | (jnext-internal) | pass | test/rewind/rewind_test.cpp:454 |
-| RW-V16-PRE-01 | save_state writes exactly snap_size bytes | (jnext-internal) | pass | test/rewind/rewind_test.cpp:463 |
-| RW-V16-02 | shadow planted false (pre-load divergence simulation) | (jnext-internal) | pass | test/rewind/rewind_test.cpp:471 |
-| RW-V16-03 | V16-CPU-01: load_state re-pushes port_ulap_io_en from NR 0x85 b0 | (jnext-internal) | pass | test/rewind/rewind_test.cpp:483 |
-| RW-V16-04 | post-load contention_tick at $BF3B with default param fires non-zero stretch (V15-CPU-NIT-03 OR-fold sees true shadow) | (jnext-internal) | pass | test/rewind/rewind_test.cpp:499 |
-| RW-TAPE-PRE-01 | mkstemp for TZX fixture | (jnext-internal) | pass | test/rewind/rewind_test.cpp:546 |
-| RW-TAPE-PRE-02 | write TZX fixture | (jnext-internal) | pass | test/rewind/rewind_test.cpp:547 |
-| RW-TAPE-PRE-03 | load_tzx (realtime) succeeds | (jnext-internal) | pass | test/rewind/rewind_test.cpp:553 |
-| RW-TAPE-01 | TZX realtime playback is live before snapshot | (jnext-internal) | pass | test/rewind/rewind_test.cpp:554 |
-| RW-TAPE-02 | monotonic tape clock exactly restored | (jnext-internal) | pass | test/rewind/rewind_test.cpp:581 |
-| RW-TAPE-03 | post-restore clock advances by ~2 frames +-100 T | (jnext-internal) | pass | test/rewind/rewind_test.cpp:598 |
-| A1B-01 | no buffer with frames=0 | (jnext-internal) | pass | test/rewind/rewind_test.cpp:627 |
-| A1B-02 | rewind disabled with frames=0 | (jnext-internal) | pass | test/rewind/rewind_test.cpp:628 |
-| A1B-PRE-01 | buffer allocated live | (jnext-internal) | pass | test/rewind/rewind_test.cpp:632 |
-| A1B-03 | buffer empty until next frame | (jnext-internal) | pass | test/rewind/rewind_test.cpp:633 |
-| A1B-04 | snapshotting enabled by resize | (jnext-internal) | pass | test/rewind/rewind_test.cpp:634 |
-| A1B-05 | trace enabled by resize (step_back dependency) | (jnext-internal) | pass | test/rewind/rewind_test.cpp:635 |
-| A1B-06 | snapshot taken at next frame start | (jnext-internal) | pass | test/rewind/rewind_test.cpp:639 |
-| A1B-07 | pause: no new snapshots while disabled | (jnext-internal) | pass | test/rewind/rewind_test.cpp:648 |
-| A1B-08 | pause: recorded history retained | (jnext-internal) | pass | test/rewind/rewind_test.cpp:650 |
-| A1B-09 | resume: snapshotting continues | (jnext-internal) | pass | test/rewind/rewind_test.cpp:656 |
-| A1B-10 | step_back works after live enable | (jnext-internal) | pass | test/rewind/rewind_test.cpp:660 |
-| A1B-11 | resize(0) frees the buffer | (jnext-internal) | pass | test/rewind/rewind_test.cpp:664 |
-| A1B-12 | resize(0) disables rewind | (jnext-internal) | pass | test/rewind/rewind_test.cpp:665 |
-| SW-BND-00 | in-bounds write does not trip overflow | (jnext-internal) | pass | test/rewind/rewind_test.cpp:687 |
-| SW-BND-01 | write past capacity latches overflow flag | (jnext-internal) | pass | test/rewind/rewind_test.cpp:689 |
-| SW-BND-02 | overflowing write leaves adjacent bytes untouched | (jnext-internal) | pass | test/rewind/rewind_test.cpp:692 |
-| SW-BND-03 | position keeps counting intended stream offset | (jnext-internal) | pass | test/rewind/rewind_test.cpp:693 |
-| SW-BND-04 | measure mode never overflows | (jnext-internal) | pass | test/rewind/rewind_test.cpp:700 |
-| SR-BND-00 | in-bounds read does not trip flag | (jnext-internal) | pass | test/rewind/rewind_test.cpp:709 |
-| SR-BND-01 | read past end latches out_of_bounds flag | (jnext-internal) | pass | test/rewind/rewind_test.cpp:711 |
-| SR-BND-02 | out-of-bounds read returns zero, not adjacent memory | (jnext-internal) | pass | test/rewind/rewind_test.cpp:712 |
-| SENT-00 | exact-size save fills the buffer without overflow | (jnext-internal) | pass | test/rewind/rewind_test.cpp:741 |
-| SENT-OK-01 | pristine snapshot: load_state returns true | (jnext-internal) | pass | test/rewind/rewind_test.cpp:748 |
-| SENT-OK-02 | pristine snapshot: last_state_error is empty | (jnext-internal) | pass | test/rewind/rewind_test.cpp:749 |
-| SENT-CORRUPT-00 | mmu sentinel value occurs exactly once in the snapshot | (jnext-internal) | pass | test/rewind/rewind_test.cpp:764 |
-| SENT-CORRUPT-01 | corrupted mmu sentinel: load_state returns false | (jnext-internal) | pass | test/rewind/rewind_test.cpp:770 |
-| SENT-CORRUPT-02 | corrupted mmu sentinel: error names subsystem 'mmu' | (jnext-internal) | pass | test/rewind/rewind_test.cpp:771 |
-| SENT-CORRUPT-03 | pristine reload after failed load succeeds | (jnext-internal) | pass | test/rewind/rewind_test.cpp:776 |
-| SENT-TRUNC-01 | truncated snapshot: load_state returns false | (jnext-internal) | pass | test/rewind/rewind_test.cpp:784 |
-| SENT-TRUNC-02 | truncated snapshot: failing subsystem is named | (jnext-internal) | pass | test/rewind/rewind_test.cpp:785 |
-| SENT-RESET-01 | a soft reset clears the failed-restore corruption flag | (jnext-internal) | pass | test/rewind/rewind_test.cpp:801 |
-| RB-FRAME-01 | undersized slot (simulated post-construction widening): the snapshot is dropped, not published | (jnext-internal) | pass | test/rewind/rewind_test.cpp:831 |
-| RB-FRAME-02 | exact-size slot still publishes normally: the size guard refuses only mismatched writes and is not sticky | (jnext-internal) | pass | test/rewind/rewind_test.cpp:839 |
-| RB-FRAME-03 | oversized slot (save_state shrank since construction) is refused too: the size claim would otherwise be a lie | (jnext-internal) | pass | test/rewind/rewind_test.cpp:848 |
-| RB-FRAME-04a | ring filled with 2 good snapshots | (jnext-internal) | pass | test/rewind/rewind_test.cpp:860 |
-| RB-FRAME-04 | failed write over full ring evicts exactly the destroyed oldest | (jnext-internal) | pass | test/rewind/rewind_test.cpp:863 |
-| RB-FRAME-05 | survivor is the second-oldest snapshot | (jnext-internal) | pass | test/rewind/rewind_test.cpp:865 |
-| RB-FRAME-06 | failed snapshot is not published as newest | (jnext-internal) | pass | test/rewind/rewind_test.cpp:867 |
-| RB-SIZE-PRE-01 | precondition: port-0xFF log starts empty | (jnext-internal) | pass | test/rewind/rewind_test.cpp:902 |
-| RB-SIZE-PRE-02 | precondition: port-0xFF writes were logged | (jnext-internal) | pass | test/rewind/rewind_test.cpp:910 |
-| RB-SIZE-01 | snapshot size unchanged by port-0xFF writes | (jnext-internal) | pass | test/rewind/rewind_test.cpp:914 |
-| RB-SIZE-02 | snapshot taken on a port-0xFF frame is published, not dropped | (jnext-internal) | pass | test/rewind/rewind_test.cpp:920 |
-| RB-SIZE-03 | port-0xFF log content survives the snapshot round-trip | (jnext-internal) | pass | test/rewind/rewind_test.cpp:934 |
-| RB-GEN-01 | a restore sets the load generation back to the slot's | (jnext-internal) | pass | test/rewind/rewind_test.cpp:952 |
-| RB-SIZE-04 | snapshot size unchanged by a queued auto-type sequence | (jnext-internal) | pass | test/rewind/rewind_test.cpp:973 |
-| RB-SIZE-05 | snapshot taken mid-auto-type is published, not dropped | (jnext-internal) | pass | test/rewind/rewind_test.cpp:978 |
-| RB-SIZE-06 | over-cap auto-type sequence still yields a constant-size snapshot | (jnext-internal) | pass | test/rewind/rewind_test.cpp:989 |
-| RB-SIZE-06b | slot restores for the auto-type content row | (jnext-internal) | pass | test/rewind/rewind_test.cpp:1020 |
-| RB-SIZE-07 | restored auto-type queue plays the correct key (row 1 col 3 = F) | (jnext-internal) | pass | test/rewind/rewind_test.cpp:1026 |
-| RB-SIZE-08 | restored auto-type queue does not press the row/col transpose (3,1) | (jnext-internal) | pass | test/rewind/rewind_test.cpp:1028 |
-| RB-SIZE-09 | snapshot size unchanged by bytes in flight in the UART RX FIFO | (jnext-internal) | pass | test/rewind/rewind_test.cpp:1050 |
-| RB-SIZE-10 | snapshot taken with a non-empty UART FIFO is published, not dropped | (jnext-internal) | pass | test/rewind/rewind_test.cpp:1055 |
-| RB-SIZE-10b | slot restores for the UART content row | (jnext-internal) | pass | test/rewind/rewind_test.cpp:1065 |
-| RB-SIZE-11 | UART RX FIFO content and order survive the round-trip | (jnext-internal) | pass | test/rewind/rewind_test.cpp:1070 |
-| SENT-CHAIN-PRE-01 | rewind buffer holds >= 2 real snapshots | (jnext-internal) | pass | test/rewind/rewind_test.cpp:1096 |
-| SENT-CHAIN-00 | mmu sentinel corrupted in every stored slot | (jnext-internal) | pass | test/rewind/rewind_test.cpp:1110 |
-| SENT-CHAIN-01 | step_back returns false on corrupted slot | (jnext-internal) | pass | test/rewind/rewind_test.cpp:1115 |
-| SENT-CHAIN-02 | chain failure names subsystem 'mmu' | (jnext-internal) | pass | test/rewind/rewind_test.cpp:1116 |
-| SENT-CHAIN-03 | rewind_to_frame returns false on corrupted slot | (jnext-internal) | pass | test/rewind/rewind_test.cpp:1121 |
-| SENT-CHAIN-04 | rewind_to_cycle returns UINT64_MAX on corrupted slot | (jnext-internal) | pass | test/rewind/rewind_test.cpp:1125 |
-| RWR-PRE-01 | RWR fixture: S0 is live when the frame-1 snapshot is taken | (jnext-internal) | pass | test/rewind/rewind_test.cpp:1368 |
-| RWR-PRE-02 | RWR fixture: frame 3 left S1/S2 render history behind | (jnext-internal) | pass | test/rewind/rewind_test.cpp:1378 |
-| RWR-PRE-03 | RWR fixture: rewind_to_frame(1) succeeds | (jnext-internal) | pass | test/rewind/rewind_test.cpp:1384 |
-| RWR-01 | palette entry restored | (jnext-internal) | pass | test/rewind/rewind_test.cpp:1391 |
-| RWR-02 | Layer 2 scroll/clip/bank/enable/NR 0x70 restored | (jnext-internal) | pass | test/rewind/rewind_test.cpp:1398 |
-| RWR-03 | sprite attributes and pattern RAM restored | (jnext-internal) | pass | test/rewind/rewind_test.cpp:1407 |
-| RWR-04 | tilemap NR 0x6B restored | (jnext-internal) | pass | test/rewind/rewind_test.cpp:1414 |
-| RWR-05 | ULA scroll NR 0x26/0x27/0x68 b2 restored | (jnext-internal) | pass | test/rewind/rewind_test.cpp:1419 |
-| RWR-06 | Ula NR 0x43 b1-3 / NR 0x6B b4 selector mirrors restored | (jnext-internal) | pass | test/rewind/rewind_test.cpp:1426 |
-| RWR-07 | attribute mux shows the restored VRAM | (jnext-internal) | pass | test/rewind/rewind_test.cpp:1433 |
-| RWR-08 | stencil/blend/NR 0x14/ULA-clip rows read the restored registers | (jnext-internal) | pass | test/rewind/rewind_test.cpp:1457 |
-| RWR-09 | tilemap scroll rows read the restored registers | (jnext-internal) | pass | test/rewind/rewind_test.cpp:1461 |
-| RWR-10 | LoRes rows read the restored registers | (jnext-internal) | pass | test/rewind/rewind_test.cpp:1465 |
-| RWR-PRE-04 | RWR fixture: the snapshot-instant frame shows the S0 tilemap | (jnext-internal) | pass | test/rewind/rewind_test.cpp:1479 |
-| RWR-11 | frame rendered by rewind_to_frame equals a fresh render of the snapshot instant | (jnext-internal) | pass | test/rewind/rewind_test.cpp:1489 |
-| RWR-PRE-05 | RWR fixture: rewind_to_cycle to the frame-1 snapshot | (jnext-internal) | pass | test/rewind/rewind_test.cpp:1522 |
-| RWR-12 | rewind_to_cycle restores the Ula selector mirrors | (jnext-internal) | pass | test/rewind/rewind_test.cpp:1534 |
-| RWR-PRE-06 | RWR fixture: OUT to port 0x5B ran, step_back(1) succeeds | (jnext-internal) | pass | test/rewind/rewind_test.cpp:1555 |
-| RWR-13 | step_back over a port 0x5B write restores the pattern byte | (jnext-internal) | pass | test/rewind/rewind_test.cpp:1562 |
-| RWR-14 | a guest soft reset keeps the rewind history and its live size | (jnext-internal) | pass | test/rewind/rewind_test.cpp:1627 |
-| RWR-PRE-07 | RWR fixture: frame 1 is in the history | (jnext-internal) | pass | test/rewind/rewind_test.cpp:1640 |
-| RWR-PRE-08 | RWR fixture: rewind_to_cycle into frame 1 | (jnext-internal) | pass | test/rewind/rewind_test.cpp:1642 |
-| RWR-15 | a guest soft reset replayed by rewind_to_cycle does not end the replay | (jnext-internal) | pass | test/rewind/rewind_test.cpp:1649 |
-| RWR-PRE-09 | RWR fixture: +3 committed, rewind_to_frame(1) succeeds | (jnext-internal) | pass | test/rewind/rewind_test.cpp:1670 |
-| RWR-16 | a restore puts the /INT width gate back on the EFFECTIVE timing, in both copies | (jnext-internal) | pass | test/rewind/rewind_test.cpp:1681 |
-| S3-DECL-CLOCK | Clock declares exactly the two fields the §17.1 golden carries, in that order | (jnext-internal) | pass | test/rewind/rewind_test.cpp:1863 |
-| S3-WIDTH-CLOCK | Clock's declaration is 12 bytes wide — block 0 of the 2 292 965-byte stream | (jnext-internal) | pass | test/rewind/rewind_test.cpp:1866 |
-| S3-DECL-RAM | Ram declares a u64 count prefix and the 2 MB blob — and the blob's length comes from the DECLARATION, which is what makes the prefix un-obeyable | (jnext-internal) | pass | test/rewind/rewind_test.cpp:1882 |
-| S3-WIDTH-RAM | Ram's declaration is 2 097 160 bytes wide — block 1 | (jnext-internal) | pass | test/rewind/rewind_test.cpp:1886 |
-| S3-DECL-MMU | Mmu declares 46 fields in the order the golden carries them, ending with both BRAM blobs, the attribute-mux cursor and (GH #587) the SRAM port-A latch | (jnext-internal) | pass | test/rewind/rewind_test.cpp:1939 |
-| S3-WIDTH-MMU | Mmu's declaration is 24 635 bytes wide — block 2 (24 634 + the GH #587 latch) | (jnext-internal) | pass | test/rewind/rewind_test.cpp:1943 |
-| S3-DECL-NEXTREG | NextReg declares the select latch, the 256-byte register file as a `bytes` (not a blob — under the §6.1 8 KB line) and the five appended scalars | (jnext-internal) | pass | test/rewind/rewind_test.cpp:1964 |
-| S3-WIDTH-NEXTREG | NextReg's declaration is 262 bytes wide — block 3 | (jnext-internal) | pass | test/rewind/rewind_test.cpp:1968 |
-| S3-DECL-CPU | Z80Cpu declares the register file, MEMPTR/Q, and the three §9.5(3) values that are relative to the FUSE T-state counter | (jnext-internal) | pass | test/rewind/rewind_test.cpp:1996 |
-| S3-WIDTH-CPU | Z80Cpu's declaration is 45 bytes wide — block 4 | (jnext-internal) | pass | test/rewind/rewind_test.cpp:2000 |
-| S3-DECL-IM2 | Im2Controller declares 14 named devices x 9 fields then the decoder / pulse / NR 0xC0 / DMA-delay scalars — 144 declarations, one per field, not 126 per device | (jnext-internal) | pass | test/rewind/rewind_test.cpp:2055 |
-| S3-WIDTH-IM2 | Im2Controller's state declaration is 149 bytes wide — block 5 | (jnext-internal) | pass | test/rewind/rewind_test.cpp:2060 |
-| S3-DECL-IM2-TIMING | Im2Controller's SECOND declaration (§9.5(2)) is the GH #265 timing block, which travels in `int_timing` at the end of the Emulator stream and not in block 5 | (jnext-internal) | pass | test/rewind/rewind_test.cpp:2095 |
-| S3-WIDTH-IM2-TIMING | the IM2 timing declaration is 589 bytes wide — the first 589 of block 31's 609, the remaining 20 being the CPU's /INT pair and the CTC's chained triggers | (jnext-internal) | pass | test/rewind/rewind_test.cpp:2099 |
-| S3-KEYS-UNIQUE | no declaration names the same key twice — a duplicate is invisible to the byte stream, which ignores names, and silently drops a field from the JSON encoding, which does not | (jnext-internal) | pass | test/rewind/rewind_test.cpp:2130 |
-| S5-DECL-CTC | the declaration walks exactly the fields the golden's block carries, in that order | (jnext-internal) | pass | test/rewind/rewind_test.cpp:2242 |
-| S5-WIDTH-CTC | the declaration is exactly as wide as the block the pre-migration golden's sentinel map measures | (jnext-internal) | pass | test/rewind/rewind_test.cpp:2245 |
-| S5-DECL-CTC-TIMING | the declaration walks exactly the fields the golden's block carries, in that order | (jnext-internal) | pass | test/rewind/rewind_test.cpp:2264 |
-| S5-WIDTH-CTC-TIMING | the declaration is exactly as wide as the block the pre-migration golden's sentinel map measures | (jnext-internal) | pass | test/rewind/rewind_test.cpp:2267 |
-| S5-DECL-DMA | the declaration walks exactly the fields the golden's block carries, in that order | (jnext-internal) | pass | test/rewind/rewind_test.cpp:2318 |
-| S5-WIDTH-DMA | the declaration is exactly as wide as the block the pre-migration golden's sentinel map measures | (jnext-internal) | pass | test/rewind/rewind_test.cpp:2321 |
-| S5-DECL-SPI | the declaration walks exactly the fields the golden's block carries, in that order | (jnext-internal) | pass | test/rewind/rewind_test.cpp:2339 |
-| S5-WIDTH-SPI | the declaration is exactly as wide as the block the pre-migration golden's sentinel map measures | (jnext-internal) | pass | test/rewind/rewind_test.cpp:2342 |
-| S5-DECL-I2C | the declaration walks exactly the fields the golden's block carries, in that order | (jnext-internal) | pass | test/rewind/rewind_test.cpp:2370 |
-| S5-WIDTH-I2C | the declaration is exactly as wide as the block the pre-migration golden's sentinel map measures | (jnext-internal) | pass | test/rewind/rewind_test.cpp:2373 |
-| S5-DECL-RTC | the declaration walks exactly the fields the golden's block carries, in that order | (jnext-internal) | pass | test/rewind/rewind_test.cpp:2394 |
-| S5-WIDTH-RTC | the declaration is exactly as wide as the block the pre-migration golden's sentinel map measures | (jnext-internal) | pass | test/rewind/rewind_test.cpp:2397 |
-| S5-DECL-UART | the declaration walks exactly the fields the golden's block carries, in that order | (jnext-internal) | pass | test/rewind/rewind_test.cpp:2503 |
-| S5-WIDTH-UART | the declaration is exactly as wide as the block the pre-migration golden's sentinel map measures | (jnext-internal) | pass | test/rewind/rewind_test.cpp:2506 |
-| S5-DECL-DIVMMC | the declaration walks exactly the fields the golden's block carries, in that order | (jnext-internal) | pass | test/rewind/rewind_test.cpp:2546 |
-| S5-WIDTH-DIVMMC | the declaration is exactly as wide as the block the pre-migration golden's sentinel map measured — which since S5b is the STANDALONE block width, the machine-level one being 17 because the window became a reference (§17.0) | (jnext-internal) | pass | test/rewind/rewind_test.cpp:2549 |
-| S5-DECL-BEEPER | the declaration walks exactly the fields the golden's block carries, in that order | (jnext-internal) | pass | test/rewind/rewind_test.cpp:2569 |
-| S5-WIDTH-BEEPER | the declaration is exactly as wide as the block the pre-migration golden's sentinel map measures | (jnext-internal) | pass | test/rewind/rewind_test.cpp:2572 |
-| S5-DECL-TURBOSOUND | the declaration walks exactly the fields the golden's block carries, in that order | (jnext-internal) | pass | test/rewind/rewind_test.cpp:2671 |
-| S5-WIDTH-TURBOSOUND | the declaration is exactly as wide as the block the pre-migration golden's sentinel map measures | (jnext-internal) | pass | test/rewind/rewind_test.cpp:2674 |
-| S5-DECL-DAC | the declaration walks exactly the fields the golden's block carries, in that order | (jnext-internal) | pass | test/rewind/rewind_test.cpp:2690 |
-| S5-WIDTH-DAC | the declaration is exactly as wide as the block the pre-migration golden's sentinel map measures | (jnext-internal) | pass | test/rewind/rewind_test.cpp:2693 |
-| S5-DECL-I2S | the declaration walks exactly the fields the golden's block carries, in that order | (jnext-internal) | pass | test/rewind/rewind_test.cpp:2710 |
-| S5-WIDTH-I2S | the declaration is exactly as wide as the block the pre-migration golden's sentinel map measures | (jnext-internal) | pass | test/rewind/rewind_test.cpp:2713 |
-| S5-DECL-NMI | the declaration walks exactly the fields the golden's block carries, in that order | (jnext-internal) | pass | test/rewind/rewind_test.cpp:2756 |
-| S5-WIDTH-NMI | the declaration is exactly as wide as the block the pre-migration golden's sentinel map measures | (jnext-internal) | pass | test/rewind/rewind_test.cpp:2759 |
-| S5-DECL-MULTIFACE | the declaration walks exactly the fields the golden's block carries, in that order | (jnext-internal) | pass | test/rewind/rewind_test.cpp:2789 |
-| S5-WIDTH-MULTIFACE | the declaration is exactly as wide as the block the pre-migration golden's sentinel map measures | (jnext-internal) | pass | test/rewind/rewind_test.cpp:2792 |
-| S5-DECL-KEYBOARD | the declaration walks exactly the fields the golden's block carries, in that order | (jnext-internal) | pass | test/rewind/rewind_test.cpp:2904 |
-| S5-WIDTH-KEYBOARD | the declaration is exactly as wide as the block the pre-migration golden's sentinel map measures, plus the 11 bytes of the guest's keyboard view that GH #450 appended | (jnext-internal) | pass | test/rewind/rewind_test.cpp:2907 |
-| S5-DECL-JOYSTICK | the declaration walks exactly the fields the golden's block carries, in that order | (jnext-internal) | pass | test/rewind/rewind_test.cpp:2928 |
-| S5-WIDTH-JOYSTICK | the declaration is exactly as wide as the block the pre-migration golden's sentinel map measures | (jnext-internal) | pass | test/rewind/rewind_test.cpp:2931 |
-| S5-DECL-MOUSE | the declaration walks exactly the fields the golden's block carries, in that order | (jnext-internal) | pass | test/rewind/rewind_test.cpp:2952 |
-| S5-WIDTH-MOUSE | the declaration is exactly as wide as the block the pre-migration golden's sentinel map measures | (jnext-internal) | pass | test/rewind/rewind_test.cpp:2955 |
-| S5-DECL-MD6 | the declaration walks exactly the fields the golden's block carries, in that order | (jnext-internal) | pass | test/rewind/rewind_test.cpp:2978 |
-| S5-WIDTH-MD6 | the declaration is exactly as wide as the block the pre-migration golden's sentinel map measures | (jnext-internal) | pass | test/rewind/rewind_test.cpp:2981 |
-| S5-DECL-MEMBRANE | the declaration walks exactly the fields the golden's block carries, in that order | (jnext-internal) | pass | test/rewind/rewind_test.cpp:3003 |
-| S5-WIDTH-MEMBRANE | the declaration is exactly as wide as the block the pre-migration golden's sentinel map measures | (jnext-internal) | pass | test/rewind/rewind_test.cpp:3006 |
-| S5-DECL-IOMODE | the declaration walks exactly the fields the golden's block carries, in that order | (jnext-internal) | pass | test/rewind/rewind_test.cpp:3027 |
-| S5-WIDTH-IOMODE | the declaration is exactly as wide as the block the pre-migration golden's sentinel map measures | (jnext-internal) | pass | test/rewind/rewind_test.cpp:3030 |
-| S5-KEYS-UNIQUE | no S5 declaration names the same key twice — a duplicate is invisible to the byte stream, which ignores names, and silently drops a field from the JSON encoding, which does not | (jnext-internal) | pass | test/rewind/rewind_test.cpp:3061 |
-| S5-INPUT-BLOCK | the six input declarations sum to the 450 bytes the golden's sentinel map measures for the input block, plus the 11 bytes of the guest's keyboard view that GH #450 appended | (jnext-internal) | pass | test/rewind/rewind_test.cpp:3085 |
-| S3-RAM-PREFIX | a RAM count prefix twelve times the real size neither moves the stream nor reaches past the buffer: the restore takes its length from the DECLARATION and the content is intact | (jnext-internal) | pass | test/rewind/rewind_test.cpp:3136 |
-| S3-RAM-PREFIX-SANE | …and an honest save is still exactly the prefix plus the RAM | (jnext-internal) | pass | test/rewind/rewind_test.cpp:3140 |
-| S3-ENUM-OFFSET | the machine_type ordinal really is at stream offset 28 — the row below is meaningless if it corrupts some other field | (jnext-internal) | pass | test/rewind/rewind_test.cpp:3165 |
-| S3-ENUM-MMU | an out-of-range machine_type ordinal leaves the field at its pre-load value instead of casting garbage into it, and the stream still ends exactly where it should | (jnext-internal) | pass | test/rewind/rewind_test.cpp:3175 |
-| S3-MMU-TIMING-PAIR | a deferred NR 0x03 timing commit — pending != effective — survives a full Emulator save/load, which is the case the retired old-format fallback would have collapsed | (jnext-internal) | pass | test/rewind/rewind_test.cpp:3208 |
-| S3-MMU-BRAM-PTR | a byte written into the bank-7 BRAM is readable through the restored slot: the single rebuild_ptr() pass runs AFTER the blobs land, which the mid-stream call never did | (jnext-internal) | pass | test/rewind/rewind_test.cpp:3239 |
-| S3-MMU-NR8F-OFFSET | nr_8f_mode is at stream offset 32 and machine_type at 28 — the row below is meaningless if it pokes some other field | (jnext-internal) | pass | test/rewind/rewind_test.cpp:3270 |
-| S3-MMU-NR8F-MASK | a restored NR 0x8F keeps only its 2 declared bits (zxnext.vhd:3787-3794), its neighbour is untouched and the stream still ends where it should | zxnext.vhd:3787-3794 | pass | test/rewind/rewind_test.cpp:3280 |
-| S3-NEXTREG-NR03-OFFSET | the two NR 0x03 sub-fields are at stream offsets 259 and 261, behind the 256-byte register file | (jnext-internal) | pass | test/rewind/rewind_test.cpp:3304 |
-| S3-NEXTREG-NR03-MASK | both restored NR 0x03 sub-fields keep only their 3 declared bits (zxnext.vhd:1099, :1103) and the select latch is intact | zxnext.vhd:1099,1103 | pass | test/rewind/rewind_test.cpp:3314 |
-| S3-CPU-INT-WINDOW | the /INT window's first boundary is restored RELATIVE to whatever the T-state counter now is (0x50 behind it), not as the absolute stamp it was saved from | (jnext-internal) | pass | test/rewind/rewind_test.cpp:3348 |
-| S4-DECL-PALETTE | PaletteManager declares the four RGB333 stores, the 14 scalars and the Layer 2 priority store in the order the golden carries them | (jnext-internal) | pass | test/rewind/rewind_test.cpp:3421 |
-| S4-WIDTH-PALETTE | PaletteManager's declaration is 4 622 bytes wide — block 6 of the 2 292 965-byte stream | (jnext-internal) | pass | test/rewind/rewind_test.cpp:3425 |
-| S4-DECL-LAYER2 | Layer2 declares its 11 registers in stream order | (jnext-internal) | pass | test/rewind/rewind_test.cpp:3448 |
-| S4-WIDTH-LAYER2 | Layer2's declaration is 12 bytes wide — block 7 | (jnext-internal) | pass | test/rewind/rewind_test.cpp:3450 |
-| S4-DECL-SPRITES | SpriteEngine declares the 640-byte attribute file, the 16 KB pattern blob and the 15 control bytes | (jnext-internal) | pass | test/rewind/rewind_test.cpp:3482 |
-| S4-WIDTH-SPRITES | SpriteEngine's declaration is 17 039 bytes wide — block 8 | (jnext-internal) | pass | test/rewind/rewind_test.cpp:3485 |
-| S4-DECL-TILEMAP | Tilemap declares its 19 fields, both decoded base addresses included, in stream order | (jnext-internal) | pass | test/rewind/rewind_test.cpp:3515 |
-| S4-WIDTH-TILEMAP | Tilemap's declaration is 26 bytes wide — block 9 | (jnext-internal) | pass | test/rewind/rewind_test.cpp:3518 |
-| S4-DECL-BLOCK10 | Renderer's declaration nests the ULA's, then its own eight fields, then LoRes's four — the order the golden carries block 10 in | (jnext-internal) | pass | test/rewind/rewind_test.cpp:3584 |
-| S4-WIDTH-BLOCK10 | the nested declaration is 3 688 bytes wide — block 10, of which the ULA is 3 357 | (jnext-internal) | pass | test/rewind/rewind_test.cpp:3588 |
-| S4-DECL-ULA-PREFIX | Ula::describe_state walked standalone is EXACTLY the first 25 fields / 3 357 bytes of block 10 | (jnext-internal) | pass | test/rewind/rewind_test.cpp:3604 |
-| S4-DECL-LORES-SUFFIX | Lores::describe_state walked standalone is EXACTLY the last four fields of block 10 | (jnext-internal) | pass | test/rewind/rewind_test.cpp:3615 |
-| S4-DECL-COPPER | Copper declares the 2 KB instruction RAM as one array, then the seven control fields | (jnext-internal) | pass | test/rewind/rewind_test.cpp:3638 |
-| S4-WIDTH-COPPER | Copper's declaration is 2 057 bytes wide — block 11 | (jnext-internal) | pass | test/rewind/rewind_test.cpp:3641 |
-| S4-KEYS-UNIQUE | no video declaration names the same key twice, block 10's three-way nesting included | (jnext-internal) | pass | test/rewind/rewind_test.cpp:3670 |
-| S4-PALETTE-ARGB | the post-walk ARGB rebuild covers all FOUR palettes in BOTH banks, and the u16 entries land little-endian at 2*(bank*256 + index) — which is what makes the ten-loop collapse into five `bytes` a transcription | (jnext-internal) | pass | test/rewind/rewind_test.cpp:3755 |
-| S4-PALETTE-TARGET-OFFSET | target_palette really is the byte at offset 4 098, between the control byte and the auto-increment flag and equal to neither — the row below is meaningless if it corrupts another field | (jnext-internal) | pass | test/rewind/rewind_test.cpp:3772 |
-| S4-PALETTE-TARGET | an out-of-range target_palette ordinal is REFUSED: the field keeps its pre-load target instead of being cast in, the plain control byte beside it IS restored, and the stream still ends exactly where it should — the byte was consumed either way | (jnext-internal) | pass | test/rewind/rewind_test.cpp:3790 |
-| S4-PALETTE-PRIORITY-OFFSET | the layer2 priority bytes start at offset 4 110 (bank-major, 256 per bank, ending the 4 622-byte save): an NR 0x44 priority write to bank 0 entry 0x30 is the byte at 4 110 + 0x30 and no neighbour | (jnext-internal) | pass | test/rewind/rewind_test.cpp:3810 |
-| S4-ULA-MODE-OFFSET | screen_mode really is at offset 269 of a 3 357-byte ULA save, and is 6 where the raw port-0xFF register beside it is 7 | (jnext-internal) | pass | test/rewind/rewind_test.cpp:3836 |
-| S4-ULA-MODE | ordinal 4 is a HOLE in TimexScreenMode and is refused: the enum field keeps its pre-load mode instead of becoming a state the ULA cannot be in, the plain register byte beside it IS restored, and the stream still ends where it should | (jnext-internal) | pass | test/rewind/rewind_test.cpp:3851 |
-| S4-ULA-LOG-COUNT-OFFSET | the port-0xFF log count really is the u16 at offset 283, and one logged change reads as 1 | (jnext-internal) | pass | test/rewind/rewind_test.cpp:3876 |
-| S4-ULA-LOG-COUNT | a forged count 64x the capacity is clamped to the capacity declared IN THE CODE and the stream still ends where it should: the entry loop is bounded by the declaration, never by the file | (jnext-internal) | pass | test/rewind/rewind_test.cpp:3885 |
-| S4-LORES-NR6A-OFFSET | lores_nr6a really is the fourth and last byte of a LoRes save | (jnext-internal) | pass | test/rewind/rewind_test.cpp:3904 |
-| S4-LORES-NR6A-MASK | NR $6A is restored masked to its six hardware bits (zxnext.vhd:5032-5034), so a stream carrying bits 7:6 cannot put the register in a state a live write could not | zxnext.vhd:5032-5034 | pass | test/rewind/rewind_test.cpp:3911 |
-| S4-BLEND-OFFSET | blend_mode really is at offset 3 363 — after the ULA's 3 357 bytes and the Renderer's first six | (jnext-internal) | pass | test/rewind/rewind_test.cpp:3923 |
-| S4-BLEND-MASK | NR 0x68 bits 6:5 are restored masked to two bits, so a stream carrying more cannot select a blend mode the VHDL has no encoding for | (jnext-internal) | pass | test/rewind/rewind_test.cpp:3932 |
-| S4-SPRITE-ATTR-ORDER | the 640-byte attribute file is sprite-major, five bytes each: sprite 37's five bytes are at offsets 185-189, exactly where the pre-migration 128-iteration loop put them | (jnext-internal) | pass | test/rewind/rewind_test.cpp:3957 |
-| S4-ULA-CURSOR-RESET | a restore restarts the port-0xFF replay cursor at the top of the RESTORED log: replaying line 7 applies the entry the stream carried, instead of finding a cursor left past the end by the log the object had before the load | (jnext-internal) | pass | test/rewind/rewind_test.cpp:3995 |
-| S4-ULA-PERLINE-CLEARED | a restore deactivates the per-line control snapshot, so a render taken before the next frame initialises it reads the RESTORED live registers and not the pre-restore frame's rows | (jnext-internal) | pass | test/rewind/rewind_test.cpp:4020 |
-| S4-RENDERER-NESTED-OFFSET | lores_nr6a really is the last byte of a Renderer save — the row below is meaningless if it corrupts another field | (jnext-internal) | pass | test/rewind/rewind_test.cpp:4041 |
-| S4-RENDERER-NESTED-AFTER-LOAD | a restore driven through Renderer — the path Emulator::load_state uses — runs BOTH nested subsystems' post-walk work: LoRes's NR $6A mask and the ULA's per-line deactivation, neither of which the nested walk itself performs | (jnext-internal) | pass | test/rewind/rewind_test.cpp:4052 |
-| S4-COPPER-INSTR-ORDER | the 2 048-byte instruction array is instruction-major and little-endian within each 16-bit word: instruction 10 lands at byte offsets 0x14/0x15, exactly where 1 024 write_u16 calls put it | (jnext-internal) | pass | test/rewind/rewind_test.cpp:4072 |
-| S4-COPPER-MODE-OFFSET | mode really is at offset 2 050, straight after the array and the 16-bit PC | (jnext-internal) | pass | test/rewind/rewind_test.cpp:4079 |
-| S4-COPPER-MODE | an out-of-range NR 0x62 mode ordinal is refused: the field keeps its pre-load mode instead of taking one the two-bit register cannot hold, and the stream still ends where it should | (jnext-internal) | pass | test/rewind/rewind_test.cpp:4089 |
-| S5-DMA-OFFSET | byte 32 of Dma's 43-byte block is turbo_ — the field the next row pokes, proved by an honest save of a known value | (jnext-internal) | pass | test/rewind/rewind_test.cpp:4174 |
-| S5-DMA-TURBO | an over-wide turbo_ in the stream restores masked to its two VHDL bits instead of carrying six bits the hardware has no encoding for | (jnext-internal) | pass | test/rewind/rewind_test.cpp:4185 |
-| S5-DMA-TIMER | an over-wide dma_timer_s_ restores masked to the 14 bits device/dma.vhd's burst prescaler actually has | device/dma.vhd | pass | test/rewind/rewind_test.cpp:4189 |
-| S5-DMA-TIMER-OFFSET | …and the restore consumed exactly the declared 43 bytes, so the two pokes landed inside Dma's block and not past it | (jnext-internal) | pass | test/rewind/rewind_test.cpp:4192 |
-| S5-MD6-OFFSET | bytes 4, 6 and 8 of Md6ConnectorX2's 16-byte block are the two latches and the select counter — the three fields the next row pokes, proved by an honest save of three known values | (jnext-internal) | pass | test/rewind/rewind_test.cpp:4205 |
-| S5-MD6-LATCH | two over-wide latches restore masked to the 12 bits the MD 6-button word has, which a re-save reads straight back out | (jnext-internal) | pass | test/rewind/rewind_test.cpp:4224 |
-| S5-MD6-STATE | an over-wide select counter restores masked to the 9 bits md6_connector_x2.vhd's FSM counter has | (jnext-internal) | pass | test/rewind/rewind_test.cpp:4228 |
-| S5-MD6-POS | …and the restore consumed exactly the declared 16 bytes, so the three pokes landed inside Md6's block and not past it | (jnext-internal) | pass | test/rewind/rewind_test.cpp:4231 |
-| S5-MEMBRANE-OFFSET | bytes 71-72 of MembraneStick's 73-byte block are keymap_addr_ — the field the next row pokes, at the end of a block whose length is itself the proof that nothing follows it | (jnext-internal) | pass | test/rewind/rewind_test.cpp:4241 |
-| S5-MEMBRANE-ADDR | an over-wide keymap_addr_ restores masked to the 9 bits NR 0x28 gives it, which a re-save reads straight back out | (jnext-internal) | pass | test/rewind/rewind_test.cpp:4253 |
-| S5-MEMBRANE-ADDR-POS | …and the restore consumed exactly the declared 73 bytes, so the poke landed inside MembraneStick's block and not past it | (jnext-internal) | pass | test/rewind/rewind_test.cpp:4256 |
-| S5-DIVMMC-OFFSET | byte 0 of DivMmc's 131 089-byte block is the composite `enabled_` and bytes 131 087-131 088 are the two split levers — the exact firmware-reset shape, saved honestly | (jnext-internal) | pass | test/rewind/rewind_test.cpp:4277 |
-| S5-DIVMMC-LEVERS | the two split enable levers restore from the STREAM, not from the composite byte: a snapshot holding port_io=1 / nr_0a_4=0 with enabled=0 survives, which deriving either from the composite would lose | (jnext-internal) | pass | test/rewind/rewind_test.cpp:4290 |
-| S5-DIVMMC-LEVERS-POS | …and the restore consumed exactly the declared 131 089 bytes, 128 KB window included | (jnext-internal) | pass | test/rewind/rewind_test.cpp:4296 |
-| S5-I2C-OFFSET | bytes 11 and 12 of I2cController's 13-byte block are the two pi_i2c1 line inputs — the fields the next row restores, proved by an honest save of a known pair | (jnext-internal) | pass | test/rewind/rewind_test.cpp:4313 |
-| S5-I2C-PI | both pi_i2c1 line inputs restore from the stream, over the opposite live values — so a rewind replays the Pi's lines rather than keeping the ones the run had reached | (jnext-internal) | pass | test/rewind/rewind_test.cpp:4325 |
-| S5-I2C-PI-POS | …and the restore consumed exactly the declared 13 bytes | (jnext-internal) | pass | test/rewind/rewind_test.cpp:4330 |
-| S5-KB-COUNT-OFFSET | bytes 12-15 of Keyboard's 353-byte block are the auto-type queue count — the field the next row forges, proved by an honest save of a two-key queue | (jnext-internal) | pass | test/rewind/rewind_test.cpp:4351 |
-| S5-KB-COUNT | a forged auto-type count of 2^30 restores clamped to the sixteen slots the stream actually carries — the rebuild loop is bounded by the DECLARED capacity, so it can neither index past the staging array nor resize the block | (jnext-internal) | pass | test/rewind/rewind_test.cpp:4367 |
-| S5-KB-COUNT-POS | …and the restore consumed exactly the declared 353 bytes, so the forged count did not move the stream either | (jnext-internal) | pass | test/rewind/rewind_test.cpp:4372 |
-| S5-KB-SAVE-PURE | saving twice gives byte-identical buffers and the queue still holds its two keys — one declaration serves both directions, so the write path's rebuild must put back exactly what it took and never mutate the machine being saved | (jnext-internal) | pass | test/rewind/rewind_test.cpp:4391 |
-| JNSX-S5B-LENGTHS | the stream is 2 154 901 bytes on the Next and 2 163 093 on 48K/128K/+3 — every deliberate change to the byte stream is a number in a test rather than a fact in a commit message, and the machine-dependence is exactly the Multiface array and nothing else. S5b re-baselined it to 2 153 701 / 2 161 893 by removing the duplicated RAM; S6 adds 594: mf_type (1 byte, §10.2 P13) and the SD card's SPI FSM (589 + its 4-byte sentinel, §10.2 P1); GH #290 adds 1: the tail block's cvc_offset_delta; GH #450 adds 11: the keyboard's guest view (held flag, extended copy, eight matrix rows); GH #505 adds 593: the second SD card's SPI FSM (589 + its 4-byte sentinel); GH #587 adds 1: the Mmu's SRAM port-A data latch (sram_a_dat). All six deltas are machine-independent, so the 8 192-byte gap between the two numbers is unchanged | (jnext-internal) | pass | test/rewind/rewind_test.cpp:4457 |
-| S5B-DIVMMC-BLOCK | a DivMmc the Emulator backed writes 17 bytes, not 131 089: the 128 KB window is a REFERENCE to Ram page 16, which the same stream's `ram` block carries seventeen blocks earlier | (jnext-internal) | pass | test/rewind/rewind_test.cpp:4492 |
-| S5B-DIVMMC-STANDALONE | …while one nothing backed still writes all 131 089, because a stream with no `ram` block in it has nowhere to point and the private array is then the only copy of itself | (jnext-internal) | pass | test/rewind/rewind_test.cpp:4496 |
-| S5B-DIVMMC-RESTORE | DivMMC RAM still arrives after a whole-machine restore, now through the `ram` block rather than its own copy — and the stream is consumed exactly, so dropping 128 KB from the write side did not leave the read side reading them | (jnext-internal) | pass | test/rewind/rewind_test.cpp:4529 |
-| S5B-MF-NEXT-ABSENT | on the Next the Multiface RAM member is ABSENT, not zero-filled: the declaration drops it and the block is 8 bytes of flip-flops plus S6's mf_type byte, because the live 8 KB is Ram page 0x0B and the private array it used to write was dead zeros | (jnext-internal) | pass | test/rewind/rewind_test.cpp:4565 |
-| S5B-MF-STANDALONE-PRESENT | …and on 48K/128K/+3, and in a standalone round-trip, it is still all 8 201 bytes, because with no backing the private array is the real store (§4.3(2)) — the one place the stream's width depends on the machine type | (jnext-internal) | pass | test/rewind/rewind_test.cpp:4572 |
-| S5B-MF-NEXT-RESTORE | Multiface RAM still arrives on the Next after a whole-machine restore, through Ram page 0x0B — the window the device reads and writes is the page the `ram` block carries, which is why the private array was droppable in the first place | (jnext-internal) | pass | test/rewind/rewind_test.cpp:4602 |
-| S5B-WARMSTART-VERSION | the warm-start state-stream format version is 6: S5b changed the shape of Emulator::save_state, S6 changed it again (mf_type + the SD FSM), GH #290 again (the tail's cvc_offset_delta) and GH #505 again (the second SD card's FSM), GH #587 again (the Mmu's SRAM port-A latch, 1 byte), and a cache recorded by an older jnext would otherwise be read field-for-field wrong | (jnext-internal) | pass | test/rewind/rewind_test.cpp:4619 |
-| S6-EMU-CMD18-MID | could not create a scratch SD image | (jnext-internal) | pass | test/rewind/rewind_test.cpp:4648 |
-| S6-EMU-MF-TYPE | NR 0x0A's mf_type "10" survives a whole-machine save: the pre-S6 rebuild from the three mode booleans returned "01", so a guest could watch a bit it had written change under a save (design §10.2 P13, defect D2) | (jnext-internal) | pass | test/rewind/rewind_test.cpp:4773 |
-| S6-DECL-EMULATOR | the Emulator's own scalar declaration walks exactly the fields the golden's "emulator" block carries, in that order — the two hand-written values that open the block (the frame origin and the §9.5(3) monotonic fold) are not in it | (jnext-internal) | pass | test/rewind/rewind_test.cpp:4832 |
-| S6-WIDTH-EMULATOR | …and is exactly 56 bytes wide, which with the 8-byte frame origin and the 8-byte monotonic fold is the 72-byte block the pre-migration golden measures | (jnext-internal) | pass | test/rewind/rewind_test.cpp:4837 |
-| S6-WIDTH-EMULATOR-BLOCKS | the four companion blocks measure 8 / 1 / 8 / 3 bytes (the tail's third is GH #290's cvc_offset_delta): one declaration per SENTINEL-DELIMITED block, because one describe_state cannot put its fields in two blocks (§9.5(2)) | (jnext-internal) | pass | test/rewind/rewind_test.cpp:4847 |
-| S6-EMU-SCALARS-01 | every field of all five Emulator blocks round-trips through the declaration: a stream of all-0x01 is already normalised, so a walk that reads it into the members and writes them back must reproduce it exactly, and a field bound to a local instead of its member writes a zero where a one belongs | (jnext-internal) | pass | test/rewind/rewind_test.cpp:4915 |
-| S6-EMU-SCALARS-02 | the ULA interrupt enable is RE-DERIVED from the restored NR 0x22 bit after the walk: it is not a field, so nothing in the declaration carries it, and a restore that skipped the re-derivation would leave the machine taking frame interrupts the snapshot had switched off | (jnext-internal) | pass | test/rewind/rewind_test.cpp:4950 |
-| S6-P7-ADVANCE-01 | a machine paused mid-frame is ADVANCED to the next frame boundary rather than refused: the save always works, and the cost — up to one frame past where the user paused — is the documented trade (design §10.2 P7, owner decision 2026-09-23) | (jnext-internal) | pass | test/rewind/rewind_test.cpp:5008 |
-| S6-P7-HISTORY-01 | …and the advance does NOT wipe the frame's per-scanline change log: the scroll written at the top of the frame is still replayed at row 0 and the one written from the paused machine at the bottom. Re-running begin_new_frame() mid-frame is the Task 40 defect that flattened beast.nex's Copper sky, and a save that quietly destroyed a frame's raster history would be worse than one that refused | (jnext-internal) | pass | test/rewind/rewind_test.cpp:5016 |
-| S6-P7-DEBUG-INTACT | …and the debugging session is left exactly as it was found: still paused, still active, with its pending one-shot breakpoint intact — which resume()+pause() would have destroyed | (jnext-internal) | pass | test/rewind/rewind_test.cpp:5026 |
-| S6-P7-ADVANCE-02 | a machine already at a frame boundary is not advanced, and the call reports that it did nothing — the running-machine case (the save queued to the next begin_new_frame()) lands here | (jnext-internal) | pass | test/rewind/rewind_test.cpp:5037 |
-| JNS-RT-01 | save_jns writes a non-empty archive from a machine that has been running | (jnext-internal) | pass | test/rewind/rewind_test.cpp:5131 |
-| JNS-RT-02 | a machine restored from a .jns produces a BYTE-IDENTICAL binary state stream to the machine it was saved from — the complete oracle for the assembler's field coverage | (jnext-internal) | pass | test/rewind/rewind_test.cpp:5158 |
-| JNS-RT-02b | …and RAM REALLY TRAVELLED: bytes the destination machine never wrote are present after the restore. The stream comparison above cannot see this on its own — both fixtures are built by the same helper, so their RAM agrees before the load, and dropping the blob read left every row green until a rendered frame caught it | (jnext-internal) | pass | test/rewind/rewind_test.cpp:5170 |
-| JNS-RT-03 | --snapshot-compression off round-trips IDENTICALLY, and the archive is larger than the deflated one | (jnext-internal) | pass | test/rewind/rewind_test.cpp:5203 |
-| JNS-RT-04 | …and it really is uncompressed: the STORED archive is bigger than the DEFLATE one | (jnext-internal) | pass | test/rewind/rewind_test.cpp:5209 |
-| JNS-RT-09 | the archive declares EXACTLY the expected subsystem members (`joy_uart` is absent here and that is correct — it is written only when a cable is attached, §9.5(5)) | (jnext-internal) | pass | test/rewind/rewind_test.cpp:5263 |
-| JNS-RT-10 | …and every one of them is actually in the archive: the writer cannot declare a subsystem it did not write | (jnext-internal) | pass | test/rewind/rewind_test.cpp:5283 |
-| JNS-RT-13 | capture.frame counts the MACHINE's frames even with the rewind ring disabled — 120 were run. Built from `frame_num_` it would read 0 here, and every save made with rewind off (the default) would carry a provenance field a reader cannot tell from a real frame 0 | (jnext-internal) | pass | test/rewind/rewind_test.cpp:5325 |
-| JNS-RT-05 | a machine that was NEVER loaded differs from the source — without this, JNS-RT-02 would pass just as happily against a comparison that had stopped discriminating | (jnext-internal) | pass | test/rewind/rewind_test.cpp:5345 |
-| JNS-RT-06 | could not build the forged archive — state/esxdos_hostfs.json is not in the file any more, so this row is not testing what it says (fix it, do not delete it) | (jnext-internal) | pass | test/rewind/rewind_test.cpp:5445 |
-| JNS-RT-07 | (not reached) | (jnext-internal) | pass | test/rewind/rewind_test.cpp:5449 |
-| JNS-RT-11 | a `mem/ram.bin` 1 024 bytes SHORT of what the declaration says is REFUSED even when the MANIFEST agrees with it — not truncated, not zero-padded. That is the cross-version case: a file whose archive and manifest are perfectly consistent with each other and disagree with this build's declaration | (jnext-internal) | pass | test/rewind/rewind_test.cpp:5602 |
-| JNS-RT-12 | …and the refusal NAMES the member, so a user can tell a corrupt file from an unsupported one | (jnext-internal) | pass | test/rewind/rewind_test.cpp:5608 |
-| GH289-24 | a .jns whose auto-type row1 is 0x40000000 is REFUSED by Emulator::load_jns, and the coordinate never becomes a queued key — the count beside it was already guarded, the values were not, and this is the value that wrote past Keyboard::matrix_ | membrane.vhd:38-39 | pass | test/rewind/rewind_test.cpp:5716 |
-| GH289-25 | …and the refusal NAMES the member AND the field, so a user can tell a corrupt snapshot from an unsupported one — a message that said only "invalid snapshot" would pass a refused-or-not row and tell nobody anything | membrane.vhd:38-39 | pass | test/rewind/rewind_test.cpp:5721 |
-| GH289-30 | all four CPU-speed divisors (8, 4, 2, 1) still restore — the legal set is the image of cpu_speed_divisor() over CpuSpeed, not a literal, so this is the arm a reject-everything check fails | zxnext.vhd:1299-1300,5817 | pass | test/rewind/rewind_test.cpp:5802 |
-| GH289-31 | a snapshot CPU divisor of 0 is REFUSED — it is the right-hand side of Emulator::rebase_fuse_tstates_'s division, so it was SIGFPE on the next frame boundary | zxnext.vhd:1299-1300,5817 | pass | test/rewind/rewind_test.cpp:5815 |
-| GH289-32 | a CPU divisor of 3 is REFUSED — in range for an i32, and the divisor of no CPU speed the hardware has | zxnext.vhd:1299-1300,5817 | pass | test/rewind/rewind_test.cpp:5819 |
-| GH289-33 | a NEGATIVE CPU divisor is REFUSED — cast to uint64_t it is 2^64-8, which does not crash: every division answers 0 and the T-state counter silently stops advancing | zxnext.vhd:1299-1300,5817 | pass | test/rewind/rewind_test.cpp:5822 |
-| GH289-34 | bytes 8-11 of Clock's 12-byte block are cpu_divisor — the field the next row forges, proved by an honest save of a known speed | zxnext.vhd:1299-1300,5817 | pass | test/rewind/rewind_test.cpp:5860 |
-| GH289-35 | a forged divisor in the REWIND stream leaves the divisor at its pre-load value, still consumes the declared 12 bytes, and is NAMED in the log — a rewind has no return value to refuse with, so an unlogged drop would be invisible | zxnext.vhd:1299-1300,5817 | pass | test/rewind/rewind_test.cpp:5878 |
-| GH289-40 | both UART channels (0 and 1) still restore, over the opposite live value — the arm a reject-everything check fails, and the one that proves the selector really travels | uart.vhd:123,280,301 | pass | test/rewind/rewind_test.cpp:5912 |
-| GH289-41 | a snapshot UART selector of 2 is REFUSED — it indexes channels_, which has two elements, so the guest's next port 0x143B/0x153B/0x163B access read past the array | uart.vhd:123,280,301 | pass | test/rewind/rewind_test.cpp:5919 |
-| GH289-42 | a NEGATIVE UART selector is REFUSED — the other side of the same one-bit range, and nothing the guest can write reaches it (the 0x153B arm masks to bit 6) | uart.vhd:123,280,301 | pass | test/rewind/rewind_test.cpp:5923 |
-| GH289-43 | the 0x40000000 shape from the issue report is REFUSED here too — the same class of value in the same kind of field | uart.vhd:123,280,301 | pass | test/rewind/rewind_test.cpp:5927 |
-| GH289-44 | bytes 0-3 of Uart's block are the channel selector — the field the next row forges, proved by an honest save with channel 1 selected | uart.vhd:123,280,301 | pass | test/rewind/rewind_test.cpp:5963 |
-| GH289-45 | a forged selector in the REWIND stream leaves the selector at its pre-load value, still consumes the whole declared block (so the ninety per-channel fields behind it do not desync), and is NAMED in the log | uart.vhd:123,280,301 | pass | test/rewind/rewind_test.cpp:5982 |
-| GH289-60 | register pointers 0 and 63 — both ends of the DS1307 map — still restore over a different live pointer; the arm a reject-everything check fails, and the one an off-by-one `>= 63` bound would fail too | (jnext-internal) | pass | test/rewind/rewind_test.cpp:6028 |
-| GH289-61 | a register pointer of 64 is REFUSED — one past the 64-entry regs_ array, whose extent IS the bound | (jnext-internal) | pass | test/rewind/rewind_test.cpp:6036 |
-| GH289-62 | a register pointer of 200 is REFUSED — the reviewer's proof-of-concept value, which wrote 136 bytes past regs_ on the next RTC write and read past it on the next RTC read | (jnext-internal) | pass | test/rewind/rewind_test.cpp:6039 |
-| GH289-63 | the widest value a u8 can carry is REFUSED — the type's own range is 0..255 and the array's is 0..63, which is the whole defect in one sentence | (jnext-internal) | pass | test/rewind/rewind_test.cpp:6043 |
-| GH289-64 | byte 0 of I2cRtc's 69-byte block is the register pointer — the field the next row forges, proved by an honest save of a known pointer | (jnext-internal) | pass | test/rewind/rewind_test.cpp:6079 |
-| GH289-65 | a forged pointer in the REWIND stream leaves it at its pre-load value, still consumes the declared 69 bytes so the 64 register bytes behind it do not desync, and is NAMED in the log | (jnext-internal) | pass | test/rewind/rewind_test.cpp:6097 |
-| GH289-46 | Emulator::load_jns REFUSES a .jns whose state/clock.json carries a CPU divisor of 0, whose state/uart.json carries a selector of 2, or whose state/rtc.json carries a register pointer of 200 — each refusal naming its own member AND field, which proves all three subsystems are really visited; the direct-declaration rows above cannot show that | zxnext.vhd:1299-1300,5817, uart.vhd:123,280,301 | pass | test/rewind/rewind_test.cpp:6200 |
-| JNS-RT-16 | an esxDOS handle open INSIDE the sandbox survives a .jns round trip and is genuinely USABLE: reading one byte through the restored handle returns the byte at the offset the saved machine had reached. The file's byte at offset N is N, so that single value says which file was reopened AND where in it | (jnext-internal) | pass | test/rewind/rewind_test.cpp:6311 |
-| JNS-RT-20 | the fixture really attaches a cable, really delivers bytes through the mux, and stops with a REMAINDER still to send — without all three the row below asserts nothing, which is how this path went six stages with no coverage at all | (jnext-internal) | pass | test/rewind/rewind_test.cpp:6425 |
-| JNS-RT-21 | …and the RESTORED cable delivers the CONTINUATION byte through the mux into the UART — the file's byte at index N is N, so the value proves the cursor travelled and the source is still live. A source that silently rewound would deliver 0 | (jnext-internal) | pass | test/rewind/rewind_test.cpp:6467 |
-| JNS-RT-17 | a preview is DECLARED in the manifest (present, width, height) and the meta/preview.png member is really in the archive — §10.2 P5's declared-rather-than-merely-present rule, so a reader can size it without inflating it | (jnext-internal) | pass | test/rewind/rewind_test.cpp:6523 |
-| JNS-RT-18 | …and the bytes come back BYTE-FOR-BYTE on load. meta/ is an OPEN namespace, so a writer that silently dropped the preview would produce a file every reader accepts — nothing else in the tree would ever have complained | (jnext-internal) | pass | test/rewind/rewind_test.cpp:6542 |
-| JNS-RT-19 | no preview supplied means no member and nothing declared — legal and silent. Without this the two rows above would pass against a writer that always emitted one | (jnext-internal) | pass | test/rewind/rewind_test.cpp:6571 |
-| JNS-RT-14 | a .jns that does not list a subsystem still LOADS — §12.4 says that is a deliberate omission by the writer, not a broken file | (jnext-internal) | pass | test/rewind/rewind_test.cpp:6659 |
-| JNS-RT-15 | …and it WARNS, naming the subsystem: it has been left at its power-on defaults, which is a real difference from the machine the file came from and must not be silent | (jnext-internal) | pass | test/rewind/rewind_test.cpp:6662 |
-| JNS-RT-08a | the fixture really is paused MID-FRAME before the save — without this the row below asserts nothing | (jnext-internal) | pass | test/rewind/rewind_test.cpp:6690 |
-| JNS-RT-08 | a .jns save ADVANCES a mid-frame machine to a frame boundary and REPORTS that it did (§10.2 P7's always-advance, never-refuse rule): no unavailable menu item, no failure mode, and the caller can tell the user once | (jnext-internal) | pass | test/rewind/rewind_test.cpp:6700 |
-| S6-EMU-TAPE-01 | a .tap attached by a relative name records an ABSOLUTE path and the digest of THAT file, whatever the working directory is at save time (GH #401) | (jnext-internal) | pass | test/rewind/rewind_test.cpp:6854 |
-| S6-EMU-TAPE-02 | the same through load_tzx, which installs the tape by move assignment | (jnext-internal) | pass | test/rewind/rewind_test.cpp:6859 |
-| S6-EMU-TAPE-03 | the same through load_wav | (jnext-internal) | pass | test/rewind/rewind_test.cpp:6863 |
-| S6-EMU-TAPE-04 | the archive loaded with a working directory that does NOT hold the tape (the tape still at its recorded path) raises no tape warning | (jnext-internal) | pass | test/rewind/rewind_test.cpp:6882 |
-| S6-EMU-TAPE-05 | with the tape gone, a STRICT load still succeeds (§10.2 P4) and raises exactly one tape warning that names the full recorded path | (jnext-internal) | pass | test/rewind/rewind_test.cpp:6892 |
-| S6-EMU-TAPE-06 | a file from a version that recorded only the file name (a bare name) loaded with the tape in the working directory raises no tape warning: old files keep loading as today | (jnext-internal) | pass | test/rewind/rewind_test.cpp:6903 |
-| S6-EMU-TAPE-07 | the same legacy file loaded from a directory WITHOUT the tape warns, naming 'game.tap' | (jnext-internal) | pass | test/rewind/rewind_test.cpp:6911 |
-| S6-EMU-TAPE-08 | absolute_host_path keeps non-ASCII UTF-8 bytes exact: absolute, starting with the working directory, ending with the original name in native separators | (jnext-internal) | pass | test/rewind/rewind_test.cpp:6925 |
-| S6-EMU-TAPE-09 | a real-time TAP saved mid-DATA of its second block (found by measuring the deck) restores into a fresh machine with the deck at the same place: 400 frames later the state streams and decks are identical and the program has loaded every block | (jnext-internal) | pass | test/rewind/rewind_test.cpp:7272 |
-| S6-EMU-TAPE-10 | the same for a real-time TZX saved mid-DATA of its second block: the player's pointers, edge time and counters come back, and the continuation is identical to the uninterrupted machine's | (jnext-internal) | pass | test/rewind/rewind_test.cpp:7293 |
-| S6-EMU-TAPE-11 | a WAV deck playing for 90 frames restores playing from the same sample instant: 120 frames later the streams and decks are identical (the playback start travels as a distance from the saved clock) | (jnext-internal) | pass | test/rewind/rewind_test.cpp:7313 |
-| S6-EMU-TAPE-12 | a fast TAP saved after its first block restores with the cursor on the second: the next traps serve blocks 2 and 3 into RAM exactly as the uninterrupted machine's do | (jnext-internal) | pass | test/rewind/rewind_test.cpp:7329 |
-| S6-EMU-TAPE-13 | a real-time deck held at a gap (auto play on, the program not listening) restores held with the poll detector as it was: after the program polls again both machines resume on the same read, load the next block and stay identical | (jnext-internal) | pass | test/rewind/rewind_test.cpp:7350 |
-| S6-EMU-TAPE-14 | a snapshot saved with auto play OFF, loaded by a session with it ON, leaves the session's auto play ON (machine setting and config): a .jns restores the machine and the tape position, never a setting | (jnext-internal) | pass | test/rewind/rewind_test.cpp:7375 |
-| S6-EMU-TAPE-15 | the mirror: saved ON, loaded by a session with it OFF, it stays OFF | (jnext-internal) | pass | test/rewind/rewind_test.cpp:7379 |
-| S6-EMU-TAPE-16 | a fast TAP saved two frames after load_tap (the typist waiting for BASIC) restores a machine that types LOAD "" at the same moment: 300 frames later, with the first block trapped on both, the streams are identical; and one saved after the typing was done restores a typist that stays idle | (jnext-internal) | pass | test/rewind/rewind_test.cpp:7407 |
-| S6-EMU-TAPE-17 | a tape file edited after the save is NOT reattached (its digest differs): the load succeeds with exactly one tape warning saying it changed | (jnext-internal) | pass | test/rewind/rewind_test.cpp:7438 |
-| S6-EMU-TAPE-18 | a state/tape.json whose block index is past the tape (999 of 3) is refused by the deck: the load succeeds, exactly one warning saying the position is not valid, nothing attached | (jnext-internal) | pass | test/rewind/rewind_test.cpp:7464 |
-| S6-EMU-TAPE-24 | a state/tape.json that is not JSON never refuses the load: exactly one warning saying the position could not be read, nothing attached | (jnext-internal) | pass | test/rewind/rewind_test.cpp:7467 |
-| S6-EMU-TAPE-19 | an older file (a tape in the manifest, no tape member) loads with exactly one warning saying it does not record where the tape was, and the tape is NOT attached at its start | (jnext-internal) | pass | test/rewind/rewind_test.cpp:7470 |
-| S6-EMU-TAPE-20 | an older file whose tape is also missing raises exactly ONE tape warning, the container's, naming the path | (jnext-internal) | pass | test/rewind/rewind_test.cpp:7486 |
-| S6-EMU-TAPE-21 | a tape extracted from a .zip is recorded by its archive and member: with the extracted copy deleted, a fresh load re-extracts it from the archive (a different scratch path), verifies the digest, attaches at the same position and warns nothing | (jnext-internal) | pass | test/rewind/rewind_test.cpp:7518 |
-| S6-EMU-TAPE-22 | with the archive gone the load succeeds with exactly one warning naming the archive and the member, and nothing is attached | (jnext-internal) | pass | test/rewind/rewind_test.cpp:7531 |
-| S6-EMU-TAPE-23 | a snapshot whose tape cannot be reattached leaves the deck already in the machine exactly as it was (same tape, same block, same mode) | (jnext-internal) | pass | test/rewind/rewind_test.cpp:7548 |
-| S6-EMU-TAPE-25 | state/tape.json is written, and listed in the manifest's subsystems, only when a tape is attached | (jnext-internal) | pass | test/rewind/rewind_test.cpp:7572 |
-| S6-EMU-TAPE-26 | a real-time TAP saved mid-block and loaded in a FAST session keeps playing in real time to the end of that block, hands over to fast loading at the gap, and the ROM's third LD-BYTES is served by the trap: every block is whole in RAM and the program finishes (no block cut, none repeated) | (jnext-internal) | pass | test/rewind/rewind_test.cpp:7639 |
-| S6-EMU-TAPE-27 | a deck saved held at a gap and loaded in a fast session is fast at once, before the same block, and the next LD-BYTES is served by the trap with that block's bytes | (jnext-internal) | pass | test/rewind/rewind_test.cpp:7653 |
-| S6-EMU-TAPE-28 | a fast TAP saved between blocks and loaded in a real-time session with auto play ON starts HELD before the next block; the program's polling resumes it and the remaining blocks load in real time | (jnext-internal) | pass | test/rewind/rewind_test.cpp:7664 |
-| S6-EMU-TAPE-30 | the same with auto play OFF: the deck is PLAYING the next block's pilot right after the load, auto play is still off, and the program loads the remaining blocks | (jnext-internal) | pass | test/rewind/rewind_test.cpp:7673 |
-| S6-EMU-TAPE-29 | a fast TZX saved after its first block and loaded in a real-time session starts held at the recorded fast position (the second block, offset 217, not the start of the tape) and loads the remaining blocks | (jnext-internal) | pass | test/rewind/rewind_test.cpp:7685 |
-| S6-EMU-TAPE-31 | a deck saved held, loaded by a session with auto play OFF, is resumed at once (a held deck must not stay stopped for ever), auto play stays off, and the block loads | (jnext-internal) | pass | test/rewind/rewind_test.cpp:7698 |
-| S6-EMU-TAPE-32 | a TZX stopped at a stop block (saved with auto play off), loaded by a session with auto play ON, is held there and resumes when the program polls: the next block loads | (jnext-internal) | pass | test/rewind/rewind_test.cpp:7709 |
-| S6-EMU-TAPE-33 | the poll run is restored when the snapshot's auto play setting equals the session's (the control, saved ON, loaded ON: polling) and reset when it differs (saved OFF, loaded ON: not polling) | (jnext-internal) | pass | test/rewind/rewind_test.cpp:7724 |
-| S6-EMU-TAPE-34 | a real-time snapshot loaded in a FAST session and then recorded to RZX keeps playing in real time (the pending switch to fast loading is cancelled, the traps being off): every block lands in RAM and the deck never turns fast, and the log says so (one line when the recording cancels the switch) | (jnext-internal) | pass | test/rewind/rewind_test.cpp:7770 |
-| S6-EMU-TAPE-35 | the same when the recording is already running at the load (--load x.jns --rzx-record): the restore suspends the traps itself and the deck stays real time to the end | (jnext-internal) | pass | test/rewind/rewind_test.cpp:7782 |
-| S6-EMU-TAPE-36 | a TZX deck saved held at a gap and loaded in a fast session is fast at once with the fast cursor on the NEXT block (offset 217, not the recorded 10): the trap serves that block, never block 0 again | (jnext-internal) | pass | test/rewind/rewind_test.cpp:7795 |
-| S6-EMU-TAPE-37 | a real-time TZX saved mid-block and loaded in a FAST session finishes that block in real time, hands over to fast loading at the gap (the pending switch survives the loader's move into the machine) and the trap serves the third block: every block is whole in RAM | (jnext-internal) | pass | test/rewind/rewind_test.cpp:7807 |
-| S6-EMU-TAPE-38 | a TZX deck saved held, loaded by a session with auto play OFF, is resumed at once, auto play stays off, and the block loads | (jnext-internal) | pass | test/rewind/rewind_test.cpp:7820 |
-| S6-EMU-TAPE-39 | a tape file edited after it was attached but BEFORE the save is recorded by the digest of what the deck holds, so the load refuses to reattach it (one 'changed' warning), instead of attaching it at offsets that index other bytes | (jnext-internal) | pass | test/rewind/rewind_test.cpp:7841 |
-| S6-EMU-TAPE-40 | a manifest with an EMPTY digest is not reattached: exactly one warning, nothing attached | (jnext-internal) | pass | test/rewind/rewind_test.cpp:7858 |
-| S6-EMU-TAPE-41 | a state/tape.json present but not listed in the manifest's subsystems is the older-file case, not a reattach: exactly one warning, nothing attached | (jnext-internal) | pass | test/rewind/rewind_test.cpp:7860 |
-| S6-EMU-JNSFID-01 | a machine that never ran the binary save_state() writes state/ram.json size_bytes = the real RAM size, and the snapshot of the restored machine has the same state/ram.json and state/cpu.json as the file it was restored from | (jnext-internal) | pass | test/rewind/rewind_test.cpp:7889 |
-| S6-EMU-JNSFID-02 | a machine saved right after EI (the interrupt grace pending at the boundary) writes ei_grace 0 into state/cpu.json (not a stale -1) and restores it: the restored machine's own snapshot says 0 again | (jnext-internal) | pass | test/rewind/rewind_test.cpp:7923 |
-| PFXCH-SAVE-01 | a binary stream saved at the cut of a 65 DD run restores the pending prefix (the next slot writes IX, HL untouched) in one byte of the stream (same length as with nothing pending); a stream with nothing pending clears it; the values 6, 7 and 8 are refused; value 2 leaves the stackless latch clear and 3 sets both; an FD pending is saved and restored as FD (the next slot writes IY) | (jnext-internal) | pass | test/rewind/rewind_test.cpp:8005 |
-| PFXCH-SAVE-02 | a .jns saved at the cut of a 65 DD run names cpu_prefix_pending in state/emulator.json and restores it; an FD pending is saved as "fd" and restores 0xFD (the next slot writes IY) | (jnext-internal) | pass | test/rewind/rewind_test.cpp:8030 |
-| PFXCH-SAVE-03 | a .jns whose cpu_prefix_pending is not none, dd or fd is refused naming the field; "fd" loads as a pending FD | (jnext-internal) | pass | test/rewind/rewind_test.cpp:8069 |
-| RWLOAD-PRE-01 | RWLOAD fixtures: .sna/.szx/.nex written | (jnext-internal) | pass | test/rewind/rewind_test.cpp:8124 |
-| RWLOAD-PRE-02 | RWLOAD fixtures: Next .jns written (its slot is 8192 bytes smaller than the 48K one) | (jnext-internal) | pass | test/rewind/rewind_test.cpp:8153 |
-| RWLOAD-01 | a .sna load keeps the debugger-enabled rewind: ring rebuilt empty at size 8, recording again | (jnext-internal) | pass | test/rewind/rewind_test.cpp:8183 |
-| RWLOAD-02 | a .szx load keeps the debugger-enabled rewind | (jnext-internal) | pass | test/rewind/rewind_test.cpp:8193 |
-| RWLOAD-03 | a .z80 load keeps the debugger-enabled rewind | (jnext-internal) | pass | test/rewind/rewind_test.cpp:8202 |
-| RWLOAD-04 | a .nex load keeps the debugger-enabled rewind | (jnext-internal) | pass | test/rewind/rewind_test.cpp:8211 |
-| RWLOAD-05 | a machine-switching .jns keeps the rewind setting and re-measures the slot for the new machine | (jnext-internal) | pass | test/rewind/rewind_test.cpp:8220 |
-| RWLOAD-06 | an in-memory snapshot load keeps the debugger-enabled rewind | (jnext-internal) | pass | test/rewind/rewind_test.cpp:8234 |
-| RWLOAD-07 | a load keeps the size chosen in the debugger, not the command-line one | (jnext-internal) | pass | test/rewind/rewind_test.cpp:8243 |
-| RWLOAD-08 | a load keeps a paused rewind paused; resuming records again | (jnext-internal) | pass | test/rewind/rewind_test.cpp:8261 |
-| RWLOAD-09 | a load keeps a rewind freed in the debugger freed | (jnext-internal) | pass | test/rewind/rewind_test.cpp:8269 |
-| RWLOAD-10 | a resize after a pause is recorded as running: the load keeps it enabled | (jnext-internal) | pass | test/rewind/rewind_test.cpp:8280 |
-| RWLOAD-11 | control: a tape load re-inits nothing, so ring and history are kept | (jnext-internal) | pass | test/rewind/rewind_test.cpp:8289 |
-| RWLOAD-12 | pause then resume then load: rewind comes back running, not paused | (jnext-internal) | pass | test/rewind/rewind_test.cpp:8303 |
-| FBG-PRE-05 | rewind buffer exists | (jnext-internal) | pass | test/rewind/rewind_test.cpp:8329 |
-| FBG-05 | rewind_to_frame() re-renders the framebuffer and advances the generation | (jnext-internal) | pass | test/rewind/rewind_test.cpp:8333 |
-| FBG-06 | rewind_to_cycle() re-renders the framebuffer and advances the generation | (jnext-internal) | pass | test/rewind/rewind_test.cpp:8341 |
+| SB-HALT-01 | step_back(1) in a HALT wait undoes the newest halted slot: still halted, PC on the HALT, clock at that slot's cycle | (jnext-internal) | pass | test/rewind/rewind_test.cpp:394 |
+| SB-HALT-02 | step_back(2) in a HALT wait lands on the HALT instruction itself: not yet halted, clock at the HALT's cycle | (jnext-internal) | pass | test/rewind/rewind_test.cpp:405 |
+| SBD-01 | no rewind buffer is allocated when rewind is disabled | (jnext-internal) | pass | test/rewind/rewind_test.cpp:422 |
+| SBD-02 | step_back reports failure when rewind is disabled | (jnext-internal) | pass | test/rewind/rewind_test.cpp:431 |
+| RW-V16-01 | post-init shadow == true (NR 0x85 default 0x8F → b0=1) | (jnext-internal) | pass | test/rewind/rewind_test.cpp:494 |
+| RW-V16-PRE-01 | save_state writes exactly snap_size bytes | (jnext-internal) | pass | test/rewind/rewind_test.cpp:503 |
+| RW-V16-02 | shadow planted false (pre-load divergence simulation) | (jnext-internal) | pass | test/rewind/rewind_test.cpp:511 |
+| RW-V16-03 | V16-CPU-01: load_state re-pushes port_ulap_io_en from NR 0x85 b0 | (jnext-internal) | pass | test/rewind/rewind_test.cpp:523 |
+| RW-V16-04 | post-load contention_tick at $BF3B with default param fires non-zero stretch (V15-CPU-NIT-03 OR-fold sees true shadow) | (jnext-internal) | pass | test/rewind/rewind_test.cpp:539 |
+| RW-TAPE-PRE-01 | mkstemp for TZX fixture | (jnext-internal) | pass | test/rewind/rewind_test.cpp:586 |
+| RW-TAPE-PRE-02 | write TZX fixture | (jnext-internal) | pass | test/rewind/rewind_test.cpp:587 |
+| RW-TAPE-PRE-03 | load_tzx (realtime) succeeds | (jnext-internal) | pass | test/rewind/rewind_test.cpp:593 |
+| RW-TAPE-01 | TZX realtime playback is live before snapshot | (jnext-internal) | pass | test/rewind/rewind_test.cpp:594 |
+| RW-TAPE-02 | monotonic tape clock exactly restored | (jnext-internal) | pass | test/rewind/rewind_test.cpp:621 |
+| RW-TAPE-03 | post-restore clock advances by ~2 frames +-100 T | (jnext-internal) | pass | test/rewind/rewind_test.cpp:638 |
+| A1B-01 | no buffer with frames=0 | (jnext-internal) | pass | test/rewind/rewind_test.cpp:667 |
+| A1B-02 | rewind disabled with frames=0 | (jnext-internal) | pass | test/rewind/rewind_test.cpp:668 |
+| A1B-PRE-01 | buffer allocated live | (jnext-internal) | pass | test/rewind/rewind_test.cpp:672 |
+| A1B-03 | buffer empty until next frame | (jnext-internal) | pass | test/rewind/rewind_test.cpp:673 |
+| A1B-04 | snapshotting enabled by resize | (jnext-internal) | pass | test/rewind/rewind_test.cpp:674 |
+| A1B-05 | trace enabled by resize (step_back dependency) | (jnext-internal) | pass | test/rewind/rewind_test.cpp:675 |
+| A1B-06 | snapshot taken at next frame start | (jnext-internal) | pass | test/rewind/rewind_test.cpp:679 |
+| A1B-07 | pause: no new snapshots while disabled | (jnext-internal) | pass | test/rewind/rewind_test.cpp:688 |
+| A1B-08 | pause: recorded history retained | (jnext-internal) | pass | test/rewind/rewind_test.cpp:690 |
+| A1B-09 | resume: snapshotting continues | (jnext-internal) | pass | test/rewind/rewind_test.cpp:696 |
+| A1B-10 | step_back works after live enable | (jnext-internal) | pass | test/rewind/rewind_test.cpp:700 |
+| A1B-11 | resize(0) frees the buffer | (jnext-internal) | pass | test/rewind/rewind_test.cpp:704 |
+| A1B-12 | resize(0) disables rewind | (jnext-internal) | pass | test/rewind/rewind_test.cpp:705 |
+| SW-BND-00 | in-bounds write does not trip overflow | (jnext-internal) | pass | test/rewind/rewind_test.cpp:727 |
+| SW-BND-01 | write past capacity latches overflow flag | (jnext-internal) | pass | test/rewind/rewind_test.cpp:729 |
+| SW-BND-02 | overflowing write leaves adjacent bytes untouched | (jnext-internal) | pass | test/rewind/rewind_test.cpp:732 |
+| SW-BND-03 | position keeps counting intended stream offset | (jnext-internal) | pass | test/rewind/rewind_test.cpp:733 |
+| SW-BND-04 | measure mode never overflows | (jnext-internal) | pass | test/rewind/rewind_test.cpp:740 |
+| SR-BND-00 | in-bounds read does not trip flag | (jnext-internal) | pass | test/rewind/rewind_test.cpp:749 |
+| SR-BND-01 | read past end latches out_of_bounds flag | (jnext-internal) | pass | test/rewind/rewind_test.cpp:751 |
+| SR-BND-02 | out-of-bounds read returns zero, not adjacent memory | (jnext-internal) | pass | test/rewind/rewind_test.cpp:752 |
+| SENT-00 | exact-size save fills the buffer without overflow | (jnext-internal) | pass | test/rewind/rewind_test.cpp:781 |
+| SENT-OK-01 | pristine snapshot: load_state returns true | (jnext-internal) | pass | test/rewind/rewind_test.cpp:788 |
+| SENT-OK-02 | pristine snapshot: last_state_error is empty | (jnext-internal) | pass | test/rewind/rewind_test.cpp:789 |
+| SENT-CORRUPT-00 | mmu sentinel value occurs exactly once in the snapshot | (jnext-internal) | pass | test/rewind/rewind_test.cpp:804 |
+| SENT-CORRUPT-01 | corrupted mmu sentinel: load_state returns false | (jnext-internal) | pass | test/rewind/rewind_test.cpp:810 |
+| SENT-CORRUPT-02 | corrupted mmu sentinel: error names subsystem 'mmu' | (jnext-internal) | pass | test/rewind/rewind_test.cpp:811 |
+| SENT-CORRUPT-03 | pristine reload after failed load succeeds | (jnext-internal) | pass | test/rewind/rewind_test.cpp:816 |
+| SENT-TRUNC-01 | truncated snapshot: load_state returns false | (jnext-internal) | pass | test/rewind/rewind_test.cpp:824 |
+| SENT-TRUNC-02 | truncated snapshot: failing subsystem is named | (jnext-internal) | pass | test/rewind/rewind_test.cpp:825 |
+| SENT-RESET-01 | a soft reset clears the failed-restore corruption flag | (jnext-internal) | pass | test/rewind/rewind_test.cpp:841 |
+| RB-FRAME-01 | undersized slot (simulated post-construction widening): the snapshot is dropped, not published | (jnext-internal) | pass | test/rewind/rewind_test.cpp:871 |
+| RB-FRAME-02 | exact-size slot still publishes normally: the size guard refuses only mismatched writes and is not sticky | (jnext-internal) | pass | test/rewind/rewind_test.cpp:879 |
+| RB-FRAME-03 | oversized slot (save_state shrank since construction) is refused too: the size claim would otherwise be a lie | (jnext-internal) | pass | test/rewind/rewind_test.cpp:888 |
+| RB-FRAME-04a | ring filled with 2 good snapshots | (jnext-internal) | pass | test/rewind/rewind_test.cpp:900 |
+| RB-FRAME-04 | failed write over full ring evicts exactly the destroyed oldest | (jnext-internal) | pass | test/rewind/rewind_test.cpp:903 |
+| RB-FRAME-05 | survivor is the second-oldest snapshot | (jnext-internal) | pass | test/rewind/rewind_test.cpp:905 |
+| RB-FRAME-06 | failed snapshot is not published as newest | (jnext-internal) | pass | test/rewind/rewind_test.cpp:907 |
+| RB-SIZE-PRE-01 | precondition: port-0xFF log starts empty | (jnext-internal) | pass | test/rewind/rewind_test.cpp:942 |
+| RB-SIZE-PRE-02 | precondition: port-0xFF writes were logged | (jnext-internal) | pass | test/rewind/rewind_test.cpp:950 |
+| RB-SIZE-01 | snapshot size unchanged by port-0xFF writes | (jnext-internal) | pass | test/rewind/rewind_test.cpp:954 |
+| RB-SIZE-02 | snapshot taken on a port-0xFF frame is published, not dropped | (jnext-internal) | pass | test/rewind/rewind_test.cpp:960 |
+| RB-SIZE-03 | port-0xFF log content survives the snapshot round-trip | (jnext-internal) | pass | test/rewind/rewind_test.cpp:974 |
+| RB-GEN-01 | a restore sets the load generation back to the slot's | (jnext-internal) | pass | test/rewind/rewind_test.cpp:992 |
+| RB-SIZE-04 | snapshot size unchanged by a queued auto-type sequence | (jnext-internal) | pass | test/rewind/rewind_test.cpp:1013 |
+| RB-SIZE-05 | snapshot taken mid-auto-type is published, not dropped | (jnext-internal) | pass | test/rewind/rewind_test.cpp:1018 |
+| RB-SIZE-06 | over-cap auto-type sequence still yields a constant-size snapshot | (jnext-internal) | pass | test/rewind/rewind_test.cpp:1029 |
+| RB-SIZE-06b | slot restores for the auto-type content row | (jnext-internal) | pass | test/rewind/rewind_test.cpp:1060 |
+| RB-SIZE-07 | restored auto-type queue plays the correct key (row 1 col 3 = F) | (jnext-internal) | pass | test/rewind/rewind_test.cpp:1066 |
+| RB-SIZE-08 | restored auto-type queue does not press the row/col transpose (3,1) | (jnext-internal) | pass | test/rewind/rewind_test.cpp:1068 |
+| RB-SIZE-09 | snapshot size unchanged by bytes in flight in the UART RX FIFO | (jnext-internal) | pass | test/rewind/rewind_test.cpp:1090 |
+| RB-SIZE-10 | snapshot taken with a non-empty UART FIFO is published, not dropped | (jnext-internal) | pass | test/rewind/rewind_test.cpp:1095 |
+| RB-SIZE-10b | slot restores for the UART content row | (jnext-internal) | pass | test/rewind/rewind_test.cpp:1105 |
+| RB-SIZE-11 | UART RX FIFO content and order survive the round-trip | (jnext-internal) | pass | test/rewind/rewind_test.cpp:1110 |
+| SENT-CHAIN-PRE-01 | rewind buffer holds >= 2 real snapshots | (jnext-internal) | pass | test/rewind/rewind_test.cpp:1136 |
+| SENT-CHAIN-00 | mmu sentinel corrupted in every stored slot | (jnext-internal) | pass | test/rewind/rewind_test.cpp:1150 |
+| SENT-CHAIN-01 | step_back returns false on corrupted slot | (jnext-internal) | pass | test/rewind/rewind_test.cpp:1155 |
+| SENT-CHAIN-02 | chain failure names subsystem 'mmu' | (jnext-internal) | pass | test/rewind/rewind_test.cpp:1156 |
+| SENT-CHAIN-03 | rewind_to_frame returns false on corrupted slot | (jnext-internal) | pass | test/rewind/rewind_test.cpp:1161 |
+| SENT-CHAIN-04 | rewind_to_cycle returns UINT64_MAX on corrupted slot | (jnext-internal) | pass | test/rewind/rewind_test.cpp:1165 |
+| RWR-PRE-01 | RWR fixture: S0 is live when the frame-1 snapshot is taken | (jnext-internal) | pass | test/rewind/rewind_test.cpp:1408 |
+| RWR-PRE-02 | RWR fixture: frame 3 left S1/S2 render history behind | (jnext-internal) | pass | test/rewind/rewind_test.cpp:1418 |
+| RWR-PRE-03 | RWR fixture: rewind_to_frame(1) succeeds | (jnext-internal) | pass | test/rewind/rewind_test.cpp:1424 |
+| RWR-01 | palette entry restored | (jnext-internal) | pass | test/rewind/rewind_test.cpp:1431 |
+| RWR-02 | Layer 2 scroll/clip/bank/enable/NR 0x70 restored | (jnext-internal) | pass | test/rewind/rewind_test.cpp:1438 |
+| RWR-03 | sprite attributes and pattern RAM restored | (jnext-internal) | pass | test/rewind/rewind_test.cpp:1447 |
+| RWR-04 | tilemap NR 0x6B restored | (jnext-internal) | pass | test/rewind/rewind_test.cpp:1454 |
+| RWR-05 | ULA scroll NR 0x26/0x27/0x68 b2 restored | (jnext-internal) | pass | test/rewind/rewind_test.cpp:1459 |
+| RWR-06 | Ula NR 0x43 b1-3 / NR 0x6B b4 selector mirrors restored | (jnext-internal) | pass | test/rewind/rewind_test.cpp:1466 |
+| RWR-07 | attribute mux shows the restored VRAM | (jnext-internal) | pass | test/rewind/rewind_test.cpp:1473 |
+| RWR-08 | stencil/blend/NR 0x14/ULA-clip rows read the restored registers | (jnext-internal) | pass | test/rewind/rewind_test.cpp:1497 |
+| RWR-09 | tilemap scroll rows read the restored registers | (jnext-internal) | pass | test/rewind/rewind_test.cpp:1501 |
+| RWR-10 | LoRes rows read the restored registers | (jnext-internal) | pass | test/rewind/rewind_test.cpp:1505 |
+| RWR-PRE-04 | RWR fixture: the snapshot-instant frame shows the S0 tilemap | (jnext-internal) | pass | test/rewind/rewind_test.cpp:1519 |
+| RWR-11 | frame rendered by rewind_to_frame equals a fresh render of the snapshot instant | (jnext-internal) | pass | test/rewind/rewind_test.cpp:1529 |
+| RWR-PRE-05 | RWR fixture: rewind_to_cycle to the frame-1 snapshot | (jnext-internal) | pass | test/rewind/rewind_test.cpp:1562 |
+| RWR-12 | rewind_to_cycle restores the Ula selector mirrors | (jnext-internal) | pass | test/rewind/rewind_test.cpp:1574 |
+| RWR-PRE-06 | RWR fixture: OUT to port 0x5B ran, step_back(1) succeeds | (jnext-internal) | pass | test/rewind/rewind_test.cpp:1595 |
+| RWR-13 | step_back over a port 0x5B write restores the pattern byte | (jnext-internal) | pass | test/rewind/rewind_test.cpp:1602 |
+| RWR-14 | a guest soft reset keeps the rewind history and its live size | (jnext-internal) | pass | test/rewind/rewind_test.cpp:1667 |
+| RWR-PRE-07 | RWR fixture: frame 1 is in the history | (jnext-internal) | pass | test/rewind/rewind_test.cpp:1680 |
+| RWR-PRE-08 | RWR fixture: rewind_to_cycle into frame 1 | (jnext-internal) | pass | test/rewind/rewind_test.cpp:1682 |
+| RWR-15 | a guest soft reset replayed by rewind_to_cycle does not end the replay | (jnext-internal) | pass | test/rewind/rewind_test.cpp:1689 |
+| RWR-PRE-09 | RWR fixture: +3 committed, rewind_to_frame(1) succeeds | (jnext-internal) | pass | test/rewind/rewind_test.cpp:1710 |
+| RWR-16 | a restore puts the /INT width gate back on the EFFECTIVE timing, in both copies | (jnext-internal) | pass | test/rewind/rewind_test.cpp:1721 |
+| S3-DECL-CLOCK | Clock declares exactly the two fields the §17.1 golden carries, in that order | (jnext-internal) | pass | test/rewind/rewind_test.cpp:1903 |
+| S3-WIDTH-CLOCK | Clock's declaration is 12 bytes wide — block 0 of the 2 292 965-byte stream | (jnext-internal) | pass | test/rewind/rewind_test.cpp:1906 |
+| S3-DECL-RAM | Ram declares a u64 count prefix and the 2 MB blob — and the blob's length comes from the DECLARATION, which is what makes the prefix un-obeyable | (jnext-internal) | pass | test/rewind/rewind_test.cpp:1922 |
+| S3-WIDTH-RAM | Ram's declaration is 2 097 160 bytes wide — block 1 | (jnext-internal) | pass | test/rewind/rewind_test.cpp:1926 |
+| S3-DECL-MMU | Mmu declares 46 fields in the order the golden carries them, ending with both BRAM blobs, the attribute-mux cursor and (GH #587) the SRAM port-A latch | (jnext-internal) | pass | test/rewind/rewind_test.cpp:1979 |
+| S3-WIDTH-MMU | Mmu's declaration is 24 635 bytes wide — block 2 (24 634 + the GH #587 latch) | (jnext-internal) | pass | test/rewind/rewind_test.cpp:1983 |
+| S3-DECL-NEXTREG | NextReg declares the select latch, the 256-byte register file as a `bytes` (not a blob — under the §6.1 8 KB line) and the five appended scalars | (jnext-internal) | pass | test/rewind/rewind_test.cpp:2004 |
+| S3-WIDTH-NEXTREG | NextReg's declaration is 262 bytes wide — block 3 | (jnext-internal) | pass | test/rewind/rewind_test.cpp:2008 |
+| S3-DECL-CPU | Z80Cpu declares the register file, MEMPTR/Q, and the three §9.5(3) values that are relative to the FUSE T-state counter | (jnext-internal) | pass | test/rewind/rewind_test.cpp:2036 |
+| S3-WIDTH-CPU | Z80Cpu's declaration is 45 bytes wide — block 4 | (jnext-internal) | pass | test/rewind/rewind_test.cpp:2040 |
+| S3-DECL-IM2 | Im2Controller declares 14 named devices x 9 fields then the decoder / pulse / NR 0xC0 / DMA-delay scalars — 144 declarations, one per field, not 126 per device | (jnext-internal) | pass | test/rewind/rewind_test.cpp:2095 |
+| S3-WIDTH-IM2 | Im2Controller's state declaration is 149 bytes wide — block 5 | (jnext-internal) | pass | test/rewind/rewind_test.cpp:2100 |
+| S3-DECL-IM2-TIMING | Im2Controller's SECOND declaration (§9.5(2)) is the GH #265 timing block, which travels in `int_timing` at the end of the Emulator stream and not in block 5 | (jnext-internal) | pass | test/rewind/rewind_test.cpp:2135 |
+| S3-WIDTH-IM2-TIMING | the IM2 timing declaration is 589 bytes wide — the first 589 of block 31's 609, the remaining 20 being the CPU's /INT pair and the CTC's chained triggers | (jnext-internal) | pass | test/rewind/rewind_test.cpp:2139 |
+| S3-KEYS-UNIQUE | no declaration names the same key twice — a duplicate is invisible to the byte stream, which ignores names, and silently drops a field from the JSON encoding, which does not | (jnext-internal) | pass | test/rewind/rewind_test.cpp:2170 |
+| S5-DECL-CTC | the declaration walks exactly the fields the golden's block carries, in that order | (jnext-internal) | pass | test/rewind/rewind_test.cpp:2282 |
+| S5-WIDTH-CTC | the declaration is exactly as wide as the block the pre-migration golden's sentinel map measures | (jnext-internal) | pass | test/rewind/rewind_test.cpp:2285 |
+| S5-DECL-CTC-TIMING | the declaration walks exactly the fields the golden's block carries, in that order | (jnext-internal) | pass | test/rewind/rewind_test.cpp:2304 |
+| S5-WIDTH-CTC-TIMING | the declaration is exactly as wide as the block the pre-migration golden's sentinel map measures | (jnext-internal) | pass | test/rewind/rewind_test.cpp:2307 |
+| S5-DECL-DMA | the declaration walks exactly the fields the golden's block carries, in that order | (jnext-internal) | pass | test/rewind/rewind_test.cpp:2358 |
+| S5-WIDTH-DMA | the declaration is exactly as wide as the block the pre-migration golden's sentinel map measures | (jnext-internal) | pass | test/rewind/rewind_test.cpp:2361 |
+| S5-DECL-SPI | the declaration walks exactly the fields the golden's block carries, in that order | (jnext-internal) | pass | test/rewind/rewind_test.cpp:2379 |
+| S5-WIDTH-SPI | the declaration is exactly as wide as the block the pre-migration golden's sentinel map measures | (jnext-internal) | pass | test/rewind/rewind_test.cpp:2382 |
+| S5-DECL-I2C | the declaration walks exactly the fields the golden's block carries, in that order | (jnext-internal) | pass | test/rewind/rewind_test.cpp:2410 |
+| S5-WIDTH-I2C | the declaration is exactly as wide as the block the pre-migration golden's sentinel map measures | (jnext-internal) | pass | test/rewind/rewind_test.cpp:2413 |
+| S5-DECL-RTC | the declaration walks exactly the fields the golden's block carries, in that order | (jnext-internal) | pass | test/rewind/rewind_test.cpp:2434 |
+| S5-WIDTH-RTC | the declaration is exactly as wide as the block the pre-migration golden's sentinel map measures | (jnext-internal) | pass | test/rewind/rewind_test.cpp:2437 |
+| S5-DECL-UART | the declaration walks exactly the fields the golden's block carries, in that order | (jnext-internal) | pass | test/rewind/rewind_test.cpp:2543 |
+| S5-WIDTH-UART | the declaration is exactly as wide as the block the pre-migration golden's sentinel map measures | (jnext-internal) | pass | test/rewind/rewind_test.cpp:2546 |
+| S5-DECL-DIVMMC | the declaration walks exactly the fields the golden's block carries, in that order | (jnext-internal) | pass | test/rewind/rewind_test.cpp:2586 |
+| S5-WIDTH-DIVMMC | the declaration is exactly as wide as the block the pre-migration golden's sentinel map measured — which since S5b is the STANDALONE block width, the machine-level one being 17 because the window became a reference (§17.0) | (jnext-internal) | pass | test/rewind/rewind_test.cpp:2589 |
+| S5-DECL-BEEPER | the declaration walks exactly the fields the golden's block carries, in that order | (jnext-internal) | pass | test/rewind/rewind_test.cpp:2609 |
+| S5-WIDTH-BEEPER | the declaration is exactly as wide as the block the pre-migration golden's sentinel map measures | (jnext-internal) | pass | test/rewind/rewind_test.cpp:2612 |
+| S5-DECL-TURBOSOUND | the declaration walks exactly the fields the golden's block carries, in that order | (jnext-internal) | pass | test/rewind/rewind_test.cpp:2711 |
+| S5-WIDTH-TURBOSOUND | the declaration is exactly as wide as the block the pre-migration golden's sentinel map measures | (jnext-internal) | pass | test/rewind/rewind_test.cpp:2714 |
+| S5-DECL-DAC | the declaration walks exactly the fields the golden's block carries, in that order | (jnext-internal) | pass | test/rewind/rewind_test.cpp:2730 |
+| S5-WIDTH-DAC | the declaration is exactly as wide as the block the pre-migration golden's sentinel map measures | (jnext-internal) | pass | test/rewind/rewind_test.cpp:2733 |
+| S5-DECL-I2S | the declaration walks exactly the fields the golden's block carries, in that order | (jnext-internal) | pass | test/rewind/rewind_test.cpp:2750 |
+| S5-WIDTH-I2S | the declaration is exactly as wide as the block the pre-migration golden's sentinel map measures | (jnext-internal) | pass | test/rewind/rewind_test.cpp:2753 |
+| S5-DECL-NMI | the declaration walks exactly the fields the golden's block carries, in that order | (jnext-internal) | pass | test/rewind/rewind_test.cpp:2796 |
+| S5-WIDTH-NMI | the declaration is exactly as wide as the block the pre-migration golden's sentinel map measures | (jnext-internal) | pass | test/rewind/rewind_test.cpp:2799 |
+| S5-DECL-MULTIFACE | the declaration walks exactly the fields the golden's block carries, in that order | (jnext-internal) | pass | test/rewind/rewind_test.cpp:2829 |
+| S5-WIDTH-MULTIFACE | the declaration is exactly as wide as the block the pre-migration golden's sentinel map measures | (jnext-internal) | pass | test/rewind/rewind_test.cpp:2832 |
+| S5-DECL-KEYBOARD | the declaration walks exactly the fields the golden's block carries, in that order | (jnext-internal) | pass | test/rewind/rewind_test.cpp:2944 |
+| S5-WIDTH-KEYBOARD | the declaration is exactly as wide as the block the pre-migration golden's sentinel map measures, plus the 11 bytes of the guest's keyboard view that GH #450 appended | (jnext-internal) | pass | test/rewind/rewind_test.cpp:2947 |
+| S5-DECL-JOYSTICK | the declaration walks exactly the fields the golden's block carries, in that order | (jnext-internal) | pass | test/rewind/rewind_test.cpp:2968 |
+| S5-WIDTH-JOYSTICK | the declaration is exactly as wide as the block the pre-migration golden's sentinel map measures | (jnext-internal) | pass | test/rewind/rewind_test.cpp:2971 |
+| S5-DECL-MOUSE | the declaration walks exactly the fields the golden's block carries, in that order | (jnext-internal) | pass | test/rewind/rewind_test.cpp:2992 |
+| S5-WIDTH-MOUSE | the declaration is exactly as wide as the block the pre-migration golden's sentinel map measures | (jnext-internal) | pass | test/rewind/rewind_test.cpp:2995 |
+| S5-DECL-MD6 | the declaration walks exactly the fields the golden's block carries, in that order | (jnext-internal) | pass | test/rewind/rewind_test.cpp:3018 |
+| S5-WIDTH-MD6 | the declaration is exactly as wide as the block the pre-migration golden's sentinel map measures | (jnext-internal) | pass | test/rewind/rewind_test.cpp:3021 |
+| S5-DECL-MEMBRANE | the declaration walks exactly the fields the golden's block carries, in that order | (jnext-internal) | pass | test/rewind/rewind_test.cpp:3043 |
+| S5-WIDTH-MEMBRANE | the declaration is exactly as wide as the block the pre-migration golden's sentinel map measures | (jnext-internal) | pass | test/rewind/rewind_test.cpp:3046 |
+| S5-DECL-IOMODE | the declaration walks exactly the fields the golden's block carries, in that order | (jnext-internal) | pass | test/rewind/rewind_test.cpp:3067 |
+| S5-WIDTH-IOMODE | the declaration is exactly as wide as the block the pre-migration golden's sentinel map measures | (jnext-internal) | pass | test/rewind/rewind_test.cpp:3070 |
+| S5-KEYS-UNIQUE | no S5 declaration names the same key twice — a duplicate is invisible to the byte stream, which ignores names, and silently drops a field from the JSON encoding, which does not | (jnext-internal) | pass | test/rewind/rewind_test.cpp:3101 |
+| S5-INPUT-BLOCK | the six input declarations sum to the 450 bytes the golden's sentinel map measures for the input block, plus the 11 bytes of the guest's keyboard view that GH #450 appended | (jnext-internal) | pass | test/rewind/rewind_test.cpp:3125 |
+| S3-RAM-PREFIX | a RAM count prefix twelve times the real size neither moves the stream nor reaches past the buffer: the restore takes its length from the DECLARATION and the content is intact | (jnext-internal) | pass | test/rewind/rewind_test.cpp:3176 |
+| S3-RAM-PREFIX-SANE | …and an honest save is still exactly the prefix plus the RAM | (jnext-internal) | pass | test/rewind/rewind_test.cpp:3180 |
+| S3-ENUM-OFFSET | the machine_type ordinal really is at stream offset 28 — the row below is meaningless if it corrupts some other field | (jnext-internal) | pass | test/rewind/rewind_test.cpp:3205 |
+| S3-ENUM-MMU | an out-of-range machine_type ordinal leaves the field at its pre-load value instead of casting garbage into it, and the stream still ends exactly where it should | (jnext-internal) | pass | test/rewind/rewind_test.cpp:3215 |
+| S3-MMU-TIMING-PAIR | a deferred NR 0x03 timing commit — pending != effective — survives a full Emulator save/load, which is the case the retired old-format fallback would have collapsed | (jnext-internal) | pass | test/rewind/rewind_test.cpp:3248 |
+| S3-MMU-BRAM-PTR | a byte written into the bank-7 BRAM is readable through the restored slot: the single rebuild_ptr() pass runs AFTER the blobs land, which the mid-stream call never did | (jnext-internal) | pass | test/rewind/rewind_test.cpp:3279 |
+| S3-MMU-NR8F-OFFSET | nr_8f_mode is at stream offset 32 and machine_type at 28 — the row below is meaningless if it pokes some other field | (jnext-internal) | pass | test/rewind/rewind_test.cpp:3310 |
+| S3-MMU-NR8F-MASK | a restored NR 0x8F keeps only its 2 declared bits (zxnext.vhd:3787-3794), its neighbour is untouched and the stream still ends where it should | zxnext.vhd:3787-3794 | pass | test/rewind/rewind_test.cpp:3320 |
+| S3-NEXTREG-NR03-OFFSET | the two NR 0x03 sub-fields are at stream offsets 259 and 261, behind the 256-byte register file | (jnext-internal) | pass | test/rewind/rewind_test.cpp:3344 |
+| S3-NEXTREG-NR03-MASK | both restored NR 0x03 sub-fields keep only their 3 declared bits (zxnext.vhd:1099, :1103) and the select latch is intact | zxnext.vhd:1099,1103 | pass | test/rewind/rewind_test.cpp:3354 |
+| S3-CPU-INT-WINDOW | the /INT window's first boundary is restored RELATIVE to whatever the T-state counter now is (0x50 behind it), not as the absolute stamp it was saved from | (jnext-internal) | pass | test/rewind/rewind_test.cpp:3388 |
+| S4-DECL-PALETTE | PaletteManager declares the four RGB333 stores, the 14 scalars and the Layer 2 priority store in the order the golden carries them | (jnext-internal) | pass | test/rewind/rewind_test.cpp:3461 |
+| S4-WIDTH-PALETTE | PaletteManager's declaration is 4 622 bytes wide — block 6 of the 2 292 965-byte stream | (jnext-internal) | pass | test/rewind/rewind_test.cpp:3465 |
+| S4-DECL-LAYER2 | Layer2 declares its 11 registers in stream order | (jnext-internal) | pass | test/rewind/rewind_test.cpp:3488 |
+| S4-WIDTH-LAYER2 | Layer2's declaration is 12 bytes wide — block 7 | (jnext-internal) | pass | test/rewind/rewind_test.cpp:3490 |
+| S4-DECL-SPRITES | SpriteEngine declares the 640-byte attribute file, the 16 KB pattern blob and the 15 control bytes | (jnext-internal) | pass | test/rewind/rewind_test.cpp:3522 |
+| S4-WIDTH-SPRITES | SpriteEngine's declaration is 17 039 bytes wide — block 8 | (jnext-internal) | pass | test/rewind/rewind_test.cpp:3525 |
+| S4-DECL-TILEMAP | Tilemap declares its 19 fields, both decoded base addresses included, in stream order | (jnext-internal) | pass | test/rewind/rewind_test.cpp:3555 |
+| S4-WIDTH-TILEMAP | Tilemap's declaration is 26 bytes wide — block 9 | (jnext-internal) | pass | test/rewind/rewind_test.cpp:3558 |
+| S4-DECL-BLOCK10 | Renderer's declaration nests the ULA's, then its own eight fields, then LoRes's four — the order the golden carries block 10 in | (jnext-internal) | pass | test/rewind/rewind_test.cpp:3624 |
+| S4-WIDTH-BLOCK10 | the nested declaration is 3 688 bytes wide — block 10, of which the ULA is 3 357 | (jnext-internal) | pass | test/rewind/rewind_test.cpp:3628 |
+| S4-DECL-ULA-PREFIX | Ula::describe_state walked standalone is EXACTLY the first 25 fields / 3 357 bytes of block 10 | (jnext-internal) | pass | test/rewind/rewind_test.cpp:3644 |
+| S4-DECL-LORES-SUFFIX | Lores::describe_state walked standalone is EXACTLY the last four fields of block 10 | (jnext-internal) | pass | test/rewind/rewind_test.cpp:3655 |
+| S4-DECL-COPPER | Copper declares the 2 KB instruction RAM as one array, then the seven control fields | (jnext-internal) | pass | test/rewind/rewind_test.cpp:3678 |
+| S4-WIDTH-COPPER | Copper's declaration is 2 057 bytes wide — block 11 | (jnext-internal) | pass | test/rewind/rewind_test.cpp:3681 |
+| S4-KEYS-UNIQUE | no video declaration names the same key twice, block 10's three-way nesting included | (jnext-internal) | pass | test/rewind/rewind_test.cpp:3710 |
+| S4-PALETTE-ARGB | the post-walk ARGB rebuild covers all FOUR palettes in BOTH banks, and the u16 entries land little-endian at 2*(bank*256 + index) — which is what makes the ten-loop collapse into five `bytes` a transcription | (jnext-internal) | pass | test/rewind/rewind_test.cpp:3795 |
+| S4-PALETTE-TARGET-OFFSET | target_palette really is the byte at offset 4 098, between the control byte and the auto-increment flag and equal to neither — the row below is meaningless if it corrupts another field | (jnext-internal) | pass | test/rewind/rewind_test.cpp:3812 |
+| S4-PALETTE-TARGET | an out-of-range target_palette ordinal is REFUSED: the field keeps its pre-load target instead of being cast in, the plain control byte beside it IS restored, and the stream still ends exactly where it should — the byte was consumed either way | (jnext-internal) | pass | test/rewind/rewind_test.cpp:3830 |
+| S4-PALETTE-PRIORITY-OFFSET | the layer2 priority bytes start at offset 4 110 (bank-major, 256 per bank, ending the 4 622-byte save): an NR 0x44 priority write to bank 0 entry 0x30 is the byte at 4 110 + 0x30 and no neighbour | (jnext-internal) | pass | test/rewind/rewind_test.cpp:3850 |
+| S4-ULA-MODE-OFFSET | screen_mode really is at offset 269 of a 3 357-byte ULA save, and is 6 where the raw port-0xFF register beside it is 7 | (jnext-internal) | pass | test/rewind/rewind_test.cpp:3876 |
+| S4-ULA-MODE | ordinal 4 is a HOLE in TimexScreenMode and is refused: the enum field keeps its pre-load mode instead of becoming a state the ULA cannot be in, the plain register byte beside it IS restored, and the stream still ends where it should | (jnext-internal) | pass | test/rewind/rewind_test.cpp:3891 |
+| S4-ULA-LOG-COUNT-OFFSET | the port-0xFF log count really is the u16 at offset 283, and one logged change reads as 1 | (jnext-internal) | pass | test/rewind/rewind_test.cpp:3916 |
+| S4-ULA-LOG-COUNT | a forged count 64x the capacity is clamped to the capacity declared IN THE CODE and the stream still ends where it should: the entry loop is bounded by the declaration, never by the file | (jnext-internal) | pass | test/rewind/rewind_test.cpp:3925 |
+| S4-LORES-NR6A-OFFSET | lores_nr6a really is the fourth and last byte of a LoRes save | (jnext-internal) | pass | test/rewind/rewind_test.cpp:3944 |
+| S4-LORES-NR6A-MASK | NR $6A is restored masked to its six hardware bits (zxnext.vhd:5032-5034), so a stream carrying bits 7:6 cannot put the register in a state a live write could not | zxnext.vhd:5032-5034 | pass | test/rewind/rewind_test.cpp:3951 |
+| S4-BLEND-OFFSET | blend_mode really is at offset 3 363 — after the ULA's 3 357 bytes and the Renderer's first six | (jnext-internal) | pass | test/rewind/rewind_test.cpp:3963 |
+| S4-BLEND-MASK | NR 0x68 bits 6:5 are restored masked to two bits, so a stream carrying more cannot select a blend mode the VHDL has no encoding for | (jnext-internal) | pass | test/rewind/rewind_test.cpp:3972 |
+| S4-SPRITE-ATTR-ORDER | the 640-byte attribute file is sprite-major, five bytes each: sprite 37's five bytes are at offsets 185-189, exactly where the pre-migration 128-iteration loop put them | (jnext-internal) | pass | test/rewind/rewind_test.cpp:3997 |
+| S4-ULA-CURSOR-RESET | a restore restarts the port-0xFF replay cursor at the top of the RESTORED log: replaying line 7 applies the entry the stream carried, instead of finding a cursor left past the end by the log the object had before the load | (jnext-internal) | pass | test/rewind/rewind_test.cpp:4035 |
+| S4-ULA-PERLINE-CLEARED | a restore deactivates the per-line control snapshot, so a render taken before the next frame initialises it reads the RESTORED live registers and not the pre-restore frame's rows | (jnext-internal) | pass | test/rewind/rewind_test.cpp:4060 |
+| S4-RENDERER-NESTED-OFFSET | lores_nr6a really is the last byte of a Renderer save — the row below is meaningless if it corrupts another field | (jnext-internal) | pass | test/rewind/rewind_test.cpp:4081 |
+| S4-RENDERER-NESTED-AFTER-LOAD | a restore driven through Renderer — the path Emulator::load_state uses — runs BOTH nested subsystems' post-walk work: LoRes's NR $6A mask and the ULA's per-line deactivation, neither of which the nested walk itself performs | (jnext-internal) | pass | test/rewind/rewind_test.cpp:4092 |
+| S4-COPPER-INSTR-ORDER | the 2 048-byte instruction array is instruction-major and little-endian within each 16-bit word: instruction 10 lands at byte offsets 0x14/0x15, exactly where 1 024 write_u16 calls put it | (jnext-internal) | pass | test/rewind/rewind_test.cpp:4112 |
+| S4-COPPER-MODE-OFFSET | mode really is at offset 2 050, straight after the array and the 16-bit PC | (jnext-internal) | pass | test/rewind/rewind_test.cpp:4119 |
+| S4-COPPER-MODE | an out-of-range NR 0x62 mode ordinal is refused: the field keeps its pre-load mode instead of taking one the two-bit register cannot hold, and the stream still ends where it should | (jnext-internal) | pass | test/rewind/rewind_test.cpp:4129 |
+| S5-DMA-OFFSET | byte 32 of Dma's 43-byte block is turbo_ — the field the next row pokes, proved by an honest save of a known value | (jnext-internal) | pass | test/rewind/rewind_test.cpp:4214 |
+| S5-DMA-TURBO | an over-wide turbo_ in the stream restores masked to its two VHDL bits instead of carrying six bits the hardware has no encoding for | (jnext-internal) | pass | test/rewind/rewind_test.cpp:4225 |
+| S5-DMA-TIMER | an over-wide dma_timer_s_ restores masked to the 14 bits device/dma.vhd's burst prescaler actually has | device/dma.vhd | pass | test/rewind/rewind_test.cpp:4229 |
+| S5-DMA-TIMER-OFFSET | …and the restore consumed exactly the declared 43 bytes, so the two pokes landed inside Dma's block and not past it | (jnext-internal) | pass | test/rewind/rewind_test.cpp:4232 |
+| S5-MD6-OFFSET | bytes 4, 6 and 8 of Md6ConnectorX2's 16-byte block are the two latches and the select counter — the three fields the next row pokes, proved by an honest save of three known values | (jnext-internal) | pass | test/rewind/rewind_test.cpp:4245 |
+| S5-MD6-LATCH | two over-wide latches restore masked to the 12 bits the MD 6-button word has, which a re-save reads straight back out | (jnext-internal) | pass | test/rewind/rewind_test.cpp:4264 |
+| S5-MD6-STATE | an over-wide select counter restores masked to the 9 bits md6_connector_x2.vhd's FSM counter has | (jnext-internal) | pass | test/rewind/rewind_test.cpp:4268 |
+| S5-MD6-POS | …and the restore consumed exactly the declared 16 bytes, so the three pokes landed inside Md6's block and not past it | (jnext-internal) | pass | test/rewind/rewind_test.cpp:4271 |
+| S5-MEMBRANE-OFFSET | bytes 71-72 of MembraneStick's 73-byte block are keymap_addr_ — the field the next row pokes, at the end of a block whose length is itself the proof that nothing follows it | (jnext-internal) | pass | test/rewind/rewind_test.cpp:4281 |
+| S5-MEMBRANE-ADDR | an over-wide keymap_addr_ restores masked to the 9 bits NR 0x28 gives it, which a re-save reads straight back out | (jnext-internal) | pass | test/rewind/rewind_test.cpp:4293 |
+| S5-MEMBRANE-ADDR-POS | …and the restore consumed exactly the declared 73 bytes, so the poke landed inside MembraneStick's block and not past it | (jnext-internal) | pass | test/rewind/rewind_test.cpp:4296 |
+| S5-DIVMMC-OFFSET | byte 0 of DivMmc's 131 089-byte block is the composite `enabled_` and bytes 131 087-131 088 are the two split levers — the exact firmware-reset shape, saved honestly | (jnext-internal) | pass | test/rewind/rewind_test.cpp:4317 |
+| S5-DIVMMC-LEVERS | the two split enable levers restore from the STREAM, not from the composite byte: a snapshot holding port_io=1 / nr_0a_4=0 with enabled=0 survives, which deriving either from the composite would lose | (jnext-internal) | pass | test/rewind/rewind_test.cpp:4330 |
+| S5-DIVMMC-LEVERS-POS | …and the restore consumed exactly the declared 131 089 bytes, 128 KB window included | (jnext-internal) | pass | test/rewind/rewind_test.cpp:4336 |
+| S5-I2C-OFFSET | bytes 11 and 12 of I2cController's 13-byte block are the two pi_i2c1 line inputs — the fields the next row restores, proved by an honest save of a known pair | (jnext-internal) | pass | test/rewind/rewind_test.cpp:4353 |
+| S5-I2C-PI | both pi_i2c1 line inputs restore from the stream, over the opposite live values — so a rewind replays the Pi's lines rather than keeping the ones the run had reached | (jnext-internal) | pass | test/rewind/rewind_test.cpp:4365 |
+| S5-I2C-PI-POS | …and the restore consumed exactly the declared 13 bytes | (jnext-internal) | pass | test/rewind/rewind_test.cpp:4370 |
+| S5-KB-COUNT-OFFSET | bytes 12-15 of Keyboard's 353-byte block are the auto-type queue count — the field the next row forges, proved by an honest save of a two-key queue | (jnext-internal) | pass | test/rewind/rewind_test.cpp:4391 |
+| S5-KB-COUNT | a forged auto-type count of 2^30 restores clamped to the sixteen slots the stream actually carries — the rebuild loop is bounded by the DECLARED capacity, so it can neither index past the staging array nor resize the block | (jnext-internal) | pass | test/rewind/rewind_test.cpp:4407 |
+| S5-KB-COUNT-POS | …and the restore consumed exactly the declared 353 bytes, so the forged count did not move the stream either | (jnext-internal) | pass | test/rewind/rewind_test.cpp:4412 |
+| S5-KB-SAVE-PURE | saving twice gives byte-identical buffers and the queue still holds its two keys — one declaration serves both directions, so the write path's rebuild must put back exactly what it took and never mutate the machine being saved | (jnext-internal) | pass | test/rewind/rewind_test.cpp:4431 |
+| JNSX-S5B-LENGTHS | the stream is 2 154 901 bytes on the Next and 2 163 093 on 48K/128K/+3 — every deliberate change to the byte stream is a number in a test rather than a fact in a commit message, and the machine-dependence is exactly the Multiface array and nothing else. S5b re-baselined it to 2 153 701 / 2 161 893 by removing the duplicated RAM; S6 adds 594: mf_type (1 byte, §10.2 P13) and the SD card's SPI FSM (589 + its 4-byte sentinel, §10.2 P1); GH #290 adds 1: the tail block's cvc_offset_delta; GH #450 adds 11: the keyboard's guest view (held flag, extended copy, eight matrix rows); GH #505 adds 593: the second SD card's SPI FSM (589 + its 4-byte sentinel); GH #587 adds 1: the Mmu's SRAM port-A data latch (sram_a_dat). All six deltas are machine-independent, so the 8 192-byte gap between the two numbers is unchanged | (jnext-internal) | pass | test/rewind/rewind_test.cpp:4497 |
+| S5B-DIVMMC-BLOCK | a DivMmc the Emulator backed writes 17 bytes, not 131 089: the 128 KB window is a REFERENCE to Ram page 16, which the same stream's `ram` block carries seventeen blocks earlier | (jnext-internal) | pass | test/rewind/rewind_test.cpp:4532 |
+| S5B-DIVMMC-STANDALONE | …while one nothing backed still writes all 131 089, because a stream with no `ram` block in it has nowhere to point and the private array is then the only copy of itself | (jnext-internal) | pass | test/rewind/rewind_test.cpp:4536 |
+| S5B-DIVMMC-RESTORE | DivMMC RAM still arrives after a whole-machine restore, now through the `ram` block rather than its own copy — and the stream is consumed exactly, so dropping 128 KB from the write side did not leave the read side reading them | (jnext-internal) | pass | test/rewind/rewind_test.cpp:4569 |
+| S5B-MF-NEXT-ABSENT | on the Next the Multiface RAM member is ABSENT, not zero-filled: the declaration drops it and the block is 8 bytes of flip-flops plus S6's mf_type byte, because the live 8 KB is Ram page 0x0B and the private array it used to write was dead zeros | (jnext-internal) | pass | test/rewind/rewind_test.cpp:4605 |
+| S5B-MF-STANDALONE-PRESENT | …and on 48K/128K/+3, and in a standalone round-trip, it is still all 8 201 bytes, because with no backing the private array is the real store (§4.3(2)) — the one place the stream's width depends on the machine type | (jnext-internal) | pass | test/rewind/rewind_test.cpp:4612 |
+| S5B-MF-NEXT-RESTORE | Multiface RAM still arrives on the Next after a whole-machine restore, through Ram page 0x0B — the window the device reads and writes is the page the `ram` block carries, which is why the private array was droppable in the first place | (jnext-internal) | pass | test/rewind/rewind_test.cpp:4642 |
+| S5B-WARMSTART-VERSION | the warm-start state-stream format version is 6: S5b changed the shape of Emulator::save_state, S6 changed it again (mf_type + the SD FSM), GH #290 again (the tail's cvc_offset_delta) and GH #505 again (the second SD card's FSM), GH #587 again (the Mmu's SRAM port-A latch, 1 byte), and a cache recorded by an older jnext would otherwise be read field-for-field wrong | (jnext-internal) | pass | test/rewind/rewind_test.cpp:4659 |
+| S6-EMU-CMD18-MID | could not create a scratch SD image | (jnext-internal) | pass | test/rewind/rewind_test.cpp:4688 |
+| S6-EMU-MF-TYPE | NR 0x0A's mf_type "10" survives a whole-machine save: the pre-S6 rebuild from the three mode booleans returned "01", so a guest could watch a bit it had written change under a save (design §10.2 P13, defect D2) | (jnext-internal) | pass | test/rewind/rewind_test.cpp:4813 |
+| S6-DECL-EMULATOR | the Emulator's own scalar declaration walks exactly the fields the golden's "emulator" block carries, in that order — the two hand-written values that open the block (the frame origin and the §9.5(3) monotonic fold) are not in it | (jnext-internal) | pass | test/rewind/rewind_test.cpp:4872 |
+| S6-WIDTH-EMULATOR | …and is exactly 56 bytes wide, which with the 8-byte frame origin and the 8-byte monotonic fold is the 72-byte block the pre-migration golden measures | (jnext-internal) | pass | test/rewind/rewind_test.cpp:4877 |
+| S6-WIDTH-EMULATOR-BLOCKS | the four companion blocks measure 8 / 1 / 8 / 3 bytes (the tail's third is GH #290's cvc_offset_delta): one declaration per SENTINEL-DELIMITED block, because one describe_state cannot put its fields in two blocks (§9.5(2)) | (jnext-internal) | pass | test/rewind/rewind_test.cpp:4887 |
+| S6-EMU-SCALARS-01 | every field of all five Emulator blocks round-trips through the declaration: a stream of all-0x01 is already normalised, so a walk that reads it into the members and writes them back must reproduce it exactly, and a field bound to a local instead of its member writes a zero where a one belongs | (jnext-internal) | pass | test/rewind/rewind_test.cpp:4955 |
+| S6-EMU-SCALARS-02 | the ULA interrupt enable is RE-DERIVED from the restored NR 0x22 bit after the walk: it is not a field, so nothing in the declaration carries it, and a restore that skipped the re-derivation would leave the machine taking frame interrupts the snapshot had switched off | (jnext-internal) | pass | test/rewind/rewind_test.cpp:4990 |
+| S6-P7-ADVANCE-01 | a machine paused mid-frame is ADVANCED to the next frame boundary rather than refused: the save always works, and the cost — up to one frame past where the user paused — is the documented trade (design §10.2 P7, owner decision 2026-09-23) | (jnext-internal) | pass | test/rewind/rewind_test.cpp:5048 |
+| S6-P7-HISTORY-01 | …and the advance does NOT wipe the frame's per-scanline change log: the scroll written at the top of the frame is still replayed at row 0 and the one written from the paused machine at the bottom. Re-running begin_new_frame() mid-frame is the Task 40 defect that flattened beast.nex's Copper sky, and a save that quietly destroyed a frame's raster history would be worse than one that refused | (jnext-internal) | pass | test/rewind/rewind_test.cpp:5056 |
+| S6-P7-DEBUG-INTACT | …and the debugging session is left exactly as it was found: still paused, still active, with its pending one-shot breakpoint intact — which resume()+pause() would have destroyed | (jnext-internal) | pass | test/rewind/rewind_test.cpp:5066 |
+| S6-P7-ADVANCE-02 | a machine already at a frame boundary is not advanced, and the call reports that it did nothing — the running-machine case (the save queued to the next begin_new_frame()) lands here | (jnext-internal) | pass | test/rewind/rewind_test.cpp:5077 |
+| JNS-RT-01 | save_jns writes a non-empty archive from a machine that has been running | (jnext-internal) | pass | test/rewind/rewind_test.cpp:5171 |
+| JNS-RT-02 | a machine restored from a .jns produces a BYTE-IDENTICAL binary state stream to the machine it was saved from — the complete oracle for the assembler's field coverage | (jnext-internal) | pass | test/rewind/rewind_test.cpp:5198 |
+| JNS-RT-02b | …and RAM REALLY TRAVELLED: bytes the destination machine never wrote are present after the restore. The stream comparison above cannot see this on its own — both fixtures are built by the same helper, so their RAM agrees before the load, and dropping the blob read left every row green until a rendered frame caught it | (jnext-internal) | pass | test/rewind/rewind_test.cpp:5210 |
+| JNS-RT-03 | --snapshot-compression off round-trips IDENTICALLY, and the archive is larger than the deflated one | (jnext-internal) | pass | test/rewind/rewind_test.cpp:5243 |
+| JNS-RT-04 | …and it really is uncompressed: the STORED archive is bigger than the DEFLATE one | (jnext-internal) | pass | test/rewind/rewind_test.cpp:5249 |
+| JNS-RT-09 | the archive declares EXACTLY the expected subsystem members (`joy_uart` is absent here and that is correct — it is written only when a cable is attached, §9.5(5)) | (jnext-internal) | pass | test/rewind/rewind_test.cpp:5303 |
+| JNS-RT-10 | …and every one of them is actually in the archive: the writer cannot declare a subsystem it did not write | (jnext-internal) | pass | test/rewind/rewind_test.cpp:5323 |
+| JNS-RT-13 | capture.frame counts the MACHINE's frames even with the rewind ring disabled — 120 were run. Built from `frame_num_` it would read 0 here, and every save made with rewind off (the default) would carry a provenance field a reader cannot tell from a real frame 0 | (jnext-internal) | pass | test/rewind/rewind_test.cpp:5365 |
+| JNS-RT-05 | a machine that was NEVER loaded differs from the source — without this, JNS-RT-02 would pass just as happily against a comparison that had stopped discriminating | (jnext-internal) | pass | test/rewind/rewind_test.cpp:5385 |
+| JNS-RT-06 | could not build the forged archive — state/esxdos_hostfs.json is not in the file any more, so this row is not testing what it says (fix it, do not delete it) | (jnext-internal) | pass | test/rewind/rewind_test.cpp:5485 |
+| JNS-RT-07 | (not reached) | (jnext-internal) | pass | test/rewind/rewind_test.cpp:5489 |
+| JNS-RT-11 | a `mem/ram.bin` 1 024 bytes SHORT of what the declaration says is REFUSED even when the MANIFEST agrees with it — not truncated, not zero-padded. That is the cross-version case: a file whose archive and manifest are perfectly consistent with each other and disagree with this build's declaration | (jnext-internal) | pass | test/rewind/rewind_test.cpp:5642 |
+| JNS-RT-12 | …and the refusal NAMES the member, so a user can tell a corrupt file from an unsupported one | (jnext-internal) | pass | test/rewind/rewind_test.cpp:5648 |
+| GH289-24 | a .jns whose auto-type row1 is 0x40000000 is REFUSED by Emulator::load_jns, and the coordinate never becomes a queued key — the count beside it was already guarded, the values were not, and this is the value that wrote past Keyboard::matrix_ | membrane.vhd:38-39 | pass | test/rewind/rewind_test.cpp:5756 |
+| GH289-25 | …and the refusal NAMES the member AND the field, so a user can tell a corrupt snapshot from an unsupported one — a message that said only "invalid snapshot" would pass a refused-or-not row and tell nobody anything | membrane.vhd:38-39 | pass | test/rewind/rewind_test.cpp:5761 |
+| GH289-30 | all four CPU-speed divisors (8, 4, 2, 1) still restore — the legal set is the image of cpu_speed_divisor() over CpuSpeed, not a literal, so this is the arm a reject-everything check fails | zxnext.vhd:1299-1300,5817 | pass | test/rewind/rewind_test.cpp:5842 |
+| GH289-31 | a snapshot CPU divisor of 0 is REFUSED — it is the right-hand side of Emulator::rebase_fuse_tstates_'s division, so it was SIGFPE on the next frame boundary | zxnext.vhd:1299-1300,5817 | pass | test/rewind/rewind_test.cpp:5855 |
+| GH289-32 | a CPU divisor of 3 is REFUSED — in range for an i32, and the divisor of no CPU speed the hardware has | zxnext.vhd:1299-1300,5817 | pass | test/rewind/rewind_test.cpp:5859 |
+| GH289-33 | a NEGATIVE CPU divisor is REFUSED — cast to uint64_t it is 2^64-8, which does not crash: every division answers 0 and the T-state counter silently stops advancing | zxnext.vhd:1299-1300,5817 | pass | test/rewind/rewind_test.cpp:5862 |
+| GH289-34 | bytes 8-11 of Clock's 12-byte block are cpu_divisor — the field the next row forges, proved by an honest save of a known speed | zxnext.vhd:1299-1300,5817 | pass | test/rewind/rewind_test.cpp:5900 |
+| GH289-35 | a forged divisor in the REWIND stream leaves the divisor at its pre-load value, still consumes the declared 12 bytes, and is NAMED in the log — a rewind has no return value to refuse with, so an unlogged drop would be invisible | zxnext.vhd:1299-1300,5817 | pass | test/rewind/rewind_test.cpp:5918 |
+| GH289-40 | both UART channels (0 and 1) still restore, over the opposite live value — the arm a reject-everything check fails, and the one that proves the selector really travels | uart.vhd:123,280,301 | pass | test/rewind/rewind_test.cpp:5952 |
+| GH289-41 | a snapshot UART selector of 2 is REFUSED — it indexes channels_, which has two elements, so the guest's next port 0x143B/0x153B/0x163B access read past the array | uart.vhd:123,280,301 | pass | test/rewind/rewind_test.cpp:5959 |
+| GH289-42 | a NEGATIVE UART selector is REFUSED — the other side of the same one-bit range, and nothing the guest can write reaches it (the 0x153B arm masks to bit 6) | uart.vhd:123,280,301 | pass | test/rewind/rewind_test.cpp:5963 |
+| GH289-43 | the 0x40000000 shape from the issue report is REFUSED here too — the same class of value in the same kind of field | uart.vhd:123,280,301 | pass | test/rewind/rewind_test.cpp:5967 |
+| GH289-44 | bytes 0-3 of Uart's block are the channel selector — the field the next row forges, proved by an honest save with channel 1 selected | uart.vhd:123,280,301 | pass | test/rewind/rewind_test.cpp:6003 |
+| GH289-45 | a forged selector in the REWIND stream leaves the selector at its pre-load value, still consumes the whole declared block (so the ninety per-channel fields behind it do not desync), and is NAMED in the log | uart.vhd:123,280,301 | pass | test/rewind/rewind_test.cpp:6022 |
+| GH289-60 | register pointers 0 and 63 — both ends of the DS1307 map — still restore over a different live pointer; the arm a reject-everything check fails, and the one an off-by-one `>= 63` bound would fail too | (jnext-internal) | pass | test/rewind/rewind_test.cpp:6068 |
+| GH289-61 | a register pointer of 64 is REFUSED — one past the 64-entry regs_ array, whose extent IS the bound | (jnext-internal) | pass | test/rewind/rewind_test.cpp:6076 |
+| GH289-62 | a register pointer of 200 is REFUSED — the reviewer's proof-of-concept value, which wrote 136 bytes past regs_ on the next RTC write and read past it on the next RTC read | (jnext-internal) | pass | test/rewind/rewind_test.cpp:6079 |
+| GH289-63 | the widest value a u8 can carry is REFUSED — the type's own range is 0..255 and the array's is 0..63, which is the whole defect in one sentence | (jnext-internal) | pass | test/rewind/rewind_test.cpp:6083 |
+| GH289-64 | byte 0 of I2cRtc's 69-byte block is the register pointer — the field the next row forges, proved by an honest save of a known pointer | (jnext-internal) | pass | test/rewind/rewind_test.cpp:6119 |
+| GH289-65 | a forged pointer in the REWIND stream leaves it at its pre-load value, still consumes the declared 69 bytes so the 64 register bytes behind it do not desync, and is NAMED in the log | (jnext-internal) | pass | test/rewind/rewind_test.cpp:6137 |
+| GH289-46 | Emulator::load_jns REFUSES a .jns whose state/clock.json carries a CPU divisor of 0, whose state/uart.json carries a selector of 2, or whose state/rtc.json carries a register pointer of 200 — each refusal naming its own member AND field, which proves all three subsystems are really visited; the direct-declaration rows above cannot show that | zxnext.vhd:1299-1300,5817, uart.vhd:123,280,301 | pass | test/rewind/rewind_test.cpp:6240 |
+| JNS-RT-16 | an esxDOS handle open INSIDE the sandbox survives a .jns round trip and is genuinely USABLE: reading one byte through the restored handle returns the byte at the offset the saved machine had reached. The file's byte at offset N is N, so that single value says which file was reopened AND where in it | (jnext-internal) | pass | test/rewind/rewind_test.cpp:6351 |
+| JNS-RT-20 | the fixture really attaches a cable, really delivers bytes through the mux, and stops with a REMAINDER still to send — without all three the row below asserts nothing, which is how this path went six stages with no coverage at all | (jnext-internal) | pass | test/rewind/rewind_test.cpp:6465 |
+| JNS-RT-21 | …and the RESTORED cable delivers the CONTINUATION byte through the mux into the UART — the file's byte at index N is N, so the value proves the cursor travelled and the source is still live. A source that silently rewound would deliver 0 | (jnext-internal) | pass | test/rewind/rewind_test.cpp:6507 |
+| JNS-RT-17 | a preview is DECLARED in the manifest (present, width, height) and the meta/preview.png member is really in the archive — §10.2 P5's declared-rather-than-merely-present rule, so a reader can size it without inflating it | (jnext-internal) | pass | test/rewind/rewind_test.cpp:6563 |
+| JNS-RT-18 | …and the bytes come back BYTE-FOR-BYTE on load. meta/ is an OPEN namespace, so a writer that silently dropped the preview would produce a file every reader accepts — nothing else in the tree would ever have complained | (jnext-internal) | pass | test/rewind/rewind_test.cpp:6582 |
+| JNS-RT-19 | no preview supplied means no member and nothing declared — legal and silent. Without this the two rows above would pass against a writer that always emitted one | (jnext-internal) | pass | test/rewind/rewind_test.cpp:6611 |
+| JNS-RT-14 | a .jns that does not list a subsystem still LOADS — §12.4 says that is a deliberate omission by the writer, not a broken file | (jnext-internal) | pass | test/rewind/rewind_test.cpp:6699 |
+| JNS-RT-15 | …and it WARNS, naming the subsystem: it has been left at its power-on defaults, which is a real difference from the machine the file came from and must not be silent | (jnext-internal) | pass | test/rewind/rewind_test.cpp:6702 |
+| JNS-RT-08a | the fixture really is paused MID-FRAME before the save — without this the row below asserts nothing | (jnext-internal) | pass | test/rewind/rewind_test.cpp:6730 |
+| JNS-RT-08 | a .jns save ADVANCES a mid-frame machine to a frame boundary and REPORTS that it did (§10.2 P7's always-advance, never-refuse rule): no unavailable menu item, no failure mode, and the caller can tell the user once | (jnext-internal) | pass | test/rewind/rewind_test.cpp:6740 |
+| S6-EMU-TAPE-01 | a .tap attached by a relative name records an ABSOLUTE path and the digest of THAT file, whatever the working directory is at save time (GH #401) | (jnext-internal) | pass | test/rewind/rewind_test.cpp:6894 |
+| S6-EMU-TAPE-02 | the same through load_tzx, which installs the tape by move assignment | (jnext-internal) | pass | test/rewind/rewind_test.cpp:6899 |
+| S6-EMU-TAPE-03 | the same through load_wav | (jnext-internal) | pass | test/rewind/rewind_test.cpp:6903 |
+| S6-EMU-TAPE-04 | the archive loaded with a working directory that does NOT hold the tape (the tape still at its recorded path) raises no tape warning | (jnext-internal) | pass | test/rewind/rewind_test.cpp:6922 |
+| S6-EMU-TAPE-05 | with the tape gone, a STRICT load still succeeds (§10.2 P4) and raises exactly one tape warning that names the full recorded path | (jnext-internal) | pass | test/rewind/rewind_test.cpp:6932 |
+| S6-EMU-TAPE-06 | a file from a version that recorded only the file name (a bare name) loaded with the tape in the working directory raises no tape warning: old files keep loading as today | (jnext-internal) | pass | test/rewind/rewind_test.cpp:6943 |
+| S6-EMU-TAPE-07 | the same legacy file loaded from a directory WITHOUT the tape warns, naming 'game.tap' | (jnext-internal) | pass | test/rewind/rewind_test.cpp:6951 |
+| S6-EMU-TAPE-08 | absolute_host_path keeps non-ASCII UTF-8 bytes exact: absolute, starting with the working directory, ending with the original name in native separators | (jnext-internal) | pass | test/rewind/rewind_test.cpp:6965 |
+| S6-EMU-TAPE-09 | a real-time TAP saved mid-DATA of its second block (found by measuring the deck) restores into a fresh machine with the deck at the same place: 400 frames later the state streams and decks are identical and the program has loaded every block | (jnext-internal) | pass | test/rewind/rewind_test.cpp:7312 |
+| S6-EMU-TAPE-10 | the same for a real-time TZX saved mid-DATA of its second block: the player's pointers, edge time and counters come back, and the continuation is identical to the uninterrupted machine's | (jnext-internal) | pass | test/rewind/rewind_test.cpp:7333 |
+| S6-EMU-TAPE-11 | a WAV deck playing for 90 frames restores playing from the same sample instant: 120 frames later the streams and decks are identical (the playback start travels as a distance from the saved clock) | (jnext-internal) | pass | test/rewind/rewind_test.cpp:7353 |
+| S6-EMU-TAPE-12 | a fast TAP saved after its first block restores with the cursor on the second: the next traps serve blocks 2 and 3 into RAM exactly as the uninterrupted machine's do | (jnext-internal) | pass | test/rewind/rewind_test.cpp:7369 |
+| S6-EMU-TAPE-13 | a real-time deck held at a gap (auto play on, the program not listening) restores held with the poll detector as it was: after the program polls again both machines resume on the same read, load the next block and stay identical | (jnext-internal) | pass | test/rewind/rewind_test.cpp:7390 |
+| S6-EMU-TAPE-14 | a snapshot saved with auto play OFF, loaded by a session with it ON, leaves the session's auto play ON (machine setting and config): a .jns restores the machine and the tape position, never a setting | (jnext-internal) | pass | test/rewind/rewind_test.cpp:7415 |
+| S6-EMU-TAPE-15 | the mirror: saved ON, loaded by a session with it OFF, it stays OFF | (jnext-internal) | pass | test/rewind/rewind_test.cpp:7419 |
+| S6-EMU-TAPE-16 | a fast TAP saved two frames after load_tap (the typist waiting for BASIC) restores a machine that types LOAD "" at the same moment: 300 frames later, with the first block trapped on both, the streams are identical; and one saved after the typing was done restores a typist that stays idle | (jnext-internal) | pass | test/rewind/rewind_test.cpp:7447 |
+| S6-EMU-TAPE-17 | a tape file edited after the save is NOT reattached (its digest differs): the load succeeds with exactly one tape warning saying it changed | (jnext-internal) | pass | test/rewind/rewind_test.cpp:7478 |
+| S6-EMU-TAPE-18 | a state/tape.json whose block index is past the tape (999 of 3) is refused by the deck: the load succeeds, exactly one warning saying the position is not valid, nothing attached | (jnext-internal) | pass | test/rewind/rewind_test.cpp:7504 |
+| S6-EMU-TAPE-24 | a state/tape.json that is not JSON never refuses the load: exactly one warning saying the position could not be read, nothing attached | (jnext-internal) | pass | test/rewind/rewind_test.cpp:7507 |
+| S6-EMU-TAPE-19 | an older file (a tape in the manifest, no tape member) loads with exactly one warning saying it does not record where the tape was, and the tape is NOT attached at its start | (jnext-internal) | pass | test/rewind/rewind_test.cpp:7510 |
+| S6-EMU-TAPE-20 | an older file whose tape is also missing raises exactly ONE tape warning, the container's, naming the path | (jnext-internal) | pass | test/rewind/rewind_test.cpp:7526 |
+| S6-EMU-TAPE-21 | a tape extracted from a .zip is recorded by its archive and member: with the extracted copy deleted, a fresh load re-extracts it from the archive (a different scratch path), verifies the digest, attaches at the same position and warns nothing | (jnext-internal) | pass | test/rewind/rewind_test.cpp:7558 |
+| S6-EMU-TAPE-22 | with the archive gone the load succeeds with exactly one warning naming the archive and the member, and nothing is attached | (jnext-internal) | pass | test/rewind/rewind_test.cpp:7571 |
+| S6-EMU-TAPE-23 | a snapshot whose tape cannot be reattached leaves the deck already in the machine exactly as it was (same tape, same block, same mode) | (jnext-internal) | pass | test/rewind/rewind_test.cpp:7588 |
+| S6-EMU-TAPE-25 | state/tape.json is written, and listed in the manifest's subsystems, only when a tape is attached | (jnext-internal) | pass | test/rewind/rewind_test.cpp:7612 |
+| S6-EMU-TAPE-26 | a real-time TAP saved mid-block and loaded in a FAST session keeps playing in real time to the end of that block, hands over to fast loading at the gap, and the ROM's third LD-BYTES is served by the trap: every block is whole in RAM and the program finishes (no block cut, none repeated) | (jnext-internal) | pass | test/rewind/rewind_test.cpp:7679 |
+| S6-EMU-TAPE-27 | a deck saved held at a gap and loaded in a fast session is fast at once, before the same block, and the next LD-BYTES is served by the trap with that block's bytes | (jnext-internal) | pass | test/rewind/rewind_test.cpp:7693 |
+| S6-EMU-TAPE-28 | a fast TAP saved between blocks and loaded in a real-time session with auto play ON starts HELD before the next block; the program's polling resumes it and the remaining blocks load in real time | (jnext-internal) | pass | test/rewind/rewind_test.cpp:7704 |
+| S6-EMU-TAPE-30 | the same with auto play OFF: the deck is PLAYING the next block's pilot right after the load, auto play is still off, and the program loads the remaining blocks | (jnext-internal) | pass | test/rewind/rewind_test.cpp:7713 |
+| S6-EMU-TAPE-29 | a fast TZX saved after its first block and loaded in a real-time session starts held at the recorded fast position (the second block, offset 217, not the start of the tape) and loads the remaining blocks | (jnext-internal) | pass | test/rewind/rewind_test.cpp:7725 |
+| S6-EMU-TAPE-31 | a deck saved held, loaded by a session with auto play OFF, is resumed at once (a held deck must not stay stopped for ever), auto play stays off, and the block loads | (jnext-internal) | pass | test/rewind/rewind_test.cpp:7738 |
+| S6-EMU-TAPE-32 | a TZX stopped at a stop block (saved with auto play off), loaded by a session with auto play ON, is held there and resumes when the program polls: the next block loads | (jnext-internal) | pass | test/rewind/rewind_test.cpp:7749 |
+| S6-EMU-TAPE-33 | the poll run is restored when the snapshot's auto play setting equals the session's (the control, saved ON, loaded ON: polling) and reset when it differs (saved OFF, loaded ON: not polling) | (jnext-internal) | pass | test/rewind/rewind_test.cpp:7764 |
+| S6-EMU-TAPE-34 | a real-time snapshot loaded in a FAST session and then recorded to RZX keeps playing in real time (the pending switch to fast loading is cancelled, the traps being off): every block lands in RAM and the deck never turns fast, and the log says so (one line when the recording cancels the switch) | (jnext-internal) | pass | test/rewind/rewind_test.cpp:7810 |
+| S6-EMU-TAPE-35 | the same when the recording is already running at the load (--load x.jns --rzx-record): the restore suspends the traps itself and the deck stays real time to the end | (jnext-internal) | pass | test/rewind/rewind_test.cpp:7822 |
+| S6-EMU-TAPE-36 | a TZX deck saved held at a gap and loaded in a fast session is fast at once with the fast cursor on the NEXT block (offset 217, not the recorded 10): the trap serves that block, never block 0 again | (jnext-internal) | pass | test/rewind/rewind_test.cpp:7835 |
+| S6-EMU-TAPE-37 | a real-time TZX saved mid-block and loaded in a FAST session finishes that block in real time, hands over to fast loading at the gap (the pending switch survives the loader's move into the machine) and the trap serves the third block: every block is whole in RAM | (jnext-internal) | pass | test/rewind/rewind_test.cpp:7847 |
+| S6-EMU-TAPE-38 | a TZX deck saved held, loaded by a session with auto play OFF, is resumed at once, auto play stays off, and the block loads | (jnext-internal) | pass | test/rewind/rewind_test.cpp:7860 |
+| S6-EMU-TAPE-39 | a tape file edited after it was attached but BEFORE the save is recorded by the digest of what the deck holds, so the load refuses to reattach it (one 'changed' warning), instead of attaching it at offsets that index other bytes | (jnext-internal) | pass | test/rewind/rewind_test.cpp:7881 |
+| S6-EMU-TAPE-40 | a manifest with an EMPTY digest is not reattached: exactly one warning, nothing attached | (jnext-internal) | pass | test/rewind/rewind_test.cpp:7898 |
+| S6-EMU-TAPE-41 | a state/tape.json present but not listed in the manifest's subsystems is the older-file case, not a reattach: exactly one warning, nothing attached | (jnext-internal) | pass | test/rewind/rewind_test.cpp:7900 |
+| S6-EMU-JNSFID-01 | a machine that never ran the binary save_state() writes state/ram.json size_bytes = the real RAM size, and the snapshot of the restored machine has the same state/ram.json and state/cpu.json as the file it was restored from | (jnext-internal) | pass | test/rewind/rewind_test.cpp:7929 |
+| S6-EMU-JNSFID-02 | a machine saved right after EI (the interrupt grace pending at the boundary) writes ei_grace 0 into state/cpu.json (not a stale -1) and restores it: the restored machine's own snapshot says 0 again | (jnext-internal) | pass | test/rewind/rewind_test.cpp:7963 |
+| PFXCH-SAVE-01 | a binary stream saved at the cut of a 65 DD run restores the pending prefix (the next slot writes IX, HL untouched) in one byte of the stream (same length as with nothing pending); a stream with nothing pending clears it; the values 6, 7 and 8 are refused; value 2 leaves the stackless latch clear and 3 sets both; an FD pending is saved and restored as FD (the next slot writes IY) | (jnext-internal) | pass | test/rewind/rewind_test.cpp:8045 |
+| PFXCH-SAVE-02 | a .jns saved at the cut of a 65 DD run names cpu_prefix_pending in state/emulator.json and restores it; an FD pending is saved as "fd" and restores 0xFD (the next slot writes IY) | (jnext-internal) | pass | test/rewind/rewind_test.cpp:8070 |
+| PFXCH-SAVE-03 | a .jns whose cpu_prefix_pending is not none, dd or fd is refused naming the field; "fd" loads as a pending FD | (jnext-internal) | pass | test/rewind/rewind_test.cpp:8109 |
+| RWLOAD-PRE-01 | RWLOAD fixtures: .sna/.szx/.nex written | (jnext-internal) | pass | test/rewind/rewind_test.cpp:8164 |
+| RWLOAD-PRE-02 | RWLOAD fixtures: Next .jns written (its slot is 8192 bytes smaller than the 48K one) | (jnext-internal) | pass | test/rewind/rewind_test.cpp:8193 |
+| RWLOAD-01 | a .sna load keeps the debugger-enabled rewind: ring rebuilt empty at size 8, recording again | (jnext-internal) | pass | test/rewind/rewind_test.cpp:8223 |
+| RWLOAD-02 | a .szx load keeps the debugger-enabled rewind | (jnext-internal) | pass | test/rewind/rewind_test.cpp:8233 |
+| RWLOAD-03 | a .z80 load keeps the debugger-enabled rewind | (jnext-internal) | pass | test/rewind/rewind_test.cpp:8242 |
+| RWLOAD-04 | a .nex load keeps the debugger-enabled rewind | (jnext-internal) | pass | test/rewind/rewind_test.cpp:8251 |
+| RWLOAD-05 | a machine-switching .jns keeps the rewind setting and re-measures the slot for the new machine | (jnext-internal) | pass | test/rewind/rewind_test.cpp:8260 |
+| RWLOAD-06 | an in-memory snapshot load keeps the debugger-enabled rewind | (jnext-internal) | pass | test/rewind/rewind_test.cpp:8274 |
+| RWLOAD-07 | a load keeps the size chosen in the debugger, not the command-line one | (jnext-internal) | pass | test/rewind/rewind_test.cpp:8283 |
+| RWLOAD-08 | a load keeps a paused rewind paused; resuming records again | (jnext-internal) | pass | test/rewind/rewind_test.cpp:8301 |
+| RWLOAD-09 | a load keeps a rewind freed in the debugger freed | (jnext-internal) | pass | test/rewind/rewind_test.cpp:8309 |
+| RWLOAD-10 | a resize after a pause is recorded as running: the load keeps it enabled | (jnext-internal) | pass | test/rewind/rewind_test.cpp:8320 |
+| RWLOAD-11 | control: a tape load re-inits nothing, so ring and history are kept | (jnext-internal) | pass | test/rewind/rewind_test.cpp:8329 |
+| RWLOAD-12 | pause then resume then load: rewind comes back running, not paused | (jnext-internal) | pass | test/rewind/rewind_test.cpp:8343 |
+| FBG-PRE-05 | rewind buffer exists | (jnext-internal) | pass | test/rewind/rewind_test.cpp:8369 |
+| FBG-05 | rewind_to_frame() re-renders the framebuffer and advances the generation | (jnext-internal) | pass | test/rewind/rewind_test.cpp:8373 |
+| FBG-06 | rewind_to_cycle() re-renders the framebuffer and advances the generation | (jnext-internal) | pass | test/rewind/rewind_test.cpp:8381 |
 
 ## Floating Bus — `test/floating_bus/floating_bus_test.cpp`
 

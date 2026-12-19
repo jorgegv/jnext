@@ -5251,7 +5251,9 @@ static void q_trace_halt_rows() {
             if (t.at(i).pc == 0x8000) ++ei;
             if (t.at(i).pc == 0x8001) {
                 longest = std::max(longest, ++run);
-                if (i + 1 < t.size() && t.at(i + 1).pc != 0x8282) handler_follows = false;
+                // at the end of a run (the next entry is not the HALT PC again)
+                if (i + 1 < t.size() && t.at(i + 1).pc != 0x8001 && t.at(i + 1).pc != 0x8282)
+                    handler_follows = false;
             } else {
                 run = 0;
             }
