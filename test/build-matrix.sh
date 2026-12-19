@@ -22,10 +22,12 @@
 # Each combination's build tree is removed as soon as its result is known (its
 # log is kept): the four trees are 16 + 20 + 21 + 28 GB, and keeping them all
 # filled the CI runner disk during the last link (GH #641). Disk use is one
-# tree at a time. The failure grep also matches ld's own "No space left on
-# device" line, which carries no `error:`.
+# tree at a time. A build failure also shows ld's own `final link failed: <reason>`
+# line (No space left on device, memory exhausted, ...), which carries no `error:`.
+# The children run under LC_ALL=C so those lines are not translated.
 
 set -uo pipefail
+export LC_ALL=C
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$REPO_ROOT"
@@ -68,10 +70,10 @@ for combo in "${COMBOS[@]}"; do
     if ! cmake --build "$dir" -j"$JOBS" >> "$log" 2>&1; then
         printf 'BUILD FAILED\n'
         # Undefined references are the signature of this failure class; show
-        # them first, then whatever else the tail holds. A full disk shows as
-        # ld's "No space left on device", which has no `error:` (GH #641).
-        # Shown first so a long error list cannot push it past the head -15 below.
-        grep -m 3 "No space left" "$log" | sed 's/^/    /'
+        # them first, then whatever else the tail holds. ld's own failure line
+        # (`final link failed: ...`, e.g. a full disk) has no `error:` (GH #641);
+        # shown first so a long error list cannot push it past the head -15 below.
+        grep -m 3 -E "final link failed|No space left" "$log" | sed 's/^/    /'
         grep -E "undefined reference|error:" "$log" | head -15 | sed 's/^/    /'
         RESULTS+=("FAIL(build) qt=$qt dbg=$dbg  (log: $log)")
         failed=1

@@ -14,11 +14,14 @@
 #   BMX-04  a configure failure: exit 1, its tree is gone, every other combo was still built
 #   BMX-05  undefined-reference lines are still printed for a failing build
 #   BMX-06  ld's ENOSPC line is shown even behind more than 15 earlier `error:` lines
+#   BMX-07  a non-ENOSPC `final link failed: memory exhausted` line is shown too
+#   BMX-08  the script runs its children under LC_ALL=C even when invoked with another locale
+#   (BMX-03 and BMX-04 also pin that all four logs are kept and the failing combo's log holds its failure text)
 set -uo pipefail
 
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
 SCRIPT=$ROOT/test/build-matrix.sh
-EXPECTED_ROWS=6
+EXPECTED_ROWS=8
 
 total=0; passed=0; failed=0
 ids_seen=" "
@@ -51,12 +54,15 @@ cat > "$TMP/bin/cmake" <<'S'
 if [[ "$1" == "--build" ]]; then
     dir=$2; tag=$(basename "$dir")
     echo "build $tag" >> "$STUB_STATE/calls"
+    echo "${LC_ALL:-unset}" >> "$STUB_STATE/locale"
     echo "$tag: $(ls "$(dirname "$dir")" | grep -v '\.log$' | tr '\n' ' ')" >> "$STUB_STATE/siblings"
     if [[ "${STUB_FAIL_BUILD:-}" == "$tag" ]]; then
         echo "[100%] Linking CXX executable jnext"
         if [[ "${STUB_FAIL_KIND:-enospc}" == "many" ]]; then
             for n in $(seq 1 20); do echo "x$n.cpp:1:1: error: stub $n"; done
             echo "/usr/bin/ld: final link failed: No space left on device"
+        elif [[ "${STUB_FAIL_KIND:-enospc}" == "mem" ]]; then
+            echo "/usr/bin/ld: final link failed: memory exhausted"
         elif [[ "${STUB_FAIL_KIND:-enospc}" == "undef" ]]; then
             echo "foo.o: undefined reference to \`bar()'"
         else
@@ -104,15 +110,23 @@ done < "$STATE/siblings"
 
 run_matrix enospc STUB_FAIL_BUILD=qtON_dbgOFF
 [[ $RC -eq 1 && "$OUT" == *"ld: final link failed: No space left on device"* && $(trees) -eq 0 \
-   && $(builds) -eq 4 ]]; row BMX-03 $((! $?)) "ENOSPC ld line shown, exit 1, tree gone, all four built (rc=$RC trees=$(trees) builds=$(builds))"
+   && $(builds) -eq 4 && $(logs) -eq 4 && -f "$OUTDIR/qtON_dbgOFF.log" ]] \
+   && grep -q "final link failed: No space left on device" "$OUTDIR/qtON_dbgOFF.log"; row BMX-03 $((! $?)) "ENOSPC ld line shown, exit 1, tree gone, all four built (rc=$RC trees=$(trees) builds=$(builds))"
 
 run_matrix conf STUB_FAIL_CONFIGURE=qtOFF_dbgON
-[[ $RC -eq 1 && $(trees) -eq 0 && $(builds) -eq 3 ]]; row BMX-04 $((! $?)) "configure failure: exit 1, tree gone, other three built (rc=$RC trees=$(trees) builds=$(builds))"
+[[ $RC -eq 1 && $(trees) -eq 0 && $(builds) -eq 3 && $(logs) -eq 4 ]] \
+   && grep -q "CMake Error: stub" "$OUTDIR/qtOFF_dbgON.log"; row BMX-04 $((! $?)) "configure failure: exit 1, tree gone, other three built (rc=$RC trees=$(trees) builds=$(builds))"
 
 run_matrix undef STUB_FAIL_BUILD=qtON_dbgON STUB_FAIL_KIND=undef
 [[ $RC -eq 1 && "$OUT" == *"undefined reference to"* && $(trees) -eq 0 ]]; row BMX-05 $((! $?)) "undefined reference lines still shown (rc=$RC)"
 
 run_matrix many STUB_FAIL_BUILD=qtON_dbgON STUB_FAIL_KIND=many
 [[ $RC -eq 1 && "$OUT" == *"final link failed: No space left on device"* ]]; row BMX-06 $((! $?)) "ENOSPC line shown behind more than 15 error: lines (rc=$RC)"
+
+run_matrix mem STUB_FAIL_BUILD=qtON_dbgON STUB_FAIL_KIND=mem
+[[ $RC -eq 1 && "$OUT" == *"final link failed: memory exhausted"* ]]; row BMX-07 $((! $?)) "a non-ENOSPC final link failed line is shown (rc=$RC)"
+
+run_matrix loc LC_ALL=es_ES.UTF-8
+[[ $RC -eq 0 && $(sort -u "$STATE/locale") == "C" ]]; row BMX-08 $((! $?)) "children run under LC_ALL=C (saw: $(sort -u "$STATE/locale" | tr '\n' ' '))"
 
 finish
