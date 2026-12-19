@@ -12,6 +12,7 @@
 #include "platform/host_probe.h"
 #include "platform/debug_servers.h"
 #include "platform/startup_stop.h"
+#include "platform/run_end.h"
 #include "platform/pok_trainers.h"
 #ifndef __EMSCRIPTEN__
 #include "script/script_host.h"
@@ -229,6 +230,7 @@ private:
 
     // Non-zero when a requested screenshot was never taken (see shutdown()).
     int         exit_code_ = 0;
+    RunEnd      run_end_;   // GH #622: what ended the run, for the missed-capture error
 
     EmulatorConfig config_;
     bool           config_set_ = false;

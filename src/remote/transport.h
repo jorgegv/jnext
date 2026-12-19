@@ -211,6 +211,8 @@ public:
     bool               listening() const;
     /// The port actually bound; 0 when not listening.
     std::uint16_t      port() const;
+    /// `<address>:<bound port>`, the text of the `listening on` line (address as `open()` labelled it).
+    std::string        endpoint() const { return label_ + ":" + std::to_string(bound_port_); }
     const std::string& last_error() const { return last_error_; }
 
     // ── jnext::dbg::Service ────────────────────────────────────────────────

@@ -41,7 +41,8 @@ StartupStop::~StartupStop() {
 }
 
 bool StartupStop::start(jnext::dbg::Debugger& dbg, Emulator& emu, const EmulatorConfig& config,
-                        int programs_coming, bool has_window, std::string& why) {
+                        int programs_coming, const std::vector<std::string>& waiting_on,
+                        std::string& why) {
     if (!config.debugger_start) return true;
     dbg_ = &dbg;
     emu_ = &emu;
@@ -56,15 +57,8 @@ bool StartupStop::start(jnext::dbg::Debugger& dbg, Emulator& emu, const Emulator
     landings_left_ = programs_coming;
     phase_ = Phase::Waiting;
 
-    if (!has_window) {
-        const char* const addr = config.debug_listen_address.c_str();
-        if (config.dzrp_port >= 0)
-            Log::platform()->info("debugger: waiting for a debugger on dzrp {}:{}", addr, config.dzrp_port);
-        if (config.zrcp_port >= 0)
-            Log::platform()->info("debugger: waiting for a debugger on zrcp {}:{}", addr, config.zrcp_port);
-        if (config.gdb_port >= 0)
-            Log::platform()->info("debugger: waiting for a debugger on gdb {}:{}", addr, config.gdb_port);
-    }
+    for (const auto& e : waiting_on)
+        Log::platform()->info("debugger: waiting for a debugger on {}", e);
     if (landings_left_ > 0) return true;
     if (!arm("power-on", why)) {
         finish();

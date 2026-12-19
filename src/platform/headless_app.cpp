@@ -11,6 +11,7 @@
 #endif
 #include "platform/rzx_startup.h"
 #include "platform/quit_signal.h"   // GH #364
+#include "platform/run_end.h"       // GH #622
 #include "core/log.h"
 #include "platform/sdcard_manager.h"
 #include "input/keyboard.h"
@@ -413,9 +414,10 @@ void HeadlessApp::run() {
         const int coming = (load_countdown_ >= 0 ? 1 : 0) + (inject_countdown_ >= 0 ? 1 : 0) +
                            (rzx_play_file_.empty() ? 0 : 1);
         std::string why;
-        if (!startup_stop_.start(*debugger_, emulator_, config_, coming, false, why)) {
+        if (!startup_stop_.start(*debugger_, emulator_, config_, coming, debug_servers_.socket_endpoints(), why)) {
             Log::platform()->error("{}", why);
             exit_code_ = 1;
+            run_end_.set(run_end::startup_error());
             running_ = false;
         }
     }
@@ -427,6 +429,7 @@ void HeadlessApp::run() {
             !startup_stop_.program_landed(rzx_play_file_, rzx_ok, false, why)) {
             Log::platform()->error("{}", why);
             exit_code_ = 1;
+            run_end_.set(run_end::startup_error());
             running_ = false;
         }
     }
@@ -622,6 +625,7 @@ void HeadlessApp::run() {
         // re-raises the signal for the exit status.
         if (const int sig = quit_signal::pending()) {
             Log::platform()->info("{} received: quitting", quit_signal::name(sig));
+            run_end_.set(run_end::signal(quit_signal::name(sig)));
             break;
         }
         // GH #12 (WP-5) — PAUSED WITH A REMOTE ATTACHED: no frame and no frame
@@ -685,6 +689,7 @@ void HeadlessApp::run() {
             if (!startup_stop_.program_landed(inject_file_, injected, true, why)) {
                 Log::platform()->error("{}", why);
                 exit_code_ = 1;
+                run_end_.set(run_end::startup_error());
                 running_ = false;
                 continue;
             }
@@ -730,6 +735,7 @@ void HeadlessApp::run() {
                 !startup_stop_.program_landed(load_file_, ok, false, why)) {
                 Log::platform()->error("{}", why);
                 exit_code_ = 1;
+                run_end_.set(run_end::startup_error());
                 running_ = false;
                 continue;
             }
@@ -964,6 +970,7 @@ void HeadlessApp::run() {
             const int code = script_host_.exit_code();
             Log::platform()->info("script requested exit {}", code);
             if (code != 0 || exit_code_ == 0) exit_code_ = code;
+            run_end_.set(run_end::script(code));
             running_ = false;
             continue;
         }
@@ -978,6 +985,7 @@ void HeadlessApp::run() {
             // the watch fired (§6.2's run 1 assumed it and was wrong).
             if (bench_watch_hits)
                 std::fprintf(stderr, "BENCHWATCH hits=%llu\n", *bench_watch_hits);
+            run_end_.set(run_end::benchmark());
             running_ = false;
         }
 
@@ -1062,9 +1070,7 @@ void HeadlessApp::run() {
                     exit_code_ = 1;
                 }   // save_jns_file already logged the success
                 snapshot_file_.clear();
-                return;
-            }
-            if (!saved) {
+            } else if (!saved) {
                 // GH #274 — a .sna or .szx of a machine the format cannot
                 // represent is refused with its reason logged by the saver; an
                 // I/O failure likewise. Either way the run fails.
@@ -1087,6 +1093,7 @@ void HeadlessApp::run() {
         // fails the run (platform/auto_exit.h).
         if (exit_countdown_.due()) {
             Log::platform()->info("automatic exit triggered");
+            run_end_.set(run_end::auto_exit());
             std::string keys, nmis;
             for (const auto& k : delayed_keys_) keys += (keys.empty() ? "" : ", ") + k.name;
             for (const auto& n : delayed_nmis_) nmis += (nmis.empty() ? "" : ", ") + n.name;
@@ -1145,39 +1152,33 @@ void HeadlessApp::shutdown() {
     if (debugger_ && !write_bug_report_at_exit(emulator_, *debugger_, config_, "headless", sdl_toolkit_version()) && exit_code_ == 0) exit_code_ = 1;
     // Same contract as the two GUI frontends: a screenshot that was asked for
     // and never taken is a failure. The countdown ticks whether or not the
-    // machine is paused, so the only way to land in this first branch is a
-    // --delayed-automatic-exit that fires before --delayed-screenshot-time /
-    // -frames comes due. That misconfiguration used to exit 0 with no PNG and
-    // no message — a silent no-op in the one mode built for scripting.
-    if (screenshot_countdown_.pending() && !screenshot_file_.empty()) {
-        Log::platform()->error(
-            "--delayed-screenshot: NO screenshot was written to '{}' (layers: {}); "
-            "--delayed-automatic-exit fired {} frame(s) before the capture was due. "
-            "Exiting non-zero.",
-            screenshot_file_, Renderer::layer_mask_to_string(screenshot_layers_),
-            screenshot_countdown_.frames_left(emulator_.video_timing().refresh_60hz()));
-        exit_code_ = 1;
-    } else if (screenshot_countdown_.due() && !screenshot_file_.empty()) {
-        // GH #276 B4 — due, handed to the backend, and never taken: the machine
-        // rendered no frame for it (paused) before the exit. The exit bound
-        // drops it (flush_captures() → NoFrame), so it cannot land after the
-        // verdict. The wording is SdlApp's, which has always had this case.
-        if (debugger_) debugger_->flush_captures(jnext::dbg::CLIENT_NONE);
-        Log::platform()->error(
-            "--delayed-screenshot: NO screenshot was written to '{}' (layers: {}); "
-            "the emulator exited with the capture still pending. Exiting non-zero.",
-            screenshot_file_, Renderer::layer_mask_to_string(screenshot_layers_));
+    // machine is paused, so the run ended (for the reason run_end_ recorded:
+    // the automatic exit, a script exit, a signal, --benchmark, a refused
+    // startup stop) either before the capture came due or after it was handed
+    // to the backend and no frame was rendered for it. That used to exit 0
+    // with no PNG and no message, a silent no-op in the mode built for
+    // scripting; the message once blamed --delayed-automatic-exit always.
+    if (screenshot_countdown_.armed() && !screenshot_file_.empty()) {
+        // GH #276 B4 - a due capture was handed to the backend and never taken
+        // (paused). The exit bound drops it (flush_captures() -> NoFrame), so it
+        // cannot land after the verdict.
+        if (screenshot_countdown_.due() && debugger_)
+            debugger_->flush_captures(jnext::dbg::CLIENT_NONE);
+        Log::platform()->error("{}", missed_capture_message(
+            "--delayed-screenshot: NO screenshot was written to '" + screenshot_file_ +
+                "' (layers: " + Renderer::layer_mask_to_string(screenshot_layers_) + ")",
+            run_end_.cause_or("the emulator exited"),
+            screenshot_countdown_.frames_left(emulator_.video_timing().refresh_60hz()),
+            "capture"));
         exit_code_ = 1;
     }
 
     // Same "requested but never taken" contract as the screenshot check
     // above (see there for the misconfiguration this catches).
     if (snapshot_countdown_ >= 0 && !snapshot_file_.empty()) {
-        Log::platform()->error(
-            "--delayed-snapshot: NO snapshot was written to '{}'; "
-            "--delayed-automatic-exit fired {} frame(s) before the save "
-            "was due. Exiting non-zero.",
-            snapshot_file_, snapshot_countdown_);
+        Log::platform()->error("{}", missed_capture_message(
+            "--delayed-snapshot: NO snapshot was written to '" + snapshot_file_ + "'",
+            run_end_.cause_or("the emulator exited"), snapshot_countdown_, "save"));
         exit_code_ = 1;
     }
 

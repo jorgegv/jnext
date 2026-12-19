@@ -202,7 +202,7 @@
   <div class="md-source__repository">
     GitHub
     <ul class="md-source__facts jnext-facts">
-      <li class="md-source__fact" title="the jnext version this guide was rendered from">This version: v1.5.4</li>
+      <li class="md-source__fact" title="the jnext version this guide was rendered from">This version: v1.5.7</li>
       <li class="md-source__fact" id="jnext-latest-fact" title="version.yaml on GitHub main, fetched live and uncached">Latest version: &mdash;</li>
     </ul>
   </div>
@@ -283,7 +283,7 @@
   <div class="md-source__repository">
     GitHub
     <ul class="md-source__facts jnext-facts">
-      <li class="md-source__fact" title="the jnext version this guide was rendered from">This version: v1.5.4</li>
+      <li class="md-source__fact" title="the jnext version this guide was rendered from">This version: v1.5.7</li>
       <li class="md-source__fact" id="jnext-latest-fact" title="version.yaml on GitHub main, fetched live and uncached">Latest version: &mdash;</li>
     </ul>
   </div>
@@ -3435,7 +3435,10 @@ drives the emulator. The delays are counted in emulated frames rather than
 wall-clock seconds precisely so that a loaded machine produces the same bytes
 as an idle one. And a capture that was requested but never taken makes the
 process exit non-zero rather than quietly writing nothing, so a broken test run
-cannot pass by producing no output. The same holds for any other work the
+cannot pass by producing no output. Each frontend records what ended its run in a
+<code>RunEnd</code> (<code>src/platform/run_end.h</code>, the first cause wins) and
+<code>missed_capture_message()</code> names it, so the error blames the real cause (a script
+<code>exit</code>, a signal, a window close). The same holds for any other work the
 command line deferred — a <code>--load</code> or <code>--inject</code> still waiting, a keypress, an
 NMI, a POK trainer file, a recording, a serial stream or ESP outage edge still to
 come — when the
