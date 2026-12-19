@@ -200,7 +200,7 @@
   <div class="md-source__repository">
     GitHub
     <ul class="md-source__facts jnext-facts">
-      <li class="md-source__fact" title="the jnext version this guide was rendered from">This version: v1.5.11</li>
+      <li class="md-source__fact" title="the jnext version this guide was rendered from">This version: v1.5.12</li>
       <li class="md-source__fact" id="jnext-latest-fact" title="version.yaml on GitHub main, fetched live and uncached">Latest version: &mdash;</li>
     </ul>
   </div>
@@ -281,7 +281,7 @@
   <div class="md-source__repository">
     GitHub
     <ul class="md-source__facts jnext-facts">
-      <li class="md-source__fact" title="the jnext version this guide was rendered from">This version: v1.5.11</li>
+      <li class="md-source__fact" title="the jnext version this guide was rendered from">This version: v1.5.12</li>
       <li class="md-source__fact" id="jnext-latest-fact" title="version.yaml on GitHub main, fetched live and uncached">Latest version: &mdash;</li>
     </ul>
   </div>
@@ -4697,7 +4697,7 @@
   running: Step Back, Frame Back, the rewind bar, Reverse Continue, a snapshot or
   state load (also by a remote debugger), a program load or a hard reset; and when
   the debugger window opens. A soft reset does not restart it. At 7, 14 or 28 MHz each instruction counts its own T-states at the
-  speed in force (a NOP is 4 at any speed).</li>
+  speed in force (a NOP is 4, or 5 at 28 MHz, where most memory reads (SRAM and bank 5) wait one T-state; with <code>--experimental-core-30303</code> it is 4 at 28 MHz too).</li>
 </ul>
 <p>A value shown as <code>?</code> is one the machine does not report; a line under the title says why when the
 registers as a whole are not known.</p>

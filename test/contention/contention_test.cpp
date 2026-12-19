@@ -3965,6 +3965,333 @@ static void test_pfxch_contention() {
     }
 }
 
+// GH #631 - --experimental-core-30303 turns the 28 MHz read-wait generator off: every row here is the
+// CT-SW28 row minus its waits, i.e. the base Z80/T80N timing. Oracle: zxnext.vhd:3171-3181 (the 3.02.03
+// generator) switched off; ASSUMPTION A1 (CPU reads, backed by the real-hardware timings published in the
+// SD card's zxnddma_compare.asm, ways 1-2), A2 (bank 5 BRAM and the boot ROM), A3 (DMA reads), A4 (nothing
+// else changes). To be reconciled with the 3.03 VHDL in GH #632.
+static void test_sw28x_zero_wait() {
+    set_group("CT-SW28X");
+
+    auto init_zw = [](Emulator& emu, const char* id) {
+        if (make_emu_zw28(emu, MachineType::ZXN_ISSUE2)) return true;
+        check(id, "Emulator::init failed (Next machine)", false, "init returned false");
+        return false;
+    };
+    auto u = [](uint64_t v) { return static_cast<unsigned long long>(v); };
+
+    struct InstrRow {
+        const char* id;
+        std::initializer_list<uint8_t> code;
+        uint16_t hl, bc;
+        uint64_t expect;
+        const char* desc;
+    };
+    const InstrRow rows[] = {
+        {"CT-SW28X-01", {0x7E}, 0x9000, 0, 7,
+         "LD A,(HL) from SRAM at 28 MHz with the experimental core = 7 T (3.02.03: 9): fetch and data "
+         "read do not wait (zxnext.vhd:3171-3181 off; ASSUMPTION A1, GH #631)"},
+        {"CT-SW28X-02", {0x00}, 0x9000, 0, 4,
+         "NOP at 28 MHz with the experimental core = 4 T (3.02.03: 5): the M1 read does not wait (A1)"},
+        {"CT-SW28X-03", {0x21, 0x34, 0x12}, 0x9000, 0, 10,
+         "LD HL,nn at 28 MHz with the experimental core = 10 T (3.02.03: 13): M1 and both operand reads "
+         "do not wait (A1)"},
+        {"CT-SW28X-04", {0xDD, 0x21, 0x34, 0x12}, 0x9000, 0, 14,
+         "LD IX,nn at 28 MHz with the experimental core = 14 T (3.02.03: 18): prefix and opcode M1s and "
+         "both operand reads do not wait (A1)"},
+        {"CT-SW28X-05", {0x10, 0xFE}, 0x9000, 0x0100, 8,
+         "DJNZ not taken at 28 MHz with the experimental core = 8 T (3.02.03: 10): the displacement read "
+         "does not wait (A1)"},
+        {"CT-SW28X-06", {0x10, 0xFE}, 0x9000, 0x0200, 13,
+         "DJNZ taken at 28 MHz with the experimental core = 13 T (3.02.03: 15) (A1)"},
+        {"CT-SW28X-07", {0x77}, 0x9000, 0, 7,
+         "LD (HL),A at 28 MHz with the experimental core = 7 T (3.02.03: 8): writes never waited; only "
+         "the M1 changes (A4)"},
+        {"CT-SW28X-08", {0xDB, 0x1F}, 0x9000, 0, 11,
+         "IN A,(n) at 28 MHz with the experimental core = 11 T (3.02.03: 13): the I/O cycle never waited, "
+         "the M1 and the operand read no longer do (A4)"},
+    };
+    for (const auto& row : rows) {
+        Emulator emu;
+        if (!init_zw(emu, row.id)) continue;
+        sw28_set_speed(emu, 3);
+        const uint64_t t = sw28_step(emu, row.code, row.hl, row.bc);
+        check(row.id, row.desc, t == row.expect,
+              fmt("t=%llu expected=%llu", u(t), u(row.expect)));
+    }
+
+    // CT-SW28X-09: bank 5 BRAM (page 0x0A): cpu_bank5_sched term off (A2).
+    {
+        Emulator emu;
+        if (init_zw(emu, "CT-SW28X-09")) {
+            sw28_set_speed(emu, 3);
+            emu.nextreg().write(0x52, 0x0A);
+            const uint64_t t = sw28_step(emu, {0x7E}, /*hl=*/0x4100);
+            check("CT-SW28X-09",
+                  "LD A,(HL) from bank-5 BRAM (page 0x0A) at 28 MHz with the experimental core = 7 T "
+                  "(3.02.03: 9): the cpu_bank5_sched term of the wait expression is off too "
+                  "(zxnext.vhd:3175; ASSUMPTION A2)",
+                  t == 7, fmt("t=%llu expected=7", u(t)));
+        }
+    }
+
+    // CT-SW28X-10: bank 7 BRAM (page 0x0E): the data read never waited, the fetch no longer does.
+    {
+        Emulator emu;
+        if (init_zw(emu, "CT-SW28X-10")) {
+            sw28_set_speed(emu, 3);
+            emu.nextreg().write(0x52, 0x0E);
+            emu.mmu().write(0x4100, 0x5A);
+            const uint64_t t = sw28_step(emu, {0x7E}, /*hl=*/0x4100);
+            const uint8_t a = sw28_a(emu);
+            check("CT-SW28X-10",
+                  "LD A,(HL) from bank-7 BRAM (page 0x0E) at 28 MHz with the experimental core = 7 T "
+                  "(3.02.03: 8) and reads the BRAM byte (zxnext.vhd:6670-6685; A1)",
+                  t == 7 && a == 0x5A,
+                  fmt("t=%llu expected=7 A=0x%02X expected=0x5A", u(t), a));
+        }
+    }
+
+    // CT-SW28X-11 / -12: slot-0 ROM and the boot ROM overlay (the CT-SW28-16/17 setup).
+    {
+        Emulator emu;
+        if (!init_zw(emu, "CT-SW28X-11")) {
+            check("CT-SW28X-12", "Emulator::init failed (Next machine)", false, "init returned false");
+        } else {
+            sw28_set_speed(emu, 3);
+            std::vector<uint8_t> boot(0x2000, 0x00);
+            boot[0x0010] = 0x42;
+            emu.mmu().set_boot_rom(boot.data(), boot.size());
+            const uint64_t t_boot = sw28_step(emu, {0x7E}, /*hl=*/0x0010);
+            const uint8_t a_boot = sw28_a(emu);
+            check("CT-SW28X-12",
+                  "LD A,(HL) from the boot ROM overlay at 28 MHz with the experimental core = 7 T "
+                  "(3.02.03: 9) and reads the bootrom byte (zxnext.vhd:1856, :3051-3057; ASSUMPTION A2)",
+                  t_boot == 7 && a_boot == 0x42,
+                  fmt("t=%llu expected=7 A=0x%02X expected=0x42", u(t_boot), a_boot));
+            emu.mmu().set_boot_rom_enabled(false);
+            const uint64_t t_rom = sw28_step(emu, {0x7E}, /*hl=*/0x0010);
+            check("CT-SW28X-11",
+                  "LD A,(HL) from slot-0 ROM (bootrom off) at 28 MHz with the experimental core = 7 T "
+                  "(3.02.03: 9) (zxnext.vhd:3052-3053; A1)",
+                  t_rom == 7, fmt("t=%llu expected=7", u(t_rom)));
+        }
+    }
+
+    // CT-SW28X-13: DivMMC ROM and RAM windows (the CT-SW28-19 setup).
+    {
+        Emulator emu;
+        if (init_zw(emu, "CT-SW28X-13")) {
+            sw28_set_speed(emu, 3);
+            emu.port().out(0x00E3, 0x80);
+            emu.mmu().write(0x2140, 0xA7);
+            const uint64_t t_rom = sw28_step(emu, {0x7E}, /*hl=*/0x0140);
+            const uint64_t t_ram = sw28_step(emu, {0x7E}, /*hl=*/0x2140);
+            const uint8_t a_ram = sw28_a(emu);
+            check("CT-SW28X-13",
+                  "DivMMC ROM and RAM window reads at 28 MHz with the experimental core = 7 T each "
+                  "(3.02.03: 9), RAM marker read back (zxnext.vhd:3084-3099; A1)",
+                  t_rom == 7 && t_ram == 7 && a_ram == 0xA7,
+                  fmt("t_rom=%llu t_ram=%llu expected=7/7 A=0x%02X expected=0xA7", u(t_rom), u(t_ram), a_ram));
+        }
+    }
+
+    // CT-SW28X-14: Multiface ROM and RAM halves (the CT-SW28-20 setup).
+    {
+        Emulator emu;
+        if (init_zw(emu, "CT-SW28X-14")) {
+            sw28_set_speed(emu, 3);
+            emu.multiface().set_enabled(true);
+            emu.multiface().button_press();
+            emu.multiface().on_m1(0x0066, /*mreq_low=*/true);
+            const bool mf_active = emu.multiface().is_mem_active();
+            emu.mmu().write(0x2180, 0x5C);
+            const uint64_t t_rom = sw28_step(emu, {0x7E}, /*hl=*/0x0180);
+            const uint64_t t_ram = sw28_step(emu, {0x7E}, /*hl=*/0x2180);
+            const uint8_t a_ram = sw28_a(emu);
+            check("CT-SW28X-14",
+                  "Multiface ROM and RAM half reads at 28 MHz with the experimental core = 7 T each "
+                  "(3.02.03: 9), RAM marker read back (zxnext.vhd:3028-3035; A1)",
+                  mf_active && t_rom == 7 && t_ram == 7 && a_ram == 0x5C,
+                  fmt("mf_active=%d t_rom=%llu t_ram=%llu expected=7/7 A=0x%02X expected=0x5C",
+                      mf_active ? 1 : 0, u(t_rom), u(t_ram), a_ram));
+        }
+    }
+
+    // CT-SW28X-15: Layer 2 read mapping (the CT-SW28-21 setup).
+    {
+        Emulator emu;
+        if (init_zw(emu, "CT-SW28X-15")) {
+            sw28_set_speed(emu, 3);
+            emu.port().out(0x123B, 0x05);
+            emu.mmu().write(0x21C0, 0x99);
+            const uint64_t t = sw28_step(emu, {0x7E}, /*hl=*/0x21C0);
+            const uint8_t a = sw28_a(emu);
+            check("CT-SW28X-15",
+                  "Layer 2 read-over read at 28 MHz with the experimental core = 7 T (3.02.03: 9) with "
+                  "the L2 marker read back (zxnext.vhd:3077, :3100-3107; A1)",
+                  t == 7 && a == 0x99,
+                  fmt("t=%llu expected=7 A=0x%02X expected=0x99", u(t), a));
+        }
+    }
+
+    // CT-SW28X-16: the PFXCH-13 chain, 70 DD + NOP: 71 M1s of 4 T, across the cut after the 65th prefix.
+    {
+        Emulator emu;
+        if (init_zw(emu, "CT-SW28X-16")) {
+            sw28_set_speed(emu, 3);
+            emu.nextreg().write(0x54, 0x20);
+            for (int i = 0; i < 70; ++i) emu.mmu().write(static_cast<uint16_t>(0x8000 + i), 0xDD);
+            emu.mmu().write(0x8000 + 70, 0x00);
+            Z80Registers r = emu.cpu().get_registers();
+            r.PC = 0x8000;
+            r.halted = false;
+            emu.cpu().set_registers(r);
+            const uint64_t before = emu.monotonic_tstates();
+            int slots = 0;
+            do {
+                emu.execute_single_instruction();
+                ++slots;
+            } while (emu.cpu().prefix_pending() != 0 && slots < 8);
+            const uint64_t t = emu.monotonic_tstates() - before;
+            check("CT-SW28X-16",
+                  "70 DD then NOP at 28 MHz with the experimental core = 71 x 4 T over 2 slots (3.02.03: "
+                  "71 x 5): no M1 of the chain waits, each M1 read as it is fetched into the fetch buffer "
+                  "(zxnext.vhd:3171-3181; A1)",
+                  t == 71 * 4 && slots == 2,
+                  fmt("t=%llu slots=%d expected=284 slots=2", u(t), slots));
+        }
+    }
+
+    // CT-SW28X-17: the option touches only 28 MHz (A4): speeds 0..2 stay at 7 T.
+    {
+        bool ok = true;
+        std::string detail;
+        for (uint8_t speed = 0; speed < 3; ++speed) {
+            Emulator emu;
+            if (!make_emu_zw28(emu, MachineType::ZXN_ISSUE2)) { ok = false; detail += " init-failed"; continue; }
+            sw28_set_speed(emu, speed);
+            const uint64_t t = sw28_step(emu, {0x7E}, /*hl=*/0x9000);
+            if (t != 7) ok = false;
+            detail += fmt(" speed%u=%llu", speed, u(t));
+        }
+        check("CT-SW28X-17",
+              "LD A,(HL) with the experimental core at cpu_speed 0, 1 and 2 = 7 T each: the option "
+              "changes only the 28 MHz wait (A4)",
+              ok, "expected 7/7/7:" + detail);
+    }
+
+    // CT-SW28X-18: ULA contention at 3.5 MHz is untouched (A4): 71 NOPs in contended bank 5 take the
+    // same T-states with the option off and on, and more than 71 x 4.
+    {
+        auto run = [&](bool zw, bool& ok) {
+            Emulator emu;
+            ok = zw ? make_emu_zw28(emu, MachineType::ZX48K) : make_emu(emu, MachineType::ZX48K);
+            if (!ok) return uint32_t{0};
+            for (int i = 0; i < 71; ++i) emu.mmu().write(static_cast<uint16_t>(0x4000 + i), 0x00);
+            Z80Registers r = emu.cpu().get_registers();
+            r.PC = 0x4000;
+            r.IFF1 = r.IFF2 = 0;
+            r.halted = false;
+            emu.cpu().set_registers(r);
+            seek_to_display_window(emu);
+            const uint32_t t0 = *fuse_z80_tstates_ptr();
+            int slots = 0;
+            do {
+                emu.cpu().execute();
+                ++slots;
+            } while (emu.cpu().pc() != 0x4047 && slots < 200);
+            return *fuse_z80_tstates_ptr() - t0;
+        };
+        bool ok_off = false, ok_on = false;
+        const uint32_t t_off = run(false, ok_off);
+        const uint32_t t_on = run(true, ok_on);
+        check("CT-SW28X-18",
+              "71 NOPs from contended bank 5 on a 48K take the same T-states with the experimental core "
+              "as without, and more than 71 x 4: ULA contention is untouched (A4)",
+              ok_off && ok_on && t_off == t_on && t_on > 71 * 4,
+              fmt("off=%u on=%u uncontended=%u", t_off, t_on, 71 * 4));
+    }
+
+    // CT-SW28X-19: a soft reset re-runs init(), which re-seeds the mode from the config.
+    {
+        Emulator emu;
+        if (init_zw(emu, "CT-SW28X-19")) {
+            emu.soft_reset();
+            sw28_set_speed(emu, 3);
+            const uint64_t t = sw28_step(emu, {0x7E}, /*hl=*/0x9000);
+            check("CT-SW28X-19",
+                  "LD A,(HL) at 28 MHz after a soft reset with the experimental core = 7 T: init() "
+                  "re-seeds the mode from the configuration",
+                  t == 7, fmt("t=%llu expected=7", u(t)));
+        }
+    }
+
+    // CT-SW28X-20: load_state() keeps the running mode (the mode is configuration, not machine state):
+    // a state saved by a default-mode machine, loaded into an experimental one, still runs zero wait.
+    {
+        Emulator src;
+        Emulator emu;
+        if (!make_emu(src, MachineType::ZXN_ISSUE2)) {
+            check("CT-SW28X-20", "Emulator::init failed (Next machine)", false, "init returned false");
+        } else if (init_zw(emu, "CT-SW28X-20")) {
+            StateWriter measure;
+            src.save_state(measure);
+            const size_t snap_size = measure.position();
+            std::vector<uint8_t> buf(snap_size, 0);
+            StateWriter w(buf.data(), snap_size);
+            src.save_state(w);
+            StateReader r(buf.data(), snap_size);
+            emu.load_state(r);
+            sw28_set_speed(emu, 3);
+            const uint64_t t = sw28_step(emu, {0x7E}, /*hl=*/0x9000);
+            check("CT-SW28X-20",
+                  "LD A,(HL) at 28 MHz after load_state() of a default-mode snapshot into an experimental "
+                  "machine = 7 T: the snapshot neither carries nor clears the mode",
+                  emu.contention().zero_wait28() && t == 7,
+                  fmt("zero_wait28=%d t=%llu expected=7", emu.contention().zero_wait28() ? 1 : 0, u(t)));
+        }
+    }
+
+    // CT-SW28X-21: the predicate, every speed with the option off and on.
+    {
+        bool ok = true;
+        std::string detail;
+        for (uint8_t speed = 0; speed < 4; ++speed) {
+            for (int on = 0; on < 2; ++on) {
+                ContentionModel cm;
+                cm.build(MachineType::ZXN_ISSUE2);
+                cm.set_cpu_speed(speed);
+                cm.set_zero_wait28(on != 0);
+                const bool expect = (speed == 3 && on == 0);
+                if (cm.sram_wait28_armed() != expect) {
+                    ok = false;
+                    detail += fmt(" speed=%u zw=%d", speed, on);
+                }
+            }
+        }
+        check("CT-SW28X-21",
+              "ContentionModel::sram_wait28_armed() is true only at cpu_speed 3 with zero_wait28 off "
+              "(the cpu_speed=\"11\" term of zxnext.vhd:3175, switched off by the option)",
+              ok, "wrong combinations:" + detail);
+    }
+
+    // CT-SW28X-22: build() clears the mode (power-on = 3.02.03); rebuild_for_type() keeps it.
+    {
+        ContentionModel cm;
+        cm.build(MachineType::ZXN_ISSUE2);
+        cm.set_zero_wait28(true);
+        cm.build(MachineType::ZXN_ISSUE2);
+        const bool cleared = !cm.zero_wait28();
+        cm.set_zero_wait28(true);
+        cm.rebuild_for_type(MachineType::ZX48K);
+        const bool kept = cm.zero_wait28();
+        check("CT-SW28X-22",
+              "ContentionModel::build() clears zero_wait28; rebuild_for_type() leaves it alone",
+              cleared && kept, fmt("cleared=%d kept=%d expected=1/1", cleared ? 1 : 0, kept ? 1 : 0));
+    }
+}
+
 static void test_sw28_sram_read_wait() {
     set_group("CT-SW28");
 
@@ -5614,6 +5941,8 @@ int main() {
     // GH #92 — 28 MHz SRAM read wait (zxnext.vhd:3171-3181).
     test_sw28_sram_read_wait();
     std::printf("  Group: CT-SW28        — done\n");
+    test_sw28x_zero_wait();
+    std::printf("  Group: CT-SW28X       - done\n");
     test_pfxch_contention();
     std::printf("  Group: CT-PFXCH       - done\n");
 

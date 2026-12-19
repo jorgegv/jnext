@@ -370,6 +370,11 @@ end
 (From [`dma.jds`](12-the-demo-scripts.md#dmajds-the-dma-upload): a sprite-pattern
 upload to port 0x5B.)
 
+With `--experimental-core-30303` the zxnDDMA takes 22-bit physical addresses (the 2 MB of the emulated board; higher addresses wrap), and `SRC` and
+`DST` still hold the low 16 bits of the address. A transparent byte is never
+written, so it raises no `dma byte`; a fill byte raises one, its `VALUE` the fill
+value.
+
 ## Audio: `ay_write`, `audio_write`
 
 ```
