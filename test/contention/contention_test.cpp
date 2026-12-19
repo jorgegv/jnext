@@ -5707,15 +5707,17 @@ static void test_io_clock_contention(void) {
 //      +3; FUSE gives them `spectrum_contend_delay_none` (specplus3.c:121).
 //      On 48K/128K they do contend (mreq23_n is the registered MREQ,
 //      zxula.vhd:590,595).
-//  (2) WHERE in the access the wait lands (T1, as jnext places it, or the
-//      VHDL's sample at the end of T2) is decided by the hc/CLK_CPU race of
-//      the board; demo/p3_wait_phase measures it. Until that is in, jnext
-//      keeps its T1 model and CT-P3PH-02 pins it.
+//  (2) WHERE in the access the wait lands is decided by the hc/CLK_CPU race
+//      of the board. demo/p3_wait_phase measured it on a Next (KS2, core
+//      3.02.01, 2026-12-19): the T80 samples WAIT at the end of T2 with the
+//      old hc (t80n.vhd:1741), so the stretch is the one at T2's raster
+//      position, not T1's (the 48K/128K clock stop is decided at T1).
+//      CT-P3PH-02 pins it.
 //
 // Phase notation: x = (T-state in the line - 62) mod 8, with the ULA counter
 // hc_ula = 0 at line T 62 (zxnext.vhd; to_ula_counters). The rows start the
 // code at display line 20, x = p for p = 0..7. A stretch is Q(x) on 128K
-// (kPat48: 0,0,6,5,4,3,2,1) and P(x) = (1 - x) mod 8 on +3 (kPatP3 at T1).
+// (kPat48: 0,0,6,5,4,3,2,1) and P(x) = (1 - x) mod 8 on +3 (kPatP3, at T2's position).
 // A contended 3 T read from phase y ends at y + 3 + P(y) = 4 (mod 8) on +3,
 // whatever y is, so two reads put the CPU on the grid.
 
@@ -5772,21 +5774,23 @@ static void test_p3_wait_phase(void) {
           "instruction starts at hc_ula = 6 (mod 16) (clock stop decided at T1: zxula.vhd:582-595)",
           p3ph::all_h16(p3ph::runs(MachineType::ZX128K, 0x8000, {0x5E, 0x5E}, 0x7F00, 2), 6, d), d);
     check("CT-P3PH-02", "+3 LD E,(HL) twice on bank 5, from all 8 start phases: the next "
-          "instruction starts at hc_ula = 8 (mod 16), jnext's T1 placement of the wait "
-          "(contention.cpp kPatP3 at T1; the VHDL sample at the end of T2 would give 6, T3 4)",
-          p3ph::all_h16(p3ph::runs(MachineType::ZX_PLUS3, 0x8000, {0x5E, 0x5E}, 0x7F00, 2), 8, d), d);
+          "instruction starts at hc_ula = 6 (mod 16): the wait is sampled at the end of T2 "
+          "with the old hc (t80n.vhd:1741, zxula.vhd:600; a Next measured D = 0; T1 would give 8, T3 4)",
+          p3ph::all_h16(p3ph::runs(MachineType::ZX_PLUS3, 0x8000, {0x5E, 0x5E}, 0x7F00, 2), 6, d), d);
 
-    // CT-P3NM: totals by start phase p. +3: INC (HL) = 15 + P(p+4); JR = 16 + P(p).
-    static const int kInc[8] = {20, 19, 18, 17, 16, 15, 22, 21};
-    static const int kJr3[8] = {17, 16, 23, 22, 21, 20, 19, 18};
+    // CT-P3NM: totals by start phase p. +3 (read and write waits at T2's position):
+    // INC (HL) = 15 + P(p+5); JR = 16 + P(p+1). 128K: INC (HL) unchanged.
+    static const int kInc128[8] = {20, 19, 18, 17, 16, 15, 22, 21};
+    static const int kInc3[8] = {19, 18, 17, 16, 15, 22, 21, 20};
+    static const int kJr3[8] = {16, 23, 22, 21, 20, 19, 18, 17};
     set_group("CT-P3NM");
-    check("CT-P3NM-01", "+3 INC (HL) on bank 5: its internal no-MREQ T never waits, 15 + P(p+4) "
-          "(FUSE 1.6 specplus3.c:121 'none'; zxula.vhd:600 needs MREQ low)",
-          p3ph::totals(p3ph::runs(MachineType::ZX_PLUS3, 0x8000, {0x34}, 0x7F00, 1), kInc, d), d);
+    check("CT-P3NM-01", "+3 INC (HL) on bank 5: its internal no-MREQ T never waits, 15 + P(p+5) "
+          "(FUSE 1.6 specplus3.c:121 'none'; zxula.vhd:600 needs MREQ low; read and write at T2)",
+          p3ph::totals(p3ph::runs(MachineType::ZX_PLUS3, 0x8000, {0x34}, 0x7F00, 1), kInc3, d), d);
     check("CT-P3NM-02", "128K INC (HL) on bank 5: the no-MREQ T still contends through the "
           "registered MREQ (FUSE 1.6 128K '65432100' for both; zxula.vhd:590,595)",
-          p3ph::totals(p3ph::runs(MachineType::ZX128K, 0x8000, {0x34}, 0x7F00, 1), kInc, d), d);
-    check("CT-P3NM-03", "+3 JR $+2 run from bank 5: the 5 T tail never waits, 16 + P(p) "
+          p3ph::totals(p3ph::runs(MachineType::ZX128K, 0x8000, {0x34}, 0x7F00, 1), kInc128, d), d);
+    check("CT-P3NM-03", "+3 JR $+2 run from bank 5: the 5 T tail never waits, 16 + P(p+1) "
           "(FUSE 1.6 JR() z80_macros.h:297-302 with no-MREQ 'none'; zxula.vhd:600)",
           p3ph::totals(p3ph::runs(MachineType::ZX_PLUS3, 0x7F00, {0x18, 0x00}, 0x7F00, 1), kJr3, d), d);
 }

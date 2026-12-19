@@ -272,6 +272,17 @@ inline HcVc derive_hc_vc(uint32_t tstates) {
             static_cast<uint16_t>(s_line_index)};
 }
 
+/// The T-state counter value whose raster position decides the +3 CPU wait of
+/// an access that starts at T1 = `tstates` (GH #636). zxula.vhd:600 makes
+/// o_cpu_wait_n combinational on i_hc, and the T80 samples WAIT_n at the edge
+/// that ends T2 (t80n.vhd:1741): hc has not yet stepped past T2's own
+/// position there, so the stretch is the one at the raster position of
+/// T2 = `tstates + 1` (measured on a Next, demo/p3_wait_phase: D = 0). The
+/// 48K/128K clock stop is decided in T1, so those use `tstates`.
+inline uint32_t mreq_wait_ts() {
+    return s_contention->machine_timing() == MachineTimingMode::TimingPlus3 ? tstates + 1 : tstates;
+}
+
 /// VHDL `mem_active_page` — the MMU<i> register value for the 8K slot
 /// the CPU bus is currently addressing. Per zxnext.vhd:2949-2956,
 ///   mem_active_page <= MMU0 when cpu_a(15:13) = "000" else
@@ -374,7 +385,7 @@ libspectrum_byte fuse_z80_readbyte(libspectrum_word address) {
     if (s_contention && s_contention->contention_possible()) {
         // VHDL `cpu_mreq_n='0', cpu_iorq_n='1', cpu_rd_n='0'` — memory read.
         s_contention->set_mem_active_page(mem_active_page_for(address));
-        auto pos = to_ula_counters(derive_hc_vc(tstates));
+        auto pos = to_ula_counters(derive_hc_vc(mreq_wait_ts()));
         const uint8_t st = s_contention->contention_tick(
             /*mreq_n*/false, /*iorq_n*/true,
             /*rd_n*/false,  /*wr_n*/true,
@@ -396,7 +407,7 @@ void fuse_z80_writebyte(libspectrum_word address, libspectrum_byte b) {
     if (s_contention && s_contention->contention_possible()) {   // C3 gate hoist
         // VHDL `cpu_mreq_n='0', cpu_iorq_n='1', cpu_wr_n='0'` — memory write.
         s_contention->set_mem_active_page(mem_active_page_for(address));
-        auto pos = to_ula_counters(derive_hc_vc(tstates));
+        auto pos = to_ula_counters(derive_hc_vc(mreq_wait_ts()));
         const uint8_t st = s_contention->contention_tick(
             /*mreq_n*/false, /*iorq_n*/true,
             /*rd_n*/true,   /*wr_n*/false,
@@ -556,7 +567,7 @@ void fuse_z80_writeport(libspectrum_word port, libspectrum_byte b) {
 extern "C" void contend_read(libspectrum_word address, libspectrum_dword time) {
     if (s_contention && s_contention->contention_possible()) {   // C3 gate hoist
         s_contention->set_mem_active_page(mem_active_page_for(address));
-        auto pos = to_ula_counters(derive_hc_vc(tstates));
+        auto pos = to_ula_counters(derive_hc_vc(mreq_wait_ts()));
         const uint8_t st = s_contention->contention_tick(
             /*mreq_n*/false, /*iorq_n*/true,
             /*rd_n*/false,   /*wr_n*/true,

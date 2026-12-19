@@ -3410,16 +3410,17 @@ displaced contention-locked engines such as BIFROST by about 22 T-states per
 line — which is what the distinction costs when you get it wrong.</p>
 <p>On +3 the wait is <code>o_cpu_wait_n</code> (<code>zxula.vhd:600</code>), held low while MREQ is low
 and the window gate is open. The T80 samples WAIT at the end of T2
-(<code>t80n.vhd:1741</code>), so on the FPGA a +3 stretch belongs to the raster position
-of T2, or of T3 when the hold race of the board's clock tree goes the other
-way. jnext evaluates <code>kPatP3</code> at the position of T1, as it does the 48K/128K
-clock stop. Which one a real Next does is not known: <code>demo/p3_wait_phase</code>
-measures it. It puts the CPU on the contention grid with contended accesses
-in 128K timing and again in +3 timing, then times when NR 0x1F steps to the
-next line. The difference D of the two timings, modulo 8, is 7 for jnext's T1
-model, 0 for T2 and 1 for T3. The program, its screen and how to read it are
-in <code>demo/p3_wait_phase/README.md</code>; <code>p3-wait-phase-func</code> pins the values jnext
-gives. The hardware result was still pending on 2026-12-19.</p>
+(<code>t80n.vhd:1741</code>), when the raster counter has not yet stepped past T2's own
+position, so a +3 stretch belongs to the raster position of T2. That is what
+a Next does (measured on a KS2, issue 4, core 3.02.01, on 2026-12-19), and
+jnext evaluates <code>kPatP3</code> there for the three MREQ-low entries (<code>mreq_wait_ts()</code>
+in <code>z80_cpu.cpp</code>: M1 and operand reads, data reads, data writes), while the
+48K/128K clock stop is decided in T1 and keeps T1's position. <code>demo/p3_wait_phase</code>
+makes the measurement: it puts the CPU on the contention grid with contended
+accesses in 128K timing and again in +3 timing, then times when NR 0x1F steps to
+the next line. The difference D of the two timings, modulo 8, is 0 for T2
+(7 for T1, 1 for T3). The program, its screen and how to read it are in
+<code>demo/p3_wait_phase/README.md</code>; <code>p3-wait-phase-func</code> pins the values jnext gives.</p>
 <p>On +3 only a cycle with MREQ low waits: the internal T-states of <code>INC (HL)</code>, the
 tail of <code>JR</code> and <code>DJNZ</code>, and the IR cycles have MREQ high, so
 <code>contend_read_no_mreq()</code> and <code>contend_write_no_mreq()</code> add no stretch there.

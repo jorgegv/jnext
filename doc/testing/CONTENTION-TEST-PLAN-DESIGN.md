@@ -1271,17 +1271,18 @@ per stretch site and per `execute()` return path (INT and NMI acknowledge), plus
 
 ## GH #636: where the +3 CPU wait lands
 
-The VHDL samples WAIT at the end of T2 (`t80n.vhd:1741`, `zxula.vhd:600`); jnext applies the +3 stretch at
-T1's raster position, and the hardware answer (T1, T2 or T3) is measured with `demo/p3_wait_phase`.
-Until that is in, `contention_test` (group `CT-P3PH`) pins jnext's model: from all 8 start phases a +3
-`LD E,(HL); LD E,(HL)` on bank 5 leaves the CPU on the grid at hc_ula = 8 (mod 16) (CT-P3PH-02; the VHDL T2
-sample would give 6, T3 4), and the same on 128K at 6 (CT-P3PH-01; clock stop decided at T1,
-`zxula.vhd:582-595`). The same program run in jnext is the functional row `p3-wait-phase-func` (the 16 e\*
-values, D = 7 on every row, +3 I/O never stretched) and the screenshot row `p3-wait-phase`.
+The VHDL samples WAIT at the end of T2 (`t80n.vhd:1741`, `zxula.vhd:600`) with the old hc, so the +3
+stretch is the one at T2's raster position; `demo/p3_wait_phase` measured it on a KS2 (core 3.02.01,
+2026-12-19: D = 0). jnext applies it there (`mreq_wait_ts()`, `z80_cpu.cpp`). `contention_test` (group
+`CT-P3PH`) pins it: from all 8 start phases a +3 `LD E,(HL); LD E,(HL)` on bank 5 leaves the CPU on the
+grid at hc_ula = 6 (mod 16) (CT-P3PH-02; T1 would give 8, T3 4), and the same on 128K at 6 (CT-P3PH-01;
+clock stop decided at T1, `zxula.vhd:582-595`). The same program run in jnext is the functional row
+`p3-wait-phase-func` (the 16 e\* values, D = 0 on every row, +3 I/O never stretched) and the screenshot
+row `p3-wait-phase`.
 
 On +3 the wait needs MREQ low (`zxula.vhd:600`), so the internal T-states of `INC (HL)`, the tail of
 `JR` and the IR cycles never wait there, as in FUSE 1.6 (`specplus3.c:121`); on 128K they still do
 (`mreq23_n`, `zxula.vhd:590,595`). `CT-P3NM-01..03` pin it by start phase: +3 `INC (HL)` on bank 5
-(15 + P(p+4) T), the same on 128K (unchanged), and +3 `JR $+2` run from bank 5 (16 + P(p)). The totals
+(15 + P(p+5) T), the same on 128K (unchanged), and +3 `JR $+2` run from bank 5 (16 + P(p+1)). The totals
 were checked against FUSE 1.6.0 run headless on +3 and 128K snapshots (every start phase, 25 000 loops
-each): the cyclic sequences agree, with jnext's phase p = FUSE's in-line phase + 4 (+3) or + 6 (128K).
+each): the cyclic sequences agree, with jnext's phase p = FUSE's in-line phase + 4 (+3, wait at T1) or + 6 (128K). With the wait moved to T2 the +3 sequence is the same one shifted by one T (FUSE phase + 5).

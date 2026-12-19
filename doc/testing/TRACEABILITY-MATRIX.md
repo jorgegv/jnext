@@ -5109,11 +5109,11 @@ Notes and rationale: [CONTENTION-TEST-PLAN-DESIGN.md](CONTENTION-TEST-PLAN-DESIG
 | CT-GH183-06 | Emulator::init failed — would verify end-to-end origin invariance [zxula_timing.vhd:423-436] | zxula_timing.vhd:423-436 | pass | test/contention/contention_test.cpp:5304 |
 | CT-GH265-01 | 48K port-contended IN A,(C): the port handler runs after the I/O cycle's stretch, in its last clock (zxnext.vhd:4496; zxula.vhd:587-595; t80na.vhd:214-222) | zxnext.vhd:4496, zxula.vhd:587-595, t80na.vhd:214-222 | pass | test/contention/contention_test.cpp:5402 |
 | CT-GH265-02 | 48K IN A,(C) in the top border: no stretch, 12 T, handler at 11 T (zxula.vhd:414,583) | zxula.vhd:414,583 | pass | test/contention/contention_test.cpp:5418 |
-| CT-OVS-01 | Every IN of a 31-T loop over 4 frames finds the contention counter at clock - frame start: the frame start carries the overshoot (zxula.vhd:582-583 via derive_hc_vc) | zxula.vhd:582-583 | pass | test/contention/contention_test.cpp:5853 |
-| CT-OVS-02 | A DMA step moves the contention counter with the clock (dma_holds_bus: no CPU cycle, zxnext.vhd:1828-1844) | zxnext.vhd:1828-1844 | pass | test/contention/contention_test.cpp:5880 |
-| CT-OVS-03 | A parked frame advances the contention counter with the clock | — | pass | test/contention/contention_test.cpp:5902 |
-| CT-OVS-04 | After a 7 MHz -> 3.5 MHz switch mid-frame every IN finds the contention counter at clock - frame start (zxnext.vhd:5796-5828 commit) | zxnext.vhd:5796-5828 | pass | test/contention/contention_test.cpp:5930 |
-| CT-OVS-05 | A tape-trap frame advances the contention counter with the clock | — | pass | test/contention/contention_test.cpp:5978 |
+| CT-OVS-01 | Every IN of a 31-T loop over 4 frames finds the contention counter at clock - frame start: the frame start carries the overshoot (zxula.vhd:582-583 via derive_hc_vc) | zxula.vhd:582-583 | pass | test/contention/contention_test.cpp:5857 |
+| CT-OVS-02 | A DMA step moves the contention counter with the clock (dma_holds_bus: no CPU cycle, zxnext.vhd:1828-1844) | zxnext.vhd:1828-1844 | pass | test/contention/contention_test.cpp:5884 |
+| CT-OVS-03 | A parked frame advances the contention counter with the clock | — | pass | test/contention/contention_test.cpp:5906 |
+| CT-OVS-04 | After a 7 MHz -> 3.5 MHz switch mid-frame every IN finds the contention counter at clock - frame start (zxnext.vhd:5796-5828 commit) | zxnext.vhd:5796-5828 | pass | test/contention/contention_test.cpp:5934 |
+| CT-OVS-05 | A tape-trap frame advances the contention counter with the clock | — | pass | test/contention/contention_test.cpp:5982 |
 | CT-IOC-01 | 48K IN A,(C) of 0x00FE (even port, uncontended page, N:1,C:3) matches FUSE 1.6 in all 8 phases (zxula.vhd:587-595) | zxula.vhd:587-595 | pass | test/contention/contention_test.cpp:5585 |
 | CT-IOC-02 | 48K IN A,(C) of 0x40FE (even port, contended page, C:1,C:3) matches FUSE 1.6 (zxula.vhd:587-595; zxnext.vhd:4489-4496) | zxula.vhd:587-595, zxnext.vhd:4489-4496 | pass | test/contention/contention_test.cpp:5588 |
 | CT-IOC-03 | 48K IN A,(C) of 0x40FF (odd port, contended page, C:1 x4) matches FUSE 1.6 (zxula.vhd:587-595; zxnext.vhd:4489-4493) | zxula.vhd:587-595, zxnext.vhd:4489-4493 | pass | test/contention/contention_test.cpp:5591 |
@@ -5175,13 +5175,13 @@ Notes and rationale: [CONTENTION-TEST-PLAN-DESIGN.md](CONTENTION-TEST-PLAN-DESIG
 | CT-SW28-37 | Emulator::init failed (Next machine) | divmmc.vhd:128-148, zxnext.vhd:3084-3099 | pass | test/contention/contention_test.cpp:5067 |
 | C303-17 | ED C7 n with its operand in contended RAM takes 4 T less than ED 92 n from the same start, and more than its 13 T | — | pass | test/contention/contention_test.cpp:5458 |
 | C303-18 | a contended IN before NEXTREG A,n does not move the sample point of a time-sampled register: 13 T into the instruction | — | pass | test/contention/contention_test.cpp:5481 |
-| CT-P3PH-01 | 128K LD E,(HL) twice on bank 5, from all 8 start phases: the next instruction starts at hc_ula = 6 (mod 16) (clock stop decided at T1: zxula.vhd:582-595) | zxula.vhd:582-595 | pass | test/contention/contention_test.cpp:5771 |
-| CT-P3PH-02 | +3 LD E,(HL) twice on bank 5, from all 8 start phases: the next instruction starts at hc_ula = 8 (mod 16), jnext's T1 placement of the wait (contention.cpp kPatP3 at T1; the VHDL sample at the end of T2 would give 6, T3 4) | — | pass | test/contention/contention_test.cpp:5774 |
-| CT-P3NM-01 | +3 INC (HL) on bank 5: its internal no-MREQ T never waits, 15 + P(p+4) (FUSE 1.6 specplus3.c:121 'none'; zxula.vhd:600 needs MREQ low) | zxula.vhd:600 | pass | test/contention/contention_test.cpp:5783 |
-| CT-P3NM-02 | 128K INC (HL) on bank 5: the no-MREQ T still contends through the registered MREQ (FUSE 1.6 128K '65432100' for both; zxula.vhd:590,595) | zxula.vhd:590,595 | pass | test/contention/contention_test.cpp:5786 |
-| CT-P3NM-03 | +3 JR $+2 run from bank 5: the 5 T tail never waits, 16 + P(p) (FUSE 1.6 JR() z80_macros.h:297-302 with no-MREQ 'none'; zxula.vhd:600) | zxula.vhd:600 | pass | test/contention/contention_test.cpp:5789 |
-| PENT-07 | --machine pentagon: a bank-5 access is not contended (machine_timing_pentagon gates i_contention_en off); the same access on ZX128K is [zxnext.vhd:4481] | zxnext.vhd:4481 | pass | test/contention/contention_test.cpp:6003 |
-| PENT-25 | default_machine_timing_for(PENTAGON) is TimingPentagon, the 128K's is Timing128 [zxnext.vhd:5769-5770] | zxnext.vhd:5769-5770 | pass | test/contention/contention_test.cpp:6012 |
+| CT-P3PH-01 | 128K LD E,(HL) twice on bank 5, from all 8 start phases: the next instruction starts at hc_ula = 6 (mod 16) (clock stop decided at T1: zxula.vhd:582-595) | zxula.vhd:582-595 | pass | test/contention/contention_test.cpp:5773 |
+| CT-P3PH-02 | +3 LD E,(HL) twice on bank 5, from all 8 start phases: the next instruction starts at hc_ula = 6 (mod 16): the wait is sampled at the end of T2 with the old hc (t80n.vhd:1741, zxula.vhd:600; a Next measured D = 0; T1 would give 8, T3 4) | t80n.vhd:1741, zxula.vhd:600 | pass | test/contention/contention_test.cpp:5776 |
+| CT-P3NM-01 | +3 INC (HL) on bank 5: its internal no-MREQ T never waits, 15 + P(p+5) (FUSE 1.6 specplus3.c:121 'none'; zxula.vhd:600 needs MREQ low; read and write at T2) | zxula.vhd:600 | pass | test/contention/contention_test.cpp:5787 |
+| CT-P3NM-02 | 128K INC (HL) on bank 5: the no-MREQ T still contends through the registered MREQ (FUSE 1.6 128K '65432100' for both; zxula.vhd:590,595) | zxula.vhd:590,595 | pass | test/contention/contention_test.cpp:5790 |
+| CT-P3NM-03 | +3 JR $+2 run from bank 5: the 5 T tail never waits, 16 + P(p+1) (FUSE 1.6 JR() z80_macros.h:297-302 with no-MREQ 'none'; zxula.vhd:600) | zxula.vhd:600 | pass | test/contention/contention_test.cpp:5793 |
+| PENT-07 | --machine pentagon: a bank-5 access is not contended (machine_timing_pentagon gates i_contention_en off); the same access on ZX128K is [zxnext.vhd:4481] | zxnext.vhd:4481 | pass | test/contention/contention_test.cpp:6007 |
+| PENT-25 | default_machine_timing_for(PENTAGON) is TimingPentagon, the 128K's is Timing128 [zxnext.vhd:5769-5770] | zxnext.vhd:5769-5770 | pass | test/contention/contention_test.cpp:6016 |
 
 ## LoRes — `test/lores/lores_test.cpp`
 
