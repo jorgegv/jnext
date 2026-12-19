@@ -78,7 +78,7 @@ public:
     /// Halt_FF is set (t80n.vhd:496-503, :1743-1744), not instructions, and a
     /// frame of them would push every real instruction out of the ring. A HALT
     /// run therefore keeps two entries: the HALT itself and the newest halted
-    /// slot, which each further halted slot at the same PC overwrites in place
+    /// slot, which each further, later halted slot at the same PC overwrites in place
     /// (head_, size() and recorded() unchanged).
     void record(const TraceEntry& entry, bool halt_repeat = false);
 

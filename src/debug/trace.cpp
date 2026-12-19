@@ -218,9 +218,13 @@ void TraceLog::record(const TraceEntry& entry, bool halt_repeat)
         newest_stored_ = false;
         return;  // freeze when full — preserves earliest entries
     }
-    // GH #624: a halted slot at the PC of the run's newest entry replaces it.
+    // GH #624: a halted slot at the PC of the run's newest entry replaces it,
+    // when it is LATER: a landing that keeps the trace (Frame Back, a snapshot
+    // load) leaves a stale tail from the abandoned future, and an older slot
+    // at its PC starts a new entry.
     if (halt_repeat && halt_tail_ &&
-        buffer_[(head_ + capacity_ - 1) % capacity_].pc == entry.pc) {
+        buffer_[(head_ + capacity_ - 1) % capacity_].pc == entry.pc &&
+        buffer_[(head_ + capacity_ - 1) % capacity_].cycle < entry.cycle) {
         buffer_[(head_ + capacity_ - 1) % capacity_] = entry;
         newest_stored_ = true;
         return;

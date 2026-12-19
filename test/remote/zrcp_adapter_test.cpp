@@ -4364,6 +4364,29 @@ static void wp5_history_rows() {
               esc(n) + " / " + esc(pc));
     }
     {
+        // GH #624 review: a landing that keeps the trace (Frame Back) leaves the
+        // abandoned future in the ring, newer than everything recorded after
+        // it. A new session's clear takes the newest entry's cycle as its base;
+        // the three steps after it must be shown, not hidden behind that base.
+        Rig rig;
+        rig.load({0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x18, 0xFE});
+        rig.dbg->set_rewind_enabled(true);
+        rig.emu.resize_rewind_buffer(8);
+        for (int k = 0; k < 4; ++k) rig.emu.run_frame();
+        const auto landed = rig.emu.rewind_to_frame(rig.emu.rewind_buffer()->oldest_frame_num() + 1);
+        Zc c(rig);
+        c.cmd("enter-cpu-step");
+        c.cmd("cpu-history enabled yes");
+        c.cmd("cpu-history clear");
+        c.cmd("cpu-step");
+        c.cmd("cpu-step");
+        c.cmd("cpu-step");
+        const std::string n = c.cmd("cpu-history get-size");
+        check("ZRCP-HIS-22", "after a Frame Back (the trace keeps the abandoned future), a new "
+                             "session's clear then three steps: the history holds those three",
+              landed && n == reply_of("3", true), esc(n));
+    }
+    {
         // The trace is the machine's: what the session did not turn on, it
         // does not turn off; what it turned on goes off with it.
         Rig rig;

@@ -5193,6 +5193,32 @@ static void q_trace_halt_rows() {
                                "overwrite the tail",
               t.size() == 2 && t.at(1).cycle == 20 && t.recorded() == 2);
     }
+    {
+        TraceLog t(8);
+        t.set_enabled(true);
+        rec(t, 2, 10, false, 0x30);     // H
+        rec(t, 2, 20, true, 0x30);      // tail
+        rec(t, 2, 30, false, 0x30);     // the same PC, NOT halted (a landing before the HALT)
+        const bool appended = t.size() == 3 && t.at(2).cycle == 30;
+        rec(t, 2, 40, true, 0x30);      // first halted slot of the new run: appends
+        check("TRACE-HALT-09", "a slot that is not halted never overwrites a tail, even at its PC, "
+                               "and the next halted slot there starts a new run instead of "
+                               "replacing the HALT",
+              appended && t.size() == 4 && t.at(1).cycle == 10 && t.at(2).cycle == 30 &&
+                  t.at(3).cycle == 40);
+    }
+    {
+        TraceLog t(8);
+        t.set_enabled(true);
+        rec(t, 2, 10, false, 0x30);     // H
+        rec(t, 2, 50, true, 0x30);      // stale tail from the abandoned future
+        rec(t, 2, 30, true, 0x30);      // a landing put the clock back: an older cycle appends
+        const bool appended = t.size() == 3 && t.at(1).cycle == 50 && t.at(2).cycle == 30;
+        rec(t, 2, 60, true, 0x30);      // later than the new tail: overwrites it
+        check("TRACE-HALT-10", "a halted slot with a cycle older than the tail appends (the clock "
+                               "moved back); a later one then overwrites that new tail",
+              appended && t.size() == 3 && t.at(1).cycle == 50 && t.at(2).cycle == 60);
+    }
     // The emulator's own record site: DI; NOP; HALT, one slot per call.
     const std::string path = "/tmp/jnext_q_trace_halt_" + std::to_string(::getpid()) + ".txt";
     {
