@@ -8,7 +8,7 @@
 // The fixture it needs (attach three pads, enumerate, assign C to Joy 1) is the one
 // test_gh311_gamepad_host() builds before GPA-03, helpers shared through gpa_fixture.h.
 //
-// GMAP-01..15 (GH #626): the user's controller mappings file (GamepadHost::load_mappings /
+// GMAP-01..16 (GH #626): the user's controller mappings file (GamepadHost::load_mappings /
 // reload_mappings). They need virtual raw sticks too, and file I/O, so they live here.
 // Oracles: SDL's own API and rules (SDL_gamepad.c: priorities :94-96, :2165-2180; platform
 // match :2363-2372; mapping change tracking :587-694) and the dispatcher's button table
@@ -23,6 +23,7 @@
 #include "input/joystick_dispatcher.h"
 #include "input/gamepad_host.h"
 
+#include <chrono>
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
@@ -260,7 +261,7 @@ struct LogCapture {
 static void skip_gmap(const char* why) {
     for (const char* id : { "GMAP-01", "GMAP-02", "GMAP-03", "GMAP-04", "GMAP-05", "GMAP-06",
                             "GMAP-07", "GMAP-08", "GMAP-09", "GMAP-10", "GMAP-11", "GMAP-12",
-                            "GMAP-13", "GMAP-14", "GMAP-15" })
+                            "GMAP-13", "GMAP-14", "GMAP-15", "GMAP-16" })
         skip(id, why);
 }
 
@@ -581,6 +582,7 @@ static void test_gh626_gmap_reload(const std::filesystem::path& dir) {
     if (!SDL_Init(SDL_INIT_JOYSTICK | SDL_INIT_GAMEPAD)) {
         skip("GMAP-14", "SDL joystick subsystem unavailable on this host");
         skip("GMAP-15", "SDL joystick subsystem unavailable on this host");
+        skip("GMAP-16", "SDL joystick subsystem unavailable on this host");
         return;
     }
     const SDL_JoystickID a = gpa_attach("jnext pad A", 0x1234, 0x0001, false);
@@ -588,6 +590,7 @@ static void test_gh626_gmap_reload(const std::filesystem::path& dir) {
     if (!a || !c) {
         skip("GMAP-14", "SDL_AttachVirtualJoystick unavailable");
         skip("GMAP-15", "SDL_AttachVirtualJoystick unavailable");
+        skip("GMAP-16", "SDL_AttachVirtualJoystick unavailable");
         if (a) SDL_DetachVirtualJoystick(a);
         if (c) SDL_DetachVirtualJoystick(c);
         SDL_Quit();
@@ -644,6 +647,24 @@ static void test_gh626_gmap_reload(const std::filesystem::path& dir) {
               first && v1 == 0x020 && !again && quiet && edited && v2 == 0x010 && shows,
               detail("first=%d again=%d", first, again) + detail(" edited=%d", edited) +
               detail(" v1=0x%03x", static_cast<int>(v1)) + detail(" v2=0x%03x", static_cast<int>(v2)) + " log=" + log.str());
+
+        // GMAP-16: the same-size edit (the guide's swap a:b0,b:b1 -> a:b1,b:b0) at the same path is
+        // told apart by the last-write time only; set it two seconds on so the test does not depend on the clock.
+        const auto fp = std::filesystem::u8path(F);
+        std::error_code tec;
+        const auto before_mt = std::filesystem::last_write_time(fp, tec);
+        const auto size_before = std::filesystem::file_size(fp, tec);
+        write_file(dir / "edit.txt", gA + ",jnext second,a:b1,b:b0,\n# edited\n");
+        std::filesystem::last_write_time(fp, before_mt + std::chrono::seconds(2), tec);
+        const bool same_size = std::filesystem::file_size(fp, tec) == size_before;
+        log.clear();
+        const bool swapped = host.reload_mappings_if_changed(F);
+        drain(host);
+        const unsigned v3 = press(host, a, 0, 0);
+        check("GMAP-16", "Apply: a same-size edit of the same path (a:b0,b:b1 swapped to a:b1,b:b0, new write time) re-applies and the new mapping is live (b0 = EAST 0x020)",
+              same_size && !tec && swapped && v3 == 0x020 &&
+              log.str().find("SDL mapping: " + gA + ",jnext second,a:b1,b:b0,") != std::string::npos,
+              detail("same_size=%d swapped=%d", same_size, swapped) + detail(" v3=0x%03x", static_cast<int>(v3)) + " log=" + log.str());
         host.reload_mappings("");
         drain(host);
     }
@@ -667,7 +688,7 @@ static void test_gh626_gmap() {
 }
 
 int main() {
-    std::printf("input_integration_native_test (GPA-03, GPD-05, GPD-10, GMAP-01..15: a joystick SDL does not map, the mappings file)\n");
+    std::printf("input_integration_native_test (GPA-03, GPD-05, GPD-10, GMAP-01..16: a joystick SDL does not map, the mappings file)\n");
     test_gh311_gpa03();
     test_gh626_gpd05();
     test_gh626_gmap();

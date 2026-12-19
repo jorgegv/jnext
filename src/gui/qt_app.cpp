@@ -256,8 +256,8 @@ bool QtApp::init(int argc, char* argv[]) {
     // the real binary without hardware. Inert when the variable is unset.
     GamepadHost::attach_test_devices_from_env();
     // GH #626 - the user's controller mappings, before the first enumerate.
-    gamepad_mappings_ = config_set_ ? config_.gamepad_mappings : std::string();
-    if (!gamepad_mappings_.empty()) GamepadHost::load_mappings(gamepad_mappings_);
+    if (config_set_ && !config_.gamepad_mappings.empty())
+        GamepadHost::load_mappings(config_.gamepad_mappings);
 
     // Create QApplication (must exist before any QWidget).
     // Note: Hi-DPI scaling is left enabled (Qt6 default on Wayland).
@@ -453,7 +453,6 @@ bool QtApp::init(int argc, char* argv[]) {
     // the path; only a changed path or an edited file re-loads (a reload re-opens
     // the pads and releases held buttons).
     main_window_->set_gamepad_mappings_callback([this](const std::string& path) {
-        gamepad_mappings_ = path;
         if (gamepad_host_) gamepad_host_->reload_mappings_if_changed(path);
     });
 
