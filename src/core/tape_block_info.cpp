@@ -42,7 +42,7 @@ std::string data_block_detail(int flag, const uint8_t* payload, size_t payload_l
     }
     std::string s = std::to_string(payload_len) + " bytes";
     if (flag >= 0 && flag != 0x00 && flag != 0xFF) {
-        char buf[16];
+        char buf[32];
         std::snprintf(buf, sizeof(buf), ", flag $%02X", flag);
         s += buf;
     }
