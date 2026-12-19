@@ -7576,21 +7576,22 @@ void group30_spi_wait() {
     // DSPI-21: contention is not SPI time on the WRITE cycle either. 48K 3.5 MHz at the ULA origin, DMA 0xEB x 4 to
     // 0x4000 (contended page, incrementing) against 0x8000: the clocks net of the contention stops are 136 in both.
     {
-        auto run = [](uint16_t dest, int& cont) -> int {
+        auto run = [](uint16_t dest, int& cont, int& since) -> int {
             Emulator emu; DspiStub stub;
             if (!dspi_build(emu, stub, MachineType::ZX48K, -1)) return -1;
             dws_seek(emu, 0);
             dws_program([&](uint8_t v) { emu.dma().write(v, false); }, true, 0x00EB, false, dest, 4, -1, -1);
             const int t = emu.execute_single_instruction();
             cont = static_cast<int>(emu.dma().last_burst_contention_tstates());
+            since = emu.spi().since_begin();   // the stops must not age the stamp either
             return t;
         };
-        int c1 = 0, c0 = 0;
-        const int t1 = run(0x4000, c1), t0 = run(0x8000, c0);
-        check("DSPI-21", "48K 3.5 MHz, DMA 0xEB x 4 to 0x4000 (contended): the contention is reported (> 0) and the clocks net of it "
-              "are 136, as to 0x8000 (no contention)",
-              t1 > 0 && c1 > 0 && t1 - c1 == 136 && t0 == 136 && c0 == 0,
-              fmt("0x4000 t=%d cont=%d; 0x8000 t=%d cont=%d (want net 136, 136/0)", t1, c1, t0, c0));
+        int c1 = 0, c0 = 0, s1 = -1, s0 = -1;
+        const int t1 = run(0x4000, c1, s1), t0 = run(0x8000, c0, s0);
+        check("DSPI-21", "48K 3.5 MHz, DMA 0xEB x 4 to 0x4000 (contended): the contention is reported (> 0), the clocks net of it "
+              "are 136 and the begin stamp at the slot's end is the same 1 edge as to 0x8000 (no contention)",
+              t1 > 0 && c1 > 0 && t1 - c1 == 136 && t0 == 136 && c0 == 0 && s1 == 1 && s0 == 1,
+              fmt("0x4000 t=%d cont=%d since=%d; 0x8000 t=%d cont=%d since=%d (want net 136, 136/0, since 1 1)", t1, c1, s1, t0, c0, s0));
     }
     // DSPI-22: the 0xEB read cycle's own end, in both loops: from an idle master it is 18 clocks, so the DMA takes the
     // byte in clock 17 (read_latch_clock) and the write starts at 18 (write_strobe_clock, I/O destination 0x00FE).
