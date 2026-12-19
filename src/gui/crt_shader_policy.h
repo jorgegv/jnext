@@ -81,7 +81,7 @@ constexpr int fullscreen_scale(int pw, int ph, int native_w, int display_h) {
 struct FsRect { int x, y, w, h; };
 constexpr FsRect fullscreen_rect(int pw, int ph, int native_w, int display_h, bool fit) {
     if (native_w <= 0 || display_h <= 0) return FsRect{0, 0, std::max(native_w, 0), std::max(display_h, 0)};
-    int tw, th;
+    int tw = 0, th = 0;
     if (!fit) {
         const int s = fullscreen_scale(pw, ph, native_w, display_h);
         tw = native_w * s;
