@@ -426,8 +426,8 @@ std::string mappings_fingerprint(const std::string& path)
     const auto size = std::filesystem::file_size(p, ec);
     if (ec) return path + "|missing";
     const auto mt = std::filesystem::last_write_time(p, ec);
-    return path + "|" + std::to_string(size) + "|" +
-           (ec ? std::string("?") : std::to_string(mt.time_since_epoch().count()));
+    return path + "|" + std::to_string(static_cast<unsigned long long>(size)) + "|" +
+           (ec ? std::string("?") : std::to_string(static_cast<long long>(mt.time_since_epoch().count())));
 }
 
 }  // namespace
