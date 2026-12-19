@@ -7240,8 +7240,11 @@ void group29_ddma_wait_sources() {
         check("ZDD-W22", "bare zxnDDMA, memory source timing 4 cycles, I/O destination 2 cycles: the hook gets 4 clocks for "
               "the read at 0 and 2 for the write at 4",
               ok, fmt("calls=%zu", g_dws_calls.size()));
+    }
+}
+
 // ══════════════════════════════════════════════════════════════════════
-// Group 29 - the SPI master's wait on DMA cycles (GH #635)
+// Group 30 - the SPI master's wait on DMA cycles (GH #635)
 // Oracle: serial/spi_master.vhd:82,86-100,140,164-165,177 (begin from idle or state_last, state_last after 16
 // clocks, o_spi_wait_n <= state_idle or state_last_d); zxnext.vhd:1844 (dma_wait_n), :3274, :3284-3298;
 // dma.vhd:140-161,337-356,407-436 (the strobe is held until wait_n); core 3.02.03 (b047011): the strobe still
