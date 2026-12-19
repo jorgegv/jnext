@@ -143,7 +143,9 @@ the machine by hand.
   sees: JNEXT's own Step Back keeps its whole history. Because the history is
   JNEXT's trace, `cpu-history enabled yes` shows what the trace already holds
   (up to 10000 entries) and `clear` starts the view afresh, where ZEsarUX's
-  history starts empty and records only after `started yes`. DeZog sends
+  history starts empty and records only after `started yes`. JNEXT's trace
+  keeps a HALT wait as two entries, so `cpu-history` with `ignrephalt no` lists
+  two where ZEsarUX lists every repeat, and a `clear` during a HALT wait hides the rest of that wait. DeZog sends
   `clear` itself, so it sees only its own steps.
 - **`snapshot-save` / `snapshot-load` keep the snapshot in memory**, for that
   session only; nothing is written to disk. Save it with the machine paused

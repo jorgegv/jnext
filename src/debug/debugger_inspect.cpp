@@ -972,6 +972,10 @@ Expected<std::vector<TraceEntry>> Debugger::trace_entries() const {
     return make_ok<Entries>(std::move(out));
 }
 
+uint64_t Debugger::trace_recorded() const {
+    return impl_->emu ? impl_->emu->trace_log().recorded() : 0;
+}
+
 Result Debugger::trace_export(const std::string& path) const {
     if (!impl_->emu) return Result::Unsupported;
     return impl_->emu->trace_log().export_to_file(path) ? Result::Ok
