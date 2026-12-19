@@ -2311,6 +2311,32 @@ static void b4_screenshot_rows() {
     }
     rm();
     {
+        // GH #594: with the full border on, the capture is the shown picture, 720x576 (50 Hz),
+        // and with it off it is the 640x512 of every other row here.
+        Emulator emu; build(emu);
+        Debugger dbg(emu);
+        const ClientId a = dbg.attach(client("A")).value;
+        emu.set_full_border(true);
+        dbg.screenshot(a, png, LAYER_MASK_ALL, ScreenshotFormat::Png);
+        emu.run_frame();
+        dbg.pump(jnext::dbg::PumpBudget{});
+        const std::vector<uint8_t> f = read_file(png);
+        auto be32 = [&](size_t o) {
+            return (uint32_t(f[o]) << 24) | (uint32_t(f[o + 1]) << 16) |
+                   (uint32_t(f[o + 2]) << 8) | uint32_t(f[o + 3]);
+        };
+        const bool big = f.size() >= 24 && be32(16) == 720 && be32(20) == 576;
+        std::remove(png.c_str());
+        emu.set_full_border(false);
+        dbg.screenshot(a, png, LAYER_MASK_ALL, ScreenshotFormat::Png);
+        emu.run_frame();
+        dbg.pump(jnext::dbg::PumpBudget{});
+        check("CAP-01-18", "a capture follows the full-border setting: 720x576 with it on at 50 Hz, "
+                           "640x512 with it off (GH #594)",
+              big && is_png_640x512(read_file(png)));
+    }
+    rm();
+    {
         // §5, DECIDED: allowed from inside a delivery — it executes nothing. A
         // handler's flush answers exactly as one from outside would, and drops.
         Emulator emu; build(emu);

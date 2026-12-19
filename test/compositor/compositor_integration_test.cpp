@@ -28,6 +28,7 @@
 
 #include "core/emulator.h"
 #include "core/emulator_config.h"
+#include "core/saveable.h"
 #include "cpu/z80_cpu.h"
 #include "memory/mmu.h"
 #include "memory/ram.h"
@@ -2001,6 +2002,316 @@ static void test_trb_integration(Emulator& emu) {
     }
 }
 
+// ══════════════════════════════════════════════════════════════════════
+// Group FBRD-INT — GH #594: the full-border picture's strip
+//
+// With the full border on, Emulator::display_frame() is the 640x256 framebuffer
+// with the Next's HDMI strip around it (here 128K-style timing: 16/24 pixels left/
+// right, 16/16 rows top/bottom, output 720x288, output row r = raw line 16 + r,
+// framebuffer row r - 16, columns 0..31 the left strip). The strip is the pixel the
+// real compositor emits where Layer 2, the tilemap and the sprites are clipped off
+// (layer2.vhd:164-167, tilemap.vhd:416-419, sprites.vhd:1043-1067) and only the ULA
+// border and the NR 0x4A fallback remain (zxnext.vhd:7100-7310).
+// ══════════════════════════════════════════════════════════════════════
+
+namespace {
+constexpr int kFbTop = 16;       // output rows above framebuffer row 0
+constexpr int kStripW = 32;      // output columns left of framebuffer column 0
+
+// The shown picture with the full border on.
+const uint32_t* shown_full(Emulator& emu, int& w, int& h) {
+    emu.set_full_border(true);
+    return emu.display_frame(w, h);
+}
+
+// The strip colour of output row `r` (column 0 of the shown picture).
+uint32_t strip_at(Emulator& emu, int r) {
+    int w = 0, h = 0;
+    const uint32_t* p = shown_full(emu, w, h);
+    return p[static_cast<size_t>(r) * static_cast<size_t>(w)];
+}
+
+// The NR 0x14 byte (RRRGGGBB) of an ARGB word, as the compositor compares it.
+uint8_t nr14_of(uint32_t argb) {
+    return static_cast<uint8_t>((((argb >> 21) & 7) << 5) | (((argb >> 13) & 7) << 2) | ((argb >> 6) & 3));
+}
+} // namespace
+
+static void test_fbrd_integration(Emulator& emu) {
+    set_group("FBRD-INT");
+    const uint32_t kFb1C = Renderer::fallback_to_argb(0x1C);
+
+    // FBRD-01 — a plain border: the shown picture is 720x288 and the strip is the ULA
+    // border colour on every row, equal to the framebuffer's own border pixel.
+    {
+        fresh(emu);
+        park_cpu_at_halt(emu);
+        emu.port().out(0xFE, 2);
+        emu.run_frame();
+        int w = 0, h = 0;
+        const uint32_t* p = shown_full(emu, w, h);
+        const uint32_t want = emu_paper_argb(emu, 2);   // zxula.vhd:418, 543-553: palette 0x10|border
+        int bad = 0;
+        for (int r = 0; r < h; ++r) {
+            const uint32_t strip = p[static_cast<size_t>(r) * w];
+            const uint32_t strip_r = p[static_cast<size_t>(r) * w + (w - 1)];
+            const int fr = r - kFbTop;
+            const bool in_fb = fr >= 0 && fr < Renderer::FB_HEIGHT;
+            if (strip != want || strip_r != want) ++bad;
+            else if (in_fb && fb_pixel(emu, fr, 0) != strip) ++bad;
+        }
+        check("FBRD-01",
+              "border colour 2: full-border picture is 720x288, every row's left and right strip is the "
+              "ULA palette entry for border 2 and equals the framebuffer's border pixel "
+              "(zxula.vhd:418,543-553; zxnext.vhd:7103)",
+              w == 720 && h == 288 && bad == 0,
+              fmt("%dx%d bad=%d want=0x%08X", w, h, bad, want));
+    }
+
+    // Two Copper programs on a ULA-disabled machine (every pixel is the NR 0x4A fallback), run for
+    // two frames so the Copper's per-frame restart (cvc 0, raw line 64) has set the OLD value and
+    // the WAIT's MOVE then writes the NEW one. A write in the raw line of cvc N first shows in that
+    // raw line (see the PSCAN group above).
+    // FBRD-02 — the split is inside the framebuffer window: every row's strip equals the
+    // framebuffer's own pixel, across the split (the strip follows the in-window convention).
+    {
+        fresh(emu);
+        park_cpu_at_halt(emu);
+        nr_write_port(emu, 0x68, 0x80);
+        copper_run(emu, {cu_move(0x4A, 0xE0), cu_wait(100), cu_move(0x4A, 0x1C), CU_HALT});
+        emu.run_frame();
+        emu.run_frame();
+        int w = 0, h = 0;
+        const uint32_t* p = shown_full(emu, w, h);
+        int bad = 0, red = 0, green = 0;
+        for (int fr = 0; fr < Renderer::FB_HEIGHT; ++fr) {
+            const uint32_t strip = p[static_cast<size_t>(fr + kFbTop) * w];
+            const uint32_t pix = fb_pixel(emu, fr, 0);
+            if (strip != pix) ++bad;
+            if (pix == P_RED) ++red;
+            if (pix == P_GREEN) ++green;
+        }
+        check("FBRD-02",
+              "ULA off, Copper restarting at cvc 0 with the old colour and moving the new one at cvc 100: the "
+              "strip equals the framebuffer pixel on every row, old on the 100 rows cvc 0..99 and new "
+              "on the others (zxnext.vhd:7103; copper timing)",
+              bad == 0 && red == 100 && green == Renderer::FB_HEIGHT - 100,
+              fmt("bad=%d red_rows=%d green_rows=%d", bad, red, green));
+    }
+
+    // FBRD-03 — the split is in the top strip (raw line 24 = cvc 271): rows above it keep the old colour.
+    {
+        fresh(emu);
+        park_cpu_at_halt(emu);
+        nr_write_port(emu, 0x68, 0x80);
+        copper_run(emu, {cu_move(0x4A, 0xE0), cu_wait(271), cu_move(0x4A, 0x1C), CU_HALT});
+        emu.run_frame();
+        emu.run_frame();
+        int bad = 0;
+        for (int r = 0; r < 16; ++r) {   // raw lines 16..31
+            const uint32_t want = (16 + r < 24) ? P_RED : P_GREEN;
+            if (strip_at(emu, r) != want) ++bad;
+        }
+        check("FBRD-03",
+              "ULA off, Copper MOVE NR 0x4A at raw line 24 (cvc 271): the top strip is the old colour on raw "
+              "lines 16..23 and the new one from line 24 (zxnext.vhd:7103; zxula_timing.vhd:455-466)",
+              bad == 0, fmt("bad rows=%d", bad));
+    }
+
+    // FBRD-04 — the same at the bottom strip (raw line 296 = cvc 232).
+    {
+        fresh(emu);
+        park_cpu_at_halt(emu);
+        nr_write_port(emu, 0x68, 0x80);
+        copper_run(emu, {cu_move(0x4A, 0xE0), cu_wait(232), cu_move(0x4A, 0x1C), CU_HALT});
+        emu.run_frame();
+        emu.run_frame();
+        int bad = 0;
+        for (int r = 288 - 16; r < 288; ++r) {   // output rows of raw lines 288..303
+            const uint32_t want = (16 + r < 296) ? P_RED : P_GREEN;
+            if (strip_at(emu, r) != want) ++bad;
+        }
+        check("FBRD-04",
+              "ULA off, Copper MOVE NR 0x4A at raw line 296 (cvc 232): the bottom strip is the old colour on "
+              "raw lines 288..295 and the new one from line 296 (zxnext.vhd:7103; zxula_timing.vhd:455-466)",
+              bad == 0, fmt("bad rows=%d", bad));
+    }
+
+    // FBRD-05 — the exhaustive cross-check against the real compositor: every priority, blend mode,
+    // stencil, ULA enable and NR 0x14 match. The reference is the framebuffer pixel at (0, 0), a
+    // border pixel of the window with the tilemap enabled but clipped off it (NR 0x1B).
+    {
+        fresh(emu);
+        park_cpu_at_halt(emu);
+        emu.port().out(0xFE, 2);
+        nr_write_port(emu, 0x4A, 0x1C);
+        const uint8_t border_rgb = nr14_of(emu_paper_argb(emu, 2));
+        nr_write_port(emu, 0x6B, 0x80);                 // tilemap enabled
+        for (uint8_t v : {100, 101, 100, 101}) nr_write_port(emu, 0x1B, v);   // clip window off (0,0)
+        int bad = 0, tried = 0, shows_fb = 0, shows_ula = 0;
+        std::string first;
+        for (int prio = 0; prio < 8; ++prio)
+        for (int blend = 0; blend < 4; ++blend)
+        for (int stencil = 0; stencil < 2; ++stencil)
+        for (int ula_off = 0; ula_off < 2; ++ula_off)
+        for (int match = 0; match < 2; ++match) {
+            nr_write_port(emu, 0x15, static_cast<uint8_t>(prio << 2));
+            nr_write_port(emu, 0x68, static_cast<uint8_t>((ula_off << 7) | (blend << 5) | stencil));
+            nr_write_port(emu, 0x14, match ? border_rgb : 0xE3);
+            emu.run_frame();
+            const uint32_t ref = fb_pixel(emu, 0, 0);
+            const uint32_t got = strip_at(emu, 0);
+            ++tried;
+            if (ref == kFb1C) ++shows_fb; else ++shows_ula;
+            if (ref != got) {
+                ++bad;
+                if (first.empty())
+                    first = fmt("prio=%d blend=%d stencil=%d ula_off=%d match=%d ref=0x%08X got=0x%08X",
+                                prio, blend, stencil, ula_off, match, ref, got);
+            }
+        }
+        check("FBRD-05",
+              "the strip equals the real compositor's border pixel for every NR 0x15 priority x NR 0x68 blend x "
+              "stencil x ULA enable x NR 0x14 match, both outcomes occurring (zxnext.vhd:7100-7352)",
+              bad == 0 && tried == 256 && shows_fb > 0 && shows_ula > 0,
+              fmt("tried=%d bad=%d fallback=%d ula=%d %s", tried, bad, shows_fb, shows_ula, first.c_str()));
+    }
+
+    // FBRD-06 — a loaded state decides the strip: change the border after saving, load, render:
+    // the published strip is the SAVED border, not the one the frame after the save ended with.
+    {
+        fresh(emu);
+        park_cpu_at_halt(emu);
+        emu.port().out(0xFE, 2);
+        emu.run_frame();
+        StateWriter measure;
+        emu.save_state(measure);
+        std::vector<uint8_t> buf(measure.position(), 0);
+        StateWriter sw(buf.data(), buf.size());
+        emu.save_state(sw);
+        const uint32_t saved_colour = emu_paper_argb(emu, 2);
+        emu.port().out(0xFE, 5);
+        emu.run_frame();
+        const bool changed = strip_at(emu, 0) == emu_paper_argb(emu, 5);
+        StateReader sr(buf.data(), buf.size());
+        const bool loaded = emu.load_state(sr);
+        emu.render_framebuffer_now();
+        int bad = 0;
+        for (int r = 0; r < 288; ++r)
+            if (strip_at(emu, r) != saved_colour) ++bad;
+        check("FBRD-06",
+              "load_state() then a render: every strip row is the loaded border, not the colour the frame "
+              "before the load ended with (the refill the load performs)",
+              changed && loaded && bad == 0, fmt("changed=%d loaded=%d bad=%d", changed, loaded, bad));
+    }
+
+    // FBRD-07 — a frame that is not rendered publishes nothing: the strip stays the last rendered frame's.
+    {
+        fresh(emu);
+        park_cpu_at_halt(emu);
+        emu.port().out(0xFE, 2);
+        emu.run_frame();
+        emu.port().out(0xFE, 5);
+        emu.set_render_enabled(false);
+        emu.run_frame();
+        const bool held = strip_at(emu, 0) == emu_paper_argb(emu, 2) && strip_at(emu, 287) == emu_paper_argb(emu, 2);
+        emu.set_render_enabled(true);
+        emu.run_frame();
+        const bool moved = strip_at(emu, 0) == emu_paper_argb(emu, 5) && strip_at(emu, 287) == emu_paper_argb(emu, 5);
+        check("FBRD-07",
+              "a frame run with rendering off leaves the strip as the last rendered frame had it; the next "
+              "rendered frame shows the new border",
+              held && moved, fmt("held=%d moved=%d", held, moved));
+    }
+
+    // FBRD-08 — ULAnext format 0xFF: the border is ula_select_bgnd, so the strip is the fallback.
+    {
+        fresh(emu);
+        park_cpu_at_halt(emu);
+        emu.port().out(0xFE, 2);
+        nr_write_port(emu, 0x4A, 0x1C);
+        nr_write_port(emu, 0x42, 0xFF);
+        nr_write_port(emu, 0x43, 0x01);
+        emu.run_frame();
+        check("FBRD-08",
+              "ULAnext with format 0xFF: the strip is the NR 0x4A fallback, like the framebuffer's border "
+              "(zxula.vhd:498-502; zxnext.vhd:6987-6991)",
+              strip_at(emu, 0) == kFb1C && fb_pixel(emu, 0, 0) == kFb1C &&
+              strip_at(emu, 287) == kFb1C,
+              fmt("strip=0x%08X fb=0x%08X want=0x%08X", strip_at(emu, 0), fb_pixel(emu, 0, 0), kFb1C));
+    }
+
+    // FBRD-09 — Timex hi-res (port 0xFF = 0x1E: mode 110, paper 3): the border comes from the
+    // Timex route. zxula.vhd:419: attr = "01" & ~paper & paper; the std encoder gives
+    // ula_pixel = "00011" & attr(5:3) (:543-553) = 0x18 | 4 = 0x1C.
+    {
+        fresh(emu);
+        park_cpu_at_halt(emu);
+        emu.port().out(0xFE, 2);
+        emu.port().out(0xFF, 0x1E);
+        emu.run_frame();
+        const bool bank = emu.palette().read_control() & 0x02;
+        const uint32_t want = emu.palette().ula_colour(bank, 0x1C);
+        check("FBRD-09",
+              "Timex hi-res paper 3: the strip is ULA palette entry 0x1C (zxula.vhd:419,543-553) and equals "
+              "the framebuffer's border pixel",
+              strip_at(emu, 0) == want && fb_pixel(emu, 0, 0) == want && strip_at(emu, 287) == want,
+              fmt("strip=0x%08X fb=0x%08X want=0x%08X", strip_at(emu, 0), fb_pixel(emu, 0, 0), want));
+    }
+
+    // FBRD-10 — the host layer mask without the ULA removes the border: the strip is the fallback.
+    {
+        fresh(emu);
+        park_cpu_at_halt(emu);
+        emu.port().out(0xFE, 2);
+        nr_write_port(emu, 0x4A, 0x1C);
+        emu.renderer().set_layer_mask(Renderer::LAYER_ALL & ~Renderer::LAYER_ULA);
+        emu.run_frame();
+        const bool masked = strip_at(emu, 0) == kFb1C && fb_pixel(emu, 0, 0) == kFb1C;
+        emu.renderer().set_layer_mask(Renderer::LAYER_ALL);
+        emu.run_frame();
+        const bool back = strip_at(emu, 0) == emu_paper_argb(emu, 2);
+        check("FBRD-10",
+              "layer mask without the ULA: the strip is the NR 0x4A fallback, as the framebuffer's border "
+              "is; with the mask lifted it is the border again (renderer.h LayerMask)",
+              masked && back, fmt("masked=%d back=%d", masked, back));
+    }
+
+    // FBRD-11 — per Timex mode x encoder: the framebuffer's left border pixel of a DISPLAY row,
+    // the strip, and Ula::border_argb() agree.
+    {
+        struct Mode { const char* name; uint8_t port_ff; };
+        const Mode modes[] = {{"standard", 0x00}, {"hi-colour", 0x02}, {"hi-res", 0x1E}};
+        std::string bad;
+        for (const Mode& m : modes)
+        for (int enc = 0; enc < 3; ++enc) {
+            ula_fixture(emu, 0x07);
+            emu.port().out(0xFE, 2);
+            nr_write_port(emu, 0x4A, 0x1C);
+            emu.port().out(0xFF, m.port_ff);
+            if (enc == 1) {   // ULA+
+                emu.port().out(0xBF3B, 0x40);
+                emu.port().out(0xFF3B, 0x01);
+            } else if (enc == 2) {   // ULAnext, format 0x0F
+                nr_write_port(emu, 0x42, 0x0F);
+                nr_write_port(emu, 0x43, 0x01);
+            }
+            emu.run_frame();
+            const int fr = 100;   // a display row
+            const uint32_t fbpx = fb_pixel(emu, fr, 0);
+            const uint32_t strip = strip_at(emu, fr + kFbTop);
+            const uint32_t ula = emu.ula().border_argb(Renderer::fallback_to_argb(emu.renderer().fallback_colour()));
+            if (fbpx != strip || strip != ula)
+                bad += fmt("%s/enc%d fb=0x%08X strip=0x%08X ula=0x%08X; ", m.name, enc, fbpx, strip, ula);
+        }
+        check("FBRD-11",
+              "Timex standard / hi-colour / hi-res x standard / ULA+ / ULAnext encoders: the framebuffer's "
+              "left border pixel of a display row, the strip and the ULA's border colour agree "
+              "(zxula.vhd:414-419,492-553)",
+              bad.empty(), bad);
+    }
+}
+
 int main() {
     std::printf("Compositor Subsystem Integration Tests\n");
     std::printf("=======================================\n\n");
@@ -2029,6 +2340,9 @@ int main() {
 
     test_trb_integration(emu);
     std::printf("  Group: TRB-INT — done\n");
+
+    test_fbrd_integration(emu);
+    std::printf("  Group: FBRD-INT — done\n");
 
     std::printf("\n=======================================\n");
     std::printf("Total: %4d  Passed: %4d  Failed: %4d  Skipped: %4zu\n",

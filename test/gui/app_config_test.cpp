@@ -2024,6 +2024,39 @@ static void test_gamepad_mappings(QTemporaryDir& dir) {
           winback.data().gamepad_mappings == win_path, winback.data().gamepad_mappings.toStdString());
 }
 
+// ── AC-116 / AC-117: the full border and the fullscreen fit (`[startup] full_border`, `[startup] fullscreen_fit`) ──
+// Oracle: the key rows (Bool, off by default: the owner's decision on the issue); read back from the real file.
+static void test_full_border_keys(QTemporaryDir& dir) {
+    set_group("AC-FBRD");
+    using config_keys::KeyId;
+    const QString none = fresh_ini_path(dir, "fbrd-none");
+    AppConfig empty(none);
+    empty.load();
+    const QString pt = fresh_ini_path(dir, "fbrd-true");
+    { AppConfig w(pt); w.load(); w.data().full_border = true; w.data().fullscreen_fit = true; w.save(); }
+    AppConfig on(pt);
+    on.load();
+    check("AC-116", "startup.full_border and startup.fullscreen_fit default to false (a fresh struct, a load with no key); "
+                    "true saves as 'true' under [startup] and loads back true",
+          !AppConfigData().full_border && !AppConfigData().fullscreen_fit && !empty.data().full_border &&
+              !empty.data().fullscreen_fit && raw_text(pt, "startup/full_border") == "true" &&
+              raw_text(pt, "startup/fullscreen_fit") == "true" && on.data().full_border && on.data().fullscreen_fit,
+          raw_text(pt, "startup/full_border") + " " + raw_text(pt, "startup/fullscreen_fit"));
+
+    config_keys::Assignment a, b, bad;
+    std::string why, why_b, why_bad;
+    const bool pa = config_keys::parse_assignment("startup.full_border=true", a, why) &&
+                    a.id == KeyId::StartupFullBorder && a.text == "true";
+    const bool pb = config_keys::parse_assignment("startup.fullscreen_fit=true", b, why_b) &&
+                    b.id == KeyId::StartupFullscreenFit && b.text == "true";
+    AppConfigData merged;
+    merge_cli_assignments(merged, {a, b});
+    const bool refused = !config_keys::parse_assignment("startup.full_border=maybe", bad, why_bad);
+    check("AC-117", "--set startup.full_border=true / startup.fullscreen_fit=true parse to their KeyIds and "
+                    "merge_cli_assignments sets both over a saved false; =maybe is refused",
+          pa && pb && merged.fullscreen_fit && refused, why + " | " + why_b + " | " + why_bad);
+}
+
 int main() {
     QTemporaryDir dir;
     if (!dir.isValid()) {
@@ -2062,6 +2095,7 @@ int main() {
     test_sdmanager_style(dir);
     test_check_for_updates(dir);
     test_gamepad_mappings(dir);
+    test_full_border_keys(dir);
 
     std::printf("\n");
     for (const auto& r : g_results) {

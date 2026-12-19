@@ -961,6 +961,69 @@ int main(int argc, char** argv) {
               combo && !out.crt_filter && !out.crt_shader && !w.crt_filter() && !w.crt_shader(),
               "out: filter=" + std::to_string(out.crt_filter) + " shader=" + std::to_string(out.crt_shader));
     }
+
+    // ── GH #594: the full-border picture is 720 wide and 288 or 240 rows tall ──
+    {
+        // The widget follows the frame size it is told, emits scale_changed() once per change,
+        // and goes back to 640x512 at scale 1 when the size does.
+        EmulatorWidget w;
+        w.set_scale(1);
+        w.show();
+        settle();
+        w.update_frame(fb.data(), FB_W, FB_H);
+        settle();
+        int changed = 0;
+        QObject::connect(&w, &EmulatorWidget::scale_changed, [&] { ++changed; });
+        const qreal dpr = w.devicePixelRatioF();
+        w.set_frame_size(720, 288);
+        w.set_frame_size(720, 288);   // no change, no signal
+        const bool big = qRound(w.width() * dpr) == 720 && qRound(w.height() * dpr) == 576 && changed == 1;
+        w.set_frame_size(720, 240);
+        const bool crop = qRound(w.width() * dpr) == 720 && qRound(w.height() * dpr) == 480 && changed == 2;
+        w.set_frame_size(FB_W, FB_H);
+        const bool back = qRound(w.width() * dpr) == 640 && qRound(w.height() * dpr) == 512 && changed == 3;
+        check("CRT-W-43", "set_frame_size(): a 720x288 frame makes the widget 720x576 at scale 1 (720x480 for 720x240), once per change, and 640x256 puts it back to 640x512",
+              big && crop && back,
+              "w=" + std::to_string(w.width()) + " h=" + std::to_string(w.height()) +
+              " changed=" + std::to_string(changed));
+    }
+    {
+        // Fullscreen on 1920x1080: the picture's own colour fills 1280x1024 (whole-number 2x, the
+        // default) or 1350x1080 (fit, the 640x512 aspect) -- measured on the painted widget.
+        auto painted_box = [&](bool fit, int& bx, int& by, int& bw, int& bh) {
+            EmulatorWidget w;
+            w.show();
+            settle();
+            w.setFixedSize(1920, 1080);
+            w.set_fullscreen_mode(true);
+            w.set_fullscreen_fit(fit);
+            const uint32_t colour = 0xFF204060;
+            const auto frame = make_fb(colour);
+            w.update_frame(frame.data(), FB_W, FB_H);
+            settle();
+            const QImage img = w.grab().toImage().convertToFormat(QImage::Format_ARGB32);
+            int x0 = img.width(), y0 = img.height(), x1 = -1, y1 = -1;
+            for (int y = 0; y < img.height(); ++y) {
+                const auto* row = reinterpret_cast<const uint32_t*>(img.constScanLine(y));
+                for (int x = 0; x < img.width(); ++x)
+                    if (row[x] == colour) {
+                        if (x < x0) x0 = x;
+                        if (x > x1) x1 = x;
+                        if (y < y0) y0 = y;
+                        if (y > y1) y1 = y;
+                    }
+            }
+            bx = x0; by = y0; bw = x1 - x0 + 1; bh = y1 - y0 + 1;
+        };
+        int ix, iy, iw, ih, fx, fy, fw, fh;
+        painted_box(false, ix, iy, iw, ih);
+        painted_box(true, fx, fy, fw, fh);
+        check("CRT-W-44", "fullscreen on 1920x1080: whole-number scaling paints 1280x1024 at 320,28; fit paints 1350x1080 at 285,0",
+              iw == 1280 && ih == 1024 && ix == 320 && iy == 28 &&
+              fw == 1350 && fh == 1080 && fx == 285 && fy == 0,
+              "int " + std::to_string(iw) + "x" + std::to_string(ih) + "@" + std::to_string(ix) + "," + std::to_string(iy) +
+              " fit " + std::to_string(fw) + "x" + std::to_string(fh) + "@" + std::to_string(fx) + "," + std::to_string(fy));
+    }
     app.closeAllWindows();
     std::printf("\nTotal: %4d  Passed: %4d  Failed: %4d  Skipped: %4d\n",
                 g_total, g_pass, g_fail, 0);

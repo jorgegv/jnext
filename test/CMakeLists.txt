@@ -840,6 +840,11 @@ target_link_libraries(compositor_integration_test PRIVATE
 target_include_directories(compositor_integration_test PRIVATE ${CMAKE_SOURCE_DIR}/src)
 add_test(NAME compositor_integration_tests COMMAND compositor_integration_test)
 
+# GH #594 - the full-border picture's pure compose (src/video/full_border.h). No Qt, no SDL.
+add_executable(full_border_test compositor/full_border_test.cpp)
+target_include_directories(full_border_test PRIVATE ${CMAKE_SOURCE_DIR}/src)
+add_test(NAME full_border_tests COMMAND full_border_test)
+
 # ULA video compliance test
 add_executable(ula_test ula/ula_test.cpp)
 target_link_libraries(ula_test PRIVATE jnext_video jnext_memory jnext_port jnext_peripheral jnext_debug)
