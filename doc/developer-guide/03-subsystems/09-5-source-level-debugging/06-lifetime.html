@@ -202,7 +202,7 @@
   <div class="md-source__repository">
     GitHub
     <ul class="md-source__facts jnext-facts">
-      <li class="md-source__fact" title="the jnext version this guide was rendered from">This version: v1.5.12</li>
+      <li class="md-source__fact" title="the jnext version this guide was rendered from">This version: v1.5.13</li>
       <li class="md-source__fact" id="jnext-latest-fact" title="version.yaml on GitHub main, fetched live and uncached">Latest version: &mdash;</li>
     </ul>
   </div>
@@ -283,7 +283,7 @@
   <div class="md-source__repository">
     GitHub
     <ul class="md-source__facts jnext-facts">
-      <li class="md-source__fact" title="the jnext version this guide was rendered from">This version: v1.5.12</li>
+      <li class="md-source__fact" title="the jnext version this guide was rendered from">This version: v1.5.13</li>
       <li class="md-source__fact" id="jnext-latest-fact" title="version.yaml on GitHub main, fetched live and uncached">Latest version: &mdash;</li>
     </ul>
   </div>
@@ -3305,7 +3305,8 @@ generation is the newest one), and the stores are judged by <strong>identity</st
 generation (<code>TraceLog::recorded()</code> plus the markers): <code>Impl::trace_gens</code> holds <code>(first trace sequence number, generation)</code>
 markers, kept in step with the trace's retained window
 (<code>note_generation()</code>, <code>generation_of_seq()</code>) and cleared when a cold boot makes a
-new <code>TraceLog</code>.</p>
+new <code>TraceLog</code>. A HALT run's tail entry is overwritten in place and keeps its
+sequence number.</p>
 <h2 id="a-tapes-program-the-verify-window">A tape's program: the verify window<a class="headerlink" href="#a-tapes-program-the-verify-window" title="Permanent link">&para;</a></h2>
 <p>A tape's program is not in memory when <code>load_program_sidecars()</code> returns, so a map
 that carries an identity (an SLD's hash, z88dk byte checks) cannot be judged yet. It
@@ -3329,7 +3330,7 @@ where the loader puts the bytes.</p>
   <code>SuspendScope</code>). The emulator asks <code>verify_window_hit(pc)</code>, two compares, first in
   <code>run_frame()</code>'s armed block (<code>verify_window_hit</code>, <code>emulator.cpp:11219</code>), before <code>consume_step_off()</code>, the
   legacy breakpoint test and the execute gate, and in <code>step_frame_slot()</code> for a debugger
-  Step (<code>verify_window_hit</code>, <code>emulator.cpp:13271</code>).</li>
+  Step (<code>verify_window_hit</code>, <code>emulator.cpp:13275</code>).</li>
 <li><strong>The verdict is recorded, not applied.</strong> On a hit, <code>Impl::verify_hook(pc)</code> takes
   <code>predict_fetch(pc)</code>, finds the spans of each check that contain <code>pc</code> in <em>that exact
   memory</em>, judges each unit now with <code>verify_identity_unit()</code> (through
@@ -3404,7 +3405,7 @@ The map therefore has its own rule, on top of the tape machinery above. <code>So
   at start-up and the verify hook does not distinguish a replayed session from a live one
   (<code>replay_mode()</code> is the rewind replay's flag, <code>emulator.h:1467</code>, not RZX's). What the row
   <code>z88dk-dot-source-rzx-func</code> pins is the attach and the refusal, not a verdict reached during playback.</li>
-<li><strong>Where it shows.</strong> <code>SourceMapStatus::dot</code> (<code>debugger.h:1336</code>, set at <code>SourceMapStatus::dot</code>, <code>debugger_source.cpp:875</code>) tells the Source tab to word its pending note
+<li><strong>Where it shows.</strong> <code>SourceMapStatus::dot</code> (<code>debugger.h:1341</code>, set at <code>SourceMapStatus::dot</code>, <code>debugger_source.cpp:875</code>) tells the Source tab to word its pending note
   <em>...when the dot command runs</em> (<a href="07-frontends.html">3.9.5.7</a>).</li>
 </ul>
 <h2 id="on-a-target-the-build-match">On a target: the build match<a class="headerlink" href="#on-a-target-the-build-match" title="Permanent link">&para;</a></h2>

@@ -11959,6 +11959,7 @@ uint64_t Emulator::step_one_instruction()
             // open, since that (and --rewind) is what enables the trace.
             DebugState::InspectionScope inspect(debug_state_);
             const Z80Registers& regs = cpu_.registers();
+            const bool halted_before = cpu_.is_halted();
             TraceEntry te;
             te.cycle = clock_.get();
             te.pc = regs.PC;
@@ -12008,7 +12009,10 @@ uint64_t Emulator::step_one_instruction()
                 },
                 &fctx);
             te.set_fetch_space(jnext::dbg::MemSpace::cpu());   // provisional, see below
-            trace_log_.record(te);
+            // GH #624: a slot of an already-halted CPU is a NOP M1 of Halt_FF
+            // (t80n.vhd:496-503, :1743-1744), not an instruction; the log keeps
+            // the HALT run's newest one only. Read before execute().
+            trace_log_.record(te, halted_before);
             traced = true;
             no_fetch_space = pi.first.space;
         }

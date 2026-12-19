@@ -8,11 +8,23 @@ held ROM, the memory the instruction was fetched from, the decoded flags and the
 opcode bytes. It is a ring buffer of 10 000
 entries, so it always holds the last 10 000 instructions.
 
+A HALT is recorded once when it runs and once more for the latest moment the CPU
+spent halted in it (or the interrupt that ended it). The repeats in between are
+not recorded, so a program waiting for the next frame cannot push its own
+instructions out of the trace. The cycle count between the two lines is how long
+it waited.
+
+To capture a routine, stop at its end (a breakpoint on its last instruction or
+on its return address). Breaking by hand later keeps only the newest 10 000
+instructions, which by then are the program's idle loop.
+
 - **F2**, the toolbar `F2: Trace` button (its indicator turns green), or
   **Debug ▸ Trace ▸ Enable Trace** switches it on.
 - **Debug ▸ Trace ▸ Clear Trace** empties it.
 - **F3**, the `F3: Export Trace` button, or **Debug ▸ Trace ▸ Export Trace…**
-  writes it to a text file, one instruction per line. `ROM=` is a hex mask of
+  writes it to a text file, one instruction per line (lines end in LF: on
+  Windows 8.1 and older, open it in WordPad or a programmer's editor, since
+  Notepad there shows one long line). `ROM=` is a hex mask of
   the slots that held ROM: bit 0 is slot 0, so `ROM=03` means slots 0 and 1.
   `FETCH=` names the memory the instruction itself was fetched from, which a
   slot's page number cannot say when an overlay answers; it is one of the tags

@@ -370,6 +370,46 @@ static int test_snapshot_roundtrip()
     return 0;
 }
 
+// ── GH #624: Step Back inside a HALT wait ──────────────────────────────────
+// A HALT run is the HALT plus its newest halted slot: Step Back 1 undoes that
+// slot (still halted), Step Back 2 lands on the HALT itself (not yet halted).
+
+static int test_step_back_halt()
+{
+    printf("\n--- GH #624: step_back() in a HALT wait ---\n");
+
+    auto setup = [](Emulator& emu) {
+        build_emulator(emu, 10);
+        emu.mmu().write(0x8000, 0xF3);   // DI
+        emu.mmu().write(0x8001, 0x00);   // NOP
+        emu.mmu().write(0x8002, 0x76);   // HALT
+        emu.run_frame();
+    };
+
+    Emulator a;
+    setup(a);
+    const size_t na = a.trace_log().size();
+    const uint64_t tail_cycle = na >= 1 ? a.trace_log().at(na - 1).cycle : 0;
+    const bool ok1 = a.step_back(1);
+    check("SB-HALT-01", ok1 && a.cpu().is_halted() &&
+                            a.cpu().get_registers().PC == 0x8002 &&
+                            a.clock().get() == tail_cycle,
+          "step_back(1) in a HALT wait undoes the newest halted slot: still halted, "
+          "PC on the HALT, clock at that slot's cycle");
+
+    Emulator b;
+    setup(b);
+    const size_t nb = b.trace_log().size();
+    const uint64_t halt_cycle = nb >= 2 ? b.trace_log().at(nb - 2).cycle : 0;
+    const bool ok2 = b.step_back(2);
+    check("SB-HALT-02", ok2 && !b.cpu().is_halted() &&
+                            b.cpu().get_registers().PC == 0x8002 &&
+                            b.clock().get() == halt_cycle,
+          "step_back(2) in a HALT wait lands on the HALT instruction itself: not yet "
+          "halted, clock at the HALT's cycle");
+    return 0;
+}
+
 // ── Test 5: step_back with disabled rewind returns false ──────────────────
 
 static int test_step_back_disabled()
@@ -8395,6 +8435,7 @@ int main()
     test_rewind_to_frame();
     test_snapshot_roundtrip();
     test_step_back_disabled();
+    test_step_back_halt();
     test_v16_cpu_01_load_state_repushes_port_ulap_io_en();
     test_monotonic_tape_clock_roundtrip();
     test_live_enable_resize();
