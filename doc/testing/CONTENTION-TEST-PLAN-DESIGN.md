@@ -1344,7 +1344,7 @@ Rows (`contention_test`, group `CT-T303`; one per edited case body): `CT-T303-01
 `inc/dec (hl)` (10), `-24..26` `call` (16 / 16 / 10), `-27..35` `ret cc` (10, not taken 4), `-36` `ex (sp),hl` (17),
 `-C01..C32` the 32 CB `(hl)` forms (bit 11, others 14), `-41..48` `adc/sbc hl,rr` (14), `-49..56` `ldi ldd ldir lddr cpi
 cpd ldix ldirx` (14 / 31 for BC=2), `-60..75` what keeps its timing (T4, T5, including `DD 03` = 8), `-80` 14 MHz,
-`-81` option off, `-82` no turbo bit, `-83` state load, `-84` soft reset, `-86` option off: a state saved with NR 0x07 = %111 and loaded into an option-off machine does not arm turbo, `-85` the hardware anchor (the KS3 loop
+`-81` option off, `-82` no turbo bit, `-83` state load, `-84` soft reset, `-85` the hardware anchor (the KS3 loop
 `dec bc; ld a,b; or c; jr nz`: 26*999+21 T without turbo, 22*999+19 with, ratio 0.8462 inside the measured
-[0.8455, 0.8475]). `C303-19..21` (`nextreg_integration_test`): `%111` reads `$37`, `%100` reads `$04`, a soft reset
+[0.8455, 0.8475]), `-86` option off: a state saved with NR 0x07 = %111 and loaded into an option-off machine does not arm turbo. `C303-19..21` (`nextreg_integration_test`): `%111` reads `$37`, `%100` reads `$04`, a soft reset
 clears it.
