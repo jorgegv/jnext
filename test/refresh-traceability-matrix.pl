@@ -1195,6 +1195,7 @@ my %NO_MATRIX_SECTION = (
     'sdcard_dialog_test'  => 'SD-card/NextPi download dialog through a dropped network (host GUI, GH #358)',
     'sdcard_upgrade_box_test' => 'SDL message box offering a newer NextZXOS image (host UI, GH #476)',
     'sdl_window_title_test' => 'SDL window title carries the version (host GUI)',
+    'sdl_display_resize_test' => 'SDL window follows the picture size, full border (host UI, GH #594)',
     'sdl_app_tick_test' => 'SdlApp::tick() host frame-loop iteration (host UI, GH #462)',
     'fast_boot_test' => 'fast boot (GH #499): host pacing of the first seconds of a Next start; no hardware counterpart',
     'web_api_test' => 'browser JavaScript API: options table, argv, man page, load hook (host UI, GH #465)',

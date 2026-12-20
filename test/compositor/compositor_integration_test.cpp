@@ -2150,7 +2150,6 @@ static void test_fbrd_integration(Emulator& emu) {
         emu.port().out(0xFE, 2);
         nr_write_port(emu, 0x4A, 0x1C);
         const uint8_t border_rgb = nr14_of(emu_paper_argb(emu, 2));
-        nr_write_port(emu, 0x6B, 0x80);                 // tilemap enabled
         for (uint8_t v : {100, 101, 100, 101}) nr_write_port(emu, 0x1B, v);   // clip window off (0,0)
         int bad = 0, tried = 0, shows_fb = 0, shows_ula = 0;
         std::string first;
@@ -2158,7 +2157,12 @@ static void test_fbrd_integration(Emulator& emu) {
         for (int blend = 0; blend < 4; ++blend)
         for (int stencil = 0; stencil < 2; ++stencil)
         for (int ula_off = 0; ula_off < 2; ++ula_off)
-        for (int match = 0; match < 2; ++match) {
+        for (int match = 0; match < 2; ++match)
+        for (int tm_on = 0; tm_on < 2; ++tm_on)
+        for (int tiles_masked = 0; tiles_masked < 2; ++tiles_masked) {
+            nr_write_port(emu, 0x6B, tm_on ? 0x80 : 0x00);   // tilemap enable (the stencil needs it: zxnext.vhd:7130)
+            emu.renderer().set_layer_mask(tiles_masked ? (Renderer::LAYER_ALL & ~Renderer::LAYER_TILES)
+                                                       : Renderer::LAYER_ALL);
             nr_write_port(emu, 0x15, static_cast<uint8_t>(prio << 2));
             nr_write_port(emu, 0x68, static_cast<uint8_t>((ula_off << 7) | (blend << 5) | stencil));
             nr_write_port(emu, 0x14, match ? border_rgb : 0xE3);
@@ -2170,14 +2174,15 @@ static void test_fbrd_integration(Emulator& emu) {
             if (ref != got) {
                 ++bad;
                 if (first.empty())
-                    first = fmt("prio=%d blend=%d stencil=%d ula_off=%d match=%d ref=0x%08X got=0x%08X",
-                                prio, blend, stencil, ula_off, match, ref, got);
+                    first = fmt("prio=%d blend=%d stencil=%d ula_off=%d match=%d tm=%d tiles_masked=%d ref=0x%08X got=0x%08X",
+                                prio, blend, stencil, ula_off, match, tm_on, tiles_masked, ref, got);
             }
         }
+        emu.renderer().set_layer_mask(Renderer::LAYER_ALL);
         check("FBRD-05",
               "the strip equals the real compositor's border pixel for every NR 0x15 priority x NR 0x68 blend x "
-              "stencil x ULA enable x NR 0x14 match, both outcomes occurring (zxnext.vhd:7100-7352)",
-              bad == 0 && tried == 256 && shows_fb > 0 && shows_ula > 0,
+              "stencil x ULA enable x NR 0x14 match x tilemap enable x tiles layer mask, both outcomes occurring (zxnext.vhd:7100-7352)",
+              bad == 0 && tried == 1024 && shows_fb > 0 && shows_ula > 0,
               fmt("tried=%d bad=%d fallback=%d ula=%d %s", tried, bad, shows_fb, shows_ula, first.c_str()));
     }
 
@@ -2319,6 +2324,34 @@ static void test_fbrd_integration(Emulator& emu) {
               "left border pixel of a display row, the strip and the ULA's border colour agree "
               "(zxula.vhd:414-419,492-553)",
               bad.empty(), bad);
+    }
+
+    // FBRD-13 -- each toggle advances the framebuffer generation (frontends and the composed-picture
+    // cache key on it), and on / off / on with no frame between shows the NEW live colour, not the picture
+    // composed before the toggle.
+    {
+        fresh(emu);
+        park_cpu_at_halt(emu);
+        nr_write_port(emu, 0x68, 0x80);   // ULA off: the fallback colour is the border
+        nr_write_port(emu, 0x4A, 0xE0);
+        emu.set_full_border(true);
+        emu.run_frame();
+        int w = 0, h = 0;
+        const uint32_t before = emu.display_frame(w, h)[0];   // composed and cached with the old colour
+        const uint64_t g0 = emu.framebuffer_generation();
+        emu.set_full_border(false);
+        const uint64_t g1 = emu.framebuffer_generation();
+        nr_write_port(emu, 0x4A, 0x1C);
+        emu.set_full_border(true);
+        const uint64_t g2 = emu.framebuffer_generation();
+        const uint32_t after = emu.display_frame(w, h)[0];
+        check("FBRD-13",
+              "set_full_border() advances the framebuffer generation on each toggle, and on / off / on with the "
+              "fallback colour changed in between and no frame run shows the new live colour",
+              g1 > g0 && g2 > g1 && before == Renderer::fallback_to_argb(0xE0) &&
+                  after == Renderer::fallback_to_argb(0x1C),
+              fmt("g=%llu,%llu,%llu before=0x%08X after=0x%08X", (unsigned long long)g0, (unsigned long long)g1,
+                  (unsigned long long)g2, before, after));
     }
 
     // FBRD-12 -- off costs nothing and tracks nothing: a split run with the setting off leaves

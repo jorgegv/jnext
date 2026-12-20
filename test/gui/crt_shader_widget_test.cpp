@@ -43,6 +43,8 @@
 // Run: ./build/test/crt_shader_widget_test
 // ===========================================================================
 
+#include "core/emulator.h"
+#include "debug/debugger.h"
 #include "gui/app_config.h"
 #include "gui/emulator_widget.h"
 #include "gui/main_window.h"
@@ -1025,6 +1027,127 @@ int main(int argc, char** argv) {
               fw == 1350 && fh == 1080 && fx == 285 && fy == 0,
               "int " + std::to_string(iw) + "x" + std::to_string(ih) + "@" + std::to_string(ix) + "," + std::to_string(iy) +
               " fit " + std::to_string(fw) + "x" + std::to_string(fh) + "@" + std::to_string(fx) + "," + std::to_string(fy));
+    }
+    {
+        // GH #594 -- the fullscreen picture changing size (a 50/60 Hz switch with the full border on):
+        // the widget keeps the screen, scale_changed() is emitted once, and the picture is the new
+        // size's whole-number or fit rectangle on the unchanged 1920x1080.
+        auto painted = [&](bool fit, int& bx, int& by, int& bw, int& bh, int& sc, int& wd, int& ht) {
+            EmulatorWidget w;
+            w.show();
+            settle();
+            const uint32_t colour = 0xFF204060;
+            const auto first = make_fb(colour);
+            w.update_frame(first.data(), FB_W, FB_H);   // the first frame re-applies the scale: do it windowed
+            settle();
+            w.setFixedSize(1920, 1080);
+            w.set_fullscreen_mode(true);
+            w.set_fullscreen_fit(fit);
+            int changed = 0;
+            QObject::connect(&w, &EmulatorWidget::scale_changed, [&] { ++changed; });
+            w.set_frame_size(720, 288);
+            const std::vector<uint32_t> big(720u * 288u, colour);
+            w.update_frame(big.data(), 720, 288);
+            settle();
+            sc = changed;
+            wd = w.width();
+            ht = w.height();
+            const QImage img = w.grab().toImage().convertToFormat(QImage::Format_ARGB32);
+            int x0 = img.width(), y0 = img.height(), x1 = -1, y1 = -1;
+            for (int y = 0; y < img.height(); ++y) {
+                const auto* row = reinterpret_cast<const uint32_t*>(img.constScanLine(y));
+                for (int x = 0; x < img.width(); ++x)
+                    if (row[x] == colour) {
+                        if (x < x0) x0 = x;
+                        if (x > x1) x1 = x;
+                        if (y < y0) y0 = y;
+                        if (y > y1) y1 = y;
+                    }
+            }
+            bx = x0; by = y0; bw = x1 - x0 + 1; bh = y1 - y0 + 1;
+        };
+        int ix, iy, iw, ih, isc, iwd, iht, fx, fy, fw, fh, fsc, fwd, fht;
+        painted(false, ix, iy, iw, ih, isc, iwd, iht);
+        painted(true, fx, fy, fw, fh, fsc, fwd, fht);
+        check("CRT-W-45", "fullscreen on 1920x1080, a 720x288 frame: the widget stays 1920x1080, scale_changed() once, the picture is "
+                          "720x576 at 600,252 (whole-number) or 1350x1080 at 285,0 (fit)",
+              iwd == 1920 && iht == 1080 && fwd == 1920 && fht == 1080 && isc == 1 && fsc == 1 &&
+              iw == 720 && ih == 576 && ix == 600 && iy == 252 && fw == 1350 && fh == 1080 && fx == 285 && fy == 0,
+              "int " + std::to_string(iw) + "x" + std::to_string(ih) + "@" + std::to_string(ix) + "," + std::to_string(iy) +
+              " win " + std::to_string(iwd) + "x" + std::to_string(iht) + " sig " + std::to_string(isc) +
+              " fit " + std::to_string(fw) + "x" + std::to_string(fh) + "@" + std::to_string(fx) + "," + std::to_string(fy));
+    }
+    {
+        // GH #594 -- the View > Full Border entry and the Preferences apply, through a real MainWindow
+        // with an Emulator (the CRT-W-29 / CRT-W-38 level).
+        Emulator emu;
+        EmulatorConfig ecfg;
+        ecfg.type = MachineType::ZX48K;
+        emu.init(ecfg);
+        jnext::dbg::Debugger backend(emu);
+        MainWindow w;
+        w.set_debugger(&backend);
+        w.set_emulator(&emu);
+        w.show();
+        settle();
+        QAction* act = find_action(w, "Full Border");
+        const bool plain = act && act->isCheckable() && !act->isChecked() && !act->text().contains('&') && !emu.full_border();
+        bool menu_ok = false;
+        if (act) {
+            act->trigger();
+            const bool on = emu.full_border() && act->isChecked() && w.full_border();
+            act->trigger();
+            const bool off = !emu.full_border() && !act->isChecked();
+            menu_ok = on && off;
+        }
+        check("CRT-W-46", "View > Full Border is an unchecked, mnemonic-free entry; triggering it sets the emulator's full border and "
+                          "the entry mirrors it, both ways",
+              plain && menu_ok);
+
+        AppConfigData cfg;
+        cfg.full_border = true;
+        w.apply_startup_config(cfg);
+        const bool applied_on = emu.full_border() && act && act->isChecked();
+        cfg.full_border = false;
+        w.apply_startup_config(cfg);
+        const bool applied_off = !emu.full_border() && act && !act->isChecked();
+        check("CRT-W-47", "applying Preferences with full_border true then false makes the emulator and the View entry follow",
+              applied_on && applied_off);
+
+        AppConfigData fit;
+        fit.fullscreen_fit = true;
+        w.apply_startup_config(fit);
+        const bool fit_on = w.emulator_widget()->fullscreen_fit();
+        fit.fullscreen_fit = false;
+        w.apply_startup_config(fit);
+        check("CRT-W-48", "applying Preferences with fullscreen_fit true then false sets the widget's fit and clears it",
+              fit_on && !w.emulator_widget()->fullscreen_fit());
+    }
+    {
+        // GH #594 -- both check boxes load from the saved config and come back from collect(), alone and together.
+        bool ok = true;
+        std::string why;
+        for (int bits = 0; bits < 4; ++bits) {
+            AppConfigData in;
+            in.full_border = (bits & 1) != 0;
+            in.fullscreen_fit = (bits & 2) != 0;
+            PreferencesDialog dlg(in);
+            QCheckBox* fb = dlg.findChild<QCheckBox*>("fullBorderCheck");
+            QCheckBox* ff = dlg.findChild<QCheckBox*>("fullscreenFitCheck");
+            const AppConfigData out = apply_and_collect(dlg);
+            if (!fb || !ff || fb->isChecked() != in.full_border || ff->isChecked() != in.fullscreen_fit ||
+                out.full_border != in.full_border || out.fullscreen_fit != in.fullscreen_fit) {
+                ok = false;
+                why += "bits " + std::to_string(bits) + "; ";
+            }
+        }
+        AppConfigData none;
+        PreferencesDialog dlg(none);
+        if (QCheckBox* fb = dlg.findChild<QCheckBox*>("fullBorderCheck")) fb->setChecked(true);
+        const AppConfigData flipped = apply_and_collect(dlg);
+        check("CRT-W-49", "Preferences' Full border and Fullscreen fill check boxes show the saved values in all four combinations and "
+                          "collect() returns what was ticked",
+              ok && flipped.full_border && !flipped.fullscreen_fit, why);
     }
     app.closeAllWindows();
     std::printf("\nTotal: %4d  Passed: %4d  Failed: %4d  Skipped: %4d\n",

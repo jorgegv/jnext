@@ -1305,7 +1305,7 @@ Created 2026-04-24 (UDIS plan closure) to host end-to-end UDIS-class rows that r
 
 ## GH #594: the full-border strip
 
-`FBRD-01..12` (`compositor_integration_test`, group `FBRD-INT`) and `FBC-01..07`
+`FBRD-01..13` (`compositor_integration_test`, group `FBRD-INT`) and `FBC-01..07`
 (`full_border_test`). With the full border on, `Emulator::display_frame()` is the
 640x256 framebuffer with the strip the Next's HDMI output also carries
 (`VideoTiming::hdmi_window()`, `zxula_timing.vhd` `c_hdmi_*`). The strip is outside
@@ -1316,9 +1316,10 @@ ULA border pixel or the NR 0x4A fallback (`zxnext.vhd:7100-7310`):
 - `FBRD-01` border colour 2: every strip row is ULA palette entry `0x10|2` and equals the framebuffer's border pixel (`zxula.vhd:418,543-553`).
 - `FBRD-02` ULA off, Copper NR 0x4A split inside the window: the strip equals the framebuffer pixel on every row.
 - `FBRD-03`, `FBRD-04` the same split in the top (raw line 24) and bottom (raw line 296) strip.
-- `FBRD-05` every NR 0x15 priority x NR 0x68 blend x stencil x ULA enable x NR 0x14 match against the real compositor (256 combinations).
+- `FBRD-05` every NR 0x15 priority x NR 0x68 blend x stencil x ULA enable x NR 0x14 match x tilemap enable x tiles layer mask against the real compositor (1024 combinations; the stencil needs the tilemap enabled and not masked, `zxnext.vhd:7130`).
 - `FBRD-06` a loaded state decides the strip. `FBRD-07` a frame run without rendering publishes nothing.
 - `FBRD-08` ULAnext format 0xFF gives the fallback (`zxula.vhd:498-502`). `FBRD-09` Timex hi-res paper 3 gives ULA palette entry `0x1C` (`zxula.vhd:419,543-553`). `FBRD-10` the host layer mask without the ULA gives the fallback.
 - `FBRD-11` Timex mode x encoder: the framebuffer's border pixel of a display row, the strip and `Ula::border_argb()` agree.
 - `FBRD-12` with the setting off nothing is tracked (zero cost when off): the shown picture is the plain framebuffer, switching on shows one live colour per strip row until the next frame records its own.
+- `FBRD-13` each `set_full_border()` toggle advances the framebuffer generation, and on / off / on with the fallback colour changed in between and no frame run shows the new live colour.
 - `FBC-01..07` the pure compose (`src/video/full_border.h`): output size, placement, the 60 Hz crop, per-row strip colour, the Pentagon window, the hidden (fast boot) picture, the interior byte for byte.

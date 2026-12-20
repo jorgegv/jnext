@@ -57,7 +57,7 @@ mentions them, so a test can no longer be absent from this document.
 | ESP-01 jnext UART adapter                  |    30 |   30 |    0 |    0 |       0 |          0 |
 | Companion: mmu_integration_test            |   148 |  148 |    0 |    0 |       0 |          0 |
 | Companion: ula_integration_test            |    20 |   20 |    0 |    0 |       0 |          0 |
-| Companion: compositor_integration_test     |    63 |   63 |    0 |    0 |       0 |          0 |
+| Companion: compositor_integration_test     |    64 |   64 |    0 |    0 |       0 |          0 |
 | Companion: full_border_test                |     7 |    7 |    0 |    0 |       0 |          0 |
 | Companion: copper_integration_test         |    32 |   32 |    0 |    0 |       0 |          0 |
 | Companion: tilemap_fetch_split_test        |    12 |   12 |    0 |    0 |       0 |          0 |
@@ -72,9 +72,9 @@ mentions them, so a test can no longer be absent from this document.
 | Companion: uart_integration_native_test    |     4 |    4 |    0 |    0 |       0 |          0 |
 | Companion: uart_posix_test                 |    58 |   58 |    0 |    0 |       0 |          0 |
 | Companion: nextpi_test                     |   104 |  104 |    0 |    0 |       0 |          0 |
-| **Total**                                  |  7115 | 7115 |    0 |    0 |       0 |          0 |
+| **Total**                                  |  7116 | 7116 |    0 |    0 |       0 |          0 |
 
-Rows the sections above carry: **7115**. Distinct row IDs recorded anywhere in this document (every table, including "Extra coverage"): **6564**. Rows the 273 suites declared in `test/unit-tests.conf` run live: **20133**.
+Rows the sections above carry: **7116**. Distinct row IDs recorded anywhere in this document (every table, including "Extra coverage"): **6565**. Rows the 274 suites declared in `test/unit-tests.conf` run live: **20142**.
 
 The `Rows` column counts rows that publish a **`Status`**, so it equals pass+fail+skip+missing by construction. A further **0** rows live in the 4-column "Extra coverage (not in plan)" tables, which have no `Status` column: their `VHDL file:line` and `Test file:line` ARE recomputed on every run (they were not, for two years — GH #192), and a row asserted nowhere reads `missing` in the location column exactly as it would in a main table. A further **0** rows sit in **0** tables that carry neither column and are therefore not refreshed at all; each says so above itself.
 
@@ -86,7 +86,7 @@ The `Rows` column counts rows that publish a **`Status`**, so it equals pass+fai
 
 Every suite `test/unit-tests.conf` declares is accounted for: it is either traced by a section above or listed below with the authority it is actually written against. **Anything else is a hard failure** — `test/refresh-traceability-matrix.pl` refuses to run (exit 2) and rewrites nothing, in the manner of `test/run-unit-tests.sh` refusing when its manifest and CMake disagree. That refusal is the anti-drift mechanism: the traced-suite count sat at 28 for the whole v0.98 series while the manifest grew 49 → 80, because each of the ~31 additions arrived as one more name on a warning line that already listed fifty.
 
-These 219 suites (13653 live rows) have no VHDL-derived plan row to map, so they have no section here. They are still declared, counted and run; their runtime view is `test/SUBSYSTEM-TESTS-STATUS.md`.
+These 220 suites (13661 live rows) have no VHDL-derived plan row to map, so they have no section here. They are still declared, counted and run; their runtime view is `test/SUBSYSTEM-TESTS-STATUS.md`.
 
 | Suite | Rows | Authority it is written against |
 |-------|-----:|---------------------------------|
@@ -173,6 +173,7 @@ These 219 suites (13653 live rows) have no VHDL-derived plan row to map, so they
 | `sdl_pointer_release_test` | 11 | SDL pointer-release route (host UI, GH #365) |
 | `sdcard_upgrade_box_test` | 6 | SDL message box offering a newer NextZXOS image (host UI, GH #476) |
 | `sdl_window_title_test` | 3 | SDL window title carries the version (host GUI) |
+| `sdl_display_resize_test` | 2 | SDL window follows the picture size, full border (host UI, GH #594) |
 | `quit_signal_test` | 14 | SIGINT/SIGTERM as a quit request (host process behaviour; GH #364) |
 | `log_test` | 22 | jnext logging façade (spdlog wiring) |
 | `log_gate_test` | 27 | jnext log-level gating |
@@ -232,7 +233,7 @@ These 219 suites (13653 live rows) have no VHDL-derived plan row to map, so they
 | `c_value_test` | 125 | C value formatting, type lookup, paths, visible locals (pure; jnext-internal); the T80N core has no debugger |
 | `source_debug_test` | 539 | debugger source-level stepping and source map store (CAP-SRC, jnext-internal); the T80N core has no debugger |
 | `source_debug_posix_test` | 11 | source-map sidecars that are POSIX file types (jnext-internal); the T80N core has no debugger |
-| `debugger_backend_test` | 1619 | debugger backend facade (GH #276, jnext-internal); the T80N core has no debugger |
+| `debugger_backend_test` | 1620 | debugger backend facade (GH #276, jnext-internal); the T80N core has no debugger |
 | `debug_target_test` | 176 | debugger target seam (epic #486, jnext-internal); the T80N core has no debugger |
 | `startup_stop_test` | 49 | the --debugger / --break-at startup stop (host side): its stop points are the file formats' own entry PCs and the Breakpoints panel's address rules |
 | `startup_report_test` | 13 | start-up error box policy (GH #555): stderr bytes kept, when a box shows, its text; the design in the issue as oracle (host UI policy, no core counterpart) |
@@ -281,7 +282,7 @@ These 219 suites (13653 live rows) have no VHDL-derived plan row to map, so they
 | `joystick_menu_test` | 14 | joystick controller picker: Input menu, Preferences (host GUI) |
 | `shifted_keys_test` | 22 | host shifted-scancode translation; guest matrix is `## Input` |
 | `window_scale_test` | 12 | main-window scale/fullscreen geometry (host GUI) |
-| `crt_shader_widget_test` | 45 | OpenGL CRT shader widget, settings and menu (host GUI) |
+| `crt_shader_widget_test` | 50 | OpenGL CRT shader widget, settings and menu (host GUI) |
 | `window_title_test` | 6 | main-window title carries the version (host GUI) |
 | `color_scheme_test` | 28 | GUI light/dark scheme from the desktop portal (host GUI, GH #363) |
 | `color_scheme_linux_test` | 2 | GH #414: the private dbus-daemon of color_scheme_test dies with a SIGKILLed or normally exiting suite; Linux-only test infrastructure (guard process, /proc), the FPGA core has no counterpart |
@@ -6818,14 +6819,15 @@ Notes and rationale: [COMPOSITOR-TEST-PLAN-DESIGN.md](COMPOSITOR-TEST-PLAN-DESIG
 | FBRD-02 | ULA off, Copper restarting at cvc 0 with the old colour and moving the new one at cvc 100: the strip equals the framebuffer pixel on every row, old on the 100 rows cvc 0..99 and new on the others (zxnext.vhd:7103; copper timing) | zxnext.vhd:7103 | pass | test/compositor/compositor_integration_test.cpp:2095 |
 | FBRD-03 | ULA off, Copper MOVE NR 0x4A at raw line 24 (cvc 271): the top strip is the old colour on raw lines 16..23 and the new one from line 24 (zxnext.vhd:7103; zxula_timing.vhd:455-466) | zxnext.vhd:7103, zxula_timing.vhd:455-466 | pass | test/compositor/compositor_integration_test.cpp:2117 |
 | FBRD-04 | ULA off, Copper MOVE NR 0x4A at raw line 296 (cvc 232): the bottom strip is the old colour on raw lines 288..295 and the new one from line 296 (zxnext.vhd:7103; zxula_timing.vhd:455-466) | zxnext.vhd:7103, zxula_timing.vhd:455-466 | pass | test/compositor/compositor_integration_test.cpp:2137 |
-| FBRD-05 | the strip equals the real compositor's border pixel for every NR 0x15 priority x NR 0x68 blend x stencil x ULA enable x NR 0x14 match, both outcomes occurring (zxnext.vhd:7100-7352) | zxnext.vhd:7100-7352 | pass | test/compositor/compositor_integration_test.cpp:2177 |
-| FBRD-06 | load_state() then a render: every strip row is the loaded border, not the colour the frame before the load ended with (the refill the load performs) | — | pass | test/compositor/compositor_integration_test.cpp:2207 |
-| FBRD-07 | a frame run with rendering off leaves the strip as the last rendered frame had it; the next rendered frame shows the new border | — | pass | test/compositor/compositor_integration_test.cpp:2227 |
-| FBRD-08 | ULAnext with format 0xFF: the strip is the NR 0x4A fallback, like the framebuffer's border (zxula.vhd:498-502; zxnext.vhd:6987-6991) | zxula.vhd:498-502, zxnext.vhd:6987-6991 | pass | test/compositor/compositor_integration_test.cpp:2243 |
-| FBRD-09 | Timex hi-res paper 3: the strip is ULA palette entry 0x1C (zxula.vhd:419,543-553) and equals the framebuffer's border pixel | zxula.vhd:419,543-553 | pass | test/compositor/compositor_integration_test.cpp:2263 |
-| FBRD-10 | layer mask without the ULA: the strip is the NR 0x4A fallback, as the framebuffer's border is; with the mask lifted it is the border again (renderer.h LayerMask) | — | pass | test/compositor/compositor_integration_test.cpp:2283 |
-| FBRD-11 | Timex standard / hi-colour / hi-res x standard / ULA+ / ULAnext encoders: the framebuffer's left border pixel of a display row, the strip and the ULA's border colour agree (zxula.vhd:414-419,492-553) | zxula.vhd:414-419,492-553 | pass | test/compositor/compositor_integration_test.cpp:2317 |
-| FBRD-12 | with the full border off the shown picture is the plain 640x256 framebuffer and no strip is tracked: switching it on shows one live colour on every row, and the next frame records the split | — | pass | test/compositor/compositor_integration_test.cpp:2343 |
+| FBRD-05 | the strip equals the real compositor's border pixel for every NR 0x15 priority x NR 0x68 blend x stencil x ULA enable x NR 0x14 match x tilemap enable x tiles layer mask, both outcomes occurring (zxnext.vhd:7100-7352) | zxnext.vhd:7100-7352 | pass | test/compositor/compositor_integration_test.cpp:2182 |
+| FBRD-06 | load_state() then a render: every strip row is the loaded border, not the colour the frame before the load ended with (the refill the load performs) | — | pass | test/compositor/compositor_integration_test.cpp:2212 |
+| FBRD-07 | a frame run with rendering off leaves the strip as the last rendered frame had it; the next rendered frame shows the new border | — | pass | test/compositor/compositor_integration_test.cpp:2232 |
+| FBRD-08 | ULAnext with format 0xFF: the strip is the NR 0x4A fallback, like the framebuffer's border (zxula.vhd:498-502; zxnext.vhd:6987-6991) | zxula.vhd:498-502, zxnext.vhd:6987-6991 | pass | test/compositor/compositor_integration_test.cpp:2248 |
+| FBRD-09 | Timex hi-res paper 3: the strip is ULA palette entry 0x1C (zxula.vhd:419,543-553) and equals the framebuffer's border pixel | zxula.vhd:419,543-553 | pass | test/compositor/compositor_integration_test.cpp:2268 |
+| FBRD-10 | layer mask without the ULA: the strip is the NR 0x4A fallback, as the framebuffer's border is; with the mask lifted it is the border again (renderer.h LayerMask) | — | pass | test/compositor/compositor_integration_test.cpp:2288 |
+| FBRD-11 | Timex standard / hi-colour / hi-res x standard / ULA+ / ULAnext encoders: the framebuffer's left border pixel of a display row, the strip and the ULA's border colour agree (zxula.vhd:414-419,492-553) | zxula.vhd:414-419,492-553 | pass | test/compositor/compositor_integration_test.cpp:2322 |
+| FBRD-13 | set_full_border() advances the framebuffer generation on each toggle, and on / off / on with the fallback colour changed in between and no frame run shows the new live colour | — | pass | test/compositor/compositor_integration_test.cpp:2348 |
+| FBRD-12 | with the full border off the shown picture is the plain 640x256 framebuffer and no strip is tracked: switching it on shows one live colour on every row, and the next frame records the split | — | pass | test/compositor/compositor_integration_test.cpp:2376 |
 
 ### Companion suite — `test/compositor/full_border_test.cpp`
 

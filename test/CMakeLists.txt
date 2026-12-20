@@ -1673,6 +1673,15 @@ target_include_directories(sdl_window_title_test PRIVATE ${CMAKE_SOURCE_DIR}/src
 target_link_libraries(sdl_window_title_test PRIVATE jnext_platform)
 add_test(NAME sdl_window_title_tests COMMAND sdl_window_title_test)
 
+# GH #594 — the SDL window follows the picture size (full border). The real SdlDisplay
+# under the dummy video driver. Not for the browser build: its page owns the canvas.
+if(NOT EMSCRIPTEN)
+    add_executable(sdl_display_resize_test platform/sdl_display_resize_test.cpp)
+    target_include_directories(sdl_display_resize_test PRIVATE ${CMAKE_SOURCE_DIR}/src)
+    target_link_libraries(sdl_display_resize_test PRIVATE jnext_platform)
+    add_test(NAME sdl_display_resize_tests COMMAND sdl_display_resize_test)
+endif()
+
 # NMI source pipeline compliance test (Phase 1 scaffold + Wave A, 2026-04-24).
 # See doc/design/TASK-NMI-SOURCE-PIPELINE-PLAN.md + doc/testing/
 # NMI-PIPELINE-TEST-PLAN-DESIGN.md. Phase 1 carries RST-01; Wave A adds

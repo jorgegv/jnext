@@ -2337,6 +2337,21 @@ static void b4_screenshot_rows() {
     }
     rm();
     {
+        // GH #594: a cold boot (Power Reset, a machine change) keeps the live full-border setting even when
+        // the config it is handed says off: the View entry stays checked and the picture stays 720 wide.
+        Emulator emu; build(emu);
+        emu.set_full_border(true);
+        EmulatorConfig cfg = emu.config();
+        cfg.full_border = false;
+        emulator_frontend_cold_boot(emu, cfg, std::string(), ColdBootHooks{});
+        emu.run_frame();
+        int w = 0, h = 0;
+        emu.display_frame(w, h);
+        check("CAP-01-19", "a cold boot with a config saying full_border=false keeps the live setting on: full_border() true "
+                           "and display_frame() 720 wide (GH #594)",
+              emu.full_border() && w == 720, "w=" + std::to_string(w));
+    }
+    {
         // §5, DECIDED: allowed from inside a delivery — it executes nothing. A
         // handler's flush answers exactly as one from outside would, and drops.
         Emulator emu; build(emu);

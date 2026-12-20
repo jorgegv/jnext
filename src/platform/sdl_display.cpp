@@ -168,6 +168,11 @@ void SdlDisplay::toggle_fullscreen() {
     // fullscreen now needs an explicit SDL_SetWindowFullscreenMode, which
     // jnext has never wanted.
     SDL_SetWindowFullscreen(window_, fullscreen_);
+#ifndef __EMSCRIPTEN__
+    // GH #594: a picture that changed size while fullscreen skipped the window resize;
+    // leaving fullscreen sizes the window to the current picture.
+    if (!fullscreen_) SDL_SetWindowSize(window_, native_w_ * scale_, display_h_ * scale_);
+#endif
     request_redraw();
 }
 

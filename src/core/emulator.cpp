@@ -14979,10 +14979,10 @@ void Emulator::on_scanline(int line)
     // live registers at the same instant the in-window snapshots above are
     // taken. Rows outside [0, FB_HEIGHT) have no per-line arrays; this is
     // what the strip above and below the framebuffer window shows.
-    {
+    if (config_.full_border) {   // off: this one test is the whole cost
         const int vc = line - 1;
         const HdmiWindow hw = video_timing_.hdmi_window();
-        if (config_.full_border && vc >= hw.ymin && vc <= hw.ymax)
+        if (vc >= hw.ymin && vc <= hw.ymax)
             outer_work_[static_cast<size_t>(vc)] = renderer_.outer_border_argb_live();
     }
     // G164v2 — convert raw VC scanline to framebuffer-row before tagging
