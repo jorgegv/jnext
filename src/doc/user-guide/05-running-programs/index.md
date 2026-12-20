@@ -92,7 +92,7 @@ window. When the drop is complete JNEXT asks what to do with them, with up to th
   `.tap`, `.tzx`, `.wav`, `.rzx`, a `.zip` archive of programs, or a `.pok` trainer file). A
   folder, several files and any other kind of file get **Copy to the SD Card…** only.
 - **Copy to the SD Card…** is offered when an SD card is in a slot. It opens the
-  [SD card file manager](13-the-sd-card-file-manager.md) with a bar over the card list naming
+  [SD card file manager](13-the-sd-card-file-manager.md) with a line over the card list naming
   what you dropped. Open the folder of the card you want, then click **Copy Here**. Nothing is
   written to the card until you do, and the usual questions apply (a name that is already
   there, a read-only card). A drop is always a copy: your files are never moved or deleted.

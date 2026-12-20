@@ -2833,6 +2833,145 @@ int main(int argc, char** argv)
                   !d.findChild<QObject*>(QStringLiteral("host_drive_combo")) && only_slot, std::to_string(combos.size()) + " combos");
         }
     }
+    // Oracle: the issue's final mockup (Copy Here and Cancel at the bottom right, horizontal, in that order, no Close) and
+    // QDialog's rule that Return presses the visible, enabled default button.
+    {
+        // SDMW-87
+        auto geometry = [&](SdManagerDialog& d, std::string& why) {
+            auto* here = child<QPushButton>(d, "pending_copy_here");
+            auto* cancel = child<QPushButton>(d, "pending_cancel");
+            auto* close = child<QPushButton>(d, "close_button");
+            auto* bar = child<QWidget>(d, "pending_bar");
+            auto* label = child<QLabel>(d, "pending_label");
+            auto* cv = child<QListView>(d, "card_view");
+            auto* slot = child<QComboBox>(d, "slot_combo");
+            if (!here || !cancel || !close || !bar || !label || !cv || !slot) { why = "missing widget"; return false; }
+            auto pt = [&](QWidget* w) { return w->mapTo(&d, QPoint(0, 0)); };
+            auto cy = [&](QWidget* w) { return pt(w).y() + w->height() / 2; };
+            const bool shown = here->isVisible() && cancel->isVisible() && !close->isVisible();
+            const bool below = pt(here).y() >= pt(cv).y() + cv->height() && pt(cancel).y() >= pt(cv).y() + cv->height();
+            const bool row = std::abs(cy(here) - cy(slot)) <= 2 && std::abs(cy(cancel) - cy(slot)) <= 2;
+            const bool order = pt(here).x() + here->width() <= pt(cancel).x();
+            const bool right = pt(cancel).x() + cancel->width() == d.width() - d.layout()->contentsMargins().right();
+            const bool out_of_bar = !bar->isAncestorOf(here) && !bar->isAncestorOf(cancel);
+            const bool line = label->isVisible() && pt(label).y() + label->height() <= pt(cv).y();
+            why = std::string("shown=") + (shown ? "1" : "0") + " below=" + (below ? "1" : "0") + " row=" + (row ? "1" : "0") +
+                  " order=" + (order ? "1" : "0") + " right=" + (right ? "1" : "0") + " out_of_bar=" + (out_of_bar ? "1" : "0") +
+                  " line=" + (line ? "1" : "0");
+            return shown && below && row && order && right && out_of_bar && line;
+        };
+        bool all = true;
+        std::string whys;
+        for (int k = 0; k < 4; ++k) {
+            Img a(G);
+            Rig rig;
+            rig.emu.sd_card().mount(a.p, false);
+            Boxes b;
+            const sm::Style built = (k == 0 || k == 3) ? sm::Style::Single : sm::Style::Dual;
+            SdManagerDialog d(rig.emu, none_remembered(), QString::fromStdString(host.string()), nullptr, built);
+            wire(d, b);
+            d.show();
+            QCoreApplication::processEvents();
+            const int w0 = d.width();
+            const bool idle = !child<QPushButton>(d, "pending_copy_here")->isVisible() && !child<QPushButton>(d, "pending_cancel")->isVisible() &&
+                              child<QPushButton>(d, "close_button")->isVisible();   // before any copy waits: Close only
+            d.set_pending_copy({p590("u.xyz")});
+            QCoreApplication::processEvents();
+            if (k >= 2) {   // a live style switch with the copy pending
+                d.set_style(built == sm::Style::Single ? sm::Style::Dual : sm::Style::Single);
+                QCoreApplication::processEvents();
+            }
+            std::string why;
+            const bool ok = geometry(d, why);
+            const bool same_w = k >= 2 || d.width() == w0;
+            all = all && ok && same_w && idle;
+            whys += std::to_string(k) + ":" + why + (same_w ? "" : " width_changed") + (idle ? "" : " idle_wrong") + " | ";
+        }
+        check("SDMW-87", "with a copy waiting, Copy Here and Cancel are in the bottom row on the slot selector's row, Copy Here left of Cancel, Cancel at the window's right content edge where Close was, outside the pending line's bar, and Close is not shown; the line naming the files stays over the card list; in Single, in Dual and after a live style switch either way; the window keeps its width; before any copy waits, in both styles, Copy Here and Cancel are hidden and Close is shown",
+              all, whys);
+    }
+    {
+        // SDMW-88
+        Img a(G);
+        Rig rig;
+        rig.emu.sd_card().mount(a.p, false);
+        Boxes b;
+        SdManagerDialog d(rig.emu, none_remembered(), QString::fromStdString(host.string()));
+        wire(d, b);
+        d.show();
+        QCoreApplication::processEvents();
+        auto* here = child<QPushButton>(d, "pending_copy_here");
+        auto* cancel = child<QPushButton>(d, "pending_cancel");
+        auto* close = child<QPushButton>(d, "close_button");
+        auto* ro = child<QCheckBox>(d, "read_only_box");
+        const QRect close0(close->mapTo(&d, QPoint(0, 0)), close->size());
+        auto back = [&] {
+            QCoreApplication::processEvents();
+            return !here->isVisible() && !cancel->isVisible() && close->isVisible() &&
+                   QRect(close->mapTo(&d, QPoint(0, 0)), close->size()) == close0;
+        };
+        const std::string sha = sha_file(a.p);
+        const QStringList one{p590("u.xyz")};
+        const bool idle = !here->isVisible() && !cancel->isVisible() && close->isVisible();   // a fresh window: Close only
+        d.set_pending_copy(one);
+        cancel->click();
+        const bool a_ok = back() && d.pending_copy().isEmpty() && sha_file(a.p) == sha;
+        d.set_pending_copy(one);
+        enter_card(d, "GAMES");
+        here->click();
+        const bool b_ok = back() && d.pending_copy().isEmpty() && on_card(a.p, "/GAMES/u.xyz");
+        const std::string sha2 = sha_file(a.p);
+        d.set_pending_copy({p590("x.bas")});
+        ro->setChecked(true);
+        const bool refused = !d.copy_pending();
+        QCoreApplication::processEvents();
+        const bool c_kept = refused && here->isVisible() && cancel->isVisible() && !close->isVisible() && !here->isEnabled() &&
+                            d.pending_copy() == QStringList{p590("x.bas")} && sha_file(a.p) == sha2;
+        ro->setChecked(false);
+        const bool c_en = here->isEnabled();
+        check("SDMW-88", "Close is alone in a fresh window and comes back, in its old place, when the copy ends and only then: after Cancel and after a successful Copy Here the two buttons are hidden; a refused Copy Here (Read-only ticked) keeps both buttons, Close hidden and the card untouched, and Copy Here is enabled again once unticked",
+              idle && a_ok && b_ok && c_kept && c_en,
+              std::to_string(idle) + std::to_string(a_ok) + std::to_string(b_ok) + std::to_string(c_kept) + std::to_string(c_en));
+    }
+    {
+        // SDMW-89
+        auto run = [&](sm::Style style, bool pending, bool read_only, bool& copied_to_host, bool& written, bool& kept, bool& no_box) {
+            Img a(G);
+            Rig rig;
+            rig.emu.sd_card().mount(a.p, false);
+            Boxes b;
+            SdManagerDialog d(rig.emu, none_remembered(), QString::fromStdString(host.string()), nullptr, style);
+            wire(d, b);
+            d.show();
+            QCoreApplication::processEvents();
+            const std::string sha = sha_file(a.p);
+            const Tree host0 = tree_of(host);
+            if (pending) d.set_pending_copy({p590("u.xyz")});
+            else select_card(d, {"FILE.BIN"});
+            child<QCheckBox>(d, "read_only_box")->setChecked(read_only);
+            QCoreApplication::processEvents();
+            const size_t boxes0 = b.titles.size();
+            QTest::keyClick(child<QCheckBox>(d, "read_only_box"), Qt::Key_Return);
+            QCoreApplication::processEvents();
+            copied_to_host = tree_of(host) != host0;
+            written = sha_file(a.p) != sha;
+            kept = !d.pending_copy().isEmpty();
+            no_box = b.titles.size() == boxes0;
+            return on_card(a.p, "/u.xyz");
+        };
+        bool h1, w1, k1, n1, h2, w2, k2, n2, h3, w3, k3, n3, h4, w4, k4, n4;
+        (void)w2; (void)w3; (void)k1;
+        const bool a_ok = !run(sm::Style::Dual, false, false, h1, w1, k1, n1) && !h1 && !w1 && n1;
+        const bool b_on = run(sm::Style::Dual, true, false, h2, w2, k2, n2);
+        const bool b_ok = b_on && !k2 && !h2 && n2;
+        const bool c_on = run(sm::Style::Single, true, false, h3, w3, k3, n3);
+        const bool c_ok = c_on && !k3 && !h3 && n3;
+        const bool d_on = run(sm::Style::Dual, true, true, h4, w4, k4, n4);
+        const bool d_ok = !d_on && !w4 && k4 && !h4 && n4;
+        check("SDMW-89", "Return presses Copy Here only while a copy waits and it is enabled: with nothing pending it does nothing in Dual (no copy of the card selection to the host, card unchanged); with a copy pending it copies in Dual and in Single and clears the pending copy; with Read-only ticked it writes nothing and keeps the copy",
+              a_ok && b_ok && c_ok && d_ok,
+              std::to_string(a_ok) + std::to_string(b_ok) + std::to_string(c_ok) + std::to_string(d_ok));
+    }
     // SDMW-81 / 82: what the Copy Here bar says
     {
         Img a(G);
