@@ -124,13 +124,13 @@ void EmulatorWidget::set_scale(int factor) {
 
     // Widget size is in Qt logical pixels.  On Hi-DPI (Wayland, etc.) Qt
     // multiplies by devicePixelRatio to get physical pixels.  We want the
-    // *physical* size to be exactly NATIVE_W*factor × DISPLAY_H*factor, so
+    // *physical* size to be exactly frame_w_*factor × 2*frame_h_*factor, so
     // the logical size must be divided by the DPR. DISPLAY_H = NATIVE_H * 2
     // gives the vertical 2× scaling that turns the 640×256 in-memory
     // framebuffer into a square-pixel 640×512 viewport (G104 Phase 7).
     const qreal dpr = devicePixelRatioF();
-    const int lw = qRound(NATIVE_W * factor / dpr);
-    const int lh = qRound(DISPLAY_H * factor / dpr);
+    const int lw = qRound(frame_w_ * factor / dpr);
+    const int lh = qRound(frame_h_ * 2 * factor / dpr);
     setFixedSize(lw, lh);
 
     // Re-scale the cached image for the new factor.
@@ -144,6 +144,23 @@ void EmulatorWidget::set_crt_filter(bool enabled) {
         crt_filter_ = enabled;
         update();             // the scanline mode is always the software overlay (paintEvent)
     }
+}
+
+void EmulatorWidget::set_frame_size(int w, int h) {
+    if (w <= 0 || h <= 0 || (w == frame_w_ && h == frame_h_)) return;
+    frame_w_ = w;
+    frame_h_ = h;
+    // In a window the widget is re-fitted around the new picture; in
+    // fullscreen it keeps the screen and only the picture moves (prescale()).
+    if (!fullscreen_mode_) set_scale(scale_);
+    emit scale_changed();
+}
+
+void EmulatorWidget::set_fullscreen_fit(bool fit) {
+    if (fullscreen_fit_ == fit) return;
+    fullscreen_fit_ = fit;
+    layout_crt_overlay();
+    if (fullscreen_mode_ && !native_.isNull()) { prescale(); update(); }
 }
 
 void EmulatorWidget::set_fullscreen_mode(bool fs) {
@@ -281,9 +298,9 @@ void EmulatorWidget::layout_crt_overlay() {
     const qreal dpr = devicePixelRatioF();
     const int pw = qRound(width() * dpr);
     const int ph = qRound(height() * dpr);
-    const int s = crt_shader::fullscreen_scale(pw, ph, NATIVE_W, DISPLAY_H);
-    const int tw = NATIVE_W * s;
-    const int th = DISPLAY_H * s;
+    const crt_shader::FsRect fr = crt_shader::fullscreen_rect(pw, ph, frame_w_, frame_h_ * 2, fullscreen_fit_);
+    const int tw = fr.w;
+    const int th = fr.h;
     crt_overlay_->setGeometry(qRound((pw - tw) / (2.0 * dpr)), qRound((ph - th) / (2.0 * dpr)),
                               qRound(tw / dpr), qRound(th / dpr));
 #endif
@@ -310,9 +327,9 @@ void EmulatorWidget::prescale() {
         // Phase 7). The source image is still NATIVE_H rows tall; the
         // generic nearest-neighbour scaling loop below handles the
         // nh→target_h vertical stretch (typically 2× per fs_scale step).
-        const int fs_scale = crt_shader::fullscreen_scale(pw, ph, NATIVE_W, DISPLAY_H);
-        target_w = NATIVE_W * fs_scale;
-        target_h = DISPLAY_H * fs_scale;
+        const crt_shader::FsRect fr = crt_shader::fullscreen_rect(pw, ph, frame_w_, frame_h_ * 2, fullscreen_fit_);
+        target_w = fr.w;
+        target_h = fr.h;
         // Offset to center the image (in logical pixels for paintEvent).
         fs_offset_ = QPoint(qRound((pw - target_w) / (2.0 * dpr)),
                             qRound((ph - target_h) / (2.0 * dpr)));

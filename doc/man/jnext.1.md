@@ -449,6 +449,15 @@ naming the option and the value, and exits with status 1.
     same as `--set startup.window_scale`. Qt window only: elsewhere **jnext**
     warns and ignores it.
 
+**\--full-border**
+:   Show the Next's whole HDMI picture: the 640x256 screen plus the border the
+    HDMI output carries around it (360x288 pixels of the 7 MHz grid at 50 Hz,
+    so 720x288 in the 640 grid, 720x576 in a screenshot; 60 Hz crops 8 rows top
+    and bottom). The border follows the colour the hardware would draw there,
+    row by row. The same as `--set startup.full_border=true`. Screenshots follow
+    it; a video recording stays 640x512. The Qt window, the SDL-only build and
+    **\--headless**.
+
 **\--crt** *EFFECT*
 :   CRT effect for this run: `off`, `scanlines`, `soft`, `tv` or `pc`, the
     choices of the **Preferences** CRT effect pop-up. The same as setting
@@ -1638,6 +1647,16 @@ The entries say which frontends use the key: the Qt window, the SDL-only build
 
 `startup.window_scale` *1..3*
 :   The window scale; **\--scale**. The Qt window.
+
+`startup.full_border` *true|false*
+:   Show the whole HDMI picture, border included; **\--full-border**. View >
+    Full Border switches it while running. The Qt window, the SDL-only build and
+    **\--headless**.
+
+`startup.fullscreen_fit` *true|false*
+:   Fullscreen fills the screen on one axis at the picture's own aspect ratio
+    instead of the largest whole-number scale (square pixels, black bars).
+    Default `false`. The Qt window.
 
 `startup.crt_filter` *true|false*
 :   The software scanlines effect; **\--crt scanlines**. The Qt window and the
@@ -3067,7 +3086,8 @@ Control+Command+F (full screen) (see **KEYBOARD MAPPING** below).
 **View**
 :   Scale 1x / 2x / 3x, Fullscreen (F11, or Control+Command+F (⌃⌘F) on macOS; letterboxed), the CRT effect (CRT Scanlines,
     CRT Soft Scanlines, CRT TV, CRT PC Monitor; one at a time, none checked = off; the last
-    three only in builds with GPU support), Debugger (Alt+D).
+    three only in builds with GPU support), Full Border (the whole HDMI picture, border
+    included), Debugger (Alt+D).
 
 **Settings**
 :   Preferences... (Alt+P), which opens the settings dialog (Startup, Input,

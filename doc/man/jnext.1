@@ -578,6 +578,16 @@ value.
 The same as \f[CR]\-\-set startup.window_scale\f[R].
 Qt window only: elsewhere \f[B]jnext\f[R] warns and ignores it.
 .TP
+\f[B]\-\-full\-border\f[R]
+Show the Next\(cqs whole HDMI picture: the 640x256 screen plus the
+border the HDMI output carries around it (360x288 pixels of the 7 MHz
+grid at 50 Hz, so 720x288 in the 640 grid, 720x576 in a screenshot; 60
+Hz crops 8 rows top and bottom).
+The border follows the colour the hardware would draw there, row by row.
+The same as \f[CR]\-\-set startup.full_border=true\f[R].
+Screenshots follow it; a video recording stays 640x512.
+The Qt window, the SDL\-only build and \f[B]\-\-headless\f[R].
+.TP
 \f[B]\-\-crt\f[R] \f[I]EFFECT\f[R]
 CRT effect for this run: \f[CR]off\f[R], \f[CR]scanlines\f[R],
 \f[CR]soft\f[R], \f[CR]tv\f[R] or \f[CR]pc\f[R], the choices of the
@@ -2100,6 +2110,19 @@ The Qt window and the SDL\-only build.
 .TP
 \f[CR]startup.window_scale\f[R] \f[I]1..3\f[R]
 The window scale; \f[B]\-\-scale\f[R].
+The Qt window.
+.TP
+\f[CR]startup.full_border\f[R] \f[I]true|false\f[R]
+Show the whole HDMI picture, border included;
+\f[B]\-\-full\-border\f[R].
+View > Full Border switches it while running.
+The Qt window, the SDL\-only build and \f[B]\-\-headless\f[R].
+.TP
+\f[CR]startup.fullscreen_fit\f[R] \f[I]true|false\f[R]
+Fullscreen fills the screen on one axis at the picture\(cqs own aspect
+ratio instead of the largest whole\-number scale (square pixels, black
+bars).
+Default \f[CR]false\f[R].
 The Qt window.
 .TP
 \f[CR]startup.crt_filter\f[R] \f[I]true|false\f[R]
@@ -3988,7 +4011,8 @@ Magic Breakpoint (toggle), Debugger (Alt+D \- the same entry as in
 Scale 1x / 2x / 3x, Fullscreen (F11, or Control+Command+F (⌃⌘F) on
 macOS; letterboxed), the CRT effect (CRT Scanlines, CRT Soft Scanlines,
 CRT TV, CRT PC Monitor; one at a time, none checked = off; the last
-three only in builds with GPU support), Debugger (Alt+D).
+three only in builds with GPU support), Full Border (the whole HDMI
+picture, border included), Debugger (Alt+D).
 .TP
 \f[B]Settings\f[R]
 Preferences\&...

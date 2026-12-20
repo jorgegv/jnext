@@ -838,9 +838,9 @@ bool SdlApp::tick(uint32_t& sleep_ms) {
         audio_.push_from_mixer(emulator_.mixer(), /*hold_on_underrun=*/!speed_scaled);
     }
 
-    const uint32_t* fb = emulator_.get_framebuffer();
-    const int fb_w = emulator_.get_framebuffer_width();
-    const int fb_h = emulator_.get_framebuffer_height();
+    // GH #594: display_frame() is the 640x256 framebuffer, or the HDMI picture around it.
+    int fb_w = 0, fb_h = 0;
+    const uint32_t* fb = emulator_.display_frame(fb_w, fb_h);
     if (present_this_tick) {
         // GH #428 — a frame the display already shows is not drawn again:
         // a paused machine used to re-upload and present it every tick.
