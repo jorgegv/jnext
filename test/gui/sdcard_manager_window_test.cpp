@@ -3136,6 +3136,7 @@ int main(int argc, char** argv)
             d.set_pending_copy({p590("v.xyz")});
             QCoreApplication::processEvents();
             const bool hidden2 = !btn->isVisible();
+            enter_card(d, "GAMES");
             const bool copied = d.copy_pending();
             QCoreApplication::processEvents();
             const bool after_copy = copied && btn->isVisible() && btn->isEnabled();
