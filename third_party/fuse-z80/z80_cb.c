@@ -45,7 +45,7 @@
     case 0x06:		/* RLC (HL) */
       {
 	libspectrum_byte bytetemp = readbyte(HL);
-	contend_read_no_mreq( HL, 1 );
+	contend_read_no_mreq_nt( HL, 1 );
 	RLC(bytetemp);
 	writebyte(HL,bytetemp);
       }
@@ -74,7 +74,7 @@
     case 0x0e:		/* RRC (HL) */
       {
 	libspectrum_byte bytetemp = readbyte(HL);
-	contend_read_no_mreq( HL, 1 );
+	contend_read_no_mreq_nt( HL, 1 );
 	RRC(bytetemp);
 	writebyte(HL,bytetemp);
       }
@@ -103,7 +103,7 @@
     case 0x16:		/* RL (HL) */
       {
 	libspectrum_byte bytetemp = readbyte(HL);
-	contend_read_no_mreq( HL, 1 );
+	contend_read_no_mreq_nt( HL, 1 );
 	RL(bytetemp);
 	writebyte(HL,bytetemp);
       }
@@ -132,7 +132,7 @@
     case 0x1e:		/* RR (HL) */
       {
 	libspectrum_byte bytetemp = readbyte(HL);
-	contend_read_no_mreq( HL, 1 );
+	contend_read_no_mreq_nt( HL, 1 );
 	RR(bytetemp);
 	writebyte(HL,bytetemp);
       }
@@ -161,7 +161,7 @@
     case 0x26:		/* SLA (HL) */
       {
 	libspectrum_byte bytetemp = readbyte(HL);
-	contend_read_no_mreq( HL, 1 );
+	contend_read_no_mreq_nt( HL, 1 );
 	SLA(bytetemp);
 	writebyte(HL,bytetemp);
       }
@@ -190,7 +190,7 @@
     case 0x2e:		/* SRA (HL) */
       {
 	libspectrum_byte bytetemp = readbyte(HL);
-	contend_read_no_mreq( HL, 1 );
+	contend_read_no_mreq_nt( HL, 1 );
 	SRA(bytetemp);
 	writebyte(HL,bytetemp);
       }
@@ -219,7 +219,7 @@
     case 0x36:		/* SLL (HL) */
       {
 	libspectrum_byte bytetemp = readbyte(HL);
-	contend_read_no_mreq( HL, 1 );
+	contend_read_no_mreq_nt( HL, 1 );
 	SLL(bytetemp);
 	writebyte(HL,bytetemp);
       }
@@ -248,7 +248,7 @@
     case 0x3e:		/* SRL (HL) */
       {
 	libspectrum_byte bytetemp = readbyte(HL);
-	contend_read_no_mreq( HL, 1 );
+	contend_read_no_mreq_nt( HL, 1 );
 	SRL(bytetemp);
 	writebyte(HL,bytetemp);
       }
@@ -277,7 +277,7 @@
     case 0x46:		/* BIT 0,(HL) */
       {
 	libspectrum_byte bytetemp = readbyte( HL );
-	contend_read_no_mreq( HL, 1 );
+	contend_read_no_mreq_nt( HL, 1 );
 	BIT_MEMPTR( 0, bytetemp );
       }
       break;
@@ -305,7 +305,7 @@
     case 0x4e:		/* BIT 1,(HL) */
       {
 	libspectrum_byte bytetemp = readbyte( HL );
-	contend_read_no_mreq( HL, 1 );
+	contend_read_no_mreq_nt( HL, 1 );
 	BIT_MEMPTR( 1, bytetemp );
       }
       break;
@@ -333,7 +333,7 @@
     case 0x56:		/* BIT 2,(HL) */
       {
 	libspectrum_byte bytetemp = readbyte( HL );
-	contend_read_no_mreq( HL, 1 );
+	contend_read_no_mreq_nt( HL, 1 );
 	BIT_MEMPTR( 2, bytetemp );
       }
       break;
@@ -361,7 +361,7 @@
     case 0x5e:		/* BIT 3,(HL) */
       {
 	libspectrum_byte bytetemp = readbyte( HL );
-	contend_read_no_mreq( HL, 1 );
+	contend_read_no_mreq_nt( HL, 1 );
 	BIT_MEMPTR( 3, bytetemp );
       }
       break;
@@ -389,7 +389,7 @@
     case 0x66:		/* BIT 4,(HL) */
       {
 	libspectrum_byte bytetemp = readbyte( HL );
-	contend_read_no_mreq( HL, 1 );
+	contend_read_no_mreq_nt( HL, 1 );
 	BIT_MEMPTR( 4, bytetemp );
       }
       break;
@@ -417,7 +417,7 @@
     case 0x6e:		/* BIT 5,(HL) */
       {
 	libspectrum_byte bytetemp = readbyte( HL );
-	contend_read_no_mreq( HL, 1 );
+	contend_read_no_mreq_nt( HL, 1 );
 	BIT_MEMPTR( 5, bytetemp );
       }
       break;
@@ -445,7 +445,7 @@
     case 0x76:		/* BIT 6,(HL) */
       {
 	libspectrum_byte bytetemp = readbyte( HL );
-	contend_read_no_mreq( HL, 1 );
+	contend_read_no_mreq_nt( HL, 1 );
 	BIT_MEMPTR( 6, bytetemp );
       }
       break;
@@ -473,7 +473,7 @@
     case 0x7e:		/* BIT 7,(HL) */
       {
 	libspectrum_byte bytetemp = readbyte( HL );
-	contend_read_no_mreq( HL, 1 );
+	contend_read_no_mreq_nt( HL, 1 );
 	BIT_MEMPTR( 7, bytetemp );
       }
       break;
@@ -501,7 +501,7 @@
     case 0x86:		/* RES 0,(HL) */
       {
 	libspectrum_byte bytetemp = readbyte( HL );
-	contend_read_no_mreq( HL, 1 );
+	contend_read_no_mreq_nt( HL, 1 );
 	writebyte( HL, bytetemp & 0xfe );
       }
       break;
@@ -529,7 +529,7 @@
     case 0x8e:		/* RES 1,(HL) */
       {
 	libspectrum_byte bytetemp = readbyte( HL );
-	contend_read_no_mreq( HL, 1 );
+	contend_read_no_mreq_nt( HL, 1 );
 	writebyte( HL, bytetemp & 0xfd );
       }
       break;
@@ -557,7 +557,7 @@
     case 0x96:		/* RES 2,(HL) */
       {
 	libspectrum_byte bytetemp = readbyte( HL );
-	contend_read_no_mreq( HL, 1 );
+	contend_read_no_mreq_nt( HL, 1 );
 	writebyte( HL, bytetemp & 0xfb );
       }
       break;
@@ -585,7 +585,7 @@
     case 0x9e:		/* RES 3,(HL) */
       {
 	libspectrum_byte bytetemp = readbyte( HL );
-	contend_read_no_mreq( HL, 1 );
+	contend_read_no_mreq_nt( HL, 1 );
 	writebyte( HL, bytetemp & 0xf7 );
       }
       break;
@@ -613,7 +613,7 @@
     case 0xa6:		/* RES 4,(HL) */
       {
 	libspectrum_byte bytetemp = readbyte( HL );
-	contend_read_no_mreq( HL, 1 );
+	contend_read_no_mreq_nt( HL, 1 );
 	writebyte( HL, bytetemp & 0xef );
       }
       break;
@@ -641,7 +641,7 @@
     case 0xae:		/* RES 5,(HL) */
       {
 	libspectrum_byte bytetemp = readbyte( HL );
-	contend_read_no_mreq( HL, 1 );
+	contend_read_no_mreq_nt( HL, 1 );
 	writebyte( HL, bytetemp & 0xdf );
       }
       break;
@@ -669,7 +669,7 @@
     case 0xb6:		/* RES 6,(HL) */
       {
 	libspectrum_byte bytetemp = readbyte( HL );
-	contend_read_no_mreq( HL, 1 );
+	contend_read_no_mreq_nt( HL, 1 );
 	writebyte( HL, bytetemp & 0xbf );
       }
       break;
@@ -697,7 +697,7 @@
     case 0xbe:		/* RES 7,(HL) */
       {
 	libspectrum_byte bytetemp = readbyte( HL );
-	contend_read_no_mreq( HL, 1 );
+	contend_read_no_mreq_nt( HL, 1 );
 	writebyte( HL, bytetemp & 0x7f );
       }
       break;
@@ -725,7 +725,7 @@
     case 0xc6:		/* SET 0,(HL) */
       {
 	libspectrum_byte bytetemp = readbyte( HL );
-	contend_read_no_mreq( HL, 1 );
+	contend_read_no_mreq_nt( HL, 1 );
 	writebyte( HL, bytetemp | 0x01 );
       }
       break;
@@ -753,7 +753,7 @@
     case 0xce:		/* SET 1,(HL) */
       {
 	libspectrum_byte bytetemp = readbyte( HL );
-	contend_read_no_mreq( HL, 1 );
+	contend_read_no_mreq_nt( HL, 1 );
 	writebyte( HL, bytetemp | 0x02 );
       }
       break;
@@ -781,7 +781,7 @@
     case 0xd6:		/* SET 2,(HL) */
       {
 	libspectrum_byte bytetemp = readbyte( HL );
-	contend_read_no_mreq( HL, 1 );
+	contend_read_no_mreq_nt( HL, 1 );
 	writebyte( HL, bytetemp | 0x04 );
       }
       break;
@@ -809,7 +809,7 @@
     case 0xde:		/* SET 3,(HL) */
       {
 	libspectrum_byte bytetemp = readbyte( HL );
-	contend_read_no_mreq( HL, 1 );
+	contend_read_no_mreq_nt( HL, 1 );
 	writebyte( HL, bytetemp | 0x08 );
       }
       break;
@@ -837,7 +837,7 @@
     case 0xe6:		/* SET 4,(HL) */
       {
 	libspectrum_byte bytetemp = readbyte( HL );
-	contend_read_no_mreq( HL, 1 );
+	contend_read_no_mreq_nt( HL, 1 );
 	writebyte( HL, bytetemp | 0x10 );
       }
       break;
@@ -865,7 +865,7 @@
     case 0xee:		/* SET 5,(HL) */
       {
 	libspectrum_byte bytetemp = readbyte( HL );
-	contend_read_no_mreq( HL, 1 );
+	contend_read_no_mreq_nt( HL, 1 );
 	writebyte( HL, bytetemp | 0x20 );
       }
       break;
@@ -893,7 +893,7 @@
     case 0xf6:		/* SET 6,(HL) */
       {
 	libspectrum_byte bytetemp = readbyte( HL );
-	contend_read_no_mreq( HL, 1 );
+	contend_read_no_mreq_nt( HL, 1 );
 	writebyte( HL, bytetemp | 0x40 );
       }
       break;
@@ -921,7 +921,7 @@
     case 0xfe:		/* SET 7,(HL) */
       {
 	libspectrum_byte bytetemp = readbyte( HL );
-	contend_read_no_mreq( HL, 1 );
+	contend_read_no_mreq_nt( HL, 1 );
 	writebyte( HL, bytetemp | 0x80 );
       }
       break;

@@ -38,7 +38,7 @@
       contend_read_no_mreq( IR, 1 );
       contend_read_no_mreq( IR, 1 );
       contend_read_no_mreq( IR, 1 );
-      contend_read_no_mreq( IR, 1 );
+      contend_read_no_mreq_nt( IR, 1 );
       SBC16(BC);
       break;
     case 0x43:		/* LD (nnnn),BC */
@@ -97,7 +97,7 @@
       contend_read_no_mreq( IR, 1 );
       contend_read_no_mreq( IR, 1 );
       contend_read_no_mreq( IR, 1 );
-      contend_read_no_mreq( IR, 1 );
+      contend_read_no_mreq_nt( IR, 1 );
       ADC16(BC);
       break;
     case 0x4b:		/* LD BC,(nnnn) */
@@ -123,7 +123,7 @@
       contend_read_no_mreq( IR, 1 );
       contend_read_no_mreq( IR, 1 );
       contend_read_no_mreq( IR, 1 );
-      contend_read_no_mreq( IR, 1 );
+      contend_read_no_mreq_nt( IR, 1 );
       SBC16(DE);
       break;
     case 0x53:		/* LD (nnnn),DE */
@@ -155,7 +155,7 @@
       contend_read_no_mreq( IR, 1 );
       contend_read_no_mreq( IR, 1 );
       contend_read_no_mreq( IR, 1 );
-      contend_read_no_mreq( IR, 1 );
+      contend_read_no_mreq_nt( IR, 1 );
       ADC16(DE);
       break;
     case 0x5b:		/* LD DE,(nnnn) */
@@ -187,7 +187,7 @@
       contend_read_no_mreq( IR, 1 );
       contend_read_no_mreq( IR, 1 );
       contend_read_no_mreq( IR, 1 );
-      contend_read_no_mreq( IR, 1 );
+      contend_read_no_mreq_nt( IR, 1 );
       SBC16(HL);
       break;
     case 0x63:		/* LD (nnnn),HL */
@@ -219,7 +219,7 @@
       contend_read_no_mreq( IR, 1 );
       contend_read_no_mreq( IR, 1 );
       contend_read_no_mreq( IR, 1 );
-      contend_read_no_mreq( IR, 1 );
+      contend_read_no_mreq_nt( IR, 1 );
       ADC16(HL);
       break;
     case 0x6b:		/* LD HL,(nnnn) */
@@ -254,7 +254,7 @@
       contend_read_no_mreq( IR, 1 );
       contend_read_no_mreq( IR, 1 );
       contend_read_no_mreq( IR, 1 );
-      contend_read_no_mreq( IR, 1 );
+      contend_read_no_mreq_nt( IR, 1 );
       SBC16(SP);
       break;
     case 0x73:		/* LD (nnnn),SP */
@@ -274,7 +274,7 @@
       contend_read_no_mreq( IR, 1 );
       contend_read_no_mreq( IR, 1 );
       contend_read_no_mreq( IR, 1 );
-      contend_read_no_mreq( IR, 1 );
+      contend_read_no_mreq_nt( IR, 1 );
       ADC16(SP);
       break;
     case 0x7b:		/* LD SP,(nnnn) */
@@ -285,7 +285,7 @@
 	libspectrum_byte bytetemp=readbyte( HL );
 	BC--;
 	writebyte(DE,bytetemp);
-	contend_write_no_mreq( DE, 1 ); contend_write_no_mreq( DE, 1 );
+	contend_write_no_mreq_nt( DE, 1 ); contend_write_no_mreq_nt( DE, 1 );
 	DE++; HL++;
 	bytetemp += A;
 	F = ( F & ( FLAG_C | FLAG_Z | FLAG_S ) ) | ( BC ? FLAG_V : 0 ) |
@@ -300,8 +300,8 @@
 	           ( (  (value) & 0x08 ) >> 2 ) |
 	           ( ( bytetemp & 0x08 ) >> 1 );
 	contend_read_no_mreq( HL, 1 ); contend_read_no_mreq( HL, 1 );
-	contend_read_no_mreq( HL, 1 ); contend_read_no_mreq( HL, 1 );
-	contend_read_no_mreq( HL, 1 );
+	contend_read_no_mreq( HL, 1 ); contend_read_no_mreq_nt( HL, 1 );
+	contend_read_no_mreq_nt( HL, 1 );
 	HL++; BC--;
 	F = ( F & FLAG_C ) | ( BC ? ( FLAG_V | FLAG_N ) : FLAG_N ) |
 	  halfcarry_sub_table[lookup] | ( bytetemp ? 0 : FLAG_Z ) |
@@ -354,7 +354,7 @@
 	libspectrum_byte bytetemp=readbyte( HL );
 	BC--;
 	writebyte(DE,bytetemp);
-	contend_write_no_mreq( DE, 1 ); contend_write_no_mreq( DE, 1 );
+	contend_write_no_mreq_nt( DE, 1 ); contend_write_no_mreq_nt( DE, 1 );
 	DE--; HL--;
 	bytetemp += A;
 	F = ( F & ( FLAG_C | FLAG_Z | FLAG_S ) ) | ( BC ? FLAG_V : 0 ) |
@@ -369,8 +369,8 @@
 	           ( (  (value) & 0x08 ) >> 2 ) |
 	           ( ( bytetemp & 0x08 ) >> 1 );
 	contend_read_no_mreq( HL, 1 ); contend_read_no_mreq( HL, 1 );
-	contend_read_no_mreq( HL, 1 ); contend_read_no_mreq( HL, 1 );
-	contend_read_no_mreq( HL, 1 );
+	contend_read_no_mreq( HL, 1 ); contend_read_no_mreq_nt( HL, 1 );
+	contend_read_no_mreq_nt( HL, 1 );
 	HL--; BC--;
 	F = ( F & FLAG_C ) | ( BC ? ( FLAG_V | FLAG_N ) : FLAG_N ) |
 	  halfcarry_sub_table[lookup] | ( bytetemp ? 0 : FLAG_Z ) |
@@ -422,7 +422,7 @@
       {
 	libspectrum_byte bytetemp=readbyte( HL );
 	writebyte(DE,bytetemp);
-	contend_write_no_mreq( DE, 1 ); contend_write_no_mreq( DE, 1 );
+	contend_write_no_mreq_nt( DE, 1 ); contend_write_no_mreq_nt( DE, 1 );
 	BC--;
 	bytetemp += A;
 	F = ( F & ( FLAG_C | FLAG_Z | FLAG_S ) ) | ( BC ? FLAG_V : 0 ) |
@@ -430,8 +430,8 @@
 	Q = F;
 	if(BC) {
 	  contend_write_no_mreq( DE, 1 ); contend_write_no_mreq( DE, 1 );
-	  contend_write_no_mreq( DE, 1 ); contend_write_no_mreq( DE, 1 );
-	  contend_write_no_mreq( DE, 1 );
+	  contend_write_no_mreq( DE, 1 ); contend_write_no_mreq_nt( DE, 1 );
+	  contend_write_no_mreq_nt( DE, 1 );
 	  PC-=2;
 	  z80.memptr.w = PC+1;
 	}
@@ -522,7 +522,7 @@
       {
 	libspectrum_byte bytetemp=readbyte( HL );
 	writebyte(DE,bytetemp);
-	contend_write_no_mreq( DE, 1 ); contend_write_no_mreq( DE, 1 );
+	contend_write_no_mreq_nt( DE, 1 ); contend_write_no_mreq_nt( DE, 1 );
 	BC--;
 	bytetemp += A;
 	F = ( F & ( FLAG_C | FLAG_Z | FLAG_S ) ) | ( BC ? FLAG_V : 0 ) |
@@ -530,8 +530,8 @@
 	Q = F;
 	if(BC) {
 	  contend_write_no_mreq( DE, 1 ); contend_write_no_mreq( DE, 1 );
-	  contend_write_no_mreq( DE, 1 ); contend_write_no_mreq( DE, 1 );
-	  contend_write_no_mreq( DE, 1 );
+	  contend_write_no_mreq( DE, 1 ); contend_write_no_mreq_nt( DE, 1 );
+	  contend_write_no_mreq_nt( DE, 1 );
 	  PC-=2;
 	  z80.memptr.w = PC+1;
 	}

@@ -94,6 +94,11 @@ static uint8_t  s_fetch_wait[68];
 // same `s_contention` gate, so on the FUSE-Z80 standalone path they all
 // stay inert.
 static ContentionModel* s_contention      = nullptr;
+// Core 3.03.03 turbo timings (NR 0x07 bit 2 at 28 MHz; interim spec, GH #639):
+// read by the FUSE opcode bodies (`contend_*_no_mreq_nt`) and z80n_ext.cpp.
+// Sampled once per slot at the top of execute(); stays 0 on the FUSE-Z80
+// standalone path (null s_contention).
+extern "C" { int jnext_z80_turbo = 0; }
 static Mmu*             s_contention_mmu  = nullptr;
 // 48K c_min_hactive(128) - 12 — the COMBINATIONAL compare value, one tick
 // before hc_ula actually reaches 0. Deliberate; see to_ula_counters() and
@@ -943,6 +948,8 @@ int Z80Cpu::execute() {
     slot_kind_ = SlotKind::Other;
 
     s_fetch_n = 0;
+
+    jnext_z80_turbo = (s_contention && s_contention->turbo_armed()) ? 1 : 0;
 
     // Push any externally set registers into FUSE state
     sync_fuse_from_regs(regs_);
