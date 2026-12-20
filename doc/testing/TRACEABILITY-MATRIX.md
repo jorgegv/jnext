@@ -73,7 +73,7 @@ mentions them, so a test can no longer be absent from this document.
 | Companion: nextpi_test                     |   104 |  104 |    0 |    0 |       0 |          0 |
 | **Total**                                  |  7089 | 7089 |    0 |    0 |       0 |          0 |
 
-Rows the sections above carry: **7089**. Distinct row IDs recorded anywhere in this document (every table, including "Extra coverage"): **6538**. Rows the 275 suites declared in `test/unit-tests.conf` run live: **20177**.
+Rows the sections above carry: **7089**. Distinct row IDs recorded anywhere in this document (every table, including "Extra coverage"): **6538**. Rows the 275 suites declared in `test/unit-tests.conf` run live: **20209**.
 
 The `Rows` column counts rows that publish a **`Status`**, so it equals pass+fail+skip+missing by construction. A further **0** rows live in the 4-column "Extra coverage (not in plan)" tables, which have no `Status` column: their `VHDL file:line` and `Test file:line` ARE recomputed on every run (they were not, for two years — GH #192), and a row asserted nowhere reads `missing` in the location column exactly as it would in a main table. A further **0** rows sit in **0** tables that carry neither column and are therefore not refreshed at all; each says so above itself.
 
