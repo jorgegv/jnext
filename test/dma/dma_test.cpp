@@ -6118,7 +6118,7 @@ void group27_dma_bus_contention() {
             a = dws_cpu_step(emu, 0, 0x8100, {0x7E, 0x00}, 0x4000, 0, 0xBF00);
         }
         check("DWS-22", "+3 burst-mode DMA in its prescaler wait, CPU LD A,(HL): WAIT clocks are timer edges",
-              ok && a.t == 12 && a.timer == 96, fmt("t=%d timer=%+d (want 12/+96)", a.t, a.timer));
+              ok && a.t == 11 && a.timer == 88, fmt("t=%d timer=%+d (want 11/+88)", a.t, a.timer));
     }
     // DWS-23: the bare Dma's lead/tail accounting and the order of the write strobe.
     {

@@ -115,8 +115,28 @@ public:
     /// Stop playback.
     void stop_playback();
 
-    /// True if the tape is currently playing.
+    /// True if the tape is currently playing (never while stopped, GH #619).
     bool is_playing() const;
+
+    // -----------------------------------------------------------------------
+    // Manual Play/Stop (GH #619)
+    // -----------------------------------------------------------------------
+
+    /// The Stop key is down: the player is frozen underneath (its state, the
+    /// distance to the next edge) and the loader reports itself neither playing
+    /// nor held. A stopped loader never begins playing: every start path leaves
+    /// the deck at rest at its new position and play() starts it from there.
+    /// `now` is the monotonic T-state clock. No-op with no tape.
+    void stop(uint64_t now);
+    /// Release Stop. Real time: a deck that was playing continues exactly where
+    /// it was (the next edge lands as far from `now` as it was from the Stop);
+    /// a deck at rest or held starts the next block from its first pulse at
+    /// `now`. Fast mode: only the flag.
+    void play(uint64_t now);
+    bool stopped() const { return stopped_; }
+    /// Real time: the player has played the tape out (at its end, not playing,
+    /// not held).
+    bool played_out() const;
 
     // -----------------------------------------------------------------------
     // Automatic play/stop (GH #395)
@@ -278,4 +298,6 @@ private:
     int fast_load_offset_ = 0;
     bool handover_pending_ = false;
     bool is_tzx_ = false;  // true for TZX, false for TAP
+    bool stopped_ = false;         ///< GH #619: manual Stop
+    int64_t stop_edge_in_ = 0;     ///< GH #619: distance to the next edge at the Stop, >= 0
 };

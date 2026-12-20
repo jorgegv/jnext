@@ -113,6 +113,7 @@ const char* const kTypistModes[]  = {"jpp", "enter"};
 struct TapeMember {
     std::string                 loader;       ///< "tap" | "tzx" | "wav"
     bool                        auto_play = true;
+    bool                        stopped = false;   ///< GH #619: the Stop key is down (optional key)
     TapePollDetector::Snapshot  poll;
     PhantomTypist::Snapshot     typist;
     TapLoader::DeckState        tap;
@@ -125,6 +126,7 @@ json tape_member_to_json(const TapeMember& t, uint64_t now)
     json j;
     j["loader"]    = t.loader;
     j["auto_play"] = t.auto_play;
+    j["stopped"]   = t.stopped;
     j["poll"] = {{"valid", t.poll.valid}, {"run", t.poll.run},
                  {"last_in", std::to_string(static_cast<int64_t>(t.poll.last - now))}};
     j["typist"] = {{"state", kTypistStates[t.typist.state]},
@@ -243,6 +245,8 @@ bool tape_member_from_json(const std::string& text, uint64_t now, TapeMember& t,
     if (t.loader != "tap" && t.loader != "tzx" && t.loader != "wav")
         return done(r.fail("tape", "loader", "is not tap, tzx or wav"));
     if (!r.flag(j, "tape", "auto_play", t.auto_play)) return done(false);
+    // GH #619: absent in a file saved before the Stop key existed = not stopped.
+    if (j.contains("stopped") && !r.flag(j, "tape", "stopped", t.stopped)) return done(false);
 
     const json* o = nullptr;
     if (!r.obj(j, "poll", o)) return done(false);
@@ -797,9 +801,9 @@ bool Emulator::save_jns(const jnext::JnsSaveOptions& opt,
         t.auto_play = tape_auto_play_;
         t.poll      = tape_poll_.snapshot();
         t.typist    = phantom_typist_.snapshot();
-        if (tape_.is_loaded())          { t.loader = "tap"; t.tap = tape_.deck_state(); }
-        else if (tzx_tape_.is_loaded()) { t.loader = "tzx"; t.tzx = tzx_tape_.deck_state(jns_monotonic_tstates_); }
-        else                            { t.loader = "wav"; t.wav = wav_tape_.deck_state(jns_monotonic_tstates_); }
+        if (tape_.is_loaded())          { t.loader = "tap"; t.tap = tape_.deck_state(); t.stopped = tape_.stopped(); }
+        else if (tzx_tape_.is_loaded()) { t.loader = "tzx"; t.tzx = tzx_tape_.deck_state(jns_monotonic_tstates_); t.stopped = tzx_tape_.stopped(); }
+        else                            { t.loader = "wav"; t.wav = wav_tape_.deck_state(jns_monotonic_tstates_); t.stopped = wav_tape_.stopped(); }
         const json j = tape_member_to_json(t, jns_monotonic_tstates_);
         if (!w.add_subsystem("tape", j.dump(2, ' ', false, nlohmann::json::error_handler_t::replace) + "\n", why)) return false;
     }
@@ -1304,6 +1308,14 @@ void Emulator::reattach_jns_tape_(const jnext::zip::Reader& zip,
         warn("the recorded position of the tape " + label + " is not valid for that file (" +
              why + "); it was not reattached");
         return;
+    }
+
+    // GH #619: the Stop key is deck state; set it BEFORE the mode conversions below, so they
+    // run on a stopped deck and leave it stopped.
+    if (t.stopped) {
+        if (t.loader == "tap")      tap.stop();
+        else if (t.loader == "tzx") tzx.stop(now);
+        else                        wav.stop(now);
     }
 
     // Every check has passed: from here the deck is replaced. No jnext setting

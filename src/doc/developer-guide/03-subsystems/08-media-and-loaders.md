@@ -206,6 +206,36 @@ detect-loader fails the `xevious-deciload` tape.
   independent of the setting: a 0x2A block now stops only on a 48K machine (the
   TZX specification).
 
+**Play/Stop (manual).** Tape > Play/Stop (`Emulator::tape_stop()` / `tape_play()` /
+`tape_toggle_play()`, Alt+Y in both frontends) is a MASK over the deck, FUSE's
+model (`tape_stop()` keeps the block position and the time left to the next
+edge, `tape_play()` puts it back): each loader holds `stopped_`, and while it is
+set `is_playing()` and `is_held()` both read false, so the port read, the tick,
+the tape-out echo, auto play and the fast trap (`!stopped()` in the trap gate)
+all see a deck at rest, with no change at their call sites. Underneath, the
+deck is exactly as Stop found it. **A stopped loader never begins playing**:
+`start_realtime_playback()`, `TzxLoader::start_playback()` /
+`resume()` / `select_block(.., play)` /
+`start_playback_from_fast_position()` and `WavLoader::start_playback()` do
+their positioning and leave the deck at rest, so Browse / Go to Block, Rewind, a
+Fast Load toggle, an RZX recording starting and a `.jns` restore all keep a
+stopped deck stopped at its new place, and Play starts it from there. The
+accessors `is_playing()` / `is_held()` are therefore the MASKED view; code that
+asks what the deck is doing underneath reads the raw members, and the one
+internal use of the masked accessor that had to become raw is `TzxLoader::handover_to_fast_at_gap()`
+(a stopped mid-block deck is still playing underneath: masked, it would turn fast
+at once with the cursor past the block in progress). The TZX deck freezes the
+distance to its next edge (`stop(now)` records it, never calling `tzx_stop()`,
+which zeroes the level; `play(now)` re-adds it) and the WAV deck the position in
+the recording; `deck_state()` reports those frozen distances. Play on a deck at
+rest or held starts the next block from its first pulse (manual Play overrides an
+auto-play hold). `Emulator::tape_deck_state()` names what the status bar shows.
+`Emulator::set_tape_fast_load()` is what Tape > Fast Load and the preferences
+call with a tape in: to fast it hands over at the next gap, to real time it
+starts from the fast cursor (held under auto play), and under an RZX recording
+it stays real time. Tests: `TAPS-*`, `WAVS-*`, `TPS-*` in `tap_loader_test`,
+`TZXS-*`, `TPS-*` in `tzx_loader_test`, `TPLAY-*` in `load_error_test`.
+
 **Deck position.** Each loader can say where it is and be put back
 there, for a `.jns`: `deck_state()` returns a plain struct (TAP: block, phase,
 pulse and byte counters; TZX: the fast-load cursor and the whole ZOT player,
@@ -546,7 +576,7 @@ Hz): a firmware that has not committed by then is given up, the checkpoint is th
 deadline and the refusal message says that the recorder waited. On the 24.11 card
 the commit is at frame 295, so the checkpoint is frame 400 and the recording is the
 same bytes as before the wait existed; on the 26.11 card it is at frame 472 (476 on 26.11a) and the
-recording takes about 777 frames (780 on 26.11a). A boot-ROM overlay still active at frame 400 (the
+recording takes about 777 frames (779 on 26.11a). A boot-ROM overlay still active at frame 400 (the
 IPL never handed over) is not loading: the checkpoint is frame 400 and the
 residency check refuses there.
 
@@ -559,7 +589,7 @@ both cards is a HALT at one instruction (with a different SP on each screen), an
 every busy phase moves the PC at each frame boundary. A wait loop that polls the
 keyboard without HALT would not be sampled at one instruction and would never read
 as idle, so the recipe would give up and the capture check refuse. The
-recording takes about 600 frames on the two 24.11 cards measured (about 780 on the 26.11a card), and is the same file
+recording takes about 600 frames on the two 24.11 cards measured (about 779 on the 26.11a card), and is the same file
 on every run of one card (the clock is pinned, below).
 
 Two things keep the recording a pure function of the card, the machine and the

@@ -381,6 +381,11 @@ uint8_t ContentionModel::contention_tick(bool mreq_n, bool iorq_n,
     // Verified against real FUSE (Task 54): BIFROST's attribute writes
     // lock at a constant ts_in_line on both emulators and the rendered
     // frame is pixel-identical (modulo FLASH phase).
+    // WHICH raster position is looked up is the caller's (GH #636): the 48K/128K
+    // clock stop is decided in T1, so the CPU passes T1's position there; the
+    // +3 WAIT is sampled at the end of T2 with the old hc (t80n.vhd:1741,
+    // zxula.vhd:600), so the CPU passes T2's position (mreq_wait_ts() in
+    // z80_cpu.cpp). The table is the same at both parities and holds either way.
     static constexpr uint8_t kPat48[16] = {0,0,0,6,6,5,5,4,4,3,3,2,2,1,1,0};
     static constexpr uint8_t kPatP3[16] = {1,0,0,7,7,6,6,5,5,4,4,3,3,2,2,1};
 

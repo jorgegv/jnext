@@ -7,10 +7,9 @@ set -euo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/../test-functions.inc"
 
 # GH #636 — the +3 wait phase measurement program (demo/p3_wait_phase) run in
-# jnext: test/scripts/p3_wait_phase.jds pins the 16 e* values jnext's current
-# model gives (the T1 placement), D = 7 on every row, and the +3 I/O row equal
-# to the +3 read row. The values are jnext's, not the hardware's: the same
-# program on a real Next is the measurement the issue waits for.
+# jnext: test/scripts/p3_wait_phase.jds pins the 16 e* residues jnext's model
+# gives (the T2 placement a KS2 measured on 2026-12-19), D = 0 on every row,
+# and the +3 I/O row equal to the +3 read row.
 if want p3-wait-phase-func; then
     begin_func p3-wait-phase-func
     out=$(LANG=C timeout --foreground --kill-after=5s 300s "$JNEXT" --headless --machine next \
@@ -18,8 +17,8 @@ if want p3-wait-phase-func; then
         --map "$PROJECT_DIR/test/00regression/nex/p3_wait_phase.map" \
         --script "$PROJECT_DIR/test/scripts/p3_wait_phase.jds" \
         --delayed-automatic-exit-frames 12000 2>&1) && rc=0 || rc=$?
-    if [[ $rc -eq 0 ]] && grep -qF "PASS p3-wait-phase: 16 e* pinned, D = 7 on every row" <<<"$out"; then
-        pass_row " (16 e* pinned, D = 7 on every row, +3 I/O unstretched)"
+    if [[ $rc -eq 0 ]] && grep -qF "PASS p3-wait-phase: 16 e* pinned, D = 0 on every row" <<<"$out"; then
+        pass_row " (16 e* pinned, D = 0 on every row, +3 I/O unstretched)"
     else
         fail_row " (exit $rc: $(grep -E 'RUN |ESTAR|DRES|ASSERT|STOP|SCRIPT ERROR|never ran' <<<"$out" | tail -n 5 | tr '\n' ';'))"
     fi

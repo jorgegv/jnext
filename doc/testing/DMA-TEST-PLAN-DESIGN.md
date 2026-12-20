@@ -710,7 +710,7 @@ offset); literals derive from kPat48 / kPatP3 (`contention.cpp`).
 | DWS-19 | +3 idle clocks, timer | zxula.vhd:600 | steps 13, 1, 1, 1 T; timer 104, 112, 120, 128 |
 | DWS-20 | 48K burst at h4, timer | dma.vhd:249-255 | 12 T, timer 48 |
 | DWS-21 | CPU contention during a burst wait (48K) | zxnext_top_issue2.vhd:1104-1131 | LD 11 T +56; NOP 4 T +32 |
-| DWS-22 | same on +3 | zxula.vhd:600 | 12 T, +96 |
+| DWS-22 | same on +3 | zxula.vhd:600 | 11 T, +88 |
 | DWS-23 | bare Dma, stub hook: lead/tail, strobe order | dma.vhd:140-155 | strobes 12, 29, 46, 63; total 68; contention sum 44, then 11 |
 | DWS-24 | bare Dma, I/O -> I/O hook calls | dma.vhd:307-325, :359-379 | kind and clocks per side |
 | DWS-25 | burst crossing the frame end | derive_hc_vc | 48 T, block complete |

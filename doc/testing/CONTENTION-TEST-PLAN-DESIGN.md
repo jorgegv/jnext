@@ -1271,10 +1271,48 @@ per stretch site and per `execute()` return path (INT and NMI acknowledge), plus
 
 ## GH #636: where the +3 CPU wait lands
 
-The VHDL samples WAIT at the end of T2 (`t80n.vhd:1741`, `zxula.vhd:600`); jnext applies the +3 stretch at
-T1's raster position, and the hardware answer (T1, T2 or T3) is measured with `demo/p3_wait_phase`.
-Until that is in, `contention_test` (group `CT-P3PH`) pins jnext's model: from all 8 start phases a +3
-`LD E,(HL); LD E,(HL)` on bank 5 leaves the CPU on the grid at hc_ula = 8 (mod 16) (CT-P3PH-02; the VHDL T2
-sample would give 6, T3 4), and the same on 128K at 6 (CT-P3PH-01; clock stop decided at T1,
-`zxula.vhd:582-595`). The same program run in jnext is the functional row `p3-wait-phase-func` (the 16 e\*
-values, D = 7 on every row, +3 I/O never stretched) and the screenshot row `p3-wait-phase`.
+The VHDL samples WAIT at the end of T2 (`t80n.vhd:1741`, `zxula.vhd:600`) with the old hc, so the +3
+stretch is the one at T2's raster position; `demo/p3_wait_phase` measured it on a KS2 (core 3.02.01,
+2026-12-19: D = 0). jnext applies it there (`mreq_wait_ts()`, `z80_cpu.cpp`). `contention_test` (group
+`CT-P3PH`) pins it: from all 8 start phases a +3 `LD E,(HL); LD E,(HL)` on bank 5 leaves the CPU on the
+grid at hc_ula = 6 (mod 16) (CT-P3PH-02; T1 would give 8, T3 4), and the same on 128K at 6 (CT-P3PH-01;
+clock stop decided at T1, `zxula.vhd:582-595`). The same program run in jnext is the functional row
+`p3-wait-phase-func` (the 16 e\* values, D = 0 on every row, +3 I/O never stretched) and the screenshot
+row `p3-wait-phase`.
+
+On +3 the wait needs MREQ low (`zxula.vhd:600`), so the internal T-states of `INC (HL)`, the tail of
+`JR` and the IR cycles never wait there, as in FUSE 1.6 (`specplus3.c:121`); on 128K they still do
+(`mreq23_n`, `zxula.vhd:590,595`). `CT-P3NM-01..03` pin it by start phase: +3 `INC (HL)` on bank 5
+(15 + P(p+5) T), the same on 128K (unchanged), and +3 `JR $+2` run from bank 5 (16 + P(p+1)). The totals
+were checked against FUSE 1.6.0 run headless on +3 and 128K snapshots (every start phase, 25 000 loops
+each): the cyclic sequences agree, with jnext's phase p = FUSE's in-line phase + 4 (+3, wait at T1) or + 6 (128K). With the wait moved to T2 the +3 sequence is the same one shifted by one T (FUSE phase + 5).
+
+## GH #636: the CPU clock on its own edge grid
+
+At 3.5, 7 and 14 MHz CLK_CPU is `CLK_3M5_CONT`, `CLK_7` or `CLK_14` (`zxnext_top_issue4.vhd:994-1029`), whose
+edges are multiples of the divisor from the frame start. jnext floors the contention counter at a speed change
+but kept `clock_` where the last 28 MHz instruction ended, so a 28 MHz prelude left the 3.5 MHz life of the
+program off the grid. `Emulator::align_cpu_clock_to_edge_()` idles the clock to the next edge at the NR 0x07
+commit and at a soft reset. `contention_test` (group `CT-OVS`) pins it. The prelude is
+`NEXTREG 7,3; IN A,(C); LD A,0; NEXTREG 7,n` (the IN is sample 0, at 160); it ends 207 master cycles into the
+frame (measured with the pad removed), 7 off the 3.5 MHz grid and 3 off the 7 MHz one:
+
+- CT-OVS-06: 28 -> 3.5 MHz. The loop's first IN is at 208 (207 without the pad) and counter * 8 = clock - frame
+  start at every IN.
+- CT-OVS-07: the same into 7 MHz: first IN at 208, counter * 4 = clock - frame start.
+- CT-OVS-08: a soft reset taken at 169 master cycles into the frame (`NEXTREG 7,3; LD A,0` at 28 MHz) resumes at
+  176 and counter * 8 = clock - frame start at every IN.
+- CT-OVS-09: the pad is time the CTC (CLK_28) sees once: at every IN of the 3.5 MHz loop a timer channel is
+  where a reference `Ctc` is that was ticked once per CLK_28 edge up to `Ctc::time()` (`cycles_to_zc()` and the
+  count).
+- CT-OVS-10: the same for the Copper (one step per CLK_28): a running all-NOP program is at the PC of a
+  reference `Copper` stepped once per CLK_28 edge up to the clock of each IN.
+
+The observable consequence, the NR 0x1F step phase, is the ANCHOR of the functional row `p3-wait-phase-func`
+(its residue asserts: 128K R/W/F 7, which the B + T2 experiment without the alignment gave as 6).
+
+CT-P3NM-04 and -05 (GH #636, B): the write-side no-MREQ gate (`contend_write_no_mreq`) on +3, from all 8 start
+phases: `EX (SP),HL` with SP in bank 5 (37,36,35,34,33,40,39,38 T) and `LDI` with HL and DE in bank 5
+(21,28,27,26,25,24,23,22 T). Oracle: FUSE 1.6 `spectrum_contend_delay_none` for +3 no-MREQ cycles, and the
+CT-P3NM-01 model (a contended MREQ access starting at phase y stretches by P(y+2), fitted on INC (HL)'s
+FUSE-checked totals) applied to each instruction's cycle structure.

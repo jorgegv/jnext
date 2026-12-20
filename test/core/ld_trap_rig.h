@@ -42,6 +42,9 @@ struct Case {
     // GH #617: act on the machine with the tape attached, before the caller runs
     // (`before`), and look at it once the frames are done (`after`).
     std::function<void(Emulator&)> before, after;
+    // GH #619: called after each frame of the budget loop (frame = 0-based index
+    // of the frame just run), so a row can Stop / Play the deck at frame k.
+    std::function<void(Emulator&, int)> each_frame;
 };
 
 struct Result {
@@ -104,6 +107,7 @@ inline Result run(const Case& c, bool fast, int budget_frames, int extra_frames 
 
     for (res.frames = 0; res.frames < budget_frames; ++res.frames) {
         emu->run_frame();
+        if (c.each_frame) c.each_frame(*emu, res.frames);
         if (emu->cpu().pc() == jr) { res.reached = true; break; }
     }
     // Frames past the caller's JR $ (no more tape reads): where the deck is left.

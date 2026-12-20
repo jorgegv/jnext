@@ -183,6 +183,11 @@ bool SdlApp::init(int /*argc*/, char* /*argv*/[]) {
             case jnext::QuickChord::Load:
                 key_router_.on_host_action([this]() { quick_load_requested_ = true; });
                 return;
+            case jnext::QuickChord::TapePlay:   // GH #619: Alt+Y, Tape > Play/Stop
+                // The toggle is done in place (nothing saves or boots), so the barrier the Router
+                // raised for the action is lifted here; left up it queued every later key forever.
+                key_router_.on_host_action([this]() { emulator_.tape_toggle_play(); key_router_.action_done(); });
+                return;
             case jnext::QuickChord::Repeat: return;
             case jnext::QuickChord::None:   break;
             }
@@ -322,7 +327,8 @@ void SdlApp::set_pending_inject(const std::string& file, uint16_t org,
 }
 
 static_assert(jnext::kQuickSaveScancode == SDL_SCANCODE_F5 &&
-              jnext::kQuickLoadScancode == SDL_SCANCODE_F9,
+              jnext::kQuickLoadScancode == SDL_SCANCODE_F9 &&
+              jnext::kTapePlayScancode == SDL_SCANCODE_Y,
               "quick_snapshot_chord.h scancodes must match SDL");
 
 void SdlApp::set_pending_load(const std::string& file, int delay_frames) {

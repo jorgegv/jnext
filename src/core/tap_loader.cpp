@@ -115,6 +115,7 @@ void TapLoader::eject() {
     loaded_ = false;
     playing_ = false;
     held_ = false;
+    stopped_ = false;
     handover_pending_ = false;
     filename_.clear();
     path_.clear();
@@ -160,8 +161,24 @@ bool TapLoader::select_block(size_t i, bool play) {
 // Real-time tape playback
 // ---------------------------------------------------------------------------
 
+void TapLoader::stop() {
+    if (!loaded_ || stopped_) return;
+    stopped_ = true;
+    Log::emulator()->info("TAP: stopped at block {}", current_block_);
+}
+
+void TapLoader::play() {
+    if (!loaded_) return;
+    if (stopped_) {
+        stopped_ = false;
+        Log::emulator()->info("TAP: play at block {}", current_block_);
+    }
+    if (fast_load_ || playing_ || at_end()) return;
+    start_realtime_playback();
+}
+
 void TapLoader::start_realtime_playback() {
-    if (!loaded_ || at_end()) return;
+    if (!loaded_ || at_end() || stopped_) return;
 
     const TapBlock* block = peek_block();
     if (!block) return;

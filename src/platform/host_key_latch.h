@@ -425,9 +425,11 @@ public:
 
     /// A host action (GH #386): `fn` is called once every keystroke typed
     /// before it has been shown to a frame, and from then until `action_done()`
-    /// (or the cold boot's `attach()`) every host event queues. `fn` must only
-    /// RAISE the request (set a frontend flag); it must never save or cold-boot
-    /// from inside the Router.
+    /// (or the cold boot's `attach()`) every host event queues. `fn` either
+    /// RAISES the request (sets a frontend flag, serviced later, which then calls
+    /// `action_done()`), or does a small action in place and calls `action_done()`
+    /// itself (the barrier is already up when `fn` runs); it must never save or
+    /// cold-boot from inside the Router.
     void on_host_action(std::function<void()> fn)
     {
         if (!fn) return;
