@@ -6825,7 +6825,7 @@ Notes and rationale: [COMPOSITOR-TEST-PLAN-DESIGN.md](COMPOSITOR-TEST-PLAN-DESIG
 | FBRD-09 | Timex hi-res paper 3: the strip is ULA palette entry 0x1C (zxula.vhd:419,543-553) and equals the framebuffer's border pixel | zxula.vhd:419,543-553 | pass | test/compositor/compositor_integration_test.cpp:2264 |
 | FBRD-10 | layer mask without the ULA: the strip is the NR 0x4A fallback, as the framebuffer's border is; with the mask lifted it is the border again (renderer.h LayerMask) | — | pass | test/compositor/compositor_integration_test.cpp:2284 |
 | FBRD-11 | Timex standard / hi-colour / hi-res x standard / ULA+ / ULAnext encoders: the framebuffer's left border pixel of a display row, the strip and the ULA's border colour agree (zxula.vhd:414-419,492-553) | zxula.vhd:414-419,492-553 | pass | test/compositor/compositor_integration_test.cpp:2318 |
-| FBRD-12 | with the full border off the shown picture is the plain 640x256 framebuffer and no strip is tracked: switching it on shows one live colour on every row, and the next frame records the split | — | pass | test/compositor/compositor_integration_test.cpp:2340 |
+| FBRD-12 | with the full border off the shown picture is the plain 640x256 framebuffer and no strip is tracked: switching it on shows one live colour on every row, and the next frame records the split | — | pass | test/compositor/compositor_integration_test.cpp:2343 |
 
 ### Companion suite — `test/compositor/full_border_test.cpp`
 
