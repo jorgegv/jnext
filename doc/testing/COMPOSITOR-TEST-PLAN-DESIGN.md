@@ -1326,7 +1326,7 @@ ULA border pixel or the NR 0x4A fallback (`zxnext.vhd:7100-7310`):
 
 ## GH #642: the border at its raster position
 
-`BRAS-40..48` (`compositor_integration_test`, group `BRAS-INT`): a guest program writes port 0xFE
+`BRAS-40..49` (`compositor_integration_test`, group `BRAS-INT`): a guest program writes port 0xFE
 at a place the test sweeps one NOP (or one INC HL) at a time, an io observer records the bus
 request edge of each write, and every pixel of the border columns is compared with an oracle
 that scans the VHDL sample instants (`zxula.vhd:368-380,421-431`, `:443-448`;
@@ -1339,5 +1339,6 @@ that scans the VHDL sample instants (`zxula.vhd:368-380,421-431`, `:443-448`;
   is at a column that is not a multiple of 16.
 - `BRAS-46` a DMA burst to port 0xFE: four writes, each at its own time in the burst
   (`zxnext.vhd:1829,1834`). `BRAS-47` a loaded state keeps row start colours and no split.
+- `BRAS-49` the splits of one frame are gone in the next (the frame start re-baselines the border).
 - `BRAS-48` full border on: the strip rows above the framebuffer and the left strip of a
   framebuffer row follow the splits; the in-window pixels are the framebuffer's.

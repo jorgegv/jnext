@@ -2685,6 +2685,25 @@ BrasSweep bras_sweep(Emulator& emu, MachineType type, const BrasMachine& m, int 
               split && loaded && row_whole && fb_pixel(emu, 12, 0) == emu_paper_argb(emu, 5),
               fmt("split=%d loaded=%d row_whole=%d", split, loaded, row_whole));
     }
+    // BRAS-49 — a split of one frame does not survive into the next: the second frame has no writes, so row 10
+    // starts with the colour the first ended with and is that one colour from end to end.
+    {
+        bras_fresh(emu, MachineType::ZXN_ISSUE2);
+        std::vector<BrasWrite> ws;
+        bras_start(emu, (32 + 10) * kBrasNext.cpl / 32, {{4, false, 5}, {20, false, 3}}, ws);
+        emu.run_frame();
+        const bool two = ws.size() == 2 && bras_oracle_pos(ws[0], kBrasNext).row == 10 &&
+                         bras_oracle_pos(ws[1], kBrasNext).row == 10 &&
+                         bras_oracle_pos(ws[0], kBrasNext).x < bras_oracle_pos(ws[1], kBrasNext).x &&
+                         bras_oracle_pos(ws[1], kBrasNext).x < 640;
+        emu.run_frame();   // the CPU is halted: no write
+        bool whole = true;
+        for (int c = 0; c < 640; ++c) whole &= fb_pixel(emu, 10, c) == emu_paper_argb(emu, 3);
+        check("BRAS-49",
+              "zxula.vhd:368-380 - the frame start re-baselines the border: the splits of the previous "
+              "frame are gone, row 10 of a frame with no write is the live colour end to end",
+              two && whole, fmt("two=%d whole=%d", two, whole));
+    }
 }
 
 [[gnu::noinline]] static void test_bras_integration_strip(Emulator& emu) {
