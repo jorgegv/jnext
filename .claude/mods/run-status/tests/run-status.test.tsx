@@ -1,6 +1,6 @@
 import type { On } from 'claude-code'
 import { expect, mock, test } from 'claude-code/testing'
-import { LOCAL_LANES } from '../hooks/register'
+import { LOCAL_LANES, parseSlot, probeLanes } from '../hooks/register'
 
 const PANE = {
   plugin: 'run-status',
@@ -422,7 +422,7 @@ async function tableOf(ui: { findAll: (q: { type: string }) => Promise<{ key: st
 }
 
 // The Remotes table: one row for this host, one per remote host, columns Host | Load | Lanes.
-async function remotesText(on: On, opts: { ssh: (host: string) => { exitCode: number; stdout: string; stderr?: string }; lanes?: { exitCode: number; stdout: string }; hold?: boolean; reads?: string[]; slot?: string }, $: any) {
+async function remotesText(on: On, opts: { ssh: (host: string) => { exitCode: number; stdout: string; stderr?: string }; lanes?: { exitCode: number; stdout: string }; hold?: boolean; reads?: string[]; slot?: string; probeErr?: Record<string, string> }, $: any) {
   const lanesArgv: string[][] = []
   const sshArgv: string[][] = []
   on('clock.now', () => ({ value: 1795700000000 }))
@@ -435,7 +435,10 @@ async function remotesText(on: On, opts: { ssh: (host: string) => { exitCode: nu
     const out = (r: { exitCode: number; stdout: string; stderr?: string }) => ({ value: { exitCode: r.exitCode, stdout: r.stdout, stderr: r.stderr ?? '', isStdoutTruncated: false, isStderrTruncated: false } })
     if (argv[0] === 'ssh') { sshArgv.push(argv); return out(opts.ssh(argv[argv.indexOf('cat') - 1] ?? '')) }
     if (argv[0] === 'bash') { lanesArgv.push(argv); return out(opts.lanes ?? { exitCode: 0, stdout: `1 2\n${opts.hold ? 'HOLD\n' : ''}` }) }
-    if (argv[0].endsWith('remote-run.sh')) return out({ exitCode: argv.length > 0 && (e as { init?: { env?: Record<string, string> } }).init?.env?.JNEXT_REMOTE_RUN_HOST === 'host-a' ? 0 : 75, stdout: '' })
+    if (argv[0].endsWith('remote-run.sh')) {
+      const h = (e as { init?: { env?: Record<string, string> } }).init?.env?.JNEXT_REMOTE_RUN_HOST ?? ''
+      return out({ exitCode: h === 'host-a' ? 0 : 75, stdout: '', stderr: opts.probeErr?.[h] ?? '' })
+    }
     if (argv[0] === 'cat') return out({ exitCode: 0, stdout: '0.50 0.60 0.70 1/100 1' })
     if (argv[0] === 'gh' && argv[1] === 'api') return out({ exitCode: 0, stdout: '[]' })
     return out({ exitCode: 0, stdout: argv[0] === 'gh' ? '[]' : '' })
@@ -496,6 +499,40 @@ test('an unreachable ssh shows "unreachable" and is recorded as an error', async
   ])
   expect(text).toContain('Could not read:')
   expect(text).toContain('ssh host-b cat /proc/loadavg: exit 255 ssh: connect to host host-b: Connection timed out')
+})
+
+// The probe prints `probe: N of M lanes free` (remote-side.sh); the driver passes that line on its stderr.
+test('a remote host shows the probe\'s count: N of M free, all M lanes busy at 0', async ($, on) => {
+  const ssh = () => ({ exitCode: 0, stdout: '1.00 1.00 1.00 1/1 1' })
+  const some = await remotesText(on, { ssh, probeErr: { 'host-a': '[remote-run 10:00:00] probe host-a: rc=0 probe: 1 of 2 lanes free', 'host-b': '[remote-run 10:00:00] probe host-b: rc=75 probe: 0 of 2 lanes free' } }, $)
+  expect(some.table.rows[2]?.[4]?.text).toBe('1 of 2 free')
+  expect(some.table.rows[3]?.[4]?.text).toBe('all 2 lanes busy')
+})
+
+test('the lane count parser reads the probe line and nothing else', () => {
+  expect(probeLanes('x probe: 2 of 2 lanes free')).toBe('2 of 2 free')
+  expect(probeLanes('probe: 0 of 4 lanes free')).toBe('all 4 lanes busy')
+  expect(probeLanes('probe: every lane of 2 is busy')).toBeUndefined()
+  expect(probeLanes('')).toBeUndefined()
+})
+
+test('this host says local builds are off when slot.sh sets JNEXT_SLOT_LOAD_LIMIT=0, and asks nothing of the slots', async ($, on) => {
+  const slot = '#!/bin/bash\nexport JNEXT_REMOTE_RUN_HOSTS="host-a" JNEXT_SLOT_LOAD_LIMIT=0\nexec x\n'
+  const r = await remotesText(on, { slot, ssh: () => ({ exitCode: 0, stdout: '1.00 1.00 1.00 1/1 1' }) }, $)
+  expect(r.table.rows[1]?.[4]?.text).toBe('off (no local builds)')
+  expect(r.lanesArgv).toEqual([])
+})
+
+test('the slot parser flags only a zero load limit', () => {
+  expect(parseSlot('export JNEXT_SLOT_LOAD_LIMIT=0 A=1').localOff).toBe(true)
+  expect(parseSlot('export JNEXT_SLOT_LOAD_LIMIT=0\n').localOff).toBe(true)
+  expect(parseSlot('export JNEXT_SLOT_LOAD_LIMIT="0"').localOff).toBe(true)
+  expect(parseSlot("export JNEXT_SLOT_LOAD_LIMIT='0' A=1").localOff).toBe(true)
+  expect(parseSlot('JNEXT_SLOT_LOAD_LIMIT=0').localOff).toBe(true)
+  expect(parseSlot('export XJNEXT_SLOT_LOAD_LIMIT=0').localOff).toBeUndefined()
+  expect(parseSlot('export JNEXT_SLOT_LOAD_LIMIT=8').localOff).toBeUndefined()
+  expect(parseSlot('export JNEXT_SLOT_LOAD_LIMIT=05').localOff).toBeUndefined()
+  expect(parseSlot('export JNEXT_REMOTE_RUN_HOST=a').localOff).toBeUndefined()
 })
 
 test('the local lanes cell: free count, "held by owner" with HOLD-LOCAL, "-" when unreadable', async ($, on) => {

@@ -148,13 +148,15 @@ export type Settings = {
   runDir?: string
   hosts: string[]
   remoteDir?: string
+  localOff?: boolean
 }
 
 const lastSegment = (path: string) => path.replace(/\/+$/, '').split('/').pop() ?? ''
 
 // The remote-run hosts and work dir the run's slot.sh exports:
 //   export JNEXT_REMOTE_RUN_HOSTS="a b" JNEXT_REMOTE_RUN_DIR=~/dir/   (or the single-host JNEXT_REMOTE_RUN_HOST)
-export function parseSlot(text: string): { hosts: string[]; remoteDir?: string } {
+// and whether it turns local builds off with JNEXT_SLOT_LOAD_LIMIT=0 (local admission then never succeeds).
+export function parseSlot(text: string): { hosts: string[]; remoteDir?: string; localOff?: boolean } {
   const unquote = (v: string) => v.replace(/^["']|["']$/g, '')
   const many = /JNEXT_REMOTE_RUN_HOSTS=("[^"]*"|'[^']*'|\S+)/.exec(text)
   const one = /JNEXT_REMOTE_RUN_HOST=("[^"]*"|'[^']*'|\S+)/.exec(text)
@@ -162,7 +164,14 @@ export function parseSlot(text: string): { hosts: string[]; remoteDir?: string }
   const raw = many?.[1] ?? one?.[1]
   const hosts = raw === undefined ? [] : unquote(raw).split(/\s+/).filter(Boolean)
   const remoteDir = dir?.[1] === undefined ? undefined : unquote(dir[1])
-  return remoteDir === undefined ? { hosts } : { hosts, remoteDir }
+  const localOff = /(^|[\s;])JNEXT_SLOT_LOAD_LIMIT=["']?0["']?(\s|$)/.test(text)
+  return { hosts, ...(remoteDir === undefined ? {} : { remoteDir }), ...(localOff ? { localOff } : {}) }
+}
+
+// The probe's count out of the driver's stderr line `probe: N of M lanes free`; undefined when it has none.
+export function probeLanes(text: string): string | undefined {
+  const m = /probe: (\d+) of (\d+) lanes free/.exec(text)
+  return m === null ? undefined : m[1] === '0' ? `all ${m[2]} lanes busy` : `${m[1]} of ${m[2]} free`
 }
 
 async function run($: EngineInterface, repo: string, argv: string[], errors: string[], env?: Record<string, string>, quiet = false) {
@@ -243,7 +252,7 @@ export async function derive($: EngineInterface, errors: string[]): Promise<Sett
   const autorun = home === undefined ? undefined : `${home}/tmp/autorun/${project}`
   const runDir = autorun === undefined ? undefined : await newestRunDir($, autorun)
   const slot = runDir === undefined ? '' : await readText($, `${runDir}/slot.sh`, errors, true)
-  const { hosts, remoteDir } = parseSlot(slot)
+  const { hosts, remoteDir, localOff } = parseSlot(slot)
   const settings: Settings = { repo, project, hosts }
   if (home !== undefined) settings.home = home
   if (owner !== undefined) settings.owner = owner
@@ -251,6 +260,7 @@ export async function derive($: EngineInterface, errors: string[]): Promise<Sett
   if (autorun !== undefined) settings.autorun = autorun
   if (runDir !== undefined) settings.runDir = runDir
   if (remoteDir !== undefined) settings.remoteDir = remoteDir
+  if (localOff === true) settings.localOff = true
   return settings
 }
 
@@ -321,14 +331,14 @@ async function gather($: EngineInterface): Promise<StatusReport> {
   const epicBranches = await run($, repo, ['git', 'for-each-ref', '--format=%(refname:short) %(objectname:short)', 'refs/heads/epic*'], errors)
 
   const load = (loadOf((await run($, repo, ['cat', '/proc/loadavg'], errors))?.stdout ?? '') ?? '-').split(' ')
-  const hostRows = [`| this host | ${[load[0] ?? '-', load[1] ?? '-', load[2] ?? '-'].join(' | ')} | ${await localLanes($, repo, dir, errors)} |`]
+  const hostRows = [`| this host | ${[load[0] ?? '-', load[1] ?? '-', load[2] ?? '-'].join(' | ')} | ${cfg.localOff === true ? 'off (no local builds)' : await localLanes($, repo, dir, errors)} |`]
   for (const host of cfg.hosts) {
     const l = await run($, repo, ['ssh', '-o', 'BatchMode=yes', '-o', 'ClearAllForwardings=yes', '-o', 'ConnectTimeout=5', host, 'cat', '/proc/loadavg'], errors, undefined, true)
     const hostLoad = l !== undefined && l.exitCode === 0 ? loadOf(l.stdout) : undefined
     if (l !== undefined && hostLoad === undefined) errors.push(`ssh ${host} cat /proc/loadavg: ${l.exitCode === 0 ? 'unreadable output' : `exit ${l.exitCode} ${l.stderr.trim().split('\n')[0] ?? ''}`}`)
     const probe = await run($, repo, [`${repo}/.claude/skills/remote-run/remote-run.sh`, '--probe'], errors,
       { JNEXT_REMOTE_RUN_HOST: host, JNEXT_REMOTE_RUN_DIR: cfg.remoteDir ?? '' }, true)
-    const said = probe === undefined ? 'probe failed' : probe.exitCode === 0 ? 'a lane is free' : 'all lanes busy, or unreachable'
+    const said = probe === undefined ? 'probe failed' : probeLanes(probe.stderr) ?? (probe.exitCode === 0 ? 'a lane is free' : 'all lanes busy, or unreachable')
     hostRows.push(`| ${host} | ${hostLoad === undefined ? 'unreachable |  | ' : hostLoad.split(' ').join(' | ')} | ${said} |`)
   }
 

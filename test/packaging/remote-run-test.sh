@@ -787,7 +787,8 @@ row RRUN-43 "$([[ $RC -eq 75 && $took43 -lt 60 && "$OUT" == *"cannot fetch --dep
     "a hanging --deps-ref fetch is cut at RR_FETCH_TIMEOUT and takes the fallback path (rc $RC, ${took43}s)"
 
 # RRUN-44: --probe answers "a lane is free right now" in one round trip and starts nothing: 0 with a free lane
-# (the second lane too), 75 with every lane held or no host, 2 with a branch or a mode beside it
+# (the second lane too), 75 with every lane held or no host, 2 with a branch or a mode beside it; it counts the
+# free lanes: "probe: N of M lanes free" with 2, 1 and 0 of 2 lanes free
 reset_state
 drive --probe; p_free=$RC; o_free=$OUT
 hold_lock 20 "$WORK/lane.lock"; holder=$!
@@ -801,9 +802,9 @@ kill "$holder" 2>/dev/null; wait "$holder" 2>/dev/null
 bash "$DRIVER" --probe >/dev/null 2>&1; p_nohost=$?
 bash "$DRIVER" --probe feature "$SHA" unit-test >/dev/null 2>&1; p_use=$?
 bash "$DRIVER" --probe --warm >/dev/null 2>&1; p_mode=$?
-row RRUN-44 "$([[ $p_free -eq 0 && "$o_free" == *"lane 1 of 2 is free"* && $p_one -eq 0 && "$o_one" == *"lane 2 of 2 is free"* \
-    && $p_busy -eq 75 && "$o_busy" == *"probe ${HOST:-local}: rc=75"* && $started -eq 0 && $p_nohost -eq 75 && $p_use -eq 2 && $p_mode -eq 2 ]] && echo 1 || echo 0)" \
-    "--probe: free=$p_free, lane 1 held=$p_one (takes lane 2), every lane held=$p_busy (nothing started=$((1 - started))), no host=$p_nohost, with a target=$p_use, with --warm=$p_mode"
+row RRUN-44 "$([[ $p_free -eq 0 && "$o_free" == *"probe: 2 of 2 lanes free"* && $p_one -eq 0 && "$o_one" == *"probe: 1 of 2 lanes free"* \
+    && $p_busy -eq 75 && "$o_busy" == *"probe ${HOST:-local}: rc=75"* && "$o_busy" == *"probe: 0 of 2 lanes free"* && $started -eq 0 && $p_nohost -eq 75 && $p_use -eq 2 && $p_mode -eq 2 ]] && echo 1 || echo 0)" \
+    "--probe: free=$p_free (2 of 2), lane 1 held=$p_one (1 of 2), every lane held=$p_busy (0 of 2) (nothing started=$((1 - started))), no host=$p_nohost, with a target=$p_use, with --warm=$p_mode"
 
 # RRUN-45: pick-host.sh prints the first host whose probe is free; 75 when none; --or-first prints the first
 # host anyway (a gate waits there); one host in JNEXT_REMOTE_RUN_HOST is a one-host list; no host is 2
