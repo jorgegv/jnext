@@ -41,7 +41,7 @@ mentions them, so a test can no longer be absent from this document.
 | Rewind                                     |   380 |  380 |    0 |    0 |       0 |          0 |
 | Floating Bus                               |    59 |   59 |    0 |    0 |       0 |          0 |
 | VideoTiming                                |   120 |  120 |    0 |    0 |       0 |          0 |
-| Contention                                 |   216 |  216 |    0 |    0 |       0 |          0 |
+| Contention                                 |   322 |  322 |    0 |    0 |       0 |          0 |
 | LoRes                                      |   101 |  101 |    0 |    0 |       0 |          0 |
 | SD Card                                    |   105 |  105 |    0 |    0 |       0 |          0 |
 | Companion: sdcard_posix_test               |    10 |   10 |    0 |    0 |       0 |          0 |
@@ -64,7 +64,7 @@ mentions them, so a test can no longer be absent from this document.
 | Companion: lores_integration_test          |     2 |    2 |    0 |    0 |       0 |          0 |
 | Companion: divmmc_integration_test         |    18 |   18 |    0 |    0 |       0 |          0 |
 | Companion: ctc_interrupts_test             |    93 |   93 |    0 |    0 |       0 |          0 |
-| Companion: nextreg_integration_test        |   396 |  396 |    0 |    0 |       0 |          0 |
+| Companion: nextreg_integration_test        |   399 |  399 |    0 |    0 |       0 |          0 |
 | Companion: nmi_integration_test            |    10 |   10 |    0 |    0 |       0 |          0 |
 | Companion: input_integration_test          |    72 |   72 |    0 |    0 |       0 |          0 |
 | Companion: input_integration_native_test   |    19 |   19 |    0 |    0 |       0 |          0 |
@@ -72,9 +72,9 @@ mentions them, so a test can no longer be absent from this document.
 | Companion: uart_integration_native_test    |     4 |    4 |    0 |    0 |       0 |          0 |
 | Companion: uart_posix_test                 |    58 |   58 |    0 |    0 |       0 |          0 |
 | Companion: nextpi_test                     |   104 |  104 |    0 |    0 |       0 |          0 |
-| **Total**                                  |  7130 | 7130 |    0 |    0 |       0 |          0 |
+| **Total**                                  |  7239 | 7239 |    0 |    0 |       0 |          0 |
 
-Rows the sections above carry: **7130**. Distinct row IDs recorded anywhere in this document (every table, including "Extra coverage"): **6579**. Rows the 277 suites declared in `test/unit-tests.conf` run live: **20325**.
+Rows the sections above carry: **7239**. Distinct row IDs recorded anywhere in this document (every table, including "Extra coverage"): **6688**. Rows the 277 suites declared in `test/unit-tests.conf` run live: **20434**.
 
 The `Rows` column counts rows that publish a **`Status`**, so it equals pass+fail+skip+missing by construction. A further **0** rows live in the 4-column "Extra coverage (not in plan)" tables, which have no `Status` column: their `VHDL file:line` and `Test file:line` ARE recomputed on every run (they were not, for two years — GH #192), and a row asserted nowhere reads `missing` in the location column exactly as it would in a main table. A further **0** rows sit in **0** tables that carry neither column and are therefore not refreshed at all; each says so above itself.
 
@@ -5205,6 +5205,112 @@ Notes and rationale: [CONTENTION-TEST-PLAN-DESIGN.md](CONTENTION-TEST-PLAN-DESIG
 | CT-OVS-08 | A soft reset at 28 MHz, 169 master cycles into the frame (off the 3.5 MHz grid): the CPU resumes on the next edge (176) and every IN finds counter * 8 == clock - frame start (zxnext.vhd:1300) | zxnext.vhd:1300 | pass | test/contention/contention_test.cpp:6131 |
 | PENT-07 | --machine pentagon: a bank-5 access is not contended (machine_timing_pentagon gates i_contention_en off); the same access on ZX128K is [zxnext.vhd:4481] | zxnext.vhd:4481 | pass | test/contention/contention_test.cpp:6157 |
 | PENT-25 | default_machine_timing_for(PENTAGON) is TimingPentagon, the 128K's is Timing128 [zxnext.vhd:5769-5770] | zxnext.vhd:5769-5770 | pass | test/contention/contention_test.cpp:6166 |
+| CT-T303-01 | — | — | pass | test/contention/contention_test.cpp:6248 |
+| CT-T303-02 | — | — | pass | test/contention/contention_test.cpp:6249 |
+| CT-T303-03 | — | — | pass | test/contention/contention_test.cpp:6250 |
+| CT-T303-04 | — | — | pass | test/contention/contention_test.cpp:6251 |
+| CT-T303-05 | — | — | pass | test/contention/contention_test.cpp:6252 |
+| CT-T303-06 | — | — | pass | test/contention/contention_test.cpp:6253 |
+| CT-T303-07 | — | — | pass | test/contention/contention_test.cpp:6254 |
+| CT-T303-08 | — | — | pass | test/contention/contention_test.cpp:6255 |
+| CT-T303-09 | — | — | pass | test/contention/contention_test.cpp:6256 |
+| CT-T303-10 | — | — | pass | test/contention/contention_test.cpp:6257 |
+| CT-T303-11 | — | — | pass | test/contention/contention_test.cpp:6258 |
+| CT-T303-12 | — | — | pass | test/contention/contention_test.cpp:6259 |
+| CT-T303-13 | — | — | pass | test/contention/contention_test.cpp:6260 |
+| CT-T303-14 | — | — | pass | test/contention/contention_test.cpp:6261 |
+| CT-T303-15 | — | — | pass | test/contention/contention_test.cpp:6262 |
+| CT-T303-16 | — | — | pass | test/contention/contention_test.cpp:6263 |
+| CT-T303-17 | — | — | pass | test/contention/contention_test.cpp:6264 |
+| CT-T303-18 | — | — | pass | test/contention/contention_test.cpp:6265 |
+| CT-T303-19 | — | — | pass | test/contention/contention_test.cpp:6266 |
+| CT-T303-20 | — | — | pass | test/contention/contention_test.cpp:6267 |
+| CT-T303-21 | — | — | pass | test/contention/contention_test.cpp:6268 |
+| CT-T303-22 | — | — | pass | test/contention/contention_test.cpp:6269 |
+| CT-T303-23 | — | — | pass | test/contention/contention_test.cpp:6270 |
+| CT-T303-24 | — | — | pass | test/contention/contention_test.cpp:6271 |
+| CT-T303-25 | — | — | pass | test/contention/contention_test.cpp:6272 |
+| CT-T303-26 | — | — | pass | test/contention/contention_test.cpp:6273 |
+| CT-T303-27 | — | — | pass | test/contention/contention_test.cpp:6274 |
+| CT-T303-28 | — | — | pass | test/contention/contention_test.cpp:6275 |
+| CT-T303-29 | — | — | pass | test/contention/contention_test.cpp:6276 |
+| CT-T303-30 | — | — | pass | test/contention/contention_test.cpp:6277 |
+| CT-T303-31 | — | — | pass | test/contention/contention_test.cpp:6278 |
+| CT-T303-32 | — | — | pass | test/contention/contention_test.cpp:6279 |
+| CT-T303-33 | — | — | pass | test/contention/contention_test.cpp:6280 |
+| CT-T303-34 | — | — | pass | test/contention/contention_test.cpp:6281 |
+| CT-T303-35 | — | — | pass | test/contention/contention_test.cpp:6282 |
+| CT-T303-36 | — | — | pass | test/contention/contention_test.cpp:6283 |
+| CT-T303-C01 | — | — | pass | test/contention/contention_test.cpp:6291 |
+| CT-T303-C02 | — | — | pass | test/contention/contention_test.cpp:6292 |
+| CT-T303-C03 | — | — | pass | test/contention/contention_test.cpp:6293 |
+| CT-T303-C04 | — | — | pass | test/contention/contention_test.cpp:6294 |
+| CT-T303-C05 | — | — | pass | test/contention/contention_test.cpp:6295 |
+| CT-T303-C06 | — | — | pass | test/contention/contention_test.cpp:6296 |
+| CT-T303-C07 | — | — | pass | test/contention/contention_test.cpp:6297 |
+| CT-T303-C08 | — | — | pass | test/contention/contention_test.cpp:6298 |
+| CT-T303-C09 | — | — | pass | test/contention/contention_test.cpp:6299 |
+| CT-T303-C10 | — | — | pass | test/contention/contention_test.cpp:6300 |
+| CT-T303-C11 | — | — | pass | test/contention/contention_test.cpp:6301 |
+| CT-T303-C12 | — | — | pass | test/contention/contention_test.cpp:6302 |
+| CT-T303-C13 | — | — | pass | test/contention/contention_test.cpp:6303 |
+| CT-T303-C14 | — | — | pass | test/contention/contention_test.cpp:6304 |
+| CT-T303-C15 | — | — | pass | test/contention/contention_test.cpp:6305 |
+| CT-T303-C16 | — | — | pass | test/contention/contention_test.cpp:6306 |
+| CT-T303-C17 | — | — | pass | test/contention/contention_test.cpp:6307 |
+| CT-T303-C18 | — | — | pass | test/contention/contention_test.cpp:6308 |
+| CT-T303-C19 | — | — | pass | test/contention/contention_test.cpp:6309 |
+| CT-T303-C20 | — | — | pass | test/contention/contention_test.cpp:6310 |
+| CT-T303-C21 | — | — | pass | test/contention/contention_test.cpp:6311 |
+| CT-T303-C22 | — | — | pass | test/contention/contention_test.cpp:6312 |
+| CT-T303-C23 | — | — | pass | test/contention/contention_test.cpp:6313 |
+| CT-T303-C24 | — | — | pass | test/contention/contention_test.cpp:6314 |
+| CT-T303-C25 | — | — | pass | test/contention/contention_test.cpp:6315 |
+| CT-T303-C26 | — | — | pass | test/contention/contention_test.cpp:6316 |
+| CT-T303-C27 | — | — | pass | test/contention/contention_test.cpp:6317 |
+| CT-T303-C28 | — | — | pass | test/contention/contention_test.cpp:6318 |
+| CT-T303-C29 | — | — | pass | test/contention/contention_test.cpp:6319 |
+| CT-T303-C30 | — | — | pass | test/contention/contention_test.cpp:6320 |
+| CT-T303-C31 | — | — | pass | test/contention/contention_test.cpp:6321 |
+| CT-T303-C32 | — | — | pass | test/contention/contention_test.cpp:6322 |
+| CT-T303-41 | — | — | pass | test/contention/contention_test.cpp:6332 |
+| CT-T303-42 | — | — | pass | test/contention/contention_test.cpp:6333 |
+| CT-T303-43 | — | — | pass | test/contention/contention_test.cpp:6334 |
+| CT-T303-44 | — | — | pass | test/contention/contention_test.cpp:6335 |
+| CT-T303-45 | — | — | pass | test/contention/contention_test.cpp:6336 |
+| CT-T303-46 | — | — | pass | test/contention/contention_test.cpp:6337 |
+| CT-T303-47 | — | — | pass | test/contention/contention_test.cpp:6338 |
+| CT-T303-48 | — | — | pass | test/contention/contention_test.cpp:6339 |
+| CT-T303-49 | — | — | pass | test/contention/contention_test.cpp:6340 |
+| CT-T303-50 | — | — | pass | test/contention/contention_test.cpp:6341 |
+| CT-T303-51 | — | — | pass | test/contention/contention_test.cpp:6342 |
+| CT-T303-52 | — | — | pass | test/contention/contention_test.cpp:6343 |
+| CT-T303-53 | — | — | pass | test/contention/contention_test.cpp:6344 |
+| CT-T303-54 | — | — | pass | test/contention/contention_test.cpp:6345 |
+| CT-T303-55 | — | — | pass | test/contention/contention_test.cpp:6346 |
+| CT-T303-56 | — | — | pass | test/contention/contention_test.cpp:6347 |
+| CT-T303-60 | — | — | pass | test/contention/contention_test.cpp:6359 |
+| CT-T303-61 | — | — | pass | test/contention/contention_test.cpp:6360 |
+| CT-T303-62 | — | — | pass | test/contention/contention_test.cpp:6361 |
+| CT-T303-63 | — | — | pass | test/contention/contention_test.cpp:6362 |
+| CT-T303-64 | — | — | pass | test/contention/contention_test.cpp:6363 |
+| CT-T303-65 | — | — | pass | test/contention/contention_test.cpp:6364 |
+| CT-T303-66 | — | — | pass | test/contention/contention_test.cpp:6365 |
+| CT-T303-67 | — | — | pass | test/contention/contention_test.cpp:6366 |
+| CT-T303-68 | — | — | pass | test/contention/contention_test.cpp:6367 |
+| CT-T303-69 | — | — | pass | test/contention/contention_test.cpp:6368 |
+| CT-T303-70 | — | — | pass | test/contention/contention_test.cpp:6369 |
+| CT-T303-71 | — | — | pass | test/contention/contention_test.cpp:6370 |
+| CT-T303-72 | — | — | pass | test/contention/contention_test.cpp:6371 |
+| CT-T303-73 | — | — | pass | test/contention/contention_test.cpp:6372 |
+| CT-T303-74 | — | — | pass | test/contention/contention_test.cpp:6373 |
+| CT-T303-75 | — | — | pass | test/contention/contention_test.cpp:6374 |
+| CT-T303-80 | NR 0x07 = %110 (14 MHz, turbo bit set): INC BC = 6 T, turbo acts at a committed 28 MHz only; T6 | — | pass | test/contention/contention_test.cpp:6387 |
+| CT-T303-81 | Emulator::init failed (Next machine) | zxnext.vhd:5789,3171-3181 | pass | test/contention/contention_test.cpp:6400 |
+| CT-T303-82 | option ON, NR 0x07 = %011 (28 MHz, no turbo): INC BC = 6 T; T1 | — | pass | test/contention/contention_test.cpp:6408 |
+| CT-T303-83 | a state saved with turbo on and loaded into a fresh option-on machine: INC BC = 4 T (turbo is re-derived from NR 0x07); T6 | — | pass | test/contention/contention_test.cpp:6417 |
+| CT-T303-84 | NR 0x07 = %111, soft reset, then a committed 28 MHz with no NR 0x07 write: INC BC = 6 T (the reset cleared turbo with the speed; zxnext.vhd:5785-5786); T6 | zxnext.vhd:5785-5786 | pass | test/contention/contention_test.cpp:6440 |
+| CT-T303-85 | hardware anchor: 1000 iterations of dec bc; ld a,b; or c; jr nz take 26*999+21 T without turbo and 22*999+19 with, ratio inside KS3's [0.8455, 0.8475] | — | pass | test/contention/contention_test.cpp:6454 |
 
 ## LoRes — `test/lores/lores_test.cpp`
 
@@ -7454,6 +7560,9 @@ Notes and rationale: [NEXTREG-TEST-PLAN-DESIGN.md](NEXTREG-TEST-PLAN-DESIGN.md).
 | C303-15 | option ON: DD ED C7 n is NEXTREG A,n behind one extra M1 prefix (4 bytes, 17 T; 3.02.03 t80n.vhd:521-526) | t80n.vhd:521-526 | pass | test/nextreg/nextreg_integration_test.cpp:8667 |
 | C303-16 | option ON: NEXTREG A,n leaves Q = 0, so a following SCF takes X/Y from A \| F (bits 5 and 3 set from F=FF) | — | pass | test/nextreg/nextreg_integration_test.cpp:8679 |
 | C303-D04 | Emulator::init sets the debugger decode mode from the option: ED C7 n is 3 bytes with it, 2 without, and the last init wins | — | pass | test/nextreg/nextreg_integration_test.cpp:8687 |
+| C303-19 | option ON: NR 0x07 = %111 reads back $37 (turbo bit 2 stored; interim, assumption T1) | — | pass | test/nextreg/nextreg_integration_test.cpp:8703 |
+| C303-20 | option ON: NR 0x07 = %100 reads back $04 (bit 2 alone; speed bits 0; assumption T1) | — | pass | test/nextreg/nextreg_integration_test.cpp:8710 |
+| C303-21 | option ON: a soft reset clears NR 0x07 and with it the turbo bit (zxnext.vhd:5785-5786; assumption T6) | zxnext.vhd:5785-5786 | pass | test/nextreg/nextreg_integration_test.cpp:8717 |
 
 ### Companion integration suite — `test/nmi/nmi_integration_test.cpp`
 
