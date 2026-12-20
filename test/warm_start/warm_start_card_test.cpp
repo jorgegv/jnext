@@ -206,9 +206,9 @@ int main() {
         const bool ready = p.status == Emulator::WarmStartProgress::Status::Ready;
         check("WSCARD-02",
               "a recording stepped 7 frames per call advances exactly 7 each time (up to the nominal "
-              "total), ends at 780 frames after 112 calls (the default 26.11a card's boot; 777 / 111 on 26.11, "
+              "total), ends at 779 frames after 112 calls (the default 26.11a card's boot; 777 / 111 on 26.11, "
               "605 / 87 on 24.11), and is byte-identical to the one-shot recording",
-              ready && steps_ok && calls == 112 && p.frames_done == 780 && !state1.empty() &&
+              ready && steps_ok && calls == 112 && p.frames_done == 779 && !state1.empty() &&
                   e.warm_start_state() == state1,
               det("ready=%d steps_ok=%d calls=%u done=%u same=%d", ready, steps_ok, calls,
                   p.frames_done, e.warm_start_state() == state1));

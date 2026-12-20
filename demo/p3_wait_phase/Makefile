@@ -6,7 +6,7 @@ ZCCFLAGS  = +zxn -vn -startup=31 -clib=sdcc_ix -SO3 -subtype=nex -create-app -m
 NEXDIR    = ../../test/00regression/nex
 # jnext's measured e* values and the per-row delay bases (see README.md, "Recalibrating").
 # JN_VALUES is [(timing*2 + pad)*4 + row]; timing 0 = 128K, 1 = +3; row R W F I.
-JN_VALUES   = 14,14,14,13,14,14,14,13,13,13,13,18,13,13,13,18
+JN_VALUES   = 7,7,15,6,15,15,15,14,15,15,15,20,15,15,15,20
 DROW_VALUES = 129,129,98,113
 DEFS      = -DJN_VALUES="$(JN_VALUES)" -DDROW_VALUES="$(DROW_VALUES)"
 

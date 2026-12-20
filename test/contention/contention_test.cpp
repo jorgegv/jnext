@@ -40,6 +40,9 @@
 #include "memory/contention.h"
 #include "memory/mmu.h"
 #include "core/clock.h"
+#include "peripheral/copper.h"
+#include "peripheral/ctc.h"
+#include "port/nextreg.h"
 #include "peripheral/dma.h"
 
 #include "contention_helpers.h"
@@ -5698,19 +5701,26 @@ static void test_io_clock_contention(void) {
     }
 }
 
-// ── CT-P3PH — where the +3 CPU wait lands in an access (GH #636) ──
+// ── CT-P3PH / CT-P3NM — the +3 CPU wait: its phase, and no-MREQ cycles (GH #636) ──
 //
 // VHDL zxula.vhd:600: o_cpu_wait_n = (mreq_n='0' and mem_contend) and timing_p3
-// and wait_s. The T80 samples WAIT at the end of T2 (t80n.vhd:1741), so the VHDL
-// stretch of a +3 access is the one at T2's (or T3's) raster position, a hold
-// race of the board's clock tree; jnext places it at the position of T1, like
-// the 48K/128K clock stop. demo/p3_wait_phase measures which one a real Next
-// does. Until that is in, jnext keeps its T1 model and CT-P3PH-02 pins it.
+// and wait_s. Two facts follow.
+//  (1) The wait needs MREQ low. The cycles the FUSE macros call "no MREQ"
+//      (INC (HL)'s internal T, every JR/DJNZ tail, IR cycles) never wait on
+//      +3; FUSE gives them `spectrum_contend_delay_none` (specplus3.c:121).
+//      On 48K/128K they do contend (mreq23_n is the registered MREQ,
+//      zxula.vhd:590,595).
+//  (2) WHERE in the access the wait lands is decided by the hc/CLK_CPU race
+//      of the board. demo/p3_wait_phase measured it on a Next (KS2, core
+//      3.02.01, 2026-12-19): the T80 samples WAIT at the end of T2 with the
+//      old hc (t80n.vhd:1741), so the stretch is the one at T2's raster
+//      position, not T1's (the 48K/128K clock stop is decided at T1).
+//      CT-P3PH-02 pins it.
 //
 // Phase notation: x = (T-state in the line - 62) mod 8, with the ULA counter
 // hc_ula = 0 at line T 62 (zxnext.vhd; to_ula_counters). The rows start the
 // code at display line 20, x = p for p = 0..7. A stretch is Q(x) on 128K
-// (kPat48: 0,0,6,5,4,3,2,1) and P(x) = (1 - x) mod 8 on +3 (kPatP3 at T1).
+// (kPat48: 0,0,6,5,4,3,2,1) and P(x) = (1 - x) mod 8 on +3 (kPatP3, at T2's position).
 // A contended 3 T read from phase y ends at y + 3 + P(y) = 4 (mod 8) on +3,
 // whatever y is, so two reads put the CPU on the grid.
 
@@ -5720,7 +5730,7 @@ constexpr uint32_t kLine20 = (64 + 20) * 228;   // raw frame T of display line 2
 constexpr uint32_t kStart  = kLine20 + 62 + 32;  // x = 0 inside the window
 
 static std::vector<Run> runs(MachineType mt, uint16_t at, std::initializer_list<uint8_t> code,
-                             uint16_t hl, int n_instr) {
+                             uint16_t hl, int n_instr, uint16_t sp = 0, uint16_t de = 0) {
     std::vector<Run> out;
     Emulator emu;
     if (!make_emu(emu, mt)) return out;
@@ -5730,6 +5740,8 @@ static std::vector<Run> runs(MachineType mt, uint16_t at, std::initializer_list<
         auto regs = emu.cpu().get_registers();
         regs.PC = at;
         regs.HL = hl;
+        if (sp) regs.SP = sp;
+        if (de) regs.DE = de;
         regs.IFF1 = regs.IFF2 = 0;
         emu.cpu().set_registers(regs);
         *fuse_z80_tstates_ptr() = kStart + p;
@@ -5747,6 +5759,17 @@ static bool all_h16(const std::vector<Run>& r, int want, std::string& detail) {
     detail += " want " + std::to_string(want);
     return ok;
 }
+static bool totals(const std::vector<Run>& r, const int* want, std::string& detail) {
+    bool ok = r.size() == 8;
+    detail = "got";
+    for (const Run& x : r) detail += " " + std::to_string(x.total);
+    detail += " want";
+    for (int i = 0; i < 8; ++i) {
+        detail += " " + std::to_string(want[i]);
+        if (i < static_cast<int>(r.size()) && r[i].total != want[i]) ok = false;
+    }
+    return ok;
+}
 } // namespace p3ph
 
 static void test_p3_wait_phase(void) {
@@ -5756,9 +5779,37 @@ static void test_p3_wait_phase(void) {
           "instruction starts at hc_ula = 6 (mod 16) (clock stop decided at T1: zxula.vhd:582-595)",
           p3ph::all_h16(p3ph::runs(MachineType::ZX128K, 0x8000, {0x5E, 0x5E}, 0x7F00, 2), 6, d), d);
     check("CT-P3PH-02", "+3 LD E,(HL) twice on bank 5, from all 8 start phases: the next "
-          "instruction starts at hc_ula = 8 (mod 16), jnext's T1 placement of the wait "
-          "(contention.cpp kPatP3 at T1; the VHDL sample at the end of T2 would give 6, T3 4)",
-          p3ph::all_h16(p3ph::runs(MachineType::ZX_PLUS3, 0x8000, {0x5E, 0x5E}, 0x7F00, 2), 8, d), d);
+          "instruction starts at hc_ula = 6 (mod 16): the wait is sampled at the end of T2 "
+          "with the old hc (t80n.vhd:1741, zxula.vhd:600; a Next measured D = 0; T1 would give 8, T3 4)",
+          p3ph::all_h16(p3ph::runs(MachineType::ZX_PLUS3, 0x8000, {0x5E, 0x5E}, 0x7F00, 2), 6, d), d);
+
+    // CT-P3NM: totals by start phase p. +3 (read and write waits at T2's position):
+    // INC (HL) = 15 + P(p+5); JR = 16 + P(p+1). 128K: INC (HL) unchanged.
+    static const int kInc128[8] = {20, 19, 18, 17, 16, 15, 22, 21};
+    static const int kInc3[8] = {19, 18, 17, 16, 15, 22, 21, 20};
+    static const int kJr3[8] = {16, 23, 22, 21, 20, 19, 18, 17};
+    set_group("CT-P3NM");
+    check("CT-P3NM-01", "+3 INC (HL) on bank 5: its internal no-MREQ T never waits, 15 + P(p+5) "
+          "(FUSE 1.6 specplus3.c:121 'none'; zxula.vhd:600 needs MREQ low; read and write at T2)",
+          p3ph::totals(p3ph::runs(MachineType::ZX_PLUS3, 0x8000, {0x34}, 0x7F00, 1), kInc3, d), d);
+    check("CT-P3NM-02", "128K INC (HL) on bank 5: the no-MREQ T still contends through the "
+          "registered MREQ (FUSE 1.6 128K '65432100' for both; zxula.vhd:590,595)",
+          p3ph::totals(p3ph::runs(MachineType::ZX128K, 0x8000, {0x34}, 0x7F00, 1), kInc128, d), d);
+    check("CT-P3NM-03", "+3 JR $+2 run from bank 5: the 5 T tail never waits, 16 + P(p+1) "
+          "(FUSE 1.6 JR() z80_macros.h:297-302 with no-MREQ 'none'; zxula.vhd:600)",
+          p3ph::totals(p3ph::runs(MachineType::ZX_PLUS3, 0x7F00, {0x18, 0x00}, 0x7F00, 1), kJr3, d), d);
+    // The write-side no-MREQ gate (contend_write_no_mreq): EX (SP),HL = M1 4, 2 reads, 1 no-MREQ, 2 writes, 2
+    // no-MREQ; LDI = ED M1 4+4, read, write, 2 no-MREQ. Oracle: the same model as CT-P3NM-01 (a contended
+    // MREQ access starting at phase y stretches by P(y+2); fitted on INC (HL)'s FUSE-checked totals), with
+    // the no-MREQ T-states plain (FUSE 1.6 specplus3.c:121 'none').
+    static const int kEx3[8] = {37, 36, 35, 34, 33, 40, 39, 38};
+    static const int kLdi3[8] = {21, 28, 27, 26, 25, 24, 23, 22};
+    check("CT-P3NM-04", "+3 EX (SP),HL with SP in bank 5: the internal T and the two write tails never wait "
+          "(FUSE 1.6 specplus3.c:121 'none'; zxula.vhd:600)",
+          p3ph::totals(p3ph::runs(MachineType::ZX_PLUS3, 0x8000, {0xE3}, 0x7F10, 1, 0x7F00), kEx3, d), d);
+    check("CT-P3NM-05", "+3 LDI with HL and DE in bank 5: the two write tails never wait "
+          "(FUSE 1.6 specplus3.c:121 'none'; zxula.vhd:600)",
+          p3ph::totals(p3ph::runs(MachineType::ZX_PLUS3, 0x8000, {0xED, 0xA0}, 0x7F00, 1, 0, 0x7F20), kLdi3, d), d);
 }
 
 // ── CT-OVS — the contention counter follows the clock (verifier finding 4) ─
@@ -5797,6 +5848,22 @@ static bool all_equal(const std::vector<Sample>& v, std::string& det) {
         }
     det = "samples=" + std::to_string(v.size()) + " mismatched=" + std::to_string(bad) + det;
     return !v.empty() && bad == 0;
+}
+// GH #636 — channel 3 of the CTC at each IN, with the CLK_28 edge it has ticked to (Ctc::time()).
+struct CtcSample { uint64_t ctc_t; uint32_t zc; uint8_t cnt; uint64_t clk; uint16_t copper_pc; };
+static void record_on_0011_both(Emulator& emu, std::vector<Sample>& out, std::vector<CtcSample>& ctc_out) {
+    emu.port().register_handler(0xFFFF, 0x0011,
+        [&emu, &out, &ctc_out](uint16_t) -> uint8_t {
+            const uint64_t start_ctr = *fuse_z80_tstates_ptr()
+                                       - emu.cpu().tstates_into_instruction();
+            out.push_back({start_ctr * static_cast<uint64_t>(emu.clock().cpu_divisor()),
+                           emu.clock().get() - emu.current_frame_cycle()});
+            const Ctc& ctc = emu.ctc();
+            ctc_out.push_back({ctc.time(), ctc.channel(3).cycles_to_zc(), ctc.channel(3).read(),
+                               emu.clock().get(), emu.copper().pc()});
+            return 0xFF;
+        },
+        nullptr);
 }
 } // namespace ovs
 
@@ -5947,6 +6014,123 @@ static void test_overshoot_counter(void) {
         }
         check("CT-OVS-05", "A tape-trap frame advances the contention counter "
               "with the clock", ok, det);
+    }
+
+    // CT-OVS-06..09 (GH #636) — CLK_CPU runs on its own edge grid at 3.5, 7
+    // and 14 MHz (zxnext_top_issue4.vhd:994-1029): every instruction boundary
+    // is a multiple of the divisor from the frame start. The 28 MHz prelude
+    // NEXTREG 7,3; IN A,(C); LD A,0; NEXTREG 7,n ends 207 master cycles into
+    // the frame (measured with the pad removed: 160 for the first NEXTREG,
+    // then 47 at 28 MHz with its I/O and SRAM waits), which is 7 off the 3.5
+    // MHz grid and 3 off the 7 MHz one. The CPU then idles to the new clock's
+    // next edge: the recording loop's first IN is at 208 in both. Every IN
+    // finds counter * divisor == clock - frame start. Before: the first IN
+    // was at 207.
+    auto prelude_loop = [](uint8_t speed) {
+        std::vector<uint8_t> prog = {0xED, 0x91, 0x07, 0x03,      // NEXTREG 7,3 (28 MHz)
+                                     0xED, 0x78,                  // IN A,(C)  (sample 0, at 160)
+                                     0x3E, 0x00,                  // LD A,0
+                                     0xED, 0x91, 0x07, speed};    // NEXTREG 7,speed
+        for (uint8_t b : {0xED, 0x78, 0x3E, 0x00, 0x18, 0xFA}) prog.push_back(b);
+        return prog;
+    };
+    for (int variant = 0; variant < 2; ++variant) {
+        Emulator emu;
+        std::vector<ovs::CtcSample> c;
+        std::vector<ovs::Sample> v;
+        std::string det;
+        bool ok = make_emu(emu, MachineType::ZX48K);
+        if (ok) {
+            emu.ctc().write(3, 0x05);   // channel 3: timer, prescaler 16, time constant follows
+            emu.ctc().write(3, 0x00);   // time constant 0 = 256
+            emu.copper().write_reg_0x62(0x40);   // Copper: run from 0, an all-NOP program (CT-OVS-10)
+            ovs::record_on_0011_both(emu, v, c);
+            const auto prog = prelude_loop(variant == 0 ? 0x00 : 0x01);
+            for (size_t i = 0; i < prog.size(); ++i)
+                emu.mmu().write(static_cast<uint16_t>(0x8000 + i), prog[i]);
+            auto r = emu.cpu().get_registers();
+            r.PC = 0x8000; r.BC = 0x0011; r.IFF1 = r.IFF2 = 0;
+            emu.cpu().set_registers(r);
+            emu.run_frame();
+        }
+        const bool shape = v.size() > 2 && v[0].clk_mc == 160 && v[1].clk_mc == 208;
+        const bool good = ok && shape && ovs::all_equal(v, det);
+        det += " first=" + std::to_string(v.size() > 1 ? v[1].clk_mc : 0) + " (want 208)";
+        if (variant == 0)
+            check("CT-OVS-06", "A 28 MHz prelude ending off the 3.5 MHz grid: the CPU idles to the next "
+                  "clock edge, every IN finds counter * 8 == clock - frame start "
+                  "(zxnext_top_issue4.vhd:994-1029 CLK_3M5_CONT)", good, det);
+        else
+            check("CT-OVS-07", "The same into 7 MHz: counter * 4 == clock - frame start "
+                  "(CLK_CPU = CLK_7, zxnext_top_issue4.vhd:1005-1012)", good, det);
+        // CT-OVS-09 shares the 3.5 MHz run: a CTC timer (it ticks on CLK_28, ctc.vhd) must be where a
+        // reference CTC is that was ticked once for every CLK_28 edge up to the same time.
+        if (variant == 0) {
+            bool same = !c.empty();
+            for (const auto& x : c) {
+                Ctc ref;
+                ref.write(3, 0x05);
+                ref.write(3, 0x00);
+                ref.tick(static_cast<uint32_t>(x.ctc_t));
+                if (ref.channel(3).cycles_to_zc() != x.zc || ref.channel(3).read() != x.cnt) same = false;
+            }
+            check("CT-OVS-09", "The pad is time the devices on the master clock see once: at every IN of the "
+                  "3.5 MHz loop a CTC timer is where a reference CTC ticked for every CLK_28 edge is "
+                  "(ctc.vhd prescaler on i_CLK_28)", ok && shape && same, "ctc channel 3 differs from the reference");
+        }
+        // CT-OVS-10: the Copper runs on CLK_28 too (copper.vhd, one step per cycle). A reference
+        // Copper stepped once per CLK_28 edge up to each IN's clock must be at the same PC.
+        if (variant == 0) {
+            Copper ref;
+            NextReg nr;
+            ref.write_reg_0x62(0x40);
+            uint64_t stepped = 0;
+            bool same = !c.empty();
+            for (const auto& x : c) {
+                for (; stepped < x.clk; ++stepped) ref.execute(0, 0, nr);
+                if (ref.pc() != x.copper_pc) same = false;
+            }
+            check("CT-OVS-10", "The pad is time the Copper sees once: at every IN of the 3.5 MHz loop a running "
+                  "Copper is at the PC of a reference Copper stepped once per CLK_28 edge "
+                  "(copper.vhd, one step per i_CLK_28)", ok && shape && same, "copper pc differs from the reference");
+        }
+    }
+
+    // CT-OVS-08 — a soft reset taken at 28 MHz off the grid: NR 0x07 goes back to 3.5 MHz
+    // (zxnext.vhd:1300) on the running clock, which is then idled to the 3.5 MHz edge.
+    {
+        Emulator emu;
+        std::vector<ovs::Sample> v;
+        std::string det;
+        bool ok = make_emu(emu, MachineType::ZX48K);
+        uint64_t before = 0;
+        if (ok) {
+            const std::vector<uint8_t> pre = {0xED, 0x91, 0x07, 0x03, 0x3E, 0x00};  // NEXTREG 7,3; LD A,0
+            const std::vector<uint8_t> loop = {0xED, 0x78, 0x3E, 0x00, 0x18, 0xFA};
+            for (size_t i = 0; i < pre.size(); ++i)
+                emu.mmu().write(static_cast<uint16_t>(0x8000 + i), pre[i]);
+            for (size_t i = 0; i < loop.size(); ++i)
+                emu.mmu().write(static_cast<uint16_t>(0x8100 + i), loop[i]);
+            auto r = emu.cpu().get_registers();
+            r.PC = 0x8000; r.BC = 0x0011; r.IFF1 = r.IFF2 = 0;
+            emu.cpu().set_registers(r);
+            emu.execute_single_instruction();   // NEXTREG 7,3: 28 MHz from here
+            emu.execute_single_instruction();   // LD A,0: 7 master cycles
+            before = emu.clock().get() - emu.current_frame_cycle();
+            emu.soft_reset();
+            ovs::record_on_0011(emu, v);   // the reset clears the port handlers
+            r = emu.cpu().get_registers();
+            r.PC = 0x8100; r.BC = 0x0011; r.IFF1 = r.IFF2 = 0;
+            emu.cpu().set_registers(r);
+            emu.run_frame();
+        }
+        det = "before=" + std::to_string(before) + " first=" + std::to_string(v.empty() ? 0 : v[0].clk_mc);
+        const bool shape = before == 169 && !v.empty() && v[0].clk_mc == 176;
+        std::string d2;
+        const bool eq = ovs::all_equal(v, d2);
+        check("CT-OVS-08", "A soft reset at 28 MHz, 169 master cycles into the frame (off the 3.5 MHz grid): "
+              "the CPU resumes on the next edge (176) and every IN finds counter * 8 == clock - frame start "
+              "(zxnext.vhd:1300)", ok && shape && eq, det + " " + d2);
     }
 }
 

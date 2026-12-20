@@ -7,9 +7,10 @@ raster. A ZX Spectrum Next NEX program; it writes nothing to the SD card.
 
 On +3 timing the ULA holds the CPU's WAIT line while the CPU accesses contended memory. The VHDL
 (`zxula.vhd:600`) makes the wait combinational on the raster counter, and the Z80 samples WAIT
-at the end of T2 (`t80n.vhd:1741`). jnext applies the stretch at the position of T1. The two
-differ by one or two T-states, depending on whether the CPU clock edge sees the old or the new
-raster counter, a race that depends on the board and the core build.
+at the end of T2 (`t80n.vhd:1741`), so the stretch is the one at T2's raster position if the CPU
+clock edge sees the old raster counter, at T3's if it sees the new one: a race that depends on the
+board and the core build. A KS2 (issue 4, core 3.02.01) measured T2 on 2026-12-19, and jnext applies
+the stretch there; a stretch at T1 (as the 48K/128K clock stop) would differ by one T-state.
 
 The program:
 
@@ -23,8 +24,8 @@ The program:
 
 | D | meaning |
 |---|---------|
-| 7 | the wait is applied at T1 (what jnext does) |
-| 0 | at T2 (VHDL, the CPU sees the old raster counter) |
+| 7 | the wait is applied at T1 |
+| 0 | at T2 (VHDL, the CPU sees the old raster counter: what a Next does, and jnext) |
 | 1 | at T3 (VHDL, the CPU sees the new one) |
 | 6 | no VHDL path gives it; FUSE's interrupt-relative data point to it |
 
@@ -54,7 +55,7 @@ before each trial, every trial is one frame, and the program runs forever: one R
   not, `BAD SWEEP` if a sweep was noisy, `INVALID TIMING` if an NR 0x03 timing change did not read
   back and `INVALID SELFTEST` if the self-test failed: neither of those two is a hypothesis.
 - `TIMING OK` (title block) says every NR 0x03 timing change read back.
-- `ANCHOR` is e\*(128K, R, pad 0) minus jnext's value, mod 8. With a non-zero ANCHOR, D is a +3
+- `ANCHOR` is e\*(128K, R, pad 0) minus jnext's value, mod 8; 0 is expected (the Next gave 7, jnext gives 7 (mod 8)). With a non-zero ANCHOR, D is a +3
   result only if the offset comes from the NR 0x1F read path (it cancels in D); an offset in the
   128K clock-stop phase moves e\*(128K) and therefore D, and the run needs a second look.
 - `SELFTEST OK` is the program checking its own classifier and sweep reader before measuring.
@@ -65,14 +66,21 @@ lock into either cell), which is why only D, a difference modulo 8, is classifie
 The result holds for the board and core build it ran on: the T2/T3 outcome is a timing race
 in the FPGA's clock tree.
 
+Row I (`IN A,(0xFE)` after the two reads) on 128K timing reads NS on pad 0 and 0 on pad 1 on cores
+before 3.02.02, against 6 in jnext (which models 3.02.03): that core's ULA also stretched the
+last two clocks of the I/O cycle (the 3.02.02 change "fix contention when both i/o and memory
+contention occurs at the same time"), 12 T instead of 6. NS there means the step is at or below
+e = 0, the sweep's own edge. Rows R, W and F, which decide the verdict, do not depend on it.
+
 ## Building and recalibrating
 
 `make -C demo/p3_wait_phase nex install` builds with z88dk and copies the NEX and MAP to
 `test/00regression/nex/`.
 
-The delay bases (`DROW_VALUES` in the Makefile) put every jnext e\* in 10..19, so that a cell
-shift of 8 T on hardware still lies inside the swept range 0..31. After a change to jnext's CPU
-or contention model, rebuild with `make -C demo/p3_wait_phase calib` (it sweeps e = 0..255 once,
+The delay bases (`DROW_VALUES` in the Makefile) are those of the 2026-12-19 hardware run, so a
+photo of a later run compares digit for digit with the table the first one gave; jnext's e\* lie in
+6..20 with them. After a change to jnext's CPU
+or contention model that moves them out of the swept range 0..31, rebuild with `make -C demo/p3_wait_phase calib` (it sweeps e = 0..255 once,
 with every delay base set to 13 by the target; `JN_VALUES` is unused by the verdict), read the 16
 `estar` values from the debugger-script log, and set
 `DROW = 13 + e*_cal - 14` per row (for row I, pick the base so that its 128K and +3 e\* are both

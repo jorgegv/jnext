@@ -410,7 +410,10 @@ bool Emulator::init(const EmulatorConfig& cfg, bool preserve_memory)
     // counter but resets cpu_speed, so the counter's unit may have changed:
     // re-derive it (this also publishes the divisor). The IM2 pulse timing
     // needs no re-placement: im2_.reset() just cleared it (reset_timing()).
-    if (preserve_memory) rebase_fuse_tstates_();
+    if (preserve_memory) {
+        align_cpu_clock_to_edge_();   // GH #636: NR 0x07 is back at 3.5 MHz (zxnext.vhd:1300)
+        rebase_fuse_tstates_();
+    }
     // V20-IM2-01 — reset pulse-mode edge-detect shadow (init path).
     prev_pulse_int_n_ = true;
     keyboard_.reset();
@@ -9681,6 +9684,19 @@ void Emulator::rebase_fuse_tstates_()
     cpu_.rebase_interrupt_window(static_cast<int64_t>(old) - static_cast<int64_t>(want));
 }
 
+uint64_t Emulator::align_cpu_clock_to_edge_()
+{
+    // See the declaration. The BUFGMUX that switches CLK_CPU takes effect on
+    // an edge of the new clock (a vendor primitive, not in the VHDL: the next
+    // edge is taken). The counter floored this position, so without the pad
+    // contention (counter) and clock_ (NR 0x1E/0x1F, floating bus, Copper)
+    // disagree by the remainder for as long as the speed stays.
+    const uint64_t d   = static_cast<uint64_t>(clock_.cpu_divisor());
+    const uint64_t pad = (d - (clock_.get() - frame_cycle_) % d) % d;
+    if (pad) clock_.tick(static_cast<int>(pad));
+    return pad;
+}
+
 void Emulator::advance_fuse_tstates_(uint64_t master_cycles)
 {
     // See the declaration. Callers advance the clock in whole T-states.
@@ -12721,6 +12737,15 @@ void Emulator::tick_devices_after_instruction(uint64_t master_cycles)
     // GH #265 follow-up (finding 4): the FUSE counter counts CPU T-states,
     // so its unit changes with the divisor; re-derive it from the clock.
     if (clock_.cpu_divisor() != divisor_before) {
+        // GH #636: idle to the new clock's next edge. The pad is time every
+        // device on clock_ must see once, so it joins this slot: the Copper
+        // is advanced over it here (it ran before the commit), and the
+        // CTC / UART / MD6 / NMI / audio / scheduler steps below read
+        // `master_cycles` or `clock_` and so include it.
+        if (const uint64_t pad = align_cpu_clock_to_edge_()) {
+            master_cycles += pad;
+            advance_copper_across_row_boundaries(pad);
+        }
         rebase_fuse_tstates_();
         im2_.set_cpu_divisor(clock_.get(), static_cast<uint32_t>(clock_.cpu_divisor()));
     }
