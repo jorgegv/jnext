@@ -3021,7 +3021,8 @@ Control+Command+F (full screen) (see **KEYBOARD MAPPING** below).
     the Kempston mouse can move freely (by default Ctrl+Alt releases it, Alt+Cmd on macOS; see **\--mouse-release**).
 
 **Tape**
-:   Open Tape File (Alt+T), Eject Tape, Rewind, Fast Load (toggle), Auto Play/Stop
+:   Open Tape File (Alt+T), Eject Tape, Rewind, Browse Tape... (the blocks of a TAP
+    or TZX tape: choose the one the next load reads), Fast Load (toggle), Auto Play/Stop
     (toggle); Start Saving...,
     which saves to a TAP, TZX or WAV file as **\--tape-save** does, and Stop
     Saving.

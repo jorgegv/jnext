@@ -3314,14 +3314,14 @@ the guest's own driver talks to. Both are called out below.</p>
 <td><code>.tap</code></td>
 <td>yes</td>
 <td>yes</td>
-<td><code>tap_loader.*</code>, <code>tap_saver.*</code></td>
+<td><code>tap_loader.*</code>, <code>tap_saver.*</code>, <code>tape_block_info.*</code></td>
 <td>Save is a ROM <code>SA-BYTES</code> trap</td>
 </tr>
 <tr>
 <td><code>.tzx</code></td>
 <td>yes</td>
 <td>yes</td>
-<td><code>tzx_loader.*</code>, <code>tape_recorder.*</code></td>
+<td><code>tzx_loader.*</code>, <code>tape_recorder.*</code>, <code>tape_block_info.*</code></td>
 <td>Read: wraps ZOT (<code>third_party/zot</code>). Write: tape-out capture decoded into 0x10/0x11/0x13/0x20</td>
 </tr>
 <tr>
@@ -3533,6 +3533,29 @@ read sites of <code>tzx.c</code>), returning false with a reason otherwise. <cod
 the digest of the bytes <code>load()</code> read. <code>handover_to_fast_at_gap()</code> and
 <code>start_realtime_from_fast()</code> convert a restored deck to the session's mode
 without cutting a block. See <a href="../02-architecture/05-save-state-and-rewind.html">save state and rewind</a>.</p>
+<p><strong>Block positions.</strong> The same two loaders can list their blocks and be put at
+one, which is what Tape &gt; Browse Tape... and Rewind use. <code>block_info(i)</code>
+describes block <code>i</code> as a <code>TapeBlockInfo</code> (kind and detail, built by
+<code>tape_block_info.*</code>: <code>tape_text()</code> is the one sanitiser of tape bytes into
+display text, ASCII plus the three Spectrum glyphs, and <code>data_block_detail()</code>
+reads a ROM header's type and name); <code>current_block()</code> is the block the deck
+plays or serves next, and <code>select_block()</code> puts it there. A TAP's blocks are its
+parsed blocks; a TZX's are the offsets <code>validate()</code> records, numbered as
+libspectrum numbers them (a <code>$5A</code> glue block is not one) and capped at
+<code>TzxLoader::kMaxBlocks</code> (1 Mi, the TAP ceiling; a longer tape loads and plays, only the index
+stops). <code>TzxLoader::current_block()</code> reads the fast cursor, or, in real time,
+the player's offset, which ZOT has already moved past the block it plays.
+<code>select_block()</code> stops the deck at the block, drops a pending loop, and then
+either plays the block's first pulse (<code>play</code>) or, in real time, holds the deck
+there for auto play to resume. <code>Emulator::tape_select_block()</code> chooses between
+the two from auto play (on: hold; off, and in real time: play) and does not reset
+the tape poll run, so a load already listening resumes the deck at once;
+<code>Emulator::tape_rewind()</code> is <code>tape_select_block(0)</code> (a WAV starts again). The Qt
+side is <code>gui/tape_browser_dialog.*</code>, a view over that API with a lazy table model
+(<code>tape_block_count()</code> rows, each described when drawn) that follows the tape
+through an identity key (kind, <code>sha256()</code>, <code>path()</code>), so a row of one tape never
+seeks another. Tests: <code>TZXB-*</code> in <code>tzx_loader_test</code>, <code>TAPB-*</code> in
+<code>tap_loader_test</code>, <code>TBRW-*</code> in <code>tape_browser_dialog_test</code>.</p>
 <p>Saving works the same way in reverse. <code>--tape-save</code> (or Tape ▸ Start Saving,
 both through <code>Emulator::start_tape_save()</code>) arms one of two savers by the
 file's extension, and in both the ROM's <code>SA-BYTES</code> at <code>0x04C2</code> is trapped. That

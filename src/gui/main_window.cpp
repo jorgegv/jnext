@@ -6,6 +6,7 @@
 #include "gui/preferences_dialog.h"
 #include "gui/preferences_apply_policy.h"
 #include "gui/pok_dialog.h"           // GH #381
+#include "gui/tape_browser_dialog.h"   // GH #617
 #include "gui/qt_ctrl_is_command.h"   // GH #365
 #include "gui/host_shortcuts.h"        // GH #403
 #include "gui/fullscreen_sync.h"      // GH #404
@@ -459,6 +460,8 @@ void MainWindow::set_emulator(Emulator* emu) {
     // the item always opened unchecked.
     if (magic_bp_action_ && debugger_ && emu)
         magic_bp_action_->setChecked(debugger_->magic_breakpoint());
+    // GH #617 - an open tape browser lists the new machine's tape.
+    if (tape_browser_) tape_browser_->set_emulator(emu);
     // GH #89 — Tape > Start / Stop Saving show a --tape-save at once, not at
     // the first status tick.
     update_tape_status();
@@ -1380,6 +1383,11 @@ void MainWindow::create_menus() {
     tape_rewind_action_ = tape_menu->addAction(tr("&Rewind"));
     tape_rewind_action_->setEnabled(false);
     connect(tape_rewind_action_, &QAction::triggered, this, &MainWindow::on_tape_rewind);
+
+    // GH #617 - the tape's blocks, and a way to choose the one the next load reads.
+    tape_browse_action_ = tape_menu->addAction(tr("&Browse Tape..."));
+    tape_browse_action_->setEnabled(false);
+    connect(tape_browse_action_, &QAction::triggered, this, &MainWindow::on_tape_browse);
 
     tape_menu->addSeparator();
 
@@ -2847,15 +2855,20 @@ void MainWindow::on_tape_eject() {
 
 void MainWindow::on_tape_rewind() {
     if (!emulator_) return;
-    if (emulator_->tzx_tape().is_loaded()) {
-        emulator_->tzx_tape().rewind();
-    } else if (emulator_->wav_tape().is_loaded()) {
-        // A WAV is always playing in real time: rewinding restarts it.
-        emulator_->wav_tape().start_playback(emulator_->monotonic_tstates());
-    } else {
-        emulator_->tape().rewind();
-    }
+    emulator_->tape_rewind();   // GH #617: block 0 of a TAP or TZX; a WAV plays again
     update_tape_status();
+}
+
+void MainWindow::on_tape_browse() {
+    if (!emulator_) return;
+    if (!tape_browser_) {
+        tape_browser_ = std::make_unique<TapeBrowserDialog>(this);
+        tape_browser_->set_emulator(emulator_);
+    }
+    tape_browser_->refresh();
+    tape_browser_->show();
+    tape_browser_->raise();
+    tape_browser_->activateWindow();
 }
 
 void MainWindow::on_tape_fast_load(bool checked) {
@@ -2928,7 +2941,10 @@ void MainWindow::update_tape_status() {
 
     if (tzx.is_loaded()) {
         QString name = QString::fromStdString(tzx.filename());
-        tape_label_->setText(tr("Tape: %1").arg(name));
+        tape_label_->setText(tr("Tape: %1 [%2/%3]")
+            .arg(name)
+            .arg(tzx.current_block())
+            .arg(tzx.block_count()));
     } else if (wav.is_loaded()) {
         tape_label_->setText(tr("Tape: %1").arg(QString::fromStdString(wav.filename())));
     } else if (tap.is_loaded()) {
@@ -2945,6 +2961,8 @@ void MainWindow::update_tape_status() {
     bool has_tape = tap.is_loaded() || tzx.is_loaded() || wav.is_loaded();
     if (tape_eject_action_)  tape_eject_action_->setEnabled(has_tape);
     if (tape_rewind_action_) tape_rewind_action_->setEnabled(has_tape);
+    if (tape_browse_action_) tape_browse_action_->setEnabled(tap.is_loaded() || tzx.is_loaded());
+    if (tape_browser_ && tape_browser_->isVisible()) tape_browser_->refresh();
 }
 
 // GH #25 — see the declaration in main_window.h for why this is a persistent

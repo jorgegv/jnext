@@ -744,6 +744,22 @@ public:
     TapLoader& tape() { return tape_; }
     const TapLoader& tape() const { return tape_; }
 
+    /// GH #617: the blocks of the attached TAP or TZX tape (a WAV has none:
+    /// 0 blocks, empty info). `tape_current_block()` is the block the deck plays or
+    /// serves next (the count at the end).
+    size_t tape_block_count() const;
+    TapeBlockInfo tape_block_info(size_t i) const;
+    size_t tape_current_block() const;
+    /// Position the tape at block `i` (false when `i` is not a block of an
+    /// attached TAP or TZX). A fast deck serves that block to the next load. A
+    /// real-time deck waits there for auto play to resume it, or, with auto play
+    /// off, plays it at once. The tape poll run is not reset: a load already
+    /// listening resumes the deck at once.
+    bool tape_select_block(size_t i);
+    /// Tape > Rewind: block 0 of a TAP or TZX (tape_select_block(0)); a WAV plays
+    /// again from its start.
+    void tape_rewind();
+
     /// Access the tape saver (G33 Phase 1 — trap-based SAVE→TAP).
     TapSaver& tap_saver() { return tap_saver_; }
     const TapSaver& tap_saver() const { return tap_saver_; }
