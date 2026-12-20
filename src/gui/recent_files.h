@@ -135,11 +135,11 @@ inline bool poll(Watch& w, const std::string& path, const Stamp& now)
     return true;
 }
 
-/// Make `now` the baseline: a change jnext made itself is not one to reload.
+/// Make `now` the baseline: a change jnext made itself is not one to reload. (`last` needs no
+/// update: a poll that equals the baseline returns before it is read, and sets it.)
 inline void rebaseline(Watch& w, const Stamp& now)
 {
     w.baseline = now;
-    w.last = now;
 }
 
 }  // namespace recent_files
