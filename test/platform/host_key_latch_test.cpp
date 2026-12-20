@@ -383,6 +383,112 @@ struct AltF4Rig {
 
 }  // namespace
 
+// GH #619 - Alt+Y (Command+Y on macOS) = Tape > Play/Stop, carried by the SDL frontend's chord tracker.
+// Oracle: the issue text (a host shortcut in the SDL frontend too) and the existing chord policy of
+// quick_snapshot_chord.h (the host modifier and no other: the Alt+Shift+F5 / GH #403 rules).
+namespace {
+
+struct YRouter {
+    int keys = 0, y_presses = 0;
+    void on_host_key(SDL_Scancode sc, bool pressed)
+    {
+        ++keys;
+        if (sc == SDL_SCANCODE_Y && pressed) ++y_presses;
+    }
+    void release_all() {}
+};
+
+// The real SdlInput::poll() over real SDL events and the real wire_release_host_keys, with the key callback
+// SdlApp's, restated in its order: the tracker sees the key first, a TapePlay chord is acted on and swallowed
+// (its press never reaches the Router), an autorepeat is swallowed, the rest reaches the Router.
+struct TapePlayRig {
+    SdlInput                       in;
+    pointer_capture::ReleaseFilter filter;
+    jnext::QuickChordTracker       chords;
+    YRouter                        router;
+    int                            toggles = 0;
+    bool                           pushed = true;
+
+    TapePlayRig()
+    {
+        SDL_FlushEvents(SDL_EVENT_FIRST, SDL_EVENT_LAST);
+        sdl_pointer_release::wire_release_host_keys(
+            in, router, filter,
+            []() { return static_cast<SDL_Keymod>(SDL_KMOD_NONE); },
+            []() { return false; },
+            [](bool) {},
+            [this](SDL_Scancode sc, bool pressed) {
+                const jnext::QuickChord c = chords.on_key(static_cast<int>(sc), pressed);
+                if (pressed && c == jnext::QuickChord::TapePlay) { ++toggles; return; }
+                if (pressed && c == jnext::QuickChord::Repeat) return;
+                router.on_host_key(sc, pressed);
+            });
+    }
+    void batch(const std::vector<std::pair<SDL_Scancode, bool>>& keys)
+    {
+        for (const auto& k : keys) {
+            SDL_Event ev{};
+            ev.type = k.second ? SDL_EVENT_KEY_DOWN : SDL_EVENT_KEY_UP;
+            ev.key.scancode = k.first;
+            pushed = SDL_PushEvent(&ev) && pushed;
+        }
+        in.poll();
+        in.poll();
+    }
+};
+
+}  // namespace
+
+[[gnu::noinline]] static void run_tape_play_chord_rows()
+{
+    using namespace jnext;
+    const int Y = SDL_SCANCODE_Y;
+    // Bit n = scancode 224+n: LCtrl LShift LAlt LGui RCtrl RShift RAlt RGui.
+    const unsigned ctrl = 1u << 0, shift = 1u << 1, lalt = 1u << 2, lgui = 1u << 3, ralt = 1u << 6, rgui = 1u << 7;
+    {   // HKL-TP-01
+        check("HKL-TP-01", "tape_play_chord_held: left or right Alt + Y is Play/Stop; bare Y, Alt+Shift+Y, Ctrl+Alt+Y and Alt+GUI+Y are not; "
+                           "in GUI mode GUI+Y is, Alt+Y is not; another key with Alt is not",
+              tape_play_chord_held(Y, lalt) && tape_play_chord_held(Y, ralt) &&
+              !tape_play_chord_held(Y, 0) && !tape_play_chord_held(Y, lalt | shift) &&
+              !tape_play_chord_held(Y, ctrl | lalt) && !tape_play_chord_held(Y, lalt | lgui) &&
+              tape_play_chord_held(Y, lgui, true) && tape_play_chord_held(Y, rgui, true) &&
+              !tape_play_chord_held(Y, lalt, true) && !tape_play_chord_held(Y + 1, lalt));
+    }
+    {   // HKL-TP-02
+        QuickChordTracker t;
+        t.on_key(SDL_SCANCODE_LALT, true);
+        const QuickChord first = t.on_key(Y, true);
+        const QuickChord rep   = t.on_key(Y, true);
+        t.on_key(Y, false);
+        const QuickChord again = t.on_key(Y, true);
+        t.on_key(Y, false);
+        t.on_key(SDL_SCANCODE_LALT, false);
+        const QuickChord bare = t.on_key(Y, true);
+        check("HKL-TP-02", "QuickChordTracker: Alt+Y acts once, its autorepeat is swallowed, a fresh press acts again, a bare Y is nothing; "
+                           "the scancode is SDL's Y",
+              first == QuickChord::TapePlay && rep == QuickChord::Repeat && again == QuickChord::TapePlay &&
+              bare == QuickChord::None && kTapePlayScancode == Y);
+    }
+    {   // HKL-TP-03
+        const bool sdl_ok = SDL_Init(SDL_INIT_EVENTS);
+        bool ok = false;
+        std::string d;
+        if (sdl_ok) {
+            TapePlayRig r;
+            r.batch({{SDL_SCANCODE_LALT, true}, {SDL_SCANCODE_Y, true}, {SDL_SCANCODE_Y, false},
+                     {SDL_SCANCODE_LALT, false}});
+            const int after_chord_toggles = r.toggles, after_chord_y = r.router.y_presses;
+            r.batch({{SDL_SCANCODE_Y, true}, {SDL_SCANCODE_Y, false}});
+            ok = r.pushed && after_chord_toggles == 1 && after_chord_y == 0 && r.toggles == 1 && r.router.y_presses == 1;
+            d = "toggles=" + std::to_string(after_chord_toggles) + "/" + std::to_string(r.toggles) +
+                " y=" + std::to_string(after_chord_y) + "/" + std::to_string(r.router.y_presses);
+        }
+        check("HKL-TP-03", "through a real SdlInput::poll(): Alt+Y toggles the tape once and the guest never sees a Y press; a bare Y reaches the Router and toggles nothing",
+              ok, d);
+        if (sdl_ok) SDL_Quit();
+    }
+}
+
 int main()
 {
     using host_key_latch::Latch;
@@ -2654,6 +2760,8 @@ int main()
               quiet == 0, "n=" + std::to_string(quiet));
         if (sdl_ok) SDL_Quit();
     }
+
+    run_tape_play_chord_rows();
 
     std::printf("\n====================================================\n");
     std::printf("Total: %4d  Passed: %4d  Failed: %4d  Skipped: %4d\n",

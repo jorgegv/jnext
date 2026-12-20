@@ -59,7 +59,7 @@ int main(int argc, char** argv)
         for (Action a : kAllActions) got << portable(sequence(a));
         const QStringList want = {"Ctrl+O", "Ctrl+L", "Ctrl+S", "Ctrl+K", "Ctrl+Shift+S",
                                   "Ctrl+Shift+F5", "Ctrl+Shift+F9", "Ctrl+Q", "Ctrl+R",
-                                  "Ctrl+U", "Ctrl+T", "Ctrl+D", "Ctrl+,"};
+                                  "Ctrl+U", "Ctrl+T", "Ctrl+D", "Ctrl+,", "Ctrl+Y"};
         check("HS403M-01", "default platform: the host set is Command (Qt::CTRL), Quit Command+Q, "
                            "Preferences Command+,",
               got == want, got.join(' ').toStdString());

@@ -129,18 +129,18 @@ int main(int argc, char** argv)
         }
         // Order of kAllActions: Load NEX, Reload Last, Save Screenshot, Quick
         // Screenshot, Save Snapshot, Quick Save, Quick Load, Quit, Power Reset,
-        // Pause, Tape Open, Debugger, Preferences. Qt's portable text spells
+        // Pause, Tape Open, Debugger, Preferences, Tape Play (GH #619). Qt's portable text spells
         // Qt::CTRL "Ctrl" (the NATIVE text is the Command symbol on macOS).
         const QStringList want_mac = {"Ctrl+O", "Ctrl+L", "Ctrl+S", "Ctrl+K", "Ctrl+Shift+S",
                                       "Ctrl+Shift+F5", "Ctrl+Shift+F9", "Ctrl+Q", "Ctrl+R",
-                                      "Ctrl+U", "Ctrl+T", "Ctrl+D", "Ctrl+,"};
+                                      "Ctrl+U", "Ctrl+T", "Ctrl+D", "Ctrl+,", "Ctrl+Y"};
         const QStringList want_other = {"Alt+O", "Alt+L", "Alt+S", "Alt+K", "Alt+Shift+S",
                                         "Alt+Shift+F5", "Alt+Shift+F9", "Alt+Q", "Alt+R",
-                                        "Alt+U", "Alt+T", "Alt+D", "Alt+P"};
+                                        "Alt+U", "Alt+T", "Alt+D", "Alt+P", "Alt+Y"};
         check("HS403-01", "macOS: the host set is Command (Qt::CTRL) + the Alt letters, Quit is Command+Q and "
                           "Preferences is Command+,",
               mac == want_mac, mac.join(' ').toStdString());
-        check("HS403-02", "every other platform: the host set is exactly GH #115's Alt set, unchanged",
+        check("HS403-02", "every other platform: the host set is exactly GH #115's Alt set, unchanged, plus Alt+Y (GH #619)",
               other == want_other, other.join(' ').toStdString());
         check("HS403-03", "the default platform argument is this build's (kQtCtrlIsCommand)",
               host_shortcuts::sequence(Action::Quit) ==

@@ -656,6 +656,16 @@ void test_quick_screenshot_chord(MainWindow& w) {
     }
 }
 
+// GH #619 - Tape > Play/Stop is a host chord: Alt+Y, free in the host set, the menu bar and the
+// guest's Alt+E/G/C. With no tape in it is disabled (a disabled action's shortcut does not fire);
+// its toggling a deck is driven in load_error_test (TPLAY-*).
+void test_tape_play_chord(MainWindow& w) {
+    QAction* a = find_action(w, "&Play");
+    check("H619-01", "action \"&Play\" (Tape > Play/Stop) is bound to exactly Alt+Y and is disabled with no tape in",
+          a != nullptr && seq_of(a) == QStringLiteral("Alt+Y") && !a->isEnabled(),
+          a ? ("got='" + seq_of(a) + "' enabled=" + (a->isEnabled() ? "1" : "0")).toStdString() : "action not found");
+}
+
 // GH #406 - File > Reload Last File is a host chord too: Alt+L, free in the host
 // set, the menu bar and the guest's Alt+E/G/C. Its firing, and its being
 // disabled with nothing to reload, are driven in recent_files_menu_test.
@@ -1544,6 +1554,7 @@ int main(int argc, char** argv) {
     test_snapshot_chord(w);
     test_preferences_chord(w);
     test_quick_screenshot_chord(w);
+    test_tape_play_chord(w);
     test_reload_last_chord(w);
     test_quick_snapshot_chords(w);
     test_alt_f4_quit(w);

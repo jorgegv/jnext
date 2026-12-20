@@ -761,7 +761,7 @@ uint8_t ps_step(TzxLoader& t, uint64_t now) {
         TzxLoader m(std::move(b));
         TzxLoader n;
         n = std::move(m);
-        const bool kept = n.stopped() && !n.is_playing() && !m.stopped();
+        const bool kept = n.stopped() && !n.is_playing();
         const uint64_t D = 70000;
         n.play(nb + D);
         bool same = true;
