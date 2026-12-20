@@ -2704,6 +2704,47 @@ BrasSweep bras_sweep(Emulator& emu, MachineType type, const BrasMachine& m, int 
               "frame are gone, row 10 of a frame with no write is the live colour end to end",
               two && whole, fmt("two=%d whole=%d", two, whole));
     }
+    // BRAS-50 - the demo's shape at 28 MHz: HALT for the frame interrupt (IM 2, handler EI; RETI), then 7 x 94
+    // turns of 60 OUT (C),r. Every frame keeps its splits (the program must not stall in HALT).
+    {
+        bras_fresh(emu, MachineType::ZXN_ISSUE2);
+        nr_write_port(emu, 0x07, 3);   // 28 MHz
+        std::vector<uint8_t> prog;
+        auto put = [&](std::initializer_list<uint8_t> b) { prog.insert(prog.end(), b); };
+        // 0x9000: ld c,0xFE; ld a,1; ld b,2; ld d,3; ld e,4; ld h,5; ld l,6; ei
+        put({0x0E, 0xFE, 0x3E, 1, 0x06, 2, 0x16, 3, 0x1E, 4, 0x26, 5, 0x2E, 6, 0xFB});
+        const size_t frame = prog.size();
+        put({0x76, 0xFD, 0x26, 7});                    // frame: halt; ld iyh,7
+        const size_t outer = prog.size();
+        put({0xDD, 0x26, 94});                         // outer: ld ixh,94
+        const size_t turn = prog.size();
+        for (int i = 0; i < 10; ++i) put({0xED, 0x79, 0xED, 0x41, 0xED, 0x51, 0xED, 0x59, 0xED, 0x61, 0xED, 0x69});
+        for (int i = 0; i < 9; ++i) prog.insert(prog.end(), prog.begin() + turn, prog.begin() + turn + 12 * 2);
+        auto jp = [&](uint8_t op, size_t to) { put({op, static_cast<uint8_t>((0x9000 + to) & 255),
+                                                    static_cast<uint8_t>((0x9000 + to) >> 8)}); };
+        put({0xDD, 0x25}); jp(0xC2, turn);             // dec ixh; jp nz,turn
+        put({0xFD, 0x25}); jp(0xC2, outer);            // dec iyh; jp nz,outer
+        jp(0xC3, frame);                               // jp frame
+        for (int i = 0; i < 0x101; ++i) emu.mmu().write(static_cast<uint16_t>(0x8000 + i), 0x81);
+        emu.mmu().write(0x8181, 0xFB); emu.mmu().write(0x8182, 0xED); emu.mmu().write(0x8183, 0x4D);
+        for (size_t i = 0; i < prog.size(); ++i) emu.mmu().write(static_cast<uint16_t>(0x9000 + i), prog[i]);
+        auto regs = emu.cpu().get_registers();
+        regs.PC = 0x9000; regs.SP = 0xFFFD; regs.IFF1 = 0; regs.IFF2 = 0; regs.I = 0x80; regs.IM = 2;
+        emu.cpu().set_registers(regs);
+        std::string per;
+        int last = 0;
+        for (int f = 0; f < 14; ++f) {
+            emu.run_frame();
+            int n = 0;
+            for (int r = 0; r < 256; ++r) n += static_cast<int>(emu.renderer().ula().border_splits(r).size());
+            per += fmt("%d ", n);
+            last = n;
+        }
+        check("BRAS-50",
+              "zxula.vhd:368-380 - a frame-synchronised OUT loop at 28 MHz (the border_raster demo) keeps "
+              "placing its border colours in every frame, not only the first ones",
+              last > 1000, fmt("splits per frame: %s", per.c_str()));
+    }
 }
 
 [[gnu::noinline]] static void test_bras_integration_strip(Emulator& emu) {
