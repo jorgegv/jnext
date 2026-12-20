@@ -727,11 +727,16 @@ uint32_t Renderer::fallback_to_argb(uint8_t nr4a)
 
 uint32_t Renderer::outer_border_argb_live() const
 {
+    return outer_border_argb(ula_.get_border());
+}
+
+uint32_t Renderer::outer_border_argb(uint8_t colour) const
+{
     const uint32_t fb = fallback_to_argb(fallback_colour_);
     const bool mask_ula   = (layer_mask_ & LAYER_ULA)   == 0;
     const bool mask_tiles = (layer_mask_ & LAYER_TILES) == 0;
     const bool ula_en     = ula_.ula_enabled();
-    const uint32_t ula_px = ula_en ? ula_.border_argb(fb) : TRANSPARENT;
+    const uint32_t ula_px = ula_en ? ula_.border_argb_for(colour, fb) : TRANSPARENT;
     const uint32_t nr14_rgb = rrrgggbb_to_argb(transparent_rgb_) & kArgbRgb8Mask;
     const bool ula_tr = mask_ula || is_transparent(ula_px) ||
                         ((ula_px & kArgbRgb8Mask) == nr14_rgb);

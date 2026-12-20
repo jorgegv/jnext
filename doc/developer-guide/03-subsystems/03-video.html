@@ -3308,7 +3308,9 @@ attribute cells, a border, and the Timex extensions that predate the Next
 itself. The Next adds hardware scrolling and a choice of palettes on top of it.</p>
 <p><code>src/video/ula.{h,cpp}</code> renders one framebuffer row at a time through
 <code>Ula::render_scanline</code>. Border rows go to <code>render_border_line</code>; display rows
-dispatch on the Timex screen mode last written to port 0xFF. <code>STANDARD</code>,
+dispatch on the Timex screen mode last written to port 0xFF. The border colour
+is sampled per 8-pixel cell (per pixel under Pentagon timing), so a row can change colour inside
+it; the timeline that does this is in <a href="../02-architecture/04-the-video-pipeline.html">2.4</a>. <code>STANDARD</code>,
 <code>STANDARD_1</code> (the 0x6000 screen) and <code>HI_COLOUR</code> each double every source bit
 into two adjacent framebuffer cells, while <code>HI_RES</code> emits a true 512-pixel line
 from screens 0 and 1 byte-interleaved. The ULA also owns ULA scroll (NR 0x26 /

@@ -1323,3 +1323,27 @@ ULA border pixel or the NR 0x4A fallback (`zxnext.vhd:7100-7310`):
 - `FBRD-12` with the setting off nothing is tracked (zero cost when off): the shown picture is the plain framebuffer, switching on shows one live colour per strip row until the next frame records its own.
 - `FBRD-13` each `set_full_border()` toggle advances the framebuffer generation, and on / off / on with the fallback colour changed in between and no frame run shows the new live colour.
 - `FBC-01..07` the pure compose (`src/video/full_border.h`): output size, placement, the 60 Hz crop, per-row strip colour, the Pentagon window, the hidden (fast boot) picture, the interior byte for byte.
+
+## GH #642: the border at its raster position
+
+`BRAS-40..49` (`compositor_integration_test`, group `BRAS-INT`): a guest program writes port 0xFE
+at a place the test sweeps one NOP (or one INC HL) at a time, an io observer records the bus
+request edge of each write, and every pixel of the border columns is compared with an oracle
+that scans the VHDL sample instants (`zxula.vhd:368-380,421-431`, `:443-448`;
+`zxnext.vhd:3587-3605`), a different formulation than `border_timing::write_pos()`.
+
+- `BRAS-40`, `BRAS-41` Next at 3.5 MHz, top border row 10, a 53-run sweep, then the same with
+  6 T-states ahead (the other half cell). `BRAS-42` display row 100: strips only, paper untouched.
+- `BRAS-43` a write after the row's last sample: that row keeps its colour, the next starts new.
+- `BRAS-44` Next at 28 MHz, two writes a few T-states apart. `BRAS-45` Pentagon timing: the split
+  is at a column that is not a multiple of 16.
+- `BRAS-46` a DMA burst to port 0xFE: four writes, each at its own time in the burst
+  (`zxnext.vhd:1829,1834`). `BRAS-47` a loaded state keeps row start colours and no split.
+- `BRAS-50` the same DMA transfer without the prescaler, continuous and burst mode (one `execute_burst()` moves
+  every byte with no clock advance between them): distinct, strictly increasing write times.
+  `BRAS-51` the stress variant, 4096 alternating bytes in one continuous-mode transfer.
+  `BRAS-52` a state saved from one Emulator and loaded into a fresh one returns the row start colours
+  of rows 0 and 224..255 (the serialised `border_per_line` offset).
+- `BRAS-49` the splits of one frame are gone in the next (the frame start re-baselines the border).
+- `BRAS-48` full border on: the strip rows above the framebuffer and the left strip of a
+  framebuffer row follow the splits; the in-window pixels are the framebuffer's.

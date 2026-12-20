@@ -4,6 +4,7 @@
 // carries (VideoTiming::hdmi_window()). Pure: no Qt, no SDL, no Emulator.
 #include <cstdint>
 #include <cstddef>
+#include <vector>
 #include "video/timing.h"
 
 namespace full_border {
@@ -45,6 +46,36 @@ inline void compose(const uint32_t* fb, const uint32_t* outer, const HdmiWindow&
         const uint32_t* src = fb + static_cast<size_t>(fr) * FB_W;
         for (int x = 0; x < FB_W; ++x) row[lx + x] = src[x];
         for (int x = lx + FB_W; x < ow; ++x) row[x] = outer[r];
+    }
+}
+
+/// GH #642 - a border colour change inside an HDMI row: from framebuffer
+/// column @p x (negative = left of the window) to the row's next segment.
+/// Segments of one row are contiguous and in x order.
+struct Segment { int16_t row; int16_t x; uint32_t argb; };
+
+/// Paint the strips of @p out (made by compose()) with their segments: the
+/// framebuffer columns of a framebuffer row stay what compose() put there.
+inline void apply_segments(const std::vector<Segment>& segs, const HdmiWindow& w,
+                           uint32_t* out)
+{
+    const int ow = out_width(w);
+    const int lx = 2 * w.left;
+    for (size_t i = 0; i < segs.size(); ++i) {
+        const Segment& s = segs[i];
+        const int fr = s.row - w.top;
+        const bool in_window = fr >= 0 && fr < FB_H;
+        int x0 = s.x + lx; if (x0 < 0) x0 = 0;
+        int x1 = ow;
+        if (i + 1 < segs.size() && segs[i + 1].row == s.row) {
+            x1 = segs[i + 1].x + lx;
+            if (x1 > ow) x1 = ow;
+        }
+        uint32_t* row = out + static_cast<size_t>(s.row) * static_cast<size_t>(ow);
+        for (int x = x0; x < x1; ++x) {
+            if (in_window && x >= lx && x < lx + FB_W) continue;
+            row[x] = s.argb;
+        }
     }
 }
 

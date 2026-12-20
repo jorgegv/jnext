@@ -3415,7 +3415,9 @@ the machine is left <em>paused</em> rather than reported as a success.</p>
 <p>The video subsystems' per-scanline render history — the change logs with
 their frame-start baselines, and the per-line snapshot arrays (see
 <a href="04-the-video-pipeline.html">2.4 The video pipeline</a>) — is not in the stream,
-bar the NR 0x4A fallback, the border and the port 0xFF log. <code>begin_new_frame()</code>
+bar the NR 0x4A fallback, the border row start colours and the port 0xFF log (the splits of a row
+inside the border are not saved, so the first frame rendered after a load shows each row in one
+colour). <code>begin_new_frame()</code>
 would rebuild it, but <code>rewind_to_frame()</code> renders before any
 <code>begin_new_frame()</code> runs. So every <code>load_state()</code> rebuilds it from the
 registers it has just loaded, and <code>Emulator::load_state()</code> re-syncs the two
