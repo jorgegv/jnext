@@ -35,6 +35,10 @@ MACHINES = {
     'next28':   (1824, 136, 32, False, 1, 16, 16),
 }
 OUTS_PER_TURN, TURN_T, TURNS, OUTER = 60, 18, 94, 7
+# At 28 MHz the CPU model charges an OUT (C),r 14 master cycles (12 T-states and 2 of I/O wait), the loop
+# overhead after the 60th OUT 23 more than a plain OUT, and 90 turns an outer turn; what the outer turn
+# (dec iyh, jp nz, ld ixh) costs is not known here and is searched.
+N28_OUT, N28_GAP, N28_TURNS = 14, 23, 90
 
 
 def read_png(path):
@@ -77,17 +81,21 @@ def read_png(path):
     return w, h, bpp, rows
 
 
-def model_writes(machine, t0, last_row):
+def model_writes(machine, t0, last_row, outer_extra=0):
     """The writes of the schedule from t0 on, placed: (keys, colours), keys = row*1000 + x + 500
     in time order, up to fb row last_row; the initial colour is the previous frame's last."""
     cpl, mh, vt, pent, P, _, _ = MACHINES[machine]
     D = max(P // 2, 1)
     base = 4 * (mh - 31) + 2
-    n = OUTS_PER_TURN * TURNS * (OUTER if machine == 'next28' else 1)
+    n28 = machine == 'next28'
+    n = OUTS_PER_TURN * (N28_TURNS * OUTER if n28 else TURNS)
     keys, cols = [], []
     for i in range(n):
         turns = i // OUTS_PER_TURN
-        w = t0 + P * (12 * i + TURN_T * turns + 29 * (turns // TURNS))
+        if n28:
+            w = t0 + N28_OUT * i + N28_GAP * turns + outer_extra * (turns // N28_TURNS)
+        else:
+            w = t0 + P * (12 * i + TURN_T * turns)
         line, off = divmod(w + D, cpl)
         row = line - vt
         if row > last_row:
@@ -134,8 +142,8 @@ def main():
     def border_col(row, c):
         return not (32 <= row < 224 and 64 <= c < 576)
 
-    def fits(t0, rlo, rhi):
-        model = model_writes(machine, t0, rhi)
+    def fits(t0, rlo, rhi, ox_=0):
+        model = model_writes(machine, t0, rhi, ox_)
         mp, pm = {}, {}
         for row in range(rlo, rhi + 1):
             for c in cols:
@@ -148,12 +156,16 @@ def main():
         return mp
 
     best = []
-    stage1_last = min(last, 31)
+    stage1_last = min(last, 8 if machine == 'next28' else 31)   # next28: before the first outer turn (row 10)
     for t0 in range(0, 2 * cpl):
         if fits(t0, first, stage1_last) is not None:
-            m = fits(t0, first, last) if last > stage1_last else fits(t0, first, last)
-            if m is not None:
-                best.append((t0, m))
+            for oe in (range(20, 50) if machine == 'next28' else (0,)):
+                m = fits(t0, first, last, oe)
+                if m is not None:
+                    best.append((t0, m))
+                    if machine == 'next28':
+                        print('t0 %d outer_extra %d' % (t0, oe))
+                    break
     if len(best) == 0:
         print('NO MATCH: no t0 reproduces rows %d..%d of %s' % (first, last, path))
         sys.exit(1)
