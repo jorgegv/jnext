@@ -480,12 +480,6 @@ void TzxLoader::eject() {
     Log::emulator()->info("TZX: tape ejected");
 }
 
-void TzxLoader::rewind() {
-    // GH #617: block 0. A playing deck restarts, a held one stays held there.
-    if (!select_block(0, P()->edge_clock, is_playing()))
-        fast_load_offset_ = is_tzx_ ? 10 : 0;
-}
-
 // ---------------------------------------------------------------------------
 // Block positions (GH #617)
 // ---------------------------------------------------------------------------
@@ -538,7 +532,13 @@ TapeBlockInfo TzxLoader::block_info(size_t i) const {
         if (len == 0) return data_block_detail(-1, nullptr, 0);
         return data_block_detail(b[at], b + at + 1, len >= 2 ? len - 2 : 0);
     };
-    auto num = [](unsigned n, const char* unit) { return std::to_string(n) + " " + unit; };
+    // "1 entry", "2 entries": a count of one takes the singular ("ms" has none).
+    auto num = [](unsigned n, const char* unit) {
+        std::string u = unit;
+        if (n == 1 && u != "ms")
+            u = u == "entries" ? std::string("entry") : u.substr(0, u.size() - 1);
+        return std::to_string(n) + " " + u;
+    };
 
     switch (id) {
     case 0x10: return {"Standard data", data(4, u16(2))};
@@ -602,6 +602,9 @@ bool TzxLoader::select_block(size_t i, uint64_t now, bool play) {
     P()->loop_count = 0;       // a jump out of or into a loop leaves no pending repeat
     P()->loop_start_offset = 0;
     P()->playing = 0;
+    // A pending handover to fast loading completes at the next update(), at this
+    // block, as on TAP: the deck is not played.
+    if (handover_pending_) play = false;
     P()->held = (play || !fast_load_) ? 1 : 0;
     if (play) tzx_resume(P(), now);
     return true;

@@ -156,10 +156,6 @@ bool TapLoader::select_block(size_t i, bool play) {
     return true;
 }
 
-void TapLoader::rewind() {
-    if (!select_block(0, playing_)) current_block_ = 0;
-}
-
 // ---------------------------------------------------------------------------
 // Real-time tape playback
 // ---------------------------------------------------------------------------

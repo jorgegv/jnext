@@ -1364,7 +1364,7 @@ int main() {
                   holds("tape03e.tap", screen_elsewhere));
     }
 
-    // ---- GH #617: browsing the blocks of a tape (TAPB-01..10) ---------------
+    // ---- GH #617: browsing the blocks of a tape (TAPB-01..11) ---------------
     // Oracles. Names and kinds: the ROM tape header layout (flag 0x00, type byte 0..3,
     // 10-character name; 48K ROM SA-BYTES) and the Spectrum character set (manual
     // appendix: 0x5E up arrow, 0x60 pound, 0x7F copyright). "The deck plays block k
@@ -1443,6 +1443,21 @@ int main() {
                   r.built && r.reached && sel && carry(r) && r.mem[1] == 'B' && cur_before == 2 && r.block == 3,
                   "sel=" + std::to_string(sel) + " name=" + std::to_string(r.mem[1]) + " block=" + std::to_string(r.block));
         }
+        {   // TAPB-11
+            Case c; c.path = four; c.flag = 0x00; c.de = 17; c.auto_play = false;
+            bool sel = false, playing = true, held = true; size_t cur = 99;
+            c.before = [&](Emulator& e) {
+                sel = e.tape_select_block(2);
+                playing = e.tape().is_playing();
+                held = e.tape().is_held();
+                cur = e.tape_current_block();
+            };
+            Result r = run(c, true, 30);
+            check("TAPB-11", "fast mode, auto play off: choosing block 2 leaves the deck neither playing nor held, and the trapped LD-BYTES loads block 2 (B's header)",
+                  r.built && r.reached && sel && !playing && !held && cur == 2 && carry(r) && r.mem[1] == 'B' && r.block == 3,
+                  "playing=" + std::to_string(playing) + " held=" + std::to_string(held) + " name=" + std::to_string(r.mem[1]) +
+                  " block=" + std::to_string(r.block));
+        }
         // Tick the real-time TAP deck until it is in `phase` of block `block` (bounded).
         auto tick_to = [](Emulator& e, uint32_t block, const char* phase) {
             for (int i = 0; i < 2000000; ++i) {
@@ -1519,9 +1534,9 @@ int main() {
             p.set_fast_load(false); p.next_block(); p.start_realtime_playback();      // playing block 1
             h.start_realtime_from_fast(false); h.next_block(); h.start_realtime_from_fast(true);   // held at block 1
             f.next_block();                                                           // fast, cursor at 1
-            p.rewind(); h.rewind(); f.rewind();
+            p.select_block(0, true); h.select_block(0, false); f.select_block(0, false);
             const auto dp = p.deck_state();
-            check("TAPB-09", "the loader's rewind() goes to block 0 keeping its state: a playing deck plays block 0's header leader, a held one stays held at 0, a fast one only moves its cursor",
+            check("TAPB-09", "select_block(0) keeps the deck's state (what Rewind uses): a playing deck plays block 0's header leader, a held one stays held at 0, a fast one only moves its cursor",
                   ok && dp.block == 0 && dp.playing && dp.phase == "leader" && dp.leader_left == 8063 &&
                   h.current_block() == 0 && h.is_held() && !h.is_playing() &&
                   f.current_block() == 0 && !f.is_held() && !f.is_playing(),

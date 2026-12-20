@@ -201,10 +201,6 @@ public:
     /// Peek at the current block without advancing.
     const TapBlock* peek_block() const;
 
-    /// Rewind to the beginning of the tape: block 0, keeping a playing deck
-    /// playing and (in real time) holding an idle one there (select_block()).
-    void rewind();
-
     /// GH #617: what the tape browser lists for block `i` (kind "Standard data");
     /// empty strings when `i` is out of range.
     TapeBlockInfo block_info(size_t i) const;

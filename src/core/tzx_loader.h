@@ -74,10 +74,6 @@ public:
     /// Eject the tape (free all data).
     void eject();
 
-    /// Rewind to the beginning without ejecting: block 0, a playing deck keeps
-    /// playing and a held one stays held (select_block()).
-    void rewind();
-
     /// GH #617: the blocks of the tape, numbered as libspectrum numbers them
     /// ($5A glue blocks are not blocks), at most kMaxBlocks.
     size_t block_count() const { return block_offsets_.size(); }

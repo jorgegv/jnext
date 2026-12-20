@@ -874,7 +874,7 @@ void capture_tape_browser(const Options& opt) {
     };
     Bytes tzx = {'Z', 'X', 'T', 'a', 'p', 'e', '!', 0x1A, 1, 20};
     const auto add = [&](const Bytes& b) { tzx.insert(tzx.end(), b.begin(), b.end()); };
-    add(cat({{0x32}, le16(0), {1}, {0x00}, pstr("Three Games")}));
+    add(cat({{0x32}, le16(14), {1}, {0x00}, pstr("Three Games")}));
     for (const char* g : {"Game 1", "Game 2", "Game 3"}) {
         add(cat({{0x21}, pstr(g)}));
         add(header(0, "LOADER", 2048));

@@ -159,7 +159,7 @@ struct BlockCase {
 // GH #617 rows live in their own function: main() would exceed the wasm
 // function-size bound (developer guide, section 4.7).
 [[gnu::noinline]] static void run_block_browse_rows() {
-// ---- GH #617: browsing the blocks of a tape (TZXB-01..13) ---------------
+// ---- GH #617: browsing the blocks of a tape (TZXB-01..15) ---------------
 // Oracles. Block numbering: libspectrum 1.5.0's TZX reader (internal_tzx_read(),
 // the oracle of validate()) appends exactly one tape block per block ID except $5A,
 // which is how block_count() numbers them. Names and kinds: the TZX specification
@@ -233,7 +233,7 @@ struct BlockCase {
     add(concat({{0x31}, {5}, pstr("Greetings")}), "Message", "Greetings");                         // 25
     add(concat({{0x32}, le16(0), {2}, {0x01}, pstr("Publisher X"), {0x00}, pstr("Three Games")}),
         "Archive info", "Three Games");                                                            // 26
-    add(concat({{0x33}, {1}, {0, 0, 1}}), "Hardware type", "1 entries");                           // 27
+    add(concat({{0x33}, {1}, {0, 0, 1}}), "Hardware type", "1 entry");                           // 27
     add(concat({{0x34}, Bytes(8, 0)}), "Emulation info", "(not played)");                          // 28
     add(concat({{0x35}, str("JNEXT TESTBLOCK "), le32(2), Bytes(2, 0)}), "Custom info",
         "JNEXT TESTBLOCK");                                                                        // 29
@@ -520,6 +520,40 @@ struct BlockCase {
               t.current_block() == 3 && d.fast_offset == block3,
               "fast=" + std::to_string(t.fast_load()) + " cur=" + std::to_string(t.current_block()) +
               " off=" + std::to_string(d.fast_offset) + " want=" + std::to_string(block3));
+    }
+    {   // TZXB-14
+        const std::string path = write_file("b14.tzx", concat({kHeader, b10p(hdrA, 1000), b10p(dataA, 1000), b10p(hdrB, 1000), b10p(dataA, 1000)}));
+        TzxLoader t;
+        const bool ok = t.load(path);
+        t.set_fast_load(false);
+        uint64_t now = 0;
+        t.start_playback(now);
+        for (int i = 0; i < 2000; ++i) { now += 13; t.update(now); }
+        const bool mid = t.is_playing() && !t.handover_to_fast_at_gap() && t.handover_pending();
+        const bool sel = t.select_block(3, now, true);                  // play asked: the handover still wins
+        now += 13;
+        t.update(now);
+        const auto d = t.deck_state(now);
+        check("TZXB-14", "choosing a block to play while a handover to fast loading is pending still completes it at that block: fast, stopped, nothing pending, never played in real time",
+              ok && mid && sel && t.fast_load() && !t.is_playing() && !t.is_held() && !t.handover_pending() &&
+              t.current_block() == 3 && d.phase == "idle",
+              "fast=" + std::to_string(t.fast_load()) + " playing=" + std::to_string(t.is_playing()) +
+              " cur=" + std::to_string(t.current_block()) + " phase=" + d.phase);
+    }
+    {   // TZXB-15
+        Case c; c.tzx = true; c.path = four; c.flag = 0x00; c.de = 17; c.auto_play = false;
+        bool sel = false, playing = true, held = true; size_t cur = 99;
+        c.before = [&](Emulator& e) {
+            sel = e.tape_select_block(2);
+            playing = e.tzx_tape().is_playing();
+            held = e.tzx_tape().is_held();
+            cur = e.tape_current_block();
+        };
+        Result r = run(c, true, 30);
+        check("TZXB-15", "fast mode, auto play off: choosing block 2 leaves the deck neither playing nor held, and the trapped LD-BYTES loads block 2 (B's header)",
+              r.built && r.reached && sel && !playing && !held && cur == 2 && carry(r) && r.mem[1] == 'B',
+              "playing=" + std::to_string(playing) + " held=" + std::to_string(held) + " cur=" + std::to_string(cur) +
+              " name=" + std::to_string(r.mem[1]));
     }
 }
 }
@@ -1143,7 +1177,7 @@ int main(int argc, char** argv) {
             int f = 0;
             for (; f < 600 && !emu->tzx_tape().is_held(); ++f) emu->run_frame();
             const bool held = ok && emu->tzx_tape().is_held();
-            emu->tzx_tape().rewind();                       // block B is next; rewound it is block A again
+            emu->tape_rewind();                       // block B is next; rewound it is block A again
             const bool still = emu->tzx_tape().is_held();
             const uint64_t t0 = emu->monotonic_tstates();
             std::vector<uint64_t> edges; uint64_t t_res = 0; bool resumed = false;

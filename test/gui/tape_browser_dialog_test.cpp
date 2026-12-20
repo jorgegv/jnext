@@ -106,7 +106,7 @@ const Bytes kTzxHeader = {'Z', 'X', 'T', 'a', 'p', 'e', '!', 0x1A, 1, 20};
 /// Nine blocks: an archive title, two groups of a header and a data block each.
 std::string tape_a() {
     return write_file("a.tzx", concat({kTzxHeader,
-        concat({{0x32}, le16(0), {1}, {0x00}, pstr("Three Games")}),     // 0
+        concat({{0x32}, le16(14), {1}, {0x00}, pstr("Three Games")}),     // 0
         concat({{0x21}, pstr("Game 1")}),                                 // 1
         b10(hdr_body(0, "GAME1")),                                        // 2
         b10(tap_body(0xFF, Bytes(100, 0))),                               // 3
@@ -348,6 +348,26 @@ int main(int argc, char** argv) {
         check("TBRW-09", "binding another machine (set_emulator) makes the open dialog list that machine's tape",
               f.ok && up && follows && f.rows() == 9,
               "rows=" + std::to_string(f.rows()));
+    }
+
+    {   // TBRW-10
+        Fixture f;
+        f.win.handle_tape_path(QString::fromStdString(tape_a()));
+        f.open_dialog();
+        QTableView* t = f.table();
+        bool old_row = false, new_row = false;
+        QMetaObject::Connection conn;
+        if (t) conn = QObject::connect(t->model(), &QAbstractItemModel::dataChanged, t,
+            [&](const QModelIndex& tl, const QModelIndex& br) {
+                if (tl.row() <= 0 && br.row() >= 0) old_row = true;
+                if (tl.row() <= 2 && br.row() >= 2) new_row = true;
+            });
+        const bool sel = f.emu.tape_select_block(2);
+        f.tick();
+        QObject::disconnect(conn);
+        check("TBRW-10", "when the deck moves from block 0 to block 2 the open list is told to repaint both the old and the new marker row",
+              f.ok && t && sel && old_row && new_row && f.marked() == 2,
+              "old=" + std::to_string(old_row) + " new=" + std::to_string(new_row));
     }
 
     std::error_code ec;
