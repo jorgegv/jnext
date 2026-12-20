@@ -58,6 +58,7 @@ struct AppConfigData {
     // that fills the screen at the picture's aspect instead of a whole-number scale.
     bool        full_border            = false;
     bool        fullscreen_fit         = false;
+    bool        reload_on_change       = false;  // GH #616: startup.reload_on_change
 
     // Host-side gain applied after the emulated hardware mix. Unlike
     // `silent`, this can be changed live from Preferences. The CLI option

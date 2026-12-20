@@ -105,6 +105,7 @@ private:
     QCheckBox* silent_check_     = nullptr;
     QCheckBox* tape_fast_check_  = nullptr;
     QCheckBox* tape_auto_check_  = nullptr;
+    QCheckBox* reload_on_change_check_ = nullptr;   // GH #616
 
     QComboBox* joy1_source_combo_ = nullptr;   // Task 79
     QComboBox* joy2_source_combo_ = nullptr;

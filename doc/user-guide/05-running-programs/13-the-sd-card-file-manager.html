@@ -200,7 +200,7 @@
   <div class="md-source__repository">
     GitHub
     <ul class="md-source__facts jnext-facts">
-      <li class="md-source__fact" title="the jnext version this guide was rendered from">This version: v1.5.23</li>
+      <li class="md-source__fact" title="the jnext version this guide was rendered from">This version: v1.5.27</li>
       <li class="md-source__fact" id="jnext-latest-fact" title="version.yaml on GitHub main, fetched live and uncached">Latest version: &mdash;</li>
     </ul>
   </div>
@@ -281,7 +281,7 @@
   <div class="md-source__repository">
     GitHub
     <ul class="md-source__facts jnext-facts">
-      <li class="md-source__fact" title="the jnext version this guide was rendered from">This version: v1.5.23</li>
+      <li class="md-source__fact" title="the jnext version this guide was rendered from">This version: v1.5.27</li>
       <li class="md-source__fact" id="jnext-latest-fact" title="version.yaml on GitHub main, fetched live and uncached">Latest version: &mdash;</li>
     </ul>
   </div>
@@ -1774,6 +1774,17 @@
     <span class="md-ellipsis">
       
         What you can do
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#a-new-card-image" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        A new card image
       
     </span>
   </a>
@@ -4825,6 +4836,11 @@ dragging files out only read the card.</p>
 <td><strong>New Folder</strong>, at the right of the card's folder line, or <strong>F7</strong> in the list</td>
 </tr>
 <tr>
+<td>New card image</td>
+<td><strong>New Card Image...</strong>, in the bottom row</td>
+<td>the same button, in the bottom row</td>
+</tr>
+<tr>
 <td>Hidden</td>
 <td>nothing</td>
 <td>the host pane (with the drive selector, on Windows), both <strong>Copy</strong> buttons, <strong>New Folder &gt;</strong> and the <strong>Copy to the host folder</strong> entry of the card menu</td>
@@ -4969,6 +4985,10 @@ until you untick the box or the operation is done. A newer drop replaces one tha
 <td>Dual pane: press <strong>&lt; New Folder</strong> (card) or <strong>New Folder &gt;</strong> (host) between the panes. Single pane: press <strong>New Folder</strong>. In both: press <strong>F7</strong> in a pane, or use <strong>New Folder</strong> in the pane's context menu</td>
 </tr>
 <tr>
+<td>Make a new, empty card image</td>
+<td>Press <strong>New Card Image...</strong> (see <a href="#a-new-card-image">A new card image</a>)</td>
+</tr>
+<tr>
 <td>List the card folder again</td>
 <td><strong>F5</strong>, or <strong>Refresh</strong> in the card pane's context menu</td>
 </tr>
@@ -4996,6 +5016,18 @@ until you untick the box or the operation is done. A newer drop replaces one tha
 </ul>
 <p>There is no question before a change: the card is changed as soon as you copy, move,
 rename, delete or make a folder (the overwrite and delete confirmations above remain).</p>
+<h2 id="a-new-card-image">A new card image<a class="headerlink" href="#a-new-card-image" title="Permanent link">&para;</a></h2>
+<p><strong>New Card Image...</strong>, at the bottom of the window in both styles, makes a new, empty SD card image. It asks for the
+size (a list from 64 MB to 32 GB with 1 GB preselected; you can also type a size such as <code>3G</code>) and then for the file to make,
+and it never replaces a file: a name that is already there is refused and the file is left as it is. The card is a normal
+FAT32 card, <strong>empty</strong>: there is no NextZXOS on it, so it is not a card to start the machine from by itself. While a dropped copy waits (Copy Here and Cancel then stand where Close is),
+the button is hidden together with Close, and comes back when the copy ends or is cancelled.</p>
+<p>To use it, choose <strong>File ▸ Insert Second SD Card Image...</strong> in the main window (NextZXOS then sees it as the next drive), or copy
+files onto it with this window after you insert it. To make a card the machine can boot from, copy a NextZXOS system onto it
+yourself, from your own distribution download or your own card.</p>
+<p>The file is <strong>sparse</strong> where your computer's filesystem supports it (Linux, macOS, and Windows on NTFS): a 2 GB card with
+100 MB of files on it takes about 100 MB of disk. A sparse card grows as files are written, so a full disk can make a write fail
+that a fully allocated card would not. The command line makes the same card with <code>jnext --sdcard-create FILE SIZE</code>.</p>
 <h2 id="read-only-cards">Read-only cards<a class="headerlink" href="#read-only-cards" title="Permanent link">&para;</a></h2>
 <p>The <strong>Read-only</strong> box, next to the slot selector at the bottom of the window: tick it to browse and copy <em>off</em> the card
 with every card-writing action disabled. It is also ticked for you, and greyed, with

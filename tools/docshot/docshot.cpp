@@ -148,6 +148,7 @@
 #include "gui/desktop_color_scheme.h"
 #include "gui/preferences_dialog.h"
 #include "gui/sdcard_manager_dialog.h"
+#include "gui/tape_browser_dialog.h"
 #include "platform/emulator_boot.h"
 #include "platform/sdcard_manager.h"
 #include "platform/source_scheme.h"
@@ -173,6 +174,7 @@
 #include <QScrollBar>
 #include <QStatusBar>
 #include <QStyleFactory>
+#include <QTableView>
 #include <QTableWidget>
 #include <QDockWidget>
 #include <QMainWindow>
@@ -827,6 +829,85 @@ void capture_sdcard_manager(const Options& opt, const char* name, sdmanager::Sty
     QDir(host_root).removeRecursively();
 }
 
+/// tape-browser.png (GH #617): Tape > Browse Tape... on a FIXTURE tape. No third-party tape image is published: this
+/// one is built here from generic made-up names (an archive title and three games of a loader, a code block each,
+/// each game in a group), in a 48K machine of its own, attached in the fast mode a user starts with. The deck is
+/// put at the second game's loader and that row is selected, as after choosing it.
+void capture_tape_browser(const Options& opt) {
+    QTemporaryDir tmp;
+    if (!tmp.isValid()) {
+        note("  FAIL tape-browser.png: no scratch directory\n");
+        ++g_failed;
+        return;
+    }
+    using Bytes = std::vector<uint8_t>;
+    const auto cat = [](std::initializer_list<Bytes> parts) {
+        Bytes out;
+        for (const auto& p : parts) out.insert(out.end(), p.begin(), p.end());
+        return out;
+    };
+    const auto le16 = [](uint32_t v) { return Bytes{static_cast<uint8_t>(v), static_cast<uint8_t>(v >> 8)}; };
+    const auto pstr = [](const char* t) {
+        Bytes out = {static_cast<uint8_t>(std::strlen(t))};
+        out.insert(out.end(), t, t + std::strlen(t));
+        return out;
+    };
+    // A standard block ($10): flag, payload, XOR checksum, 1 s pause.
+    const auto std_block = [&](uint8_t flag, const Bytes& payload) {
+        uint8_t sum = flag;
+        for (uint8_t b : payload) sum ^= b;
+        Bytes body = {flag};
+        body.insert(body.end(), payload.begin(), payload.end());
+        body.push_back(sum);
+        return cat({{0x10}, le16(1000), le16(static_cast<uint32_t>(body.size())), body});
+    };
+    // A ROM header block: type, a 10-character name, length, two parameters.
+    const auto header = [&](uint8_t type, const char* name, uint32_t length) {
+        Bytes p = {type};
+        Bytes n(name, name + std::strlen(name));
+        n.resize(10, ' ');
+        p.insert(p.end(), n.begin(), n.end());
+        const Bytes l = le16(length);
+        p.insert(p.end(), l.begin(), l.end());
+        p.insert(p.end(), size_t(4), uint8_t(0));
+        return std_block(0x00, p);
+    };
+    Bytes tzx = {'Z', 'X', 'T', 'a', 'p', 'e', '!', 0x1A, 1, 20};
+    const auto add = [&](const Bytes& b) { tzx.insert(tzx.end(), b.begin(), b.end()); };
+    add(cat({{0x32}, le16(14), {1}, {0x00}, pstr("Three Games")}));
+    for (const char* g : {"Game 1", "Game 2", "Game 3"}) {
+        add(cat({{0x21}, pstr(g)}));
+        add(header(0, "LOADER", 2048));
+        add(std_block(0xFF, Bytes(2048, 0)));
+        add(header(3, "GAME", 24000));
+        add(std_block(0xFF, Bytes(24000, 0)));
+        add(Bytes{0x22});
+    }
+    const QString path = tmp.filePath(QStringLiteral("three-games.tzx"));
+    {
+        std::ofstream f(path.toStdString(), std::ios::binary | std::ios::trunc);
+        f.write(reinterpret_cast<const char*>(tzx.data()), static_cast<std::streamsize>(tzx.size()));
+    }
+    Emulator emu;
+    EmulatorConfig cfg;
+    cfg.type = MachineType::ZX48K;
+    if (!emu.init(cfg) || !emu.load_tzx(path.toStdString(), true) || !emu.tape_select_block(8)) {
+        note("  FAIL tape-browser.png: the fixture machine or tape did not come up\n");
+        ++g_failed;
+        return;
+    }
+    TapeBrowserDialog dlg;
+    dlg.resize(620, 480);
+    dlg.set_emulator(&emu);
+    dlg.show();
+    settle(300);
+    if (auto* table = dlg.findChild<QTableView*>(QStringLiteral("tape_browser_table"))) table->selectRow(8);
+    dlg.refresh();
+    settle(200);
+    save_crop(&dlg, &dlg, opt.out_dir + QStringLiteral("/tape-browser.png"));
+    dlg.close();
+}
+
 // ── Group 4: a z88dk program under the Source tab (GH #426) ───────────
 
 /// Copy the files of a committed z88dk fixture (the build's outputs) and the sources it was built from into
@@ -1101,7 +1182,7 @@ void usage() {
         "        debugger-watches debugger-breakpoints\n"
         "        debugger-sprites debugger-graphics debugger-copper debugger-audio debugger-script\n"
         "        gui-main-window preferences-startup preferences-user-interface\n"
-        "        sdcard-manager sdcard-manager-single\n"
+        "        sdcard-manager sdcard-manager-single tape-browser\n"
         "        debugger-source debugger-source-breakpoints debugger-source-coverage\n"
         "        debugger-source-borland debugger-source-banked\n"
         "Images with --remote only: real-next-remote-dialog real-next-connected real-next-source\n"
@@ -1256,6 +1337,11 @@ int main(int argc, char** argv)
     if (wanted(opt, "sdcard-manager-single")) {
         note("capturing (SD card file manager, single pane):\n");
         capture_sdcard_manager(opt, "sdcard-manager-single", sdmanager::Style::Single);
+    }
+
+    if (wanted(opt, "tape-browser")) {
+        note("capturing (Tape Browser):\n");
+        capture_tape_browser(opt);
     }
 
     // ── Debugger, through the production path ─────────────────────────

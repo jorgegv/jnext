@@ -401,6 +401,24 @@ With \f[B]\-\-sdcard2\f[R] it reads the second card (and
 \f[B]\-\-sdcard2\-writes\f[R]), never both cards.
 See \f[B]GETTING YOUR FILES OUT\f[R].
 .TP
+\f[B]\-\-sdcard\-create\f[R] \f[I]FILE\f[R] \f[I]SIZE\f[R]
+Create \f[I]FILE\f[R], a new \f[B]empty\f[R] SD card image of
+\f[I]SIZE\f[R], and \f[B]exit without starting emulation\f[R].
+\f[I]SIZE\f[R] is a whole number and a unit, \f[CR]M\f[R] or
+\f[CR]G\f[R] (also \f[CR]MB\f[R], \f[CR]MiB\f[R], \f[CR]GB\f[R],
+\f[CR]GiB\f[R]; binary multiples), from \f[CR]64M\f[R] to
+\f[CR]32G\f[R].
+The card has the distribution\(cqs partition table and one empty FAT32
+volume, and is stored \f[B]sparse\f[R] where the host filesystem has
+holes (Linux, macOS and Windows with NTFS): a 2G card with 100 MB of
+files on it uses about 100 MB of disk.
+An existing \f[I]FILE\f[R] is refused and left as it is.
+No card is resolved, downloaded or mounted.
+Exits 0 when done, 1 on a usage error (given twice, with another SD card
+command, \f[B]\-\-load\f[R] or \f[B]\-\-inject\f[R]), 3 for a size or a
+path that cannot be used or a failure, 4 when \f[I]FILE\f[R] exists.
+See \f[B]A NEW EMPTY CARD\f[R].
+.TP
 \f[B]\-\-sdcard\-writes\-flatten\f[R] \f[I]OUT\f[R]
 Write \f[I]OUT\f[R], a plain image of the card with the
 \f[B]\-\-sdcard\-writes\f[R] \f[I]FILE\f[R] laid over it (the card as
@@ -2151,6 +2169,13 @@ so in a dialog with a link to the releases page; silent when offline.
 Default true.
 The Qt window only.
 .TP
+\f[CR]startup.reload_on_change\f[R] \f[I]true|false\f[R]
+Reload the last loaded file (the newest File > Recent Files entry: a
+program, snapshot, tape, recording or archive) when it changes on disk,
+as Reload Last File does.
+Default false.
+The Qt window only.
+.TP
 \f[CR]startup.when_slow_prefer\f[R] \f[I]audio|video\f[R]
 What a host too slow for real time sacrifices;
 \f[B]\-\-when\-slow\-prefer\f[R].
@@ -2461,6 +2486,29 @@ then never written, and the machine\(cqs writes are kept in
 .PP
 The mounted image is also the SD card the emulated machine sees at
 runtime, through the SPI/DivMMC path: NextZXOS reads its files from it.
+.SS A NEW EMPTY CARD
+.IP
+.EX
+jnext \-\-sdcard\-create data.img 2G
+.EE
+.PP
+makes \f[CR]data.img\f[R], an empty 2 GiB card.
+It has no NextZXOS on it, so it is not a card to boot from by itself:
+use it as the second card (\f[B]\-\-sdcard2\f[R] \f[CR]data.img\f[R],
+which NextZXOS sees as the next drive), or copy files onto it with
+\f[B]\-\-sdcard\-file\-add\f[R] \f[B]\-\-sdcard\f[R]
+\f[CR]data.img\f[R], or with the SD card file manager.
+To make it boot, copy a NextZXOS system onto it yourself, from your own
+distribution download or your own card.
+The cluster size is chosen from the size (512 bytes at 64M, 32 KiB from
+4G); every size has the more than 65525 clusters the Next\(cqs firmware
+requires.
+The file is created exclusively: a path that is already there, a
+symbolic link included, is never opened.
+Because the card is sparse, the disk space it takes grows as files are
+written to it, and a host disk that is full can make a write to a sparse
+card fail where a fully allocated one would not; a host filesystem
+without holes (FAT32, exFAT) stores the whole size at once.
 .SS A SECOND SD CARD
 The Next board has two SD sockets.
 \f[B]\-\-sdcard2\f[R] \f[I]FILE\f[R] puts a second card in the second
@@ -3948,9 +3996,11 @@ freely (by default Ctrl+Alt releases it, Alt+Cmd on macOS; see
 \f[B]\-\-mouse\-release\f[R]).
 .TP
 \f[B]Tape\f[R]
-Open Tape File (Alt+T), Eject Tape, Rewind, Fast Load (toggle), Auto
-Play/Stop (toggle); Start Saving\&..., which saves to a TAP, TZX or WAV
-file as \f[B]\-\-tape\-save\f[R] does, and Stop Saving.
+Open Tape File (Alt+T), Eject Tape, Rewind, Browse Tape\&...
+(the blocks of a TAP or TZX tape: choose the one the next load reads),
+Fast Load (toggle), Auto Play/Stop (toggle); Start Saving\&..., which
+saves to a TAP, TZX or WAV file as \f[B]\-\-tape\-save\f[R] does, and
+Stop Saving.
 .TP
 \f[B]Debug\f[R]
 Magic Breakpoint (toggle), Debugger (Alt+D \- the same entry as in

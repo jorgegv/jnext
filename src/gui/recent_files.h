@@ -13,6 +13,7 @@
 // ---------------------------------------------------------------------------
 
 #include <cstddef>
+#include <cstdint>
 #include <filesystem>
 #include <string>
 #include <system_error>
@@ -93,6 +94,52 @@ inline std::string dialog_seed(const List& list, const std::string& last_dir)
         key(std::filesystem::path(f).parent_path().string()) != key(last_dir))
         return last_dir;
     return f;
+}
+
+// ---------------------------------------------------------------------------
+// Reload on change (GH #616): the newest entry is polled and, once its file
+// has changed and then held still for one poll, Reload Last File is run.
+// Pure state machine, so the rules are tested on every OS; MainWindow takes
+// the stamps (QFileInfo, so a non-ASCII path works on Windows) and the timer.
+// ---------------------------------------------------------------------------
+
+/// What a poll saw of one file. Any difference between two stamps is a change.
+struct Stamp {
+    bool    exists   = false;   ///< a regular file (a directory, FIFO or dangling link is "not there")
+    int64_t size     = 0;
+    int64_t mtime_ms = 0;
+    bool operator==(const Stamp& o) const {
+        return exists == o.exists && size == o.size && mtime_ms == o.mtime_ms;
+    }
+    bool operator!=(const Stamp& o) const { return !(*this == o); }
+};
+
+struct Watch {
+    std::string path;
+    Stamp       baseline;   ///< the state already loaded (or deliberately ignored)
+    Stamp       last;       ///< the previous poll's, for the debounce
+};
+
+/// One poll of `path` (the newest entry) with its current stamp; true = reload
+/// now. A newly watched path is never reloaded on sight; a missing file never
+/// is (reloading it would drop it from the list); a changed one only when the
+/// stamp is the same as at the previous poll (the build has stopped writing).
+inline bool poll(Watch& w, const std::string& path, const Stamp& now)
+{
+    if (path.empty()) { w = Watch{}; return false; }
+    if (path != w.path) { w = Watch{path, now, now}; return false; }
+    if (!now.exists) { w.last = now; return false; }
+    if (now == w.baseline) { w.last = now; return false; }
+    if (now != w.last) { w.last = now; return false; }
+    w.baseline = now;
+    return true;
+}
+
+/// Make `now` the baseline: a change jnext made itself is not one to reload. (`last` needs no
+/// update: a poll that equals the baseline returns before it is read, and sets it.)
+inline void rebaseline(Watch& w, const Stamp& now)
+{
+    w.baseline = now;
 }
 
 }  // namespace recent_files

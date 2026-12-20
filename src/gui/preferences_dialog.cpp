@@ -107,6 +107,7 @@ PreferencesDialog::PreferencesDialog(const AppConfigData& current, QWidget* pare
     silent_check_->setChecked(current.silent);
     tape_fast_check_->setChecked(current.tape_fast_load);
     tape_auto_check_->setChecked(current.tape_auto_play);
+    reload_on_change_check_->setChecked(current.reload_on_change);
     audio_gain_slider_->setValue(static_cast<int>(std::lround(current.audio_gain_db)));
     audio_beeper_gain_slider_->setValue(
         static_cast<int>(std::lround(current.audio_gain_beeper_db)));
@@ -279,6 +280,14 @@ QWidget* PreferencesDialog::build_startup_tab() {
     form->addRow(QString(), tape_fast_check_);
     tape_auto_check_ = new QCheckBox(tr("Tape: automatic play/stop"), tab);
     form->addRow(QString(), tape_auto_check_);
+    // GH #616 - File > Reload Last File runs by itself when the file it loads changes.
+    reload_on_change_check_ = new QCheckBox(tr("Reload the last file when it changes on disk"), tab);
+    reload_on_change_check_->setObjectName(QStringLiteral("reloadOnChangeCheck"));
+    reload_on_change_check_->setToolTip(
+        tr("Watches the newest file of File > Recent Files (a program, snapshot, tape, recording or archive) "
+           "and, a moment after it changes, reloads it as File > Reload Last File does. "
+           "--set startup.reload_on_change=true|false sets it for one run."));
+    form->addRow(QString(), reload_on_change_check_);
 
     return tab;
 }
@@ -838,6 +847,7 @@ AppConfigData PreferencesDialog::collect() const {
     cfg.silent       = silent_check_->isChecked();
     cfg.tape_fast_load = tape_fast_check_->isChecked();
     cfg.tape_auto_play = tape_auto_check_->isChecked();
+    cfg.reload_on_change = reload_on_change_check_->isChecked();
     cfg.audio_gain_db = static_cast<float>(audio_gain_slider_->value());
     cfg.audio_gain_beeper_db = static_cast<float>(audio_beeper_gain_slider_->value());
     for (int chip = 0; chip < 3; ++chip)

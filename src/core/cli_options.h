@@ -57,6 +57,7 @@ enum class OptId {
     SdcardReadonly,
     SdcardFileAdd,
     SdcardWritesFlatten,
+    SdcardCreate,
     SdcardExportChanges,
     SdcardExportBase,
     SdcardImportChanges,
@@ -375,6 +376,15 @@ inline constexpr Option OPTIONS[] = {
       "emulation. A local file or directory of that name is refused,\n"
       "untouched. Given once per run.", true },
     // GH #555 - rescue verbs: terminal commands like --sdcard-file-add. They share its exit statuses.
+    // GH #640 - a terminal command that makes a card; it resolves, provisions and mounts none.
+    { "--sdcard-create", 2, Doc::Documented, OptId::SdcardCreate,
+      "FILE SIZE",
+      "Create FILE, a new empty SD card image of SIZE (64M to 32G;\n"
+      "M and G are MiB and GiB), FAT32, stored sparse where the host\n"
+      "filesystem has holes, and exit without starting emulation.\n"
+      "An existing FILE is refused, untouched. The card has no\n"
+      "NextZXOS on it: use it as the second card, or copy files\n"
+      "onto it. Exits 0 done, 1 usage, 3 failed, 4 FILE exists.", true },
     { "--sdcard-writes-flatten", 1, Doc::Documented, OptId::SdcardWritesFlatten,
       "OUT",
       "Write OUT, a plain image of the card with the --sdcard-writes\n"

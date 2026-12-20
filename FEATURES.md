@@ -21,7 +21,7 @@ One line per feature. Details are in the user guide (`doc/user-guide`) and the d
 - Second SD card slot (D: in NextZXOS): `--sdcard2 FILE`, with `--sdcard2-readonly` and `--sdcard2-writes`
 - SD card upgrades keep your files: a newer NextZXOS is offered (File > Upgrade SD Card..., `--sdcard-upgrade yes|fresh|ask|no|never`), the files you added or changed and your `--sdcard-writes` files are carried over, the old card is kept as a backup you can go back to (File > Go Back..., `--sdcard-go-back`) or delete (`--sdcard-delete-backup`); an older jnext leaves a newer card alone
 - Rescue commands for the card: `--sdcard-writes-flatten OUT` (a plain image with your writes applied), `--sdcard-export-changes DIR` (your files as ordinary files plus `CHANGES.txt`) and `--sdcard-import-changes DIR` (into another card or a writes file)
-- SD Card File Manager (File menu or the toolbar): browse the card in either slot beside a host folder, copy, move (Shift), rename, delete and make folders both ways with the mouse or drag and drop, on the running machine with no pause and no restart (it sees the change when it next reads the folder); the window follows the card, warns when an image with a writes file is changed from outside; remembers its folders; a single-pane style (Preferences) shows only the card, with drag and drop to and from the system's file browser; files and folders dropped on the emulator window can be run or copied to a chosen folder of the card
+- SD Card File Manager (File menu or the toolbar): browse the card in either slot beside a host folder, copy, move (Shift), rename, delete and make folders both ways with the mouse or drag and drop, on the running machine with no pause and no restart (it sees the change when it next reads the folder); the window follows the card, warns when an image with a writes file is changed from outside; remembers its folders; a single-pane style (Preferences) shows only the card, with drag and drop to and from the system's file browser; files and folders dropped on the emulator window can be run or copied to a chosen folder of the card; **New Card Image...** makes an empty FAT32 card of 64 MB to 32 GB, stored sparse (also `--sdcard-create`)
 - One card, one jnext: a second jnext on the same SD image or writes file is refused (a lock that dies with its holder); the test suites use their own card and never touch yours
 - Start-up errors of a windowed jnext appear in a window as well as on stderr
 - Web page: `keepWrites` saves made on an older NextZXOS card are reset after a NextZXOS update, with an `onNotice('card-writes-reset', ...)` callback
@@ -109,6 +109,7 @@ One line per feature. Details are in the user guide (`doc/user-guide`) and the d
 - TAP: fast-load via a ROM trap plus real-time EAR bit simulation
 - Instant `LOAD ""` autostart on 48K/128K/+3 via a phantom typist
 - Tape automatic play/stop (default on; Tape > Auto Play/Stop, `--no-tape-auto-play`) so slow BASIC loaders load in real time
+- Tape browser (Tape > Browse Tape...): the blocks of a TAP or TZX, choose the one the next load reads; Rewind goes to the first block
 - TAP saving: BASIC `SAVE` appends to a `.tap` file (`--tape-save FILE`)
 - TZX and WAV saving: `--tape-save FILE.tzx|FILE.wav` or Tape > Start Saving records the MIC output, so custom savers are captured
 - TZX: full block support via ZOT library, fast-load and real-time playback (incl. Direct Recording and DeciLoad turbo loaders)
@@ -137,7 +138,7 @@ One line per feature. Details are in the user guide (`doc/user-guide`) and the d
 - macOS host shortcuts use Command (⌘) instead of Alt
 - Quick Screenshot (Alt+K): no dialog, timestamped name, configurable directory and format
 - Quick Save (Alt+Shift+F5) / Quick Load (Alt+Shift+F9): one-key `.jns` snapshots (`--quick-snapshot-keep N|unlimited`)
-- File > Recent Files (last ten) and File > Reload Last File (Alt+L)
+- File > Recent Files (last ten) and File > Reload Last File (Alt+L); optional reload of the last file when it changes on disk (Preferences > Startup, `--set startup.reload_on_change`)
 - Help > User Guide opens the online guide; a dialog at start-up when a newer release is out (Preferences > User Interface, `--set startup.check_for_updates`)
 - Video recording to MP4 via FFmpeg pipe (`--record`)
 - Direct audio recording to WAV (`--wav-record`, no FFmpeg required)

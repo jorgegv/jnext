@@ -11,6 +11,7 @@
 #include "core/esxdos_hostfs.h"
 #include "core/rzx_recorder.h"
 #include "core/image_lock.h"
+#include "core/sdcard_create.h"
 #include "core/sdcard_file_add.h"
 #include "core/sdcard_file_extract.h"
 #include "core/sdcard_carry.h"
@@ -425,9 +426,10 @@ static int run_main(int argc, char* argv[]) {
     std::string sdcard_file_add;       // host file or directory to copy onto the card
     std::string sdcard_file_dest;      // where it lands on the card ("" = root, GH #292)
     int         sdcard_file_add_count  = 0;  // occurrences, so a repeat is refused
+    std::string sdcard_create_file, sdcard_create_size;   // GH #640
     std::string sdcard_writes_flatten;   // GH #555: the rescue verbs, terminal commands like file-add
     std::string sdcard_export_dir, sdcard_export_base, sdcard_import_dir;
-    int         sdcard_go_back_count = 0, sdcard_delete_backup_count = 0;
+    int         sdcard_go_back_count = 0, sdcard_delete_backup_count = 0, sdcard_create_count = 0;
     int         sdcard_flatten_count = 0, sdcard_export_count = 0, sdcard_import_count = 0,
                 sdcard_export_base_count = 0;
     int         sdcard_file_dest_count = 0;
@@ -669,6 +671,7 @@ static int run_main(int argc, char* argv[]) {
         case KeyId::StartupCrtShader:
         case KeyId::StartupCrtShaderStyle:
         case KeyId::StartupCheckForUpdates:
+        case KeyId::StartupReloadOnChange:
         case KeyId::PathsLastLoadDir:
         case KeyId::PathsScreenshotDir:
         case KeyId::SdManagerCard:
@@ -941,6 +944,11 @@ static int run_main(int argc, char* argv[]) {
             case cli::OptId::SdcardFileExtract:
                 sdcard_extract_path = v[0];
                 ++sdcard_extract_count;
+                break;
+            case cli::OptId::SdcardCreate:
+                sdcard_create_file = v[0];
+                sdcard_create_size = v[1];
+                ++sdcard_create_count;
                 break;
             case cli::OptId::SdcardWritesFlatten:
                 sdcard_writes_flatten = v[0];
@@ -2273,6 +2281,40 @@ static int run_main(int argc, char* argv[]) {
             return 1;
         }
         headless = true;
+    }
+    // GH #640 - --sdcard-create FILE SIZE makes a new empty card and exits: once, alone, never with "and
+    // then run this". It runs here, before any card is resolved, provisioned, locked or mounted, so it
+    // touches no card of the user's: the only thing it writes is the new FILE, created exclusively.
+    if (sdcard_create_count > 0) {
+        const char* usage = nullptr;
+        if (sdcard_create_count > 1)
+            usage = "--sdcard-create may be given once.";
+        else if (sdcard_file_add_count > 0 || sdcard_extract_count > 0 || sdcard_flatten_count > 0 ||
+                 sdcard_export_count > 0 || sdcard_import_count > 0 || sdcard_go_back_count > 0 ||
+                 sdcard_delete_backup_count > 0)
+            usage = "--sdcard-create is a separate command from the other SD card commands: give one per run.";
+        else if (!load_file.empty() || !inject_file.empty())
+            usage = "--sdcard-create cannot be combined with --load or --inject: it runs without starting emulation.";
+        if (usage) {
+            startup_report::report("%s\n", usage);
+            return 1;
+        }
+        uint64_t create_bytes = 0;
+        std::string cerr_text;
+        if (!sdcard::parse_card_size(sdcard_create_size, create_bytes, cerr_text)) {
+            std::fprintf(stderr, "error: --sdcard-create: %s\n", cerr_text.c_str());   // terminal verb: no start-up box
+            return static_cast<int>(sdcard::FileAddStatus::DestInvalid);
+        }
+        sdcard::CreatedCard created;
+        const sdcard::FileAddStatus st = sdcard::create_card(sdcard_create_file, create_bytes, cerr_text, &created);
+        if (st != sdcard::FileAddStatus::Ok) {
+            std::fprintf(stderr, "error: --sdcard-create: %s\n", cerr_text.c_str());   // terminal verb: no start-up box
+            return static_cast<int>(st);
+        }
+        std::fprintf(stdout, "Created '%s': %llu MiB, FAT32, %u clusters of %u bytes, empty\n",
+                     sdcard_create_file.c_str(), static_cast<unsigned long long>(created.bytes >> 20),
+                     created.clusters, created.cluster_bytes);
+        return 0;
     }
     // Headless automation (each says so in --help): the windowed frontends
     // never read these, so there they were accepted and did nothing (#138).

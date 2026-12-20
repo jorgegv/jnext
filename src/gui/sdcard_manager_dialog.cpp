@@ -16,6 +16,7 @@
 #include <QFileInfo>
 #include <QFileSystemModel>
 #include <QHBoxLayout>
+#include <QFileDialog>
 #include <QInputDialog>
 #include <QIcon>
 #include <QLabel>
@@ -333,6 +334,9 @@ SdManagerDialog::SdManagerDialog(Emulator& emu, const sm::Remembered& remembered
     auto* bottom = new QHBoxLayout;
     bottom->addWidget(slot_combo_);
     bottom->addWidget(read_only_box_);
+    new_card_image_button_ = new QPushButton(tr("New Card Image..."));
+    new_card_image_button_->setObjectName(QStringLiteral("new_card_image"));
+    bottom->addWidget(new_card_image_button_);
     bottom->addStretch(1);
     bottom->addWidget(pending_copy_here_);   // while a copy waits, Copy Here and Cancel stand in Close's place
     bottom->addWidget(pending_cancel_);
@@ -383,6 +387,7 @@ SdManagerDialog::SdManagerDialog(Emulator& emu, const sm::Remembered& remembered
         show_slot(slot_combo_->itemData(i).toInt(), QStringLiteral("/"));
     });
     connect(read_only_box_, &QCheckBox::toggled, this, [this] { update_actions(); });
+    connect(new_card_image_button_, &QPushButton::clicked, this, [this] { new_card_image(); });
     connect(to_host_button_, &QPushButton::clicked, this, [this] { copy_to_host(); });
     connect(to_card_button_, &QPushButton::clicked, this, [this] { copy_to_card(); });
     connect(new_folder_host_button_, &QPushButton::clicked, this, [this] { new_folder(Side::Host); });
@@ -817,6 +822,7 @@ void SdManagerDialog::update_actions() {
                                         : card_there ? QString::fromStdString(shown_slots_[static_cast<size_t>(slot_)].read_only_reason)
                                                      : tr("No SD card in this slot."));
     }
+    new_card_image_button_->setEnabled(!busy);   // it writes no slot's card, but FatFs is not reentrant
     const bool card_write = writable && !busy && !read_only_box_->isChecked();
     const bool card_sel = !card_view_->selectionModel()->selectedIndexes().isEmpty();
     const bool host_sel = !host_view_->selectionModel()->selectedIndexes().isEmpty();
@@ -1080,10 +1086,19 @@ bool SdManagerDialog::copy_pending() {
 }
 
 void SdManagerDialog::show_pending(bool on) {
+    // Showing a child activates the window's layout at once, and a layout that is too wide for the moment grows the
+    // window for good: so the row only ever loses widgets before it gains some, and the window keeps its width.
+    if (on) {
+        new_card_image_button_->setVisible(false);
+        close_button_->setVisible(false);
+    }
     pending_bar_->setVisible(on);
     pending_copy_here_->setVisible(on);
     pending_cancel_->setVisible(on);
-    close_button_->setVisible(!on);
+    if (!on) {
+        close_button_->setVisible(true);
+        new_card_image_button_->setVisible(true);
+    }
 }
 
 void SdManagerDialog::cancel_pending() {
@@ -1159,6 +1174,51 @@ void SdManagerDialog::delete_selected(Side side) {
                                sm::held_host_files(emu_), h, c.read_only_reason, stamps);
     }
     show_report(tr("Delete"), rep);
+    refresh();
+}
+
+void SdManagerDialog::new_card_image() {
+    if (card_busy()) return;
+    const QStringList choices = [] {
+        QStringList l;
+        for (const std::string& c : sm::card_size_choices()) l << QString::fromStdString(c);
+        return l;
+    }();
+    QString size;
+    if (text_hook_) {
+        ++boxes_shown_;
+        const std::optional<QString> r = text_hook_(tr("New Card Image"), tr("Size of the new card:"), choices.value(sm::card_size_default()));
+        if (!r) return;
+        size = *r;
+    } else {
+        bool ok = false;
+        size = QInputDialog::getItem(this, tr("New Card Image"), tr("Size of the new card:"), choices, sm::card_size_default(), true, &ok);
+        if (!ok) return;
+    }
+    QString file;
+    const QString start = host_dir_ + QStringLiteral("/sdcard.img");
+    if (save_hook_) {
+        const std::optional<QString> r = save_hook_(tr("New SD Card Image"), start);
+        if (!r) return;
+        file = *r;
+    } else {
+        // the engine refuses an existing name itself: the dialog must not first promise a replace
+        file = QFileDialog::getSaveFileName(this, tr("New SD Card Image"), start,
+                                            tr("SD card images (*.img *.mmc);;All files (*)"), nullptr,
+                                            QFileDialog::DontConfirmOverwrite);
+    }
+    if (file.isEmpty() || card_busy()) return;   // the questions are modal, but an upgrade may have started meanwhile
+    const sm::TransferReport rep = sm::create_card_image(file.toStdString(), size.trimmed().toStdString(),
+                                                         sm::held_host_files(emu_));
+    if (!rep.error.empty()) {
+        box(tr("New Card Image"), tr("Cannot make the card image: %1").arg(QString::fromStdString(rep.error)),
+            QMessageBox::Ok, QMessageBox::Warning);
+    } else {
+        box(tr("New Card Image"),
+            tr("Made %1 (%2): an empty FAT32 card with no NextZXOS on it.\n\nTo use it, choose File > Insert Second SD Card Image..., "
+               "or copy files onto it.").arg(file, size.trimmed()),
+            QMessageBox::Ok, QMessageBox::Information);
+    }
     refresh();
 }
 
