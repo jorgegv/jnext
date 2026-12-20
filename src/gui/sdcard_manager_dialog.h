@@ -99,6 +99,9 @@ public:
     void rename_selected(Side side);
     void delete_selected(Side side);
     void new_folder(Side side);
+    /// New Card Image...: asks the size, then the file, and makes an empty card (sdmanager::create_card_image). It writes no
+    /// slot's card; cancelling either question creates nothing.
+    void new_card_image();
     /// A drop: the card MIME on the host pane (a copy off the card), local files on the card pane (a copy onto it);
     /// `move` = Shift was held. False = refused (the reason was shown).
     bool drop_on_host(const QMimeData& data, bool move);
@@ -122,10 +125,13 @@ public:
     using BoxHook = std::function<QMessageBox::StandardButton(const QString& title, const QString& text,
                                                               QMessageBox::StandardButtons buttons)>;
     using TextHook = std::function<std::optional<QString>(const QString& title, const QString& label, const QString& initial)>;
+    using SaveHook = std::function<std::optional<QString>(const QString& title, const QString& start)>;
     using TrashHook = std::function<bool(const QString& path, QString& err)>;
     /// Every message box goes through `h` (and is counted) instead of a real box.
     void set_box_hook_for_test(BoxHook h) { box_hook_ = std::move(h); }
     void set_text_hook_for_test(TextHook h) { text_hook_ = std::move(h); }
+    /// The save-file question of New Card Image... (replaces the real file dialog).
+    void set_save_hook_for_test(SaveHook h) { save_hook_ = std::move(h); }
     /// Replaces QFile::moveToTrash (a headless session has no trash).
     void set_trash_hook_for_test(TrashHook h) { trash_hook_ = std::move(h); }
     int boxes_shown_for_test() const { return boxes_shown_; }
@@ -233,6 +239,8 @@ private:
 
     BoxHook box_hook_;
     TextHook text_hook_;
+    SaveHook save_hook_;
+    QPushButton* new_card_image_button_ = nullptr;
     TrashHook trash_hook_;
     int boxes_shown_ = 0;
     bool resetting_ = false;
