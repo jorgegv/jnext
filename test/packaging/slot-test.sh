@@ -11,14 +11,14 @@
 # remote lane, long or short, and runs here only when every lane is busy) and COMMON-RULES "REMOTE RUNS"
 # (an agent pushes only its own issue branch, never force). No VHDL: this is tooling.
 #
-# Rows SLOT-01 .. SLOT-85. A missing tool FAILS every row (no SKIP path).
+# Rows SLOT-01 .. SLOT-86. A missing tool FAILS every row (no SKIP path).
 set -uo pipefail
 
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
 # shellcheck source=/dev/null
 source "$ROOT/test/packaging/skill-env-scrub.sh"
 SLOT=$ROOT/.claude/skills/autonomous-run/slot.sh
-EXPECTED_ROWS=85
+EXPECTED_ROWS=86
 
 total=0; passed=0; failed=0
 ids_seen=" "
@@ -1018,6 +1018,16 @@ fresh
 slot env LANG=C make -C "$WT" unit-test >/dev/null 2>&1
 row SLOT-85 "$([[ $early85 -eq 0 && "$(cat "$TMP/rc85")" == 0 && "$(rr_calls)" == *"--fallback-local $WT"* ]] && echo 1 || echo 0)" \
     "load limit 12: an ineligible command still waits for a local slot, and the last host still gets --fallback-local"
+
+# SLOT-86: --patch at load limit 0 that cannot go remote (a detached mutant at an unpushed commit) is a PATCH REFUSED, exit 2,
+# nothing runs: a bare REFUSED would read as a kill, and the unmutated tree must never pass as a survivor
+fresh
+git -C "$WT" worktree add -q --detach "$TMP/mut86" gh900-demo
+git -C "$TMP/mut86" -c user.name=t -c user.email=t@t commit -q --allow-empty -m unpushed86
+echo mutant > "$TMP/mut86/mutant.txt"
+out=$(timeout --kill-after=2s 20s "$SLOT" --dir "$CLEANSLOTS" --limit 0 --patch env LANG=C make -C "$TMP/mut86" unit-test 2>&1); rc=$?
+row SLOT-86 "$([[ $rc -eq 2 && "$out" == *"PATCH REFUSED: local runs are off"* && "$out" == *"no issue branch on origin is at HEAD"* && ! -e "$STATE/make-calls" && ! -e "$STATE/rr-calls" ]] && echo 1 || echo 0)" \
+    "load limit 0, --patch that cannot go remote: exit 2 PATCH REFUSED with the reason, nothing runs (rc=$rc)"
 
 # SLOT-32: the contract does not depend on the caller's environment: this whole test, run again with the
 # driver-fallback variables, the remote's variables and a failing ssh and wrapper on PATH, is green and

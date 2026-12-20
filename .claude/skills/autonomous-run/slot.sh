@@ -109,6 +109,7 @@ POLL=${JNEXT_SLOT_POLL:-20}
 GIT_SEC=${JNEXT_SLOT_GIT_SEC:-60}
 LOGDIR=${JNEXT_SLOT_REMOTE_LOG_DIR:-$HOME/tmp/remote-run}
 LIMIT=${JNEXT_SLOT_LOAD_LIMIT:-$(nproc 2>/dev/null || echo 12)}
+LIMIT_NOTE=""    # set once the options are read: with local runs off, "running here" would be a lie
 DIR=${JNEXT_SLOT_DIR:-}
 
 # Targets worth sending (the remote-run skill's D14 list, plus the full regression, regression-rows and test-affected,
@@ -131,6 +132,7 @@ while [[ $# -gt 0 ]]; do
 done
 [[ -n "$DIR" && $# -gt 0 ]] || usage
 [[ "$LIMIT" =~ ^[0-9]+$ ]] || { echo "[slot.sh] bad load limit '$LIMIT'" >&2; exit 2; }
+[[ $LIMIT -ne 0 ]] || LIMIT_NOTE="local runs are off, not run here"
 mkdir -p "$DIR"
 CMD=("$@")
 T0=$SECONDS
@@ -277,7 +279,7 @@ go_remote() {
                 # Both network calls are bounded: a stalled one would hang this script and its waiting agent.
                 JNEXT_ALLOW_PUSH=1 timeout --kill-after=5s "${GIT_SEC}s" git -C "$OV_WT" push origin "$OV_BRANCH" >&2 \
                     || [[ "$(timeout --kill-after=5s "${GIT_SEC}s" git -C "$OV_WT" ls-remote origin "refs/heads/$OV_BRANCH" 2>/dev/null | cut -f1)" == "$sha" ]] \
-                    || { echo "[slot.sh] push failed; running here" >&2; return 98; }
+                    || { echo "[slot.sh] push failed; ${LIMIT_NOTE:-running here}" >&2; return 98; }
             fi
             pushed=1
         fi
@@ -309,7 +311,7 @@ go_remote() {
         trap - INT TERM
 
         [[ $rc -eq 0 ]] || paused     # PAUSED set while the run waited: say 75, not the driver's folded 1
-        if [[ $rc -eq 3 ]]; then echo "[slot.sh] the remote refused (the push did not land); running here" >&2; return 98; fi
+        if [[ $rc -eq 3 ]]; then echo "[slot.sh] the remote refused (the push did not land); ${LIMIT_NOTE:-running here}" >&2; return 98; fi
         if [[ $rc -eq 75 ]]; then echo "[slot.sh] remote host $h could not be used (nothing ran)" >&2; continue; fi
         return "$rc"
     done
@@ -421,6 +423,8 @@ while :; do
     announce
     if [[ $LIMIT -eq 0 && $can_remote -eq 0 ]]; then
         why=$OV_REASON; [[ "$why" != SILENT ]] || why="overflow is switched off for this run"
+        # a --patch run says PATCH REFUSED: no verdict, never to be read as a kill (the unmutated tree must not pass as a survivor)
+        [[ $PATCH -eq 0 ]] || patch_refused "local runs are off (load limit 0) and this mutant cannot go to the remote: ${why:-the remote cannot be used}"
         echo "[slot.sh] REFUSED: local runs are off (load limit 0) and this command cannot go to the remote: ${why:-the remote cannot be used}" >&2
         exit 2
     fi
