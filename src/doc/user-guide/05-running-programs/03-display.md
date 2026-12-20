@@ -16,6 +16,8 @@ stripes show in the margin too. It is off by default, the window grows to fit, a
 follow it (a 720x576 PNG at 50 Hz); a video recording stays at the normal size. The border colour
 is taken a row at a time: changes made inside a row are not shown.
 
+![The NextZXOS welcome screen with the full border](../img/full-border.png)
+
 **Fullscreen fit.** Fullscreen normally uses the largest whole-number scale. Tick **Fullscreen fills
 the screen** in Preferences (`startup.fullscreen_fit`) to scale the picture to fill the screen on one
 axis instead, at the same aspect ratio: larger, with slightly uneven pixels.
