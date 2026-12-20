@@ -567,6 +567,7 @@ private:
     void on_tape_open();
     void on_tape_eject();
     void on_tape_rewind();
+    void on_tape_play_stop();   // GH #619
     void on_tape_browse();   // GH #617
     void on_tape_fast_load(bool checked);
     void on_tape_auto_play(bool checked);
@@ -786,6 +787,7 @@ private:
     // Tape menu actions
     QAction* tape_eject_action_  = nullptr;
     QAction* tape_rewind_action_ = nullptr;
+    QAction* tape_play_action_   = nullptr;   // GH #619: "&Play" / "S&top"
     QAction* tape_browse_action_ = nullptr;   // GH #617
     QAction* tape_fast_action_   = nullptr;
     QAction* tape_auto_action_   = nullptr;

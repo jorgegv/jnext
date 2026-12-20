@@ -1380,6 +1380,12 @@ void MainWindow::create_menus() {
     tape_eject_action_->setEnabled(false);
     connect(tape_eject_action_, &QAction::triggered, this, &MainWindow::on_tape_eject);
 
+    // GH #619 - one toggle for the deck; its text follows the deck state.
+    tape_play_action_ = tape_menu->addAction(tr("&Play"));
+    tape_play_action_->setShortcut(host_shortcuts::sequence(host_shortcuts::Action::TapePlay));
+    tape_play_action_->setEnabled(false);
+    connect(tape_play_action_, &QAction::triggered, this, &MainWindow::on_tape_play_stop);
+
     tape_rewind_action_ = tape_menu->addAction(tr("&Rewind"));
     tape_rewind_action_->setEnabled(false);
     connect(tape_rewind_action_, &QAction::triggered, this, &MainWindow::on_tape_rewind);
@@ -1401,9 +1407,9 @@ void MainWindow::create_menus() {
     tape_auto_action_->setChecked(true);
     connect(tape_auto_action_, &QAction::triggered, this, &MainWindow::on_tape_auto_play);
 
-    // GH #89 — what --tape-save does, from the menu. No shortcut, like the
-    // rest of this menu: a host Alt shortcut takes a key from the guest, and
-    // saving is not frequent. Their enabled state follows the emulator
+    // GH #89 — what --tape-save does, from the menu. No shortcut, unlike
+    // Open and Play/Stop above: a host Alt shortcut takes a key from the guest,
+    // and saving is not frequent. Their enabled state follows the emulator
     // (update_tape_status()), so a --tape-save start shows Stop enabled.
     tape_menu->addSeparator();
     tape_save_start_action_ = tape_menu->addAction(tr("Start &Saving..."));
@@ -2873,8 +2879,14 @@ void MainWindow::on_tape_browse() {
 
 void MainWindow::on_tape_fast_load(bool checked) {
     if (!emulator_) return;
-    emulator_->tape().set_fast_load(checked);
-    emulator_->tzx_tape().set_fast_load(checked);
+    emulator_->set_tape_fast_load(checked);   // GH #619: a tape in continues from the right block
+    update_tape_status();
+}
+
+void MainWindow::on_tape_play_stop() {
+    if (!emulator_) return;
+    emulator_->tape_toggle_play();
+    update_tape_status();
 }
 
 void MainWindow::on_tape_auto_play(bool checked) {
@@ -2939,18 +2951,32 @@ void MainWindow::update_tape_status() {
     const auto& tzx = emulator_->tzx_tape();
     const auto& wav = emulator_->wav_tape();
 
+    // GH #619: the deck state goes BEFORE the block counter.
+    const Emulator::TapeDeckState deck = emulator_->tape_deck_state();
+    QString state;
+    switch (deck) {
+    case Emulator::TapeDeckState::Playing: state = tr("playing"); break;
+    case Emulator::TapeDeckState::Waiting: state = tr("waiting"); break;
+    case Emulator::TapeDeckState::Fast:    state = tr("fast");    break;
+    case Emulator::TapeDeckState::Stopped: state = tr("stopped"); break;
+    case Emulator::TapeDeckState::End:     state = tr("end");     break;
+    case Emulator::TapeDeckState::None:    break;
+    }
+
     if (tzx.is_loaded()) {
         QString name = QString::fromStdString(tzx.filename());
-        tape_label_->setText(tr("Tape: %1 [%2/%3]")
+        tape_label_->setText(tr("Tape: %1 (%2) [%3/%4]")
             .arg(name)
+            .arg(state)
             .arg(tzx.current_block())
             .arg(tzx.block_count()));
     } else if (wav.is_loaded()) {
-        tape_label_->setText(tr("Tape: %1").arg(QString::fromStdString(wav.filename())));
+        tape_label_->setText(tr("Tape: %1 (%2)").arg(QString::fromStdString(wav.filename())).arg(state));
     } else if (tap.is_loaded()) {
         QString name = QString::fromStdString(tap.filename());
-        tape_label_->setText(tr("Tape: %1 [%2/%3]")
+        tape_label_->setText(tr("Tape: %1 (%2) [%3/%4]")
             .arg(name)
+            .arg(state)
             .arg(tap.current_block())
             .arg(tap.block_count()));
     } else {
@@ -2961,6 +2987,14 @@ void MainWindow::update_tape_status() {
     bool has_tape = tap.is_loaded() || tzx.is_loaded() || wav.is_loaded();
     if (tape_eject_action_)  tape_eject_action_->setEnabled(has_tape);
     if (tape_rewind_action_) tape_rewind_action_->setEnabled(has_tape);
+    if (tape_play_action_) {
+        tape_play_action_->setEnabled(has_tape);
+        const bool is_stopped = deck == Emulator::TapeDeckState::Stopped ||
+                                deck == Emulator::TapeDeckState::End ||
+                                deck == Emulator::TapeDeckState::None;
+        const QString text = is_stopped ? tr("&Play") : tr("S&top");
+        if (tape_play_action_->text() != text) tape_play_action_->setText(text);
+    }
     if (tape_browse_action_) tape_browse_action_->setEnabled(tap.is_loaded() || tzx.is_loaded());
     if (tape_browser_ && tape_browser_->isVisible()) tape_browser_->refresh();
 }
@@ -3591,8 +3625,7 @@ void MainWindow::apply_startup_config(const AppConfigData& cfg, bool program_cpu
     if (emulator_) {
         if (program_cpu_speed)
             emulator_->nextreg().write(0x07, static_cast<uint8_t>(cfg.cpu_speed));
-        emulator_->tape().set_fast_load(cfg.tape_fast_load);
-        emulator_->tzx_tape().set_fast_load(cfg.tape_fast_load);
+        emulator_->set_tape_fast_load(cfg.tape_fast_load);
         emulator_->set_tape_auto_play(cfg.tape_auto_play);
         emulator_->mixer().set_output_gain_db(cfg.audio_gain_db);
         emulator_->mixer().set_beeper_gain_db(cfg.audio_gain_beeper_db);

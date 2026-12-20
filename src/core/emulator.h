@@ -760,6 +760,30 @@ public:
     /// again from its start.
     void tape_rewind();
 
+    /// GH #619: Tape > Play/Stop. Stop freezes the loaded deck where it is (TAP, TZX
+    /// or WAV; real time or fast: a stopped fast deck makes the ROM loader wait) and
+    /// Play continues from there; a deck at rest or held by auto play starts its
+    /// next block. Positioning (select block, Rewind, a Fast Load toggle, an RZX
+    /// recording starting, a `.jns` restore) leaves a stopped deck stopped at its
+    /// new place. No-ops with no tape.
+    void tape_stop();
+    void tape_play();
+    bool tape_stopped() const;
+    void tape_toggle_play();
+    /// What the status bar and the Play/Stop action show, first match wins:
+    /// None (no tape); Stopped (the Stop key is down); Playing; Waiting (held by
+    /// auto play); Fast (a fast deck with blocks left) or End (at the end);
+    /// End (a real-time TAP or TZX played out, a WAV past its last edge); else
+    /// Stopped (a deck at rest, e.g. after a stop block with auto play off).
+    enum class TapeDeckState { None, Playing, Waiting, Fast, Stopped, End };
+    TapeDeckState tape_deck_state() const;
+
+    /// GH #619: Tape > Fast Load toggled with a tape in. A deck mid-tape continues
+    /// from the right block in the new mode (to fast: at the next gap boundary;
+    /// to real time: held or playing the next block, per auto play); an RZX
+    /// recording forces real time. With no tape loaded: the setting only.
+    void set_tape_fast_load(bool fast);
+
     /// Access the tape saver (G33 Phase 1 — trap-based SAVE→TAP).
     TapSaver& tap_saver() { return tap_saver_; }
     const TapSaver& tap_saver() const { return tap_saver_; }
