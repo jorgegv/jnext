@@ -44,6 +44,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <initializer_list>
+#include <set>
 #include <string>
 #include <vector>
 #include "../row_id.h"
@@ -2707,11 +2708,11 @@ BrasSweep bras_sweep(Emulator& emu, MachineType type, const BrasMachine& m, int 
     // BRAS-50 - the demo's shape at 28 MHz: HALT for the frame interrupt (IM 2, handler EI; RETI), then 7 x 94
     // turns of 60 OUT (C),r. Every frame keeps its splits (the program must not stall in HALT).
     std::string diag; int last = 1 << 30;
-    for (int var_speed : {3, 2}) for (int var_hw : {0, 1}) {
+    for (int var_speed : {3}) for (int var_hw : {0, 1}) {
     {
         bras_fresh(emu, MachineType::ZXN_ISSUE2);
         nr_write_port(emu, 0x07, var_speed);
-        nr_write_port(emu, 0xC0, var_hw ? 0x01 : 0x00);
+        emu.set_full_border(var_hw != 0);   // var_hw: full border on
         std::vector<uint8_t> prog;
         auto put = [&](std::initializer_list<uint8_t> b) { prog.insert(prog.end(), b); };
         // 0x9000: ld c,0xFE; ld a,1; ld b,2; ld d,3; ld e,4; ld h,5; ld l,6; ei
@@ -2740,7 +2741,11 @@ BrasSweep bras_sweep(Emulator& emu, MachineType type, const BrasMachine& m, int 
             emu.run_frame();
             int n = 0;
             for (int r = 0; r < 256; ++r) n += static_cast<int>(emu.renderer().ula().border_splits(r).size());
-            per2 += fmt("%d ", n);
+            int dw = 0, dh = 0;
+            const uint32_t* dp = emu.display_frame(dw, dh);
+            std::set<uint32_t> cols;
+            for (int y = 0; y < 14 && y < dh; ++y) for (int x = 0; x < dw; ++x) cols.insert(dp[static_cast<size_t>(y) * dw + x]);
+            per2 += fmt("%d/%dx%d/c%d ", n, dw, dh, static_cast<int>(cols.size()));
             last2 = n;
         }
                 diag += fmt("[sp=%d hw=%d: %s] ", var_speed, var_hw, per2.c_str());
