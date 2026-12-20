@@ -1364,7 +1364,7 @@ int main() {
                   holds("tape03e.tap", screen_elsewhere));
     }
 
-    // ---- GH #617: browsing the blocks of a tape (TAPB-01..09) ---------------
+    // ---- GH #617: browsing the blocks of a tape (TAPB-01..10) ---------------
     // Oracles. Names and kinds: the ROM tape header layout (flag 0x00, type byte 0..3,
     // 10-character name; 48K ROM SA-BYTES) and the Spectrum character set (manual
     // appendix: 0x5E up arrow, 0x60 pound, 0x7F copyright). "The deck plays block k
@@ -1526,6 +1526,21 @@ int main() {
                   h.current_block() == 0 && h.is_held() && !h.is_playing() &&
                   f.current_block() == 0 && !f.is_held() && !f.is_playing(),
                   "p.block=" + std::to_string(dp.block) + " h.held=" + std::to_string(h.is_held()));
+        }
+        {   // TAPB-10
+            const std::string path = write_file("b10.tap", concat({hdrA, dataA, hdrB, dataA}));
+            TapLoader t;
+            const bool ok = t.load(path);
+            t.set_fast_load(false);
+            t.start_realtime_playback();
+            t.tick_realtime(500000);
+            const bool mid = t.is_playing() && !t.handover_to_fast_at_gap() && t.handover_pending();
+            const bool sel = t.select_block(3, false);
+            check("TAPB-10", "choosing a block while a handover to fast loading is pending completes it at that block: the deck turns fast, stopped, at block 3 with nothing pending",
+                  ok && mid && sel && t.fast_load() && !t.is_playing() && !t.is_held() &&
+                  !t.handover_pending() && t.current_block() == 3,
+                  "fast=" + std::to_string(t.fast_load()) + " cur=" + std::to_string(t.current_block()) +
+                  " pending=" + std::to_string(t.handover_pending()));
         }
     }
 
