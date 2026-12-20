@@ -2016,7 +2016,6 @@ static void test_trb_integration(Emulator& emu) {
 
 namespace {
 constexpr int kFbTop = 16;       // output rows above framebuffer row 0
-constexpr int kStripW = 32;      // output columns left of framebuffer column 0
 
 // The shown picture with the full border on.
 const uint32_t* shown_full(Emulator& emu, int& w, int& h) {
