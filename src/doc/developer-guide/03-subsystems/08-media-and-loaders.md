@@ -32,7 +32,7 @@ the guest's own driver talks to. Both are called out below.
 | `.pok` | yes | — | `platform/pok_trainers.*`, `gui/pok_dialog.*` | Not a loader: a list of trainers applied to the machine that is already running, through the debugger backend; Qt window only (see POK trainers) |
 
 Format selection is by **file extension**: for `--load` in `src/main.cpp`
-(the `ext` chain, `src/main.cpp:3730-3793`), and again in the GUI's file dialogs and in the headless
+(the `ext` chain, `src/main.cpp:3731-3794`), and again in the GUI's file dialogs and in the headless
 snapshot writer. There is no content sniffing of programs, and an extension jnext does not
 recognise is a hard error naming the supported set rather than a guess at what
 the file might be. The one exception is an archive (below), which is recognised
@@ -1696,6 +1696,18 @@ upstream tbblue did after the 24.11 release), only when it is that exact file.
 That recipe is versioned (`kFixedImageRecipe`, recorded in a `.recipe` sidecar
 next to the image). jnext never rebuilds an existing image because its recipe
 is old: the image holds the user's own files.
+
+The copy that becomes the fixed image is **sparse**: `default_copy_file` gives the destination the
+source's length through `set_sparse_length` (`src/core/sparse_file.*`: `truncate(2)` on POSIX; on
+Windows `FSCTL_SET_SPARSE` then `SetEndOfFile` on an `OPEN_EXISTING` handle, because MinGW's
+`resize_file` may write the zeros, and a later create-always open would clear the sparse flag) and
+writes only the 4 KiB blocks that are not all zero. The bytes are those of a full copy, so the recipe
+number did not move. `sdcard::create_card` (`src/core/sdcard_create.*`, `--sdcard-create`) makes a new
+empty card the same way: an exclusive create, the distribution's MBR from `fat32_make_mbr` (also what
+the minimal card writes), the length, then `fat32_format_and_populate` with an empty tree and
+`au_size = 0`, which lets FatFs pick the cluster size from the volume size (512 B at 64 MiB, 8 KiB at
+1 GiB, 16 KiB at 2 GiB, 32 KiB from 4 GiB); every result has more than 65525 clusters or `f_mkfs`
+refuses. Formatting goes through the FatFs glue, so it counts as a host write for the write generation. The SD card file manager's **New Card Image...** button goes through `sdmanager::create_card_image`, which refuses a path the machine holds before calling it.
 
 A distribution is identified by the file name of its zip (`sn-emulator-24.11.zip`),
 the basename of the effective download address. `provision_sd_card` records it in

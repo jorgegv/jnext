@@ -5,6 +5,7 @@
 #include "core/sdcard_carry.h"
 #include "core/sdcard_upgrade.h"
 #include "core/sdcard_backup.h"
+#include "core/sparse_file.h"
 #include "core/image_lock.h"
 
 #include <zlib.h>
@@ -617,10 +618,13 @@ std::string default_sdcard_raw_image_path() {
     return default_sdcard_dir() + "/" + kImageFileName;
 }
 
-// Byte-copy `src` to `dst` (truncating dst). Streams in 1 MiB chunks so a
-// 1 GB image does not need 1 GB of RAM. Verifies completeness: any read error
-// on the source, or a copied size that does not equal the source size, fails
-// and removes the partial destination — so a truncated copy can never pass.
+// Byte-copy `src` to `dst` (truncating dst), SPARSE (GH #640): `dst` is given the source's length
+// without writing it (set_sparse_length), then only the 4 KiB blocks that are not all zero are
+// written, so the copy of a card that is mostly empty allocates only what it holds, on a host
+// filesystem with holes. The bytes of `dst` are identical to a full copy. Streams in 1 MiB chunks
+// so a 1 GB image does not need 1 GB of RAM. Verifies completeness: any read error on the source,
+// or a copied size that does not equal the source size, fails and removes the partial
+// destination - so a truncated copy can never pass.
 bool default_copy_file(const std::string& src, const std::string& dst,
                        std::string& err) {
     std::error_code ec;
@@ -629,28 +633,46 @@ bool default_copy_file(const std::string& src, const std::string& dst,
 
     std::ifstream in(src, std::ios::binary);
     if (!in) { err = "cannot open source image: " + src; return false; }
-    std::ofstream out(dst, std::ios::binary | std::ios::trunc);
-    if (!out) { err = "cannot create image: " + dst; return false; }
+    {
+        // Create/truncate FIRST: the sparse flag (Windows) must be set after this open, and every
+        // later open must not truncate (a CREATE_ALWAYS open would clear it).
+        std::ofstream make(dst, std::ios::binary | std::ios::trunc);
+        if (!make) { err = "cannot create image: " + dst; return false; }
+    }
+    if (!set_sparse_length(dst, src_size, err)) { std::remove(dst.c_str()); return false; }
+    std::fstream out(dst, std::ios::binary | std::ios::in | std::ios::out);
+    if (!out) { err = "cannot create image: " + dst; std::remove(dst.c_str()); return false; }
 
+    constexpr size_t kBlock = 4096;
     std::vector<char> buf(1 << 20);
-    uintmax_t written = 0;
+    uintmax_t done = 0;
     while (true) {
         in.read(buf.data(), static_cast<std::streamsize>(buf.size()));
-        const std::streamsize n = in.gcount();
-        if (n > 0) {
-            out.write(buf.data(), n);
-            written += static_cast<uintmax_t>(n);
+        const size_t n = static_cast<size_t>(in.gcount());
+        for (size_t off = 0; off < n; off += kBlock) {
+            const size_t len = std::min(kBlock, n - off);
+            const char* p = buf.data() + off;
+            bool zero = true;
+            for (size_t i = 0; i < len; ++i)
+                if (p[i]) { zero = false; break; }
+            if (zero) continue;
+            out.seekp(static_cast<std::streamoff>(done + off));
+            out.write(p, static_cast<std::streamsize>(len));
         }
+        done += n;
         if (in.bad()) { err = "read error on source image: " + src; break; }
         if (in.eof()) break;
     }
-    const bool ok = out.good() && !in.bad() && written == src_size;
+    out.flush();
+    const bool ok = out.good() && !in.bad() && done == src_size;
     out.close();
-    if (!ok) {
+    std::error_code sz_ec;
+    const bool size_ok = ok && std::filesystem::file_size(dst, sz_ec) == src_size && !sz_ec;
+    if (!size_ok) {
         if (err.empty()) {
-            if (!out.good()) err = "write error copying to " + dst;
+            if (!ok && done == src_size) err = "write error copying to " + dst;
             else err = "incomplete copy to " + dst + " (" +
-                       std::to_string(written) + "/" +
+                       std::to_string(done) + "/" +
                        std::to_string(src_size) + " bytes)";
         }
         std::remove(dst.c_str());

@@ -185,6 +185,21 @@ TransferReport make_folder(Side side, const std::string& image, const std::strin
                            const std::string& name, TransferHooks& h,
                            const std::string& card_read_only_reason = {});
 
+// ---- a new card image (GH #640) -------------------------------------------
+
+/// The sizes the window offers, "64 MB" ... "32 GB" (ten, each accepted by sdcard::parse_card_size), and the
+/// index of the default one ("1 GB"). The user may also type any size the parser accepts.
+std::vector<std::string> card_size_choices();
+int card_size_default();
+
+/// Make a new empty card image at host `path` of `size_text` (sdcard::create_card). It writes no slot's card
+/// and needs no gate. Refused with `error` set, nothing created: an empty path, a path that IS a file the
+/// machine holds (`held`, held_host_files(): a writes file that does not exist yet is one), a size the parser
+/// refuses; an existing entry at `path` is refused by the exclusive create and left untouched. On success
+/// `done` holds the path and `error` is empty.
+TransferReport create_card_image(const std::string& path, const std::string& size_text,
+                                 const std::vector<std::string>& held);
+
 // ---- a copy asked for by another process (GH #568) -------------------------
 
 /// The ZRCP `sd-file-add` of a running jnext: what `jnext --sdcard-file-add` means, done on a card

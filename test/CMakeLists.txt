@@ -608,6 +608,20 @@ if(NOT EMSCRIPTEN)
     target_include_directories(sdcard_card_ops_test PRIVATE ${CMAKE_SOURCE_DIR}/src)
     add_test(NAME sdcard_card_ops_tests COMMAND sdcard_card_ops_test)
 endif()
+# GH #640: a new empty SD card image (sdcard_create, sparse_file, the sparse default_copy_file). os native: the browser
+# build creates no card from a size, and the rows make multi-GiB sparse files. The posix twin measures allocation.
+if(NOT EMSCRIPTEN)
+    add_executable(sdcard_create_test sdcard_create/sdcard_create_test.cpp)
+    target_link_libraries(sdcard_create_test PRIVATE jnext_core ZLIB::ZLIB)
+    target_include_directories(sdcard_create_test PRIVATE ${CMAKE_SOURCE_DIR}/src)
+    add_test(NAME sdcard_create_tests COMMAND sdcard_create_test)
+endif()
+if(NOT WIN32 AND NOT EMSCRIPTEN)
+    add_executable(sdcard_create_posix_test sdcard_create/sdcard_create_posix_test.cpp)
+    target_link_libraries(sdcard_create_posix_test PRIVATE jnext_core ZLIB::ZLIB)
+    target_include_directories(sdcard_create_posix_test PRIVATE ${CMAKE_SOURCE_DIR}/src)
+    add_test(NAME sdcard_create_posix_tests COMMAND sdcard_create_posix_test)
+endif()
 # GH #558 S2: the SD card file manager's logic (src/platform/sdcard_manager.*): the session's pause/reset contract
 # on a real Emulator and Debugger, the transfers, the remembered view. No Qt. os native, like the card ops it drives.
 if(NOT EMSCRIPTEN)

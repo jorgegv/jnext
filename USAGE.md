@@ -25,6 +25,7 @@ the two can never disagree. For building jnext from source, see
   - [Settings for --set](#settings-for---set)
 - [MACHINES](#machines)
 - [SD CARD AND ROMS](#sd-card-and-roms)
+  - [A NEW EMPTY CARD](#a-new-empty-card)
   - [A SECOND SD CARD](#a-second-sd-card)
   - [CHANGING THE CARD WHILE RUNNING](#changing-the-card-while-running)
   - [PUTTING A FILE ON THE CARD](#putting-a-file-on-the-card)
@@ -411,6 +412,19 @@ file). The image is never written; the writes file keeps its contents
 (as for any run given it, it may be compacted). With **--sdcard2** it
 reads the second card (and **--sdcard2-writes**), never both cards. See
 **GETTING YOUR FILES OUT**.
+
+**--sdcard-create** *FILE* *SIZE*  
+Create *FILE*, a new **empty** SD card image of *SIZE*, and **exit
+without starting emulation**. *SIZE* is a whole number and a unit, `M`
+or `G` (also `MB`, `MiB`, `GB`, `GiB`; binary multiples), from `64M` to
+`32G`. The card has the distribution’s partition table and one empty
+FAT32 volume, and is stored **sparse** where the host filesystem has
+holes (Linux, macOS and Windows with NTFS): a 2G card with 100 MB of
+files on it uses about 100 MB of disk. An existing *FILE* is refused and
+left as it is. No card is resolved, downloaded or mounted. Exits 0 when
+done, 1 on a usage error (given twice, with another SD card command,
+**--load** or **--inject**), 3 for a size or a path that cannot be used
+or a failure, 4 when *FILE* exists. See **A NEW EMPTY CARD**.
 
 **--sdcard-writes-flatten** *OUT*  
 Write *OUT*, a plain image of the card with the **--sdcard-writes**
@@ -2066,6 +2080,25 @@ over it on every run.
 
 The mounted image is also the SD card the emulated machine sees at
 runtime, through the SPI/DivMMC path: NextZXOS reads its files from it.
+
+### A NEW EMPTY CARD
+
+    jnext --sdcard-create data.img 2G
+
+makes `data.img`, an empty 2 GiB card. It has no NextZXOS on it, so it
+is not a card to boot from by itself: use it as the second card
+(**--sdcard2** `data.img`, which NextZXOS sees as the next drive), or
+copy files onto it with **--sdcard-file-add** **--sdcard** `data.img`,
+or with the SD card file manager. To make it boot, copy a NextZXOS
+system onto it yourself, from your own distribution download or your own
+card. The cluster size is chosen from the size (512 bytes at 64M, 32 KiB
+from 4G); every size has the more than 65525 clusters the Next’s
+firmware requires. The file is created exclusively: a path that is
+already there, a symbolic link included, is never opened. Because the
+card is sparse, the disk space it takes grows as files are written to
+it, and a host disk that is full can make a write to a sparse card fail
+where a fully allocated one would not; a host filesystem without holes
+(FAT32, exFAT) stores the whole size at once.
 
 ### A SECOND SD CARD
 
