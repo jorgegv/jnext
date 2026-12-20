@@ -2620,12 +2620,15 @@ BrasSweep bras_sweep(Emulator& emu, MachineType type, const BrasMachine& m, int 
     {
         bras_fresh(emu, MachineType::ZXN_ISSUE2);
         for (int i = 0; i < 4; ++i) emu.mmu().write(static_cast<uint16_t>(0x9000 + i), static_cast<uint8_t>("\x05\x02\x06\x01"[i]));
-        // Program the DMA from the guest: LD BC,$006B; LD A,b / OUT (C),A per byte; the ENABLE is last.
-        const std::vector<uint8_t> dma = {0x7D, 0x00, 0x90, 0x04, 0x00, 0x14, 0x68, 0x21, 0x37, 0xCD, 0xFE, 0x00, 0xCF, 0x87};
+        // Program the DMA directly; the guest sends the ENABLE (LD BC,$006B; LD A,$87; OUT (C),A) at the place the
+        // writes should land.
+        const uint8_t dma[] = {0x7D, 0x00, 0x90, 0x04, 0x00, 0x14, 0x68, 0x21, 0x37, 0xCD, 0xFE, 0x00, 0xCF};
+        for (uint8_t b : dma) emu.port().out(0x6B, b);
+        const unsigned programmed_len = emu.dma().block_length();
         std::vector<uint8_t> pre;
         for (int i = 0; i < 2300; ++i) pre.push_back(0x00);     // NOPs to about raw line 41
         pre.push_back(0x01); pre.push_back(0x6B); pre.push_back(0x00);
-        for (uint8_t b : dma) { pre.push_back(0x3E); pre.push_back(b); pre.push_back(0xED); pre.push_back(0x79); }
+        pre.push_back(0x3E); pre.push_back(0x87); pre.push_back(0xED); pre.push_back(0x79);
         std::vector<BrasWrite> ws;
         bras_start(emu, 0, {}, ws, pre);
         // bras_start records nothing for no steps: record here, in colour order.
@@ -2643,7 +2646,7 @@ BrasSweep bras_sweep(Emulator& emu, MachineType type, const BrasMachine& m, int 
             if (!is_read && seen.size() < 120) seen += fmt("%04X ", port);
         });
         emu.run_frame();
-        std::string why = fmt("n6b=%d pc=%04X src=%04X dst=%04X cnt=%u len=%u dir=%d", n6b, static_cast<unsigned>(emu.cpu().pc()),
+        std::string why = fmt("programmed_len=%u n6b=%d pc=%04X src=%04X dst=%04X cnt=%u len=%u dir=%d", programmed_len, n6b, static_cast<unsigned>(emu.cpu().pc()),
                               emu.dma().src_addr(), emu.dma().dst_addr(), emu.dma().counter(), emu.dma().block_length(),
                               emu.dma().dir_a_to_b() ? 1 : 0) + " ports:" + seen;
         const int bad = ws.size() == 4 ? bras_check_fb(emu, ws, kBrasNext, why) : -1;
