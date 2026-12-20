@@ -2637,11 +2637,15 @@ BrasSweep bras_sweep(Emulator& emu, MachineType type, const BrasMachine& m, int 
                           emu.clock().cpu_divisor(), colours[k++]});
         });
         int n6b = 0;
-        emu.port().add_io_observer([&n6b](uint16_t port, bool is_read) { if (!is_read && (port & 0xFF) == 0x6B) ++n6b; });
+        std::string seen;
+        emu.port().add_io_observer([&n6b, &seen](uint16_t port, bool is_read) {
+            if (!is_read && (port & 0xFF) == 0x6B) ++n6b;
+            if (!is_read && seen.size() < 120) seen += fmt("%04X ", port);
+        });
         emu.run_frame();
         std::string why = fmt("n6b=%d pc=%04X src=%04X dst=%04X cnt=%u len=%u dir=%d", n6b, static_cast<unsigned>(emu.cpu().pc()),
                               emu.dma().src_addr(), emu.dma().dst_addr(), emu.dma().counter(), emu.dma().block_length(),
-                              emu.dma().dir_a_to_b() ? 1 : 0);
+                              emu.dma().dir_a_to_b() ? 1 : 0) + " ports:" + seen;
         const int bad = ws.size() == 4 ? bras_check_fb(emu, ws, kBrasNext, why) : -1;
         bool increasing = ws.size() == 4;
         for (size_t i = 1; i < ws.size(); ++i) increasing &= ws[i].e > ws[i - 1].e;
