@@ -11,6 +11,7 @@
 #include "sdcard_create_helpers.h"
 
 #include "core/sparse_file.h"
+#include "core/sdcard_card_ops.h"
 #include "core/sdcard_file_add.h"
 #include "core/sdcard_provisioner.h"
 #include "../scratch_dir.h"
@@ -76,9 +77,15 @@ int main() {
         std::string e2;
         const FileAddStatus as = sdcard::add_to_image(p, host, "/PAYLOAD.BIN", false, e2);
         const uint64_t a2 = allocated(p);
-        check("SDCRT-P03", "a 2 GiB card with 64 MiB of files added allocates at most the data + the empty card's bound + 2 MiB, not 2 GiB",
-              as == FileAddStatus::Ok && a2 <= kAdd + bound_meta + 2 * MiB && a2 >= kAdd,
-              e2 + " allocated=" + std::to_string(a2));
+        // The data really is on the card: listed with its size (a lower bound on st_blocks would depend on
+        // the host filesystem's accounting: ZFS reports dirty blocks late).
+        std::vector<sdcard::cardops::CardEntry> ents;
+        std::string e3;
+        const FileAddStatus ls = sdcard::cardops::list_dir(p, "/", ents, e3);
+        const bool listed = ls == FileAddStatus::Ok && ents.size() == 1 && ents[0].size == kAdd;
+        check("SDCRT-P03", "a 2 GiB card with 64 MiB of files added holds the file and allocates at most the data + the empty card's bound + 2 MiB, not 2 GiB",
+              as == FileAddStatus::Ok && listed && a2 <= kAdd + bound_meta + 2 * MiB,
+              e2 + " " + e3 + " allocated=" + std::to_string(a2));
         std::error_code ec;
         fs::remove(p, ec);
         fs::remove(host, ec);
