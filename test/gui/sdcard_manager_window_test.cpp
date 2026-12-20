@@ -3133,7 +3133,7 @@ int main(int argc, char** argv)
             child<QPushButton>(d, "pending_cancel")->click();
             QCoreApplication::processEvents();
             const bool after_cancel = btn->isVisible();
-            d.set_pending_copy({p590("v.xyz")});
+            d.set_pending_copy({p590("u.xyz")});
             QCoreApplication::processEvents();
             const bool hidden2 = !btn->isVisible();
             enter_card(d, "GAMES");
