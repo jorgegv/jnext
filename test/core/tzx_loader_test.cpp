@@ -685,7 +685,7 @@ uint8_t ps_step(TzxLoader& t, uint64_t now) {
     {   // TZXS-06
         const std::string p = write_file("ps5.tzx", concat({kHeader, b1, b1, b1, b1, b1}));
         TzxLoader t; start(t, p);
-        t.stop(100);
+        t.stop(40);                                        // 60 T before the next edge: a stale distance to rebase
         const bool sel = t.select_block(4, 200, true);
         const bool at_rest = sel && t.current_block() == 4 && !t.is_playing() && t.stopped();
         const uint64_t tp = 9000;
