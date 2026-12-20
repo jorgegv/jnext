@@ -542,7 +542,7 @@ void Ula::render_frame(uint32_t* framebuffer, Mmu& mmu)
         const int screen_row = row - DISP_Y;   // < 0 if in top border
 
         // Use per-line border colour (snapshotted during frame execution).
-        border_colour_ = border_per_line_[row];
+        border_colour_ = border_start_[border_row_index(row)];
 
         if (screen_row >= 0 && screen_row < DISP_H) {
             switch (mode_) {
@@ -575,6 +575,7 @@ void Ula::render_frame(uint32_t* framebuffer, Mmu& mmu)
             // Top or bottom border: fill entire row with border colour.
             render_border_line(line);
         }
+        paint_border_splits(line, row);
     }
 
     // Advance flash state once per frame.
@@ -601,7 +602,7 @@ void Ula::render_scanline_in_bank(uint32_t* dst, int row, Mmu& mmu,
     // per-line snapshot from the last rendered row.
     const uint8_t saved_border = border_colour_;
     if (row >= 0 && row < FB_HEIGHT)
-        border_colour_ = border_per_line_[row];
+        border_colour_ = border_start_[border_row_index(row)];
 
     // Same for the row's ULA+ / ULAnext state and the bank to fetch from
     // (GH #256): every render path below reads the members, so swap the
@@ -654,6 +655,8 @@ void Ula::render_scanline_in_bank(uint32_t* dst, int row, Mmu& mmu,
         // Top or bottom border row — every cell is border.
         render_border_line(dst, border_dst);
     }
+    if (row >= 0 && row < FB_HEIGHT)
+        paint_border_splits(dst, row);
 
     border_colour_  = saved_border;
     ulap_en_        = saved_ctl.ulap_en;
@@ -1437,6 +1440,11 @@ void Ula::render_border_line(uint32_t* row, bool* border_dst)
 // full-border strip, which has no row to render).
 uint32_t Ula::border_argb(uint32_t select_bgnd_argb) const
 {
+    return border_argb_for(border_colour_, select_bgnd_argb);
+}
+
+uint32_t Ula::border_argb_for(uint8_t colour, uint32_t select_bgnd_argb) const
+{
     // Border routing per VHDL zxula.vhd:419, :443-448:
     //   - In HI_RES (or border_clr_tmx_src_ explicit), attr_reg is loaded
     //     with `border_clr_tmx <= "01" & (not port_ff(5:3)) & port_ff(5:3)`
@@ -1469,7 +1477,7 @@ uint32_t Ula::border_argb(uint32_t select_bgnd_argb) const
         //     low6 = 0x08 | border.
         //   - std-ULA (zxula.vhd:543-553): ula_pixel = 0x10 | (border & 7).
         const uint8_t border_attr = static_cast<uint8_t>(
-            ((border_colour_ & 0x07) << 3) | (border_colour_ & 0x07));
+            ((colour & 0x07) << 3) | (colour & 0x07));
         uint32_t border_px;
         if (ulanext_en_ && palette_) {
             const auto bp = compute_ulanext_pixel(/*pixel_en*/false,
@@ -1656,7 +1664,7 @@ void Ula::describe_state(jnext::save::StateDesc& d)
     d.u8("ula_clip_x1", clip_x1_); d.u8("ula_clip_x2", clip_x2_);
     d.u8("ula_clip_y1", clip_y1_); d.u8("ula_clip_y2", clip_y2_);
     d.u8("border_colour", border_colour_);
-    d.bytes("border_per_line", border_per_line_.data(), FB_HEIGHT);
+    d.bytes("border_per_line", border_start_.data() - border_timing::kRowMin, FB_HEIGHT);
     d.i32("flash_counter", flash_counter_);
     d.boolean("flash_phase", flash_phase_);
     d.u8("screen_mode_reg", screen_mode_reg_);
@@ -1858,4 +1866,76 @@ void Ula::palsel_flush_remaining_changes()
         const auto& c = palsel6b_change_log_[palsel6b_render_cursor_++];
         active_tm_palette_ = c.active_tm;
     }
+}
+
+// ---------------------------------------------------------------------------
+// Border timeline (GH #642)
+// ---------------------------------------------------------------------------
+
+void Ula::border_fix_rows_through(int row)
+{
+    if (row >= border_timing::kRowMax) row = border_timing::kRowMax - 1;
+    for (; border_fixed_ <= row; ++border_fixed_)
+        border_start_[border_row_index(border_fixed_)] = border_colour_;
+}
+
+void Ula::border_write_at(uint8_t colour, int row, int x)
+{
+    colour &= 0x07;
+    if (colour == border_colour_) return;       // nothing a later cell could sample differently
+    if (x >= border_timing::kXMax) { ++row; x = border_timing::kXMin; }   // past the row: the next one starts with it
+    if (row < border_timing::kRowMin) { row = border_timing::kRowMin; x = border_timing::kXMin; }
+    if (row >= border_timing::kRowMax) {         // below everything shown
+        border_fix_rows_through(border_timing::kRowMax - 1);
+        border_colour_ = colour;
+        return;
+    }
+    if (x < border_timing::kXMin) x = border_timing::kXMin;
+    if (row >= border_fixed_) {
+        // Earlier rows end with the old colour; this row too, unless the write
+        // is at its very start (it then starts with the new one).
+        border_fix_rows_through(x > border_timing::kXMin ? row : row - 1);
+    }
+    border_colour_ = colour;
+    if (row < border_fixed_ || x > border_timing::kXMin) {
+        auto& v = border_splits_[border_row_index(row)];
+        if (!v.empty() && v.back().x >= x) {      // one sample per cell: the latest value
+            v.back().colour = colour;
+            if (v.back().x > x) v.back().x = static_cast<int16_t>(x);   // defensive: time never runs back
+        } else {
+            v.push_back({static_cast<int16_t>(x), colour});
+            ++border_split_count_;
+        }
+    }
+}
+
+void Ula::border_timeline_after_load()
+{
+    for (int r = border_timing::kRowMin; r < border_timing::kRowMax; ++r)
+        if (r < 0 || r >= FB_HEIGHT)             // the framebuffer rows were loaded
+            border_start_[border_row_index(r)] = border_colour_;
+    border_fixed_ = border_timing::kRowMax;      // every row's start stands: a write is a split
+    for (auto& v : border_splits_) v.clear();
+    border_split_count_ = 0;
+}
+
+void Ula::paint_border_splits(uint32_t* dst, int row)
+{
+    const auto& v = border_splits_[border_row_index(row)];
+    if (v.empty()) return;
+    const int  screen_row = row - DISP_Y;
+    const bool display_row = screen_row >= 0 && screen_row < DISP_H;
+    const uint8_t saved = border_colour_;
+    for (size_t i = 0; i < v.size(); ++i) {
+        const int x0 = v[i].x < 0 ? 0 : v[i].x;
+        const int x1 = (i + 1 < v.size() && v[i + 1].x < FB_WIDTH) ? v[i + 1].x : FB_WIDTH;
+        if (x1 <= x0) continue;
+        border_colour_ = v[i].colour;
+        const uint32_t px = border_argb(select_bgnd_argb_);
+        for (int x = x0; x < x1; ++x) {
+            if (display_row && x >= 64 && x < 576) continue;   // paper, not border
+            dst[x] = px;
+        }
+    }
+    border_colour_ = saved;
 }

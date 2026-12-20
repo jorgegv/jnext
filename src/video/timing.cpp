@@ -27,6 +27,7 @@ void VideoTiming::init_timing(MachineTimingMode mode, bool refresh_60hz)
 {
     // Storage holds VHDL-faithful c_max_hc / c_max_vc / c_int_h / c_int_v
     // (max-reached-before-wrap; not line/frame counts). Period is c_max_+1.
+    pentagon_ = mode == MachineTimingMode::TimingPentagon;   // GH #642
     // ── 50 Hz baseline (VHDL i_50_60='0' branch, zxula_timing.vhd:147-280)
     switch (mode) {
         case MachineTimingMode::Timing128:

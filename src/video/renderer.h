@@ -505,6 +505,8 @@ public:
     ///   result  = show && !ula_tr ? ula_px : fallback
     /// Row FBRD-05 pins this against composite_scanline for every combination.
     uint32_t outer_border_argb_live() const;
+    /// The same for border colour @p colour (GH #642: a row's start, a split).
+    uint32_t outer_border_argb(uint8_t colour) const;
 
     /// Render one complete frame into the ARGB8888 framebuffer.
     ///

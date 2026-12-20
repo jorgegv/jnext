@@ -146,6 +146,7 @@ void Emulator::render_framebuffer_now()
 void Emulator::refill_outer_border_()
 {
     outer_work_.fill(renderer_.outer_border_argb_live());
+    outer_segs_work_.clear();   // GH #642
 }
 
 void Emulator::publish_outer_border_()
@@ -154,6 +155,7 @@ void Emulator::publish_outer_border_()
     const int ymin = outer_geom_.ymin;
     const int n    = outer_geom_.ymax - ymin + 1;
     outer_frame_.assign(outer_work_.begin() + ymin, outer_work_.begin() + ymin + n);
+    outer_segs_ = outer_segs_work_;   // GH #642
 }
 
 void Emulator::set_full_border(bool on)
@@ -181,6 +183,7 @@ const uint32_t* Emulator::display_frame(int& w, int& h)
         display_buf_.resize(static_cast<size_t>(w) * static_cast<size_t>(h));
         full_border::compose(framebuffer_.data(), outer_frame_.data(), outer_geom_,
                              /*hidden=*/false, display_buf_.data());
+        full_border::apply_segments(outer_segs_, outer_geom_, display_buf_.data());   // GH #642
         display_buf_gen_ = framebuffer_generation_;
     }
     return display_buf_.data();
@@ -5307,7 +5310,14 @@ bool Emulator::init(const EmulatorConfig& cfg, bool preserve_memory)
             return result;
         },
         [this](uint16_t port, uint8_t val) {
-            renderer_.ula().set_border(val & 0x07);
+            // GH #642: the border shows from the first cell (Pentagon: column)
+            // the ULA samples after the write, not from the line's start.
+            const border_timing::BorderPos bp = border_timing::write_pos(
+                static_cast<int64_t>(port_fe_write_time()) - static_cast<int64_t>(frame_cycle_),
+                clock_.cpu_divisor(), static_cast<int>(timing_.master_cycles_per_line),
+                video_timing_.display_origin().hc, video_timing_.vblank_top(),
+                video_timing_.is_pentagon());
+            renderer_.ula().border_write_at(val & 0x07, bp.row, bp.x);
             // GH #531: records an EAR or MIC change, before the beeper takes it.
             if (__builtin_expect(audio_tap_active_, 0)) tap_beeper_(port, val);
             beeper_.set_ear((val >> 4) & 1);
@@ -15016,15 +15026,34 @@ void Emulator::on_scanline(int line)
             snapshot_row_render_state(prev_fb_row);
         }
     }
-    // GH #594 -- the HDMI strip's colour for the line that just ended, from the
-    // live registers at the same instant the in-window snapshots above are
-    // taken. Rows outside [0, FB_HEIGHT) have no per-line arrays; this is
-    // what the strip above and below the framebuffer window shows.
+    // GH #642 -- the rows outside the framebuffer have no snapshot_row_render_state()
+    // call, but the HDMI strip reads their start colour below.
+    {
+        const int prev_row = (line - 1) - video_timing_.vblank_top();
+        if (prev_row < 0 || prev_row >= Renderer::FB_HEIGHT)
+            renderer_.ula().border_fix_rows_through(prev_row);
+    }
+    // GH #594 -- the HDMI strip's colour for the line that just ended: the
+    // row's start colour, then its splits (GH #642) as segments, so the strip
+    // follows the border at its raster position like the framebuffer does.
+    // Rows outside [0, FB_HEIGHT) have no per-line arrays; this is what the
+    // strip above and below the framebuffer window shows.
     if (config_.full_border) {   // off: this one test is the whole cost
         const int vc = line - 1;
         const HdmiWindow hw = video_timing_.hdmi_window();
-        if (vc >= hw.ymin && vc <= hw.ymax)
-            outer_work_[static_cast<size_t>(vc)] = renderer_.outer_border_argb_live();
+        if (vc >= hw.ymin && vc <= hw.ymax) {
+            const int row = vc - video_timing_.vblank_top();
+            const Ula& ula = renderer_.ula();
+            if (row >= border_timing::kRowMin && row < border_timing::kRowMax) {
+                outer_work_[static_cast<size_t>(vc)] =
+                    renderer_.outer_border_argb(ula.border_start(row));
+                for (const Ula::BorderSplit& sp : ula.border_splits(row))
+                    outer_segs_work_.push_back({static_cast<int16_t>(vc - hw.ymin), sp.x,
+                                                renderer_.outer_border_argb(sp.colour)});
+            } else {
+                outer_work_[static_cast<size_t>(vc)] = renderer_.outer_border_argb_live();
+            }
+        }
     }
     // G164v2 — convert raw VC scanline to framebuffer-row before tagging
     // per-scanline change-log entries. Renderer::render_frame iterates
@@ -15123,7 +15152,7 @@ void Emulator::snapshot_row_render_state(int fb_row)
     renderer_.snapshot_transparent_rgb_for_line(fb_row);
     renderer_.snapshot_ula_clip_for_line(fb_row);
     renderer_.lores().snapshot_for_line(fb_row);
-    renderer_.ula().snapshot_border_for_line(fb_row);
+    renderer_.ula().border_fix_rows_through(fb_row);   // GH #642
     // GH #256 — sprite clip / NR 0x15 b6,b5,b1 / NR 0x4B index, and the
     // ULA's ULA+ / ULAnext / shadow-bank state.
     sprites_.snapshot_control_for_line(fb_row, palette_.sprite_transparency());
@@ -16127,6 +16156,7 @@ bool Emulator::load_state(StateReader& r)
         ula.set_active_sprite_palette(palette_.active_sprite_palette());
         ula.set_active_tilemap_palette(palette_.active_tilemap_palette());
         ula.palsel_start_frame();
+        ula.border_timeline_after_load();   // GH #642: the splits are not in the stream
         mmu_.attr_mux_start_frame(video_timing_.ula_prefetch_origin_hc(),
                                   video_timing_.vblank_top());
         // The warm start of a Next `--load` is init() then this load_state() then

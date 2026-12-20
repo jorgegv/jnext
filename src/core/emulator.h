@@ -2726,6 +2726,9 @@ private:
     /// The colours published with the last render (one per HDMI row, ymin..ymax)
     /// and the window they belong to; display_frame() composes from these.
     std::vector<uint32_t> outer_frame_;
+    /// GH #642 -- the border splits that fall in the strip, as the frame builds
+    /// them and as published (output row, framebuffer column, ARGB).
+    std::vector<full_border::Segment> outer_segs_work_, outer_segs_;
     HdmiWindow            outer_geom_{16, 24, 16, 16, 16, 303};
     std::vector<uint32_t> display_buf_;
     uint64_t              display_buf_gen_ = ~uint64_t{0};

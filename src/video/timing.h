@@ -150,6 +150,9 @@ public:
                  hdmi_ymin_, hdmi_ymax_ };
     }
 
+    /// True under Pentagon timing (VHDL i_timing_pentagon).
+    bool is_pentagon() const { return pentagon_; }
+
     int vblank_top() const {
         constexpr int kFbDispY = 32;  // matches Renderer::DISP_Y
         return static_cast<int>(min_vactive_) - kFbDispY;
@@ -422,6 +425,7 @@ private:
     // Per-machine active-display origin (VHDL c_min_hactive / c_min_vactive,
     // zxula_timing.vhd:147-312). 50 Hz defaults shown; the 60 Hz override
     // path in init() shifts min_vactive_ to 40 (VHDL :237/:297).
+    bool     pentagon_    = false;  // Pentagon timing (i_timing = 1XX): the border is sampled per pixel (GH #642)
     uint16_t min_hactive_ = 128;  // VHDL c_min_hactive (48K default, :261)
     uint16_t min_vactive_ = 64;   // VHDL c_min_vactive (48K default, :269)
 
