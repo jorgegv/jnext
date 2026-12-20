@@ -134,7 +134,11 @@ naming the option and the value, and exits with status 1.
     the DMA), and the **zxnDDMA**: the zxnDMA gains extended addressing to
     22-bit physical addresses (2 MB on the emulated board, higher addresses wrap), 2D transfers, a fill mode, a transparent byte and a Layer 2 X,Y
     destination, through new commands on port 0x6B (not 0x0B), and the
-    **NEXTREG A,n** read instruction (`ED C7 n`: A = NextReg n). NextReg 0x01
+    **NEXTREG A,n** read instruction (`ED C7 n`: A = NextReg n), and the
+    **turbo** bit of NextReg 0x07 (bit 2): at 28 MHz the instructions whose
+    shorter timings are published run faster (an interim description from
+    measurements; the I/O block instructions and the DD/FD forms of their own (INC IX, ADD IX,rr and the like) keep
+    their timings). NextReg 0x01
     and 0x0E then report 3.03.03, and the warm-start cache and the NEX core
     check follow. The behaviour is unsupported and follows the 3.03.03 release
     notes, the card's zxnDDMA guide and measurements published on real

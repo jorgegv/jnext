@@ -240,6 +240,17 @@ part rests on the timings measured on real hardware in the SD card's
 whole. The mode is `EmulatorConfig` configuration, re-seeded by `Emulator::init()`
 (`ContentionModel::build()` clears it), and is not part of a saved state.
 
+Under the same option NR 0x07 bit 2 is the **turbo** bit (reserved in 3.02.03). It is stored and read back at every
+speed, and it commits with the speed at the bus-idle latch (`ContentionModel::set_pending_turbo()`,
+`commit_pending_cpu_speed_on_bus_idle()`); the state load re-derives it from the NextReg cache. The one predicate is
+`ContentionModel::turbo_armed()` (bit set and a committed 28 MHz). `Z80Cpu::execute()` samples it once per slot into
+the C flag `jnext_z80_turbo`, which the FUSE opcode bodies read through `contend_read_no_mreq_nt` /
+`contend_write_no_mreq_nt`: in turbo those no-MREQ cycles are skipped, which gives the interim table (a NextDAAD
+measurement table plus siblings of the same microcode arm; the I/O block instructions, `cpir`/`cpdr` and the DD/FD forms
+keep Zilog timing). Which internal cycles go is not published; the trailing ones do, by assumption. The assumptions
+T1-T6 and the row table are in the contention test plan; no 3.03 VHDL is published, so the table is to be reconciled
+when it is.
+
 A DMA read waits only when it is a 2-cycle read: the DMA checks the wait
 through a falling-edge copy in its last read state, and the pulse is gone by
 the time a 3- or 4-cycle read gets there.

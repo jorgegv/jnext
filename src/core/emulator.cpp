@@ -731,6 +731,7 @@ bool Emulator::init(const EmulatorConfig& cfg, bool preserve_memory)
     contention_.build(init_machine_type);
     contention_.set_cpu_speed(static_cast<uint8_t>(cfg.cpu_speed) & 0x03);
     contention_.set_zero_wait28(cfg.experimental_core_30303);
+    contention_.set_turbo(false);   // reset clears NR 0x07 and with it turbo (GH #639, T6)
     cpu_.set_core30303_ops(cfg.experimental_core_30303);
     disasm_set_core30303(cfg.experimental_core_30303);
     if (cfg.experimental_core_30303)
@@ -2379,6 +2380,10 @@ bool Emulator::init(const EmulatorConfig& cfg, bool preserve_memory)
         // commit_pending_cpu_speed_on_bus_idle(). G142 closure.
         clock_.set_pending_cpu_speed(speed);
         contention_.set_pending_cpu_speed(v & 0x03);
+        // Core 3.03.03 turbo bit (bit 2), committed with the speed. Interim
+        // spec from measurements (GH #639, assumptions T1/T6); reserved in
+        // 3.02.03, so the default mode never sees it.
+        contention_.set_pending_turbo(config_.experimental_core_30303 && (v & 0x04) != 0);
         return v;
     });
     // NR 0x07 read is a COMPOSED format, not a raw register round-trip.
@@ -2411,7 +2416,11 @@ bool Emulator::init(const EmulatorConfig& cfg, bool preserve_memory)
         // VHDL :5816-5820: actual cpu_speed = nr_07_cpu_speed when
         // expbus_en = '0', else expbus_speed (hard-wired "00").
         const uint8_t act = nmi_source_.expbus_eff_en() ? 0x00 : req;
-        return static_cast<uint8_t>((act << 4) | req);
+        // Core 3.03.03 only: bit 2 (turbo) reads back (GH #639, T1; %111 reads
+        // $37). Reserved and 0 in 3.02.03.
+        const uint8_t turbo = config_.experimental_core_30303
+                                  ? static_cast<uint8_t>(nextreg_.cached(0x07) & 0x04) : 0x00;
+        return static_cast<uint8_t>((act << 4) | turbo | req);
     });
 
     // NR 0x82 — Internal port enable (low 8 bits of the 32-bit
@@ -13046,6 +13055,7 @@ void Emulator::tick_devices_after_instruction(uint64_t master_cycles)
     // force (contention.cpp:131), so P2 passes with the re-enable still pending.
     if (clock_.pending_cpu_divisor() != clock_.cpu_divisor() ||
         contention_.pending_cpu_speed() != contention_.cpu_speed() ||
+        contention_.pending_turbo_set() ||   // GH #639: the turbo bit commits with the speed
         contention_.contention_disable_shadow() != contention_.contention_disable())
         return 0;
 
@@ -15939,6 +15949,9 @@ bool Emulator::load_state(StateReader& r)
         const uint8_t cs07 = static_cast<uint8_t>(nextreg_.cached(0x07) & 0x03);
         contention_.set_cpu_speed(cs07);
         contention_.set_pending_cpu_speed(cs07);
+        // Turbo rides in the NextReg cache (GH #639, T6): re-derive it.
+        contention_.set_turbo(config_.experimental_core_30303 &&
+                              (nextreg_.cached(0x07) & 0x04) != 0);
         contention_.set_contention_disable(mmu_.contention_disabled());
         // V16-NMP-02: re-seed shadows through the effective gate so
         // restored snapshots with expbus_eff_en=1 honour the AND-mask.

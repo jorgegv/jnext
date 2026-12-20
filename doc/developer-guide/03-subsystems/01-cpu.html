@@ -202,7 +202,7 @@
   <div class="md-source__repository">
     GitHub
     <ul class="md-source__facts jnext-facts">
-      <li class="md-source__fact" title="the jnext version this guide was rendered from">This version: v1.5.30</li>
+      <li class="md-source__fact" title="the jnext version this guide was rendered from">This version: v1.5.31</li>
       <li class="md-source__fact" id="jnext-latest-fact" title="version.yaml on GitHub main, fetched live and uncached">Latest version: &mdash;</li>
     </ul>
   </div>
@@ -283,7 +283,7 @@
   <div class="md-source__repository">
     GitHub
     <ul class="md-source__facts jnext-facts">
-      <li class="md-source__fact" title="the jnext version this guide was rendered from">This version: v1.5.30</li>
+      <li class="md-source__fact" title="the jnext version this guide was rendered from">This version: v1.5.31</li>
       <li class="md-source__fact" id="jnext-latest-fact" title="version.yaml on GitHub main, fetched live and uncached">Latest version: &mdash;</li>
     </ul>
   </div>
@@ -3397,6 +3397,16 @@ part rests on the timings measured on real hardware in the SD card's
 <code>zxnddma_compare.asm</code>, the rest on the assumption that the one generator goes as a
 whole. The mode is <code>EmulatorConfig</code> configuration, re-seeded by <code>Emulator::init()</code>
 (<code>ContentionModel::build()</code> clears it), and is not part of a saved state.</p>
+<p>Under the same option NR 0x07 bit 2 is the <strong>turbo</strong> bit (reserved in 3.02.03). It is stored and read back at every
+speed, and it commits with the speed at the bus-idle latch (<code>ContentionModel::set_pending_turbo()</code>,
+<code>commit_pending_cpu_speed_on_bus_idle()</code>); the state load re-derives it from the NextReg cache. The one predicate is
+<code>ContentionModel::turbo_armed()</code> (bit set and a committed 28 MHz). <code>Z80Cpu::execute()</code> samples it once per slot into
+the C flag <code>jnext_z80_turbo</code>, which the FUSE opcode bodies read through <code>contend_read_no_mreq_nt</code> /
+<code>contend_write_no_mreq_nt</code>: in turbo those no-MREQ cycles are skipped, which gives the interim table (a NextDAAD
+measurement table plus siblings of the same microcode arm; the I/O block instructions, <code>cpir</code>/<code>cpdr</code> and the DD/FD forms
+keep Zilog timing). Which internal cycles go is not published; the trailing ones do, by assumption. The assumptions
+T1-T6 and the row table are in the contention test plan; no 3.03 VHDL is published, so the table is to be reconciled
+when it is.</p>
 <p>A DMA read waits only when it is a 2-cycle read: the DMA checks the wait
 through a falling-edge copy in its last read state, and the pulse is gone by
 the time a 3- or 4-cycle read gets there.</p>

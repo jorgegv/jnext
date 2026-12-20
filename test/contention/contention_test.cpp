@@ -6170,6 +6170,325 @@ static void test_pentagon_no_contention() {
               default_machine_timing_for(MachineType::ZX128K) == MachineTimingMode::Timing128);
 }
 
+// GH #639 - core 3.03.03 NR 0x07 bit 2 (turbo) timings under --experimental-core-30303. INTERIM spec, from
+// measurements: NextDAAD 1f1d48c's turbo table (tests/vidraw_contract.py:5101-5138) is assumption T2, its
+// same-choice-list siblings T3 (t80n_mcode.vhd:928-937, 2095-2099, 2258-2259), the I/O block instructions
+// keep Zilog timing T4 (measured: ini on $EB, 16.00 T a byte, KS3 RAW1C), everything else T5, and the
+// timings change only at a committed 28 MHz T6. To be reconciled with the 3.03.03 VHDL in GH #632.
+namespace {
+
+struct T303Regs {
+    uint16_t af = 0x0000, bc = 0x0000, de = 0x9400, hl = 0x9000, sp = 0x9800, ix = 0x9000;
+};
+
+// Code at 0x8000 (slot 4 -> page 0x20, plain SRAM). Steps up to `max_steps` instructions, stopping when
+// PC leaves the code (a repeating block instruction ends when its last iteration retires); returns the
+// T-states spent.
+uint64_t t303_run(Emulator& emu, std::initializer_list<uint8_t> code, const T303Regs& g,
+                  int max_steps = 1) {
+    emu.nextreg().write(0x54, 0x20);
+    uint16_t a = 0x8000;
+    for (uint8_t b : code) emu.mmu().write(a++, b);
+    const uint16_t end = a;
+    for (uint16_t q = 0x9000; q < 0x9010; ++q) emu.mmu().write(q, 0x00);
+    Z80Registers r = emu.cpu().get_registers();
+    r.PC = 0x8000; r.AF = g.af; r.BC = g.bc; r.DE = g.de; r.HL = g.hl; r.SP = g.sp; r.IX = g.ix;
+    r.halted = false; r.IFF1 = r.IFF2 = 0;
+    emu.cpu().set_registers(r);
+    const uint64_t before = emu.monotonic_tstates();
+    for (int i = 0; i < max_steps; ++i) {
+        emu.execute_single_instruction();
+        const uint16_t pc = emu.cpu().get_registers().PC;
+        if (pc < 0x8000 || pc >= end) break;
+    }
+    return emu.monotonic_tstates() - before;
+}
+
+// A Next machine with the option, NR 0x07 = `nr07` written and committed (28 MHz needs bits 1:0 = 3).
+bool t303_emu(Emulator& emu, uint8_t nr07, const char* id) {
+    if (!make_emu_zw28(emu, MachineType::ZXN_ISSUE2)) {
+        check(id, "Emulator::init failed (Next machine)", false, "init returned false");
+        return false;
+    }
+    sw28_set_speed(emu, nr07);
+    return true;
+}
+
+struct T303Row {
+    const char* id;
+    std::initializer_list<uint8_t> code;
+    T303Regs regs;
+    uint64_t expect;
+    const char* desc;
+    int steps = 1;
+};
+
+void t303_table(const T303Row* rows, size_t n, uint8_t nr07) {
+    for (size_t i = 0; i < n; ++i) {
+        Emulator emu;
+        if (!t303_emu(emu, nr07, rows[i].id)) continue;
+        const uint64_t t = t303_run(emu, rows[i].code, rows[i].regs, rows[i].steps);
+        check(rows[i].id, rows[i].desc, t == rows[i].expect,
+              fmt("t=%llu expected=%llu", static_cast<unsigned long long>(t),
+                  static_cast<unsigned long long>(rows[i].expect)));
+    }
+}
+
+} // namespace
+
+[[gnu::noinline]] static void test_t303_unprefixed() {
+    const T303Regs z{};
+    T303Regs fz;  fz.af = 0x0040;   // Z
+    T303Regs fc;  fc.af = 0x0001;   // C
+    T303Regs fpe; fpe.af = 0x0004;  // P/V
+    T303Regs fm;  fm.af = 0x0080;   // S
+    T303Regs b2;  b2.bc = 0x0200;
+    T303Regs b1;  b1.bc = 0x0100;
+    const T303Row rows[] = {
+        {"CT-T303-01", {0x03}, z, 4, "turbo: INC BC = 4 T (Zilog 6); T2 `:5105`"},
+        {"CT-T303-02", {0x13}, z, 4, "turbo: INC DE = 4 T; T2"},
+        {"CT-T303-03", {0x23}, z, 4, "turbo: INC HL = 4 T; T2"},
+        {"CT-T303-04", {0x33}, z, 4, "turbo: INC SP = 4 T, the sibling of INC HL in t80n_mcode.vhd:928-937; T3"},
+        {"CT-T303-05", {0x0B}, z, 4, "turbo: DEC BC = 4 T; T2"},
+        {"CT-T303-06", {0x1B}, z, 4, "turbo: DEC DE = 4 T; T2"},
+        {"CT-T303-07", {0x2B}, z, 4, "turbo: DEC HL = 4 T; T2"},
+        {"CT-T303-08", {0x3B}, z, 4, "turbo: DEC SP = 4 T; T3"},
+        {"CT-T303-09", {0xF9}, z, 4, "turbo: LD SP,HL = 4 T (Zilog 6); T2 `:5105`"},
+        {"CT-T303-10", {0x09}, z, 10, "turbo: ADD HL,BC = 10 T (Zilog 11); T2 `:5106`"},
+        {"CT-T303-11", {0x19}, z, 10, "turbo: ADD HL,DE = 10 T; T2"},
+        {"CT-T303-12", {0x29}, z, 10, "turbo: ADD HL,HL = 10 T; T2"},
+        {"CT-T303-13", {0x39}, z, 10, "turbo: ADD HL,SP = 10 T; T2"},
+        {"CT-T303-14", {0x18, 0x00}, z, 10, "turbo: JR e = 10 T (Zilog 12); T2 `:5106`"},
+        {"CT-T303-15", {0x20, 0x00}, z, 10, "turbo: JR NZ taken = 10 T; T2 `:5110`"},
+        {"CT-T303-16", {0x28, 0x00}, fz, 10, "turbo: JR Z taken = 10 T; T2"},
+        {"CT-T303-17", {0x30, 0x00}, z, 10, "turbo: JR NC taken = 10 T; T2"},
+        {"CT-T303-18", {0x38, 0x00}, fc, 10, "turbo: JR C taken = 10 T; T2"},
+        {"CT-T303-19", {0x20, 0x00}, fz, 7, "turbo: JR NZ not taken = 7 T, unchanged; T2 `:5110`"},
+        {"CT-T303-20", {0x10, 0x00}, b2, 10, "turbo: DJNZ taken = 10 T (Zilog 13); T2 `:5109`"},
+        {"CT-T303-21", {0x10, 0x00}, b1, 8, "turbo: DJNZ not taken = 8 T, unchanged; T2 `:5109`"},
+        {"CT-T303-22", {0x34}, z, 10, "turbo: INC (HL) = 10 T (Zilog 11); T2 `:5106`"},
+        {"CT-T303-23", {0x35}, z, 10, "turbo: DEC (HL) = 10 T; T2"},
+        {"CT-T303-24", {0xCD, 0x00, 0x90}, z, 16, "turbo: CALL nn = 16 T (Zilog 17); T2 `:5107`"},
+        {"CT-T303-25", {0xC4, 0x00, 0x90}, z, 16, "turbo: CALL NZ taken = 16 T; T2 `:5112`"},
+        {"CT-T303-26", {0xC4, 0x00, 0x90}, fz, 10, "turbo: CALL NZ not taken = 10 T, unchanged; T2 `:5112`"},
+        {"CT-T303-27", {0xC0}, z, 10, "turbo: RET NZ taken = 10 T (Zilog 11); T2 `:5111`"},
+        {"CT-T303-28", {0xC8}, fz, 10, "turbo: RET Z taken = 10 T; T2"},
+        {"CT-T303-29", {0xD0}, z, 10, "turbo: RET NC taken = 10 T; T2"},
+        {"CT-T303-30", {0xD8}, fc, 10, "turbo: RET C taken = 10 T; T2"},
+        {"CT-T303-31", {0xE0}, z, 10, "turbo: RET PO taken = 10 T; T2"},
+        {"CT-T303-32", {0xE8}, fpe, 10, "turbo: RET PE taken = 10 T; T2"},
+        {"CT-T303-33", {0xF0}, z, 10, "turbo: RET P taken = 10 T; T2"},
+        {"CT-T303-34", {0xF8}, fm, 10, "turbo: RET M taken = 10 T; T2"},
+        {"CT-T303-35", {0xC0}, fz, 4, "turbo: RET NZ not taken = 4 T (Zilog 5); T2 `:5111`"},
+        {"CT-T303-36", {0xE3}, z, 17, "turbo: EX (SP),HL = 17 T (Zilog 19); T2 `:5107`"},
+    };
+    t303_table(rows, sizeof(rows) / sizeof(rows[0]), 7);
+}
+
+[[gnu::noinline]] static void test_t303_cb() {
+    const T303Regs z{};
+    const T303Row rows[] = {
+        {"CT-T303-C01", {0xCB, 0x06}, z, 14, "turbo: CB 06 = RLC (HL) = 14 T (Zilog 15); T2 CB rule `:5138`"},
+        {"CT-T303-C02", {0xCB, 0x0E}, z, 14, "turbo: CB 0E = RRC (HL) = 14 T (Zilog 15); T2 CB rule `:5138`"},
+        {"CT-T303-C03", {0xCB, 0x16}, z, 14, "turbo: CB 16 = RL (HL) = 14 T (Zilog 15); T2 CB rule `:5138`"},
+        {"CT-T303-C04", {0xCB, 0x1E}, z, 14, "turbo: CB 1E = RR (HL) = 14 T (Zilog 15); T2 CB rule `:5138`"},
+        {"CT-T303-C05", {0xCB, 0x26}, z, 14, "turbo: CB 26 = SLA (HL) = 14 T (Zilog 15); T2 CB rule `:5138`"},
+        {"CT-T303-C06", {0xCB, 0x2E}, z, 14, "turbo: CB 2E = SRA (HL) = 14 T (Zilog 15); T2 CB rule `:5138`"},
+        {"CT-T303-C07", {0xCB, 0x36}, z, 14, "turbo: CB 36 = SLL (HL) = 14 T (Zilog 15); T2 CB rule `:5138`"},
+        {"CT-T303-C08", {0xCB, 0x3E}, z, 14, "turbo: CB 3E = SRL (HL) = 14 T (Zilog 15); T2 CB rule `:5138`"},
+        {"CT-T303-C09", {0xCB, 0x46}, z, 11, "turbo: CB 46 = BIT 0,(HL) = 11 T (Zilog 12); T2 CB rule `:5138`"},
+        {"CT-T303-C10", {0xCB, 0x4E}, z, 11, "turbo: CB 4E = BIT 1,(HL) = 11 T (Zilog 12); T2 CB rule `:5138`"},
+        {"CT-T303-C11", {0xCB, 0x56}, z, 11, "turbo: CB 56 = BIT 2,(HL) = 11 T (Zilog 12); T2 CB rule `:5138`"},
+        {"CT-T303-C12", {0xCB, 0x5E}, z, 11, "turbo: CB 5E = BIT 3,(HL) = 11 T (Zilog 12); T2 CB rule `:5138`"},
+        {"CT-T303-C13", {0xCB, 0x66}, z, 11, "turbo: CB 66 = BIT 4,(HL) = 11 T (Zilog 12); T2 CB rule `:5138`"},
+        {"CT-T303-C14", {0xCB, 0x6E}, z, 11, "turbo: CB 6E = BIT 5,(HL) = 11 T (Zilog 12); T2 CB rule `:5138`"},
+        {"CT-T303-C15", {0xCB, 0x76}, z, 11, "turbo: CB 76 = BIT 6,(HL) = 11 T (Zilog 12); T2 CB rule `:5138`"},
+        {"CT-T303-C16", {0xCB, 0x7E}, z, 11, "turbo: CB 7E = BIT 7,(HL) = 11 T (Zilog 12); T2 CB rule `:5138`"},
+        {"CT-T303-C17", {0xCB, 0x86}, z, 14, "turbo: CB 86 = RES 0,(HL) = 14 T (Zilog 15); T2 CB rule `:5138`"},
+        {"CT-T303-C18", {0xCB, 0x8E}, z, 14, "turbo: CB 8E = RES 1,(HL) = 14 T (Zilog 15); T2 CB rule `:5138`"},
+        {"CT-T303-C19", {0xCB, 0x96}, z, 14, "turbo: CB 96 = RES 2,(HL) = 14 T (Zilog 15); T2 CB rule `:5138`"},
+        {"CT-T303-C20", {0xCB, 0x9E}, z, 14, "turbo: CB 9E = RES 3,(HL) = 14 T (Zilog 15); T2 CB rule `:5138`"},
+        {"CT-T303-C21", {0xCB, 0xA6}, z, 14, "turbo: CB A6 = RES 4,(HL) = 14 T (Zilog 15); T2 CB rule `:5138`"},
+        {"CT-T303-C22", {0xCB, 0xAE}, z, 14, "turbo: CB AE = RES 5,(HL) = 14 T (Zilog 15); T2 CB rule `:5138`"},
+        {"CT-T303-C23", {0xCB, 0xB6}, z, 14, "turbo: CB B6 = RES 6,(HL) = 14 T (Zilog 15); T2 CB rule `:5138`"},
+        {"CT-T303-C24", {0xCB, 0xBE}, z, 14, "turbo: CB BE = RES 7,(HL) = 14 T (Zilog 15); T2 CB rule `:5138`"},
+        {"CT-T303-C25", {0xCB, 0xC6}, z, 14, "turbo: CB C6 = SET 0,(HL) = 14 T (Zilog 15); T2 CB rule `:5138`"},
+        {"CT-T303-C26", {0xCB, 0xCE}, z, 14, "turbo: CB CE = SET 1,(HL) = 14 T (Zilog 15); T2 CB rule `:5138`"},
+        {"CT-T303-C27", {0xCB, 0xD6}, z, 14, "turbo: CB D6 = SET 2,(HL) = 14 T (Zilog 15); T2 CB rule `:5138`"},
+        {"CT-T303-C28", {0xCB, 0xDE}, z, 14, "turbo: CB DE = SET 3,(HL) = 14 T (Zilog 15); T2 CB rule `:5138`"},
+        {"CT-T303-C29", {0xCB, 0xE6}, z, 14, "turbo: CB E6 = SET 4,(HL) = 14 T (Zilog 15); T2 CB rule `:5138`"},
+        {"CT-T303-C30", {0xCB, 0xEE}, z, 14, "turbo: CB EE = SET 5,(HL) = 14 T (Zilog 15); T2 CB rule `:5138`"},
+        {"CT-T303-C31", {0xCB, 0xF6}, z, 14, "turbo: CB F6 = SET 6,(HL) = 14 T (Zilog 15); T2 CB rule `:5138`"},
+        {"CT-T303-C32", {0xCB, 0xFE}, z, 14, "turbo: CB FE = SET 7,(HL) = 14 T (Zilog 15); T2 CB rule `:5138`"},
+    };
+    t303_table(rows, sizeof(rows) / sizeof(rows[0]), 7);
+}
+
+[[gnu::noinline]] static void test_t303_ed() {
+    const T303Regs z{};
+    T303Regs b2; b2.bc = 0x0002;
+    T303Regs ca; ca.af = 0x0100; ca.bc = 0x0002;   // A = 1, never equals the 0 bytes read: no CPI match
+    const T303Row rows[] = {
+        {"CT-T303-41", {0xED, 0x4A}, z, 14, "turbo: ADC HL,BC = 14 T (Zilog 15); T2 `:5114`"},
+        {"CT-T303-42", {0xED, 0x5A}, z, 14, "turbo: ADC HL,DE = 14 T; T2"},
+        {"CT-T303-43", {0xED, 0x6A}, z, 14, "turbo: ADC HL,HL = 14 T; T2"},
+        {"CT-T303-44", {0xED, 0x7A}, z, 14, "turbo: ADC HL,SP = 14 T; T2"},
+        {"CT-T303-45", {0xED, 0x42}, z, 14, "turbo: SBC HL,BC = 14 T; T2"},
+        {"CT-T303-46", {0xED, 0x52}, z, 14, "turbo: SBC HL,DE = 14 T; T2"},
+        {"CT-T303-47", {0xED, 0x62}, z, 14, "turbo: SBC HL,HL = 14 T; T2"},
+        {"CT-T303-48", {0xED, 0x72}, z, 14, "turbo: SBC HL,SP = 14 T; T2"},
+        {"CT-T303-49", {0xED, 0xA0}, b2, 14, "turbo: LDI = 14 T (Zilog 16); T2 `:5114`"},
+        {"CT-T303-50", {0xED, 0xA8}, b2, 14, "turbo: LDD = 14 T, the sibling of LDI in t80n_mcode.vhd:2095; T3"},
+        {"CT-T303-51", {0xED, 0xB0}, b2, 31, "turbo: LDIR with BC=2 = 31 T = 17n-3 (Zilog 37); T2 `:5129`", 2},
+        {"CT-T303-52", {0xED, 0xB8}, b2, 31, "turbo: LDDR with BC=2 = 31 T = 17n-3; T3", 2},
+        {"CT-T303-53", {0xED, 0xA1}, ca, 14, "turbo: CPI (no match, BC=2) = 14 T (Zilog 16); T2 `:5114`"},
+        {"CT-T303-54", {0xED, 0xA9}, ca, 14, "turbo: CPD (no match, BC=2) = 14 T, the sibling of CPI in t80n_mcode.vhd:2258; T3"},
+        {"CT-T303-55", {0xED, 0xA4}, b2, 14, "turbo: LDIX = 14 T (Zilog-shaped 16), listed with LDI in t80n_mcode.vhd:2095-2099; T3"},
+        {"CT-T303-56", {0xED, 0xB4}, b2, 31, "turbo: LDIRX with BC=2 = 31 T = 17n-3; T3", 2},
+    };
+    t303_table(rows, sizeof(rows) / sizeof(rows[0]), 7);
+}
+
+// T4 and T5: what keeps its Zilog timing in turbo.
+[[gnu::noinline]] static void test_t303_unchanged() {
+    const T303Regs z{};
+    T303Regs b2; b2.bc = 0x01FE;     // B = 1, a port with no device
+    T303Regs bb; bb.bc = 0x02FE;     // B = 2
+    T303Regs cp; cp.af = 0x0100; cp.bc = 0x0002;
+    const T303Row rows[] = {
+        {"CT-T303-60", {0xC5}, z, 11, "turbo: PUSH BC keeps 11 T; T5"},
+        {"CT-T303-61", {0xC9}, z, 10, "turbo: RET keeps 10 T; T5"},
+        {"CT-T303-62", {0x7E}, z, 7, "turbo: LD A,(HL) keeps 7 T; T5"},
+        {"CT-T303-63", {0xDB, 0x1F}, z, 11, "turbo: IN A,(n) keeps 11 T; T5"},
+        {"CT-T303-64", {0xED, 0xA2}, b2, 16, "turbo: INI keeps 16 T (measured: ini on $EB, no shortening); T4"},
+        {"CT-T303-65", {0xED, 0xA3}, b2, 16, "turbo: OUTI keeps 16 T; T4"},
+        {"CT-T303-66", {0xED, 0xB2}, bb, 37, "turbo: INIR with B=2 keeps 37 T; T4", 2},
+        {"CT-T303-67", {0xED, 0xB3}, bb, 37, "turbo: OTIR with B=2 keeps 37 T; T4", 2},
+        {"CT-T303-68", {0xED, 0x90}, z, 16, "turbo: OUTINB keeps 16 T; T4"},
+        {"CT-T303-69", {0xED, 0xB1}, cp, 37, "turbo: CPIR (no match, BC=2) keeps 37 T (cpir/cpdr unchanged); T5", 2},
+        {"CT-T303-70", {0xDD, 0x23}, z, 10, "turbo: INC IX keeps 10 T (prefixed forms unchanged); T5"},
+        {"CT-T303-71", {0xDD, 0x09}, z, 15, "turbo: ADD IX,BC keeps 15 T; T5"},
+        {"CT-T303-72", {0xDD, 0xE3}, z, 23, "turbo: EX (SP),IX keeps 23 T; T5"},
+        {"CT-T303-73", {0xDD, 0x34, 0x00}, z, 23, "turbo: INC (IX+d) keeps 23 T; T5"},
+        {"CT-T303-74", {0xDD, 0xCB, 0x00, 0x46}, z, 20, "turbo: BIT 0,(IX+d) keeps 20 T; T5"},
+        {"CT-T303-75", {0xDD, 0x03}, z, 8, "turbo: DD 03 (the prefix falls through to INC BC) = 4 + 4 T: the opcode takes T2; T5"},
+    };
+    t303_table(rows, sizeof(rows) / sizeof(rows[0]), 7);
+}
+
+// T6, T1 and the state / reset paths.
+[[gnu::noinline]] static void test_t303_gating() {
+    const T303Regs z{};
+    auto inc_bc = [&z](Emulator& emu) { return t303_run(emu, {0x03}, z); };
+    auto u = [](uint64_t v) { return static_cast<unsigned long long>(v); };
+
+    {   // CT-T303-80: turbo below 28 MHz changes nothing
+        Emulator emu;
+        if (t303_emu(emu, 0x06, "CT-T303-80")) {
+            const uint64_t t = inc_bc(emu);
+            check("CT-T303-80", "NR 0x07 = %110 (14 MHz, turbo bit set): INC BC = 6 T, turbo acts at a committed 28 MHz only; T6",
+                  t == 6, fmt("t=%llu expected=6", u(t)));
+        }
+    }
+    {   // CT-T303-81: option OFF
+        Emulator emu;
+        if (!make_emu(emu, MachineType::ZXN_ISSUE2)) {
+            check("CT-T303-81", "Emulator::init failed (Next machine)", false, "init returned false");
+        } else {
+            sw28_set_speed(emu, 0x07);
+            const uint64_t t = inc_bc(emu);
+            check("CT-T303-81",
+                  "option OFF, NR 0x07 = %111 at 28 MHz: INC BC = 7 T (3.02.03: the M1 read waits, bit 2 is not stored; "
+                  "zxnext.vhd:5789,3171-3181); T1",
+                  t == 7, fmt("t=%llu expected=7", u(t)));
+        }
+    }
+    {   // CT-T303-82: bit 2 clear at 28 MHz; runs AFTER armed rows in this process (the flag is sampled per slot)
+        Emulator emu;
+        if (t303_emu(emu, 0x03, "CT-T303-82")) {
+            const uint64_t t = inc_bc(emu);
+            check("CT-T303-82", "option ON, NR 0x07 = %011 (28 MHz, no turbo): INC BC = 6 T; T1", t == 6,
+                  fmt("t=%llu expected=6", u(t)));
+        }
+    }
+    {   // CT-T303-83: state save/load
+        Emulator src;
+        Emulator dst;
+        if (t303_emu(src, 0x07, "CT-T303-83") && make_emu_zw28(dst, MachineType::ZXN_ISSUE2)) {
+            StateWriter measure;
+            src.save_state(measure);
+            std::vector<uint8_t> buf(measure.position(), 0);
+            StateWriter w(buf.data(), buf.size());
+            src.save_state(w);
+            StateReader r(buf.data(), buf.size());
+            dst.load_state(r);
+            const uint64_t t = inc_bc(dst);
+            check("CT-T303-83", "a state saved with turbo on and loaded into a fresh option-on machine: INC BC = 4 T (turbo is re-derived from NR 0x07); T6",
+                  t == 4, fmt("t=%llu expected=4", u(t)));
+        } else {
+            check("CT-T303-83", "Emulator::init failed", false, "init returned false");
+        }
+    }
+    {   // CT-T303-84: soft reset
+        Emulator emu;
+        if (t303_emu(emu, 0x07, "CT-T303-84")) {
+            emu.soft_reset();
+            // The speed is committed straight into the model: an NR 0x07 write would clear the pending turbo
+            // itself and hide a turbo bit the reset left behind.
+            emu.contention().set_cpu_speed(3);
+            const uint64_t t = inc_bc(emu);
+            check("CT-T303-84", "NR 0x07 = %111, soft reset, then a committed 28 MHz with no NR 0x07 write: INC BC = 6 T (the reset cleared turbo with the speed; zxnext.vhd:5785-5786); T6",
+                  t == 6, fmt("t=%llu expected=6", u(t)));
+        }
+    }
+}
+
+// CT-T303-86: the option gate of load_state. In the default mode the NR 0x07 write keeps bit 2 in the NextReg
+// cache, so only the option term stops a state load from arming turbo in a 3.02.03 machine.
+[[gnu::noinline]] static void test_t303_load_gate() {
+    Emulator src;
+    Emulator dst;
+    if (make_emu(src, MachineType::ZXN_ISSUE2) && make_emu(dst, MachineType::ZXN_ISSUE2)) {
+        sw28_set_speed(src, 0x07);
+        StateWriter measure;
+        src.save_state(measure);
+        std::vector<uint8_t> buf(measure.position(), 0);
+        StateWriter w(buf.data(), buf.size());
+        src.save_state(w);
+        StateReader r(buf.data(), buf.size());
+        dst.load_state(r);
+        const uint64_t t = t303_run(dst, {0x03}, T303Regs{});
+        check("CT-T303-86",
+              "option OFF: a state saved with NR 0x07 = %111 and loaded into a fresh option-off machine: INC BC = 7 T at 28 MHz (3.02.03: the M1 read waits, bit 2 never arms turbo); T1",
+              t == 7, fmt("t=%llu expected=7", static_cast<unsigned long long>(t)));
+    } else {
+        check("CT-T303-86", "Emulator::init failed (Next machine)", false, "init returned false");
+    }
+}
+
+// CT-T303-85: the hardware anchor, NextDAAD KS3 RAW1C (tests/core303/results/2026-11-25-ks3-legRAW1C/report.md):
+// the loop `l: dec bc; ld a,b; or c; jr nz,l` ran 1829 raster lines without and 1548 with turbo (ratio 0.8464).
+[[gnu::noinline]] static void test_t303_anchor() {
+    T303Regs g; g.bc = 1000;
+    uint64_t t_off = 0, t_on = 0;
+    bool ok = true;
+    for (int turbo = 0; turbo < 2; ++turbo) {
+        Emulator emu;
+        if (!t303_emu(emu, turbo ? 0x07 : 0x03, "CT-T303-85")) { ok = false; continue; }
+        const uint64_t t = t303_run(emu, {0x0B, 0x78, 0xB1, 0x20, 0xFB}, g, 5000);
+        (turbo ? t_on : t_off) = t;
+    }
+    // Per iteration: dec bc 6 + ld a,b 4 + or c 4 + jr nz taken 12 = 26 (turbo 4+4+4+10 = 22); the last one
+    // falls through: 21 (turbo 19).
+    const double ratio = t_off ? static_cast<double>(t_on) / static_cast<double>(t_off) : 0.0;
+    check("CT-T303-85",
+          "hardware anchor: 1000 iterations of dec bc; ld a,b; or c; jr nz take 26*999+21 T without turbo and 22*999+19 with, "
+          "ratio inside KS3's [0.8455, 0.8475]",
+          ok && t_off == 26 * 999 + 21 && t_on == 22 * 999 + 19 && ratio >= 0.8455 && ratio <= 0.8475,
+          fmt("off=%llu on=%llu ratio=%.4f", static_cast<unsigned long long>(t_off),
+              static_cast<unsigned long long>(t_on), ratio));
+}
+
 int main() {
     std::printf("Contention Model Compliance Tests\n");
     std::printf("=================================\n\n");
@@ -6252,6 +6571,18 @@ int main() {
     std::printf("  Group: CT-SW28X       - done\n");
     test_pfxch_contention();
     std::printf("  Group: CT-PFXCH       - done\n");
+
+    // GH #639 - core 3.03.03 turbo timings (NR 0x07 bit 2). The armed groups run first, so CT-T303-82 and
+    // -84 prove the per-slot flag is re-sampled.
+    set_group("CT-T303");
+    test_t303_unprefixed();
+    test_t303_cb();
+    test_t303_ed();
+    test_t303_unchanged();
+    test_t303_anchor();
+    test_t303_gating();
+    test_t303_load_gate();
+    std::printf("  Group: CT-T303        - done\n");
 
     // GH #183 — ULA hc-origin phase invariance (zxula_timing.vhd:344,
     // 423-451; zxula.vhd:582-583).

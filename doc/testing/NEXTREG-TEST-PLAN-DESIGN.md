@@ -577,3 +577,9 @@ off the bytes are a NOP and the routine is unchanged. `C303-17` and `C303-18` (`
 `C303-NextRegRead-Bus`): the operand read in contended RAM costs T(`ED 92 n`) - 4 from the same start (the two
 instructions share their bus cycles up to the operand; only the 2 T against 6 T internal tail differs), and a contended
 `IN` before `NEXTREG A,n` leaves no stretch in the pseudo I/O cycle: the sample point stays 13 T into the instruction.
+
+## GH #639: NR 0x07 bit 2 (core 3.03.03 turbo), `nextreg_integration_test`
+
+`C303-19` option on, NR 0x07 = `%111` reads `$37`; `C303-20` `%100` reads `$04` (interim spec from measurements,
+assumption T1 of the contention test plan); `C303-21` a soft reset clears the bit with the speed (`zxnext.vhd:5785-5786`).
+The default mode is pinned by `RW-01` (writing 0xFF reads 0x33).

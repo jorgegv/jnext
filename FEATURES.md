@@ -79,7 +79,7 @@ One line per feature. Details are in the user guide (`doc/user-guide`) and the d
 - Downloads paced at the UART's real baud rate
 
 ## Experimental core 3.03.03
-- `--experimental-core-30303`: 28 MHz zero wait states and the zxnDDMA (extended 22-bit physical addressing, 2 MB on the emulated board, 2D transfers, fill, transparent byte, Layer 2 X,Y destination on port 0x6B) and the `NEXTREG A,n` read instruction (`ED C7 n`); NextReg 0x01/0x0E report 3.03.03; unsupported, off by default
+- `--experimental-core-30303`: 28 MHz zero wait states and the zxnDDMA (extended 22-bit physical addressing, 2 MB on the emulated board, 2D transfers, fill, transparent byte, Layer 2 X,Y destination on port 0x6B), the `NEXTREG A,n` read instruction (`ED C7 n`) and the NR 0x07 turbo timings (interim, from measurements); NextReg 0x01/0x0E report 3.03.03; unsupported, off by default
 
 ## File format support
 - NEX (v1.0/1.1/1.2): direct page loading, Layer 2 screen/palette, host-backed streaming for self-streaming NEX applications
