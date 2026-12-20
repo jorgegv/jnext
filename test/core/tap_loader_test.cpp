@@ -162,7 +162,8 @@ std::string detail(const Loaded& l) {
         TapLoader t; fresh(t, true);
         t.stop();
         const bool sel = t.select_block(2, true);
-        const bool at_rest = sel && t.current_block() == 2 && !t.is_playing() && !t.is_held() && t.stopped();
+        const bool at_rest = sel && t.current_block() == 2 && !t.is_playing() && !t.is_held() && t.stopped() &&
+                             !t.deck_state().playing;   // the RAW state too: nothing began playing underneath
         t.play();
         const auto d = t.deck_state();
         check("TAPS-04", "select_block(2, play) while stopped leaves the deck at block 2, not playing, not held, stopped; Play plays block 2 from its leader",
@@ -173,7 +174,7 @@ std::string detail(const Loaded& l) {
         TapLoader t; t.load(path);
         t.stop();
         t.start_realtime_from_fast(false);
-        const bool at_rest = !t.fast_load() && !t.is_playing() && t.stopped();
+        const bool at_rest = !t.fast_load() && !t.is_playing() && t.stopped() && !t.deck_state().playing;
         t.play();
         const auto d = t.deck_state();
         check("TAPS-05", "start_realtime_from_fast(false) while stopped makes the deck real time but not playing; Play plays the current block",
