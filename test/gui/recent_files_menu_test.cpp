@@ -738,7 +738,8 @@ int main(int argc, char** argv)
     }
     {
         Fixture f;
-        const std::string w = touch("w.sna", "snap");
+        DialogWatcher dw;   // a refused load must not leave a box blocking the suite
+        const std::string w = touch("w.sna", std::string(49179, '\0'));   // a 48K .sna is exactly this long
         record(f, w);
         enable(f);
         ticks(f, 1);
