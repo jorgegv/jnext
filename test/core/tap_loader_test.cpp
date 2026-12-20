@@ -527,6 +527,13 @@ static void ps_serve(Emulator& e)
               std::to_string(plays) + std::to_string(waits) + std::to_string(at_rest) + std::to_string(plays_c));
     }
     {   // TPS-17
+        // A guest that does nothing: JR $ at 0x8000, interrupts off, so frames only run the deck.
+        auto idle = [](Emulator& e) {
+            e.mmu().write(0x8000, 0x18); e.mmu().write(0x8001, 0xFE);
+            auto r = e.cpu().get_registers();
+            r.PC = 0x8000; r.SP = 0x9000; r.IFF1 = r.IFF2 = 0;
+            e.cpu().set_registers(r);
+        };
         auto to_mid_block1 = [&](Emulator& e) {
             for (int i = 0; i < 600; ++i) {
                 e.run_frame();
@@ -535,6 +542,7 @@ static void ps_serve(Emulator& e)
             return false;
         };
         auto e = ps_emu(false);
+        if (e) idle(*e);
         const bool ok = e && e->load_tap(three, false) && to_mid_block1(*e);
         e->set_tape_fast_load(true);
         const bool pending = e->tape().handover_pending() && e->tape().is_playing() && !e->tape().fast_load();
@@ -544,6 +552,7 @@ static void ps_serve(Emulator& e)
         ps_serve(*e);
         const bool served = e->mmu().peek(0xA000) == 11;     // block 2's payload, not block 0's or block 1's
         auto f = ps_emu(false);
+        if (f) idle(*f);
         const bool okf = f && f->load_tap(three, false) && to_mid_block1(*f);
         f->set_tape_fast_load(true);
         f->set_tape_fast_load(false);
