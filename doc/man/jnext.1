@@ -155,8 +155,8 @@ destination, through new commands on port 0x6B (not 0x0B), and the
 \f[B]NEXTREG A,n\f[R] read instruction (\f[CR]ED C7 n\f[R]: A = NextReg
 n), and the \f[B]turbo\f[R] bit of NextReg 0x07 (bit 2): at 28 MHz the
 instructions whose shorter timings are published run faster (an interim
-description from measurements; the I/O block instructions and the
-DD/FD\-prefixed forms keep their timings).
+description from measurements; the I/O block instructions and the DD/FD
+forms of their own (INC IX, ADD IX,rr and the like) keep their timings).
 NextReg 0x01 and 0x0E then report 3.03.03, and the warm\-start cache and
 the NEX core check follow.
 The behaviour is unsupported and follows the 3.03.03 release notes, the

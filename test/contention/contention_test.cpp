@@ -6443,6 +6443,29 @@ void t303_table(const T303Row* rows, size_t n, uint8_t nr07) {
     }
 }
 
+// CT-T303-86: the option gate of load_state. In the default mode the NR 0x07 write keeps bit 2 in the NextReg
+// cache, so only the option term stops a state load from arming turbo in a 3.02.03 machine.
+[[gnu::noinline]] static void test_t303_load_gate() {
+    Emulator src;
+    Emulator dst;
+    if (make_emu(src, MachineType::ZXN_ISSUE2) && make_emu(dst, MachineType::ZXN_ISSUE2)) {
+        sw28_set_speed(src, 0x07);
+        StateWriter measure;
+        src.save_state(measure);
+        std::vector<uint8_t> buf(measure.position(), 0);
+        StateWriter w(buf.data(), buf.size());
+        src.save_state(w);
+        StateReader r(buf.data(), buf.size());
+        dst.load_state(r);
+        const uint64_t t = t303_run(dst, {0x03}, T303Regs{});
+        check("CT-T303-86",
+              "option OFF: a state saved with NR 0x07 = %111 and loaded into a fresh option-off machine: INC BC = 7 T at 28 MHz (3.02.03: the M1 read waits, bit 2 never arms turbo); T1",
+              t == 7, fmt("t=%llu expected=7", static_cast<unsigned long long>(t)));
+    } else {
+        check("CT-T303-86", "Emulator::init failed (Next machine)", false, "init returned false");
+    }
+}
+
 // CT-T303-85: the hardware anchor, NextDAAD KS3 RAW1C (tests/core303/results/2026-11-25-ks3-legRAW1C/report.md):
 // the loop `l: dec bc; ld a,b; or c; jr nz,l` ran 1829 raster lines without and 1548 with turbo (ratio 0.8464).
 [[gnu::noinline]] static void test_t303_anchor() {
@@ -6558,6 +6581,7 @@ int main() {
     test_t303_unchanged();
     test_t303_anchor();
     test_t303_gating();
+    test_t303_load_gate();
     std::printf("  Group: CT-T303        - done\n");
 
     // GH #183 — ULA hc-origin phase invariance (zxula_timing.vhd:344,

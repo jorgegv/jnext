@@ -4855,14 +4855,14 @@ byte and a Layer 2 X,Y destination, through new commands on port
 (<code>ED C7 n</code>: A = NextReg n), and the <strong>turbo</strong> bit of NextReg 0x07
 (bit 2): at 28 MHz the instructions whose shorter timings are
 published run faster (an interim description from measurements; the
-I/O block instructions and the DD/FD-prefixed forms keep their
-timings). NextReg 0x01 and 0x0E then report 3.03.03, and the
-warm-start cache and the NEX core check follow. The behaviour is
-unsupported and follows the 3.03.03 release notes, the card’s
-zxnDDMA guide and measurements published on real hardware, not the
-VHDL (none is published). Without this option jnext behaves as core
-3.02.03 and ignores those commands and runs <code>ED C7 n</code> as a NOP. The
-option is not saved in preferences.</dd>
+I/O block instructions and the DD/FD forms of their own (INC IX, ADD
+IX,rr and the like) keep their timings). NextReg 0x01 and 0x0E then
+report 3.03.03, and the warm-start cache and the NEX core check
+follow. The behaviour is unsupported and follows the 3.03.03 release
+notes, the card’s zxnDDMA guide and measurements published on real
+hardware, not the VHDL (none is published). Without this option
+jnext behaves as core 3.02.03 and ignores those commands and runs
+<code>ED C7 n</code> as a NOP. The option is not saved in preferences.</dd>
 <dt><strong>--sdcard</strong> <em>FILE</em></dt>
 <dd>Mount SD-card image <em>FILE</em> (<code>.img</code> or <code>.mmc</code>). Optional; see <a href="../03-first-run/01-why-jnext-needs-an-sd-card-image.html">Why
 JNEXT needs an SD-card

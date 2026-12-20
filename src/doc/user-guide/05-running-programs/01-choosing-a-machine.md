@@ -69,7 +69,7 @@ follows the release notes, the zxnDDMA guide on the NextZXOS card (in
   `JR`, `DJNZ`, `CALL`, `RET cc`, the `(HL)` forms and the block moves among
   them). The figures come from measurements, not from a hardware description,
   so they are interim. The I/O block instructions (`INI`, `OTIR` and the like)
-  and the `DD`/`FD`-prefixed forms keep their normal timings, and below 28 MHz
+  and the `DD`/`FD` forms of their own (`INC IX`, `ADD IX,rr` and the like) keep their normal timings, and below 28 MHz
   the bit changes nothing.
 - NextReg 0x01 and 0x0E read 3.03.03, and a NEX that asks for 3.03.03 loads
   without the core warning.

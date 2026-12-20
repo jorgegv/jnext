@@ -131,8 +131,10 @@ void contend_write_no_mreq( libspectrum_word address, libspectrum_dword time );
    measurements: assumptions T2/T3 of the contention test plan, GH #639).
    jnext_z80_turbo is sampled once per instruction slot by Z80Cpu::execute()
    and is 0 in the FUSE harness. The `_nt` ("not in turbo") variants drop the
-   cycle in turbo; WHICH internal cycles are dropped is not published, so by
-   assumption the trailing no-MREQ ones go. */
+   cycle in turbo; WHICH internal cycles are dropped is not published. By
+   assumption the trailing no-MREQ ones go; where an instruction has only one
+   (INC/DEC (HL), the CB (HL) forms, CALL, RET cc) that one goes, wherever it
+   sits (before the write, or leading). */
 extern int jnext_z80_turbo;
 #define contend_read_no_mreq_nt(address,time) \
   do { if( !jnext_z80_turbo ) contend_read_no_mreq( (address), (time) ); } while(0)

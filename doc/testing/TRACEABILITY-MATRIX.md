@@ -41,7 +41,7 @@ mentions them, so a test can no longer be absent from this document.
 | Rewind                                     |   380 |  380 |    0 |    0 |       0 |          0 |
 | Floating Bus                               |    59 |   59 |    0 |    0 |       0 |          0 |
 | VideoTiming                                |   120 |  120 |    0 |    0 |       0 |          0 |
-| Contention                                 |   322 |  322 |    0 |    0 |       0 |          0 |
+| Contention                                 |   323 |  323 |    0 |    0 |       0 |          0 |
 | LoRes                                      |   101 |  101 |    0 |    0 |       0 |          0 |
 | SD Card                                    |   105 |  105 |    0 |    0 |       0 |          0 |
 | Companion: sdcard_posix_test               |    10 |   10 |    0 |    0 |       0 |          0 |
@@ -72,9 +72,9 @@ mentions them, so a test can no longer be absent from this document.
 | Companion: uart_integration_native_test    |     4 |    4 |    0 |    0 |       0 |          0 |
 | Companion: uart_posix_test                 |    58 |   58 |    0 |    0 |       0 |          0 |
 | Companion: nextpi_test                     |   104 |  104 |    0 |    0 |       0 |          0 |
-| **Total**                                  |  7239 | 7239 |    0 |    0 |       0 |          0 |
+| **Total**                                  |  7240 | 7240 |    0 |    0 |       0 |          0 |
 
-Rows the sections above carry: **7239**. Distinct row IDs recorded anywhere in this document (every table, including "Extra coverage"): **6688**. Rows the 277 suites declared in `test/unit-tests.conf` run live: **20434**.
+Rows the sections above carry: **7240**. Distinct row IDs recorded anywhere in this document (every table, including "Extra coverage"): **6689**. Rows the 277 suites declared in `test/unit-tests.conf` run live: **20435**.
 
 The `Rows` column counts rows that publish a **`Status`**, so it equals pass+fail+skip+missing by construction. A further **0** rows live in the 4-column "Extra coverage (not in plan)" tables, which have no `Status` column: their `VHDL file:line` and `Test file:line` ARE recomputed on every run (they were not, for two years — GH #192), and a row asserted nowhere reads `missing` in the location column exactly as it would in a main table. A further **0** rows sit in **0** tables that carry neither column and are therefore not refreshed at all; each says so above itself.
 
@@ -5310,7 +5310,8 @@ Notes and rationale: [CONTENTION-TEST-PLAN-DESIGN.md](CONTENTION-TEST-PLAN-DESIG
 | CT-T303-82 | option ON, NR 0x07 = %011 (28 MHz, no turbo): INC BC = 6 T; T1 | — | pass | test/contention/contention_test.cpp:6408 |
 | CT-T303-83 | a state saved with turbo on and loaded into a fresh option-on machine: INC BC = 4 T (turbo is re-derived from NR 0x07); T6 | — | pass | test/contention/contention_test.cpp:6417 |
 | CT-T303-84 | NR 0x07 = %111, soft reset, then a committed 28 MHz with no NR 0x07 write: INC BC = 6 T (the reset cleared turbo with the speed; zxnext.vhd:5785-5786); T6 | zxnext.vhd:5785-5786 | pass | test/contention/contention_test.cpp:6440 |
-| CT-T303-85 | hardware anchor: 1000 iterations of dec bc; ld a,b; or c; jr nz take 26*999+21 T without turbo and 22*999+19 with, ratio inside KS3's [0.8455, 0.8475] | — | pass | test/contention/contention_test.cpp:6454 |
+| CT-T303-86 | option OFF: a state saved with NR 0x07 = %111 and loaded into a fresh option-off machine: INC BC = 7 T at 28 MHz (3.02.03: the M1 read waits, bit 2 never arms turbo); T1 | — | pass | test/contention/contention_test.cpp:6461 |
+| CT-T303-85 | hardware anchor: 1000 iterations of dec bc; ld a,b; or c; jr nz take 26*999+21 T without turbo and 22*999+19 with, ratio inside KS3's [0.8455, 0.8475] | — | pass | test/contention/contention_test.cpp:6477 |
 
 ## LoRes — `test/lores/lores_test.cpp`
 

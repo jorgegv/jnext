@@ -137,7 +137,7 @@ naming the option and the value, and exits with status 1.
     **NEXTREG A,n** read instruction (`ED C7 n`: A = NextReg n), and the
     **turbo** bit of NextReg 0x07 (bit 2): at 28 MHz the instructions whose
     shorter timings are published run faster (an interim description from
-    measurements; the I/O block instructions and the DD/FD-prefixed forms keep
+    measurements; the I/O block instructions and the DD/FD forms of their own (INC IX, ADD IX,rr and the like) keep
     their timings). NextReg 0x01
     and 0x0E then report 3.03.03, and the warm-start cache and the NEX core
     check follow. The behaviour is unsupported and follows the 3.03.03 release
