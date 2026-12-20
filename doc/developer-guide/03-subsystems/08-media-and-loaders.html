@@ -3534,6 +3534,35 @@ detect-loader fails the <code>xevious-deciload</code> tape.</p>
   independent of the setting: a 0x2A block now stops only on a 48K machine (the
   TZX specification).</li>
 </ul>
+<p><strong>Play/Stop (manual).</strong> Tape &gt; Play/Stop (<code>Emulator::tape_stop()</code> / <code>tape_play()</code> /
+<code>tape_toggle_play()</code>, Alt+Y in both frontends) is a MASK over the deck, FUSE's
+model (<code>tape_stop()</code> keeps the block position and the time left to the next
+edge, <code>tape_play()</code> puts it back): each loader holds <code>stopped_</code>, and while it is
+set <code>is_playing()</code> and <code>is_held()</code> both read false, so the port read, the tick,
+the tape-out echo, auto play and the fast trap (<code>!stopped()</code> in the trap gate)
+all see a deck at rest, with no change at their call sites. Underneath, the
+deck is exactly as Stop found it. <strong>A stopped loader never begins playing</strong>:
+<code>start_realtime_playback()</code>, <code>TzxLoader::start_playback()</code> /
+<code>resume()</code> / <code>select_block(.., play)</code> /
+<code>start_playback_from_fast_position()</code> and <code>WavLoader::start_playback()</code> do
+their positioning and leave the deck at rest, so Browse / Go to Block, Rewind, a
+Fast Load toggle, an RZX recording starting and a <code>.jns</code> restore all keep a
+stopped deck stopped at its new place, and Play starts it from there. The
+accessors <code>is_playing()</code> / <code>is_held()</code> are therefore the MASKED view; code that
+asks what the deck is doing underneath reads the raw members, and the one
+internal use of the masked accessor that had to become raw is <code>TzxLoader::handover_to_fast_at_gap()</code>
+(a stopped mid-block deck is still playing underneath: masked, it would turn fast
+at once with the cursor past the block in progress). The TZX deck freezes the
+distance to its next edge (<code>stop(now)</code> records it, never calling <code>tzx_stop()</code>,
+which zeroes the level; <code>play(now)</code> re-adds it) and the WAV deck the position in
+the recording; <code>deck_state()</code> reports those frozen distances. Play on a deck at
+rest or held starts the next block from its first pulse (manual Play overrides an
+auto-play hold). <code>Emulator::tape_deck_state()</code> names what the status bar shows.
+<code>Emulator::set_tape_fast_load()</code> is what Tape &gt; Fast Load and the preferences
+call with a tape in: to fast it hands over at the next gap, to real time it
+starts from the fast cursor (held under auto play), and under an RZX recording
+it stays real time. Tests: <code>TAPS-*</code>, <code>WAVS-*</code>, <code>TPS-*</code> in <code>tap_loader_test</code>,
+<code>TZXS-*</code>, <code>TPS-*</code> in <code>tzx_loader_test</code>, <code>TPLAY-*</code> in <code>load_error_test</code>.</p>
 <p><strong>Deck position.</strong> Each loader can say where it is and be put back
 there, for a <code>.jns</code>: <code>deck_state()</code> returns a plain struct (TAP: block, phase,
 pulse and byte counters; TZX: the fast-load cursor and the whole ZOT player,

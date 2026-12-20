@@ -30,6 +30,8 @@
 
 #include "core/emulator.h"
 #include "core/emulator_config.h"
+#include "gui/app_config.h"
+#include "gui/host_shortcuts.h"
 #include "gui/main_window.h"
 #include <memory>
 #include "debug/debugger.h"
@@ -41,6 +43,8 @@
 #include <QApplication>
 #include <QElapsedTimer>
 #include <QLabel>
+#include <QMenu>
+#include <QMenuBar>
 #include <QMessageBox>
 #include <QStatusBar>
 #include <QString>
@@ -1196,6 +1200,142 @@ int main(int argc, char** argv) {
             }
         }
         check("LE-33", "Tape > Eject (the menu action) empties the deck of a TZX and of a WAV", all, det);
+    }
+
+
+    // GH #619 - Tape > Play/Stop. Oracle: the issue text (one toggle between Eject and Rewind, labelled by the deck
+    // state, a host shortcut, the state in the status bar) and FUSE 1.6.0 tape_toggle_play() for the semantics.
+    {
+        auto tape_actions = [](MainWindow& win) {
+            QList<QAction*> out;
+            for (QAction* ma : win.menuBar()->actions())
+                if (ma->text() == "T&ape" && ma->menu()) out = ma->menu()->actions();
+            return out;
+        };
+        auto act = [](MainWindow& win, const char* text) -> QAction* {
+            for (QAction* a : win.findChildren<QAction*>())
+                if (a->text() == text) return a;
+            return nullptr;
+        };
+        auto tick = [](Fixture& f) { f.win.update_status(50.0, 50.0, 0); QApplication::processEvents(); };
+        auto unfast = [&](Fixture& f) { if (QAction* a = act(f.win, "&Fast Load")) a->trigger(); };   // real time
+        auto play_action = [&](Fixture& f) { QAction* a = act(f.win, "&Play"); return a ? a : act(f.win, "S&top"); };
+
+        {   // TPLAY-01
+            Fixture f;
+            const QList<QAction*> acts = tape_actions(f.win);
+            int eject = -1, play = -1, rewind = -1;
+            for (int i = 0; i < acts.size(); ++i) {
+                if (acts[i]->text() == "&Eject Tape") eject = i;
+                if (acts[i]->text() == "&Play") play = i;
+                if (acts[i]->text() == "&Rewind") rewind = i;
+            }
+            QAction* pa = play >= 0 ? acts[play] : nullptr;
+            const bool placed = eject >= 0 && play == eject + 1 && rewind == play + 1;
+            const bool off = pa && !pa->isEnabled();
+            const bool keyed = pa && pa->shortcut() == host_shortcuts::sequence(host_shortcuts::Action::TapePlay);
+            bool on = true;
+            for (const std::string& path : {good_tap_path, good_tzx_path, good_wav_path}) {
+                f.win.handle_tape_path(QString::fromStdString(path));
+                if (!(pa && pa->isEnabled())) on = false;
+            }
+            check("TPLAY-01", "Tape menu: one \"&Play\" action between \"&Eject Tape\" and \"&Rewind\", disabled with no tape, enabled "
+                              "with a TAP, a TZX and a WAV, carrying the host Play/Stop shortcut",
+                  f.ok && placed && off && keyed && on,
+                  fmt("eject=%d play=%d rewind=%d off=%d keyed=%d on=%d", eject, play, rewind, off ? 1 : 0, keyed ? 1 : 0, on ? 1 : 0));
+        }
+        {   // TPLAY-02
+            Fixture f;
+            unfast(f);
+            f.win.handle_tape_path(QString::fromStdString(good_tap_path));
+            tick(f);
+            QAction* pa = play_action(f);
+            const QString s0 = f.status(), t0 = pa ? pa->text() : QString();
+            if (pa) pa->trigger();
+            tick(f);
+            const QString s1 = f.status(), t1 = pa ? pa->text() : QString();
+            const bool stopped = f.emu.tape().stopped();
+            if (pa) pa->trigger();
+            tick(f);
+            const QString s2 = f.status(), t2 = pa ? pa->text() : QString();
+            check("TPLAY-02", "real-time TAP: the status reads \"(playing) [k/N]\" with the action \"S&top\"; triggering it stops the deck "
+                              "(\"(stopped)\", \"&Play\") and triggering again plays it",
+                  f.ok && s0 == "Tape: good.tap (playing) [0/2]" && t0 == "S&top" && stopped &&
+                      s1 == "Tape: good.tap (stopped) [0/2]" && t1 == "&Play" &&
+                      !f.emu.tape().stopped() && s2 == "Tape: good.tap (playing) [0/2]" && t2 == "S&top",
+                  q(s0) + " | " + q(s1) + " | " + q(s2) + " " + q(t0) + q(t1) + q(t2));
+        }
+        {   // TPLAY-03
+            Fixture f;
+            f.win.handle_tape_path(QString::fromStdString(good_tap_path));
+            tick(f);
+            QAction* pa = play_action(f);
+            const QString s0 = f.status(), t0 = pa ? pa->text() : QString();
+            if (pa) pa->trigger();
+            tick(f);
+            check("TPLAY-03", "fast TAP: the status reads \"(fast)\" with the action \"S&top\"; triggering it reads \"(stopped)\"",
+                  f.ok && s0 == "Tape: good.tap (fast) [0/2]" && t0 == "S&top" &&
+                      f.status() == "Tape: good.tap (stopped) [0/2]" && f.emu.tape().stopped(),
+                  q(s0) + " | " + q(f.status()));
+        }
+        {   // TPLAY-04
+            Fixture f;
+            f.win.handle_tape_path(QString::fromStdString(good_wav_path));
+            tick(f);
+            QAction* pa = play_action(f);
+            const QString s0 = f.status();
+            if (pa) pa->trigger();
+            tick(f);
+            check("TPLAY-04", "WAV: the status reads \"(playing)\" then \"(stopped)\" with no block counter",
+                  f.ok && s0 == "Tape: good.wav (playing)" && f.status() == "Tape: good.wav (stopped)" &&
+                      f.emu.wav_tape().stopped(),
+                  q(s0) + " | " + q(f.status()));
+        }
+        {   // TPLAY-05
+            Fixture f;
+            unfast(f);
+            f.win.handle_tape_path(QString::fromStdString(good_tap_path));
+            f.emu.tape_select_block(0);                   // auto play holds the deck before block 0
+            tick(f);
+            const QString waiting = f.status();
+            for (int i = 0; i < 8 && !f.emu.tape().at_end(); ++i) {   // play the tape out, a block at a time
+                f.emu.tape().resume();
+                f.emu.tape().tick_realtime(60'000'000);
+            }
+            tick(f);
+            check("TPLAY-05", "real-time TAP held by auto play reads \"(waiting)\"; played out it reads \"(end)\"",
+                  f.ok && waiting.contains("(waiting)") && f.status().contains("(end)"), q(waiting) + " | " + q(f.status()));
+        }
+        {   // TPLAY-06
+            Fixture f;
+            f.emu.set_tape_auto_play(false);
+            f.win.handle_tape_path(QString::fromStdString(good_tap_path));      // fast
+            f.emu.tape().next_block();                    // the trap has served block 0
+            unfast(f);                                    // Tape > Fast Load unchecked mid-tape
+            tick(f);
+            check("TPLAY-06", "Tape > Fast Load unchecked with a fast TAP at block 1 and auto play off: the deck plays block 1 in real time",
+                  f.ok && !f.emu.tape().fast_load() && f.emu.tape().is_playing() && f.emu.tape().deck_state().block == 1 &&
+                      f.status().contains("(playing)"),
+                  fmt("fast=%d playing=%d block=%u status='%s'", f.emu.tape().fast_load() ? 1 : 0,
+                      f.emu.tape().is_playing() ? 1 : 0, f.emu.tape().deck_state().block, q(f.status()).c_str()));
+        }
+        {   // TPLAY-07
+            // The second Fast Load call site: Settings > Preferences (apply_startup_config).
+            Fixture f;
+            f.emu.set_tape_auto_play(false);
+            f.win.handle_tape_path(QString::fromStdString(good_tap_path));      // fast
+            f.emu.tape().next_block();                    // the trap has served block 0
+            AppConfigData cfg;
+            cfg.tape_fast_load = false;
+            cfg.tape_auto_play = false;
+            f.win.apply_startup_config(cfg, false);
+            tick(f);
+            check("TPLAY-07", "Preferences applied with Fast Load off and auto play off over a fast TAP at block 1: the deck plays block 1 in real time",
+                  f.ok && !f.emu.tape().fast_load() && f.emu.tape().is_playing() && f.emu.tape().deck_state().block == 1 &&
+                      f.status().contains("(playing)"),
+                  fmt("fast=%d playing=%d block=%u status='%s'", f.emu.tape().fast_load() ? 1 : 0,
+                      f.emu.tape().is_playing() ? 1 : 0, f.emu.tape().deck_state().block, q(f.status()).c_str()));
+        }
     }
 
     std::filesystem::remove_all(g_root, ec);

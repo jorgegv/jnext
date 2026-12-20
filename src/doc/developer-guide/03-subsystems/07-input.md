@@ -482,6 +482,12 @@ the same flag (`validate_combo(c, why, host_mod_is_ctrl)`). Add a host
 shortcut to the `host_shortcuts::Action` table, never as a literal `Qt::ALT`
 (`HS403-27` fails on one).
 
+**Tape > Play/Stop** is Alt+Y (Command+Y): `host_shortcuts::Action::TapePlay`. The SDL
+frontend carries it in `QuickChordTracker` (`QuickChord::TapePlay`, scancode Y,
+the host modifier and no other, autorepeat swallowed): the chord's press is acted on
+through `Router::on_host_action` and never reaches the guest; the Y release is not
+swallowed, so a guest Y still releases.
+
 The one bare non-function host key is **Pause**, an alternate shortcut on
 Machine > Pause (an owner-approved exception to the Alt rule; it is the
 conventional emulator pause key). It is safe because Next PS/2 Pause/Break is

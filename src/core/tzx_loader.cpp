@@ -55,6 +55,8 @@ TzxLoader::TzxLoader(TzxLoader&& other) noexcept
     , fast_load_offset_(other.fast_load_offset_)
     , handover_pending_(other.handover_pending_)
     , is_tzx_(other.is_tzx_)
+    , stopped_(other.stopped_)
+    , stop_edge_in_(other.stop_edge_in_)
 {
     other.player_ = new TZXPlayer;
     std::memset(static_cast<TZXPlayer*>(other.player_), 0, sizeof(TZXPlayer));
@@ -83,6 +85,8 @@ TzxLoader& TzxLoader::operator=(TzxLoader&& other) noexcept {
         is_tzx_ = other.is_tzx_;
         holds_code_ = other.holds_code_;
         last_data_end_ = other.last_data_end_;
+        stopped_ = other.stopped_;
+        stop_edge_in_ = other.stop_edge_in_;
 
         other.loaded_ = false;
 
@@ -474,6 +478,8 @@ void TzxLoader::eject() {
     holds_code_ = false;
     last_data_end_ = 0;
     handover_pending_ = false;
+    stopped_ = false;
+    stop_edge_in_ = 0;
     filename_.clear();
     path_.clear();
     sha256_.clear();
@@ -604,14 +610,14 @@ bool TzxLoader::select_block(size_t i, uint64_t now, bool play) {
     P()->playing = 0;
     // A pending handover to fast loading completes at the next update(), at this
     // block, as on TAP: the deck is not played.
-    if (handover_pending_) play = false;
+    if (handover_pending_ || stopped_) play = false;
     P()->held = (play || !fast_load_) ? 1 : 0;
     if (play) tzx_resume(P(), now);
     return true;
 }
 
 void TzxLoader::start_playback(uint64_t cpu_clocks) {
-    if (!loaded_) return;
+    if (!loaded_ || stopped_) return;
     tzx_play(P(), cpu_clocks);
     Log::emulator()->debug("TZX: playback started");
 }
@@ -627,12 +633,16 @@ void TzxLoader::start_playback_from_fast_position(uint64_t cpu_clocks, bool held
         P()->held = 1;
         P()->phase = TZX_PHASE_IDLE;
     }
+    if (stopped_) {   // GH #619: at the fast cursor, at rest; Play starts it
+        P()->playing = 0;
+        P()->held = 0;
+    }
     Log::emulator()->debug("TZX: playback started at offset {}", fast_load_offset_);
 }
 
 bool TzxLoader::handover_to_fast_at_gap() {
     if (!loaded_) return false;
-    if (!is_playing()) {
+    if (!P()->playing) {   // the RAW state: a stopped mid-block deck is still playing underneath
         P()->held = 0;
         fast_load_offset_ = P()->offset;
         fast_load_ = true;
@@ -654,7 +664,39 @@ void TzxLoader::stop_playback() {
 }
 
 bool TzxLoader::is_playing() const {
-    return loaded_ && tzx_is_playing(static_cast<TZXPlayer*>(player_));
+    return loaded_ && !stopped_ && tzx_is_playing(static_cast<TZXPlayer*>(player_));
+}
+
+void TzxLoader::stop(uint64_t now) {
+    if (!loaded_ || stopped_) return;
+    stopped_ = true;
+    const int64_t left = static_cast<int64_t>(P()->edge_clock) - static_cast<int64_t>(now);
+    stop_edge_in_ = (P()->playing && left > 0) ? left : 0;
+    Log::emulator()->info("TZX: stopped at offset {}", P()->offset);
+}
+
+void TzxLoader::play(uint64_t now) {
+    if (!loaded_) return;
+    if (stopped_) {
+        stopped_ = false;
+        Log::emulator()->info("TZX: play at offset {}", P()->offset);
+        if (fast_load_) return;
+        if (P()->playing) {
+            P()->edge_clock = now + static_cast<uint64_t>(stop_edge_in_);
+            return;
+        }
+    } else if (fast_load_ || P()->playing) {
+        return;
+    }
+    if (P()->offset < static_cast<int>(file_data_.size())) {
+        P()->held = 1;
+        tzx_resume(P(), now);
+    }
+}
+
+bool TzxLoader::played_out() const {
+    return loaded_ && !P()->playing && !P()->held &&
+           P()->offset >= static_cast<int>(file_data_.size());
 }
 
 uint8_t TzxLoader::update(uint64_t cpu_clocks) {
@@ -687,11 +729,11 @@ void TzxLoader::set_auto_policy(bool hold_at_gap, bool auto_play, bool is_48k) {
 }
 
 bool TzxLoader::is_held() const {
-    return loaded_ && static_cast<TZXPlayer*>(player_)->held != 0;
+    return loaded_ && !stopped_ && static_cast<TZXPlayer*>(player_)->held != 0;
 }
 
 bool TzxLoader::resume(uint64_t cpu_clocks) {
-    if (!loaded_) return false;
+    if (!loaded_ || stopped_) return false;
     const bool ok = tzx_resume(P(), cpu_clocks) != 0;
     if (ok) Log::emulator()->debug("TZX: auto play resumed at offset {}", P()->offset);
     return ok;
@@ -931,7 +973,8 @@ TzxLoader::DeckState TzxLoader::deck_state(uint64_t now) const {
     d.playing = p->playing != 0;
     d.held = p->held != 0;
     d.level = p->level;
-    d.edge_in = static_cast<int64_t>(p->edge_clock - now);
+    d.edge_in = (stopped_ && p->playing) ? stop_edge_in_   // GH #619: the frozen distance
+                                         : static_cast<int64_t>(p->edge_clock - now);
     d.phase = kTzxPhaseNames[static_cast<int>(p->phase)];
     d.pilot_pulse = p->pilot_pulse;
     d.sync1 = p->sync1;

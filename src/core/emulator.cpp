@@ -9520,6 +9520,83 @@ void Emulator::tape_rewind()
     else if (wav_tape_.is_loaded()) wav_tape_.start_playback(monotonic_tstates());
 }
 
+void Emulator::tape_stop()
+{
+    const uint64_t now = monotonic_tstates();
+    if (tape_.is_loaded()) tape_.stop();
+    else if (tzx_tape_.is_loaded()) tzx_tape_.stop(now);
+    else if (wav_tape_.is_loaded()) wav_tape_.stop(now);
+}
+
+void Emulator::tape_play()
+{
+    const uint64_t now = monotonic_tstates();
+    if (tape_.is_loaded()) tape_.play();
+    else if (tzx_tape_.is_loaded()) tzx_tape_.play(now);
+    else if (wav_tape_.is_loaded()) wav_tape_.play(now);
+}
+
+bool Emulator::tape_stopped() const
+{
+    return (tape_.is_loaded() && tape_.stopped()) ||
+           (tzx_tape_.is_loaded() && tzx_tape_.stopped()) ||
+           (wav_tape_.is_loaded() && wav_tape_.stopped());
+}
+
+Emulator::TapeDeckState Emulator::tape_deck_state() const
+{
+    using S = TapeDeckState;
+    const bool tap = tape_.is_loaded(), tzx = tzx_tape_.is_loaded(), wav = wav_tape_.is_loaded();
+    if (!tap && !tzx && !wav) return S::None;
+    if (tape_stopped()) return S::Stopped;
+    // A WAV keeps "playing" past its last edge: that is the end of the tape.
+    if (wav && wav_tape_.past_end(monotonic_tstates())) return S::End;
+    if (tape_.is_playing() || tzx_tape_.is_playing() || wav_tape_.is_playing()) return S::Playing;
+    if (tape_.is_held() || tzx_tape_.is_held()) return S::Waiting;
+    if (tap && tape_.fast_load()) return tape_.at_end() ? S::End : S::Fast;
+    if (tzx && tzx_tape_.fast_load()) return tzx_tape_.at_end() ? S::End : S::Fast;
+    if ((tap && tape_.at_end()) || (tzx && tzx_tape_.played_out())) return S::End;
+    return S::Stopped;
+}
+
+void Emulator::tape_toggle_play()
+{
+    switch (tape_deck_state()) {
+    case TapeDeckState::None: return;
+    case TapeDeckState::Playing:
+    case TapeDeckState::Waiting:
+    case TapeDeckState::Fast:    tape_stop(); break;
+    case TapeDeckState::Stopped:
+    case TapeDeckState::End:     tape_play(); break;
+    }
+    Log::emulator()->info("Tape: {}", tape_stopped() ? "stopped" : "play");
+}
+
+void Emulator::set_tape_fast_load(bool fast)
+{
+    // The traps are off during an RZX recording: a fast deck would never load
+    // (load_tap / load_tzx apply the same rule).
+    if (fast && rzx_recorder_.is_recording()) {
+        Log::emulator()->info("Tape: loading in real time: an RZX recording is running");
+        fast = false;
+    }
+    const uint64_t now = monotonic_tstates();
+    if (tape_.is_loaded()) {
+        if (fast) { if (!tape_.fast_load()) tape_.handover_to_fast_at_gap(); }
+        else if (tape_.fast_load()) tape_.start_realtime_from_fast(tape_auto_play_);
+        else tape_.cancel_handover();
+    } else if (tzx_tape_.is_loaded()) {
+        // (Already fast: the player's offset is stale, the fast cursor is the position.)
+        if (fast) { if (!tzx_tape_.fast_load()) tzx_tape_.handover_to_fast_at_gap(); }
+        else if (tzx_tape_.fast_load()) tzx_tape_.start_playback_from_fast_position(now, tape_auto_play_);
+        else tzx_tape_.cancel_handover();
+    }
+    // The loader of an empty deck keeps the setting too (nothing reads it, but the
+    // two stay in step as the Tape menu always kept them).
+    if (!tape_.is_loaded()) tape_.set_fast_load(fast);
+    if (!tzx_tape_.is_loaded()) tzx_tape_.set_fast_load(fast);
+}
+
 bool Emulator::load_tap(const std::string& path, bool fast_load)
 {
     TapLoader loader;
@@ -11407,9 +11484,10 @@ void Emulator::run_frame()
             // The tape conditions come first, and the identity check peeks: a
             // pass through LD-BREAK with no fast tape must not touch memory
             // the debugger watches.
-            const bool tap_fast = tape_.is_loaded() && tape_.fast_load() && !tape_.at_end();
+            const bool tap_fast = tape_.is_loaded() && tape_.fast_load() && !tape_.at_end() &&
+                                  !tape_.stopped();   // GH #619: a stopped deck makes the ROM loader wait
             const bool tzx_fast = tzx_tape_.is_loaded() && tzx_tape_.fast_load() &&
-                                  !tzx_tape_.at_end();
+                                  !tzx_tape_.at_end() && !tzx_tape_.stopped();
             // (A trap substitutes an instruction start: never with a DD/FD prefix pending, GH #584.)
             const bool ld_break = pc == tape_trap::LD_BREAK_ADDR && !cpu_.prefix_pending() &&
                                   (tap_fast || tzx_fast) &&

@@ -3634,6 +3634,11 @@ keeps its meaning on a Mac build. The debugger keymap's reserved chords follow
 the same flag (<code>validate_combo(c, why, host_mod_is_ctrl)</code>). Add a host
 shortcut to the <code>host_shortcuts::Action</code> table, never as a literal <code>Qt::ALT</code>
 (<code>HS403-27</code> fails on one).</p>
+<p><strong>Tape &gt; Play/Stop</strong> is Alt+Y (Command+Y): <code>host_shortcuts::Action::TapePlay</code>. The SDL
+frontend carries it in <code>QuickChordTracker</code> (<code>QuickChord::TapePlay</code>, scancode Y,
+the host modifier and no other, autorepeat swallowed): the chord's press is acted on
+through <code>Router::on_host_action</code> and never reaches the guest; the Y release is not
+swallowed, so a guest Y still releases.</p>
 <p>The one bare non-function host key is <strong>Pause</strong>, an alternate shortcut on
 Machine &gt; Pause (an owner-approved exception to the Alt rule; it is the
 conventional emulator pause key). It is safe because Next PS/2 Pause/Break is

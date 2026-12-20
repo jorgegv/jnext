@@ -42,13 +42,14 @@ enum class Action {
     TapeOpen,         ///< Tape > Open Tape File
     Debugger,         ///< View > Debugger
     Preferences,      ///< Settings > Preferences
+    TapePlay,         ///< Tape > Play/Stop (GH #619)
 };
 
 inline constexpr Action kAllActions[] = {
     Action::LoadNex,   Action::ReloadLast, Action::Screenshot,   Action::QuickScreenshot,
     Action::SaveSnapshot, Action::QuickSave, Action::QuickLoad,   Action::Quit,
     Action::Reset,     Action::Pause,      Action::TapeOpen,     Action::Debugger,
-    Action::Preferences,
+    Action::Preferences, Action::TapePlay,
 };
 
 /// The modifier that carries the host shortcuts.
@@ -79,6 +80,7 @@ inline QKeySequence sequence(Action a, bool ctrl_is_command = kQtCtrlIsCommand)
     case Action::Preferences:
         return ctrl_is_command ? QKeySequence(Qt::CTRL | Qt::Key_Comma)
                                : QKeySequence(Qt::ALT | Qt::Key_P);
+    case Action::TapePlay:        return QKeySequence(m | Qt::Key_Y);
     }
     return QKeySequence();
 }
