@@ -4,12 +4,12 @@
 
 ### User Features
 - SD card file manager: new empty card images of any size (also --sdcard-create), stored sparse; Copy Here and Cancel of a dropped copy sit in place of Close
-- Tape browser: list a TAP or TZX tape's blocks and choose which one loads next
+- Tape browser: list a TAP or TZX tape's blocks and choose which one loads next; Tape > Play/Stop (Alt+Y) pauses and resumes a tape mid-load
 - Optional automatic reload of the last loaded file when it changes on disk (Preferences > Startup)
 - Full border: optional HDMI-sized picture showing the border around the 320x256 area; fullscreen can fill the screen
 
 ### Bug Fixes
-- Tape > Rewind in real time replays the first block (mid-load it skipped it; after the end it did nothing)
+- Tape > Rewind in real time replays the first block (mid-load it skipped it; after the end it did nothing); toggling Fast Load mid-tape continues from the right block
 
 ### Internal JNEXT Development
 - +3 wait-phase measurement program for real hardware (demo/p3_wait_phase), with contention and regression rows
