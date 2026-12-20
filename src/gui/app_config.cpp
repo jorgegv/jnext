@@ -144,6 +144,7 @@ void merge_cli_assignments(AppConfigData& d, const std::vector<config_keys::Assi
         case KeyId::StartupCrtFilter:       d.crt_filter = (a.text == "true"); break;
         case KeyId::StartupCrtShader:       d.crt_shader = (a.text == "true"); break;
         case KeyId::StartupCheckForUpdates: d.check_for_updates = (a.text == "true"); break;
+        case KeyId::StartupReloadOnChange:  d.reload_on_change = (a.text == "true"); break;
         case KeyId::StartupCrtShaderStyle:  d.crt_shader_style = crt_shader::style_from_int(text.toInt()); break;
         case KeyId::PathsLastLoadDir:       d.last_load_dir = text; break;
         case KeyId::PathsScreenshotDir:     d.screenshot_dir = text; break;
@@ -281,6 +282,8 @@ void AppConfig::load() {
             N(KeyId::StartupFastBootHideScreen), data_.fast_boot_hide_screen).toBool();
         data_.check_for_updates = settings_.value(
             N(KeyId::StartupCheckForUpdates), data_.check_for_updates).toBool();
+        data_.reload_on_change = settings_.value(
+            N(KeyId::StartupReloadOnChange), data_.reload_on_change).toBool();
 
         const int scale = settings_.value(
             N(KeyId::StartupWindowScale), data_.window_scale).toInt(&ok);
@@ -515,6 +518,7 @@ void AppConfig::save() const {
     settings_.setValue(N(KeyId::StartupFastBootSeconds), data_.fast_boot_seconds);
     settings_.setValue(N(KeyId::StartupFastBootHideScreen), data_.fast_boot_hide_screen);
     settings_.setValue(N(KeyId::StartupCheckForUpdates), data_.check_for_updates);
+    settings_.setValue(N(KeyId::StartupReloadOnChange), data_.reload_on_change);
     settings_.setValue(N(KeyId::StartupWindowScale), data_.window_scale);
     settings_.setValue(N(KeyId::StartupCrtFilter), data_.crt_filter);
     settings_.setValue(N(KeyId::StartupCrtShader), data_.crt_shader);

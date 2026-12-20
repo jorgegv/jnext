@@ -665,6 +665,7 @@ static int run_main(int argc, char* argv[]) {
         case KeyId::StartupCrtShader:
         case KeyId::StartupCrtShaderStyle:
         case KeyId::StartupCheckForUpdates:
+        case KeyId::StartupReloadOnChange:
         case KeyId::PathsLastLoadDir:
         case KeyId::PathsScreenshotDir:
         case KeyId::SdManagerCard:

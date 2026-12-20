@@ -38,12 +38,19 @@
 #include <QMessageBox>
 #include <QStringList>
 #include <QTimer>
+#include <QEventLoop>
+#include <QElapsedTimer>
+#include <QStatusBar>
+#include <QDialog>
 
+#include <sys/stat.h>
 #include <unistd.h>
 
+#include <chrono>
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
+#include <iterator>
 #include <memory>
 #include <string>
 #include "../row_id.h"
@@ -100,7 +107,7 @@ struct Fixture {
     std::string cfgdir;
 
     // `keep_cfg`: reuse the previous fixture's config dir (a restart).
-    explicit Fixture(bool keep_cfg = false)
+    explicit Fixture(bool keep_cfg = false, MachineType mt = MachineType::ZXN_ISSUE2)
     {
         if (!keep_cfg) {
             cfgdir = (g_root / ("cfg" + std::to_string(++g_cfg_n))).string();
@@ -108,7 +115,7 @@ struct Fixture {
             jtp::set_env("JNEXT_CONFIG_DIR", cfgdir.c_str());
         }
         EmulatorConfig cfg;
-        cfg.type                 = MachineType::ZXN_ISSUE2;
+        cfg.type                 = mt;
         cfg.rewind_buffer_frames = 0;
         if (!emu.init(cfg)) return;
         backend = std::make_unique<jnext::dbg::Debugger>(emu);
@@ -173,6 +180,39 @@ Picked open_picker(MainWindow& w, const char* text)
     timer.stop();
     QApplication::processEvents();
     return p;
+}
+
+// ---- GH #616 helpers. A change is made with an explicit mtime and a different size, so no
+// test sleeps to get a different stamp (RFM-50 alone waits, for the real timer).
+int g_change_n = 0;
+void change(const std::string& p)
+{
+    ++g_change_n;
+    { std::ofstream f(p, std::ios::binary | std::ios::trunc); f << std::string(20 + g_change_n, 'y'); }
+    std::error_code e;
+    fs::last_write_time(p, fs::file_time_type::clock::now() + std::chrono::hours(g_change_n), e);
+}
+void enable(Fixture& f, bool on = true)
+{
+    AppConfigData c = f.win->app_config().data();
+    c.reload_on_change = on;
+    f.win->apply_startup_config(c, false);
+}
+void ticks(Fixture& f, int n)
+{
+    for (int i = 0; i < n; ++i) f.win->reload_on_change_tick();
+}
+// Records `p` as the newest entry without loading it (a startup --load of a recording).
+void record(Fixture& f, const std::string& p)
+{
+    f.win->set_startup_load(p, p);
+    f.win->startup_rzx_started(p);
+}
+void spin_ms(int ms)
+{
+    QEventLoop loop;
+    QTimer::singleShot(ms, &loop, &QEventLoop::quit);
+    loop.exec();
 }
 
 std::string fmt_n(int n) { return std::to_string(n); }
@@ -540,6 +580,381 @@ int main(int argc, char** argv)
         g.win->startup_rzx_started(b);
         check("RFM-35", "a startup --load of a recording is recorded once it plays, and only that file",
               f.ok && g.ok && f.list() == QStringList{S(a)} && g.list().isEmpty(), str(f.list()));
+    }
+
+    // ---- GH #616: Reload on change (startup.reload_on_change). Oracle: the issue's request
+    // (watch the last loaded file, reload it when it changes, as an option) and the plan's rules:
+    // never on first sight, never a missing or non-regular file, never behind a modal dialog,
+    // never for jnext's own write. The reload is File > Reload Last File: `handed` is the load callback.
+    {
+        Fixture f;
+        f.load(a);
+        const int n0 = f.handed_n;
+        ticks(f, 1);   // would be the baseline, were it on
+        change(a);
+        ticks(f, 4);
+        check("RFM-39", "the setting is off by default: the timer is not running and a change reloads nothing",
+              f.ok && !f.win->reload_on_change_active() && f.handed_n == n0, fmt_n(f.handed_n - n0));
+    }
+    {
+        Fixture f;
+        f.load(a);
+        enable(f);
+        ticks(f, 1);   // first sight: the baseline
+        const int n0 = f.handed_n;
+        change(a);
+        ticks(f, 1);
+        const int after1 = f.handed_n;
+        ticks(f, 1);
+        const int after2 = f.handed_n;
+        const std::string path_handed = f.handed;
+        ticks(f, 3);
+        check("RFM-40", "on: a changed file is handed on at the second tick (one poll of debounce), once, and the status bar names it",
+              f.ok && f.win->reload_on_change_active() && after1 == n0 && after2 == n0 + 1 && path_handed == a &&
+                  f.handed_n == n0 + 1 &&
+                  f.win->statusBar()->currentMessage().contains("a.tap changed on disk"),
+              fmt_n(after1 - n0) + "," + fmt_n(after2 - n0) + "," + fmt_n(f.handed_n - n0) + " | " +
+                  f.win->statusBar()->currentMessage().toStdString());
+    }
+    {
+        Fixture f;
+        const std::string w = good_tap("rename.tap");
+        f.load(w);
+        enable(f);
+        ticks(f, 1);
+        const int n0 = f.handed_n;
+        const std::string tmp = touch("rename.tap.new", std::string(40, 'z'));
+        std::error_code e;
+        fs::last_write_time(tmp, fs::file_time_type::clock::now() + std::chrono::hours(500), e);
+        fs::rename(tmp, w, e);
+        ticks(f, 3);
+        check("RFM-41", "a rename-replace of the watched file reloads it",
+              f.ok && !e && f.handed_n == n0 + 1 && f.handed == w, fmt_n(f.handed_n - n0));
+    }
+    {
+        Fixture f;
+        DialogWatcher dw;
+        const std::string w = good_tap("gone.tap");
+        f.load(w);
+        enable(f);
+        ticks(f, 1);
+        const int n0 = f.handed_n;
+        std::error_code e;
+        fs::remove(w, e);
+        ticks(f, 3);
+        fs::create_directory(w, e);
+        ticks(f, 3);
+        fs::remove(w, e);
+        const bool fifo = ::mkfifo(w.c_str(), 0600) == 0;
+        ticks(f, 3);
+        const int quiet = f.handed_n - n0;
+        const bool kept = f.list() == QStringList{S(w)};
+        fs::remove(w, e);
+        change(w);
+        ticks(f, 3);
+        check("RFM-42", "a deleted file, a directory and a FIFO in its place are never reloaded nor dropped from Recent Files; "
+                        "a regular file again reloads",
+              f.ok && fifo && quiet == 0 && kept && dw.seen == 0 && f.handed_n == n0 + 1 && f.handed == w,
+              fmt_n(quiet) + "," + fmt_n(kept) + "," + fmt_n(dw.seen) + "," + fmt_n(f.handed_n - n0) + " | " +
+                  f.win->statusBar()->currentMessage().toStdString());
+    }
+    {
+        Fixture f;
+        f.load(a);
+        enable(f);
+        ticks(f, 1);
+        const int n0 = f.handed_n;
+        change(a);
+        QDialog dlg;
+        dlg.setModal(true);
+        dlg.show();
+        QApplication::processEvents();
+        const bool modal = QApplication::activeModalWidget() == &dlg;
+        ticks(f, 4);
+        const int during = f.handed_n - n0;
+        dlg.close();
+        QApplication::processEvents();
+        ticks(f, 2);
+        check("RFM-43", "nothing is reloaded while a modal dialog is open; the change reloads once it closes",
+              f.ok && modal && during == 0 && f.handed_n == n0 + 1, fmt_n(modal) + "," + fmt_n(during) + "," + fmt_n(f.handed_n - n0));
+    }
+    {
+        // jnext's own writes to the watched file: a tape being saved into it, the one right before the
+        // stop, a save to ANOTHER file (not own), an RZX recording into it, and a snapshot saved over it.
+        Fixture f;
+        DialogWatcher dw;
+        const std::string w = good_tap("own.tap"), other = good_tap("other.tap");
+        f.load(w);
+        enable(f);
+        ticks(f, 1);
+        const int n0 = f.handed_n;
+        const bool started = f.emu.start_tape_save(w);
+        change(w);
+        ticks(f, 3);
+        change(w);   // the stop's last write, before any tick sees it
+        f.emu.stop_tape_save();
+        ticks(f, 3);
+        const int saving = f.handed_n - n0;
+        change(w);   // an outside change after the save ended
+        ticks(f, 3);
+        const int outside = f.handed_n - n0;
+        const bool started2 = f.emu.start_tape_save(other);
+        change(w);
+        ticks(f, 3);
+        const int other_save = f.handed_n - n0;
+        f.emu.stop_tape_save();
+        check("RFM-44", "jnext's own tape save into the watched file (and the write before its stop) is not reloaded; "
+                        "an outside change after it, and one while saving to ANOTHER file, are",
+              f.ok && started && started2 && saving == 0 && outside == 1 && other_save == 2 && dw.seen == 0,
+              fmt_n(started) + fmt_n(started2) + " " + fmt_n(saving) + "," + fmt_n(outside) + "," + fmt_n(other_save));
+    }
+    {
+        Fixture f(false, MachineType::ZX48K);   // a Next refuses to record (see rzx_record_refusal)
+        DialogWatcher dw;
+        const std::string w = touch("rec.rzx", "RZX!");
+        record(f, w);
+        enable(f);
+        ticks(f, 1);
+        const int n0 = f.handed_n;
+        f.win->handle_rzx_record_path(S(w));
+        const bool recording = f.emu.rzx_recorder().is_recording();
+        ticks(f, 3);
+        f.win->handle_rzx_stop();   // writes the recording over the watched file
+        ticks(f, 4);
+        check("RFM-44b", "an RZX recording into the watched file, and the write when it stops, is not reloaded",
+              f.ok && recording && f.handed_n == n0, fmt_n(recording) + "," + fmt_n(f.handed_n - n0));
+    }
+    {
+        Fixture f;
+        DialogWatcher dw;
+        const std::string w = touch("snap.nex", "old");
+        record(f, w);
+        enable(f);
+        ticks(f, 1);
+        const int n0 = f.handed_n;
+        f.win->handle_save_snapshot_path(S(w));
+        const std::uintmax_t size = fs::file_size(w);
+        ticks(f, 4);
+        check("RFM-44c", "File > Save Snapshot over the watched file is not reloaded",
+              f.ok && size > 3 && f.handed_n == n0, std::to_string(size) + "," + fmt_n(f.handed_n - n0));
+    }
+    {
+        Fixture f(false, MachineType::ZX48K);
+        DialogWatcher dw;   // a refused load must not leave a box blocking the suite
+        const std::string w = (g_root / "w.sna").string();
+        f.win->handle_save_snapshot_path(S(w));   // a real 48K .sna, which the reload accepts
+        record(f, w);
+        enable(f);
+        ticks(f, 1);
+        const int n0 = f.handed_n;
+        {   // a rebuilt file: one byte of RAM differs, the length is the same, the mtime moves
+            std::string body;
+            { std::ifstream in(w, std::ios::binary); body.assign(std::istreambuf_iterator<char>(in), {}); }
+            body.back() = static_cast<char>(body.back() ^ 0x5a);
+            std::ofstream(w, std::ios::binary | std::ios::trunc) << body;
+            std::error_code e;
+            fs::last_write_time(w, fs::file_time_type::clock::now() + std::chrono::hours(900), e);
+        }
+        ticks(f, 3);
+        check("RFM-45", "every format Reload Last File loads is watched, not only tapes: a changed .sna is reloaded",
+              f.ok && f.handed_n == n0 + 1 && f.handed == w, fmt_n(f.handed_n - n0));
+    }
+    {
+        Fixture f;
+        f.load(a);
+        enable(f);
+        ticks(f, 1);
+        f.load(b);   // b is now the newest entry
+        const int n0 = f.handed_n;
+        change(b);   // its stamp differs from anything seen: first sight of b must not reload
+        ticks(f, 1);
+        const int first_sight = f.handed_n - n0;
+        change(a);   // the older file is no longer watched
+        ticks(f, 3);
+        const int older = f.handed_n - n0;
+        change(b);
+        ticks(f, 3);
+        check("RFM-46", "loading another file moves the watch: the new newest entry is not reloaded on first sight, "
+                        "the older file's change is ignored, the new one's reloads",
+              f.ok && first_sight == 0 && older == 0 && f.handed_n == n0 + 1 && f.handed == b,
+              fmt_n(first_sight) + "," + fmt_n(older) + "," + fmt_n(f.handed_n - n0));
+    }
+    {
+        Fixture f;
+        const std::string w = good_tap("j\xc3\xbc" "ego.tap");
+        f.load(w);
+        enable(f);
+        ticks(f, 1);
+        const int n0 = f.handed_n;
+        change(w);
+        ticks(f, 3);
+        check("RFM-47", "a non-ASCII file name is watched and reloaded",
+              f.ok && f.handed_n == n0 + 1 && f.handed == w, fmt_n(f.handed_n - n0));
+    }
+    {
+        Fixture f;
+        const std::string t1 = good_tap("link-t1.tap"), t2 = good_tap("link-t2.tap");
+        change(t2);   // a different size and time from t1
+        const std::string lnk = (g_root / "link.tap").string();
+        std::error_code e;
+        fs::remove(lnk, e);
+        fs::create_symlink(t1, lnk, e);
+        f.load(lnk);
+        enable(f);
+        ticks(f, 1);
+        const int n0 = f.handed_n;
+        fs::remove(lnk, e);
+        fs::create_symlink(t2, lnk, e);
+        ticks(f, 3);
+        check("RFM-48", "a symlink entry re-pointed to another file reloads",
+              f.ok && !e && f.handed_n == n0 + 1 && f.handed == lnk, fmt_n(f.handed_n - n0) + " " + f.handed);
+    }
+    {
+        Fixture f;
+        f.load(a);
+        const int n_start = f.handed_n;
+        change(a);   // while off
+        enable(f);   // off to on: a fresh watch
+        ticks(f, 3);
+        const int off_change = f.handed_n;
+        const int n0 = f.handed_n;
+        // on, off, a change, on again: the stale baseline of the first stretch must not survive
+        enable(f, false);
+        change(a);
+        enable(f);
+        ticks(f, 3);
+        const int reenabled = f.handed_n - n0;
+        change(a);
+        ticks(f, 1);
+        enable(f);   // an Apply with it already on keeps the pending change
+        ticks(f, 1);
+        const int pending = f.handed_n - n0;
+        enable(f, false);
+        const bool stopped = !f.win->reload_on_change_active();
+        change(a);
+        ticks(f, 4);
+        check("RFM-49", "enabling starts the timer on a fresh watch (a change made while off is not reloaded); an Apply with it "
+                        "already on keeps a pending change; disabling stops the timer and the reloads",
+              f.ok && off_change == n_start && reenabled == 0 && pending == 1 && stopped && f.handed_n == n0 + 1,
+              fmt_n(off_change - n_start) + "," + fmt_n(reenabled) + "," + fmt_n(pending) + "," + fmt_n(stopped) + "," + fmt_n(f.handed_n - n0));
+    }
+    {
+        Fixture f;
+        f.load(a);
+        enable(f);
+        spin_ms(1200);   // two real ticks: the baseline
+        const int n0 = f.handed_n;
+        change(a);
+        QElapsedTimer clock;
+        clock.start();
+        while (f.handed_n == n0 && clock.elapsed() < 5000) spin_ms(50);
+        const int got = f.handed_n - n0;
+        spin_ms(1300);
+        check("RFM-50", "the real 500 ms timer drives it: a change is handed on within 5 s, once",
+              f.ok && got == 1 && f.handed_n == n0 + 1, fmt_n(got) + "," + fmt_n(f.handed_n - n0));
+    }
+
+    // ---- GH #616 review round 1: each own-write guard on its own, the empty-file and pending-load rules.
+    {   // RFM-44d: ticks see an RZX recording, which then ends with no stop-time note (a machine switch ends it)
+        Fixture f(false, MachineType::ZX48K);
+        DialogWatcher dw;
+        const std::string w = touch("rec-d.rzx", "RZX!");
+        record(f, w);
+        enable(f);
+        ticks(f, 1);
+        const int n0 = f.handed_n;
+        f.win->handle_rzx_record_path(S(w));
+        const bool recording = f.emu.rzx_recorder().is_recording();
+        ticks(f, 2);
+        const bool stopped = f.emu.stop_rzx_recording();   // no MainWindow note
+        ticks(f, 4);
+        check("RFM-44d", "an RZX recording seen by the ticks and ended without a note (as a machine switch ends it) is not reloaded",
+              f.ok && recording && stopped && f.handed_n == n0, fmt_n(recording) + fmt_n(stopped) + "," + fmt_n(f.handed_n - n0));
+    }
+    {   // RFM-44e: Stop RZX with no tick between start and stop
+        Fixture f(false, MachineType::ZX48K);
+        DialogWatcher dw;
+        const std::string w = touch("rec-e.rzx", "RZX!");
+        record(f, w);
+        enable(f);
+        ticks(f, 1);
+        const int n0 = f.handed_n;
+        f.win->handle_rzx_record_path(S(w));
+        const bool recording = f.emu.rzx_recorder().is_recording();
+        f.win->handle_rzx_stop();
+        ticks(f, 4);
+        check("RFM-44e", "an RZX recording started and stopped between two ticks is not reloaded (the stop notes its write)",
+              f.ok && recording && f.handed_n == n0, fmt_n(recording) + "," + fmt_n(f.handed_n - n0));
+    }
+    {   // RFM-44f: Tape > Stop Saving with no tick between start and stop
+        Fixture f;
+        DialogWatcher dw;
+        const std::string w = good_tap("own-f.tap");
+        f.load(w);
+        enable(f);
+        ticks(f, 1);
+        const int n0 = f.handed_n;
+        f.win->handle_tape_save_path(S(w));
+        const bool saving = f.emu.tape_save_active();
+        change(w);
+        QAction* stop = nullptr;
+        for (QAction* x : f.win->findChildren<QAction*>())
+            if (x->text() == "Stop Sa&ving") stop = x;
+        const bool enabled = stop && stop->isEnabled();
+        if (stop) stop->trigger();
+        ticks(f, 4);
+        check("RFM-44f", "Tape > Stop Saving with no tick since Start Saving does not get the saved file reloaded",
+              f.ok && saving && enabled && !f.emu.tape_save_active() && f.handed_n == n0,
+              fmt_n(saving) + fmt_n(enabled) + "," + fmt_n(f.handed_n - n0));
+    }
+    {   // RFM-44g: a reset ended the recording (rzx_recording_ended_by_reset), no tick meanwhile
+        Fixture f(false, MachineType::ZX48K);
+        DialogWatcher dw;
+        const std::string w = touch("rec-g.rzx", "RZX!");
+        record(f, w);
+        enable(f);
+        ticks(f, 1);
+        const int n0 = f.handed_n;
+        f.win->handle_rzx_record_path(S(w));
+        const bool recording = f.emu.rzx_recorder().is_recording();
+        const bool stopped = f.emu.stop_rzx_recording();
+        f.win->rzx_recording_ended_by_reset(S(w), true);
+        ticks(f, 4);
+        check("RFM-44g", "an RZX recording ended by a reset, with no tick since it started, is not reloaded (the report notes its write)",
+              f.ok && recording && stopped && f.handed_n == n0, fmt_n(recording) + fmt_n(stopped) + "," + fmt_n(f.handed_n - n0));
+    }
+    {   // RFM-44h: Save Snapshot of a name with no suffix while the suffixed file is the watched entry
+        Fixture f(false, MachineType::ZX48K);
+        DialogWatcher dw;
+        const std::string w = (g_root / "snapfoo.sna").string();
+        f.win->handle_save_snapshot_path(S(w));
+        std::error_code e;
+        fs::last_write_time(w, fs::file_time_type::clock::now() - std::chrono::hours(1), e);
+        record(f, w);
+        enable(f);
+        ticks(f, 1);
+        const int n0 = f.handed_n;
+        f.win->handle_save_snapshot_path(S((g_root / "snapfoo").string()));   // the suffix is added: writes snapfoo.sna
+        ticks(f, 4);
+        check("RFM-44h", "File > Save Snapshot of 'foo' over the watched foo.sna (the suffix is added) is not reloaded",
+              f.ok && !e && f.handed_n == n0, fmt_n(f.handed_n - n0));
+    }
+    {   // RFM-51: an empty file is a build between truncate and write
+        Fixture f;
+        const std::string w = good_tap("empty.tap");
+        f.load(w);
+        enable(f);
+        ticks(f, 1);
+        const int n0 = f.handed_n;
+        {   std::ofstream out(w, std::ios::binary | std::ios::trunc); }
+        std::error_code e;
+        fs::last_write_time(w, fs::file_time_type::clock::now() + std::chrono::hours(700), e);
+        ticks(f, 4);
+        const int while_empty = f.handed_n - n0;
+        change(w);
+        ticks(f, 3);
+        check("RFM-51", "a zero-length watched file is not reloaded; once it has content it is, once",
+              f.ok && while_empty == 0 && f.handed_n == n0 + 1 && f.handed == w, fmt_n(while_empty) + "," + fmt_n(f.handed_n - n0));
     }
 
     fs::remove_all(g_root, ec);

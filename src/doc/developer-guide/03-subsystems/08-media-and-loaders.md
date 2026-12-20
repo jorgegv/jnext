@@ -32,7 +32,7 @@ the guest's own driver talks to. Both are called out below.
 | `.pok` | yes | — | `platform/pok_trainers.*`, `gui/pok_dialog.*` | Not a loader: a list of trainers applied to the machine that is already running, through the debugger backend; Qt window only (see POK trainers) |
 
 Format selection is by **file extension**: for `--load` in `src/main.cpp`
-(the `ext` chain, `src/main.cpp:3730-3793`), and again in the GUI's file dialogs and in the headless
+(the `ext` chain, `src/main.cpp:3731-3794`), and again in the GUI's file dialogs and in the headless
 snapshot writer. There is no content sniffing of programs, and an extension jnext does not
 recognise is a hard error naming the supported set rather than a guess at what
 the file might be. The one exception is an archive (below), which is recognised
@@ -350,6 +350,33 @@ TZX block counts as data in real time (`last_data_end_` includes it) but never i
 does not serve it. The ROM's own RAM routines on a 128K or +3 (paging stubs at 0x5B00) are never
 tape-loaded, so they never match. The limits are documented in the user guide: a BASIC program that
 runs code from a REM stops at its last block, and a tape that loads code that never runs is not stopped.
+
+### Reload on change
+
+`startup.reload_on_change` (Qt window only, off by default) makes `MainWindow` poll the newest File >
+Recent Files entry and run File > Reload Last File when its file changes: the same cold boot and load
+as the menu item, so the Recent Files bookkeeping, the debugger's maps and its breakpoints behave as
+for Alt+L. A 500 ms `QTimer` calls `MainWindow::reload_on_change_tick()`, started by
+`apply_startup_config()` only while the setting is on (a session that does not use it polls nothing).
+It is polling and not `QFileSystemWatcher` on purpose: a watcher loses the path when a build tool
+replaces the file by rename and must be re-armed, misses changes on some network file systems, and
+fires once per write chunk, which needs the same debounce anyway.
+
+The decision is the Qt-free `recent_files::poll()` (state: a `Watch`, with the `Stamp` of the
+last load and of the previous poll; a `Stamp` is existence, size and modification time, and any
+difference is a change). A newly watched path is never reloaded on sight; a file that is missing (or
+not a regular file: a directory, a FIFO, a dangling link, which `QFileInfo::isFile()` reports as
+absent; an empty file, a build between truncate and write, counts as absent too) never is, and is never dropped from the list; a changed file reloads only once its stamp is the
+same as at the previous poll, so a build still writing it is waited for. The baseline moves when the
+reload is triggered, so one change reloads once. The stamp is taken with `QFileInfo`, not
+`std::filesystem` on a narrow string, so a non-ASCII path works on Windows. Same size and same
+modification time after a rebuild (coarse FAT or network time stamps) is not seen.
+
+Three guards keep the watch from firing on jnext's own doing. No poll runs while a modal dialog is
+open (Alt+L cannot fire behind one either); the change is seen once it closes. A write jnext makes to
+the watched file is rebaselined: a tape being saved into it or an RZX recording into it
+(`reload_own_write_active()`, and the first tick after it ends, for the final write), and File > Save
+Snapshot, Tape > Stop Saving and the end of an RZX recording through `reload_note_own_write()`.
 
 ## NEX
 

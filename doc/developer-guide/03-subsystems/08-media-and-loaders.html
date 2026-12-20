@@ -1151,6 +1151,17 @@
   
 </li>
         
+          <li class="md-nav__item">
+  <a href="#reload-on-change" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Reload on change
+      
+    </span>
+  </a>
+  
+</li>
+        
       </ul>
     </nav>
   
@@ -3362,7 +3373,7 @@ the guest's own driver talks to. Both are called out below.</p>
 </tbody>
 </table>
 <p>Format selection is by <strong>file extension</strong>: for <code>--load</code> in <code>src/main.cpp</code>
-(the <code>ext</code> chain, <code>src/main.cpp:3730-3793</code>), and again in the GUI's file dialogs and in the headless
+(the <code>ext</code> chain, <code>src/main.cpp:3731-3794</code>), and again in the GUI's file dialogs and in the headless
 snapshot writer. There is no content sniffing of programs, and an extension jnext does not
 recognise is a hard error naming the supported set rather than a guess at what
 the file might be. The one exception is an archive (below), which is recognised
@@ -3659,6 +3670,29 @@ TZX block counts as data in real time (<code>last_data_end_</code> includes it) 
 does not serve it. The ROM's own RAM routines on a 128K or +3 (paging stubs at 0x5B00) are never
 tape-loaded, so they never match. The limits are documented in the user guide: a BASIC program that
 runs code from a REM stops at its last block, and a tape that loads code that never runs is not stopped.</p>
+<h3 id="reload-on-change">Reload on change<a class="headerlink" href="#reload-on-change" title="Permanent link">&para;</a></h3>
+<p><code>startup.reload_on_change</code> (Qt window only, off by default) makes <code>MainWindow</code> poll the newest File &gt;
+Recent Files entry and run File &gt; Reload Last File when its file changes: the same cold boot and load
+as the menu item, so the Recent Files bookkeeping, the debugger's maps and its breakpoints behave as
+for Alt+L. A 500 ms <code>QTimer</code> calls <code>MainWindow::reload_on_change_tick()</code>, started by
+<code>apply_startup_config()</code> only while the setting is on (a session that does not use it polls nothing).
+It is polling and not <code>QFileSystemWatcher</code> on purpose: a watcher loses the path when a build tool
+replaces the file by rename and must be re-armed, misses changes on some network file systems, and
+fires once per write chunk, which needs the same debounce anyway.</p>
+<p>The decision is the Qt-free <code>recent_files::poll()</code> (state: a <code>Watch</code>, with the <code>Stamp</code> of the
+last load and of the previous poll; a <code>Stamp</code> is existence, size and modification time, and any
+difference is a change). A newly watched path is never reloaded on sight; a file that is missing (or
+not a regular file: a directory, a FIFO, a dangling link, which <code>QFileInfo::isFile()</code> reports as
+absent; an empty file, a build between truncate and write, counts as absent too) never is, and is never dropped from the list; a changed file reloads only once its stamp is the
+same as at the previous poll, so a build still writing it is waited for. The baseline moves when the
+reload is triggered, so one change reloads once. The stamp is taken with <code>QFileInfo</code>, not
+<code>std::filesystem</code> on a narrow string, so a non-ASCII path works on Windows. Same size and same
+modification time after a rebuild (coarse FAT or network time stamps) is not seen.</p>
+<p>Three guards keep the watch from firing on jnext's own doing. No poll runs while a modal dialog is
+open (Alt+L cannot fire behind one either); the change is seen once it closes. A write jnext makes to
+the watched file is rebaselined: a tape being saved into it or an RZX recording into it
+(<code>reload_own_write_active()</code>, and the first tick after it ends, for the final write), and File &gt; Save
+Snapshot, Tape &gt; Stop Saving and the end of an RZX recording through <code>reload_note_own_write()</code>.</p>
 <h2 id="nex">NEX<a class="headerlink" href="#nex" title="Permanent link">&para;</a></h2>
 <p><code>.nex</code> is the Next's native program container, and the most involved loader
 here: four header versions, optional Layer 2 / LoRes / tilemode loading

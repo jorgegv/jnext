@@ -284,6 +284,12 @@ MainWindow::MainWindow(QWidget* parent)
     base_window_title_ = windowTitle();
     setAcceptDrops(true);   // files dropped on the window: run one, or copy to the SD card (see dropEvent)
 
+    // GH #616 - started by apply_startup_config() only while startup.reload_on_change is on,
+    // so a session that does not use it polls nothing.
+    reload_watch_timer_ = new QTimer(this);
+    reload_watch_timer_->setInterval(500);
+    connect(reload_watch_timer_, &QTimer::timeout, this, &MainWindow::reload_on_change_tick);
+
     // Task 66 \u2014 load persisted GUI preferences. This is the production
     // AppConfig ctor (~/.jnext/jnext.conf); MainWindow is only ever
     // constructed by the real (non-headless) GUI path (QtApp::init()), so
@@ -1935,6 +1941,75 @@ void MainWindow::on_recent_file(const QString& path) {
     handle_load_path(path);
 }
 
+// GH #616 - what one poll sees of `path`. QFileInfo, not std::filesystem on a std::string, so a
+// non-ASCII path works on Windows; isFile() follows a symlink and is false for a directory, a FIFO,
+// a socket, a device or a dangling link, which therefore count as "not there" and are never opened.
+recent_files::Stamp MainWindow::reload_stamp(const QString& path) const {
+    const QFileInfo fi(path);
+    recent_files::Stamp s;
+    // An empty file is a build caught between truncate and write: "not there" until it has content.
+    s.exists = fi.isFile() && fi.size() > 0;
+    if (s.exists) {
+        s.size = fi.size();
+        s.mtime_ms = fi.lastModified().toMSecsSinceEpoch();
+    }
+    return s;
+}
+
+static bool same_file(const QString& a, const QString& b) {
+    if (a.isEmpty() || b.isEmpty()) return false;
+    const QFileInfo fa(a), fb(b);
+    const QString ca = fa.canonicalFilePath(), cb = fb.canonicalFilePath();
+    if (!ca.isEmpty() && !cb.isEmpty()) return ca == cb;
+    return fa.absoluteFilePath() == fb.absoluteFilePath();
+}
+
+// jnext itself is writing `path` right now: a tape saved into it, or an RZX recording that will
+// write it when it stops (the recorder holds the file until then).
+bool MainWindow::reload_own_write_active(const QString& path) const {
+    if (!emulator_) return false;
+    if (emulator_->tape_save_active() &&
+        same_file(path, QString::fromStdString(emulator_->config().tape_save_file)))
+        return true;
+    return emulator_->rzx_recorder().is_recording() &&
+           same_file(path, QString::fromStdString(emulator_->rzx_recorder().output_path()));
+}
+
+// A write jnext just finished (File > Save Snapshot): not a change to reload.
+void MainWindow::reload_note_own_write(const QString& path) {
+    if (!reload_on_change_ || reload_watch_.path.empty()) return;
+    if (same_file(path, QString::fromStdString(reload_watch_.path)))
+        recent_files::rebaseline(reload_watch_, reload_stamp(path));
+}
+
+bool MainWindow::reload_on_change_active() const {
+    return reload_watch_timer_ && reload_watch_timer_->isActive();
+}
+
+void MainWindow::reload_on_change_tick() {
+    if (!reload_on_change_) return;
+    // Alt+L cannot fire behind a modal dialog either; nothing is polled meanwhile, so a change is
+    // seen once it closes.
+    if (QApplication::activeModalWidget()) return;
+    const QString path = app_config_.data().recent_files.value(0);
+    const std::string spath = path.toStdString();
+    const recent_files::Stamp now = reload_stamp(path);
+    const bool own = reload_own_write_active(path);
+    if (own || reload_watch_own_write_) {
+        // While jnext writes the file, and on the first tick after it stops (its final write).
+        if (spath != reload_watch_.path) recent_files::poll(reload_watch_, spath, now);
+        recent_files::rebaseline(reload_watch_, now);
+        reload_watch_own_write_ = own;
+        return;
+    }
+    if (recent_files::poll(reload_watch_, spath, now) && reload_last_action_) {
+        const QString msg = tr("%1 changed on disk: reloading it").arg(QFileInfo(path).fileName());
+        statusBar()->showMessage(msg, 5000);
+        Log::platform()->info("status bar: {}", msg.toStdString());
+        reload_last_action_->trigger();
+    }
+}
+
 QString MainWindow::load_dialog_seed() const {
     return QString::fromStdString(recent_files::dialog_seed(
         recent_list(app_config_.data().recent_files),
@@ -2916,7 +2991,9 @@ void MainWindow::handle_tape_save_path(const QString& path) {
 
 void MainWindow::on_tape_save_stop() {
     if (!emulator_) return;
+    const QString saved = QString::fromStdString(emulator_->config().tape_save_file);
     emulator_->stop_tape_save();
+    reload_note_own_write(saved);   // GH #616: the final write is not a change to reload
     update_tape_status();
 }
 
@@ -3202,7 +3279,9 @@ void MainWindow::handle_rzx_stop() {
         return;
     }
     const QString path = QString::fromStdString(emulator_->rzx_recorder().output_path());
-    if (emulator_->stop_rzx_recording()) {
+    const bool stopped = emulator_->stop_rzx_recording();
+    reload_note_own_write(path);   // GH #616: the recording's write is not a change to reload
+    if (stopped) {
         statusBar()->showMessage(tr("RZX recording saved to %1").arg(path), 3000);
     } else {
         QMessageBox::warning(this, tr("RZX Recording"),
@@ -3212,6 +3291,7 @@ void MainWindow::handle_rzx_stop() {
 }
 
 void MainWindow::rzx_recording_ended_by_reset(const QString& path, bool written) {
+    reload_note_own_write(path);   // GH #616
     if (written) {
         statusBar()->showMessage(
             tr("The reset ended the RZX recording; it was saved to %1").arg(path), 5000);
@@ -3477,6 +3557,19 @@ void MainWindow::on_save_snapshot() {
     QString path = QFileDialog::getSaveFileName(
         this, tr("Save Snapshot"), QString(), save_filter(next_machine));
     if (path.isEmpty()) return;
+    handle_save_snapshot_path(path);
+}
+
+// GH #616 - the part of File > Save Snapshot behind the picker, a seam for the tests (as handle_rzx_record_path).
+void MainWindow::handle_save_snapshot_path(QString path) {
+    if (!emulator_) return;
+    const bool next_machine =
+        emulator_->config().type == MachineType::ZXN_ISSUE2;
+    // Whatever this save writes is not a change to reload (every exit below).
+    struct OwnWrite {
+        MainWindow* w; const QString& p;
+        ~OwnWrite() { w->reload_note_own_write(p); }
+    } own_write{this, path};
     if (!path.endsWith(".sna", Qt::CaseInsensitive) &&
         !path.endsWith(".szx", Qt::CaseInsensitive) &&
         !path.endsWith(".nex", Qt::CaseInsensitive) &&
@@ -3581,6 +3674,15 @@ void MainWindow::apply_startup_config(const AppConfigData& cfg, bool program_cpu
     remote_ = { cfg.remote_host, cfg.remote_port, cfg.remote_connect_timeout_ms, cfg.remote_response_timeout_ms,
                 cfg.remote_program };   // GH #517
     push_remote_settings();
+    // GH #616 - off to on starts a fresh watch (a change made while it was off is not reloaded); on to on
+    // leaves it alone, so a pending change survives an unrelated Apply; to off stops the timer.
+    if (cfg.reload_on_change != reload_on_change_) {
+        reload_on_change_ = cfg.reload_on_change;
+        reload_watch_ = recent_files::Watch{};
+        reload_watch_own_write_ = false;
+        if (reload_on_change_) reload_watch_timer_->start();
+        else reload_watch_timer_->stop();
+    }
     sd_manager_style_ = cfg.sdmanager_style;   // GH #586: an open window follows at once
     if (sd_dialog_) sd_dialog_->set_style(sd_manager_style_);
     // Machine type and silent are deliberately NOT applied here: main.cpp
