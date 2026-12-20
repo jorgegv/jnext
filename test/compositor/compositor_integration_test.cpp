@@ -2618,7 +2618,7 @@ BrasSweep bras_sweep(Emulator& emu, MachineType type, const BrasMachine& m, int 
 struct BrasDma { size_t writes = 0; int bad = -1; bool increasing = false; int dma_state = 0; int64_t min_gap = 0; std::string why; };
 
 // One DMA transfer of @p n bytes (colours 5,2,6,1 repeating up to 4 bytes; 5,2 alternating beyond) from
-// 0x9000 to port 0xFE; the guest's ENABLE lands about raw line 41. @p wr4 0xCD = continuous, 0xAD = burst.
+// 0x9000 to port 0xFE; the guest's ENABLE lands about raw line 41. @p wr4 0xCD = burst mode, 0xAD = continuous mode (R4 bits 6:5, dma.vhd:92,601).
 BrasDma bras_dma_run(Emulator& emu, bool prescaler, uint8_t wr4, int n) {
     BrasDma r;
     bras_fresh(emu, MachineType::ZXN_ISSUE2);
@@ -2668,15 +2668,15 @@ BrasDma bras_dma_run(Emulator& emu, bool prescaler, uint8_t wr4, int n) {
                                               r.increasing, r.dma_state, r.why.c_str()));
     }
     // BRAS-50 — the same without the prescaler: one execute_burst() moves every byte with no clock advance
-    // between them, so only the burst mark can give each its own time. Burst (0xAD) and continuous (0xCD).
+    // between them, so only the burst mark can give each its own time. Continuous (0xAD) and burst (0xCD) modes.
     {
-        const BrasDma a = bras_dma_run(emu, false, 0xAD, 4);
-        const BrasDma c = bras_dma_run(emu, false, 0xCD, 4);
+        const BrasDma a = bras_dma_run(emu, false, 0xAD, 4);   // continuous
+        const BrasDma c = bras_dma_run(emu, false, 0xCD, 4);   // burst
         check("BRAS-50",
-              "zxnext.vhd:1829,1834,3587-3594 - an unprescaled DMA burst and continuous transfer to port 0xFE: "
+              "zxnext.vhd:1829,1834,3587-3594 - an unprescaled continuous-mode and burst-mode DMA transfer to port 0xFE: "
               "four writes at distinct strictly increasing times (at least one CPU clock apart), picture as the oracle",
               a.bad == 0 && a.increasing && c.bad == 0 && c.increasing,
-              fmt("burst: writes=%zu bad=%d inc=%d gap=%lld; cont: writes=%zu bad=%d inc=%d gap=%lld %s %s",
+              fmt("continuous: writes=%zu bad=%d inc=%d gap=%lld; burst: writes=%zu bad=%d inc=%d gap=%lld %s %s",
                   a.writes, a.bad, a.increasing, static_cast<long long>(a.min_gap), c.writes, c.bad, c.increasing,
                   static_cast<long long>(c.min_gap), a.why.c_str(), c.why.c_str()));
     }
@@ -2684,7 +2684,7 @@ BrasDma bras_dma_run(Emulator& emu, bool prescaler, uint8_t wr4, int n) {
     {
         const BrasDma r = bras_dma_run(emu, false, 0xAD, 4096);
         check("BRAS-51",
-              "zxnext.vhd:1829,1834,3587-3594 - 4096 alternating bytes in one unprescaled burst-mode DMA transfer to port "
+              "zxnext.vhd:1829,1834,3587-3594 - 4096 alternating bytes in one unprescaled continuous-mode DMA transfer to port "
               "0xFE: every write has its own, strictly later time",
               r.writes == 4096 && r.increasing,
               fmt("writes=%zu increasing=%d gap=%lld", r.writes, r.increasing, static_cast<long long>(r.min_gap)));
