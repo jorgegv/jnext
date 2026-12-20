@@ -135,7 +135,7 @@ void Emulator::finish_outputs()
 void Emulator::render_framebuffer_now()
 {
     { static unsigned dbg_f = 0; ++dbg_f;
-      if (dbg_f >= 560 && dbg_f < 580) {
+      if (dbg_f % 5 == 0 && dbg_f < 900) {
           int n = 0; for (int r = 0; r < 256; ++r) n += static_cast<int>(renderer_.ula().border_splits(r).size());
           std::fprintf(stderr, "RF f=%u splits=%d start0=%u start100=%u start200=%u live=%u\n", dbg_f, n,
               (unsigned)renderer_.ula().border_start(0), (unsigned)renderer_.ula().border_start(100),
