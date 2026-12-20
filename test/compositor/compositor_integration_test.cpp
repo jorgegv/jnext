@@ -2621,7 +2621,7 @@ BrasSweep bras_sweep(Emulator& emu, MachineType type, const BrasMachine& m, int 
         bras_fresh(emu, MachineType::ZXN_ISSUE2);
         for (int i = 0; i < 4; ++i) emu.mmu().write(static_cast<uint16_t>(0x9000 + i), static_cast<uint8_t>("\x05\x02\x06\x01"[i]));
         // Program the DMA from the guest: LD BC,$006B; LD A,b / OUT (C),A per byte; the ENABLE is last.
-        const std::vector<uint8_t> dma = {0x7D, 0x00, 0x90, 0x04, 0x00, 0x14, 0x68, 0x21, 0x00, 0xCD, 0xFE, 0x00, 0xCF, 0x87};
+        const std::vector<uint8_t> dma = {0x7D, 0x00, 0x90, 0x04, 0x00, 0x14, 0x68, 0x21, 0x37, 0xCD, 0xFE, 0x00, 0xCF, 0x87};
         std::vector<uint8_t> pre;
         for (int i = 0; i < 2300; ++i) pre.push_back(0x00);     // NOPs to about raw line 41
         pre.push_back(0x01); pre.push_back(0x6B); pre.push_back(0x00);
@@ -2644,7 +2644,8 @@ BrasSweep bras_sweep(Emulator& emu, MachineType type, const BrasMachine& m, int 
         check("BRAS-46",
               "zxnext.vhd:1829,1834,3587-3594 - a DMA burst to port 0xFE: four writes, each placed at its "
               "own time in the burst (strictly later each), the picture matching the oracle",
-              bad == 0 && increasing, fmt("writes=%zu bad=%d increasing=%d %s", ws.size(), bad, increasing, why.c_str()));
+              bad == 0 && increasing, fmt("writes=%zu bad=%d increasing=%d dma_state=%d %s", ws.size(), bad, increasing,
+                                          static_cast<int>(emu.dma().state()), why.c_str()));
     }
     // BRAS-47 — a loaded state keeps the row start colours and no split.
     {
@@ -2689,7 +2690,7 @@ BrasSweep bras_sweep(Emulator& emu, MachineType type, const BrasMachine& m, int 
         if (ws.size() != 1) { ++bad; why = "no write"; return; }
         int w = 0, h = 0;
         const uint32_t* p = emu.display_frame(w, h);
-        const int lx = (w - 640) / 2, top = 16;
+        const int lx = 32, top = 16;   // the window: 16 left, 24 right (HDMIW-03), 16 top
         if (w != 720 || h != 288) { ++bad; why = fmt("size %dx%d", w, h); return; }
         for (int r = 0; r < h; ++r) {
             for (int c = 0; c < w; ++c) {
