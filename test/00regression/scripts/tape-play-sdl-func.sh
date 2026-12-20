@@ -54,7 +54,7 @@ if want tape-play-sdl-func; then
             sleep 6
             if [ -n "$wid" ]; then
                 xdotool windowactivate --sync "$wid" 2>/dev/null || true
-                tap() { xdotool key "$1" 2>/dev/null || true; sleep 0.5; }
+                tap() { xdotool key "$1" 2>/dev/null || true; sleep 1.5; }
                 tap alt+y; tap alt+y; tap y
             fi
             wait $pid
@@ -64,10 +64,11 @@ if want tape-play-sdl-func; then
         n_play=$(grep -c 'Tape: play' "$log" 2>/dev/null) || n_play=0
         first=$(grep -m1 -n 'Tape: stopped' "$log" 2>/dev/null | cut -d: -f1) || first=0
         second=$(grep -m1 -n 'Tape: play' "$log" 2>/dev/null | cut -d: -f1) || second=0
+        tape_lines=$(grep -i 'tape' "$log" 2>/dev/null | tail -6 | tr '\n' '|') || tape_lines=""
         if [[ "$rc" -ne 0 ]]; then
             fail_row " (the SDL run exited $rc)"
         elif [[ "$n_stop" -ne 1 || "$n_play" -ne 1 ]]; then
-            fail_row " (Alt+Y, Alt+Y, bare Y: 'Tape: stopped' x$n_stop, 'Tape: play' x$n_play; want one each: the chord is not wired to the deck, or a bare Y toggled it)"
+            fail_row " (Alt+Y, Alt+Y, bare Y: 'Tape: stopped' x$n_stop, 'Tape: play' x$n_play; want one each: the chord is not wired to the deck, or a bare Y toggled it; log: $tape_lines)"
         elif [[ "${first:-0}" -ge "${second:-0}" ]]; then
             fail_row " (the log has Play before Stop: 'Tape: stopped' at line $first, 'Tape: play' at line $second)"
         else
