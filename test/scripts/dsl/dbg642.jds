@@ -1,0 +1,7 @@
+on frame when FRAME >= 495 and FRAME < 600 do
+    log "F ${FRAME} PC ${PC:x4} IFF1 ${IFF1} IM ${IM} SP ${SP:x4} I ${I:x2} nr07 ${nextreg[0x07]:x2} nrC0 ${nextreg[0xC0]:x2} nrC4 ${nextreg[0xC4]:x2}"
+end
+on interrupt when FRAME >= 495 and FRAME < 530 do
+    log "INT F ${FRAME} PC ${PC:x4} CYCLE ${CYCLE}"
+end
+on frame 640 do exit 0 end
