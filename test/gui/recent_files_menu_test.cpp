@@ -50,6 +50,7 @@
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
+#include <iterator>
 #include <memory>
 #include <string>
 #include "../row_id.h"
@@ -737,14 +738,22 @@ int main(int argc, char** argv)
               f.ok && size > 3 && f.handed_n == n0, std::to_string(size) + "," + fmt_n(f.handed_n - n0));
     }
     {
-        Fixture f;
+        Fixture f(false, MachineType::ZX48K);
         DialogWatcher dw;   // a refused load must not leave a box blocking the suite
-        const std::string w = touch("w.sna", std::string(49179, '\0'));   // a 48K .sna is exactly this long
+        const std::string w = (g_root / "w.sna").string();
+        f.win->handle_save_snapshot_path(S(w));   // a real 48K .sna, which the reload accepts
         record(f, w);
         enable(f);
         ticks(f, 1);
         const int n0 = f.handed_n;
-        change(w);
+        {   // a rebuilt file: one byte of RAM differs, the length is the same, the mtime moves
+            std::string body;
+            { std::ifstream in(w, std::ios::binary); body.assign(std::istreambuf_iterator<char>(in), {}); }
+            body.back() = static_cast<char>(body.back() ^ 0x5a);
+            std::ofstream(w, std::ios::binary | std::ios::trunc) << body;
+            std::error_code e;
+            fs::last_write_time(w, fs::file_time_type::clock::now() + std::chrono::hours(900), e);
+        }
         ticks(f, 3);
         check("RFM-45", "every format Reload Last File loads is watched, not only tapes: a changed .sna is reloaded",
               f.ok && f.handed_n == n0 + 1 && f.handed == w, fmt_n(f.handed_n - n0));
