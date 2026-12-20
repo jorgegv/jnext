@@ -3277,10 +3277,11 @@ freely (by default Ctrl+Alt releases it, Alt+Cmd on macOS; see
 **--mouse-release**).
 
 **Tape**  
-Open Tape File (Alt+T), Eject Tape, Rewind, Browse Tape… (the blocks of
-a TAP or TZX tape: choose the one the next load reads), Fast Load
-(toggle), Auto Play/Stop (toggle); Start Saving…, which saves to a TAP,
-TZX or WAV file as **--tape-save** does, and Stop Saving.
+Open Tape File (Alt+T), Eject Tape, Play/Stop (Alt+Y; Command+Y on
+macOS: pause and resume the tape where it is), Rewind, Browse Tape… (the
+blocks of a TAP or TZX tape: choose the one the next load reads), Fast
+Load (toggle), Auto Play/Stop (toggle); Start Saving…, which saves to a
+TAP, TZX or WAV file as **--tape-save** does, and Stop Saving.
 
 **Debug**  
 Magic Breakpoint (toggle), Debugger (Alt+D - the same entry as in
@@ -3388,6 +3389,10 @@ keyboards, use Alt+U (Command+U on macOS). On a real Next that key only
 resets the PS/2 keyboard interface, so no Spectrum key is lost. The
 SDL-only build has no pause.
 
+Alt+Y (Command+Y on macOS) is Tape \> Play/Stop: it pauses the tape
+where it is and resumes it there. The SDL-only build has the key too,
+and the chord’s Y never reaches the guest.
+
 Ctrl is left alone for the guest. No Ctrl+letter chord of any kind is a
 jnext shortcut, so the Symbol Shift sequences NextBASIC needs
 constantly - Ctrl+O `;`, Ctrl+D `STEP`, Ctrl+R `<`, Ctrl+T `>`, Ctrl+Q
@@ -3415,8 +3420,8 @@ Command+F4 (quit); Option+F1 and Option+F4 do nothing in either
 frontend.
 
 Alt is the opposite: it is a host modifier, never a Spectrum key. jnext
-claims Alt + Q/O/L/S/K/R/T/D/P/U, Alt+F4, Alt+Shift+S, Alt+Shift+F5 and
-Alt+Shift+F9 (menu shortcuts), Alt + F/M/I/A/B/V/N/H (menu bar) and
+claims Alt + Q/O/L/S/K/R/T/D/P/U/Y, Alt+F4, Alt+Shift+S, Alt+Shift+F5
+and Alt+Shift+F9 (menu shortcuts), Alt + F/M/I/A/B/V/N/H (menu bar) and
 Alt + 1 to Alt + 8 (the script host keys), which leaves the guest only
 Alt + E/G/C (EDIT, GRAPH, CAPS LOCK) and Alt + the key left of `1` (INV
 VIDEO). Alt + 1 to Alt + 8 no longer type their digit into the program
