@@ -335,7 +335,7 @@ drain returned a stop). The early return still ticks the IM2 fabric for the
 slot (`finish_slot_interrupts()`), since the device cluster that normally does
 so is skipped.
 
-**Finally `tick_devices_after_instruction(master_cycles)`** (`src/core/emulator.cpp:12691`), the
+**Finally `tick_devices_after_instruction(master_cycles)`** (`src/core/emulator.cpp:12688`), the
 shared post-instruction cluster. Its order matters:
 
 ![The post-instruction device cluster, in order](../img/frame-device-cluster.svg)
@@ -386,7 +386,7 @@ edge its bus cycle latches or commits on (`Emulator::sync_io_devices_to()`),
 so it sees what the VHDL register holds at that edge; the rest of the
 instruction is ticked afterwards, so every edge is ticked exactly once.
 
-`Emulator::on_scanline(line)` (`src/core/emulator.cpp:15111`) renders nothing at all. What it does is
+`Emulator::on_scanline(line)` (`src/core/emulator.cpp:15108`) renders nothing at all. What it does is
 capture the previous row's per-line render state through
 `snapshot_row_render_state()` — fallback colour, ULA-enable, stencil and blend
 mode, transparent RGB, ULA clip, LoRes registers, border, the sprite and ULA
