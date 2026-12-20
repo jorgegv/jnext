@@ -235,15 +235,15 @@ SdManagerDialog::SdManagerDialog(Emulator& emu, const sm::Remembered& remembered
     pending_label_->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
     pending_copy_here_ = new QPushButton(tr("Copy Here"));
     pending_copy_here_->setObjectName(QStringLiteral("pending_copy_here"));
-    auto* pending_cancel = new QPushButton(tr("Cancel"));
-    pending_cancel->setObjectName(QStringLiteral("pending_cancel"));
+    pending_copy_here_->setVisible(false);
+    pending_cancel_ = new QPushButton(tr("Cancel"));
+    pending_cancel_->setObjectName(QStringLiteral("pending_cancel"));
+    pending_cancel_->setVisible(false);
     pending_row->addWidget(pending_label_, 1);
-    pending_row->addWidget(pending_copy_here_);
-    pending_row->addWidget(pending_cancel);
     pending_bar_->setVisible(false);
     left->addWidget(pending_bar_);
     connect(pending_copy_here_, &QPushButton::clicked, this, [this] { copy_pending(); });
-    connect(pending_cancel, &QPushButton::clicked, this, [this] { cancel_pending(); });
+    connect(pending_cancel_, &QPushButton::clicked, this, [this] { cancel_pending(); });
     drop_hint_ = new QLabel(tr("Drag files and folders here from your file browser to copy them onto the card (hold Shift to "
                                "move them). Drag items out of this list to copy them to your computer."));
     drop_hint_->setObjectName(QStringLiteral("drop_hint"));
@@ -327,18 +327,24 @@ SdManagerDialog::SdManagerDialog(Emulator& emu, const sm::Remembered& remembered
     panes->addLayout(right, 1);
     card_view_->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
     host_view_->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
-    auto* close = new QPushButton(tr("Close"));
+    close_button_ = new QPushButton(tr("Close"));
+    auto* close = close_button_;
     close->setObjectName(QStringLiteral("close_button"));
     auto* bottom = new QHBoxLayout;
     bottom->addWidget(slot_combo_);
     bottom->addWidget(read_only_box_);
     bottom->addStretch(1);
+    bottom->addWidget(pending_copy_here_);   // while a copy waits, Copy Here and Cancel stand in Close's place
+    bottom->addWidget(pending_cancel_);
     bottom->addWidget(close);
     auto* outer = new QVBoxLayout(this);
     outer->addWidget(drop_hint_);   // Single only: one row over the pane, the whole width of the window
     outer->addLayout(panes, 1);
     outer->addWidget(card_note_);   // the permanent note, or why the card is read-only: one row under both panes
     outer->addLayout(bottom);
+    // Enter = Copy Here while a copy waits (nothing otherwise: hidden); explicit, because Qt would otherwise pick the first
+    // push button of the focus chain, which the move into the bottom row makes "Copy >".
+    pending_copy_here_->setDefault(true);
 
     // ---- actions: one set per pane, in its context menu and on its keys ----
     auto add_actions = [this](QListView* view, Side side, const QString& prefix) {
@@ -1056,7 +1062,7 @@ void SdManagerDialog::set_pending_copy(const QStringList& paths) {
     QString text = tr("Open the folder on the SD card to copy to, then click Copy Here: %1").arg(names.join(QStringLiteral(", ")));
     if (pending_.size() > 3) text += tr(" and %n more", nullptr, pending_.size() - 3);
     pending_label_->setText(text);
-    pending_bar_->setVisible(true);
+    show_pending(true);
     update_actions();
     show();
     raise();
@@ -1073,9 +1079,16 @@ bool SdManagerDialog::copy_pending() {
     return ok;
 }
 
+void SdManagerDialog::show_pending(bool on) {
+    pending_bar_->setVisible(on);
+    pending_copy_here_->setVisible(on);
+    pending_cancel_->setVisible(on);
+    close_button_->setVisible(!on);
+}
+
 void SdManagerDialog::cancel_pending() {
     pending_.clear();
-    pending_bar_->setVisible(false);
+    show_pending(false);
     update_actions();
 }
 

@@ -88,7 +88,7 @@ into the file browser is not available in this style: use **Copy >**, or switch 
 Each pane has a title above it, **SD Card** over the card pane and **Host filesystem**
 over the host pane. Both panes are lists, the same size, with their top and bottom edges
 aligned; the folder each shows is written under its title. The slot selector and the **Read-only** box are
-in the bottom row, with **Close**, and one line under the panes tells you the rule for
+in the bottom row, with **Close** (while a dropped copy waits, **Copy Here** and **Cancel** stand there instead of **Close**), and one line under the panes tells you the rule for
 changing the card (or why it is read-only).
 
 Double-click a folder, or select it and press **Enter**, to enter it. Every folder
@@ -142,9 +142,9 @@ refused as soon as it reaches the list.
 
 Files and folders dropped on JNEXT's main window can be copied to the card too (see [Dropping files
 on the window](index.md#dropping-files-on-the-window)). Choosing **Copy to the SD Card…** opens this window, in either
-style, with a bar over the card list that names the dropped items, **Copy Here** and **Cancel**. Open the
-folder you want on the card and click **Copy Here**; nothing is written before that. **Cancel**, or
-closing the window, forgets the drop. If the card is read-only (the **Read-only** box is ticked, or
+style, with a line over the card list that names the dropped items, and **Copy Here** and **Cancel** at the bottom right, where **Close** was. Open the
+folder you want on the card and click **Copy Here** (or press **Enter**); nothing is written before that. **Cancel**, or
+closing the window, forgets the drop. **Close** comes back once the copy is done or cancelled. If the card is read-only (the **Read-only** box is ticked, or
 the card cannot be written) or a card operation is running, **Copy Here** is greyed and the drop waits
 until you untick the box or the operation is done. A newer drop replaces one that is waiting.
 
