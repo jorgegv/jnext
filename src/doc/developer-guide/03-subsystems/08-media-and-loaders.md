@@ -1656,7 +1656,7 @@ empty card the same way: an exclusive create, the distribution's MBR from `fat32
 the minimal card writes), the length, then `fat32_format_and_populate` with an empty tree and
 `au_size = 0`, which lets FatFs pick the cluster size from the volume size (512 B at 64 MiB, 8 KiB at
 1 GiB, 16 KiB at 2 GiB, 32 KiB from 4 GiB); every result has more than 65525 clusters or `f_mkfs`
-refuses. Formatting goes through the FatFs glue, so it counts as a host write for the write generation.
+refuses. Formatting goes through the FatFs glue, so it counts as a host write for the write generation. The SD card file manager's **New Card Image...** button goes through `sdmanager::create_card_image`, which refuses a path the machine holds before calling it.
 
 A distribution is identified by the file name of its zip (`sn-emulator-24.11.zip`),
 the basename of the effective download address. `provision_sd_card` records it in
