@@ -552,7 +552,9 @@ static void ps_serve(Emulator& e)
         check("TPS-17", "Tape > Fast Load checked while a TAP plays block 1: the block finishes in real time, then the deck is fast at block 2 and the trap serves it; "
                         "unchecked again before the gap, the deck stays real time and goes on to block 2",
               ok && pending && cursor && served && back,
-              std::string(ok ? "" : " ok") + (pending ? "" : " pending") + (cursor ? "" : " cursor") + (served ? "" : " served") + (back ? "" : " back"));
+              std::string(ok ? "" : " ok") + (pending ? "" : " pending") + (cursor ? "" : " cursor") + (served ? "" : " served") + (back ? "" : " back") +
+              " fast=" + std::to_string(e->tape().fast_load()) + " play=" + std::to_string(e->tape().is_playing()) +
+              " blk=" + std::to_string(e->tape_current_block()) + " mem=" + std::to_string(e->mmu().peek(0xA000)));
     }
     {   // TPS-11
         auto e = ps_emu();
