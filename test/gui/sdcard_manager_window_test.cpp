@@ -2873,6 +2873,8 @@ int main(int argc, char** argv)
             d.show();
             QCoreApplication::processEvents();
             const int w0 = d.width();
+            const bool idle = !child<QPushButton>(d, "pending_copy_here")->isVisible() && !child<QPushButton>(d, "pending_cancel")->isVisible() &&
+                              child<QPushButton>(d, "close_button")->isVisible();   // before any copy waits: Close only
             d.set_pending_copy({p590("u.xyz")});
             QCoreApplication::processEvents();
             if (k >= 2) {   // a live style switch with the copy pending
@@ -2882,10 +2884,10 @@ int main(int argc, char** argv)
             std::string why;
             const bool ok = geometry(d, why);
             const bool same_w = k >= 2 || d.width() == w0;
-            all = all && ok && same_w;
-            whys += std::to_string(k) + ":" + why + (same_w ? "" : " width_changed") + " | ";
+            all = all && ok && same_w && idle;
+            whys += std::to_string(k) + ":" + why + (same_w ? "" : " width_changed") + (idle ? "" : " idle_wrong") + " | ";
         }
-        check("SDMW-87", "with a copy waiting, Copy Here and Cancel are in the bottom row on the slot selector's row, Copy Here left of Cancel, Cancel at the window's right content edge where Close was, outside the pending line's bar, and Close is not shown; the line naming the files stays over the card list; in Single, in Dual and after a live style switch either way; the window keeps its width",
+        check("SDMW-87", "with a copy waiting, Copy Here and Cancel are in the bottom row on the slot selector's row, Copy Here left of Cancel, Cancel at the window's right content edge where Close was, outside the pending line's bar, and Close is not shown; the line naming the files stays over the card list; in Single, in Dual and after a live style switch either way; the window keeps its width; before any copy waits, in both styles, Copy Here and Cancel are hidden and Close is shown",
               all, whys);
     }
     {
@@ -2910,6 +2912,7 @@ int main(int argc, char** argv)
         };
         const std::string sha = sha_file(a.p);
         const QStringList one{p590("u.xyz")};
+        const bool idle = !here->isVisible() && !cancel->isVisible() && close->isVisible();   // a fresh window: Close only
         d.set_pending_copy(one);
         cancel->click();
         const bool a_ok = back() && d.pending_copy().isEmpty() && sha_file(a.p) == sha;
@@ -2926,9 +2929,9 @@ int main(int argc, char** argv)
                             d.pending_copy() == QStringList{p590("x.bas")} && sha_file(a.p) == sha2;
         ro->setChecked(false);
         const bool c_en = here->isEnabled();
-        check("SDMW-88", "Close comes back, in its old place, when the copy ends and only then: after Cancel and after a successful Copy Here the two buttons are hidden; a refused Copy Here (Read-only ticked) keeps both buttons, Close hidden and the card untouched, and Copy Here is enabled again once unticked",
-              a_ok && b_ok && c_kept && c_en,
-              std::to_string(a_ok) + std::to_string(b_ok) + std::to_string(c_kept) + std::to_string(c_en));
+        check("SDMW-88", "Close is alone in a fresh window and comes back, in its old place, when the copy ends and only then: after Cancel and after a successful Copy Here the two buttons are hidden; a refused Copy Here (Read-only ticked) keeps both buttons, Close hidden and the card untouched, and Copy Here is enabled again once unticked",
+              idle && a_ok && b_ok && c_kept && c_en,
+              std::to_string(idle) + std::to_string(a_ok) + std::to_string(b_ok) + std::to_string(c_kept) + std::to_string(c_en));
     }
     {
         // SDMW-89
