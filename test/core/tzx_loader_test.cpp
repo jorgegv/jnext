@@ -558,6 +558,489 @@ struct BlockCase {
 }
 }
 
+
+// GH #619: manual tape Play/Stop on the TZX deck, in their own functions (main() must stay under
+// the wasm function-size bound, developer guide section 4.7).
+//
+// Oracle: FUSE 1.6.0 tape.c. tape_stop() saves the time left to the next edge and removes the edge
+// event, leaves the block position alone; tape_play() re-adds the saved distance. So Stop/Play is
+// a pure pause: the signal after Play is the uninterrupted signal shifted by the stopped time.
+// Fast mode: the issue fixes it (Stop holds the tape, the 48K ROM LD-BYTES waits, Play serves the
+// next block); the uninterrupted run through the real ROM (ldrig) is its oracle.
+namespace {
+
+struct StopPlayResult { int status = 0; int edges = 0; };   // status: 1 equal, 2 diverged, 0 setup failed
+
+uint8_t ps_step(TzxLoader& t, uint64_t now) {
+    t.set_auto_policy(false, false, true);
+    return t.update(now);
+}
+
+}  // namespace
+
+[[gnu::noinline]] static void run_play_stop_tzx_rows()
+{
+    const Bytes dat2 = tap_body(0xFF, {6, 7, 8, 9, 10});
+    const Bytes b0 = b10(hdr_body()), b1 = b10(data_body()), b2 = b10(dat2);
+    const std::string three = write_file("ps3.tzx", concat({kHeader, b0, b1, b2}));
+    auto start = [](TzxLoader& t, const std::string& p) {
+        t.load(p);
+        t.set_fast_load(false);
+        t.start_playback(100);
+    };
+    // Step the deck (61 T at a time) until `pred(deck, state)` holds.
+    auto advance_until = [](TzxLoader& t, uint64_t& now, auto pred) {
+        for (int i = 0; i < 2000000; ++i) {
+            now += 61;
+            ps_step(t, now);
+            if (pred(t, t.deck_state(now))) return true;
+        }
+        return false;
+    };
+    auto in_block1_data = [](const TzxLoader& t, const TzxLoader::DeckState& d) {
+        return d.phase == "data" && t.current_block() == 1 && d.data_pos >= 2;
+    };
+    // Two decks run to `pred`; B is stopped there, played D T-states later; A's levels at T equal B's at T + D.
+    auto stop_play = [&](const std::string& p, auto pred, uint64_t D, int steps) {
+        StopPlayResult r;
+        TzxLoader a, b;
+        start(a, p); start(b, p);
+        uint64_t na = 100, nb = 100;
+        if (!advance_until(a, na, pred) || !advance_until(b, nb, pred) || na != nb) return r;
+        b.stop(nb);
+        if (b.is_playing() || !b.stopped()) return r;
+        b.play(nb + D);
+        r.status = 1;
+        uint8_t prev = ps_step(a, na);
+        for (int i = 1; i <= steps; ++i) {
+            const uint8_t la = ps_step(a, na + 61u * static_cast<uint64_t>(i));
+            const uint8_t lb = ps_step(b, nb + D + 61u * static_cast<uint64_t>(i));
+            if (la != lb) { r.status = 2; return r; }
+            if (la != prev) ++r.edges;
+            prev = la;
+        }
+        return r;
+    };
+
+    {   // TZXS-01
+        const StopPlayResult r = stop_play(three, in_block1_data, 70000, 400000);
+        check("TZXS-01", "Stop in the middle of block 1's data and Play 70000 T-states later: the EAR level is the uninterrupted deck's, "
+                         "shifted by the stopped time, to the end of the tape (the edge times are rebased, the level is not zeroed)",
+              r.status == 1 && r.edges > 200, "status=" + std::to_string(r.status) + " edges=" + std::to_string(r.edges));
+    }
+    {   // TZXS-02
+        const StopPlayResult r = stop_play(three, [](const TzxLoader&, const TzxLoader::DeckState& d) {
+            return d.playing && d.phase == "idle" && d.gap_done == 1; }, 70000, 400000);
+        check("TZXS-02", "Stop inside the pause after a block and Play 70000 T-states later: the rest of the pause elapses before the next block's first edge, as in the uninterrupted deck",
+              r.status == 1 && r.edges > 200, "status=" + std::to_string(r.status) + " edges=" + std::to_string(r.edges));
+    }
+    {   // TZXS-03
+        const Bytes loop = concat({kHeader, concat({{0x24}, le16(3)}), concat({{0x12}, le16(2168), le16(100)}), {0x25}, b1});
+        const std::string p = write_file("ps_loop.tzx", loop);
+        const StopPlayResult r = stop_play(p, [](const TzxLoader&, const TzxLoader::DeckState& d) {
+            return d.playing && d.phase == "tone" && d.loop_count > 0; }, 70000, 400000);
+        check("TZXS-03", "Stop inside a 3-repeat loop of a pure tone and Play: the loop continues, the remaining repeats equal the uninterrupted deck's",
+              r.status == 1 && r.edges > 200, "status=" + std::to_string(r.status) + " edges=" + std::to_string(r.edges));
+    }
+    {   // TZXS-04
+        TzxLoader t; t.load(three); t.set_fast_load(false);
+        t.select_block(1, 100, false);
+        const bool held_before = t.is_held();
+        t.stop(200);
+        const bool masked = held_before && !t.is_held() && !t.is_playing() && !t.resume(300);
+        const uint64_t tp = 5000;
+        t.play(tp);
+        TzxLoader c; c.load(three); c.set_fast_load(false);
+        c.select_block(1, tp, true);
+        bool same = t.deck_state(tp) == c.deck_state(tp);
+        int edges = 0;
+        uint8_t prev = 0;
+        for (int i = 1; i <= 20000; ++i) {
+            const uint8_t x = ps_step(t, tp + 13u * static_cast<uint64_t>(i)), y = ps_step(c, tp + 13u * static_cast<uint64_t>(i));
+            if (x != y) same = false;
+            if (x != prev) ++edges;
+            prev = x;
+        }
+        check("TZXS-04", "Stop on a held deck: it reads as not held and resume() does nothing; Play starts the next block from its first pulse at the Play instant (a fresh deck positioned there)",
+              masked && t.is_playing() && same && edges > 50, "edges=" + std::to_string(edges));
+    }
+    {   // TZXS-05
+        const std::string p = write_file("ps_stop.tzx", concat({kHeader, b0, concat({{0x20}, le16(0)}), b1}));
+        TzxLoader t; start(t, p);
+        uint64_t now = 100;
+        bool stopped_by_block = false;
+        for (int i = 0; i < 600000 && !stopped_by_block; ++i) {
+            now += 211;
+            ps_step(t, now);
+            stopped_by_block = !t.is_playing();
+        }
+        const bool rest = stopped_by_block && !t.is_held() && !t.stopped();
+        t.play(now);
+        bool plays = t.is_playing();
+        for (int i = 0; i < 2000; ++i) { now += 13; ps_step(t, now); }
+        check("TZXS-05", "a pause-0 stop block with auto play off leaves the deck at rest (not held); Play continues with the block after it",
+              rest && plays && t.is_playing() && t.current_block() == 2,
+              "rest=" + std::to_string(rest) + " block=" + std::to_string(t.current_block()));
+    }
+    {   // TZXS-06
+        const std::string p = write_file("ps5.tzx", concat({kHeader, b1, b1, b1, b1, b1}));
+        TzxLoader t; start(t, p);
+        t.stop(40);                                        // 60 T before the next edge: a stale distance to rebase
+        const bool sel = t.select_block(4, 200, true);
+        const bool at_rest = sel && t.current_block() == 4 && !t.is_playing() && t.stopped();
+        const uint64_t tp = 9000;
+        t.play(tp);
+        TzxLoader c; c.load(p); c.set_fast_load(false);
+        c.select_block(4, tp, true);
+        bool same = true;
+        for (int i = 1; i <= 5000; ++i)
+            if (ps_step(t, tp + 13u * static_cast<uint64_t>(i)) != ps_step(c, tp + 13u * static_cast<uint64_t>(i))) same = false;
+        check("TZXS-06", "select_block(4, play) while stopped leaves the deck at block 4, not playing; Play plays block 4 from its first pulse at the Play instant",
+              at_rest && same && t.is_playing() && t.current_block() == 4, "cur=" + std::to_string(t.current_block()));
+    }
+    {   // TZXS-07
+        TzxLoader t; t.load(three);
+        t.select_block(2, 100, false);                     // fast: the cursor moves to block 2
+        t.stop(100);
+        t.start_playback_from_fast_position(100, false);
+        const auto d = t.deck_state(100);
+        const bool at_rest = !t.fast_load() && !t.is_playing() && !t.is_held() && d.offset == d.fast_offset &&
+                             d.phase == "idle" && t.stopped() && !d.playing;   // nothing began playing underneath
+        t.play(500);
+        check("TZXS-07", "start_playback_from_fast_position() while stopped puts the player at the fast cursor, not playing; Play plays that block",
+              at_rest && t.is_playing() && t.current_block() == 2, "cur=" + std::to_string(t.current_block()));
+    }
+    {   // TZXS-08
+        TzxLoader a; start(a, three);
+        uint64_t na = 100;
+        const bool at = advance_until(a, na, in_block1_data);
+        a.stop(na);
+        const auto d1 = a.deck_state(na), d2 = a.deck_state(na + 10000);
+        const bool frozen = d1.edge_in == d2.edge_in && d1.edge_in >= 0;
+        const uint64_t shift = 123457, D = 70000;
+        TzxLoader b; b.load(three); b.set_fast_load(false);
+        std::string why;
+        const bool restored = b.restore_deck(d1, na + shift, why);
+        b.stop(na + shift);
+        a.play(na + D);
+        b.play(na + shift + D);
+        bool same = true;
+        int edges = 0;
+        uint8_t prev = ps_step(a, na + D);
+        for (int i = 1; i <= 100000; ++i) {
+            const uint64_t t = na + D + 61u * static_cast<uint64_t>(i);
+            const uint8_t la = ps_step(a, t), lb = ps_step(b, t + shift);
+            if (la != lb) same = false;
+            if (la != prev) ++edges;
+            prev = la;
+        }
+        check("TZXS-08", "a stopped deck's deck_state() holds the frozen distance to the next edge (equal for save instants 10000 T apart); restored onto a re-based clock, stopped and played, it returns the original's levels",
+              at && frozen && restored && same && edges > 50, why + " edges=" + std::to_string(edges));
+    }
+    {   // TZXS-09
+        TzxLoader t; start(t, three);
+        uint64_t now = 100;
+        const bool at = advance_until(t, now, in_block1_data);
+        t.stop(now);
+        const bool imm = t.handover_to_fast_at_gap();
+        const bool pending = !imm && t.handover_pending() && !t.fast_load();
+        t.play(now + 1000);
+        now += 1000;
+        for (int i = 0; i < 400000 && !t.fast_load(); ++i) { now += 61; ps_step(t, now); }
+        const auto d = t.deck_state(now);
+        const int block2 = static_cast<int>(kHeader.size() + b0.size() + b1.size());
+        check("TZXS-09", "a handover to fast loading asked of a deck stopped mid-block waits (the stopped deck is still playing underneath); after Play the block finishes in real time and the fast cursor lands on the NEXT block",
+              at && pending && t.fast_load() && !t.is_playing() && d.fast_offset == block2 && !t.handover_pending(),
+              "fast_offset=" + std::to_string(d.fast_offset) + " want=" + std::to_string(block2));
+    }
+    {   // TZXS-10
+        TzxLoader a, b; start(a, three); start(b, three);
+        uint64_t na = 100, nb = 100;
+        const bool at = advance_until(a, na, in_block1_data) && advance_until(b, nb, in_block1_data);
+        b.stop(nb);
+        TzxLoader m(std::move(b));
+        TzxLoader n;
+        n = std::move(m);
+        const bool kept = n.stopped() && !n.is_playing();
+        const uint64_t D = 70000;
+        n.play(nb + D);
+        bool same = true;
+        for (int i = 1; i <= 50000; ++i)
+            if (ps_step(a, na + 61u * static_cast<uint64_t>(i)) != ps_step(n, nb + D + 61u * static_cast<uint64_t>(i))) same = false;
+        check("TZXS-10", "a stopped mid-block loader moved by constructor and by assignment keeps its Stop and, played, the original's levels",
+              at && kept && same && n.is_playing());
+    }
+    {   // TZXS-11
+        TzxLoader a; start(a, three);
+        uint64_t na = 100;
+        const bool at = advance_until(a, na, in_block1_data);
+        auto ds = a.deck_state(na);
+        ds.edge_in = -500;                                 // hostile: the next edge "already fired"
+        TzxLoader b; b.load(three); b.set_fast_load(false);
+        std::string why;
+        const bool restored = b.restore_deck(ds, na, why);
+        b.stop(na);
+        b.play(na + 7);
+        const auto d = b.deck_state(na + 7);
+        check("TZXS-11", "a stopped deck restored with a negative edge distance gets 0 (the edge fires at the first update after Play), no unsigned wrap",
+              at && restored && d.edge_in == 0 && b.is_playing(), why + " edge_in=" + std::to_string(d.edge_in));
+    }
+}
+
+static std::unique_ptr<Emulator> ps_emu(bool auto_play = true)
+{
+    auto e = std::make_unique<Emulator>();
+    EmulatorConfig cfg;
+    cfg.type = MachineType::ZX48K;
+    cfg.rewind_buffer_frames = 0;
+    cfg.sd_card_image = ldrig::sd_image();
+    cfg.sd_card_readonly = true;
+    cfg.tape_auto_play = auto_play;
+    if (!e->init(cfg)) return nullptr;
+    // A guest that does nothing: JR $ at 0x8000, interrupts off, so frames only run the deck.
+    e->mmu().write(0x8000, 0x18); e->mmu().write(0x8001, 0xFE);
+    auto r = e->cpu().get_registers();
+    r.PC = 0x8000; r.SP = 0x9000; r.IFF1 = r.IFF2 = 0;
+    e->cpu().set_registers(r);
+    return e;
+}
+
+// Serve the next block of a fast TZX to IX = 0xA000, DE = 5.
+static void ps_serve(Emulator& e)
+{
+    auto r = e.cpu().get_registers();
+    r.AF2 = 0xFF01; r.IX = 0xA000; r.DE = 5; r.AF = 0;
+    e.cpu().set_registers(r);
+    e.tzx_tape().handle_ld_bytes_trap(e);
+}
+
+[[gnu::noinline]] static void run_play_stop_tzx_rom_rows()
+{
+    using namespace ldrig;
+    const Bytes d1 = tap_body(0xFF, {1, 2, 3, 4, 5});
+    const Bytes d2 = tap_body(0xFF, {6, 7, 8, 9, 10});
+    const Bytes d3 = tap_body(0xFF, {11, 12, 13, 14, 15});
+    const std::string three = write_file("psr3.tzx", concat({kHeader, b10(d1), b10(d2), b10(d3)}));
+    const uint16_t jr = static_cast<uint16_t>(0x8000 + caller(Case{}).size());
+
+    {   // TPS-02
+        Case c; c.tzx = true; c.path = three; c.prefill = Bytes(5, 0xEE);
+        const Result base = run(c, true, 30);
+        bool waited = false;
+        Case s = c;
+        s.before = [](Emulator& e) { e.tape_stop(); };
+        s.each_frame = [&](Emulator& e, int f) {
+            if (f == 98)
+                waited = e.cpu().pc() != jr && e.mmu().peek(0xA000) == 0xEE && e.tape_current_block() == 0 &&
+                         e.tzx_tape().stopped();
+            if (f == 99) e.tape_play();
+        };
+        const Result r = run(s, true, 130);
+        std::string why;
+        check("TPS-02", "TZX fast: a stopped deck makes the ROM LD-BYTES wait (100 frames: memory untouched, block 0 still next, the trap did not fire); "
+                        "Play, and the load completes with the state of the uninterrupted fast load",
+              base.reached && r.built && waited && r.reached && same_state(r, base, &why) && r.mem[0] == 1, why);
+    }
+    {   // TPS-04
+        Case c; c.tzx = true; c.path = three;
+        const Result base = run(c, false, 400);
+        bool still = false;
+        Case s = c;
+        s.before = [](Emulator& e) { e.tape_stop(); };
+        s.each_frame = [&](Emulator& e, int f) {
+            if (f == 98) still = e.tzx_tape().stopped() && !e.tzx_tape().is_playing() && !e.tzx_tape().is_held();
+            if (f == 99) e.tape_play();
+        };
+        const Result r = run(s, false, 500);
+        std::string why;
+        check("TPS-04", "TZX real time, auto play on: a Stop before the leader is not undone by auto play (100 frames of the ROM polling: still stopped, not playing, not held); "
+                        "Play, and the load completes with the state of the uninterrupted real-time load",
+              base.reached && r.built && still && r.reached && same_state(r, base, &why) && r.mem[0] == 1, why);
+    }
+    {   // TPS-05Z
+        Case c; c.tzx = true; c.path = three; c.auto_play = false;
+        const Result base = run(c, false, 400);
+        bool still = false;
+        Case s = c;
+        s.each_frame = [&](Emulator& e, int f) {
+            if (f == 30) e.tape_stop();                 // about 1000 pilot pulses in
+            if (f == 79)
+                still = e.tzx_tape().stopped() && !e.tzx_tape().is_playing() &&
+                        e.tzx_tape().deck_state(e.monotonic_tstates()).phase == "pilot";
+            if (f == 80) e.tape_play();
+        };
+        const Result r = run(s, false, 500);
+        std::string why;
+        check("TPS-05Z", "TZX real time, auto play off: Stop in the pilot, 50 frames, Play: the ROM re-synchronises on the rest of the pilot and the load completes with the uninterrupted state",
+              base.reached && r.built && still && r.reached && same_state(r, base, &why) && r.mem[0] == 1, why);
+    }
+    {   // TPS-06Z
+        std::string bad;
+        for (int mode = 0; mode < 3; ++mode) {          // fast, real time auto on, real time auto off
+            Case c; c.tzx = true; c.path = three; c.auto_play = mode != 2; c.prefill = Bytes(5, 0xEE);
+            bool at_rest = false;
+            c.before = [&](Emulator& e) {
+                e.tape_stop();
+                const bool ok = e.tape_select_block(1);
+                at_rest = ok && e.tape_current_block() == 1 && e.tzx_tape().stopped() &&
+                          !e.tzx_tape().is_playing() && !e.tzx_tape().is_held();
+            };
+            bool waited = false;
+            c.each_frame = [&](Emulator& e, int f) {
+                if (f == 48) waited = e.cpu().pc() != jr && e.mmu().peek(0xA000) == 0xEE && e.tzx_tape().stopped();
+                if (f == 49) e.tape_play();
+            };
+            const Result r = run(c, mode == 0, 450);
+            if (!(r.built && at_rest && waited && r.reached && carry(r) && r.mem[0] == 6))
+                bad += " mode" + std::to_string(mode) + " mem0=" + std::to_string(r.mem.empty() ? -1 : r.mem[0]);
+        }
+        check("TPS-06Z", "tape_select_block(1) while stopped on a TZX (fast, real time auto on, real time auto off): at block 1, stopped, not playing, not held; "
+                         "the ROM does not load until Play, then loads block 1 (the second block's 6..10)",
+              bad.empty(), bad);
+    }
+}
+
+[[gnu::noinline]] static void run_play_stop_tzx_emulator_rows()
+{
+    const Bytes d1 = tap_body(0xFF, {1, 2, 3, 4, 5});
+    const Bytes d2 = tap_body(0xFF, {6, 7, 8, 9, 10});
+    const Bytes d3 = tap_body(0xFF, {11, 12, 13, 14, 15});
+    const Bytes b0 = b10(d1), b1 = b10(d2);
+    const std::string three = write_file("pse3.tzx", concat({kHeader, b0, b1, b10(d3)}));
+    using S = Emulator::TapeDeckState;
+
+    {   // TPS-09Z
+        // Fast deck, two blocks served, Tape > Fast Load unchecked, auto play off: block 2 plays in real time
+        // from its first pulse (the levels of a fresh deck positioned there).
+        auto a = ps_emu(false);
+        const bool oka = a && a->load_tzx(three, true);
+        ps_serve(*a); ps_serve(*a);
+        const uint64_t now = a->monotonic_tstates();
+        a->set_tape_fast_load(false);
+        TzxLoader ref; ref.load(three); ref.set_fast_load(false);
+        ref.select_block(2, now, true);
+        bool same = true;
+        int edges = 0;
+        uint8_t prev = 0;
+        for (int i = 1; i <= 5000; ++i) {
+            const uint8_t x = ps_step(a->tzx_tape(), now + 100u * static_cast<uint64_t>(i)),
+                          y = ps_step(ref, now + 100u * static_cast<uint64_t>(i));
+            if (x != y) same = false;
+            if (x != prev) ++edges;
+            prev = x;
+        }
+        const bool plays = oka && !a->tzx_tape().fast_load() && a->tzx_tape().is_playing() && same && edges > 50;
+        auto b = ps_emu(true);
+        const bool okb = b && b->load_tzx(three, true);
+        ps_serve(*b); ps_serve(*b);
+        b->set_tape_fast_load(false);
+        const bool waits = okb && b->tzx_tape().is_held() && !b->tzx_tape().is_playing() && b->tape_current_block() == 2 &&
+                           b->tape_deck_state() == S::Waiting;
+        auto c = ps_emu(false);
+        const bool okc = c && c->load_tzx(three, true);
+        ps_serve(*c); ps_serve(*c);
+        c->tape_stop();
+        c->set_tape_fast_load(false);
+        const bool at_rest = okc && c->tzx_tape().stopped() && !c->tzx_tape().is_playing() && c->tape_current_block() == 2;
+        c->tape_play();
+        const bool plays_c = c->tzx_tape().is_playing() && c->tape_current_block() == 2;
+        check("TPS-09Z", "Tape > Fast Load unchecked mid-tape (two blocks served): auto play off plays block 2 in real time from its first pulse (not block 0), auto play on holds it there; "
+                         "stopped first, the deck stays stopped at block 2 and Play plays it",
+              plays && waits && at_rest && plays_c,
+              std::to_string(plays) + std::to_string(waits) + std::to_string(at_rest) + std::to_string(plays_c));
+    }
+    {   // TPS-10
+        const int block2 = static_cast<int>(kHeader.size() + b0.size() + b1.size());
+        auto to_mid_block1 = [&](Emulator& e) {
+            for (int i = 0; i < 600; ++i) {
+                e.run_frame();
+                if (e.tape_current_block() == 1 && e.tzx_tape().deck_state(e.monotonic_tstates()).phase == "data") return true;
+            }
+            return false;
+        };
+        auto e = ps_emu(false);
+        const bool ok = e && e->load_tzx(three, false) && to_mid_block1(*e);
+        e->set_tape_fast_load(true);
+        const bool pending = e->tzx_tape().handover_pending() && e->tzx_tape().is_playing() && !e->tzx_tape().fast_load();
+        for (int i = 0; i < 600 && !e->tzx_tape().fast_load(); ++i) e->run_frame();
+        const auto d = e->tzx_tape().deck_state(e->monotonic_tstates());
+        const bool cursor = e->tzx_tape().fast_load() && !e->tzx_tape().is_playing() && d.fast_offset == block2;
+        e->mmu().write(0xA000, 0xEE);
+        ps_serve(*e);
+        const bool served = e->mmu().peek(0xA000) == 11;     // block 2's payload, not block 0's
+        auto f = ps_emu(false);
+        const bool okf = f && f->load_tzx(three, false) && to_mid_block1(*f);
+        f->set_tape_fast_load(true);
+        f->set_tape_fast_load(false);
+        const bool back = okf && !f->tzx_tape().handover_pending() && !f->tzx_tape().fast_load() && f->tzx_tape().is_playing();
+        check("TPS-10", "Tape > Fast Load checked while a TZX plays block 1: the block finishes in real time, then the fast cursor stands on block 2 and the trap serves it (not block 0); "
+                        "unchecked again before the gap, the deck stays real time",
+              ok && pending && cursor && served && back,
+              std::string(ok ? "" : " ok") + (pending ? "" : " pending") + (cursor ? "" : " cursor") + (served ? "" : " served") + (back ? "" : " back"));
+    }
+    {   // TPS-12Z
+        auto e = ps_emu();
+        const bool ok = e && e->load_tzx(three, true);
+        ps_serve(*e);
+        e->tape_stop();
+        e->rzx_suspend_tape_traps();
+        const auto d = e->tzx_tape().deck_state(e->monotonic_tstates());
+        const bool real = !e->tzx_tape().fast_load() && e->tzx_tape().stopped() && !e->tzx_tape().is_playing() &&
+                          d.offset == d.fast_offset && e->tape_current_block() == 1;
+        e->tape_play();
+        check("TPS-12Z", "an RZX recording starting under a stopped fast TZX deck makes it real time at its block, still stopped and not playing; Play plays that block",
+              ok && real && e->tzx_tape().is_playing() && e->tape_current_block() == 1);
+    }
+    {   // TPS-14Z
+        auto e = ps_emu(false);
+        e->load_tzx(three, false);
+        const bool playing = e->tape_deck_state() == S::Playing;
+        e->tape_stop();
+        const bool stopped = e->tape_deck_state() == S::Stopped;
+        e->load_tzx(three, true);
+        const bool fast = e->tape_deck_state() == S::Fast;
+        ps_serve(*e); ps_serve(*e); ps_serve(*e);
+        const bool end_fast = e->tape_deck_state() == S::End;
+        auto w = ps_emu(true);
+        w->load_tzx(three, false);
+        w->tape_select_block(1);
+        const bool waiting = w->tape_deck_state() == S::Waiting;
+        auto o = ps_emu(false);
+        o->load_tzx(three, false);
+        o->tzx_tape().set_auto_policy(false, false, true);
+        o->tzx_tape().update(o->monotonic_tstates() + 400000000ULL);   // play the whole tape out
+        const bool end_rt = o->tape_deck_state() == S::End;
+        check("TPS-14Z", "tape_deck_state() on a TZX: Playing, Stopped, Fast, End (a fast deck at its end, a real-time deck played out) and Waiting (held by auto play)",
+              playing && stopped && fast && end_fast && waiting && end_rt,
+              std::string(playing ? "" : " playing") + (stopped ? "" : " stopped") + (fast ? "" : " fast") +
+              (end_fast ? "" : " end_fast") + (waiting ? "" : " waiting") + (end_rt ? "" : " end_rt"));
+    }
+    {   // TPS-15Z
+        auto e = ps_emu(false);
+        e->load_tzx(three, false);
+        e->tape_toggle_play();
+        const bool a = e->tape_deck_state() == S::Stopped;
+        e->tape_toggle_play();
+        const bool b = e->tape_deck_state() == S::Playing;
+        auto w = ps_emu(true);
+        w->load_tzx(three, false);
+        w->tape_select_block(1);
+        w->tape_toggle_play();
+        const bool c = w->tape_deck_state() == S::Stopped;
+        w->tape_toggle_play();
+        const bool d = w->tape_deck_state() == S::Playing;
+        auto f = ps_emu(false);
+        f->load_tzx(three, true);
+        f->tape_toggle_play();
+        const bool g = f->tape_deck_state() == S::Stopped;
+        f->tape_toggle_play();
+        const bool h = f->tape_deck_state() == S::Fast;
+        check("TPS-15Z", "tape_toggle_play() on a TZX: Playing -> Stopped -> Playing; Waiting -> Stopped -> Playing; Fast -> Stopped -> Fast",
+              a && b && c && d && g && h,
+              std::string(a ? "" : " a") + (b ? "" : " b") + (c ? "" : " c") + (d ? "" : " d") + (g ? "" : " g") + (h ? "" : " h"));
+    }
+}
+
 int main(int argc, char** argv) {
     std::printf("TZX container validation tests\n");
     std::printf("===============================================\n\n");
@@ -1985,6 +2468,9 @@ int main(int argc, char** argv) {
     }
 
     run_block_browse_rows();
+    run_play_stop_tzx_rows();
+    run_play_stop_tzx_rom_rows();
+    run_play_stop_tzx_emulator_rows();
 
     Log::emulator()->sinks().pop_back();
     if (!keep) std::filesystem::remove_all(g_root, ec);

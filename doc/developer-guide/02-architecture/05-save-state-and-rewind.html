@@ -202,7 +202,7 @@
   <div class="md-source__repository">
     GitHub
     <ul class="md-source__facts jnext-facts">
-      <li class="md-source__fact" title="the jnext version this guide was rendered from">This version: v1.5.28</li>
+      <li class="md-source__fact" title="the jnext version this guide was rendered from">This version: v1.5.29</li>
       <li class="md-source__fact" id="jnext-latest-fact" title="version.yaml on GitHub main, fetched live and uncached">Latest version: &mdash;</li>
     </ul>
   </div>
@@ -283,7 +283,7 @@
   <div class="md-source__repository">
     GitHub
     <ul class="md-source__facts jnext-facts">
-      <li class="md-source__fact" title="the jnext version this guide was rendered from">This version: v1.5.28</li>
+      <li class="md-source__fact" title="the jnext version this guide was rendered from">This version: v1.5.29</li>
       <li class="md-source__fact" id="jnext-latest-fact" title="version.yaml on GitHub main, fetched live and uncached">Latest version: &mdash;</li>
     </ul>
   </div>
@@ -3306,7 +3306,13 @@ generated schema, like <code>esxdos_hostfs</code>), written and listed in <code>
 when a tape is attached. <code>TapLoader</code>, <code>TzxLoader</code> and <code>WavLoader</code> each expose a
 <code>DeckState</code> (<code>deck_state()</code> / <code>restore_deck()</code>); times are signed distances from
 the save instant and file pointers are byte offsets. The member also carries
-the poll detector, the phantom typist and the recorded auto play. On load,
+the poll detector, the phantom typist, the recorded auto play and the Stop key
+(<code>stopped</code>, an optional key: a file without it, from an older jnext, is not
+stopped; a value that is not a boolean refuses the reattach with one warning; an
+older jnext reading a newer file ignores the key and plays the deck). The
+deck's frozen distances travel as ordinary relative values and the Stop is
+applied right after <code>restore_deck()</code>, before the mode conversions, so those run
+on a stopped deck and leave it stopped. On load,
 <code>Emulator::reattach_jns_tape_()</code> runs last (the state round trip resets the
 detector and, like every <code>load_state()</code>, a rewind's included, closes the
 fast-load pacing window): it re-opens the tape (from the archive when there is one), checks

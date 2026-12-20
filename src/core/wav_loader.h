@@ -34,7 +34,16 @@ public:
     void stop_playback();
 
     /// True if currently playing back.
-    bool is_playing() const { return playing_; }
+    bool is_playing() const { return playing_ && !stopped_; }
+
+    /// Manual Play/Stop (GH #619). Stop freezes the position (the distance from
+    /// the start, clamped at 0) and the loader reports itself not playing; Play
+    /// re-bases the start so playback continues from that position. While
+    /// stopped, start_playback() leaves the deck frozen at sample 0 (Rewind),
+    /// and Play plays it from there. `now` is the monotonic T-state clock.
+    void stop(uint64_t now);
+    void play(uint64_t now);
+    bool stopped() const { return stopped_; }
 
     /// Get the current EAR bit (0 or 1) for the given absolute T-state.
     /// Returns 0 if past end of data or not playing.
@@ -88,6 +97,8 @@ private:
     std::string sha256_;
     bool loaded_ = false;
     bool playing_ = false;
+    bool stopped_ = false;           ///< GH #619: manual Stop
+    uint64_t stop_pos_ = 0;          ///< GH #619: T-states into the recording at the Stop
     uint64_t start_tstates_ = 0;
 
     uint32_t sample_rate_ = 44100;

@@ -8161,6 +8161,160 @@ static int test_gh402_tape_reattach()
     return 0;
 }
 
+// GH #619: the Stop key is deck state, so a .jns records it.
+// Oracle: the uninterrupted machine (the suite's binary-equal method), and NEXT-SNAPSHOT-FORMAT
+// section 7.2 (a field added later is simply absent from an older file).
+[[gnu::noinline]] static void test_gh619_tape_stop()
+{
+    printf("\n--- GH #619: a stopped tape is saved and restored stopped ---\n");
+    using namespace g402;
+    const fs::path base = fs::temp_directory_path() / ("jnext-gh619-" + std::to_string(getpid()));
+    std::error_code ec;
+    fs::remove_all(base, ec);
+    fs::create_directories(base);
+    const std::string tap = (base / "three.tap").string(), tzx = (base / "three.tzx").string();
+    write(tap, tap_of(3));
+    write(tzx, tzx_of(3));
+    auto short_gap = [](int) { return wait_short(6000); };
+    const Prog three = loader_prog(3, short_gap);
+
+    // ── -42: real-time TZX stopped mid-DATA; both machines Play at the same T ──
+    {
+        auto a = make();
+        std::unique_ptr<Emulator> b;
+        a->load_tzx(tzx, false);
+        inject(*a, three.code);
+        const bool mid = run_until(*a, [&] {
+            const auto d = a->tzx_tape().deck_state(a->monotonic_tstates());
+            return d.phase == "data" && d.offset == 10 + 2 * 207 && d.data_pos >= 20;
+        }, 3000);
+        a->tape_stop();
+        Bytes j;
+        const bool saved = mid && save(*a, j);
+        const Fin f0 = cap(*a, false);
+        for (int i = 0; i < 5; ++i) a->run_frame();                // stopped: the deck does not move
+        const bool a_still = a->tzx_tape().stopped() && !a->tzx_tape().is_playing();
+        a->tape_play();
+        for (int i = 0; i < 400; ++i) a->run_frame();
+        const Fin fa = cap(*a, true);
+        a.reset();
+        b = make();
+        jnext::JnsLoadReport rep;
+        const bool loaded = saved && load(*b, j, true, rep);
+        const Fin g0 = cap(*b, false);
+        const bool b_stopped = loaded && b->tzx_tape().stopped() && !b->tzx_tape().is_playing();
+        for (int i = 0; i < 5; ++i) b->run_frame();
+        const bool b_still = b->tzx_tape().stopped() && !b->tzx_tape().is_playing();
+        b->tape_play();
+        for (int i = 0; i < 400; ++i) b->run_frame();
+        const Fin fb = cap(*b, true);
+        check("S6-EMU-TAPE-42", mid && a_still && loaded && f0.decks_same(g0) && f0.mono == g0.mono && b_stopped && b_still &&
+              fa.mono == fb.mono && fa.st == fb.st && fa.decks_same(fb) && block_in_ram(*b, 2) &&
+              b->cpu().pc() == three.end && tape_warnings(rep).empty(),
+              "a real-time TZX stopped mid-DATA of its second block restores stopped, with the deck where it was; "
+              "after both machines Play at the same T-state 400 frames later the state streams and decks are "
+              "identical and the program has loaded every block");
+    }
+    // ── -45: a real-time WAV stopped mid-recording ──
+    {
+        Bytes wav = {'R','I','F','F',0,0,0,0,'W','A','V','E','f','m','t',' ',16,0,0,0,1,0,1,0,
+                     0x44,0xAC,0,0,0x44,0xAC,0,0,1,0,8,0,'d','a','t','a',0x40,0x9C,0,0};   // 40000 samples
+        for (int i = 0; i < 40000; ++i) wav.push_back(((i / 7) & 1) ? 0xC0 : 0x40);
+        const std::string wp = (base / "s.wav").string();
+        write(wp, wav);
+        auto a = make();
+        a->load_wav(wp);
+        inject(*a, edge_poll_prog());
+        for (int i = 0; i < 90; ++i) a->run_frame();
+        a->tape_stop();
+        Bytes j;
+        const bool saved = save(*a, j);
+        nlohmann::json jt = nlohmann::json::parse(member_text(j, "state/tape.json"), nullptr, false);
+        const bool recorded = jt.is_object() && jt.value("stopped", false) == true;
+        const Fin f0 = cap(*a, false);
+        for (int i = 0; i < 5; ++i) a->run_frame();                // stopped: the deck does not move
+        const bool a_still = a->wav_tape().stopped() && !a->wav_tape().is_playing();
+        a->tape_play();
+        for (int i = 0; i < 120; ++i) a->run_frame();
+        const Fin fa = cap(*a, true);
+        a.reset();
+        auto b = make();
+        jnext::JnsLoadReport rep;
+        const bool loaded = saved && load(*b, j, true, rep);
+        const Fin g0 = cap(*b, false);
+        const bool b_stopped = loaded && b->wav_tape().stopped() && !b->wav_tape().is_playing();
+        for (int i = 0; i < 5; ++i) b->run_frame();
+        const bool b_still = b->wav_tape().stopped() && !b->wav_tape().is_playing();
+        b->tape_play();
+        for (int i = 0; i < 120; ++i) b->run_frame();
+        const Fin fb = cap(*b, true);
+        check("S6-EMU-TAPE-45", saved && recorded && a_still && loaded && f0.decks_same(g0) && f0.mono == g0.mono && b_stopped && b_still &&
+              fa.mono == fb.mono && fa.st == fb.st && fa.decks_same(fb) && tape_warnings(rep).empty(),
+              "a real-time WAV stopped mid-recording is written with \"stopped\": true and restores stopped, with the deck where it was; "
+              "after both machines Play at the same T-state 120 frames later the state streams and decks are identical");
+    }
+    // ── -43 / -44: a fast TAP stopped between blocks; the key in the member; older and hostile members ──
+    {
+        auto a = make();
+        a->load_tap(tap, true);
+        inject(*a, three.code);
+        const bool between = run_until(*a, [&] { return a->tape().current_block() == 1; }, 400);
+        a->tape_stop();
+        Bytes j;
+        const bool saved = between && save(*a, j);
+        a.reset();
+        nlohmann::json jt = nlohmann::json::parse(member_text(j, "state/tape.json"), nullptr, false);
+        const bool recorded = jt.is_object() && jt.contains("stopped") && jt["stopped"].is_boolean() &&
+                              jt["stopped"].get<bool>();
+        auto b = make();
+        jnext::JnsLoadReport rep;
+        const bool loaded = saved && load(*b, j, false, rep);
+        const bool b_stopped = loaded && b->tape().stopped() && b->tape().fast_load() && b->tape().current_block() == 1;
+        for (int i = 0; i < 60; ++i) b->run_frame();
+        const bool waits = b->tape().current_block() == 1 && !block_in_ram(*b, 1) && b->tape().stopped();
+        b->tape_play();
+        for (int i = 0; i < 60; ++i) b->run_frame();
+        check("S6-EMU-TAPE-43", recorded && b_stopped && waits && block_in_ram(*b, 0) && block_in_ram(*b, 1) &&
+              block_in_ram(*b, 2) && b->tape().current_block() == 3 && tape_warnings(rep).empty(),
+              "a fast TAP stopped between blocks is written with \"stopped\": true and restores stopped: the trap does "
+              "not fire for 60 frames, and after Play it serves blocks 2 and 3 into RAM");
+
+        // An older file has no "stopped" key: the deck is not stopped. A non-boolean is refused with one warning.
+        Bytes older, hostile;
+        nlohmann::json jo = jt, jh = jt;
+        jo.erase("stopped");
+        jh["stopped"] = "yes";
+        const std::string to = jo.dump(2), th = jh.dump(2);
+        const bool r1 = rewrite(j, nullptr, &to, false, older);
+        const bool r2 = rewrite(j, nullptr, &th, false, hostile);
+        auto c = make(), d = make();
+        jnext::JnsLoadReport rc, rd;
+        const bool lc = r1 && load(*c, older, false, rc);
+        const bool ld = r2 && load(*d, hostile, false, rd);
+        const auto wd = tape_warnings(rd);
+        // The saved fast stopped deck loaded into a real-time session with auto play OFF (the conversion that
+        // would start it): it stays stopped and nothing began playing underneath (the re-saved deck is at rest).
+        auto e = make();
+        e->set_tape_auto_play(false);
+        jnext::JnsLoadReport re;
+        const bool le = load(*e, j, true, re);
+        Bytes j2;
+        const bool resaved = le && save(*e, j2);
+        nlohmann::json jt2 = nlohmann::json::parse(member_text(j2, "state/tape.json"), nullptr, false);
+        const bool at_rest = resaved && jt2.is_object() && jt2.contains("tap") && jt2["tap"].value("playing", true) == false &&
+                             jt2.value("stopped", false) == true;
+        const bool conv_ok = le && e->tape().stopped() && !e->tape().is_playing() && !e->tape().fast_load() && at_rest;
+        check("S6-EMU-TAPE-44", r1 && r2 && lc && c->tape().is_loaded() && !c->tape().stopped() && tape_warnings(rc).empty() &&
+              ld && wd.size() == 1 && wd[0].find("tape.stopped") != std::string::npos && !d->tape().is_loaded() && conv_ok,
+              "a state/tape.json without \"stopped\" (an older jnext) reattaches the deck not stopped; "
+              "\"stopped\": \"yes\" is refused with exactly one warning naming tape.stopped and nothing attached; "
+              "a stopped fast deck loaded into a real-time auto-play-off session stays stopped, at rest",
+              wd.empty() ? "" : wd[0]);
+    }
+    fs::remove_all(base, ec);
+}
+
+
 // ── GH #400: the rewind setting survives a program load ────────────────────
 //
 // No VHDL counterpart (rewind is a host debugger facility). Oracle: the
@@ -8457,6 +8611,7 @@ int main()
     test_s8_jns_roundtrip();
     test_gh401_tape_path();
     test_gh402_tape_reattach();
+    test_gh619_tape_stop();
     test_rewind_setting_survives_load();
     test_gh428_rewind_advances_fb_generation();
 
