@@ -769,6 +769,7 @@ public:
     /// When a port 0xFE write lands: a CPU OUT's bus request edge, or a DMA
     /// transfer's place in its burst (see the definition).
     uint64_t port_fe_write_time() const;
+    void border_write_timed_diag_(uint8_t colour);   // diag GH #642
 
     /// Access the TZX loader.
     TzxLoader& tzx_tape() { return tzx_tape_; }
