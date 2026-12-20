@@ -23,7 +23,7 @@ mentions them, so a test can no longer be absent from this document.
 | Section                                    |  Rows | pass | fail | skip | missing | unrecorded |
 |--------------------------------------------|------:|-----:|-----:|-----:|--------:|-----------:|
 | Memory/MMU                                 |   355 |  355 |    0 |    0 |       0 |          0 |
-| ULA Video                                  |   167 |  167 |    0 |    0 |       0 |          0 |
+| ULA Video                                  |   176 |  176 |    0 |    0 |       0 |          0 |
 | Layer2                                     |   241 |  241 |    0 |    0 |       0 |          0 |
 | Sprites                                    |   217 |  217 |    0 |    0 |       0 |          0 |
 | Tilemap                                    |   123 |  123 |    0 |    0 |       0 |          0 |
@@ -40,7 +40,7 @@ mentions them, so a test can no longer be absent from this document.
 | Input                                      |   428 |  428 |    0 |    0 |       0 |          0 |
 | Rewind                                     |   380 |  380 |    0 |    0 |       0 |          0 |
 | Floating Bus                               |    59 |   59 |    0 |    0 |       0 |          0 |
-| VideoTiming                                |   120 |  120 |    0 |    0 |       0 |          0 |
+| VideoTiming                                |   133 |  133 |    0 |    0 |       0 |          0 |
 | Contention                                 |   216 |  216 |    0 |    0 |       0 |          0 |
 | LoRes                                      |   101 |  101 |    0 |    0 |       0 |          0 |
 | SD Card                                    |   105 |  105 |    0 |    0 |       0 |          0 |
@@ -57,7 +57,7 @@ mentions them, so a test can no longer be absent from this document.
 | ESP-01 jnext UART adapter                  |    30 |   30 |    0 |    0 |       0 |          0 |
 | Companion: mmu_integration_test            |   148 |  148 |    0 |    0 |       0 |          0 |
 | Companion: ula_integration_test            |    20 |   20 |    0 |    0 |       0 |          0 |
-| Companion: compositor_integration_test     |    64 |   64 |    0 |    0 |       0 |          0 |
+| Companion: compositor_integration_test     |    74 |   74 |    0 |    0 |       0 |          0 |
 | Companion: full_border_test                |     7 |    7 |    0 |    0 |       0 |          0 |
 | Companion: copper_integration_test         |    32 |   32 |    0 |    0 |       0 |          0 |
 | Companion: tilemap_fetch_split_test        |    12 |   12 |    0 |    0 |       0 |          0 |
@@ -72,9 +72,9 @@ mentions them, so a test can no longer be absent from this document.
 | Companion: uart_integration_native_test    |     4 |    4 |    0 |    0 |       0 |          0 |
 | Companion: uart_posix_test                 |    58 |   58 |    0 |    0 |       0 |          0 |
 | Companion: nextpi_test                     |   104 |  104 |    0 |    0 |       0 |          0 |
-| **Total**                                  |  7130 | 7130 |    0 |    0 |       0 |          0 |
+| **Total**                                  |  7162 | 7162 |    0 |    0 |       0 |          0 |
 
-Rows the sections above carry: **7130**. Distinct row IDs recorded anywhere in this document (every table, including "Extra coverage"): **6579**. Rows the 277 suites declared in `test/unit-tests.conf` run live: **20325**.
+Rows the sections above carry: **7162**. Distinct row IDs recorded anywhere in this document (every table, including "Extra coverage"): **6611**. Rows the 277 suites declared in `test/unit-tests.conf` run live: **20357**.
 
 The `Rows` column counts rows that publish a **`Status`**, so it equals pass+fail+skip+missing by construction. A further **0** rows live in the 4-column "Extra coverage (not in plan)" tables, which have no `Status` column: their `VHDL file:line` and `Test file:line` ARE recomputed on every run (they were not, for two years — GH #192), and a row asserted nowhere reads `missing` in the location column exactly as it would in a main table. A further **0** rows sit in **0** tables that carry neither column and are therefore not refreshed at all; each says so above itself.
 
