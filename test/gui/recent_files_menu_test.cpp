@@ -590,6 +590,7 @@ int main(int argc, char** argv)
         Fixture f;
         f.load(a);
         const int n0 = f.handed_n;
+        ticks(f, 1);   // would be the baseline, were it on
         change(a);
         ticks(f, 4);
         check("RFM-39", "the setting is off by default: the timer is not running and a change reloads nothing",
