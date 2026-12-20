@@ -2719,6 +2719,8 @@ BrasDma bras_dma_run(Emulator& emu, bool prescaler, uint8_t wr4, int n) {
     {
         bras_fresh(emu, MachineType::ZXN_ISSUE2);
         Ula& u = emu.ula();
+        u.set_border(0);
+        u.init_border_per_line();         // a frame start: no row fixed yet, live colour black
         u.border_write_at(1, -1, 0);      // strip row -1 starts black, then 1
         u.border_write_at(2, 0, 0);       // row 0 starts 1
         u.border_write_at(3, 224, 0);     // rows 1..224 start 2
@@ -2751,7 +2753,8 @@ BrasDma bras_dma_run(Emulator& emu, bool prescaler, uint8_t wr4, int n) {
               "zxula.vhd:368-380 - the serialised row start colours are framebuffer rows 0..255: a fresh "
               "Emulator loading a saved state gets rows 0, 224..255 back with their colours",
               built && loaded && distinct && bad == 0,
-              fmt("built=%d loaded=%d distinct=%d bad=%d %s", built, loaded, distinct, bad, first.c_str()));
+              fmt("built=%d loaded=%d distinct=%d bad=%d %s starts %d %d %d %d %d", built, loaded, distinct, bad, first.c_str(),
+                  emu.ula().border_start(0), emu.ula().border_start(1), emu.ula().border_start(224), emu.ula().border_start(225), emu.ula().border_start(255)));
     }
     // BRAS-49 — a split of one frame does not survive into the next: the second frame has no writes, so row 10
     // starts with the colour the first ended with and is that one colour from end to end.
