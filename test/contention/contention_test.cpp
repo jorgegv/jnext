@@ -40,7 +40,9 @@
 #include "memory/contention.h"
 #include "memory/mmu.h"
 #include "core/clock.h"
+#include "peripheral/copper.h"
 #include "peripheral/ctc.h"
+#include "port/nextreg.h"
 #include "peripheral/dma.h"
 
 #include "contention_helpers.h"
@@ -5728,7 +5730,7 @@ constexpr uint32_t kLine20 = (64 + 20) * 228;   // raw frame T of display line 2
 constexpr uint32_t kStart  = kLine20 + 62 + 32;  // x = 0 inside the window
 
 static std::vector<Run> runs(MachineType mt, uint16_t at, std::initializer_list<uint8_t> code,
-                             uint16_t hl, int n_instr) {
+                             uint16_t hl, int n_instr, uint16_t sp = 0, uint16_t de = 0) {
     std::vector<Run> out;
     Emulator emu;
     if (!make_emu(emu, mt)) return out;
@@ -5738,6 +5740,8 @@ static std::vector<Run> runs(MachineType mt, uint16_t at, std::initializer_list<
         auto regs = emu.cpu().get_registers();
         regs.PC = at;
         regs.HL = hl;
+        if (sp) regs.SP = sp;
+        if (de) regs.DE = de;
         regs.IFF1 = regs.IFF2 = 0;
         emu.cpu().set_registers(regs);
         *fuse_z80_tstates_ptr() = kStart + p;
@@ -5794,6 +5798,18 @@ static void test_p3_wait_phase(void) {
     check("CT-P3NM-03", "+3 JR $+2 run from bank 5: the 5 T tail never waits, 16 + P(p+1) "
           "(FUSE 1.6 JR() z80_macros.h:297-302 with no-MREQ 'none'; zxula.vhd:600)",
           p3ph::totals(p3ph::runs(MachineType::ZX_PLUS3, 0x7F00, {0x18, 0x00}, 0x7F00, 1), kJr3, d), d);
+    // The write-side no-MREQ gate (contend_write_no_mreq): EX (SP),HL = M1 4, 2 reads, 1 no-MREQ, 2 writes, 2
+    // no-MREQ; LDI = ED M1 4+4, read, write, 2 no-MREQ. Oracle: the same model as CT-P3NM-01 (a contended
+    // MREQ access starting at phase y stretches by P(y+2); fitted on INC (HL)'s FUSE-checked totals), with
+    // the no-MREQ T-states plain (FUSE 1.6 specplus3.c:121 'none').
+    static const int kEx3[8] = {37, 36, 35, 34, 33, 40, 39, 38};
+    static const int kLdi3[8] = {21, 28, 27, 26, 25, 24, 23, 22};
+    check("CT-P3NM-04", "+3 EX (SP),HL with SP in bank 5: the internal T and the two write tails never wait "
+          "(FUSE 1.6 specplus3.c:121 'none'; zxula.vhd:600)",
+          p3ph::totals(p3ph::runs(MachineType::ZX_PLUS3, 0x8000, {0xE3}, 0x7F10, 1, 0x7F00), kEx3, d), d);
+    check("CT-P3NM-05", "+3 LDI with HL and DE in bank 5: the two write tails never wait "
+          "(FUSE 1.6 specplus3.c:121 'none'; zxula.vhd:600)",
+          p3ph::totals(p3ph::runs(MachineType::ZX_PLUS3, 0x8000, {0xED, 0xA0}, 0x7F00, 1, 0, 0x7F20), kLdi3, d), d);
 }
 
 // ── CT-OVS — the contention counter follows the clock (verifier finding 4) ─
@@ -5834,7 +5850,7 @@ static bool all_equal(const std::vector<Sample>& v, std::string& det) {
     return !v.empty() && bad == 0;
 }
 // GH #636 — channel 3 of the CTC at each IN, with the CLK_28 edge it has ticked to (Ctc::time()).
-struct CtcSample { uint64_t ctc_t; uint32_t zc; uint8_t cnt; };
+struct CtcSample { uint64_t ctc_t; uint32_t zc; uint8_t cnt; uint64_t clk; uint16_t copper_pc; };
 static void record_on_0011_both(Emulator& emu, std::vector<Sample>& out, std::vector<CtcSample>& ctc_out) {
     emu.port().register_handler(0xFFFF, 0x0011,
         [&emu, &out, &ctc_out](uint16_t) -> uint8_t {
@@ -5843,7 +5859,8 @@ static void record_on_0011_both(Emulator& emu, std::vector<Sample>& out, std::ve
             out.push_back({start_ctr * static_cast<uint64_t>(emu.clock().cpu_divisor()),
                            emu.clock().get() - emu.current_frame_cycle()});
             const Ctc& ctc = emu.ctc();
-            ctc_out.push_back({ctc.time(), ctc.channel(3).cycles_to_zc(), ctc.channel(3).read()});
+            ctc_out.push_back({ctc.time(), ctc.channel(3).cycles_to_zc(), ctc.channel(3).read(),
+                               emu.clock().get(), emu.copper().pc()});
             return 0xFF;
         },
         nullptr);
@@ -6026,6 +6043,7 @@ static void test_overshoot_counter(void) {
         if (ok) {
             emu.ctc().write(3, 0x05);   // channel 3: timer, prescaler 16, time constant follows
             emu.ctc().write(3, 0x00);   // time constant 0 = 256
+            emu.copper().write_reg_0x62(0x40);   // Copper: run from 0, an all-NOP program (CT-OVS-10)
             ovs::record_on_0011_both(emu, v, c);
             const auto prog = prelude_loop(variant == 0 ? 0x00 : 0x01);
             for (size_t i = 0; i < prog.size(); ++i)
@@ -6059,6 +6077,22 @@ static void test_overshoot_counter(void) {
             check("CT-OVS-09", "The pad is time the devices on the master clock see once: at every IN of the "
                   "3.5 MHz loop a CTC timer is where a reference CTC ticked for every CLK_28 edge is "
                   "(ctc.vhd prescaler on i_CLK_28)", ok && shape && same, "ctc channel 3 differs from the reference");
+        }
+        // CT-OVS-10: the Copper runs on CLK_28 too (copper.vhd, one step per cycle). A reference
+        // Copper stepped once per CLK_28 edge up to each IN's clock must be at the same PC.
+        if (variant == 0) {
+            Copper ref;
+            NextReg nr;
+            ref.write_reg_0x62(0x40);
+            uint64_t stepped = 0;
+            bool same = !c.empty();
+            for (const auto& x : c) {
+                for (; stepped < x.clk; ++stepped) ref.execute(0, 0, nr);
+                if (ref.pc() != x.copper_pc) same = false;
+            }
+            check("CT-OVS-10", "The pad is time the Copper sees once: at every IN of the 3.5 MHz loop a running "
+                  "Copper is at the PC of a reference Copper stepped once per CLK_28 edge "
+                  "(copper.vhd, one step per i_CLK_28)", ok && shape && same, "copper pc differs from the reference");
         }
     }
 
