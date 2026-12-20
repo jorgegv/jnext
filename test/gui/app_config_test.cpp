@@ -2133,8 +2133,6 @@ int main() {
     test_check_for_updates(dir);
     test_gamepad_mappings(dir);
     test_full_border_keys(dir);
-}
-
     test_reload_on_change(dir);
 
     std::printf("\n");
