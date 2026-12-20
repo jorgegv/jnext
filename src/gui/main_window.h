@@ -16,6 +16,7 @@
 #include "core/sdcard_provisioner.h"   // GH #593: DownloadFn
 #include "core/update_check.h"          // GH #593
 #include "gui/app_config.h"
+#include "gui/recent_files.h"          // GH #616
 #include "input/joy_assign.h"
 #include "gui/host_shortcuts.h"       // GH #403
 #include "platform/pointer_capture.h"
@@ -236,6 +237,14 @@ public:
     /// directory). Public for the reason given at handle_load_path().
     QMenu* recent_menu() const { return recent_menu_; }
     QAction* reload_last_action() const { return reload_last_action_; }
+
+    /// GH #616 - Reload on change (startup.reload_on_change). One poll of the
+    /// newest Recent Files entry: when its file has changed and held still for
+    /// a poll, File > Reload Last File runs. The 500 ms timer calls it; public
+    /// for the reason given at handle_load_path(), so a test drives it without
+    /// sleeping. reload_on_change_active() is whether the timer is running.
+    void reload_on_change_tick();
+    bool reload_on_change_active() const;
 
     /// GH #406 - the startup --load: `file` is what the frontend will load
     /// (an archive member's extracted copy), `shown` what the user named; when
@@ -835,6 +844,15 @@ private:
     QMenu*        joy_menu_[2]  = { nullptr, nullptr };
     QMenu*        recent_menu_  = nullptr;   // GH #406
     QAction*      reload_last_action_ = nullptr;   // GH #406, Alt+L
+    // GH #616 - the watch on the newest Recent Files entry. reload_on_change_ is
+    // the setting IN EFFECT (like sd_manager_style_); the timer runs only while it is on.
+    QTimer*              reload_watch_timer_ = nullptr;
+    bool                 reload_on_change_ = false;
+    recent_files::Watch  reload_watch_;
+    bool                 reload_watch_own_write_ = false;   // the last tick saw jnext writing the watched file
+    recent_files::Stamp  reload_stamp(const QString& path) const;
+    bool                 reload_own_write_active(const QString& path) const;
+    void                 reload_note_own_write(const QString& path);
     void record_recent_file(const QString& path);
     void rebuild_recent_menu();
     QActionGroup* joy_group_[2] = { nullptr, nullptr };

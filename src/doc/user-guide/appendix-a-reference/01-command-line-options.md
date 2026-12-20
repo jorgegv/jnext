@@ -1812,6 +1812,11 @@ use the key: the Qt window, the SDL-only build (both interactive) or
     say so in a dialog with a link to the releases page; silent when
     offline. Default true. The Qt window only.
 
+`startup.reload_on_change` *true\|false*
+:   Reload the last loaded file (the newest File \> Recent Files entry:
+    a program, snapshot, tape, recording or archive) when it changes on
+    disk, as Reload Last File does. Default false. The Qt window only.
+
 `startup.when_slow_prefer` *audio\|video*
 :   What a host too slow for real time sacrifices;
     **--when-slow-prefer**. The Qt window and the SDL-only build.
