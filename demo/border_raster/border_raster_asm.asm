@@ -26,7 +26,11 @@ IF NEXT28
     ld iyh,7
 outer:
 ENDIF
+IF NEXT28
+    ld ixh,90               ; 7 x 90 turns: ~96% of a frame at 28 MHz, so the loop always ends before the next interrupt
+ELSE
     ld ixh,94
+ENDIF
 turn:
     SIX
     SIX
