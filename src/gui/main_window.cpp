@@ -79,6 +79,7 @@
 #include <QInputDialog>
 #include <QTimer>
 #include <QFileInfo>
+#include <QDateTime>
 #include <QDragEnterEvent>
 #include <QDragMoveEvent>
 #include <QDropEvent>
