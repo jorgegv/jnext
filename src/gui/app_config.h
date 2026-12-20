@@ -54,6 +54,7 @@ struct AppConfigData {
     // GH #544 - keep the window black while fast boot runs. A launch setting.
     bool        fast_boot_hide_screen  = false;
     bool        check_for_updates      = true;   // GH #593: startup.check_for_updates
+    bool        reload_on_change       = false;  // GH #616: startup.reload_on_change
 
     // Host-side gain applied after the emulated hardware mix. Unlike
     // `silent`, this can be changed live from Preferences. The CLI option

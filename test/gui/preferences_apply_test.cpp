@@ -2182,6 +2182,41 @@ void test_check_for_updates_control()
           " kept=" + std::to_string(kept) + " ticked=" + std::to_string(ticked));
 }
 
+// PA-47: GH #616 - the Startup tab's "Reload the last file when it changes on disk" check box is filled from the saved
+// value (true), an untouched Apply carries true through (a persisted field with no control would be wiped), and unticking it
+// collects false. Oracle: the owner's decision on the issue (a Preferences check box); the dialog's own collect().
+void test_reload_on_change_control()
+{
+    AppConfigData initial;
+    initial.reload_on_change = true;
+    PreferencesDialog dlg(initial);
+    auto* box = dlg.findChild<QCheckBox*>(QStringLiteral("reloadOnChangeCheck"));
+    auto* tabs = dlg.findChild<QTabWidget*>();
+    const bool on_startup_tab = box && tabs && tabs->tabText(tabs->indexOf(box->parentWidget())) == QStringLiteral("Startup");
+    const bool filled = box && box->isChecked() && box->text() == QStringLiteral("Reload the last file when it changes on disk");
+    bool kept = false, cleared = false;
+    if (box) {
+        AppConfigData got;
+        bool emitted = false;
+        QObject::connect(&dlg, &PreferencesDialog::apply_requested,
+                         [&](const AppConfigData& cfg) { emitted = true; got = cfg; });
+        auto* buttons = dlg.findChild<QDialogButtonBox*>();
+        auto* apply = buttons ? buttons->button(QDialogButtonBox::Apply) : nullptr;
+        if (apply) {
+            apply->click();
+            kept = emitted && got.reload_on_change;
+            emitted = false;
+            box->setChecked(false);
+            apply->click();
+            cleared = emitted && !got.reload_on_change;
+        }
+    }
+    check("PA-47", "the Startup tab has the Reload the last file when it changes on disk check box, starting from the saved value (true); an untouched Apply carries true and unticking it collects false",
+          on_startup_tab && filled && kept && cleared,
+          std::string("box=") + (box ? "yes" : "no") + " tab=" + std::to_string(on_startup_tab) + " filled=" + std::to_string(filled) +
+          " kept=" + std::to_string(kept) + " cleared=" + std::to_string(cleared));
+}
+
 // PA-45: GH #595 - the User Interface tab is one QFormLayout of (name label, control) rows: no spanning row, no empty label, no check box
 // or radio button carrying its setting's name as its own text, and every label is the buddy of its control. A later row follows the
 // same shape because this one lists the tab's rows exactly.
@@ -2320,6 +2355,7 @@ int main(int argc, char** argv)
     test_remote_host_refused();
     test_sd_manager_style_control();
     test_check_for_updates_control();
+    test_reload_on_change_control();
     test_user_interface_tab_layout();
     test_gamepad_mappings_control();
 

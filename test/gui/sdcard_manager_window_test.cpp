@@ -48,6 +48,7 @@
 #include <QToolButton>
 #include <QUrl>
 
+#include "core/fat32_image.h"
 #include "core/emulator.h"
 #include "core/emulator_config.h"
 #include "core/fatfs_diskio.h"
@@ -2832,6 +2833,395 @@ int main(int argc, char** argv)
             check("SDMW-86", "off Windows the window has no drive selector: no child named host_drive_combo, and the slot combo is its only combo box",
                   !d.findChild<QObject*>(QStringLiteral("host_drive_combo")) && only_slot, std::to_string(combos.size()) + " combos");
         }
+    }
+    // Oracle: the issue's final mockup (Copy Here and Cancel at the bottom right, horizontal, in that order, no Close) and
+    // QDialog's rule that Return presses the visible, enabled default button.
+    {
+        // SDMW-87
+        auto geometry = [&](SdManagerDialog& d, std::string& why) {
+            auto* here = child<QPushButton>(d, "pending_copy_here");
+            auto* cancel = child<QPushButton>(d, "pending_cancel");
+            auto* close = child<QPushButton>(d, "close_button");
+            auto* bar = child<QWidget>(d, "pending_bar");
+            auto* label = child<QLabel>(d, "pending_label");
+            auto* cv = child<QListView>(d, "card_view");
+            auto* slot = child<QComboBox>(d, "slot_combo");
+            if (!here || !cancel || !close || !bar || !label || !cv || !slot) { why = "missing widget"; return false; }
+            auto pt = [&](QWidget* w) { return w->mapTo(&d, QPoint(0, 0)); };
+            auto cy = [&](QWidget* w) { return pt(w).y() + w->height() / 2; };
+            const bool shown = here->isVisible() && cancel->isVisible() && !close->isVisible();
+            const bool below = pt(here).y() >= pt(cv).y() + cv->height() && pt(cancel).y() >= pt(cv).y() + cv->height();
+            const bool row = std::abs(cy(here) - cy(slot)) <= 2 && std::abs(cy(cancel) - cy(slot)) <= 2;
+            const bool order = pt(here).x() + here->width() <= pt(cancel).x();
+            const bool right = pt(cancel).x() + cancel->width() == d.width() - d.layout()->contentsMargins().right();
+            const bool out_of_bar = !bar->isAncestorOf(here) && !bar->isAncestorOf(cancel);
+            const bool line = label->isVisible() && pt(label).y() + label->height() <= pt(cv).y();
+            why = std::string("shown=") + (shown ? "1" : "0") + " below=" + (below ? "1" : "0") + " row=" + (row ? "1" : "0") +
+                  " order=" + (order ? "1" : "0") + " right=" + (right ? "1" : "0") + " out_of_bar=" + (out_of_bar ? "1" : "0") +
+                  " line=" + (line ? "1" : "0");
+            return shown && below && row && order && right && out_of_bar && line;
+        };
+        bool all = true;
+        std::string whys;
+        for (int k = 0; k < 4; ++k) {
+            Img a(G);
+            Rig rig;
+            rig.emu.sd_card().mount(a.p, false);
+            Boxes b;
+            const sm::Style built = (k == 0 || k == 3) ? sm::Style::Single : sm::Style::Dual;
+            SdManagerDialog d(rig.emu, none_remembered(), QString::fromStdString(host.string()), nullptr, built);
+            wire(d, b);
+            d.show();
+            QCoreApplication::processEvents();
+            const int w0 = d.width();
+            const bool idle = !child<QPushButton>(d, "pending_copy_here")->isVisible() && !child<QPushButton>(d, "pending_cancel")->isVisible() &&
+                              child<QPushButton>(d, "close_button")->isVisible();   // before any copy waits: Close only
+            d.set_pending_copy({p590("u.xyz")});
+            QCoreApplication::processEvents();
+            if (k >= 2) {   // a live style switch with the copy pending
+                d.set_style(built == sm::Style::Single ? sm::Style::Dual : sm::Style::Single);
+                QCoreApplication::processEvents();
+            }
+            std::string why;
+            const bool ok = geometry(d, why);
+            const bool same_w = k >= 2 || d.width() == w0;
+            all = all && ok && same_w && idle;
+            whys += std::to_string(k) + ":" + why + (same_w ? "" : " width_changed") + (idle ? "" : " idle_wrong") + " | ";
+        }
+        check("SDMW-87", "with a copy waiting, Copy Here and Cancel are in the bottom row on the slot selector's row, Copy Here left of Cancel, Cancel at the window's right content edge where Close was, outside the pending line's bar, and Close is not shown; the line naming the files stays over the card list; in Single, in Dual and after a live style switch either way; the window keeps its width; before any copy waits, in both styles, Copy Here and Cancel are hidden and Close is shown",
+              all, whys);
+    }
+    {
+        // SDMW-88
+        Img a(G);
+        Rig rig;
+        rig.emu.sd_card().mount(a.p, false);
+        Boxes b;
+        SdManagerDialog d(rig.emu, none_remembered(), QString::fromStdString(host.string()));
+        wire(d, b);
+        d.show();
+        QCoreApplication::processEvents();
+        auto* here = child<QPushButton>(d, "pending_copy_here");
+        auto* cancel = child<QPushButton>(d, "pending_cancel");
+        auto* close = child<QPushButton>(d, "close_button");
+        auto* ro = child<QCheckBox>(d, "read_only_box");
+        const QRect close0(close->mapTo(&d, QPoint(0, 0)), close->size());
+        auto back = [&] {
+            QCoreApplication::processEvents();
+            return !here->isVisible() && !cancel->isVisible() && close->isVisible() &&
+                   QRect(close->mapTo(&d, QPoint(0, 0)), close->size()) == close0;
+        };
+        const std::string sha = sha_file(a.p);
+        const QStringList one{p590("u.xyz")};
+        const bool idle = !here->isVisible() && !cancel->isVisible() && close->isVisible();   // a fresh window: Close only
+        d.set_pending_copy(one);
+        cancel->click();
+        const bool a_ok = back() && d.pending_copy().isEmpty() && sha_file(a.p) == sha;
+        d.set_pending_copy(one);
+        enter_card(d, "GAMES");
+        here->click();
+        const bool b_ok = back() && d.pending_copy().isEmpty() && on_card(a.p, "/GAMES/u.xyz");
+        const std::string sha2 = sha_file(a.p);
+        d.set_pending_copy({p590("x.bas")});
+        ro->setChecked(true);
+        const bool refused = !d.copy_pending();
+        QCoreApplication::processEvents();
+        const bool c_kept = refused && here->isVisible() && cancel->isVisible() && !close->isVisible() && !here->isEnabled() &&
+                            d.pending_copy() == QStringList{p590("x.bas")} && sha_file(a.p) == sha2;
+        ro->setChecked(false);
+        const bool c_en = here->isEnabled();
+        check("SDMW-88", "Close is alone in a fresh window and comes back, in its old place, when the copy ends and only then: after Cancel and after a successful Copy Here the two buttons are hidden; a refused Copy Here (Read-only ticked) keeps both buttons, Close hidden and the card untouched, and Copy Here is enabled again once unticked",
+              idle && a_ok && b_ok && c_kept && c_en,
+              std::to_string(idle) + std::to_string(a_ok) + std::to_string(b_ok) + std::to_string(c_kept) + std::to_string(c_en));
+    }
+    {
+        // SDMW-89
+        auto run = [&](sm::Style style, bool pending, bool read_only, bool& copied_to_host, bool& written, bool& kept, bool& no_box) {
+            Img a(G);
+            Rig rig;
+            rig.emu.sd_card().mount(a.p, false);
+            Boxes b;
+            SdManagerDialog d(rig.emu, none_remembered(), QString::fromStdString(host.string()), nullptr, style);
+            wire(d, b);
+            d.show();
+            QCoreApplication::processEvents();
+            const std::string sha = sha_file(a.p);
+            const Tree host0 = tree_of(host);
+            if (pending) d.set_pending_copy({p590("u.xyz")});
+            else select_card(d, {"FILE.BIN"});
+            child<QCheckBox>(d, "read_only_box")->setChecked(read_only);
+            QCoreApplication::processEvents();
+            const size_t boxes0 = b.titles.size();
+            QTest::keyClick(child<QCheckBox>(d, "read_only_box"), Qt::Key_Return);
+            QCoreApplication::processEvents();
+            copied_to_host = tree_of(host) != host0;
+            written = sha_file(a.p) != sha;
+            kept = !d.pending_copy().isEmpty();
+            no_box = b.titles.size() == boxes0;
+            return on_card(a.p, "/u.xyz");
+        };
+        bool h1, w1, k1, n1, h2, w2, k2, n2, h3, w3, k3, n3, h4, w4, k4, n4;
+        (void)w2; (void)w3; (void)k1;
+        const bool a_ok = !run(sm::Style::Dual, false, false, h1, w1, k1, n1) && !h1 && !w1 && n1;
+        const bool b_on = run(sm::Style::Dual, true, false, h2, w2, k2, n2);
+        const bool b_ok = b_on && !k2 && !h2 && n2;
+        const bool c_on = run(sm::Style::Single, true, false, h3, w3, k3, n3);
+        const bool c_ok = c_on && !k3 && !h3 && n3;
+        const bool d_on = run(sm::Style::Dual, true, true, h4, w4, k4, n4);
+        const bool d_ok = !d_on && !w4 && k4 && !h4 && n4;
+        check("SDMW-89", "Return presses Copy Here only while a copy waits and it is enabled: with nothing pending it does nothing in Dual (no copy of the card selection to the host, card unchanged); with a copy pending it copies in Dual and in Single and clears the pending copy; with Read-only ticked it writes nothing and keeps the copy",
+              a_ok && b_ok && c_ok && d_ok,
+              std::to_string(a_ok) + std::to_string(b_ok) + std::to_string(c_ok) + std::to_string(d_ok));
+    }
+    // GH #640: New Card Image... (SDMW-90..95). Oracle: the plan and sdcard_manager.h: the button sits in the bottom row of both
+    // styles, writes no slot's card (so a read-only card or an empty slot does not disable it) and is off while a card
+    // operation runs; two questions (size, file), nothing made on a cancel, an existing file refused and left as it is.
+    {
+        auto setup = [&](SdManagerDialog& d, Boxes& b, std::optional<QString> size, std::optional<QString> path) {
+            wire(d, b);
+            d.set_text_hook_for_test([size](const QString&, const QString&, const QString&) { return size; });
+            d.set_save_hook_for_test([path](const QString&, const QString&) { return path; });
+        };
+        {
+            bool all = true;
+            std::string detail;
+            for (sm::Style style : {sm::Style::Dual, sm::Style::Single}) {
+                Img a(G);
+                Rig rig;
+                rig.emu.sd_card().mount(a.p, false);
+                SdManagerDialog d(rig.emu, none_remembered(), QString::fromStdString(host.string()), nullptr, style);
+                d.stop_polling_for_test();
+                d.show();
+                QCoreApplication::processEvents();
+                auto* btn = child<QPushButton>(d, "new_card_image");
+                const bool ok = btn && btn->text() == QStringLiteral("New Card Image...") && btn->isVisible() &&
+                                btn->parentWidget() == child<QPushButton>(d, "close_button")->parentWidget();
+                all = all && ok;
+                detail += std::to_string(ok);
+            }
+            check("SDMW-90", "the New Card Image... button exists in Dual and in Single, visible, in the same row as Close",
+                  all, detail);
+        }
+        {
+            Img a(G);
+            Rig rig;
+            rig.emu.sd_card().mount(a.p, false);
+            SdManagerDialog d(rig.emu, none_remembered(), QString::fromStdString(host.string()));
+            d.stop_polling_for_test();
+            d.show();
+            QCoreApplication::processEvents();
+            auto* btn = child<QPushButton>(d, "new_card_image");
+            child<QCheckBox>(d, "read_only_box")->setChecked(true);
+            QCoreApplication::processEvents();
+            const bool ro_en = btn->isEnabled();
+            bool busy = true;
+            d.set_card_busy([&busy] { return busy; });
+            d.refresh();
+            QCoreApplication::processEvents();
+            const bool busy_off = !btn->isEnabled();
+            busy = false;
+            d.refresh();
+            QCoreApplication::processEvents();
+            const bool back = btn->isEnabled();
+            Rig rig2;
+            SdManagerDialog e(rig2.emu, none_remembered(), QString::fromStdString(host.string()));
+            e.stop_polling_for_test();
+            e.show();
+            QCoreApplication::processEvents();
+            const bool empty_en = child<QPushButton>(e, "new_card_image")->isEnabled();
+            check("SDMW-91", "New Card Image... is enabled with a read-only card and with both slots empty, disabled while a card operation runs and enabled again after",
+                  ro_en && busy_off && back && empty_en,
+                  std::to_string(ro_en) + std::to_string(busy_off) + std::to_string(back) + std::to_string(empty_en));
+        }
+        const std::string newp = (host / "newcard-640.img").string();
+        std::error_code rmec;
+        fs::remove(newp, rmec);
+        {
+            Img a(G);
+            Rig rig;
+            rig.emu.sd_card().mount(a.p, false);
+            Boxes b;
+            SdManagerDialog d(rig.emu, none_remembered(), QString::fromStdString(host.string()));
+            setup(d, b, QStringLiteral("256 MB"), QString::fromStdString(newp));
+            d.show();
+            QCoreApplication::processEvents();
+            const std::string sha = sha_file(a.p);
+            const size_t boxes0 = b.titles.size();
+            d.new_card_image();
+            QCoreApplication::processEvents();
+            std::error_code ec;
+            uint32_t lba = 0;
+            const bool made = fs::exists(newp) && fs::file_size(newp, ec) == (256ull << 20) && fat32_find_partition(newp, lba) && lba == 63;
+            const bool one_box = b.titles.size() == boxes0 + 1 && b.texts.back().find("empty FAT32") != std::string::npos;
+            check("SDMW-92", "size '256 MB' and a free path through the hooks: the file exists, 256 MiB, a FAT32 card, and one success box says it is empty",
+                  made && one_box && sha_file(a.p) == sha, std::to_string(made) + std::to_string(one_box));
+        }
+        {
+            Img a(G);
+            Rig rig;
+            rig.emu.sd_card().mount(a.p, false);
+            const std::string never = (host / "never-640.img").string();
+            bool all = true;
+            for (int which = 0; which < 2; ++which) {
+                Boxes b;
+                SdManagerDialog d(rig.emu, none_remembered(), QString::fromStdString(host.string()));
+                setup(d, b, which == 0 ? std::nullopt : std::optional<QString>(QStringLiteral("64 MB")),
+                      std::optional<QString>());
+                d.show();
+                QCoreApplication::processEvents();
+                const size_t boxes0 = b.titles.size();
+                d.new_card_image();
+                all = all && b.titles.size() == boxes0 && !fs::exists(never) && !fs::exists(host / "sdcard.img");
+            }
+            check("SDMW-93", "cancel at the size question and cancel at the file question: no file, no box", all);
+        }
+        {
+            Img a(G);
+            Rig rig;
+            rig.emu.sd_card().mount(a.p, false);
+            Boxes b;
+            SdManagerDialog d(rig.emu, none_remembered(), QString::fromStdString(host.string()));
+            setup(d, b, QStringLiteral("64 MB"), QString::fromStdString(newp));   // newp exists since SDMW-92
+            d.show();
+            QCoreApplication::processEvents();
+            const std::string before = sha_file(newp);
+            const size_t boxes0 = b.titles.size();
+            d.new_card_image();
+            check("SDMW-94", "a path that exists: one refusal box naming the cause, the file's bytes unchanged",
+                  b.titles.size() == boxes0 + 1 && b.texts.back().find("exists") != std::string::npos && sha_file(newp) == before,
+                  b.texts.empty() ? std::string() : b.texts.back());
+        }
+        {
+            Img a(G);
+            Rig rig;
+            rig.emu.sd_card().mount(a.p, false);
+            Boxes b;
+            SdManagerDialog d(rig.emu, none_remembered(), QString::fromStdString(host.string()));
+            setup(d, b, QStringLiteral("64 MB"), QString::fromStdString((host / "other-640.img").string()));
+            d.show();
+            QCoreApplication::processEvents();
+            const std::string sha = sha_file(a.p);
+            const int slot = d.slot();
+            d.new_card_image();
+            const bool same = sha_file(a.p) == sha && d.slot() == slot && !fs::is_empty(host);
+            std::error_code ec;
+            fs::remove(host / "other-640.img", ec);
+            fs::remove(newp, ec);
+            check("SDMW-95", "the mounted slot card is byte-identical across a creation and the shown slot did not change", same);
+        }
+    }
+    // GH #640 review round 1: the button across a pending copy, the size-cancel alone, the busy guard, the held files.
+    {
+        // SDMW-96
+        bool all = true;
+        std::string detail;
+        for (sm::Style style : {sm::Style::Dual, sm::Style::Single}) {
+            Img a(G);
+            Rig rig;
+            rig.emu.sd_card().mount(a.p, false);
+            Boxes b;
+            SdManagerDialog d(rig.emu, none_remembered(), QString::fromStdString(host.string()), nullptr, style);
+            wire(d, b);
+            d.stop_polling_for_test();
+            d.show();
+            QCoreApplication::processEvents();
+            auto* btn = child<QPushButton>(d, "new_card_image");
+            const bool idle = btn->isVisible();
+            d.set_pending_copy({p590("u.xyz")});
+            QCoreApplication::processEvents();
+            const bool hidden = !btn->isVisible();
+            child<QPushButton>(d, "pending_cancel")->click();
+            QCoreApplication::processEvents();
+            const bool after_cancel = btn->isVisible();
+            d.set_pending_copy({p590("u.xyz")});
+            QCoreApplication::processEvents();
+            const bool hidden2 = !btn->isVisible();
+            enter_card(d, "GAMES");
+            const bool copied = d.copy_pending();
+            QCoreApplication::processEvents();
+            const bool after_copy = copied && btn->isVisible() && btn->isEnabled();
+            const bool ok = idle && hidden && after_cancel && hidden2 && after_copy;
+            all = all && ok;
+            detail += std::to_string(idle) + std::to_string(hidden) + std::to_string(after_cancel) + std::to_string(hidden2) +
+                      std::to_string(after_copy) + " ";
+        }
+        check("SDMW-96", "New Card Image... is hidden while a copy waits and visible and enabled again after Cancel and after a successful Copy Here, in Dual and in Single",
+              all, detail);
+    }
+    {
+        // SDMW-97
+        Img a(G);
+        Rig rig;
+        rig.emu.sd_card().mount(a.p, false);
+        Boxes b;
+        SdManagerDialog d(rig.emu, none_remembered(), QString::fromStdString(host.string()));
+        wire(d, b);
+        const std::string free_path = (host / "size-cancel-640.img").string();
+        std::error_code ec;
+        fs::remove(free_path, ec);
+        int save_calls = 0;
+        d.set_text_hook_for_test([](const QString&, const QString&, const QString&) { return std::optional<QString>(); });
+        d.set_save_hook_for_test([&](const QString&, const QString&) { ++save_calls; return std::optional<QString>(QString::fromStdString(free_path)); });
+        d.show();
+        QCoreApplication::processEvents();
+        const size_t boxes0 = b.titles.size();
+        d.new_card_image();
+        check("SDMW-97", "cancel at the size question alone (the file hook would give a free path): the file question is never asked, no file, no box",
+              save_calls == 0 && !fs::exists(free_path) && b.titles.size() == boxes0,
+              std::to_string(save_calls) + std::to_string(fs::exists(free_path)));
+    }
+    {
+        // SDMW-98
+        Img a(G);
+        Rig rig;
+        rig.emu.sd_card().mount(a.p, false);
+        const std::string p1 = (host / "busy1-640.img").string();
+        const std::string p2 = (host / "busy2-640.img").string();
+        std::error_code ec;
+        fs::remove(p1, ec);
+        fs::remove(p2, ec);
+        // (a) busy from the start: no question, no file, no box
+        int asked = 0;
+        bool busy = true;
+        Boxes b;
+        SdManagerDialog d(rig.emu, none_remembered(), QString::fromStdString(host.string()));
+        wire(d, b);
+        d.set_card_busy([&busy] { return busy; });
+        d.set_text_hook_for_test([&](const QString&, const QString&, const QString&) { ++asked; return std::optional<QString>(QStringLiteral("64 MB")); });
+        d.set_save_hook_for_test([&](const QString&, const QString&) { ++asked; return std::optional<QString>(QString::fromStdString(p1)); });
+        d.show();
+        QCoreApplication::processEvents();
+        const size_t boxes0 = b.titles.size();
+        d.new_card_image();
+        const bool a_ok = asked == 0 && !fs::exists(p1) && b.titles.size() == boxes0;
+        // (b) a card operation starts while the questions are open: nothing is made
+        busy = false;
+        d.set_save_hook_for_test([&](const QString&, const QString&) { busy = true; return std::optional<QString>(QString::fromStdString(p2)); });
+        d.new_card_image();
+        const bool b_ok = !fs::exists(p2) && b.titles.size() == boxes0;
+        check("SDMW-98", "new_card_image() while a card operation runs asks nothing and makes nothing, and one that starts during the questions makes nothing either",
+              a_ok && b_ok, std::to_string(a_ok) + std::to_string(b_ok));
+    }
+    {
+        // SDMW-99
+        Img a(G);
+        Rig rig;
+        rig.emu.sd_card().mount(a.p, false);
+        const std::string held = (host / "held-640.img").string();   // held but not made yet, as a slot's writes file before its first commit
+        std::error_code ec;
+        fs::remove(held, ec);
+        held_files::Hold hold(held);
+        Boxes b;
+        SdManagerDialog d(rig.emu, none_remembered(), QString::fromStdString(host.string()));
+        wire(d, b);
+        d.set_text_hook_for_test([](const QString&, const QString&, const QString&) { return std::optional<QString>(QStringLiteral("64 MB")); });
+        d.set_save_hook_for_test([&](const QString&, const QString&) { return std::optional<QString>(QString::fromStdString(held)); });
+        d.show();
+        QCoreApplication::processEvents();
+        const size_t boxes0 = b.titles.size();
+        d.new_card_image();
+        check("SDMW-99", "a path the machine holds but that does not exist yet: one refusal box and no file",
+              b.titles.size() == boxes0 + 1 && !fs::exists(held), std::to_string(b.titles.size() - boxes0) + std::to_string(fs::exists(held)));
     }
     // SDMW-81 / 82: what the Copy Here bar says
     {
