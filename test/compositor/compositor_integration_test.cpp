@@ -2623,6 +2623,8 @@ BrasSweep bras_sweep(Emulator& emu, MachineType type, const BrasMachine& m, int 
         // Program the DMA directly; the guest sends the ENABLE (LD BC,$006B; LD A,$87; OUT (C),A) at the place the
         // writes should land.
         const uint8_t dma[] = {0x7D, 0x00, 0x90, 0x04, 0x00, 0x14, 0x68, 0x21, 0x37, 0xCD, 0xFE, 0x00, 0xCF};
+        const uint8_t pe82 = nr_read_port(emu, 0x82);
+        nr_write_port(emu, 0x82, 0xFF);     // port 0x6B enabled (NR 0x82 b5)
         for (uint8_t b : dma) emu.port().out(0x6B, b);
         const unsigned programmed_len = emu.dma().block_length();
         std::vector<uint8_t> pre;
@@ -2646,7 +2648,7 @@ BrasSweep bras_sweep(Emulator& emu, MachineType type, const BrasMachine& m, int 
             if (!is_read && seen.size() < 120) seen += fmt("%04X ", port);
         });
         emu.run_frame();
-        std::string why = fmt("programmed_len=%u n6b=%d pc=%04X src=%04X dst=%04X cnt=%u len=%u dir=%d", programmed_len, n6b, static_cast<unsigned>(emu.cpu().pc()),
+        std::string why = fmt("nr82=%02X programmed_len=%u n6b=%d pc=%04X src=%04X dst=%04X cnt=%u len=%u dir=%d", pe82, programmed_len, n6b, static_cast<unsigned>(emu.cpu().pc()),
                               emu.dma().src_addr(), emu.dma().dst_addr(), emu.dma().counter(), emu.dma().block_length(),
                               emu.dma().dir_a_to_b() ? 1 : 0) + " ports:" + seen;
         const int bad = ws.size() == 4 ? bras_check_fb(emu, ws, kBrasNext, why) : -1;
