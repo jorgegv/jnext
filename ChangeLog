@@ -3,8 +3,9 @@
 ## Unreleased (2026-12-20)
 
 ### User Features
-- SD card file manager: Copy Here and Cancel of a dropped copy sit at the bottom right, in place of Close
+- SD card file manager: new empty card images of any size (also --sdcard-create), stored sparse; Copy Here and Cancel of a dropped copy sit in place of Close
 - Tape browser: list a TAP or TZX tape's blocks and choose which one loads next
+- Optional automatic reload of the last loaded file when it changes on disk (Preferences > Startup)
 
 ### Bug Fixes
 - Tape > Rewind in real time replays the first block (mid-load it skipped it; after the end it did nothing)
@@ -16,7 +17,7 @@
 - Build slots: with local builds off, queued runs wait for a remote lane instead of a local slot that never opens
 
 ### Contributors in this release
-- @janko-jj, @koseid72
+- @janko-jj, @koseid72, @robpearmain
 
 ## v1.5.19 (2026-12-19)
 

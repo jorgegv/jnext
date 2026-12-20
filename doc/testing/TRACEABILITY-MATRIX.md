@@ -38,7 +38,7 @@ mentions them, so a test can no longer be absent from this document.
 | NextREG                                    |    97 |   97 |    0 |    0 |       0 |          0 |
 | IO Port Dispatch                           |   133 |  133 |    0 |    0 |       0 |          0 |
 | Input                                      |   428 |  428 |    0 |    0 |       0 |          0 |
-| Rewind                                     |   379 |  379 |    0 |    0 |       0 |          0 |
+| Rewind                                     |   376 |  376 |    0 |    0 |       0 |          0 |
 | Floating Bus                               |    59 |   59 |    0 |    0 |       0 |          0 |
 | VideoTiming                                |   113 |  113 |    0 |    0 |       0 |          0 |
 | Contention                                 |   206 |  206 |    0 |    0 |       0 |          0 |
@@ -71,9 +71,9 @@ mentions them, so a test can no longer be absent from this document.
 | Companion: uart_integration_native_test    |     4 |    4 |    0 |    0 |       0 |          0 |
 | Companion: uart_posix_test                 |    58 |   58 |    0 |    0 |       0 |          0 |
 | Companion: nextpi_test                     |   104 |  104 |    0 |    0 |       0 |          0 |
-| **Total**                                  |  7092 | 7092 |    0 |    0 |       0 |          0 |
+| **Total**                                  |  7089 | 7089 |    0 |    0 |       0 |          0 |
 
-Rows the sections above carry: **7092**. Distinct row IDs recorded anywhere in this document (every table, including "Extra coverage"): **6541**. Rows the 273 suites declared in `test/unit-tests.conf` run live: **20193**.
+Rows the sections above carry: **7089**. Distinct row IDs recorded anywhere in this document (every table, including "Extra coverage"): **6538**. Rows the 275 suites declared in `test/unit-tests.conf` run live: **20209**.
 
 The `Rows` column counts rows that publish a **`Status`**, so it equals pass+fail+skip+missing by construction. A further **0** rows live in the 4-column "Extra coverage (not in plan)" tables, which have no `Status` column: their `VHDL file:line` and `Test file:line` ARE recomputed on every run (they were not, for two years — GH #192), and a row asserted nowhere reads `missing` in the location column exactly as it would in a main table. A further **0** rows sit in **0** tables that carry neither column and are therefore not refreshed at all; each says so above itself.
 
@@ -85,7 +85,7 @@ The `Rows` column counts rows that publish a **`Status`**, so it equals pass+fai
 
 Every suite `test/unit-tests.conf` declares is accounted for: it is either traced by a section above or listed below with the authority it is actually written against. **Anything else is a hard failure** — `test/refresh-traceability-matrix.pl` refuses to run (exit 2) and rewrites nothing, in the manner of `test/run-unit-tests.sh` refusing when its manifest and CMake disagree. That refusal is the anti-drift mechanism: the traced-suite count sat at 28 for the whole v0.98 series while the manifest grew 49 → 80, because each of the ~31 additions arrived as one more name on a warning line that already listed fifty.
 
-These 220 suites (13736 live rows) have no VHDL-derived plan row to map, so they have no section here. They are still declared, counted and run; their runtime view is `test/SUBSYSTEM-TESTS-STATUS.md`.
+These 222 suites (13755 live rows) have no VHDL-derived plan row to map, so they have no section here. They are still declared, counted and run; their runtime view is `test/SUBSYSTEM-TESTS-STATUS.md`.
 
 | Suite | Rows | Authority it is written against |
 |-------|-----:|---------------------------------|
@@ -120,7 +120,9 @@ These 220 suites (13736 live rows) have no VHDL-derived plan row to map, so they
 | `sdcard_swap_lock_test` | 6 | the live SD card change takes and drops the image lock (GH #555): the design in the issue as oracle (host feature, no core counterpart) |
 | `sdcard_file_extract_test` | 41 | FatFs R0.15b and the FAT specification as oracle, with the issue and its plan (GH #557): host copy OUT of an SD card image, a host feature with no core counterpart; the core never reads a filesystem, only SPI blocks, which `## SD Card` traces |
 | `sdcard_card_ops_test` | 59 | FatFs R0.15b and the FAT specification as oracle, with the issue and its plan (GH #558): host-side file operations on an SD card image for the SD card file manager, a host feature with no core counterpart; the core never reads a filesystem, only SPI blocks, which `## SD Card` traces |
-| `sdcard_manager_test` | 65 | the issue and its decision comments (GH #558) and the guest's SPI view of the card and the FAT32 layout (SD Physical Layer spec, fatgen103) as oracle: the SD card file manager's host-side logic (the copy, move and delete runs, the listed-identity check, what the window opens on, the machine seeing the manager's changes and the manager the machine's), a host feature with no core counterpart |
+| `sdcard_create_test` | 23 | FatFs R0.15b (the f_mkfs cluster-size table, the FAT32 cluster minimum), the distribution image's MBR and the issue and its plan (GH #640): a new empty SD card image and its sparse copy, a host feature with no core counterpart; the core never reads a filesystem, only SPI blocks, which `## SD Card` traces |
+| `sdcard_create_posix_test` | 6 | The rows of sdcard_create_test that need POSIX (st_blocks allocation, symbolic links, RLIMIT_FSIZE, a UTF-8 file name through the narrow API, GH #640); same oracle |
+| `sdcard_manager_test` | 69 | the issue and its decision comments (GH #558) and the guest's SPI view of the card and the FAT32 layout (SD Physical Layer spec, fatgen103) as oracle: the SD card file manager's host-side logic (the copy, move and delete runs, the listed-identity check, what the window opens on, the machine seeing the manager's changes and the manager the machine's), a host feature with no core counterpart |
 | `sdcard_forward_test` | 14 | the issue and its decision comments (GH #568) and the lock-file format of core/image_lock.h as oracle: jnext --sdcard-file-add forwarded to the running jnext that holds the card (the client, hostile servers, the endpoint DebugServers publishes in the card locks), a host feature with no core counterpart |
 | `image_lock_posix_test` | 2 | SD card image lock, symlink and hard-link rows (POSIX, GH #555); same oracle (host feature, no core counterpart) |
 | `sdcard_file_extract_posix_test` | 1 | SDFX-P01 moved out of sdcard_file_extract_test (a symbolic link needs POSIX, GH #557); same oracle |
@@ -151,7 +153,7 @@ These 220 suites (13736 live rows) have no VHDL-derived plan row to map, so they
 | `emulator_boot_native_test` | 4 | host cold-boot of a live emulated ESP-01 (threaded; split out of emulator_boot_test, GH #460; no VHDL oracle) |
 | `preferences_apply_policy_test` | 20 | Preferences apply/revert policy (host GUI) |
 | `fullscreen_sync_test` | 11 | macOS full-screen state sync and window size lock (GH #404, host GUI, no VHDL oracle) |
-| `recent_files_test` | 17 | File > Recent Files list logic and load-dialog seed (GH #406, host GUI, no VHDL oracle) |
+| `recent_files_test` | 26 | File > Recent Files list logic and load-dialog seed (GH #406, host GUI, no VHDL oracle) |
 | `recent_files_posix_test` | 8 | File > Recent Files symlink dedup (GH #406, POSIX-only, host GUI, no VHDL oracle) |
 | `window_attach_test` | 32 | host window-attach geometry (GH #39 contract, no VHDL oracle) |
 | `tstate_counter_test` | 11 | debugger CPU panel T-state counter start point and accumulate policy (host GUI, no VHDL oracle) |
@@ -165,7 +167,7 @@ These 220 suites (13736 live rows) have no VHDL-derived plan row to map, so they
 | `tick_stats_test` | 32 | host tick accounting for the status bar |
 | `output_files_test` | 4 | GH #553 hook that reports the files a run writes to the browser page; host feature, no VHDL oracle |
 | `speed_report_test` | 36 | host speed-percentage reporting |
-| `host_key_latch_test` | 185 | host key latch/debounce compensation; guest matrix is `## Input` |
+| `host_key_latch_test` | 182 | host key latch/debounce compensation; guest matrix is `## Input` |
 | `sdl_app_tick_test` | 18 | SdlApp::tick() host frame-loop iteration (host UI, GH #462) |
 | `browser_policy_test` | 30 | browser page rAF callback gate and refusals (host UI, GH #463) |
 | `web_api_test` | 41 | browser JavaScript API: options table, argv, man page, load hook (host UI, GH #465) |
@@ -184,7 +186,7 @@ These 220 suites (13736 live rows) have no VHDL-derived plan row to map, so they
 | `nex_loader_test` | 179 | NEX file-format spec (host loader), no core counterpart |
 | `nex_v13_test` | 118 | NEX V1.3 file-format spec + nexload2.asm (host loader), no core counterpart |
 | `extended_nex_test` | 64 | narrative section, ID ranges not per-row IDs |
-| `tap_loader_test` | 105 | TAP container format, libspectrum TAP reader as oracle (host loader), no core counterpart |
+| `tap_loader_test` | 79 | TAP container format, libspectrum TAP reader as oracle (host loader), no core counterpart |
 | `tap_loader_autoplay_test` | 16 | TAP automatic play/stop (host deck feature), the design in GH #395 as oracle, no core counterpart |
 | `program_archive_test` | 114 | ZIP archive container (GH #392): PKWARE APPNOTE.TXT as oracle, Info-ZIP and CPython zipfile as foreign writers (host reader), no core counterpart |
 | `halt_batch_equiv_test` | 23 | cycle-batching equivalence (GH #452): the oracle is the unbatched path of the same emulator, held to the VHDL by the other suites; each row cites the hardware behaviour a batch span must not move in its own source (jnext-internal) |
@@ -211,7 +213,7 @@ These 220 suites (13736 live rows) have no VHDL-derived plan row to map, so they
 | `halt_batch_corpus_6_test` | 6 | cycle-batching equivalence over every kept NEX program (GH #452): batching off vs on, per frame, video + audio + full state; the oracle is the unbatched path of the same emulator (jnext-internal) |
 | `halt_batch_corpus_7_test` | 5 | cycle-batching equivalence over every kept NEX program (GH #452): batching off vs on, per frame, video + audio + full state; the oracle is the unbatched path of the same emulator (jnext-internal) |
 | `halt_batch_corpus_8_test` | 5 | cycle-batching equivalence over every kept NEX program (GH #452): batching off vs on, per frame, video + audio + full state; the oracle is the unbatched path of the same emulator (jnext-internal) |
-| `tzx_loader_test` | 198 | TZX container format: libspectrum TZX reader + the TZX specification as oracles (host loader), no core counterpart |
+| `tzx_loader_test` | 178 | TZX container format: libspectrum TZX reader + the TZX specification as oracles (host loader), no core counterpart |
 | `tape_save_test` | 61 | TZX / WAV writer (GH #89): the TZX 1.20 and RIFF/WAVE layouts, with FUSE/libspectrum as the foreign reader (host saver); its hardware rows, the tape-out signal (TSAVE-30, TSAVE-43), cite zxnext.vhd:6503 in their own source |
 | `snapshot_im_test` | 4 | snapshot loaders seeding the NR 0xC0 IM latch (host loaders; nextreg.txt NR 0xC0) |
 | `snapshot_machine_test` | 26 | which machine a .sna/.szx/.z80 loads as (libspectrum header tables, GH #323; host loaders) and the +3 / AY / NTSC state they restore; its hardware rows (SNM-27, 30, 31, 33) cite zxnext.vhd, zxula_timing.vhd and ports.txt in their own source |
@@ -253,7 +255,7 @@ These 220 suites (13736 live rows) have no VHDL-derived plan row to map, so they
 | `bp_script_test` | 48 | Breakpoints panel breakpoint file, .jds codec (GH #376, jnext-internal); the T80N core has no debugger |
 | `zrcp_adapter_test` | 253 | ZRCP remote-debugger adapter (GH #280; ZEsarUX 12.0 transcripts, jnext-internal); the T80N core has no debugger |
 | `crt_shader_policy_test` | 18 | OpenGL CRT shader decision rules: style numbers, fullscreen placement, ARGB-to-GL byte order (host GUI) |
-| `app_config_test` | 191 | jnext.conf schema/precedence (host settings file) |
+| `app_config_test` | 193 | jnext.conf schema/precedence (host settings file) |
 | `audio_gain_config_test` | 22 | gain settings persistence (host settings file) |
 | `audio_gain_preferences_test` | 10 | gain controls in the Preferences dialog (host GUI) |
 | `mouse_release_test` | 23 | captured-mouse release gesture in the Qt window (host UI, GH #365) |
@@ -262,17 +264,17 @@ These 220 suites (13736 live rows) have no VHDL-derived plan row to map, so they
 | `esp_status_test` | 15 | host status-bar ESP indicator (GUI), no core counterpart |
 | `no_sdcard_ui_test` | 4 | --no-sdcard in the window: Insert / Eject SD Card disabled, "SD: none" (host GUI, GH #540) |
 | `sdcard_menu_test` | 27 | File menu card-set actions and their enablement (GH #555): the design in the issue as oracle (host UI, no core counterpart) |
-| `sdcard_manager_window_test` | 86 | the issue and its decision comments (GH #558) as oracle: the SD card file manager window (two panes, read-only forcing, copy, move, rename, delete, New Folder, drops, what it opens on, the card pane following the card, the window staying modeless and inert during a card operation and the emulator winning), a host GUI feature with no core counterpart |
+| `sdcard_manager_window_test` | 96 | the issue and its decision comments (GH #558) as oracle: the SD card file manager window (two panes, read-only forcing, copy, move, rename, delete, New Folder, drops, what it opens on, the card pane following the card, the window staying modeless and inert during a card operation and the emulator winning), a host GUI feature with no core counterpart |
 | `bug_report_ui_test` | 6 | File > Save Bug Report... in the Qt window (host GUI, GH #492): the menu, the real dialog, the report written |
 | `nex_v13_dialog_test` | 4 | experimental NEX V1.3 warning dialog (GUI), no core counterpart |
 | `desktop_open_test` | 14 | files the desktop (macOS Finder) opens with JNext (host GUI), no core counterpart |
 | `pok_dialog_test` | 17 | POK trainers dialog (GUI), no core counterpart |
 | `tape_browser_dialog_test` | 10 | Tape browser dialog (GUI), no core counterpart |
 | `rzx_menu_test` | 16 | RZX File-menu error dialogs (GUI), no core counterpart |
-| `load_error_test` | 59 | GUI load-failure reporting, the Tape menu, and the file-dialog FILTERS (GUI), no core counterpart |
-| `recent_files_menu_test` | 38 | File > Recent Files menu wiring (GH #406, host GUI, no VHDL oracle) |
+| `load_error_test` | 53 | GUI load-failure reporting, the Tape menu, and the file-dialog FILTERS (GUI), no core counterpart |
+| `recent_files_menu_test` | 58 | File > Recent Files menu wiring (GH #406, host GUI, no VHDL oracle) |
 | `esc_break_test` | 6 | host ESC->BREAK binding; guest matrix is `## Input` |
-| `host_hotkey_test` | 74 | host hotkey bindings (Alt vs the guest Symbol Shift) |
+| `host_hotkey_test` | 73 | host hotkey bindings (Alt vs the guest Symbol Shift) |
 | `main_window_accel_test` | 5 | main-window menu mnemonics (host GUI) |
 | `update_check_ui_test` | 6 | Help > User Guide, the new-version box and its worker thread (host GUI), no core counterpart |
 | `host_shortcuts_test` | 40 | macOS host shortcuts on Command (host GUI) |
@@ -288,7 +290,7 @@ These 220 suites (13736 live rows) have no VHDL-derived plan row to map, so they
 | `sdcard_dialog_test` | 20 | SD-card/NextPi download dialog through a dropped network (host GUI, GH #358) |
 | `quit_cleanup_test` | 12 | host shutdown ordering (GUI lifecycle) |
 | `toolbar_icons_test` | 28 | toolbar icon set: SVG loader, Main/Debug toolbars, icon-file lint (host GUI, doc/design/ICONSET-DESIGN.md) |
-| `preferences_apply_test` | 112 | Preferences dialog wiring (host GUI) |
+| `preferences_apply_test` | 113 | Preferences dialog wiring (host GUI) |
 | `debugger_video_panel_test` | 122 | debugger panel RENDERING; the hardware it displays is traced in `## Compositor`/`## Layer2`/`## ULA Video` (GUI-gated build) |
 | `debugger_audio_panel_test` | 98 | debugger panel RENDERING; the hardware it displays is traced in `## Audio` (GUI-gated build) |
 | `debugger_quit_gate_test` | 11 | debugger quit gating (host GUI lifecycle) |
@@ -4764,26 +4766,23 @@ Notes and rationale: [INPUT-TEST-PLAN-DESIGN.md](INPUT-TEST-PLAN-DESIGN.md).
 | PFXCH-SAVE-01 | a binary stream saved at the cut of a 65 DD run restores the pending prefix (the next slot writes IX, HL untouched) in one byte of the stream (same length as with nothing pending); a stream with nothing pending clears it; the values 6, 7 and 8 are refused; value 2 leaves the stackless latch clear and 3 sets both; an FD pending is saved and restored as FD (the next slot writes IY) | (jnext-internal) | pass | test/rewind/rewind_test.cpp:8088 |
 | PFXCH-SAVE-02 | a .jns saved at the cut of a 65 DD run names cpu_prefix_pending in state/emulator.json and restores it; an FD pending is saved as "fd" and restores 0xFD (the next slot writes IY) | (jnext-internal) | pass | test/rewind/rewind_test.cpp:8113 |
 | PFXCH-SAVE-03 | a .jns whose cpu_prefix_pending is not none, dd or fd is refused naming the field; "fd" loads as a pending FD | (jnext-internal) | pass | test/rewind/rewind_test.cpp:8152 |
-| S6-EMU-TAPE-42 | a real-time TZX stopped mid-DATA of its second block restores stopped, with the deck where it was; after both machines Play at the same T-state 400 frames later the state streams and decks are identical and the program has loaded every block | (jnext-internal) | pass | test/rewind/rewind_test.cpp:8211 |
-| S6-EMU-TAPE-43 | a fast TAP stopped between blocks is written with "stopped": true and restores stopped: the trap does not fire for 60 frames, and after Play it serves blocks 2 and 3 into RAM | (jnext-internal) | pass | test/rewind/rewind_test.cpp:8239 |
-| S6-EMU-TAPE-44 | a state/tape.json without "stopped" (an older jnext) reattaches the deck not stopped; "stopped": "yes" is refused with exactly one warning naming tape.stopped and nothing attached; a stopped fast deck loaded into a real-time auto-play-off session stays stopped, at rest | (jnext-internal) | pass | test/rewind/rewind_test.cpp:8269 |
-| RWLOAD-PRE-01 | RWLOAD fixtures: .sna/.szx/.nex written | (jnext-internal) | pass | test/rewind/rewind_test.cpp:8323 |
-| RWLOAD-PRE-02 | RWLOAD fixtures: Next .jns written (its slot is 8192 bytes smaller than the 48K one) | (jnext-internal) | pass | test/rewind/rewind_test.cpp:8352 |
-| RWLOAD-01 | a .sna load keeps the debugger-enabled rewind: ring rebuilt empty at size 8, recording again | (jnext-internal) | pass | test/rewind/rewind_test.cpp:8382 |
-| RWLOAD-02 | a .szx load keeps the debugger-enabled rewind | (jnext-internal) | pass | test/rewind/rewind_test.cpp:8392 |
-| RWLOAD-03 | a .z80 load keeps the debugger-enabled rewind | (jnext-internal) | pass | test/rewind/rewind_test.cpp:8401 |
-| RWLOAD-04 | a .nex load keeps the debugger-enabled rewind | (jnext-internal) | pass | test/rewind/rewind_test.cpp:8410 |
-| RWLOAD-05 | a machine-switching .jns keeps the rewind setting and re-measures the slot for the new machine | (jnext-internal) | pass | test/rewind/rewind_test.cpp:8419 |
-| RWLOAD-06 | an in-memory snapshot load keeps the debugger-enabled rewind | (jnext-internal) | pass | test/rewind/rewind_test.cpp:8433 |
-| RWLOAD-07 | a load keeps the size chosen in the debugger, not the command-line one | (jnext-internal) | pass | test/rewind/rewind_test.cpp:8442 |
-| RWLOAD-08 | a load keeps a paused rewind paused; resuming records again | (jnext-internal) | pass | test/rewind/rewind_test.cpp:8460 |
-| RWLOAD-09 | a load keeps a rewind freed in the debugger freed | (jnext-internal) | pass | test/rewind/rewind_test.cpp:8468 |
-| RWLOAD-10 | a resize after a pause is recorded as running: the load keeps it enabled | (jnext-internal) | pass | test/rewind/rewind_test.cpp:8479 |
-| RWLOAD-11 | control: a tape load re-inits nothing, so ring and history are kept | (jnext-internal) | pass | test/rewind/rewind_test.cpp:8488 |
-| RWLOAD-12 | pause then resume then load: rewind comes back running, not paused | (jnext-internal) | pass | test/rewind/rewind_test.cpp:8502 |
-| FBG-PRE-05 | rewind buffer exists | (jnext-internal) | pass | test/rewind/rewind_test.cpp:8528 |
-| FBG-05 | rewind_to_frame() re-renders the framebuffer and advances the generation | (jnext-internal) | pass | test/rewind/rewind_test.cpp:8532 |
-| FBG-06 | rewind_to_cycle() re-renders the framebuffer and advances the generation | (jnext-internal) | pass | test/rewind/rewind_test.cpp:8540 |
+| RWLOAD-PRE-01 | RWLOAD fixtures: .sna/.szx/.nex written | (jnext-internal) | pass | test/rewind/rewind_test.cpp:8207 |
+| RWLOAD-PRE-02 | RWLOAD fixtures: Next .jns written (its slot is 8192 bytes smaller than the 48K one) | (jnext-internal) | pass | test/rewind/rewind_test.cpp:8236 |
+| RWLOAD-01 | a .sna load keeps the debugger-enabled rewind: ring rebuilt empty at size 8, recording again | (jnext-internal) | pass | test/rewind/rewind_test.cpp:8266 |
+| RWLOAD-02 | a .szx load keeps the debugger-enabled rewind | (jnext-internal) | pass | test/rewind/rewind_test.cpp:8276 |
+| RWLOAD-03 | a .z80 load keeps the debugger-enabled rewind | (jnext-internal) | pass | test/rewind/rewind_test.cpp:8285 |
+| RWLOAD-04 | a .nex load keeps the debugger-enabled rewind | (jnext-internal) | pass | test/rewind/rewind_test.cpp:8294 |
+| RWLOAD-05 | a machine-switching .jns keeps the rewind setting and re-measures the slot for the new machine | (jnext-internal) | pass | test/rewind/rewind_test.cpp:8303 |
+| RWLOAD-06 | an in-memory snapshot load keeps the debugger-enabled rewind | (jnext-internal) | pass | test/rewind/rewind_test.cpp:8317 |
+| RWLOAD-07 | a load keeps the size chosen in the debugger, not the command-line one | (jnext-internal) | pass | test/rewind/rewind_test.cpp:8326 |
+| RWLOAD-08 | a load keeps a paused rewind paused; resuming records again | (jnext-internal) | pass | test/rewind/rewind_test.cpp:8344 |
+| RWLOAD-09 | a load keeps a rewind freed in the debugger freed | (jnext-internal) | pass | test/rewind/rewind_test.cpp:8352 |
+| RWLOAD-10 | a resize after a pause is recorded as running: the load keeps it enabled | (jnext-internal) | pass | test/rewind/rewind_test.cpp:8363 |
+| RWLOAD-11 | control: a tape load re-inits nothing, so ring and history are kept | (jnext-internal) | pass | test/rewind/rewind_test.cpp:8372 |
+| RWLOAD-12 | pause then resume then load: rewind comes back running, not paused | (jnext-internal) | pass | test/rewind/rewind_test.cpp:8386 |
+| FBG-PRE-05 | rewind buffer exists | (jnext-internal) | pass | test/rewind/rewind_test.cpp:8412 |
+| FBG-05 | rewind_to_frame() re-renders the framebuffer and advances the generation | (jnext-internal) | pass | test/rewind/rewind_test.cpp:8416 |
+| FBG-06 | rewind_to_cycle() re-renders the framebuffer and advances the generation | (jnext-internal) | pass | test/rewind/rewind_test.cpp:8424 |
 
 ## Floating Bus — `test/floating_bus/floating_bus_test.cpp`
 

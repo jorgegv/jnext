@@ -200,7 +200,7 @@
   <div class="md-source__repository">
     GitHub
     <ul class="md-source__facts jnext-facts">
-      <li class="md-source__fact" title="the jnext version this guide was rendered from">This version: v1.5.25</li>
+      <li class="md-source__fact" title="the jnext version this guide was rendered from">This version: v1.5.27</li>
       <li class="md-source__fact" id="jnext-latest-fact" title="version.yaml on GitHub main, fetched live and uncached">Latest version: &mdash;</li>
     </ul>
   </div>
@@ -281,7 +281,7 @@
   <div class="md-source__repository">
     GitHub
     <ul class="md-source__facts jnext-facts">
-      <li class="md-source__fact" title="the jnext version this guide was rendered from">This version: v1.5.25</li>
+      <li class="md-source__fact" title="the jnext version this guide was rendered from">This version: v1.5.27</li>
       <li class="md-source__fact" id="jnext-latest-fact" title="version.yaml on GitHub main, fetched live and uncached">Latest version: &mdash;</li>
     </ul>
   </div>
@@ -5034,6 +5034,19 @@ written; the writes file keeps its contents (as for any run given
 it, it may be compacted). With <strong>--sdcard2</strong> it reads the second
 card (and <strong>--sdcard2-writes</strong>), never both cards. See <strong>GETTING
 YOUR FILES OUT</strong>.</dd>
+<dt><strong>--sdcard-create</strong> <em>FILE</em> <em>SIZE</em></dt>
+<dd>Create <em>FILE</em>, a new <strong>empty</strong> SD card image of <em>SIZE</em>, and <strong>exit
+without starting emulation</strong>. <em>SIZE</em> is a whole number and a unit,
+<code>M</code> or <code>G</code> (also <code>MB</code>, <code>MiB</code>, <code>GB</code>, <code>GiB</code>; binary multiples), from
+<code>64M</code> to <code>32G</code>. The card has the distribution’s partition table and
+one empty FAT32 volume, and is stored <strong>sparse</strong> where the host
+filesystem has holes (Linux, macOS and Windows with NTFS): a 2G card
+with 100 MB of files on it uses about 100 MB of disk. An existing
+<em>FILE</em> is refused and left as it is. No card is resolved, downloaded
+or mounted. Exits 0 when done, 1 on a usage error (given twice, with
+another SD card command, <strong>--load</strong> or <strong>--inject</strong>), 3 for a size
+or a path that cannot be used or a failure, 4 when <em>FILE</em> exists.
+See <strong>A NEW EMPTY CARD</strong>.</dd>
 <dt><strong>--sdcard-writes-flatten</strong> <em>OUT</em></dt>
 <dd>Write <em>OUT</em>, a plain image of the card with the <strong>--sdcard-writes</strong>
 <em>FILE</em> laid over it (the card as the machine sees it), and <strong>exit
@@ -6360,6 +6373,10 @@ and the SDL-only build.</dd>
 <dd>Look for a newer JNEXT release on GitHub when the window opens, and
 say so in a dialog with a link to the releases page; silent when
 offline. Default true. The Qt window only.</dd>
+<dt><code>startup.reload_on_change</code> <em>true|false</em></dt>
+<dd>Reload the last loaded file (the newest File &gt; Recent Files entry:
+a program, snapshot, tape, recording or archive) when it changes on
+disk, as Reload Last File does. Default false. The Qt window only.</dd>
 <dt><code>startup.when_slow_prefer</code> <em>audio|video</em></dt>
 <dd>What a host too slow for real time sacrifices;
 <strong>--when-slow-prefer</strong>. The Qt window and the SDL-only build.</dd>

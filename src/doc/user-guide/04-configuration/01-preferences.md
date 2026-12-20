@@ -19,6 +19,7 @@
 | Start muted | on / off | Takes effect on next launch only |
 | Tape fast-load by default | on / off | See [5.5](../05-running-programs/05-recording-and-playback.md) |
 | Tape: automatic play/stop | on / off | The deck stops between blocks while no program listens; see [5.5](../05-running-programs/05-recording-and-playback.md) |
+| Reload the last file when it changes on disk | on / off (default off) | Reloads the newest File > Recent Files entry when its file changes, as Reload Last File does; see [5](../05-running-programs/index.md). `--set startup.reload_on_change=true\|false` gives it for one run |
 
 **Input** picks what drives each of the Next's two joystick connectors — the
 first free USB gamepad, a particular connected gamepad by name, the host cursor

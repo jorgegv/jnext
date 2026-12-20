@@ -9,6 +9,7 @@
 #include "core/held_files.h"
 #include "core/log.h"
 #include "core/sdcard_carry.h"
+#include "core/sdcard_create.h"
 #include "core/sdcard_file_add.h"
 #include "core/sdcard_file_extract.h"
 #include "peripheral/sd_write_journal.h"
@@ -696,6 +697,30 @@ TransferReport rename_card_item(const std::string& image, const std::string& pat
         return failed("'" + ops::display_name(e) + "' " + kChangedSinceListed + "; it is not renamed");
     if (!gate(h, rep)) return rep;
     if (ops::rename(image, canon, new_name, err) != FileAddStatus::Ok) return failed(err);
+    rep.done.push_back(path);
+    return rep;
+}
+
+std::vector<std::string> card_size_choices() {
+    return {"64 MB", "128 MB", "256 MB", "512 MB", "1 GB", "2 GB", "4 GB", "8 GB", "16 GB", "32 GB"};
+}
+
+int card_size_default() { return 4; }
+
+TransferReport create_card_image(const std::string& path, const std::string& size_text,
+                                 const std::vector<std::string>& held) {
+    TransferReport rep;
+    auto failed = [&](const std::string& why) {
+        rep.failed = path;
+        rep.error = why;
+        return rep;
+    };
+    if (path.empty()) return failed("no file name given");
+    if (is_held(path, held)) return failed("'" + path + "' is a file the machine is using");
+    uint64_t bytes = 0;
+    std::string err;
+    if (!sdcard::parse_card_size(size_text, bytes, err)) return failed(err);
+    if (sdcard::create_card(path, bytes, err) != FileAddStatus::Ok) return failed(err);
     rep.done.push_back(path);
     return rep;
 }
