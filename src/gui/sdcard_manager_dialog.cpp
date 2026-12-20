@@ -1207,7 +1207,7 @@ void SdManagerDialog::new_card_image() {
                                             tr("SD card images (*.img *.mmc);;All files (*)"), nullptr,
                                             QFileDialog::DontConfirmOverwrite);
     }
-    if (file.isEmpty()) return;
+    if (file.isEmpty() || card_busy()) return;   // the questions are modal, but an upgrade may have started meanwhile
     const sm::TransferReport rep = sm::create_card_image(file.toStdString(), size.trimmed().toStdString(),
                                                          sm::held_host_files(emu_));
     if (!rep.error.empty()) {

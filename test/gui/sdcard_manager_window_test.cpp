@@ -3110,6 +3110,118 @@ int main(int argc, char** argv)
             check("SDMW-95", "the mounted slot card is byte-identical across a creation and the shown slot did not change", same);
         }
     }
+    // GH #640 review round 1: the button across a pending copy, the size-cancel alone, the busy guard, the held files.
+    {
+        // SDMW-96
+        bool all = true;
+        std::string detail;
+        for (sm::Style style : {sm::Style::Dual, sm::Style::Single}) {
+            Img a(G);
+            Rig rig;
+            rig.emu.sd_card().mount(a.p, false);
+            Boxes b;
+            SdManagerDialog d(rig.emu, none_remembered(), QString::fromStdString(host.string()), nullptr, style);
+            wire(d, b);
+            d.stop_polling_for_test();
+            d.show();
+            QCoreApplication::processEvents();
+            auto* btn = child<QPushButton>(d, "new_card_image");
+            const bool idle = btn->isVisible();
+            d.set_pending_copy({p590("u.xyz")});
+            QCoreApplication::processEvents();
+            const bool hidden = !btn->isVisible();
+            child<QPushButton>(d, "pending_cancel")->click();
+            QCoreApplication::processEvents();
+            const bool after_cancel = btn->isVisible();
+            d.set_pending_copy({p590("v.xyz")});
+            QCoreApplication::processEvents();
+            const bool hidden2 = !btn->isVisible();
+            const bool copied = d.copy_pending();
+            QCoreApplication::processEvents();
+            const bool after_copy = copied && btn->isVisible() && btn->isEnabled();
+            const bool ok = idle && hidden && after_cancel && hidden2 && after_copy;
+            all = all && ok;
+            detail += std::to_string(idle) + std::to_string(hidden) + std::to_string(after_cancel) + std::to_string(hidden2) +
+                      std::to_string(after_copy) + " ";
+        }
+        check("SDMW-96", "New Card Image... is hidden while a copy waits and visible and enabled again after Cancel and after a successful Copy Here, in Dual and in Single",
+              all, detail);
+    }
+    {
+        // SDMW-97
+        Img a(G);
+        Rig rig;
+        rig.emu.sd_card().mount(a.p, false);
+        Boxes b;
+        SdManagerDialog d(rig.emu, none_remembered(), QString::fromStdString(host.string()));
+        wire(d, b);
+        const std::string free_path = (host / "size-cancel-640.img").string();
+        std::error_code ec;
+        fs::remove(free_path, ec);
+        int save_calls = 0;
+        d.set_text_hook_for_test([](const QString&, const QString&, const QString&) { return std::optional<QString>(); });
+        d.set_save_hook_for_test([&](const QString&, const QString&) { ++save_calls; return std::optional<QString>(QString::fromStdString(free_path)); });
+        d.show();
+        QCoreApplication::processEvents();
+        const size_t boxes0 = b.titles.size();
+        d.new_card_image();
+        check("SDMW-97", "cancel at the size question alone (the file hook would give a free path): the file question is never asked, no file, no box",
+              save_calls == 0 && !fs::exists(free_path) && b.titles.size() == boxes0,
+              std::to_string(save_calls) + std::to_string(fs::exists(free_path)));
+    }
+    {
+        // SDMW-98
+        Img a(G);
+        Rig rig;
+        rig.emu.sd_card().mount(a.p, false);
+        const std::string p1 = (host / "busy1-640.img").string();
+        const std::string p2 = (host / "busy2-640.img").string();
+        std::error_code ec;
+        fs::remove(p1, ec);
+        fs::remove(p2, ec);
+        // (a) busy from the start: no question, no file, no box
+        int asked = 0;
+        bool busy = true;
+        Boxes b;
+        SdManagerDialog d(rig.emu, none_remembered(), QString::fromStdString(host.string()));
+        wire(d, b);
+        d.set_card_busy([&busy] { return busy; });
+        d.set_text_hook_for_test([&](const QString&, const QString&, const QString&) { ++asked; return std::optional<QString>(QStringLiteral("64 MB")); });
+        d.set_save_hook_for_test([&](const QString&, const QString&) { ++asked; return std::optional<QString>(QString::fromStdString(p1)); });
+        d.show();
+        QCoreApplication::processEvents();
+        const size_t boxes0 = b.titles.size();
+        d.new_card_image();
+        const bool a_ok = asked == 0 && !fs::exists(p1) && b.titles.size() == boxes0;
+        // (b) a card operation starts while the questions are open: nothing is made
+        busy = false;
+        d.set_save_hook_for_test([&](const QString&, const QString&) { busy = true; return std::optional<QString>(QString::fromStdString(p2)); });
+        d.new_card_image();
+        const bool b_ok = !fs::exists(p2) && b.titles.size() == boxes0;
+        check("SDMW-98", "new_card_image() while a card operation runs asks nothing and makes nothing, and one that starts during the questions makes nothing either",
+              a_ok && b_ok, std::to_string(a_ok) + std::to_string(b_ok));
+    }
+    {
+        // SDMW-99
+        Img a(G);
+        Rig rig;
+        rig.emu.sd_card().mount(a.p, false);
+        const std::string held = (host / "held-640.img").string();   // held but not made yet, as a slot's writes file before its first commit
+        std::error_code ec;
+        fs::remove(held, ec);
+        held_files::Hold hold(held);
+        Boxes b;
+        SdManagerDialog d(rig.emu, none_remembered(), QString::fromStdString(host.string()));
+        wire(d, b);
+        d.set_text_hook_for_test([](const QString&, const QString&, const QString&) { return std::optional<QString>(QStringLiteral("64 MB")); });
+        d.set_save_hook_for_test([&](const QString&, const QString&) { return std::optional<QString>(QString::fromStdString(held)); });
+        d.show();
+        QCoreApplication::processEvents();
+        const size_t boxes0 = b.titles.size();
+        d.new_card_image();
+        check("SDMW-99", "a path the machine holds but that does not exist yet: one refusal box and no file",
+              b.titles.size() == boxes0 + 1 && !fs::exists(held), std::to_string(b.titles.size() - boxes0) + std::to_string(fs::exists(held)));
+    }
     // SDMW-81 / 82: what the Copy Here bar says
     {
         Img a(G);

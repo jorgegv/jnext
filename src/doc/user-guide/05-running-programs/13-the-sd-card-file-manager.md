@@ -188,9 +188,10 @@ rename, delete or make a folder (the overwrite and delete confirmations above re
 ## A new card image
 
 **New Card Image...**, at the bottom of the window in both styles, makes a new, empty SD card image. It asks for the
-size (a list from 64 MB to 32 GB, 1 GB first; you can also type a size such as `3G`) and then for the file to make,
+size (a list from 64 MB to 32 GB with 1 GB preselected; you can also type a size such as `3G`) and then for the file to make,
 and it never replaces a file: a name that is already there is refused and the file is left as it is. The card is a normal
-FAT32 card, **empty**: there is no NextZXOS on it, so it is not a card to start the machine from by itself.
+FAT32 card, **empty**: there is no NextZXOS on it, so it is not a card to start the machine from by itself. While a dropped copy waits (Copy Here and Cancel then stand where Close is),
+the button is hidden together with Close, and comes back when the copy ends or is cancelled.
 
 To use it, choose **File ▸ Insert Second SD Card Image...** in the main window (NextZXOS then sees it as the next drive), or copy
 files onto it with this window after you insert it. To make a card the machine can boot from, copy a NextZXOS system onto it

@@ -73,7 +73,10 @@ int main() {
     check("SDCRT-12", "parse '-1G' is refused (a sign)", refused("-1G", why));
     check("SDCRT-13", "parse '63M' is refused (below 64 MiB)", refused("63M", why));
     check("SDCRT-14", "parse '33G' is refused (above 32 GiB)", refused("33G", why));
-    check("SDCRT-14b", "parse '99999999999999999999G' is refused (overflow)", refused("99999999999999999999G", why));
+    check("SDCRT-14b", "parse '99999999999999999999G' and '18446744073709552640M' (2^64 + 1024, which wraps to an in-range 1024 if the digits are not checked) are refused (overflow)",
+          refused("99999999999999999999G", why) && refused("18446744073709552640M", why));
+    check("SDCRT-14c", "parse '64M x', '1 G B' and '2G 512M' are refused: nothing may follow the unit",
+          refused("64M x", why) && refused("1 G B", why) && refused("2G 512M", why));
 
     // ---- the card itself
     {
