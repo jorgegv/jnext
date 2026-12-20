@@ -526,6 +526,34 @@ static void ps_serve(Emulator& e)
               plays && waits && at_rest && plays_c,
               std::to_string(plays) + std::to_string(waits) + std::to_string(at_rest) + std::to_string(plays_c));
     }
+    {   // TPS-17
+        auto to_mid_block1 = [&](Emulator& e) {
+            for (int i = 0; i < 600; ++i) {
+                e.run_frame();
+                if (e.tape_current_block() == 1 && e.tape().deck_state().phase == "data") return true;
+            }
+            return false;
+        };
+        auto e = ps_emu(false);
+        const bool ok = e && e->load_tap(three, false) && to_mid_block1(*e);
+        e->set_tape_fast_load(true);
+        const bool pending = e->tape().handover_pending() && e->tape().is_playing() && !e->tape().fast_load();
+        for (int i = 0; i < 600 && !e->tape().fast_load(); ++i) e->run_frame();
+        const bool cursor = e->tape().fast_load() && !e->tape().is_playing() && e->tape_current_block() == 2;
+        e->mmu().write(0xA000, 0xEE);
+        ps_serve(*e);
+        const bool served = e->mmu().peek(0xA000) == 11;     // block 2's payload, not block 0's or block 1's
+        auto f = ps_emu(false);
+        const bool okf = f && f->load_tap(three, false) && to_mid_block1(*f);
+        f->set_tape_fast_load(true);
+        f->set_tape_fast_load(false);
+        for (int i = 0; i < 600 && f->tape_current_block() == 1; ++i) f->run_frame();
+        const bool back = okf && !f->tape().handover_pending() && !f->tape().fast_load() && f->tape_current_block() == 2;
+        check("TPS-17", "Tape > Fast Load checked while a TAP plays block 1: the block finishes in real time, then the deck is fast at block 2 and the trap serves it; "
+                        "unchecked again before the gap, the deck stays real time and goes on to block 2",
+              ok && pending && cursor && served && back,
+              std::string(ok ? "" : " ok") + (pending ? "" : " pending") + (cursor ? "" : " cursor") + (served ? "" : " served") + (back ? "" : " back"));
+    }
     {   // TPS-11
         auto e = ps_emu();
         const bool ok = e && e->load_tap(three, false);

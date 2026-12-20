@@ -8215,6 +8215,44 @@ static int test_gh402_tape_reattach()
               "after both machines Play at the same T-state 400 frames later the state streams and decks are "
               "identical and the program has loaded every block");
     }
+    // ── -45: a real-time WAV stopped mid-recording ──
+    {
+        Bytes wav = {'R','I','F','F',0,0,0,0,'W','A','V','E','f','m','t',' ',16,0,0,0,1,0,1,0,
+                     0x44,0xAC,0,0,0x44,0xAC,0,0,1,0,8,0,'d','a','t','a',0x40,0x9C,0,0};   // 40000 samples
+        for (int i = 0; i < 40000; ++i) wav.push_back(((i / 7) & 1) ? 0xC0 : 0x40);
+        const std::string wp = (base / "s.wav").string();
+        write(wp, wav);
+        auto a = make();
+        a->load_wav(wp);
+        inject(*a, edge_poll_prog());
+        for (int i = 0; i < 90; ++i) a->run_frame();
+        a->tape_stop();
+        Bytes j;
+        const bool saved = save(*a, j);
+        nlohmann::json jt = nlohmann::json::parse(member_text(j, "state/tape.json"), nullptr, false);
+        const bool recorded = jt.is_object() && jt.value("stopped", false) == true;
+        const Fin f0 = cap(*a, false);
+        for (int i = 0; i < 5; ++i) a->run_frame();                // stopped: the deck does not move
+        const bool a_still = a->wav_tape().stopped() && !a->wav_tape().is_playing();
+        a->tape_play();
+        for (int i = 0; i < 120; ++i) a->run_frame();
+        const Fin fa = cap(*a, true);
+        a.reset();
+        auto b = make();
+        jnext::JnsLoadReport rep;
+        const bool loaded = saved && load(*b, j, true, rep);
+        const Fin g0 = cap(*b, false);
+        const bool b_stopped = loaded && b->wav_tape().stopped() && !b->wav_tape().is_playing();
+        for (int i = 0; i < 5; ++i) b->run_frame();
+        const bool b_still = b->wav_tape().stopped() && !b->wav_tape().is_playing();
+        b->tape_play();
+        for (int i = 0; i < 120; ++i) b->run_frame();
+        const Fin fb = cap(*b, true);
+        check("S6-EMU-TAPE-45", saved && recorded && a_still && loaded && f0.decks_same(g0) && f0.mono == g0.mono && b_stopped && b_still &&
+              fa.mono == fb.mono && fa.st == fb.st && fa.decks_same(fb) && tape_warnings(rep).empty(),
+              "a real-time WAV stopped mid-recording is written with \"stopped\": true and restores stopped, with the deck where it was; "
+              "after both machines Play at the same T-state 120 frames later the state streams and decks are identical");
+    }
     // ── -43 / -44: a fast TAP stopped between blocks; the key in the member; older and hostile members ──
     {
         auto a = make();

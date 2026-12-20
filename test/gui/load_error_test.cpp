@@ -30,6 +30,7 @@
 
 #include "core/emulator.h"
 #include "core/emulator_config.h"
+#include "gui/app_config.h"
 #include "gui/host_shortcuts.h"
 #include "gui/main_window.h"
 #include <memory>
@@ -1313,6 +1314,23 @@ int main(int argc, char** argv) {
             unfast(f);                                    // Tape > Fast Load unchecked mid-tape
             tick(f);
             check("TPLAY-06", "Tape > Fast Load unchecked with a fast TAP at block 1 and auto play off: the deck plays block 1 in real time",
+                  f.ok && !f.emu.tape().fast_load() && f.emu.tape().is_playing() && f.emu.tape().deck_state().block == 1 &&
+                      f.status().contains("(playing)"),
+                  fmt("fast=%d playing=%d block=%u status='%s'", f.emu.tape().fast_load() ? 1 : 0,
+                      f.emu.tape().is_playing() ? 1 : 0, f.emu.tape().deck_state().block, q(f.status()).c_str()));
+        }
+        {   // TPLAY-07
+            // The second Fast Load call site: Settings > Preferences (apply_startup_config).
+            Fixture f;
+            f.emu.set_tape_auto_play(false);
+            f.win.handle_tape_path(QString::fromStdString(good_tap_path));      // fast
+            f.emu.tape().next_block();                    // the trap has served block 0
+            AppConfigData cfg;
+            cfg.tape_fast_load = false;
+            cfg.tape_auto_play = false;
+            f.win.apply_startup_config(cfg, false);
+            tick(f);
+            check("TPLAY-07", "Preferences applied with Fast Load off and auto play off over a fast TAP at block 1: the deck plays block 1 in real time",
                   f.ok && !f.emu.tape().fast_load() && f.emu.tape().is_playing() && f.emu.tape().deck_state().block == 1 &&
                       f.status().contains("(playing)"),
                   fmt("fast=%d playing=%d block=%u status='%s'", f.emu.tape().fast_load() ? 1 : 0,

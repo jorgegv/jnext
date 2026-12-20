@@ -222,7 +222,7 @@ Fast Load toggle, an RZX recording starting and a `.jns` restore all keep a
 stopped deck stopped at its new place, and Play starts it from there. The
 accessors `is_playing()` / `is_held()` are therefore the MASKED view; code that
 asks what the deck is doing underneath reads the raw members, and the one
-place outside the loader that needs it is `TzxLoader::handover_to_fast_at_gap()`
+internal use of the masked accessor that had to become raw is `TzxLoader::handover_to_fast_at_gap()`
 (a stopped mid-block deck is still playing underneath: masked, it would turn fast
 at once with the cursor past the block in progress). The TZX deck freezes the
 distance to its next edge (`stop(now)` records it, never calling `tzx_stop()`,
