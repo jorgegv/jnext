@@ -190,12 +190,6 @@ public:
     void set_border(uint8_t colour) { border_colour_ = colour & 0x07; }
     uint8_t get_border() const { return border_colour_; }
 
-    /// The ARGB colour a border pixel has leaving the ULA (encoder output,
-    /// before the compositor), from the live members; @p select_bgnd_argb is
-    /// the NR $4A fallback a ULAnext `select_bgnd` border resolves to.
-    /// render_border_line() fills its row with this (GH #594).
-    uint32_t border_argb(uint32_t select_bgnd_argb) const;
-
     /// Snapshot the current border colour for a given scanline.
     /// Called during the frame loop so per-line border changes are preserved.
     void snapshot_border_for_line(int line) {
@@ -206,39 +200,6 @@ public:
     /// Initialize all per-line border colours to current value (called at frame start).
     void init_border_per_line() {
         border_per_line_.fill(border_colour_);
-        border_next_row_ = 0;                       // diag GH #642
-        border_splits_.clear();
-        border_split_count_.fill(0);
-    }
-
-    // diag GH #642 prototype: raster-positioned border writes.
-    struct BorderSplit { int16_t row; int16_t x; uint8_t colour; };
-    /// Rows < border_next_row_ have their start colour (border_per_line_) fixed.
-    void border_fix_rows_through(int row) {
-        if (row >= FB_HEIGHT) row = FB_HEIGHT - 1;
-        for (; border_next_row_ <= row; ++border_next_row_)
-            border_per_line_[border_next_row_] = border_colour_;
-    }
-    /// A timed write: colour shows from fb column x (14 MHz) of fb row `row`.
-    void border_write_at(uint8_t colour, int row, int x) {
-        colour &= 0x07;
-        if (colour == border_colour_) return;
-        if (row < 0 || x <= 0) { border_fix_rows_through(row - 1); }
-        else if (x >= FB_WIDTH || row >= FB_HEIGHT) { border_fix_rows_through(row); }
-        else {
-            border_fix_rows_through(row);
-            if (!border_splits_.empty() && border_splits_.back().row == row &&
-                border_splits_.back().x == x) {
-                border_splits_.back().colour = colour;
-            } else {
-                if (border_split_count_[row] == 0)
-                    border_split_first_[row] = static_cast<uint32_t>(border_splits_.size());
-                ++border_split_count_[row];
-                border_splits_.push_back({static_cast<int16_t>(row),
-                                          static_cast<int16_t>(x), colour});
-            }
-        }
-        border_colour_ = colour;
     }
 
     /// Get the snapshotted border colour for a given line.
@@ -892,10 +853,6 @@ private:
     uint8_t          clip_y2_        = 191;
     uint8_t          border_colour_   = 7;     ///< ZX colour index 0–7 (white = 7)
     std::array<uint8_t, FB_HEIGHT> border_per_line_; ///< Per-scanline border colour snapshots
-    int border_next_row_ = 0;                          // diag GH #642
-    std::vector<BorderSplit> border_splits_;           // diag GH #642
-    std::array<uint32_t, FB_HEIGHT> border_split_first_{};
-    std::array<uint16_t, FB_HEIGHT> border_split_count_{};
     /// flash_cnt(3:0), flash_cnt(4) = flash_phase_. flash_cnt increments at the START of a
     /// frame's display (hc_ula = vc_ula = 0, zxula.vhd:472-480), and the first of those is
     /// in frame 0 (the timing counters power up at raw (0,0), zxula_timing.vhd:111-125), so

@@ -5260,7 +5260,7 @@ bool Emulator::init(const EmulatorConfig& cfg, bool preserve_memory)
             return result;
         },
         [this](uint16_t port, uint8_t val) {
-            border_write_timed_diag_(static_cast<uint8_t>(val & 0x07));   // diag GH #642
+            renderer_.ula().set_border(val & 0x07);
             // GH #531: records an EAR or MIC change, before the beeper takes it.
             if (__builtin_expect(audio_tap_active_, 0)) tap_beeper_(port, val);
             beeper_.set_ear((val >> 4) & 1);
@@ -9924,34 +9924,6 @@ void Emulator::stop_tape_save()
     output_files::end(saved_path);
     config_.tape_save_file.clear();
     refresh_tape_capture_live();
-}
-
-// diag GH #642 prototype: place a port 0xFE border write at its raster
-// position. port_fe_border follows port_fe_reg on the falling CLK_CPU edge
-// (zxnext.vhd:3601-3605); the ULA samples it into attr_reg at every sload,
-// hc_ula(3:0) = 4/C + half a 7 MHz pixel (zxula.vhd:360-372, 421-448), and
-// on Pentagon timing at every CLK_14 edge of the border.
-void Emulator::border_write_timed_diag_(uint8_t colour)
-{
-    Ula& ula = renderer_.ula();
-    if (colour == ula.get_border()) return;
-    const int div = clock_.cpu_divisor();
-    const int64_t d = div / 2 > 1 ? div / 2 : 1;
-    const int64_t e = static_cast<int64_t>(port_fe_write_time()) + d -
-                      static_cast<int64_t>(frame_cycle_);
-    const int64_t cpl = timing_.master_cycles_per_line;
-    const int64_t line = e >= 0 ? e / cpl : -1;
-    const int64_t off  = e >= 0 ? e % cpl : 0;
-    const int row = static_cast<int>(line) - video_timing_.vblank_top();
-    const int64_t base = 4 * (static_cast<int64_t>(video_timing_.display_origin().hc) - 31) + 2;
-    auto floor_div = [](int64_t a, int64_t b) { return a >= 0 ? a / b : -((-a + b - 1) / b); };
-    int x;
-    if (contention_.machine_timing() == MachineTimingMode::TimingPentagon)
-        x = static_cast<int>(floor_div(off - base, 2) + 1);
-    else
-        x = static_cast<int>(16 * (floor_div(off - base, 32) + 1));
-    if (e < 0) x = 0;
-    ula.border_write_at(colour, row, x);
 }
 
 uint64_t Emulator::port_fe_write_time() const
@@ -15043,7 +15015,7 @@ void Emulator::snapshot_row_render_state(int fb_row)
     renderer_.snapshot_transparent_rgb_for_line(fb_row);
     renderer_.snapshot_ula_clip_for_line(fb_row);
     renderer_.lores().snapshot_for_line(fb_row);
-    renderer_.ula().border_fix_rows_through(fb_row);   // diag GH #642
+    renderer_.ula().snapshot_border_for_line(fb_row);
     // GH #256 — sprite clip / NR 0x15 b6,b5,b1 / NR 0x4B index, and the
     // ULA's ULA+ / ULAnext / shadow-bank state.
     sprites_.snapshot_control_for_line(fb_row, palette_.sprite_transparency());

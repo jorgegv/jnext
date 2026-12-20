@@ -655,24 +655,6 @@ void Ula::render_scanline_in_bank(uint32_t* dst, int row, Mmu& mmu,
         render_border_line(dst, border_dst);
     }
 
-    // diag GH #642 prototype: mid-row border splits.
-    if (row >= 0 && row < FB_HEIGHT && border_split_count_[row] != 0) {
-        const bool disp = screen_row >= 0 && screen_row < DISP_H;
-        const uint32_t first = border_split_first_[row];
-        const uint32_t n     = border_split_count_[row];
-        for (uint32_t i = 0; i < n; ++i) {
-            const BorderSplit& sp = border_splits_[first + i];
-            const int x0 = sp.x;
-            const int x1 = (i + 1 < n) ? border_splits_[first + i + 1].x : FB_WIDTH;
-            border_colour_ = sp.colour;
-            const uint32_t px = border_argb(select_bgnd_argb_);
-            for (int x = x0; x < x1; ++x) {
-                if (disp && x >= DISP_X && x < FB_WIDTH - DISP_X) continue;
-                dst[x] = px;
-            }
-        }
-    }
-
     border_colour_  = saved_border;
     ulap_en_        = saved_ctl.ulap_en;
     ulanext_en_     = saved_ctl.ulanext_en;
@@ -1439,22 +1421,6 @@ void Ula::render_display_line_hires(uint32_t* row, int screen_row, Mmu& mmu,
 
 void Ula::render_border_line(uint32_t* row, bool* border_dst)
 {
-    const uint32_t border_px = border_argb(select_bgnd_argb_);
-    for (int x = 0; x < FB_WIDTH; ++x) {
-        row[x] = border_px;
-        // VHDL zxula.vhd:415 — border_active_v is forced high on every
-        // top/bottom border row (vc(8) OR (vc(7) AND vc(6))), so every
-        // horizontal cell asserts ula_border_2 (HI_RES / TMX included).
-        if (border_dst) border_dst[x] = true;
-    }
-}
-
-// The ARGB colour the ULA emits for a border pixel (the encoder step, before
-// the compositor), from the live members. @p select_bgnd_argb is the NR $4A
-// fallback for a ULAnext `select_bgnd` border (GH #594: shared by the
-// full-border strip, which has no row to render).
-uint32_t Ula::border_argb(uint32_t select_bgnd_argb) const
-{
     // Border routing per VHDL zxula.vhd:419, :443-448:
     //   - In HI_RES (or border_clr_tmx_src_ explicit), attr_reg is loaded
     //     with `border_clr_tmx <= "01" & (not port_ff(5:3)) & port_ff(5:3)`
@@ -1488,23 +1454,30 @@ uint32_t Ula::border_argb(uint32_t select_bgnd_argb) const
         //   - std-ULA (zxula.vhd:543-553): ula_pixel = 0x10 | (border & 7).
         const uint8_t border_attr = static_cast<uint8_t>(
             ((border_colour_ & 0x07) << 3) | (border_colour_ & 0x07));
-        uint32_t border_px;
+        uint32_t border_argb;
         if (ulanext_en_ && palette_) {
             const auto bp = compute_ulanext_pixel(/*pixel_en*/false,
                                                   /*border*/true, border_attr);
-            border_px = bp.select_bgnd
-                              ? select_bgnd_argb
+            border_argb = bp.select_bgnd
+                              ? select_bgnd_argb_
                               : palette_->ula_colour(active_ula_palette_,
                                                      bp.pixel);
         } else if (ulap_en_ && palette_) {
             const uint8_t border_low6 = static_cast<uint8_t>(
                 0x08 | ((border_attr >> 3) & 0x07));
-            border_px = palette_->ulap_colour(active_ula_palette_,
+            border_argb = palette_->ulap_colour(active_ula_palette_,
                                                 border_low6);
         } else {
-            border_px = lookup_colour(std_ula_paper_pixel(border_attr));
+            border_argb = lookup_colour(std_ula_paper_pixel(border_attr));
         }
-        return border_px;
+        for (int x = 0; x < FB_WIDTH; ++x) {
+            row[x] = border_argb;
+            // VHDL zxula.vhd:415 — border_active_v is forced high on every
+            // top/bottom border row (vc(8) OR (vc(7) AND vc(6))), so
+            // every horizontal cell asserts ula_border_2.
+            if (border_dst) border_dst[x] = true;
+        }
+        return;
     }
 
     // HI_RES / TMX border — VHDL-faithful 6-bit-via-8-bit encoding.
@@ -1514,7 +1487,7 @@ uint32_t Ula::border_argb(uint32_t select_bgnd_argb) const
     const uint8_t btmx = static_cast<uint8_t>(
         0x40 | (((~paper_bits) & 0x07) << 3) | paper_bits);
 
-    uint32_t border_px;
+    uint32_t border_argb;
     if (ulanext_en_ && palette_) {
         // VHDL zxula.vhd:504: ula_pixel = "10000" & attr(5:3) for border
         // (attr(5:3) = ~paper → idx = 0x80 | (~paper & 7)), and :498-502
@@ -1524,8 +1497,8 @@ uint32_t Ula::border_argb(uint32_t select_bgnd_argb) const
         // for format != 0xFF the encoded index is unchanged.
         const auto bp = compute_ulanext_pixel(/*pixel_en*/false,
                                               /*border*/true, btmx);
-        border_px = bp.select_bgnd
-                          ? select_bgnd_argb
+        border_argb = bp.select_bgnd
+                          ? select_bgnd_argb_
                           : palette_->ula_colour(active_ula_palette_, bp.pixel);
     } else if (ulap_en_ && palette_) {
         // VHDL zxula.vhd:535-540 with border_active_d=1 (pixel_en=0):
@@ -1536,7 +1509,7 @@ uint32_t Ula::border_argb(uint32_t select_bgnd_argb) const
         // 64-entry ULA+ slot index per G103's ulap_colour) are
         // 0x18 | (~paper & 7).
         const uint8_t low6 = static_cast<uint8_t>(0x18 | ((btmx >> 3) & 0x07));
-        border_px = palette_->ulap_colour(active_ula_palette_, low6);
+        border_argb = palette_->ulap_colour(active_ula_palette_, low6);
     } else {
         // G102/G105 — std-ULA encoder for HI_RES TMX border.
         // VHDL :543-553 with the TMX 8-bit attr (bits 7:6="01",
@@ -1545,10 +1518,15 @@ uint32_t Ula::border_argb(uint32_t select_bgnd_argb) const
         // (attr(7:6)="01" is silently dropped by the std-ULA encoder).
         // Indexes idx 0x10..0x17 in the 256-entry ULA palette — the
         // boot-default paper-cycle mirrors of the 16 ZX colours.
-        border_px = lookup_colour(std_ula_paper_pixel(btmx));
+        border_argb = lookup_colour(std_ula_paper_pixel(btmx));
     }
 
-    return border_px;
+    for (int x = 0; x < FB_WIDTH; ++x) {
+        row[x] = border_argb;
+        // HI_RES / TMX border path — every cell of a top/bottom border row
+        // is border_active (zxula.vhd:415).
+        if (border_dst) border_dst[x] = true;
+    }
 }
 
 // ---------------------------------------------------------------------------
