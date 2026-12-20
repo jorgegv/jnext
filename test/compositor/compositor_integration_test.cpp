@@ -2636,8 +2636,10 @@ BrasSweep bras_sweep(Emulator& emu, MachineType type, const BrasMachine& m, int 
             ws.push_back({static_cast<int64_t>(emu.port_fe_write_time()) - static_cast<int64_t>(emu.current_frame_cycle()),
                           emu.clock().cpu_divisor(), colours[k++]});
         });
+        int n6b = 0;
+        emu.port().add_io_observer([&n6b](uint16_t port, bool is_read) { if (!is_read && (port & 0xFF) == 0x6B) ++n6b; });
         emu.run_frame();
-        std::string why;
+        std::string why = fmt("n6b=%d pc=%04X", n6b, static_cast<unsigned>(emu.cpu().pc()));
         const int bad = ws.size() == 4 ? bras_check_fb(emu, ws, kBrasNext, why) : -1;
         bool increasing = ws.size() == 4;
         for (size_t i = 1; i < ws.size(); ++i) increasing &= ws[i].e > ws[i - 1].e;
