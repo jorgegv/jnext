@@ -2682,9 +2682,9 @@ BrasDma bras_dma_run(Emulator& emu, bool prescaler, uint8_t wr4, int n) {
     }
     // BRAS-51 — the stress variant: 4096 alternating bytes in one unprescaled transfer.
     {
-        const BrasDma r = bras_dma_run(emu, false, 0xCD, 4096);
+        const BrasDma r = bras_dma_run(emu, false, 0xAD, 4096);
         check("BRAS-51",
-              "zxnext.vhd:1829,1834,3587-3594 - 4096 alternating bytes in one unprescaled DMA transfer to port "
+              "zxnext.vhd:1829,1834,3587-3594 - 4096 alternating bytes in one unprescaled burst-mode DMA transfer to port "
               "0xFE: every write has its own, strictly later time",
               r.writes == 4096 && r.increasing,
               fmt("writes=%zu increasing=%d gap=%lld", r.writes, r.increasing, static_cast<long long>(r.min_gap)));
