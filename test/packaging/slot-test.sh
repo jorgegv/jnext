@@ -11,14 +11,14 @@
 # remote lane, long or short, and runs here only when every lane is busy) and COMMON-RULES "REMOTE RUNS"
 # (an agent pushes only its own issue branch, never force). No VHDL: this is tooling.
 #
-# Rows SLOT-01 .. SLOT-80. A missing tool FAILS every row (no SKIP path).
+# Rows SLOT-01 .. SLOT-86. A missing tool FAILS every row (no SKIP path).
 set -uo pipefail
 
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
 # shellcheck source=/dev/null
 source "$ROOT/test/packaging/skill-env-scrub.sh"
 SLOT=$ROOT/.claude/skills/autonomous-run/slot.sh
-EXPECTED_ROWS=80
+EXPECTED_ROWS=86
 
 total=0; passed=0; failed=0
 ids_seen=" "
@@ -116,6 +116,8 @@ echo "MF=[${MAKEFLAGS-}] U=${JNEXT_UNIT_TEST_JOBS-unset} T=${JNEXT_TEST_JOBS-uns
 echo "stub driver ran"
 [[ -z "${STUB_PAUSE:-}" ]] || : > "$STUB_PAUSE"
 [[ " ${STUB_RC75_HOSTS:-} " != *" ${JNEXT_REMOTE_RUN_HOST:-} "* ]] || exit 75
+# STUB_RC75_FIRST=N: the first N driver calls of the run answer 75 (a lane lost after its probe), later ones run
+[[ -z "${STUB_RC75_FIRST:-}" || $(grep -c '^ARGS' "$STATE/rr-calls") -gt "$STUB_RC75_FIRST" ]] || exit 75
 if [[ "${STUB_WAIT:-0}" == 1 ]]; then
     trap 'echo term > "$STATE/rr-term"; sleep 1; exit 5' TERM
     echo $$ >> "$STATE/helper-pids"
@@ -199,13 +201,14 @@ row SLOT-04 "$([[ $rc -eq 0 && -z "$(rr_calls)" && "$out" == *"not sent to the r
     && "$(cat "$STATE/make-calls")" == "make -C $WT unit-test" ]] && echo 1 || echo 0)" \
     "an untracked file keeps a long heavy run local, with the reason printed (rc=$rc)"
 
-# SLOT-05: main, an epic branch and a detached HEAD are never sent
+# SLOT-05: main, an epic branch and a detached HEAD at an unpushed commit are never sent
 fresh
 git -C "$WT" checkout -q main
 slot env LANG=C make -C "$WT" unit-test >"$TMP/o5a" 2>&1
 git -C "$WT" checkout -q -b epic9-x
 slot env LANG=C make -C "$WT" unit-test >"$TMP/o5b" 2>&1
 git -C "$WT" checkout -q --detach
+git -C "$WT" -c user.name=t -c user.email=t@t commit -q --allow-empty -m unpushed   # a detached HEAD at a pushed tip IS sent (SLOT-81)
 slot env LANG=C make -C "$WT" unit-test >"$TMP/o5c" 2>&1
 git -C "$WT" checkout -q gh900-demo; git -C "$WT" branch -q -D epic9-x
 row SLOT-05 "$([[ -z "$(rr_calls)" && "$(grep -c '^make ' "$STATE/make-calls")" -eq 3 && "$(cat "$TMP/o5a")" == *"branch 'main' is not an issue branch"* \
@@ -953,6 +956,78 @@ out2=$(slot env LANG=C make -C "$WT" mutant-test SUITES=a 2>&1); rc2=$?
 row SLOT-80 "$([[ $rc -eq 0 && "$c80" == *"gh900-demo $MSHA sh:make mutant-test SUITES=a\\,b ROWS=r1\\ r2 JNEXT_SUITE_VMEM_KB=3145728"* && ! -e "$STATE/make-calls" \
     && $rc2 -eq 0 && "$(rr_calls)" == *" gh900-demo "*" mutant-test SUITES=a"* && "$out2" != *"is not a heavy target"* ]] && echo 1 || echo 0)" \
     "a spaced ROWS value is one quoted sh: target; a clean pushed issue branch is eligible for mutant-test without --patch (rc=$rc/$rc2)"
+
+# ---- local admission off (JNEXT_SLOT_LOAD_LIMIT=0: the run's owner allows no local builds) ---------------------------
+# Oracle: slot.sh's header (a lane anywhere is never ignored for the length of the local queue) and the owner's "no local
+# builds" run of 2026-12-20: a run must keep waiting for a REMOTE lane, never in a local wait it can never leave.
+
+# SLOT-81: a CLEAN detached worktree at a pushed issue-branch tip is sent at that commit (no push, nothing runs here)
+fresh
+git -C "$WT" worktree add -q --detach "$TMP/clean81" gh900-demo
+: > "$STATE/git-calls"
+out=$(slot env LANG=C make -C "$TMP/clean81" regression-rows ROWS=a 2>&1); rc=$?
+ok81=$([[ $rc -eq 0 && "$(rr_calls)" == *"gh900-demo $(git -C "$WT" rev-parse gh900-demo) regression-rows ROWS=a"* && "$(rr_calls)" != *"--patch"* && ! -e "$STATE/make-calls" ]] \
+    && ! grep -qE '(^| )push( |$)' "$STATE/git-calls" && echo 1 || echo 0)
+# the tracking ref moving during the probe must not make a reviewer's detached worktree push the author's branch
+fresh
+: > "$STATE/git-calls"
+STUB_MOVE_REF="$TMP/clean81 refs/remotes/origin/gh900-demo $(git -C "$WT" rev-parse gh900-demo~1)" slot env LANG=C make -C "$TMP/clean81" regression-rows ROWS=a >/dev/null 2>&1; rc2=$?
+git -C "$WT" update-ref refs/remotes/origin/gh900-demo "$(git -C "$WT" rev-parse gh900-demo)"
+row SLOT-81 "$([[ $ok81 == 1 && $rc2 -eq 0 && -n "$(rr_calls)" ]] && ! grep -qE '(^| )push( |$)' "$STATE/git-calls" && echo 1 || echo 0)" \
+    "a clean detached worktree at a pushed issue-branch tip goes to the driver at that commit, no push even when the tracking ref moves, no local make (rc=$rc/$rc2)"
+
+# SLOT-82: local admission off, the lane taken between the probe and the run (driver 75): no --fallback-local is passed
+# (the driver's local re-entry would wait for a slot forever), the wait loop re-probes and the next lane takes the run
+fresh
+out=$(STUB_RC75_FIRST=1 JNEXT_SLOT_LOAD_LIMIT=0 JNEXT_SLOT_REPROBE=1 slot env LANG=C make -C "$WT" unit-test 2>&1); rc=$?
+row SLOT-82 "$([[ $rc -eq 0 && "$(grep -c '^ARGS' "$STATE/rr-calls")" -eq 2 && "$(rr_calls)" != *"--fallback-local"* && ! -e "$STATE/make-calls" ]] && echo 1 || echo 0)" \
+    "load limit 0, a lane lost after the probe: no --fallback-local, re-probed, the second call runs it, nothing runs here (rc=$rc)"
+
+# SLOT-83: local admission off, every host busy at first: the run waits for a lane without taking a local slot
+# and goes to the host that frees up
+fresh
+out=$(STUB_BUSY_FIRST=2 JNEXT_SLOT_LOAD_LIMIT=0 JNEXT_SLOT_REPROBE=2 JNEXT_REMOTE_RUN_HOSTS="hostA hostB" slot env LANG=C make -C "$WT" unit-test 2>&1); rc=$?
+row SLOT-83 "$([[ $rc -eq 0 && "$(grep -c '^ARGS' "$STATE/rr-calls")" -eq 1 && "$(rr_calls)" == *"HOST=hostA"* && "$(rr_calls)" != *"--fallback-local"* \
+    && ! -e "$STATE/make-calls" && "$(wc -l < "$STATE/probe-calls")" -ge 3 ]] && echo 1 || echo 0)" \
+    "load limit 0, hosts busy at first: re-probed until a lane frees, the run goes there, nothing runs here (rc=$rc)"
+
+# SLOT-84: local admission off and a command that can never go remote (dirty tree) is refused with 2 and the reason,
+# not left waiting; the nested local half of a fallback (JNEXT_SLOT_NO_OVERFLOW) is refused the same way
+fresh
+: > "$WT/scratch.txt"
+out=$(timeout --kill-after=2s 20s "$SLOT" --dir "$CLEANSLOTS" --limit 0 env LANG=C make -C "$WT" unit-test 2>&1); rc=$?
+rm -f "$WT/scratch.txt"
+fresh
+out2=$(JNEXT_SLOT_NO_OVERFLOW=1 timeout --kill-after=2s 20s "$SLOT" --dir "$CLEANSLOTS" --limit 0 env LANG=C make -C "$WT" unit-test 2>&1); rc2=$?
+row SLOT-84 "$([[ $rc -eq 2 && "$out" == *"REFUSED: local runs are off"*"uncommitted or untracked files"* && $rc2 -eq 2 && "$out2" == *"REFUSED: local runs are off"* \
+    && "$out2" != *SILENT* && ! -e "$STATE/make-calls" ]] && echo 1 || echo 0)" \
+    "load limit 0: a command that cannot go remote, and a no-overflow local half, exit 2 with the reason and run nothing (rc=$rc/$rc2)"
+
+# SLOT-85: a nonzero limit is untouched: the last host still carries --fallback-local, and an ineligible command still waits for a slot
+fresh
+hold 1; hold 2
+: > "$WT/scratch.txt"
+( slot env LANG=C make -C "$WT" unit-test >/dev/null 2>&1; echo $? > "$TMP/rc85" ) & w85=$!
+for _ in $(seq 1 100); do [[ -z "$(adm)" ]] || break; sleep 0.1; done
+sleep 1
+early85=0; [[ ! -e "$STATE/make-calls" && ! -e "$TMP/rc85" ]] || early85=1
+release_all
+wait "$w85"
+rm -f "$WT/scratch.txt"
+fresh
+slot env LANG=C make -C "$WT" unit-test >/dev/null 2>&1
+row SLOT-85 "$([[ $early85 -eq 0 && "$(cat "$TMP/rc85")" == 0 && "$(rr_calls)" == *"--fallback-local $WT"* ]] && echo 1 || echo 0)" \
+    "load limit 12: an ineligible command still waits for a local slot, and the last host still gets --fallback-local"
+
+# SLOT-86: --patch at load limit 0 that cannot go remote (a detached mutant at an unpushed commit) is a PATCH REFUSED, exit 2,
+# nothing runs: a bare REFUSED would read as a kill, and the unmutated tree must never pass as a survivor
+fresh
+git -C "$WT" worktree add -q --detach "$TMP/mut86" gh900-demo
+git -C "$TMP/mut86" -c user.name=t -c user.email=t@t commit -q --allow-empty -m unpushed86
+echo mutant > "$TMP/mut86/mutant.txt"
+out=$(timeout --kill-after=2s 20s "$SLOT" --dir "$CLEANSLOTS" --limit 0 --patch env LANG=C make -C "$TMP/mut86" unit-test 2>&1); rc=$?
+row SLOT-86 "$([[ $rc -eq 2 && "$out" == *"PATCH REFUSED: local runs are off"* && "$out" == *"no issue branch on origin is at HEAD"* && ! -e "$STATE/make-calls" && ! -e "$STATE/rr-calls" ]] && echo 1 || echo 0)" \
+    "load limit 0, --patch that cannot go remote: exit 2 PATCH REFUSED with the reason, nothing runs (rc=$rc)"
 
 # SLOT-32: the contract does not depend on the caller's environment: this whole test, run again with the
 # driver-fallback variables, the remote's variables and a failing ssh and wrapper on PATH, is green and

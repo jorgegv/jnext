@@ -35,6 +35,7 @@ class QDragEnterEvent;
 class QDragMoveEvent;
 class QDropEvent;
 class PokDialog;
+class TapeBrowserDialog;
 #ifdef ENABLE_DEBUGGER
 class DebuggerManager;
 #endif
@@ -566,6 +567,7 @@ private:
     void on_tape_open();
     void on_tape_eject();
     void on_tape_rewind();
+    void on_tape_browse();   // GH #617
     void on_tape_fast_load(bool checked);
     void on_tape_auto_play(bool checked);
     void on_tape_save_start();
@@ -675,6 +677,7 @@ private:
     // session, so it must be destroyed first (members die in reverse order).
     std::unique_ptr<jnext::pok::Session> pok_;
     std::unique_ptr<PokDialog> pok_dialog_;
+    std::unique_ptr<TapeBrowserDialog> tape_browser_;   // GH #617: made on first use
     RebootCallback   reboot_callback_;
     ConfirmRestartCallback confirm_restart_callback_;
     ConfirmDesktopOpenCallback confirm_desktop_open_callback_;
@@ -783,6 +786,7 @@ private:
     // Tape menu actions
     QAction* tape_eject_action_  = nullptr;
     QAction* tape_rewind_action_ = nullptr;
+    QAction* tape_browse_action_ = nullptr;   // GH #617
     QAction* tape_fast_action_   = nullptr;
     QAction* tape_auto_action_   = nullptr;
     QAction* tape_save_start_action_ = nullptr;   // GH #89

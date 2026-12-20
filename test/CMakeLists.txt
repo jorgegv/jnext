@@ -2457,6 +2457,15 @@ if(ENABLE_QT_UI)
     target_include_directories(pok_dialog_test PRIVATE ${CMAKE_SOURCE_DIR}/src)
     add_test(NAME pok_dialog_tests COMMAND pok_dialog_test)
 
+    # GH #617 - Tape > Browse Tape...: the real menu action, dialog and status bar
+    # over a real MainWindow and 48K machine. The tape block API it views is
+    # tzx_loader_test's and tap_loader_test's; this pins the wiring on top.
+    add_executable(tape_browser_dialog_test gui/tape_browser_dialog_test.cpp)
+    set_target_properties(tape_browser_dialog_test PROPERTIES AUTOMOC ON)
+    target_link_libraries(tape_browser_dialog_test PRIVATE jnext_gui)
+    target_include_directories(tape_browser_dialog_test PRIVATE ${CMAKE_SOURCE_DIR}/src)
+    add_test(NAME tape_browser_dialog_tests COMMAND tape_browser_dialog_test)
+
     # The File menu's RZX actions: each failure (unwritable recording, one that
     # would replace a running recording, recording during playback, an
     # unplayable file) must reach the user as a dialog. Same offscreen-QPA
