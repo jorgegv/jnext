@@ -6433,9 +6433,11 @@ void t303_table(const T303Row* rows, size_t n, uint8_t nr07) {
         Emulator emu;
         if (t303_emu(emu, 0x07, "CT-T303-84")) {
             emu.soft_reset();
-            sw28_set_speed(emu, 0x03);
+            // The speed is committed straight into the model: an NR 0x07 write would clear the pending turbo
+            // itself and hide a turbo bit the reset left behind.
+            emu.contention().set_cpu_speed(3);
             const uint64_t t = inc_bc(emu);
-            check("CT-T303-84", "NR 0x07 = %111, soft reset, NR 0x07 = %011: INC BC = 6 T (the reset cleared turbo with the speed; zxnext.vhd:5785-5786); T6",
+            check("CT-T303-84", "NR 0x07 = %111, soft reset, then a committed 28 MHz with no NR 0x07 write: INC BC = 6 T (the reset cleared turbo with the speed; zxnext.vhd:5785-5786); T6",
                   t == 6, fmt("t=%llu expected=6", u(t)));
         }
     }
