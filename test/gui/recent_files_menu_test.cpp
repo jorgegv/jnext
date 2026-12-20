@@ -200,7 +200,12 @@ void enable(Fixture& f, bool on = true)
 }
 void ticks(Fixture& f, int n)
 {
-    for (int i = 0; i < n; ++i) f.win->reload_on_change_tick();
+    for (int i = 0; i < n; ++i) {
+        const int before = f.handed_n;
+        f.win->reload_on_change_tick();
+        // The frontend reports a finished load; until it does, a pending File > Load holds the watch.
+        if (f.handed_n != before) f.win->load_finished(f.handed, true);
+    }
 }
 // Records `p` as the newest entry without loading it (a startup --load of a recording).
 void record(Fixture& f, const std::string& p)
@@ -812,11 +817,18 @@ int main(int argc, char** argv)
     {
         Fixture f;
         f.load(a);
+        const int n_start = f.handed_n;
         change(a);   // while off
         enable(f);   // off to on: a fresh watch
         ticks(f, 3);
         const int off_change = f.handed_n;
         const int n0 = f.handed_n;
+        // on, off, a change, on again: the stale baseline of the first stretch must not survive
+        enable(f, false);
+        change(a);
+        enable(f);
+        ticks(f, 3);
+        const int reenabled = f.handed_n - n0;
         change(a);
         ticks(f, 1);
         enable(f);   // an Apply with it already on keeps the pending change
@@ -828,8 +840,8 @@ int main(int argc, char** argv)
         ticks(f, 4);
         check("RFM-49", "enabling starts the timer on a fresh watch (a change made while off is not reloaded); an Apply with it "
                         "already on keeps a pending change; disabling stops the timer and the reloads",
-              f.ok && off_change == n0 && pending == 1 && stopped && f.handed_n == n0 + 1,
-              fmt_n(off_change - n0) + "," + fmt_n(pending) + "," + fmt_n(stopped) + "," + fmt_n(f.handed_n - n0));
+              f.ok && off_change == n_start && reenabled == 0 && pending == 1 && stopped && f.handed_n == n0 + 1,
+              fmt_n(off_change - n_start) + "," + fmt_n(reenabled) + "," + fmt_n(pending) + "," + fmt_n(stopped) + "," + fmt_n(f.handed_n - n0));
     }
     {
         Fixture f;
@@ -845,6 +857,124 @@ int main(int argc, char** argv)
         spin_ms(1300);
         check("RFM-50", "the real 500 ms timer drives it: a change is handed on within 5 s, once",
               f.ok && got == 1 && f.handed_n == n0 + 1, fmt_n(got) + "," + fmt_n(f.handed_n - n0));
+    }
+
+    // ---- GH #616 review round 1: each own-write guard on its own, the empty-file and pending-load rules.
+    {   // RFM-44d: ticks see an RZX recording, which then ends with no stop-time note (a machine switch ends it)
+        Fixture f(false, MachineType::ZX48K);
+        DialogWatcher dw;
+        const std::string w = touch("rec-d.rzx", "RZX!");
+        record(f, w);
+        enable(f);
+        ticks(f, 1);
+        const int n0 = f.handed_n;
+        f.win->handle_rzx_record_path(S(w));
+        const bool recording = f.emu.rzx_recorder().is_recording();
+        ticks(f, 2);
+        const bool stopped = f.emu.stop_rzx_recording();   // no MainWindow note
+        ticks(f, 4);
+        check("RFM-44d", "an RZX recording seen by the ticks and ended without a note (as a machine switch ends it) is not reloaded",
+              f.ok && recording && stopped && f.handed_n == n0, fmt_n(recording) + fmt_n(stopped) + "," + fmt_n(f.handed_n - n0));
+    }
+    {   // RFM-44e: Stop RZX with no tick between start and stop
+        Fixture f(false, MachineType::ZX48K);
+        DialogWatcher dw;
+        const std::string w = touch("rec-e.rzx", "RZX!");
+        record(f, w);
+        enable(f);
+        ticks(f, 1);
+        const int n0 = f.handed_n;
+        f.win->handle_rzx_record_path(S(w));
+        const bool recording = f.emu.rzx_recorder().is_recording();
+        f.win->handle_rzx_stop();
+        ticks(f, 4);
+        check("RFM-44e", "an RZX recording started and stopped between two ticks is not reloaded (the stop notes its write)",
+              f.ok && recording && f.handed_n == n0, fmt_n(recording) + "," + fmt_n(f.handed_n - n0));
+    }
+    {   // RFM-44f: Tape > Stop Saving with no tick between start and stop
+        Fixture f;
+        DialogWatcher dw;
+        const std::string w = good_tap("own-f.tap");
+        f.load(w);
+        enable(f);
+        ticks(f, 1);
+        const int n0 = f.handed_n;
+        f.win->handle_tape_save_path(S(w));
+        const bool saving = f.emu.tape_save_active();
+        change(w);
+        QAction* stop = nullptr;
+        for (QAction* x : f.win->findChildren<QAction*>())
+            if (x->text() == "Stop Sa&ving") stop = x;
+        const bool enabled = stop && stop->isEnabled();
+        if (stop) stop->trigger();
+        ticks(f, 4);
+        check("RFM-44f", "Tape > Stop Saving with no tick since Start Saving does not get the saved file reloaded",
+              f.ok && saving && enabled && !f.emu.tape_save_active() && f.handed_n == n0,
+              fmt_n(saving) + fmt_n(enabled) + "," + fmt_n(f.handed_n - n0));
+    }
+    {   // RFM-44g: a reset ended the recording (rzx_recording_ended_by_reset), no tick meanwhile
+        Fixture f(false, MachineType::ZX48K);
+        DialogWatcher dw;
+        const std::string w = touch("rec-g.rzx", "RZX!");
+        record(f, w);
+        enable(f);
+        ticks(f, 1);
+        const int n0 = f.handed_n;
+        f.win->handle_rzx_record_path(S(w));
+        const bool recording = f.emu.rzx_recorder().is_recording();
+        const bool stopped = f.emu.stop_rzx_recording();
+        f.win->rzx_recording_ended_by_reset(S(w), true);
+        ticks(f, 4);
+        check("RFM-44g", "an RZX recording ended by a reset, with no tick since it started, is not reloaded (the report notes its write)",
+              f.ok && recording && stopped && f.handed_n == n0, fmt_n(recording) + fmt_n(stopped) + "," + fmt_n(f.handed_n - n0));
+    }
+    {   // RFM-44h: Save Snapshot of a name with no suffix while the suffixed file is the watched entry
+        Fixture f(false, MachineType::ZX48K);
+        DialogWatcher dw;
+        const std::string w = (g_root / "snapfoo.sna").string();
+        f.win->handle_save_snapshot_path(S(w));
+        std::error_code e;
+        fs::last_write_time(w, fs::file_time_type::clock::now() - std::chrono::hours(1), e);
+        record(f, w);
+        enable(f);
+        ticks(f, 1);
+        const int n0 = f.handed_n;
+        f.win->handle_save_snapshot_path(S((g_root / "snapfoo").string()));   // the suffix is added: writes snapfoo.sna
+        ticks(f, 4);
+        check("RFM-44h", "File > Save Snapshot of 'foo' over the watched foo.sna (the suffix is added) is not reloaded",
+              f.ok && !e && f.handed_n == n0, fmt_n(f.handed_n - n0));
+    }
+    {   // RFM-51: an empty file is a build between truncate and write
+        Fixture f;
+        const std::string w = good_tap("empty.tap");
+        f.load(w);
+        enable(f);
+        ticks(f, 1);
+        const int n0 = f.handed_n;
+        {   std::ofstream out(w, std::ios::binary | std::ios::trunc); }
+        std::error_code e;
+        fs::last_write_time(w, fs::file_time_type::clock::now() + std::chrono::hours(700), e);
+        ticks(f, 4);
+        const int while_empty = f.handed_n - n0;
+        change(w);
+        ticks(f, 3);
+        check("RFM-51", "a zero-length watched file is not reloaded; once it has content it is, once",
+              f.ok && while_empty == 0 && f.handed_n == n0 + 1 && f.handed == w, fmt_n(while_empty) + "," + fmt_n(f.handed_n - n0));
+    }
+    {   // RFM-52: a File > Load countdown pending: the old newest entry is not reloaded over it
+        Fixture f;
+        f.load(a);
+        enable(f);
+        ticks(f, 1);
+        f.win->handle_load_path(S(b));   // handed on, load_finished() not reported yet
+        const int n0 = f.handed_n;
+        change(a);
+        ticks(f, 4);
+        const int pending = f.handed_n - n0;
+        f.win->load_finished(b, true);
+        ticks(f, 3);
+        check("RFM-52", "a change to the old newest entry while a File > Load is still pending is not reloaded over it, nor after it finishes",
+              f.ok && pending == 0 && f.handed_n == n0 && f.handed == b, fmt_n(pending) + "," + fmt_n(f.handed_n - n0));
     }
 
     fs::remove_all(g_root, ec);

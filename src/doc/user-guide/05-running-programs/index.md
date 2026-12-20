@@ -64,8 +64,8 @@ load that failed, and Quick Load, are not. Like Load NEX File…, an entry cold-
 when you rebuild a program and want to run it again. With **Reload the last file when it changes on disk** ticked in
 Preferences > Startup (off by default; `--set startup.reload_on_change=true` for one run), JNEXT does that by itself: about a
 second after the newest entry's file, a program, snapshot, tape, recording or archive, has changed and stopped changing,
-it is cold-booted and loaded as Alt+L would. A file that is missing for a moment, while your build replaces it, waits;
-nothing is reloaded behind an open dialog, nor for a tape, recording or snapshot JNEXT itself writes into that file. A
+it is cold-booted and loaded as Alt+L would. A file that is missing or empty for a moment, while your build replaces it, waits;
+nothing is reloaded behind an open dialog, while a File > Load you started is still counting down, nor for a tape, recording or snapshot JNEXT itself writes into that file. A
 rebuild with the same size and the same modification time is not noticed. **Clear Recent Files** empties the list. The list is kept between runs in
 `~/.jnext/jnext.conf` (`[recent] files`), and **Load NEX File…** and **Open Tape
 File…** open with the file you loaded last selected when it is still in the

@@ -23,8 +23,8 @@ the guest's own driver talks to. Both are called out below.
 | `.sna` | yes | yes | `sna_loader.*`, `sna_saver.*` | Reads and writes both forms; the form follows the machine; refuses a Next, a +3 the format cannot describe, and any machine whose 0x4000-0xFFFF window it cannot name (extended paging) |
 | `.szx` | yes | yes | `szx_loader.*`, `szx_saver.*` | Writes only 48K/128K/Pentagon/+3, with the `AY` chunk (selected register + 16 registers) on all but the 48K; refuses Next |
 | `.z80` | yes | — | `z80_loader.*` | v1/v2/v3, 48K and 128K |
-| `.tap` | yes | yes | `tap_loader.*`, `tap_saver.*` | Save is a ROM `SA-BYTES` trap |
-| `.tzx` | yes | yes | `tzx_loader.*`, `tape_recorder.*` | Read: wraps ZOT (`third_party/zot`). Write: tape-out capture decoded into 0x10/0x11/0x13/0x20 |
+| `.tap` | yes | yes | `tap_loader.*`, `tap_saver.*`, `tape_block_info.*` | Save is a ROM `SA-BYTES` trap |
+| `.tzx` | yes | yes | `tzx_loader.*`, `tape_recorder.*`, `tape_block_info.*` | Read: wraps ZOT (`third_party/zot`). Write: tape-out capture decoded into 0x10/0x11/0x13/0x20 |
 | `.wav` | yes | yes | `wav_loader.*`, `tape_recorder.*` | Read: real-time only, no fast path. Write: the tape-out signal, 8-bit mono 44100 Hz |
 | `.rzx` | yes | yes | `rzx_player.*`, `rzx_recorder.*` | Input recording, not state |
 | `.zip` | yes | — | `core/program_archive.*`, `save/zip_interchange.*` | Not a format: a container resolved to one program file (a NEX with data files: its directory) at the two entry points (see ZIP archives) |
@@ -217,6 +217,30 @@ the digest of the bytes `load()` read. `handover_to_fast_at_gap()` and
 `start_realtime_from_fast()` convert a restored deck to the session's mode
 without cutting a block. See [save state and rewind](../02-architecture/05-save-state-and-rewind.md).
 
+**Block positions.** The same two loaders can list their blocks and be put at
+one, which is what Tape > Browse Tape... and Rewind use. `block_info(i)`
+describes block `i` as a `TapeBlockInfo` (kind and detail, built by
+`tape_block_info.*`: `tape_text()` is the one sanitiser of tape bytes into
+display text, ASCII plus the three Spectrum glyphs, and `data_block_detail()`
+reads a ROM header's type and name); `current_block()` is the block the deck
+plays or serves next, and `select_block()` puts it there. A TAP's blocks are its
+parsed blocks; a TZX's are the offsets `validate()` records, numbered as
+libspectrum numbers them (a `$5A` glue block is not one) and capped at
+`TzxLoader::kMaxBlocks` (1 Mi, the TAP ceiling; a longer tape loads and plays, only the index
+stops). `TzxLoader::current_block()` reads the fast cursor, or, in real time,
+the player's offset, which ZOT has already moved past the block it plays.
+`select_block()` stops the deck at the block, drops a pending loop, and then
+either plays the block's first pulse (`play`) or, in real time, holds the deck
+there for auto play to resume. `Emulator::tape_select_block()` chooses between
+the two from auto play (on: hold; off, and in real time: play) and does not reset
+the tape poll run, so a load already listening resumes the deck at once;
+`Emulator::tape_rewind()` is `tape_select_block(0)` (a WAV starts again). The Qt
+side is `gui/tape_browser_dialog.*`, a view over that API with a lazy table model
+(`tape_block_count()` rows, each described when drawn) that follows the tape
+through an identity key (kind, `sha256()`, `path()`), so a row of one tape never
+seeks another. Tests: `TZXB-*` in `tzx_loader_test`, `TAPB-*` in
+`tap_loader_test`, `TBRW-*` in `tape_browser_dialog_test`.
+
 Saving works the same way in reverse. `--tape-save` (or Tape ▸ Start Saving,
 both through `Emulator::start_tape_save()`) arms one of two savers by the
 file's extension, and in both the ROM's `SA-BYTES` at `0x04C2` is trapped. That
@@ -342,14 +366,15 @@ The decision is the Qt-free `recent_files::poll()` (state: a `Watch`, with the `
 last load and of the previous poll; a `Stamp` is existence, size and modification time, and any
 difference is a change). A newly watched path is never reloaded on sight; a file that is missing (or
 not a regular file: a directory, a FIFO, a dangling link, which `QFileInfo::isFile()` reports as
-absent) never is, and is never dropped from the list; a changed file reloads only once its stamp is the
+absent; an empty file, a build between truncate and write, counts as absent too) never is, and is never dropped from the list; a changed file reloads only once its stamp is the
 same as at the previous poll, so a build still writing it is waited for. The baseline moves when the
 reload is triggered, so one change reloads once. The stamp is taken with `QFileInfo`, not
 `std::filesystem` on a narrow string, so a non-ASCII path works on Windows. Same size and same
 modification time after a rebuild (coarse FAT or network time stamps) is not seen.
 
 Three guards keep the watch from firing on jnext's own doing. No poll runs while a modal dialog is
-open (Alt+L cannot fire behind one either); the change is seen once it closes. A write jnext makes to
+open (Alt+L cannot fire behind one either) or while a File > Load is still pending
+(`menu_load_pending_`: the newest entry is about to change); the change is seen afterwards. A write jnext makes to
 the watched file is rebaselined: a tape being saved into it or an RZX recording into it
 (`reload_own_write_active()`, and the first tick after it ends, for the final write), and File > Save
 Snapshot, Tape > Stop Saving and the end of an RZX recording through `reload_note_own_write()`.

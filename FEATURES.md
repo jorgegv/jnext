@@ -109,6 +109,7 @@ One line per feature. Details are in the user guide (`doc/user-guide`) and the d
 - TAP: fast-load via a ROM trap plus real-time EAR bit simulation
 - Instant `LOAD ""` autostart on 48K/128K/+3 via a phantom typist
 - Tape automatic play/stop (default on; Tape > Auto Play/Stop, `--no-tape-auto-play`) so slow BASIC loaders load in real time
+- Tape browser (Tape > Browse Tape...): the blocks of a TAP or TZX, choose the one the next load reads; Rewind goes to the first block
 - TAP saving: BASIC `SAVE` appends to a `.tap` file (`--tape-save FILE`)
 - TZX and WAV saving: `--tape-save FILE.tzx|FILE.wav` or Tape > Start Saving records the MIC output, so custom savers are captured
 - TZX: full block support via ZOT library, fast-load and real-time playback (incl. Direct Recording and DeciLoad turbo loaders)

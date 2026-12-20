@@ -4,14 +4,19 @@
 
 ### User Features
 - SD card file manager: Copy Here and Cancel of a dropped copy sit at the bottom right, in place of Close
+- Tape browser: list a TAP or TZX tape's blocks and choose which one loads next
+
+### Bug Fixes
+- Tape > Rewind in real time replays the first block (mid-load it skipped it; after the end it did nothing)
 
 ### Internal JNEXT Development
 - +3 wait-phase measurement program for real hardware (demo/p3_wait_phase), with contention and regression rows
 - `make test-affected` runs the screenshot-doc check when the screenshot list or its doc changes
 - Run-status panel shows how many remote build lanes are free, and when local builds are off
+- Build slots: with local builds off, queued runs wait for a remote lane instead of a local slot that never opens
 
 ### Contributors in this release
-- @janko-jj
+- @janko-jj, @koseid72
 
 ## v1.5.19 (2026-12-19)
 
