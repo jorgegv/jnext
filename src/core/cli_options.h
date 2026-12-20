@@ -57,6 +57,7 @@ enum class OptId {
     SdcardReadonly,
     SdcardFileAdd,
     SdcardWritesFlatten,
+    SdcardCreate,
     SdcardExportChanges,
     SdcardExportBase,
     SdcardImportChanges,
@@ -187,6 +188,7 @@ enum class OptId {
     CpuSpeed,
     Scale,
     Crt,
+    FullBorder,
 };
 
 // Parsed gain values plus the independent "CLI supplied this value" bits used
@@ -374,6 +376,15 @@ inline constexpr Option OPTIONS[] = {
       "emulation. A local file or directory of that name is refused,\n"
       "untouched. Given once per run.", true },
     // GH #555 - rescue verbs: terminal commands like --sdcard-file-add. They share its exit statuses.
+    // GH #640 - a terminal command that makes a card; it resolves, provisions and mounts none.
+    { "--sdcard-create", 2, Doc::Documented, OptId::SdcardCreate,
+      "FILE SIZE",
+      "Create FILE, a new empty SD card image of SIZE (64M to 32G;\n"
+      "M and G are MiB and GiB), FAT32, stored sparse where the host\n"
+      "filesystem has holes, and exit without starting emulation.\n"
+      "An existing FILE is refused, untouched. The card has no\n"
+      "NextZXOS on it: use it as the second card, or copy files\n"
+      "onto it. Exits 0 done, 1 usage, 3 failed, 4 FILE exists.", true },
     { "--sdcard-writes-flatten", 1, Doc::Documented, OptId::SdcardWritesFlatten,
       "OUT",
       "Write OUT, a plain image of the card with the --sdcard-writes\n"
@@ -506,6 +517,11 @@ inline constexpr Option OPTIONS[] = {
       "CRT effect for this run: off, scanlines, soft, tv or pc\n"
       "(the Preferences pop-up's choices; soft, tv and pc need\n"
       "the GPU shader). Qt window and browser build" },
+    { "--full-border", 0, Doc::Documented, OptId::FullBorder,
+      "",
+      "Show the whole picture the Next's HDMI output carries (the\n"
+      "border around the 320x256 area), in the window and in\n"
+      "screenshots. The same as --set startup.full_border=true" },
     { "--speed", 1, Doc::Documented, OptId::Speed,
       "PERCENT",
       "Emulator speed as % (50=half, 100=normal, 200=2x, 400=4x)" },

@@ -111,11 +111,31 @@ crt_shader::Effect SdlDisplay::set_crt(bool filter, bool shader, crt_shader::Sty
     return crt_effect_;
 }
 
-void SdlDisplay::upload_frame(const uint32_t* pixels, int w, [[maybe_unused]] int h) {
+void SdlDisplay::upload_frame(const uint32_t* pixels, int w, int h) {
 #ifdef __EMSCRIPTEN__
     if (crt_effect_ == crt_shader::Effect::Shader) {
         crt_->present(renderer_, pixels, w, h);   // draws the frame itself: nothing for SDL to do
         return;
+    }
+#else
+    // GH #594: the full-border picture is bigger than the 640x256 the texture
+    // was made for. The texture, the logical viewport and (in a window) the
+    // window follow the frame; the browser build's page owns its canvas.
+    if ((w != native_w_ || h != native_h_) && w > 0 && h > 0) {
+        SDL_Texture* t = SDL_CreateTexture(renderer_, SDL_PIXELFORMAT_ARGB8888,
+                                           SDL_TEXTUREACCESS_STREAMING, w, h);
+        if (!t) {
+            Log::platform()->error("SDL_CreateTexture {}x{}: {}", w, h, SDL_GetError());
+            return;
+        }
+        if (texture_) SDL_DestroyTexture(texture_);
+        texture_ = t;
+        native_w_ = w;
+        native_h_ = h;
+        display_h_ = 2 * h;
+        SDL_SetRenderLogicalPresentation(renderer_, native_w_, display_h_,
+                                         SDL_LOGICAL_PRESENTATION_LETTERBOX);
+        if (!fullscreen_) SDL_SetWindowSize(window_, native_w_ * scale_, display_h_ * scale_);
     }
 #endif
     SDL_UpdateTexture(texture_, nullptr, pixels, w * sizeof(uint32_t));
@@ -148,6 +168,11 @@ void SdlDisplay::toggle_fullscreen() {
     // fullscreen now needs an explicit SDL_SetWindowFullscreenMode, which
     // jnext has never wanted.
     SDL_SetWindowFullscreen(window_, fullscreen_);
+#ifndef __EMSCRIPTEN__
+    // GH #594: a picture that changed size while fullscreen skipped the window resize;
+    // leaving fullscreen sizes the window to the current picture.
+    if (!fullscreen_) SDL_SetWindowSize(window_, native_w_ * scale_, display_h_ * scale_);
+#endif
     request_redraw();
 }
 

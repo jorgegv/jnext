@@ -96,6 +96,8 @@ private:
     QSpinBox*  fast_boot_spin_   = nullptr;   // GH #499
     QCheckBox* fast_boot_hide_check_ = nullptr;   // GH #544
     QCheckBox* check_for_updates_check_ = nullptr;   // GH #593
+    QCheckBox* full_border_check_ = nullptr;          // GH #594
+    QCheckBox* fullscreen_fit_check_ = nullptr;       // GH #594
     QComboBox* scale_combo_      = nullptr;
     // The CRT effect is ONE choice, a pop-up: off, scanlines, or a shader look (Soft scanlines, TV, PC).
     enum { CRT_OFF = 0, CRT_SCANLINES = 1, CRT_TV = 2, CRT_PC = 3, CRT_SOFT = 4 };
@@ -103,6 +105,7 @@ private:
     QCheckBox* silent_check_     = nullptr;
     QCheckBox* tape_fast_check_  = nullptr;
     QCheckBox* tape_auto_check_  = nullptr;
+    QCheckBox* reload_on_change_check_ = nullptr;   // GH #616
 
     QComboBox* joy1_source_combo_ = nullptr;   // Task 79
     QComboBox* joy2_source_combo_ = nullptr;

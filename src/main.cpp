@@ -11,6 +11,7 @@
 #include "core/esxdos_hostfs.h"
 #include "core/rzx_recorder.h"
 #include "core/image_lock.h"
+#include "core/sdcard_create.h"
 #include "core/sdcard_file_add.h"
 #include "core/sdcard_file_extract.h"
 #include "core/sdcard_carry.h"
@@ -425,9 +426,10 @@ static int run_main(int argc, char* argv[]) {
     std::string sdcard_file_add;       // host file or directory to copy onto the card
     std::string sdcard_file_dest;      // where it lands on the card ("" = root, GH #292)
     int         sdcard_file_add_count  = 0;  // occurrences, so a repeat is refused
+    std::string sdcard_create_file, sdcard_create_size;   // GH #640
     std::string sdcard_writes_flatten;   // GH #555: the rescue verbs, terminal commands like file-add
     std::string sdcard_export_dir, sdcard_export_base, sdcard_import_dir;
-    int         sdcard_go_back_count = 0, sdcard_delete_backup_count = 0;
+    int         sdcard_go_back_count = 0, sdcard_delete_backup_count = 0, sdcard_create_count = 0;
     int         sdcard_flatten_count = 0, sdcard_export_count = 0, sdcard_import_count = 0,
                 sdcard_export_base_count = 0;
     int         sdcard_file_dest_count = 0;
@@ -557,6 +559,7 @@ static int run_main(int argc, char* argv[]) {
     bool        when_slow_prefer_set = false;  // was --when-slow-prefer given?
     // GH #499 - the fast boot's length, in seconds (0 = off); `_set` lets the command line win over the saved one.
     int         fast_boot_seconds = fast_boot::DEFAULT_SECONDS;
+    bool        full_border = false, full_border_set = false;   // GH #594 --full-border / --set startup.full_border
     bool        fast_boot_hide = false, fast_boot_hide_set = false;   // GH #544 --set startup.fast_boot_hide_screen
     bool        fast_boot_set = false;         // was --fast-boot (or --set startup.fast_boot_seconds) given?
     // GH #365 — how a captured mouse is released.
@@ -658,11 +661,17 @@ static int run_main(int argc, char* argv[]) {
             speed_percent = static_cast<int>(num);
             speed_percent_set = true;
             break;
+        case KeyId::StartupFullBorder:
+            full_border = on;
+            full_border_set = true;
+            break;
         case KeyId::StartupWindowScale:
+        case KeyId::StartupFullscreenFit:
         case KeyId::StartupCrtFilter:
         case KeyId::StartupCrtShader:
         case KeyId::StartupCrtShaderStyle:
         case KeyId::StartupCheckForUpdates:
+        case KeyId::StartupReloadOnChange:
         case KeyId::PathsLastLoadDir:
         case KeyId::PathsScreenshotDir:
         case KeyId::SdManagerCard:
@@ -936,6 +945,11 @@ static int run_main(int argc, char* argv[]) {
                 sdcard_extract_path = v[0];
                 ++sdcard_extract_count;
                 break;
+            case cli::OptId::SdcardCreate:
+                sdcard_create_file = v[0];
+                sdcard_create_size = v[1];
+                ++sdcard_create_count;
+                break;
             case cli::OptId::SdcardWritesFlatten:
                 sdcard_writes_flatten = v[0];
                 ++sdcard_flatten_count;
@@ -1092,6 +1106,10 @@ static int run_main(int argc, char* argv[]) {
             case cli::OptId::Silent:
                 silent = true;
                 silent_set = true;
+                break;
+            case cli::OptId::FullBorder:
+                full_border = true;
+                full_border_set = true;
                 break;
             case cli::OptId::TapeRealtime:
                 tape_realtime = true;
@@ -2264,6 +2282,40 @@ static int run_main(int argc, char* argv[]) {
         }
         headless = true;
     }
+    // GH #640 - --sdcard-create FILE SIZE makes a new empty card and exits: once, alone, never with "and
+    // then run this". It runs here, before any card is resolved, provisioned, locked or mounted, so it
+    // touches no card of the user's: the only thing it writes is the new FILE, created exclusively.
+    if (sdcard_create_count > 0) {
+        const char* usage = nullptr;
+        if (sdcard_create_count > 1)
+            usage = "--sdcard-create may be given once.";
+        else if (sdcard_file_add_count > 0 || sdcard_extract_count > 0 || sdcard_flatten_count > 0 ||
+                 sdcard_export_count > 0 || sdcard_import_count > 0 || sdcard_go_back_count > 0 ||
+                 sdcard_delete_backup_count > 0)
+            usage = "--sdcard-create is a separate command from the other SD card commands: give one per run.";
+        else if (!load_file.empty() || !inject_file.empty())
+            usage = "--sdcard-create cannot be combined with --load or --inject: it runs without starting emulation.";
+        if (usage) {
+            startup_report::report("%s\n", usage);
+            return 1;
+        }
+        uint64_t create_bytes = 0;
+        std::string cerr_text;
+        if (!sdcard::parse_card_size(sdcard_create_size, create_bytes, cerr_text)) {
+            std::fprintf(stderr, "error: --sdcard-create: %s\n", cerr_text.c_str());   // terminal verb: no start-up box
+            return static_cast<int>(sdcard::FileAddStatus::DestInvalid);
+        }
+        sdcard::CreatedCard created;
+        const sdcard::FileAddStatus st = sdcard::create_card(sdcard_create_file, create_bytes, cerr_text, &created);
+        if (st != sdcard::FileAddStatus::Ok) {
+            std::fprintf(stderr, "error: --sdcard-create: %s\n", cerr_text.c_str());   // terminal verb: no start-up box
+            return static_cast<int>(st);
+        }
+        std::fprintf(stdout, "Created '%s': %llu MiB, FAT32, %u clusters of %u bytes, empty\n",
+                     sdcard_create_file.c_str(), static_cast<unsigned long long>(created.bytes >> 20),
+                     created.clusters, created.cluster_bytes);
+        return 0;
+    }
     // Headless automation (each says so in --help): the windowed frontends
     // never read these, so there they were accepted and did nothing (#138).
     if (!headless) {
@@ -3240,6 +3292,7 @@ static int run_main(int argc, char* argv[]) {
         cfg.rtc_fixed              = !rtc_fixed_arg.empty();
         cfg.rtc_fixed_tm           = rtc_fixed_tm;
         cfg.silent                 = silent;
+        cfg.full_border            = full_border;    // GH #594 (CLI value; the Qt window merges its saved one below)
         cfg.audio_gain_db          = audio_gain.master;
         cfg.audio_gain_beeper_db   = audio_gain.beeper;
         for (int chip = 0; chip < 3; ++chip)
@@ -3284,6 +3337,8 @@ static int run_main(int argc, char* argv[]) {
 #ifdef ENABLE_QT_UI
         if constexpr (std::is_same_v<std::decay_t<decltype(app)>, QtApp>) {
             cfg.silent = merge_cli_precedence(silent_set, silent, gui_app_config.data().silent);
+            cfg.full_border = merge_cli_precedence(full_border_set, full_border,
+                                                   gui_app_config.data().full_border);   // GH #594
             cfg.quick_snapshot_keep = merge_cli_precedence(
                 quick_snapshot_keep_set, quick_snapshot_keep,
                 gui_app_config.data().quick_snapshot_keep);
@@ -3627,6 +3682,8 @@ static int run_main(int argc, char* argv[]) {
                 gui_app_config.data().audio_gain_ay_db[chip] =
                     cfg.audio_gain_ay_db[chip];
             gui_app_config.data().audio_gain_dac_db = cfg.audio_gain_dac_db;
+            // GH #594 - the merged full-border setting, so the window shows what the machine runs.
+            gui_app_config.data().full_border = cfg.full_border;
             // Issue #35 — the degradation policy has a CLI competitor too, and
             // is resolved the same way. It is NOT carried in EmulatorConfig:
             // the emulated machine has no opinion about which of picture and

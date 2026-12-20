@@ -25,6 +25,7 @@ dragging files out only read the card.
 | Card to your computer | **Copy >**, or a drag onto the host pane. This style has no drag out to your file browser | Drag items out of the list into your file browser (copy only) |
 | Your computer to the card | **< Copy**, a drag onto the card pane, or files dropped on the card pane from your file browser | Files dropped on the card pane from your file browser |
 | New folder | **< New Folder** and **New Folder >**, or **F7** in a pane | **New Folder**, at the right of the card's folder line, or **F7** in the list |
+| New card image | **New Card Image...**, in the bottom row | the same button, in the bottom row |
 | Hidden | nothing | the host pane (with the drive selector, on Windows), both **Copy** buttons, **New Folder >** and the **Copy to the host folder** entry of the card menu |
 
 To choose, open **Preferences ▸ User Interface** and choose **Dual pane** or **Single pane** under **SD card file manager style**; **Apply** changes a window that is already open, and the choice
@@ -88,7 +89,7 @@ into the file browser is not available in this style: use **Copy >**, or switch 
 Each pane has a title above it, **SD Card** over the card pane and **Host filesystem**
 over the host pane. Both panes are lists, the same size, with their top and bottom edges
 aligned; the folder each shows is written under its title. The slot selector and the **Read-only** box are
-in the bottom row, with **Close**, and one line under the panes tells you the rule for
+in the bottom row, with **Close** (while a dropped copy waits, **Copy Here** and **Cancel** stand there instead of **Close**), and one line under the panes tells you the rule for
 changing the card (or why it is read-only).
 
 Double-click a folder, or select it and press **Enter**, to enter it. Every folder
@@ -142,9 +143,9 @@ refused as soon as it reaches the list.
 
 Files and folders dropped on JNEXT's main window can be copied to the card too (see [Dropping files
 on the window](index.md#dropping-files-on-the-window)). Choosing **Copy to the SD Card…** opens this window, in either
-style, with a bar over the card list that names the dropped items, **Copy Here** and **Cancel**. Open the
-folder you want on the card and click **Copy Here**; nothing is written before that. **Cancel**, or
-closing the window, forgets the drop. If the card is read-only (the **Read-only** box is ticked, or
+style, with a line over the card list that names the dropped items, and **Copy Here** and **Cancel** at the bottom right, where **Close** was. Open the
+folder you want on the card and click **Copy Here** (or press **Enter**); nothing is written before that. **Cancel**, or
+closing the window, forgets the drop. **Close** comes back once the copy is done or cancelled. If the card is read-only (the **Read-only** box is ticked, or
 the card cannot be written) or a card operation is running, **Copy Here** is greyed and the drop waits
 until you untick the box or the operation is done. A newer drop replaces one that is waiting.
 
@@ -158,6 +159,7 @@ until you untick the box or the operation is done. A newer drop replaces one tha
 | Rename | Select one item and press **F2**, or use the pane's context menu |
 | Delete | Select items and press **Delete**, or use the context menu |
 | Make a folder | Dual pane: press **< New Folder** (card) or **New Folder >** (host) between the panes. Single pane: press **New Folder**. In both: press **F7** in a pane, or use **New Folder** in the pane's context menu |
+| Make a new, empty card image | Press **New Card Image...** (see [A new card image](#a-new-card-image)) |
 | List the card folder again | **F5**, or **Refresh** in the card pane's context menu |
 
 The context menu (right-click) of each pane also offers **Copy to the host folder** (card pane) and **Copy to the card** (host pane) in the dual window; in the single pane the card's menu has no copy entry, because you drag items out instead.
@@ -182,6 +184,22 @@ The context menu (right-click) of each pane also offers **Copy to the host folde
 
 There is no question before a change: the card is changed as soon as you copy, move,
 rename, delete or make a folder (the overwrite and delete confirmations above remain).
+
+## A new card image
+
+**New Card Image...**, at the bottom of the window in both styles, makes a new, empty SD card image. It asks for the
+size (a list from 64 MB to 32 GB with 1 GB preselected; you can also type a size such as `3G`) and then for the file to make,
+and it never replaces a file: a name that is already there is refused and the file is left as it is. The card is a normal
+FAT32 card, **empty**: there is no NextZXOS on it, so it is not a card to start the machine from by itself. While a dropped copy waits (Copy Here and Cancel then stand where Close is),
+the button is hidden together with Close, and comes back when the copy ends or is cancelled.
+
+To use it, choose **File ▸ Insert Second SD Card Image...** in the main window (NextZXOS then sees it as the next drive), or copy
+files onto it with this window after you insert it. To make a card the machine can boot from, copy a NextZXOS system onto it
+yourself, from your own distribution download or your own card.
+
+The file is **sparse** where your computer's filesystem supports it (Linux, macOS, and Windows on NTFS): a 2 GB card with
+100 MB of files on it takes about 100 MB of disk. A sparse card grows as files are written, so a full disk can make a write fail
+that a fully allocated card would not. The command line makes the same card with `jnext --sdcard-create FILE SIZE`.
 
 ## Read-only cards
 

@@ -608,6 +608,20 @@ if(NOT EMSCRIPTEN)
     target_include_directories(sdcard_card_ops_test PRIVATE ${CMAKE_SOURCE_DIR}/src)
     add_test(NAME sdcard_card_ops_tests COMMAND sdcard_card_ops_test)
 endif()
+# GH #640: a new empty SD card image (sdcard_create, sparse_file, the sparse default_copy_file). os native: the browser
+# build creates no card from a size, and the rows make multi-GiB sparse files. The posix twin measures allocation.
+if(NOT EMSCRIPTEN)
+    add_executable(sdcard_create_test sdcard_create/sdcard_create_test.cpp)
+    target_link_libraries(sdcard_create_test PRIVATE jnext_core ZLIB::ZLIB)
+    target_include_directories(sdcard_create_test PRIVATE ${CMAKE_SOURCE_DIR}/src)
+    add_test(NAME sdcard_create_tests COMMAND sdcard_create_test)
+endif()
+if(NOT WIN32 AND NOT EMSCRIPTEN)
+    add_executable(sdcard_create_posix_test sdcard_create/sdcard_create_posix_test.cpp)
+    target_link_libraries(sdcard_create_posix_test PRIVATE jnext_core ZLIB::ZLIB)
+    target_include_directories(sdcard_create_posix_test PRIVATE ${CMAKE_SOURCE_DIR}/src)
+    add_test(NAME sdcard_create_posix_tests COMMAND sdcard_create_posix_test)
+endif()
 # GH #558 S2: the SD card file manager's logic (src/platform/sdcard_manager.*): the session's pause/reset contract
 # on a real Emulator and Debugger, the transfers, the remembered view. No Qt. os native, like the card ops it drives.
 if(NOT EMSCRIPTEN)
@@ -839,6 +853,11 @@ target_link_libraries(compositor_integration_test PRIVATE
     jnext_save jnext_debug spdlog::spdlog zot_tzx ZLIB::ZLIB)
 target_include_directories(compositor_integration_test PRIVATE ${CMAKE_SOURCE_DIR}/src)
 add_test(NAME compositor_integration_tests COMMAND compositor_integration_test)
+
+# GH #594 - the full-border picture's pure compose (src/video/full_border.h). No Qt, no SDL.
+add_executable(full_border_test compositor/full_border_test.cpp)
+target_include_directories(full_border_test PRIVATE ${CMAKE_SOURCE_DIR}/src)
+add_test(NAME full_border_tests COMMAND full_border_test)
 
 # ULA video compliance test
 add_executable(ula_test ula/ula_test.cpp)
@@ -1668,6 +1687,15 @@ target_include_directories(sdl_window_title_test PRIVATE ${CMAKE_SOURCE_DIR}/src
 target_link_libraries(sdl_window_title_test PRIVATE jnext_platform)
 add_test(NAME sdl_window_title_tests COMMAND sdl_window_title_test)
 
+# GH #594 — the SDL window follows the picture size (full border). The real SdlDisplay
+# under the dummy video driver. Not for the browser build: its page owns the canvas.
+if(NOT EMSCRIPTEN)
+    add_executable(sdl_display_resize_test platform/sdl_display_resize_test.cpp)
+    target_include_directories(sdl_display_resize_test PRIVATE ${CMAKE_SOURCE_DIR}/src)
+    target_link_libraries(sdl_display_resize_test PRIVATE jnext_platform)
+    add_test(NAME sdl_display_resize_tests COMMAND sdl_display_resize_test)
+endif()
+
 # NMI source pipeline compliance test (Phase 1 scaffold + Wave A, 2026-04-24).
 # See doc/design/TASK-NMI-SOURCE-PIPELINE-PLAN.md + doc/testing/
 # NMI-PIPELINE-TEST-PLAN-DESIGN.md. Phase 1 carries RST-01; Wave A adds
@@ -2442,6 +2470,15 @@ if(ENABLE_QT_UI)
     target_link_libraries(pok_dialog_test PRIVATE jnext_gui)
     target_include_directories(pok_dialog_test PRIVATE ${CMAKE_SOURCE_DIR}/src)
     add_test(NAME pok_dialog_tests COMMAND pok_dialog_test)
+
+    # GH #617 - Tape > Browse Tape...: the real menu action, dialog and status bar
+    # over a real MainWindow and 48K machine. The tape block API it views is
+    # tzx_loader_test's and tap_loader_test's; this pins the wiring on top.
+    add_executable(tape_browser_dialog_test gui/tape_browser_dialog_test.cpp)
+    set_target_properties(tape_browser_dialog_test PROPERTIES AUTOMOC ON)
+    target_link_libraries(tape_browser_dialog_test PRIVATE jnext_gui)
+    target_include_directories(tape_browser_dialog_test PRIVATE ${CMAKE_SOURCE_DIR}/src)
+    add_test(NAME tape_browser_dialog_tests COMMAND tape_browser_dialog_test)
 
     # The File menu's RZX actions: each failure (unwritable recording, one that
     # would replace a running recording, recording during playback, an

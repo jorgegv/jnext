@@ -2,14 +2,9 @@
 
 #include "core/fat32_image.h"
 #include "core/sha256_stream.h"
+#include "core/sparse_file.h"
 
 #include <zlib.h>
-
-#ifdef _WIN32
-#include <fcntl.h>
-#include <io.h>
-#include <sys/stat.h>
-#endif
 
 #include <algorithm>
 #include <cctype>
@@ -64,32 +59,6 @@ std::string lower_of(std::string s) {
 std::string basename_of(const std::string& n) {
     const size_t s = n.find_last_of("/\\");
     return s == std::string::npos ? n : n.substr(s + 1);
-}
-
-// The CHS bytes of an LBA with 255 heads and 63 sectors per track (what sfdisk writes);
-// 0xFE/0xFF/0xFF above cylinder 1023.
-void chs(uint32_t lba, uint8_t out[3]) {
-    const uint32_t cyl = lba / (255u * 63u);
-    if (cyl > 1023) { out[0] = 0xFE; out[1] = 0xFF; out[2] = 0xFF; return; }
-    out[0] = static_cast<uint8_t>((lba / 63u) % 255u);
-    out[1] = static_cast<uint8_t>(((lba % 63u) + 1u) | ((cyl >> 2) & 0xC0u));
-    out[2] = static_cast<uint8_t>(cyl & 0xFFu);
-}
-
-// Create `path` for writing, EXCLUSIVELY: any existing entry (a file, a dangling symlink) is
-// refused with EEXIST, with no race between a check and the create. C11 "x" does it where the C
-// library has it; MinGW's msvcrt ignores the "x" and would truncate the file (GH #458), so
-// Windows asks _open for O_EXCL.
-std::FILE* create_exclusive(const std::string& path) {
-#ifdef _WIN32
-    const int fd = _open(path.c_str(), _O_CREAT | _O_EXCL | _O_WRONLY | _O_BINARY, _S_IREAD | _S_IWRITE);
-    if (fd < 0) return nullptr;
-    std::FILE* f = _fdopen(fd, "wb");
-    if (!f) _close(fd);
-    return f;
-#else
-    return std::fopen(path.c_str(), "wbx");
-#endif
 }
 
 }  // namespace
@@ -578,16 +547,9 @@ struct Builder::Impl {
             else fail("cannot create " + out + ": " + std::strerror(errno));
             return false;
         }
-        uint8_t mbr[512] = {};
-        uint8_t* pe = mbr + 0x1BE;
+        uint8_t mbr[512];
         const uint32_t part_sectors = ex.card_sectors - kCardPartLba;
-        pe[0] = 0x80;
-        chs(kCardPartLba, pe + 1);
-        pe[4] = 0x0C;
-        chs(ex.card_sectors - 1, pe + 5);
-        wr32(pe + 8, kCardPartLba);
-        wr32(pe + 12, part_sectors);
-        mbr[510] = 0x55; mbr[511] = 0xAA;
+        fat32_make_mbr(mbr, kCardPartLba, ex.card_sectors);
         bool ok = std::fwrite(mbr, 1, 512, f) == 512 &&
                   std::fseek(f, static_cast<long>(bytes - 1), SEEK_SET) == 0 &&
                   std::fputc(0, f) == 0;

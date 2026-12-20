@@ -348,6 +348,8 @@ ValueRule config_value_rule(config_keys::KeyId id)
         case K::StartupCpuSpeed:
         case K::StartupEmulatorSpeedPercent:
         case K::StartupWindowScale:
+        case K::StartupFullBorder:
+        case K::StartupFullscreenFit:
         case K::StartupCrtFilter:
         case K::StartupCrtShader:
         case K::StartupCrtShaderStyle:
@@ -358,6 +360,7 @@ ValueRule config_value_rule(config_keys::KeyId id)
         case K::StartupFastBootSeconds:
         case K::StartupFastBootHideScreen:
         case K::StartupCheckForUpdates:
+        case K::StartupReloadOnChange:
         case K::AudioGainDb:
         case K::AudioGainBeeperDb:
         case K::AudioGainAy0Db:

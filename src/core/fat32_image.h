@@ -85,6 +85,11 @@ bool fat32_find_partition(const std::string& image_path, uint32_t& part_lba_out)
 bool fat32_read_tree(const std::string& image_path, uint32_t part_lba,
                      Fat32Tree& out);
 
+/// The 512-byte MBR of a card of `card_sectors` sectors with ONE entry, the distribution's shape:
+/// active (0x80), type 0x0C (FAT32 LBA), first sector `part_lba`, running to the end of the card,
+/// CHS as sfdisk writes it, signature 55 AA. Shared by the minimal card and `sdcard::create_card`.
+void fat32_make_mbr(uint8_t mbr[512], uint32_t part_lba, uint32_t card_sectors);
+
 /// Insert or replace a file at `path` (forward-slash separated, case
 /// preserved but matched case-insensitively) within `tree`, creating any
 /// missing intermediate directories. Used to inject config.ini.
@@ -101,7 +106,8 @@ void fat32_tree_upsert(Fat32Tree& tree, const std::string& path,
 /// f_mkdir / f_open / f_write). The image's MBR and the partition's start LBA
 /// and size are preserved. Returns true on success, else sets `err`.
 ///
-/// `opts` (defaults = the 1 GB image recipe): `au_size` is the cluster size in bytes,
+/// `opts` (defaults = the 1 GB image recipe): `au_size` is the cluster size in bytes (0 = FatFs picks
+/// it from the volume size),
 /// `apply_meta` also gives every node its source attribute bits (R/H/S/A) and write time.
 struct Fat32WriteOptions {
     uint32_t au_size = 8192;

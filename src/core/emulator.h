@@ -30,6 +30,7 @@ namespace jnext { namespace zip { class Reader; } namespace jns { struct Manifes
 #include "video/renderer.h"
 #include "video/palette.h"
 #include "video/timing.h"
+#include "video/full_border.h"
 #include "video/layer2.h"
 #include "video/sprites.h"
 #include "video/tilemap.h"
@@ -744,6 +745,22 @@ public:
     TapLoader& tape() { return tape_; }
     const TapLoader& tape() const { return tape_; }
 
+    /// GH #617: the blocks of the attached TAP or TZX tape (a WAV has none:
+    /// 0 blocks, empty info). `tape_current_block()` is the block the deck plays or
+    /// serves next (the count at the end).
+    size_t tape_block_count() const;
+    TapeBlockInfo tape_block_info(size_t i) const;
+    size_t tape_current_block() const;
+    /// Position the tape at block `i` (false when `i` is not a block of an
+    /// attached TAP or TZX). A fast deck serves that block to the next load. A
+    /// real-time deck waits there for auto play to resume it, or, with auto play
+    /// off, plays it at once. The tape poll run is not reset: a load already
+    /// listening resumes the deck at once.
+    bool tape_select_block(size_t i);
+    /// Tape > Rewind: block 0 of a TAP or TZX (tape_select_block(0)); a WAV plays
+    /// again from its start.
+    void tape_rewind();
+
     /// Access the tape saver (G33 Phase 1 — trap-based SAVE→TAP).
     TapSaver& tap_saver() { return tap_saver_; }
     const TapSaver& tap_saver() const { return tap_saver_; }
@@ -839,6 +856,19 @@ public:
     /// counter at 0; emulator_cold_boot() calls this after init() with the
     /// old machine's value, so the new generation exceeds every earlier one.
     void carry_framebuffer_generation(uint64_t prior) { framebuffer_generation_ += prior; }
+
+    /// GH #594 -- the picture to SHOW: the 640x256 framebuffer, or with
+    /// full_border() on, the HDMI picture around it (full_border::out_width x
+    /// out_height, 720x288 at 50 Hz, 720x240 at 60 Hz). Sets @p w / @p h.
+    /// Valid until the next call or the next render. Everything that is
+    /// SHOWN or screenshotted goes through it; the recorder, .SCR and
+    /// get_framebuffer() stay on the 640x256 framebuffer.
+    const uint32_t* display_frame(int& w, int& h);
+
+    /// GH #594 -- the full-border display setting (EmulatorConfig::full_border).
+    /// Changing it advances framebuffer_generation(), so frontends re-upload.
+    bool full_border() const { return config_.full_border; }
+    void set_full_border(bool on);
 
     /// Framebuffer width in pixels (canonical 640 post-G104).
     int get_framebuffer_width()  const { return FRAMEBUFFER_WIDTH; }
@@ -2687,6 +2717,20 @@ private:
 
     /// ARGB8888 framebuffer (canonical 640 × 256 pixels post-G104).
     std::vector<uint32_t> framebuffer_;
+
+    /// GH #594 -- the border colour of each raw line of the HDMI window, as it
+    /// stands at the END of the line (the instant the per-line render
+    /// snapshots are taken). Indexed by raw vc; not serialised: refilled from
+    /// the live registers at every frame start, init and load_state().
+    std::array<uint32_t, 320> outer_work_{};
+    /// The colours published with the last render (one per HDMI row, ymin..ymax)
+    /// and the window they belong to; display_frame() composes from these.
+    std::vector<uint32_t> outer_frame_;
+    HdmiWindow            outer_geom_{16, 24, 16, 16, 16, 303};
+    std::vector<uint32_t> display_buf_;
+    uint64_t              display_buf_gen_ = ~uint64_t{0};
+    void refill_outer_border_();
+    void publish_outer_border_();
 
     /// Master cycle counter at which the current frame started.
     uint64_t frame_cycle_ = 0;
