@@ -4700,7 +4700,7 @@ def_run() {   # def_run <VAR=value ...> -- <regression.sh args...>: a pristine d
 }
 out=$(def_run FAKE_COMMIT=476 -- ok-func); rc=$?
 check "HS-172e" "on the DEFAULT master a commit at frame 476 FAILS sdcard-provision, naming 476 and the pinned 475" 1 $rc "$out" \
-    "commits the machine type at frame 475" "must commit at frame 475"
+    "commits the machine type at frame 476" "must commit at frame 475"
 out=$(def_run FAKE_COMMIT=475 -- ok-func); rc=$?
 check "HS-172e2" "the control: a commit at the pinned frame passes sdcard-provision on the default master and the row reports the shift" 0 $rc "$out" \
     "commits the machine type at frame 475 (reference 472): boot-relative frames shift by 3"
