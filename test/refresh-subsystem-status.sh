@@ -173,6 +173,7 @@ BEGIN {
     M["speed_report_test"]             = "Achieved-speed report"
     M["host_key_latch_test"]           = "Host key minimum-hold latch"
     M["sdl_window_title_test"]         = "SDL window title (version)"
+    M["sdl_display_resize_test"]       = "SDL window follows the picture size"
     M["sdl_app_tick_test"]             = "SdlApp tick (frame loop)"
     M["browser_policy_test"]           = "Browser frame gate and refusals"
     M["web_api_test"]                  = "Browser JavaScript API"

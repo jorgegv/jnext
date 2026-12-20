@@ -3287,6 +3287,50 @@ static void gh324_pentagon_frame() {
               m.master_cycles_per_frame == 573440);
 }
 
+// GH #594 -- the HDMI picture window (zxula_timing.vhd c_hdmi_xmin/xmax/ymin/ymax)
+// relative to jnext's 320x256 window, in 7 MHz pixels. Oracle: the VHDL constants
+// by line, with the framebuffer origin (c_min_hactive-32, c_min_vactive-32) the
+// plan derives them from: left = hdmi_xmin..origin, right = origin+319..hdmi_xmax,
+// top/bottom likewise on y (origin+255). A negative top/bottom is HDMI cropping.
+static std::string hdmiw_text(const HdmiWindow& w) {
+    return "l=" + std::to_string(w.left) + " r=" + std::to_string(w.right) +
+           " t=" + std::to_string(w.top) + " b=" + std::to_string(w.bottom) +
+           " y=" + std::to_string(w.ymin) + ".." + std::to_string(w.ymax);
+}
+static bool hdmiw_is(const HdmiWindow& w, int l, int r, int t, int b, int y0, int y1) {
+    return w.left == l && w.right == r && w.top == t && w.bottom == b &&
+           w.ymin == y0 && w.ymax == y1;
+}
+static void section17_gh594_hdmi_window() {
+    set_group("VT-S17-GH594-HDMI-WINDOW");
+    VideoTiming t;
+    t.init_timing(MachineTimingMode::Timing48, false);
+    check("HDMIW-01", "48K 50 Hz: HDMI window 16/24 left/right, 16/16 top/bottom, vc 16..303 "
+          "[zxula_timing.vhd:274-277, hact 128 :262, vact 64 :270]",
+          hdmiw_is(t.hdmi_window(), 16, 24, 16, 16, 16, 303), hdmiw_text(t.hdmi_window()));
+    t.init_timing(MachineTimingMode::Timing48, true);
+    check("HDMIW-02", "48K 60 Hz: HDMI window 16/24, top/bottom -8/-8 (HDMI crops 8 rows each), vc 16..255 "
+          "[zxula_timing.vhd:302-305, vact 40 :298]",
+          hdmiw_is(t.hdmi_window(), 16, 24, -8, -8, 16, 255), hdmiw_text(t.hdmi_window()));
+    t.init_timing(MachineTimingMode::Timing128, false);
+    check("HDMIW-03", "128K 50 Hz: HDMI window 16/24, 16/16, vc 16..303 "
+          "[zxula_timing.vhd:208-211, hact 136 :196, vact 64 :204]",
+          hdmiw_is(t.hdmi_window(), 16, 24, 16, 16, 16, 303), hdmiw_text(t.hdmi_window()));
+    t.init_timing(MachineTimingMode::Timing128, true);
+    check("HDMIW-04", "128K 60 Hz: HDMI window 16/24, -8/-8, vc 16..255 [zxula_timing.vhd:242-245, vact 40 :238]",
+          hdmiw_is(t.hdmi_window(), 16, 24, -8, -8, 16, 255), hdmiw_text(t.hdmi_window()));
+    t.init_timing(MachineTimingMode::TimingPlus3, false);
+    check("HDMIW-05", "+3 50 Hz: the 128K window (the i_timing(1) branch is shared) [zxula_timing.vhd:178-212]",
+          hdmiw_is(t.hdmi_window(), 16, 24, 16, 16, 16, 303), hdmiw_text(t.hdmi_window()));
+    t.init_timing(MachineTimingMode::TimingPentagon, false);
+    check("HDMIW-06", "Pentagon: HDMI window 20/20 left/right, 24/8 top/bottom, vc 24..311 "
+          "[zxula_timing.vhd:172-175, hact 128 :160, vact 80 :168]",
+          hdmiw_is(t.hdmi_window(), 20, 20, 24, 8, 24, 311), hdmiw_text(t.hdmi_window()));
+    t.init_timing(MachineTimingMode::TimingPentagon, true);
+    check("HDMIW-07", "Pentagon ignores 60 Hz: the same window [zxula_timing.vhd:150-176, no 60 Hz branch]",
+          hdmiw_is(t.hdmi_window(), 20, 20, 24, 8, 24, 311), hdmiw_text(t.hdmi_window()));
+}
+
 int main() {
     std::printf("VideoTiming Expansion Compliance Tests\n");
     std::printf("======================================\n\n");
@@ -3348,6 +3392,9 @@ int main() {
 
     gh324_pentagon_frame();
     std::printf("  GH #324: VT-GH324-PENTAGON — done (1 live)\n");
+
+    section17_gh594_hdmi_window();
+    std::printf("  Section 17: VT-S17-GH594-HDMI-WINDOW — done (7 live)\n");
 
     std::printf("\n======================================\n");
     std::printf("Total: %4d  Passed: %4d  Failed: %4d  Skipped: %4d\n",

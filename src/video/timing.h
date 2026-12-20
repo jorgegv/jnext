@@ -4,6 +4,13 @@
 
 struct RasterPos { uint16_t hc; uint16_t vc; };
 
+/// GH #594 — the HDMI picture window (VHDL c_hdmi_xmin/xmax/ymin/ymax,
+/// zxula_timing.vhd) relative to jnext's 320x256 framebuffer window, in 7 MHz
+/// pixels (the framebuffer is 640 wide: double the x values). A negative
+/// top/bottom (the 60 Hz modes) means HDMI crops that many framebuffer rows.
+/// `ymin`/`ymax` are the raw vc bounds of the window.
+struct HdmiWindow { int left, right, top, bottom; int ymin, ymax; };
+
 /// Raster counter supporting multiple machine timing variants.
 ///
 /// Counters are in the 7 MHz pixel-clock domain.
@@ -130,6 +137,19 @@ public:
     /// Pre-G164v2 callers used `Renderer::DISP_Y` as the offset, which is
     /// numerically correct only for `min_vactive == 64` (a NEXT-family
     /// coincidence). See doc/issues/parallax-demo/PARALLAX-NEX-INVESTIGATION.md.
+    /// GH #594 — the HDMI window around the 320x256 framebuffer window,
+    /// derived from the VHDL c_hdmi_* constants (zxula_timing.vhd:172-175
+    /// Pentagon, :208-211 / :242-245 128K+3 50/60 Hz, :274-277 / :302-305 48K
+    /// 50/60 Hz) and the framebuffer origin (hc = c_min_hactive-32,
+    /// vc = c_min_vactive-32, 320x256 7 MHz pixels).
+    HdmiWindow hdmi_window() const {
+        const int x0 = static_cast<int>(min_hactive_) - 32;
+        const int y0 = static_cast<int>(min_vactive_) - 32;
+        return { x0 - hdmi_xmin_, hdmi_xmax_ - (x0 + 319),
+                 y0 - hdmi_ymin_, hdmi_ymax_ - (y0 + 255),
+                 hdmi_ymin_, hdmi_ymax_ };
+    }
+
     int vblank_top() const {
         constexpr int kFbDispY = 32;  // matches Renderer::DISP_Y
         return static_cast<int>(min_vactive_) - kFbDispY;
@@ -409,6 +429,13 @@ private:
     // 48K 50 Hz defaults (zxula_timing.vhd:260,268).
     int max_hblank_ = 95;
     int max_vblank_ = 7;
+
+    // HDMI picture window (VHDL c_hdmi_xmin/xmax/ymin/ymax), 48K 50 Hz
+    // defaults (zxula_timing.vhd:274-277). GH #594.
+    int hdmi_xmin_ = 80;
+    int hdmi_xmax_ = 439;
+    int hdmi_ymin_ = 16;
+    int hdmi_ymax_ = 303;
 
     // Section 4/5 per-machine interrupt position (VHDL c_int_h / c_int_v).
     // Defaults are the 48K 50 Hz values (zxula_timing.vhd:257,265).

@@ -8,6 +8,20 @@ black bars, keeping the correct shape. F11 again returns. (Esc will not: it is
 the Break key.) On a Mac, macOS takes F11 for Show Desktop: use **Control+Command+F (⌃⌘F)**, the green
 button in the title bar, or **View > Fullscreen**.
 
+**Full border.** **View > Full Border** (or **Settings > Preferences > Startup**, or `--full-border`)
+shows the whole picture the Next's HDMI output carries: the 320x256 screen with its border all
+round it, 720x288 pixels at 50 Hz (720x240 at 60 Hz, where HDMI crops 8 lines at the top and
+bottom). The border is drawn in the colour the hardware has on each row, so a program's border
+stripes show in the margin too. It is off by default, the window grows to fit, and screenshots
+follow it (a 720x576 PNG at 50 Hz); a video recording stays at the normal size. The border colour
+is taken a row at a time: changes made inside a row are not shown.
+
+![The NextZXOS welcome screen with the full border](../img/full-border.png)
+
+**Fullscreen fit.** Fullscreen normally uses the largest whole-number scale. Tick **Fullscreen fills
+the screen** in Preferences (`startup.fullscreen_fit`) to scale the picture to fill the screen on one
+axis instead, at the same aspect ratio: larger, with slightly uneven pixels.
+
 **CRT effect.** One choice, in **View** or **Settings > Preferences**: *off*, *Scanlines*,
 *Soft scanlines*, *TV* or *PC monitor*. Choosing one switches the others off, and unchecking it turns the
 effect off.

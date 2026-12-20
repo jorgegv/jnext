@@ -202,7 +202,7 @@
   <div class="md-source__repository">
     GitHub
     <ul class="md-source__facts jnext-facts">
-      <li class="md-source__fact" title="the jnext version this guide was rendered from">This version: v1.5.27</li>
+      <li class="md-source__fact" title="the jnext version this guide was rendered from">This version: v1.5.28</li>
       <li class="md-source__fact" id="jnext-latest-fact" title="version.yaml on GitHub main, fetched live and uncached">Latest version: &mdash;</li>
     </ul>
   </div>
@@ -283,7 +283,7 @@
   <div class="md-source__repository">
     GitHub
     <ul class="md-source__facts jnext-facts">
-      <li class="md-source__fact" title="the jnext version this guide was rendered from">This version: v1.5.27</li>
+      <li class="md-source__fact" title="the jnext version this guide was rendered from">This version: v1.5.28</li>
       <li class="md-source__fact" id="jnext-latest-fact" title="version.yaml on GitHub main, fetched live and uncached">Latest version: &mdash;</li>
     </ul>
   </div>
@@ -1015,6 +1015,17 @@
     <span class="md-ellipsis">
       
         The compositor
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#the-hdmi-window-and-the-full-border" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        The HDMI window and the full border
       
     </span>
   </a>
@@ -3424,6 +3435,14 @@ wherever <em>every</em> layer is transparent. <code>Renderer::LayerMask</code> â
 <code>--delayed-screenshot-layers</code> drives â€” forces a layer transparent at that input;
 it is host-side debug state, which is why <code>reset()</code> and <code>save_state()</code>
 deliberately ignore it.</p>
+<h2 id="the-hdmi-window-and-the-full-border">The HDMI window and the full border<a class="headerlink" href="#the-hdmi-window-and-the-full-border" title="Permanent link">&para;</a></h2>
+<p><code>VideoTiming</code> carries the HDMI output window of each machine and refresh rate
+(<code>hdmi_window()</code>, from <code>c_hdmi_xmin/xmax/ymin/ymax</code> in <code>zxula_timing.vhd</code>); the
+full-border setting (<code>--full-border</code>, View &gt; Full Border, <code>startup.full_border</code>) widens
+the displayed picture to it. How the strip is computed and published is in
+<a href="../02-architecture/04-the-video-pipeline.html">2.4</a>. The ULA's border colour for the
+strip comes from <code>Ula::border_argb()</code>, the same function <code>render_border_line()</code> fills
+the framebuffer's border rows with, so the two cannot disagree.</p>
 <h2 id="per-scanline-state-snapshots-and-change-logs">Per-scanline state: snapshots and change logs<a class="headerlink" href="#per-scanline-state-snapshots-and-change-logs" title="Permanent link">&para;</a></h2>
 <p>This is where the deferred-rendering problem from the top of the page is paid
 for. Splitting the screen mid-frame is the standard trick of the machine: change

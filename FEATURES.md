@@ -127,6 +127,7 @@ One line per feature. Details are in the user guide (`doc/user-guide`) and the d
 - Light and dark mode: windows (debugger included) follow the desktop colour scheme live (`JNEXT_COLOR_SCHEME=dark|light` forces one)
 - Hi-DPI pixel-perfect rendering at integer scale (2×/3×/4×)
 - True fullscreen with aspect-ratio letterbox (macOS green button and ⌃⌘F too)
+- Full border: the whole HDMI picture, border included, row by row (View menu, Preferences, `--full-border`); optional fill-the-screen fullscreen (`startup.fullscreen_fit`)
 - CRT effect: off, Scanlines, or GPU Soft scanlines / TV / PC-monitor looks (View menu, Preferences, `--crt`)
 - FPS counter, CPU speed, and machine mode in status bar
 - Two reset controls as on hardware: Power Reset (Alt+R/F1, cold boot) and Soft Reset (F4)

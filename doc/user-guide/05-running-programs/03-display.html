@@ -200,7 +200,7 @@
   <div class="md-source__repository">
     GitHub
     <ul class="md-source__facts jnext-facts">
-      <li class="md-source__fact" title="the jnext version this guide was rendered from">This version: v1.5.27</li>
+      <li class="md-source__fact" title="the jnext version this guide was rendered from">This version: v1.5.28</li>
       <li class="md-source__fact" id="jnext-latest-fact" title="version.yaml on GitHub main, fetched live and uncached">Latest version: &mdash;</li>
     </ul>
   </div>
@@ -281,7 +281,7 @@
   <div class="md-source__repository">
     GitHub
     <ul class="md-source__facts jnext-facts">
-      <li class="md-source__fact" title="the jnext version this guide was rendered from">This version: v1.5.27</li>
+      <li class="md-source__fact" title="the jnext version this guide was rendered from">This version: v1.5.28</li>
       <li class="md-source__fact" id="jnext-latest-fact" title="version.yaml on GitHub main, fetched live and uncached">Latest version: &mdash;</li>
     </ul>
   </div>
@@ -4624,6 +4624,17 @@ always a whole number of pixels, so the picture stays sharp.</p>
 black bars, keeping the correct shape. F11 again returns. (Esc will not: it is
 the Break key.) On a Mac, macOS takes F11 for Show Desktop: use <strong>Control+Command+F (⌃⌘F)</strong>, the green
 button in the title bar, or <strong>View &gt; Fullscreen</strong>.</p>
+<p><strong>Full border.</strong> <strong>View &gt; Full Border</strong> (or <strong>Settings &gt; Preferences &gt; Startup</strong>, or <code>--full-border</code>)
+shows the whole picture the Next's HDMI output carries: the 320x256 screen with its border all
+round it, 720x288 pixels at 50 Hz (720x240 at 60 Hz, where HDMI crops 8 lines at the top and
+bottom). The border is drawn in the colour the hardware has on each row, so a program's border
+stripes show in the margin too. It is off by default, the window grows to fit, and screenshots
+follow it (a 720x576 PNG at 50 Hz); a video recording stays at the normal size. The border colour
+is taken a row at a time: changes made inside a row are not shown.</p>
+<p><img alt="The NextZXOS welcome screen with the full border" src="../img/full-border.png" /></p>
+<p><strong>Fullscreen fit.</strong> Fullscreen normally uses the largest whole-number scale. Tick <strong>Fullscreen fills
+the screen</strong> in Preferences (<code>startup.fullscreen_fit</code>) to scale the picture to fill the screen on one
+axis instead, at the same aspect ratio: larger, with slightly uneven pixels.</p>
 <p><strong>CRT effect.</strong> One choice, in <strong>View</strong> or <strong>Settings &gt; Preferences</strong>: <em>off</em>, <em>Scanlines</em>,
 <em>Soft scanlines</em>, <em>TV</em> or <em>PC monitor</em>. Choosing one switches the others off, and unchecking it turns the
 effect off.</p>

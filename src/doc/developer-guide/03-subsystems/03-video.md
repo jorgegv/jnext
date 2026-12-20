@@ -241,6 +241,16 @@ wherever *every* layer is transparent. `Renderer::LayerMask` — what
 it is host-side debug state, which is why `reset()` and `save_state()`
 deliberately ignore it.
 
+## The HDMI window and the full border
+
+`VideoTiming` carries the HDMI output window of each machine and refresh rate
+(`hdmi_window()`, from `c_hdmi_xmin/xmax/ymin/ymax` in `zxula_timing.vhd`); the
+full-border setting (`--full-border`, View > Full Border, `startup.full_border`) widens
+the displayed picture to it. How the strip is computed and published is in
+[2.4](../02-architecture/04-the-video-pipeline.md). The ULA's border colour for the
+strip comes from `Ula::border_argb()`, the same function `render_border_line()` fills
+the framebuffer's border rows with, so the two cannot disagree.
+
 ## Per-scanline state: snapshots and change logs
 
 This is where the deferred-rendering problem from the top of the page is paid

@@ -28,7 +28,9 @@
 #include "crtemu/crtemu.h"      // declarations only: no CRTEMU_IMPLEMENTATION, no GL
 #include "../row_id.h"
 
+#include <algorithm>
 #include <climits>
+#include <cstdlib>
 #include <fstream>
 #include <sstream>
 #include <cstdio>
@@ -203,6 +205,44 @@ int main() {
               a.x == 25 && a.y == 0 && a.w == 750 && a.h == 600 &&
               b.x == 0 && b.y == 78 && b.w == 640 && b.h == 512 &&
               c.x == 0 && c.y == 0 && c.w == 640 && c.h == 512);
+    }
+
+    // GH #594: fullscreen_rect(). Oracle: arithmetic on the picture's aspect ratio. A
+    // 640x512 picture on 1920x1080 is height-limited: 1080 high, 1080*640/512 = 1350 wide,
+    // centred at x = (1920-1350)/2 = 285. A 720x480 picture (the 60 Hz full border) is
+    // 1080 high and 1080*720/480 = 1620 wide, x = 150. Integer mode is the existing rule.
+    {
+        const crt_shader::FsRect a = crt_shader::fullscreen_rect(1920, 1080, 640, 512, true);
+        const crt_shader::FsRect b = crt_shader::fullscreen_rect(1920, 1080, 720, 480, true);
+        check("CRT-POL-19", "fullscreen_rect() fit: 640x512 on 1920x1080 is 1350x1080 at x 285",
+              a.x == 285 && a.y == 0 && a.w == 1350 && a.h == 1080);
+        check("CRT-POL-20", "fullscreen_rect() fit: 720x480 on 1920x1080 is 1620x1080 at x 150",
+              b.x == 150 && b.y == 0 && b.w == 1620 && b.h == 1080);
+        const crt_shader::FsRect c = crt_shader::fullscreen_rect(1920, 1080, 640, 512, false);
+        check("CRT-POL-21", "fullscreen_rect() whole-number mode: 640x512 on 1920x1080 is the 2x rectangle 1280x1024 at 320,28",
+              c.x == 320 && c.y == 28 && c.w == 1280 && c.h == 1024);
+        // For a range of screens and both picture sizes: the fit rectangle is never smaller
+        // than the whole-number one, never leaves the screen, is centred, and keeps the aspect.
+        bool ok = true;
+        std::string why;
+        const int screens[][2] = {{1920,1080},{2560,1440},{1366,768},{3840,2160},{1280,1024},{1024,768},{2560,1080}};
+        const int pics[][2] = {{640,512},{720,576},{720,480}};
+        for (const auto& sc : screens) for (const auto& pc : pics) {
+            const crt_shader::FsRect f = crt_shader::fullscreen_rect(sc[0], sc[1], pc[0], pc[1], true);
+            const crt_shader::FsRect i = crt_shader::fullscreen_rect(sc[0], sc[1], pc[0], pc[1], false);
+            const bool inside = f.x >= 0 && f.y >= 0 && f.x + f.w <= sc[0] && f.y + f.h <= sc[1];
+            const bool larger = f.w >= i.w && f.h >= i.h;
+            const bool centred = std::abs((sc[0] - f.w) - 2 * f.x) <= 1 && std::abs((sc[1] - f.h) - 2 * f.y) <= 1;
+            // aspect: |w*ph - h*pw| is below one pixel of rounding on the long side
+            const bool aspect = std::abs(static_cast<long long>(f.w) * pc[1] - static_cast<long long>(f.h) * pc[0]) < std::max(pc[0], pc[1]);
+            const bool touches = f.w == sc[0] || f.h == sc[1];   // fills the screen on one axis
+            if (!(inside && larger && centred && aspect && touches)) {
+                ok = false;
+                why += std::to_string(sc[0]) + "x" + std::to_string(sc[1]) + "/" + std::to_string(pc[0]) + "x" + std::to_string(pc[1]) + " ";
+            }
+        }
+        check("CRT-POL-22", "fullscreen_rect() fit: never smaller than the whole-number rectangle, inside the screen, centred, same aspect, fills one axis",
+              ok, why);
     }
 
     std::printf("\nTotal: %4d  Passed: %4d  Failed: %4d  Skipped: %4d\n",
