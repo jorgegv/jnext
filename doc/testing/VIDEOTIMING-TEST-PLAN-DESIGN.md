@@ -1105,3 +1105,16 @@ Pentagon branch; the geometry now arrives through the tim_sel axis.
 16 (20 on Pentagon) pixels left, 24 (20) right and 16 (24 / 8) rows top and
 bottom; the 60 Hz modes crop 8 rows at the top and bottom (negative
 top/bottom). Pentagon has no 60 Hz branch.
+
+## GH #642: the border at its raster position
+
+`BRAS-01..13` (`videotiming_test`, group `VT-S18-GH642-BORDER-RASTER`):
+`border_timing::write_pos()` places a port 0xFE write at the first cell the ULA samples after
+it. The ULA loads `attr_reg` with `border_clr` on `sload` (`hc_ula(3:0)` = 0xC or 0x4,
+`zxula.vhd:368-380`, `:418`, `:421-431`); with Pentagon timing it reloads on every CLK_14
+edge (`:443-448`). The write reaches `port_fe_border` through `port_fe_reg` and the falling
+CLK_CPU edge (`zxnext.vhd:3587-3605`), so it shows when `W + D < S`, `D = max(cpu_divisor/2, 1)`,
+`S` the sample instant (`4*(c_min_hactive-31) + 2 + 32 j` for cell `j`; a tie is not visible).
+The rows pin the cell boundaries at 3.5, 7, 14 and 28 MHz on 48K, 128K and Pentagon timing,
+the first and last cell of a line, the position past the last sample (the next row), the rows
+of vblank and past the frame, and 60 Hz (`vblank_top` 8).

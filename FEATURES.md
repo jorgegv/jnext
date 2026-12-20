@@ -38,7 +38,7 @@ One line per feature. Details are in the user guide (`doc/user-guide`) and the d
 - LoRes 128×96: 8-bit colour and Radastan 4-bit modes, X/Y hardware scroll, palette offset
 - Copper co-processor: WAIT/MOVE instructions, per-scanline register writes
 - 6-mode layer compositor (SLU/LSU/SUL/LUS/USL/ULS priority)
-- Per-scanline border colour updates (authentic tape loading stripes)
+- Border colour changes at their raster position (8-pixel cells, per pixel on Pentagon timing): tape loading stripes and mid-line border effects
 - Nirvana/BIFROST-class multicolour: per-scanline, column-accurate attribute racing (FUSE-verified)
 - Runtime NR 0x03 machine-timing changes re-derive the full video timing at the frame edge, incl. Pentagon timing
 
