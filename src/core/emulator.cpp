@@ -5320,6 +5320,13 @@ bool Emulator::init(const EmulatorConfig& cfg, bool preserve_memory)
                     video_timing_.display_origin().hc, video_timing_.vblank_top(),
                     video_timing_.is_pentagon());
                 renderer_.ula().border_write_at(val & 0x07, bp.row, bp.x);
+                { static unsigned long dbg_n = 0; ++dbg_n;
+                  if (dbg_n >= 3000000 && dbg_n < 3000030)
+                      std::fprintf(stderr, "BW n=%lu val=%u e=%lld fc=%llu clk=%llu div=%d row=%d x=%d live=%u cpl=%d hc=%d vt=%d\n",
+                          dbg_n, val & 7u, (long long)(static_cast<int64_t>(port_fe_write_time()) - static_cast<int64_t>(frame_cycle_)),
+                          (unsigned long long)frame_cycle_, (unsigned long long)clock_.get(), (int)clock_.cpu_divisor(), bp.row, bp.x,
+                          (unsigned)renderer_.ula().get_border(), (int)timing_.master_cycles_per_line,
+                          (int)video_timing_.display_origin().hc, (int)video_timing_.vblank_top()); }
             }
             // GH #531: records an EAR or MIC change, before the beeper takes it.
             if (__builtin_expect(audio_tap_active_, 0)) tap_beeper_(port, val);

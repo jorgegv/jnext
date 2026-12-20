@@ -1,9 +1,1 @@
-var n = 0
-on io_write 0xFE when FRAME >= 540 and n < 60 do
-    set n = n + 1
-    log "W n ${n} F ${FRAME} CYCLE ${CYCLE} VAL ${VALUE:x2} PC ${PC:x4} CVC ${CVC} HC ${HC_ULA}"
-end
-on frame when FRAME >= 538 and FRAME < 545 do
-    log "F ${FRAME} PC ${PC:x4} CYCLE ${CYCLE}"
-end
-on frame 640 do exit 0 end
+on frame 700 do exit 0 end
