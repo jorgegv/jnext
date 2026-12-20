@@ -3538,7 +3538,15 @@ void MainWindow::on_save_snapshot() {
     QString path = QFileDialog::getSaveFileName(
         this, tr("Save Snapshot"), QString(), save_filter(next_machine));
     if (path.isEmpty()) return;
-    // GH #616 - whatever this save writes is not a change to reload (every exit below).
+    handle_save_snapshot_path(path);
+}
+
+// GH #616 - the part of File > Save Snapshot behind the picker, a seam for the tests (as handle_rzx_record_path).
+void MainWindow::handle_save_snapshot_path(QString path) {
+    if (!emulator_) return;
+    const bool next_machine =
+        emulator_->config().type == MachineType::ZXN_ISSUE2;
+    // Whatever this save writes is not a change to reload (every exit below).
     struct OwnWrite {
         MainWindow* w; const QString& p;
         ~OwnWrite() { w->reload_note_own_write(p); }

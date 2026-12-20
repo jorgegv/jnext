@@ -325,6 +325,8 @@ public:
     // each SAID to the user; before, the first two were a log line nobody
     // sees and the last was nothing at all.
     void handle_rzx_record_path(const QString& path);
+    /// File > Save Snapshot behind its picker: `path` (a suffix is added when it has none of .sna, .szx, .nex, .jns).
+    void handle_save_snapshot_path(QString path);
     void handle_rzx_stop();
     void handle_rzx_play_path(const QString& path);
 

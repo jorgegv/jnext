@@ -106,7 +106,7 @@ struct Fixture {
     std::string cfgdir;
 
     // `keep_cfg`: reuse the previous fixture's config dir (a restart).
-    explicit Fixture(bool keep_cfg = false)
+    explicit Fixture(bool keep_cfg = false, MachineType mt = MachineType::ZXN_ISSUE2)
     {
         if (!keep_cfg) {
             cfgdir = (g_root / ("cfg" + std::to_string(++g_cfg_n))).string();
@@ -114,7 +114,7 @@ struct Fixture {
             jtp::set_env("JNEXT_CONFIG_DIR", cfgdir.c_str());
         }
         EmulatorConfig cfg;
-        cfg.type                 = MachineType::ZXN_ISSUE2;
+        cfg.type                 = mt;
         cfg.rewind_buffer_frames = 0;
         if (!emu.init(cfg)) return;
         backend = std::make_unique<jnext::dbg::Debugger>(emu);
@@ -707,7 +707,7 @@ int main(int argc, char** argv)
               fmt_n(started) + fmt_n(started2) + " " + fmt_n(saving) + "," + fmt_n(outside) + "," + fmt_n(other_save));
     }
     {
-        Fixture f;
+        Fixture f(false, MachineType::ZX48K);   // a Next refuses to record (see rzx_record_refusal)
         DialogWatcher dw;
         const std::string w = touch("rec.rzx", "RZX!");
         record(f, w);
@@ -730,28 +730,11 @@ int main(int argc, char** argv)
         enable(f);
         ticks(f, 1);
         const int n0 = f.handed_n;
-        QAction* act = nullptr;
-        for (QAction* x : f.win->findChildren<QAction*>())
-            if (x->text() == "Save S&napshot...") act = x;
-        QTimer timer;
-        int seen = 0;
-        QObject::connect(&timer, &QTimer::timeout, [&]() {
-            if (auto* mb = qobject_cast<QMessageBox*>(QApplication::activeModalWidget())) {
-                mb->done(QMessageBox::Yes);   // the overwrite question
-                return;
-            }
-            auto* fd = qobject_cast<QFileDialog*>(QApplication::activeModalWidget());
-            if (!fd || !fd->isVisible() || seen++) return;
-            fd->selectFile(S(w));
-            static_cast<QDialog*>(fd)->accept();
-        });
-        timer.start(1);
-        if (act) act->trigger();
-        timer.stop();
+        f.win->handle_save_snapshot_path(S(w));
         const std::uintmax_t size = fs::file_size(w);
         ticks(f, 4);
         check("RFM-44c", "File > Save Snapshot over the watched file is not reloaded",
-              f.ok && act && seen > 0 && size > 3 && f.handed_n == n0, fmt_n(seen) + "," + std::to_string(size) + "," + fmt_n(f.handed_n - n0));
+              f.ok && size > 3 && f.handed_n == n0, std::to_string(size) + "," + fmt_n(f.handed_n - n0));
     }
     {
         Fixture f;
