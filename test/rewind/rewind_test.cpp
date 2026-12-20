@@ -8254,10 +8254,23 @@ static int test_gh402_tape_reattach()
         const bool lc = r1 && load(*c, older, false, rc);
         const bool ld = r2 && load(*d, hostile, false, rd);
         const auto wd = tape_warnings(rd);
+        // The saved fast stopped deck loaded into a real-time session with auto play OFF (the conversion that
+        // would start it): it stays stopped and nothing began playing underneath (the re-saved deck is at rest).
+        auto e = make();
+        e->set_tape_auto_play(false);
+        jnext::JnsLoadReport re;
+        const bool le = load(*e, j, true, re);
+        Bytes j2;
+        const bool resaved = le && save(*e, j2);
+        nlohmann::json jt2 = nlohmann::json::parse(member_text(j2, "state/tape.json"), nullptr, false);
+        const bool at_rest = resaved && jt2.is_object() && jt2.contains("tap") && jt2["tap"].value("playing", true) == false &&
+                             jt2.value("stopped", false) == true;
+        const bool conv_ok = le && e->tape().stopped() && !e->tape().is_playing() && !e->tape().fast_load() && at_rest;
         check("S6-EMU-TAPE-44", r1 && r2 && lc && c->tape().is_loaded() && !c->tape().stopped() && tape_warnings(rc).empty() &&
-              ld && wd.size() == 1 && wd[0].find("tape.stopped") != std::string::npos && !d->tape().is_loaded(),
+              ld && wd.size() == 1 && wd[0].find("tape.stopped") != std::string::npos && !d->tape().is_loaded() && conv_ok,
               "a state/tape.json without \"stopped\" (an older jnext) reattaches the deck not stopped; "
-              "\"stopped\": \"yes\" is refused with exactly one warning naming tape.stopped and nothing attached",
+              "\"stopped\": \"yes\" is refused with exactly one warning naming tape.stopped and nothing attached; "
+              "a stopped fast deck loaded into a real-time auto-play-off session stays stopped, at rest",
               wd.empty() ? "" : wd[0]);
     }
     fs::remove_all(base, ec);

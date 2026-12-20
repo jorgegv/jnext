@@ -705,7 +705,7 @@ uint8_t ps_step(TzxLoader& t, uint64_t now) {
         t.start_playback_from_fast_position(100, false);
         const auto d = t.deck_state(100);
         const bool at_rest = !t.fast_load() && !t.is_playing() && !t.is_held() && d.offset == d.fast_offset &&
-                             d.phase == "idle" && t.stopped();
+                             d.phase == "idle" && t.stopped() && !d.playing;   // nothing began playing underneath
         t.play(500);
         check("TZXS-07", "start_playback_from_fast_position() while stopped puts the player at the fast cursor, not playing; Play plays that block",
               at_rest && t.is_playing() && t.current_block() == 2, "cur=" + std::to_string(t.current_block()));
