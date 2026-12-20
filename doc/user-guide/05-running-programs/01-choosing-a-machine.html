@@ -4752,6 +4752,13 @@ follows the release notes, the zxnDDMA guide on the NextZXOS card (in
 <li>The Z80N gains <code>NEXTREG A,n</code> (<code>ED C7 n</code>), which loads A with the value of
   NextReg <code>n</code>. Without the option those bytes run as a two-byte NOP, as on
   core 3.02.03.</li>
+<li>NextReg 0x07 bit 2 (<strong>turbo</strong>) reads back, and at 28 MHz it shortens the
+  instructions whose faster timings have been published (<code>INC rr</code>, <code>ADD HL,rr</code>,
+  <code>JR</code>, <code>DJNZ</code>, <code>CALL</code>, <code>RET cc</code>, the <code>(HL)</code> forms and the block moves among
+  them). The figures come from measurements, not from a hardware description,
+  so they are interim. The I/O block instructions (<code>INI</code>, <code>OTIR</code> and the like)
+  and the <code>DD</code>/<code>FD</code>-prefixed forms keep their normal timings, and below 28 MHz
+  the bit changes nothing.</li>
 <li>NextReg 0x01 and 0x0E read 3.03.03, and a NEX that asks for 3.03.03 loads
   without the core warning.</li>
 <li>The warm start keeps its own saved state for the option, so switching the

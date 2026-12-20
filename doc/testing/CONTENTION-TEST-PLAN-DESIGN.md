@@ -1316,3 +1316,35 @@ phases: `EX (SP),HL` with SP in bank 5 (37,36,35,34,33,40,39,38 T) and `LDI` wit
 (21,28,27,26,25,24,23,22 T). Oracle: FUSE 1.6 `spectrum_contend_delay_none` for +3 no-MREQ cycles, and the
 CT-P3NM-01 model (a contended MREQ access starting at phase y stretches by P(y+2), fitted on INC (HL)'s
 FUSE-checked totals) applied to each instruction's cycle structure.
+
+## GH #639: core 3.03.03 NR 0x07 bit 2 (turbo) timings
+
+INTERIM spec, from measurements, under `--experimental-core-30303` only; to be reconciled with the 3.03.03 VHDL in
+GH #632. Source: NextDAAD 1f1d48c, `tests/vidraw_contract.py:5101-5138` (the turbo table) and the KS3 measurements
+(`tests/core303/results/2026-11-25-ks3-legRAW1C/report.md`). Assumptions:
+
+- **T1** (measured): NR 0x07 bit 2 is a stored bit and reads back in bit 2 (`%111` reads `$37`); 3.02.03 keeps only
+  bits 1:0 (`zxnext.vhd:5789,5902-5903`).
+- **T2** (table): with bit 2 set at a committed 28 MHz: `inc/dec rr` 4, `ld sp,hl` 4, `add hl,rr` 10, `jr e` 10,
+  `jr cc` 10 taken / 7 not, `djnz` 10 taken / 8 not, `inc (hl)` / `dec (hl)` 10, `call nn` 16, `call cc` 16 / 10,
+  `ret cc` 10 taken / 4 not, `ex (sp),hl` 17; CB `bit b,(hl)` 11 and the other `(hl)` forms 14; ED `adc/sbc hl,rr` 14,
+  `ldi` 14, `ldir` 17n-3, `cpi` 14.
+- **T3** (siblings in the same `t80n_mcode.vhd` choice list take the listed member's figure): `inc/dec sp`
+  (`:928-937`); `ldd` 14, `lddr` 17n-3, `ldix` 14, `ldirx` 17n-3 (`:2095-2099`); `cpd` 14 (`:2258-2259`).
+- **T4** (measured, contradicts the table's `ini` row): `ini ind inir indr outi outd otir otdr outinb` keep Zilog
+  timing (ini on `$EB` costs 16.00 T a byte in turbo).
+- **T5**: everything else keeps its T: interrupt acknowledge, `push`, `ret`, `reti`, `cpir`/`cpdr`, every DD/FD
+  form with its own case; a prefix that falls through to an unprefixed opcode runs that opcode, so it takes T2.
+- **T6**: below 28 MHz the bit is stored and read back but changes nothing; it commits with the speed at the
+  bus-idle latch and a reset clears it (`zxnext.vhd:5785-5786`).
+- Which internal cycles go is not published: the trailing no-MREQ ones, by assumption.
+
+Rows (`contention_test`, group `CT-T303`; one per edited case body): `CT-T303-01..09` inc/dec rr and `ld sp,hl`
+(4 T), `-10..13` `add hl,rr` (10), `-14..19` `jr` (taken 10, not taken 7), `-20/21` `djnz` (10 / 8), `-22/23`
+`inc/dec (hl)` (10), `-24..26` `call` (16 / 16 / 10), `-27..35` `ret cc` (10, not taken 4), `-36` `ex (sp),hl` (17),
+`-C01..C32` the 32 CB `(hl)` forms (bit 11, others 14), `-41..48` `adc/sbc hl,rr` (14), `-49..56` `ldi ldd ldir lddr cpi
+cpd ldix ldirx` (14 / 31 for BC=2), `-60..75` what keeps its timing (T4, T5, including `DD 03` = 8), `-80` 14 MHz,
+`-81` option off, `-82` no turbo bit, `-83` state load, `-84` soft reset, `-85` the hardware anchor (the KS3 loop
+`dec bc; ld a,b; or c; jr nz`: 26*999+21 T without turbo, 22*999+19 with, ratio 0.8462 inside the measured
+[0.8455, 0.8475]). `C303-19..21` (`nextreg_integration_test`): `%111` reads `$37`, `%100` reads `$04`, a soft reset
+clears it.
