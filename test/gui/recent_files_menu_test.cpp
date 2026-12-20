@@ -200,12 +200,7 @@ void enable(Fixture& f, bool on = true)
 }
 void ticks(Fixture& f, int n)
 {
-    for (int i = 0; i < n; ++i) {
-        const int before = f.handed_n;
-        f.win->reload_on_change_tick();
-        // The frontend reports a finished load; until it does, a pending File > Load holds the watch.
-        if (f.handed_n != before) f.win->load_finished(f.handed, true);
-    }
+    for (int i = 0; i < n; ++i) f.win->reload_on_change_tick();
 }
 // Records `p` as the newest entry without loading it (a startup --load of a recording).
 void record(Fixture& f, const std::string& p)
@@ -960,21 +955,6 @@ int main(int argc, char** argv)
         ticks(f, 3);
         check("RFM-51", "a zero-length watched file is not reloaded; once it has content it is, once",
               f.ok && while_empty == 0 && f.handed_n == n0 + 1 && f.handed == w, fmt_n(while_empty) + "," + fmt_n(f.handed_n - n0));
-    }
-    {   // RFM-52: a File > Load countdown pending: the old newest entry is not reloaded over it
-        Fixture f;
-        f.load(a);
-        enable(f);
-        ticks(f, 1);
-        f.win->handle_load_path(S(b));   // handed on, load_finished() not reported yet
-        const int n0 = f.handed_n;
-        change(a);
-        ticks(f, 4);
-        const int pending = f.handed_n - n0;
-        f.win->load_finished(b, true);
-        ticks(f, 3);
-        check("RFM-52", "a change to the old newest entry while a File > Load is still pending is not reloaded over it, nor after it finishes",
-              f.ok && pending == 0 && f.handed_n == n0 && f.handed == b, fmt_n(pending) + "," + fmt_n(f.handed_n - n0));
     }
 
     fs::remove_all(g_root, ec);

@@ -373,8 +373,7 @@ reload is triggered, so one change reloads once. The stamp is taken with `QFileI
 modification time after a rebuild (coarse FAT or network time stamps) is not seen.
 
 Three guards keep the watch from firing on jnext's own doing. No poll runs while a modal dialog is
-open (Alt+L cannot fire behind one either) or while a File > Load is still pending
-(`menu_load_pending_`: the newest entry is about to change); the change is seen afterwards. A write jnext makes to
+open (Alt+L cannot fire behind one either); the change is seen once it closes. A write jnext makes to
 the watched file is rebaselined: a tape being saved into it or an RZX recording into it
 (`reload_own_write_active()`, and the first tick after it ends, for the final write), and File > Save
 Snapshot, Tape > Stop Saving and the end of an RZX recording through `reload_note_own_write()`.

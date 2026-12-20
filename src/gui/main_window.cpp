@@ -1991,9 +1991,6 @@ void MainWindow::reload_on_change_tick() {
     // Alt+L cannot fire behind a modal dialog either; nothing is polled meanwhile, so a change is
     // seen once it closes.
     if (QApplication::activeModalWidget()) return;
-    // A File > Load still counting down: the newest entry is about to change, so a change to the
-    // old one is not reloaded over it. The change is seen once the load reports back.
-    if (!menu_load_pending_.empty()) return;
     const QString path = app_config_.data().recent_files.value(0);
     const std::string spath = path.toStdString();
     const recent_files::Stamp now = reload_stamp(path);
