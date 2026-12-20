@@ -5311,13 +5311,16 @@ bool Emulator::init(const EmulatorConfig& cfg, bool preserve_memory)
         },
         [this](uint16_t port, uint8_t val) {
             // GH #642: the border shows from the first cell (Pentagon: column)
-            // the ULA samples after the write, not from the line's start.
-            const border_timing::BorderPos bp = border_timing::write_pos(
-                static_cast<int64_t>(port_fe_write_time()) - static_cast<int64_t>(frame_cycle_),
-                clock_.cpu_divisor(), static_cast<int>(timing_.master_cycles_per_line),
-                video_timing_.display_origin().hc, video_timing_.vblank_top(),
-                video_timing_.is_pentagon());
-            renderer_.ula().border_write_at(val & 0x07, bp.row, bp.x);
+            // the ULA samples after the write, not from the line's start. A
+            // write that keeps the colour (every beeper OUT) places nothing.
+            if ((val & 0x07) != renderer_.ula().get_border()) {
+                const border_timing::BorderPos bp = border_timing::write_pos(
+                    static_cast<int64_t>(port_fe_write_time()) - static_cast<int64_t>(frame_cycle_),
+                    clock_.cpu_divisor(), static_cast<int>(timing_.master_cycles_per_line),
+                    video_timing_.display_origin().hc, video_timing_.vblank_top(),
+                    video_timing_.is_pentagon());
+                renderer_.ula().border_write_at(val & 0x07, bp.row, bp.x);
+            }
             // GH #531: records an EAR or MIC change, before the beeper takes it.
             if (__builtin_expect(audio_tap_active_, 0)) tap_beeper_(port, val);
             beeper_.set_ear((val >> 4) & 1);
