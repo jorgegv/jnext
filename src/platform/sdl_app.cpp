@@ -184,7 +184,9 @@ bool SdlApp::init(int /*argc*/, char* /*argv*/[]) {
                 key_router_.on_host_action([this]() { quick_load_requested_ = true; });
                 return;
             case jnext::QuickChord::TapePlay:   // GH #619: Alt+Y, Tape > Play/Stop
-                key_router_.on_host_action([this]() { emulator_.tape_toggle_play(); });
+                // The toggle is done in place (nothing saves or boots), so the barrier the Router
+                // raised for the action is lifted here; left up it queued every later key forever.
+                key_router_.on_host_action([this]() { emulator_.tape_toggle_play(); key_router_.action_done(); });
                 return;
             case jnext::QuickChord::Repeat: return;
             case jnext::QuickChord::None:   break;
