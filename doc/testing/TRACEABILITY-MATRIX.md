@@ -23,7 +23,7 @@ mentions them, so a test can no longer be absent from this document.
 | Section                                    |  Rows | pass | fail | skip | missing | unrecorded |
 |--------------------------------------------|------:|-----:|-----:|-----:|--------:|-----------:|
 | Memory/MMU                                 |   355 |  355 |    0 |    0 |       0 |          0 |
-| ULA Video                                  |   176 |  176 |    0 |    0 |       0 |          0 |
+| ULA Video                                  |   177 |  177 |    0 |    0 |       0 |          0 |
 | Layer2                                     |   241 |  241 |    0 |    0 |       0 |          0 |
 | Sprites                                    |   217 |  217 |    0 |    0 |       0 |          0 |
 | Tilemap                                    |   123 |  123 |    0 |    0 |       0 |          0 |
@@ -72,9 +72,9 @@ mentions them, so a test can no longer be absent from this document.
 | Companion: uart_integration_native_test    |     4 |    4 |    0 |    0 |       0 |          0 |
 | Companion: uart_posix_test                 |    58 |   58 |    0 |    0 |       0 |          0 |
 | Companion: nextpi_test                     |   104 |  104 |    0 |    0 |       0 |          0 |
-| **Total**                                  |  7162 | 7162 |    0 |    0 |       0 |          0 |
+| **Total**                                  |  7163 | 7163 |    0 |    0 |       0 |          0 |
 
-Rows the sections above carry: **7162**. Distinct row IDs recorded anywhere in this document (every table, including "Extra coverage"): **6611**. Rows the 277 suites declared in `test/unit-tests.conf` run live: **20357**.
+Rows the sections above carry: **7163**. Distinct row IDs recorded anywhere in this document (every table, including "Extra coverage"): **6612**. Rows the 277 suites declared in `test/unit-tests.conf` run live: **20357**.
 
 The `Rows` column counts rows that publish a **`Status`**, so it equals pass+fail+skip+missing by construction. A further **0** rows live in the 4-column "Extra coverage (not in plan)" tables, which have no `Status` column: their `VHDL file:line` and `Test file:line` ARE recomputed on every run (they were not, for two years — GH #192), and a row asserted nowhere reads `missing` in the location column exactly as it would in a main table. A further **0** rows sit in **0** tables that carry neither column and are therefore not refreshed at all; each says so above itself.
 

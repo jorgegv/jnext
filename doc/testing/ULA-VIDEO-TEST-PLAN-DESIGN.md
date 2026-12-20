@@ -1388,7 +1388,7 @@ Created 2026-04-23 (commit `08a4296`, renamed and merged at `94ccaf3`) to host e
 
 ## GH #642: the border at its raster position
 
-`BRAS-20..28` (`ula_test`, group `S20-BorderRaster`): the ULA's border timeline. A timed write
+`BRAS-20..29` (`ula_test`, group `S20-BorderRaster`): the ULA's border timeline. A timed write
 (`Ula::border_write_at(colour, row, x)`) is painted as a split over the row's start colour:
 display rows change only their left and right strips, a border row changes the whole row from
 the split, two writes in one cell leave the later one (`zxula.vhd:368-380`), a write at the row's
@@ -1396,4 +1396,5 @@ first column or past its last moves the start colours (`BRAS-21`), Timex hi-res 
 0xFE (`zxula.vhd:419,426-427`, `BRAS-24`), ULAnext and ULA+ encode the split colour like the
 row's start (`zxula.vhd:494-504,535-540`, `BRAS-25`), Pentagon splits at any column (`BRAS-26`),
 untimed setters stay line granular (`BRAS-27`), and a write that keeps the colour or lands outside
-the frame logs nothing (`BRAS-28`).
+the frame logs nothing (`BRAS-28`). ULAnext format 0xFF sends the split to the NR $4A fallback like
+the row's start (`zxnext.vhd:6987-6991`, `BRAS-29`).

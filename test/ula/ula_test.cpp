@@ -5049,6 +5049,22 @@ bool bras_run(const Row640& r, int a, int b, uint32_t px) {
               && bed.ula.border_start(287) == 2 && bed.ula.border_splits(10).empty(),
               fmt("start0=%d start255=%d", bed.ula.border_start(0), bed.ula.border_start(255)));
     }
+    {   // BRAS-29: ULAnext format 0xFF: the border is the NR $4A fallback, split or start alike
+        UlaBed bed;
+        const uint32_t fb = 0xFF123456u;
+        bed.ula.set_border(1); bed.ula.init_border_per_line();
+        bed.ula.set_ulanext_en(true);
+        bed.ula.set_ulanext_format(0xFF);
+        bed.ula.set_select_bgnd_argb(fb);
+        bed.ula.border_write_at(5, 10, 16);
+        bed.ula.border_fix_rows_through(11);
+        const Row640 r = bras_row(bed, 10);
+        check("BRAS-29",
+              "zxnext.vhd:6987-6991 - ULAnext format 0xFF routes the border to the NR $4A fallback colour: "
+              "the part of the row after a split shows it too, not the palette entry",
+              bras_run(r, 0, 16, fb) && bras_run(r, 16, 640, fb),
+              fmt("%08X/%08X want %08X", r[15], r[16], fb));
+    }
 }
 
 int main() {
