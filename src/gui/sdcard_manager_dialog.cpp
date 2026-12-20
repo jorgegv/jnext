@@ -1090,6 +1090,7 @@ void SdManagerDialog::show_pending(bool on) {
     pending_copy_here_->setVisible(on);
     pending_cancel_->setVisible(on);
     close_button_->setVisible(!on);
+    new_card_image_button_->setVisible(!on);   // keeps the bottom row, and so the window, as wide as before while a copy waits
 }
 
 void SdManagerDialog::cancel_pending() {
