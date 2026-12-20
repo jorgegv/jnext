@@ -8,6 +8,9 @@
  * OUT (C),r, six colours in rotation (A B D E H L = 1..6), 60 of them (720 T-states) per loop
  * turn. The colour period (72 T) does not divide the line (224 T on 48K), so the stripes slant.
  *
+ * The picture is not steady: the frame length is not a multiple of the loop, so the stripes drift or
+ * alternate from one frame to the next (the hardware shows the same blend); a screenshot is one phase.
+ *
  * TAP (48K, 128K, +3, Pentagon): 94 turns a frame. NEX (-DNEXT28): the CPU at 28 MHz, 7 x 90
  * (an OUT takes 14 clocks there, so 7 x 94 turns would overrun the frame and every other frame would idle).
  *

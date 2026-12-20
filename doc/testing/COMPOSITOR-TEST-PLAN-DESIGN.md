@@ -1339,6 +1339,11 @@ that scans the VHDL sample instants (`zxula.vhd:368-380,421-431`, `:443-448`;
   is at a column that is not a multiple of 16.
 - `BRAS-46` a DMA burst to port 0xFE: four writes, each at its own time in the burst
   (`zxnext.vhd:1829,1834`). `BRAS-47` a loaded state keeps row start colours and no split.
+- `BRAS-50` the same DMA transfer without the prescaler, burst and continuous (one `execute_burst()` moves
+  every byte with no clock advance between them): distinct, strictly increasing write times.
+  `BRAS-51` the stress variant, 4096 alternating bytes in one transfer.
+  `BRAS-52` a state saved from one Emulator and loaded into a fresh one returns the row start colours
+  of rows 0 and 224..255 (the serialised `border_per_line` offset).
 - `BRAS-49` the splits of one frame are gone in the next (the frame start re-baselines the border).
 - `BRAS-48` full border on: the strip rows above the framebuffer and the left strip of a
   framebuffer row follow the splits; the in-window pixels are the framebuffer's.

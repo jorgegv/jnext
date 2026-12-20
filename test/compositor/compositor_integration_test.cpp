@@ -33,6 +33,7 @@
 #include "memory/mmu.h"
 #include "memory/ram.h"
 #include "port/nextreg.h"
+#include "video/border_timing.h"
 #include "video/palette.h"
 #include "video/layer2.h"
 #include "video/renderer.h"
@@ -2614,51 +2615,79 @@ BrasSweep bras_sweep(Emulator& emu, MachineType type, const BrasMachine& m, int 
     }
 }
 
+struct BrasDma { size_t writes = 0; int bad = -1; bool increasing = false; int dma_state = 0; int64_t min_gap = 0; std::string why; };
+
+// One DMA transfer of @p n bytes (colours 5,2,6,1 repeating up to 4 bytes; 5,2 alternating beyond) from
+// 0x9000 to port 0xFE; the guest's ENABLE lands about raw line 41. @p wr4 0xCD = continuous, 0xAD = burst.
+BrasDma bras_dma_run(Emulator& emu, bool prescaler, uint8_t wr4, int n) {
+    BrasDma r;
+    bras_fresh(emu, MachineType::ZXN_ISSUE2);
+    std::vector<uint8_t> colours;
+    for (int i = 0; i < n; ++i) colours.push_back(n == 4 ? static_cast<uint8_t>("\x05\x02\x06\x01"[i]) : (i & 1 ? 2 : 5));
+    for (int i = 0; i < n; ++i) emu.mmu().write(static_cast<uint16_t>(0x9000 + i), colours[i]);
+    std::vector<uint8_t> dma = {0x7D, 0x00, 0x90, static_cast<uint8_t>(n & 0xFF), static_cast<uint8_t>(n >> 8), 0x14};
+    if (prescaler) { dma.push_back(0x68); dma.push_back(0x21); dma.push_back(0x37); }
+    else           dma.push_back(0x28);
+    for (uint8_t b : {wr4, uint8_t{0xFE}, uint8_t{0x00}, uint8_t{0xCF}}) dma.push_back(b);
+    nr_write_port(emu, 0x82, 0xFF);     // port 0x6B enabled (NR 0x82 b5)
+    for (uint8_t b : dma) emu.port().out(0x6B, b);
+    std::vector<uint8_t> pre(2300, 0x00);   // NOPs to about raw line 41
+    for (uint8_t b : {0x01, 0x6B, 0x00, 0x3E, 0x87, 0xED, 0x79}) pre.push_back(static_cast<uint8_t>(b));
+    std::vector<BrasWrite> ws;
+    bras_start(emu, 0, {}, ws, pre);
+    size_t k = 0;
+    emu.port().add_io_observer([&emu, &ws, &colours, &k](uint16_t port, bool is_read) {
+        if (is_read || (port & 1) != 0 || k >= colours.size()) return;
+        ws.push_back({static_cast<int64_t>(emu.port_fe_write_time()) - static_cast<int64_t>(emu.current_frame_cycle()),
+                      emu.clock().cpu_divisor(), colours[k++]});
+    });
+    emu.run_frame();
+    r.writes = ws.size();
+    r.dma_state = static_cast<int>(emu.dma().state());
+    r.increasing = ws.size() == static_cast<size_t>(n);
+    r.min_gap = 1 << 30;
+    for (size_t i = 1; i < ws.size(); ++i) {
+        const int64_t g = ws[i].e - ws[i - 1].e;
+        if (g < r.min_gap) r.min_gap = g;
+        r.increasing &= g >= ws[i].div;    // at least one CPU clock (one T-state) apart
+    }
+    if (n == 4) r.bad = ws.size() == 4 ? bras_check_fb(emu, ws, kBrasNext, r.why) : -1;
+    else r.bad = 0;
+    return r;
+}
+
 [[gnu::noinline]] static void test_bras_integration_dma_state(Emulator& emu) {
     set_group("BRAS-INT");
     // BRAS-46 — a DMA transfer to port 0xFE: each byte is a write at its own time in the burst.
     {
-        bras_fresh(emu, MachineType::ZXN_ISSUE2);
-        for (int i = 0; i < 4; ++i) emu.mmu().write(static_cast<uint16_t>(0x9000 + i), static_cast<uint8_t>("\x05\x02\x06\x01"[i]));
-        // Program the DMA directly; the guest sends the ENABLE (LD BC,$006B; LD A,$87; OUT (C),A) at the place the
-        // writes should land.
-        const uint8_t dma[] = {0x7D, 0x00, 0x90, 0x04, 0x00, 0x14, 0x68, 0x21, 0x37, 0xCD, 0xFE, 0x00, 0xCF};
-        const uint8_t pe82 = nr_read_port(emu, 0x82);
-        nr_write_port(emu, 0x82, 0xFF);     // port 0x6B enabled (NR 0x82 b5)
-        for (uint8_t b : dma) emu.port().out(0x6B, b);
-        const unsigned programmed_len = emu.dma().block_length();
-        std::vector<uint8_t> pre;
-        for (int i = 0; i < 2300; ++i) pre.push_back(0x00);     // NOPs to about raw line 41
-        pre.push_back(0x01); pre.push_back(0x6B); pre.push_back(0x00);
-        pre.push_back(0x3E); pre.push_back(0x87); pre.push_back(0xED); pre.push_back(0x79);
-        std::vector<BrasWrite> ws;
-        bras_start(emu, 0, {}, ws, pre);
-        // bras_start records nothing for no steps: record here, in colour order.
-        const uint8_t colours[4] = {5, 2, 6, 1};
-        size_t k = 0;
-        emu.port().add_io_observer([&emu, &ws, &colours, &k](uint16_t port, bool is_read) {
-            if (is_read || (port & 1) != 0 || k >= 4) return;
-            ws.push_back({static_cast<int64_t>(emu.port_fe_write_time()) - static_cast<int64_t>(emu.current_frame_cycle()),
-                          emu.clock().cpu_divisor(), colours[k++]});
-        });
-        int n6b = 0;
-        std::string seen;
-        emu.port().add_io_observer([&n6b, &seen](uint16_t port, bool is_read) {
-            if (!is_read && (port & 0xFF) == 0x6B) ++n6b;
-            if (!is_read && seen.size() < 120) seen += fmt("%04X ", port);
-        });
-        emu.run_frame();
-        std::string why = fmt("nr82=%02X programmed_len=%u n6b=%d pc=%04X src=%04X dst=%04X cnt=%u len=%u dir=%d", pe82, programmed_len, n6b, static_cast<unsigned>(emu.cpu().pc()),
-                              emu.dma().src_addr(), emu.dma().dst_addr(), emu.dma().counter(), emu.dma().block_length(),
-                              emu.dma().dir_a_to_b() ? 1 : 0) + " ports:" + seen;
-        const int bad = ws.size() == 4 ? bras_check_fb(emu, ws, kBrasNext, why) : -1;
-        bool increasing = ws.size() == 4;
-        for (size_t i = 1; i < ws.size(); ++i) increasing &= ws[i].e > ws[i - 1].e;
+        const BrasDma r = bras_dma_run(emu, true, 0xCD, 4);
         check("BRAS-46",
-              "zxnext.vhd:1829,1834,3587-3594 - a DMA burst to port 0xFE: four writes, each placed at its "
-              "own time in the burst (strictly later each), the picture matching the oracle",
-              bad == 0 && increasing, fmt("writes=%zu bad=%d increasing=%d dma_state=%d %s", ws.size(), bad, increasing,
-                                          static_cast<int>(emu.dma().state()), why.c_str()));
+              "zxnext.vhd:1829,1834,3587-3594 - a prescaled DMA burst to port 0xFE: four writes, each placed "
+              "at its own time in the burst (strictly later each), the picture matching the oracle",
+              r.bad == 0 && r.increasing, fmt("writes=%zu bad=%d increasing=%d dma_state=%d %s", r.writes, r.bad,
+                                              r.increasing, r.dma_state, r.why.c_str()));
+    }
+    // BRAS-50 — the same without the prescaler: one execute_burst() moves every byte with no clock advance
+    // between them, so only the burst mark can give each its own time. Burst (0xAD) and continuous (0xCD).
+    {
+        const BrasDma a = bras_dma_run(emu, false, 0xAD, 4);
+        const BrasDma c = bras_dma_run(emu, false, 0xCD, 4);
+        check("BRAS-50",
+              "zxnext.vhd:1829,1834,3587-3594 - an unprescaled DMA burst and continuous transfer to port 0xFE: "
+              "four writes at distinct strictly increasing times (at least one CPU clock apart), picture as the oracle",
+              a.bad == 0 && a.increasing && c.bad == 0 && c.increasing,
+              fmt("burst: writes=%zu bad=%d inc=%d gap=%lld; cont: writes=%zu bad=%d inc=%d gap=%lld %s %s",
+                  a.writes, a.bad, a.increasing, static_cast<long long>(a.min_gap), c.writes, c.bad, c.increasing,
+                  static_cast<long long>(c.min_gap), a.why.c_str(), c.why.c_str()));
+    }
+    // BRAS-51 — the stress variant: 4096 alternating bytes in one unprescaled transfer.
+    {
+        const BrasDma r = bras_dma_run(emu, false, 0xCD, 4096);
+        check("BRAS-51",
+              "zxnext.vhd:1829,1834,3587-3594 - 4096 alternating bytes in one unprescaled DMA transfer to port "
+              "0xFE: every write has its own, strictly later time",
+              r.writes == 4096 && r.increasing,
+              fmt("writes=%zu increasing=%d gap=%lld", r.writes, r.increasing, static_cast<long long>(r.min_gap)));
     }
     // BRAS-47 — a loaded state keeps the row start colours and no split.
     {
@@ -2684,6 +2713,45 @@ BrasSweep bras_sweep(Emulator& emu, MachineType type, const BrasMachine& m, int 
               "survives (row 10 is one colour)",
               split && loaded && row_whole && fb_pixel(emu, 12, 0) == emu_paper_argb(emu, 5),
               fmt("split=%d loaded=%d row_whole=%d", split, loaded, row_whole));
+    }
+    // BRAS-52 — the saved row start colours (border_per_line) cross the stream at the right rows: a state saved
+    // from one Emulator and loaded into a FRESH one returns rows 0 and 255 (and 224..255) with their colours.
+    {
+        bras_fresh(emu, MachineType::ZXN_ISSUE2);
+        Ula& u = emu.ula();
+        u.border_write_at(1, -1, 0);      // strip row -1 starts black, then 1
+        u.border_write_at(2, 0, 0);       // row 0 starts 1
+        u.border_write_at(3, 224, 0);     // rows 1..224 start 2
+        u.border_write_at(4, 230, 0);     // rows 225..230 start 3
+        u.border_write_at(5, 255, 0);     // rows 231..255 start 4
+        u.border_fix_rows_through(border_timing::kRowMax);
+        StateWriter measure;
+        emu.save_state(measure);
+        std::vector<uint8_t> buf(measure.position(), 0);
+        StateWriter sw(buf.data(), buf.size());
+        emu.save_state(sw);
+        Emulator fresh_emu;
+        bool built = build_next_emulator(fresh_emu);
+        bool loaded = false;
+        if (built) {
+            StateReader sr(buf.data(), buf.size());
+            loaded = fresh_emu.load_state(sr);
+        }
+        int bad = 0;
+        std::string first;
+        for (int r = 0; r < 256; ++r) {
+            if (!built || fresh_emu.ula().border_start(r) != emu.ula().border_start(r)) {
+                if (bad++ == 0) first = fmt("row %d", r);
+            }
+        }
+        const bool distinct = emu.ula().border_start(0) == 1 && emu.ula().border_start(1) == 2 &&
+                              emu.ula().border_start(224) == 2 && emu.ula().border_start(225) == 3 &&
+                              emu.ula().border_start(255) == 4;
+        check("BRAS-52",
+              "zxula.vhd:368-380 - the serialised row start colours are framebuffer rows 0..255: a fresh "
+              "Emulator loading a saved state gets rows 0, 224..255 back with their colours",
+              built && loaded && distinct && bad == 0,
+              fmt("built=%d loaded=%d distinct=%d bad=%d %s", built, loaded, distinct, bad, first.c_str()));
     }
     // BRAS-49 — a split of one frame does not survive into the next: the second frame has no writes, so row 10
     // starts with the colour the first ended with and is that one colour from end to end.

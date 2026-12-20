@@ -3241,7 +3241,7 @@ and the border start colours are the exceptions: they travel in the snapshot.</p
 8-pixel cell (zxula.vhd:368-380, <code>sload</code>; per CLK_14 pixel under Pentagon timing,
 :443-448), so a port 0xFE write shows from the first cell sampled after it, not from the
 line's start. <code>border_timing::write_pos()</code> (<code>src/video/border_timing.h</code>, pure) places a
-write from its bus request edge (<code>port_fe_write_time()</code>): the write reaches <code>port_fe_border</code>
+write from its bus request edge (<code>port_fe_write_time()</code>; a DMA byte at its place in the burst): the write reaches <code>port_fe_border</code>
 half a CPU clock later (at least one master cycle), and a cell shows it when that is before
 the cell's sample instant. The <code>Ula</code> keeps, per row of an extended space (framebuffer rows
 -32..287, columns -48..687, so the HDMI strip is covered), the colour the row starts with

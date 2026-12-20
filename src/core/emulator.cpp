@@ -12029,15 +12029,12 @@ uint64_t Emulator::step_one_instruction()
         // of whether the bus has actually been granted yet — mirrors real
         // hardware, where BUSRQ can be asserted for multiple cycles before
         // BUSAK is granted.
-        // GH #89 — only while a tape save samples port 0xFE writes: mark the
-        // burst so a DMA write to port 0xFE is timed at its place in it (see
-        // port_fe_write_time()). Unarmed, a DMA slot pays one flag test.
-        const bool mark_burst = tape_capture_live_;
-        if (mark_burst) {
-            in_dma_burst_ = true;
-        }
+        // GH #89, GH #642 — mark the burst so a DMA write to port 0xFE is timed
+        // at its place in it (see port_fe_write_time()): the tape save samples
+        // it there and the border places it at its raster position.
+        in_dma_burst_ = true;
         int transferred = dma_.execute_burst(16);
-        if (mark_burst) in_dma_burst_ = false;
+        in_dma_burst_ = false;
 
         // GH #102 fix (was: `if (dma_.is_active())` gating the whole
         // branch). VHDL zxnext.vhd `dma_holds_bus <= '1' when
