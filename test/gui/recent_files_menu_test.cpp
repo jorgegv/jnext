@@ -743,7 +743,7 @@ int main(int argc, char** argv)
             auto* fd = qobject_cast<QFileDialog*>(QApplication::activeModalWidget());
             if (!fd || !fd->isVisible() || seen++) return;
             fd->selectFile(S(w));
-            fd->accept();
+            static_cast<QDialog*>(fd)->accept();
         });
         timer.start(1);
         if (act) act->trigger();
@@ -787,7 +787,7 @@ int main(int argc, char** argv)
     }
     {
         Fixture f;
-        const std::string w = good_tap("j\xc3\xbcego.tap");
+        const std::string w = good_tap("j\xc3\xbc" "ego.tap");
         f.load(w);
         enable(f);
         ticks(f, 1);
