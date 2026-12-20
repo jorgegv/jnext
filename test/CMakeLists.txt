@@ -854,6 +854,11 @@ target_link_libraries(compositor_integration_test PRIVATE
 target_include_directories(compositor_integration_test PRIVATE ${CMAKE_SOURCE_DIR}/src)
 add_test(NAME compositor_integration_tests COMMAND compositor_integration_test)
 
+# GH #594 - the full-border picture's pure compose (src/video/full_border.h). No Qt, no SDL.
+add_executable(full_border_test compositor/full_border_test.cpp)
+target_include_directories(full_border_test PRIVATE ${CMAKE_SOURCE_DIR}/src)
+add_test(NAME full_border_tests COMMAND full_border_test)
+
 # ULA video compliance test
 add_executable(ula_test ula/ula_test.cpp)
 target_link_libraries(ula_test PRIVATE jnext_video jnext_memory jnext_port jnext_peripheral jnext_debug)
@@ -1681,6 +1686,15 @@ add_executable(sdl_window_title_test platform/sdl_window_title_test.cpp)
 target_include_directories(sdl_window_title_test PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(sdl_window_title_test PRIVATE jnext_platform)
 add_test(NAME sdl_window_title_tests COMMAND sdl_window_title_test)
+
+# GH #594 — the SDL window follows the picture size (full border). The real SdlDisplay
+# under the dummy video driver. Not for the browser build: its page owns the canvas.
+if(NOT EMSCRIPTEN)
+    add_executable(sdl_display_resize_test platform/sdl_display_resize_test.cpp)
+    target_include_directories(sdl_display_resize_test PRIVATE ${CMAKE_SOURCE_DIR}/src)
+    target_link_libraries(sdl_display_resize_test PRIVATE jnext_platform)
+    add_test(NAME sdl_display_resize_tests COMMAND sdl_display_resize_test)
+endif()
 
 # NMI source pipeline compliance test (Phase 1 scaffold + Wave A, 2026-04-24).
 # See doc/design/TASK-NMI-SOURCE-PIPELINE-PLAN.md + doc/testing/

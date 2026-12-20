@@ -190,6 +190,12 @@ public:
     void set_border(uint8_t colour) { border_colour_ = colour & 0x07; }
     uint8_t get_border() const { return border_colour_; }
 
+    /// The ARGB colour a border pixel has leaving the ULA (encoder output,
+    /// before the compositor), from the live members; @p select_bgnd_argb is
+    /// the NR $4A fallback a ULAnext `select_bgnd` border resolves to.
+    /// render_border_line() fills its row with this (GH #594).
+    uint32_t border_argb(uint32_t select_bgnd_argb) const;
+
     /// Snapshot the current border colour for a given scanline.
     /// Called during the frame loop so per-line border changes are preserved.
     void snapshot_border_for_line(int line) {

@@ -784,6 +784,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#the-full-border-a-strip-outside-the-framebuffer" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        The full border: a strip outside the framebuffer
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#two-things-that-are-not-the-live-path" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -3350,6 +3361,23 @@ reset with reset values.</p>
   one collapses a frame that used two banks onto whichever bank happened to be
   selected when the frame ended.</li>
 </ul>
+<h2 id="the-full-border-a-strip-outside-the-framebuffer">The full border: a strip outside the framebuffer<a class="headerlink" href="#the-full-border-a-strip-outside-the-framebuffer" title="Permanent link">&para;</a></h2>
+<p>The framebuffer stays 640x256, the 320x256 window the layers draw in. The Next's HDMI
+output is wider: <code>VideoTiming::hdmi_window()</code> holds the window the VHDL's <code>c_hdmi_*</code>
+constants give per machine and refresh (16 rows above, 16 below, 32 columns left, 48
+right of the 640 grid at 50 Hz; at 60 Hz HDMI crops 8 rows top and bottom). Layer 2,
+the tilemap and the sprites are clipped to the window, so outside it the picture is
+the ULA border pixel or the NR 0x4A fallback and nothing else.</p>
+<p><code>Emulator::on_scanline()</code> evaluates that outside colour once per raw line, at the end-of-line
+instant that <code>snapshot_row_render_state()</code> uses, with <code>Renderer::outer_border_argb_live()</code>: the
+compositor's rule reduced to one pixel, read from the live registers. The colours go into
+<code>outer_work_</code> by raw vertical count and are published with the framebuffer at
+<code>render_framebuffer_now()</code>. <code>Emulator::display_frame()</code> returns the plain 640x256 frame when
+the setting is off, and otherwise composes the larger picture with <code>full_border::compose()</code>
+(each output row's strip colour fills its margin columns, and the interior is copied byte for
+byte). The tracking runs only while the setting is on (switching it on seeds one live colour for every row until the next frame records its own), so the option costs nothing when off. The colour changes per line, not per column: a border change inside a line shows from
+the next line. Screenshots and the frontends read <code>display_frame()</code>; the video recorder stays at
+640x512 and the replay and rewind paths never see the strip.</p>
 <h2 id="two-things-that-are-not-the-live-path">Two things that are not the live path<a class="headerlink" href="#two-things-that-are-not-the-live-path" title="Permanent link">&para;</a></h2>
 <p><code>--delayed-screenshot-layers</code> sets <code>Renderer::set_layer_mask()</code>, which forces
 the masked-out layers to transparent <strong>at the compositor's input</strong>. That is

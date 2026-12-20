@@ -16,6 +16,8 @@
 | Hide the screen during fast boot | on / off (default off) | The window stays black until fast boot ends, so the first picture is the screen it ends on; any key shows it at once. Takes effect on next launch only |
 | Window scale | 1x, 2x, 3x | |
 | CRT effect | Off / Scanlines / Soft scanlines / TV / PC monitor | A pop-up; one choice, see [5.3](../05-running-programs/03-display.md). Soft scanlines, TV and PC monitor are drawn by the GPU and are absent from builds without GPU support |
+| Full border | on / off (default off) | Show the whole HDMI picture, border included; see [5.3](../05-running-programs/03-display.md). Applies at once; `--full-border` for one run |
+| Fullscreen fills the screen | on / off (default off) | Fullscreen scales to fill one axis instead of the largest whole-number scale; see [5.3](../05-running-programs/03-display.md) |
 | Start muted | on / off | Takes effect on next launch only |
 | Tape fast-load by default | on / off | See [5.5](../05-running-programs/05-recording-and-playback.md) |
 | Tape: automatic play/stop | on / off | The deck stops between blocks while no program listens; see [5.5](../05-running-programs/05-recording-and-playback.md) |

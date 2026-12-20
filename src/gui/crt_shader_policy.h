@@ -71,6 +71,31 @@ constexpr int fullscreen_scale(int pw, int ph, int native_w, int display_h) {
     return std::max(1, std::min(pw / native_w, ph / display_h));
 }
 
+/// GH #594 -- the rectangle the fullscreen picture occupies in a physical
+/// pw x ph screen: x, y, w, h. A picture of native_w x display_h is drawn
+///  - `fit` off: at the largest whole-number scale (fullscreen_scale(), the
+///    default: square pixels, black bars);
+///  - `fit` on: at the largest size of the SAME aspect ratio, so it fills the
+///    screen on one axis whatever its resolution.
+/// Centred either way. Degenerate sizes give the 1x rectangle at the origin.
+struct FsRect { int x, y, w, h; };
+constexpr FsRect fullscreen_rect(int pw, int ph, int native_w, int display_h, bool fit) {
+    if (native_w <= 0 || display_h <= 0) return FsRect{0, 0, std::max(native_w, 0), std::max(display_h, 0)};
+    int tw = 0, th = 0;
+    if (!fit) {
+        const int s = fullscreen_scale(pw, ph, native_w, display_h);
+        tw = native_w * s;
+        th = display_h * s;
+    } else if (static_cast<long long>(pw) * display_h <= static_cast<long long>(ph) * native_w) {
+        tw = pw;                                                   // width-limited
+        th = static_cast<int>(static_cast<long long>(pw) * display_h / native_w);
+    } else {
+        th = ph;                                                   // height-limited
+        tw = static_cast<int>(static_cast<long long>(ph) * native_w / display_h);
+    }
+    return FsRect{(pw - tw) / 2, (ph - th) / 2, tw, th};
+}
+
 /// Convert one ARGB32 framebuffer (what the emulator produces: 0xAARRGGBB as a
 /// native-endian word) into the word crtemu uploads as GL_RGBA/GL_UNSIGNED_BYTE
 /// (R first in memory, i.e. 0xAABBGGRR on a little-endian host). Without this the

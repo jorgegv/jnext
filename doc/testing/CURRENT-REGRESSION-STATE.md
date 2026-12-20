@@ -2,7 +2,7 @@
 
 Visual reference for every screenshot regression test in `test/00regression/`. Each entry shows the canonical reference screenshot the test runs are compared against. The full test suite is defined in [test/00regression/regression_tests.conf](../../test/00regression/regression_tests.conf) and run by [test/00regression/regression.sh](../../test/00regression/regression.sh); see [doc/testing/REGRESSION-TEST-SUITE.md](REGRESSION-TEST-SUITE.md) for execution details.
 
-**69 screenshot tests** + `rewind-func` functional test + `fuse_z80_test` (1356 opcode cases) + `z80n_test`. To regenerate references after intentional rendering changes: `bash test/00regression/generate-references.sh [test_name…]`.
+**70 screenshot tests** + `rewind-func` functional test + `fuse_z80_test` (1356 opcode cases) + `z80n_test`. To regenerate references after intentional rendering changes: `bash test/00regression/generate-references.sh [test_name…]`.
 
 This document is checked against the conf by `make regression-doc-check`, which
 is a prerequisite of `make regression`: a conf row with no entry here, an entry
@@ -81,6 +81,14 @@ ULANext 256-colour palette demo (8 banks × 32 colours).
 Copper per-scanline colour-modulation demo (timing-sensitive).
 
 <img src="../../test/00regression/img/copper-demo-reference.png" width="384" alt="copper-demo reference"/>
+
+### `copper-demo-full-border`
+The same demo with `--full-border`: the 640x256 framebuffer plus the HDMI strip
+(32 columns left, 48 right, 16 rows above and below at 50 Hz), 720x576 in the PNG.
+The interior is pixel-identical to `copper-demo`; the strip carries each row's
+border colour.
+
+<img src="../../test/00regression/img/copper-demo-full-border-reference.png" width="384" alt="copper-demo-full-border reference"/>
 
 ### `show512`
 All 512 ZX Next colours at once, as 8×8 squares in a Layer 2 field between a

@@ -179,6 +179,12 @@ struct EmulatorConfig {
     // models today. Configuration only: not serialized, no Preferences row.
     bool experimental_core_30303 = false;
 
+    // GH #594 -- --full-border: show the picture area the Next's HDMI output
+    // carries (the border around the 320x256 window), not just the 320x256
+    // window. Display only: the framebuffer, savestates and the recorder are
+    // unchanged, and Emulator::set_full_border() flips it live.
+    bool full_border = false;
+
     // Task 79 — host input source for each Next joystick connector
     // (index 0 = Joy 1 / port 0x1F, index 1 = Joy 2 / port 0x37). Resolved
     // from --joy1-source/--joy2-source and (Qt build) ~/.jnext config with

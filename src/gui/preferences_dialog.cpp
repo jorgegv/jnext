@@ -136,6 +136,8 @@ PreferencesDialog::PreferencesDialog(const AppConfigData& current, QWidget* pare
     sd_card2_path_edit_->setText(current.sd_card2_path);
     if (QAbstractButton* b = sd_manager_style_group_->button(static_cast<int>(current.sdmanager_style))) b->setChecked(true);
     check_for_updates_check_->setChecked(current.check_for_updates);
+    full_border_check_->setChecked(current.full_border);
+    fullscreen_fit_check_->setChecked(current.fullscreen_fit);
     screenshot_dir_edit_->setText(current.screenshot_dir);
     if (source_dirs_edit_) source_dirs_edit_->setPlainText(current.source_dirs.join(QLatin1Char('\n')));
     if (source_scheme_combo_)
@@ -254,6 +256,21 @@ QWidget* PreferencesDialog::build_startup_tab() {
         crt_combo_->addItem(tr("PC monitor"), CRT_PC);
     }
     form->addRow(tr("CRT effect:"), crt_combo_);
+
+    // GH #594 - the border around the 320x256 area, and the fullscreen fit. Both apply live.
+    full_border_check_ = new QCheckBox(tr("Full border (the Next's HDMI picture)"), tab);
+    full_border_check_->setObjectName(QStringLiteral("fullBorderCheck"));
+    full_border_check_->setToolTip(
+        tr("Show the whole picture the Next's HDMI output carries: the border around the 320x256 area "
+           "(720x288 at 50 Hz, 720x240 at 60 Hz, where HDMI crops 8 lines at the top and bottom). "
+           "Screenshots follow it. --full-border sets it for one run."));
+    form->addRow(QString(), full_border_check_);
+    fullscreen_fit_check_ = new QCheckBox(tr("Fullscreen fills the screen (not whole-number scaling)"), tab);
+    fullscreen_fit_check_->setObjectName(QStringLiteral("fullscreenFitCheck"));
+    fullscreen_fit_check_->setToolTip(
+        tr("Fullscreen scales the picture to fill the screen at its aspect ratio, instead of the "
+           "largest whole-number scale with black bars. --set startup.fullscreen_fit=true sets it for one run."));
+    form->addRow(QString(), fullscreen_fit_check_);
 
     silent_check_ = new QCheckBox(tr("Start muted (no audio output)"), tab);
     silent_check_->setToolTip(tr("Applies on next launch - there is no live audio-device toggle."));
@@ -882,6 +899,8 @@ AppConfigData PreferencesDialog::collect() const {
     cfg.sd_card2_path  = sd_card2_path_edit_->text();
     cfg.sdmanager_style = static_cast<sdmanager::Style>(sd_manager_style_group_->checkedId());
     cfg.check_for_updates = check_for_updates_check_->isChecked();
+    cfg.full_border = full_border_check_->isChecked();
+    cfg.fullscreen_fit = fullscreen_fit_check_->isChecked();
     cfg.screenshot_dir = screenshot_dir_edit_->text();
     // GH #420 - trimmed, blank lines and exact duplicates dropped, order kept. No
     // existence check: a missing directory just finds nothing.
