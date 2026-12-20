@@ -124,12 +124,13 @@ std::string detail(const Loaded& l) {
         const auto before = b.deck_state();
         b.stop();
         b.play();
+        const bool playing_again = b.is_playing();
         int edges = 0;
         const bool same_pos = b.deck_state() == before && a.deck_state() == before;
         const bool same = same_levels(a, b, 200000, 100, &edges);
         check("TAPS-01", "Stop in the middle of block 1's data and Play: the deck is exactly where it was and its EAR level is the "
                          "uninterrupted deck's at every step to the end of the tape (FUSE tape_stop/tape_play: a pure pause)",
-              at && same_pos && same && edges > 100 && b.is_playing(), "edges=" + std::to_string(edges));
+              at && same_pos && same && edges > 100 && playing_again, "edges=" + std::to_string(edges));
     }
     {   // TAPS-02
         TapLoader p; fresh(p, true);

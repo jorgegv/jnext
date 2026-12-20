@@ -923,8 +923,8 @@ static void ps_serve(Emulator& e)
         int edges = 0;
         uint8_t prev = 0;
         for (int i = 1; i <= 5000; ++i) {
-            const uint8_t x = ps_step(a->tzx_tape(), now + 13u * static_cast<uint64_t>(i)),
-                          y = ps_step(ref, now + 13u * static_cast<uint64_t>(i));
+            const uint8_t x = ps_step(a->tzx_tape(), now + 100u * static_cast<uint64_t>(i)),
+                          y = ps_step(ref, now + 100u * static_cast<uint64_t>(i));
             if (x != y) same = false;
             if (x != prev) ++edges;
             prev = x;

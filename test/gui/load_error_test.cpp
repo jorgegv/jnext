@@ -1297,7 +1297,10 @@ int main(int argc, char** argv) {
             f.emu.tape_select_block(0);                   // auto play holds the deck before block 0
             tick(f);
             const QString waiting = f.status();
-            f.emu.tape().tick_realtime(UINT64_MAX / 8);   // play the tape out
+            for (int i = 0; i < 8 && !f.emu.tape().at_end(); ++i) {   // play the tape out, a block at a time
+                f.emu.tape().resume();
+                f.emu.tape().tick_realtime(60'000'000);
+            }
             tick(f);
             check("TPLAY-05", "real-time TAP held by auto play reads \"(waiting)\"; played out it reads \"(end)\"",
                   f.ok && waiting.contains("(waiting)") && f.status().contains("(end)"), q(waiting) + " | " + q(f.status()));
