@@ -8689,6 +8689,36 @@ static void test_c303_nextreg_read() {
     }
 }
 
+// Core 3.03.03 NR 0x07 bit 2 (turbo): INTERIM spec from measurements, assumptions T1 and T6 of
+// doc/testing/CONTENTION-TEST-PLAN-DESIGN.md (GH #639), to be reconciled with the 3.03.03 VHDL in GH #632.
+// Oracle: NextDAAD tests/core303/results/2026-11-25-ks3-legRAW1C/report.md (%111 reads back $37);
+// 3.02.03 keeps only bits 1:0 (zxnext.vhd:5789,5902-5903), so the default mode is RW-01's.
+[[gnu::noinline]] static void test_c303_turbo_readback() {
+    set_group("C303-Turbo");
+
+    {
+        Emulator emu; const bool ok = c303_build(emu, true);
+        uint8_t v = 0;
+        if (ok) { nr_write(emu, 0x07, 0x07); v = nr_read(emu, 0x07); }
+        check("C303-19", "option ON: NR 0x07 = %111 reads back $37 (turbo bit 2 stored; interim, assumption T1)",
+              ok && v == 0x37, fmt("v=%02X", v));
+    }
+    {
+        Emulator emu; const bool ok = c303_build(emu, true);
+        uint8_t v = 0;
+        if (ok) { nr_write(emu, 0x07, 0x04); v = nr_read(emu, 0x07); }
+        check("C303-20", "option ON: NR 0x07 = %100 reads back $04 (bit 2 alone; speed bits 0; assumption T1)",
+              ok && v == 0x04, fmt("v=%02X", v));
+    }
+    {
+        Emulator emu; const bool ok = c303_build(emu, true);
+        uint8_t v = 0xFF;
+        if (ok) { nr_write(emu, 0x07, 0x07); guest_soft_reset(emu); v = nr_read(emu, 0x07); }
+        check("C303-21", "option ON: a soft reset clears NR 0x07 and with it the turbo bit (zxnext.vhd:5785-5786; assumption T6)",
+              ok && v == 0x00, fmt("v=%02X", v));
+    }
+}
+
 int main() {
     std::printf("NextREG Integration Tests (full-machine reset defaults)\n");
     std::printf("====================================\n\n");
@@ -8845,6 +8875,9 @@ int main() {
 
     test_c303_nextreg_read();
     std::printf("  Group: C303-NextRegRead — done\n");
+
+    test_c303_turbo_readback();
+    std::printf("  Group: C303-Turbo — done\n");
 
     std::printf("\n====================================\n");
     std::printf("Total: %4d  Passed: %4d  Failed: %4d  Skipped: %4zu\n",

@@ -19,7 +19,7 @@ The full Z80 state at the paused instruction:
   running: Step Back, Frame Back, the rewind bar, Reverse Continue, a snapshot or
   state load (also by a remote debugger), a program load or a hard reset; and when
   the debugger window opens. A soft reset does not restart it. At 7, 14 or 28 MHz each instruction counts its own T-states at the
-  speed in force (a NOP is 4, or 5 at 28 MHz, where most memory reads (SRAM and bank 5) wait one T-state; with `--experimental-core-30303` it is 4 at 28 MHz too).
+  speed in force (a NOP is 4, or 5 at 28 MHz, where most memory reads (SRAM and bank 5) wait one T-state; with `--experimental-core-30303` it is 4 at 28 MHz too, and some instructions are shorter still when the program sets the turbo bit).
 
 A value shown as `?` is one the machine does not report; a line under the title says why when the
 registers as a whole are not known.

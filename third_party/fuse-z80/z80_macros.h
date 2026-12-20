@@ -127,6 +127,20 @@ void contend_read( libspectrum_word address, libspectrum_dword time );
 void contend_read_no_mreq( libspectrum_word address, libspectrum_dword time );
 void contend_write_no_mreq( libspectrum_word address, libspectrum_dword time );
 
+/* Core 3.03.03 turbo timings (NR 0x07 bit 2 at 28 MHz; INTERIM spec, from
+   measurements: assumptions T2/T3 of the contention test plan, GH #639).
+   jnext_z80_turbo is sampled once per instruction slot by Z80Cpu::execute()
+   and is 0 in the FUSE harness. The `_nt` ("not in turbo") variants drop the
+   cycle in turbo; WHICH internal cycles are dropped is not published. By
+   assumption the trailing no-MREQ ones go; where an instruction has only one
+   (INC/DEC (HL), the CB (HL) forms, CALL, RET cc) that one goes, wherever it
+   sits (before the write, or leading). */
+extern int jnext_z80_turbo;
+#define contend_read_no_mreq_nt(address,time) \
+  do { if( !jnext_z80_turbo ) contend_read_no_mreq( (address), (time) ); } while(0)
+#define contend_write_no_mreq_nt(address,time) \
+  do { if( !jnext_z80_turbo ) contend_write_no_mreq( (address), (time) ); } while(0)
+
 #endif				/* #ifndef CORETEST */
 
 /* Some commonly used instructions */
@@ -214,7 +228,7 @@ void contend_write_no_mreq( libspectrum_word address, libspectrum_dword time );
 
 #define CALL()\
 {\
-  contend_read_no_mreq( PC, 1 ); PC++;\
+  contend_read_no_mreq_nt( PC, 1 ); PC++; /* turbo T2: 17 -> 16 */\
   PUSH16(PCL,PCH);\
   PC=z80.memptr.w;\
 }
@@ -294,12 +308,26 @@ break
   PC=z80.memptr.w;\
 }
 
+/* turbo T2: jr/jr cc taken 12 -> 10 (last 2 of the 5 cycles go) */
 #define JR()\
 {\
   libspectrum_signed_byte jrtemp = readbyte( PC ); \
   contend_read_no_mreq( PC, 1 ); contend_read_no_mreq( PC, 1 ); \
+  contend_read_no_mreq( PC, 1 ); contend_read_no_mreq_nt( PC, 1 ); \
+  contend_read_no_mreq_nt( PC, 1 ); \
+  PC += jrtemp; \
+  PC++; \
+  z80.memptr.w = PC; \
+}
+
+/* turbo T2: djnz taken 13 -> 10 (it keeps its own leading cycle; the last 3
+   of the 5 cycles go) */
+#define JR_DJNZ()\
+{\
+  libspectrum_signed_byte jrtemp = readbyte( PC ); \
   contend_read_no_mreq( PC, 1 ); contend_read_no_mreq( PC, 1 ); \
-  contend_read_no_mreq( PC, 1 ); \
+  contend_read_no_mreq_nt( PC, 1 ); contend_read_no_mreq_nt( PC, 1 ); \
+  contend_read_no_mreq_nt( PC, 1 ); \
   PC += jrtemp; \
   PC++; \
   z80.memptr.w = PC; \
