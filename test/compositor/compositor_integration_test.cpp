@@ -2706,9 +2706,12 @@ BrasSweep bras_sweep(Emulator& emu, MachineType type, const BrasMachine& m, int 
     }
     // BRAS-50 - the demo's shape at 28 MHz: HALT for the frame interrupt (IM 2, handler EI; RETI), then 7 x 94
     // turns of 60 OUT (C),r. Every frame keeps its splits (the program must not stall in HALT).
+    std::string diag; int last = 1 << 30;
+    for (int var_speed : {3, 2}) for (int var_hw : {0, 1}) {
     {
         bras_fresh(emu, MachineType::ZXN_ISSUE2);
-        nr_write_port(emu, 0x07, 3);   // 28 MHz
+        nr_write_port(emu, 0x07, var_speed);
+        nr_write_port(emu, 0xC0, var_hw ? 0x01 : 0x00);
         std::vector<uint8_t> prog;
         auto put = [&](std::initializer_list<uint8_t> b) { prog.insert(prog.end(), b); };
         // 0x9000: ld c,0xFE; ld a,1; ld b,2; ld d,3; ld e,4; ld h,5; ld l,6; ei
@@ -2731,20 +2734,23 @@ BrasSweep bras_sweep(Emulator& emu, MachineType type, const BrasMachine& m, int 
         auto regs = emu.cpu().get_registers();
         regs.PC = 0x9000; regs.SP = 0xFFFD; regs.IFF1 = 0; regs.IFF2 = 0; regs.I = 0x80; regs.IM = 2;
         emu.cpu().set_registers(regs);
-        std::string per;
-        int last = 0;
+        std::string per2;
+        int last2 = 0;
         for (int f = 0; f < 14; ++f) {
             emu.run_frame();
             int n = 0;
             for (int r = 0; r < 256; ++r) n += static_cast<int>(emu.renderer().ula().border_splits(r).size());
-            per += fmt("%d ", n);
-            last = n;
+            per2 += fmt("%d ", n);
+            last2 = n;
         }
-        check("BRAS-50",
-              "zxula.vhd:368-380 - a frame-synchronised OUT loop at 28 MHz (the border_raster demo) keeps "
-              "placing its border colours in every frame, not only the first ones",
-              last > 1000, fmt("splits per frame: %s", per.c_str()));
+                diag += fmt("[sp=%d hw=%d: %s] ", var_speed, var_hw, per2.c_str());
+        last = std::min(last, last2);
     }
+    }
+    check("BRAS-50",
+          "zxula.vhd:368-380 - a frame-synchronised OUT loop at 28 MHz (the border_raster demo) keeps "
+          "placing its border colours in every frame, not only the first ones",
+          last > 1000 && diag.empty(), diag);
 }
 
 [[gnu::noinline]] static void test_bras_integration_strip(Emulator& emu) {
