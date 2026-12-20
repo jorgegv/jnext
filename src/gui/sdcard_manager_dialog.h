@@ -109,7 +109,7 @@ public:
     static bool accepts_host_drop(const QMimeData& data);
     /// The local paths of a drop's URLs.
     static QStringList local_paths(const QMimeData& data);
-    /// Files dropped on the main window and meant for the card: kept, with a bar over the card pane, until the user
+    /// Files dropped on the main window and meant for the card: kept, with a line over the card pane and Copy Here / Cancel in place of Close, until the user
     /// opens the folder they want and clicks Copy Here. Nothing is written before that. A newer drop replaces an older one.
     void set_pending_copy(const QStringList& paths);
     /// Copy Here: the pending files into the shown folder. A refusal (busy, read-only, card changed) keeps them;
@@ -223,9 +223,12 @@ private:
     QPushButton* new_folder_host_button_ = nullptr;   // "New Folder >": the host pane
     QPushButton* new_folder_card_button_ = nullptr;   // "< New Folder": the card pane
     QTimer* poll_ = nullptr;
-    QWidget* pending_bar_ = nullptr;          ///< over the card pane: what is waiting for Copy Here
+    QWidget* pending_bar_ = nullptr;          ///< over the card pane: the line naming what waits for Copy Here
     QLabel* pending_label_ = nullptr;
     QPushButton* pending_copy_here_ = nullptr;
+    QPushButton* pending_cancel_ = nullptr;
+    QPushButton* close_button_ = nullptr;
+    void show_pending(bool on);   ///< the pending line and Copy Here / Cancel shown, Close hidden (and back)
     QStringList pending_;
 
     BoxHook box_hook_;
