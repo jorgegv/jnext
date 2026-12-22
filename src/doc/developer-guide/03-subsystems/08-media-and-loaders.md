@@ -32,7 +32,7 @@ the guest's own driver talks to. Both are called out below.
 | `.pok` | yes | — | `platform/pok_trainers.*`, `gui/pok_dialog.*` | Not a loader: a list of trainers applied to the machine that is already running, through the debugger backend; Qt window only (see POK trainers) |
 
 Format selection is by **file extension**: for `--load` in `src/main.cpp`
-(the `ext` chain, `src/main.cpp:3760-3823`), and again in the GUI's file dialogs and in the headless
+(the `ext` chain, `src/main.cpp:3773-3867`), and again in the GUI's file dialogs and in the headless
 snapshot writer. There is no content sniffing of programs, and an extension jnext does not
 recognise is a hard error naming the supported set rather than a guess at what
 the file might be. The one exception is an archive (below), which is recognised
@@ -802,6 +802,42 @@ end-to-end record → cache → restore round trip, which needs a real SD image
 and so cannot be a unit test, and `warm-start-chans-func`, which runs a
 program that prints through the ROM warm and through the real chain and
 compares the two (also on a welcome-disabled card and a 60 Hz card).
+
+### The boot recording: instant boot
+
+`--instant-boot` (`startup.instant_boot`) uses the same machinery for a plain Next start, with
+a recording of its own: `Emulator::instant_boot()` replaces the freshly `init()`ed machine by a
+recording of the firmware's boot and lets NextZXOS's start-up, `autoexec.bas` and the menu run
+live. `instant_boot::decide()` (`src/platform/instant_boot.h`, a table like `fast_boot::decide()`)
+says when it is asked for and not given; `main.cpp` calls it once, after the frontend is up and
+the starting CPU speed is written, and before any recorder or fast boot is armed.
+
+- **The capture point is a hardware event.** The recorder, a second `Emulator` booted from power-on
+  with `warm_start_boot_config()` (the RTC pinned, host outputs off) and with no input, runs until the
+  first frame boundary after a soft reset (NR 0x02 bit 0) made with NR 0x03 config mode clear:
+  the firmware's handover to NextZXOS, `boot_handover_seen_`, set in `Emulator::soft_reset()`
+  (about frame 486 on the distribution card). It then checks `nextzxos_resident()`, gives up after
+  `kInstantBootBudgetUnits` (1200 frames at 50 Hz), and refuses to cache a boot that wrote to the
+  card, touched the second card or read through a host overlay. Everything before that point depends
+  only on the firmware's own files; everything after it reads `/NEXTZXOS/`, so editing `autoexec.bas`
+  never invalidates the recording. `frame_num_` is NOT rebased (unlike the NEX recording's 500).
+- **The key is the read set, not the card's modification time.** `SdCardDevice::begin_read_log()`
+  logs every sector the guest reads (`load_read_block()`, the path CMD17 and every CMD18 block take,
+  the write journal included). The cache stores the log as ascending `(first sector, count)` runs and
+  its digest in the header's SHA-256 field: SHA-256 of the power-on digest (the recorder's state
+  stream right after `init()`, which covers every config field and the ROMs the host extractor reads
+  from the card), the run list, and the sectors as the guest reads them
+  (`SdCardDevice::read_guest_sector()`, through the journal, never an overlay). `Emulator::instant_boot()`
+  derives the same digest from a throwaway machine at start; any change to a sector the firmware read,
+  to a host-extracted ROM or to the card's size is a miss, and any write elsewhere on the card is not.
+- **The file is `boot-m<N>.jwss`** (`-x30303` under the experimental core): the NEX recording's
+  `JNEXTWS4` layout with the run count `N` in the 4 bytes at header offset 76 (reserved and zero
+  before, so NEX files read as they did) and `N` 8-byte runs between the header and the payload.
+  `warm_start::load_boot()` bounds `N` (4096) and the total (65536 sectors), requires strictly
+  ascending runs inside the card, compares the digest and only then inflates.
+- **Tests.** `test/warm_start/instant_boot_test.cpp` (`IB-EQ-*`: a restored machine is byte-identical
+  to a normal boot at the same frame; `IB-CAP-*`, `IB-KEY-*`, `IB-REC-*`, `IB-FILE-*`, `IBT-*`) and the
+  `instant-boot-func` regression row.
 
 ## The esxDOS stand-in for directly loaded programs
 

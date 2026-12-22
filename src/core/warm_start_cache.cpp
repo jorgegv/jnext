@@ -2,6 +2,7 @@
 
 #include "core/log.h"
 #include "core/sdcard_provisioner.h"
+#include "core/sha256.h"
 
 #include <zlib.h>
 
@@ -56,12 +57,15 @@ namespace {
 //       32     8  SD image mtime, file_clock ticks (i64 LE) <- identity
 //       40    32  SD image SHA-256 (zero = none)   <- identity
 //       72     4  recording-procedure version (u32 LE) <- identity
-//       76    12  reserved, zero
+//       76     4  boot recording only: number N of 8-byte read-set runs that follow the
+//                     header (u32 LE); 0 in every NEX recording (it was reserved, zero)
+//       80     8  reserved, zero
 //       88     8  STORED payload length       (u64 LE)  <- bytes on disk
 //       96     8  second SD image size        (u64 LE)  <- identity (0 = none)
 //      104     8  second SD image mtime       (i64 LE)  <- identity
 //      112    32  second SD card's write-journal digest (zero = none) <- identity
-//      144   ...  zlib stream, exactly `stored` bytes
+//      144  8*N  boot recording only: N runs of (u32 LE first sector, u32 LE count)
+//    144+8N  ...  zlib stream, exactly `stored` bytes
 //
 // "JNEXTWS4" — 8 bytes, no terminator. The trailing digit is a FILE-layout
 // generation, distinct from Identity::format_version (which versions the
@@ -85,6 +89,7 @@ constexpr size_t kOffSdBytes      = 24;   // u64 — SD image size
 constexpr size_t kOffSdMtime      = 32;   // i64 — SD image mtime, raw file_clock ticks
 constexpr size_t kOffSdSha256     = 40;   // 32 bytes — SD image SHA-256, zero = none
 constexpr size_t kOffRecordingVer = 72;   // u32 - recording procedure version
+constexpr size_t kOffRunCount     = 76;   // u32 - boot recording: read-set runs after the header
 constexpr size_t kOffStoredBytes  = 88;   // u64 — compressed payload length
 constexpr size_t kOffSd2Bytes     = 96;   // u64 - second SD image size (0 = none)
 constexpr size_t kOffSd2Mtime     = 104;  // i64 - second SD image mtime
@@ -208,12 +213,18 @@ std::string cache_path(uint8_t machine_type)
 
 std::string cache_path(const Identity& id)
 {
+    if (id.boot)
+        return cache_dir() + "/boot-m" + std::to_string(static_cast<int>(id.machine_type)) +
+               (id.experimental_core_30303 ? "-x30303.jwss" : ".jwss");
     if (!id.experimental_core_30303) return cache_path(id.machine_type);
     return cache_dir() + "/warm-start-m" + std::to_string(static_cast<int>(id.machine_type)) +
            "-x30303.jwss";
 }
 
-bool load(const Identity& want, std::vector<uint8_t>& out, std::string& why)
+namespace {
+
+bool load_impl(const Identity& want, const BootDigestFn* digest, std::vector<uint8_t>& out,
+               std::string& why)
 {
     const std::string path = cache_path(want);
 
@@ -250,6 +261,7 @@ bool load(const Identity& want, std::vector<uint8_t>& out, std::string& why)
     const uint32_t mtype  = get_u32(hdr + kOffMachineType);
     const uint64_t plain  = get_u64(hdr + kOffPlainBytes);
     const uint64_t stored = get_u64(hdr + kOffStoredBytes);
+    const uint32_t nruns  = get_u32(hdr + kOffRunCount);
 
     const uint32_t rec_ver = get_u32(hdr + kOffRecordingVer);
     const uint64_t sd_bytes = get_u64(hdr + kOffSdBytes);
@@ -279,8 +291,15 @@ bool load(const Identity& want, std::vector<uint8_t>& out, std::string& why)
               std::to_string(static_cast<int>(want.machine_type));
         return false;
     }
+    // A recording and the file name it was looked up under agree on what kind it is: a NEX
+    // recording has no run block, a boot recording has one (its key is checked below).
+    if ((nruns != 0) != want.boot) {
+        why = want.boot ? path + " is not a boot recording (it has no read set)"
+                        : path + " is a boot recording, not a warm-start one";
+        return false;
+    }
     if (sd_bytes != want.sd_image_bytes || sd_mtime != want.sd_image_mtime ||
-        sd_sha != want.sd_image_sha256) {
+        (!want.boot && sd_sha != want.sd_image_sha256)) {
         why = "recorded from a different SD image state (size " +
               std::to_string(sd_bytes) + ", mtime " + std::to_string(sd_mtime) +
               " != size " + std::to_string(want.sd_image_bytes) + ", mtime " +
@@ -314,9 +333,17 @@ bool load(const Identity& want, std::vector<uint8_t>& out, std::string& why)
               std::to_string(want.plain_bytes);
         return false;
     }
-    if (size != kHeaderBytes + stored) {
-        why = path + " is truncated (" + std::to_string(size) + " bytes on disk, header "
-              "declares " + std::to_string(kHeaderBytes + stored) + ")";
+    // The run count SIZES the run block, so it is bounded before it is used in any arithmetic.
+    if (nruns > kMaxBootRuns) {
+        why = path + " declares " + std::to_string(nruns) + " read-set runs, more than " +
+              std::to_string(kMaxBootRuns);
+        return false;
+    }
+    const uint64_t runs_bytes = static_cast<uint64_t>(nruns) * 8u;
+    if (size < kHeaderBytes + runs_bytes || size - kHeaderBytes - runs_bytes != stored) {
+        why = path + " is truncated or oversized (" + std::to_string(size) +
+              " bytes on disk, header declares " +
+              std::to_string(kHeaderBytes + runs_bytes) + " + " + std::to_string(stored) + ")";
         return false;
     }
     if (stored == 0) {
@@ -338,6 +365,29 @@ bool load(const Identity& want, std::vector<uint8_t>& out, std::string& why)
         return false;
     }
 
+    if (want.boot) {
+        std::vector<uint8_t> raw(static_cast<size_t>(runs_bytes));
+        f.read(reinterpret_cast<char*>(raw.data()), static_cast<std::streamsize>(raw.size()));
+        if (!f) {
+            why = "cannot read the read set of " + path;
+            return false;
+        }
+        std::vector<Run> runs;
+        for (uint32_t i = 0; i < nruns; ++i)
+            runs.emplace_back(get_u32(raw.data() + 8u * i), get_u32(raw.data() + 8u * i + 4u));
+        if (!valid_runs(runs, sd_bytes, why)) {
+            why = path + ": " + why;
+            return false;
+        }
+        std::array<uint8_t, 32> now{};
+        if (!(*digest)(runs, now, why)) return false;
+        if (now != sd_sha) {
+            why = "the firmware's files or the card changed since the boot was recorded "
+                  "(boot key " + sha256_to_hex(sd_sha) + " != " + sha256_to_hex(now) + ")";
+            return false;
+        }
+    }
+
     std::vector<uint8_t> packed(static_cast<size_t>(stored));
     f.read(reinterpret_cast<char*>(packed.data()), static_cast<std::streamsize>(stored));
     if (!f) {
@@ -351,13 +401,82 @@ bool load(const Identity& want, std::vector<uint8_t>& out, std::string& why)
     return true;
 }
 
-namespace {
 PersistHook g_persist_hook = nullptr;
 }  // namespace
 
+bool valid_runs(const std::vector<Run>& runs, uint64_t card_bytes, std::string& why)
+{
+    if (runs.size() > kMaxBootRuns) {
+        why = "more than " + std::to_string(kMaxBootRuns) + " read-set runs";
+        return false;
+    }
+    uint64_t total = 0, next = 0;
+    for (const Run& r : runs) {
+        if (r.second == 0) { why = "a read-set run of zero sectors"; return false; }
+        if (r.first < next) { why = "the read-set runs are not ascending and disjoint"; return false; }
+        const uint64_t end = static_cast<uint64_t>(r.first) + r.second;
+        if (end > card_bytes / 512u) { why = "a read-set run lies past the end of the card"; return false; }
+        total += r.second;
+        if (total > kMaxBootSectors) {
+            why = "more than " + std::to_string(kMaxBootSectors) + " sectors in the read set";
+            return false;
+        }
+        next = end;
+    }
+    return true;
+}
+
+bool boot_digest(const std::array<uint8_t, 32>& power_on, const std::vector<Run>& runs,
+                 const SectorReader& read, std::array<uint8_t, 32>& out, std::string& why)
+{
+    std::vector<uint8_t> all(power_on.begin(), power_on.end());
+    for (const Run& r : runs) {
+        uint8_t w[8];
+        put_u32(w, r.first);
+        put_u32(w + 4, r.second);
+        all.insert(all.end(), w, w + 8);
+    }
+    for (const Run& r : runs) {
+        for (uint32_t i = 0; i < r.second; ++i) {
+            const size_t at = all.size();
+            all.resize(at + 512);
+            if (!read(r.first + i, all.data() + at)) {
+                why = "cannot read sector " + std::to_string(static_cast<uint64_t>(r.first) + i) +
+                      " of the card";
+                return false;
+            }
+        }
+    }
+    std::array<uint8_t, 32> d{};
+    if (!parse_sha256_hex(sdcard::sha256_hex(all), d)) {
+        why = "cannot hash the boot read set";
+        return false;
+    }
+    out = d;
+    return true;
+}
+
+bool load(const Identity& want, std::vector<uint8_t>& out, std::string& why)
+{
+    return load_impl(want, nullptr, out, why);
+}
+
+bool load_boot(const Identity& want, const BootDigestFn& digest, std::vector<uint8_t>& out,
+               std::string& why)
+{
+    if (!want.boot || !digest) {
+        why = "not a boot identity";
+        return false;
+    }
+    return load_impl(want, &digest, out, why);
+}
+
 void set_persist_hook(PersistHook hook) { g_persist_hook = hook; }
 
-bool store(const Identity& id, const std::vector<uint8_t>& state, std::string& why)
+namespace {
+
+bool store_impl(const Identity& id, const std::vector<Run>& runs,
+                const std::vector<uint8_t>& state, std::string& why)
 {
     if (state.size() != id.plain_bytes) {
         why = "refusing to write a header that disagrees with its own payload";
@@ -391,6 +510,12 @@ bool store(const Identity& id, const std::vector<uint8_t>& state, std::string& w
     put_u64(hdr + kOffSd2Mtime, static_cast<uint64_t>(id.sd2_image_mtime));
     std::memcpy(hdr + kOffSd2Journal, id.sd2_journal_sha256.data(), id.sd2_journal_sha256.size());
     put_u64(hdr + kOffStoredBytes, static_cast<uint64_t>(packed.size()));
+    put_u32(hdr + kOffRunCount, static_cast<uint32_t>(runs.size()));
+    std::vector<uint8_t> run_block(runs.size() * 8u);
+    for (size_t i = 0; i < runs.size(); ++i) {
+        put_u32(run_block.data() + 8 * i, runs[i].first);
+        put_u32(run_block.data() + 8 * i + 4, runs[i].second);
+    }
 
     // Write to a sibling temporary and rename: a jnext killed mid-write must
     // not leave a half-recording that the length check would reject on every
@@ -417,6 +542,8 @@ bool store(const Identity& id, const std::vector<uint8_t>& state, std::string& w
             return false;
         }
         f.write(reinterpret_cast<const char*>(hdr), kHeaderBytes);
+        f.write(reinterpret_cast<const char*>(run_block.data()),
+                static_cast<std::streamsize>(run_block.size()));
         f.write(reinterpret_cast<const char*>(packed.data()),
                 static_cast<std::streamsize>(packed.size()));
         f.flush();
@@ -437,6 +564,28 @@ bool store(const Identity& id, const std::vector<uint8_t>& state, std::string& w
     if (g_persist_hook) g_persist_hook();
     why.clear();
     return true;
+}
+
+}  // namespace
+
+bool store(const Identity& id, const std::vector<uint8_t>& state, std::string& why)
+{
+    if (id.boot) {
+        why = "a boot identity is stored with store_boot()";
+        return false;
+    }
+    return store_impl(id, {}, state, why);
+}
+
+bool store_boot(const Identity& id, const std::vector<Run>& runs,
+                const std::vector<uint8_t>& state, std::string& why)
+{
+    if (!id.boot) {
+        why = "not a boot identity";
+        return false;
+    }
+    if (!valid_runs(runs, id.sd_image_bytes, why)) return false;
+    return store_impl(id, runs, state, why);
 }
 
 }  // namespace warm_start

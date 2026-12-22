@@ -202,7 +202,7 @@
   <div class="md-source__repository">
     GitHub
     <ul class="md-source__facts jnext-facts">
-      <li class="md-source__fact" title="the jnext version this guide was rendered from">This version: v1.5.36</li>
+      <li class="md-source__fact" title="the jnext version this guide was rendered from">This version: v1.5.37</li>
       <li class="md-source__fact" id="jnext-latest-fact" title="version.yaml on GitHub main, fetched live and uncached">Latest version: &mdash;</li>
     </ul>
   </div>
@@ -283,7 +283,7 @@
   <div class="md-source__repository">
     GitHub
     <ul class="md-source__facts jnext-facts">
-      <li class="md-source__fact" title="the jnext version this guide was rendered from">This version: v1.5.36</li>
+      <li class="md-source__fact" title="the jnext version this guide was rendered from">This version: v1.5.37</li>
       <li class="md-source__fact" id="jnext-latest-fact" title="version.yaml on GitHub main, fetched live and uncached">Latest version: &mdash;</li>
     </ul>
   </div>
@@ -3333,6 +3333,12 @@ was terminated BY the signal, plus headless held paused by a DZRP client) and
 <li><strong><code>HeadlessApp</code></strong> (<code>src/platform/headless_app.h</code>) owns nothing but the
   <code>Emulator</code>. Its <code>run()</code> is a bare <code>run_frame()</code> loop with no sleep in it.</li>
 </ul>
+<p>The launch also decides two things about the start itself, in <code>main.cpp</code> after the frontend is
+up. <code>instant_boot::decide()</code> (<code>src/platform/instant_boot.h</code>) says whether a plain Next start is
+replaced, up to the firmware's handover, by a recording (<code>Emulator::instant_boot()</code>, section 3.8);
+it replaces the starting CPU speed written just before it with NextZXOS's own. Then
+<code>fast_boot::decide()</code> arms the fast-boot window, shortened by the machine frame the restore
+left, so it ends at the same machine frame a real boot's does.</p>
 <h2 id="light-and-dark">Light and dark<a class="headerlink" href="#light-and-dark" title="Permanent link">&para;</a></h2>
 <p>The Qt frontend follows the desktop's light/dark preference, at start and
 live. The decision is the pure <code>src/gui/color_scheme_policy.h</code>; the glue is

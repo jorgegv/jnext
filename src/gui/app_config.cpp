@@ -281,6 +281,8 @@ void AppConfig::load() {
             data_.fast_boot_seconds = fast_boot_s;
         data_.fast_boot_hide_screen = settings_.value(
             N(KeyId::StartupFastBootHideScreen), data_.fast_boot_hide_screen).toBool();
+        data_.instant_boot = settings_.value(
+            N(KeyId::StartupInstantBoot), data_.instant_boot).toBool();
         data_.check_for_updates = settings_.value(
             N(KeyId::StartupCheckForUpdates), data_.check_for_updates).toBool();
         data_.full_border = settings_.value(
@@ -522,6 +524,7 @@ void AppConfig::save() const {
     settings_.setValue(N(KeyId::StartupEmulatorSpeedPercent), data_.emulator_speed_percent);
     settings_.setValue(N(KeyId::StartupFastBootSeconds), data_.fast_boot_seconds);
     settings_.setValue(N(KeyId::StartupFastBootHideScreen), data_.fast_boot_hide_screen);
+    settings_.setValue(N(KeyId::StartupInstantBoot), data_.instant_boot);
     settings_.setValue(N(KeyId::StartupCheckForUpdates), data_.check_for_updates);
     settings_.setValue(N(KeyId::StartupReloadOnChange), data_.reload_on_change);
     settings_.setValue(N(KeyId::StartupWindowScale), data_.window_scale);
