@@ -349,7 +349,7 @@ bool TraceLog::export_to_file(const std::string& path) const
             "  (SP)=%04X I=%02X R=%02X IM%u IFF1=%u IFF2=%u"
             "  MMU=%02X %02X %02X %02X %02X %02X %02X %02X ROM=%02X FETCH=%s  [%s]\n",
             static_cast<unsigned long long>(e.cycle),
-            e.pc, e.af, e.bc, e.de, e.hl,
+            e.pc, bytes_str, mnem.c_str(), e.af, e.bc, e.de, e.hl,
             e.af2, e.bc2, e.de2, e.hl2,
             e.ix, e.iy, e.sp,
             e.sp_word, e.i, e.r, static_cast<unsigned>(e.im),
