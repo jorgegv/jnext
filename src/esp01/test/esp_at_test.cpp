@@ -3395,9 +3395,9 @@ int main() {
                  "succeeds - refusing the status quo failed a defensive client for nothing",
                  r.take(), "\r\nOK\r\n"); }
     {   Rig r; r.send("AT+CIPMODE=1\r\n"); r.drain();
-        check_eq("CPM-02", "passthrough is still refused - it has no consumer and would "
-                 "suspend every framing guarantee in design doc §5.2", r.take(),
-                 "\r\nERROR\r\n"); }
+        check_eq("CPM-02", "passthrough is accepted (GH #650: nbnget, wget and TerminexII "
+                 "send it, and nbnget fails with 'ESP AT protocol error' when refused)",
+                 r.take(), "\r\nOK\r\n"); }
     {   Rig r; r.send("AT+CIPMODE?\r\n"); r.drain();
         check_eq("CPM-03", "the query reports mode 0", r.take(),
                  "\r\n+CIPMODE:0\r\n\r\nOK\r\n"); }
