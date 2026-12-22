@@ -112,21 +112,26 @@ PY
         grep -aq 'AT <- "AT+CIPMODE=0"' "$run_log" \
             || faults+=("the guest never left with AT+CIPMODE=0")
 
-        # What the peer was sent, byte for byte.
-        want_rx="GET pt.bin"$'\n'
-        for _ in 1 2 3 4 5; do want_rx+=$'!\r\n'; done
-        got_rx=$(python3 -I - "$peer_log" <<'PY'
+        # What the peer was sent: the GET line, then five status lines that
+        # start with '!' (one per block, the remainder request, the final
+        # acknowledgement), and nothing else: a '+++' reaching the peer, or a
+        # retry '<', fails here.
+        rx_check=$(python3 -I - "$peer_log" <<'PY'
 import sys
 data = b""
 for line in open(sys.argv[1]):
     if line.startswith("RX "):
         data += bytes.fromhex(line[3:].strip())
-sys.stdout.write(data.hex())
+head, _, rest = data.partition(b"\n")
+lines = rest.split(b"\r\n")
+tail = lines.pop()          # what follows the last CRLF: must be empty
+ok = (head == b"GET pt.bin" and tail == b"" and len(lines) == 5
+      and all(l[:1] == b"!" for l in lines) and b"+++" not in data)
+print("ok" if ok else "bad %r" % data)
 PY
 )
-        want_hex=$(printf '%s' "$want_rx" | od -An -v -tx1 | tr -d ' \n')
-        [[ "$got_rx" == "$want_hex" ]] \
-            || faults+=("the peer received $got_rx, expected GET pt.bin plus five '!' acks ($want_hex); a '+++' or a lost packet shows here")
+        [[ "$rx_check" == ok ]] \
+            || faults+=("the peer was sent ${rx_check#bad }, expected GET pt.bin and five '!' status lines, no '+++' and no retry")
         grep -aq 'peer: transfer complete' "$peer_log" \
             || faults+=("the peer never saw the final acknowledgement")
 

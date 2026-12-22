@@ -119,16 +119,20 @@ def serve(conn, data):
             if end < 0:
                 break
             cmd, rx = rx[:end], rx[end + 2:]
-            if cmd == b"<" and last is not None:
+            log("peer: status line %r" % cmd)
+            # The card's `.nbnget` may follow the status byte with extra text
+            # (a block counter): only the first byte is the status.
+            status = cmd[:1]
+            if status == b"<" and last is not None:
                 conn.sendall(last)
                 log("TX resend %d bytes" % len(last))
-            elif cmd == b"!" and step <= FULL_BLOCKS:
+            elif status == b"!" and step <= FULL_BLOCKS:
                 chunk = blocks[step] if step < FULL_BLOCKS else tail
                 last = chunk_with_checksum(chunk)
                 conn.sendall(last)
                 log("TX chunk %d: %d bytes" % (step, len(last)))
                 step += 1
-            elif cmd == b"!":
+            elif status == b"!":
                 log("peer: final acknowledgement")
                 finished = True
             else:
