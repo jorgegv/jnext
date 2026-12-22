@@ -9,6 +9,7 @@
 #include <utility>
 #include <vector>
 #include <fstream>
+#include <set>
 #include "peripheral/spi.h"
 #include "peripheral/sd_write_journal.h"
 
@@ -218,8 +219,32 @@ public:
         return stream_write_attempts_;
     }
 
+    // -- Boot-recording bookkeeping (instant boot). Observation only: none of it is saved
+    // state, and none of it changes what the guest sees.
+
+    /// Start logging which sectors the guest reads (CMD17 and every CMD18 block, the write
+    /// journal included). Clears an earlier log. Disabled by default.
+    void begin_read_log() { read_log_on_ = true; read_log_.clear(); read_log_overlay_ = false; }
+    /// The logged sectors as ascending, non-overlapping (first sector, count) runs.
+    std::vector<std::pair<std::uint32_t, std::uint32_t>> read_log_runs() const;
+    /// A read since begin_read_log() was answered by the read overlay, not by the image.
+    bool read_log_overlay_hit() const { return read_log_overlay_; }
+    /// Commands the card has dispatched, and blocks it has committed (to the image or to the
+    /// journal), since the object was built.
+    std::uint64_t commands_seen() const { return commands_seen_; }
+    std::uint64_t write_commits() const { return write_commits_; }
+    /// Sector `sector` as the guest reads it: through the write journal over the image, never
+    /// through a read overlay. False when it lies past the image or cannot be read.
+    bool read_guest_sector(std::uint32_t sector, uint8_t* out512);
+
 private:
     static inline std::atomic<std::uint64_t> write_generation_{0};
+    bool read_log_on_ = false;
+    bool read_log_overlay_ = false;
+    std::set<std::uint32_t> read_log_;
+    std::uint64_t commands_seen_ = 0;
+    std::uint64_t write_commits_ = 0;
+    bool load_read_block_impl(uint64_t byte_addr);
 
     // SD card state machine
     enum class State {

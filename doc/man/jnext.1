@@ -486,6 +486,8 @@ See \f[B]GETTING YOUR FILES OUT\f[R].
 \f[B]\-\-warm\-start\-regenerate\f[R]
 Discard the cached warm\-start recording and take a fresh one on the
 next \f[B]\-\-load\f[R] of a \f[CR].nex\f[R] file.
+With \f[B]\-\-instant\-boot\f[R] (or the Preference) it also discards
+the boot recording and takes a fresh one.
 .RS
 .PP
 A \f[B]\-\-load\f[R] of a \f[CR].nex\f[R] on the ZX Spectrum Next runs
@@ -636,6 +638,35 @@ on; screenshots, recordings and the debugger still see the real screen.
 \f[B]\-\-headless\f[R] runs uncapped already, so there it has no effect,
 and \f[B]jnext\f[R] warns.
 The same as \f[CR]\-\-set startup.fast_boot_seconds\f[R].
+.TP
+\f[B]\-\-instant\-boot\f[R]
+Start a plain Next from a recording of the firmware boot, straight into
+NextZXOS, instead of running the firmware (the splash, its menu) first.
+The recording ends at the firmware\(cqs handover to NextZXOS, so
+NextZXOS\(cqs own start\-up, its \f[CR]autoexec.bas\f[R] and the menu
+run live as usual, and editing anything under \f[CR]/NEXTZXOS/\f[R] on
+the card keeps the recording valid.
+The first start, and one after a change to a file the firmware reads or
+to the card\(cqs size, boots the firmware once to record it (about two
+seconds longer); the recording is kept in
+\f[CR]\(ti/.jnext/warm\-start/\f[R].
+Off by default.
+Only the Next machine with an SD card, never when a program is loaded at
+start (\f[B]\-\-load\f[R], \f[B]\-\-inject\f[R],
+\f[B]\-\-rzx\-play\f[R]) and not in the browser build; \f[B]jnext\f[R]
+warns when asked and declined.
+It applies to the launch only: a hard reset, \f[B]F1\f[R] and a machine
+change boot the firmware, which is how to reach its menu.
+The machine frame counter is not rebased (the first frame shown is the
+recording\(cqs), so \f[CR]on frame N\f[R] script rules and
+\f[B]\-\-fast\-boot\f[R] keep their meaning, but the
+\f[B]\-\-delayed\-*\f[R] options count from the launch and so land about
+486 machine frames later, and the starting CPU speed is replaced by the
+one NextZXOS had set, breakpoints in the firmware do not fire and frames
+below the handover (about 486) never run.
+The same as \f[CR]\-\-set startup.instant_boot=true\f[R];
+\f[CR]\-\-set startup.instant_boot=false\f[R] turns the saved Preference
+off for one run.
 .TP
 \f[B]\-\-when\-slow\-prefer\f[R] \f[I]WHAT\f[R]
 What to sacrifice on a host that cannot emulate in real time:
@@ -2159,6 +2190,12 @@ All frontends.
 Seconds of a plain Next start run at maximum speed, 0 = off;
 \f[B]\-\-fast\-boot\f[R].
 The Qt window and the SDL\-only build.
+.TP
+\f[CR]startup.instant_boot\f[R] \f[I]true|false\f[R]
+Start a plain Next from a recording of the firmware boot;
+\f[B]\-\-instant\-boot\f[R].
+Default false.
+The Qt window, the SDL\-only build and \f[B]\-\-headless\f[R].
 .TP
 \f[CR]startup.fast_boot_hide_screen\f[R] \f[I]true|false\f[R]
 Keep the window black while fast boot runs; any key, a pause or a
@@ -5601,7 +5638,9 @@ Where it goes is your choice; jnext keeps no folder of them.
 \f[CR]\(ti/.jnext/warm\-start/\f[R]
 The recorded NextZXOS\-resident machine a \f[B]\-\-load\f[R] of a
 \f[CR].nex\f[R] starts from, one file per machine type, around 100 KB
-each.
+each, and (with \f[B]\-\-instant\-boot\f[R]) the boot recording
+\f[CR]boot\-m<N>.jwss\f[R], keyed on the sectors the firmware reads, not
+on the card\(cqs modification time.
 Written on the first such load with a given SD image and re\-recorded
 whenever the image\(cqs size or modification time (or
 \f[B]\-\-sdcard\-sha256\f[R] digest) changes, or JNEXT writes to it, or

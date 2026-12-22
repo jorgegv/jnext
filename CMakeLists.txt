@@ -756,6 +756,15 @@ if(WIN32)
     # WRONG: SDL_main.h renames main.cpp's main() to SDL_main(), so a bare
     # `main` reference resolves to the MinGW CRT's own GUI-startup main(),
     # which calls WinMain again — an infinite startup loop (GH #108).
+
+    # jnext.com: a console-subsystem launcher that runs jnext.exe and waits, so
+    # `jnext` typed at a cmd prompt holds the prompt until it exits
+    # (src/platform/win_console_launcher.c). Standalone: no project libraries,
+    # no PGO/LTO involvement; static so it imports only KERNEL32 and msvcrt.
+    add_executable(jnext_console_launcher src/platform/win_console_launcher.c)
+    set_target_properties(jnext_console_launcher PROPERTIES
+        OUTPUT_NAME jnext SUFFIX ".com")
+    target_link_options(jnext_console_launcher PRIVATE -static)
 endif()
 
 if(ENABLE_QT_UI)

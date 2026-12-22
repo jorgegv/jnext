@@ -2200,12 +2200,13 @@ package-win: win-release
 	 stage="$(BUILD_DIR_WIN_RELEASE)/dist/$$name" && \
 	 rm -rf "$(BUILD_DIR_WIN_RELEASE)/dist" && mkdir -p "$$stage" && \
 	 bash packaging/windows/bundle-dlls.sh $(BUILD_DIR_WIN_RELEASE)/jnext.exe "$$stage" && \
-	 for f in jnext.exe Qt6Core.dll Qt6Svg.dll platforms/qwindows.dll SDL3.dll; do \
+	 cp $(BUILD_DIR_WIN_RELEASE)/jnext.com "$$stage"/ && \
+	 for f in jnext.exe jnext.com Qt6Core.dll Qt6Svg.dll platforms/qwindows.dll SDL3.dll; do \
 		if [ ! -f "$$stage/$$f" ]; then \
 			printf "$(BADGE_FAIL) ERROR $(RESET) $$f missing from the Windows bundle.\n"; exit 1; \
 		fi; \
 	 done && \
-	 find "$$stage" -type f \( -iname '*.exe' -o -iname '*.dll' \) \
+	 find "$$stage" -type f \( -iname '*.exe' -o -iname '*.com' -o -iname '*.dll' \) \
 		-exec x86_64-w64-mingw32-strip --strip-all {} + && \
 	 bash packaging/verify-stripped.sh "$$stage" && \
 	 cp LICENSE README.md ChangeLog USAGE.md data/48rom.map "$$stage"/ && \
@@ -2225,15 +2226,16 @@ package-win-sdl: win-sdl-release
 	 stage="$(BUILD_DIR_WIN_SDL_RELEASE)/dist/$$name" && \
 	 rm -rf "$(BUILD_DIR_WIN_SDL_RELEASE)/dist" && mkdir -p "$$stage" && \
 	 bash packaging/windows/bundle-dlls.sh $(BUILD_DIR_WIN_SDL_RELEASE)/jnext.exe "$$stage" && \
+	 cp $(BUILD_DIR_WIN_SDL_RELEASE)/jnext.com "$$stage"/ && \
 	 if ls "$$stage"/Qt6*.dll >/dev/null 2>&1 || [ -d "$$stage/platforms" ]; then \
 		printf "$(BADGE_FAIL) ERROR $(RESET) Qt files leaked into the SDL-only bundle.\n"; exit 1; \
 	 fi && \
-	 for f in jnext.exe SDL3.dll; do \
+	 for f in jnext.exe jnext.com SDL3.dll; do \
 		if [ ! -f "$$stage/$$f" ]; then \
 			printf "$(BADGE_FAIL) ERROR $(RESET) $$f missing from the SDL-only bundle.\n"; exit 1; \
 		fi; \
 	 done && \
-	 find "$$stage" -type f \( -iname '*.exe' -o -iname '*.dll' \) \
+	 find "$$stage" -type f \( -iname '*.exe' -o -iname '*.com' -o -iname '*.dll' \) \
 		-exec x86_64-w64-mingw32-strip --strip-all {} + && \
 	 bash packaging/verify-stripped.sh "$$stage" && \
 	 cp LICENSE README.md ChangeLog USAGE.md data/48rom.map "$$stage"/ && \
@@ -2254,15 +2256,16 @@ package-win-qt5: win-qt5-release
 	 stage="$(BUILD_DIR_WIN_QT5_RELEASE)/dist/$$name" && \
 	 rm -rf "$(BUILD_DIR_WIN_QT5_RELEASE)/dist" && mkdir -p "$$stage" && \
 	 bash packaging/windows/bundle-dlls.sh $(BUILD_DIR_WIN_QT5_RELEASE)/jnext.exe "$$stage" && \
+	 cp $(BUILD_DIR_WIN_QT5_RELEASE)/jnext.com "$$stage"/ && \
 	 if ls "$$stage"/Qt6*.dll >/dev/null 2>&1; then \
 		printf "$(BADGE_FAIL) ERROR $(RESET) Qt6 DLLs leaked into the Qt5 bundle.\n"; exit 1; \
 	 fi && \
-	 for f in jnext.exe Qt5Core.dll Qt5Svg.dll platforms/qwindows.dll SDL3.dll; do \
+	 for f in jnext.exe jnext.com Qt5Core.dll Qt5Svg.dll platforms/qwindows.dll SDL3.dll; do \
 		if [ ! -f "$$stage/$$f" ]; then \
 			printf "$(BADGE_FAIL) ERROR $(RESET) $$f missing from the Qt5 bundle.\n"; exit 1; \
 		fi; \
 	 done && \
-	 find "$$stage" -type f \( -iname '*.exe' -o -iname '*.dll' \) \
+	 find "$$stage" -type f \( -iname '*.exe' -o -iname '*.com' -o -iname '*.dll' \) \
 		-exec x86_64-w64-mingw32-strip --strip-all {} + && \
 	 bash packaging/verify-stripped.sh "$$stage" && \
 	 cp LICENSE README.md ChangeLog USAGE.md data/48rom.map "$$stage"/ && \
@@ -2283,15 +2286,16 @@ package-win32-qt5: win32-qt5-release
 	 stage="$(BUILD_DIR_WIN32_QT5_RELEASE)/dist/$$name" && \
 	 rm -rf "$(BUILD_DIR_WIN32_QT5_RELEASE)/dist" && mkdir -p "$$stage" && \
 	 bash packaging/windows/bundle-dlls.sh $(BUILD_DIR_WIN32_QT5_RELEASE)/jnext.exe "$$stage" && \
+	 cp $(BUILD_DIR_WIN32_QT5_RELEASE)/jnext.com "$$stage"/ && \
 	 if ls "$$stage"/Qt6*.dll >/dev/null 2>&1; then \
 		printf "$(BADGE_FAIL) ERROR $(RESET) Qt6 DLLs leaked into the Qt5 bundle.\n"; exit 1; \
 	 fi && \
-	 for f in jnext.exe Qt5Core.dll Qt5Svg.dll platforms/qwindows.dll SDL3.dll; do \
+	 for f in jnext.exe jnext.com Qt5Core.dll Qt5Svg.dll platforms/qwindows.dll SDL3.dll; do \
 		if [ ! -f "$$stage/$$f" ]; then \
 			printf "$(BADGE_FAIL) ERROR $(RESET) $$f missing from the Qt5 bundle.\n"; exit 1; \
 		fi; \
 	 done && \
-	 find "$$stage" -type f \( -iname '*.exe' -o -iname '*.dll' \) \
+	 find "$$stage" -type f \( -iname '*.exe' -o -iname '*.com' -o -iname '*.dll' \) \
 		-exec i686-w64-mingw32-strip --strip-all {} + && \
 	 bash packaging/verify-stripped.sh "$$stage" && \
 	 cp LICENSE README.md ChangeLog USAGE.md data/48rom.map "$$stage"/ && \
@@ -2312,15 +2316,16 @@ package-win32-sdl: win32-sdl-release
 	 stage="$(BUILD_DIR_WIN32_SDL_RELEASE)/dist/$$name" && \
 	 rm -rf "$(BUILD_DIR_WIN32_SDL_RELEASE)/dist" && mkdir -p "$$stage" && \
 	 bash packaging/windows/bundle-dlls.sh $(BUILD_DIR_WIN32_SDL_RELEASE)/jnext.exe "$$stage" && \
+	 cp $(BUILD_DIR_WIN32_SDL_RELEASE)/jnext.com "$$stage"/ && \
 	 if ls "$$stage"/Qt6*.dll >/dev/null 2>&1 || [ -d "$$stage/platforms" ]; then \
 		printf "$(BADGE_FAIL) ERROR $(RESET) Qt files leaked into the SDL-only bundle.\n"; exit 1; \
 	 fi && \
-	 for f in jnext.exe SDL3.dll; do \
+	 for f in jnext.exe jnext.com SDL3.dll; do \
 		if [ ! -f "$$stage/$$f" ]; then \
 			printf "$(BADGE_FAIL) ERROR $(RESET) $$f missing from the SDL-only bundle.\n"; exit 1; \
 		fi; \
 	 done && \
-	 find "$$stage" -type f \( -iname '*.exe' -o -iname '*.dll' \) \
+	 find "$$stage" -type f \( -iname '*.exe' -o -iname '*.com' -o -iname '*.dll' \) \
 		-exec i686-w64-mingw32-strip --strip-all {} + && \
 	 bash packaging/verify-stripped.sh "$$stage" && \
 	 cp LICENSE README.md ChangeLog USAGE.md data/48rom.map "$$stage"/ && \

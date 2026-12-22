@@ -2,7 +2,9 @@
 
 #include <array>
 #include <cstdint>
+#include <functional>
 #include <string>
+#include <utility>
 #include <vector>
 
 /// Warm-start state cache — the on-disk half of GH #234 / GH #72.
@@ -105,6 +107,13 @@ constexpr uint32_t kFormatVersion = 7;
 /// Command Line executing `PRINT ;: PAUSE 0`. Every cache written before has 0.
 constexpr uint32_t kRecordingVersion = 1;
 
+/// The same, for the boot recording of instant boot (`boot-m<N>.jwss`): what its recorder DOES
+/// (the capture point, the criterion, the read set). BUMP IT when that changes.
+///
+/// **1 - 2026-12-22.** Captured at the first frame boundary after the firmware's soft reset
+/// into NextZXOS (NR 0x02 bit 0 with NR 0x03 config mode clear).
+constexpr uint32_t kBootRecordingVersion = 1;
+
 /// Everything a cached recording must agree with before it may be restored.
 ///
 /// A mismatch on ANY field discards the file and re-boots. That is what keeps
@@ -162,6 +171,12 @@ struct Identity {
     /// own recording instead of overwriting one another's.
     bool experimental_core_30303 = false;
 
+    /// The BOOT recording of instant boot, not a NEX recording: selects the file
+    /// (`boot-m<N>.jwss`), and the key is the firmware's read set (`sd_image_sha256`
+    /// holds `boot_digest()`, `sd_image_mtime` and the sd2 fields are 0). Not in the on-disk
+    /// header: the run block's presence (offset 76) says it.
+    bool boot = false;
+
     /// `kFormatVersion` at the time of recording.
     uint32_t format_version = kFormatVersion;
 
@@ -207,7 +222,8 @@ std::string cache_dir();
 std::string cache_path(uint8_t machine_type);
 
 /// The cache file of an identity: `cache_path(machine_type)`, or, for an
-/// experimental-core-30303 recording, `warm-start-m<N>-x30303.jwss`. The ONE place
+/// experimental-core-30303 recording, `warm-start-m<N>-x30303.jwss`; a boot recording
+/// (`boot`) is `boot-m<N>.jwss` / `boot-m<N>-x30303.jwss`. The ONE place
 /// that picks the file name; load(), store() and the log lines go through it.
 std::string cache_path(const Identity& id);
 
@@ -223,6 +239,39 @@ bool load(const Identity& want, std::vector<uint8_t>& out, std::string& why);
 /// a failed store is never fatal to the caller, it only costs the next run
 /// another boot.
 bool store(const Identity& id, const std::vector<uint8_t>& state, std::string& why);
+
+/// A run of consecutive sectors: (first sector, count).
+using Run = std::pair<uint32_t, uint32_t>;
+
+/// Bounds on a boot recording's run list; a file declaring more is refused unread.
+constexpr uint32_t kMaxBootRuns = 4096;
+constexpr uint32_t kMaxBootSectors = 65536;
+
+/// Is `runs` a usable read set on a card of `card_bytes`: at most kMaxBootRuns runs and
+/// kMaxBootSectors sectors, each run of at least one sector, strictly ascending and not
+/// overlapping, and all inside the card. On false `why` says which.
+bool valid_runs(const std::vector<Run>& runs, uint64_t card_bytes, std::string& why);
+
+/// The sector reader the digest takes: the 512 bytes of `sector` as the guest reads them.
+using SectorReader = std::function<bool(uint32_t sector, uint8_t* out512)>;
+
+/// The boot recording's key: SHA-256(`power_on` || the run list (u32 LE first, u32 LE count
+/// each) || every sector of the runs, in order). False (with `why`) when a sector cannot be read.
+bool boot_digest(const std::array<uint8_t, 32>& power_on, const std::vector<Run>& runs,
+                 const SectorReader& read, std::array<uint8_t, 32>& out, std::string& why);
+
+/// Computes the digest of a file's run list against the live card (it reads the sectors).
+using BootDigestFn = std::function<bool(const std::vector<Run>&, std::array<uint8_t, 32>&, std::string&)>;
+
+/// `load()` for a boot recording (`want.boot`): the run list is read from the file and handed to
+/// `digest`, whose result must equal the file's key. Structure first, then the digest, then
+/// the payload is inflated; any refusal is a miss with a reason in `why`.
+bool load_boot(const Identity& want, const BootDigestFn& digest, std::vector<uint8_t>& out,
+               std::string& why);
+
+/// `store()` for a boot recording: `id.boot`, `id.sd_image_sha256` = boot_digest() of `runs`.
+bool store_boot(const Identity& id, const std::vector<Run>& runs,
+                const std::vector<uint8_t>& state, std::string& why);
 
 /// Called once after every SUCCESSFUL store(), when set. The browser build
 /// installs one that flushes its IndexedDB-backed warm-start directory, so the

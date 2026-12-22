@@ -57,6 +57,7 @@ RUN_TIMEOUT_S = 120.0    # ceiling for the command under test
 OUTPUT_QUIET_S = 12.0    # a GUI child prints nothing while its DLLs load
 COMPLETION_TIMEOUT_S = 20.0  # extra prompt from the GH #212 completion signal
 EXIT_DRAIN_S = 5.0
+CTRLC_DELAY_S = 3.0       # let the session run before the Ctrl+C
 
 
 class Console:
@@ -151,6 +152,13 @@ def main() -> int:
         before = con.captured.count(MARKER)
 
         con.send(" ".join(sys.argv[1:]))
+        # WIN_CONSOLE_CTRLC=1: the command is a session that never ends by
+        # itself. Once it has loaded its program, deliver Ctrl+C as the console
+        # does, and carry on as for a command that ends.
+        if os.environ.get("WIN_CONSOLE_CTRLC") == "1":
+            con.wait_for(b"NEX: loaded", 1, RUN_TIMEOUT_S)
+            time.sleep(CTRLC_DELAY_S)
+            os.write(con.fd, b"\x03")
         # The returning prompt means cmd ACCEPTED the line, and nothing more:
         # cmd does not wait for a GUI-subsystem child, so it prompts again
         # immediately while jnext is still loading its Qt DLLs. If the prompt
@@ -164,7 +172,12 @@ def main() -> int:
         # Wait for it so the capture can prove/disprove it, but do not gate
         # `ran` on it — the caller asserts, and a missing trailing prompt is
         # the regression this row exists to catch, not a harness fault.
-        con.wait_for(MARKER, before + 2, COMPLETION_TIMEOUT_S)
+        # A caller that waits for its command (a jnext.com launch) has no extra
+        # prompt to wait for: an extra one, if a regression made it, arrives at
+        # exit, long before the quiet drain above ends. WIN_CONSOLE_WAITED=1
+        # skips the wait.
+        if os.environ.get("WIN_CONSOLE_WAITED") != "1":
+            con.wait_for(MARKER, before + 2, COMPLETION_TIMEOUT_S)
 
         con.send("exit")
         deadline = time.monotonic() + EXIT_DRAIN_S
