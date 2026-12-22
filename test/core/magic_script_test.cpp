@@ -41,11 +41,11 @@ namespace {
 
 int g_total = 0, g_pass = 0, g_fail = 0;
 
-void check(const char* id, const char* desc, bool cond) {
+void check(const char* id, const char* desc, bool cond, const std::string& detail = {}) {
     report_row_id(id);
     ++g_total;
     if (cond) ++g_pass;
-    else { ++g_fail; std::printf("  FAIL %s: %s\n", id, desc); }
+    else { ++g_fail; std::printf("  FAIL %s: %s%s%s\n", id, desc, detail.empty() ? "" : " | got: ", detail.c_str()); }
 }
 
 using K = MagicScript::Result::Kind;
@@ -281,7 +281,7 @@ int main() {
         build(emu, 0xBEEF, 0xCAFE);
         const std::string err = capture_stderr([&] { port_write(emu, 0xCAFE, "exit 1\n"); });
         check("MSCR-15", "`exit 1` written to the magic port is printed there, not run as a command",
-              !emu.take_guest_exit_request() && err == "exit 1\n");
+              !emu.take_guest_exit_request() && err == "exit 1\n", err);
     }
 
     // MSCR-16: the warm-start recorder has the port off.
@@ -308,7 +308,7 @@ int main() {
             err += capture_stderr([&] { port_write(second, 0xCAFE, "lo\n"); });
         }
         check("MSCR-17", "a partial magic-port line is not carried into the next Emulator",
-              err == "lo\n");
+              err == "lo\n", err);
     }
 
     // MSCR-18: first exit wins within a frame.
