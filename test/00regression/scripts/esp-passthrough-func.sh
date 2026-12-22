@@ -165,8 +165,8 @@ PY
     else
         fail_row " (${#faults[@]} fault(s) running .nbnget through passthrough)"
         printf '      %s\n' "${faults[@]}"
-        echo "      --- peer log ---"; head -n 40 "$peer_log" | sed 's/^/      | /'
-        echo "      --- esp01 lines ---"; grep -a "esp01\|AT <-\|passthrough" "$run_log" | head -n 40 | sed 's/^/      | /'
+        echo "      --- peer log ---"; sed -n '1,40s/^/      | /p' "$peer_log"
+        echo "      --- esp01 lines ---"; grep -a -m 40 "esp01\|AT <-\|passthrough" "$run_log" | sed 's/^/      | /'
     fi
     fi
 fi
