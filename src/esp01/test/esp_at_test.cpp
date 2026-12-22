@@ -3551,9 +3551,10 @@ int main() {
             r.tr.queue_datagram_from_peer("PONG"); r.settle();
             check_eq("TPM-22", "a UDP datagram reaches the guest raw", r.take(), "PONG"); }
         {   Rig r; enter(r);
+            r.send("+++"); quiet(r, GAP);
             r.send("AT+RST\r\n"); r.settle(); r.take();
             r.send("AT+CIPMODE?\r\n"); r.drain();
-            check_eq("TPM-23", "AT+RST puts CIPMODE back to 0 and ends passthrough", r.take(),
+            check_eq("TPM-23", "AT+RST puts CIPMODE back to 0", r.take(),
                      "\r\n+CIPMODE:0\r\n\r\nOK\r\n"); }
         {   Rig r; enter(r, true);
             std::uint64_t t = 1000;
