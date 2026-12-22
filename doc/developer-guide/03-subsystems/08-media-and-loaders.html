@@ -202,7 +202,7 @@
   <div class="md-source__repository">
     GitHub
     <ul class="md-source__facts jnext-facts">
-      <li class="md-source__fact" title="the jnext version this guide was rendered from">This version: v1.5.36</li>
+      <li class="md-source__fact" title="the jnext version this guide was rendered from">This version: v1.5.37</li>
       <li class="md-source__fact" id="jnext-latest-fact" title="version.yaml on GitHub main, fetched live and uncached">Latest version: &mdash;</li>
     </ul>
   </div>
@@ -283,7 +283,7 @@
   <div class="md-source__repository">
     GitHub
     <ul class="md-source__facts jnext-facts">
-      <li class="md-source__fact" title="the jnext version this guide was rendered from">This version: v1.5.36</li>
+      <li class="md-source__fact" title="the jnext version this guide was rendered from">This version: v1.5.37</li>
       <li class="md-source__fact" id="jnext-latest-fact" title="version.yaml on GitHub main, fetched live and uncached">Latest version: &mdash;</li>
     </ul>
   </div>
@@ -1186,6 +1186,23 @@
       
     </span>
   </a>
+  
+    <nav class="md-nav" aria-label="The warm start: applying a NEX to a machine the firmware made">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#the-boot-recording-instant-boot" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        The boot recording: instant boot
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
   
 </li>
       
@@ -3373,7 +3390,7 @@ the guest's own driver talks to. Both are called out below.</p>
 </tbody>
 </table>
 <p>Format selection is by <strong>file extension</strong>: for <code>--load</code> in <code>src/main.cpp</code>
-(the <code>ext</code> chain, <code>src/main.cpp:3746-3809</code>), and again in the GUI's file dialogs and in the headless
+(the <code>ext</code> chain, <code>src/main.cpp:3759-3853</code>), and again in the GUI's file dialogs and in the headless
 snapshot writer. There is no content sniffing of programs, and an extension jnext does not
 recognise is a hard error naming the supported set rather than a guess at what
 the file might be. The one exception is an archive (below), which is recognised
@@ -4082,6 +4099,41 @@ end-to-end record → cache → restore round trip, which needs a real SD image
 and so cannot be a unit test, and <code>warm-start-chans-func</code>, which runs a
 program that prints through the ROM warm and through the real chain and
 compares the two (also on a welcome-disabled card and a 60 Hz card).</p>
+<h3 id="the-boot-recording-instant-boot">The boot recording: instant boot<a class="headerlink" href="#the-boot-recording-instant-boot" title="Permanent link">&para;</a></h3>
+<p><code>--instant-boot</code> (<code>startup.instant_boot</code>) uses the same machinery for a plain Next start, with
+a recording of its own: <code>Emulator::instant_boot()</code> replaces the freshly <code>init()</code>ed machine by a
+recording of the firmware's boot and lets NextZXOS's start-up, <code>autoexec.bas</code> and the menu run
+live. <code>instant_boot::decide()</code> (<code>src/platform/instant_boot.h</code>, a table like <code>fast_boot::decide()</code>)
+says when it is asked for and not given; <code>main.cpp</code> calls it once, after the frontend is up and
+the starting CPU speed is written, and before any recorder or fast boot is armed.</p>
+<ul>
+<li><strong>The capture point is a hardware event.</strong> The recorder, a second <code>Emulator</code> booted from power-on
+  with <code>warm_start_boot_config()</code> (the RTC pinned, host outputs off) and with no input, runs until the
+  first frame boundary after a soft reset (NR 0x02 bit 0) made with NR 0x03 config mode clear:
+  the firmware's handover to NextZXOS, <code>boot_handover_seen_</code>, set in <code>Emulator::soft_reset()</code>
+  (about frame 486 on the distribution card). It then checks <code>nextzxos_resident()</code>, gives up after
+  <code>kInstantBootBudgetUnits</code> (1200 frames at 50 Hz), and refuses to cache a boot that wrote to the
+  card, touched the second card or read through a host overlay. Everything before that point depends
+  only on the firmware's own files; everything after it reads <code>/NEXTZXOS/</code>, so editing <code>autoexec.bas</code>
+  never invalidates the recording. <code>frame_num_</code> is NOT rebased (unlike the NEX recording's 500).</li>
+<li><strong>The key is the read set, not the card's modification time.</strong> <code>SdCardDevice::begin_read_log()</code>
+  logs every sector the guest reads (<code>load_read_block()</code>, the path CMD17 and every CMD18 block take,
+  the write journal included). The cache stores the log as ascending <code>(first sector, count)</code> runs and
+  its digest in the header's SHA-256 field: SHA-256 of the power-on digest (the recorder's state
+  stream right after <code>init()</code>, which covers every config field and the ROMs the host extractor reads
+  from the card), the run list, and the sectors as the guest reads them
+  (<code>SdCardDevice::read_guest_sector()</code>, through the journal, never an overlay). <code>Emulator::instant_boot()</code>
+  derives the same digest from a throwaway machine at start; any change to a sector the firmware read,
+  to a host-extracted ROM or to the card's size is a miss, and any write elsewhere on the card is not.</li>
+<li><strong>The file is <code>boot-m&lt;N&gt;.jwss</code></strong> (<code>-x30303</code> under the experimental core): the NEX recording's
+  <code>JNEXTWS4</code> layout with the run count <code>N</code> in the 4 bytes at header offset 76 (reserved and zero
+  before, so NEX files read as they did) and <code>N</code> 8-byte runs between the header and the payload.
+  <code>warm_start::load_boot()</code> bounds <code>N</code> (4096) and the total (65536 sectors), requires strictly
+  ascending runs inside the card, compares the digest and only then inflates.</li>
+<li><strong>Tests.</strong> <code>test/warm_start/instant_boot_test.cpp</code> (<code>IB-EQ-*</code>: a restored machine is byte-identical
+  to a normal boot at the same frame; <code>IB-CAP-*</code>, <code>IB-KEY-*</code>, <code>IB-REC-*</code>, <code>IB-FILE-*</code>, <code>IBT-*</code>) and the
+  <code>instant-boot-func</code> regression row.</li>
+</ul>
 <h2 id="the-esxdos-stand-in-for-directly-loaded-programs">The esxDOS stand-in for directly loaded programs<a class="headerlink" href="#the-esxdos-stand-in-for-directly-loaded-programs" title="Permanent link">&para;</a></h2>
 <p>On hardware a NEX is always started by NextZXOS's <code>nexload</code>, so the program
 can call the esxDOS / NextZXOS API: <code>RST $08</code> followed by a one-byte call

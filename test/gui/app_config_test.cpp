@@ -1752,6 +1752,34 @@ static void test_fast_boot_hide(QTemporaryDir& dir) {
           r.data().fast_boot_hide_screen && raw == "true", raw);
 }
 
+// ── AC-120 / AC-121: GH #643 - `[startup] instant_boot` (off by default) ───────────────────────────────────
+// Oracle: the key row (Bool, off by default: the issue asks for an option); read back from the real file.
+static void test_instant_boot(QTemporaryDir& dir) {
+    set_group("AC-IBOOT");
+    using config_keys::KeyId;
+    const QString none = fresh_ini_path(dir, "iboot-none");
+    AppConfig empty(none);
+    empty.load();
+    const QString pt = fresh_ini_path(dir, "iboot-true");
+    { AppConfig w(pt); w.load(); w.data().instant_boot = true; w.save(); }
+    AppConfig on(pt);
+    on.load();
+    check("AC-120", "startup.instant_boot defaults to false (a fresh struct, a load with no key); true saves as 'true' "
+                    "under [startup] and loads back true",
+          !AppConfigData().instant_boot && !empty.data().instant_boot &&
+              raw_text(pt, "startup/instant_boot") == "true" && on.data().instant_boot,
+          raw_text(pt, "startup/instant_boot"));
+    config_keys::Assignment a, bad;
+    std::string why, why_bad;
+    const bool pa = config_keys::parse_assignment("startup.instant_boot=true", a, why) &&
+                    a.id == KeyId::StartupInstantBoot && a.text == "true";
+    const bool refused = !config_keys::parse_assignment("startup.instant_boot=maybe", bad, why_bad);
+    check("AC-121", "--set startup.instant_boot=true parses to KeyId::StartupInstantBoot with the canonical 'true'; "
+                    "=maybe is refused, and the key names --instant-boot as its flag",
+          pa && refused && std::string(config_keys::info(KeyId::StartupInstantBoot).flag) == "--instant-boot",
+          why + " | " + why_bad);
+}
+
 // GH #505: the second SD card's saved path.
 static void test_sd_card2(QTemporaryDir& dir) {
     set_group("AC-SDCARD2");
@@ -2126,6 +2154,7 @@ int main() {
     test_source_dirs(dir);
     test_source_scheme(dir);
     test_fast_boot_hide(dir);
+    test_instant_boot(dir);
     test_sd_card2(dir);
     test_sdmanager_keys(dir);
     test_remote_keys(dir);

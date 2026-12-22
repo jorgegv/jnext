@@ -200,7 +200,7 @@
   <div class="md-source__repository">
     GitHub
     <ul class="md-source__facts jnext-facts">
-      <li class="md-source__fact" title="the jnext version this guide was rendered from">This version: v1.5.36</li>
+      <li class="md-source__fact" title="the jnext version this guide was rendered from">This version: v1.5.37</li>
       <li class="md-source__fact" id="jnext-latest-fact" title="version.yaml on GitHub main, fetched live and uncached">Latest version: &mdash;</li>
     </ul>
   </div>
@@ -281,7 +281,7 @@
   <div class="md-source__repository">
     GitHub
     <ul class="md-source__facts jnext-facts">
-      <li class="md-source__fact" title="the jnext version this guide was rendered from">This version: v1.5.36</li>
+      <li class="md-source__fact" title="the jnext version this guide was rendered from">This version: v1.5.37</li>
       <li class="md-source__fact" id="jnext-latest-fact" title="version.yaml on GitHub main, fetched live and uncached">Latest version: &mdash;</li>
     </ul>
   </div>
@@ -5100,7 +5100,9 @@ YOUR FILES OUT</strong>.</dd>
 <dt><strong>--warm-start-regenerate</strong></dt>
 <dd>
 <p>Discard the cached warm-start recording and take a fresh one on the
-next <strong>--load</strong> of a <code>.nex</code> file.</p>
+next <strong>--load</strong> of a <code>.nex</code> file. With <strong>--instant-boot</strong> (or the
+Preference) it also discards the boot recording and takes a fresh
+one.</p>
 <p>A <strong>--load</strong> of a <code>.nex</code> on the ZX Spectrum Next runs the program on
 a RECORDING of a real firmware boot, not on the machine <strong>jnext</strong>
 assembles. This is the behaviour, not an option: on the first load
@@ -5216,6 +5218,30 @@ until fast boot ends, so the first picture is the screen it ends on;
 screenshots, recordings and the debugger still see the real screen.
 <strong>--headless</strong> runs uncapped already, so there it has no effect, and
 <strong>jnext</strong> warns. The same as <code>--set startup.fast_boot_seconds</code>.</dd>
+<dt><strong>--instant-boot</strong></dt>
+<dd>Start a plain Next from a recording of the firmware boot, straight
+into NextZXOS, instead of running the firmware (the splash, its
+menu) first. The recording ends at the firmware’s handover to
+NextZXOS, so NextZXOS’s own start-up, its <code>autoexec.bas</code> and the
+menu run live as usual, and editing anything under <code>/NEXTZXOS/</code> on
+the card keeps the recording valid. The first start, and one after a
+change to a file the firmware reads or to the card’s size, boots the
+firmware once to record it (about two seconds longer); the recording
+is kept in <code>~/.jnext/warm-start/</code>. Off by default. Only the Next
+machine with an SD card, never when a program is loaded at start
+(<strong>--load</strong>, <strong>--inject</strong>, <strong>--rzx-play</strong>) and not in the browser
+build; <strong>jnext</strong> warns when asked and declined. It applies to the
+launch only: a hard reset, <strong>F1</strong> and a machine change boot the
+firmware, which is how to reach its menu. The machine frame counter
+is not rebased (the first frame shown is the recording’s), so
+<code>on frame N</code> script rules and <strong>--fast-boot</strong> keep their meaning,
+but the <strong>--delayed-*</strong> options count from the launch and so land
+about 486 machine frames later, and the starting CPU speed is
+replaced by the one NextZXOS had set, breakpoints in the firmware do
+not fire and frames below the handover (about 486) never run. The
+same as <code>--set startup.instant_boot=true</code>;
+<code>--set startup.instant_boot=false</code> turns the saved Preference off
+for one run.</dd>
 <dt><strong>--when-slow-prefer</strong> <em>WHAT</em></dt>
 <dd>
 <p>What to sacrifice on a host that cannot emulate in real time:
@@ -6386,6 +6412,10 @@ All frontends.</dd>
 <dt><code>startup.fast_boot_seconds</code> <em>0..60</em></dt>
 <dd>Seconds of a plain Next start run at maximum speed, 0 = off;
 <strong>--fast-boot</strong>. The Qt window and the SDL-only build.</dd>
+<dt><code>startup.instant_boot</code> <em>true|false</em></dt>
+<dd>Start a plain Next from a recording of the firmware boot;
+<strong>--instant-boot</strong>. Default false. The Qt window, the SDL-only build
+and <strong>--headless</strong>.</dd>
 <dt><code>startup.fast_boot_hide_screen</code> <em>true|false</em></dt>
 <dd>Keep the window black while fast boot runs; any key, a pause or a
 debugger stop shows the screen at once. Default false. The Qt window
