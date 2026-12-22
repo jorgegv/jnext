@@ -211,9 +211,12 @@ int main() {
     }
 
     // MSCR-08: bytes outside printable ASCII.
-    check("MSCR-08", "0x01, 0x80 and 0xFF in a line make it invalid",
-          one("exit\x01\n").kind == K::Invalid && one("exit\x80\n").kind == K::Invalid &&
-          one("ex\xFF" "it\n").kind == K::Invalid);
+    auto bad_byte = [](const std::string& s) {
+        auto r = one(s);
+        return r.kind == K::Invalid && r.message.find("printable") != std::string::npos;
+    };
+    check("MSCR-08", "0x01, 0x80 and 0xFF in a line make it invalid, for that reason",
+          bad_byte("exit\x01\n") && bad_byte("exit\x80\n") && bad_byte("ex\xFF" "it\n"));
 
     // MSCR-09: a line split across calls.
     {
