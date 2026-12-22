@@ -521,10 +521,13 @@ while jnext runs neither starts nor stops it. Three pieces:
   `JoyUartEndpoint`'s non-blocking semantics; on Windows QEMU's stdin and stdout
   (`-qmp stdio`), where stdout is a pipe jnext reads. QEMU's Windows stdio
   chardev writes synchronously, so a full pipe would stall QEMU's main loop:
-  `pl011()` drains it every live frame. The monitor is bounded: a call waits at
-  most 10 ms for its reply, one request is outstanding at a time, and a late
-  reply is discarded by id, so a stuck QEMU costs one wait and then nothing per
-  frame (the last line stands). The stream is untrusted (QEMU, or whatever
+  `pl011()` drains it every live frame (a paused machine runs no frames, so the
+  pipe is drained again when it resumes; only rare QMP events can queue up
+  meanwhile). The monitor is bounded: a call waits at
+  most 10 ms for its reply, one request is outstanding at a time, and a reply
+  that arrives after its request timed out is consumed but not used (the
+  monitor's timed-out flag, not its id, decides), so a stuck QEMU costs one
+  wait and then nothing per frame (the last line stands). The stream is untrusted (QEMU, or whatever
   binary the user named): replies are accepted only as one JSON object with the
   outstanding integer `id` and a `return` string of an address and exactly three
   `0x` words of at most 8 hex digits, lines are capped at 4 KiB and reads per

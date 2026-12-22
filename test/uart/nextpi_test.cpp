@@ -3158,6 +3158,75 @@ static void test_pi_monitor_rows() {
                   static_cast<void*>(before.pi_monitor), static_cast<void*>(live.pi_monitor),
                   static_cast<void*>(qemu.monitor()), static_cast<void*>(boot.pi_monitor)));
     }
+
+    // PIT-74 - A LATE REPLY IS NOT A READING. After a request timed out, its answer arrives in the
+    // next call, which sends a new request that is NOT answered in time: the late 208 must not be
+    // returned as that call's reading (an accepted one would be); a later call whose request is
+    // answered in time gives 1667.
+    {
+        auto f = std::make_unique<FakeQmp>();
+        FakeQmp* fp = f.get();
+        int answer_from = 3;   // answer request ids from this one on
+        fp->on_line = [fp, &answer_from](const std::string& line) {
+            const int id = request_id(line);
+            if (line.find("qmp_capabilities") != std::string::npos)
+                fp->say("{\"return\": {}, \"id\": " + std::to_string(id) + "}\n");
+            else if (id >= answer_from)
+                fp->say(qmp_reply(id, kXpText));
+        };
+        PiMonitor mon(std::move(f));
+        mon.set_reply_wait_ms(15);
+        PiLine got{0, 0};
+        const bool caps  = mon.pl011(got);                 // capabilities only
+        const bool lost  = mon.pl011(got);                 // request 1: no answer in time
+        fp->say(qmp_reply(1, "20201024: 0x00000003 0x00000010 0x00000070\\r\\n"));   // late: 208
+        const bool late  = mon.pl011(got);                 // takes the late reply, sends request 2: unanswered
+        const bool again = mon.pl011(got);                 // request 2 is still outstanding: nothing new
+        fp->say(qmp_reply(2, kXpText));                    // request 2's own answer is late too
+        const bool good  = mon.pl011(got);                 // consumed; request 3 is answered in time: 1667
+        check("PIT-74",
+              "a reply that arrives after its request timed out is consumed but never returned as a "
+              "reading: the call that takes it returns none, and the next request answered in time "
+              "gives the reading (1667, not the late 208)",
+              !caps && !lost && !late && !again && good && got.divisor == 1667,
+              fmt("caps=%d lost=%d late=%d again=%d good=%d got {%u,%02X} (want only good, {1667,70})",
+                  caps ? 1 : 0, lost ? 1 : 0, late ? 1 : 0, again ? 1 : 0, good ? 1 : 0, got.divisor,
+                  got.lcr_h));
+    }
+
+    // PIT-75 - A FLOOD IS READ IN BOUNDED SLICES. A transport that always has data (an event stream
+    // that never stops) costs one call at most PiMonitor::kMaxRead (+ one read) bytes, so the frame
+    // is not held by the stream. With no reply wait a call makes exactly one pass.
+    {
+        struct Flood : PiMonitor::Transport {
+            std::size_t total = 0, budget = 8u << 20;
+            std::size_t read(uint8_t* buf, std::size_t cap) override {
+                const std::size_t n = std::min({cap, std::size_t{1024}, budget});
+                std::memset(buf, 'x', n);
+                budget -= n;
+                total += n;
+                return n;
+            }
+            std::size_t write(const uint8_t*, std::size_t len) override { return len; }
+        };
+        auto f = std::make_unique<Flood>();
+        Flood* fl = f.get();
+        PiMonitor mon(std::move(f));
+        mon.set_reply_wait_ms(0);
+        PiLine got{0, 0};
+        mon.pl011(got);
+        const std::size_t first = fl->total;
+        mon.pl011(got);
+        const std::size_t second = fl->total - first;
+        check("PIT-75",
+              "a transport that never runs dry costs one call at most 64 KiB of reading (and one more "
+              "read), the next call the same again; the line buffer stays within its cap",
+              first >= PiMonitor::kMaxRead && first <= PiMonitor::kMaxRead + 1024 &&
+                  second >= PiMonitor::kMaxRead && second <= PiMonitor::kMaxRead + 1024 &&
+                  mon.buffered() <= PiMonitor::kMaxLine,
+              fmt("first call read %zu, second %zu (want %zu..%zu each), buffered %zu", first, second,
+                  PiMonitor::kMaxRead, PiMonitor::kMaxRead + 1024, mon.buffered()));
+    }
 }
 
 int main(int argc, char** argv) {

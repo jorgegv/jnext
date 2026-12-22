@@ -593,6 +593,11 @@ network or a NextPi image.
 | PI-80 | `carries` at divisor 1667, prescaler 243, 28 MHz, framing 0x00..0x1F against LCR_H 0x56 (7E1), 0x78 (8N2), 0x52 (7O1), 0xF6 (8 bits, stick) | Pi to guest: 7E1 only 0x14, 8N2 0x18..0x1B, 7O1 only 0x16, stick none; guest to Pi at 7E1: 0x10..0x17 (7 data bits) |
 | PI-81 | `carries` and `pi_byte_ticks` for divisors 0, 26, 63 at prescalers 243 and 14 | false both ways; ticks >= 1 |
 | PI-90 | `carries` at the exact edges of both sampling windows (equal sides, 8N1, 28 MHz, found by search) | to guest: early edge carries, late edge does not; to Pi: early edge carries, late edge does not |
+| PI-91 | 3000 queued Pi bytes at 921600, NR 0x11 = 1 (28571429 Hz), one frame | consumed = frame_ticks / 310 (not / 303) |
+| PI-92 | 600 bytes drained in the frame the reading switches 115176 -> 921600, Next at 243 | all heard; the frame consumes frame_ticks / 2431, not all 600 |
+| PI-93 | 1000 bytes dropped at a closed NR 0xA0 gate over 3 frames, Pi switched to 921600, 600 more, gate opened | first batch's rest crosses at 243; the 600 are all lost (mismatch 600) |
+| PI-94 | peer loss discards the queue; Pi at 921600; 10 bytes from the new peer, Next at 243 | all 10 lost (mismatch 10) |
+| PI-95 | no firmware boot: power-on NR 0x11 (0), prescaler 243 | NR 0x11 = 0; both directions cross |
 | PI-82 | scripted `PiLineSource`: 115176, prescaler 243, host `4F 4B` in the frame whose reading shows 921600; then prescaler 30, host `50 4F 4E 47`; then 243, host `58` | the first two cross; the last is lost (`rx_line_mismatch` 1). Kills "judge by the later reading only" |
 | PI-83 | prescaler 30, source 115176, host `51` in the frame whose reading shows 921600 | crosses (only the later reading carries it). Kills "earlier reading only" |
 | PI-84 | prescaler 243, the reading that shows 921600 also writes `4E` to the host FIFO | `4E` is lost in the following frame (`rx_line_mismatch` 1). Kills "read before the drain" |
@@ -733,6 +738,8 @@ listed in Group 17 moved here in GH #331, and PIT-16..23 cover the Pi audio path
 | PIT-71 | the launched stand-in's QMP (FIFOs on POSIX, stdio on Windows/wine), its `pl011` file `1a 03 70`, `03 10 70`, `1a 03 56` | {1667,0x70}, {208,0x70}, {1667,0x56} |
 | PIT-72 | an Emulator built by `link_config`, stand-in at `03 10 70` | the Emulator reaches the 921600 line; guest byte at prescaler 30 reaches the Pi, at 243 does not (`tx_line_mismatch` 1) |
 | PIT-73 | `link_config` before and after start; `warm_start_boot_config` | `pi_monitor` null, then the launcher's monitor; cleared for the recording boot |
+| PIT-74 | a reply after its request timed out, taken by a call whose own request is unanswered | that call returns no reading; a later request answered in time gives 1667, not the late 208 |
+| PIT-75 | a transport that never runs dry, reply wait 0 | one call reads at most 64 KiB + one read; line buffer within 4 KiB |
 
 Functional row `nextpi-link-func`: the real binary starts the stand-in QEMU, the
 launcher's link is attached to UART 1 over the platform's transport (the FIFO pair,

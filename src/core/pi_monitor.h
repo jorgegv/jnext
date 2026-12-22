@@ -25,7 +25,7 @@
 /// never waits for more than `reply_wait_ms` (10 ms): a QEMU that does not
 /// answer costs one such wait, and then nothing per frame, because one request
 /// is outstanding at most and a frame that finds it unanswered just looks again.
-/// Its late reply is consumed and discarded by id.
+/// Its late reply is consumed (matched by id, dropped because the request had timed out).
 ///
 /// HOSTILE INPUT. The stream is data from QEMU, or from whatever binary the
 /// user named as `qemu-system-arm`. A reply is trusted only when it is one
