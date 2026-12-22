@@ -143,12 +143,46 @@ inline std::filesystem::file_time_type ft_local(int y, int mo, int d, int h, int
 }
 
 // Set the modification time of `p` to a local instant. False when refused.
+// Windows goes through SetFileTime on a handle opened with backup semantics:
+// std::filesystem::last_write_time cannot set a DIRECTORY's time there
+// (permission denied) and silently drops a time past 2106 under MinGW.
+#ifdef _WIN32
+}  // namespace
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#include <windows.h>
+namespace {
+inline bool set_host_mtime(const std::filesystem::path& p, int y, int mo, int d, int h,
+                           int mi, int s, int ms = 250) {
+    std::tm tm{};
+    tm.tm_year = y - 1900; tm.tm_mon = mo - 1; tm.tm_mday = d;
+    tm.tm_hour = h; tm.tm_min = mi; tm.tm_sec = s; tm.tm_isdst = -1;
+    const long long t = static_cast<long long>(std::mktime(&tm));
+    if (t < 0) return false;
+    const unsigned long long ft = (static_cast<unsigned long long>(t) + 11644473600ull) * 10000000ull +
+                                  static_cast<unsigned long long>(ms) * 10000ull;
+    FILETIME w;
+    w.dwLowDateTime = static_cast<DWORD>(ft & 0xFFFFFFFFu);
+    w.dwHighDateTime = static_cast<DWORD>(ft >> 32);
+    HANDLE hd = CreateFileW(p.c_str(), FILE_WRITE_ATTRIBUTES, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                            nullptr, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, nullptr);
+    if (hd == INVALID_HANDLE_VALUE) return false;
+    const BOOL ok = SetFileTime(hd, nullptr, nullptr, &w);
+    CloseHandle(hd);
+    return ok != 0;
+}
+#else
 inline bool set_host_mtime(const std::filesystem::path& p, int y, int mo, int d, int h,
                            int mi, int s, int ms = 250) {
     std::error_code ec;
     std::filesystem::last_write_time(p, ft_local(y, mo, d, h, mi, s, ms), ec);
     return !ec;
 }
+#endif
 
 inline bool stamped(const RawDirent& e, uint16_t date, uint16_t time) {
     return e.found && e.wrt_date == date && e.wrt_time == time &&
