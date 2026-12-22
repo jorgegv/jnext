@@ -5104,11 +5104,11 @@ static void q_wp3_trace_export_rows() {
     std::remove(path.c_str());
     char want[320];
     std::snprintf(want, sizeof(want),
-        "%012llu  $8000  AF=12D5 BC=3456 DE=789A HL=BCDE"
+        "%012llu  $8000  00           NOP               AF=12D5 BC=3456 DE=789A HL=BCDE"
         "  AF'=1111 BC'=2222 DE'=3333 HL'=4444"
         "  IX=5555 IY=6666 SP=FF00"
         "  (SP)=ABCD I=3F R=%02X IM1 IFF1=0 IFF2=1"
-        "  MMU=%02X %02X %02X %02X %02X %02X %02X %02X ROM=03 FETCH=P04  [SZ-H-P-C]  00",
+        "  MMU=%02X %02X %02X %02X %02X %02X %02X %02X ROM=03 FETCH=P04  [SZ-H-P-C]",
         static_cast<unsigned long long>(e.cycle), e.r,
         e.mmu[0], e.mmu[1], e.mmu[2], e.mmu[3], e.mmu[4], e.mmu[5], e.mmu[6], e.mmu[7]);
     // ROM= is a literal, not read back from the entry: a 48K maps ROM in
@@ -5324,9 +5324,8 @@ static void q_trace_halt_rows() {
               rc == Result::Ok && lines.size() == 4 &&
                   lines[2].find("$8002") != std::string::npos &&
                   lines[3].compare(0, std::strlen(want), want) == 0 &&
-                  lines[2].size() >= 4 && lines[3].size() >= 4 &&
-                  lines[2].compare(lines[2].size() - 4, 4, "  76") == 0 &&
-                  lines[3].compare(lines[3].size() - 4, 4, "  76") == 0,
+                  lines[2].find("  $8002  76           HALT  ") != std::string::npos &&
+                  lines[3].find("  $8002  76           HALT  ") != std::string::npos,
               "lines " + std::to_string(lines.size()));
     }
     {
