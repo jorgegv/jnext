@@ -2217,6 +2217,41 @@ void test_reload_on_change_control()
           " kept=" + std::to_string(kept) + " cleared=" + std::to_string(cleared));
 }
 
+// PA-48: GH #643 - the Startup tab's "Instant boot into NextZXOS" check box is filled from the saved value (true), an
+// untouched Apply carries true through, and unticking it collects false. Oracle: the issue's wording (a checkbox
+// "instant boot into NextZXOS" in Preferences); the dialog's own collect().
+void test_instant_boot_control()
+{
+    AppConfigData initial;
+    initial.instant_boot = true;
+    PreferencesDialog dlg(initial);
+    auto* box = dlg.findChild<QCheckBox*>(QStringLiteral("instantBootCheck"));
+    auto* tabs = dlg.findChild<QTabWidget*>();
+    const bool on_startup_tab = box && tabs && tabs->tabText(tabs->indexOf(box->parentWidget())) == QStringLiteral("Startup");
+    const bool filled = box && box->isChecked() && box->text() == QStringLiteral("Instant boot into NextZXOS");
+    bool kept = false, cleared = false;
+    if (box) {
+        AppConfigData got;
+        bool emitted = false;
+        QObject::connect(&dlg, &PreferencesDialog::apply_requested,
+                         [&](const AppConfigData& cfg) { emitted = true; got = cfg; });
+        auto* buttons = dlg.findChild<QDialogButtonBox*>();
+        auto* apply = buttons ? buttons->button(QDialogButtonBox::Apply) : nullptr;
+        if (apply) {
+            apply->click();
+            kept = emitted && got.instant_boot;
+            emitted = false;
+            box->setChecked(false);
+            apply->click();
+            cleared = emitted && !got.instant_boot;
+        }
+    }
+    check("PA-48", "the Startup tab has the Instant boot into NextZXOS check box, starting from the saved value (true); an untouched Apply carries true and unticking it collects false",
+          on_startup_tab && filled && kept && cleared,
+          std::string("box=") + (box ? "yes" : "no") + " tab=" + std::to_string(on_startup_tab) + " filled=" + std::to_string(filled) +
+          " kept=" + std::to_string(kept) + " cleared=" + std::to_string(cleared));
+}
+
 // PA-45: GH #595 - the User Interface tab is one QFormLayout of (name label, control) rows: no spanning row, no empty label, no check box
 // or radio button carrying its setting's name as its own text, and every label is the buddy of its control. A later row follows the
 // same shape because this one lists the tab's rows exactly.
@@ -2356,6 +2391,7 @@ int main(int argc, char** argv)
     test_sd_manager_style_control();
     test_check_for_updates_control();
     test_reload_on_change_control();
+    test_instant_boot_control();
     test_user_interface_tab_layout();
     test_gamepad_mappings_control();
 

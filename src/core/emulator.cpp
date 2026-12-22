@@ -320,6 +320,7 @@ bool Emulator::init(const EmulatorConfig& cfg, bool preserve_memory)
         irq_scheduler_.reset();
         frame_cycle_ = 0;
         frame_num_   = 0;
+        boot_handover_seen_ = false;     // instant boot: the firmware's soft reset into NextZXOS
         restored_frame_start_ = false;   // GH #278
         // No frame is in flight after a hard reset. A soft reset keeps the
         // clock, the scheduler and frame_cycle_, so the frame it lands in
@@ -8890,6 +8891,243 @@ Emulator::WarmStartProgress Emulator::prepare_warm_start(uint32_t max_frames)
     return prog;
 }
 
+// ---------------------------------------------------------------------------
+// Instant boot (GH #643): a plain Next start restores a recording of the firmware's boot
+// and runs the rest (NextZXOS start-up, autoexec, the menu) live. See
+// doc/design/WARM-START-STATE-CACHE.md section 13.
+// ---------------------------------------------------------------------------
+
+namespace {
+std::function<void(Emulator&, uint32_t)> g_boot_recorder_hook;
+std::function<void(std::vector<uint8_t>&)> g_boot_state_hook;
+
+std::array<uint8_t, 32> state_digest(Emulator& e, bool& ok)
+{
+    StateWriter measure;
+    e.save_state(measure);
+    std::vector<uint8_t> buf(measure.position(), 0);
+    StateWriter w(buf.data(), buf.size());
+    e.save_state(w);
+    std::array<uint8_t, 32> d{};
+    ok = !w.overflow() && w.position() == buf.size() &&
+         warm_start::parse_sha256_hex(sdcard::sha256_hex(buf), d);
+    return d;
+}
+}  // namespace
+
+void Emulator::set_instant_boot_recorder_hook_for_test(std::function<void(Emulator&, uint32_t)> hook)
+{
+    g_boot_recorder_hook = std::move(hook);
+}
+
+void Emulator::set_instant_boot_state_hook_for_test(std::function<void(std::vector<uint8_t>&)> hook)
+{
+    g_boot_state_hook = std::move(hook);
+}
+
+bool Emulator::instant_boot_state(std::vector<uint8_t>& state)
+{
+    InstantBootReport& rep = instant_boot_report_;
+    rep = InstantBootReport{};
+    if (config_.type != MachineType::ZXN_ISSUE2) {
+        Log::emulator()->warn("instant boot: not applicable on the {}", machine_type_str(config_.type));
+        return false;
+    }
+    if (config_.sd_card_image.empty() || config_.no_sdcard) {
+        Log::emulator()->warn("instant boot: no SD card is mounted, so there is no firmware to boot");
+        return false;
+    }
+
+    warm_start::Identity id;
+    id.boot = true;
+    id.machine_type = static_cast<uint8_t>(config_.type);
+    id.experimental_core_30303 = config_.experimental_core_30303;
+    id.format_version = warm_start::kFormatVersion;
+    id.recording_version = warm_start::kBootRecordingVersion;
+    {
+        StateWriter measure;
+        save_state(measure);
+        id.plain_bytes = measure.position();
+    }
+    int64_t unused_mtime = 0;
+    if (!stat_sd_image_key(config_.sd_card_image, id.sd_image_bytes, unused_mtime)) {
+        Log::emulator()->error("instant boot: cannot stat SD image '{}' - booting normally",
+                               config_.sd_card_image);
+        return false;
+    }
+    rep.path = warm_start::cache_path(id);
+
+    // The recorder and the validation both start from the same power-on machine.
+    const EmulatorConfig boot_cfg = warm_start_boot_config(config_);
+
+    if (!config_.warm_start_regenerate) {
+        auto probe = std::make_unique<Emulator>();
+        if (probe->init(boot_cfg)) {
+            bool ok = false;
+            const std::array<uint8_t, 32> power_on = state_digest(*probe, ok);
+            if (ok) {
+                const warm_start::BootDigestFn digest =
+                    [&](const std::vector<warm_start::Run>& runs, std::array<uint8_t, 32>& out,
+                        std::string& why) {
+                        rep.runs = runs;
+                        return warm_start::boot_digest(
+                            power_on, runs,
+                            [&](uint32_t sector, uint8_t* b) {
+                                return probe->sd_card_.read_guest_sector(sector, b);
+                            },
+                            out, why);
+                    };
+                std::string why;
+                if (warm_start::load_boot(id, digest, state, why)) {
+                    rep.from_cache = true;
+                    return true;
+                }
+                Log::emulator()->info("instant boot: {}", why);
+            }
+        }
+    } else {
+        Log::emulator()->info("instant boot: --warm-start-regenerate - taking a fresh boot recording");
+    }
+
+    // A miss: boot the firmware on a machine of its own up to its handover to NextZXOS.
+    Log::emulator()->info("instant boot: cold-booting the firmware to record it (about 490 frames). "
+                          "This happens again only when the firmware's files change.");
+    auto rec = std::make_unique<Emulator>();
+    if (!rec->init(boot_cfg)) {
+        Log::emulator()->error("instant boot: the recording boot could not initialise - booting normally");
+        return false;
+    }
+    bool ok = false;
+    const std::array<uint8_t, 32> power_on = state_digest(*rec, ok);
+    if (!ok) {
+        Log::emulator()->error("instant boot: cannot serialise the recording machine - booting normally");
+        return false;
+    }
+    rec->sd_card_.begin_read_log();
+    uint32_t frames = 0, units = 0;
+    while (!rec->boot_handover_seen_ && units < kInstantBootBudgetUnits) {
+        rec->run_frame();
+        ++frames;
+        units += warm_start_frame_units(rec->video_timing().refresh_60hz());
+        if (g_boot_recorder_hook) g_boot_recorder_hook(*rec, frames);
+    }
+    if (!rec->boot_handover_seen_) {
+        Log::emulator()->error("instant boot: the firmware did not hand over to NextZXOS within {} "
+                               "frames (no soft reset after the machine-type commit) - not "
+                               "recording; booting normally. Turn instant boot off for this card.",
+                               frames);
+        return false;
+    }
+    std::string why;
+    if (!rec->nextzxos_resident(why)) {
+        Log::emulator()->error("instant boot: the firmware handed over to something that is not "
+                               "NextZXOS ({}) - not recording; booting normally", why);
+        return false;
+    }
+    // A boot whose recording touched the card, or the second one, is not a pure function of the
+    // sectors it read: it is not cached, and not used.
+    if (rec->sd_card_.write_commits() != 0 || rec->sd_card2_.commands_seen() != 0 ||
+        rec->sd_card_.read_log_overlay_hit()) {
+        Log::emulator()->warn("instant boot: the firmware {} before its handover - not recording; "
+                              "booting normally",
+                              rec->sd_card_.write_commits() != 0 ? "wrote to the card"
+                              : rec->sd_card2_.commands_seen() != 0 ? "used the second card"
+                                                                    : "read a host overlay");
+        return false;
+    }
+    const std::vector<warm_start::Run> runs = rec->sd_card_.read_log_runs();
+    if (!warm_start::valid_runs(runs, id.sd_image_bytes, why)) {
+        Log::emulator()->error("instant boot: the firmware's read set is unusable ({}) - not "
+                               "recording; booting normally", why);
+        return false;
+    }
+    if (!warm_start::boot_digest(
+            power_on, runs,
+            [&](uint32_t sector, uint8_t* b) { return rec->sd_card_.read_guest_sector(sector, b); },
+            id.sd_image_sha256, why)) {
+        Log::emulator()->error("instant boot: {} - not recording; booting normally", why);
+        return false;
+    }
+    StateWriter measure;
+    rec->save_state(measure);
+    state.assign(measure.position(), 0);
+    StateWriter w(state.data(), state.size());
+    rec->save_state(w);
+    if (w.overflow() || w.position() != state.size() || state.size() != id.plain_bytes) {
+        Log::emulator()->error("instant boot: state serialisation disagreed with its measure - "
+                               "not recording; booting normally");
+        state.clear();
+        return false;
+    }
+    uint64_t sectors = 0;
+    for (const auto& r : runs) sectors += r.second;
+    rep.recorded_frames = frames;
+    rep.runs = runs;
+    rep.sectors = static_cast<uint32_t>(sectors);
+    if (!warm_start::store_boot(id, runs, state, why)) {
+        Log::emulator()->warn("instant boot: recorded but not cached ({}); the next start will "
+                              "record again", why);
+    } else {
+        Log::emulator()->info("instant boot: recorded the firmware boot ({} frames, {} sectors read "
+                              "by the firmware), cached at {}", frames, sectors, rep.path);
+    }
+    return true;
+}
+
+bool Emulator::instant_boot()
+{
+    std::vector<uint8_t> state;
+    if (!instant_boot_state(state)) return false;
+    if (g_boot_state_hook) g_boot_state_hook(state);
+
+    // The state stream carries the machine, not the host wiring init() installs: restore on a
+    // freshly wired machine, as the NEX warm start and a rewind do. A machine that failed
+    // half-way through a restore cannot be made a cold boot again from in here (NR 0x03 config
+    // mode has no reset clause, so a re-init() of a restored machine does not run the firmware),
+    // so the recording is tried on a machine of its own first and THIS one is only touched when
+    // that works.
+    {
+        auto probe = std::make_unique<Emulator>();
+        std::string why;
+        StateReader pr(state.data(), state.size());
+        if (!probe->init(warm_start_boot_config(config_)) || !probe->load_state(pr)) {
+            Log::emulator()->error("instant boot: the recorded state failed to deserialise ({}) - "
+                                   "booting normally",
+                                   probe->last_state_error().empty() ? std::string("unknown")
+                                                                      : probe->last_state_error());
+            return false;
+        }
+        if (!probe->nextzxos_resident(why)) {
+            Log::emulator()->error("instant boot: the restored machine is not NextZXOS-resident ({}) - "
+                                   "booting normally", why);
+            return false;
+        }
+    }
+    if (!init(config_)) return false;
+    StateReader r(state.data(), state.size());
+    std::string why;
+    if (!load_state(r) || !nextzxos_resident(why)) {
+        Log::emulator()->error("instant boot: restoring the recorded state failed after it had passed "
+                               "on a scratch machine ({}) - this machine is not a valid boot; restart "
+                               "without --instant-boot",
+                               last_state_error().empty() ? why : last_state_error());
+        return false;
+    }
+    // The recorder's clock was pinned; the live machine's own is what NextZXOS reads from now on
+    // (the time registers are a snapshot, taken again at every I2C START: this one is made now,
+    // as the soft reset the normal boot goes through would have made it).
+    rtc_.refresh_time();
+    instant_boot_report_.restored = true;
+    instant_boot_report_.frame = frame_num_;
+    if (instant_boot_report_.from_cache)
+        Log::emulator()->info("instant boot: restored the firmware boot from {} (machine frame {})",
+                              instant_boot_report_.path, frame_num_);
+    else
+        Log::emulator()->info("instant boot: started from the firmware boot just recorded (machine "
+                              "frame {})", frame_num_);
+    return true;
+}
+
 bool Emulator::init_for_load_from_file()
 {
     // No flag guards this. A `--load` of a .nex on a Next gets the recorded
@@ -13879,6 +14117,10 @@ void Emulator::soft_reset()
     // is reset via init()'s subsystem-reset loop — no separate pre-init
     // reset dance needed.
     init(config_, /*preserve_memory=*/true);
+
+    // The firmware's handover to NextZXOS (instant boot): a soft reset made after the machine
+    // type was committed (VHDL zxnext.vhd:1102/5147, NR 0x03 config mode clear). Not state.
+    if (!nextreg_.nr_03_config_mode()) boot_handover_seen_ = true;
 
     // Restore port-enable registers per reset_type semantics.
     if (!reset_type_1) {
