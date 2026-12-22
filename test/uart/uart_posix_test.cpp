@@ -575,6 +575,7 @@ static void test_pi_uart_link() {
         TempFifoCable cable("pi-duplex");
         Emulator emu;
         emu.init(pi_config(cable.base()));
+        pi_timing_28mhz(emu);
         const bool attached = cable.attach();
 
         const std::vector<uint8_t> from_host = {0x53, 0x55, 0x50, 0x3E};   // "SUP>"
@@ -617,6 +618,7 @@ static void test_pi_uart_link() {
         TempFifoCable cable("pi-gate");
         Emulator emu;
         emu.init(pi_config(cable.base()));
+        pi_timing_28mhz(emu);
         const bool attached = cable.attach();
 
         bool all_closed_silent = true;
@@ -672,6 +674,7 @@ static void test_pi_uart_link() {
         TempFifoCable cable("pi-noloop");
         Emulator emu;
         emu.init(pi_config(cable.base()));
+        pi_timing_28mhz(emu);
         const bool attached = cable.attach();
 
         pi_transmit_frame(emu, 0x30, 0x55);
@@ -699,6 +702,7 @@ static void test_pi_uart_link() {
         TempFifoCable cable("pi-joymux");
         Emulator emu;
         emu.init(pi_config(cable.base()));
+        pi_timing_28mhz(emu);
         const bool attached = cable.attach();
 
         cable.send({0xA1});
@@ -741,6 +745,7 @@ static void test_pi_uart_link() {
         TempFifoCable cable("pi-softreset");
         Emulator emu;
         emu.init(pi_config(cable.base()));
+        pi_timing_28mhz(emu);
         const bool attached = cable.attach();
         const PiUartDevice* before = emu.pi_uart();
 
@@ -777,6 +782,13 @@ static void test_pi_uart_link() {
 // are the prescaler's top 3 bits), then write the low 7 bits and the middle 7.
 // pi_frame()/pi_transmit_frame() re-select channel 1 with top bits 0, so this
 // is only for values below 16384.
+// jnext boots with NR 0x11 = 3 (30 MHz); the rows below are written for the
+// 28 MHz window, so they select timing 0 (writable in config mode) first.
+static void pi_timing_28mhz(Emulator& emu) {
+    emu.nextreg().write(0x03, 0x07);
+    emu.nextreg().write(0x11, 0x00);
+}
+
 static void pi_set_prescaler(Emulator& emu, uint32_t prescaler) {
     emu.port().out(0x153B, 0x40);
     emu.port().out(0x143B, static_cast<uint8_t>(prescaler & 0x7F));
@@ -794,6 +806,7 @@ static void test_pi_line_settings() {
         TempFifoCable cable("pi-line-tx");
         Emulator emu;
         emu.init(pi_config(cable.base()));
+        pi_timing_28mhz(emu);
         const bool attached = cable.attach();
 
         emu.nextreg().write(0xA0, 0x30);
@@ -830,6 +843,7 @@ static void test_pi_line_settings() {
         TempFifoCable cable("pi-line-rx");
         Emulator emu;
         emu.init(pi_config(cable.base()));
+        pi_timing_28mhz(emu);
         const bool attached = cable.attach();
 
         emu.nextreg().write(0xA0, 0x30);
@@ -877,6 +891,7 @@ static void test_pi_line_settings() {
             TempFifoCable cable(i == 0 ? "pi-pace-a" : "pi-pace-b");
             Emulator emu;
             emu.init(pi_config(cable.base()));
+            pi_timing_28mhz(emu);
             ok = cable.attach() && ok;
             emu.nextreg().write(0xA0, 0x30);
             pi_set_prescaler(emu, ps[i]);
@@ -908,6 +923,7 @@ static void test_pi_line_settings() {
         TempFifoCable cable("pi-line-gate");
         Emulator emu;
         emu.init(pi_config(cable.base()));
+        pi_timing_28mhz(emu);
         const bool attached = cable.attach();
 
         pi_set_prescaler(emu, 14);
@@ -953,6 +969,7 @@ static void test_pi_line_settings() {
             TempFifoCable cable(i == 0 ? "pi-log-a" : "pi-log-b");
             Emulator emu;
             emu.init(pi_config(cable.base()));
+            pi_timing_28mhz(emu);
             cable.attach();
             emu.nextreg().write(0xA0, 0x30);
             pi_set_prescaler(emu, ps[i]);
@@ -979,6 +996,7 @@ static void test_pi_line_settings() {
         TempFifoCable cable("pi-line-dir");
         Emulator emu;
         emu.init(pi_config(cable.base()));
+        pi_timing_28mhz(emu);
         const bool attached = cable.attach();
         emu.nextreg().write(0xA0, 0x30);
 
@@ -1033,6 +1051,7 @@ static void test_pi_line_settings() {
         TempFifoCable cable("pi-log-rx");
         Emulator emu;
         emu.init(pi_config(cable.base()));
+        pi_timing_28mhz(emu);
         cable.attach();
         emu.nextreg().write(0xA0, 0x30);
         pi_set_prescaler(emu, 14);
@@ -1504,6 +1523,7 @@ static void test_pi_qemu() {
         if (started && fake.wait_ready()) {   // the Pi has its chardev open: start() returning does not say so
             Emulator emu;
             emu.init(pi_qemu_config(*qemu));
+            pi_timing_28mhz(emu);
             for (int f = 0; f < 4 && heard.size() < 5; ++f) {
                 const std::vector<uint8_t> got = pi_frame(emu, 0x30);
                 heard.insert(heard.end(), got.begin(), got.end());
@@ -1559,11 +1579,13 @@ static void test_pi_qemu() {
             {
                 Emulator emu;
                 emu.init(pi_qemu_config(qemu));
+                pi_timing_28mhz(emu);
                 pi_transmit_frame(emu, 0x30, 'A');
                 first = fake.wait_received("A");
             }
             Emulator emu;
             emu.init(pi_qemu_config(qemu));
+            pi_timing_28mhz(emu);
             pi_transmit_frame(emu, 0x30, 'B');
             second = fake.wait_received("AB");
         }
@@ -1593,6 +1615,7 @@ static void test_nextpi_review_rows() {
         TempFifoCable cable("pi-replay");
         Emulator emu;
         emu.init(pi_config(cable.base()));
+        pi_timing_28mhz(emu);
         const bool attached = cable.attach();
 
         pi_transmit_frame(emu, 0x30, 0xD1);
@@ -1892,6 +1915,7 @@ static void test_nextpi_review2_rows() {
         TempFifoCable cable("pi-rzx");
         Emulator emu;
         emu.init(pi_config(cable.base()));
+        pi_timing_28mhz(emu);
         const bool attached = cable.attach();
 
         RzxRecording rec;

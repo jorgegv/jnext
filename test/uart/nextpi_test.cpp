@@ -280,6 +280,13 @@ EmulatorConfig tcp_config(std::uint16_t port) {
     return cfg;
 }
 
+// jnext boots with NR 0x11 = 3 (30 MHz); the rows below are written for the
+// 28 MHz window, so they select timing 0 (writable in config mode) first.
+static void pi_timing_28mhz(Emulator& emu) {
+    emu.nextreg().write(0x03, 0x07);
+    emu.nextreg().write(0x11, 0x00);
+}
+
 EmulatorConfig launcher_config(const PiQemu& qemu) {
     EmulatorConfig cfg;
     cfg.type                 = MachineType::ZXN_ISSUE2;
@@ -2628,9 +2635,9 @@ void test_nextpi_extra_args_rows() {
         check("PIT-61",
               "build_args, on the FIFO and the socket transport, appends Spec::extra_args after jnext's own "
               "arguments, in order and unchanged, so a user -serial comes after the console's "
-              "-serial chardev:pi; with none set the list is the 22 arguments it was (GH #407; jnext-only, "
+              "-serial chardev:pi; with none set the list is the 24 arguments jnext now builds, the old 22 plus -qmp (GH #407; jnext-only, "
               "no VHDL counterpart)",
-              all_ok && plain_fifo.size() == 22 && plain_sock.size() == 22,
+              all_ok && plain_fifo.size() == 24 && plain_sock.size() == 24,
               why + fmt("plain sizes %zu %zu", plain_fifo.size(), plain_sock.size()));
     }
 
@@ -3070,6 +3077,7 @@ static void test_pi_monitor_rows() {
         if (started) {
             Emulator emu;
             emu.init(launcher_config(*qemu));
+            pi_timing_28mhz(emu);
             auto set_prescaler = [&](uint32_t p) {
                 emu.port().out(0x153B, 0x40);
                 emu.port().out(0x143B, static_cast<uint8_t>(p & 0x7F));
@@ -3225,6 +3233,7 @@ int main(int argc, char** argv) {
         const bool listening = lis.open();
         Emulator emu;
         emu.init(tcp_config(lis.port()));
+        pi_timing_28mhz(emu);
         const PiUartDevice* pi = emu.pi_uart();
         const std::string want_desc = "TCP 127.0.0.1:" + std::to_string(lis.port());
 
@@ -3276,6 +3285,7 @@ int main(int argc, char** argv) {
         const std::uint16_t port = PiQemu::free_loopback_port(perr);
         Emulator emu;
         emu.init(tcp_config(port));
+        pi_timing_28mhz(emu);
         const PiUartDevice* pi = emu.pi_uart();
         pi_transmit_frame(emu, 'E');
         std::vector<uint8_t> early;
@@ -3550,6 +3560,7 @@ int main(int argc, char** argv) {
         if (started) {
             Emulator emu;
             emu.init(launcher_config(*qemu));
+            pi_timing_28mhz(emu);
             pump(emu, heard, 10000, [&] { return heard.size() >= kSup.size(); });
             pi_transmit_frame(emu, 0x0D);
             sent = pump_until_received(emu, fx, "\r", 10000);
@@ -3593,11 +3604,13 @@ int main(int argc, char** argv) {
             {
                 Emulator emu;
                 emu.init(launcher_config(qemu));
+                pi_timing_28mhz(emu);
                 pi_transmit_frame(emu, 'A');
                 first = pump_until_received(emu, fx, "A", 10000);
             }
             Emulator emu;
             emu.init(launcher_config(qemu));
+            pi_timing_28mhz(emu);
             pi_transmit_frame(emu, 'B');
             second = pump_until_received(emu, fx, "AB", 10000);
         }
@@ -4063,6 +4076,7 @@ int main(int argc, char** argv) {
         if (started && arrived) {
             Emulator emu;
             emu.init(launcher_config(qemu));
+            pi_timing_28mhz(emu);
             closed = mixer_swing(emu, 0x00, 3);
             open   = mixer_levels(emu, 0xC0, 5);
         }
