@@ -16,6 +16,7 @@ const BAR = '#5f6368'
 const BAR_TEXT = '#ffffff'
 
 const EPIC_LABEL = 'epic'
+const BLOCKED_LABEL = 'blocked'
 const NOT_CONFIGURED = 'not configured'
 
 const report = atom({ plugin: 'run-status', key: 'report' } as const, null, { shape: 'report-2' })
@@ -352,8 +353,9 @@ async function gather($: EngineInterface): Promise<StatusReport> {
     return 5
   }
   const isAudit = (i: Issue) => /audit and review/i.test(i.title)
+  const isBlocked = (i: Issue) => i.labels.some(l => l.name === BLOCKED_LABEL)
   const next = issues
-    .filter(i => !inRun.has(i.number) && !isEpic(i) && !isAudit(i))
+    .filter(i => !inRun.has(i.number) && !isEpic(i) && !isAudit(i) && !isBlocked(i))
     .sort((a, b) => rank(a) - rank(b) || a.number - b.number)
     .slice(0, 8)
   const title = (n: string) => {
