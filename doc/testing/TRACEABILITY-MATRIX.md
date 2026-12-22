@@ -34,7 +34,7 @@ mentions them, so a test can no longer be absent from this document.
 | DivMMC+SPI                                 |   179 |  179 |    0 |    0 |       0 |          0 |
 | Multiface                                  |    58 |   58 |    0 |    0 |       0 |          0 |
 | CTC+Interrupts                             |   215 |  215 |    0 |    0 |       0 |          0 |
-| UART+I2C/RTC                               |   297 |  297 |    0 |    0 |       0 |          0 |
+| UART+I2C/RTC                               |   298 |  298 |    0 |    0 |       0 |          0 |
 | NextREG                                    |    97 |   97 |    0 |    0 |       0 |          0 |
 | IO Port Dispatch                           |   133 |  133 |    0 |    0 |       0 |          0 |
 | Input                                      |   428 |  428 |    0 |    0 |       0 |          0 |
@@ -72,9 +72,9 @@ mentions them, so a test can no longer be absent from this document.
 | Companion: uart_integration_native_test    |     4 |    4 |    0 |    0 |       0 |          0 |
 | Companion: uart_posix_test                 |    66 |   66 |    0 |    0 |       0 |          0 |
 | Companion: nextpi_test                     |   110 |  110 |    0 |    0 |       0 |          0 |
-| **Total**                                  |  7309 | 7309 |    0 |    0 |       0 |          0 |
+| **Total**                                  |  7310 | 7310 |    0 |    0 |       0 |          0 |
 
-Rows the sections above carry: **7309**. Distinct row IDs recorded anywhere in this document (every table, including "Extra coverage"): **6744**. Rows the 277 suites declared in `test/unit-tests.conf` run live: **20490**.
+Rows the sections above carry: **7310**. Distinct row IDs recorded anywhere in this document (every table, including "Extra coverage"): **6745**. Rows the 277 suites declared in `test/unit-tests.conf` run live: **20491**.
 
 The `Rows` column counts rows that publish a **`Status`**, so it equals pass+fail+skip+missing by construction. A further **0** rows live in the 4-column "Extra coverage (not in plan)" tables, which have no `Status` column: their `VHDL file:line` and `Test file:line` ARE recomputed on every run (they were not, for two years — GH #192), and a row asserted nowhere reads `missing` in the location column exactly as it would in a main table. A further **0** rows sit in **0** tables that carry neither column and are therefore not refreshed at all; each says so above itself.
 
@@ -3656,6 +3656,7 @@ Notes and rationale: [UART-I2C-TEST-PLAN-DESIGN.md](UART-I2C-TEST-PLAN-DESIGN.md
 | PI-79 | UART 1 matches a Pi at 921600 baud (divisor 208) in both directions for prescaler 29..32 at the 28 MHz clock, 30..32 at 28571429 Hz, 34..37 at 33 MHz (the program's round(33e6 / 921600) = 36 among them), and a Pi at 3 Mbaud (divisor 64) only for 9 | — | pass | test/uart/uart_test.cpp:2680 |
 | PI-80 | the Pi's framing comes from LCR_H: a Pi at 7E1 is heard only by a UART 1 at 7 data bits, even parity, one stop bit (0x14), and hears any UART 1 at 7 data bits; a Pi at 8N2 is heard by 8N1 and 8N2 UART 1s; 7O1 only by 0x16; stick parity by none | — | pass | test/uart/uart_test.cpp:2707 |
 | PI-81 | a Pi with no speed (divisor 0, 26 or 63: IBRD 0) carries nothing in either direction, and its byte time is still at least one tick | — | pass | test/uart/uart_test.cpp:2731 |
+| PI-90 | at the exact edges of the sampling windows (both sides of the inequality equal) the receiver's stop sample is accepted at the early edge and refused at the late edge, in both directions (uart_rx.vhd:188; jnext-only integer form) | uart_rx.vhd:188 | pass | test/uart/uart_test.cpp:2768 |
 | PI-82 | the requester's sequence: a reply sent at 115176 baud crosses to a Next still at prescaler 243 although the Pi has switched to 921600 by the next reading; after the Next's switch to 30 the Pi's 921600 bytes cross; back at 243 they are lost and counted | — | pass | test/uart/uart_posix_test.cpp:1155 |
 | PI-83 | a Pi byte drained in the frame whose reading shows the Pi at 921600 crosses to a Next at prescaler 30, which only the later of the two readings of its batch carries | — | pass | test/uart/uart_posix_test.cpp:1185 |
 | PI-84 | the Pi's line is read after the pipe is drained: a byte written at the very reading that shows the switch to 921600 is judged at 921600, not at the 115176 before it, and is lost to a Next at prescaler 243 | — | pass | test/uart/uart_posix_test.cpp:1213 |
