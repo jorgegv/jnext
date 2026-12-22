@@ -2733,6 +2733,46 @@ static void test_group16_pi_line() {
               "and its byte time is still at least one tick",
               bad.empty(), "wrong: " + bad);
     }
+
+    {
+        // The window edges, where the two sides of an inequality are EQUAL (integer, 8N1 both
+        // ends, n = 9 bits to the stop sample, M = 28 MHz, K = 192 MHz). Found by search, so a
+        // `<` turned into `<=` (or back) in either direction changes a result:
+        //   to guest: (2n+1)*P*K == 2n*M*D carries (>=);  (2n-1)*P*K == 2n*M*D does not (<)
+        //   to Pi:    2n*P*K == (2n+1)*M*D carries (<=);  (2n+1)*M*D == 2(n+1)*P*K does not (<)
+        const uint64_t K = 192000000ull, M = 28000000ull, n = 9;
+        int seen[4] = {0, 0, 0, 0};
+        std::string bad;
+        for (uint64_t dv = 64; dv <= 4000; ++dv) {
+            for (uint64_t p = 1; p <= 800; ++p) {
+                const D::GuestLine g{static_cast<uint32_t>(p), 0x18, 28000000};
+                const PiLine pi{static_cast<uint32_t>(dv), 0x70};
+                if ((2 * n + 1) * p * K == 2 * n * M * dv) {
+                    ++seen[0];
+                    if (!D::carries(D::Direction::ToGuest, g, pi)) bad += fmt("toGuest-low(%llu,%llu) ", (unsigned long long)dv, (unsigned long long)p);
+                }
+                if ((2 * n - 1) * p * K == 2 * n * M * dv) {
+                    ++seen[1];
+                    if (D::carries(D::Direction::ToGuest, g, pi)) bad += fmt("toGuest-high(%llu,%llu) ", (unsigned long long)dv, (unsigned long long)p);
+                }
+                if (2 * n * p * K == (2 * n + 1) * M * dv) {
+                    ++seen[2];
+                    if (!D::carries(D::Direction::ToPi, g, pi)) bad += fmt("toPi-low(%llu,%llu) ", (unsigned long long)dv, (unsigned long long)p);
+                }
+                if ((2 * n + 1) * M * dv == 2 * (n + 1) * p * K) {
+                    ++seen[3];
+                    if (D::carries(D::Direction::ToPi, g, pi)) bad += fmt("toPi-high(%llu,%llu) ", (unsigned long long)dv, (unsigned long long)p);
+                }
+            }
+        }
+        check("PI-90",
+              "at the exact edges of the sampling windows (both sides of the inequality equal) the "
+              "receiver's stop sample is accepted at the early edge and refused at the late edge, in "
+              "both directions (uart_rx.vhd:188; jnext-only integer form)",
+              bad.empty() && seen[0] > 0 && seen[1] > 0 && seen[2] > 0 && seen[3] > 0,
+              fmt("wrong: %s edges found %d %d %d %d (want all > 0)", bad.c_str(), seen[0], seen[1],
+                  seen[2], seen[3]));
+    }
 }
 
 // ══════════════════════════════════════════════════════════════════════

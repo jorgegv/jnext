@@ -592,6 +592,7 @@ network or a NextPi image.
 | PI-79 | `carries` both ways, a Pi at divisor 208 (921600 baud), prescalers 1..40 at 28 MHz, 28571429 Hz and 33 MHz; divisor 64 at 28 MHz | true exactly for 29..32, 30..32, 34..37; 9 at 3 Mbaud |
 | PI-80 | `carries` at divisor 1667, prescaler 243, 28 MHz, framing 0x00..0x1F against LCR_H 0x56 (7E1), 0x78 (8N2), 0x52 (7O1), 0xF6 (8 bits, stick) | Pi to guest: 7E1 only 0x14, 8N2 0x18..0x1B, 7O1 only 0x16, stick none; guest to Pi at 7E1: 0x10..0x17 (7 data bits) |
 | PI-81 | `carries` and `pi_byte_ticks` for divisors 0, 26, 63 at prescalers 243 and 14 | false both ways; ticks >= 1 |
+| PI-90 | `carries` at the exact edges of both sampling windows (equal sides, 8N1, 28 MHz, found by search) | to guest: early edge carries, late edge does not; to Pi: early edge carries, late edge does not |
 | PI-82 | scripted `PiLineSource`: 115176, prescaler 243, host `4F 4B` in the frame whose reading shows 921600; then prescaler 30, host `50 4F 4E 47`; then 243, host `58` | the first two cross; the last is lost (`rx_line_mismatch` 1). Kills "judge by the later reading only" |
 | PI-83 | prescaler 30, source 115176, host `51` in the frame whose reading shows 921600 | crosses (only the later reading carries it). Kills "earlier reading only" |
 | PI-84 | prescaler 243, the reading that shows 921600 also writes `4E` to the host FIFO | `4E` is lost in the following frame (`rx_line_mismatch` 1). Kills "read before the drain" |
