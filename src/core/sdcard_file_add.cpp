@@ -1,6 +1,7 @@
 #include "core/sdcard_file_add.h"
 
 #include "core/fat32_image.h"
+#include "core/fat_time.h"
 #include "core/fatfs_diskio.h"
 #include "peripheral/sd_write_journal.h"
 
@@ -380,11 +381,48 @@ FileAddStatus card_free_space(const std::string& image_path,
 bool resolves_elsewhere(const std::string& fat_path, const FILINFO& stat_fno);
 std::string resolves_elsewhere_message(const std::string& path);
 
+// The date and time a copied entry gets, FAT-packed (GH #647). FatFs would date
+// every entry it makes with its fixed no-RTC constant, so the copy stamps them
+// explicitly with f_utime(): from the host item, never from the clock, so the
+// same host files give the same card bytes (the writes journal relies on it).
+struct FatStamp {
+    uint16_t date = 0;
+    uint16_t time = 0;
+};
+
+FatStamp stamp_now() {
+    FatStamp s;
+    fat_timestamp_now(s.date, s.time);
+    return s;
+}
+
+// The host item's modification time (a symlink: its target's). One that cannot
+// be read is the current time: a copy is not refused for a missing date.
+FatStamp stamp_of_host(const std::filesystem::path& host) {
+    std::error_code ec;
+    const auto t = std::filesystem::last_write_time(host, ec);
+    if (ec) return stamp_now();
+    FatStamp s;
+    fat_timestamp(t, s.date, s.time);
+    return s;
+}
+
+// Set both the modification and the creation time of `fat_path`.
+FRESULT stamp_entry(const std::string& fat_path, const FatStamp& s) {
+    FILINFO fi{};
+    fi.fdate  = fi.crdate = s.date;
+    fi.ftime  = fi.crtime = s.time;
+    return f_utime(fat_path.c_str(), &fi);
+}
+
+// `stamp`, when given, dates the directory this call CREATES; one that already
+// exists keeps its own.
 FileAddStatus ensure_card_dir(MountedCard& card,
                               const std::string& fat_dir,
                               const std::string& name,
                               const std::string& dest_display,
-                              bool& created, std::string& err, bool bytes = false) {
+                              bool& created, std::string& err, bool bytes = false,
+                              const FatStamp* stamp = nullptr) {
     created = false;
     // Asked BEFORE f_mkdir, so an existing directory costs a read and leaves
     // the volume unmodified (and unflushed) — the clash refusal of a file in
@@ -413,6 +451,16 @@ FileAddStatus ensure_card_dir(MountedCard& card,
     const FRESULT mk = f_mkdir(fat_dir.c_str());
     if (mk == FR_OK) {
         created = true;
+        if (stamp) {
+            const FRESULT ur = stamp_entry(fat_dir, *stamp);
+            if (ur != FR_OK) {
+                f_unlink(fat_dir.c_str());   // made but undated: not left behind
+                created = false;
+                err = "cannot set the date of directory '" + name + "' on the card (" +
+                      fr_str(ur) + ")";
+                return FileAddStatus::ImageUnusable;
+            }
+        }
         return FileAddStatus::Ok;
     }
     if (mk == FR_DENIED) {
@@ -508,6 +556,7 @@ FileAddStatus write_card_file(MountedCard& card,
                               const std::string& dest_path,
                               const std::string& host_file,
                               std::ifstream& src, uint64_t src_size,
+                              const FatStamp& stamp,
                               bool overwrite, bool& replaced,
                               std::string& err,
                               bool replace_readonly = false, bool bytes = false) {
@@ -635,6 +684,14 @@ FileAddStatus write_card_file(MountedCard& card,
               fr_str(fr) + "); it was removed from the card";
         return FileAddStatus::ImageUnusable;
     }
+    // After the close: f_close writes the entry back with FatFs's own date.
+    fr = stamp_entry(fat_path, stamp);
+    if (fr != FR_OK) {
+        f_unlink(fat_path.c_str());
+        err = "cannot set the date of '" + dest_path + "' on '" + card.target + "' (" +
+              fr_str(fr) + "); it was removed from the card";
+        return FileAddStatus::ImageUnusable;
+    }
     return FileAddStatus::Ok;
 }
 
@@ -654,6 +711,7 @@ struct TreeNode {
     std::filesystem::path    host;
     bool                     is_dir = false;
     uint64_t                 size   = 0;
+    FatStamp                 stamp;      // the host item's time (GH #647)
 };
 
 std::string upper_ascii(std::string s) {
@@ -754,7 +812,7 @@ FileAddStatus scan_host_dir(const std::filesystem::path& dir,
             return FileAddStatus::SourceUnreadable;
         }
         if (fs::is_directory(st)) {
-            out.push_back(TreeNode{rel, p, true, 0});
+            out.push_back(TreeNode{rel, p, true, 0, stamp_of_host(p)});
             const FileAddStatus s = scan_host_dir(p, rel, ancestors, out, err);
             if (s != FileAddStatus::Ok) return s;
         } else if (fs::is_regular_file(st)) {
@@ -769,7 +827,7 @@ FileAddStatus scan_host_dir(const std::filesystem::path& dir,
                       " bytes; FAT32 cannot store a file of 4 GiB or more";
                 return FileAddStatus::SourceUnreadable;
             }
-            out.push_back(TreeNode{rel, p, false, static_cast<uint64_t>(size)});
+            out.push_back(TreeNode{rel, p, false, static_cast<uint64_t>(size), stamp_of_host(p)});
         } else {
             err = "'" + p.u8string() + "' is neither a regular file nor a "
                   "directory (a device, FIFO or socket); it cannot be copied "
@@ -803,10 +861,14 @@ FileAddStatus add_dir_to_image(const std::string& image_path,
     // The destination itself and the directories leading to it come first, as
     // directory nodes of their own; the tree hangs below them.
     std::vector<TreeNode> nodes;
+    // The destination and the folders leading to it have no host item of their
+    // own: they take the dropped folder's time (GH #647).
+    const FatStamp dropped_stamp = stamp_of_host(fs::path(host_dir));
     for (std::size_t i = 0; i < dest_parts.size(); ++i) {
         TreeNode n;
         n.rel.assign(dest_parts.begin(), dest_parts.begin() + i + 1);
         n.is_dir = true;
+        n.stamp = dropped_stamp;
         nodes.push_back(n);
     }
     {
@@ -935,7 +997,8 @@ FileAddStatus add_dir_to_image(const std::string& image_path,
         const std::string fat_path  = "0:" + card_path;
         if (n.is_dir) {
             bool made = false;
-            st = ensure_card_dir(card, fat_path, n.rel.back(), card_path, made, err, dest_is_bytes);
+            st = ensure_card_dir(card, fat_path, n.rel.back(), card_path, made, err, dest_is_bytes,
+                                 &n.stamp);
             if (st != FileAddStatus::Ok) return rollback(st);
             if (made) { created.push_back(fat_path); ++dirs_created; }
             continue;
@@ -947,7 +1010,7 @@ FileAddStatus add_dir_to_image(const std::string& image_path,
         }
         bool replaced = false;
         st = write_card_file(card, image_path, fat_path, card_path, n.host.u8string(),
-                             src, n.size, overwrite, replaced, err, false, dest_is_bytes);
+                             src, n.size, n.stamp, overwrite, replaced, err, false, dest_is_bytes);
         if (st != FileAddStatus::Ok) {
             // write_card_file already removed its own partial file; a file it
             // was REPLACING is gone with it.
@@ -1090,7 +1153,8 @@ FileAddStatus import_items_to_image(const std::string& image_path,
     };
     for (const std::string& d : dirs) {
         bool made = false;
-        st = ensure_card_dir(card, "0:" + d, split_slash(d).back(), d, made, err);
+        const FatStamp now = stamp_now();
+        st = ensure_card_dir(card, "0:" + d, split_slash(d).back(), d, made, err, false, &now);
         if (st != FileAddStatus::Ok) return rollback(st);
         if (made) { created.push_back("0:" + d); ++dirs_created; }
     }
@@ -1113,7 +1177,7 @@ FileAddStatus import_items_to_image(const std::string& image_path,
         }
         bool replaced = false;
         st = write_card_file(card, image_path, fat_path, it.card_path, it.host_file, src, it.size,
-                             true, replaced, err, /*replace_readonly=*/true);
+                             stamp_of_host(fs::path(it.host_file)), true, replaced, err, /*replace_readonly=*/true);
         if (st != FileAddStatus::Ok) {
             if (replaced) ++replaced_count;
             return rollback(st);
@@ -1246,13 +1310,15 @@ FileAddStatus add_file_to_image(const std::string& image_path,
             err += ", but " + std::to_string(left) + " of them could not be removed";
         return s;
     };
+    const FatStamp file_stamp = stamp_of_host(std::filesystem::path(host_file));
     {
         std::string prefix = "0:";
         for (std::size_t i = 0; i + 1 < parts.size(); ++i) {
             prefix += "/";
             prefix += parts[i];
             bool created = false;
-            st = ensure_card_dir(card, prefix, parts[i], dest_path, created, err, dest_is_bytes);
+            st = ensure_card_dir(card, prefix, parts[i], dest_path, created, err, dest_is_bytes,
+                                 &file_stamp);
             if (st != FileAddStatus::Ok) return unmake(st);
             if (created) made.push_back(prefix);
         }
@@ -1261,7 +1327,7 @@ FileAddStatus add_file_to_image(const std::string& image_path,
     // ---- 6 + 7. what is already there, and the copy -------------------------
     bool replaced = false;
     st = write_card_file(card, image_path, fat_path, dest_path, host_file, src,
-                         src_size, overwrite, replaced, err, false, dest_is_bytes);
+                         src_size, file_stamp, overwrite, replaced, err, false, dest_is_bytes);
     return st == FileAddStatus::Ok ? st : unmake(st);
 }
 

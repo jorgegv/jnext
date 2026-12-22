@@ -296,10 +296,6 @@ public:
     /// `ordinal` >= 1 forces the `~N` tail. Exposed for the unit suite.
     static std::string short_name(const std::string& name, unsigned ordinal);
 
-    /// Pack a host modification time into MS-DOS date/time words.
-    static void dos_timestamp(std::filesystem::file_time_type mtime,
-                              uint16_t& date, uint16_t& time);
-
 private:
     struct FileHandle {
         bool          open = false;

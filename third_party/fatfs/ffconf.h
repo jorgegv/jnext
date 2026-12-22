@@ -255,9 +255,11 @@
 /  These options have no effect in read-only configuration (FF_FS_READONLY = 1). */
 
 
-#define FF_FS_CRTIME	0
+#define FF_FS_CRTIME	1
 /* This option enables(1)/disables(0) the timestamp of the file created. When
-/  set 1, the file created time is available in FILINFO structure. */
+/  set 1, the file created time is available in FILINFO structure.
+/  jnext: set so f_utime() can write CrtTime (when crdate != 0); the time FatFs
+/  itself creates entries with stays the FF_FS_NORTC constant. */
 
 
 #define FF_FS_NOFSINFO	0

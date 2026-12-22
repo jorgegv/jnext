@@ -1,5 +1,6 @@
 #include "core/sdcard_card_ops.h"
 
+#include "core/fat_time.h"
 #include "core/fatfs_diskio.h"
 #include "core/sd_rom_extractor.h"
 #include "core/sdcard_carry.h"
@@ -374,7 +375,20 @@ FileAddStatus make_dir(const std::string& image, const std::string& dir, const s
     const std::string target = fat_path(np, np.size());
     const FRESULT fr = f_mkdir(target.c_str());
     switch (fr) {
-    case FR_OK: return FileAddStatus::Ok;
+    case FR_OK: {
+        // A folder made from nothing is dated now (FatFs's own date is a fixed 2025 one).
+        FILINFO fi{};
+        fat_timestamp_now(fi.fdate, fi.ftime);
+        fi.crdate = fi.fdate;
+        fi.crtime = fi.ftime;
+        const FRESULT ur = f_utime(target.c_str(), &fi);
+        if (ur != FR_OK) {
+            f_unlink(target.c_str());
+            err = "cannot set the date of '" + shown(name) + "' (" + fr_text(ur) + ")";
+            return FileAddStatus::ImageUnusable;
+        }
+        return FileAddStatus::Ok;
+    }
     case FR_EXIST:
         err = "'" + shown(name) + "' already exists in that directory; nothing was created";
         return FileAddStatus::DestExists;
