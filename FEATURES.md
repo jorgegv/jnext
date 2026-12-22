@@ -7,6 +7,7 @@ One line per feature. Details are in the user guide (`doc/user-guide`) and the d
 - Pentagon personality on the Next (`--machine pentagon`): 128K ROM and paging, uncontended 50 Hz timing, Covox on 0xFB
 - **Native NextZXOS cold boot** through the authentic FPGA chain (bootrom → TBBLUE.FW → NextZXOS) from an SD card image
 - Fast boot: a plain Next start runs its first 15 seconds at full speed with the sound off, until any key, optionally with the screen hidden until it ends (`--fast-boot SECONDS`, Preferences > Startup)
+- Instant boot: a plain Next starts from a recording of the firmware boot, straight into NextZXOS, which runs its autoexec live (`--instant-boot`, Preferences > Startup)
 - FUSE-based Z80 core with all standard opcodes (100% pass rate on FUSE test suite)
 - All 26 Z80N extended opcodes (NEXTREG, MUL, LDIRX, barrel shifts, etc.)
 - Accurate memory contention for 48K, 128K, and +3 timing models

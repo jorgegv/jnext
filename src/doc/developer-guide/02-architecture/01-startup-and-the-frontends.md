@@ -193,6 +193,13 @@ was terminated BY the signal, plus headless held paused by a DZRP client) and
 - **`HeadlessApp`** (`src/platform/headless_app.h`) owns nothing but the
   `Emulator`. Its `run()` is a bare `run_frame()` loop with no sleep in it.
 
+The launch also decides two things about the start itself, in `main.cpp` after the frontend is
+up. `instant_boot::decide()` (`src/platform/instant_boot.h`) says whether a plain Next start is
+replaced, up to the firmware's handover, by a recording (`Emulator::instant_boot()`, section 3.8);
+it replaces the starting CPU speed written just before it with NextZXOS's own. Then
+`fast_boot::decide()` arms the fast-boot window, shortened by the machine frame the restore
+left, so it ends at the same machine frame a real boot's does.
+
 ## Light and dark
 
 The Qt frontend follows the desktop's light/dark preference, at start and
