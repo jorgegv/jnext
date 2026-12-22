@@ -723,9 +723,10 @@ int main() {
         const bool nload = warm_start::load(nid, nout, why);
         warm_start::Identity as_boot = nid;
         as_boot.boot = true;
+        const bool boot_refuses_nex = !warm_start::load_boot(as_boot, digest, nout, why);
         check("IB-FILE-07",
               "a NEX recording has no run block (offset 76 is zero) and still loads; a boot loader refuses it",
-              nstored && nload && nraw.size() > 80 && nraw[76] == 0 && nraw[77] == 0 && nraw[78] == 0 &&
+              nstored && nload && boot_refuses_nex && nraw.size() > 80 && nraw[76] == 0 && nraw[77] == 0 && nraw[78] == 0 &&
                   nraw[79] == 0 && nout == st && nraw.size() == warm_start::kHeaderBytes + [&] {
                       uint64_t stored_len = 0;
                       for (int i = 7; i >= 0; --i) stored_len = (stored_len << 8) | nraw[88 + static_cast<size_t>(i)];
