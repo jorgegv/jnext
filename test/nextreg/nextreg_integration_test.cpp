@@ -5646,13 +5646,13 @@ static void test_testcov_nmi_mf_port(Emulator& emu) {
     // ── TC-NR11-PRESERVE — NR 0x11 preserved across reset (Pass-8)
     //   VHDL :1134 initial-only video timing signal.
     //   Issue-2 board only captures bit 0 of write (VHDL :5215; jnext
-    //   defaults to ZXN_ISSUE2). Power-on default is 0x03 ("011"), so
-    //   to discriminate we write bit 0=0 and verify the new value
-    //   survives reset.
+    //   defaults to ZXN_ISSUE2). Power-on default is 0x00 ("000",
+    //   g_video_def), so to discriminate we write bit 0=1 and verify the
+    //   new value survives reset.
     {
         hard_reset(emu);
         nr_write(emu, 0x03, 0x07);  // bits[2:0]=111 → config_mode=1
-        nr_write(emu, 0x11, 0x00);          // capture bit 0 = 0
+        nr_write(emu, 0x11, 0x01);          // capture bit 0 = 1
         nr_write(emu, 0x03, 0x01);  // bits[2:0]=001 → config_mode=0
         const uint8_t before = nr_read(emu, 0x11);
         guest_soft_reset(emu);      // the `reset` domain (GH #239)
@@ -5660,7 +5660,7 @@ static void test_testcov_nmi_mf_port(Emulator& emu) {
         check("TC-NR11-PRESERVE",
               "NR 0x11 survives a soft reset (no VHDL reset clause) "
               "[zxnext.vhd:1134]",
-              before == 0x00 && after == 0x00,
+              before == 0x01 && after == 0x01,
               "before=" + hex2(before) + " after=" + hex2(after));
         hard_reset(emu);
     }
