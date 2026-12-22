@@ -2695,6 +2695,12 @@ Names may be long: an 8.3\-clean uppercase name such as
 else gets VFAT long\-name entries plus a generated short name, exactly
 as any other FAT32 driver would write it.
 .PP
+A copied file or directory keeps its host modification time (FAT stores
+local time to two seconds, 1980 to 2107; earlier and later times are
+clamped to those ends).
+Directories made along the destination path take the copied item\(cqs
+time; a directory already on the card keeps its own.
+.PP
 One run copies one source, so the pairing is never in doubt: giving
 \f[B]\-\-sdcard\-file\-add\f[R] or \f[B]\-\-sdcard\-file\-dest\f[R]
 twice is refused (exit 1), and the two may come in either order.

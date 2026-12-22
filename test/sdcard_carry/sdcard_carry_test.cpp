@@ -41,6 +41,9 @@ extern "C" {
 #include <set>
 #include <string>
 #include <vector>
+#include <array>
+#include <ctime>
+#include "../sdcard_file_add/sdcard_dirent_oracle.h"
 
 namespace fs = std::filesystem;
 namespace carry = sdcard::carry;
@@ -1251,6 +1254,47 @@ int main() {
         check("SDIMP-11", "attributes of directories are restored: a D line with H, RS and - gives exactly those bits on the directory",
               st == FileAddStatus::Ok && f.count("/HDIR") && (f.at("/HDIR").attr & 7) == 2 && f.count("/RSDIR") && (f.at("/RSDIR").attr & 7) == 5 &&
                   f.count("/PLAIN") && (f.at("/PLAIN").attr & 7) == 0, err);
+    }
+    {
+        // SDIMP-12 (GH #647): an imported file (new A line, replaced C line) carries its HOST file's time in both fields
+        const std::string card = tmp("imp12");
+        copy_card(fx.a, card);
+        const std::string d = make_dir("A\t-\t3\t/NEWFILE.TXT\tNEWFILE.TXT\nC\t-\t6\t/SYS/same.sys\tSYS/same.sys\n", {{"NEWFILE.TXT", "new"}, {"SYS/same.sys", "SAME-2"}});
+        const bool s1 = set_host_mtime(fs::path(d) / "NEWFILE.TXT", 2020, 2, 3, 4, 5, 6);
+        const bool s2 = set_host_mtime(fs::path(d) / "SYS" / "same.sys", 2019, 8, 9, 10, 11, 12);
+        carry::ImportReport rep;
+        const FileAddStatus st = carry::import_changes(card, d, rep, err);
+        const RawDirent a = raw_dirent(card, "/NEWFILE.TXT"), c = raw_dirent(card, "/SYS/same.sys");
+        check("SDIMP-12", "imported files carry their host file's time in the modified and created fields: a new file and a replaced one",
+              s1 && s2 && st == FileAddStatus::Ok && stamped(a, dent_date(2020, 2, 3), dent_time(4, 5, 6)) &&
+                  stamped(c, dent_date(2019, 8, 9), dent_time(10, 11, 12)),
+              err + stamp_detail(a) + " | " + stamp_detail(c));
+    }
+    {
+        // SDIMP-13 (GH #647): a folder an import makes (D line) is dated now, not FatFs's fixed 2025-06-01
+        const std::string card = tmp("imp13");
+        copy_card(fx.a, card);
+        const std::string d = make_dir("D\t-\t0\t/NOWDIR\t-\n", {});
+        auto pack = [](std::time_t t) {
+            std::tm tm{};
+#ifdef _WIN32
+            localtime_s(&tm, &t);
+#else
+            localtime_r(&t, &tm);
+#endif
+            return (static_cast<uint32_t>(dent_date(tm.tm_year + 1900, tm.tm_mon + 1, tm.tm_mday)) << 16) |
+                   dent_time(tm.tm_hour, tm.tm_min, tm.tm_sec);
+        };
+        const uint32_t lo = pack(std::time(nullptr) - 1);
+        carry::ImportReport rep;
+        const FileAddStatus st = carry::import_changes(card, d, rep, err);
+        const uint32_t hi = pack(std::time(nullptr) + 3);
+        const RawDirent e = raw_dirent(card, "/NOWDIR");
+        const uint32_t w = (static_cast<uint32_t>(e.wrt_date) << 16) | e.wrt_time;
+        const uint32_t cr = (static_cast<uint32_t>(e.crt_date) << 16) | e.crt_time;
+        check("SDIMP-13", "a folder made by an import D line is dated with the host's current time in both fields, not 2025-06-01",
+              st == FileAddStatus::Ok && e.found && w >= lo && w <= hi && cr >= lo && cr <= hi,
+              err + " wrt=" + std::to_string(w) + " crt=" + std::to_string(cr));
     }
     {
         const std::string card = tmp("imp4");

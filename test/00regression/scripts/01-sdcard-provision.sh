@@ -45,7 +45,7 @@ source "$(dirname "${BASH_SOURCE[0]}")/../test-functions.inc"
 #      half-written file. It re-derives only on drift. The image is a derived
 #      artifact, not user content: jnext rebuilds it from the raw distribution
 #      download in 1.9 s, and the result is byte-identical every time (fatfs is
-#      built with FF_FS_NORTC=1, so its timestamps are a compile-time constant
+#      dates entries with get_fattime(), which is the fixed 2025-06-01 outside a FatTimeScope
 #      and nothing in the output varies with the clock).
 #
 #      WHY A GATE, rather than simply re-deriving every run: rewriting a 1 GB

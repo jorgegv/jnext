@@ -11,7 +11,6 @@
 #include "core/sha256.h"
 #include "debug/debug_keymap.h"
 #include "debug/debugger.h"
-#include "debug/disasm.h"
 #include "debug/disasm_text.h"
 #include "debug/nextreg_names.h"
 #include "platform/config_keys.h"
@@ -750,13 +749,7 @@ json debugger_json(const dbg::Debugger& d, bool ram_ships, const Redactor& R)
                     for (int b = 0; b < n; ++b) ob.push_back(e.opcode_bytes[b]);
                     en["opcode_bytes"] = ob;
                     en["opcode_len"] = e.opcode_len;
-                    const uint16_t pc = e.pc;
-                    const uint8_t* bytes = e.opcode_bytes;
-                    const DisasmLine dl = disasm_one(pc, [pc, bytes](uint16_t a) -> uint8_t {
-                        const uint16_t off = static_cast<uint16_t>(a - pc);
-                        return off < 4 ? bytes[off] : 0;
-                    });
-                    en["disasm"] = std::string(dl.mnemonic);
+                    en["disasm"] = trace_mnemonic(e);
                 }
                 entries.push_back(en);
             }

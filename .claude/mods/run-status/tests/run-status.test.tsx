@@ -405,6 +405,43 @@ test('a run row naming two issues keeps both out of Next', async ($, on) => {
   await after.unmount()
 })
 
+test('a blocked issue is left out of Next, an unblocked one of the same rank stays', async ($, on) => {
+  const AG = ['| slot | agent | role | issue | worktree | state |', '|---|---|---|---|---|---|',
+    '| s1 | impl-600 | implementer | #600 | - | working |'].join('\n')
+  on('clock.now', () => ({ value: 1795700000000 }))
+  on('session.cwd', () => ({ value: '/work/w5' }))
+  on('env.get', () => ({ value: '/home/u' }))
+  on('fs.list', () => ({ value: [{ name: '2026-11-26', kind: 'dir' as const, size: 0, mtimeMs: 0, isLink: false }] }))
+  on('fs.read', (_, e) => ({ value: String((e as { path?: string }).path ?? '').endsWith('agents.md') ? AG : '' }))
+  on('process.run', (_, e) => {
+    const argv = (e as { argv: string[] }).argv
+    const out = (stdout: string, exitCode = 0) => ({ value: { exitCode, stdout, stderr: '', isStdoutTruncated: false, isStderrTruncated: false } })
+    if (argv[0] === 'gh' && argv[1] === 'api') return out('[{"number":7,"title":"v1.5"}]')
+    if (argv[0] === 'gh' && argv[1] === 'issue')
+      return out(JSON.stringify([
+        { number: 601, title: 'Waiting on owner', labels: [{ name: 'bug' }, { name: 'blocked' }], author: { login: 'x' } },
+        { number: 602, title: 'Unrelated bug', labels: [{ name: 'bug' }], author: { login: 'x' } },
+        { number: 603, title: 'Unrelated bug', labels: [{ name: 'bug' }], author: { login: 'x' } },
+        { number: 604, title: 'Unrelated bug', labels: [{ name: 'bug' }], author: { login: 'x' } },
+        { number: 605, title: 'Unrelated bug', labels: [{ name: 'bug' }], author: { login: 'x' } },
+        { number: 606, title: 'Unrelated bug', labels: [{ name: 'bug' }], author: { login: 'x' } },
+        { number: 607, title: 'Unrelated bug', labels: [{ name: 'bug' }], author: { login: 'x' } },
+        { number: 608, title: 'Unrelated bug', labels: [{ name: 'bug' }], author: { login: 'x' } },
+        { number: 609, title: 'Unrelated bug', labels: [{ name: 'bug' }], author: { login: 'x' } },
+      ]))
+    return out(argv[0] === 'gh' ? '[]' : '')
+  })
+  const ui = await $.ui.mount({ ...PANE, surface: 'vscode' })
+  await ui.press({ key: 'refresh' })
+  await ui.unmount()
+  const after = await $.ui.mount({ ...PANE, surface: 'vscode' })
+  const text = (await after.findAll({ type: 'Text' })).map(m => m.text).join('\n')
+  expect(text).toContain('#602 Unrelated bug')
+  expect(text).toContain('#609 Unrelated bug')
+  expect(text).not.toContain('#601 Waiting on owner')
+  await after.unmount()
+})
+
 // The Remotes table as drawn: the mono table Box, and per row Box its cell Boxes' text and width.
 async function tableOf(ui: { findAll: (q: { type: string }) => Promise<{ key: string | undefined; props: Record<string, unknown>; text: string }[]> }) {
   const boxes = await ui.findAll({ type: 'Box' })

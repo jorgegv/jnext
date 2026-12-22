@@ -2270,6 +2270,11 @@ such as `DRV-A.DSK` is written as a plain short entry, and anything else
 gets VFAT long-name entries plus a generated short name, exactly as any
 other FAT32 driver would write it.
 
+A copied file or directory keeps its host modification time (FAT stores
+local time to two seconds, 1980 to 2107; earlier and later times are
+clamped to those ends). Directories made along the destination path take
+the copied item’s time; a directory already on the card keeps its own.
+
 One run copies one source, so the pairing is never in doubt: giving
 **--sdcard-file-add** or **--sdcard-file-dest** twice is refused (exit
 1), and the two may come in either order. To copy several things at

@@ -165,6 +165,7 @@ until you untick the box or the operation is done. A newer drop replaces one tha
 The context menu (right-click) of each pane also offers **Copy to the host folder** (card pane) and **Copy to the card** (host pane) in the dual window; in the single pane the card's menu has no copy entry, because you drag items out instead.
 
 - **Folders** are copied with everything in them.
+- Copied files and folders keep their **modification date and time**, as seen on the card; a folder you make with **New Folder** gets the current time.
 - If the name is already there, you are **asked** before it is replaced; a folder is
   merged into, replacing the files that have the same names.
 - **Delete** on the host pane (dual window) sends the item to your computer's **trash**. Delete on the
