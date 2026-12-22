@@ -2790,7 +2790,8 @@ void test_nextpi_extra_args_rows() {
         const Strs lines = fx.arg_lines();
         const bool tail  = lines.size() >= extras.size() &&
                            Strs(lines.end() - extras.size(), lines.end()) == extras;
-        const bool whole = started && lines == PiQemu::build_args(spec, qemu->tcp_port());
+        const bool whole =
+            started && lines == PiQemu::build_args(spec, qemu->tcp_port(), qemu->runtime_base());
         qemu.reset();
         check("PIT-62",
               "started for real, QEMU receives the extra arguments after jnext's own, byte for byte, "
@@ -2854,21 +2855,22 @@ int main(int argc, char** argv) {
         for (const std::string& s : a) no_pipe = no_pipe && s.find("pipe,") == std::string::npos;
         const fs::path d("n");
 #ifdef _WIN32
-        const char* monitor = "stdio";
+        const char* qmp = "stdio";
 #else
-        const char* monitor = "none";
+        const char* qmp = "pipe:.qmp";
 #endif
         const bool shape =
             has("-M", "raspi0") && has("-kernel", (d / "boot" / "kernel.img").string()) &&
             has("-dtb", (d / "boot" / "bcm2708-rpi-zero.dtb").string()) &&
             has("-drive", "file=" + (d / "overlay.qcow2").string() + ",if=sd,format=qcow2") &&
             has("-chardev", "socket,id=pi,host=127.0.0.1,port=40123,server=on,wait=off,nodelay=on") &&
-            has("-serial", "chardev:pi") && has("-monitor", monitor) && has("-display", "none") &&
+            has("-serial", "chardev:pi") && has("-monitor", "none") && has("-qmp", qmp) &&
+            has("-display", "none") &&
             has("-device", "usb-audio,audiodev=snd0,buffer=16384,port=1");
         check("PIT-02",
               "the socket transport's QEMU command line puts the console UART on a loopback-only, "
               "non-waiting listening socket chardev (host=127.0.0.1, server=on, wait=off) with no "
-              "pipe chardev, the monitor on stdio on Windows and off elsewhere, and the rest of "
+              "pipe chardev, QMP on stdio on Windows and on a pipe elsewhere (the HMP monitor off), and the rest of "
               "the raspi0 command line unchanged",
               shape && no_pipe, fmt("shape=%d no_pipe=%d", shape ? 1 : 0, no_pipe ? 1 : 0));
     }
@@ -3200,7 +3202,7 @@ int main(int argc, char** argv) {
     // arguments are exactly build_args(spec, port) (so every path survived the
     // command-line quoting); an Emulator built through link_config hears the Pi's
     // `SUP> `, the Pi receives the guest's CR; and destroying the launcher stops the
-    // stand-in the ORDERLY way (SIGTERM on POSIX, `quit` on the monitor on Windows),
+    // stand-in the ORDERLY way (SIGTERM on POSIX, QMP `quit` on Windows),
     // not by force, in well under the 3 s grace.
     {
         Fixture fx("e2e", "nextpi dir,1");
@@ -3215,7 +3217,8 @@ int main(int argc, char** argv) {
         const bool started = fx.ok() && qemu->start(spec, error);
         const bool overlay = fs::exists(fs::path(fx.dir()) / "overlay.qcow2");
         const unsigned long pid = started ? fx.child_pid() : 0;
-        const std::vector<std::string> want_args = PiQemu::build_args(spec, qemu->tcp_port());
+        const std::vector<std::string> want_args =
+            PiQemu::build_args(spec, qemu->tcp_port(), qemu->runtime_base());
 
         std::vector<uint8_t> heard;
         bool sent = false;

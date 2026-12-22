@@ -2576,9 +2576,10 @@ static void test_group16_pi_line() {
         for (uint32_t p : ps) {
             const bool h_want = p == 231 || p == 243 || p == 248 || p == 255 || p == 256;
             const bool g_want = h_want || p == 257;
-            if (D::carries(D::Direction::ToGuest, p, 0x18) != g_want)
+            const D::GuestLine g{p, 0x18, 28000000};
+            if (D::carries(D::Direction::ToGuest, g, D::kBootLine) != g_want)
                 bad += fmt("ToGuest(%u) ", p);
-            if (D::carries(D::Direction::ToPi, p, 0x18) != h_want)
+            if (D::carries(D::Direction::ToPi, g, D::kBootLine) != h_want)
                 bad += fmt("ToPi(%u) ", p);
         }
         check("PI-71",
@@ -2600,9 +2601,10 @@ static void test_group16_pi_line() {
         };
         std::string bad;
         for (const Row& r : rows) {
-            if (D::carries(D::Direction::ToPi, 243, r.f) != r.to_pi)
+            const D::GuestLine g{243, r.f, 28000000};
+            if (D::carries(D::Direction::ToPi, g, D::kBootLine) != r.to_pi)
                 bad += fmt("ToPi(%02X) ", r.f);
-            if (D::carries(D::Direction::ToGuest, 243, r.f) != r.to_guest)
+            if (D::carries(D::Direction::ToGuest, g, D::kBootLine) != r.to_guest)
                 bad += fmt("ToGuest(%02X) ", r.f);
         }
         check("PI-72",

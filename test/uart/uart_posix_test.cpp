@@ -939,7 +939,7 @@ static void test_pi_line_settings() {
                 std::size_t end = text.find('\n', pos);
                 if (end == std::string::npos) end = text.size();
                 const std::string line = text.substr(pos, end - pos);
-                if (line.find("115200") != std::string::npos
+                if (line.find("115176") != std::string::npos
                         && line.find("UART 1") != std::string::npos)
                     ++n;
                 pos = end + 1;
@@ -965,7 +965,8 @@ static void test_pi_line_settings() {
         }
         check("PI-74",
               "the first byte lost to a wrong UART 1 speed is logged once, naming the Pi's "
-              "115200 baud; the same traffic at prescaler 243 logs nothing of the kind",
+              "115176 baud (its PL011 divisor for the 115200 console); the same traffic at "
+              "prescaler 243 logs nothing of the kind",
               seen[0] == 1 && seen[1] == 0,
               fmt("lines at prescaler 14: %d (want 1); at 243: %d (want 0)", seen[0], seen[1]));
     }
@@ -1047,12 +1048,12 @@ static void test_pi_line_settings() {
             std::size_t end = text.find('\n', pos);
             if (end == std::string::npos) end = text.size();
             const std::string line = text.substr(pos, end - pos);
-            if (line.find("115200") != std::string::npos && line.find("UART 1") != std::string::npos) ++n;
+            if (line.find("115176") != std::string::npos && line.find("UART 1") != std::string::npos) ++n;
             pos = end + 1;
         }
         check("PI-76",
               "bytes lost only in the Pi's direction (the guest sends nothing) are logged once, "
-              "naming the Pi's 115200 baud",
+              "naming the Pi's 115176 baud (its PL011 divisor for the 115200 console)",
               pi && rx == 2 && tx == 0 && n == 1,
               fmt("pi=%d rx_mismatch=%zu (want 2) tx_mismatch=%zu (want 0) log lines=%d (want 1)",
                   pi ? 1 : 0, rx, tx, n));
@@ -1064,8 +1065,9 @@ static void test_pi_qemu() {
 
     // ── PI-06 — the QEMU command line: a Raspberry Pi (QEMU raspi0) booting the
     // directory's kernel and device tree from the overlay, with its console
-    // UART on the pipe chardev whose FIFOs jnext opens, no monitor and no
-    // display. Paths with commas are escaped the QEMU way (doubled).
+    // UART on the pipe chardev whose FIFOs jnext opens, QMP on a pipe of its own
+    // (the Pi's speed is read there), no HMP monitor and no display. Paths with
+    // commas are escaped the QEMU way (doubled).
     {
         PiQemu::Spec spec;
         spec.dir = "/n";
@@ -1078,6 +1080,7 @@ static void test_pi_qemu() {
             && contains(a, "-chardev", "pipe,id=pi,path=/run/uart")
             && contains(a, "-serial", "chardev:pi")
             && contains(a, "-monitor", "none")
+            && contains(a, "-qmp", "pipe:/run/uart.qmp")
             && contains(a, "-display", "none")
             && contains(a, "-device", "usb-audio,audiodev=snd0,buffer=16384,port=1");
         const std::string wav  = PiQemu::audiodev_arg("wav:/x,y.wav");
