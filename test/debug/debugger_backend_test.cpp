@@ -5192,6 +5192,20 @@ static void q_648_trace_mnemonic_rows() {
               "'" + line + "'");
     }
     {
+        Emulator emu;
+        build(emu);
+        Debugger dbg(emu);
+        load_prog(emu, { 0x18, 0xFE });                 // JR $ at $8000: the target depends on the PC
+        dbg.set_trace_enabled(true);
+        dbg.trace_clear();
+        emu.execute_single_instruction();
+        const std::string line = q_648_export_line(emu, dbg, 0);
+        check("INS-13-20", "a relative branch is decoded at the entry's own address (18 FE at $8000 "
+                           "is JR $8000, never a target computed from address 0)",
+              line.find("  $8000  18 FE        JR $8000          AF=") != std::string::npos,
+              "'" + line + "'");
+    }
+    {
         // Every spelling the disassembler produces fits the 16-wide column.
         size_t maxw = 0;
         std::string maxs;

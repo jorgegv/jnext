@@ -11,7 +11,6 @@
 #include "core/sha256.h"
 #include "debug/debug_keymap.h"
 #include "debug/debugger.h"
-#include "debug/disasm.h"
 #include "debug/disasm_text.h"
 #include "debug/nextreg_names.h"
 #include "platform/config_keys.h"

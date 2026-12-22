@@ -32,7 +32,7 @@ instructions, which by then are the program's idle loop.
 - `--trace` on the command line starts with it enabled.
 
 A line of the exported file reads, left to right: the cycle count, the address,
-the instruction's bytes, the instruction as the Disassembly panel spells it, the
+the instruction's bytes, the instruction as the Disassembly panel spells it (without labels), the
 registers, `(SP)=` (the word on top of the stack), `I=`, `R=`, `IM`, `IFF1=`,
 `IFF2=`, `MMU=` (the eight slot pages), `ROM=`, `FETCH=` and the flags in
 brackets:
