@@ -1473,11 +1473,8 @@ static void test_pi_follows_pl011() {
         emu.nextreg().write(0xA0, 0x30);
         pi_set_prescaler(emu, 243);
         pi_frames(emu, 2);
-        src.hook = [&] {
-            src.line = kPi921600;
-            cable.send(std::vector<uint8_t>(600, 0x55));
-            src.hook = nullptr;
-        };
+        cable.send(std::vector<uint8_t>(600, 0x55));   // drained first, then the reading shows 921600
+        src.line = kPi921600;
         pi_frame(emu, 0x30);
         const PiUartDevice* pi = emu.pi_uart();
         const long delivered = pi ? static_cast<long>(pi->link().delivered()) : -1;
