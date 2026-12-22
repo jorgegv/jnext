@@ -46,9 +46,13 @@
 ///     by design doc §13.4 rather than by the absence: the listener binds
 ///     LOOPBACK unless the user widens it, and nothing listens until the guest
 ///     sends `AT+CIPSERVER` itself.
-///   * NO passthrough (`AT+CIPMODE`). Zero consumers anywhere, and server mode
-///     forbids it in any case (`CIPSERVER` needs `CIPMUX=1`, which needs
-///     `CIPMODE=0`), so the chosen design could not use it if it existed.
+///   * PASSTHROUGH (TRANSPARENT) MODE IS IMPLEMENTED (GH #650). It was left out
+///     for want of a consumer, and then the consumers turned up: `.nbnget`
+///     (Stale Pixels, NextBestNetwork), `.wget` and TerminexII all send
+///     `AT+CIPMODE=1`, and nbnget exits with "ESP AT protocol error" when it is
+///     refused. It is single-connection only (`CIPMODE=1` needs `CIPMUX=0`,
+///     and `CIPMUX=1` needs `CIPMODE=0`), so server mode cannot use it. See
+///     `Mode::Passthrough` and design doc §22.
 ///   * UDP IS IMPLEMENTED (GH #198). It was omitted from v1.0 for want of a
 ///     consumer; `newt` (github.com/chris-y/newt, GPLv3) is one — its `sntp`
 ///     command is `AT+CIPSTART="UDP","<server>",123` followed by a 48-byte NTP
@@ -519,6 +523,11 @@ public:
     /// Largest `AT+CIPSEND=<n>` accepted. Matches real ESP-AT firmware.
     static constexpr std::size_t MAX_SEND_LEN = 2048;
 
+    /// Passthrough: a packet closes when the guest has sent nothing for this
+    /// long (Espressif AT+CIPSEND: "every 20 ms or when the data reaches
+    /// 2048 bytes"), in EMULATED milliseconds. Size cap: `MAX_SEND_LEN`.
+    static constexpr std::uint64_t PASSTHROUGH_GAP_MS = 20;
+
     /// Largest single `+IPD` chunk emitted. nextsync budgets 5 chunks per
     /// server packet and its largest packet is 1460 bytes, so a 2048-byte
     /// ceiling means a packet is never split at all in practice.
@@ -657,6 +666,31 @@ public:
     /// a line; payload bytes are counted against the outstanding `AT+CIPSEND`.
     void receive(std::uint8_t byte) override;
 
+    /// `receive()` with the byte's EMULATED arrival time supplied by the caller
+    /// (GH #650). `ThreadedEsp` stamps a byte on the emulation thread when the
+    /// guest sends it and hands it here from the worker later, so the 20 ms
+    /// passthrough packet gap is measured between the guest's own bytes, not
+    /// between the moments the worker got round to them. Units: the clock's
+    /// (see `set_emulated_clock`).
+    void receive_at(std::uint8_t byte, std::uint64_t stamp);
+
+    /// THE EMULATED CLOCK (GH #650), the one place this module is told the time
+    /// of the EMULATED machine. Passthrough mode packetises the guest's bytes
+    /// exactly as the firmware does (a packet closes after 20 ms without a new
+    /// byte, or at 2048 bytes; a packet that is exactly `+++` is the escape),
+    /// and the guest measures its own guard times in emulated frames, so the
+    /// gap has to be emulated time: wall time is wrong headless (uncapped),
+    /// paused and under load.
+    ///
+    /// `now` returns an absolute count of `ticks_per_second` ticks (jnext: the
+    /// 28 MHz master clock). It is CALLED ONLY ON THE CALLER'S THREAD, the one
+    /// that calls `receive()`/`tick()`, never from `ThreadedEsp`'s worker.
+    /// Install before the engine goes live. With none installed (`nullptr`, the
+    /// default) the engine counts the `elapsed_ticks` its own `tick()` is given,
+    /// at 28 000 000 ticks/s unless `ticks_per_second` says otherwise.
+    using EmulatedClock = std::function<std::uint64_t()>;
+    void set_emulated_clock(EmulatedClock now, std::uint64_t ticks_per_second);
+
     /// Wall-clock service: exactly `advance_transports()` followed by
     /// `service_transports()`, which is what an inline consumer wants and is
     /// byte-for-byte the behaviour this call has always had.
@@ -749,6 +783,10 @@ public:
     /// (or `CLOSED`), then refresh the tick gate. Engine state: needs the
     /// engine's external lock.
     void service_wire();
+    /// `service_wire()` told what time it is, for a caller that read the
+    /// emulated clock itself (`ThreadedEsp::tick`, which must not let the
+    /// worker call the host's clock function).
+    void service_wire(std::uint64_t now);
 
     /// True while there is anything queued for the guest or anything waiting
     /// to be framed into a `+IPD`.
@@ -764,6 +802,10 @@ public:
     /// True after an accepted `AT+CIPMUX=1`. Power-on default FALSE, and that
     /// is the property nextsync depends on — see the header note.
     bool        cipmux() const { return cipmux_; }
+    /// True after an accepted `AT+CIPMODE=1` (GH #650). Power-on default FALSE.
+    bool        cipmode() const { return cipmode_; }
+    /// True from the `>` of a bare `AT+CIPSEND` until the guest escapes with `+++`.
+    bool        in_passthrough() const { return mode_ == Mode::Passthrough; }
     /// True while `AT+CIPSERVER=1,<port>` has a port bound.
     bool        server_listening() const;
     /// The port the server is bound to; 0 when it is not listening.
@@ -860,7 +902,9 @@ public:
     void set_clock(Clock clock) { clock_ = std::move(clock); }
 
 private:
-    enum class Mode : std::uint8_t { Command, Payload };
+    /// `Passthrough` (GH #650): after a bare `AT+CIPSEND` under `AT+CIPMODE=1`.
+    /// Guest bytes are data, not commands; the peer's bytes reach the guest raw.
+    enum class Mode : std::uint8_t { Command, Payload, Passthrough };
 
     using TransportPtr = std::unique_ptr<EspTransport, TransportOwnership>;
 
@@ -964,6 +1008,7 @@ private:
     void cmd_reset(const std::string& args);
     void cmd_cipstart(const std::string& args);
     void cmd_cipsend(const std::string& args);
+    void cmd_cipsend_passthrough(const std::string& args);
     void cmd_cipsendex(const std::string& args);
     void cmd_cipclose(const std::string& args);
     void cmd_cipclose_id(const std::string& args);
@@ -1096,6 +1141,19 @@ private:
     void drain_socket(std::size_t cid);
     void note_peer_close(std::size_t cid);
     void frame_ipd();
+    /// Passthrough's peer -> guest half of `frame_ipd`: raw bytes, no header.
+    void frame_passthrough();
+
+    // ── Passthrough packetising (GH #650) ──────────────────────────
+    /// The emulated time now: the host's clock when one is installed, else the
+    /// engine's own tick counter.
+    std::uint64_t emulated_now() const { return emu_clock_ ? emu_clock_() : own_ticks_; }
+    /// Close the open packet when `now` is a full gap past its last byte (or
+    /// the clock went backwards).
+    void expire_packet(std::uint64_t now);
+    /// End the open packet: discard it if it is exactly `+++` (leaving
+    /// passthrough), else queue it to the peer. Never calls the transport.
+    void close_packet();
 
     /// Take whatever the listener accepted into a free inbound slot, and emit
     /// the `<id>,CONNECT` that tells the guest about it. Engine state, so it
@@ -1190,6 +1248,23 @@ private:
     /// load-bearing rather than arbitrary: nextsync never sends the command and
     /// cannot survive the multiplexed `+IPD` form.
     bool        cipmux_ = false;
+
+    /// `AT+CIPMODE` (GH #650). FALSE at power-on and after `AT+RST`, like
+    /// `cipmux_` and for the same reason (no flash here, so nothing the guest
+    /// set survives a restart). Sticky across programs within a power cycle,
+    /// which is firmware-faithful: a program that sets 1 and exits leaves
+    /// `AT+CIPSEND=<n>` answering ERROR until `AT+CIPMODE=0` or `AT+RST`.
+    bool        cipmode_ = false;
+
+    /// The open passthrough packet and the emulated time of its last byte.
+    std::vector<std::uint8_t> pt_packet_;
+    std::uint64_t             pt_last_ = 0;
+    /// Emulated time of the byte `feed()` is processing (set by `receive_at`).
+    std::uint64_t             rx_stamp_ = 0;
+    /// Packet gap in clock ticks (20 ms), and the clock itself.
+    std::uint64_t             pt_gap_ticks_ = 28000000ull * PASSTHROUGH_GAP_MS / 1000;
+    EmulatedClock             emu_clock_;
+    std::uint64_t             own_ticks_ = 0;
 
     Mode        mode_ = Mode::Command;
     std::string line_;

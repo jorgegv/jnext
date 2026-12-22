@@ -134,7 +134,7 @@ void ThreadedEsp::run() {
                 // the line above carries: this loop calls the halves directly.
                 core_.service_ping();
                 core_.service_sntp();
-                wants_tick_.store(core_.wants_tick(), std::memory_order_release);
+                mirror_core();
             }
         } catch (const std::exception& e) {
             note_pass_exception(e.what());
@@ -181,18 +181,34 @@ void ThreadedEsp::note_pass_exception(const std::string& what) {
 
 void ThreadedEsp::drain_inbound() {
     for (;;) {
-        std::uint8_t byte = 0;
+        std::uint8_t  byte  = 0;
+        std::uint64_t stamp = 0;
         {
             std::lock_guard<std::mutex> lock(inbound_mutex_);
             if (inbound_.empty()) return;
-            byte = inbound_.front();
+            byte  = inbound_.front().first;
+            stamp = inbound_.front().second;
             inbound_.pop_front();
         }
         // OUTSIDE the inbound lock: `receive` can queue a whole response, and
         // holding a lock the caller's thread wants across that would defeat
         // the point of having a separate one.
-        core_.receive(byte);
+        core_.receive_at(byte, stamp);
     }
+}
+
+void ThreadedEsp::mirror_core() {
+    wants_tick_.store(core_.wants_tick(), std::memory_order_release);
+    passthrough_.store(core_.in_passthrough(), std::memory_order_release);
+}
+
+void ThreadedEsp::set_emulated_clock(AtEngine::EmulatedClock now, std::uint64_t ticks_per_second) {
+    std::lock_guard<std::mutex> lock(core_mutex_);
+    host_clock_ = std::move(now);
+    // The core is given the rate only: it never calls the host's clock here
+    // (it may run on the worker) and takes its stamps from `receive_at` and
+    // `service_wire(now)`.
+    core_.set_emulated_clock(nullptr, ticks_per_second);
 }
 
 void ThreadedEsp::set_output(ByteSink sink) {
@@ -210,14 +226,18 @@ void ThreadedEsp::receive(std::uint8_t byte) {
         // Not started: behave exactly like the passive core, so a host can
         // drive this class inline and get identical results.
         std::lock_guard<std::mutex> lock(core_mutex_);
-        core_.receive(byte);
-        wants_tick_.store(core_.wants_tick(), std::memory_order_release);
+        core_.receive_at(byte, caller_now());
+        mirror_core();
         return;
     }
     {
         std::lock_guard<std::mutex> lock(inbound_mutex_);
-        inbound_.push_back(byte);
+        inbound_.emplace_back(byte, caller_now());
     }
+    // A passthrough byte opens a packet the tick path must close; the worker
+    // has not drained it yet, so raise the gate here (GH #650).
+    if (passthrough_.load(std::memory_order_acquire))
+        wants_tick_.store(true, std::memory_order_release);
     std::lock_guard<std::mutex> lock(wake_mutex_);
     wake_.notify_one();
 }
@@ -227,10 +247,11 @@ void ThreadedEsp::poll() {
     std::lock_guard<std::mutex> lock(core_mutex_);
     drain_inbound();
     core_.poll();
-    wants_tick_.store(core_.wants_tick(), std::memory_order_release);
+    mirror_core();
 }
 
 void ThreadedEsp::tick(std::uint32_t elapsed_ticks, std::uint32_t ticks_per_byte) {
+    fallback_ticks_ += elapsed_ticks;
     // GH #327. THE RELEASE OF BYTES THE ESP HAS ALREADY COMMITTED TO ITS UART
     // NEVER WAITS FOR `core_mutex_`. It used to: tick() try-locked the core and,
     // while the worker held it (under wine across a Winsock send/recv, 1-25 ms of
@@ -278,8 +299,14 @@ void ThreadedEsp::tick(std::uint32_t elapsed_ticks, std::uint32_t ticks_per_byte
                       "the worker held the core", ms_since(tick_skip_since_), tick_skip_ticks_);
         tick_skipping_ = false;
     }
-    core_.service_wire();
-    wants_tick_.store(core_.wants_tick(), std::memory_order_release);
+    core_.service_wire(caller_now());
+    mirror_core();
+    // A passthrough byte the worker has not drained yet is a packet about to
+    // open: do not drop the gate under it (GH #650).
+    if (passthrough_.load(std::memory_order_acquire)) {
+        std::lock_guard<std::mutex> in(inbound_mutex_);
+        if (!inbound_.empty()) wants_tick_.store(true, std::memory_order_release);
+    }
 }
 
 void ThreadedEsp::set_associated(bool v) {
