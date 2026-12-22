@@ -337,12 +337,13 @@ if [ "$TC" = 1 ] && [ "$HAVE_WINE" = 1 ]; then
             elif ! printf '%s' "$list" | grep -qE '[[:space:]]jnext-[^/]+/48rom\.map$'; then
                 bad package-win "zip has no 48rom.map at its root (the 48K ROM symbol map)" "$LOGDIR/win.log"
             elif printf '%s' "$list" | grep -q "jnext.exe" \
+               && printf '%s' "$list" | grep -q "jnext.com" \
                && printf '%s' "$list" | grep -q "Qt6Core.dll" \
                && printf '%s' "$list" | grep -q "Qt6Svg.dll" \
                && printf '%s' "$list" | grep -q "platforms/qwindows.dll" \
                && printf '%s' "$list" | grep -qi "SDL3.dll" \
                && ! printf '%s' "$list" | grep -qi "SDL2.dll"; then
-                ok package-win "$(basename "$z") (jnext.exe + Qt6 Core/Svg + SDL3 DLLs + qwindows plugin + 48rom.map, no SDL2 shim, no curl/libssl chain, libcrypto allowed: Qt 6.12)"
+                ok package-win "$(basename "$z") (jnext.exe + jnext.com + Qt6 Core/Svg + SDL3 DLLs + qwindows plugin + 48rom.map, no SDL2 shim, no curl/libssl chain, libcrypto allowed: Qt 6.12)"
             else
                 bad package-win ".zip missing bundled DLLs/qwindows plugin/SDL3.dll, or the SDL2 shim leaked back in" "$LOGDIR/win.log"
             fi
@@ -564,6 +565,187 @@ else
     skp package-win-download-prefix "wine or python3 absent"
 fi
 
+# --- package-win-launcher-* (GH #646) ----------------------------------------
+# cmd.exe does not wait for a GUI-subsystem child, so `jnext` typed at a prompt
+# gave the prompt back at once and jnext's output landed after it, with no
+# prompt when it exited. The zips ship jnext.com, a console-subsystem launcher
+# that cmd resolves before jnext.exe (PATHEXT lists .COM first), runs jnext.exe
+# with the same command line and handles, waits for it and returns its exit
+# status. The rows run the STAGED zip layout under the same real Win32 console
+# (wine cmd on a pty) as the GH #212 rows; those keep covering a direct
+# `jnext.exe`. What wine cannot show: real conhost on Windows 8.1, Windows 7
+# console pseudo-handles, PowerShell, Windows Terminal.
+#
+# Every assertion is on the console capture: the marker prompt (JNEXTRDY>)
+# counts, relative to the echoed command and to jnext's last log line.
+WIN_LAUNCHER_NEX=$PWD/test/00regression/nex/copper_demo.nex
+WIN_LAUNCHER_SCRATCH=$PWD/build/.win-launcher-scratch
+
+# win_launcher_capture <stage-dir> <logfile> [args...] — `jnext args` typed at
+# a prompt in <stage-dir> (so cmd resolves jnext.com), waiting caller.
+win_launcher_capture() {
+    wlc_dir=$1; wlc_log=$2; shift 2
+    # UTF-8 locale: wine maps a non-ASCII directory name through the locale, and a
+    # container with none (CI) shows it as garbage in cwd, console and error text.
+    LC_ALL=C.UTF-8 WIN_CONSOLE_WAITED=1 win_console_capture "$wlc_dir/jnext" "$wlc_log" "$@"
+}
+
+# win_launcher_prompts <log> <from-pattern> <to-pattern|""> — marker count on
+# the lines after the first line matching <from> and, when <to> is given, up to
+# the first line after that matching <to>; with no <to>, to the end.
+win_launcher_prompts() {
+    wlp_from=$(grep -n -m1 -- "$2" "$1" | cut -d: -f1)
+    [ -n "$wlp_from" ] || { echo -1; return; }
+    if [ -n "$3" ]; then
+        wlp_to=$(tail -n +$((wlp_from + 1)) "$1" | grep -n -m1 -- "$3" | cut -d: -f1)
+        [ -n "$wlp_to" ] || { echo -1; return; }
+        tail -n +$((wlp_from + 1)) "$1" | head -n $((wlp_to - 1)) | grep -c "JNEXTRDY>" || true
+    else
+        tail -n +$((wlp_from + 1)) "$1" | grep -c "JNEXTRDY>" || true
+    fi
+}
+
+# win_launcher_session_row <row> <stage-dir>
+win_launcher_session_row() {
+    wls_row=$1; wls_stage=$2
+    wls_log=$LOGDIR/$wls_row.log
+    wls_nexdir="$wls_stage/nex dir é"
+    rm -rf "$wls_nexdir"; mkdir -p "$wls_nexdir"
+    cp "$WIN_LAUNCHER_NEX" "$wls_nexdir/copper_demo.nex"
+    if ! win_launcher_capture "$wls_stage" "$wls_log" \
+           --headless --no-sdcard --load '"nex dir é\copper_demo.nex"' \
+           --delayed-automatic-exit 2; then
+        bad "$wls_row" "could not drive wine cmd on a pty" "$wls_log"
+        rm -rf "$wls_nexdir"; return
+    fi
+    rm -rf "$wls_nexdir"
+    # (a) cmd waited: no prompt between the echoed command and jnext's last line
+    wls_before=$(win_launcher_prompts "$wls_log" 'JNEXTRDY>jnext --headless' 'Headless mode shutdown')
+    # (c) exactly one prompt after it (two = the GH #212 Enter fired as well)
+    wls_after=$(win_launcher_prompts "$wls_log" 'Headless mode shutdown' '')
+    if [ "$wls_before" != 0 ]; then
+        bad "$wls_row" "prompt before jnext's output ended (count $wls_before): the prompt did not wait for the session" "$wls_log"
+    elif ! grep -q "NEX: loaded.*copper_demo.nex" "$wls_log"; then
+        bad "$wls_row" "the NEX path (space + non-ASCII) never reached jnext: argument not forwarded verbatim" "$wls_log"
+    elif [ "$wls_after" != 1 ]; then
+        bad "$wls_row" "expected exactly one prompt after the session, saw $wls_after" "$wls_log"
+    else
+        ok "$wls_row" "jnext waits, output follows the command, one prompt after, path arg forwarded verbatim (GH #646)"
+    fi
+}
+
+# win_launcher_scratch_copy <stage-dir> — hard-linked copy of the stage under a
+# directory whose name has a space and a non-ASCII character; prints its path.
+win_launcher_scratch_copy() {
+    rm -rf "$WIN_LAUNCHER_SCRATCH"; mkdir -p "$WIN_LAUNCHER_SCRATCH"
+    cp -al "$1" "$WIN_LAUNCHER_SCRATCH/jnext dir é"
+    printf '%s' "$WIN_LAUNCHER_SCRATCH/jnext dir é"
+}
+
+if command -v wine >/dev/null 2>&1 && command -v python3 >/dev/null 2>&1; then
+    WIN_STAGE=$PWD/build/win-release/dist/jnext-$VER-windows-x64
+    if [ -f "$WIN_STAGE/jnext.com" ]; then
+        if command -v x86_64-w64-mingw32-objdump >/dev/null 2>&1; then
+            wl_pe=$(x86_64-w64-mingw32-objdump -p "$WIN_STAGE/jnext.com" 2>/dev/null)
+            wl_subsys=$(printf '%s\n' "$wl_pe" | grep -i "^Subsystem" | tr -s ' \t' ' ')
+            wl_dlls=$(printf '%s\n' "$wl_pe" | sed -n 's/^[[:space:]]*DLL Name: //p' | tr 'A-Z' 'a-z' | sort | tr '\n' ' ')
+            if printf '%s' "$wl_subsys" | grep -q "(Windows CUI)" && [ "$wl_dlls" = "kernel32.dll msvcrt.dll " ]; then
+                ok package-win-launcher-subsys "jnext.com is console subsystem, imports only KERNEL32 + msvcrt"
+            else
+                bad package-win-launcher-subsys "jnext.com subsystem/imports wrong: ${wl_subsys:-<none>} / ${wl_dlls:-<none>}"
+            fi
+        else
+            bad package-win-launcher-subsys "x86_64-w64-mingw32-objdump absent although the zip was built"
+        fi
+
+        win_launcher_session_row package-win-launcher-session "$WIN_STAGE"
+
+        wl_dir=$(win_launcher_scratch_copy "$WIN_STAGE")
+        wl_log=$LOGDIR/launcher-redirect.log
+        rm -f "$wl_dir/v.txt"
+        if win_launcher_capture "$wl_dir" "$wl_log" --version '>v.txt' \
+           && grep -q "^jnext [0-9]" "$wl_dir/v.txt" 2>/dev/null \
+           && [ "$(win_launcher_prompts "$wl_log" 'JNEXTRDY>jnext --version' '')" = 1 ]; then
+            ok package-win-launcher-redirect "jnext --version >file from a dir with a space and a non-ASCII char: file filled, one prompt (GH #646)"
+        else
+            bad package-win-launcher-redirect "redirect through jnext.com failed, or the prompt count after it is not 1" "$wl_log"
+        fi
+
+        wl_log=$LOGDIR/launcher-exitcode.log
+        if win_launcher_capture "$wl_dir" "$wl_log" \
+               --headless --definitely-bogus-flag '|| echo RC_NONZERO_SEEN' \
+           && grep -qx "RC_NONZERO_SEEN" "$wl_log"; then
+            wl_log2=$LOGDIR/launcher-exitcode0.log
+            if win_launcher_capture "$wl_dir" "$wl_log2" \
+                   --headless --version '&& echo RC_ZERO_SEEN' \
+               && grep -qx "RC_ZERO_SEEN" "$wl_log2"; then
+                ok package-win-launcher-exitcode "jnext's exit status reaches cmd (|| on an error, && on success)"
+            else
+                bad package-win-launcher-exitcode "a successful run did not report success to cmd" "$wl_log2"
+            fi
+        else
+            bad package-win-launcher-exitcode "a failing run did not report failure to cmd" "$wl_log"
+        fi
+
+        # Ctrl+C reaches jnext.exe through the launcher (a handler routine in
+        # the launcher, not the inherited ignore flag) and the prompt returns.
+        mkdir -p "$wl_dir/nex dir é"; cp "$WIN_LAUNCHER_NEX" "$wl_dir/nex dir é/"
+        wl_log=$LOGDIR/launcher-ctrlc.log
+        if WIN_CONSOLE_CTRLC=1 win_launcher_capture "$wl_dir" "$wl_log" \
+               --headless --no-sdcard --load '"nex dir é\copper_demo.nex"' \
+           && [ "$(win_launcher_prompts "$wl_log" 'JNEXTRDY>jnext --headless' 'NEX: loaded')" = 0 ] \
+           && [ "$(win_launcher_prompts "$wl_log" 'NEX: loaded' '')" = 1 ]; then
+            ok package-win-launcher-ctrlc "Ctrl+C ends the session through the launcher and one prompt returns (GH #646)"
+        else
+            bad package-win-launcher-ctrlc "Ctrl+C did not end the session through jnext.com, or the prompt count is wrong" "$wl_log"
+        fi
+        rm -rf "$WIN_LAUNCHER_SCRATCH"
+
+        # jnext.com alone, in a directory with a space and a non-ASCII char: the
+        # error names the exact missing path on the console (UTF-16 writer) and,
+        # with stderr redirected, in the file (UTF-8 writer).
+        wl_alone="$WIN_LAUNCHER_SCRATCH/alone é"
+        mkdir -p "$wl_alone"
+        cp "$WIN_STAGE/jnext.com" "$wl_alone/"
+        wl_log=$LOGDIR/launcher-notarget.log
+        rm -f "$wl_alone/err.txt"
+        if win_launcher_capture "$wl_alone" "$wl_log" --version '2>err.txt || echo RC_NONZERO_SEEN' \
+           && grep -qx "RC_NONZERO_SEEN" "$wl_log" \
+           && grep -q "jnext.exe" "$wl_alone/err.txt" 2>/dev/null \
+           && grep -q "alone é.jnext.exe" "$wl_alone/err.txt" 2>/dev/null \
+           && [ "$(win_launcher_prompts "$wl_log" 'JNEXTRDY>jnext --version' '')" = 1 ] \
+           && win_launcher_capture "$wl_alone" "$wl_log.con" --version '|| echo RC_NONZERO_SEEN' \
+           && tr -d '\n' <"$wl_log.con" | grep -q "alone é.jnext.exe" \
+           && grep -qx "RC_NONZERO_SEEN" "$wl_log.con" \
+           && [ "$(win_launcher_prompts "$wl_log.con" 'JNEXTRDY>jnext --version' '')" = 1 ]; then
+            ok package-win-launcher-no-target "jnext.com without jnext.exe names the exact missing path on the console and in a redirected stderr, fails, prompt returns"
+        else
+            bad package-win-launcher-no-target "launcher without its jnext.exe did not fail loudly (console path, redirected stderr, status or prompt)" "$wl_log"
+        fi
+
+        # `jnext.com --version` typed in full (the form the guide names) must start
+        # jnext.exe once, not the launcher itself.
+        wl_dir2=$(win_launcher_scratch_copy "$WIN_STAGE")
+        wl_log=$LOGDIR/launcher-explicit.log
+        if LC_ALL=C.UTF-8 WIN_CONSOLE_WAITED=1 win_console_capture "$wl_dir2/jnext.com" "$wl_log" --version '&& echo RC_ZERO_SEEN' \
+           && grep -qx "RC_ZERO_SEEN" "$wl_log" \
+           && [ "$(win_launcher_prompts "$wl_log" 'JNEXTRDY>jnext.com --version' '')" = 1 ]; then
+            ok package-win-launcher-explicit "jnext.com --version starts jnext.exe once, status 0, one prompt"
+        else
+            bad package-win-launcher-explicit "typing jnext.com in full did not run jnext.exe once" "$wl_log"
+        fi
+        rm -rf "$WIN_LAUNCHER_SCRATCH"
+    else
+        for r in subsys session redirect exitcode ctrlc no-target explicit; do
+            skp "package-win-launcher-$r" "jnext.com not staged here (package-win)"
+        done
+    fi
+else
+    for r in subsys session redirect exitcode ctrlc no-target explicit; do
+        skp "package-win-launcher-$r" "wine or python3 absent"
+    done
+fi
+
 # --- package-win-sdl (SDL-only Windows 8+ variant, GH #108) ------------------
 # The SDL-only zip must contain the exe and SDL3.dll (never SDL2.dll), and must NOT
 # contain any Qt DLL or plugin: a leaked Qt6 DLL would silently re-raise the
@@ -585,11 +767,12 @@ if command -v mingw64-cmake >/dev/null 2>&1 && command -v x86_64-w64-mingw32-gcc
             elif ! printf '%s' "$list" | grep -qE '[[:space:]]jnext-[^/]+/48rom\.map$'; then
                 bad package-win-sdl "zip has no 48rom.map at its root (the 48K ROM symbol map)" "$LOGDIR/win-sdl.log"
             elif printf '%s' "$list" | grep -q "jnext.exe" \
+               && printf '%s' "$list" | grep -q "jnext.com" \
                && printf '%s' "$list" | grep -qi "SDL3.dll" \
                && ! printf '%s' "$list" | grep -qi "SDL2.dll" \
                && ! printf '%s' "$list" | grep -q "Qt6" \
                && ! printf '%s' "$list" | grep -q "platforms/"; then
-                ok package-win-sdl "$(basename "$z") (jnext.exe + SDL3 + 48rom.map, no SDL2 shim, no Qt, no curl/OpenSSL)"
+                ok package-win-sdl "$(basename "$z") (jnext.exe + jnext.com + SDL3 + 48rom.map, no SDL2 shim, no Qt, no curl/OpenSSL)"
             else
                 bad package-win-sdl ".zip missing exe or SDL3.dll, or Qt files / the SDL2 shim leaked in" "$LOGDIR/win-sdl.log"
             fi
@@ -601,6 +784,18 @@ if command -v mingw64-cmake >/dev/null 2>&1 && command -v x86_64-w64-mingw32-gcc
     fi
 else
     skp package-win-sdl "MinGW cross toolchain not installed"
+fi
+
+# GH #646: the SDL-only zip's launcher, same session row as the Qt6 leg.
+if command -v wine >/dev/null 2>&1 && command -v python3 >/dev/null 2>&1; then
+    WIN_SDL_STAGE=$PWD/build/win-sdl-release/dist/jnext-$VER-windows-x64-sdl
+    if [ -f "$WIN_SDL_STAGE/jnext.com" ]; then
+        win_launcher_session_row package-win-sdl-launcher-session "$WIN_SDL_STAGE"
+    else
+        skp package-win-sdl-launcher-session "jnext.com not staged here (package-win-sdl)"
+    fi
+else
+    skp package-win-sdl-launcher-session "wine or python3 absent"
 fi
 
 # --- package-win-qt5 (Qt5 full-GUI Win7/8 legacy leg, GH #108 Phase A) -------
@@ -633,12 +828,13 @@ if [ "$TC" = 1 ] && [ "$HAVE_WINE" = 1 ]; then
             elif ! printf '%s' "$list" | grep -qE '[[:space:]]jnext-[^/]+/48rom\.map$'; then
                 bad package-win-qt5 "zip has no 48rom.map at its root (the 48K ROM symbol map)" "$LOGDIR/win-qt5.log"
             elif printf '%s' "$list" | grep -q "jnext.exe" \
+               && printf '%s' "$list" | grep -q "jnext.com" \
                && printf '%s' "$list" | grep -q "Qt5Core.dll" \
                && printf '%s' "$list" | grep -q "Qt5Svg.dll" \
                && printf '%s' "$list" | grep -q "platforms/qwindows.dll" \
                && printf '%s' "$list" | grep -qi "SDL3.dll" \
                && ! printf '%s' "$list" | grep -qi "SDL2.dll"; then
-                ok package-win-qt5 "$(basename "$z") (jnext.exe GUI-subsys + Qt5 Core/Svg + SDL3 DLLs + qwindows + 48rom.map, no SDL2 shim, no Qt6, no curl/OpenSSL)"
+                ok package-win-qt5 "$(basename "$z") (jnext.exe GUI-subsys + jnext.com + Qt5 Core/Svg + SDL3 DLLs + qwindows + 48rom.map, no SDL2 shim, no Qt6, no curl/OpenSSL)"
             else
                 bad package-win-qt5 ".zip missing exe/Qt5 DLLs/qwindows plugin/SDL3.dll, or the SDL2 shim leaked back in" "$LOGDIR/win-qt5.log"
             fi
@@ -686,11 +882,12 @@ if command -v mingw32-cmake >/dev/null 2>&1 && command -v i686-w64-mingw32-gcc >
             elif ! printf '%s' "$list" | grep -qE '[[:space:]]jnext-[^/]+/48rom\.map$'; then
                 bad package-win32-sdl "zip has no 48rom.map at its root (the 48K ROM symbol map)" "$LOGDIR/win32-sdl.log"
             elif printf '%s' "$list" | grep -q "jnext.exe" \
+               && printf '%s' "$list" | grep -q "jnext.com" \
                && printf '%s' "$list" | grep -qi "SDL3.dll" \
                && ! printf '%s' "$list" | grep -qi "SDL2.dll" \
                && ! printf '%s' "$list" | grep -q "Qt6" \
                && ! printf '%s' "$list" | grep -q "platforms/"; then
-                ok package-win32-sdl "$(basename "$z") (jnext.exe + SDL3 + 48rom.map, no SDL2 shim, no Qt, no curl/OpenSSL)"
+                ok package-win32-sdl "$(basename "$z") (jnext.exe + jnext.com + SDL3 + 48rom.map, no SDL2 shim, no Qt, no curl/OpenSSL)"
             else
                 bad package-win32-sdl ".zip missing exe or SDL3.dll, or Qt files / the SDL2 shim leaked in" "$LOGDIR/win32-sdl.log"
             fi
@@ -733,12 +930,13 @@ if [ "$TC" = 1 ] && [ "$HAVE_WINE" = 1 ]; then
             elif ! printf '%s' "$list" | grep -qE '[[:space:]]jnext-[^/]+/48rom\.map$'; then
                 bad package-win32-qt5 "zip has no 48rom.map at its root (the 48K ROM symbol map)" "$LOGDIR/win32-qt5.log"
             elif printf '%s' "$list" | grep -q "jnext.exe" \
+               && printf '%s' "$list" | grep -q "jnext.com" \
                && printf '%s' "$list" | grep -q "Qt5Core.dll" \
                && printf '%s' "$list" | grep -q "Qt5Svg.dll" \
                && printf '%s' "$list" | grep -q "platforms/qwindows.dll" \
                && printf '%s' "$list" | grep -qi "SDL3.dll" \
                && ! printf '%s' "$list" | grep -qi "SDL2.dll"; then
-                ok package-win32-qt5 "$(basename "$z") (jnext.exe GUI-subsys + Qt5 Core/Svg + SDL3 DLLs + qwindows + 48rom.map, no SDL2 shim, no Qt6, no curl/OpenSSL)"
+                ok package-win32-qt5 "$(basename "$z") (jnext.exe GUI-subsys + jnext.com + Qt5 Core/Svg + SDL3 DLLs + qwindows + 48rom.map, no SDL2 shim, no Qt6, no curl/OpenSSL)"
             else
                 bad package-win32-qt5 ".zip missing exe/Qt5 DLLs/qwindows plugin/SDL3.dll, or the SDL2 shim leaked back in" "$LOGDIR/win32-qt5.log"
             fi

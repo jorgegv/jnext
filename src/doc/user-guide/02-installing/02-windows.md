@@ -38,6 +38,22 @@ unrecognised app from starting* and show no publisher name. That is expected,
 and the next section explains why. Getting past it takes one of the routes
 below; you only do it once.
 
+## Running from a command prompt
+
+At a `cmd` prompt in the JNEXT folder, type `jnext` (not `jnext.exe`); in PowerShell
+type `.\jnext`, since PowerShell never runs a command from the current folder
+unless it is named that way. That runs
+`jnext.com`, a small launcher next to `jnext.exe`: it starts JNEXT, waits for it
+and gives the prompt back when JNEXT closes. Output, redirection
+(`jnext --version >version.txt`), the exit status and batch files all work as
+for any other command. Typing `jnext.exe` returns to the prompt at once, because
+Windows does not wait for a program of that kind; it is what you double-click in
+Explorer. To start JNEXT from a prompt and keep using the prompt meanwhile, type
+`start jnext.exe`.
+
+`jnext.com` is for the command line. Double-clicking it opens a console window
+that stays open while JNEXT runs, and closing that window closes JNEXT.
+
 ## Why the warning appears
 
 JNEXT is not code-signed, and that is a deliberate choice. Authenticode signing
@@ -90,7 +106,7 @@ depends on which tool you extract with: Explorer's own zip handler and WinRAR
 copy it onto every extracted file, while 7-Zip only does so when that option is
 turned on. Unblocking the zip first sidesteps the question. If you have already
 extracted, apply the same **Properties → Unblock** or `Unblock-File` to
-`jnext.exe` itself.
+`jnext.exe` and `jnext.com`.
 
 This is you deciding to trust one particular download, which is why it names
 one file. Do **not** switch SmartScreen off, and do not add Microsoft Defender

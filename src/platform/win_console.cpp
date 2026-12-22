@@ -84,6 +84,10 @@ static bool settle_stream(DWORD std_id, HANDLE shell_handle,
 // but that is unverified: the reporter's case and the packaging rows exercise
 // cmd.exe only.
 //
+// This is for DIRECT jnext.exe launches, which cmd does not wait for. A launch
+// through jnext.com is waited for, so the launcher sets JNEXT_CONSOLE_LAUNCHER=1
+// and win_attach_parent_console() never arms the signal for it.
+//
 // Deliberately narrow, because an injected Enter submits whatever is on the
 // shell's pending line:
 //   * only when the attach succeeded AND at least one output stream was bound
@@ -150,7 +154,15 @@ void win_attach_parent_console() {
     settle_stream(STD_INPUT_HANDLE,  shell_in,  "CONIN$",  "r", stdin);
     std::ios::sync_with_stdio(true);
 
-    if (out_on_console || err_on_console) {
+    // jnext.com (src/platform/win_console_launcher.c) started us and waits for
+    // us, so cmd redraws its own prompt: an Enter posted here would be a second
+    // one, or would answer a later reader in a batch file.
+    wchar_t launcher[2] = {};
+    const DWORD launcher_len =
+        GetEnvironmentVariableW(L"JNEXT_CONSOLE_LAUNCHER", launcher, 2);
+    const bool waited_for = launcher_len == 1 && launcher[0] == L'1';
+
+    if (!waited_for && (out_on_console || err_on_console)) {
         s_signal_cli_completion = true;
         // atexit covers both exit() and returning from main(); a crash path
         // (abort/SIGSEGV) skips it, which is correct — a crashed CLI should

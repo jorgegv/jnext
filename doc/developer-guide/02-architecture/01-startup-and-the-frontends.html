@@ -202,7 +202,7 @@
   <div class="md-source__repository">
     GitHub
     <ul class="md-source__facts jnext-facts">
-      <li class="md-source__fact" title="the jnext version this guide was rendered from">This version: v1.5.37</li>
+      <li class="md-source__fact" title="the jnext version this guide was rendered from">This version: v1.5.38</li>
       <li class="md-source__fact" id="jnext-latest-fact" title="version.yaml on GitHub main, fetched live and uncached">Latest version: &mdash;</li>
     </ul>
   </div>
@@ -283,7 +283,7 @@
   <div class="md-source__repository">
     GitHub
     <ul class="md-source__facts jnext-facts">
-      <li class="md-source__fact" title="the jnext version this guide was rendered from">This version: v1.5.37</li>
+      <li class="md-source__fact" title="the jnext version this guide was rendered from">This version: v1.5.38</li>
       <li class="md-source__fact" id="jnext-latest-fact" title="version.yaml on GitHub main, fetched live and uncached">Latest version: &mdash;</li>
     </ul>
   </div>
@@ -665,6 +665,17 @@
     <span class="md-ellipsis">
       
         Before the frontend exists
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#the-windows-console" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        The Windows console
       
     </span>
   </a>
@@ -3245,6 +3256,25 @@ go back, before it looks at the card. Next comes the version comparison: a card 
 than this jnext knows is used as it is, with a notice once per version, and never offered an upgrade;
 only an older card reaches the upgrade offer. <a href="../03-subsystems/08-1-the-sd-card-set.html">3.8.1</a>
 describes each stage.</p>
+<h2 id="the-windows-console">The Windows console<a class="headerlink" href="#the-windows-console" title="Permanent link">&para;</a></h2>
+<p><code>jnext.exe</code> is linked as a GUI-subsystem binary, so an Explorer double-click opens no console
+window. A console launch then hands it no standard streams: <code>win_attach_parent_console()</code>
+(<code>src/platform/win_console.cpp</code>) attaches to the parent console and binds the C streams onto it, except
+those the shell redirected. cmd.exe does not wait for a GUI-subsystem child, so it prints its next
+prompt at once and jnext's output lands after it. For a quick exit (<code>--help</code>, <code>--version</code>, a usage
+error) jnext posts an Enter into the console input at exit so cmd redraws its prompt;
+<code>win_console_note_app_running()</code> disarms that before SD-card provisioning, because by then the user
+may have typed a command into the waiting shell. A direct <code>jnext.exe</code> session therefore ends without
+a prompt, which no code in the exe can fix.</p>
+<p><code>jnext.com</code> (<code>src/platform/win_console_launcher.c</code>, the <code>jnext_console_launcher</code> target) is the
+fix: a console-subsystem program that cmd finds before <code>jnext.exe</code> (PATHEXT lists
+<code>.COM</code> first; PowerShell is expected to resolve <code>.\jnext</code> the same way, unverified), which runs the <code>.exe</code> beside it with the same command line and standard handles,
+waits and returns its exit status. cmd waits for a console program, so the prompt returns by
+itself. The launcher sets <code>JNEXT_CONSOLE_LAUNCHER=1</code> for the child, and
+<code>win_attach_parent_console()</code> never arms the Enter signal when it sees it: the caller waits, and an
+injected Enter would be a second prompt or would answer a later <code>pause</code> in a batch file. It imports
+only KERNEL32 and msvcrt, and its Ctrl+C handler is a routine, not the inherited
+ignore flag, so <code>jnext.exe</code> still gets the event.</p>
 <h2 id="choosing-a-frontend">Choosing a frontend<a class="headerlink" href="#choosing-a-frontend" title="Permanent link">&para;</a></h2>
 <p>The choice comes down to a single runtime condition wrapped around a single
 compile-time arm:</p>

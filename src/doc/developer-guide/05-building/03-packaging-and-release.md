@@ -123,7 +123,10 @@ tarball and zip, the rpm, the deb and the Windows zips carry the 48K ROM symbol
 map `48rom.map` (`share/jnext` in the rpm and deb, the zip root in the Windows
 zips; the Flatpak build checks its `share/jnext` too, and `verify-macos-dmg`
 checks the macOS bundle's `Contents/Resources`), and that `jnext.exe`
-is a GUI-subsystem binary with no stray console window attached. Each row
+is a GUI-subsystem binary with no stray console window attached and that
+`jnext.com`, the console launcher that makes a command prompt wait for it, ships
+in every Windows zip, runs the staged build correctly under a wine console and
+returns its exit status. Each row
 checks the artifact named for the current `version.yaml` version, after
 deleting earlier ones: a build directory keeps every previous version's
 artifacts, and a row that took the first match once passed on the previous
