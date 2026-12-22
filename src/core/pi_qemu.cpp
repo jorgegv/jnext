@@ -508,14 +508,6 @@ bool PiQemu::start(const Spec& spec, std::string& error) {
         if (::mkfifo(tx_path_.c_str(), 0600) != 0 || ::mkfifo(rx_path_.c_str(), 0600) != 0)
             return fail(std::string("mkfifo: ") + std::strerror(errno));
     }
-    // QMP, to read the Pi's speed: QEMU's `-qmp pipe:<base>.qmp` reads `.qmp.in`
-    // and writes `.qmp.out`. The directory is private (0700, mkdtemp) and the
-    // FIFOs 0600, so nothing but this user can talk to it.
-    const std::string qmp_in  = base + ".qmp.in";
-    const std::string qmp_out = base + ".qmp.out";
-    if (::mkfifo(qmp_in.c_str(), 0600) != 0 || ::mkfifo(qmp_out.c_str(), 0600) != 0)
-        return fail(std::string("mkfifo: ") + std::strerror(errno));
-
     // The watchdog pipe. Both ends close-on-exec in jnext, so no other child
     // (ffmpeg, a second QEMU) can hold the write end open and defeat it; the
     // read end is moved above fd 3 so the dup2 onto 3 always clears that flag.
@@ -542,6 +534,14 @@ bool PiQemu::start(const Spec& spec, std::string& error) {
         std::string audio_error;
         if (!audio_->open(base + ".audio", audio_error)) return fail(audio_error);
     }
+
+    // QMP, to read the Pi's speed: QEMU's `-qmp pipe:<base>.qmp` reads `.qmp.in`
+    // and writes `.qmp.out`. The directory is private (0700, mkdtemp) and the
+    // FIFOs 0600, so nothing but this user can talk to it.
+    const std::string qmp_in  = base + ".qmp.in";
+    const std::string qmp_out = base + ".qmp.out";
+    if (::mkfifo(qmp_in.c_str(), 0600) != 0 || ::mkfifo(qmp_out.c_str(), 0600) != 0)
+        return fail(std::string("mkfifo: ") + std::strerror(errno));
 
     std::vector<std::string> sh_args{"-c", kWatchdog, "jnext-nextpi", qemu};
     const std::vector<std::string> qemu_args =
