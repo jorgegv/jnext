@@ -9081,24 +9081,42 @@ bool Emulator::instant_boot()
     if (g_boot_state_hook) g_boot_state_hook(state);
 
     // The state stream carries the machine, not the host wiring init() installs: restore on a
-    // freshly wired machine, as the NEX warm start and a rewind do. A failure from here on
-    // leaves a half-restored machine, so each one ends in init() again.
+    // freshly wired machine, as the NEX warm start and a rewind do. A machine that failed
+    // half-way through a restore cannot be made a cold boot again from in here (NR 0x03 config
+    // mode has no reset clause, so a re-init() of a restored machine does not run the firmware),
+    // so the recording is tried on a machine of its own first and THIS one is only touched when
+    // that works.
+    {
+        auto probe = std::make_unique<Emulator>();
+        std::string why;
+        StateReader pr(state.data(), state.size());
+        if (!probe->init(warm_start_boot_config(config_)) || !probe->load_state(pr)) {
+            Log::emulator()->error("instant boot: the recorded state failed to deserialise ({}) - "
+                                   "booting normally",
+                                   probe->last_state_error().empty() ? std::string("unknown")
+                                                                      : probe->last_state_error());
+            return false;
+        }
+        if (!probe->nextzxos_resident(why)) {
+            Log::emulator()->error("instant boot: the restored machine is not NextZXOS-resident ({}) - "
+                                   "booting normally", why);
+            return false;
+        }
+    }
     if (!init(config_)) return false;
     StateReader r(state.data(), state.size());
-    if (!load_state(r)) {
-        Log::emulator()->error("instant boot: the recorded state failed to deserialise ({}) - "
-                               "booting normally",
-                               last_state_error().empty() ? std::string("unknown") : last_state_error());
-        (void)init(config_);
-        return false;
-    }
     std::string why;
-    if (!nextzxos_resident(why)) {
-        Log::emulator()->error("instant boot: the restored machine is not NextZXOS-resident ({}) - "
-                               "booting normally", why);
-        (void)init(config_);
+    if (!load_state(r) || !nextzxos_resident(why)) {
+        Log::emulator()->error("instant boot: restoring the recorded state failed after it had passed "
+                               "on a scratch machine ({}) - this machine is not a valid boot; restart "
+                               "without --instant-boot",
+                               last_state_error().empty() ? why : last_state_error());
         return false;
     }
+    // The recorder's clock was pinned; the live machine's own is what NextZXOS reads from now on
+    // (the time registers are a snapshot, taken again at every I2C START: this one is made now,
+    // as the soft reset the normal boot goes through would have made it).
+    rtc_.refresh_time();
     instant_boot_report_.restored = true;
     instant_boot_report_.frame = frame_num_;
     if (instant_boot_report_.from_cache)

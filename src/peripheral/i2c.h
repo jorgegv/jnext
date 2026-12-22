@@ -69,6 +69,9 @@ public:
     /// survives reset() — NextZXOS performs a soft reset mid-boot and
     /// the fixed time must still be in effect afterwards.
     void set_fixed_time(const std::tm& t);
+    /// Take the time registers from the clock again (the pinned time, or the host's). A restored
+    /// recording holds the snapshot its recorder took.
+    void refresh_time() { snapshot_time(); }
     bool has_fixed_time() const { return has_fixed_time_; }
 
     /// The wall-clock time this RTC would report right now, as broken-down

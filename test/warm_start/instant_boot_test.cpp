@@ -416,11 +416,12 @@ int main() {
             run_to(a, kCompareFrame);
             post = a.sd_card().read_log_runs();
         }
-        uint32_t edit = 0;
+        // Every one of them, so the edit reaches the machine whichever file those sectors hold.
+        std::vector<uint32_t> edit;
         for (const auto& r : post)
             for (uint32_t s = r.first; s < r.first + r.second; ++s)
-                if (!in_runs(runs, s)) edit = s;
-        const bool edited = edit != 0 && journal_edit(card, jfile, {edit}, false);
+                if (!in_runs(runs, s)) edit.push_back(s);
+        const bool edited = !edit.empty() && journal_edit(card, jfile, edit, false);
         std::vector<uint8_t> normal_edit;
         {
             Emulator a;
@@ -442,7 +443,7 @@ int main() {
               "card (which differs from the unedited one)",
               edited && ok && rep.from_cache && tap.count("cold-booting the firmware") == 0 &&
                   s == normal_edit && normal_edit != normal900,
-              det("edit=%u edited=%d ok=%d from_cache=%d same=%d differs_from_unedited=%d", edit, edited, ok,
+              det("sectors=%zu edited=%d ok=%d from_cache=%d same=%d differs_from_unedited=%d", edit.size(), edited, ok,
                   rep.from_cache, s == normal_edit, normal_edit != normal900));
     }
 
@@ -587,8 +588,10 @@ int main() {
         Emulator::set_instant_boot_recorder_hook_for_test([&](Emulator& rec, uint32_t frames) {
             if (frames == 3) sd_write_block(rec.sd_card(), 5000);
         });
+        EmulatorConfig wc = card_config(card);
+        wc.sd_card_readonly = false;   // a read-only card refuses the write before the journal sees it
         Emulator e;
-        e.init(card_config(card));
+        e.init(wc);
         const bool ok = e.instant_boot();
         const bool cached = fs::exists(cache, ec);
         journal_drop(card, jfile);
@@ -600,8 +603,16 @@ int main() {
         Emulator::set_instant_boot_recorder_hook_for_test([&](Emulator& rec, uint32_t frames) {
             if (frames == 3) sd_cmd(rec.sd_card2(), 0, 0);
         });
+        const std::string card2 = dir + "/card2.img";
+        {
+            std::ofstream f(card2, std::ios::binary | std::ios::trunc);
+            const std::vector<char> z(64 * 1024, 0);
+            f.write(z.data(), static_cast<std::streamsize>(z.size()));
+        }
+        EmulatorConfig c2 = card_config(card);
+        c2.sd_card2_image = card2;   // an unmounted socket ignores the bytes sent to it
         Emulator e2;
-        e2.init(card_config(card));
+        e2.init(c2);
         const bool ok2 = e2.instant_boot();
         const bool cached2 = fs::exists(cache, ec);
         check("IB-REC-05",
