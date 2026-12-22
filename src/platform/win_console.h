@@ -7,7 +7,9 @@ void win_attach_parent_console();
 
 // Disarm the GH #212 CLI completion signal (an Enter posted to the parent
 // console's input buffer at exit, so cmd redraws its prompt after --help and
-// friends). Call once, right before the first potentially-slow phase — SD-card
+// friends). It exists for direct jnext.exe launches, which cmd does not wait
+// for; a launch through jnext.com (JNEXT_CONSOLE_LAUNCHER=1) never arms it.
+// Call once, right before the first potentially-slow phase — SD-card
 // provisioning, whose confirm prompt / download can take minutes; everything
 // after it is the app session: past that point an exit is not a quick CLI
 // result, and the injected Enter could submit a command the user typed into
