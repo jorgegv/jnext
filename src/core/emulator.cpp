@@ -11074,7 +11074,13 @@ void Emulator::setup_pi_uart()
     pi_uart_->set_connected_probe([this] { return pi_uart_connected(); });
     pi_uart_->set_line_probe([this] {
         const UartChannel& c = uart_.channel(1);
-        return PiUartDevice::GuestLine{c.prescaler(), c.read_frame()};
+        return PiUartDevice::GuestLine{c.prescaler(), c.read_frame(),
+                                       PiUartDevice::clk28_hz(nextreg_.cached(0x11))};
+    });
+    // The Pi's own speed, read from its PL011 by the monitor (core/pi_monitor.h).
+    // No monitor: the Pi stays at the kernel console's line (PiUartDevice::kBootLine).
+    pi_uart_->set_pi_line_probe([this](PiLine& line) {
+        return config_.pi_monitor && config_.pi_monitor->pl011(line);
     });
     uart_.attach_device(1, pi_uart_.get());   // UART 1 is the Pi header (uart_device.h)
 
@@ -11172,10 +11178,20 @@ void Emulator::service_pi_uart_frame()
     if (!pi_uart_line_reported_
             && (pi_uart_->tx_line_mismatch() > 0 || pi_uart_->rx_line_mismatch() > 0)) {
         pi_uart_line_reported_ = true;
-        Log::uart()->info(
-            "Raspberry Pi serial link: traffic dropped while UART 1 is not set to the Pi "
-            "console's 115200 baud, 8 data bits, no parity, 1 stop bit (prescaler 243, "
-            "framing 0x18); .pisend -q trying other speeds does this and is harmless");
+        const PiLine pl = pi_uart_->pi_line();
+        const uint32_t clk28 = PiUartDevice::clk28_hz(nextreg_.cached(0x11));
+        if (PiUartDevice::pi_baud(pl) == 0) {
+            Log::uart()->info(
+                "Raspberry Pi serial link: traffic dropped while the Pi's UART is not set up "
+                "yet (NextPi is still booting)");
+        } else {
+            Log::uart()->info(
+                "Raspberry Pi serial link: traffic dropped while UART 1 does not match the Pi's "
+                "line (now {} baud, {}: prescaler {} at the current clk28, framing 0x18 for "
+                "8N1); .pisend -q trying other speeds does this and is harmless",
+                PiUartDevice::pi_baud(pl), PiUartDevice::describe_format(pl),
+                (static_cast<uint64_t>(clk28) * pl.divisor + 96000000ull) / 192000000ull);
+        }
     }
 }
 
@@ -17020,6 +17036,7 @@ EmulatorConfig Emulator::warm_start_boot_config(const EmulatorConfig& live)
     boot_cfg.pi_uart_fifo_tx.clear();
     boot_cfg.pi_uart_tcp_port     = 0;
     boot_cfg.pi_audio = nullptr;   // one consumer of the Pi's sound
+    boot_cfg.pi_monitor = nullptr; // and one reader of its QMP monitor
     // The recorder's clock is a constant, not the host's or the user's: see
     // begin_warm_start_recording(). 2026-07-10 08:55:00, a Friday.
     boot_cfg.rtc_fixed = true;

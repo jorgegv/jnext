@@ -1,12 +1,32 @@
 #pragma once
 #include <cstddef>
 #include <cstdint>
+#include <deque>
 #include <functional>
 #include <memory>
 #include <string>
 
 #include "peripheral/joy_uart_link.h"
 #include "peripheral/uart_device.h"
+
+/// The Pi's PL011 line as read: `divisor` = 64 * IBRD + FBRD, so the baud is
+/// 4 * UARTCLK / divisor, and LCR_H (word length, parity, stop bits). A divisor
+/// below 64 (IBRD 0) is a Pi whose UART is not set up yet: it has no speed and
+/// nothing crosses in either direction.
+struct PiLine {
+    uint32_t divisor;
+    uint8_t  lcr_h;
+    bool operator==(const PiLine& o) const { return divisor == o.divisor && lcr_h == o.lcr_h; }
+    bool operator!=(const PiLine& o) const { return !(*this == o); }
+};
+
+/// Reads the Pi's PL011 (core/pi_monitor.h implements it over QMP). True with
+/// `line` filled for a fresh reading; false keeps the last one.
+class PiLineSource {
+public:
+    virtual ~PiLineSource() = default;
+    virtual bool pl011(PiLine& line) = 0;
+};
 
 /// The Raspberry Pi on the GPIO header, as a LIVE host endpoint on UART 1
 /// (NextPi, `--nextpi`). Design: doc/design/NEXTPI-DESIGN.md.
@@ -40,15 +60,29 @@
 /// probe installed the wire is always connected, which is what a unit test of
 /// the plumbing wants.
 ///
-/// THE LINE SETTINGS. The Pi console listens and talks at 115200 baud, 8N1
-/// (`kConsoleBaud`: jnext's own kernel line, pi_qemu.cpp). A UART 1 set to
-/// anything else cannot exchange bytes with it: the far end samples every bit
-/// at the wrong place. The device asks a probe for UART 1's prescaler and
-/// framing and drops the byte, counting it, when `carries()` says no wire
-/// would deliver it intact (`.pisend -q` tries 2,000,000 baud, which must not
-/// reach the Pi as the `^C`s it sends). Dropping stands in for the garbage a
-/// real wire would deliver. The Pi's bytes are paced at ITS rate
-/// (`kConsoleFrameTicks`), not the guest's: the sender sets the rate on a wire.
+/// THE LINE SETTINGS. The Pi's end of the cable is the PL011 of QEMU's raspi0,
+/// and it keeps whatever speed and format NextPi's software sets (stty,
+/// termios). jnext reads the PL011's IBRD, FBRD and LCR_H over QEMU's QMP
+/// monitor (`PiLineSource`, core/pi_monitor.h), once per frame, and models the
+/// wire between the two UARTs: a byte crosses only when the receiver samples it
+/// inside the sender's frame (`carries()`), judged with the Next's UART 1 as
+/// the guest programmed it, its clock being the one of the current video timing
+/// (NR 0x11). A byte that would arrive garbled is dropped and counted: dropping
+/// stands in for the garbage a real wire would deliver (`.pisend -q` tries
+/// 2,000,000 baud, which must not reach a Pi at 115200 as the `^C`s it sends).
+/// Until the first reading, and whenever there is no monitor (unit tests, a
+/// hand-built config), the Pi is at `kBootLine`, the kernel's console line.
+/// The Pi's bytes are paced at ITS rate (`pi_byte_ticks`), not the guest's: the
+/// sender sets the rate on a wire.
+///
+/// THE ORDER OF THE READING. Each frame drains the pipe FIRST and reads the
+/// registers AFTER. The bytes drained at frame k were sent after reading k-1
+/// and before reading k, so each batch is judged against the readings on both
+/// sides of it (`Batch`): exact when they agree, which is every frame but the
+/// one of a speed change, where a byte that crosses at either speed is let
+/// through. One reading per batch cannot order a switch against bytes that
+/// arrived in the same frame interval (a debugger pause between a reply and the
+/// switch that follows it would drop the reply).
 ///
 /// NOTHING HERE IS SERIALISED, for the reasons `JoyUartLink` and
 /// `EspUartAdapter::set_inert` give: a live peer cannot be snapshotted or
@@ -60,28 +94,53 @@ public:
 
     /// UART 1's line settings as the guest programmed them.
     struct GuestLine {
-        uint32_t prescaler;   ///< full 17-bit prescaler (baud = 28 MHz / prescaler)
+        uint32_t prescaler;   ///< full 17-bit prescaler (baud = clk28 / prescaler)
         uint8_t  frame;       ///< framing register (port 0x163B)
+        uint32_t clk28;       ///< the system clock of the current video timing (NR 0x11), Hz
     };
     using LineProbe = std::function<GuestLine()>;
 
     enum class Direction { ToPi, ToGuest };
 
+    /// The clock the guest kernel programs the PL011 divisor for (raspi0's UART clock).
+    static constexpr uint32_t kPl011Clock = 48000000;
     /// The Pi console's speed: the `console=ttyAMA0,<baud>` of pi_qemu.cpp's
     /// kernel line (row PI-73 pins that they agree). 8N1.
     static constexpr uint32_t kConsoleBaud = 115200;
-    /// One Pi byte (10 bits) in 28 MHz ticks: 2431.
-    static constexpr uint32_t kConsoleFrameTicks =
-        static_cast<uint32_t>((10ull * 28000000ull + kConsoleBaud / 2) / kConsoleBaud);
+    /// LCR_H of a 8N1 line with the FIFOs on, which Linux's pl011 driver writes.
+    static constexpr uint8_t kLcrh8N1 = 0x70;
+    /// The Pi's line until it is read, and without a monitor: Linux's divisor for
+    /// `console=ttyAMA0,115200` (DIV_ROUND_CLOSEST(4 * 48e6, 115200) = 1667, IBRD 26
+    /// FBRD 3), 8N1.
+    static constexpr PiLine kBootLine = {
+        static_cast<uint32_t>((4ull * kPl011Clock + kConsoleBaud / 2) / kConsoleBaud), kLcrh8N1};
+    /// One Pi byte at the boot line in 28 MHz ticks: 2431.
+    static constexpr uint32_t kConsoleFrameTicks = 2431;
 
-    /// Would a byte sent in direction `d` reach the far end intact with UART 1
-    /// at `prescaler` / `frame`? Pure; derivation in doc/testing/UART-I2C-TEST-PLAN-DESIGN.md
-    /// Group 17 (PI-71/72). Baud: the receiver's stop-bit sample must fall
-    /// inside the sender's stop bit. Pi to guest: uart_rx.vhd re-centres on the
-    /// sender's edges (line 188), so bytes 0x00 and 0xFF bound P to 231..257;
-    /// guest to Pi: the Pi samples 9.5 of its own bit periods after the start
-    /// edge, P 231..256.
-    static bool carries(Direction d, uint32_t prescaler, uint8_t frame);
+    /// The PL011's own baud for `line` (floor; 0 for a Pi with no speed).
+    static uint32_t pi_baud(const PiLine& line);
+    /// "8N1", "7E1", "8O2": the format `line.lcr_h` selects.
+    static std::string describe_format(const PiLine& line);
+
+    /// The system clock (Hz) of NR 0x11's video timing `timing & 7`: nextreg.txt
+    /// 0x11 (zxnext.vhd:5208-5217 makes 7 unreachable; mapped to the base 28 MHz).
+    static uint32_t clk28_hz(uint8_t timing);
+
+    /// One Pi byte (start, data, parity, stop bits) in 28 MHz ticks of a clock of
+    /// `clk28` Hz, rounded, at least 1.
+    static uint32_t pi_byte_ticks(const PiLine& line, uint32_t clk28);
+
+    /// Would a byte sent in direction `d` reach the far end intact, with UART 1 as
+    /// `g` and the Pi's UART as `pi`? Pure; derivation in
+    /// doc/testing/UART-I2C-TEST-PLAN-DESIGN.md Group 17 (PI-71/72, PI-77..81).
+    /// Pi to guest: uart_rx.vhd re-centres on the sender's edges (line 188), so
+    /// bytes 0x00 and 0xFF bound the window; the framing must be the same (data
+    /// bits, parity, its sense), the Next's stop bits no more than the Pi's.
+    /// Guest to Pi: the PL011 samples from the start edge with no resync, so the
+    /// stop sample of its own frame must fall in the matching bit of the guest's;
+    /// only the data bits must agree (a parity or stop error does not lose the
+    /// byte on the Pi).
+    static bool carries(Direction d, const GuestLine& g, const PiLine& pi);
 
     /// @param endpoint  the host-side descriptors. Never null.
     explicit PiUartDevice(std::unique_ptr<JoyUartEndpoint> endpoint);
@@ -95,13 +154,15 @@ public:
     /// Guest → Pi: one byte finished transmitting out of UART 1's TX FIFO.
     void receive(uint8_t byte) override;
 
-    /// Once per frame from the host loop: flush and read the descriptors.
+    /// Once per frame from the host loop: flush and read the descriptors, THEN
+    /// read the Pi's line (see the class comment for the order).
     void poll() override;
 
     /// Per Z80 instruction while host bytes are queued: pace them into UART 1's
     /// RX FIFO at the Pi's own rate. `byte_ticks` (the guest channel's baud) is
-    /// deliberately ignored: the Pi transmits at `kConsoleFrameTicks` whatever
-    /// UART 1 is set to.
+    /// deliberately ignored: the Pi transmits at `pi_byte_ticks()` of its line
+    /// whatever UART 1 is set to. A batch boundary inside one call paces at most
+    /// one byte (under one instruction's time) at the previous batch's rate.
     void tick(uint32_t master_cycles, uint32_t byte_ticks) override;
 
     /// REPLAY GATE — see `JoyUartLink::set_inert`. Also holds the tick gate down.
@@ -127,15 +188,34 @@ public:
     /// Without a probe the line always carries (unit tests of the plumbing).
     void set_line_probe(LineProbe probe) { line_ = std::move(probe); }
 
+    /// "Read the Pi's PL011 now" (true = a fresh reading). Without one the Pi
+    /// stays at `kBootLine`.
+    using PiLineProbe = std::function<bool(PiLine&)>;
+    void set_pi_line_probe(PiLineProbe probe) { pi_probe_ = std::move(probe); }
+
+    /// The Pi's line as last read (`kBootLine` before the first reading).
+    const PiLine& pi_line() const { return pi_line_; }
+
 private:
     bool connected() const { return !connected_ || connected_(); }
 
     /// Raise the per-instruction tick gate exactly while there is RX to pace.
     void mirror_gate() { set_tick_wanted(!inert_ && link_.rx_pending()); }
 
+    /// The bytes one poll drained, with the Pi's line read before and after.
+    struct Batch {
+        std::size_t count;
+        PiLine      prev;
+        PiLine      now;
+    };
+
     JoyUartLink    link_;
     ConnectedProbe connected_;
     LineProbe      line_;
+    PiLineProbe    pi_probe_;
+    PiLine         pi_line_ = kBootLine;
+    PiLine         prev_line_ = kBootLine;
+    std::deque<Batch> batches_;   ///< oldest first; counts sum to the link's queue
     std::size_t    tx_line_mismatch_ = 0;
     std::size_t    rx_line_mismatch_ = 0;
     std::size_t    tx_disconnected_ = 0;
