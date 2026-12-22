@@ -414,6 +414,10 @@ slot that held ROM, and the identity of the memory its instruction was fetched
 from (`fetch_kind`, `fetch_index`). `trace_export()` writes all of them; the ROM
 mask is the `ROM=` column after the pages and the identity the `FETCH=<tag>`
 column after it (`space_tag()` of `fetch_space()`, never the GUI's address style).
+The opcode bytes sit right after the PC, followed by `trace_mnemonic(entry)`: the
+instruction decoded with `disasm_one()` from the bytes the entry recorded (`?` when
+`opcode_len` is above the four bytes kept). The bug report's trace `disasm` is the
+same helper.
 
 ### Reverse-engineering exports — CAP-REX
 
