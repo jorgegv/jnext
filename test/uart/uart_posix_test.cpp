@@ -564,6 +564,13 @@ static void test_joy_uart_cable_posix() {
     }
 }
 
+// jnext boots with NR 0x11 = 3 (30 MHz); the rows below are written for the
+// 28 MHz window, so they select timing 0 (writable in config mode) first.
+static void pi_timing_28mhz(Emulator& emu) {
+    emu.nextreg().write(0x03, 0x07);
+    emu.nextreg().write(0x11, 0x00);
+}
+
 static void test_pi_uart_link() {
     set_group("PI");
 
@@ -782,13 +789,6 @@ static void test_pi_uart_link() {
 // are the prescaler's top 3 bits), then write the low 7 bits and the middle 7.
 // pi_frame()/pi_transmit_frame() re-select channel 1 with top bits 0, so this
 // is only for values below 16384.
-// jnext boots with NR 0x11 = 3 (30 MHz); the rows below are written for the
-// 28 MHz window, so they select timing 0 (writable in config mode) first.
-static void pi_timing_28mhz(Emulator& emu) {
-    emu.nextreg().write(0x03, 0x07);
-    emu.nextreg().write(0x11, 0x00);
-}
-
 static void pi_set_prescaler(Emulator& emu, uint32_t prescaler) {
     emu.port().out(0x153B, 0x40);
     emu.port().out(0x143B, static_cast<uint8_t>(prescaler & 0x7F));
