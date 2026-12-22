@@ -2,7 +2,10 @@
 """
 Trace-to-writes decoder for jnext / CSpect Z80 TraceLog dumps.
 
-Parses lines of the form:
+Parses two line layouts. The jnext export (bytes and decoded instruction
+right after the PC; the registers carry (SP)=, I=, R=, MMU=, FETCH= extras):
+  CCCCCCCCCCCC  $PPPP  oo oo oo oo  MNEMONIC  AF=XXXX BC=XXXX DE=XXXX HL=XXXX  AF'=XXXX BC'=XXXX DE'=XXXX HL'=XXXX  IX=XXXX IY=XXXX SP=XXXX  (SP)=XXXX ... FETCH=tag  [SZ5H3PNC]
+and the CSpect plugin's subset (bytes last):
   CCCCCCCCCCCC  $PPPP  AF=XXXX BC=XXXX DE=XXXX HL=XXXX  AF'=XXXX BC'=XXXX DE'=XXXX HL'=XXXX  IX=XXXX IY=XXXX SP=XXXX  [SZ5H3PNC]  oo oo oo oo
 
 For each instruction, emits zero or more write records:
@@ -31,6 +34,8 @@ from typing import List, Optional, Tuple
 LINE_RE = re.compile(
     r'^\s*(?P<cycle>\d{12})\s+'
     r'\$(?P<pc>[0-9A-Fa-f]{4})\s+'
+    # jnext: the bytes and the mnemonic come before the registers (no mnemonic contains '=')
+    r'(?:(?P<lead>(?:[0-9A-Fa-f]{2}(?: [0-9A-Fa-f]{2}){0,3}))\s+[^=]*?\s+(?=AF=))?'
     r'AF=(?P<af>[0-9A-Fa-f]{4})\s+'
     r'BC=(?P<bc>[0-9A-Fa-f]{4})\s+'
     r'DE=(?P<de>[0-9A-Fa-f]{4})\s+'
@@ -42,8 +47,11 @@ LINE_RE = re.compile(
     r'IX=(?P<ix>[0-9A-Fa-f]{4})\s+'
     r'IY=(?P<iy>[0-9A-Fa-f]{4})\s+'
     r'SP=(?P<sp>[0-9A-Fa-f]{4})\s+'
-    r'\[[^\]]*\]\s+'
-    r'(?P<bytes>[0-9A-Fa-f ]+?)\s*$'
+    # jnext: (SP)= I= R= IMn IFF1= IFF2= MMU= ROM= FETCH= sit before the flags
+    r'(?:\(SP\)=[^\[]*?)?'
+    r'\[[^\]]*\]'
+    # CSpect: the bytes come last
+    r'(?:\s+(?P<tail>[0-9A-Fa-f ]+?))?\s*$'
 )
 
 
@@ -87,7 +95,7 @@ def parse_line(line: str) -> Optional[TraceEntry]:
     if not m:
         return None
     try:
-        opbytes = [int(b, 16) for b in m.group('bytes').split()]
+        opbytes = [int(b, 16) for b in (m.group('lead') or m.group('tail') or '').split()]
     except ValueError:
         return None
     try:
