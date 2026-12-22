@@ -202,7 +202,7 @@ void run_esxdos_hostfs_rows(int& passed, int& failed)
     {
         const auto now_ft = fs::file_time_type::clock::now();
         const auto now_sys = std::chrono::system_clock::now();
-        // 250 ms past the whole second, not on it: dos_timestamp() rounds to the
+        // 250 ms past the whole second, not on it: fat_timestamp() rounds to the
         // nearest second, and a filesystem that stores whole seconds (wine's
         // Windows layer does: set 04.000 - 1 us and 03.000 comes back, in about
         // a third of runs) would otherwise land one FAT slot early. At .250
@@ -319,6 +319,42 @@ void run_esxdos_hostfs_rows(int& passed, int& failed)
                            return true;
                        }(),
                    rw_why);
+        }
+
+        // HFS-128 (GH #647): a host file dated 1975 reports the START of the FAT range, the whole stamp
+        // 1980-01-01 00:00:00 (date 0x0021, time 0x0000), not 1980 with the 1975 month, day and time. Oracle: the
+        // FAT date/time layout, and the Linux vfat driver's clamp (fs/fat/misc.c, fat_time_unix2fat). The old file
+        // lives in a root of its own so the shared root's listings keep their counts.
+        {
+            const fs::path oldroot = base / "oldroot";
+            put_file(oldroot / "old.txt", "OLD");
+            std::tm tm{};
+            tm.tm_year = 1975 - 1900; tm.tm_mon = 7 - 1; tm.tm_mday = 4;
+            tm.tm_hour = 12; tm.tm_isdst = -1;
+            const std::time_t when = std::mktime(&tm);
+            const auto target = std::chrono::system_clock::from_time_t(when) + std::chrono::milliseconds(250);
+            const auto ft = std::chrono::time_point_cast<fs::file_time_type::duration>(
+                target - std::chrono::system_clock::now() + fs::file_time_type::clock::now());
+            std::error_code t_ec;
+            fs::last_write_time(oldroot / "old.txt", ft, t_ec);
+            EsxdosHostFs old_fs;
+            std::string old_why;
+            const bool old_ok = old_fs.configure(oldroot.string(), false, old_why);
+            EsxdosHostFs::StatInfo ost;
+            const uint8_t sr = old_ok ? old_fs.stat("old.txt", ost) : 0xFF;
+            uint8_t dh = 0;
+            EsxdosHostFs::DirEntry de;
+            bool have = false;
+            bool listed = false;
+            if (old_ok && old_fs.opendir("/", EsxdosHostFs::kDirLfnOnly, dh) == EsxdosHostFs::kOk) {
+                while (old_fs.readdir(dh, de, have) == EsxdosHostFs::kOk && have)
+                    if (de.lfn == "old.txt") { listed = de.date == 0x0021 && de.time == 0x0000; break; }
+            }
+            hcheck("HFS-128", "a host file dated 1975-07-04 12:00 is reported as 1980-01-01 00:00:00 (0x0021/0x0000) by stat and by the directory listing",
+                   !t_ec && old_ok && sr == EsxdosHostFs::kOk && ost.date == 0x0021 && ost.time == 0x0000 && listed,
+                   old_why + " date=" + hex2(ost.date) + " time=" + hex2(ost.time));
+            std::error_code rm_ec;
+            fs::remove_all(oldroot, rm_ec);
         }
 
         hcheck("HFS-93",

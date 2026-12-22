@@ -1,4 +1,5 @@
 #include "core/esxdos_hostfs.h"
+#include "core/fat_time.h"
 
 
 
@@ -544,44 +545,6 @@ std::string EsxdosHostFs::short_name(const std::string& name, unsigned ordinal)
     return ext.empty() ? base : base + "." + ext;
 }
 
-void EsxdosHostFs::dos_timestamp(fs::file_time_type mtime, uint16_t& date,
-                                 uint16_t& time)
-{
-    // C++17 has no portable file_clock -> system_clock cast (that is C++20's
-    // std::chrono::clock_cast), so use the documented offset idiom.
-    const auto sctp = std::chrono::time_point_cast<
-        std::chrono::system_clock::duration>(
-        mtime - fs::file_time_type::clock::now() +
-        std::chrono::system_clock::now());
-    // ROUND to the nearest second, do not truncate. The idiom above samples
-    // two clocks at slightly different instants, so an mtime that is exactly
-    // 08:55:04 arrives as 08:55:03.999999 about half the time — and to_time_t
-    // truncates, which would report 08:55:03 on those runs and 08:55:04 on the
-    // others. The sub-second part carries no information here (FAT's own
-    // resolution is two seconds), so rounding removes the wobble instead of
-    // preserving a value that was never meaningful.
-    std::time_t when = std::chrono::system_clock::to_time_t(
-        sctp + std::chrono::milliseconds(500));
-
-    std::tm tm{};
-#ifdef _WIN32
-    localtime_s(&tm, &when);
-#else
-    localtime_r(&when, &tm);
-#endif
-
-    // MS-DOS packing. The epoch is 1980, and the year field is 7 bits, so
-    // anything outside 1980..2107 is clamped rather than wrapped into a
-    // plausible-looking wrong date.
-    int year = tm.tm_year + 1900;
-    if (year < 1980) year = 1980;
-    if (year > 2107) year = 2107;
-    date = static_cast<uint16_t>(((year - 1980) << 9) |
-                                 ((tm.tm_mon + 1) << 5) | tm.tm_mday);
-    time = static_cast<uint16_t>((tm.tm_hour << 11) | (tm.tm_min << 5) |
-                                 (tm.tm_sec / 2));
-}
-
 // ── Handle slots ─────────────────────────────────────────────────────────
 
 EsxdosHostFs::FileHandle* EsxdosHostFs::file_slot(uint8_t handle)
@@ -822,7 +785,7 @@ uint8_t EsxdosHostFs::fstat(uint8_t handle, StatInfo& out) const
     if (!writable_ || host_read_only(p)) out.attr |= kAttrReadOnly;
     std::error_code ec2;
     const auto mtime = fs::last_write_time(p, ec2);
-    if (!ec2) dos_timestamp(mtime, out.date, out.time);
+    if (!ec2) fat_timestamp(mtime, out.date, out.time);
     return kOk;
 }
 
@@ -858,7 +821,7 @@ uint8_t EsxdosHostFs::stat(const std::string& guest_path, StatInfo& out)
         out.attr |= kAttrHidden;
     std::error_code ec3;
     const auto mtime = fs::last_write_time(host, ec3);
-    if (!ec3) dos_timestamp(mtime, out.date, out.time);
+    if (!ec3) fat_timestamp(mtime, out.date, out.time);
     return kOk;
 }
 
@@ -1444,7 +1407,7 @@ uint8_t EsxdosHostFs::opendir(const std::string& guest_path, uint8_t mode,
         }
         std::error_code ec4;
         const auto mtime = fs::last_write_time(l.path, ec4);
-        if (!ec4) dos_timestamp(mtime, e.date, e.time);
+        if (!ec4) fat_timestamp(mtime, e.date, e.time);
         entries.push_back(std::move(e));
     }
 

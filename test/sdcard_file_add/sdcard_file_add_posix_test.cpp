@@ -46,7 +46,9 @@ void skip(const char* id, const char* desc, const std::string& why) {
 
 }  // namespace
 
+#include <ctime>
 #include "sdcard_file_add_helpers.h"
+#include "sdcard_dirent_oracle.h"
 
 namespace {
 
@@ -366,6 +368,71 @@ void test_journal_posix() {
     }
 }
 
+// ---------------------------------------------------------------------------
+// Timestamps that need POSIX (GH #647). Oracle: the FAT32 directory-entry
+// layout, read raw by sdcard_dirent_oracle.h.
+// ---------------------------------------------------------------------------
+void test_timestamps_posix() {
+    std::string why, err;
+    std::error_code ec;
+    const fs::path img = g_scratch / "ts-posix.img";
+    if (!make_fixture(img, why)) {
+        std::printf("FATAL: cannot build fixture image (%s)\n", why.c_str());
+        std::exit(2);
+    }
+
+    // P18: FAT stores LOCAL time. TZ is pinned to a zone with no DST, 9 h from
+    // UTC, so a gmtime mutant lands 9 h off even in a UTC container.
+    {
+        const char* old = std::getenv("TZ");
+        const std::string saved = old ? old : "";
+        setenv("TZ", "JST-9", 1);
+        tzset();
+        const fs::path f = g_scratch / "tz.bin";
+        write_host_file(f, payload(50, 320));
+        const bool set = set_host_mtime(f, 2026, 12, 20, 21, 0, 4);
+        const FileAddStatus st = sdcard::add_to_image(img.string(), f.string(), "/TZ.BIN", false, err);
+        const RawDirent e = raw_dirent(img, "/TZ.BIN");
+        if (old) setenv("TZ", saved.c_str(), 1); else unsetenv("TZ");
+        tzset();
+        check("SDFA-P18", "the stamp is the host's LOCAL time: 12:00:04 UTC in a UTC+9 zone is 21:00:04",
+              set && st == FileAddStatus::Ok && e.found &&
+              e.wrt_date == dent_date(2026, 12, 20) && e.wrt_time == dent_time(21, 0, 4),
+              err);
+    }
+
+    // P20: a host time from 2108 on clamps to the last FAT stamp (the end-to-end half of SDFA-T62's sibling;
+    // POSIX only: wine reads a host time past 2106 back as "now").
+    {
+        const fs::path f = g_scratch / "far.bin";
+        write_host_file(f, payload(50, 322));
+        const bool set = set_host_mtime(f, 2150, 6, 15, 12, 0, 0);
+        const FileAddStatus st = sdcard::add_to_image(img.string(), f.string(), "/FAR.BIN", false, err);
+        const RawDirent e = raw_dirent(img, "/FAR.BIN");
+        check("SDFA-P20", "a file dated 2150 is copied with the last FAT stamp, 2107-12-31 23:59:58",
+              set && st == FileAddStatus::Ok && stamped(e, 0xFF9F, 0xBF7D), err + stamp_detail(e));
+    }
+
+    // P19: a symlink source carries the TARGET's time (its bytes are the target's).
+    {
+        const fs::path target = g_scratch / "lnk-target.bin", link = g_scratch / "lnk.bin";
+        write_host_file(target, payload(50, 321));
+        set_host_mtime(target, 2022, 2, 3, 4, 5, 6);
+        fs::remove(link, ec);
+        fs::create_symlink(target, link, ec);
+        struct timespec ts[2];
+        ts[0].tv_sec = ts[1].tv_sec = 1000000000;   // 2001: the link's own time
+        ts[0].tv_nsec = ts[1].tv_nsec = 0;
+        const bool lset = ::utimensat(AT_FDCWD, link.c_str(), ts, AT_SYMLINK_NOFOLLOW) == 0;
+        const FileAddStatus st = sdcard::add_to_image(img.string(), link.string(), "/LNK.BIN", false, err);
+        const RawDirent e = raw_dirent(img, "/LNK.BIN");
+        check("SDFA-P19", "a symlink source is stamped with its target's time, not the link's own",
+              !ec && lset && st == FileAddStatus::Ok &&
+              e.found && e.wrt_date == dent_date(2022, 2, 3) && e.wrt_time == dent_time(4, 5, 6),
+              err);
+    }
+}
+
 }  // namespace
 
 int main() {
@@ -388,6 +455,7 @@ int main() {
     test_defaults_posix();
     test_tree_posix();
     test_journal_posix();
+    test_timestamps_posix();
 
     fs::remove_all(g_scratch, ec);
 
