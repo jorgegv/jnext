@@ -45,7 +45,8 @@ void check(const char* id, const char* desc, bool cond, const std::string& detai
     report_row_id(id);
     ++g_total;
     if (cond) ++g_pass;
-    else { ++g_fail; std::printf("  FAIL %s: %s%s%s\n", id, desc, detail.empty() ? "" : " | got: ", detail.c_str()); }
+    else { ++g_fail; std::printf("  FAIL %s: %s\n", id, desc);
+        if (!detail.empty()) std::printf("  FAIL %s: got [%s]\n", id, detail.c_str()); }
 }
 
 using K = MagicScript::Result::Kind;
