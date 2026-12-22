@@ -259,7 +259,7 @@ One line per feature. Details are in the user guide (`doc/user-guide`) and the d
 - `--rewind-buffer-size`, `--speed`, `--record`, `--wav-record`, `--dac-trace`, `--audio-log`, `--psg-record`, `--wav-record-stems`, `--rzx-play`, `--rzx-record`
 - `--audio-gain-db` master gain and per-subsystem `--audio-gain-beeper-db`/`--audio-gain-ay0-db`/`--audio-gain-ay1-db`/`--audio-gain-ay2-db`/`--audio-gain-dac-db`
 - `--when-slow-prefer audio|video` (what to sacrifice when the host cannot keep real time)
-- `--magic-breakpoint`, `--magic-port`, `--magic-port-mode`
+- `--magic-breakpoint`, `--magic-port`, `--magic-port-mode`, `--magic-script-port` (a program ends the run with `exit [N]`)
 - `--esp` / `--no-esp` and the repeatable `--esp-allow HOST` (emulated ESP-01 Wi-Fi; off by default)
 - `--joy-uart-rx FILE`: feed a serial byte source into the joystick-port UART (`--joy-uart-connector 1|2`, `--joy-uart-rx-delay-frames N`)
 - `--joy-uart-fifo PATH` / `--joy-uart-pty`: live bidirectional joystick-port UART cable for a host debugger such as DeZog (POSIX only)

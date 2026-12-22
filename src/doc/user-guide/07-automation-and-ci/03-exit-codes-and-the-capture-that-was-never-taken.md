@@ -1,6 +1,9 @@
 # 7.3 Exit codes, and the capture that was never taken
 
-`jnext` exits 0 on success and non-zero on error. One case deserves calling
+`jnext` exits 0 on success and non-zero on error. With `--magic-script-port`,
+a program can end the run with its own status (`exit 7`); JNEXT itself uses 1
+for errors, so a program that wants to be told apart from a failure of the run
+should pick another number. One case deserves calling
 out, because it is the one that silently ruins a CI pipeline everywhere else:
 
 > **A screenshot that was requested and never taken is an error.** If the run

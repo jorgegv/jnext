@@ -1751,6 +1751,14 @@ with status 1.
 :   Magic-port output mode: `hex` (default), `dec`, `ascii`, `line`.
     Requires **--magic-port**.
 
+**--magic-script-port** *PORT*
+:   Enable the magic script port at *PORT* (hex, `0x` prefix optional,
+    for example `0xBEEF`): a program writes a command line to it, byte
+    by byte, and `exit [N]` ends the run with status *N* (0 to 255,
+    default 0). Cannot share *PORT* with **--magic-port**. See [The
+    magic breakpoint and the magic
+    port](../06-debugger/functions/08-the-magic-breakpoint-and-the-magic-port.md).
+
 **--profile**
 :   Enable the CPU T-state profiler. It allocates an mmap’d histogram
     and accumulates one entry per executed instruction; on exit the
