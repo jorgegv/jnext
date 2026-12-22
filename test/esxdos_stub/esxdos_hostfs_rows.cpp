@@ -346,9 +346,10 @@ void run_esxdos_hostfs_rows(int& passed, int& failed)
             EsxdosHostFs::DirEntry de;
             bool have = false;
             bool listed = false;
-            if (old_ok && old_fs.opendir("", EsxdosHostFs::kDirLfnOnly, dh) == EsxdosHostFs::kOk &&
-                old_fs.readdir(dh, de, have) == EsxdosHostFs::kOk && have)
-                listed = de.date == 0x0021 && de.time == 0x0000;
+            if (old_ok && old_fs.opendir("/", EsxdosHostFs::kDirLfnOnly, dh) == EsxdosHostFs::kOk) {
+                while (old_fs.readdir(dh, de, have) == EsxdosHostFs::kOk && have)
+                    if (de.lfn == "old.txt") { listed = de.date == 0x0021 && de.time == 0x0000; break; }
+            }
             hcheck("HFS-128", "a host file dated 1975-07-04 12:00 is reported as 1980-01-01 00:00:00 (0x0021/0x0000) by stat and by the directory listing",
                    !t_ec && old_ok && sr == EsxdosHostFs::kOk && ost.date == 0x0021 && ost.time == 0x0000 && listed,
                    old_why + " date=" + hex2(ost.date) + " time=" + hex2(ost.time));
