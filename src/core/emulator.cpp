@@ -7003,7 +7003,7 @@ bool Emulator::init(const EmulatorConfig& cfg, bool preserve_memory)
                               cfg.magic_port_mode == EmulatorConfig::MagicPortMode::ASCII ? "ascii" : "line");
         port_.register_handler(0xFFFF, cfg.magic_port_address,
             nullptr,  // reads return 0xFF (default)
-            [mode = cfg.magic_port_mode](uint16_t, uint8_t val) {
+            [mode = cfg.magic_port_mode, line_buf = std::string()](uint16_t, uint8_t val) mutable {
                 switch (mode) {
                     case EmulatorConfig::MagicPortMode::HEX:
                         fprintf(stderr, "%02X\n", val);
@@ -7015,8 +7015,8 @@ bool Emulator::init(const EmulatorConfig& cfg, bool preserve_memory)
                         fputc(val, stderr);
                         break;
                     case EmulatorConfig::MagicPortMode::LINE: {
-                        // Buffer until CR or LF, then output full line
-                        static std::string line_buf;
+                        // Buffer until CR or LF, then output full line (per handler:
+                        // a partial line never leaks into another Emulator, GH #644)
                         if (val == '\r' || val == '\n') {
                             if (!line_buf.empty()) {
                                 fprintf(stderr, "%s\n", line_buf.c_str());
@@ -7027,6 +7027,29 @@ bool Emulator::init(const EmulatorConfig& cfg, bool preserve_memory)
                         }
                         break;
                     }
+                }
+            });
+    }
+
+    // --- Magic script port (GH #644): a program ends the run with `exit [N]` ---
+    if (cfg.magic_script_port_enabled) {
+        magic_script_ = MagicScript{};
+        Log::emulator()->info("Magic script port enabled at {:#06x}", cfg.magic_script_port_address);
+        port_.register_handler(0xFFFF, cfg.magic_script_port_address,
+            nullptr,
+            [this](uint16_t, uint8_t val) {
+                if (replay_mode_) return;   // a rewind replay re-runs frames: no host effect twice
+                const MagicScript::Result r = magic_script_.feed(val);
+                if (r.kind == MagicScript::Result::Kind::Exit) {
+                    if (!guest_exit_request_) {
+                        guest_exit_request_ = r.code;
+                        Log::emulator()->info("magic script port: \"{}\" at PC={:#06x}",
+                                              r.line, cpu_.pc());
+                    }
+                } else if (r.kind == MagicScript::Result::Kind::Invalid) {
+                    magic_script_failed_ = true;
+                    Log::emulator()->error("magic script port: {}: \"{}\" - the run will exit 1",
+                                           r.message, r.line);
                 }
             });
     }
@@ -17013,6 +17036,7 @@ EmulatorConfig Emulator::warm_start_boot_config(const EmulatorConfig& live)
     boot_cfg.tape_save_file.clear();
     boot_cfg.compositor_trace_path.clear();
     boot_cfg.magic_port_enabled   = false;
+    boot_cfg.magic_script_port_enabled = false;
     boot_cfg.joy_uart_rx_file.clear();
     boot_cfg.joy_uart_fifo.clear();
     boot_cfg.joy_uart_pty         = false;

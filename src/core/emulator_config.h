@@ -409,6 +409,9 @@ struct EmulatorConfig {
     uint16_t magic_port_address = 0x0000;  // 16-bit port address (default disabled)
     enum class MagicPortMode : uint8_t { HEX, DEC, ASCII, LINE };
     MagicPortMode magic_port_mode = MagicPortMode::HEX;
+    // GH #644: a second port, on which a program writes `exit [N]` to end the run.
+    bool     magic_script_port_enabled = false;
+    uint16_t magic_script_port_address = 0x0000;
 
     // Compositor per-pixel trace (debug). When path is non-empty, the
     // renderer dumps one CSV row per pixel for the target frame to that

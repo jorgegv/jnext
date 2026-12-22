@@ -130,6 +130,7 @@ enum class OptId {
     EsxdosStubWritable,
     MagicPort,
     MagicPortMode,
+    MagicScriptPort,
     Record,
     WavRecord,
     WavRecordStems,
@@ -1218,6 +1219,10 @@ inline constexpr Option OPTIONS[] = {
     { "--magic-port-mode", 1, Doc::Documented, OptId::MagicPortMode,
       "MODE",
       "Magic port output mode: hex, dec, ascii, line (default: hex)" },
+    { "--magic-script-port", 1, Doc::Documented, OptId::MagicScriptPort,
+      "PORT",
+      "Enable the magic script port at PORT (hex): a program ends the\n"
+      "run with exit [N]" },
     { "--profile", 0, Doc::Documented, OptId::Profile,
       "",
       "Enable the CPU T-state profiler (Task 21). Allocates an\n"

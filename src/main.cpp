@@ -540,6 +540,8 @@ static int run_main(int argc, char* argv[]) {
 #endif
     bool        magic_port_enabled = false;
     uint16_t    magic_port_address = 0;
+    bool        magic_script_port_enabled = false;   // GH #644
+    uint16_t    magic_script_port_address = 0;
     EmulatorConfig::MagicPortMode magic_port_mode = EmulatorConfig::MagicPortMode::HEX;
     bool        magic_port_mode_set = false;
     std::string record_file;
@@ -1407,6 +1409,10 @@ static int run_main(int argc, char* argv[]) {
                 magic_port_enabled = true;
                 if (!hex16_arg(arg, opt, v[0], magic_port_address)) return 1;
                 break;
+            case cli::OptId::MagicScriptPort:
+                magic_script_port_enabled = true;
+                if (!hex16_arg(arg, opt, v[0], magic_script_port_address)) return 1;
+                break;
             case cli::OptId::MagicPortMode: {
                 std::string mode = v[0];
                 for (auto& c : mode) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
@@ -2083,6 +2089,12 @@ static int run_main(int argc, char* argv[]) {
                 startup_report::report("%s requires %s.\n", n.option, n.needs);
                 return 1;
             }
+        }
+        if (magic_script_port_enabled && magic_port_enabled &&
+            magic_script_port_address == magic_port_address) {
+            startup_report::report("--magic-script-port and --magic-port cannot share port 0x%04X.\n",
+                                   magic_port_address);
+            return 1;
         }
     }
     // GH #381 (owner Q1) - a POK trainer file from the command line. The pair is
@@ -3278,6 +3290,8 @@ static int run_main(int argc, char* argv[]) {
         cfg.magic_port_enabled = magic_port_enabled;
         cfg.magic_port_address = magic_port_address;
         cfg.magic_port_mode = magic_port_mode;
+        cfg.magic_script_port_enabled = magic_script_port_enabled;
+        cfg.magic_script_port_address = magic_script_port_address;
         cfg.rewind_buffer_frames = rewind_buffer_frames;
         cfg.trace = trace_enabled;
         cfg.coverage = coverage_enabled;

@@ -12,6 +12,7 @@
 #include "platform/rzx_startup.h"
 #include "platform/quit_signal.h"   // GH #364
 #include "platform/run_end.h"       // GH #622
+#include "platform/guest_exit.h"    // GH #644
 #include "core/log.h"
 #include "platform/sdcard_manager.h"
 #include "input/keyboard.h"
@@ -929,6 +930,13 @@ void HeadlessApp::run() {
             std::fflush(g46b_pctrace_file);
         }
         ++g46b_frame_no;
+
+        // GH #644 — the program's magic script `exit [N]`, before the cold-boot
+        // polls so a reset raised in the same frame cannot drop it.
+        if (take_guest_exit(emulator_, exit_code_, run_end_)) {
+            running_ = false;
+            continue;
+        }
 
         // GH #93 — the card change requested above, before the cold-boot polls
         // so a reset raised in this frame boots the new card.
