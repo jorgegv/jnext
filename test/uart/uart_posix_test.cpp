@@ -1134,6 +1134,7 @@ static void test_pi_follows_pl011() {
         ScriptedPi src;
         Emulator emu;
         emu.init(pi_scripted_config(cable.base(), src));
+        pi_timing_28mhz(emu);
         const bool attached = cable.attach();
         emu.nextreg().write(0xA0, 0x30);
         pi_set_prescaler(emu, 243);
@@ -1172,6 +1173,7 @@ static void test_pi_follows_pl011() {
         ScriptedPi src;
         Emulator emu;
         emu.init(pi_scripted_config(cable.base(), src));
+        pi_timing_28mhz(emu);
         const bool attached = cable.attach();
         emu.nextreg().write(0xA0, 0x30);
         pi_set_prescaler(emu, 30);
@@ -1196,6 +1198,7 @@ static void test_pi_follows_pl011() {
         ScriptedPi src;
         Emulator emu;
         emu.init(pi_scripted_config(cable.base(), src));
+        pi_timing_28mhz(emu);
         const bool attached = cable.attach();
         emu.nextreg().write(0xA0, 0x30);
         pi_set_prescaler(emu, 243);
@@ -1229,6 +1232,7 @@ static void test_pi_follows_pl011() {
             src.line = kPi921600;
             Emulator emu;
             emu.init(pi_scripted_config(cable.base(), src));
+            pi_timing_28mhz(emu);
             ok = cable.attach() && ok;
             emu.nextreg().write(0xA0, 0x30);
             pi_set_prescaler(emu, ps[i]);
@@ -1261,6 +1265,7 @@ static void test_pi_follows_pl011() {
         src.line = kPi921600;
         Emulator emu;
         emu.init(pi_scripted_config(cable.base(), src));
+        pi_timing_28mhz(emu);
         const bool attached = cable.attach();
         emu.nextreg().write(0xA0, 0x30);
         pi_frames(emu, 1);
@@ -1295,6 +1300,7 @@ static void test_pi_follows_pl011() {
         src.line = kPi921600;
         Emulator emu;
         emu.init(pi_scripted_config(cable.base(), src));
+        pi_timing_28mhz(emu);
         const bool attached = cable.attach();
         emu.nextreg().write(0xA0, 0x30);
         pi_frames(emu, 1);
@@ -1334,6 +1340,7 @@ static void test_pi_follows_pl011() {
         src.line = kPi921600;
         Emulator emu;
         emu.init(pi_scripted_config(cable.base(), src));
+        pi_timing_28mhz(emu);
         const bool attached = cable.attach();
         emu.nextreg().write(0xA0, 0x30);
         pi_set_prescaler(emu, 30);
@@ -1383,6 +1390,7 @@ static void test_pi_follows_pl011() {
         ScriptedPi src;
         Emulator emu;
         emu.init(pi_scripted_config(cable.base(), src));
+        pi_timing_28mhz(emu);
         const bool attached = cable.attach();
         std::size_t seen = 0;
         src.hook = [&] {
