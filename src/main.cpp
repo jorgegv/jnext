@@ -2039,8 +2039,8 @@ static int run_main(int argc, char* argv[]) {
         // it on is not known here, so the warning is for a run with neither it nor a program.
         if (load_file.empty() && !instant_boot) {
             startup_report::report("--warm-start-regenerate has nothing to regenerate without "
-                            "--load or instant boot (--instant-boot, or the Preference): a run with no program "
-                            "boots the firmware anyway.\n");
+                            "--load, unless instant boot is on (--instant-boot, or the Preference): a run with "
+                            "no program boots the firmware anyway.\n");
         } else if (!load_file.empty() && ws_ext != ".nex") {
             startup_report::report("--warm-start-regenerate applies to .nex files only; '%s' "
                             "loads as it always has.\n", load_file.c_str());

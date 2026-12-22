@@ -17,9 +17,10 @@
 //   IB-CAP-02  the frame counter is not rebased
 //   IB-RTC-01  a live RTC different from the recorder's pin is what the restored machine has
 //   IB-KEY-01..08  what does and does not invalidate the recording
-//   IB-REC-01..06  the read set, the cache file's name, a card the firmware cannot boot, the
-//                  guards (a write, the second card) and --warm-start-regenerate
-//   IB-FILE-01..07 hostile and old cache files
+//   IB-REC-01..08  the read set, the cache file's name, a card the firmware cannot boot, the
+//                  guards (a write, the second card), --warm-start-regenerate, the experimental
+//                  core's file and a handover that is not NextZXOS
+//   IB-FILE-01..08 hostile and old cache files
 //   IB-RES-01  a restore that is not NextZXOS falls back to a normal boot
 //   IBT-01..08 the launch decision table and fast boot's window after a restore
 //
@@ -570,10 +571,12 @@ int main() {
         const bool ok = e.instant_boot();
         const auto after = stream(e);
         check("IB-REC-03",
-              "a card with no firmware: instant boot declines (an error is logged), nothing is cached and "
-              "the machine is as init() left it",
-              !ok && !fs::exists(cache, ec) && before == after && !e.instant_boot_report().restored,
-              det("ok=%d cached=%d same=%d", ok, fs::exists(cache, ec), before == after));
+              "a card with no firmware: instant boot declines (an error naming the 1200-frame budget is logged), "
+              "nothing is cached and the machine is as init() left it",
+              !ok && !fs::exists(cache, ec) && before == after && !e.instant_boot_report().restored &&
+                  tap.count("within 1200 frames") == 1,
+              det("ok=%d cached=%d same=%d budget_logged=%d", ok, fs::exists(cache, ec), before == after,
+                  tap.count("within 1200 frames")));
         fs::remove(blank, ec);
     }
 
@@ -621,6 +624,38 @@ int main() {
               !ok2 && !cached2 && !e2.instant_boot_report().restored,
               det("ok=%d cached=%d", ok2, cached2));
         Emulator::set_instant_boot_recorder_hook_for_test({});
+        fs::remove_all(warm_start::cache_dir(), ec);
+    }
+
+    // ── IB-REC-08: a handover to something that is not NextZXOS ──────
+    {
+        fs::remove_all(warm_start::cache_dir(), ec);
+        // At the handover frame, blank NextZXOS's marker in the ROM set the recorder holds.
+        Emulator::set_instant_boot_recorder_hook_for_test([](Emulator& rec, uint32_t) {
+            if (!rec.boot_handover_seen()) return;
+            static const char m[] = "nextzxos/autoexec";
+            const size_t n = sizeof(m) - 1;
+            for (uint16_t pg = 0; pg < 8; ++pg) {
+                uint8_t* b = rec.ram().page_ptr(pg);
+                if (!b) continue;
+                for (size_t i = 0; i + n <= 0x2000; ++i)
+                    if (std::memcmp(b + i, m, n) == 0) std::memset(b + i, 0, n);
+            }
+        });
+        auto e_heap = std::make_unique<Emulator>(); Emulator& e = *e_heap;
+        e.init(card_config(card));
+        const auto before = stream(e);
+        LogTap tap(Log::emulator());
+        const bool ok = e.instant_boot();
+        const auto after = stream(e);
+        Emulator::set_instant_boot_recorder_hook_for_test({});
+        check("IB-REC-08",
+              "a boot that hands over to something that is not NextZXOS is not cached and not used: an error "
+              "is logged and the machine is as init() left it",
+              !ok && !fs::exists(cache, ec) && tap.count("something that is not NextZXOS") == 1 &&
+                  before == after && !e.instant_boot_report().restored,
+              det("ok=%d cached=%d logged=%d same=%d", ok, fs::exists(cache, ec),
+                  tap.count("something that is not NextZXOS"), before == after));
         fs::remove_all(warm_start::cache_dir(), ec);
     }
 
@@ -722,6 +757,47 @@ int main() {
         put32(f, 144, 64); put32(f, 148, 1);
         const bool past = !loads(f) && why.find("past the end") != std::string::npos;
         check("IB-FILE-06", "a run past the end of the card is refused", past, det("why=%s", why.c_str()));
+
+        // The total-sector bound: a run INSIDE the card but over kMaxBootSectors, and a total over it
+        // split across two runs, are refused before a single sector is read (a hostile file on a big
+        // card would otherwise make every launch read the card into one vector).
+        {
+            warm_start::Identity big = id;
+            big.sd_image_bytes = 512ull * 200000;
+            std::string bwhy;
+            const std::vector<warm_start::Run> bgood = {{3, 2}, {10, 1}};
+            warm_start::boot_digest(pw, bgood, reader, big.sd_image_sha256, bwhy);
+            const bool bstored = warm_start::store_boot(big, bgood, st, bwhy);
+            const std::string bpath = warm_start::cache_path(big);
+            const std::vector<uint8_t> borig = read_file(bpath);
+            unsigned reads = 0;
+            auto counting = [&](uint32_t s2, uint8_t* o) { ++reads; return reader(s2, o); };
+            auto cdigest = [&](const std::vector<warm_start::Run>& r, std::array<uint8_t, 32>& out, std::string& w) {
+                return warm_start::boot_digest(pw, r, counting, out, w);
+            };
+            auto bloads = [&](const std::vector<uint8_t>& file) {
+                write_file(bpath, file);
+                std::vector<uint8_t> o2;
+                return warm_start::load_boot(big, cdigest, o2, bwhy);
+            };
+            const bool bbase = bloads(borig);
+            const unsigned base_reads = reads;
+            reads = 0;
+            std::vector<uint8_t> bf = borig;
+            put32(bf, 144, 0); put32(bf, 148, 70000);   // one run, 70000 sectors, inside the 200000-sector card
+            const bool one = !bloads(bf) && bwhy.find("sectors in the read set") != std::string::npos;
+            const unsigned one_reads = reads;
+            bf = borig;
+            put32(bf, 144, 0); put32(bf, 148, 40000); put32(bf, 152, 50000); put32(bf, 156, 40000);
+            reads = 0;
+            const bool two = !bloads(bf) && bwhy.find("sectors in the read set") != std::string::npos;
+            check("IB-FILE-08",
+                  "a read set over the sector bound is refused before any sector is read: one big run and a "
+                  "total split across two",
+                  bstored && bbase && base_reads > 0 && one && one_reads == 0 && two && reads == 0,
+                  det("bstored=%d base=%d base_reads=%u one=%d one_reads=%u two=%d two_reads=%u why=%s", bstored,
+                      bbase, base_reads, one, one_reads, two, reads, bwhy.c_str()));
+        }
 
         // The NEX warm start's file layout is unchanged: no run block, offset 76 zero.
         warm_start::Identity nid;
