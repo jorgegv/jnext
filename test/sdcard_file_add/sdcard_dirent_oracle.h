@@ -150,4 +150,16 @@ inline bool set_host_mtime(const std::filesystem::path& p, int y, int mo, int d,
     return !ec;
 }
 
+inline bool stamped(const RawDirent& e, uint16_t date, uint16_t time) {
+    return e.found && e.wrt_date == date && e.wrt_time == time &&
+           e.crt_date == date && e.crt_time == time;
+}
+
+inline std::string stamp_detail(const RawDirent& e) {
+    char b[96];
+    std::snprintf(b, sizeof b, "found=%d wrt=%04x/%04x crt=%04x/%04x", e.found,
+                  e.wrt_date, e.wrt_time, e.crt_date, e.crt_time);
+    return b;
+}
+
 }  // namespace

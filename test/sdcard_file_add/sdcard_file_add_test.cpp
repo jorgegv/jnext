@@ -1788,18 +1788,6 @@ void test_journal() {
 // FatFs); expectations are packed here with the bit layout spelled out, from
 // the LOCAL instant the host file was set to (FAT stores local time).
 // ---------------------------------------------------------------------------
-bool stamped(const RawDirent& e, uint16_t date, uint16_t time) {
-    return e.found && e.wrt_date == date && e.wrt_time == time &&
-           e.crt_date == date && e.crt_time == time;
-}
-
-std::string stamp_detail(const RawDirent& e) {
-    char b[96];
-    std::snprintf(b, sizeof b, "found=%d wrt=%04x/%04x crt=%04x/%04x", e.found,
-                  e.wrt_date, e.wrt_time, e.crt_date, e.crt_time);
-    return b;
-}
-
 void test_timestamps() {
     std::string why, err;
     std::error_code ec;
