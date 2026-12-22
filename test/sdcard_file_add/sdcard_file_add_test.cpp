@@ -1828,6 +1828,8 @@ void test_timestamps() {
     fs::create_directories(tree / "sub" / "empty");
     write_host_file(tree / "a.bin", payload(40, 303));
     write_host_file(tree / "sub" / "b.bin", payload(40, 304));
+    write_host_file(tree / "z.bin", {});
+    set_host_mtime(tree / "z.bin", 2020, 2, 3, 4, 5, 6);
     set_host_mtime(tree / "a.bin", 2024, 3, 4, 5, 6, 8);
     set_host_mtime(tree / "sub" / "b.bin", 2025, 7, 8, 9, 10, 12);
     set_host_mtime(tree / "sub" / "empty", 2023, 1, 2, 3, 4, 6);
@@ -1835,16 +1837,25 @@ void test_timestamps() {
     set_host_mtime(tree, 2021, 9, 10, 11, 12, 14);
     st = sdcard::add_to_image(img.string(), tree.string(), "/TT", false, err);
     {
+        // The "." entry inside a made folder carries the folder's date too (a listing shows it).
+        const RawDirent dot = raw_dirent(img, "/TT/sub/.");
+        check("SDFA-T63", "a copied folder's own \".\" entry carries the folder's host time, not FatFs's default",
+              st == FileAddStatus::Ok && dot.found && dot.wrt_date == dent_date(2022, 11, 12) &&
+              dot.wrt_time == dent_time(13, 14, 16),
+              err + stamp_detail(dot));
+    }
+    {
         const RawDirent d0 = raw_dirent(img, "/TT"), d1 = raw_dirent(img, "/TT/sub"),
                         d2 = raw_dirent(img, "/TT/sub/empty"), f0 = raw_dirent(img, "/TT/a.bin"),
-                        f1 = raw_dirent(img, "/TT/sub/b.bin");
+                        f1 = raw_dirent(img, "/TT/sub/b.bin"), z = raw_dirent(img, "/TT/z.bin");
         check("SDFA-T56", "a copied tree gives every file and folder its own host time",
               st == FileAddStatus::Ok &&
               stamped(d0, dent_date(2021, 9, 10), dent_time(11, 12, 14)) &&
               stamped(d1, dent_date(2022, 11, 12), dent_time(13, 14, 16)) &&
               stamped(d2, dent_date(2023, 1, 2), dent_time(3, 4, 6)) &&
               stamped(f0, dent_date(2024, 3, 4), dent_time(5, 6, 8)) &&
-              stamped(f1, dent_date(2025, 7, 8), dent_time(9, 10, 12)),
+              stamped(f1, dent_date(2025, 7, 8), dent_time(9, 10, 12)) &&
+              stamped(z, dent_date(2020, 2, 3), dent_time(4, 5, 6)),
               err + stamp_detail(d0) + " | " + stamp_detail(d1) + " | " + stamp_detail(d2) + " | " +
               stamp_detail(f0) + " | " + stamp_detail(f1));
     }

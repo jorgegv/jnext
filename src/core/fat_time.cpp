@@ -3,6 +3,25 @@
 #include <chrono>
 #include <ctime>
 
+extern "C" {
+#include "third_party/fatfs/ff.h"
+}
+
+namespace {
+// 2025-06-01 00:00:00: the date FatFs wrote when it was built with FF_FS_NORTC = 1
+// (FF_NORTC_* in ffconf.h). Provisioning's byte-reproducible hash gate depends on it.
+constexpr uint32_t kDefaultFatTime = (2025u - 1980u) << 25 | 6u << 21 | 1u << 16;
+thread_local uint32_t t_fat_time = kDefaultFatTime;
+}  // namespace
+
+extern "C" DWORD get_fattime(void) { return t_fat_time; }
+
+FatTimeScope::FatTimeScope(uint16_t date, uint16_t time) : saved_(t_fat_time) {
+    t_fat_time = (static_cast<uint32_t>(date) << 16) | time;
+}
+
+FatTimeScope::~FatTimeScope() { t_fat_time = saved_; }
+
 void fat_timestamp(std::filesystem::file_time_type mtime, uint16_t& date, uint16_t& time)
 {
     namespace fs = std::filesystem;

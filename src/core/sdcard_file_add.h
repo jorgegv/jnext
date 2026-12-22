@@ -45,8 +45,7 @@
 ///   * Directory-entry timestamps (modified and created) are the HOST item's modification
 ///     time, 1980..2107 (clamped), never the clock: the same host files copied into the
 ///     same image are byte-reproducible. A directory made on the way to the destination
-///     takes the copied item's time, an existing one is untouched; FatFs's fixed no-RTC date
-///     (FF_FS_NORTC) dates only what jnext does not stamp.
+///     takes the copied item's time, an existing one is untouched (see FatTimeScope).
 namespace sdcard {
 
 /// Outcome of add_file_to_image().

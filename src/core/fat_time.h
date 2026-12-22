@@ -13,3 +13,17 @@ void fat_timestamp(std::filesystem::file_time_type t, uint16_t& date, uint16_t& 
 
 /// fat_timestamp() of the host's current time.
 void fat_timestamp_now(uint16_t& date, uint16_t& time);
+
+/// While one is alive on this thread, every entry FatFs creates or closes (files,
+/// folders and their "." entry) is dated with this FAT date and time instead of
+/// FatFs's fixed default (2025-06-01 00:00:00, which everything that opens no
+/// scope keeps writing, so provisioned cards stay byte-identical).
+class FatTimeScope {
+public:
+    FatTimeScope(uint16_t date, uint16_t time);
+    ~FatTimeScope();
+    FatTimeScope(const FatTimeScope&) = delete;
+    FatTimeScope& operator=(const FatTimeScope&) = delete;
+private:
+    uint32_t saved_;
+};

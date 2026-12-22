@@ -381,10 +381,11 @@ FileAddStatus card_free_space(const std::string& image_path,
 bool resolves_elsewhere(const std::string& fat_path, const FILINFO& stat_fno);
 std::string resolves_elsewhere_message(const std::string& path);
 
-// The date and time a copied entry gets, FAT-packed (GH #647). FatFs would date
-// every entry it makes with its fixed no-RTC constant, so the copy stamps them
-// explicitly with f_utime(): from the host item, never from the clock, so the
-// same host files give the same card bytes (the writes journal relies on it).
+// The date and time a copied entry gets, FAT-packed (GH #647). FatFs dates what it
+// makes with get_fattime(), so the copy opens a FatTimeScope with this stamp around
+// the creating call: the entry, a folder's "." entry and the close all carry it. It
+// comes from the host item, never from the clock, so the same host files give the same
+// card bytes (the writes journal relies on it).
 struct FatStamp {
     uint16_t date = 0;
     uint16_t time = 0;
@@ -405,14 +406,6 @@ FatStamp stamp_of_host(const std::filesystem::path& host) {
     FatStamp s;
     fat_timestamp(t, s.date, s.time);
     return s;
-}
-
-// Set both the modification and the creation time of `fat_path`.
-FRESULT stamp_entry(const std::string& fat_path, const FatStamp& s) {
-    FILINFO fi{};
-    fi.fdate  = fi.crdate = s.date;
-    fi.ftime  = fi.crtime = s.time;
-    return f_utime(fat_path.c_str(), &fi);
 }
 
 // `stamp`, when given, dates the directory this call CREATES; one that already
@@ -448,19 +441,15 @@ FileAddStatus ensure_card_dir(MountedCard& card,
         return FileAddStatus::DestInvalid;
     }
     card.dirty = true;
-    const FRESULT mk = f_mkdir(fat_dir.c_str());
+    FRESULT mk;
+    if (stamp) {
+        FatTimeScope scope(stamp->date, stamp->time);
+        mk = f_mkdir(fat_dir.c_str());
+    } else {
+        mk = f_mkdir(fat_dir.c_str());
+    }
     if (mk == FR_OK) {
         created = true;
-        if (stamp) {
-            const FRESULT ur = stamp_entry(fat_dir, *stamp);
-            if (ur != FR_OK) {
-                f_unlink(fat_dir.c_str());   // made but undated: not left behind
-                created = false;
-                err = "cannot set the date of directory '" + name + "' on the card (" +
-                      fr_str(ur) + ")";
-                return FileAddStatus::ImageUnusable;
-            }
-        }
         return FileAddStatus::Ok;
     }
     if (mk == FR_DENIED) {
@@ -620,6 +609,8 @@ FileAddStatus write_card_file(MountedCard& card,
     // reports FR_EXIST before it writes. Anything else may write.
     if (overwrite || !replaced) card.dirty = true;
     FIL fp{};
+    // The creation, the rewrite of a replaced file and the close all date the entry from here.
+    FatTimeScope stamp_scope(stamp.date, stamp.time);
     FRESULT fr = f_open(&fp, fat_path.c_str(),
                         FA_WRITE | (overwrite ? FA_CREATE_ALWAYS : FA_CREATE_NEW));
     if (fr == FR_EXIST) {
@@ -681,14 +672,6 @@ FileAddStatus write_card_file(MountedCard& card,
     if (fr != FR_OK) {
         f_unlink(fat_path.c_str());
         err = "cannot flush '" + dest_path + "' to '" + card.target + "' (" +
-              fr_str(fr) + "); it was removed from the card";
-        return FileAddStatus::ImageUnusable;
-    }
-    // After the close: f_close writes the entry back with FatFs's own date.
-    fr = stamp_entry(fat_path, stamp);
-    if (fr != FR_OK) {
-        f_unlink(fat_path.c_str());
-        err = "cannot set the date of '" + dest_path + "' on '" + card.target + "' (" +
               fr_str(fr) + "); it was removed from the card";
         return FileAddStatus::ImageUnusable;
     }

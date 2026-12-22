@@ -373,22 +373,16 @@ FileAddStatus make_dir(const std::string& image, const std::string& dir, const s
     std::vector<std::string> np = comps;
     np.push_back(name);
     const std::string target = fat_path(np, np.size());
-    const FRESULT fr = f_mkdir(target.c_str());
-    switch (fr) {
-    case FR_OK: {
-        // A folder made from nothing is dated now (FatFs's own date is a fixed 2025 one).
-        FILINFO fi{};
-        fat_timestamp_now(fi.fdate, fi.ftime);
-        fi.crdate = fi.fdate;
-        fi.crtime = fi.ftime;
-        const FRESULT ur = f_utime(target.c_str(), &fi);
-        if (ur != FR_OK) {
-            f_unlink(target.c_str());
-            err = "cannot set the date of '" + shown(name) + "' (" + fr_text(ur) + ")";
-            return FileAddStatus::ImageUnusable;
-        }
-        return FileAddStatus::Ok;
+    // A folder made from nothing is dated now (FatFs's own default is a fixed 2025 date).
+    uint16_t now_date = 0, now_time = 0;
+    fat_timestamp_now(now_date, now_time);
+    FRESULT fr;
+    {
+        FatTimeScope scope(now_date, now_time);
+        fr = f_mkdir(target.c_str());
     }
+    switch (fr) {
+    case FR_OK: return FileAddStatus::Ok;
     case FR_EXIST:
         err = "'" + shown(name) + "' already exists in that directory; nothing was created";
         return FileAddStatus::DestExists;
