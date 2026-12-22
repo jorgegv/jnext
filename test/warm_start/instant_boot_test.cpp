@@ -50,6 +50,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <filesystem>
+#include <memory>
 #include <fstream>
 #include <string>
 #include <vector>
@@ -170,7 +171,7 @@ bool journal_edit(const std::string& card, const std::string& jfile,
     if (!swj::bind(card, jfile, b, true, why)) return false;
     auto j = swj::for_image(card);
     if (!j) return false;
-    Emulator probe;
+    auto probe_heap = std::make_unique<Emulator>(); Emulator& probe = *probe_heap;
     EmulatorConfig pc = card_config(card);
     if (!probe.init(pc)) return false;
     for (uint32_t s : edits) {
@@ -268,7 +269,7 @@ int main() {
     // The reference: a normal boot of the recorder's own config, run to the comparison frame.
     std::vector<uint8_t> normal900;
     {
-        Emulator a;
+        auto a_heap = std::make_unique<Emulator>(); Emulator& a = *a_heap;
         a.init(Emulator::warm_start_boot_config(card_config(card)));
         run_to(a, kCompareFrame);
         normal900 = stream(a);
@@ -293,7 +294,7 @@ int main() {
             }
         });
         fs::remove_all(warm_start::cache_dir(), ec);
-        Emulator b;
+        auto b_heap = std::make_unique<Emulator>(); Emulator& b = *b_heap;
         b.init(card_config(card));
         LogTap tap(Log::emulator());
         const bool ok = b.instant_boot();
@@ -330,7 +331,7 @@ int main() {
 
     // ── IB-EQ-02 / IB-KEY-01 ─────────────────────────────────────────
     {
-        Emulator b;
+        auto b_heap = std::make_unique<Emulator>(); Emulator& b = *b_heap;
         b.init(card_config(card));
         LogTap tap(Log::emulator());
         const bool ok = b.instant_boot();
@@ -353,7 +354,7 @@ int main() {
     // ── IB-KEY-02 / 03 / 05 / 06: the card as the guest reads it ─────
     auto attempt = [&](const std::vector<uint32_t>& edits, bool same_bytes) {
         const bool edited = edits.empty() || journal_edit(card, jfile, edits, same_bytes);
-        Emulator b;
+        auto b_heap = std::make_unique<Emulator>(); Emulator& b = *b_heap;
         b.init(card_config(card));
         LogTap tap(Log::emulator());
         const bool ok = b.instant_boot();
@@ -380,7 +381,7 @@ int main() {
               det("edited=%d ok=%d from_cache=%d cold=%d", miss0.edited, miss0.ok, miss0.from_cache, miss0.cold));
         // The miss re-recorded for the EDITED card; put the original recording back.
         fs::remove_all(warm_start::cache_dir(), ec);
-        { Emulator b; b.init(card_config(card)); b.instant_boot(); }
+        { auto b_heap = std::make_unique<Emulator>(); Emulator& b = *b_heap; b.init(card_config(card)); b.instant_boot(); }
         const auto missc = attempt({longest_last}, false);
         check("IB-KEY-03",
               "a changed sector inside a multi-block run the firmware read gives a miss",
@@ -388,7 +389,7 @@ int main() {
               det("edited=%d ok=%d from_cache=%d cold=%d sector=%u", missc.edited, missc.ok, missc.from_cache,
                   missc.cold, longest_last));
         fs::remove_all(warm_start::cache_dir(), ec);
-        { Emulator b; b.init(card_config(card)); b.instant_boot(); }
+        { auto b_heap = std::make_unique<Emulator>(); Emulator& b = *b_heap; b.init(card_config(card)); b.instant_boot(); }
         const auto same = attempt({runs.empty() ? 0u : runs.front().first}, true);
         check("IB-KEY-05",
               "a journal that rewrites a read sector with its own bytes is still a hit: the key is content, "
@@ -409,7 +410,7 @@ int main() {
         // are outside the firmware's read set: pick the last of them a normal boot reads.
         std::vector<std::pair<uint32_t, uint32_t>> post;
         {
-            Emulator a;
+            auto a_heap = std::make_unique<Emulator>(); Emulator& a = *a_heap;
             a.init(Emulator::warm_start_boot_config(card_config(card)));
             while (!a.boot_handover_seen()) a.run_frame();
             a.sd_card().begin_read_log();
@@ -424,12 +425,12 @@ int main() {
         const bool edited = !edit.empty() && journal_edit(card, jfile, edit, false);
         std::vector<uint8_t> normal_edit;
         {
-            Emulator a;
+            auto a_heap = std::make_unique<Emulator>(); Emulator& a = *a_heap;
             a.init(Emulator::warm_start_boot_config(card_config(card)));
             run_to(a, kCompareFrame);
             normal_edit = stream(a);
         }
-        Emulator b;
+        auto b_heap = std::make_unique<Emulator>(); Emulator& b = *b_heap;
         b.init(card_config(card));
         LogTap tap(Log::emulator());
         const bool ok = b.instant_boot();
@@ -457,12 +458,12 @@ int main() {
         live.rtc_fixed_tm.tm_wday = 5;
         std::vector<uint8_t> normal_live;
         {
-            Emulator a;
+            auto a_heap = std::make_unique<Emulator>(); Emulator& a = *a_heap;
             a.init(live);
             run_to(a, kCompareFrame);
             normal_live = stream(a);
         }
-        Emulator b;
+        auto b_heap = std::make_unique<Emulator>(); Emulator& b = *b_heap;
         b.init(live);
         const bool ok = b.instant_boot();
         const bool from_cache = b.instant_boot_report().from_cache;
@@ -520,7 +521,7 @@ int main() {
     // ── IB-KEY-08: two init()s of one config give one power-on machine ──
     {
         const EmulatorConfig bc = Emulator::warm_start_boot_config(card_config(card));
-        Emulator x, y;
+        auto x_heap = std::make_unique<Emulator>(); Emulator& x = *x_heap; auto y_heap = std::make_unique<Emulator>(); Emulator& y = *y_heap;
         const bool ix = x.init(bc), iy = y.init(bc);
         const auto sx = stream(x), sy = stream(y);
         check("IB-KEY-08",
@@ -531,7 +532,7 @@ int main() {
 
     // ── IB-REC-01: the read log ──────────────────────────────────────
     {
-        Emulator e;
+        auto e_heap = std::make_unique<Emulator>(); Emulator& e = *e_heap;
         e.init(card_config(card));
         SdCardDevice& sd = e.sd_card();
         // CMD17 of sector 7, then CMD18 of 5 sectors from 100 stopped by CMD12.
@@ -561,7 +562,7 @@ int main() {
             f.write(z.data(), static_cast<std::streamsize>(z.size()));
         }
         fs::remove_all(warm_start::cache_dir(), ec);
-        Emulator e;
+        auto e_heap = std::make_unique<Emulator>(); Emulator& e = *e_heap;
         EmulatorConfig bc = card_config(blank);
         e.init(bc);
         const auto before = stream(e);
@@ -590,7 +591,7 @@ int main() {
         });
         EmulatorConfig wc = card_config(card);
         wc.sd_card_readonly = false;   // a read-only card refuses the write before the journal sees it
-        Emulator e;
+        auto e_heap = std::make_unique<Emulator>(); Emulator& e = *e_heap;
         e.init(wc);
         const bool ok = e.instant_boot();
         const bool cached = fs::exists(cache, ec);
@@ -611,7 +612,7 @@ int main() {
         }
         EmulatorConfig c2 = card_config(card);
         c2.sd_card2_image = card2;   // an unmounted socket ignores the bytes sent to it
-        Emulator e2;
+        auto e2_heap = std::make_unique<Emulator>(); Emulator& e2 = *e2_heap;
         e2.init(c2);
         const bool ok2 = e2.instant_boot();
         const bool cached2 = fs::exists(cache, ec);
@@ -626,9 +627,9 @@ int main() {
     // ── IB-REC-06: --warm-start-regenerate ───────────────────────────
     {
         fs::remove_all(warm_start::cache_dir(), ec);
-        { Emulator b; b.init(card_config(card)); b.instant_boot(); }
+        { auto b_heap = std::make_unique<Emulator>(); Emulator& b = *b_heap; b.init(card_config(card)); b.instant_boot(); }
         const auto stamp = fs::last_write_time(cache, ec);
-        Emulator b;
+        auto b_heap = std::make_unique<Emulator>(); Emulator& b = *b_heap;
         b.init(card_config(card, true));
         LogTap tap(Log::emulator());
         const bool ok = b.instant_boot();
@@ -648,7 +649,7 @@ int main() {
         xid.experimental_core_30303 = true;
         const std::string xcache = warm_start::cache_path(xid);
         const auto plain_before = read_file(cache);
-        Emulator b;
+        auto b_heap = std::make_unique<Emulator>(); Emulator& b = *b_heap;
         b.init(xc);
         const bool ok = b.instant_boot();
         check("IB-REC-07",
@@ -750,7 +751,7 @@ int main() {
     // ── IB-RES-01: a restore that is not NextZXOS falls back ─────────
     {
         fs::remove_all(warm_start::cache_dir(), ec);
-        { Emulator b; b.init(card_config(card)); b.instant_boot(); }
+        { auto b_heap = std::make_unique<Emulator>(); Emulator& b = *b_heap; b.init(card_config(card)); b.instant_boot(); }
         // Blank every occurrence of NextZXOS's marker in the state about to be restored.
         Emulator::set_instant_boot_state_hook_for_test([](std::vector<uint8_t>& st) {
             static const char m[] = "nextzxos/autoexec";
@@ -758,7 +759,7 @@ int main() {
             for (size_t i = 0; i + n <= st.size(); ++i)
                 if (std::memcmp(st.data() + i, m, n) == 0) std::memset(st.data() + i, 0, n);
         });
-        Emulator e;
+        auto e_heap = std::make_unique<Emulator>(); Emulator& e = *e_heap;
         e.init(card_config(card));
         const auto before = stream(e);
         LogTap tap(Log::emulator());
