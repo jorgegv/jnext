@@ -421,6 +421,13 @@ test('a blocked issue is left out of Next, an unblocked one of the same rank sta
       return out(JSON.stringify([
         { number: 601, title: 'Waiting on owner', labels: [{ name: 'bug' }, { name: 'blocked' }], author: { login: 'x' } },
         { number: 602, title: 'Unrelated bug', labels: [{ name: 'bug' }], author: { login: 'x' } },
+        { number: 603, title: 'Unrelated bug', labels: [{ name: 'bug' }], author: { login: 'x' } },
+        { number: 604, title: 'Unrelated bug', labels: [{ name: 'bug' }], author: { login: 'x' } },
+        { number: 605, title: 'Unrelated bug', labels: [{ name: 'bug' }], author: { login: 'x' } },
+        { number: 606, title: 'Unrelated bug', labels: [{ name: 'bug' }], author: { login: 'x' } },
+        { number: 607, title: 'Unrelated bug', labels: [{ name: 'bug' }], author: { login: 'x' } },
+        { number: 608, title: 'Unrelated bug', labels: [{ name: 'bug' }], author: { login: 'x' } },
+        { number: 609, title: 'Unrelated bug', labels: [{ name: 'bug' }], author: { login: 'x' } },
       ]))
     return out(argv[0] === 'gh' ? '[]' : '')
   })
@@ -430,6 +437,7 @@ test('a blocked issue is left out of Next, an unblocked one of the same rank sta
   const after = await $.ui.mount({ ...PANE, surface: 'vscode' })
   const text = (await after.findAll({ type: 'Text' })).map(m => m.text).join('\n')
   expect(text).toContain('#602 Unrelated bug')
+  expect(text).toContain('#609 Unrelated bug')
   expect(text).not.toContain('#601 Waiting on owner')
   await after.unmount()
 })
