@@ -2415,6 +2415,7 @@ private:
     /// Task 70 — set by request_hard_reset() (NR 0x02 bit 1 / F1); consumed by
     /// the host frontend after run_frame() to perform a cold boot.
     bool hard_reset_requested_ = false;
+    std::string        magic_port_line_;         // the magic port's `line` mode buffer (GH #644)
     MagicScript        magic_script_;            // GH #644, host-side, never serialised
     std::optional<int> guest_exit_request_;
     bool               magic_script_failed_ = false;

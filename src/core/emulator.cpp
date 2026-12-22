@@ -6996,6 +6996,7 @@ bool Emulator::init(const EmulatorConfig& cfg, bool preserve_memory)
 
     // --- Magic Port (debug output) ---
     if (cfg.magic_port_enabled) {
+        magic_port_line_.clear();
         Log::emulator()->info("Magic port enabled at {:#06x}, mode={}",
                               cfg.magic_port_address,
                               cfg.magic_port_mode == EmulatorConfig::MagicPortMode::HEX ? "hex" :
@@ -7003,7 +7004,7 @@ bool Emulator::init(const EmulatorConfig& cfg, bool preserve_memory)
                               cfg.magic_port_mode == EmulatorConfig::MagicPortMode::ASCII ? "ascii" : "line");
         port_.register_handler(0xFFFF, cfg.magic_port_address,
             nullptr,  // reads return 0xFF (default)
-            [mode = cfg.magic_port_mode, line_buf = std::string()](uint16_t, uint8_t val) mutable {
+            [this, mode = cfg.magic_port_mode](uint16_t, uint8_t val) {
                 switch (mode) {
                     case EmulatorConfig::MagicPortMode::HEX:
                         fprintf(stderr, "%02X\n", val);
@@ -7015,15 +7016,17 @@ bool Emulator::init(const EmulatorConfig& cfg, bool preserve_memory)
                         fputc(val, stderr);
                         break;
                     case EmulatorConfig::MagicPortMode::LINE: {
-                        // Buffer until CR or LF, then output full line (per handler:
-                        // a partial line never leaks into another Emulator, GH #644)
+                        // Buffer until CR or LF, then output full line. The buffer is the
+                        // Emulator's, not the handler's: dispatch copies the handler per
+                        // write (a buffer in the lambda would be a copy's), and a static
+                        // would carry a partial line into another Emulator (GH #644).
                         if (val == '\r' || val == '\n') {
-                            if (!line_buf.empty()) {
-                                fprintf(stderr, "%s\n", line_buf.c_str());
-                                line_buf.clear();
+                            if (!magic_port_line_.empty()) {
+                                fprintf(stderr, "%s\n", magic_port_line_.c_str());
+                                magic_port_line_.clear();
                             }
                         } else {
-                            line_buf += static_cast<char>(val);
+                            magic_port_line_ += static_cast<char>(val);
                         }
                         break;
                     }
