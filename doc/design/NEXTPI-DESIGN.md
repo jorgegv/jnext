@@ -183,18 +183,29 @@ are gone. The first such loss is logged once at info level, because the common
 case is benign (NextPi's boot log arriving before any program has set NR 0xA0),
 and the uncommon one — a program that never sets it — is otherwise a silent no-op.
 
-**Line settings.** The Pi's console speed is a jnext constant,
-`PiUartDevice::kConsoleBaud` (115200, the kernel line of `core/pi_qemu.cpp`;
-NextPi's own `/boot/cmdline.txt` is ignored by QEMU's `-kernel`). While UART 1's
-prescaler or framing would not carry a byte intact at that speed
-(`PiUartDevice::carries`: the stop-bit sample must fall inside the sender's stop
-bit. Pi to guest, `uart_rx.vhd` re-centres on the sender's first edge of each
-period (line 188), so byte 0x00 bounds prescaler 231 from below and 0xFF 257
-from above, and only 8N1 passes; guest to Pi the Pi's receiver samples 9.5 of
-its bit periods after the start edge: 231..256), the byte is dropped and counted
-in both directions (`tx_line_mismatch`, `rx_line_mismatch`), logged once. Dropping
-stands in for the garbage a real receiver would see. Pi bytes leave at the Pi's
-rate, not UART 1's, so the amount lost at a wrong speed is the Pi's.
+**Line settings.** The Pi's end of the cable is QEMU's PL011, and it keeps the
+speed and format NextPi's software sets (GH #649). jnext reads IBRD, FBRD and
+LCR_H (`xp /3wx 0x20201024` over QMP, §3.5, `core/pi_monitor.*`) once per frame;
+`PiLine` is `64 * IBRD + FBRD` and LCR_H, the baud is 4 * 48 MHz / divisor. Until
+the first reading, and with no monitor, the Pi is at `PiUartDevice::kBootLine`
+(the 115200 8N1 of the kernel line of `core/pi_qemu.cpp`; NextPi's own
+`/boot/cmdline.txt` is ignored by QEMU's `-kernel`). The Next's end is UART 1 as
+programmed, with the system clock of NR 0x11's timing (`clk28_hz`).
+`PiUartDevice::carries` is the wire between the two: the stop-bit sample must
+fall inside the sender's stop bit. Pi to guest, `uart_rx.vhd` re-centres on the
+sender's first edge of each period (line 188), so bytes 0x00 and 0xFF bound the
+window, and the framing (data bits, parity and sense, Next stop bits no more than
+the Pi's) must agree; guest to Pi the PL011 counts from the start edge, sampling
+its own stop bit, and only the data bits must agree. A byte that would arrive
+garbled is dropped and counted in both directions (`tx_line_mismatch`,
+`rx_line_mismatch`), logged once; a Pi with no speed (IBRD 0) carries nothing.
+Pi bytes leave at the Pi's own rate (`pi_byte_ticks`), not UART 1's.
+**Order.** The pipe is drained first and the registers read after, every live
+frame; a drained batch is judged against the readings before and after it and
+passes when either carries it. One reading per batch cannot order a switch
+against bytes of the same frame interval: a debugger pause between the Pi's
+reply and its switch would drop the reply. The one divergence: in the frame in
+which the Pi changes speed, a byte that crosses at either speed is let through.
 
 ### 3.4 Lifetime, resets and replay
 
@@ -221,6 +232,14 @@ Pi's console UART on a QEMU **`pipe` chardev**. That chardev is a pair of FIFOs,
 `<base>.in` (QEMU reads) and `<base>.out` (QEMU writes), which jnext creates in a
 private temporary directory and the Emulator opens as the link's far end
 (`JoyUartEndpoint::open_fifo_paths`). No pty, TCP port or `socat`.
+
+**QMP.** QEMU also serves QMP (`-qmp pipe:<base>.qmp` on POSIX: a second FIFO pair
+`<base>.qmp.in/.out` in the same private directory; `-qmp stdio` on Windows, where
+stdout is a pipe jnext reads and must drain every frame, since QEMU's stdio chardev
+writes synchronously). `PiMonitor` reads the Pi's PL011 through it, bounded (10 ms
+per reply, one request outstanding) and treating the stream as untrusted. The HMP
+monitor is off. QMP is never put on a TCP port: any local user could drive it, and
+it can write host files. `-mon chardev=...` is deprecated in QEMU 11; `-qmp` is not.
 
 - **Owned by `main()`, not by `Emulator`.** A hard reset rebuilds the Emulator;
   the Pi must not reboot with it (NextPi takes a minute to boot, and a real Pi
@@ -449,7 +468,7 @@ and re-listens after a disconnect (`char-socket.c`). jnext picks the port, QEMU
 listens, and the Emulator is the TCP client (`JoyUartEndpoint::open_tcp_client`).
 The launch is `core/pi_qemu_win.cpp`: `CreateProcessW` with an explicit handle
 list, a job object with kill-on-close (never orphaned), `LANG=C`/`LC_ALL=C` in a
-Unicode environment block, and a graceful stop by `quit` on the monitor on stdin.
+Unicode environment block, and a graceful stop by QMP `quit` on QEMU's stdin (`-qmp stdio`), whose stdout is a pipe jnext reads (the Pi's PL011 reading, §3.5).
 The MD5 of the archive is CNG on Windows, OpenSSL elsewhere. The socket transport
 can be selected on POSIX too, so `nextpi_test` exercises it everywhere. The Pi's
 sound reaches the Next's mixer over the named pipe of §3.7 (GH #331), created
