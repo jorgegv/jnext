@@ -441,6 +441,7 @@ public:
         uint32_t recorded_frames = 0;   ///< frames the recording boot ran (0 on a cache hit)
         uint32_t sectors = 0;           ///< sectors in the firmware's read set (fresh recording only)
         std::string path;               ///< the boot recording's file
+        std::vector<std::pair<uint32_t, uint32_t>> runs;   ///< the firmware's read set: (first sector, count)
     };
 
     /// Replace this freshly init()ed machine (nothing has run) by a recording of the firmware's
@@ -457,6 +458,8 @@ public:
 
     /// Tests only: called after every frame of an instant-boot recording, with the recorder.
     static void set_instant_boot_recorder_hook_for_test(std::function<void(Emulator&, uint32_t)> hook);
+    /// Tests only: called with the state instant_boot() is about to restore (a hand-damaged one).
+    static void set_instant_boot_state_hook_for_test(std::function<void(std::vector<uint8_t>&)> hook);
 
     /// Is NextZXOS resident RIGHT NOW? The capture criterion, checked after
     /// the recording boot and again after the restore.

@@ -8899,6 +8899,7 @@ Emulator::WarmStartProgress Emulator::prepare_warm_start(uint32_t max_frames)
 
 namespace {
 std::function<void(Emulator&, uint32_t)> g_boot_recorder_hook;
+std::function<void(std::vector<uint8_t>&)> g_boot_state_hook;
 
 std::array<uint8_t, 32> state_digest(Emulator& e, bool& ok)
 {
@@ -8917,6 +8918,11 @@ std::array<uint8_t, 32> state_digest(Emulator& e, bool& ok)
 void Emulator::set_instant_boot_recorder_hook_for_test(std::function<void(Emulator&, uint32_t)> hook)
 {
     g_boot_recorder_hook = std::move(hook);
+}
+
+void Emulator::set_instant_boot_state_hook_for_test(std::function<void(std::vector<uint8_t>&)> hook)
+{
+    g_boot_state_hook = std::move(hook);
 }
 
 bool Emulator::instant_boot_state(std::vector<uint8_t>& state)
@@ -8963,6 +8969,7 @@ bool Emulator::instant_boot_state(std::vector<uint8_t>& state)
                 const warm_start::BootDigestFn digest =
                     [&](const std::vector<warm_start::Run>& runs, std::array<uint8_t, 32>& out,
                         std::string& why) {
+                        rep.runs = runs;
                         return warm_start::boot_digest(
                             power_on, runs,
                             [&](uint32_t sector, uint8_t* b) {
@@ -9055,6 +9062,7 @@ bool Emulator::instant_boot_state(std::vector<uint8_t>& state)
     uint64_t sectors = 0;
     for (const auto& r : runs) sectors += r.second;
     rep.recorded_frames = frames;
+    rep.runs = runs;
     rep.sectors = static_cast<uint32_t>(sectors);
     if (!warm_start::store_boot(id, runs, state, why)) {
         Log::emulator()->warn("instant boot: recorded but not cached ({}); the next start will "
@@ -9070,6 +9078,7 @@ bool Emulator::instant_boot()
 {
     std::vector<uint8_t> state;
     if (!instant_boot_state(state)) return false;
+    if (g_boot_state_hook) g_boot_state_hook(state);
 
     // The state stream carries the machine, not the host wiring init() installs: restore on a
     // freshly wired machine, as the NEX warm start and a rewind do. A failure from here on

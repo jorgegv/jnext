@@ -744,6 +744,12 @@ target_link_libraries(warm_start_card_test PRIVATE jnext_core)
 target_include_directories(warm_start_card_test PRIVATE ${CMAKE_SOURCE_DIR}/src)
 add_test(NAME warm_start_card_tests COMMAND warm_start_card_test)
 
+# GH #643: instant boot - the boot recording, its key and the launch decision.
+add_executable(instant_boot_test warm_start/instant_boot_test.cpp)
+target_link_libraries(instant_boot_test PRIVATE jnext_core)
+target_include_directories(instant_boot_test PRIVATE ${CMAKE_SOURCE_DIR}/src)
+add_test(NAME instant_boot_tests COMMAND instant_boot_test)
+
 # `.jns` snapshot CONTAINER test (GH #27 stage S1). The ZIP framing, the
 # manifest.json grammar, the two version fields, the SD identity and the
 # reader-rule table of doc/design/NEXT-SNAPSHOT-FORMAT.md §12.4. No subsystem
