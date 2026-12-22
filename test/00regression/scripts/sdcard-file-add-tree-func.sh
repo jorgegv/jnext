@@ -20,10 +20,13 @@ source "$(dirname "${BASH_SOURCE[0]}")/../test-functions.inc"
 #   mtools  the same tree written by mmd + mcopy      -> must EQUAL jnext
 #   alt     jnext again, one file a different size    -> must DIFFER, a little
 #
-# mtools stamps entries with the current time and .ls prints the date, so the
-# mtools card is written under SOURCE_DATE_EPOCH = 2025-06-01, the fixed date
-# jnext's FatFs writes (FF_NORTC_*). Equal screens then mean the guest saw the
-# same names, sizes, dates and nesting on both cards.
+# jnext stamps every copied entry with its HOST modification time (GH #647) and
+# mtools with the current time, and .ls prints the date. So every file and
+# folder of both host trees is set to one fixed instant, 2026-03-14 12:34:56,
+# and the mtools card is written under SOURCE_DATE_EPOCH of that same instant.
+# Equal screens then mean the guest saw the same names, sizes, dates and
+# nesting on both cards; a jnext that wrote FatFs's fixed 2025-06-01 instead
+# would differ.
 #
 # `alt` is what makes `jnext == mtools` mean something. If the guest could not
 # reach gh292/sub at all, both would show the same error and still be equal;
@@ -59,6 +62,10 @@ if want sdcard-file-add-tree-func; then
     }
     make_tree "$W/tree" 1234
     make_tree "$W/alt"  4321
+    # One fixed instant for every entry of both trees (touching a child does
+    # not change its parent's mtime); an even second, FAT keeps two.
+    FIXED_DATE='2026-03-14 12:34:56'
+    find "$W/tree" "$W/alt" -exec touch -h -d "$FIXED_DATE" {} +
 
     new_card() {    # new_card <name> — a private clone; prints its path
         mkdir -p "$BASE/$1/sdcard"
@@ -104,7 +111,7 @@ if want sdcard-file-add-tree-func; then
     card=$(new_card mtools)
     part_lba=$(od -An -tu4 -j $((0x1BE + 8)) -N4 "$card" | tr -d ' ')
     img="$card@@$((part_lba * 512))"
-    if ! SOURCE_DATE_EPOCH=$(date -d '2025-06-01 00:00:00' +%s) bash -c '
+    if ! SOURCE_DATE_EPOCH=$(date -d "$FIXED_DATE" +%s) bash -c '
             set -e
             mmd   -i "$1" ::/GH292 ::/GH292/sub
             mcopy -i "$1" "$2/sub/A Long Name.txt" ::/GH292/sub/

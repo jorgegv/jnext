@@ -241,7 +241,10 @@
 /  Note that enabling exFAT discards ANSI C (C89) compatibility. */
 
 
-#define FF_FS_NORTC		1
+#define FF_FS_NORTC		0
+/* jnext: 0, with get_fattime() in src/core/fat_time.cpp. It answers the fixed
+/  FF_NORTC_* date below unless a FatTimeScope is open, so every other FatFs user
+/  (provisioning, upgrade carry) writes the same bytes as with FF_FS_NORTC = 1. */
 #define FF_NORTC_MON	6
 #define FF_NORTC_MDAY	1
 #define FF_NORTC_YEAR	2025

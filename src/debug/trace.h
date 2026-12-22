@@ -51,6 +51,12 @@ struct TraceEntry {
     uint8_t  rom_slots;
 };
 
+/// The entry's instruction as the disassembler spells it, decoded from the bytes the
+/// entry recorded (what ran, not what memory holds now). "?" when the instruction is
+/// longer than the four bytes kept (a chain of redundant DD/FD prefixes): its tail
+/// was not recorded, and a decode would invent operands.
+std::string trace_mnemonic(const TraceEntry& e);
+
 /// Determine the byte length of a Z80/Z80N instruction starting at `addr`.
 /// `read` is a plain function pointer that reads a byte from memory at the
 /// given address; `ctx` is passed through opaquely (e.g. the Mmu instance).
@@ -112,9 +118,9 @@ public:
     const TraceEntry& at(size_t index) const;
 
     /// Export all entries to a text file, one line per instruction:
-    /// CYCLE  $PC  AF= BC= DE= HL=  AF'= BC'= DE'= HL'=  IX= IY= SP=
-    /// (SP)= I= R= IMn IFF1= IFF2=  MMU=p0 .. p7 ROM=mask FETCH=tag
-    /// [FLAGS]  BYTES
+    /// CYCLE  $PC  BYTES  MNEMONIC  AF= BC= DE= HL=  AF'= BC'= DE'= HL'=
+    /// IX= IY= SP=  (SP)= I= R= IMn IFF1= IFF2=  MMU=p0 .. p7 ROM=mask
+    /// FETCH=tag  [FLAGS]   (BYTES padded to 11, MNEMONIC to 16; GH #648)
     bool export_to_file(const std::string& path) const;
 
 private:

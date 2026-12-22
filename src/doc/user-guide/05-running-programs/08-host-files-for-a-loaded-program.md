@@ -190,3 +190,5 @@ existing directory `esx_eexist`), and nothing on the host changes.
 Directory entries and `F_STAT` report the host file's own modification time.
 `M_GETDATE`, which asks what time it is *now*, answers from the emulated clock
 instead — so it follows `--rtc` and stays deterministic in a scripted run.
+A FAT date covers 1980 to 2107: a host file dated before 1980 is reported as
+1980-01-01 00:00:00 and one dated 2108 or later as 2107-12-31 23:59:58.

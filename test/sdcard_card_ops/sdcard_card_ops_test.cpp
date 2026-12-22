@@ -69,6 +69,9 @@ void check(const char* id, const char* desc, bool cond, const std::string& detai
 }  // namespace
 
 #include "../sdcard_file_extract/sdfx_helpers.h"
+#include <chrono>
+#include <ctime>
+#include "../sdcard_file_add/sdcard_dirent_oracle.h"
 
 namespace {
 
@@ -1349,6 +1352,33 @@ int main() {
               as_tree == St::DestInvalid && e4.find("cannot address") != std::string::npos && in_dir == St::DestInvalid && on_file == St::DestInvalid && e1.find("cannot address") != std::string::npos &&
                   e2.find("cannot address") != std::string::npos && named == St::Ok && names_of(P, "/DA") == "z.bin" && names_of(P, "/DB").empty(),
               e1 + " | " + e2 + " | " + e3 + " | " + e4 + " | DA=" + names_of(P, "/DA") + " DB=" + names_of(P, "/DB"));
+    }
+
+    // SDOPS-60 (GH #647): New Folder is dated with the host's current time (both fields), not FatFs's fixed 2025-06-01.
+    // Oracle: the raw directory entry (FAT spec layout) against the host clock read before and after the call.
+    {
+        const std::string P = tmp_name("mkdirts") + ".img";
+        make_card(P, kLba, kFat32Sectors, FM_FAT32, 512, 0, 0x0C, [&](FATFS&, Pokes&) { return true; });
+        auto pack = [](std::time_t t) {
+            std::tm tm{};
+#ifdef _WIN32
+            localtime_s(&tm, &t);
+#else
+            localtime_r(&t, &tm);
+#endif
+            return (static_cast<uint32_t>(dent_date(tm.tm_year + 1900, tm.tm_mon + 1, tm.tm_mday)) << 16) |
+                   dent_time(tm.tm_hour, tm.tm_min, tm.tm_sec);
+        };
+        const uint32_t lo = pack(std::time(nullptr) - 1);
+        std::string err;
+        const St st = ops::make_dir(P, "/", "STAMPED", err);
+        const uint32_t hi = pack(std::time(nullptr) + 3);
+        const RawDirent e = raw_dirent(P, "/STAMPED");
+        const uint32_t w = (static_cast<uint32_t>(e.wrt_date) << 16) | e.wrt_time;
+        const uint32_t c = (static_cast<uint32_t>(e.crt_date) << 16) | e.crt_time;
+        check("SDOPS-60", "make_dir dates the new folder with the host's current time in the modified and created fields",
+              st == St::Ok && e.found && w >= lo && w <= hi && c >= lo && c <= hi && e.wrt_date != dent_date(2025, 6, 1),
+              err + " wrt=" + std::to_string(w) + " crt=" + std::to_string(c) + " range " + std::to_string(lo) + ".." + std::to_string(hi));
     }
 
     // SDCOH-05 (GH #558, 2026-11-25): every SUCCESSFUL write through the card engines is a jnext write: it moves
