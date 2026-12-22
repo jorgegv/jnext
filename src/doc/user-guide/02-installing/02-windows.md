@@ -40,7 +40,9 @@ below; you only do it once.
 
 ## Running from a command prompt
 
-At a `cmd` or PowerShell prompt, type `jnext` (not `jnext.exe`). That runs
+At a `cmd` prompt in the JNEXT folder, type `jnext` (not `jnext.exe`); in PowerShell
+type `.\jnext`, since PowerShell never runs a command from the current folder
+unless it is named that way. That runs
 `jnext.com`, a small launcher next to `jnext.exe`: it starts JNEXT, waits for it
 and gives the prompt back when JNEXT closes. Output, redirection
 (`jnext --version >version.txt`), the exit status and batch files all work as

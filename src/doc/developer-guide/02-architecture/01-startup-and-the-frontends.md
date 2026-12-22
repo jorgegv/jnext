@@ -111,8 +111,8 @@ may have typed a command into the waiting shell. A direct `jnext.exe` session th
 a prompt, which no code in the exe can fix.
 
 `jnext.com` (`src/platform/win_console_launcher.c`, the `jnext_console_launcher` target) is the
-fix: a console-subsystem program that cmd and PowerShell find before `jnext.exe` (PATHEXT lists
-`.COM` first), which runs the `.exe` beside it with the same command line and standard handles,
+fix: a console-subsystem program that cmd finds before `jnext.exe` (PATHEXT lists
+`.COM` first; PowerShell is expected to resolve `.\jnext` the same way, unverified), which runs the `.exe` beside it with the same command line and standard handles,
 waits and returns its exit status. cmd waits for a console program, so the prompt returns by
 itself. The launcher sets `JNEXT_CONSOLE_LAUNCHER=1` for the child, and
 `win_attach_parent_console()` never arms the Enter signal when it sees it: the caller waits, and an

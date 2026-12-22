@@ -4761,7 +4761,9 @@ unrecognised app from starting</em> and show no publisher name. That is expected
 and the next section explains why. Getting past it takes one of the routes
 below; you only do it once.</p>
 <h2 id="running-from-a-command-prompt">Running from a command prompt<a class="headerlink" href="#running-from-a-command-prompt" title="Permanent link">&para;</a></h2>
-<p>At a <code>cmd</code> or PowerShell prompt, type <code>jnext</code> (not <code>jnext.exe</code>). That runs
+<p>At a <code>cmd</code> prompt in the JNEXT folder, type <code>jnext</code> (not <code>jnext.exe</code>); in PowerShell
+type <code>.\jnext</code>, since PowerShell never runs a command from the current folder
+unless it is named that way. That runs
 <code>jnext.com</code>, a small launcher next to <code>jnext.exe</code>: it starts JNEXT, waits for it
 and gives the prompt back when JNEXT closes. Output, redirection
 (<code>jnext --version &gt;version.txt</code>), the exit status and batch files all work as

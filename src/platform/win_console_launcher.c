@@ -100,6 +100,10 @@ int main(void) {
         return 1;
     wcscpy(cmd, cl);
 
+    /* Windows gives a GUI-subsystem child the console's standard handles only
+     * through STARTF_USESTDHANDLES, and CreateProcess documents that those
+     * handles must be inheritable and bInheritHandles TRUE. Wine copies them
+     * anyway, so no row under wine can pin this; it matters on real Windows. */
     HANDLE h[3] = { GetStdHandle(STD_INPUT_HANDLE), GetStdHandle(STD_OUTPUT_HANDLE),
                     GetStdHandle(STD_ERROR_HANDLE) };
     for (int i = 0; i < 3; ++i)
@@ -117,6 +121,10 @@ int main(void) {
 
     SetConsoleCtrlHandler(ctrl_handler, TRUE);
     SetEnvironmentVariableW(L"JNEXT_CONSOLE_LAUNCHER", L"1");
+    /* The environment is inherited on purpose (LANG=C rule exempt for cause):
+     * the child is jnext itself, nothing here reads its output, LANG is not how
+     * Windows localises a program, and a launch through jnext.com must see the
+     * same environment as a direct jnext.exe launch (as src/core/win_process.h). */
     if (!CreateProcessW(target, cmd, NULL, NULL, TRUE, 0, NULL, NULL, &si, &pi))
         return fail(target, GetLastError());
 

@@ -699,24 +699,47 @@ if command -v wine >/dev/null 2>&1 && command -v python3 >/dev/null 2>&1; then
         fi
         rm -rf "$WIN_LAUNCHER_SCRATCH"
 
-        mkdir -p "$WIN_LAUNCHER_SCRATCH/alone"
-        cp "$WIN_STAGE/jnext.com" "$WIN_LAUNCHER_SCRATCH/alone/"
+        # jnext.com alone, in a directory with a space and a non-ASCII char: the
+        # error names the exact missing path on the console (UTF-16 writer) and,
+        # with stderr redirected, in the file (UTF-8 writer).
+        wl_alone="$WIN_LAUNCHER_SCRATCH/alone é"
+        mkdir -p "$wl_alone"
+        cp "$WIN_STAGE/jnext.com" "$wl_alone/"
         wl_log=$LOGDIR/launcher-notarget.log
-        if win_launcher_capture "$WIN_LAUNCHER_SCRATCH/alone" "$wl_log" --version '|| echo RC_NONZERO_SEEN' \
-           && tr -d '\n' <"$wl_log" | grep -q "jnext.exe" && grep -qx "RC_NONZERO_SEEN" "$wl_log" \
-           && [ "$(win_launcher_prompts "$wl_log" 'JNEXTRDY>jnext --version' '')" = 1 ]; then
-            ok package-win-launcher-no-target "jnext.com without jnext.exe names the missing file, fails, prompt returns"
+        rm -f "$wl_alone/err.txt"
+        if win_launcher_capture "$wl_alone" "$wl_log" --version '2>err.txt || echo RC_NONZERO_SEEN' \
+           && grep -qx "RC_NONZERO_SEEN" "$wl_log" \
+           && grep -q "jnext.exe" "$wl_alone/err.txt" 2>/dev/null \
+           && grep -q "alone é.jnext.exe" "$wl_alone/err.txt" 2>/dev/null \
+           && [ "$(win_launcher_prompts "$wl_log" 'JNEXTRDY>jnext --version' '')" = 1 ] \
+           && win_launcher_capture "$wl_alone" "$wl_log.con" --version '|| echo RC_NONZERO_SEEN' \
+           && tr -d '\n' <"$wl_log.con" | grep -q "alone é.jnext.exe" \
+           && grep -qx "RC_NONZERO_SEEN" "$wl_log.con" \
+           && [ "$(win_launcher_prompts "$wl_log.con" 'JNEXTRDY>jnext --version' '')" = 1 ]; then
+            ok package-win-launcher-no-target "jnext.com without jnext.exe names the exact missing path on the console and in a redirected stderr, fails, prompt returns"
         else
-            bad package-win-launcher-no-target "launcher without its jnext.exe did not fail loudly" "$wl_log"
+            bad package-win-launcher-no-target "launcher without its jnext.exe did not fail loudly (console path, redirected stderr, status or prompt)" "$wl_log"
+        fi
+
+        # `jnext.com --version` typed in full (the form the guide names) must start
+        # jnext.exe once, not the launcher itself.
+        wl_dir2=$(win_launcher_scratch_copy "$WIN_STAGE")
+        wl_log=$LOGDIR/launcher-explicit.log
+        if win_launcher_capture "$wl_dir2" "$wl_log" jnext.com --version '&& echo RC_ZERO_SEEN' \
+           && grep -qx "RC_ZERO_SEEN" "$wl_log" \
+           && [ "$(win_launcher_prompts "$wl_log" 'JNEXTRDY>jnext.com --version' '')" = 1 ]; then
+            ok package-win-launcher-explicit "jnext.com --version starts jnext.exe once, status 0, one prompt"
+        else
+            bad package-win-launcher-explicit "typing jnext.com in full did not run jnext.exe once" "$wl_log"
         fi
         rm -rf "$WIN_LAUNCHER_SCRATCH"
     else
-        for r in subsys session redirect exitcode ctrlc no-target; do
+        for r in subsys session redirect exitcode ctrlc no-target explicit; do
             skp "package-win-launcher-$r" "jnext.com not staged here (package-win)"
         done
     fi
 else
-    for r in subsys session redirect exitcode ctrlc no-target; do
+    for r in subsys session redirect exitcode ctrlc no-target explicit; do
         skp "package-win-launcher-$r" "wine or python3 absent"
     done
 fi

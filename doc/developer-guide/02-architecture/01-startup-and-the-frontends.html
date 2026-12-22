@@ -3267,8 +3267,8 @@ error) jnext posts an Enter into the console input at exit so cmd redraws its pr
 may have typed a command into the waiting shell. A direct <code>jnext.exe</code> session therefore ends without
 a prompt, which no code in the exe can fix.</p>
 <p><code>jnext.com</code> (<code>src/platform/win_console_launcher.c</code>, the <code>jnext_console_launcher</code> target) is the
-fix: a console-subsystem program that cmd and PowerShell find before <code>jnext.exe</code> (PATHEXT lists
-<code>.COM</code> first), which runs the <code>.exe</code> beside it with the same command line and standard handles,
+fix: a console-subsystem program that cmd finds before <code>jnext.exe</code> (PATHEXT lists
+<code>.COM</code> first; PowerShell is expected to resolve <code>.\jnext</code> the same way, unverified), which runs the <code>.exe</code> beside it with the same command line and standard handles,
 waits and returns its exit status. cmd waits for a console program, so the prompt returns by
 itself. The launcher sets <code>JNEXT_CONSOLE_LAUNCHER=1</code> for the child, and
 <code>win_attach_parent_console()</code> never arms the Enter signal when it sees it: the caller waits, and an
