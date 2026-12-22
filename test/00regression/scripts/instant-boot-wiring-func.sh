@@ -122,7 +122,8 @@ if want instant-boot-wiring-func; then
         iw_decline inject  "a program is loaded at start" "${iw_common[@]}" --inject "$iw_dir/inject.bin"
         iw_decline rzxplay "a program is loaded at start" "${iw_common[@]}" --rzx-play "$iw_dir/in.rzx"
         iw_decline m48k    "not the Next machine" --machine 48k ${SD_CARD_ARGS[@]+"${SD_CARD_ARGS[@]}"} --sdcard-readonly
-        iw_decline nocard  "no SD card is mounted" --machine next --no-sdcard
+        # --no-sdcard needs --load of a .nex, so the program arm would also apply: the no-card arm comes first.
+        iw_decline nocard  "no SD card is mounted" --machine next --no-sdcard --load "$PROJECT_DIR/test/00regression/nex/tilemap_demo.nex"
 
         # --- D: fast boot's window is shortened by the restore frame ---
         iw_want=$((750 - iw_f))
@@ -135,15 +136,15 @@ if want instant-boot-wiring-func; then
         # --- E: the starting CPU speed is replaced by the recording's own ---
         printf 'on frame %s once do log "SPEED ${nextreg[0x07]:x2}" end\n' "$((iw_f + 1))" > "$iw_dir/speed.jds"
         iw_head "$iw_dir/e0.log" "${iw_common[@]}" --instant-boot --script "$iw_dir/speed.jds" --delayed-automatic-exit-frames 8
-        iw_head "$iw_dir/e1.log" "${iw_common[@]}" --instant-boot --cpu-speed 28 --script "$iw_dir/speed.jds" --delayed-automatic-exit-frames 8
+        iw_head "$iw_dir/e1.log" "${iw_common[@]}" --instant-boot --cpu-speed 3.5 --script "$iw_dir/speed.jds" --delayed-automatic-exit-frames 8
         iw_s0=$(sed -n 's/.*SPEED \([0-9a-f][0-9a-f]\).*/\1/p' "$iw_dir/e0.log" | head -1)
         iw_s1=$(sed -n 's/.*SPEED \([0-9a-f][0-9a-f]\).*/\1/p' "$iw_dir/e1.log" | head -1)
         if [[ -z "$iw_s0" || -z "$iw_s1" ]]; then
-            iw_faults+=("E: the script logged no NR 0x07 (plain '$iw_s0', --cpu-speed 28 '$iw_s1')")
+            iw_faults+=("E: the script logged no NR 0x07 (plain '$iw_s0', --cpu-speed 3.5 '$iw_s1')")
         elif [[ "$iw_s0" != "$iw_s1" ]]; then
-            iw_faults+=("E: --cpu-speed 28 changed NR 0x07 after the restore ($iw_s0 -> $iw_s1); the recording's speed should win")
-        elif (( (0x$iw_s0 & 3) == 3 )); then
-            iw_faults+=("E: the recording's own speed is already 28 MHz ($iw_s0): the leg cannot tell the two apart")
+            iw_faults+=("E: --cpu-speed 3.5 changed NR 0x07 after the restore ($iw_s0 -> $iw_s1); the recording's speed should win")
+        elif (( (0x$iw_s0 & 3) == 0 )); then
+            iw_faults+=("E: the recording's own speed is already 3.5 MHz ($iw_s0): the leg cannot tell the two apart")
         fi
 
         rm -rf "${JNEXT_CONFIG_DIR:?}/warm-start" "$iw_conf"
