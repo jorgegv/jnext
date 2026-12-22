@@ -1518,7 +1518,7 @@ void test_tree_replace_lost() {
 // --sdcard-file-add with an SD-writes file bound to the image (SDFA-J??,
 // GH #507): the copy goes into the writes file and the image is never written.
 //
-// Oracles: (O1) FatFs is deterministic (FF_FS_NORTC: same reads, same writes),
+// Oracles: (O1) FatFs is deterministic (get_fattime() is the fixed 2025-06-01 outside a FatTimeScope, and the copy stamps from host times only: same reads, same writes),
 // so an image-mode add to a pristine copy is the reference for what the
 // journal must hold; (O2) the journal format table of the developer guide,
 // read by the test-local reader in the helpers (not by Journal::lookup);
@@ -1917,8 +1917,13 @@ void test_timestamps() {
         const bool hi = d == 0xFF9F && t == 0xBF7D;
         fat_timestamp(ft_local(2026, 12, 20, 21, 0, 5), d, t);
         const bool odd = d == dent_date(2026, 12, 20) && t == dent_time(21, 0, 4) && (t & 31) == 2;
-        check("SDFA-T60", "fat_timestamp packs the 1980 and 2107 boundaries exactly and halves the seconds",
-              lo && hi && odd);
+        // In-range times INSIDE the two edge years: not the clamp constants, so an off-by-one year test fails them.
+        fat_timestamp(ft_local(1980, 6, 15, 12, 0, 0), d, t);
+        const bool lo_in = d == dent_date(1980, 6, 15) && t == dent_time(12, 0, 0);
+        fat_timestamp(ft_local(2107, 6, 15, 12, 0, 0), d, t);
+        const bool hi_in = d == dent_date(2107, 6, 15) && t == dent_time(12, 0, 0);
+        check("SDFA-T60", "fat_timestamp packs the 1980 and 2107 boundaries exactly, keeps mid-1980 and mid-2107 times unclamped, and halves the seconds",
+              lo && hi && odd && lo_in && hi_in);
     }
 
     // T61: out-of-range times clamp as a WHOLE stamp (the vfat driver's rule).
@@ -1937,27 +1942,38 @@ void test_timestamps() {
               is_high(2108, 1, 1, 0, 0, 0) && is_high(2150, 6, 15, 12, 0, 0));
     }
 
-    // T62: end to end through a copy.
+    // T62: end to end through a copy (the 2150 half is SDFA-P20, which needs a host that stores such a time).
     {
-        const fs::path old_f = g_scratch / "ts-old.bin", new_f = g_scratch / "ts-new.bin";
+        const fs::path old_f = g_scratch / "ts-old.bin";
         write_host_file(old_f, payload(30, 307));
-        write_host_file(new_f, payload(30, 308));
         const bool set1 = set_host_mtime(old_f, 1975, 7, 4, 12, 0, 0);
-        const bool set2 = set_host_mtime(new_f, 2150, 6, 15, 12, 0, 0);
         const FileAddStatus s1 = sdcard::add_to_image(img.string(), old_f.string(), "/OLD.BIN", false, err);
-        const FileAddStatus s2 = sdcard::add_to_image(img.string(), new_f.string(), "/NEW.BIN", false, err);
-        const RawDirent o = raw_dirent(img, "/OLD.BIN"), n = raw_dirent(img, "/NEW.BIN");
-#ifdef _WIN32
-        // Under wine a host time past 2106 reads back as "now" (the host's 32-bit time_t); the 2150 half is
-        // proved on the other platforms and, as a pure packing, by SDFA-T61 everywhere.
-        const bool far_ok = true;
-#else
-        const bool far_ok = stamped(n, 0xFF9F, 0xBF7D);
-#endif
-        check("SDFA-T62", "files dated 1975 and 2150 are copied with the clamped stamps",
-              set1 && set2 && s1 == FileAddStatus::Ok && s2 == FileAddStatus::Ok &&
-              stamped(o, 0x0021, 0x0000) && far_ok,
-              stamp_detail(o) + " | " + stamp_detail(n));
+        const RawDirent o = raw_dirent(img, "/OLD.BIN");
+        check("SDFA-T62", "a file dated 1975 is copied with the clamped stamp",
+              set1 && s1 == FileAddStatus::Ok && stamped(o, 0x0021, 0x0000), stamp_detail(o));
+    }
+
+    // T64: get_fattime() is the default outside a scope, the innermost stamp inside nested scopes, and
+    // restores on each close. The default is the FF_NORTC_* date and, literally, 2025-06-01.
+    {
+        const uint32_t dflt = (static_cast<uint32_t>(FF_NORTC_YEAR - 1980) << 25) |
+                              (static_cast<uint32_t>(FF_NORTC_MON) << 21) |
+                              (static_cast<uint32_t>(FF_NORTC_MDAY) << 16);
+        const uint32_t literal = (45u << 25) | (6u << 21) | (1u << 16);
+        const bool d0 = get_fattime() == dflt && dflt == literal;
+        bool inner = false, outer = false, back = false, after = false;
+        {
+            FatTimeScope a(dent_date(2020, 2, 3), dent_time(4, 5, 6));
+            outer = get_fattime() == ((static_cast<uint32_t>(dent_date(2020, 2, 3)) << 16) | dent_time(4, 5, 6));
+            {
+                FatTimeScope b(dent_date(2021, 7, 8), dent_time(9, 10, 12));
+                inner = get_fattime() == ((static_cast<uint32_t>(dent_date(2021, 7, 8)) << 16) | dent_time(9, 10, 12));
+            }
+            back = get_fattime() == ((static_cast<uint32_t>(dent_date(2020, 2, 3)) << 16) | dent_time(4, 5, 6));
+        }
+        after = get_fattime() == dflt;
+        check("SDFA-T64", "get_fattime() is the 2025-06-01 default outside a scope, the innermost stamp inside nested scopes, and each close restores the one before",
+              d0 && outer && inner && back && after);
     }
 }
 

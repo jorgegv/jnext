@@ -401,6 +401,18 @@ void test_timestamps_posix() {
               err);
     }
 
+    // P20: a host time from 2108 on clamps to the last FAT stamp (the end-to-end half of SDFA-T62's sibling;
+    // POSIX only: wine reads a host time past 2106 back as "now").
+    {
+        const fs::path f = g_scratch / "far.bin";
+        write_host_file(f, payload(50, 322));
+        const bool set = set_host_mtime(f, 2150, 6, 15, 12, 0, 0);
+        const FileAddStatus st = sdcard::add_to_image(img.string(), f.string(), "/FAR.BIN", false, err);
+        const RawDirent e = raw_dirent(img, "/FAR.BIN");
+        check("SDFA-P20", "a file dated 2150 is copied with the last FAT stamp, 2107-12-31 23:59:58",
+              set && st == FileAddStatus::Ok && stamped(e, 0xFF9F, 0xBF7D), err + stamp_detail(e));
+    }
+
     // P19: a symlink source carries the TARGET's time (its bytes are the target's).
     {
         const fs::path target = g_scratch / "lnk-target.bin", link = g_scratch / "lnk.bin";
