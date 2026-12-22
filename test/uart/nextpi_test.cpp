@@ -2952,9 +2952,14 @@ static void test_pi_monitor_rows() {
                     return;
                 }
                 std::string text = c.text;
-                if (std::string(c.name) == "another id") text = qmp_reply(id + 1, kXpText);
+                if (std::string(c.name) == "another id") text = qmp_reply(id + 1, "20201024: 0x2 0x0 0x70");
                 for (std::size_t at; (at = text.find('@')) != std::string::npos;)
                     text.replace(at, 1, std::to_string(id));
+                if (std::string(c.name) == "another id") {   // the good reply first, a stray one (other id) after it
+                    fp->say(qmp_reply(id, kXpText));
+                    fp->say(text);
+                    return;
+                }
                 fp->say(text);
                 if (c.same) fp->say(qmp_reply(id, kXpText));
             };
@@ -2972,6 +2977,24 @@ static void test_pi_monitor_rows() {
             if (!a_ok || !b_ok || mon.buffered() > PiMonitor::kMaxLine)
                 bad += fmt("%s (first=%d divisor %u, second=%d, buffered %zu) ", c.name, a ? 1 : 0, got.divisor,
                            b ? 1 : 0, mon.buffered());
+        }
+        {   // a line that never ends: the buffer stays at the cap while it streams in
+            auto f = std::make_unique<FakeQmp>();
+            FakeQmp* fp = f.get();
+            fp->on_line = [&, fp](const std::string& line) {
+                const int id = request_id(line);
+                if (line.find("qmp_capabilities") != std::string::npos)
+                    fp->say("{\"return\": {}, \"id\": " + std::to_string(id) + "}\n");
+                else
+                    fp->say(big);
+            };
+            PiMonitor mon(std::move(f));
+            mon.set_reply_wait_ms(3000);
+            PiLine ignore{0, 0};
+            mon.pl011(ignore);
+            mon.pl011(ignore);
+            if (mon.buffered() > PiMonitor::kMaxLine)
+                bad += fmt("unterminated 1 MiB line (buffered %zu) ", mon.buffered());
         }
         PiLine masked{0, 0};
         const bool parsed = PiMonitor::parse_xp("20201024: 0x00012345 0x00000043 0x00000170\r\n", masked);
