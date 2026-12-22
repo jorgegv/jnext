@@ -359,6 +359,7 @@ ValueRule config_value_rule(config_keys::KeyId id)
         case K::StartupWhenSlowPrefer:
         case K::StartupFastBootSeconds:
         case K::StartupFastBootHideScreen:
+        case K::StartupInstantBoot:
         case K::StartupCheckForUpdates:
         case K::StartupReloadOnChange:
         case K::AudioGainDb:

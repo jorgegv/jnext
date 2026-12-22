@@ -53,6 +53,7 @@ struct AppConfigData {
     int         fast_boot_seconds      = fast_boot::DEFAULT_SECONDS;
     // GH #544 - keep the window black while fast boot runs. A launch setting.
     bool        fast_boot_hide_screen  = false;
+    bool        instant_boot           = false;   // GH #643
     bool        check_for_updates      = true;   // GH #593: startup.check_for_updates
     // GH #594 - the HDMI picture's border around the 320x256 area (live), and fullscreen
     // that fills the screen at the picture's aspect instead of a whole-number scale.
