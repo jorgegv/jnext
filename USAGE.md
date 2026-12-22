@@ -619,11 +619,12 @@ It applies to the launch only: a hard reset, **F1** and a machine change
 boot the firmware, which is how to reach its menu. The machine frame
 counter is not rebased (the first frame shown is the recording’s), so
 `on frame N` script rules and **--fast-boot** keep their meaning, but
-the starting CPU speed is replaced by the one NextZXOS had set,
-breakpoints in the firmware do not fire and frames below the handover
-(about 486) never run. The same as `--set startup.instant_boot=true`;
-`--set startup.instant_boot=false` turns the saved Preference off for
-one run.
+the **--delayed-\*** options count from the launch and so land about 486
+machine frames later, and the starting CPU speed is replaced by the one
+NextZXOS had set, breakpoints in the firmware do not fire and frames
+below the handover (about 486) never run. The same as
+`--set startup.instant_boot=true`; `--set startup.instant_boot=false`
+turns the saved Preference off for one run.
 
 **--when-slow-prefer** *WHAT*  
 What to sacrifice on a host that cannot emulate in real time: `audio`
@@ -1859,7 +1860,8 @@ Seconds of a plain Next start run at maximum speed, 0 = off;
 
 `startup.instant_boot` *true\|false*  
 Start a plain Next from a recording of the firmware boot;
-**--instant-boot**. Default false. The Qt window and the SDL-only build.
+**--instant-boot**. Default false. The Qt window, the SDL-only build and
+**--headless**.
 
 `startup.fast_boot_hide_screen` *true\|false*  
 Keep the window black while fast boot runs; any key, a pause or a

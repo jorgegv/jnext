@@ -659,9 +659,11 @@ It applies to the launch only: a hard reset, \f[B]F1\f[R] and a machine
 change boot the firmware, which is how to reach its menu.
 The machine frame counter is not rebased (the first frame shown is the
 recording\(cqs), so \f[CR]on frame N\f[R] script rules and
-\f[B]\-\-fast\-boot\f[R] keep their meaning, but the starting CPU speed
-is replaced by the one NextZXOS had set, breakpoints in the firmware do
-not fire and frames below the handover (about 486) never run.
+\f[B]\-\-fast\-boot\f[R] keep their meaning, but the
+\f[B]\-\-delayed\-*\f[R] options count from the launch and so land about
+486 machine frames later, and the starting CPU speed is replaced by the
+one NextZXOS had set, breakpoints in the firmware do not fire and frames
+below the handover (about 486) never run.
 The same as \f[CR]\-\-set startup.instant_boot=true\f[R];
 \f[CR]\-\-set startup.instant_boot=false\f[R] turns the saved Preference
 off for one run.
@@ -2193,7 +2195,7 @@ The Qt window and the SDL\-only build.
 Start a plain Next from a recording of the firmware boot;
 \f[B]\-\-instant\-boot\f[R].
 Default false.
-The Qt window and the SDL\-only build.
+The Qt window, the SDL\-only build and \f[B]\-\-headless\f[R].
 .TP
 \f[CR]startup.fast_boot_hide_screen\f[R] \f[I]true|false\f[R]
 Keep the window black while fast boot runs; any key, a pause or a
