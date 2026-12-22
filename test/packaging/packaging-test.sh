@@ -585,7 +585,9 @@ WIN_LAUNCHER_SCRATCH=$PWD/build/.win-launcher-scratch
 # a prompt in <stage-dir> (so cmd resolves jnext.com), waiting caller.
 win_launcher_capture() {
     wlc_dir=$1; wlc_log=$2; shift 2
-    WIN_CONSOLE_WAITED=1 win_console_capture "$wlc_dir/jnext" "$wlc_log" "$@"
+    # UTF-8 locale: wine maps a non-ASCII directory name through the locale, and a
+    # container with none (CI) shows it as garbage in cwd, console and error text.
+    LC_ALL=C.UTF-8 WIN_CONSOLE_WAITED=1 win_console_capture "$wlc_dir/jnext" "$wlc_log" "$@"
 }
 
 # win_launcher_prompts <log> <from-pattern> <to-pattern|""> — marker count on
@@ -725,7 +727,7 @@ if command -v wine >/dev/null 2>&1 && command -v python3 >/dev/null 2>&1; then
         # jnext.exe once, not the launcher itself.
         wl_dir2=$(win_launcher_scratch_copy "$WIN_STAGE")
         wl_log=$LOGDIR/launcher-explicit.log
-        if win_launcher_capture "$wl_dir2" "$wl_log" jnext.com --version '&& echo RC_ZERO_SEEN' \
+        if LC_ALL=C.UTF-8 WIN_CONSOLE_WAITED=1 win_console_capture "$wl_dir2/jnext.com" "$wl_log" --version '&& echo RC_ZERO_SEEN' \
            && grep -qx "RC_ZERO_SEEN" "$wl_log" \
            && [ "$(win_launcher_prompts "$wl_log" 'JNEXTRDY>jnext.com --version' '')" = 1 ]; then
             ok package-win-launcher-explicit "jnext.com --version starts jnext.exe once, status 0, one prompt"
