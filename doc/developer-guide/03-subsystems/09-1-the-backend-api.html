@@ -202,7 +202,7 @@
   <div class="md-source__repository">
     GitHub
     <ul class="md-source__facts jnext-facts">
-      <li class="md-source__fact" title="the jnext version this guide was rendered from">This version: v1.5.33</li>
+      <li class="md-source__fact" title="the jnext version this guide was rendered from">This version: v1.5.35</li>
       <li class="md-source__fact" id="jnext-latest-fact" title="version.yaml on GitHub main, fetched live and uncached">Latest version: &mdash;</li>
     </ul>
   </div>
@@ -283,7 +283,7 @@
   <div class="md-source__repository">
     GitHub
     <ul class="md-source__facts jnext-facts">
-      <li class="md-source__fact" title="the jnext version this guide was rendered from">This version: v1.5.33</li>
+      <li class="md-source__fact" title="the jnext version this guide was rendered from">This version: v1.5.35</li>
       <li class="md-source__fact" id="jnext-latest-fact" title="version.yaml on GitHub main, fetched live and uncached">Latest version: &mdash;</li>
     </ul>
   </div>
@@ -4006,7 +4006,11 @@ word at SP read with <code>peek()</code>, the eight MMU pages and <code>rom_slot
 slot that held ROM, and the identity of the memory its instruction was fetched
 from (<code>fetch_kind</code>, <code>fetch_index</code>). <code>trace_export()</code> writes all of them; the ROM
 mask is the <code>ROM=</code> column after the pages and the identity the <code>FETCH=&lt;tag&gt;</code>
-column after it (<code>space_tag()</code> of <code>fetch_space()</code>, never the GUI's address style).</p>
+column after it (<code>space_tag()</code> of <code>fetch_space()</code>, never the GUI's address style).
+The opcode bytes sit right after the PC, followed by <code>trace_mnemonic(entry)</code>: the
+instruction decoded with <code>disasm_one()</code> from the bytes the entry recorded (<code>?</code> when
+<code>opcode_len</code> is above the four bytes kept). The bug report's trace <code>disasm</code> is the
+same helper.</p>
 <h3 id="reverse-engineering-exports-cap-rex">Reverse-engineering exports — CAP-REX<a class="headerlink" href="#reverse-engineering-exports-cap-rex" title="Permanent link">&para;</a></h3>
 <p><code>export_skoolkit(dir, report, why)</code> and <code>export_ghidra(dir, report, why)</code> write the
 labels the disassembly shows, and for skoolkit the <code>mem_coverage()</code> code/data map, into a

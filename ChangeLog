@@ -9,6 +9,9 @@
 - Full border: optional HDMI-sized picture showing the border around the 320x256 area; fullscreen can fill the screen
 - Experimental core 3.03.03 mode: 28 MHz turbo instruction timings (NextReg 0x07 bit 2)
 
+### Developer Features
+- Debugger trace export shows each instruction disassembled beside its address and bytes
+
 ### Bug Fixes
 - Border colour changes show at their raster position, so mid-line border effects are drawn as on hardware
 - +3 contention: memory wait states fall where the hardware inserts them, fixing timing-sensitive +3 programs
@@ -17,7 +20,7 @@
 ### Internal JNEXT Development
 - +3 wait-phase measurement program for real hardware (demo/p3_wait_phase), with contention and regression rows
 - `make test-affected` runs the screenshot-doc check when the screenshot list or its doc changes
-- Run-status panel shows how many remote build lanes are free, and when local builds are off
+- Run-status panel shows how many remote build lanes are free, and when local builds are off; its Next list leaves out blocked issues
 - Build slots: with local builds off, queued runs wait for a remote lane instead of a local slot that never opens
 
 ### Contributors in this release
