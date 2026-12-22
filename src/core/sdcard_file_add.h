@@ -42,8 +42,10 @@
 ///   * Long file names come out exactly as FatFs writes them: an 8.3-clean
 ///     uppercase name (`DRV-A.DSK`) gets a plain short entry with no LFN, and
 ///     anything else gets LFN entries plus a generated `~N` short name.
-///   * Directory-entry timestamps are FatFs's fixed no-RTC date (FF_FS_NORTC),
-///     so the same copy into the same image is byte-reproducible.
+///   * Directory-entry timestamps (modified and created) are the HOST item's modification
+///     time, 1980..2107 (clamped), never the clock: the same host files copied into the
+///     same image are byte-reproducible. A directory made on the way to the destination
+///     takes the copied item's time, an existing one is untouched (see FatTimeScope).
 namespace sdcard {
 
 /// Outcome of add_file_to_image().

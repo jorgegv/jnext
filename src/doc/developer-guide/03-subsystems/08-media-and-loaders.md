@@ -2156,8 +2156,16 @@ image is opened `ios::in` only, `disk_read` overlays the journal's sectors on wh
 (the glue adds the partition's start LBA). `MountedCard::mount()` takes the journal from
 `for_image()` like `SdCardDevice::mount()`, so a bound image is always written through its
 journal; the SD-card provisioner passes none and still writes its image. FatFs is the only writer
-in both modes, and it is deterministic (`FF_FS_NORTC`), so the journal laid over a pristine card
-equals the card an image-mode add makes. The partition geometry is read from the raw image, so
+in both modes, and it is deterministic (`get_fattime()` in `src/core/fat_time.cpp` answers FatFs's
+fixed 2025-06-01 unless a `FatTimeScope` is open; the copy opens one around the calls that create or
+close an entry, with the HOST item's time, never the clock, so the same host files give the same
+bytes and every other FatFs user, the provisioner included, writes what it always wrote), so the journal laid over a pristine card equals the card an image-mode add makes.
+A copied file or folder takes its host modification time in both the modified and created
+fields, and a folder's own "." entry too; a folder made on the way to the destination takes the copied item's
+time; a folder already on the card is not touched; New Folder and the folders an import makes
+take the current time. `fat_timestamp()` (`src/core/fat_time.cpp`, shared with the esxDOS host
+file system) packs local time and clamps a whole stamp outside 1980..2107 as the Linux vfat
+driver does. The partition geometry is read from the raw image, so
 `mount()` refuses with `ImageUnusable` when the journal holds sector 0 or the partition's boot
 sector: the card the machine sees would differ from the one the copy is laid out for. The write
 failure messages name the journal file (`MountedCard::target`), not the image. A forced

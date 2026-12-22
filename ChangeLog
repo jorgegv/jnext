@@ -16,6 +16,7 @@
 - Border colour changes show at their raster position, so mid-line border effects are drawn as on hardware
 - +3 contention: memory wait states fall where the hardware inserts them, fixing timing-sensitive +3 programs
 - Tape > Rewind in real time replays the first block (mid-load it skipped it; after the end it did nothing); toggling Fast Load mid-tape continues from the right block
+- Files and folders copied onto the SD card keep their host date and time instead of 2025-06-01
 
 ### Internal JNEXT Development
 - +3 wait-phase measurement program for real hardware (demo/p3_wait_phase), with contention and regression rows

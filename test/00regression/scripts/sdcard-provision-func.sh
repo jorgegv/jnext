@@ -41,7 +41,7 @@ if want sdcard-provision-func; then
 
     # A stub standing in for jnext: records each invocation and produces an
     # "image" whose content is fixed, so a re-derivation is byte-identical to
-    # the previous one — exactly like the real FF_FS_NORTC=1 build, and exactly
+    # the previous one — exactly like the real build (get_fattime() is the fixed 2025-06-01 outside a FatTimeScope), and exactly
     # the condition that hid the mutation from every screenshot row. Like the
     # real jnext it also records the recipe that made the image (GH #284):
     # mk_stub <home> [recipe], defaulting to the one this tree builds.
