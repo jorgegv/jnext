@@ -8490,7 +8490,7 @@ bool Emulator::begin_warm_start_recording()
     //   profile        the recorder is not the run the user is measuring.
     //   capture cbs    audio and DAC callbacks belong to the host's output
     //                  path; the boot is not something the host is playing.
-    //   host outputs   the tape save, compositor trace, magic port and the
+    //   host outputs   the tape save, compositor trace, magic ports and the
     //                  joystick-port cable belong to the live machine; a second
     //                  opener would be a second writer (GH #89 review B4).
     //

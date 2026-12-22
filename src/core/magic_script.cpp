@@ -1,12 +1,11 @@
 #include "core/magic_script.h"
 
-#include <cctype>
 #include <vector>
 
 namespace {
 
 std::string lower(std::string s) {
-    for (auto& c : s) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    for (auto& c : s) if (c >= 'A' && c <= 'Z') c = static_cast<char>(c | 0x20);   // ASCII only: no locale
     return s;
 }
 

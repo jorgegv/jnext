@@ -124,7 +124,7 @@ jnext --headless --magic-script-port 0xBEEF --load mytest.nex; echo $?
 
 prints `7`.
 
-Working examples of both are in `demo/magic_bp_demo/` and
+Working examples of the first two are in `demo/magic_bp_demo/` and
 `demo/magic_port_demo/` in the JNEXT source tree.
 
 ---

@@ -3576,12 +3576,15 @@ registered on a full 16-bit decode (<code>register_handler(0xFFFF, addr, …)</c
 write side prints to <code>stderr</code> in one of four modes: <code>hex</code>, <code>dec</code>, <code>ascii</code> or
 <code>line</code>, the last buffering until CR or LF. Reads are not intercepted. It obeys
 the same dispatch rules as every other port (<a href="06-peripherals.html">3.6 Peripherals</a>).
-The <code>line</code> buffer belongs to the handler, not to the process, so a partial line
-never carries over into another <code>Emulator</code> (a cold boot builds a new one).</p>
+The <code>line</code> buffer is <code>Emulator::magic_port_line_</code>, not a local of the handler
+(dispatch runs a copy of the handler on every write, so state kept in the lambda
+would be lost) and not a <code>static</code> (it would carry a partial line into another
+<code>Emulator</code>). <code>Emulator::init</code> clears it, so a soft reset drops a partial line,
+and a cold boot builds a new <code>Emulator</code>.</p>
 <p>The <strong>magic script port</strong> is a second handler of the same kind, registered in
 <code>Emulator::init</code> when <code>magic_script_port_enabled</code> is set, and is how a program
 ends the run. Its writer feeds each byte to <code>MagicScript</code> (<code>src/core/magic_script.h</code>),
-a pure line parser (CR, LF or NUL end a line; <code>exit [N]</code> is the only command;
+a pure line parser (<code>Emulator::init</code> resets it, so a soft reset also drops a partial line; CR, LF or NUL end a line; <code>exit [N]</code> is the only command;
 255-byte, printable-ASCII limits), and acts on its result: <code>exit</code> is latched
 (first wins) in <code>guest_exit_request_</code>, an invalid line logs an error and sets
 <code>magic_script_failed_</code>. Neither is serialised. A write made while

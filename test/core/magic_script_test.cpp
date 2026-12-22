@@ -364,6 +364,46 @@ int main() {
               ok);
     }
 
+    // MSCR-20: a soft reset drops a partial script line (init resets the parser).
+    {
+        Emulator emu;
+        build(emu, 0xBEEF);
+        port_write(emu, 0xBEEF, "ex");
+        emu.soft_reset();
+        port_write(emu, 0xBEEF, "exit 7\n");
+        auto r = emu.take_guest_exit_request();
+        check("MSCR-20", "`ex`, a soft reset, then `exit 7`: exit 7 and no invalid line",
+              r && *r == 7 && !emu.take_magic_script_failure());
+    }
+
+    // MSCR-21: a soft reset drops a partial magic-port line.
+    {
+        Emulator emu;
+        build(emu, -1, 0xCAFE);
+        std::string err;
+        err += capture_stderr([&] { port_write(emu, 0xCAFE, "Hel"); });
+        emu.soft_reset();
+        err += capture_stderr([&] { port_write(emu, 0xCAFE, "lo\n"); });
+        check("MSCR-21", "`Hel`, a soft reset, then `lo` on the magic port prints `lo`, not `Hello`",
+              err == "lo\n", err);
+    }
+
+    // MSCR-22: a bad byte spoils its own line only.
+    {
+        MagicScript m;
+        auto v = feed_all(m, "ex\x01it\nexit 4\n");
+        check("MSCR-22", "a line with a bad byte is Invalid and the next line on the same parser still exits",
+              v.size() == 2 && v[0].kind == K::Invalid && is_exit(v[1], 4));
+    }
+
+    // MSCR-23: blank-only lines are ignored silently.
+    {
+        MagicScript m;
+        auto v = feed_all(m, "   \n\t\n \t \r\n\nexit 2\n");
+        check("MSCR-23", "blank-only lines give no result and no error; `exit 2` on the same parser still works",
+              v.size() == 1 && is_exit(v[0], 2));
+    }
+
     std::printf("Total: %4d  Passed: %4d  Failed: %4d  Skipped: %4d\n", g_total, g_pass, g_fail, 0);
     return g_fail == 0 ? 0 : 1;
 }
