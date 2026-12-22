@@ -160,15 +160,22 @@ if want instant-boot-func; then
         fi
 
         # --- H: a ROM the host extracts at power-on ---
-        # D's miss re-recorded on the card as it is: one byte of the 32 KB alternate ROM now.
-        mcopy -n -i "$ib_card@@$ib_off" "::/MACHINES/NEXT/enAltZX.rom" "$ib_dir/alt.rom" 2>/dev/null \
-            || ib_faults+=("H: mcopy cannot read /MACHINES/NEXT/enAltZX.rom")
-        if [[ -s "$ib_dir/alt.rom" ]]; then
-            ib_byte=$(dd if="$ib_dir/alt.rom" bs=1 skip=300 count=1 status=none | od -An -tu1 | tr -d ' ')
+        # One byte of the 32 KB alternate ROM flipped IN PLACE on the card (a copy through mtools
+        # would also rewrite the directory entry's time, a sector the firmware reads, and miss anyway).
+        ib_mi=$(minfo -i "$ib_card@@$ib_off" :: 2>/dev/null)
+        ib_res=$(sed -n 's/^reserved (boot) sectors: *//p' <<<"$ib_mi")
+        ib_nf=$(sed -n 's/^fats: *//p' <<<"$ib_mi")
+        ib_fl=$(sed -n 's/^Big fatlen=//p' <<<"$ib_mi")
+        ib_cs=$(sed -n 's/^cluster size: *\([0-9]*\) sectors/\1/p' <<<"$ib_mi")
+        ib_cl=$(mshowfat -i "$ib_card@@$ib_off" "::/MACHINES/NEXT/enAltZX.rom" 2>/dev/null \
+            | sed -n 's/.*<\([0-9]*\)[-<>].*/\1/p' | head -n 1)
+        if [[ -z "$ib_res" || -z "$ib_nf" || -z "$ib_fl" || -z "$ib_cs" || -z "$ib_cl" ]]; then
+            ib_faults+=("H: cannot locate /MACHINES/NEXT/enAltZX.rom on the card (res=$ib_res nf=$ib_nf fl=$ib_fl cs=$ib_cs cl=$ib_cl)")
+        else
+            ib_pos=$(( ib_off + (ib_res + ib_nf * ib_fl + (ib_cl - 2) * ib_cs) * 512 + 300 ))
+            ib_byte=$(dd if="$ib_card" bs=1 skip="$ib_pos" count=1 status=none | od -An -tu1 | tr -d ' ')
             # shellcheck disable=SC2059
-            printf "$(printf '\\%03o' $(( (ib_byte ^ 1) & 255 )))" | dd of="$ib_dir/alt.rom" bs=1 seek=300 count=1 conv=notrunc status=none
-            mcopy -o -i "$ib_card@@$ib_off" "$ib_dir/alt.rom" "::/MACHINES/NEXT/enAltZX.rom" 2>/dev/null \
-                || ib_faults+=("H: mcopy cannot write enAltZX.rom")
+            printf "$(printf '\\%03o' $(( (ib_byte ^ 1) & 255 )))" | dd of="$ib_card" bs=1 seek="$ib_pos" count=1 conv=notrunc status=none
             ib_run "$ib_dir/h.log" "" 0 --instant-boot --delayed-automatic-exit-frames 3
             ib_has "$ib_dir/h.log" "instant boot: cold-booting the firmware" \
                 || ib_faults+=("H: a changed enAltZX.rom did not invalidate the boot recording")
