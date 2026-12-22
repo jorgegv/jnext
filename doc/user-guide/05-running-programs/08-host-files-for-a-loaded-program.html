@@ -4883,7 +4883,9 @@ existing directory <code>esx_eexist</code>), and nothing on the host changes.</p
 <h2 id="timestamps">Timestamps<a class="headerlink" href="#timestamps" title="Permanent link">&para;</a></h2>
 <p>Directory entries and <code>F_STAT</code> report the host file's own modification time.
 <code>M_GETDATE</code>, which asks what time it is <em>now</em>, answers from the emulated clock
-instead — so it follows <code>--rtc</code> and stays deterministic in a scripted run.</p>
+instead — so it follows <code>--rtc</code> and stays deterministic in a scripted run.
+A FAT date covers 1980 to 2107: a host file dated before 1980 is reported as
+1980-01-01 00:00:00 and one dated 2108 or later as 2107-12-31 23:59:58.</p>
 
 
 
