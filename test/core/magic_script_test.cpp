@@ -199,12 +199,15 @@ int main() {
     // MSCR-07: the 255-byte cap, one error per line.
     {
         MagicScript m1;
-        auto v1 = feed_all(m1, "exit" + std::string(251, ' ') + "\n");   // 255 bytes
+        auto v1 = feed_all(m1, "exit" + std::string(251, ' ') + "\n");           // 255 bytes
         MagicScript m2;
-        auto v2 = feed_all(m2, "exit" + std::string(252, ' ') + "junk junk junk\nexit 2\n");  // 256+ bytes
-        check("MSCR-07", "255 bytes is a line; 256 is ONE Invalid for the whole line, then the next works",
+        auto v2 = feed_all(m2, "exit" + std::string(252, ' ') + "\nexit 5\n");    // exactly 256 bytes
+        MagicScript m3;
+        auto v3 = feed_all(m3, "exit" + std::string(252, ' ') + "junk junk junk\nexit 2\n");  // longer still
+        check("MSCR-07", "255 bytes is a line; 256 and more are ONE Invalid for the whole line, then the next works",
               v1.size() == 1 && is_exit(v1[0], 0) &&
-              v2.size() == 2 && v2[0].kind == K::Invalid && is_exit(v2[1], 2));
+              v2.size() == 2 && v2[0].kind == K::Invalid && is_exit(v2[1], 5) &&
+              v3.size() == 2 && v3[0].kind == K::Invalid && is_exit(v3[1], 2));
     }
 
     // MSCR-08: bytes outside printable ASCII.
