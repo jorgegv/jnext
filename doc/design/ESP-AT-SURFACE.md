@@ -154,7 +154,7 @@ Answers abbreviated; `ERROR` means the literal `\r\nERROR\r\n` and nothing else.
 | **`AT+CIPSTATUS`** | **`ERROR`** | ❌ |
 | **`AT+CIPDOMAIN="…"`** | **`ERROR`** | ❌ |
 | **`AT+CIPMODE=0`** | **`ERROR`** | ❌ — even the *no-op* setting is refused |
-| `AT+CIPMODE=1` | `ERROR` | — deliberate (no passthrough) |
+| `AT+CIPMODE=1` | `ERROR` (until GH #650: now `OK`, BUILT) | passthrough, [§22 of the design doc](ESP01-EMULATOR-DESIGN.md#22-passthrough-transparent-mode-gh-650) |
 | `AT+PING`, `AT+CIPSNTPCFG`, `AT+CIPSNTPTIME?` | `ERROR` | — |
 | `AT+CIPRECVMODE`, `AT+CIPBUFSTATUS`, `AT+SAVETRANSLINK` | `ERROR` | — |
 | `ATI`, `AT+RESTORE`, `AT+GSLP`, `AT+SLEEP`, `AT+RFPOWER`, `AT+SYSRAM?` | `ERROR` | — |
@@ -836,7 +836,7 @@ That leaves **99 commands available on an ESP8266**, classified:
 | `AT+CIPMUX`, `AT+CIPSERVER` | **done (set)** | **query form missing** → item 3 |
 | **`AT+CIPSTATUS`** | **A** | [§5.1 A3](#a3-atcipstatus--and-a-correction-to-the-record). Documented format: `STATUS:<stat>` + one `+CIPSTATUS:<link ID>,<"type">,<"remote IP">,<remote port>,<local port>,<tetype>` per link. **Deprecated in 2.x in favour of `AT+CIPSTATE`** — under [Q1](#q1--which-firmware-is-jnext-emulating)(a) `AT+CIPSTATUS` is the right spelling. |
 | **`AT+CIPDOMAIN`** | **A** | `+CIPDOMAIN:<"IP address">` then `OK`. |
-| **`AT+CIPMODE`** | **A** *(partial)* | `=0` and `?` only; `=1` passthrough is B ([Q3](#q3--passthrough-atcipmode1)). |
+| **`AT+CIPMODE`** | **A** | `=0`, `=1` and `?`; passthrough BUILT (GH #650, [Q3](#q3--passthrough-atcipmode1)). |
 | `AT+CIPV6`, `AT+CIPSTATE`, `AT+CIPSTARTEX`, `+++`, `AT+CIPSERVERMAXCONN`, `AT+SAVETRANSLINK`, `AT+CIPDINFO`, `AT+CIPRECONNINTV`, `AT+CIPTCPOPT` | B | `AT+CIPDINFO` unlocks 2 of the 6 documented `+IPD` formats (the ones carrying remote IP/port). `AT+CIPSTARTEX`'s syntax is **undocumented** in this release. |
 | `AT+CIPRECVMODE`, `AT+CIPRECVDATA`, `AT+CIPRECVLEN` | B | Passive receive — see [§5.2](#52-class-b--on-request-only-with-a-use-case). |
 | `AT+CIPSNTPCFG`, `AT+CIPSNTPTIME` | B | [Q7](#q7--sntp) |

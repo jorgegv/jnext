@@ -3637,7 +3637,9 @@ whoever last sent a packet, are answered \f[CR]ERROR\f[R] rather than
 accepted and ignored.
 \f[B]Server mode\f[R] and \f[B]multiplexed connections\f[R] are emulated
 too \- see \f[I]Letting a program listen\f[R] below.
-TLS and transparent mode are not.
+So is \f[B]transparent mode\f[R] (\f[CR]AT+CIPMODE=1\f[R], used by
+\f[CR].nbnget\f[R]), with the \f[CR]+++\f[R] escape.
+TLS is not.
 .SS It is off by default, and that is the point
 An enabled ESP gives the running program an \f[B]outbound TCP and UDP
 pipe out of the emulator\f[R], and the program can already read the
@@ -3769,7 +3771,7 @@ with \f[CR]ERROR\f[R] unless a server is already running, so it belongs
 \f[CR]AT+CIPSTO?\f[R] answers either way.
 jnext forgets the setting on a reset.
 .PP
-Still not emulated: TLS and transparent mode (\c
+Still not emulated: TLS (\c
 .UR https://github.com/jorgegv/jnext/issues/154
 issue #154
 .UE \c

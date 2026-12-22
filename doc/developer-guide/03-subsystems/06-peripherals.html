@@ -3753,8 +3753,18 @@ emulation is right, since the software on the other end is not ours. It is off
 by default and enabled with <code>--esp</code> (the GUI can persist that choice, which is
 why <code>--no-esp</code> also exists).</p>
 <p>The command set is deliberately narrow and every command in it is evidenced in
-software that actually runs on a Next. There is no <code>AT+CIPMODE</code> passthrough and
-no SSL, because nothing uses either.</p>
+software that actually runs on a Next. <code>AT+CIPMODE=1</code> passthrough exists (<code>.nbnget</code>, <code>.wget</code> and TerminexII use it); there is
+no SSL, because nothing uses it.</p>
+<p>Passthrough packetises the guest's bytes the way the firmware does: a packet closes
+after 20 ms of EMULATED time without a byte, or at 2048 bytes, and a packet that is
+exactly <code>+++</code> is the escape. The gap is emulated time because the guest measures its
+guard times in frames. The host installs its master clock with
+<code>ThreadedEsp::set_emulated_clock</code>; <code>ThreadedEsp::receive</code> stamps each byte on the
+emulation thread and the worker replays it with <code>AtEngine::receive_at</code>, so the gap is
+between the guest's own bytes, not between the moments the worker got to them. Closing
+a packet only queues it on the connection: the emulation thread (the <code>tick()</code> path)
+never does socket work, the worker's next service pass sends it. The tick gate is up
+only while a packet is open.</p>
 <p><strong>Server mode and multiplexing exist</strong> (<code>AT+CIPMUX=1</code>, <code>AT+CIPSERVER=1,&lt;port&gt;</code>,
 <code>+IPD,&lt;id&gt;,&lt;len&gt;:</code>, <code>AT+CIPCLOSE=&lt;id&gt;</code>), added once a consumer appeared — a debug
 stub that has to listen, because the debugger on the PC only ever dials out. The

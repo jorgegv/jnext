@@ -75,7 +75,7 @@ One line per feature. Details are in the user guide (`doc/user-guide`) and the d
 - Configurable station address: `--esp-ip-address ADDR`
 - Station address that changes across an outage: `--esp-ip-address-after ADDR`
 - Schedulable WiFi outage: `--esp-delayed-disassociate-frames N`, `--esp-delayed-associate-frames N`
-- No TLS and no transparent mode (`AT+CIPMODE`)
+- Transparent (passthrough) mode, `AT+CIPMODE=1` with the `+++` escape, so `.nbnget` works; no TLS
 - Downloads paced at the UART's real baud rate
 
 ## Experimental core 3.03.03

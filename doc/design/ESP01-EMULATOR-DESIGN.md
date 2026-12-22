@@ -146,7 +146,7 @@ does not "fix" them.
 |---|---|
 | ~~**Server / listen mode**~~ (`AT+CIPSERVER`) | ~~Appears **exactly once** in all software examined, and only to turn it **off**. NextZXOS's own listen/accept API is marked `***TODO, not implemented`. Not building it also removes the entire inbound attack surface.~~ **BUILT (GH #210)** — the first reason expired: [dezogif_ng](https://github.com/jorgegv/dezogif_ng) is a consumer, and DeZog only ever dials *out*, so something on the Next has to listen. The second did not expire and is **answered rather than retired** ([§13.4](#134-security-review--the-inbound-surface)): the listener binds **127.0.0.1** by default, `--esp-listen-address` is the explicit act that widens it, and a bind failure answers `ERROR` instead of falling back to a wider address. See [§13](#13-server-mode-gh-210). |
 | ~~**UDP**~~ | ~~Zero consumers. nextsync is TCP-only; NXtel and the dot commands are TCP-only.~~ **BUILT (GH #198)** — the justification was "no consumer", and [`newt`](https://github.com/chris-y/newt) (GPLv3) is one. See [§5.7](#57-udp-gh-198). |
-| **Passthrough** (`AT+CIPMODE`) | Appears **nowhere** in any examined software. |
+| ~~**Passthrough** (`AT+CIPMODE`)~~ | ~~Appears **nowhere** in any examined software.~~ **BUILT (GH #650)** — the premise was wrong: `.nbnget`, `.wget` and TerminexII send `AT+CIPMODE=1`, and nbnget dies with "ESP AT protocol error" when it is refused. See [§22](#22-passthrough-transparent-mode-gh-650). |
 | ~~**Multiplexed connections**~~ (`AT+CIPMUX=1`) | nextsync never sends `AT+CIPMUX` at all — it relies on the power-on default — and its `+IPD` byte FSM does not merely reject `+IPD,<id>,<len>:`, it **silently mis-parses** it into a corrupted length (§3, choice B). Since **no command can correct a wrong default at runtime**, the default must be 0 ~~and `=1` must be refused loudly rather than accepted-and-ignored~~. **BUILT (GH #210)** — `AT+CIPSERVER` requires it, so the command arrived with server mode and now answers `OK`. The evidence above did **not** expire; it changed what it constrains. It is why the **power-on default stays 0**, why `CIPMUX=1` happens only on explicit command, and why the multiplexed `+IPD` form reaches only connections owned by a session that asked ([§13.3](#133-the-constraint-that-makes-this-real-work)). What v1.0 was protecting was the *default*, and that is untouched. |
 | **TLS** | No evidenced consumer. sQLux has it; nothing on the Next asks for it. |
 
@@ -397,8 +397,9 @@ column *is* the version boundary, and it carries more than a heading could.
 | `AT+CWQAP` | `\r\nWIFI DISCONNECT\r\n\r\nOK\r\n` | GH #154. The **one** exception to the never-emit list ([§5.4](#54-strings-that-must-never-be-emitted)): the guest asked for this disconnect, so it is not the unexpected URC that list is about |
 | `AT+CIPDOMAIN="<name>"` | deferred → `\r\n+CIPDOMAIN:<IP address>\r\n\r\nOK\r\n` or `\r\nDNS Fail\r\n\r\nERROR\r\n` | GH #154, [§19](#19-atcipdomain-gh-154). DNS with no connection. **The address is UNQUOTED** — the 1.x form (§5.2.2); 2.x quotes it. The reply comes from `poll()`, so guest input is deferred meanwhile, and a deadline bounds a resolver that never answers. A name of 64 bytes or more is `ERROR` (the documented limit). **A policy or allowlist refusal is byte-identical to a DNS miss**, so the command cannot be used as an oracle for either |
 | `AT+CIPSTATUS` | `\r\nSTATUS:<stat>\r\n` + one `+CIPSTATUS:<id>,"<type>","<remote IP>",<rport>,<lport>,<tetype>` per live link + `\r\n\r\nOK\r\n` | GH #154. The missing half of `AT+CIPCLOSE=<id>` ([§14](#14-per-connection-close-gh-211)). `<stat>` 2 = got IP, 3 = connected, 5 = no AP; **4 is never emitted** ([§18.4](#184-what-atcipstatus-does-not-claim)). `<lport>` is 0 for outbound and the listener's port for inbound; `<tetype>` 0 = client, 1 = server |
-| `AT+CIPMODE=0` | `\r\nOK\r\n` | GH #154. **Refuse a change, not the command** — the `AT+CIPMUX` precedent ([§13.7c](#137-what-implementation-decided-that-13-did-not)). `AT+CIPMODE=1` (passthrough) is still `ERROR`, and so is any other value |
-| `AT+CIPMODE?` | `\r\n+CIPMODE:0\r\n\r\nOK\r\n` | GH #154 |
+| `AT+CIPMODE=0` | `\r\nOK\r\n` | GH #154. **Refuse a change, not the command** — the `AT+CIPMUX` precedent ([§13.7c](#137-what-implementation-decided-that-13-did-not)). `AT+CIPMODE=1` (passthrough) was `ERROR` until GH #650, which accepts it ([§22](#22-passthrough-transparent-mode-gh-650)); any other value is still `ERROR` |
+| `AT+CIPMODE?` | `\r\n+CIPMODE:<0\|1>\r\n\r\nOK\r\n` | GH #154; reports 1 after GH #650 |
+| `AT+CIPMODE=1` / bare `AT+CIPSEND` | `\r\nOK\r\n` / `\r\nOK\r\n\r\n>` (no trailing space) | GH #650, [§22](#22-passthrough-transparent-mode-gh-650) |
 | `AT+CIPMUX?` / `AT+CIPSERVER?` | `\r\n+CIPMUX:<0\|1>\r\n\r\nOK\r\n` / `\r\n+CIPSERVER:<0\|1[,port]>\r\n\r\nOK\r\n` | GH #154. Both commands shipped **set-only**; the query forms were simply missing |
 | `AT+UART_CUR?` / `AT+UART_DEF?` / `AT+UART?` | `\r\n+UART_CUR:<baud>,8,1,0,0\r\n\r\nOK\r\n`, each under its **own** prefix | GH #154. Same set-only gap — and the Next's own UART source comments cite `AT+UART_CUR?` by name. Reports the last baud set, or the power-on 115200 |
 | `AT+CIPSTA?` | `+CIPSTA:ip/gateway/netmask` block | Anchors `gateway:"`, `netmask:"` |
@@ -2249,7 +2250,7 @@ precisely so a wedged peer can be named and dropped, and a command to close link
   this would bypass.
 - **No persistence.** `AT+UART_DEF` remains an alias of `AT+UART_CUR`; nothing
   survives a restart. See ESP-AT-SURFACE.md Q2.
-- **No passthrough.** Only `AT+CIPMODE=0` and `AT+CIPMODE?`.
+- **No passthrough** at the time of GH #154: only `AT+CIPMODE=0` and `AT+CIPMODE?` (passthrough: [§22](#22-passthrough-transparent-mode-gh-650)).
 
 ### 18.7 How it is proved
 
@@ -2657,3 +2658,57 @@ Next could contradict us.
   `service_sntp()` — **each service step added to the worker needs its own
   row**, since the worker is the only place they are called for a real
   consumer.
+
+## 22. Passthrough (transparent) mode (GH #650)
+
+`AT+CIPMODE=1` followed by a bare `AT+CIPSEND` turns the module into a raw byte
+pipe to the one open link. Consumers on the NextZXOS card: `.nbnget` (Stale
+Pixels; it exits with "ESP AT protocol error" when the mode is refused),
+`.wget` (em00k) and TerminexII (em00k). Behaviour reference: Espressif's AT
+instruction set (`AT+CIPMODE`, `AT+CIPSEND`) and ESP-AT v2.3.0.0; MAME's
+`esp8266_at.cpp` was read for what the firmware does and nothing was copied
+from it or from the NBNtools sources.
+
+| # | Behaviour |
+|---|---|
+| F1 | `AT+CIPMODE=<0\|1>` sets the mode, with or without a link open; `AT+CIPMODE?` reports it. |
+| F2 | `AT+CIPMODE=1` while `CIPMUX=1` is `ERROR`; so is `AT+CIPMUX=1` while `CIPMODE=1` (a no-op `AT+CIPMUX=0` stays `OK`). |
+| F3 | Bare `AT+CIPSEND` is `ERROR` unless `CIPMODE=1`, `CIPMUX=0` and the link is open; otherwise `\r\nOK\r\n\r\n>` and passthrough begins. **No space after `>`**: the byte after the prompt is data, and nbnget reads it as its protocol version byte. |
+| F4 | `AT+CIPSEND=<n>` / `AT+CIPSENDEX=<n>` while `CIPMODE=1` are `ERROR`. |
+| F5 | Guest to peer: bytes are packed into a packet closed after 20 ms of EMULATED time with no new byte, or at 2048 bytes. One packet is one UDP datagram. No echo. |
+| F6 | A packet that is exactly `+++` is not sent: the module leaves passthrough, prints nothing, the link stays open and `CIPMODE` stays 1. `x+++` and `+++y` inside the gap are data. |
+| F7 | Peer to guest: raw bytes, no `+IPD` header. After `+++` the peer's data is framed with `+IPD` again. |
+| F8 | `AT+RST` and a hard reset put `CIPMODE` back to 0. A soft reset preserves it, like `CIPMUX` (sticky within a power cycle, as on hardware). |
+
+**The emulated clock.** The guest measures its guard times in frames, so the gap
+is emulated time, never wall time (wrong headless, paused, and under load).
+`AtEngine::set_emulated_clock(now, ticks_per_second)` installs the host's
+absolute clock (jnext: the 28 MHz master clock); it is called only on the thread
+that calls `receive()`/`tick()`. `ThreadedEsp::receive` stamps each byte on that
+thread and the worker replays it with `receive_at`, so the gap is measured
+between the guest's own bytes. With no clock installed the engine counts the
+ticks its own `tick()` is given.
+
+**Closing a packet never touches the transport.** A closed packet is queued on
+the connection; the worker's next service pass sends it. The tick path runs on
+the emulation thread, which does no socket work.
+
+**The tick gate** is raised only while a packet is open (bounded by the 20 ms
+gap), not for the whole of passthrough: an idle terminal session would otherwise
+pay a mutex-bearing tick per Z80 instruction. A clock reading below the last
+byte's (hard reset, snapshot, rewind) closes the packet.
+
+**KNOWN DIVERGENCE.** When the peer closes the TCP link during passthrough the
+firmware keeps redialling until `+++` and prints nothing. jnext does not
+redial: guest bytes sent after the close are dropped, nothing is printed, and
+the owed `CLOSED` is emitted once the guest escapes with `+++`. Nothing found
+needs the redial, and it would need its own design (the input deferral during a
+connect would hold the `+++` for up to the connect timeout).
+
+What is unchanged: a session that never sends `AT+CIPMODE=1` is byte-identical
+to before (`AT+CIPSEND=<n>` still answers `\r\nOK\r\n> `). `+++` followed by an
+AT command in one burst is still an unknown command (`UDP-13c`'s pinned
+behaviour); real nbnget never needs it.
+
+Rows: `esp_at_test` `TPM-01..28` and `TPM-26b`; the regression row
+`esp-passthrough-func` runs the real `.nbnget` against a local peer.
