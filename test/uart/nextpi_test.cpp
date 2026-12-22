@@ -30,6 +30,7 @@
 #include "core/held_files.h"
 #include "core/nextpi_provisioner.h"
 #include "audio/pi_audio.h"
+#include "core/pi_monitor.h"
 #include "core/pi_qemu.h"
 #include "esp01/esp_socket.h"
 #include "esp01/esp_socket_platform.h"
@@ -50,6 +51,7 @@
 #include <cstring>
 #include <filesystem>
 #include <fstream>
+#include <functional>
 #include <limits>
 #include <map>
 #include <memory>
@@ -2804,6 +2806,329 @@ void test_nextpi_extra_args_rows() {
     }
 }
 
+// ── Reading the Pi's PL011 over QMP (GH #649) ───────────────────────────────
+
+namespace {
+
+/// QEMU's side of the QMP stream, in memory: `say()` queues bytes the monitor
+/// reads, `on_line` is called with every request line the monitor writes (and may
+/// `say()` in answer), `chunk` caps how much one read returns.
+struct FakeQmp : PiMonitor::Transport {
+    std::string in, out, pending;
+    std::size_t chunk = 4096;
+    std::function<void(const std::string&)> on_line;
+    std::vector<std::string> requests;
+
+    void say(const std::string& s) { in += s; }
+    std::size_t read(uint8_t* buf, std::size_t cap) override {
+        const std::size_t n = std::min({cap, chunk, in.size()});
+        std::memcpy(buf, in.data(), n);
+        in.erase(0, n);
+        return n;
+    }
+    std::size_t write(const uint8_t* buf, std::size_t len) override {
+        out.append(reinterpret_cast<const char*>(buf), len);
+        pending.append(reinterpret_cast<const char*>(buf), len);
+        for (std::size_t nl; (nl = pending.find('\n')) != std::string::npos;) {
+            const std::string line = pending.substr(0, nl);
+            pending.erase(0, nl + 1);
+            requests.push_back(line);
+            if (on_line) on_line(line);
+        }
+        return len;
+    }
+};
+
+const char* const kXpText = "20201024: 0x0000001a 0x00000003 0x00000070\\r\\n";   // JSON-escaped CR LF
+const char* const kGreeting = "{\"QMP\": {\"version\": {}, \"capabilities\": []}}\n";
+
+std::string qmp_reply(int id, const std::string& text_escaped) {
+    return "{\"return\": \"" + text_escaped + "\", \"id\": " + std::to_string(id) + "}\n";
+}
+
+int request_id(const std::string& line) {
+    const std::size_t at = line.rfind("\"id\":");
+    return at == std::string::npos ? -1 : std::atoi(line.c_str() + at + 5);
+}
+
+/// Ask `mon` for a reading until it gives one or `ms` pass.
+bool read_pl011(PiMonitor& mon, PiLine& line, int ms) {
+    const auto t0 = std::chrono::steady_clock::now();
+    while (ms_since(t0) < ms) {
+        if (mon.pl011(line)) return true;
+        sleep_ms(5);
+    }
+    return false;
+}
+
+}  // namespace
+
+static void test_pi_monitor_rows() {
+    // PIT-68 - THE PROTOCOL. After QEMU's greeting the monitor sends qmp_capabilities (id 0) and,
+    // once answered, exactly one `xp /3wx 0x20201024` per reading, skipping events, a reply with
+    // another id, and a reply split across reads. 26/3/0x70 is NextPi's console (IBRD 26,
+    // FBRD 3, 8N1 with FIFOs): divisor 1667.
+    {
+        auto f = std::make_unique<FakeQmp>();
+        FakeQmp* fp = f.get();
+        fp->chunk = 7;
+        fp->say(kGreeting);
+        fp->on_line = [fp](const std::string& line) {
+            const int id = request_id(line);
+            if (line.find("qmp_capabilities") != std::string::npos) {
+                fp->say("{\"return\": {}, \"id\": " + std::to_string(id) + "}\n");
+            } else {
+                fp->say("{\"event\": \"RESUME\", \"timestamp\": {}}\n");
+                fp->say(qmp_reply(id + 1000, "20201024: 0x00000001 0x00000001 0x00000001\\r\\n"));
+                fp->say(qmp_reply(id, kXpText));
+            }
+        };
+        PiMonitor mon(std::move(f));
+        PiLine none{7, 7};
+        const bool first = mon.pl011(none);          // sends qmp_capabilities, learns it was accepted
+        const std::size_t after_first = fp->requests.size();
+        PiLine got{0, 0};
+        const bool second = mon.pl011(got);
+        const bool caps_first = !fp->requests.empty() &&
+                                fp->requests[0].find("\"qmp_capabilities\"") != std::string::npos;
+        const bool one_xp = fp->requests.size() == 2 &&
+                            fp->requests[1].find("\"human-monitor-command\"") != std::string::npos &&
+                            fp->requests[1].find("xp /3wx 0x20201024") != std::string::npos;
+        check("PIT-68",
+              "the QMP monitor sends qmp_capabilities first, then one `xp /3wx 0x20201024` per reading; "
+              "it skips the greeting, events, a reply with another id and a reply split across reads, "
+              "and reads IBRD 26, FBRD 3, LCR_H 0x70 as divisor 1667, 8N1",
+              !first && none.divisor == 7 && after_first == 1 && second && caps_first && one_xp &&
+                  got.divisor == 1667 && got.lcr_h == 0x70,
+              fmt("first=%d (want 0) requests after it=%zu (want 1) second=%d got {%u,%02X} (want {1667,70}) "
+                  "caps_first=%d one_xp=%d",
+                  first ? 1 : 0, after_first, second ? 1 : 0, got.divisor, got.lcr_h, caps_first ? 1 : 0,
+                  one_xp ? 1 : 0));
+    }
+
+    // PIT-69 - HOSTILE REPLIES. The stream is data from QEMU or from whatever the user named as
+    // qemu-system-arm. Each reply below is refused (no reading, no crash), after which a good one
+    // still parses. `same` marks the cases where the good reply follows in the same answer (the bad
+    // line did not carry the request's id); the others are the request's own answer, bad: the next
+    // request gets the good one. An IBRD of 0x12345 is masked to the register's 16 bits.
+    {
+        struct Case { const char* name; std::string text; bool same; };
+        const std::string big(1 << 20, 'x');
+        const std::vector<Case> cases = {
+            {"1 MiB line", big + "\n", true},
+            {"malformed JSON", "{\"return\": \"20201024: 0x1a 0x3 0x70\", \"id\": \n", true},
+            {"not an object", "[1, 2, 3]\n", true},
+            {"id as a string", "{\"return\": \"20201024: 0x1a 0x3 0x70\", \"id\": \"@\"}\n", true},
+            {"another id", "", true},   // filled in below
+            {"return an object", "{\"return\": {}, \"id\": @}\n", false},
+            {"two words", "{\"return\": \"20201024: 0x1a 0x3\", \"id\": @}\n", false},
+            {"four words", "{\"return\": \"20201024: 0x1a 0x3 0x70 0x1\", \"id\": @}\n", false},
+            {"non-hex word", "{\"return\": \"20201024: 0x1a 0xZZ 0x70\", \"id\": @}\n", false},
+            {"nine hex digits", "{\"return\": \"20201024: 0x1a 0x3 0x100000070\", \"id\": @}\n", false},
+            {"negative word", "{\"return\": \"20201024: 0x1a -0x1 0x70\", \"id\": @}\n", false},
+            {"no address", "{\"return\": \"0x1a 0x3 0x70\", \"id\": @}\n", false},
+            {"an error", "{\"error\": {\"class\": \"GenericError\", \"desc\": \"no\"}, \"id\": @}\n", false},
+        };
+        std::string bad;
+        for (const Case& c : cases) {
+            auto f = std::make_unique<FakeQmp>();
+            FakeQmp* fp = f.get();
+            bool hostile = true;
+            fp->on_line = [&, fp](const std::string& line) {
+                const int id = request_id(line);
+                if (line.find("qmp_capabilities") != std::string::npos) {
+                    fp->say("{\"return\": {}, \"id\": " + std::to_string(id) + "}\n");
+                    return;
+                }
+                if (!hostile) {
+                    fp->say(qmp_reply(id, kXpText));
+                    return;
+                }
+                std::string text = c.text;
+                if (std::string(c.name) == "another id") text = qmp_reply(id + 1, kXpText);
+                for (std::size_t at; (at = text.find('@')) != std::string::npos;)
+                    text.replace(at, 1, std::to_string(id));
+                fp->say(text);
+                if (c.same) fp->say(qmp_reply(id, kXpText));
+            };
+            PiMonitor mon(std::move(f));
+            mon.set_reply_wait_ms(c.text.size() > 100000 ? 3000 : 30);
+            PiLine ignore{0, 0};
+            mon.pl011(ignore);                           // qmp_capabilities
+            PiLine got{9, 9};
+            const bool a = mon.pl011(got);
+            const bool a_ok = c.same ? (a && got.divisor == 1667) : (!a && got.divisor == 9);
+            hostile = false;
+            PiLine again{9, 9};
+            const bool b = c.same ? true : read_pl011(mon, again, 2000);
+            const bool b_ok = c.same ? true : (b && again.divisor == 1667 && again.lcr_h == 0x70);
+            if (!a_ok || !b_ok || mon.buffered() > PiMonitor::kMaxLine)
+                bad += fmt("%s (first=%d divisor %u, second=%d, buffered %zu) ", c.name, a ? 1 : 0, got.divisor,
+                           b ? 1 : 0, mon.buffered());
+        }
+        PiLine masked{0, 0};
+        const bool parsed = PiMonitor::parse_xp("20201024: 0x00012345 0x00000043 0x00000170\r\n", masked);
+        check("PIT-69",
+              "hostile QMP replies (a 1 MiB line, bad JSON, wrong types, foreign ids, wrong word counts, "
+              "non-hex, 9-digit and signed words, an error) yield no reading and no fault, the line buffer "
+              "stays within 4 KiB, a good reply after each still parses, and register values are masked to "
+              "their widths (IBRD 16 bits, FBRD 6, LCR_H 8)",
+              bad.empty() && parsed && masked.divisor == 64u * 0x2345u + 3u && masked.lcr_h == 0x70,
+              "wrong: " + bad + fmt(" masked parsed=%d {%u,%02X} (want {%u,70})", parsed ? 1 : 0, masked.divisor,
+                                    masked.lcr_h, 64u * 0x2345u + 3u));
+    }
+
+    // PIT-70 - BOUNDED. A QEMU that never answers costs the frame one wait (set to 20 ms here), then
+    // nothing: one request stays outstanding and later frames write nothing. Its late reply is
+    // discarded by id: the reading that arrives is the NEXT request's.
+    {
+        auto f = std::make_unique<FakeQmp>();
+        FakeQmp* fp = f.get();
+        PiMonitor mon(std::move(f));
+        mon.set_reply_wait_ms(20);
+        PiLine got{0, 0};
+        const auto t0 = std::chrono::steady_clock::now();
+        const bool first = mon.pl011(got);
+        const long first_ms = ms_since(t0);
+        const std::size_t after_first = fp->out.size();
+        long slowest = 0;
+        bool any = false;
+        for (int i = 0; i < 3; ++i) {
+            const auto t1 = std::chrono::steady_clock::now();
+            any = mon.pl011(got) || any;
+            slowest = std::max(slowest, ms_since(t1));
+        }
+        const bool quiet = fp->out.size() == after_first;
+        fp->say("{\"return\": {}, \"id\": 0}\n");   // the capabilities answer comes late
+        fp->on_line = [fp](const std::string& line) {
+            if (request_id(line) == 2) fp->say(qmp_reply(2, kXpText));   // 1667
+        };
+        const bool second = mon.pl011(got);          // sends request 1, which nobody answers
+        fp->say(qmp_reply(1, "20201024: 0x00000003 0x00000010 0x00000070\\r\\n"));   // late: 208, to discard
+        const bool third = mon.pl011(got);           // discards it, sends request 2, which is answered
+        check("PIT-70",
+              "a QMP monitor that does not answer costs one bounded wait (20 ms here), then nothing: no "
+              "second request while one is outstanding and the next calls return at once; a late reply "
+              "is discarded by id and the following request is answered normally",
+              !first && first_ms >= 19 && first_ms < 1000 && !any && slowest < 5 && quiet && !second &&
+                  third && got.divisor == 1667 && fp->requests.size() == 3,
+              fmt("first=%d after %ld ms (want >= 19, < 1000) later calls any=%d slowest %ld ms (want < 5) "
+                  "quiet=%d second=%d third=%d got {%u,%02X} (want {1667,70}) requests=%zu (want 3)",
+                  first ? 1 : 0, first_ms, any ? 1 : 0, slowest, quiet ? 1 : 0, second ? 1 : 0, third ? 1 : 0,
+                  got.divisor, got.lcr_h, fp->requests.size()));
+    }
+
+    // PIT-71 - THE STAND-IN PLAYS QEMU'S QMP, over the transport the launcher uses on this OS (a FIFO pair
+    // on POSIX, QEMU's stdin and stdout on Windows). Its `pl011` file holds the three registers.
+    {
+        Fixture fx("qmp");
+        EnvVar path("PATH", prepend_path(fx.bin_dir()));
+        PiQemu::Spec spec;
+        spec.dir         = fx.dir();
+        spec.qemu_binary = "qemu-system-arm";
+        spec.audio       = "none";
+        spec.transport   = PiQemu::Transport::Socket;
+        auto qemu = std::make_unique<PiQemu>();
+        std::string error;
+        const bool started = fx.ok() && qemu->start(spec, error);
+        PiLine a{0, 0}, b{0, 0}, c{0, 0};
+        bool got_a = false, got_b = false, got_c = false;
+        if (started && qemu->monitor()) {
+            got_a = read_pl011(*qemu->monitor(), a, 5000);                 // the default: 1a 03 70
+            std::ofstream(fs::path(fx.bin_dir()) / "pl011") << "03 10 70\n";
+            got_b = read_pl011(*qemu->monitor(), b, 5000);
+            while (got_b && b.divisor != 208) got_b = read_pl011(*qemu->monitor(), b, 5000);
+            std::ofstream(fs::path(fx.bin_dir()) / "pl011") << "1a 03 56\n";
+            got_c = read_pl011(*qemu->monitor(), c, 5000);
+            while (got_c && c.lcr_h != 0x56) got_c = read_pl011(*qemu->monitor(), c, 5000);
+        }
+        check("PIT-71",
+              "a launched QEMU's QMP answers the monitor: 1a 03 70 reads as divisor 1667 8N1, 03 10 70 as "
+              "208 (921600 baud), 1a 03 56 as 1667 at 7E1; the launcher exposes the monitor while it runs",
+              started && qemu->monitor() && got_a && a.divisor == 1667 && a.lcr_h == 0x70 && got_b &&
+                  b.divisor == 208 && got_c && c.divisor == 1667 && c.lcr_h == 0x56,
+              fmt("started=%d (%s) monitor=%d a={%u,%02X} b={%u,%02X} c={%u,%02X}", started ? 1 : 0, error.c_str(),
+                  started && qemu->monitor() ? 1 : 0, a.divisor, a.lcr_h, b.divisor, b.lcr_h, c.divisor, c.lcr_h));
+    }
+
+    // PIT-72 - END TO END through link_config: the Emulator built from the launcher follows the stand-in's
+    // PL011. At 921600 baud (03 10 70) the guest is heard at prescaler 30 and not at 243.
+    {
+        Fixture fx("follow");
+        EnvVar path("PATH", prepend_path(fx.bin_dir()));
+        std::ofstream(fs::path(fx.bin_dir()) / "pl011") << "03 10 70\n";
+        PiQemu::Spec spec;
+        spec.dir         = fx.dir();
+        spec.qemu_binary = "qemu-system-arm";
+        spec.audio       = "none";
+        spec.transport   = PiQemu::Transport::Socket;
+        auto qemu = std::make_unique<PiQemu>();
+        std::string error;
+        const bool started = fx.ok() && qemu->start(spec, error);
+        bool heard_30 = false, lost_243 = false, followed = false;
+        std::size_t mismatch = 99;
+        if (started) {
+            Emulator emu;
+            emu.init(launcher_config(*qemu));
+            auto set_prescaler = [&](uint32_t p) {
+                emu.port().out(0x153B, 0x40);
+                emu.port().out(0x143B, static_cast<uint8_t>(p & 0x7F));
+                emu.port().out(0x143B, static_cast<uint8_t>(0x80 | ((p >> 7) & 0x7F)));
+            };
+            std::vector<uint8_t> ignored;
+            followed = pump(emu, ignored, 10000, [&] {
+                return emu.pi_uart() && emu.pi_uart()->pi_line() == PiLine{208, 0x70};
+            });
+            set_prescaler(30);
+            pi_transmit_frame(emu, 0x41);
+            heard_30 = pump_until_received(emu, fx, "A", 10000);
+            set_prescaler(243);
+            pi_transmit_frame(emu, 0x42);
+            for (int i = 0; i < 5; ++i) pi_frame(emu);
+            lost_243 = fx.file("received") == "A";
+            mismatch = emu.pi_uart() ? emu.pi_uart()->tx_line_mismatch() : 99;
+        }
+        check("PIT-72",
+              "an Emulator built through link_config follows the Pi's PL011 read over QMP: with the Pi at "
+              "921600 baud a guest byte at prescaler 30 reaches it and one at 243 does not (counted)",
+              started && followed && heard_30 && lost_243 && mismatch == 1,
+              fmt("started=%d (%s) followed=%d heard_30=%d lost_243=%d mismatch=%zu (want 1) received '%s'",
+                  started ? 1 : 0, error.c_str(), followed ? 1 : 0, heard_30 ? 1 : 0, lost_243 ? 1 : 0, mismatch,
+                  fx.file("received").c_str()));
+    }
+
+    // PIT-73 - link_config hands the Emulator the monitor while the Pi runs, and the warm-start recording
+    // machine does not get it (a second reader of QMP would take the replies of the first).
+    {
+        Fixture fx("cfg");
+        EnvVar path("PATH", prepend_path(fx.bin_dir()));
+        PiQemu::Spec spec;
+        spec.dir         = fx.dir();
+        spec.qemu_binary = "qemu-system-arm";
+        spec.audio       = "none";
+        spec.transport   = PiQemu::Transport::Socket;
+        PiQemu qemu;
+        EmulatorConfig before;
+        qemu.link_config(before);
+        std::string error;
+        const bool started = fx.ok() && qemu.start(spec, error);
+        EmulatorConfig live;
+        live.type          = MachineType::ZXN_ISSUE2;
+        live.sd_card_image = "card.img";
+        qemu.link_config(live);
+        const EmulatorConfig boot = Emulator::warm_start_boot_config(live);
+        check("PIT-73",
+              "link_config sets pi_monitor to the launcher's monitor while QEMU runs (null before start), and "
+              "the warm-start recording boot clears it while keeping the machine",
+              started && before.pi_monitor == nullptr && live.pi_monitor != nullptr &&
+                  live.pi_monitor == qemu.monitor() && boot.pi_monitor == nullptr &&
+                  boot.sd_card_image == "card.img",
+              fmt("started=%d (%s) before=%p live=%p monitor=%p boot=%p", started ? 1 : 0, error.c_str(),
+                  static_cast<void*>(before.pi_monitor), static_cast<void*>(live.pi_monitor),
+                  static_cast<void*>(qemu.monitor()), static_cast<void*>(boot.pi_monitor)));
+    }
+}
+
 int main(int argc, char** argv) {
     if (argc >= 2 && std::strcmp(argv[1], "--holder") == 0) return holder_main(argc, argv);
     const std::string self = fs::absolute(argv[0]).string();
@@ -3875,6 +4200,7 @@ int main(int argc, char** argv) {
     test_nextpi_review2_rows();
     test_nextpi_extra_args_rows();
     test_pi_audio_pipe();
+    test_pi_monitor_rows();
 
     std::printf("\n====================================\n");
     std::printf("Total: %4d  Passed: %4d  Failed: %4d  Skipped: %4d\n", g_total, g_pass, g_fail, 0);
