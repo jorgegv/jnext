@@ -213,6 +213,10 @@ void PiQemu::link_config(EmulatorConfig& cfg) const {
     cfg.pi_monitor       = monitor_.get();
 }
 
+std::string PiQemu::runtime_base() const {
+    return runtime_dir_.empty() ? std::string() : (fs::path(runtime_dir_) / "uart").string();
+}
+
 std::uint16_t PiQemu::free_loopback_port(std::string& error) {
     std::string err, warning;
     if (!esp::net::init(err)) {

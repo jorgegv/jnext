@@ -178,6 +178,11 @@ public:
     /// empty), else nullptr. Lives as long as this object.
     PiAudio* audio() const { return audio_.get(); }
 
+    /// The path stem of the runtime FIFOs (`<dir>/uart`: `.in`/`.out` the console,
+    /// `.qmp.in`/`.qmp.out` QMP, `.audio` the sound) while running on POSIX; ""
+    /// otherwise. What start() passed `build_args` as its base.
+    std::string runtime_base() const;
+
     /// The reader of the Pi's PL011 over QMP while QEMU runs, else nullptr. Lives
     /// until `stop()`, which runs after every Emulator that holds it is gone.
     PiMonitor* monitor() const { return monitor_.get(); }
