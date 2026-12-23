@@ -662,12 +662,17 @@ int main() {
             "printf \"%d %d\", 1, 1/0\n"
             "printf \"ok\"\n";
         load_program(rig.emu, 0xBEEF, lines);
-        const std::string err = capture_stderr([&] { run(rig.emu); });
+        run(rig.emu);
         const bool failed = rig.emu.take_magic_script_failure();
         const uint16_t pc = rig.emu.cpu().get_registers().PC;
+        // The reason a line failed is the hook's own: ask it for one (the log goes to
+        // spdlog's stderr sink, which a dup2 of fd 2 does not reach on Windows).
+        std::string why;
+        const bool hook_ok = rig.emu.on_magic_printf(one("printf \"%d\", NOPE\n"), why);
         check("MSCR-35", "six failing printf lines print nothing, not even a partial `1 `; `ok` after them prints; the run is failed and reached the HALT",
               rig.content() == "ok" && failed && pc >= 0x8010 && pc <= 0x8011 &&
-              err.find("magic script port") != std::string::npos, rig.content() + " | " + err);
+              !hook_ok && why.find("printf argument 1 'NOPE'") != std::string::npos,
+              rig.content() + " | " + why);
     }
 
     // MSCR-36: symbols resolve; cvar without a source map is refused.
@@ -684,8 +689,10 @@ int main() {
         for (size_t i = 0; i < sizeof str; ++i) rig.emu.mmu().write(static_cast<uint16_t>(0x8100 + i), str[i]);
         port_write(rig.emu, 0xBEEF, "printf \"%s=%d\", @buf, mem[@buf]\n");
         const std::string after_ok = rig.content();
-        const std::string err = capture_stderr([&] { port_write(rig.emu, 0xBEEF, "printf \"%d\", cvar(x)\n"); });
+        port_write(rig.emu, 0xBEEF, "printf \"%d\", cvar(x)\n");
         const bool failed = rig.emu.take_magic_script_failure();
+        std::string err;
+        rig.emu.on_magic_printf(one("printf \"%d\", cvar(x)\n"), err);
         std::filesystem::remove(sym);
         check("MSCR-36", "`@buf` from a loaded map prints `hi=104`; `cvar(x)` with no source map is an invalid line and prints nothing",
               loaded && after_ok == "hi=104" && rig.content() == after_ok && failed &&
