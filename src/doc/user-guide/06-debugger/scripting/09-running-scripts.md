@@ -93,7 +93,8 @@ debugger window (**Alt+D**):
   is paused. A script with an error is not loaded, and a message box names the
   line and the column; the scripts already loaded are untouched.
 - **Script ▸ Reload Scripts** loads the same files again, in the same order: hit
-  counts start over and `once` rules are armed again.
+  counts start over and `once` rules are armed again, and the files of
+  `log_target`s without `append` start empty again.
 - **Script ▸ Unload Scripts** removes them all.
 - **Record Script...**, **Capture Screen**, **Stop Recording**: the
   [recorder](10-recording-and-replaying.md).

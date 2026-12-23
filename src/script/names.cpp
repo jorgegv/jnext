@@ -9,14 +9,14 @@ namespace {
 
 const char* const RESERVED[] = {
     // structure
-    "var", "disabled", "on", "once", "when", "do", "end",
+    "var", "log_target", "append", "disabled", "on", "once", "when", "do", "end",
     // events and their qualifiers
     "execute", "read", "write", "read_write", "io_read", "io_write", "nextreg", "frame", "scanline",
     "cycle", "interrupt", "nmi", "reset", "hostkey", "stop", "copper", "move", "wait",
     "halt", "at", "dma", "start", "byte", "page", "mask", "value",
     "ay_write", "audio_write", "chip", "reg", "ay_reg", "ay_select", "dac", "dropped",
     // actions
-    "log", "indent", "assert", "exit", "dump_regs", "dump_mmu", "dump_mem", "snap",
+    "log", "to", "indent", "assert", "exit", "dump_regs", "dump_mmu", "dump_mem", "snap",
     "unsnap", "dump_diff", "enable", "disable", "screenshot", "save_snapshot",
     "compare_scr", "press", "for", "release", "joystick", "set", "out", "if", "then",
     "else",

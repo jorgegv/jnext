@@ -765,6 +765,17 @@ int main() {
               bad && !why3.empty(), mid + "|" + app);
     }
 
+    // MSCR-41: a conversion cut off by the closing quote or the end of the line is "format ends inside a
+    // conversion" (the shared conversion parser's `quote` argument; GH #653), not an unsupported conversion.
+    {
+        MagicScript m;
+        auto v = feed_all(m, "printf \"%\"\nprintf \"ab%5\"\n");
+        check("MSCR-41", "`printf \"%\"` and `printf \"ab%5\"` are Invalid with `printf: format ends inside a conversion`",
+              v.size() == 2 && v[0].kind == K::Invalid && v[0].message == "printf: format ends inside a conversion" &&
+                  v[1].kind == K::Invalid && v[1].message == "printf: format ends inside a conversion",
+              v.size() == 2 ? v[0].message + " | " + v[1].message : std::string("rows"));
+    }
+
     std::printf("Total: %4d  Passed: %4d  Failed: %4d  Skipped: %4d\n", g_total, g_pass, g_fail, 0);
     return g_fail == 0 ? 0 : 1;
 }

@@ -16,6 +16,7 @@
 #include <string>
 #include <vector>
 
+#include "core/magic_script.h"
 #include "script/diagnostic.h"
 #include "script/lexer.h"
 #include "script/value.h"
@@ -214,14 +215,24 @@ struct Action {
     std::optional<StringLit> s1;
     /// compare_scr message.
     std::optional<StringLit> s2;
-    /// snap / unsnap / dump_diff / enable / disable: the name.
+    /// snap / unsnap / dump_diff / enable / disable: the name; log: the
+    /// `to NAME` target (empty = the script log).
     std::string name;
     SourcePos   name_pos;
-    /// snap / unsnap / dump_diff: the snapshot stack's slot; set: a variable
+    /// log `to NAME`: the target's index in `Script::targets`. snap / unsnap /
+    /// dump_diff: the snapshot stack's slot; set: a variable
     /// target's slot is on `target`. Assigned by `check_script`.
     int slot = -1;
     /// joystick: the port index (1 or 2).
     int joystick = 0;
+    /// log (GH #653): the `, EXPR` format arguments.
+    std::vector<ExprPtr> args;
+    /// log: true when the string is decoded (it has a target or arguments): its
+    /// escapes are decoded, and with arguments its `%` conversions are parsed.
+    /// `fmt` then runs parallel to `s1->parts`: the pieces of each literal part
+    /// (empty for an interpolation, whose output is never scanned).
+    bool decoded = false;
+    std::vector<std::vector<MagicScript::Result::Piece>> fmt;
     /// if: the branches.
     std::vector<Action> then_body;
     std::vector<Action> else_body;
@@ -236,6 +247,15 @@ struct VarDecl {
     std::string name;
     SourcePos   pos;
     ExprPtr     init;
+};
+
+/// `log_target NAME "FILE" [append]` (GH #653).
+struct LogTargetDecl {
+    std::string name;
+    SourcePos   pos;
+    std::string path;
+    SourcePos   path_pos;
+    bool        append = false;
 };
 
 struct Rule {
@@ -255,6 +275,7 @@ struct Rule {
 
 struct Script {
     std::vector<VarDecl> vars;       ///< a variable's slot is its index here
+    std::vector<LogTargetDecl> targets;  ///< a log target's slot is its index here
     std::vector<Rule>    rules;
     /// The snapshot stacks the script names, by slot. Filled by `check_script`
     /// in order of first appearance.

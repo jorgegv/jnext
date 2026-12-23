@@ -35,11 +35,13 @@ public:
         while (cur().kind != Tok::Eof) {
             if (is_kw("var")) {
                 s.vars.push_back(parse_var());
+            } else if (is_kw("log_target")) {
+                s.targets.push_back(parse_log_target());
             } else if (is_kw("on") || is_kw("disabled") ||
                        (cur().kind == Tok::Ident && at(1).kind == Tok::Colon)) {
                 s.rules.push_back(parse_rule());
             } else {
-                fail(cur().pos, "expected `var` or a rule (`on ...`), found " + describe(cur()));
+                fail(cur().pos, "expected `var`, `log_target` or a rule (`on ...`), found " + describe(cur()));
             }
         }
         return s;
@@ -168,6 +170,91 @@ private:
         expect(Tok::Assign, "after the variable name");
         v.init = parse_expr();
         return v;
+    }
+
+    LogTargetDecl parse_log_target() {
+        LogTargetDecl t;
+        t.pos  = take().pos;  // `log_target`
+        t.name = take_user_ident("a log target name");
+        const StringLit path = take_string("(the log file) after the target name");
+        t.path_pos = path.pos;
+        for (const StringPart& p : path.parts) {
+            if (p.expr) fail(path.pos, "a log target's file name cannot hold `${...}`");
+            t.path += p.text;
+        }
+        if (is_kw("append")) {
+            take();
+            t.append = true;
+        }
+        return t;
+    }
+
+    /// `log` strings that have a target or arguments (GH #653): decode the
+    /// escapes (`\n \t \\ \xHH`, the magic script port's set minus `\"`: a
+    /// string ends at its first `"`), and with arguments parse the `%`
+    /// conversions. `fmt` runs parallel to the string's parts.
+    void decode_log(Action& a) {
+        using Piece = MagicScript::Result::Piece;
+        const bool conv = !a.args.empty();
+        const SourcePos at = a.s1->pos;
+        size_t convs = 0;
+        for (const StringPart& part : a.s1->parts) {
+            std::vector<Piece> pieces;
+            if (!part.expr) {
+                const std::string& t = part.text;
+                std::string lit;
+                auto flush = [&] {
+                    if (lit.empty()) return;
+                    Piece p;
+                    p.text = lit;
+                    pieces.push_back(p);
+                    lit.clear();
+                };
+                for (size_t i = 0; i < t.size();) {
+                    const char c = t[i];
+                    if (c == '\\') {
+                        if (i + 1 >= t.size()) fail(at, "`log`: the string ends in a backslash");
+                        const char e = t[i + 1];
+                        if (e == 'n')       { lit += '\n'; i += 2; }
+                        else if (e == 't')  { lit += '\t'; i += 2; }
+                        else if (e == '\\') { lit += '\\'; i += 2; }
+                        else if (e == 'x') {
+                            const int h = i + 2 < t.size() ? hex_digit(t[i + 2]) : -1;
+                            const int l = i + 3 < t.size() ? hex_digit(t[i + 3]) : -1;
+                            if (h < 0 || l < 0) fail(at, "`log`: \\x needs two hex digits");
+                            lit += static_cast<char>(h * 16 + l);
+                            i += 4;
+                        } else {
+                            fail(at, std::string("`log`: unknown escape '\\") + e + "'");
+                        }
+                    } else if (c == '%' && conv) {
+                        if (i + 1 < t.size() && t[i + 1] == '%') { lit += '%'; i += 2; continue; }
+                        Piece p;
+                        const std::string why = MagicScript::parse_conversion(t, i, p);
+                        if (!why.empty()) fail(at, "`log`: " + why);
+                        flush();
+                        pieces.push_back(p);
+                        ++convs;
+                    } else {
+                        lit += c;
+                        ++i;
+                    }
+                }
+                flush();
+            }
+            a.fmt.push_back(std::move(pieces));
+        }
+        if (convs != a.args.size())
+            fail(at, "`log`: the format has " + std::to_string(convs) + " conversion" +
+                         (convs == 1 ? "" : "s") + " and " + std::to_string(a.args.size()) +
+                         " argument" + (a.args.size() == 1 ? "" : "s"));
+    }
+
+    static int hex_digit(char c) {
+        if (c >= '0' && c <= '9') return c - '0';
+        if (c >= 'a' && c <= 'f') return c - 'a' + 10;
+        if (c >= 'A' && c <= 'F') return c - 'A' + 10;
+        return -1;
     }
 
     Rule parse_rule() {
@@ -461,11 +548,22 @@ private:
         take();
         if (w == "log") {
             a.kind = ActionKind::Log;
+            if (is_kw("to")) {
+                take();
+                a.name_pos = cur().pos;
+                a.name     = take_user_ident("a log target name");
+            }
             if (is_kw("indent")) {
                 take();
                 a.e1 = parse_expr();
             }
             a.s1 = take_string("after `log`");
+            while (is(Tok::Comma)) {
+                take();
+                a.args.push_back(parse_expr());
+            }
+            a.decoded = !a.name.empty() || !a.args.empty();
+            if (a.decoded) decode_log(a);
         } else if (w == "stop") {
             a.kind = ActionKind::Stop;
             if (is(Tok::String)) a.s1 = take_string("");

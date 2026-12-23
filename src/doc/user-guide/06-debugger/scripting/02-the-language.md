@@ -12,8 +12,10 @@ on frame 0 once do set AUDIO_MUTE = 0b00111 end
 
 is as good as the same rule written over five lines.
 
-A file holds **variable declarations** (`var`) and **rules** (`on … end`), in
-any order.
+A file holds **variable declarations** (`var`), **log targets** (`log_target`)
+and **rules** (`on … end`), in any order. A log target names a file that `log to`
+writes to (see [`log`](05-actions.md#log-targets)):
+`log_target NAME "file" [append]`.
 
 ## Comments
 
@@ -48,9 +50,9 @@ var start = 0
 [debugger] [error] SCRIPT ERROR reserved.jds:1:5: `start` is a reserved name and cannot be a variable name
 ```
 
-The reserved words are: `var disabled on once when do end execute read write
+The reserved words are: `var log_target append disabled on once when do end execute read write
 read_write io_read io_write nextreg frame scanline cycle interrupt nmi reset hostkey stop
-copper move wait halt at dma start byte page mask value log indent assert exit
+copper move wait halt at dma start byte page mask value log to indent assert exit
 dump_regs dump_mmu dump_mem snap unsnap dump_diff enable disable screenshot
 save_snapshot compare_scr press for release joystick set out if then else and
 or not true false mem mem16 phys mmu stack changed depth cvar ay_write audio_write
@@ -91,7 +93,8 @@ event's `SOURCE`.
 
 A string is `"…"` on one line. There are no escape sequences: a backslash is an
 ordinary character (a Windows path is written as it is), and a string cannot
-contain `"`.
+contain `"`. (A `log` with a target or arguments is a format, and decodes
+`\n`, `\t`, `\\` and `\xHH`: see [`log`](05-actions.md#formatting-with-arguments).)
 
 Inside a string, `${expr}` is replaced by the value of `expr`, and
 `${expr:fmt}` formats it:
@@ -267,6 +270,12 @@ on frame 1 do log "${ADDR}" end
 [debugger] [error] --script: not starting; no script is loaded (exit 1)
 ```
 
+A log target whose file cannot be opened is one of them, reported at the file name:
+
+```
+[debugger] [error] SCRIPT ERROR ex3.jds:1:14: log target `t`: cannot open "/no/such/dir/x.txt": No such file or directory
+```
+
 More of them, as JNEXT reports them:
 
 ```
@@ -276,6 +285,10 @@ More of them, as JNEXT reports them:
 [debugger] [error] SCRIPT ERROR err6.jds:1:24: expected an action or `end`, found `en`
 [debugger] [error] SCRIPT ERROR fmt.jds:1:28: unknown format 'x8' (expected x2, x4 or d)
 [debugger] [error] SCRIPT ERROR strerr.jds:1:22: a string literal cannot appear inside `${...}`
+[debugger] [error] SCRIPT ERROR ex4.jds:1:22: `t` names no log target (declare it with `log_target`)
+[debugger] [error] SCRIPT ERROR ex5.jds:2:1: log target `t` is already declared at line 1
+[debugger] [error] SCRIPT ERROR ex6.jds:2:24: `log`: the format has 2 conversions and 1 argument
+[debugger] [error] SCRIPT ERROR ex7.jds:2:24: `log`: unknown escape '\q'
 ```
 
 **Run-time errors** — a division by zero, an accessor out of range, a page that

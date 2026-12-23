@@ -350,6 +350,7 @@ struct ScriptChecker {
     std::vector<Diagnostic>  errors;
     ScriptNames              names;
     std::map<std::string, SourcePos> labels;
+    std::map<std::string, int>       targets;   ///< log target -> index in `Script::targets`
 
     void err(SourcePos p, std::string m) { errors.push_back(Diagnostic{p, std::move(m)}); }
 
@@ -393,6 +394,14 @@ struct ScriptChecker {
             bind(a.e2, scope);
             bind_string(a.s1, scope);
             bind_string(a.s2, scope);
+            for (ExprPtr& arg : a.args) bind(arg, scope);
+            if (a.kind == ActionKind::Log && !a.name.empty()) {
+                const auto it = targets.find(a.name);
+                if (it == targets.end())
+                    err(a.name_pos, "`" + a.name + "` names no log target (declare it with `log_target`)");
+                else
+                    a.slot = it->second;
+            }
             if (a.target) check_target(a.target, scope);
             if ((a.kind == ActionKind::Enable || a.kind == ActionKind::Disable) &&
                 !labels.count(a.name))
@@ -409,6 +418,12 @@ struct ScriptChecker {
         for (size_t k = 0; k < s.vars.size(); ++k) {
             if (!names.vars.emplace(s.vars[k].name, static_cast<int>(k)).second)
                 err(s.vars[k].pos, "variable `" + s.vars[k].name + "` is already declared");
+        }
+        for (size_t k = 0; k < s.targets.size(); ++k) {
+            const auto it = targets.emplace(s.targets[k].name, static_cast<int>(k));
+            if (!it.second)
+                err(s.targets[k].pos, "log target `" + s.targets[k].name + "` is already declared at line " +
+                                          std::to_string(s.targets[it.first->second].pos.line));
         }
         for (Rule& r : s.rules) {
             if (r.label.empty()) continue;
@@ -457,7 +472,7 @@ ValueType bind_expr(Expr& e, const PayloadScope& scope, ScriptNames* names,
 }
 
 std::vector<Diagnostic> check_script(Script& script, const CheckOptions& opts) {
-    ScriptChecker c{script, opts, {}, {}, {}};
+    ScriptChecker c{script, opts, {}, {}, {}, {}};
     c.run();
     return std::move(c.errors);
 }

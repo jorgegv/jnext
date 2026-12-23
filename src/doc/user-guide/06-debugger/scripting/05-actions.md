@@ -9,7 +9,7 @@ keys](07-keys-joysticks-and-host-keys.md).
 
 | Action | Does |
 |---|---|
-| `log [indent n] "text"` | write a line to the script log |
+| `log [to NAME] [indent n] "text" [, expr ...]` | write a line to the script log, or the bytes to a [log target](#log-targets) file |
 | `stop ["reason"]` | stop the machine at this instruction — a failing verdict |
 | `assert cond "message"` | if `cond` is false, log `ASSERT FAILED` and stop |
 | `exit n` | end the run with status `n` (headless) |
@@ -36,6 +36,124 @@ One line to the script log, prefixed `[jds F:<FRAME> C:<CYCLE>]`. With
 `indent n`, `n` spaces (0 to 255) go after the prefix, for nested traces.
 Headless, the log goes to standard error (or `--log-file`); in the GUI, to the
 Script tab.
+
+### Formatting with arguments
+
+A string followed by `, expr ...` is a C `printf` format, the one of the
+[magic script port](../functions/22-the-magic-script-port.md#the-format) (same
+conversions, flags, widths, `%s` reads a string from an address, errors at load):
+
+```
+on frame when FRAME >= 1 and FRAME <= 3 do
+    log "frame %d: PC=%04X", FRAME, PC
+end
+```
+
+```
+[debugger] [info] [jds F:1 C:1118224] frame 1: PC=11E0
+[debugger] [info] [jds F:2 C:1677328] frame 2: PC=11E0
+[debugger] [info] [jds F:3 C:2236432] frame 3: PC=11E0
+```
+
+A string with no arguments is not a format: `log "50% done"` prints as written.
+The output of a `${...}` is never read as a format either.
+
+In a format the **escapes** `\n`, `\t`, `\\` and `\xHH` are decoded, as in the port,
+except `\"`: a string ends at its first `"`, so write a quote as `\x22` (or `%c` with
+34). The same holds for a `log` with a target (below), whether it has arguments or
+not. A plain `log "..."` keeps the rule that there are no escapes, so
+`log "C:\dir\"` still prints a backslash at the end. In a log line, an escaped
+`\n` breaks the line inside the log:
+
+```
+on frame 1 do
+    log "50% done, C:\dir\"
+    log "one\ntwo %d", 7
+end
+```
+
+```
+[debugger] [info] [jds F:1 C:1118224] 50% done, C:\dir\
+[debugger] [info] [jds F:1 C:1118224] one
+two 7
+```
+
+### Log targets
+
+```
+log_target trace "trace.txt"
+on frame when FRAME >= 1 and FRAME <= 3 do
+    log to trace "frame %d: PC=%04X\n", FRAME, PC
+end
+on frame 4 do exit 0 end
+```
+
+`log_target NAME "file" [append]` declares a file for the script's output;
+`log to NAME "..."` writes to it. Running the script above leaves this in
+`trace.txt`, and nothing of those lines in the log:
+
+```
+frame 1: PC=11E0
+frame 2: PC=11E0
+frame 3: PC=11E0
+```
+
+What goes to the file is **exactly the rendered bytes**: no `[jds ...]` header,
+and **no newline at the end of the line**. Write `\n` where you want one:
+
+```
+log_target trace "trace.txt" append
+on frame 1 do
+    log to trace "A"
+    log to trace "B\n"
+    log to trace indent 2 "tab:\there, quote:\x22, 100%% of %d\n", 7
+end
+```
+
+```
+AB
+  tab:	here, quote:", 100% of 7
+```
+
+(the gap after `tab:` is a TAB.) `indent n` puts `n` spaces at
+the start of what is written; `${...}` works as everywhere.
+
+- The file is **emptied when the script loads**: at the start of a
+  `--script` run, on Script > Load Script and again on every Reload Scripts. With
+  `append` the old content stays and the new lines follow it. A target nothing
+  ever writes to is still emptied, or created. Give the target a file of its
+  own: a name that is the script itself, or the `--log-file`, is emptied.
+- A relative name is relative to the folder JNEXT was started in, as for
+  `screenshot`. It is a plain string: no `${...}`, and no escapes (a Windows path
+  is written as it is).
+- A target on a named pipe (FIFO) blocks the load until a reader opens the
+  other end, as any program opening a pipe for writing does.
+- Every line is written to disk at once, so a run that is cut short has left
+  what it logged.
+- Declarations may come anywhere in the file; a name is used for one target in
+  one file, and has its own namespace (a `var` or a rule label may share it).
+  Two targets, or two scripts, on one file interleave their lines in the order
+  they are written; none overwrites another (but a later script that loads
+  without `append` empties what an earlier one has written).
+- A file that cannot be opened is an error **when the script loads**, and nothing
+  of the script runs; no other target's file is emptied by that script:
+
+```
+[debugger] [error] SCRIPT ERROR ex3.jds:1:14: log target `t`: cannot open "/no/such/dir/x.txt": No such file or directory
+[debugger] [error] --script: not starting; no script is loaded (exit 1)
+```
+
+- A write that fails (a full disk, `/dev/full`) is a [run-time
+  error](02-the-language.md#errors): the rule is switched off and the run ends with
+  status 1:
+
+```
+[debugger] [error] SCRIPT ERROR ex8.jds:2:15: `log`: cannot write to "/dev/full": No space left on device - rule at 2:1 disabled
+```
+
+A `log` with a target writes to its file **only**: not to the log, not to the
+Script tab. A target needs the script host, so it is not available in the
+browser build, which has no `--script`.
 
 ## `stop`
 

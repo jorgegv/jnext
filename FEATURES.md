@@ -224,6 +224,7 @@ One line per feature. Details are in the user guide (`doc/user-guide`) and the d
 - **Debugger scripts (`.jds`)**: rules on execution, memory, ports, NextREG writes, frames, interrupts, Copper and DMA with logging, stop, assert and snapshot actions
 - `--script FILE` loads a script (symbols from `--map FILE`); the exit status is the verdict in `--headless` and the SDL build
 - Qt debugger Script tab, and Alt+1..Alt+8 script host keys (`--script-key FRAME N` headless)
+- Script `log` lines to files of their own (`log_target NAME "file" [append]`, `log to NAME`), raw bytes with `\n` written explicitly, truncated or appended, and `log` with C printf formats
 - Debugger-script use cases: write guards, MMU consistency checks, interrupt-handler audit and MemPoint scripts in `test/scripts/dsl/`
 - **Record and replay**: Script > Record Script... or `--record-script FILE` writes a session as a replay script with screen-capture checks
 - **Remote debugging over ZRCP (DeZog's `zrcp` remote)**: `--zrcp-port N` serves ZEsarUX's remote command protocol in every frontend

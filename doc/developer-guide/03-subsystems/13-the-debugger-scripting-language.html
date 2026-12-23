@@ -3487,6 +3487,36 @@ and <code>REASON</code>.</p>
 events, and the backend logs each as a <code>MUTATE</code> line. With a rewind buffer
 active, the first mutation logs a warning.</p>
 <p>Every engine log line is stamped <code>[jds F:frame C:cycle]</code>.</p>
+<p><strong>Log targets.</strong> <code>log_target NAME "file" [append]</code> is a top-level declaration
+(<code>Script::targets</code>, one <code>LogTargetDecl</code> each; <code>log_target</code>, <code>append</code> and <code>to</code> are
+reserved words); <code>log to NAME</code> is <code>Action::name</code> / <code>name_pos</code>, resolved by the
+checker to <code>Action::slot</code>, the index into <code>Script::targets</code>. The <code>ScriptEngine::Unit</code>
+owns the open files (<code>sinks</code>, one <code>FILE*</code> per target) and <code>load()</code> opens them in two
+phases, as its last step, after every other check has passed and the subscriptions are
+registered: every target is opened for append, which creates a missing file and truncates
+nothing, and only when all have opened are the ones without <code>append</code> truncated (a second
+<code>fopen "wb"</code> closed at once). So a script rejected for any other reason has emptied none of
+its files, and an open error is positioned at the file string and unregisters the rules.
+(One host-file case remains: if a <code>wb</code> open fails after an earlier target was truncated,
+that earlier file stays empty.) The handles stay append-only, so two targets
+or two scripts on one file (an alias of any kind) interleave lines in write order and
+never overwrite one another; truncation happens only at load, which is why a reload
+(<code>unload_all()</code> closes the files through <code>units_.clear()</code>) empties the files again.
+The files are binary and each targeted line is one <code>fwrite</code> and an <code>fflush</code>; a failure
+of either is an <code>EvalError</code>, a run-time error like any other. <code>bp_specs_from_script()</code>
+refuses a <code>log_target</code>, as it does a <code>var</code>.</p>
+<p><strong>The format of <code>log</code>.</strong> A <code>log</code> with a target or arguments is <em>decoded</em>
+(<code>Action::decoded</code>): the parser (<code>decode_log()</code>) decodes the escapes <code>\n \t \\ \xHH</code>
+(the magic script port's set; <code>\"</code> is not one, since the lexer ends a string at its first
+<code>"</code> and cannot know what follows), and with arguments parses each <code>%</code> conversion
+through <code>MagicScript::parse_conversion()</code>, the function <code>MagicScript::feed()</code> uses for the
+port's <code>printf</code> (so the two share one grammar), into <code>Action::fmt</code>, parallel to the string's
+parts (an interpolation has none: its output is never scanned). At run time the engine
+builds a <code>MagicScript::Result</code> from those pieces plus each interpolation as a literal piece
+and calls <code>MagicScript::render()</code> with a CPU-view <code>peek</code>; nothing is written when an argument
+or the render fails. The text of a targeted line is written as rendered, with no header and
+no added newline; an untargeted one is logged as before (its <code>\n</code> breaks the line inside the
+log). A plain <code>log</code> is not decoded at all.</p>
 <h2 id="stop-exit-and-the-exit-code">Stop, exit and the exit code<a class="headerlink" href="#stop-exit-and-the-exit-code" title="Permanent link">&para;</a></h2>
 <p>There are three verdicts:</p>
 <ul>
@@ -3713,7 +3743,7 @@ and <a href="10-7-extending-the-debug-subsystem.html">3.10.7</a>), and have its 
 </tr>
 <tr>
 <td><code>script_events_test</code></td>
-<td>the engine on real 48K and Next machines, the <code>ScriptHost</code> (SCRIPT-HOST-*) and the stop/exit rules</td>
+<td>the engine on real 48K and Next machines, the <code>ScriptHost</code> (SCRIPT-HOST-<em>) and the stop/exit rules; the log targets (SCRIPT-EV-LOGT-</em>, SCRIPT-HOST-LOGT-01)</td>
 </tr>
 <tr>
 <td><code>bp_script_test</code></td>
@@ -3734,6 +3764,10 @@ and <a href="10-7-extending-the-debug-subsystem.html">3.10.7</a>), and have its 
 <tr>
 <td><code>script-*-func</code> (regression)</td>
 <td>the binary end to end</td>
+</tr>
+<tr>
+<td><code>jds-log-target-func</code> (regression, Linux)</td>
+<td><code>--script</code> with log targets: truncate and append, the bytes written, an unopenable file at load, a failing write (<code>/dev/full</code>)</td>
 </tr>
 </tbody>
 </table>

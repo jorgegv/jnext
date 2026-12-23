@@ -453,9 +453,9 @@ unconditionally). So a DeZog user gets no C variables from jnext. What DZRP shar
 (`is_rom`, `dzrp_server.cpp:537-540`), because DeZog has no bank for the ROM values
 `0xE0`-`0xFE`.
 
-**Scripts.** `on execute FILE:LINE` resolves through `source_map().resolve()` at load time (`source_map().resolve()`, `script_engine.cpp:332`) and
+**Scripts.** `on execute FILE:LINE` resolves through `source_map().resolve()` at load time (`source_map().resolve()`, `script_engine.cpp:370`) and
 subscribes one `Execute` per start, each with the `space` its place was compiled for
-(`space`, `script_engine.cpp:348`); an unknown line is a diagnostic that names the reason. `--map` loads symbols
+(`space`, `script_engine.cpp:386`); an unknown line is a diagnostic that names the reason. `--map` loads symbols
 with `MapFormat::Z88dkOrSjasmplus` (`script_host.cpp:187`, [3.9.5.3](03-loaders.md)). Held scripts and the
 rest of the language are in [3.10.6](../13-the-debugger-scripting-language.md).
 

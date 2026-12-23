@@ -122,8 +122,9 @@ case so they cannot collide with MAP symbols (`@name`) or user variables.
 
 ```
 script      ::= { toplevel }
-toplevel    ::= var_decl | rule | NEWLINE
+toplevel    ::= var_decl | log_target_decl | rule | NEWLINE
 var_decl    ::= "var" IDENT "=" expr
+log_target_decl ::= "log_target" IDENT string [ "append" ]    (GH #653)
 rule        ::= [ [ "disabled" ] IDENT ":" ] "on" event [ "once" ] [ "when" expr ] "do" { action } "end"
             # the parser also keeps the `when` expression's source text (Rule::when_text), which the Breakpoints
             # panel's file codec (script/bp_script.h) reads: the AST has no expression printer
@@ -174,7 +175,7 @@ audio_spec  ::= [ "chip" expr ] [ "reg" expr [ ".." expr ] ] [ "mask" expr "valu
                                                    #   `reg`: AY register 0..15; `ay_reg` / `ay_write` only.
                                                    #   `mask`/`value`: (written byte & mask) == value, 0..0xFF
 
-action      ::= "log" [ "indent" expr ] string
+action      ::= "log" [ "to" IDENT ] [ "indent" expr ] string { "," expr }    (GH #653)
               | "stop" [ string ]
               | "assert" expr string
               | "exit" expr
@@ -374,7 +375,7 @@ the nesting expressible without loops or data structures.
 
 | Action | Semantics |
 |---|---|
-| `log [indent n] "…"` | one line to the script log, prefixed `[jds F:<FRAME> C:<CYCLE>]`, `n` spaces after the prefix. Headless: stderr through the `script` spdlog channel. |
+| `log [to NAME] [indent n] "…" [, expr…]` | (GH #653: `to NAME` writes the rendered bytes to a `log_target` file, no header and no added newline; `, expr…` makes the string a C format.) One line to the script log, prefixed `[jds F:<FRAME> C:<CYCLE>]`, `n` spaces after the prefix. Headless: stderr through the `script` spdlog channel. |
 | `stop ["reason"]` | request a pause **at the offending instruction** (§6.3). Headless: log + exit 3 at the end of the current instruction. |
 | `assert expr "msg"` | if false: `log "ASSERT FAILED: msg"`, then behaves as `stop "msg"`. |
 | `exit n` | headless: exit with code n after the current instruction. GUI: log + pause (a GUI never exits from a script). **A failure at the same boundary wins over `exit 0`** (WP7 review 1, Appendix M.2): a `stop`, a failed `assert` or `compare_scr`, a static stop, or a run-time error at the same event — in this rule or another, before or after the `exit` — makes the run exit 3 (1 for the run-time error), logged `SCRIPT EXIT 0 not taken`; a non-zero `exit n` is kept. An `exit` issued while a `compare_scr` waits for its frame edge waits too, and is taken at that edge after the compare. An `exit` inside an `on stop` rule never changes the status: the pause that ran the rule already decided it (a stop's 3, an `exit`'s own code — row SCRIPT-EV-EXIT-IN-ON-STOP). |
@@ -2296,3 +2297,11 @@ pasted (time stamps and `[client N]` trimmed).
 - A `log "PASS …"` after a failed `assert` in the same body is still printed
   (the body runs to the end, §6.3); the status is right. Documented.
 
+
+## Appendix O: GH #653 as built, log targets and the printf-style `log` (2026-12-23)
+
+- `log_target NAME "FILE" [append]` (top level; `log_target`, `append`, `to` reserved) and `log [to NAME] [indent n] "..." [, expr ...]`.
+- A `log` with a target or arguments is *decoded*: escapes `\n \t \\ \xHH` (the magic script port's set minus `\"`: the lexer ends a string at its first `"`), and with arguments the `%` conversions through `MagicScript::parse_conversion()` / `render()`. A plain `log` is unchanged (no escapes, `%` verbatim). A string with no arguments is never a format; a `${}` output is never scanned.
+- A targeted line is written as rendered: no header, no added newline (owner: the magic-port model), to its file only, flushed per line, binary mode. An untargeted line is a log line as before (its `\n` breaks the line inside the log).
+- Truncated when the script loads unless `append`; opened in two phases, so a failing target truncates nothing; handles are append-only, so aliases of one file interleave. An open failure is a load error at the file string; a write failure a run-time error (rule disabled, exit 1).
+- The file name is a plain string: no `${}`, no escapes.

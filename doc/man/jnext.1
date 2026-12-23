@@ -4811,7 +4811,10 @@ A script observes the machine without disturbing it; it changes the
 machine only through \f[CR]set\f[R] and \f[CR]out\f[R], and each such
 write is logged as a \f[CR]MUTATE\f[R] line.
 Script output goes to the log as \f[CR][jds F:\f[R]\f[I]frame\f[R]
-\f[CR]C:\f[R]\f[I]cycle\f[R]\f[CR]]\f[R] lines.
+\f[CR]C:\f[R]\f[I]cycle\f[R]\f[CR]]\f[R] lines, or, as raw bytes, to a
+file a \f[CR]log_target\f[R] declares (\f[CR]log to\f[R]
+\f[I]name\f[R]); a \f[CR]log\f[R] with \f[CR],\f[R]\f[I]expr\f[R]
+arguments is a C printf format.
 .PP
 \f[B]C variables.\f[R] With a z88dk \f[CR]\-debug\f[R] map loaded (the
 source map carries the program\(cqs C variable records),

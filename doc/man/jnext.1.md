@@ -3575,7 +3575,9 @@ the machine. A rule's `when` condition is checked by the debugger itself, so a
 rule body runs only for the accesses that match. A script observes the machine
 without disturbing it; it changes the machine only through `set` and `out`,
 and each such write is logged as a `MUTATE` line. Script output goes to the log
-as `[jds F:`*frame* `C:`*cycle*`]` lines.
+as `[jds F:`*frame* `C:`*cycle*`]` lines, or, as raw bytes, to a file a
+`log_target` declares (`log to` *name*); a `log` with `, `*expr* arguments is a C
+printf format.
 
 **C variables.** With a z88dk `-debug` map loaded (the source map carries the
 program's C variable records), `cvar(`*PATH*`)` reads a C variable of the frame

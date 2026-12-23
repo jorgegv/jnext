@@ -348,6 +348,10 @@ BpRead bp_specs_from_script(const std::string& text, const dbg::Debugger& dbg) {
         fail(out, pr.script.vars.front().pos, not_a_bp("a `var`"));
         return out;
     }
+    if (!pr.script.targets.empty()) {
+        fail(out, pr.script.targets.front().pos, not_a_bp("a `log_target`"));
+        return out;
+    }
     for (const Rule& r : pr.script.rules) {
         const EventSpec& ev = r.event;
         BpSpec s;

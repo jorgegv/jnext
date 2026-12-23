@@ -3,6 +3,8 @@
 #include "script/script_engine.h"
 
 #include <cctype>
+#include <cerrno>
+#include <cstring>
 #include <cstdio>
 #include <fstream>
 #include <iterator>
@@ -44,9 +46,18 @@ struct ScriptEngine::RuleRec {
     uint64_t hits    = 0;
 };
 
+struct FileCloser {
+    void operator()(std::FILE* f) const { if (f) std::fclose(f); }
+};
+using FilePtr = std::unique_ptr<std::FILE, FileCloser>;
+
 struct ScriptEngine::Unit {
     std::string                  file;
     ParseResult                  parsed;
+    /// The open `log_target` files, by `Script::targets` index. Always opened in
+    /// append mode, so another handle on the same file never overwrites a line
+    /// (truncation happens once, at load).
+    std::vector<FilePtr>         sinks;
     std::shared_ptr<ScriptState> state;
     std::vector<std::unique_ptr<RuleRec>> rules;
 };
@@ -231,6 +242,33 @@ LoadResult ScriptEngine::load(const std::string& text, const std::string& file) 
         for (auto& rec : u->rules)
             for (dbg::EventId id : rec->subs) dbg_.unsubscribe(cid_, id);
         return out;
+    }
+    auto unload_subs = [&]() {
+        for (auto& rec : u->rules)
+            for (dbg::EventId id : rec->subs) dbg_.unsubscribe(cid_, id);
+        return out;
+    };
+    // Log targets (GH #653), last, after every other load error is ruled out, so a script that
+    // does not load empties no file. Two phases so that a failing target truncates none either:
+    // open every one for append (creates a missing file, truncates nothing), and
+    // only when all opened, truncate the ones that are not `append`.
+    for (const LogTargetDecl& t : u->parsed.script.targets) {
+        FilePtr f(std::fopen(t.path.c_str(), "ab"));
+        if (!f) {
+            out.errors.push_back(Diagnostic{t.path_pos, "log target `" + t.name + "`: cannot open \"" +
+                                                            t.path + "\": " + std::strerror(errno)});
+            return unload_subs();
+        }
+        u->sinks.push_back(std::move(f));
+    }
+    for (const LogTargetDecl& t : u->parsed.script.targets) {
+        if (t.append) continue;
+        FilePtr f(std::fopen(t.path.c_str(), "wb"));
+        if (!f) {
+            out.errors.push_back(Diagnostic{t.path_pos, "log target `" + t.name + "`: cannot truncate \"" +
+                                                            t.path + "\": " + std::strerror(errno)});
+            return unload_subs();
+        }
     }
     for (const Diagnostic& w : out.warnings)
         log(dbg::LogLevel::Warn, "SCRIPT WARNING " + file + ":" + w.to_string());
@@ -666,8 +704,56 @@ void ScriptEngine::exec(RuleRec& r, const std::vector<Action>& body, const Event
                 int32_t n = a.e1 ? eval_int(*a.e1, ctx) : 0;
                 if (n < 0) n = 0;
                 if (n > 255) n = 255;
-                log(dbg::LogLevel::Info, stamp() + " " + std::string(static_cast<size_t>(n), ' ') +
-                                             interpolate(*a.s1, ctx));
+                const std::string indent(static_cast<size_t>(n), ' ');
+                if (!a.decoded) {
+                    log(dbg::LogLevel::Info, stamp() + " " + indent + interpolate(*a.s1, ctx));
+                    break;
+                }
+                // Escapes decoded, and with arguments a C format (GH #653). The text is built
+                // whole before anything is written, so a failing argument leaves no partial line.
+                std::vector<int32_t> values;
+                for (const ExprPtr& arg : a.args) values.push_back(eval_int(*arg, ctx));
+                MagicScript::Result fr;
+                for (size_t k = 0; k < a.s1->parts.size(); ++k) {
+                    const StringPart& part = a.s1->parts[k];
+                    if (part.expr) {   // an interpolation's output is never scanned for `%`
+                        StringLit one;
+                        one.parts.push_back(part);
+                        MagicScript::Result::Piece p;
+                        p.text = interpolate(one, ctx);
+                        fr.pieces.push_back(std::move(p));
+                    } else {
+                        for (const auto& p : a.fmt[k]) fr.pieces.push_back(p);
+                    }
+                }
+                std::string text, err;
+                bool capped = false;
+                const bool ok = MagicScript::render(
+                    fr, values,
+                    [&](uint16_t addr) {
+                        uint8_t b = 0;
+                        d.peek(dbg::MemSpace::cpu(), addr, 1, &b);
+                        return b;
+                    },
+                    text, err, &capped);
+                if (!ok) {
+                    if (err.compare(0, 8, "printf: ") == 0) err.erase(0, 8);
+                    fail(a.s1->pos, "`log`: " + err);
+                }
+                if (capped)
+                    log(dbg::LogLevel::Warn, stamp() + " log %s read 65536 bytes without a NUL");
+                if (a.name.empty()) {
+                    log(dbg::LogLevel::Info, stamp() + " " + indent + text);
+                    break;
+                }
+                // To its file only: the bytes as rendered, no header, no added newline.
+                std::FILE* f = r.unit->sinks[static_cast<size_t>(a.slot)].get();
+                const std::string line = indent + text;
+                if ((!line.empty() && std::fwrite(line.data(), 1, line.size(), f) != line.size()) ||
+                    std::fflush(f) != 0)
+                    fail(a.pos, "`log`: cannot write to \"" +
+                                    r.unit->parsed.script.targets[static_cast<size_t>(a.slot)].path +
+                                    "\": " + std::strerror(errno));
                 break;
             }
             case ActionKind::Stop:

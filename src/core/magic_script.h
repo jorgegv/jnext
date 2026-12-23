@@ -56,6 +56,13 @@ public:
                        const std::function<uint8_t(uint16_t)>& peek,
                        std::string& out, std::string& error, bool* capped = nullptr);
 
+    /// Parse the conversion at `s[i] == '%'` (the next byte is not '%') into `p`.
+    /// On success `i` is past the conversion letter and "" is returned; otherwise
+    /// the reason, with no `printf: ` prefix. A non-zero `quote` is a byte that
+    /// ends the format (the port's `"`): a conversion cut by it is an error.
+    /// Shared with a debugger script's `log` (GH #653).
+    static std::string parse_conversion(const std::string& s, size_t& i, Result::Piece& p, char quote = 0);
+
 private:
     std::string buf_;
     bool        overlong_ = false;   // dropping the rest of an overlong line
