@@ -1,7 +1,7 @@
 # The magic breakpoint and the magic port
 
 Three features for putting hooks in your own code: two for debugging, one for
-ending the run from inside the program.
+talking to JNEXT from inside the program.
 
 **The magic breakpoint** is an opcode that stops the emulator. JNEXT
 recognises two conventions:
@@ -59,70 +59,11 @@ write-only: reads from it are not intercepted and follow normal port decoding.
 jnext --magic-port 0xBEEF --magic-port-mode line --load mygame.nex
 ```
 
-**The magic script port** lets the program tell JNEXT what to do, and today
-there is one thing to tell it: `exit`. Run a test program in the full Next
-context, have it say when it is done, and get its result in the shell. Enable it
-with `--magic-script-port PORT` (use a port the Next does not decode, as for
-the magic port; it cannot be the same as `--magic-port`). The program writes a
-command line to the port one byte at a time, with `OUT (C),r`:
-
-| Rule | |
-|---|---|
-| End of line | CR, LF or NUL (a C string's terminator works); an empty line is ignored |
-| Command | `exit` or `exit N`, in any case; N is a decimal number from 0 to 255 (default 0) |
-| Line | at most 255 bytes, printable ASCII or TAB |
-| An invalid line | logged with the reason; the final exit status becomes 1 (an `exit 0` cannot hide it, a non-zero `exit N` is kept); the machine keeps running |
-
-JNEXT ends the run at the end of the frame in which the line was completed,
-with status N, whichever frontend it runs in (in the window, quietly, as when it
-receives SIGTERM). The program keeps running until then, so park it after the
-command with `di` and `halt`. If it writes several `exit` lines in one frame, the
-first wins. Without the option the port is not decoded at all, so the program
-runs the same on real hardware and with the option off.
-
-In assembly:
-
-```
-        ld   bc,$BEEF           ; the script port
-        ld   hl,msg
-next:   ld   a,(hl)
-        or   a
-        jr   z,done
-        out  (c),a              ; one byte at a time
-        inc  hl
-        jr   next
-done:   di
-        halt                    ; wait for JNEXT to end the run
-msg:    defm "exit 7", 10
-        defb 0
-```
-
-In C with z88dk:
-
-```c
-#include <z80.h>
-#include <intrinsic.h>
-
-#define SCRIPT_PORT 0xBEEF
-
-static void script(const char *line)
-{
-    while (*line) z80_outp(SCRIPT_PORT, (uint8_t)*line++);
-}
-
-int main(void)
-{
-    script("exit 7\n");
-    intrinsic_di();
-    for (;;) intrinsic_halt();
-}
-```
-
-```
-jnext --headless --magic-script-port 0xBEEF --load mytest.nex; echo $?
-```
-
-prints `7`.
+**The magic script port** lets the program tell JNEXT what to do: `exit` ends
+the run with the program's own status, and `printf` prints values from the
+machine, with C's format and debugger script expressions as arguments, to
+standard output or a file. Enable it with `--magic-script-port PORT`. It has its
+own page: [The magic script port](22-the-magic-script-port.md).
 
 Working examples of the first two are in `demo/magic_bp_demo/` and
 `demo/magic_port_demo/` in the JNEXT source tree.

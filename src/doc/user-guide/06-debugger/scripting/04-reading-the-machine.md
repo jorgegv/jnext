@@ -8,6 +8,10 @@ are read as they are). Every name reads the machine as it is when the rule
 runs — except `PC` and `CYCLE` inside an event rule, which are the event's
 (see [Events](03-events.md#when-a-rule-runs)).
 
+The same names work in the arguments of a [magic script port
+`printf`](../functions/22-the-magic-script-port.md), which prints them from the
+program itself, with no script.
+
 Most of these names can also be changed with `set`: see [Changing the
 machine](08-changing-the-machine.md).
 

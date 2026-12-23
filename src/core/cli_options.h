@@ -131,6 +131,8 @@ enum class OptId {
     MagicPort,
     MagicPortMode,
     MagicScriptPort,
+    MagicScriptPortFile,
+    MagicScriptPortFileAppend,
     Record,
     WavRecord,
     WavRecordStems,
@@ -1228,7 +1230,15 @@ inline constexpr Option OPTIONS[] = {
     { "--magic-script-port", 1, Doc::Documented, OptId::MagicScriptPort,
       "PORT",
       "Enable the magic script port at PORT (hex): a program ends the\n"
-      "run with exit [N]" },
+      "run with exit [N] and prints with printf" },
+    { "--magic-script-port-file", 1, Doc::Documented, OptId::MagicScriptPortFile,
+      "FILE",
+      "Write the magic script port's printf output to FILE (truncated\n"
+      "at startup) instead of standard output" },
+    { "--magic-script-port-file-append", 0, Doc::Documented, OptId::MagicScriptPortFileAppend,
+      "",
+      "Append the printf output to the --magic-script-port-file FILE\n"
+      "instead of truncating it" },
     { "--profile", 0, Doc::Documented, OptId::Profile,
       "",
       "Enable the CPU T-state profiler (Task 21). Allocates an\n"

@@ -329,6 +329,14 @@ bool QtApp::init(int argc, char* argv[]) {
     debugger_ = std::make_unique<jnext::dbg::Debugger>(emulator_);
     debugger_->set_stop_policy(jnext::dbg::StopPolicy::Pause);
     apply_startup_coverage(*debugger_, cfg);   // GH #388 --coverage
+    if (cfg.magic_script_port_enabled) {   // GH #652: printf output, opened once per process
+        std::string why;
+        if (!magic_printf_.open(cfg.magic_script_port_file, cfg.magic_script_port_file_append, why)) {
+            Log::platform()->error("--magic-script-port-file: {}", why);
+            return false;
+        }
+        install_magic_printf(emulator_, *debugger_, magic_printf_);
+    }
     {
         jnext::dbg::LoopDriver driver;
         driver.cold_boot = [this]() {

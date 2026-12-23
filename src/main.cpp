@@ -158,7 +158,7 @@ static void print_usage(const char* prog) {
         if (o.args[0]) w += 1 + std::strlen(o.args);
         if (w > width) width = w;
     }
-    const std::size_t MAX_INLINE = 30;
+    const std::size_t MAX_INLINE = 40;   // fits the longest spelling today (38), so no option wraps onto its own line
     if (width > MAX_INLINE) width = MAX_INLINE;
 
     for (const cli::Option& o : cli::OPTIONS) {
@@ -543,6 +543,8 @@ static int run_main(int argc, char* argv[]) {
     uint16_t    magic_port_address = 0;
     bool        magic_script_port_enabled = false;   // GH #644
     uint16_t    magic_script_port_address = 0;
+    std::string magic_script_port_file;                  // GH #652
+    bool        magic_script_port_file_append = false;
     EmulatorConfig::MagicPortMode magic_port_mode = EmulatorConfig::MagicPortMode::HEX;
     bool        magic_port_mode_set = false;
     std::string record_file;
@@ -1423,6 +1425,12 @@ static int run_main(int argc, char* argv[]) {
                 magic_script_port_enabled = true;
                 if (!hex16_arg(arg, opt, v[0], magic_script_port_address)) return 1;
                 break;
+            case cli::OptId::MagicScriptPortFile:
+                magic_script_port_file = v[0];
+                break;
+            case cli::OptId::MagicScriptPortFileAppend:
+                magic_script_port_file_append = true;
+                break;
             case cli::OptId::MagicPortMode: {
                 std::string mode = v[0];
                 for (auto& c : mode) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
@@ -2092,6 +2100,10 @@ static int run_main(int argc, char* argv[]) {
               "--profile" },
             { magic_port_mode_set,          "--magic-port-mode",           magic_port_enabled,
               "--magic-port PORT" },
+            { !magic_script_port_file.empty(), "--magic-script-port-file", magic_script_port_enabled,
+              "--magic-script-port PORT" },
+            { magic_script_port_file_append, "--magic-script-port-file-append", !magic_script_port_file.empty(),
+              "--magic-script-port-file FILE" },
             { pok_trainers_count > 0,       "--pok-trainers",              pok_frames_count > 0,
               "--delayed-pok-frames N FILE" },
             { pok_frames_count > 0,         "--delayed-pok-frames",        pok_trainers_count > 0,
@@ -3305,6 +3317,8 @@ static int run_main(int argc, char* argv[]) {
         cfg.magic_port_mode = magic_port_mode;
         cfg.magic_script_port_enabled = magic_script_port_enabled;
         cfg.magic_script_port_address = magic_script_port_address;
+        cfg.magic_script_port_file = magic_script_port_file;
+        cfg.magic_script_port_file_append = magic_script_port_file_append;
         cfg.rewind_buffer_frames = rewind_buffer_frames;
         cfg.trace = trace_enabled;
         cfg.coverage = coverage_enabled;

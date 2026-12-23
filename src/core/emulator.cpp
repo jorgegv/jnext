@@ -7050,6 +7050,13 @@ bool Emulator::init(const EmulatorConfig& cfg, bool preserve_memory)
                         Log::emulator()->info("magic script port: \"{}\" at PC={:#06x}",
                                               r.line, cpu_.pc());
                     }
+                } else if (r.kind == MagicScript::Result::Kind::Printf) {
+                    std::string err = "printf: no output for the magic script port";
+                    if (!on_magic_printf || !on_magic_printf(r, err)) {
+                        magic_script_failed_ = true;
+                        Log::emulator()->error("magic script port: {}: \"{}\" - the run will exit 1",
+                                               err, r.line);
+                    }
                 } else if (r.kind == MagicScript::Result::Kind::Invalid) {
                     magic_script_failed_ = true;
                     Log::emulator()->error("magic script port: {}: \"{}\" - the run will exit 1",

@@ -370,7 +370,7 @@ and a cold boot builds a new `Emulator`.
 The **magic script port** is a second handler of the same kind, registered in
 `Emulator::init` when `magic_script_port_enabled` is set, and is how a program
 ends the run. Its writer feeds each byte to `MagicScript` (`src/core/magic_script.h`),
-a pure line parser (`Emulator::init` resets it, so a soft reset also drops a partial line; CR, LF or NUL end a line; `exit [N]` is the only command;
+a pure line parser (`Emulator::init` resets it, so a soft reset also drops a partial line; CR, LF or NUL end a line; `exit [N]` and `printf` are the commands;
 255-byte, printable-ASCII limits), and acts on its result: `exit` is latched
 (first wins) in `guest_exit_request_`, an invalid line logs an error and sets
 `magic_script_failed_`. Neither is serialised. A write made while
@@ -387,9 +387,31 @@ drop a latched request; the exit therefore takes effect at the end of the frame
 (unattended, RZX finished). `warm_start_boot_config` switches the port off for
 the warm-start recorder, as it does the magic port.
 
+`printf "FORMAT", EXPR, ...` is the second command. `MagicScript::feed` parses the
+format from the raw line into `Result::pieces` (literals with the escapes decoded,
+and conversions) and keeps the argument expressions as trimmed text in `Result::args`,
+split at top-level commas; every grammar error is an `Invalid` result, so a bad line
+never reaches the host. `MagicScript::render` is the pure formatter: it takes the
+evaluated `int32_t` values and a `peek` for `%s`, and uses `snprintf` for the integer
+conversions (the parser refuses every flag combination C leaves undefined, so all
+libcs agree). The expressions are evaluated where the expression library is
+reachable: `jnext_core` cannot link `jnext_script`, so the writer calls the
+`Emulator::on_magic_printf` hook, which `install_magic_printf`
+(`src/platform/magic_printf.h`) sets from each frontend's `init`, over the frontend's
+own `jnext::dbg::Debugger`. The hook runs INSIDE the port write that completes the
+line, so `jnext::script::eval_expr` (read-only, no script, no actions) sees the
+machine at that `OUT`, not at the end of the frame; a failure anywhere (evaluation,
+`%s` address, write) prints nothing for the line and takes the `magic_script_failed_`
+path. A missing hook is a failure too, never a silent drop. The hook is host state,
+not machine state: `emulator_cold_boot` moves it across the `~Emulator()` and
+placement-new, since that is the one site that rebuilds the `Emulator`. The sink,
+`MagicPrintfOutput`, is a frontend member opened once at `init`, so `--magic-script-port-file`
+truncates once and survives hard resets; it writes raw bytes and flushes after every
+`printf`. The replay gate in the writer comes first, so a rewind replay prints nothing.
+
 ## Tests
 
 `step_out_test`, `resume_step_off_test`, `bp_enable_test`, `io_watchpoint_test`,
 `persistent_bp_test`, `resume_guard_test` and `rewind_test` pin the primitives
-on this page without a Qt build. `magic_script_test` pins the script port (parser, machine, exit rule). `debugger_backend_test`'s `CTL-*` rows drive
+on this page without a Qt build. `magic_script_test` pins the script port (parser, machine, exit rule, `printf`: grammar, formatting, evaluation at the `OUT`, errors, cold boot, the sink). `debugger_backend_test`'s `CTL-*` rows drive
 the same paths through the facade.

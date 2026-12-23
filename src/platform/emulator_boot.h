@@ -295,6 +295,8 @@ inline void emulator_cold_boot(Emulator& emu, const EmulatorConfig& cfg) {
     const uint8_t saved_mute   = emu.audio_mute_mask();
     const uint16_t saved_channel_mute = emu.audio_channel_mute_mask();
 
+    auto saved_printf          = std::move(emu.on_magic_printf);   // GH #652: host hook, not machine state
+
     const auto saved_drops     = emu.audio_drops();   // GH #530: host state, like the mask
     auto saved_esxdos_state    = emu.esxdos_stub_state();
     // GH #93 — a card change still pending dies with the machine unless it is
@@ -395,6 +397,7 @@ inline void emulator_cold_boot(Emulator& emu, const EmulatorConfig& cfg) {
     // restore here would now be a second owner, so it is gone (qt-frontend.md
     // §7, B3 obligation 1).
     // ────────────────────────────────────────────────────────────────────────
+    emu.on_magic_printf = std::move(saved_printf);
     emu.carry_framebuffer_generation(saved_fb_generation);
     emu.set_audio_mute_mask(saved_mute);
     emu.set_audio_channel_mute_mask(saved_channel_mute);

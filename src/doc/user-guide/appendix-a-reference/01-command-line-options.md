@@ -1783,10 +1783,22 @@ with status 1.
 **--magic-script-port** *PORT*
 :   Enable the magic script port at *PORT* (hex, `0x` prefix optional,
     for example `0xBEEF`): a program writes a command line to it, byte
-    by byte, and `exit [N]` ends the run with status *N* (0 to 255,
-    default 0). Cannot share *PORT* with **--magic-port**. See [The
-    magic breakpoint and the magic
-    port](../06-debugger/functions/08-the-magic-breakpoint-and-the-magic-port.md).
+    by byte; `exit [N]` ends the run with status *N* (0 to 255,
+    default 0) and `printf "FORMAT", ...` prints values from the
+    machine. Cannot share *PORT* with **--magic-port**. See [The magic
+    script port](../06-debugger/functions/22-the-magic-script-port.md).
+
+**--magic-script-port-file** *FILE*
+:   Write the `printf` output of the magic script port to *FILE*,
+    truncated when jnext starts, instead of standard output. Requires
+    **--magic-script-port**; a *FILE* that cannot be created is a
+    startup error. See [The magic script
+    port](../06-debugger/functions/22-the-magic-script-port.md).
+
+**--magic-script-port-file-append**
+:   Append the `printf` output to the **--magic-script-port-file**
+    *FILE* instead of truncating it. Requires
+    **--magic-script-port-file**.
 
 **--profile**
 :   Enable the CPU T-state profiler. It allocates an mmap’d histogram

@@ -64,6 +64,14 @@ bool HeadlessApp::init(int argc, char* argv[]) {
     debugger_->set_stop_policy(cfg.debugger_start ? jnext::dbg::StopPolicy::Pause
                                                   : jnext::dbg::StopPolicy::ExitNonZero);
     apply_startup_coverage(*debugger_, config_);   // GH #388 --coverage
+    if (config_.magic_script_port_enabled) {   // GH #652: printf output, opened once per process
+        std::string why;
+        if (!magic_printf_.open(config_.magic_script_port_file, config_.magic_script_port_file_append, why)) {
+            Log::platform()->error("--magic-script-port-file: {}", why);
+            return false;
+        }
+        install_magic_printf(emulator_, *debugger_, magic_printf_);
+    }
     jnext::dbg::LoopDriver driver;
     driver.cold_boot = [this]() {
         boot_machine(std::string());

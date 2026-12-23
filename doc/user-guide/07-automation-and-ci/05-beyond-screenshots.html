@@ -2416,6 +2416,8 @@
       
         
       
+        
+      
     
     
     
@@ -2676,6 +2678,34 @@
     
   
     The magic breakpoint and the magic port
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../06-debugger/functions/22-the-magic-script-port.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    The magic script port
   
 
     
@@ -4625,8 +4655,10 @@
   it buffers until a CR/LF, which makes it a <code>printf</code> your test can grep. JNEXT
   uses exactly this in <code>test/00regression/scripts/magic-port-func.sh</code>.</li>
 <li><strong><code>--magic-script-port</code></strong> lets the program end the run itself with its own
-  exit status (<code>exit 7</code> written to the port), so a test program can report its
-  result to the shell (chapter 6).</li>
+  exit status (<code>exit 7</code> written to the port), and print its results with
+  <code>printf</code>, to standard output or a file, so a test program can report its
+  result to the shell (<a href="../06-debugger/functions/22-the-magic-script-port.html">The magic script
+  port</a>).</li>
 <li><strong><code>--magic-breakpoint</code></strong> lets a program halt the emulator from inside itself
   (see chapter 6).</li>
 <li><strong><code>--delayed-snapshot</code></strong> saves machine state rather than a picture, at a
