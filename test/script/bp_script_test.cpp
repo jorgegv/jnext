@@ -976,6 +976,26 @@ static void engine_s3_rows() {
           lr.ok() && lr.warnings.empty() && miss.empty(), dstr(lr.errors) + dstr(lr.warnings) + miss + o.text);
 }
 
+static void log_target_row(Fix& f) {
+    const std::string dir  = jtp::make_temp_dir("bpj49_");
+    const std::string keep = (std::filesystem::path(dir) / "keep.txt").generic_string();
+    {
+        std::ofstream o(keep, std::ios::binary);
+        o << "KEEP";
+    }
+    const BpRead r = bp_specs_from_script("log_target t \"" + keep + "\"\non execute 0x8000 do stop end\n", *f.dbg);
+    std::string left;
+    {
+        std::ifstream in(keep, std::ios::binary);
+        std::getline(in, left);
+    }
+    std::error_code ec;
+    std::filesystem::remove_all(dir, ec);
+    check("BPJ-49", "a breakpoint file holding a `log_target` is refused, all or nothing, naming it like the `var` refusal; the codec never opens the file",
+          !r.ok() && r.specs.empty() && r.errors[0].message.find("`log_target`") != std::string::npos && left == "KEEP",
+          dstr(r.errors) + left);
+}
+
 int main() {
     std::printf("bp_script_test (GH #376)\n");
     {
@@ -989,6 +1009,7 @@ int main() {
         save_s3_more_rows();
         audio_rows(f);
         audio_dropped_dac_row(f);
+        log_target_row(f);
     }
     engine_audio_rows();
     engine_rows();

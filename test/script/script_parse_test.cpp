@@ -23,6 +23,7 @@
 //
 // Run: ./build/test/script_parse_test
 
+#include "core/magic_script.h"
 #include "script/check.h"
 #include "script/expr_compiler.h"
 #include "script/lexer.h"
@@ -2494,6 +2495,164 @@ static void depth_rows() {
 
 // ── main ───────────────────────────────────────────────────────────────────
 
+// ── GH #653: `log_target NAME "FILE" [append]`, `log to NAME`, and the printf-style `log` ──────────
+
+/// The pieces of one literal part as "L:text" / "C:<conv>/<flags>/<width>/<precision>" joined by '|'.
+static std::string pieces_str(const std::vector<MagicScript::Result::Piece>& v) {
+    std::string out;
+    for (const auto& p : v) {
+        if (!out.empty()) out += "|";
+        if (p.literal) out += "L:" + p.text;
+        else out += std::string("C:") + p.conv + "/" + p.flags + "/" + std::to_string(p.width) + "/" +
+                    std::to_string(p.precision);
+    }
+    return out;
+}
+
+static const Action* act0(const ParseResult& r) {
+    return (r.ok() && r.script.rules.size() == 1 && r.script.rules[0].body.size() == 1)
+               ? &r.script.rules[0].body[0] : nullptr;
+}
+
+static void logt_rows() {
+    {
+        const ParseResult a = P("log_target t \"f.txt\"\n");
+        const ParseResult b = P("log_target t \"f.txt\" append\n");
+        const ParseResult c = P("var x = 1\nlog_target a \"p\"\non frame do end\nlog_target b \"q\" append\nvar y = 2\n");
+        check("PARSE-LOGT-01", "`log_target NAME \"FILE\" [append]` parses, before, between and after vars and rules",
+              a.ok() && a.script.targets.size() == 1 && a.script.targets[0].name == "t" &&
+                  a.script.targets[0].path == "f.txt" && !a.script.targets[0].append &&
+                  b.ok() && b.script.targets[0].append &&
+                  c.ok() && c.script.targets.size() == 2 && c.script.vars.size() == 2 &&
+                  c.script.rules.size() == 1 && c.script.targets[1].name == "b" && c.script.targets[1].append,
+              dstr(a.error) + dstr(b.error) + dstr(c.error));
+    }
+    {
+        const ParseResult a = P("on frame do log to t indent 2 \"x\" end\n");
+        const ParseResult b = P("on frame do log \"x\" end\n");
+        const Action* x = act0(a);
+        const Action* y = act0(b);
+        check("PARSE-LOGT-02", "`log to T indent N \"x\"` carries the target and the indent; a plain log has no target, "
+                               "no arguments and is not decoded",
+              x && x->name == "t" && x->e1 && x->e1->kind == ExprKind::Int && x->e1->value == 2 && x->decoded &&
+                  y && y->name.empty() && y->args.empty() && !y->decoded && y->fmt.empty(),
+              dstr(a.error) + dstr(b.error));
+    }
+    {
+        const ParseResult r = P("on frame do log \"${FRAME} A=%02X %s%%\", A, @m end\n");
+        const Action* x = act0(r);
+        const bool shape = x && x->args.size() == 2 && x->fmt.size() == 2 && x->fmt[0].empty() &&
+                           pieces_str(x->fmt[1]) == "L: A=|C:X/0/2/-1|L: |C:s//-1/-1|L:%";
+        check("PARSE-LOGT-03", "a log with arguments splits its literal parts into literal and conversion pieces "
+                               "(`%%` is a literal `%`); an interpolation part has none",
+              shape, dstr(r.error) + (x && x->fmt.size() > 1 ? pieces_str(x->fmt[1]) : std::string()));
+    }
+    {
+        const ParseResult a = P("on frame do log \"50% done\" end\n");
+        const ParseResult b = P("on frame do log to t \"100%\" end\n");
+        const Action* x = act0(a);
+        const Action* y = act0(b);
+        check("PARSE-LOGT-04", "a string with no arguments is not a format: `%` stays as written, with or without a target",
+              x && x->args.empty() && !x->decoded && x->s1->parts.size() == 1 && x->s1->parts[0].text == "50% done" &&
+                  y && y->args.empty() && y->decoded && y->fmt.size() == 1 && pieces_str(y->fmt[0]) == "L:100%",
+              dstr(a.error) + dstr(b.error));
+    }
+    {
+        const ParseResult a = P("on frame do log to t \"a\\nb\\tc\\\\d\\x41\\x7a e\" end\n");
+        const ParseResult b = P("on frame do log \"%c\\x25d\", 65 end\n");
+        const ParseResult c = P("on frame do log \"C:\\dir\\\" end\n");
+        const Action* x = act0(a);
+        const Action* y = act0(b);
+        const Action* z = act0(c);
+        check("PARSE-LOGT-05", "in a log with a target or arguments the port's escapes \\n \\t \\\\ \\xHH are decoded; "
+                               "`\\x25` is a literal `%`, never a conversion",
+              x && x->fmt.size() == 1 && pieces_str(x->fmt[0]) == std::string("L:a\nb\tc\\dAz e") &&
+                  y && y->fmt.size() == 1 && pieces_str(y->fmt[0]) == "C:c//-1/-1|L:%d",
+              dstr(a.error) + dstr(b.error));
+        check("PARSE-LOGT-06", "a plain log keeps today's no-escapes rule: `\"C:\\dir\\\"` is a string ending in a backslash",
+              z && !z->decoded && z->s1->parts.size() == 1 && z->s1->parts[0].text == "C:\\dir\\", dstr(c.error));
+    }
+    check("PERR-LOGT-01", "`log_target \"f.txt\"` is an error at the string: a name is expected",
+          err_at(P("log_target \"f.txt\"\n").error, 1, 12, "expected a log target name"));
+    check("PERR-LOGT-02", "`log_target t on frame do end` is an error at `on`: a string is expected",
+          err_at(P("log_target t on frame do end\n").error, 1, 14, "expected a string"));
+    check("PERR-LOGT-03", "a `${}` in the file name is an error at the string",
+          err_at(P("log_target t \"f${A}.txt\"\n").error, 1, 14, "cannot hold `${...}`"));
+    {
+        const char* srcs[] = {"var to = 1\n", "var append = 1\n", "var log_target = 1\n", "log_target on \"f\"\n"};
+        bool all = true;
+        std::string det;
+        for (const char* t : srcs) {
+            const ParseResult r = P(t);
+            all = all && r.error && r.error->message.find("is a reserved name") != std::string::npos;
+            det += dstr(r.error) + "; ";
+        }
+        check("PERR-LOGT-04", "`to`, `append` and `log_target` are reserved names", all, det);
+    }
+    check("PERR-LOGT-05", "`log indent 2 to t \"x\"`: the order is fixed, the error is at `to`",
+          err_at(P("on frame do log indent 2 to t \"x\" end\n").error, 1, 26, "expected a string"));
+    {
+        const char* srcs[] = {"on frame do log \"%f\", A end\n",   "on frame do log \"%ld\", A end\n",
+                              "on frame do log \"%#d\", A end\n", "on frame do log \"%.2c\", A end\n",
+                              "on frame do log \"%\", A end\n",   "on frame do log \"%${A}d\", B end\n"};
+        bool all = true;
+        std::string det;
+        for (const char* t : srcs) {
+            const ParseResult r = P(t);
+            all = all && err_at(r.error, 1, 17, "`log`: ");
+            det += dstr(r.error) + "; ";
+        }
+        check("PERR-LOGT-06", "a bad conversion, one cut off by the end or by `${}`, is an error at the string "
+                              "(the port's conversion rules)", all, det);
+    }
+    {
+        const ParseResult a = P("on frame do log \"%d %d\", A end\n");
+        const ParseResult b = P("on frame do log \"%d\", A, B end\n");
+        const ParseResult c = P("on frame do log \"x\", end\n");
+        check("PERR-LOGT-07", "a conversion/argument count mismatch is an error at the string; a trailing comma "
+                              "expects an expression",
+              err_at(a.error, 1, 17, "the format has 2 conversions and 1 argument") &&
+                  err_at(b.error, 1, 17, "the format has 1 conversion and 2 arguments") &&
+                  c.error && c.error->message.find("expression") != std::string::npos,
+              dstr(a.error) + dstr(b.error) + dstr(c.error));
+    }
+    {
+        const char* srcs[] = {"on frame do log to t \"\\q\" end\n", "on frame do log to t \"\\x4\" end\n",
+                              "on frame do log to t \"a\\\" end\n", "on frame do log to t \"\\${FRAME}\" end\n"};
+        bool all = true;
+        std::string det;
+        for (const char* t : srcs) {
+            const ParseResult r = P(t);
+            all = all && err_at(r.error, 1, 22, "`log`: ");
+            det += dstr(r.error) + "; ";
+        }
+        check("PERR-LOGT-08", "an unknown escape, a short \\x and a backslash ending a part are errors at the string",
+              all, det);
+    }
+    {
+        const auto a = P_check("on frame do log to nope \"x\" end\n");
+        const auto b = P_check("log_target nope \"f\"\non frame do log to nope \"x\" end\n");
+        const auto c = P_check("on frame do log to nope \"x\" end\nlog_target nope \"f\"\n");
+        check("CHK-LOGT-01", "a `log to` naming no target is an error at the name; declared before or after the rule it checks clean",
+              one_err_at(a, 1, 20, "`nope` names no log target (declare it with `log_target`)") && b.empty() && c.empty(),
+              dstr(a) + dstr(b) + dstr(c));
+    }
+    {
+        const auto a = P_check("log_target t \"a\"\nlog_target t \"b\"\n");
+        const auto b = P_check("var t = 0\nt: on frame do end\nlog_target t \"f\"\n");
+        check("CHK-LOGT-02", "a target declared twice is an error at the second; a target may share a name with a var and a label",
+              one_err_at(a, 2, 1, "already declared at line 1") && b.empty(), dstr(a) + dstr(b));
+    }
+    {
+        const auto a = P_check("on stop do log \"%d\", REASON end\n");
+        const auto b = P_check("on frame do log \"%d\", VALUE end\n");
+        check("CHK-LOGT-03", "the arguments are bound as integers: a string is refused, a payload name outside its event is refused",
+              !a.empty() && a[0].message.find("an integer is needed here, not a string") != std::string::npos &&
+                  !b.empty(),
+              dstr(a) + dstr(b));
+    }
+}
+
 int main() {
     std::printf("script_parse_test — the debugger DSL front end and expression library (GH #26 WP1)\n");
 
@@ -2505,6 +2664,7 @@ int main() {
     lvalue_rows();
     expr_rows();
     check_rows();
+    logt_rows();
     work_rows();
 
     // The machine the evaluation rows read: a 48K parked on `JR $`, run two

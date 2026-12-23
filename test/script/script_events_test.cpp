@@ -3595,6 +3595,192 @@ static void audio_rows() {
     }
 }
 
+// =========================================================================
+// LOG TARGETS (GH #653) — `log_target NAME "FILE" [append]`, `log to NAME "..." [, args]`
+//
+// Oracles: the owner's spec (the bytes of a targeted line are exactly the rendered text: no
+// header, no added newline; truncated at load unless `append`), and C printf semantics as the
+// magic script port pins them (MSCR-24..33). Every file is read while the Rig is alive, which
+// is what proves the flush after each line.
+// =========================================================================
+
+static std::string slurp(const std::string& path) {
+    const auto v = read_file(path);
+    return std::string(v.begin(), v.end());
+}
+
+static void logt_rows() {
+    const std::string nl = "\\n";   // the script's escape for a newline
+    {
+        const std::string p = sev_tmp("logt01.txt");
+        write_file(p, "old\n");
+        Rig g(kWriter);
+        const bool ok = g.load("log_target t \"" + p + "\"\non write 0x9000 do log to t \"hello ${VALUE:x2}" + nl + "\" end\n");
+        const size_t at_load = read_file(p).size();
+        g.frames(1);
+        check("SCRIPT-EV-LOGT-01", "a `log_target` is truncated when the script loads; `log to` writes the rendered text only "
+                                   "(no `[jds` header, no added newline, `\\n` is an explicit LF), flushed, and not into the script log",
+              ok && at_load == 0 && slurp(p) == "hello 5A\n" && g.sink.count("hello") == 0,
+              dstr(g.last.errors) + " load=" + std::to_string(at_load) + " file=[" + slurp(p) + "] " + g.sink.tail());
+    }
+    {
+        const std::string p = sev_tmp("logt02.txt");
+        write_file(p, "old\n");
+        Rig g(kWriter);
+        const bool ok = g.load("log_target t \"" + p + "\" append\non write 0x9000 do log to t \"hello ${VALUE:x2}" + nl + "\" end\n");
+        g.frames(1);
+        check("SCRIPT-EV-LOGT-02", "an `append` target keeps the file's content and adds after it",
+              ok && slurp(p) == "old\nhello 5A\n", dstr(g.last.errors) + " file=[" + slurp(p) + "]");
+    }
+    {
+        const std::string p1 = sev_tmp("logt03a.txt"), p2 = sev_tmp("logt03b.txt"), p3 = sev_tmp("logt03c.txt");
+        write_file(p1, "stale");
+        write_file(p2, "kept");
+        std::remove(p3.c_str());
+        Rig g(kPark);
+        const bool ok = g.load("log_target a \"" + p1 + "\"\nlog_target b \"" + p2 + "\" append\nlog_target c \"" + p3 +
+                               "\" append\non frame do end\n");
+        check("SCRIPT-EV-LOGT-03", "a declared target that is never written is still truncated at load; `append` keeps its "
+                                   "content; a missing file is created empty",
+              ok && slurp(p1).empty() && slurp(p2) == "kept" && std::filesystem::exists(p3) && slurp(p3).empty(),
+              dstr(g.last.errors));
+    }
+    {
+        const std::string p = sev_tmp("logt04.txt");
+        Rig g(kWriter);
+        g.emu.mmu().write(0x9100, 'h');
+        g.emu.mmu().write(0x9101, 'i');
+        g.emu.mmu().write(0x9102, 0);
+        const bool ok = g.load("log_target t \"" + p + "\"\non write 0x9000 do log to t indent 2 "
+                               "\"A=%02X [%s] %5d|%-3c|%c%%" + nl + "\", A, 0x9100, 42, 66, 0 end\n");
+        g.frames(1);
+        std::string want = "  A=5A [hi]    42|B  |";
+        want += '\0';
+        want += "%\n";
+        check("SCRIPT-EV-LOGT-04", "a formatted targeted line: indent, C conversions with flags and width, `%s` an address, "
+                                   "`%c` 0 a NUL byte, `%%`; the file holds exactly those bytes",
+              ok && slurp(p) == want, dstr(g.last.errors) + " len=" + std::to_string(slurp(p).size()));
+    }
+    {
+        const std::string p = sev_tmp("logt05.txt");
+        Rig g(kWriter);
+        const bool ok = g.load("log_target t \"" + p + "\"\non write 0x9000 do stop \"50%d\" end\n"
+                               "on stop do log to t \"%d:${REASON}" + nl + "\", 7 end\n");
+        g.frames(1);
+        check("SCRIPT-EV-LOGT-05", "an interpolation's output is never scanned for `%`: a stop reason `50%d` is text",
+              ok && slurp(p) == "7:50%d\n", dstr(g.last.errors) + " file=[" + slurp(p) + "] " + g.sink.tail());
+    }
+    {
+        Rig g(kWriter);
+        const bool ok = g.load("on write 0x9000 do log indent 1 \"A=%02X\", A\nlog \"50% done\"\nlog \"p\\nq%d\", 1 end\n");
+        g.frames(1);
+        const std::string a = g.sink.first("A=5A"), b = g.sink.first("50% done"), c = g.sink.first("p\nq1");
+        // The sink's lines carry the backend's " [client N]" suffix.
+        const auto tail = [](const std::string& l, const std::string& t) { return l.find(t + " [client") != std::string::npos; };
+        check("SCRIPT-EV-LOGT-06", "an untargeted `log` stays a header line: with arguments it is formatted (indent after the "
+                                   "header), with none `%` is verbatim, and an escaped `\\n` breaks the line inside the log",
+              ok && a.rfind("[jds F:", 0) == 0 && tail(a, "]  A=5A") && b.rfind("[jds F:", 0) == 0 && tail(b, "] 50% done") &&
+                  !c.empty() && c.rfind("[jds F:", 0) == 0,
+              dstr(g.last.errors) + g.sink.tail());
+    }
+    {
+        const std::string keep = sev_tmp("logt07keep.txt");
+        write_file(keep, "KEEP");
+        const std::string dir = sev_tmp("logt07dir");
+        std::filesystem::create_directories(dir);
+        const std::string missing = sev_tmp("no-such-dir/x.txt");
+        const std::vector<std::string> paths = {missing, "", dir};
+        bool all = true;
+        std::string det;
+        for (const std::string& path : paths) {
+            Rig g(kWriter);
+            const bool ok = g.load("log_target t \"" + path + "\"\non write 0x9000 do log \"x\" end\n");
+            const bool good = !ok && g.last.errors.size() == 1 && g.last.errors[0].pos.line == 1 &&
+                              g.last.errors[0].pos.column == 14 &&
+                              g.last.errors[0].message.find("cannot open \"" + path + "\"") != std::string::npos &&
+                              g.subs().empty() && g.eng->rules().empty();
+            all = all && good;
+            det += "[" + path + ": " + dstr(g.last.errors) + "] ";
+        }
+        Rig g(kWriter);
+        const bool ok = g.load("log_target a \"" + keep + "\" append\nlog_target b \"" + missing + "\"\n"
+                               "log_target c \"" + keep + "\"\non frame do end\n");
+        check("SCRIPT-EV-LOGT-07", "a target that cannot be opened (missing directory, empty name, a directory) is a load error "
+                                   "at the file string with nothing registered, and no earlier target's file is truncated",
+              all && !ok && slurp(keep) == "KEEP" && g.subs().empty(), det + dstr(g.last.errors));
+    }
+    {
+        const std::string p = sev_tmp("logt08.txt");
+        const std::string alias = sev_tmp("logt08dir");
+        std::filesystem::create_directories(alias);
+        const std::string dotted = alias + "/../logt08.txt";
+        Rig g(kWriter);
+        const bool ok1 = g.load("log_target a \"" + p + "\"\nlog_target b \"" + dotted + "\"\n"
+                                "on write 0x9000 do log to a \"a${VALUE}" + nl + "\" end\n"
+                                "on write 0x9001 do log to b \"b${VALUE}" + nl + "\" end\n", "one.jds");
+        const bool ok2 = g.load("log_target c \"" + p + "\" append\non write 0x9000 do log to c \"c" + nl + "\" end\n", "two.jds");
+        g.frames(1);
+        check("SCRIPT-EV-LOGT-08", "two targets on one file, and a second script's append target on it, interleave their lines "
+                                   "in write order: none overwrites another",
+              ok1 && ok2 && slurp(p) == "a90\nc\nb119\n", dstr(g.last.errors) + " file=[" + slurp(p) + "]");
+    }
+    {
+        const std::string p = sev_tmp("logt09.txt");
+        Rig g(kWriter);
+        const bool ok = g.load("log_target t \"" + p + "\"\non write 0x9000 do log to t \"%s\", 0x10000 end\n");
+        g.frames(2);
+        const bool oob = ok && slurp(p).empty() && g.host_exits == std::vector<int>{1} &&
+                         g.sink.count("outside 0..0xFFFF") == 1;
+        Rig h(kWriter);
+        const bool ok2 = h.load("var z = 0\nlog_target t \"" + p + "\"\non write 0x9000 do log to t \"%d %d\", 1, 1 / z end\n");
+        h.frames(2);
+        check("SCRIPT-EV-LOGT-09", "a `%s` address outside 0..0xFFFF or a failing argument is a run-time error (rule disabled, "
+                                   "exit 1) and writes nothing, not even the text before the failing conversion",
+              oob && ok2 && slurp(p).empty() && h.host_exits == std::vector<int>{1} && h.sink.count("division by zero") == 1,
+              g.sink.tail() + h.sink.tail());
+    }
+    {
+        const std::string p = sev_tmp("logt10.txt");
+        Rig g(kPark, MachineType::ZXN_ISSUE2);
+        g.emu.nextreg().write(0x50, 0x10);
+        g.emu.nextreg().write(0x51, 0x11);
+        for (uint32_t a = 0; a < 0x10000; ++a)
+            if (a < PROG || a >= PROG + kPark.size()) g.emu.mmu().write(static_cast<uint16_t>(a), 'x');
+        const bool ok = g.load("log_target t \"" + p + "\"\non frame do log to t \"%s" + nl + "\", 0 end\n");
+        g.frames(1);
+        const std::string f = slurp(p);
+        check("SCRIPT-EV-LOGT-10", "`%s` stops at 64 KB without a NUL: 65536 bytes are written and a warning says so",
+              ok && f.size() == 65537 && f.back() == '\n' && g.sink.count("65536 bytes without a NUL") == 1,
+              dstr(g.last.errors) + " size=" + std::to_string(f.size()) + g.sink.tail());
+    }
+    {
+        const std::string p = sev_tmp("logt-\xC3\xB1.txt");
+        Rig g(kWriter);
+        const bool ok = g.load("log_target t \"" + p + "\"\non write 0x9000 do log to t \"u" + nl + "\" end\n");
+        g.frames(1);
+        check("SCRIPT-EV-LOGT-11", "a non-ASCII (UTF-8) file name is passed through unchanged and the line is read back by it",
+              ok && slurp(p) == "u\n", dstr(g.last.errors));
+    }
+    {
+        const std::string t = sev_tmp("logt-host-t.txt"), u = sev_tmp("logt-host-u.txt");
+        write_file(t, "old-t\n");
+        write_file(u, "old\n");
+        HostRig g;
+        ScriptHostOptions o;
+        o.scripts = {tmp_file("logt.jds", "log_target t \"" + t + "\"\nlog_target u \"" + u + "\" append\n"
+                                          "on frame 0 do log to t \"t${FRAME}" + nl + "\" log to u \"u${FRAME}" + nl + "\" end\n")};
+        const bool ok = g.start(o);
+        const bool at_start = slurp(t).empty() && slurp(u) == "old\n";
+        g.run(1);
+        const bool written = slurp(t) == "t0\n" && slurp(u) == "old\nu0\n";
+        const auto again = g.host->reload();
+        check("SCRIPT-HOST-LOGT-01", "through the host: start() truncates a plain target and keeps an `append` one; reload() "
+                                     "truncates the plain one again and keeps the appended lines",
+              ok && at_start && written && again.size() == 1 && again[0].ok() && slurp(t).empty() && slurp(u) == "old\nu0\n",
+              g.sink.tail());
+    }
+}
+
 int main() {
     std::printf("script_events_test — the debugger DSL engine on a real machine (GH #26 WP3)\n");
 
@@ -3625,6 +3811,7 @@ int main() {
     run_group("static_stop", static_stop_rows);
     run_group("exit", exit_rows);
     run_group("src", src_rows);
+    run_group("logt", logt_rows);
 
     std::printf("\n======================================================\n");
     std::printf("Total: %4d  Passed: %4d  Failed: %4d  Skipped: %4d\n", g_total, g_pass, g_fail, g_skip);

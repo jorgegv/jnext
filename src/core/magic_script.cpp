@@ -81,47 +81,10 @@ std::string parse_printf(const std::string& rest, MagicScript::Result& r) {
         if (c != '%') { lit += c; ++i; continue; }
 
         // A conversion: %[flags][width][.precision]conv
-        const size_t start = i;
-        ++i;
-        if (i < rest.size() && rest[i] == '%') { lit += '%'; ++i; continue; }
+        if (i + 1 < rest.size() && rest[i + 1] == '%') { lit += '%'; i += 2; continue; }
         Piece p;
-        p.literal = false;
-        while (i < rest.size() && std::string("-+ 0#").find(rest[i]) != std::string::npos)
-            p.flags += rest[i++];
-        auto number = [&](int& out) {
-            long v = 0;
-            while (i < rest.size() && rest[i] >= '0' && rest[i] <= '9') {
-                v = v * 10 + (rest[i++] - '0');
-                if (v > 65535) return false;
-            }
-            out = static_cast<int>(v);
-            return true;
-        };
-        bool has_width = i < rest.size() && rest[i] >= '0' && rest[i] <= '9';
-        if (has_width) {
-            int w = 0;
-            if (!number(w)) return "printf: width above 65535 in '" + rest.substr(start, i - start) + "'";
-            p.width = w;
-        }
-        if (i < rest.size() && rest[i] == '.') {
-            ++i;
-            int pr = 0;
-            if (!number(pr)) return "printf: precision above 65535 in '" + rest.substr(start, i - start) + "'";
-            p.precision = pr;
-        }
-        if (i >= rest.size()) return "printf: format ends inside a conversion";
-        if (rest[i] == '"') return "printf: format ends inside a conversion";
-        const char conv = rest[i++];
-        if (std::string("diuxXocs").find(conv) == std::string::npos)
-            return "printf: conversion '" + rest.substr(start, i - start) + "' is not supported";
-        p.conv = conv;
-        const std::string spec = rest.substr(start, i - start);
-        if (p.flags.find('#') != std::string::npos && std::string("diucs").find(conv) != std::string::npos)
-            return "printf: flag '#' is undefined for '" + spec + "'";
-        if (p.flags.find('0') != std::string::npos && (conv == 'c' || conv == 's'))
-            return "printf: flag '0' is undefined for '" + spec + "'";
-        if (p.precision >= 0 && conv == 'c')
-            return "printf: a precision is undefined for '" + spec + "'";
+        const std::string why = MagicScript::parse_conversion(rest, i, p, '"');
+        if (!why.empty()) return "printf: " + why;
         flush();
         r.pieces.push_back(p);
         ++convs;
@@ -160,6 +123,53 @@ std::string parse_printf(const std::string& rest, MagicScript::Result& r) {
 }
 
 }  // namespace
+
+// The conversion at s[i] == '%' (the next byte is not '%'). On success `i` is past
+// the conversion letter and "" is returned; otherwise the reason, with no prefix.
+// `quote`, when non-zero, is a byte that ends the format: a conversion cut by it
+// is "format ends inside a conversion".
+std::string MagicScript::parse_conversion(const std::string& rest, size_t& i, Result::Piece& p, char quote) {
+    const size_t start = i;
+    ++i;
+    p.literal = false;
+    while (i < rest.size() && std::string("-+ 0#").find(rest[i]) != std::string::npos)
+        p.flags += rest[i++];
+    auto number = [&](int& out) {
+        long v = 0;
+        while (i < rest.size() && rest[i] >= '0' && rest[i] <= '9') {
+            v = v * 10 + (rest[i++] - '0');
+            if (v > 65535) return false;
+        }
+        out = static_cast<int>(v);
+        return true;
+    };
+    bool has_width = i < rest.size() && rest[i] >= '0' && rest[i] <= '9';
+    if (has_width) {
+        int w = 0;
+        if (!number(w)) return "width above 65535 in '" + rest.substr(start, i - start) + "'";
+        p.width = w;
+    }
+    if (i < rest.size() && rest[i] == '.') {
+        ++i;
+        int pr = 0;
+        if (!number(pr)) return "precision above 65535 in '" + rest.substr(start, i - start) + "'";
+        p.precision = pr;
+    }
+    if (i >= rest.size()) return "format ends inside a conversion";
+    if (quote != 0 && rest[i] == quote) return "format ends inside a conversion";
+    const char conv = rest[i++];
+    if (std::string("diuxXocs").find(conv) == std::string::npos)
+        return "conversion '" + rest.substr(start, i - start) + "' is not supported";
+    p.conv = conv;
+    const std::string spec = rest.substr(start, i - start);
+    if (p.flags.find('#') != std::string::npos && std::string("diucs").find(conv) != std::string::npos)
+        return "flag '#' is undefined for '" + spec + "'";
+    if (p.flags.find('0') != std::string::npos && (conv == 'c' || conv == 's'))
+        return "flag '0' is undefined for '" + spec + "'";
+    if (p.precision >= 0 && conv == 'c')
+        return "a precision is undefined for '" + spec + "'";
+    return {};
+}
 
 MagicScript::Result MagicScript::feed(uint8_t byte) {
     Result r;
