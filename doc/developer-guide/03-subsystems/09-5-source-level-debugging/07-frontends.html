@@ -3709,9 +3709,9 @@ unconditionally). So a DeZog user gets no C variables from jnext. What DZRP shar
 (<a href="01-which-memory.html">3.9.5.1</a>). <code>CMD_GET_REGISTERS</code> reports <code>0xFF</code> for every ROM slot
 (<code>is_rom</code>, <code>dzrp_server.cpp:537-540</code>), because DeZog has no bank for the ROM values
 <code>0xE0</code>-<code>0xFE</code>.</p>
-<p><strong>Scripts.</strong> <code>on execute FILE:LINE</code> resolves through <code>source_map().resolve()</code> at load time (<code>source_map().resolve()</code>, <code>script_engine.cpp:364</code>) and
+<p><strong>Scripts.</strong> <code>on execute FILE:LINE</code> resolves through <code>source_map().resolve()</code> at load time (<code>source_map().resolve()</code>, <code>script_engine.cpp:332</code>) and
 subscribes one <code>Execute</code> per start, each with the <code>space</code> its place was compiled for
-(<code>space</code>, <code>script_engine.cpp:380</code>); an unknown line is a diagnostic that names the reason. <code>--map</code> loads symbols
+(<code>space</code>, <code>script_engine.cpp:348</code>); an unknown line is a diagnostic that names the reason. <code>--map</code> loads symbols
 with <code>MapFormat::Z88dkOrSjasmplus</code> (<code>script_host.cpp:187</code>, <a href="03-loaders.html">3.9.5.3</a>). Held scripts and the
 rest of the language are in <a href="../13-the-debugger-scripting-language.html">3.10.6</a>.</p>
 <p><code>cvar(PATH)</code> is the one atom that reads a C variable: <code>eval_int()</code> (<code>evaluator.cpp:278</code>) calls

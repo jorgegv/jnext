@@ -3492,11 +3492,13 @@ active, the first mutation logs a warning.</p>
 reserved words); <code>log to NAME</code> is <code>Action::name</code> / <code>name_pos</code>, resolved by the
 checker to <code>Action::slot</code>, the index into <code>Script::targets</code>. The <code>ScriptEngine::Unit</code>
 owns the open files (<code>sinks</code>, one <code>FILE*</code> per target) and <code>load()</code> opens them in two
-phases, after the rules' subscriptions are built and before any is registered: every
-target is opened for append, which creates a missing file and truncates nothing, and
-only when all have opened are the ones without <code>append</code> truncated (a second <code>fopen "wb"</code>
-closed at once). So a script that fails to load has emptied none of its files, and the
-errors are positioned at the file string. The handles stay append-only, so two targets
+phases, as its last step, after every other check has passed and the subscriptions are
+registered: every target is opened for append, which creates a missing file and truncates
+nothing, and only when all have opened are the ones without <code>append</code> truncated (a second
+<code>fopen "wb"</code> closed at once). So a script rejected for any other reason has emptied none of
+its files, and an open error is positioned at the file string and unregisters the rules.
+(One host-file case remains: if a <code>wb</code> open fails after an earlier target was truncated,
+that earlier file stays empty.) The handles stay append-only, so two targets
 or two scripts on one file (an alias of any kind) interleave lines in write order and
 never overwrite one another; truncation happens only at load, which is why a reload
 (<code>unload_all()</code> closes the files through <code>units_.clear()</code>) empties the files again.
