@@ -83,7 +83,7 @@ bool is_exit(const MagicScript::Result& r, int code) { return r.kind == K::Exit 
 // ── Emulator helpers ──────────────────────────────────────────────────
 
 constexpr uint16_t PROG = 0x8000;
-constexpr uint16_t MSG  = 0x8011;
+constexpr uint16_t MSG_ADDR  = 0x8011;
 
 // A ZX48K machine; `script_port` < 0 leaves the option off.
 void build(Emulator& emu, int script_port, int magic_port = -1) {
@@ -106,7 +106,7 @@ void build(Emulator& emu, int script_port, int magic_port = -1) {
 void load_program(Emulator& emu, uint16_t port, const std::string& msg) {
     std::vector<uint8_t> p = {
         0x01, static_cast<uint8_t>(port & 0xFF), static_cast<uint8_t>(port >> 8),
-        0x21, static_cast<uint8_t>(MSG & 0xFF), static_cast<uint8_t>(MSG >> 8),
+        0x21, static_cast<uint8_t>(MSG_ADDR & 0xFF), static_cast<uint8_t>(MSG_ADDR >> 8),
         0x7E, 0xB7, 0x28, 0x05, 0xED, 0x79, 0x23, 0x18, 0xF7, 0xF3, 0x76,
     };
     for (unsigned char c : msg) p.push_back(c);
@@ -645,7 +645,7 @@ int main() {
         load_program(rig.emu, 0xBEEF, line + "\n");
         run(rig.emu);
         char want[64];
-        std::snprintf(want, sizeof want, "0A BEEF %04X 800A", MSG + static_cast<unsigned>(line.size()));
+        std::snprintf(want, sizeof want, "0A BEEF %04X 800A", MSG_ADDR + static_cast<unsigned>(line.size()));
         check("MSCR-34", "A, BC, HL and PC are those of the OUT that writes the LF: A=0A, PC=800A the OUT's own address (not the frame end's)",
               rig.content() == want && !rig.emu.take_magic_script_failure(), rig.content());
     }
