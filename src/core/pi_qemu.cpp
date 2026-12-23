@@ -3,6 +3,7 @@
 #include "audio/pi_audio.h"
 #include "core/emulator_config.h"
 #include "core/log.h"
+#include "peripheral/joy_uart_link.h"
 #include "esp01/esp_socket.h"
 #include "esp01/esp_socket_platform.h"
 
@@ -102,7 +103,7 @@ std::vector<std::string> PiQemu::build_args(const Spec& spec, std::uint16_t port
 
 std::vector<std::string> PiQemu::build_args_with_chardev(const Spec& spec,
                                                          const std::string& chardev,
-                                                         const std::string& audio_base) {
+                                                         const std::string& base) {
     const fs::path dir(spec.dir);
     // `port=1` plugs the sound card straight into the Pi's only USB port. Without it QEMU
     // inserts its own 8-port hub there and the guest services the hub's interrupt endpoint
@@ -119,15 +120,16 @@ std::vector<std::string> PiQemu::build_args_with_chardev(const Spec& spec,
         "-dtb", (dir / "boot" / "bcm2708-rpi-zero.dtb").string(),
         "-drive", "file=" + qemu_escape((dir / "overlay.qcow2").string()) + ",if=sd,format=qcow2",
         "-append", KERNEL_APPEND,
-        "-audiodev", uses_mixer(spec) ? mixer_audiodev_arg(audio_base) : audiodev_arg(spec.audio),
+        "-audiodev", uses_mixer(spec) ? mixer_audiodev_arg(base) : audiodev_arg(spec.audio),
         "-device", sound_card,
         "-chardev", chardev,
         "-serial", "chardev:pi",
 #ifdef _WIN32
-        "-monitor", "stdio",   // `quit` on stdin is the graceful stop
+        "-qmp", "stdio",       // QMP `quit` on stdin is the graceful stop; the Pi's speed is read here
 #else
-        "-monitor", "none",
+        "-qmp", "pipe:" + qemu_escape(base + ".qmp"),   // QEMU opens <base>.qmp.in / .out
 #endif
+        "-monitor", "none",
         "-display", "none",
     };
     // The user's extras go LAST: a `-serial` of theirs is then the Pi's second UART and
@@ -208,6 +210,11 @@ void PiQemu::link_config(EmulatorConfig& cfg) const {
     cfg.pi_uart_fifo_tx  = tx_path_;
     cfg.pi_uart_tcp_port = tcp_port_;
     cfg.pi_audio         = audio_.get();
+    cfg.pi_monitor       = monitor_.get();
+}
+
+std::string PiQemu::runtime_base() const {
+    return runtime_dir_.empty() ? std::string() : (fs::path(runtime_dir_) / "uart").string();
 }
 
 std::uint16_t PiQemu::free_loopback_port(std::string& error) {
@@ -348,6 +355,16 @@ int spawn(const std::string& path, const std::vector<std::string>& args, const s
     return pid;
 }
 
+/// QMP's FIFO pair as the monitor's byte stream.
+class EndpointTransport : public PiMonitor::Transport {
+public:
+    explicit EndpointTransport(std::unique_ptr<JoyUartEndpoint> e) : e_(std::move(e)) {}
+    std::size_t read(uint8_t* buf, std::size_t cap) override { return e_->read(buf, cap); }
+    std::size_t write(const uint8_t* buf, std::size_t len) override { return e_->write(buf, len); }
+private:
+    std::unique_ptr<JoyUartEndpoint> e_;
+};
+
 std::string describe_status(int status) {
     if (WIFEXITED(status)) return "exit status " + std::to_string(WEXITSTATUS(status));
     if (WIFSIGNALED(status)) return "signal " + std::to_string(WTERMSIG(status));
@@ -476,7 +493,7 @@ bool PiQemu::start(const Spec& spec, std::string& error) {
         tcp_port_ = free_loopback_port(port_error);
         if (tcp_port_ == 0) return fail(port_error);
     }
-    if (spec.transport == Transport::Fifo || uses_mixer(spec)) {
+    {   // always: QMP's FIFO pair lives here too, whichever the console transport
         const fs::path tmp = fs::temp_directory_path(ec);
         if (ec) return fail("no temporary directory for the NextPi FIFOs: " + ec.message() +
                             " (check $TMPDIR)");
@@ -491,7 +508,6 @@ bool PiQemu::start(const Spec& spec, std::string& error) {
         if (::mkfifo(tx_path_.c_str(), 0600) != 0 || ::mkfifo(rx_path_.c_str(), 0600) != 0)
             return fail(std::string("mkfifo: ") + std::strerror(errno));
     }
-
     // The watchdog pipe. Both ends close-on-exec in jnext, so no other child
     // (ffmpeg, a second QEMU) can hold the write end open and defeat it; the
     // read end is moved above fd 3 so the dup2 onto 3 always clears that flag.
@@ -519,6 +535,14 @@ bool PiQemu::start(const Spec& spec, std::string& error) {
         if (!audio_->open(base + ".audio", audio_error)) return fail(audio_error);
     }
 
+    // QMP, to read the Pi's speed: QEMU's `-qmp pipe:<base>.qmp` reads `.qmp.in`
+    // and writes `.qmp.out`. The directory is private (0700, mkdtemp) and the
+    // FIFOs 0600, so nothing but this user can talk to it.
+    const std::string qmp_in  = base + ".qmp.in";
+    const std::string qmp_out = base + ".qmp.out";
+    if (::mkfifo(qmp_in.c_str(), 0600) != 0 || ::mkfifo(qmp_out.c_str(), 0600) != 0)
+        return fail(std::string("mkfifo: ") + std::strerror(errno));
+
     std::vector<std::string> sh_args{"-c", kWatchdog, "jnext-nextpi", qemu};
     const std::vector<std::string> qemu_args =
         spec.transport == Transport::Socket ? build_args(spec, tcp_port_, base) : build_args(spec, base);
@@ -527,6 +551,19 @@ bool PiQemu::start(const Spec& spec, std::string& error) {
     pid_ = spawn("/bin/sh", sh_args, log_path, rd, true, spawn_error);
     ::close(rd);
     if (pid_ < 0) return fail(spawn_error);
+
+    // The reader of QMP's replies; jnext writes `.qmp.in` (lazily opened, queued
+    // until QEMU has it open) and reads `.qmp.out`. Without it the Pi stays at
+    // the console's 115200 8N1.
+    {
+        std::string qmp_error;
+        std::unique_ptr<JoyUartEndpoint> qmp = JoyUartEndpoint::open_fifo_paths(qmp_out, qmp_in, qmp_error);
+        if (qmp)
+            monitor_ = std::make_unique<PiMonitor>(std::make_unique<EndpointTransport>(std::move(qmp)));
+        else
+            Log::uart()->warn("NextPi: cannot open QEMU's monitor ({}); the Pi's serial speed "
+                              "stays at 115200", qmp_error);
+    }
 
     exited_      = false;
     stopping_    = false;
@@ -560,6 +597,7 @@ bool PiQemu::start(const Spec& spec, std::string& error) {
 void PiQemu::stop() {
     holds_.clear();
     stopping_ = true;
+    monitor_.reset();   // every Emulator that held it is gone (main.cpp's order)
     // Closing the watchdog pipe IS the stop request: the watchdog sends QEMU
     // SIGTERM, exactly as when jnext dies.
     if (watchdog_fd_ >= 0) {

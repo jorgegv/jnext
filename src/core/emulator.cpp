@@ -6997,6 +6997,7 @@ bool Emulator::init(const EmulatorConfig& cfg, bool preserve_memory)
 
     // --- Magic Port (debug output) ---
     if (cfg.magic_port_enabled) {
+        magic_port_line_.clear();
         Log::emulator()->info("Magic port enabled at {:#06x}, mode={}",
                               cfg.magic_port_address,
                               cfg.magic_port_mode == EmulatorConfig::MagicPortMode::HEX ? "hex" :
@@ -7004,7 +7005,7 @@ bool Emulator::init(const EmulatorConfig& cfg, bool preserve_memory)
                               cfg.magic_port_mode == EmulatorConfig::MagicPortMode::ASCII ? "ascii" : "line");
         port_.register_handler(0xFFFF, cfg.magic_port_address,
             nullptr,  // reads return 0xFF (default)
-            [mode = cfg.magic_port_mode](uint16_t, uint8_t val) {
+            [this, mode = cfg.magic_port_mode](uint16_t, uint8_t val) {
                 switch (mode) {
                     case EmulatorConfig::MagicPortMode::HEX:
                         fprintf(stderr, "%02X\n", val);
@@ -7016,18 +7017,43 @@ bool Emulator::init(const EmulatorConfig& cfg, bool preserve_memory)
                         fputc(val, stderr);
                         break;
                     case EmulatorConfig::MagicPortMode::LINE: {
-                        // Buffer until CR or LF, then output full line
-                        static std::string line_buf;
+                        // Buffer until CR or LF, then output full line. The buffer is the
+                        // Emulator's, not the handler's: dispatch copies the handler per
+                        // write (a buffer in the lambda would be a copy's), and a static
+                        // would carry a partial line into another Emulator (GH #644).
                         if (val == '\r' || val == '\n') {
-                            if (!line_buf.empty()) {
-                                fprintf(stderr, "%s\n", line_buf.c_str());
-                                line_buf.clear();
+                            if (!magic_port_line_.empty()) {
+                                fprintf(stderr, "%s\n", magic_port_line_.c_str());
+                                magic_port_line_.clear();
                             }
                         } else {
-                            line_buf += static_cast<char>(val);
+                            magic_port_line_ += static_cast<char>(val);
                         }
                         break;
                     }
+                }
+            });
+    }
+
+    // --- Magic script port (GH #644): a program ends the run with `exit [N]` ---
+    if (cfg.magic_script_port_enabled) {
+        magic_script_ = MagicScript{};
+        Log::emulator()->info("Magic script port enabled at {:#06x}", cfg.magic_script_port_address);
+        port_.register_handler(0xFFFF, cfg.magic_script_port_address,
+            nullptr,
+            [this](uint16_t, uint8_t val) {
+                if (replay_mode_) return;   // a rewind replay re-runs frames: no host effect twice
+                const MagicScript::Result r = magic_script_.feed(val);
+                if (r.kind == MagicScript::Result::Kind::Exit) {
+                    if (!guest_exit_request_) {
+                        guest_exit_request_ = r.code;
+                        Log::emulator()->info("magic script port: \"{}\" at PC={:#06x}",
+                                              r.line, cpu_.pc());
+                    }
+                } else if (r.kind == MagicScript::Result::Kind::Invalid) {
+                    magic_script_failed_ = true;
+                    Log::emulator()->error("magic script port: {}: \"{}\" - the run will exit 1",
+                                           r.message, r.line);
                 }
             });
     }
@@ -8465,7 +8491,7 @@ bool Emulator::begin_warm_start_recording()
     //   profile        the recorder is not the run the user is measuring.
     //   capture cbs    audio and DAC callbacks belong to the host's output
     //                  path; the boot is not something the host is playing.
-    //   host outputs   the tape save, compositor trace, magic port and the
+    //   host outputs   the tape save, compositor trace, magic ports and the
     //                  joystick-port cable belong to the live machine; a second
     //                  opener would be a second writer (GH #89 review B4).
     //
@@ -11316,7 +11342,13 @@ void Emulator::setup_pi_uart()
     pi_uart_->set_connected_probe([this] { return pi_uart_connected(); });
     pi_uart_->set_line_probe([this] {
         const UartChannel& c = uart_.channel(1);
-        return PiUartDevice::GuestLine{c.prescaler(), c.read_frame()};
+        return PiUartDevice::GuestLine{c.prescaler(), c.read_frame(),
+                                       PiUartDevice::clk28_hz(nextreg_.cached(0x11))};
+    });
+    // The Pi's own speed, read from its PL011 by the monitor (core/pi_monitor.h).
+    // No monitor: the Pi stays at the kernel console's line (PiUartDevice::kBootLine).
+    pi_uart_->set_pi_line_probe([this](PiLine& line) {
+        return config_.pi_monitor && config_.pi_monitor->pl011(line);
     });
     uart_.attach_device(1, pi_uart_.get());   // UART 1 is the Pi header (uart_device.h)
 
@@ -11414,10 +11446,20 @@ void Emulator::service_pi_uart_frame()
     if (!pi_uart_line_reported_
             && (pi_uart_->tx_line_mismatch() > 0 || pi_uart_->rx_line_mismatch() > 0)) {
         pi_uart_line_reported_ = true;
-        Log::uart()->info(
-            "Raspberry Pi serial link: traffic dropped while UART 1 is not set to the Pi "
-            "console's 115200 baud, 8 data bits, no parity, 1 stop bit (prescaler 243, "
-            "framing 0x18); .pisend -q trying other speeds does this and is harmless");
+        const PiLine pl = pi_uart_->pi_line();
+        const uint32_t clk28 = PiUartDevice::clk28_hz(nextreg_.cached(0x11));
+        if (PiUartDevice::pi_baud(pl) == 0) {
+            Log::uart()->info(
+                "Raspberry Pi serial link: traffic dropped while the Pi's UART is not set up "
+                "yet (NextPi is still booting)");
+        } else {
+            Log::uart()->info(
+                "Raspberry Pi serial link: traffic dropped while UART 1 does not match the Pi's "
+                "line (now {} baud, {}: prescaler {} at the current clk28, framing 0x18 for "
+                "8N1); .pisend -q trying other speeds does this and is harmless",
+                PiUartDevice::pi_baud(pl), PiUartDevice::describe_format(pl),
+                (static_cast<uint64_t>(clk28) * pl.divisor + 96000000ull) / 192000000ull);
+        }
     }
 }
 
@@ -17259,6 +17301,7 @@ EmulatorConfig Emulator::warm_start_boot_config(const EmulatorConfig& live)
     boot_cfg.tape_save_file.clear();
     boot_cfg.compositor_trace_path.clear();
     boot_cfg.magic_port_enabled   = false;
+    boot_cfg.magic_script_port_enabled = false;
     boot_cfg.joy_uart_rx_file.clear();
     boot_cfg.joy_uart_fifo.clear();
     boot_cfg.joy_uart_pty         = false;
@@ -17266,6 +17309,7 @@ EmulatorConfig Emulator::warm_start_boot_config(const EmulatorConfig& live)
     boot_cfg.pi_uart_fifo_tx.clear();
     boot_cfg.pi_uart_tcp_port     = 0;
     boot_cfg.pi_audio = nullptr;   // one consumer of the Pi's sound
+    boot_cfg.pi_monitor = nullptr; // and one reader of its QMP monitor
     // The recorder's clock is a constant, not the host's or the user's: see
     // begin_warm_start_recording(). 2026-07-10 08:55:00, a Friday.
     boot_cfg.rtc_fixed = true;

@@ -785,22 +785,24 @@ with status 1.
     they talk to it. Until then the Pi’s bytes are lost on the wire and
     the guest’s never reach it, as on the real machine; the first such
     loss is logged once. While NR 0x0B gives UART 1 to the joystick
-    connector, the Pi cannot be heard either. Bytes cross only while
-    UART 1 is set to the Pi console’s 115200 baud, 8 data bits, no
-    parity, 1 stop bit (within a UART’s tolerance); at any other setting
-    they are lost both ways, as on a real Next, and the first such loss
-    is logged once. The Pi’s bytes arrive at its own 115200 whatever
-    UART 1 is set to. A rewind or an RZX playback holds the link inert,
-    and nothing about it is saved in a snapshot. A soft or hard reset
-    leaves the Pi running. A Pi asked for with this option that cannot
-    start (no QEMU, a failed download) is an error; declining the
-    download is not — jnext then starts without the Pi. On Linux and
-    macOS the link is a pair of FIFOs; on Windows (QEMU for Windows, its
-    folder on `PATH` or set in Preferences) it is a loopback TCP socket
-    QEMU listens on. **--nextpi** starts the Pi with any machine (the
-    header and UART 1 are there in every personality); the saved
-    preference starts it only when jnext starts the ZX Next. Changing
-    the machine while jnext runs neither starts nor stops it.
+    connector, the Pi cannot be heard either. The Pi starts at 115200
+    baud, 8 data bits, no parity, 1 stop bit and keeps the speed and
+    format NextPi’s software sets (jnext reads them from QEMU once per
+    frame). Bytes cross only while UART 1, at the clock of the current
+    video timing (NR 0x11), matches that line within a UART’s tolerance;
+    otherwise they are lost both ways, as on a real Next, and the first
+    such loss is logged once. The Pi’s bytes arrive at its own speed
+    whatever UART 1 is set to. A rewind or an RZX playback holds the
+    link inert, and nothing about it is saved in a snapshot. A soft or
+    hard reset leaves the Pi running. A Pi asked for with this option
+    that cannot start (no QEMU, a failed download) is an error;
+    declining the download is not — jnext then starts without the Pi. On
+    Linux and macOS the link is a pair of FIFOs; on Windows (QEMU for
+    Windows, its folder on `PATH` or set in Preferences) it is a
+    loopback TCP socket QEMU listens on. **--nextpi** starts the Pi with
+    any machine (the header and UART 1 are there in every personality);
+    the saved preference starts it only when jnext starts the ZX Next.
+    Changing the machine while jnext runs neither starts nor stops it.
 
 **--no-nextpi**
 :   Do not start NextPi this run, overriding a saved preference that
@@ -1777,6 +1779,14 @@ with status 1.
 **--magic-port-mode** *MODE*
 :   Magic-port output mode: `hex` (default), `dec`, `ascii`, `line`.
     Requires **--magic-port**.
+
+**--magic-script-port** *PORT*
+:   Enable the magic script port at *PORT* (hex, `0x` prefix optional,
+    for example `0xBEEF`): a program writes a command line to it, byte
+    by byte, and `exit [N]` ends the run with status *N* (0 to 255,
+    default 0). Cannot share *PORT* with **--magic-port**. See [The
+    magic breakpoint and the magic
+    port](../06-debugger/functions/08-the-magic-breakpoint-and-the-magic-port.md).
 
 **--profile**
 :   Enable the CPU T-state profiler. It allocates an mmap’d histogram

@@ -202,7 +202,7 @@
   <div class="md-source__repository">
     GitHub
     <ul class="md-source__facts jnext-facts">
-      <li class="md-source__fact" title="the jnext version this guide was rendered from">This version: v1.5.38</li>
+      <li class="md-source__fact" title="the jnext version this guide was rendered from">This version: v1.5.40</li>
       <li class="md-source__fact" id="jnext-latest-fact" title="version.yaml on GitHub main, fetched live and uncached">Latest version: &mdash;</li>
     </ul>
   </div>
@@ -283,7 +283,7 @@
   <div class="md-source__repository">
     GitHub
     <ul class="md-source__facts jnext-facts">
-      <li class="md-source__fact" title="the jnext version this guide was rendered from">This version: v1.5.38</li>
+      <li class="md-source__fact" title="the jnext version this guide was rendered from">This version: v1.5.40</li>
       <li class="md-source__fact" id="jnext-latest-fact" title="version.yaml on GitHub main, fetched live and uncached">Latest version: &mdash;</li>
     </ul>
   </div>
@@ -3639,10 +3639,28 @@ while jnext runs neither starts nor stops it. Three pieces:</p>
   line settings: the Pi console is 115200 8N1 (<code>PiUartDevice::kConsoleBaud</code>,
   the speed of the kernel line in <code>core/pi_qemu.cpp</code>), and
   <code>PiUartDevice::carries()</code> drops, and counts, a byte in either direction when
-  UART 1's prescaler or framing would not deliver it intact (the stop-bit
-  sample must fall inside the sender's stop bit; the Next's receiver re-centres
-  on the sender's edges, <code>uart_rx.vhd</code>, so 0x00 and 0xFF bound its window).
-  Pi bytes are paced at the Pi's rate (<code>kConsoleFrameTicks</code>), not UART 1's.</li>
+  the Pi's line and UART 1's would not deliver it intact. The Pi's line is
+  <code>PiLine</code>: the PL011's divisor (<code>64 * IBRD + FBRD</code>, baud = 4 * 48 MHz /
+  divisor) and <code>LCR_H</code> (word length, parity, stop bits), read by a
+  <code>PiLineSource</code> once per frame (<code>PiMonitor</code>, below). With no source, and until
+  the first reading, the Pi is at <code>kBootLine</code>, the console's 115200 8N1. The
+  Next's end uses the clock of the current video timing, <code>clk28_hz()</code> of NR
+  0x11. <code>carries()</code> is a pure window test in integers: the receiver's stop
+  sample must fall inside the sender's stop bit; the Next's receiver
+  re-centres on the sender's edges (<code>uart_rx.vhd</code>), so bytes 0x00 and 0xFF
+  bound its window, and its framing must be the Pi's; the PL011 counts from the
+  start edge, so towards the Pi only the data bits must agree. A Pi at divisor
+  below 64 (IBRD 0, not set up) has no speed and nothing crosses. Pi bytes are
+  paced at the Pi's rate (<code>pi_byte_ticks()</code> of its line), not UART 1's.
+  <strong>The order inside <code>poll()</code> is load-bearing</strong>: the pipe is drained first and
+  the registers read after, once per live frame (never while the replay gate
+  holds the link inert). The bytes drained at frame k were sent between readings
+  k-1 and k, so each drained batch is judged against both and passes when UART 1
+  matches either; the batch is exact in every frame but the one where the Pi
+  switches speed, where a byte that crosses at either speed is let through. A
+  single reading cannot order a switch against bytes that arrived in the same
+  frame interval (a debugger pause between the Pi's reply and its switch would
+  drop the reply). A failed reading keeps the last line.</li>
 <li><strong><code>core/pi_qemu.{h,cpp}</code></strong> (POSIX launch) and <strong><code>core/pi_qemu_win.cpp</code></strong>
   (Windows launch) spawn <code>qemu-system-arm -M raspi0</code>. The transport is per
   platform (<code>PiQemu::Spec::transport</code>): on POSIX the Pi's console is a QEMU
@@ -3659,13 +3677,13 @@ while jnext runs neither starts nor stops it. Three pieces:</p>
   explicit handle list (the counterpart of <code>addclosefrom_np</code>), a job object with
   kill-on-close in place of the shell watchdog, <code>LANG=C</code> / <code>LC_ALL=C</code> in an
   explicit Unicode environment block (names matched case-insensitively), and a
-  graceful stop by <code>quit</code> on QEMU's stdin (<code>-monitor stdio</code>) before the job is
+  graceful stop by QMP <code>quit</code> on QEMU's stdin (<code>-qmp stdio</code>) before the job is
   terminated. <code>PiQemu</code> belongs to <code>main()</code>, not
   to the <code>Emulator</code>: a hard reset rebuilds the Emulator, which re-opens the same
   FIFOs while QEMU — holding both ends read-write — keeps running, so the Pi
   neither reboots nor sees an EOF. A reaper thread logs a QEMU that exits on its
   own; the destructor stops it with SIGTERM (SIGKILL after three seconds; on
-  Windows <code>quit</code>, then the job is terminated). <code>Spec::extra_args</code> (the
+  Windows QMP <code>quit</code>, then the job is terminated). <code>Spec::extra_args</code> (the
   <code>[nextpi] qemu_args</code> preference, split by <code>PiQemu::split_extra_args</code>: spaces,
   <code>'...'</code> and <code>"..."</code> literal, backslash ordinary, no expansion) goes after
   jnext's own arguments as argv entries: through the watchdog's <code>"$@"</code> on POSIX
@@ -3683,6 +3701,30 @@ while jnext runs neither starts nor stops it. Three pieces:</p>
   <code>usb-</code> prefix such as <code>u2f-passthru</code>) is not worth reproducing, because a
   wrong "yes" costs only CPU (today's behaviour) while a wrong "no" makes QEMU
   refuse to start ("no free ports" in <code>qemu.log</code>) where it started before.</li>
+<li><strong><code>core/pi_monitor.{h,cpp}</code></strong> is the <code>PiLineSource</code> over QMP: it sends
+  <code>qmp_capabilities</code>, then one <code>human-monitor-command</code> <code>xp /3wx 0x20201024</code> per
+  reading (the PL011's IBRD, FBRD and LCR_H) and matches the reply by request
+  id. QMP, not the HMP monitor: JSON with ids, no prompt or echo to parse, and
+  <code>-qmp</code> is not deprecated where <code>-mon</code> is. The transport is per platform, and
+  never the network (a loopback port would let any local user drive QEMU, which
+  can write host files): on POSIX a FIFO pair <code>&lt;base&gt;.qmp.in/.out</code> in the
+  launcher's private 0700 runtime directory (<code>-qmp pipe:&lt;base&gt;.qmp</code>), read with
+  <code>JoyUartEndpoint</code>'s non-blocking semantics; on Windows QEMU's stdin and stdout
+  (<code>-qmp stdio</code>), where stdout is a pipe jnext reads. QEMU's Windows stdio
+  chardev writes synchronously, so a full pipe would stall QEMU's main loop:
+  <code>pl011()</code> drains it every live frame (a paused machine runs no frames, so the
+  pipe is drained again when it resumes; only rare QMP events can queue up
+  meanwhile). The monitor is bounded: a call waits at
+  most 10 ms for its reply, one request is outstanding at a time, and a reply
+  that arrives after its request timed out is consumed but not used (the
+  monitor's timed-out flag, not its id, decides), so a stuck QEMU costs one
+  wait and then nothing per frame (the last line stands). The stream is untrusted (QEMU, or whatever
+  binary the user named): replies are accepted only as one JSON object with the
+  outstanding integer <code>id</code> and a <code>return</code> string of an address and exactly three
+  <code>0x</code> words of at most 8 hex digits, lines are capped at 4 KiB and reads per
+  call at 64 KiB, and the values are masked to the registers' widths.
+  <code>PiQemu::link_config</code> hands it to the Emulator as <code>EmulatorConfig::pi_monitor</code>
+  (non-owning, like <code>pi_audio</code>; the warm-start recording machine gets none).</li>
 <li>
 <p><strong><code>core/nextpi_provisioner.{h,cpp}</code></strong> makes the NextPi directory exist, on
   the SD provisioner's seams (<code>DownloadFn</code>, <code>ConfirmFn</code>, <code>ProgressFn</code>,

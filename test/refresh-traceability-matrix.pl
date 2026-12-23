@@ -1277,6 +1277,7 @@ my %NO_MATRIX_SECTION = (
     'source_debug_posix_test'   => 'source-map sidecars that are POSIX file types (jnext-internal); the T80N core has no debugger',
     'reexport_test'             => 'skoolkit control-file and Ghidra symbol-file exports of debugger labels and the coverage code/data map (GH #389, jnext-internal); the T80N core has no debugger',
     'persistent_bp_test'        => 'debugger breakpoint arming policy (GH #219, jnext-internal); the T80N core has no debugger',
+    'magic_script_test'         => 'magic script port (GH #644, host feature): the issue plan grammar is the oracle; the Next has no counterpart',
     'io_watchpoint_test'        => 'debugger I/O watchpoints (GH #222, jnext-internal); the T80N core has no debugger',
     'bp_enable_test'            => 'debugger breakpoint enable/disable policy (GH #225, jnext-internal); the T80N core has no debugger',
     'resume_step_off_test'      => 'debugger resume/step-off execution control (GH #221, jnext-internal); the T80N core has no debugger',

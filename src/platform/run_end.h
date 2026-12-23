@@ -15,6 +15,7 @@ namespace run_end {
 
 inline std::string auto_exit()                { return "--delayed-automatic-exit fired"; }
 inline std::string script(int status)         { return "a script exit (status " + std::to_string(status) + ") ended the run"; }
+inline std::string guest_exit(int status)     { return "the program's magic script exit (status " + std::to_string(status) + ") ended the run"; }
 inline std::string signal(const char* name)   { return std::string(name) + " ended the run"; }
 inline std::string window_closed()            { return "closing the window ended the run"; }
 inline std::string benchmark()                { return "--benchmark ended the run"; }

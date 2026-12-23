@@ -17,6 +17,7 @@ namespace jnext { namespace zip { class Reader; } namespace jns { struct Manifes
 #include "core/emulator_config.h"
 #include "core/esxdos_hostfs.h"
 #include "core/jns_snapshot.h"
+#include "core/magic_script.h"
 #include "core/extended_nex_host.h"
 #include "core/scheduler.h"
 #include "cpu/z80_cpu.h"
@@ -257,6 +258,20 @@ public:
     bool take_hard_reset_request() {
         bool r = hard_reset_requested_;
         hard_reset_requested_ = false;
+        return r;
+    }
+
+    /// GH #644: the magic script port's `exit [N]`. Latched (first wins) and
+    /// consumed once by the frontend after run_frame(), like the hard reset.
+    std::optional<int> take_guest_exit_request() {
+        auto r = guest_exit_request_;
+        guest_exit_request_.reset();
+        return r;
+    }
+    /// An invalid line was written to the magic script port (consume-once).
+    bool take_magic_script_failure() {
+        bool r = magic_script_failed_;
+        magic_script_failed_ = false;
         return r;
     }
 
@@ -2432,6 +2447,10 @@ private:
     /// Task 70 — set by request_hard_reset() (NR 0x02 bit 1 / F1); consumed by
     /// the host frontend after run_frame() to perform a cold boot.
     bool hard_reset_requested_ = false;
+    std::string        magic_port_line_;         // the magic port's `line` mode buffer (GH #644)
+    MagicScript        magic_script_;            // GH #644, host-side, never serialised
+    std::optional<int> guest_exit_request_;
+    bool               magic_script_failed_ = false;
 
     /// Task 27 C6 — frontend render hint (see set_render_enabled()). NOT
     /// serialised: it is host-presentation state, not machine state.

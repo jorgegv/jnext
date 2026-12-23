@@ -7,7 +7,7 @@
 // descriptions are in the header of cli_options_test.cpp:
 //   CLI-ENV-01, CLI-BIN-01..04, CLI-TAP-01, CLI-JNS-05, CLI-NUM-05..07,
 //   CLI-SET-03..12, CLI-SET-14, CLI-COV-01, CLI-ANN-01, CLI-REX-01, CLI-REX-02, CLI-TKB-02,
-//   CLI-DBG-07..08, CLI-RT-02..05, CLI-GPM-02.
+//   CLI-DBG-07..08, CLI-RT-02..05, CLI-GPM-02, CLI-MSP-01.
 // `make cli-check` runs both suites (CLI-BIN-04 checks the binary's --help against
 // the man page).
 
@@ -168,6 +168,8 @@ int main() {
                  "jnext binary not built at " + bin);
             skip("CLI-DBG-08", "--debugger counts as a debugger server for --debug-listen-address; without it the flag is refused",
                  "jnext binary not built at " + bin);
+            skip("CLI-MSP-01", "--magic-script-port may not share a port with --magic-port",
+                 "jnext binary not built at " + bin);
             skip("CLI-RT-02", "--remote-target refuses a bad URI, naming the flag and the reason",
                  "jnext binary not built at " + bin);
             skip("CLI-RT-03", "--remote-target under --headless exits 1 without connecting",
@@ -232,6 +234,8 @@ int main() {
             skip("CLI-DBG-07", "--break-at with no value or an empty one exits 1 naming the flag",
                  "no timeout(1) on this host; refusing to run unbounded");
             skip("CLI-DBG-08", "--debugger counts as a debugger server for --debug-listen-address; without it the flag is refused",
+                 "no timeout(1) on this host; refusing to run unbounded");
+            skip("CLI-MSP-01", "--magic-script-port may not share a port with --magic-port",
                  "no timeout(1) on this host; refusing to run unbounded");
             skip("CLI-RT-02", "--remote-target refuses a bad URI, naming the flag and the reason",
                  "no timeout(1) on this host; refusing to run unbounded");
@@ -530,6 +534,7 @@ int main() {
                 {"--inject-org",   "", "", "0", "FFFF", {"8000g", "10000", "-1"}},
                 {"--inject-pc",    "", "", "0", "FFFF", {"8000g", "10000", "-1"}},
                 {"--magic-port",   "", "", "00FF", "FFFF", {"8000g", "10000", "-1"}},
+                {"--magic-script-port", "", "", "00FF", "FFFF", {"8000g", "10000", "-1"}},   // GH #644
                 {"--inject-delay", "", "", "0", INT_HI, {"5x", "2147483648", "-1"}},
                 {"--delayed-screenshot-time",   "", "", "0", SECS_HI, {"5x", "35791395", "-1"}},
                 {"--delayed-screenshot-frames", "", "", "0", INT_HI, {"1.5", "2147483648", "-1"}},
@@ -950,6 +955,21 @@ int main() {
                           rc_without != 0 &&
                           without_err.find(refusal) != std::string::npos,
                       "rc_without=" + std::to_string(rc_without) + " with: " + with_err.substr(0, 160));
+            }
+
+            // CLI-MSP-01 (GH #644): the script port and the magic port may not be the same port;
+            // two different ones start.
+            {
+                const std::string base = "--headless --machine 48k" + sd_arg + " --delayed-automatic-exit-frames 1";
+                const int rc_same = run_split(base + " --magic-script-port 0xBEEF --magic-port 0xBEEF");
+                const std::string same_err = slurp(err_path);
+                const int rc_diff = run_split(base + " --magic-script-port 0xBEEF --magic-port 0xCAFE");
+                check("CLI-MSP-01", "--magic-script-port equal to --magic-port exits 1 naming both; different ports start",
+                      (rc_same == 1 || rc_same == 256) &&
+                          same_err.find("--magic-script-port") != std::string::npos &&
+                          same_err.find("--magic-port") != std::string::npos && rc_diff == 0,
+                      "rc_same=" + std::to_string(rc_same) + " rc_diff=" + std::to_string(rc_diff) + " " +
+                          same_err.substr(0, 160));
             }
 
             // CLI-RT-02..05 (GH #517): --remote-target. Oracle: parse_link_uri's own reasons

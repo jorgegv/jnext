@@ -929,11 +929,14 @@ never reach it, as on the real machine; the first such loss is logged
 once.
 While NR 0x0B gives UART 1 to the joystick connector, the Pi cannot be
 heard either.
-Bytes cross only while UART 1 is set to the Pi console\(cqs 115200 baud,
-8 data bits, no parity, 1 stop bit (within a UART\(cqs tolerance); at
-any other setting they are lost both ways, as on a real Next, and the
-first such loss is logged once.
-The Pi\(cqs bytes arrive at its own 115200 whatever UART 1 is set to.
+The Pi starts at 115200 baud, 8 data bits, no parity, 1 stop bit and
+keeps the speed and format NextPi\(cqs software sets (jnext reads them
+from QEMU once per frame).
+Bytes cross only while UART 1, at the clock of the current video timing
+(NR 0x11), matches that line within a UART\(cqs tolerance; otherwise
+they are lost both ways, as on a real Next, and the first such loss is
+logged once.
+The Pi\(cqs bytes arrive at its own speed whatever UART 1 is set to.
 A rewind or an RZX playback holds the link inert, and nothing about it
 is saved in a snapshot.
 A soft or hard reset leaves the Pi running.
@@ -2089,6 +2092,14 @@ optional, for example \f[CR]0x00FF\f[R]).
 Magic\-port output mode: \f[CR]hex\f[R] (default), \f[CR]dec\f[R],
 \f[CR]ascii\f[R], \f[CR]line\f[R].
 Requires \f[B]\-\-magic\-port\f[R].
+.TP
+\f[B]\-\-magic\-script\-port\f[R] \f[I]PORT\f[R]
+Enable the magic script port at \f[I]PORT\f[R] (hex, \f[CR]0x\f[R]
+prefix optional, for example \f[CR]0xBEEF\f[R]): a program writes a
+command line to it, byte by byte, and \f[CR]exit [N]\f[R] ends the run
+with status \f[I]N\f[R] (0 to 255, default 0).
+Cannot share \f[I]PORT\f[R] with \f[B]\-\-magic\-port\f[R].
+See \f[B]MAGIC BREAKPOINT AND MAGIC PORT\f[R].
 .TP
 \f[B]\-\-profile\f[R]
 Enable the CPU T\-state profiler.
@@ -5070,6 +5081,24 @@ The magic debug port logs writes to a configurable port to stderr as
 hex, decimal, ASCII or line\-buffered text.
 Enable it with \f[B]\-\-magic\-port\f[R] \f[I]PORT\f[R] and
 \f[B]\-\-magic\-port\-mode\f[R] \f[I]MODE\f[R].
+.PP
+The magic script port lets a program end jnext: with
+\f[B]\-\-magic\-script\-port\f[R] \f[I]PORT\f[R] the program writes a
+command line to \f[I]PORT\f[R] (\f[CR]OUT (C),r\f[R], one byte at a
+time), ended by CR, LF or NUL.
+The one command is \f[CR]exit [N]\f[R], \f[I]N\f[R] a decimal number
+from 0 to 255 (default 0), the command word in any case; a line is at
+most 255 bytes of printable ASCII or TAB.
+jnext ends the run at the end of the frame the line was completed in (in
+the windows, an unattended quit like SIGTERM, with no dialog), so the
+program should park (\f[CR]di : halt\f[R]) after writing it.
+The first \f[CR]exit\f[R] wins.
+An invalid line is logged with the reason and makes the final status 1,
+whatever the status of any \f[CR]exit\f[R], except that a non\-zero one
+is kept; the machine keeps running.
+Without the option the port is not decoded at all.
+Pick a port the Next does not decode: an even port is the ULA\(cqs,
+\f[CR]0xBEEF\f[R] is free.
 .SH THE BROWSER BUILD
 The same emulator, built for WebAssembly, runs inside a web page.
 The page loads one script, \f[CR]jnext\-VERSION.js\f[R] (with
@@ -5700,6 +5729,8 @@ a pristine image) and \f[CR]qemu.log\f[R] (QEMU\(cqs own messages).
 About 15 GB.
 .SH EXIT STATUS
 \f[B]jnext\f[R] exits 0 on success and non\-zero on error.
+With \f[B]\-\-magic\-script\-port\f[R] a program ends the run with its
+own status (\f[CR]exit N\f[R]); jnext itself uses 1 for errors.
 A command\-line usage error (an unknown option, or a value an option
 does not accept) exits 1.
 In particular it exits non\-zero when a

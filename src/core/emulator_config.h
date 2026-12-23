@@ -409,6 +409,9 @@ struct EmulatorConfig {
     uint16_t magic_port_address = 0x0000;  // 16-bit port address (default disabled)
     enum class MagicPortMode : uint8_t { HEX, DEC, ASCII, LINE };
     MagicPortMode magic_port_mode = MagicPortMode::HEX;
+    // GH #644: a second port, on which a program writes `exit [N]` to end the run.
+    bool     magic_script_port_enabled = false;
+    uint16_t magic_script_port_address = 0x0000;
 
     // Compositor per-pixel trace (debug). When path is non-empty, the
     // renderer dumps one CSV row per pixel for the target frame to that
@@ -597,6 +600,10 @@ struct EmulatorConfig {
     // across cold boots too. Null when there is no Pi or its sound goes to the
     // host directly.
     class PiAudio*           pi_audio = nullptr;
+    // The reader of the Pi's PL011 (its speed and format, over QEMU's QMP
+    // monitor): the link follows what NextPi sets. Non-owning, PiQemu owns it,
+    // like `pi_audio`. Null: the Pi stays at the kernel console's 115200 8N1.
+    class PiLineSource*      pi_monitor = nullptr;
 
     // Host capture callbacks are reattached by init() after a cold boot.
     std::function<void(const int16_t*, int)> audio_capture_callback;

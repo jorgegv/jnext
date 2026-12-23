@@ -122,15 +122,41 @@ struct Child {
     DWORD  pid     = 0;
 };
 
-/// Start `exe` with `args`: stdout and stderr appended to `log_path`, stdin from
-/// a pipe whose write end is returned in `stdin_write` (or from NUL when that is
-/// null), and NO other handle of jnext's — an explicit
+/// QMP over QEMU's stdin and stdout, which are anonymous pipes. Non-owning:
+/// PiQemu closes the handles after the monitor is gone. QEMU's Windows stdio
+/// chardev writes synchronously, so a full stdout pipe would block QEMU's main
+/// loop: the monitor drains it every live frame.
+class PipeTransport : public PiMonitor::Transport {
+public:
+    PipeTransport(HANDLE from_qemu, HANDLE to_qemu) : in_(from_qemu), out_(to_qemu) {}
+    std::size_t read(uint8_t* buf, std::size_t cap) override {
+        DWORD avail = 0;
+        if (!PeekNamedPipe(in_, nullptr, 0, nullptr, &avail, nullptr) || avail == 0) return 0;
+        DWORD got = 0;
+        const DWORD want = static_cast<DWORD>(std::min<std::size_t>(cap, avail));
+        if (!ReadFile(in_, buf, want, &got, nullptr)) return 0;
+        return got;
+    }
+    std::size_t write(const uint8_t* buf, std::size_t len) override {
+        DWORD put = 0;
+        if (!WriteFile(out_, buf, static_cast<DWORD>(len), &put, nullptr)) return 0;
+        return put;
+    }
+private:
+    HANDLE in_;
+    HANDLE out_;
+};
+
+/// Start `exe` with `args`: stderr (and stdout, unless `stdout_read` is given)
+/// appended to `log_path`, stdin from a pipe whose write end is returned in
+/// `stdin_write` (or from NUL when that is null), stdout into a pipe whose read
+/// end is returned in `stdout_read` (QMP's replies), and NO other handle of jnext's — an explicit
 /// PROC_THREAD_ATTRIBUTE_HANDLE_LIST, the counterpart of POSIX's
 /// addclosefrom_np. With `job`, the child is created suspended, put in the job
 /// and only then resumed, so it is never running outside it. False with `error`.
 bool spawn_child(const std::string& exe, const std::vector<std::string>& args,
-                 const std::string& log_path, HANDLE job, HANDLE* stdin_write, Child& child,
-                 std::string& error) {
+                 const std::string& log_path, HANDLE job, HANDLE* stdin_write,
+                 HANDLE* stdout_read, Child& child, std::string& error) {
     SECURITY_ATTRIBUTES sa{};
     sa.nLength        = sizeof(sa);
     sa.bInheritHandle = TRUE;
@@ -159,20 +185,34 @@ bool spawn_child(const std::string& exe, const std::vector<std::string>& args,
             return false;
         }
     }
+    HANDLE out_read = nullptr, out_write = nullptr;
+    if (stdout_read) {
+        if (!CreatePipe(&out_read, &out_write, &sa, 0)) {
+            error = "CreatePipe: " + win_error(GetLastError());
+            CloseHandle(log);
+            CloseHandle(in_read);
+            if (in_write) CloseHandle(in_write);
+            return false;
+        }
+        SetHandleInformation(out_read, HANDLE_FLAG_INHERIT, 0);   // only the write end is the child's
+    }
     const auto close_ours = [&] {
         CloseHandle(log);
         CloseHandle(in_read);
         if (in_write) CloseHandle(in_write);
+        if (out_read) CloseHandle(out_read);
+        if (out_write) CloseHandle(out_write);
     };
 
-    HANDLE inherit_list[2] = {in_read, log};
+    HANDLE inherit_list[3] = {in_read, log, out_write};
+    const DWORD inherit_count = out_write ? 3 : 2;
     SIZE_T attr_size = 0;
     InitializeProcThreadAttributeList(nullptr, 1, 0, &attr_size);
     std::vector<char> attr_storage(attr_size);
     auto* attrs = reinterpret_cast<LPPROC_THREAD_ATTRIBUTE_LIST>(attr_storage.data());
     if (!InitializeProcThreadAttributeList(attrs, 1, 0, &attr_size) ||
         !UpdateProcThreadAttribute(attrs, 0, PROC_THREAD_ATTRIBUTE_HANDLE_LIST, inherit_list,
-                                   sizeof(inherit_list), nullptr, nullptr)) {
+                                   inherit_count * sizeof(HANDLE), nullptr, nullptr)) {
         error = "handle list: " + win_error(GetLastError());
         close_ours();
         return false;
@@ -182,7 +222,7 @@ bool spawn_child(const std::string& exe, const std::vector<std::string>& args,
     si.StartupInfo.cb         = sizeof(si);
     si.StartupInfo.dwFlags    = STARTF_USESTDHANDLES;
     si.StartupInfo.hStdInput  = in_read;
-    si.StartupInfo.hStdOutput = log;
+    si.StartupInfo.hStdOutput = out_write ? out_write : log;
     si.StartupInfo.hStdError  = log;
     si.lpAttributeList        = attrs;
 
@@ -202,8 +242,11 @@ bool spawn_child(const std::string& exe, const std::vector<std::string>& args,
     // The child has its own copies; ours are closed either way.
     CloseHandle(log);
     CloseHandle(in_read);
+    if (out_write) CloseHandle(out_write);
+    out_write = nullptr;
     if (!ok) {
         if (in_write) CloseHandle(in_write);
+        if (out_read) CloseHandle(out_read);
         error = exe + ": " + win_error(create_error);
         return false;
     }
@@ -217,6 +260,7 @@ bool spawn_child(const std::string& exe, const std::vector<std::string>& args,
         CloseHandle(pi.hThread);
         CloseHandle(pi.hProcess);
         if (in_write) CloseHandle(in_write);
+        if (out_read) CloseHandle(out_read);
         return false;
     }
     ResumeThread(pi.hThread);
@@ -224,6 +268,7 @@ bool spawn_child(const std::string& exe, const std::vector<std::string>& args,
     child.process = pi.hProcess;
     child.pid     = pi.dwProcessId;
     if (stdin_write) *stdin_write = in_write;
+    if (stdout_read) *stdout_read = out_read;
     return true;
 }
 
@@ -290,7 +335,7 @@ bool PiQemu::start(const Spec& spec, std::string& error) {
         if (!spawn_child(qemu_img,
                          {"create", "-q", "-f", "qcow2", "-b", "nextpi.img", "-F", "raw",
                           overlay.string(), "16G"},
-                         log_path, nullptr, nullptr, img, spawn_error))
+                         log_path, nullptr, nullptr, nullptr, img, spawn_error))
             return fail(spawn_error);
         const DWORD waited = WaitForSingleObject(img.process, 60000);
         DWORD code = static_cast<DWORD>(-1);
@@ -334,11 +379,14 @@ bool PiQemu::start(const Spec& spec, std::string& error) {
 
     Child child;
     std::string spawn_error;
-    HANDLE in_write = nullptr;
-    if (!spawn_child(qemu, build_args(spec, tcp_port_, audio_base), log_path, job_, &in_write, child, spawn_error))
+    HANDLE in_write = nullptr, out_read = nullptr;
+    if (!spawn_child(qemu, build_args(spec, tcp_port_, audio_base), log_path, job_, &in_write,
+                     &out_read, child, spawn_error))
         return fail(spawn_error);
     process_     = child.process;
     stdin_write_ = in_write;
+    stdout_read_ = out_read;
+    monitor_ = std::make_unique<PiMonitor>(std::make_unique<PipeTransport>(out_read, in_write));
     pid_         = static_cast<int>(child.pid);
 
     exited_      = false;
@@ -377,11 +425,10 @@ void PiQemu::stop() {
     holds_.clear();
     stopping_ = true;
     if (process_) {
-        // `quit` on the monitor on stdin is the orderly stop, the same path
-        // SIGTERM takes on POSIX: QEMU flushes the overlay and exits.
+        // QMP `quit` on stdin is the orderly stop, the same path SIGTERM takes
+        // on POSIX: QEMU flushes the overlay and exits.
+        if (monitor_) monitor_->quit();
         if (stdin_write_) {
-            DWORD written = 0;
-            WriteFile(stdin_write_, "quit\n", 5, &written, nullptr);
             CloseHandle(stdin_write_);
             stdin_write_ = nullptr;
         }
@@ -393,9 +440,14 @@ void PiQemu::stop() {
         process_ = nullptr;
         pid_     = -1;
     }
+    monitor_.reset();   // before the handles it reads are closed
     if (stdin_write_) {
         CloseHandle(stdin_write_);
         stdin_write_ = nullptr;
+    }
+    if (stdout_read_) {
+        CloseHandle(stdout_read_);
+        stdout_read_ = nullptr;
     }
     if (audio_) {   // QEMU is gone, so no writer is left on the pipe
         audio_->close();

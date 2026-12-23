@@ -497,10 +497,10 @@ put UART 1 on GPIO 14/15 wired for a Pi, the value NextPi's `.pisend` writes
 since GH #214, except PI-10..14, 16, 21..25, 27..29, 31, 33 and 38..44 (the
 provisioner, the archive reader and pure policy functions), which run on every OS
 in `test/uart/nextpi_test.cpp` since GH #331 (rows, IDs and assertions unchanged;
-their fixtures are shared through `test/uart/nextpi_fixtures.h`). PI-71 and PI-72
+their fixtures are shared through `test/uart/nextpi_fixtures.h`). PI-71, PI-72 and PI-77..81
 (the line-settings window, pure) are in `test/uart/uart_test.cpp` and PI-73 (the
-console speed of the kernel line) in `nextpi_test.cpp`; PI-67..70 and PI-74..76 are
-in `uart_posix_test.cpp`.
+console speed of the kernel line) in `nextpi_test.cpp`; PI-67..70, PI-74..76 and PI-82..89 are
+in `uart_posix_test.cpp`; PIT-68..73 (the QMP monitor) in `nextpi_test.cpp`.
 PI-01..05 drive the link over real FIFOs, like the JOY rows; each fails (does
 not crash) when no link is attached, so removing `setup_pi_uart()` from `init()`
 turns all five red, and removing the NR 0xA0 probe turns PI-02 red. PI-06..09
@@ -516,7 +516,7 @@ network or a NextPi image.
 | PI-03 | guest transmits on UART 1 with the link attached | byte reaches the host; UART 1's unattached loopback does not echo it into its own RX FIFO |
 | PI-04 | NR 0x0B = 0xB1 (joystick UART mode on UART 1), NR 0xA0 = 0x30 | Pi neither heard nor spoken to (`zxnext.vhd:3340-3341,3526-3531`); with NR 0x0B = 0 traffic flows |
 | PI-05 | soft reset, then NR 0xA0 = 0x30 | same device still attached to UART 1; NR 0xA0 read 0x00 after reset (`zxnext.vhd:5080`); traffic flows |
-| PI-06 | `PiQemu::build_args` / `audiodev_arg` for NextPi | raspi0, the directory's kernel/dtb/overlay, `-chardev pipe` on `-serial`, no monitor/display; audio `host` (the platform's default output), `none`, `wav:FILE` (commas doubled) |
+| PI-06 | `PiQemu::build_args` / `audiodev_arg` for NextPi | raspi0, the directory's kernel/dtb/overlay, `-chardev pipe` on `-serial`, `-qmp pipe:<base>.qmp` (the Pi's speed is read there), no HMP monitor/display; audio `host` (the platform's default output), `none`, `wav:FILE` (commas doubled) |
 | PI-07 | `PiQemu::start` with an unprepared directory, a missing QEMU binary, a QEMU that exits at once | each refused with its reason; nothing left running |
 | PI-08 | `PiQemu::start` with a stand-in QEMU, then an Emulator on its FIFOs, NR 0xA0 = 0x30 | overlay created; guest reads `SUP> `; stand-in receives the guest's CR; stop takes < 2 s (SIGTERM) and removes the FIFOs |
 | PI-09 | two Emulators in turn on the same running `PiQemu` (a hard reset) | the same process receives `A` then `B` |
@@ -581,12 +581,31 @@ network or a NextPi image.
 | PI-68 | NR 0xA0 = 0x30, prescaler 14; host sends `53 55 50 3E 20`, 3 frames; then prescaler 243, host sends `41`, 3 frames | guest reads nothing at 14; `rx_line_mismatch()` = 5, `link().dropped()` = 0, `delivered()` = 0; then exactly `41`, no stale bytes (derivation below) |
 | PI-69 | 1000 host bytes queued, one frame at prescaler 243 and, on a fresh emulator, at 14 | bytes consumed (`delivered() + rx_line_mismatch()`) equal in both runs (+-1) and within +-2 of frame master cycles / 2431: the Pi sends 8N1 at 115200 = 10 x 28e6/115200 ticks a byte whatever UART 1 is set to |
 | PI-70 | NR 0xA0 = 0x00 and prescaler 14: host sends `E0`, guest transmits `F0`, 2 frames | `dropped()` = 1, `tx_disconnected()` = 1, both mismatch counters 0 (`zxnext.vhd:2278-2281`: no wire, no line to mismatch) |
-| PI-71 | `PiUartDevice::carries` with framing 0x18 at prescalers 0, 230, 231, 243, 248, 255, 256, 257, 258, 14, 122, 131071, 2194, 2096 | Pi to guest true exactly for 231, 243, 248, 255, 256, 257; guest to Pi true exactly for 231, 243, 248, 255, 256 (2194 and 2096 are 32-bit overflow probes) |
-| PI-72 | `carries` at prescaler 243, framing 0x18, 0x38, 0x1A, 0x1C, 0x19, 0x1D, 0x10, 0x08, 0x00, 0x58, 0x98 | guest to Pi true for all with bits 4:3 = 11, false for 0x10, 0x08, 0x00; Pi to guest true only for 8N1 (`frame & 0x1D` = 0x18: 0x18, 0x38, 0x1A, 0x58, 0x98) |
+| PI-71 | `PiUartDevice::carries` (GuestLine at clk28 28 MHz, the boot line 1667/0x70) with framing 0x18 at prescalers 0, 230, 231, 243, 248, 255, 256, 257, 258, 14, 122, 131071, 2194, 2096 | Pi to guest true exactly for 231, 243, 248, 255, 256, 257; guest to Pi true exactly for 231, 243, 248, 255, 256 (2194 and 2096 are 32-bit overflow probes) |
+| PI-72 | `carries` (boot line, 28 MHz) at prescaler 243, framing 0x18, 0x38, 0x1A, 0x1C, 0x19, 0x1D, 0x10, 0x08, 0x00, 0x58, 0x98 | guest to Pi true for all with bits 4:3 = 11, false for 0x10, 0x08, 0x00; Pi to guest true only for 8N1 (`frame & 0x1D` = 0x18: 0x18, 0x38, 0x1A, 0x58, 0x98) |
 | PI-73 | `PiQemu::build_args` on the FIFO and the socket transport | the `-append` value contains `console=ttyAMA0,115200 ` (`PiUartDevice::kConsoleBaud`). jnext-only, no VHDL counterpart |
-| PI-74 | a `uart` log capture; two bytes each way at prescaler 14, then the same at 243 | exactly one line naming "115200" and "UART 1" at 14, none at 243. jnext-only, no VHDL counterpart |
+| PI-74 | a `uart` log capture; two bytes each way at prescaler 14, then the same at 243 | exactly one line naming "115176" (the Pi's PL011 divisor for the 115200 console) and "UART 1" at 14, none at 243. jnext-only, no VHDL counterpart |
 | PI-75 | NR 0xA0 = 0x30; prescaler 243 with framing 0x1C (parity on): guest sends `41`, host sends `42`; then framing 0x18 and prescaler 257: guest sends `43`, host sends `44` | first: the host receives `41` and the guest reads nothing (`tx_line_mismatch()` 0, `rx_line_mismatch()` 1); second: the host receives nothing and the guest reads `44` (`tx_line_mismatch()` 1, `rx_line_mismatch()` 1): the two directions use their own windows and framing rules |
-| PI-76 | prescaler 14, the guest sends nothing, host sends `41 42` over 3 frames | `rx_line_mismatch()` = 2, `tx_line_mismatch()` = 0, exactly one log line naming "115200" and "UART 1". jnext-only |
+| PI-76 | prescaler 14, the guest sends nothing, host sends `41 42` over 3 frames | `rx_line_mismatch()` = 2, `tx_line_mismatch()` = 0, exactly one log line naming "115176" and "UART 1". jnext-only |
+| PI-77 | `pi_byte_ticks` for {1667,0x70}, {208,0x70}, {64,0x70} at 28 MHz; {1667,0x56}, {1667,0x7A}, {1667,0x00}; {1667,0x70} and {0x3FFFFF,0xFF} at 33 MHz | 2431, 303, 93; 2431, 2917, 1702; 2865, 8650750 (no 32-bit wrap). Oracle: PL011 TRM baud and LCR_H layout; the QEMU table of GH #649 |
+| PI-78 | `clk28_hz` for NR 0x11 = 0..7 | 28000000, 28571429, 29464286, 30000000, 31000000, 32000000, 33000000, and 7 -> 28000000 (nextreg.txt 0x11; zxnext.vhd:5208-5217) |
+| PI-79 | `carries` both ways, a Pi at divisor 208 (921600 baud), prescalers 1..40 at 28 MHz, 28571429 Hz and 33 MHz; divisor 64 at 28 MHz | true exactly for 29..32, 30..32, 34..37; 9 at 3 Mbaud |
+| PI-80 | `carries` at divisor 1667, prescaler 243, 28 MHz, framing 0x00..0x1F against LCR_H 0x56 (7E1), 0x78 (8N2), 0x52 (7O1), 0xF6 (8 bits, stick) | Pi to guest: 7E1 only 0x14, 8N2 0x18..0x1B, 7O1 only 0x16, stick none; guest to Pi at 7E1: 0x10..0x17 (7 data bits) |
+| PI-81 | `carries` and `pi_byte_ticks` for divisors 0, 26, 63 at prescalers 243 and 14 | false both ways; ticks >= 1 |
+| PI-90 | `carries` at the exact edges of both sampling windows (equal sides, 8N1, 28 MHz, found by search) | to guest: early edge carries, late edge does not; to Pi: early edge carries, late edge does not |
+| PI-91 | 3000 queued Pi bytes at 921600, NR 0x11 = 1 (28571429 Hz), one frame | consumed = frame_ticks / 310 (not / 303) |
+| PI-92 | 600 bytes drained in the frame the reading switches 115176 -> 921600, Next at 243 | all heard; the frame consumes frame_ticks / 2431, not all 600 |
+| PI-93 | 1000 bytes dropped at a closed NR 0xA0 gate over 3 frames, Pi switched to 921600, 600 more, gate opened | first batch's rest crosses at 243; the 600 are all lost (mismatch 600) |
+| PI-94 | peer loss discards the queue; Pi at 921600; 10 bytes from the new peer, Next at 243 | all 10 lost (mismatch 10) |
+| PI-95 | no firmware boot: power-on NR 0x11 (0), prescaler 243 | NR 0x11 = 0; both directions cross |
+| PI-82 | scripted `PiLineSource`: 115176, prescaler 243, host `4F 4B` in the frame whose reading shows 921600; then prescaler 30, host `50 4F 4E 47`; then 243, host `58` | the first two cross; the last is lost (`rx_line_mismatch` 1). Kills "judge by the later reading only" |
+| PI-83 | prescaler 30, source 115176, host `51` in the frame whose reading shows 921600 | crosses (only the later reading carries it). Kills "earlier reading only" |
+| PI-84 | prescaler 243, the reading that shows 921600 also writes `4E` to the host FIFO | `4E` is lost in the following frame (`rx_line_mismatch` 1). Kills "read before the drain" |
+| PI-85 | source 921600, 3000 host bytes, one frame at prescaler 30 and on a fresh emulator at 243 | consumed equal +-1 and within +-2 of the frame ticks / 303. Kills "pace at the console rate" |
+| PI-86 | source 921600: guest sends `41` at 30, `42` at 243; source back to 115176, `43` at 243 | host gets `41`, not `42` (`tx_line_mismatch` 1), then `43`. Kills "judged by the boot line" |
+| PI-87 | source 921600, NR 0x11 = 1 then 0 (config mode): guest sends at 29 and 31 | 29 lost and 31 heard at 28571429 Hz; 29 heard at 28 MHz. Kills "clk28 fixed" |
+| PI-88 | a failing source, then a source reporting divisor 0 | the last line stands (both ways at 30); divisor 0 carries nothing either way, both counters count. Kills "a failed reading resets to the boot line" |
+| PI-89 | 5 live frames (2 with the gate closed), 3 host bytes before a frame, 2 replay and 2 RZX frames | 5 readings, one per live frame; the reading sees the 3 bytes already drained; none while inert |
 
 **Derivation of PI-71 / PI-72** (`serial/uart_rx.vhd`). S_IDLE leaves on `Rx = '0'` (233-234); S_START
 loads `prescaler/2` (184) and leaves on its expiry (241-242); S_BITS, S_PARITY and S_STOP_1 each reload
@@ -608,6 +627,19 @@ discarded (PI-68). Framing: S_PARITY (254-260) and S_STOP_2 (272-278) sample the
 start bit, so the guest accepts only 8N1 from the Pi; the Pi (a Linux tty at 8N1) needs 8 data bits from
 the guest.
 
+**Generalised derivation (GH #649; PI-77..81).** The Pi's bit is T = M * D / (4 * 48 MHz) ticks of the
+guest's clock M (NR 0x11's clk28), D = 64 * IBRD + FBRD. With n = 1 + data bits + parity bit (the bit
+slots before the stop bit) and m = n + guest stop bits - 1, P the guest's prescaler:
+
+- Pi sends, guest receives: byte 0x00 (no edge): `(2n + 1) P >= 2n T`; byte 0xFF (one edge at T): the last
+  stop sample at `T + (m - 0.5) P` must precede the end of the Pi's stop bits: `(2m - 1) P < 2 (n + Pi stop
+  bits - 1) T`. The framing must agree (data bits, parity enable, parity sense with no Pi stick parity,
+  guest stop bits <= Pi's). n = 9, one stop bit each gives PI-71's `18 M <= 19 P b` and `17 P b < 18 M`.
+- Guest sends, Pi receives: the PL011 samples its first stop bit at `(n_pi + 0.5) T` after the start edge, which
+  must fall in the guest's bit of that number: `n_pi P <= (n_pi + 0.5) T < (n_pi + 1) P`; only the data bits must
+  agree (Linux delivers a byte flagged with a parity or frame error while INPCK is off).
+- `pi_byte_ticks` = (1 + data bits + parity + stop bits) * M * D / (4 * 48 MHz), rounded to nearest.
+
 ### Companion suite — `test/uart/nextpi_test.cpp`
 
 Portable launcher rows (GH #316, `# os: all`). The
@@ -622,13 +654,13 @@ listed in Group 17 moved here in GH #331, and PIT-16..23 cover the Pi audio path
 | ID | Stimulus | Expected |
 |----|----------|----------|
 | PIT-01 | `md5_file` of "", "abc", "message digest", 1 048 577 x 'a', a missing file | d41d8cd98f00b204e9800998ecf8427e, 900150983cd24fb0d6963f7d28e17f72, f96b697d7cb7938d525a2f31aaf161d0, 6f0555ac53cecbf068d354c08863805a, "" |
-| PIT-02 | `build_args(spec, port)` | `-chardev socket,id=pi,host=127.0.0.1,port=N,server=on,wait=off,nodelay=on`, `-serial chardev:pi`, `-monitor stdio` (Windows) / `none`, the raspi0 arguments of PI-06, no `pipe,` |
+| PIT-02 | `build_args(spec, port)` | `-chardev socket,id=pi,host=127.0.0.1,port=N,server=on,wait=off,nodelay=on`, `-serial chardev:pi`, `-monitor none` and `-qmp stdio` (Windows) / `-qmp pipe:.qmp` (POSIX), the raspi0 arguments of PI-06, no `pipe,` |
 | PIT-03 | `audiodev_arg("host")` | the host back-end per OS: `dsound,id=snd0` (Windows), `coreaudio,...` (macOS), `pa,id=snd0` |
 | PIT-04 | Emulator on `pi_uart_tcp_port`; host listener sends `SUP> `; guest sends CR; NR 0xA0 = 0x30 | guest reads `SUP> `, host gets CR, UART 0 quiet, `describe()` is `TCP 127.0.0.1:N` |
 | PIT-05 | no listener for over 2 s, a guest byte sent, then a listener appears | no fault, nothing discarded; then both directions flow and the early byte arrives |
 | PIT-06 | peer closed with unread data (reset) with a byte pending; two guest bytes (`Y`, `V`) sent right after; then `Z`; second, third and fourth peers | the dead peer's byte and the undeliverable `Y` discarded (`unsent()` 1), no fault; the second peer receives exactly `VZ` (the dead socket was dropped, so `V` reconnects); an orderly close seen by a read is reconnected; a reset seen by a read with nothing queued is no fault and reconnects |
 | PIT-07 | `link_config` for the socket and FIFO transports on a config pre-filled with the other transport's stale values; an Emulator with both the FIFO pair and a port (POSIX); `warm_start_boot_config` | port or the two paths, never both (stale ones cleared); with both set the FIFO pair wins; the warm-start config has neither, machine kept |
-| PIT-08 | end to end, NextPi directory `nextpi dir,1`, QEMU found on PATH | overlay created, recorded argv == `build_args`, `SUP> ` heard, CR received, orderly stop in < 2 s |
+| PIT-08 | end to end, NextPi directory `nextpi dir,1`, QEMU found on PATH | overlay created, recorded argv == `build_args(spec, port, runtime_base())`, `SUP> ` heard, CR received, orderly stop in < 2 s |
 | PIT-09 | a rebuilt Emulator from the same `link_config` | same stand-in pid, received `AB` |
 | PIT-10 | QEMU absent; a directory named like QEMU on PATH; QEMU exiting at once; `qemu_binary` = the stand-in's path without `.exe` | "qemu-system-arm not found" twice, "exited at once", nothing running; the extension-less path starts (Windows completes `.exe`) |
 | PIT-11 | a QEMU ignoring the orderly stop, grace 300 ms | killed, `stop()` returns in 300..1800 ms |
@@ -700,6 +732,14 @@ listed in Group 17 moved here in GH #331, and PIT-16..23 cover the Pi audio path
 | PIT-67k | extras `{-name, x, -device}` | trailing bare option, no value: hub kept, no out-of-range read |
 | PIT-67l | extras `{-name, x, --device}` | as PIT-67k |
 | PIT-67m | extras `{-device, loader,file=x}` | not USB, hub still kept (coarse rule) |
+| PIT-68 | `PiMonitor` over an in-memory QMP: greeting, `qmp_capabilities` answered, then a reading whose reply is preceded by an event and a foreign id and split across 7-byte reads | first request `qmp_capabilities`, then exactly one `human-monitor-command` `xp /3wx 0x20201024`; {1667, 0x70} |
+| PIT-69 | hostile replies (1 MiB line, bad JSON, not an object, string id, another id, `return` an object, 2 and 4 words, `0xZZ`, 9 hex digits, `-0x1`, no address, an error), each followed by a good one | no reading, no crash, buffer <= 4 KiB, the good reply parses; IBRD 0x12345 masked to 16 bits |
+| PIT-70 | a QMP that never answers, wait 20 ms | first call false after >= 19 ms (< 1 s), the next three < 5 ms and write nothing; a late reply is discarded by id and the next request is answered |
+| PIT-71 | the launched stand-in's QMP (FIFOs on POSIX, stdio on Windows/wine), its `pl011` file `1a 03 70`, `03 10 70`, `1a 03 56` | {1667,0x70}, {208,0x70}, {1667,0x56} |
+| PIT-72 | an Emulator built by `link_config`, stand-in at `03 10 70` | the Emulator reaches the 921600 line; guest byte at prescaler 30 reaches the Pi, at 243 does not (`tx_line_mismatch` 1) |
+| PIT-73 | `link_config` before and after start; `warm_start_boot_config` | `pi_monitor` null, then the launcher's monitor; cleared for the recording boot |
+| PIT-74 | a reply after its request timed out, taken by a call whose own request is unanswered | that call returns no reading; a later request answered in time gives 1667, not the late 208 |
+| PIT-75 | a transport that never runs dry, reply wait 0 | one call reads at most 64 KiB + one read; line buffer within 4 KiB |
 
 Functional row `nextpi-link-func`: the real binary starts the stand-in QEMU, the
 launcher's link is attached to UART 1 over the platform's transport (the FIFO pair,

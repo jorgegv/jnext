@@ -2014,6 +2014,15 @@ target_link_libraries(persistent_bp_test PRIVATE
 target_include_directories(persistent_bp_test PRIVATE ${CMAKE_SOURCE_DIR}/src)
 add_test(NAME persistent_bp_tests COMMAND persistent_bp_test)
 
+# GH #644 — the magic script port: the line parser, and the port on a real machine.
+add_executable(magic_script_test core/magic_script_test.cpp)
+target_link_libraries(magic_script_test PRIVATE
+    jnext_core jnext_cpu jnext_memory jnext_video
+    jnext_audio jnext_port jnext_peripheral jnext_input
+    jnext_save jnext_debug spdlog::spdlog zot_tzx ZLIB::ZLIB)
+target_include_directories(magic_script_test PRIVATE ${CMAKE_SOURCE_DIR}/src)
+add_test(NAME magic_script_tests COMMAND magic_script_test)
+
 # GH #222 — I/O watchpoints (WatchType::IO_READ / IO_WRITE): the port-address
 # matching rule in BreakpointSet, and its wiring into PortDispatch::read/write.
 # The wiring half runs real IN/OUT on a real machine, so it links the emulator

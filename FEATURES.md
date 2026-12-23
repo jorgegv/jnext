@@ -260,11 +260,11 @@ One line per feature. Details are in the user guide (`doc/user-guide`) and the d
 - `--rewind-buffer-size`, `--speed`, `--record`, `--wav-record`, `--dac-trace`, `--audio-log`, `--psg-record`, `--wav-record-stems`, `--rzx-play`, `--rzx-record`
 - `--audio-gain-db` master gain and per-subsystem `--audio-gain-beeper-db`/`--audio-gain-ay0-db`/`--audio-gain-ay1-db`/`--audio-gain-ay2-db`/`--audio-gain-dac-db`
 - `--when-slow-prefer audio|video` (what to sacrifice when the host cannot keep real time)
-- `--magic-breakpoint`, `--magic-port`, `--magic-port-mode`
+- `--magic-breakpoint`, `--magic-port`, `--magic-port-mode`, `--magic-script-port` (a program ends the run with `exit [N]`)
 - `--esp` / `--no-esp` and the repeatable `--esp-allow HOST` (emulated ESP-01 Wi-Fi; off by default)
 - `--joy-uart-rx FILE`: feed a serial byte source into the joystick-port UART (`--joy-uart-connector 1|2`, `--joy-uart-rx-delay-frames N`)
 - `--joy-uart-fifo PATH` / `--joy-uart-pty`: live bidirectional joystick-port UART cable for a host debugger such as DeZog (POSIX only)
-- `--nextpi`: a real NextPi under QEMU on UART 1, with `--no-nextpi` to override a saved enable (user guide: NextPi on the Raspberry Pi)
+- `--nextpi`: a real NextPi under QEMU on UART 1, with `--no-nextpi` to override a saved enable (user guide: NextPi on the Raspberry Pi); the Pi's serial speed follows what NextPi sets (921600 baud and up, any rate UART 1 can match)
 - NextPi tuning: `--nextpi-dir`/`--nextpi-release`/`--nextpi-qemu`/`--nextpi-audio`/`--nextpi-qemu-args`, or Settings > Preferences > NextPi
 - `--delayed-screenshot-layers ula,layer2,sprites,tiles,all` composes only the named layers into the screenshot
 - `--log-level` per subsystem (cpu, video, audio, etc.)

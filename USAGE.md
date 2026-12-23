@@ -836,11 +836,13 @@ on GPIO 14/15, wired for a Pi — which NextPi’s tools set before they
 talk to it. Until then the Pi’s bytes are lost on the wire and the
 guest’s never reach it, as on the real machine; the first such loss is
 logged once. While NR 0x0B gives UART 1 to the joystick connector, the
-Pi cannot be heard either. Bytes cross only while UART 1 is set to the
-Pi console’s 115200 baud, 8 data bits, no parity, 1 stop bit (within a
-UART’s tolerance); at any other setting they are lost both ways, as on a
+Pi cannot be heard either. The Pi starts at 115200 baud, 8 data bits, no
+parity, 1 stop bit and keeps the speed and format NextPi’s software sets
+(jnext reads them from QEMU once per frame). Bytes cross only while UART
+1, at the clock of the current video timing (NR 0x11), matches that line
+within a UART’s tolerance; otherwise they are lost both ways, as on a
 real Next, and the first such loss is logged once. The Pi’s bytes arrive
-at its own 115200 whatever UART 1 is set to. A rewind or an RZX playback
+at its own speed whatever UART 1 is set to. A rewind or an RZX playback
 holds the link inert, and nothing about it is saved in a snapshot. A
 soft or hard reset leaves the Pi running. A Pi asked for with this
 option that cannot start (no QEMU, a failed download) is an error;
@@ -1771,6 +1773,13 @@ example `0x00FF`).
 **--magic-port-mode** *MODE*  
 Magic-port output mode: `hex` (default), `dec`, `ascii`, `line`.
 Requires **--magic-port**.
+
+**--magic-script-port** *PORT*  
+Enable the magic script port at *PORT* (hex, `0x` prefix optional, for
+example `0xBEEF`): a program writes a command line to it, byte by byte,
+and `exit [N]` ends the run with status *N* (0 to 255, default 0).
+Cannot share *PORT* with **--magic-port**. See **MAGIC BREAKPOINT AND
+MAGIC PORT**.
 
 **--profile**  
 Enable the CPU T-state profiler. It allocates an mmap’d histogram and
@@ -4069,6 +4078,20 @@ The magic debug port logs writes to a configurable port to stderr as
 hex, decimal, ASCII or line-buffered text. Enable it with
 **--magic-port** *PORT* and **--magic-port-mode** *MODE*.
 
+The magic script port lets a program end jnext: with
+**--magic-script-port** *PORT* the program writes a command line to
+*PORT* (`OUT (C),r`, one byte at a time), ended by CR, LF or NUL. The
+one command is `exit [N]`, *N* a decimal number from 0 to 255 (default
+0), the command word in any case; a line is at most 255 bytes of
+printable ASCII or TAB. jnext ends the run at the end of the frame the
+line was completed in (in the windows, an unattended quit like SIGTERM,
+with no dialog), so the program should park (`di : halt`) after writing
+it. The first `exit` wins. An invalid line is logged with the reason and
+makes the final status 1, whatever the status of any `exit`, except that
+a non-zero one is kept; the machine keeps running. Without the option
+the port is not decoded at all. Pick a port the Next does not decode: an
+even port is the ULA’s, `0xBEEF` is free.
+
 ## THE BROWSER BUILD
 
 The same emulator, built for WebAssembly, runs inside a web page. The
@@ -4565,9 +4588,11 @@ messages). About 15 GB.
 
 ## EXIT STATUS
 
-**jnext** exits 0 on success and non-zero on error. A command-line usage
-error (an unknown option, or a value an option does not accept) exits 1.
-In particular it exits non-zero when a **--delayed-screenshot** was
+**jnext** exits 0 on success and non-zero on error. With
+**--magic-script-port** a program ends the run with its own status
+(`exit N`); jnext itself uses 1 for errors. A command-line usage error
+(an unknown option, or a value an option does not accept) exits 1. In
+particular it exits non-zero when a **--delayed-screenshot** was
 requested but never taken, rather than silently writing nothing (the
 error names what ended the run), and likewise when a **--record**
 recording fails to materialize as a usable output file, and when

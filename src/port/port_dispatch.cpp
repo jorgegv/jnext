@@ -217,10 +217,11 @@ void PortDispatch::write(uint16_t port, uint8_t val) {
         // best_idx are already copies — so the callable is the only thing
         // needing to outlive the invocation. The copy allocates nothing for
         // any handler registered today: all but one capture `this` alone,
-        // and the exception — the magic-port writer at emulator.cpp:5822 —
-        // captures a lone `MagicPortMode`, an `enum class : uint8_t`. Both
-        // are trivially copyable and well inside libstdc++'s 16-byte
-        // small-object buffer, so neither leaves it.
+        // and the exception — the magic-port writer in Emulator::init —
+        // captures `this` and a `MagicPortMode`, an `enum class : uint8_t`.
+        // Both are trivially copyable and well inside libstdc++'s 16-byte
+        // small-object buffer, so neither leaves it. State a handler mutates
+        // must therefore live outside the lambda: this copy is what runs.
         const auto handler = best->write;
         handler(port, val);
         if (!write_declined_) return;   // handled
