@@ -939,7 +939,7 @@ static void test_pi_line_settings() {
                 std::size_t end = text.find('\n', pos);
                 if (end == std::string::npos) end = text.size();
                 const std::string line = text.substr(pos, end - pos);
-                if (line.find("115200") != std::string::npos
+                if (line.find("115176") != std::string::npos
                         && line.find("UART 1") != std::string::npos)
                     ++n;
                 pos = end + 1;
@@ -965,7 +965,8 @@ static void test_pi_line_settings() {
         }
         check("PI-74",
               "the first byte lost to a wrong UART 1 speed is logged once, naming the Pi's "
-              "115200 baud; the same traffic at prescaler 243 logs nothing of the kind",
+              "115176 baud (its PL011 divisor for the 115200 console); the same traffic at "
+              "prescaler 243 logs nothing of the kind",
               seen[0] == 1 && seen[1] == 0,
               fmt("lines at prescaler 14: %d (want 1); at 243: %d (want 0)", seen[0], seen[1]));
     }
@@ -1047,15 +1048,513 @@ static void test_pi_line_settings() {
             std::size_t end = text.find('\n', pos);
             if (end == std::string::npos) end = text.size();
             const std::string line = text.substr(pos, end - pos);
-            if (line.find("115200") != std::string::npos && line.find("UART 1") != std::string::npos) ++n;
+            if (line.find("115176") != std::string::npos && line.find("UART 1") != std::string::npos) ++n;
             pos = end + 1;
         }
         check("PI-76",
               "bytes lost only in the Pi's direction (the guest sends nothing) are logged once, "
-              "naming the Pi's 115200 baud",
+              "naming the Pi's 115176 baud (its PL011 divisor for the 115200 console)",
               pi && rx == 2 && tx == 0 && n == 1,
               fmt("pi=%d rx_mismatch=%zu (want 2) tx_mismatch=%zu (want 0) log lines=%d (want 1)",
                   pi ? 1 : 0, rx, tx, n));
+    }
+}
+
+// ── The Pi's line follows its PL011 (GH #649) ────────────────────────────────
+//
+// A scripted PiLineSource stands in for the QMP monitor (core/pi_monitor.h): the
+// row sets the line it will report, and may act inside the call, which is how a
+// row puts a byte on the cable at the instant of a reading.
+
+namespace {
+
+struct ScriptedPi : PiLineSource {
+    PiLine                line{PiUartDevice::kBootLine};
+    bool                  ok = true;
+    int                   calls = 0;
+    std::function<void()> hook;
+    bool pl011(PiLine& out) override {
+        ++calls;
+        if (hook) hook();
+        if (!ok) return false;
+        out = line;
+        return true;
+    }
+};
+
+constexpr PiLine kPi115176{1667, 0x70};   // IBRD 26 FBRD 3, 8N1: NextPi's console
+constexpr PiLine kPi921600{208, 0x70};    // IBRD 3 FBRD 16, 8N1
+
+EmulatorConfig pi_scripted_config(const std::string& base, PiLineSource& src) {
+    EmulatorConfig cfg = pi_config(base);
+    cfg.pi_monitor = &src;
+    return cfg;
+}
+
+std::vector<uint8_t> pi_frames(Emulator& emu, int n, uint8_t nr_a0 = 0x30) {
+    std::vector<uint8_t> all;
+    for (int f = 0; f < n; ++f) {
+        const std::vector<uint8_t> got = pi_frame(emu, nr_a0);
+        all.insert(all.end(), got.begin(), got.end());
+    }
+    return all;
+}
+
+}  // namespace
+
+static void test_pi_follows_pl011() {
+    set_group("PI");
+
+    // PI-82 - THE REQUESTER'S SWITCH. The Pi replies at 115176, then switches its tty to
+    // 921600; the Next switches too (prescaler 30), and the exchange goes on. The reply
+    // that crossed while the Pi was switching reaches a Next still at 243 (the batch's
+    // reading before it), the next message crosses at 30, and a Pi byte at 921600 does not
+    // reach a Next back at 243. Derivation: PI-71, PI-79.
+    {
+        TempFifoCable cable("pi-follow-switch");
+        ScriptedPi src;
+        Emulator emu;
+        emu.init(pi_scripted_config(cable.base(), src));
+        const bool attached = cable.attach();
+        emu.nextreg().write(0xA0, 0x30);
+        pi_set_prescaler(emu, 243);
+        pi_frames(emu, 1);
+
+        cable.send({0x4F, 0x4B});
+        src.line = kPi921600;
+        const std::vector<uint8_t> reply = pi_frames(emu, 3);
+
+        pi_set_prescaler(emu, 30);
+        cable.send({0x50, 0x4F, 0x4E, 0x47});
+        const std::vector<uint8_t> pong = pi_frames(emu, 3);
+
+        pi_set_prescaler(emu, 243);
+        cable.send({0x58});
+        const std::vector<uint8_t> stray = pi_frames(emu, 3);
+        const PiUartDevice* pi = emu.pi_uart();
+        check("PI-82",
+              "the requester's sequence: a reply sent at 115176 baud crosses to a Next still at "
+              "prescaler 243 although the Pi has switched to 921600 by the next reading; after the "
+              "Next's switch to 30 the Pi's 921600 bytes cross; back at 243 they are lost and counted",
+              pi && attached && reply == std::vector<uint8_t>({0x4F, 0x4B})
+                  && pong == std::vector<uint8_t>({0x50, 0x4F, 0x4E, 0x47}) && stray.empty()
+                  && pi->rx_line_mismatch() == 1,
+              fmt("reply [%s] (want 4F4B) pong [%s] (want 504F4E47) stray [%s] (want none) mismatch=%zu "
+                  "(want 1)",
+                  bytes_hex(reply).c_str(), bytes_hex(pong).c_str(), bytes_hex(stray).c_str(),
+                  pi ? pi->rx_line_mismatch() : 99));
+    }
+
+    // PI-83 - THE NEXT SWITCHES FIRST. A Next already at 30 hears a byte whose frame interval
+    // ends with the Pi at 921600: the later reading carries it although the earlier one
+    // (115176) does not.
+    {
+        TempFifoCable cable("pi-follow-first");
+        ScriptedPi src;
+        Emulator emu;
+        emu.init(pi_scripted_config(cable.base(), src));
+        const bool attached = cable.attach();
+        emu.nextreg().write(0xA0, 0x30);
+        pi_set_prescaler(emu, 30);
+        pi_frames(emu, 1);
+        cable.send({0x51});
+        src.line = kPi921600;
+        const std::vector<uint8_t> got = pi_frames(emu, 3);
+        const PiUartDevice* pi = emu.pi_uart();
+        check("PI-83",
+              "a Pi byte drained in the frame whose reading shows the Pi at 921600 crosses to a Next at "
+              "prescaler 30, which only the later of the two readings of its batch carries",
+              pi && attached && got == std::vector<uint8_t>({0x51}) && pi->rx_line_mismatch() == 0,
+              fmt("got [%s] (want 51) mismatch=%zu (want 0)", bytes_hex(got).c_str(),
+                  pi ? pi->rx_line_mismatch() : 99));
+    }
+
+    // PI-84 - THE READING FOLLOWS THE DRAIN. At the reading that shows the switch the Pi writes
+    // a byte (sent after the switch, after the drain). It is judged at 921600 in the next frame
+    // and lost at 243; read before the drain it would be bracketed by the earlier 115176.
+    {
+        TempFifoCable cable("pi-follow-order");
+        ScriptedPi src;
+        Emulator emu;
+        emu.init(pi_scripted_config(cable.base(), src));
+        const bool attached = cable.attach();
+        emu.nextreg().write(0xA0, 0x30);
+        pi_set_prescaler(emu, 243);
+        pi_frames(emu, 1);
+        src.hook = [&] {
+            src.line = kPi921600;
+            cable.send({0x4E});
+            src.hook = nullptr;
+        };
+        const std::vector<uint8_t> got = pi_frames(emu, 4);
+        const PiUartDevice* pi = emu.pi_uart();
+        check("PI-84",
+              "the Pi's line is read after the pipe is drained: a byte written at the very reading that "
+              "shows the switch to 921600 is judged at 921600, not at the 115176 before it, and is lost "
+              "to a Next at prescaler 243",
+              pi && attached && got.empty() && pi->rx_line_mismatch() == 1,
+              fmt("got [%s] (want none) mismatch=%zu (want 1)", bytes_hex(got).c_str(),
+                  pi ? pi->rx_line_mismatch() : 99));
+    }
+
+    // PI-85 - THE PI SETS THE PACE. At 921600 baud (303 ticks a byte) 3000 queued bytes are
+    // consumed at that rate in one frame, whether UART 1 matches (30) or not (243).
+    {
+        std::size_t consumed[2] = {0, 0};
+        uint64_t    frame_ticks = 0;
+        bool        ok          = true;
+        const uint32_t ps[2]    = {30, 243};
+        for (int i = 0; i < 2; ++i) {
+            TempFifoCable cable(i == 0 ? "pi-follow-pace-a" : "pi-follow-pace-b");
+            ScriptedPi src;
+            src.line = kPi921600;
+            Emulator emu;
+            emu.init(pi_scripted_config(cable.base(), src));
+            ok = cable.attach() && ok;
+            emu.nextreg().write(0xA0, 0x30);
+            pi_set_prescaler(emu, ps[i]);
+            pi_frames(emu, 2);
+            cable.send(std::vector<uint8_t>(3000, 0x55));
+            pi_frame(emu, 0x30);
+            const PiUartDevice* pi = emu.pi_uart();
+            if (!pi) { ok = false; continue; }
+            consumed[i] = pi->link().delivered() + pi->rx_line_mismatch();
+            frame_ticks = emu.timing().master_cycles_per_frame;
+        }
+        const long want = static_cast<long>(frame_ticks / 303);
+        const long a = static_cast<long>(consumed[0]);
+        const long b = static_cast<long>(consumed[1]);
+        check("PI-85",
+              "Pi bytes leave the link at the Pi's own speed as read from its PL011: at 921600 baud "
+              "(303 ticks a byte) one frame consumes the same 1800-odd of 3000 queued bytes at "
+              "prescaler 30 and at 243",
+              ok && frame_ticks > 0 && a - b <= 1 && b - a <= 1 && a >= want - 2 && a <= want + 2
+                  && a < 3000,
+              fmt("ok=%d consumed %ld at 30, %ld at 243 (want equal +-1, near %ld = %llu ticks / 303)",
+                  ok ? 1 : 0, a, b, want, static_cast<unsigned long long>(frame_ticks)));
+    }
+
+    // PI-86 - THE GUEST'S BYTES FOLLOW THE READING TOO. At 921600 a Next at 30 is heard by the
+    // Pi, a Next at 243 is not (counted); once the Pi is back at 115176, 243 is heard again.
+    {
+        TempFifoCable cable("pi-follow-tx");
+        ScriptedPi src;
+        src.line = kPi921600;
+        Emulator emu;
+        emu.init(pi_scripted_config(cable.base(), src));
+        const bool attached = cable.attach();
+        emu.nextreg().write(0xA0, 0x30);
+        pi_frames(emu, 1);
+
+        pi_set_prescaler(emu, 30);
+        pi_transmit_frame(emu, 0x30, 0x41);
+        const std::vector<uint8_t> a = cable.drain();
+        pi_set_prescaler(emu, 243);
+        pi_transmit_frame(emu, 0x30, 0x42);
+        const std::vector<uint8_t> b = cable.drain();
+        const PiUartDevice* pi = emu.pi_uart();
+        const std::size_t lost = pi ? pi->tx_line_mismatch() : 99;
+        src.line = kPi115176;
+        pi_frames(emu, 1);
+        pi_transmit_frame(emu, 0x30, 0x43);
+        const std::vector<uint8_t> c = cable.drain();
+        check("PI-86",
+              "the Pi hears the guest only while UART 1 matches the speed read from its PL011: prescaler "
+              "30 at 921600 yes, 243 no (counted), 243 again once the Pi is back at 115176",
+              pi && attached && a == std::vector<uint8_t>({0x41}) && b.empty() && lost == 1
+                  && c == std::vector<uint8_t>({0x43}),
+              fmt("at 30 [%s] (want 41) at 243 [%s] (want none) mismatch=%zu (want 1) back at 115176 [%s] "
+                  "(want 43)",
+                  bytes_hex(a).c_str(), bytes_hex(b).c_str(), lost, bytes_hex(c).c_str()));
+    }
+
+    // PI-87 - THE NEXT'S CLOCK IS THE VIDEO TIMING'S. At 921600 the prescaler window is 29..32
+    // at the base 28 MHz and 30..32 at NR 0x11 = 1 (28571429 Hz): 29 crosses only at timing 0.
+    {
+        TempFifoCable cable("pi-follow-clk");
+        ScriptedPi src;
+        src.line = kPi921600;
+        Emulator emu;
+        emu.init(pi_scripted_config(cable.base(), src));
+        const bool attached = cable.attach();
+        emu.nextreg().write(0xA0, 0x30);
+        pi_frames(emu, 1);
+
+        auto set_timing = [&](uint8_t v) {
+            emu.nextreg().write(0x03, 0x07);   // config mode: NR 0x11 is writable there
+            emu.nextreg().write(0x11, v);
+        };
+        auto heard = [&](uint32_t prescaler, uint8_t byte) {
+            pi_set_prescaler(emu, prescaler);
+            pi_transmit_frame(emu, 0x30, byte);
+            return cable.drain();
+        };
+        set_timing(1);
+        const bool timing1 = emu.nextreg().cached(0x11) == 1;
+        const std::vector<uint8_t> a = heard(29, 0x41);
+        const std::vector<uint8_t> b = heard(31, 0x42);
+        set_timing(0);
+        const bool timing0 = emu.nextreg().cached(0x11) == 0;
+        const std::vector<uint8_t> c = heard(29, 0x43);
+        check("PI-87",
+              "the prescaler window follows NR 0x11's clock: prescaler 29 at 921600 baud is lost at "
+              "28571429 Hz and heard at 28 MHz, 31 is heard at both (nextreg.txt 0x11, ports.txt "
+              "'prescaler = Fsys / baudrate')",
+              attached && timing1 && timing0 && a.empty() && b == std::vector<uint8_t>({0x42})
+                  && c == std::vector<uint8_t>({0x43}),
+              fmt("timing1=%d timing0=%d; 29 at 28.57M [%s] (want none), 31 [%s] (want 42), 29 at 28M [%s] "
+                  "(want 43)",
+                  timing1 ? 1 : 0, timing0 ? 1 : 0, bytes_hex(a).c_str(), bytes_hex(b).c_str(),
+                  bytes_hex(c).c_str()));
+    }
+
+    // PI-88 - A FAILED READING KEEPS THE LAST ONE; A PI WITH NO SPEED HEARS AND SAYS NOTHING.
+    {
+        TempFifoCable cable("pi-follow-fail");
+        ScriptedPi src;
+        src.line = kPi921600;
+        Emulator emu;
+        emu.init(pi_scripted_config(cable.base(), src));
+        const bool attached = cable.attach();
+        emu.nextreg().write(0xA0, 0x30);
+        pi_set_prescaler(emu, 30);
+        pi_frames(emu, 1);
+
+        src.ok = false;                       // QEMU stops answering: the last line stands
+        pi_frames(emu, 2);
+        cable.send({0x42});
+        const std::vector<uint8_t> in_a = pi_frames(emu, 3);
+        pi_transmit_frame(emu, 0x30, 0x41);
+        const std::vector<uint8_t> out_a = cable.drain();
+
+        src.ok   = true;                      // the Pi's UART is not set up (IBRD 0)
+        src.line = PiLine{0, 0x70};
+        pi_frames(emu, 1);
+        std::vector<uint8_t> in_b, out_b;
+        for (uint32_t p : {243u, 30u}) {
+            pi_set_prescaler(emu, p);
+            cable.send({0x43});
+            const std::vector<uint8_t> g = pi_frames(emu, 3);
+            in_b.insert(in_b.end(), g.begin(), g.end());
+            pi_transmit_frame(emu, 0x30, 0x44);
+            const std::vector<uint8_t> h = cable.drain();
+            out_b.insert(out_b.end(), h.begin(), h.end());
+        }
+        const PiUartDevice* pi = emu.pi_uart();
+        check("PI-88",
+              "a reading that fails keeps the last line (the 921600 link still carries both ways at "
+              "prescaler 30); a Pi whose UART is not set up (divisor 0) carries nothing either way, and "
+              "both losses are counted",
+              pi && attached && in_a == std::vector<uint8_t>({0x42})
+                  && out_a == std::vector<uint8_t>({0x41}) && in_b.empty() && out_b.empty()
+                  && pi->rx_line_mismatch() == 2 && pi->tx_line_mismatch() == 2,
+              fmt("failed reading: in [%s] (want 42) out [%s] (want 41); no speed: in [%s] out [%s] (want "
+                  "none) rx_mismatch=%zu tx_mismatch=%zu (want 2, 2)",
+                  bytes_hex(in_a).c_str(), bytes_hex(out_a).c_str(), bytes_hex(in_b).c_str(),
+                  bytes_hex(out_b).c_str(), pi ? pi->rx_line_mismatch() : 99,
+                  pi ? pi->tx_line_mismatch() : 99));
+    }
+
+    // PI-89 - ONE READING PER LIVE FRAME, AFTER THE DRAIN, NONE WHILE INERT. Five live frames
+    // (two of them with the GPIO gate closed) read five times; two frames of a rewind replay and
+    // two of RZX playback read none; and the reading sees the bytes written before its frame
+    // already drained.
+    {
+        TempFifoCable cable("pi-follow-calls");
+        ScriptedPi src;
+        Emulator emu;
+        emu.init(pi_scripted_config(cable.base(), src));
+        const bool attached = cable.attach();
+        std::size_t seen = 0;
+        src.hook = [&] {
+            const PiUartDevice* p = emu.pi_uart();
+            seen = p ? p->link().received() : 0;
+        };
+        pi_frames(emu, 3, 0x30);
+        pi_frames(emu, 2, 0x00);
+        const int live = src.calls;
+        cable.send({0x01, 0x02, 0x03});
+        pi_frame(emu, 0x30);
+        const std::size_t seen_at_read = seen;
+        const int after_bytes = src.calls;
+
+        emu.set_replay_mode(true);
+        pi_frames(emu, 2, 0x30);
+        emu.set_replay_mode(false);
+        const int replay = src.calls;
+        RzxRecording rec;
+        rec.frames.resize(50);
+        emu.rzx_player().start(std::move(rec));
+        pi_frames(emu, 2, 0x30);
+        const bool playing = emu.rzx_player().is_playing();
+        emu.rzx_player().stop();
+        const int rzx = src.calls;
+        check("PI-89",
+              "the Pi's line is read once per live frame, also while the GPIO gate is closed, after the "
+              "pipe was drained (the reading sees the 3 bytes written before the frame), and not at all "
+              "during a rewind replay or an RZX playback",
+              attached && live == 5 && after_bytes == 6 && seen_at_read == 3 && replay == 6 && rzx == 6
+                  && playing,
+              fmt("live frames %d (want 5) after bytes %d (want 6) received at the reading %zu (want 3) "
+                  "after replay %d (want 6) after RZX %d (want 6) playing=%d",
+                  live, after_bytes, seen_at_read, replay, rzx, playing ? 1 : 0));
+    }
+
+    // PI-91 - THE PACE USES THE NEXT'S CLOCK. At NR 0x11 = 1 (28571429 Hz) a Pi byte at 921600
+    // lasts round(10 * 28571429 * 208 / 192 MHz) = 310 ticks, not the 303 of 28 MHz: one frame
+    // consumes frame_ticks / 310 of 3000 queued bytes.
+    {
+        TempFifoCable cable("pi-follow-pace-clk");
+        ScriptedPi src;
+        src.line = kPi921600;
+        Emulator emu;
+        emu.init(pi_scripted_config(cable.base(), src));
+        const bool attached = cable.attach();
+        emu.nextreg().write(0x03, 0x07);
+        emu.nextreg().write(0x11, 0x01);
+        emu.nextreg().write(0xA0, 0x30);
+        pi_set_prescaler(emu, 30);
+        pi_frames(emu, 2);
+        cable.send(std::vector<uint8_t>(3000, 0x55));
+        pi_frame(emu, 0x30);
+        const PiUartDevice* pi = emu.pi_uart();
+        const uint32_t t1 = PiUartDevice::pi_byte_ticks(kPi921600, 28571429);
+        const uint64_t frame_ticks = emu.timing().master_cycles_per_frame;
+        const long consumed = pi ? static_cast<long>(pi->link().delivered() + pi->rx_line_mismatch()) : -1;
+        const long want = static_cast<long>(frame_ticks / t1);
+        const long at28 = static_cast<long>(frame_ticks / PiUartDevice::pi_byte_ticks(kPi921600, 28000000));
+        check("PI-91",
+              "Pi bytes are paced by the Next's own clock (NR 0x11): at timing 1 a 921600-baud byte "
+              "lasts 310 ticks and one frame consumes the matching share of the queue, not the 28 MHz one",
+              attached && t1 == 310 && consumed >= want - 2 && consumed <= want + 2 &&
+                  (at28 - want) > 10,
+              fmt("attached=%d ticks %u (want 310) consumed %ld (want %ld +-2; 28 MHz would give %ld)",
+                  attached ? 1 : 0, t1, consumed, want, at28));
+    }
+
+    // PI-92 - THE SWITCH FRAME KEEPS THE EARLIER RATE. 600 bytes written at 115176 are drained in the
+    // frame whose reading shows the Pi at 921600; a Next still at 243 hears them (the earlier reading
+    // carries), and the frame consumes them at the 115176 pace (one frame, frame_ticks / 2431), not
+    // at the 921600 one (all 600).
+    {
+        TempFifoCable cable("pi-follow-switch-pace");
+        ScriptedPi src;
+        Emulator emu;
+        emu.init(pi_scripted_config(cable.base(), src));
+        const bool attached = cable.attach();
+        emu.nextreg().write(0xA0, 0x30);
+        pi_set_prescaler(emu, 243);
+        pi_frames(emu, 2);
+        cable.send(std::vector<uint8_t>(600, 0x55));   // drained first, then the reading shows 921600
+        src.line = kPi921600;
+        pi_frame(emu, 0x30);
+        const PiUartDevice* pi = emu.pi_uart();
+        const long delivered = pi ? static_cast<long>(pi->link().delivered()) : -1;
+        const long want = static_cast<long>(emu.timing().master_cycles_per_frame /
+                                            PiUartDevice::pi_byte_ticks(kPi115176, 28000000));
+        check("PI-92",
+              "a batch drained in the frame the Pi's reading switches to 921600 and heard only by the "
+              "earlier reading (the Next at 243) is paced at the earlier reading's speed: the frame "
+              "consumes about frame_ticks / 2431 of its 600 bytes",
+              attached && delivered >= want - 3 && delivered <= want + 3 && delivered < 600 &&
+                  pi->rx_line_mismatch() == 0,
+              fmt("delivered %ld (want %ld +-3, under 600) mismatch=%zu", delivered, want,
+                  pi ? pi->rx_line_mismatch() : 99));
+    }
+
+    // PI-93 - BYTES LOST AT A CLOSED GATE STILL LEAVE THEIR BATCH. 1000 bytes at 115176 are written
+    // while NR 0xA0 does not connect UART 1 (dropped, a frame's worth at a time), the Pi switches to
+    // 921600 meanwhile, 600 more arrive at 921600, and the gate is opened: the old batch's remainder
+    // is judged at 115176 (it crosses to a Next at 243), the 600 at 921600 are all lost.
+    {
+        TempFifoCable cable("pi-follow-gate-batches");
+        ScriptedPi src;
+        Emulator emu;
+        emu.init(pi_scripted_config(cable.base(), src));
+        const bool attached = cable.attach();
+        emu.nextreg().write(0xA0, 0x30);
+        pi_set_prescaler(emu, 243);
+        pi_frames(emu, 2);
+        cable.send(std::vector<uint8_t>(1000, 0x55));
+        pi_frame(emu, 0x00);                         // closed: ~233 lost, batch 1 still holds the rest
+        src.line = kPi921600;
+        pi_frame(emu, 0x00);                         // the switch frame, nothing written
+        cable.send(std::vector<uint8_t>(600, 0x66));
+        pi_frame(emu, 0x00);                         // batch 2: 600 bytes, both readings 921600
+        const std::size_t dropped_closed = emu.pi_uart() ? emu.pi_uart()->link().dropped() : 0;
+        std::vector<uint8_t> heard = pi_frames(emu, 8, 0x30);
+        const PiUartDevice* pi = emu.pi_uart();
+        std::size_t sixes = 0;
+        for (uint8_t b : heard) sixes += b == 0x66;
+        check("PI-93",
+              "bytes lost at a closed NR 0xA0 gate leave their batch like any other: after the gate "
+              "opens, the rest of the first batch (115176) crosses to a Next at 243 and each of the "
+              "600 bytes of the second (921600) is lost and counted",
+              attached && dropped_closed >= 600 && pi && pi->rx_line_mismatch() == 600 && sixes == 0 &&
+                  heard.size() > 0,
+              fmt("dropped while closed %zu (want >= 600) mismatch=%zu (want 600) later heard %zu of "
+                  "which 0x66: %zu (want 0, others > 0)",
+                  dropped_closed, pi ? pi->rx_line_mismatch() : 99, heard.size(), sixes));
+    }
+
+    // PI-94 - A BATCH DOES NOT SURVIVE ITS QUEUE. The peer goes away (the Next's write to the dead
+    // host end discards the queued Pi bytes), the Pi is at 921600 when a new peer comes back, and
+    // its first bytes are judged by their own reading, not by the old batch's.
+    {
+        TempFifoCable cable("pi-follow-peer-loss");
+        ScriptedPi src;
+        Emulator emu;
+        emu.init(pi_scripted_config(cable.base(), src));
+        const bool attached = cable.attach();
+        emu.nextreg().write(0xA0, 0x30);
+        pi_set_prescaler(emu, 243);
+        pi_frames(emu, 2);
+        pi_transmit_frame(emu, 0x30, 0x40);          // opens the host's end (the loss shows on a write to it)
+        cable.drain();
+        cable.send(std::vector<uint8_t>(4000, 0x55));
+        pi_frame(emu, 0x30);                         // ~233 consumed, the rest queued: batch 1 holds them
+        cable.close_host_tx_reader();
+        pi_transmit_frame(emu, 0x30, 0x41);          // EPIPE: the queue is discarded with the peer
+        pi_frames(emu, 2);
+        const bool reopened = cable.open_tx_reader_now();
+        src.line = kPi921600;
+        pi_frames(emu, 2);
+        cable.send(std::vector<uint8_t>(10, 0x77));
+        const std::vector<uint8_t> heard = pi_frames(emu, 3);
+        const PiUartDevice* pi = emu.pi_uart();
+        check("PI-94",
+              "after a peer loss discarded the queue, bytes of a new peer are judged by their own "
+              "reading, not by the batch of the discarded ones: ten bytes at 921600 to a Next at 243 "
+              "are all lost and counted",
+              attached && reopened && pi && pi->rx_line_mismatch() == 10 && heard.empty() &&
+                  pi->link().delivered() > 0 && pi->link().delivered() < 4000,
+              fmt("reopened=%d mismatch=%zu (want 10) heard [%s] (want none) delivered %zu (want 1..3999: "
+                  "the queue was cut short by the loss)",
+                  reopened ? 1 : 0, pi ? pi->rx_line_mismatch() : 99, bytes_hex(heard).c_str(),
+                  pi ? pi->link().delivered() : 0));
+    }
+
+    // PI-95 - NO FIRMWARE, NO SETTING: a machine that never ran NextZXOS (jnext's power-on NR 0x11)
+    // is a 28 MHz Next, so prescaler 243 (the 115200 value at 28 MHz) carries the console both ways.
+    {
+        TempFifoCable cable("pi-no-firmware");
+        Emulator emu;
+        emu.init(pi_config(cable.base()));
+        const bool attached = cable.attach();
+        emu.nextreg().write(0xA0, 0x30);
+        pi_set_prescaler(emu, 243);
+        cable.send({0x53});
+        const std::vector<uint8_t> in = pi_frames(emu, 2);
+        pi_transmit_frame(emu, 0x30, 0x42);
+        const std::vector<uint8_t> out = cable.drain();
+        check("PI-95",
+              "a machine with no firmware boot (NR 0x11 at its power-on value, 28 MHz) carries "
+              "the Pi link at prescaler 243 in both directions",
+              attached && emu.nextreg().cached(0x11) == 0 && in == std::vector<uint8_t>({0x53}) &&
+                  out == std::vector<uint8_t>({0x42}),
+              fmt("NR 0x11=%u (want 0) in [%s] (want 53) out [%s] (want 42)",
+                  static_cast<unsigned>(emu.nextreg().cached(0x11)), bytes_hex(in).c_str(),
+                  bytes_hex(out).c_str()));
     }
 }
 
@@ -1064,8 +1563,9 @@ static void test_pi_qemu() {
 
     // ── PI-06 — the QEMU command line: a Raspberry Pi (QEMU raspi0) booting the
     // directory's kernel and device tree from the overlay, with its console
-    // UART on the pipe chardev whose FIFOs jnext opens, no monitor and no
-    // display. Paths with commas are escaped the QEMU way (doubled).
+    // UART on the pipe chardev whose FIFOs jnext opens, QMP on a pipe of its own
+    // (the Pi's speed is read there), no HMP monitor and no display. Paths with
+    // commas are escaped the QEMU way (doubled).
     {
         PiQemu::Spec spec;
         spec.dir = "/n";
@@ -1078,6 +1578,7 @@ static void test_pi_qemu() {
             && contains(a, "-chardev", "pipe,id=pi,path=/run/uart")
             && contains(a, "-serial", "chardev:pi")
             && contains(a, "-monitor", "none")
+            && contains(a, "-qmp", "pipe:/run/uart.qmp")
             && contains(a, "-display", "none")
             && contains(a, "-device", "usb-audio,audiodev=snd0,buffer=16384,port=1");
         const std::string wav  = PiQemu::audiodev_arg("wav:/x,y.wav");
@@ -2630,6 +3131,7 @@ int main() {
 
     test_pi_uart_link();
     test_pi_line_settings();
+    test_pi_follows_pl011();
     test_pi_qemu();
     test_nextpi_review_rows();
     test_nextpi_review2_rows();

@@ -600,6 +600,10 @@ struct EmulatorConfig {
     // across cold boots too. Null when there is no Pi or its sound goes to the
     // host directly.
     class PiAudio*           pi_audio = nullptr;
+    // The reader of the Pi's PL011 (its speed and format, over QEMU's QMP
+    // monitor): the link follows what NextPi sets. Non-owning, PiQemu owns it,
+    // like `pi_audio`. Null: the Pi stays at the kernel console's 115200 8N1.
+    class PiLineSource*      pi_monitor = nullptr;
 
     // Host capture callbacks are reattached by init() after a cold boot.
     std::function<void(const int16_t*, int)> audio_capture_callback;

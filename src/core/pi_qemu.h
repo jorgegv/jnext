@@ -1,6 +1,7 @@
 #pragma once
 
 #include "core/held_files.h"
+#include "core/pi_monitor.h"
 #include "audio/pi_audio.h"
 #include <atomic>
 #include <cstdint>
@@ -65,9 +66,16 @@ struct EmulatorConfig;
 /// WINDOWS LAUNCH is in pi_qemu_win.cpp (the only TU that includes
 /// <windows.h>): `CreateProcessW` with an explicit handle list, a job object
 /// with KILL_ON_JOB_CLOSE in place of the watchdog (the kernel kills QEMU when
-/// jnext goes, however it goes), and a graceful stop by `quit` on QEMU's stdin
-/// (`-monitor stdio`) before the job is terminated. The environment is built
+/// jnext goes, however it goes), and a graceful stop by QMP `quit` on QEMU's
+/// stdin (`-qmp stdio`) before the job is terminated. The environment is built
 /// explicitly with `LANG=C` / `LC_ALL=C`, matched case-insensitively.
+///
+/// THE PI'S SPEED. QEMU also serves QMP (POSIX: a FIFO pair `<base>.qmp.in/.out`
+/// in the private runtime directory; Windows: its stdin and stdout, the latter a
+/// pipe jnext reads), and `monitor()` reads the Pi's PL011 speed and format
+/// through it (core/pi_monitor.h), which the Next's UART 1 link follows. QMP is
+/// not reachable from the network on either OS: a loopback TCP port would let any
+/// local user drive QEMU, which can write host files as the jnext user.
 /// The Pi's sound reaches the mixer over a named pipe jnext serves (`PiAudio`,
 /// pi_audio_win.cpp), created before QEMU is spawned: QEMU's `wav` back-end opens
 /// its path at startup and fails when no server exists.
@@ -170,6 +178,15 @@ public:
     /// empty), else nullptr. Lives as long as this object.
     PiAudio* audio() const { return audio_.get(); }
 
+    /// The path stem of the runtime FIFOs (`<dir>/uart`: `.in`/`.out` the console,
+    /// `.qmp.in`/`.qmp.out` QMP, `.audio` the sound) while running on POSIX; ""
+    /// otherwise. What start() passed `build_args` as its base.
+    std::string runtime_base() const;
+
+    /// The reader of the Pi's PL011 over QMP while QEMU runs, else nullptr. Lives
+    /// until `stop()`, which runs after every Emulator that holds it is gone.
+    PiMonitor* monitor() const { return monitor_.get(); }
+
     /// The QEMU argument vector, argv[0] excluded. Pure; exposed for tests.
     /// `pipe_base` is the chardev path whose `.in` / `.out` are the FIFOs.
     static std::vector<std::string> build_args(const Spec& spec, const std::string& pipe_base);
@@ -194,8 +211,10 @@ public:
     /// on: `socket,host=127.0.0.1,port=<port>,server=on,wait=off,nodelay=on`.
     /// `host=` is not optional (QEMU's default is 0.0.0.0) and neither is
     /// `wait=off` (a listening chardev otherwise blocks QEMU's startup until
-    /// a client connects). The monitor is `stdio` on Windows (where `quit`
-    /// on stdin is the graceful stop) and `none` elsewhere.
+    /// a client connects). The HMP monitor is off (`-monitor none`); QMP is
+    /// `-qmp stdio` on Windows (where QMP `quit` on stdin is the graceful stop)
+    /// and `-qmp pipe:<audio_base>.qmp` elsewhere (the FIFO pair
+    /// `<audio_base>.qmp.in/.out`).
     /// `audio_base` is the path whose `.audio` FIFO (Windows: named pipe)
     /// carries the Pi's sound when it goes to the mixer (`uses_mixer`); unused
     /// otherwise.
@@ -255,10 +274,11 @@ public:
     static long fd_walk_limit(long open_max);
 
 private:
-    /// `build_args` with the console chardev already rendered.
+    /// `build_args` with the console chardev already rendered. `base` names the
+    /// audio FIFO (`<base>.audio`) and QMP's FIFO pair (`<base>.qmp.in/.out`).
     static std::vector<std::string> build_args_with_chardev(const Spec& spec,
                                                             const std::string& chardev,
-                                                            const std::string& audio_base);
+                                                            const std::string& base);
 
     int               pid_ = -1;
     std::vector<held_files::Hold> holds_;   // the overlay and the FIFO folder, while QEMU runs (held_files)
@@ -268,6 +288,7 @@ private:
     [[maybe_unused]] void* process_    = nullptr;
     [[maybe_unused]] void* job_        = nullptr;
     [[maybe_unused]] void* stdin_write_ = nullptr;
+    [[maybe_unused]] void* stdout_read_ = nullptr;   // QMP replies (QEMU's stdout)
     std::string       runtime_dir_;   ///< holds the FIFOs; removed on stop
     std::string       rx_path_;
     std::string       tx_path_;
@@ -277,6 +298,7 @@ private:
     std::atomic<int>  exit_status_{-1};
     int               watchdog_fd_ = -1;   ///< write end of the watchdog pipe
     std::unique_ptr<PiAudio> audio_;       ///< the Pi's audio, when it goes to the mixer
+    std::unique_ptr<PiMonitor> monitor_;   ///< the Pi's PL011 speed, over QMP
     int               stop_grace_ms_ = 3000;
     void            (*poll_sleep_)(int ms) = nullptr;
 

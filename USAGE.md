@@ -836,11 +836,13 @@ on GPIO 14/15, wired for a Pi — which NextPi’s tools set before they
 talk to it. Until then the Pi’s bytes are lost on the wire and the
 guest’s never reach it, as on the real machine; the first such loss is
 logged once. While NR 0x0B gives UART 1 to the joystick connector, the
-Pi cannot be heard either. Bytes cross only while UART 1 is set to the
-Pi console’s 115200 baud, 8 data bits, no parity, 1 stop bit (within a
-UART’s tolerance); at any other setting they are lost both ways, as on a
+Pi cannot be heard either. The Pi starts at 115200 baud, 8 data bits, no
+parity, 1 stop bit and keeps the speed and format NextPi’s software sets
+(jnext reads them from QEMU once per frame). Bytes cross only while UART
+1, at the clock of the current video timing (NR 0x11), matches that line
+within a UART’s tolerance; otherwise they are lost both ways, as on a
 real Next, and the first such loss is logged once. The Pi’s bytes arrive
-at its own 115200 whatever UART 1 is set to. A rewind or an RZX playback
+at its own speed whatever UART 1 is set to. A rewind or an RZX playback
 holds the link inert, and nothing about it is saved in a snapshot. A
 soft or hard reset leaves the Pi running. A Pi asked for with this
 option that cannot start (no QEMU, a failed download) is an error;

@@ -40,7 +40,8 @@ NextReg::NextReg() : write_source_(jnext::dbg::EventSource::Cpu) {
     //                                        composite read = 0x01
     //                                        (mouse_dpi="01")
     //   nr_10_coreid="00001" (:1133)         read mux = 0_00001_00 = 0x04
-    //   nr_11_video_timing := g_video_def    (:1134), typically 0x03 ("011")
+    //   nr_11_video_timing := g_video_def    (:1134), g_video_def = "000"
+    //                                        (zxnext_top_issue2/4/5.vhd:36)
     regs_[0x82] = 0xFF;
     regs_[0x83] = 0xFF;
     regs_[0x84] = 0xFF;
@@ -55,7 +56,7 @@ NextReg::NextReg() : write_source_(jnext::dbg::EventSource::Cpu) {
     regs_[0x09] = 0x00;  // explicit — matches `0 & 0xEF` from reset()
     regs_[0x0A] = 0x01;
     regs_[0x10] = 0x04;
-    regs_[0x11] = 0x03;
+    regs_[0x11] = 0x00;   // g_video_def "000": zxnext_top_issue2.vhd:36
     reset();
 }
 
@@ -192,11 +193,12 @@ void NextReg::reset() {
 
     // PASS-8 NR 0x11 reset preservation. VHDL zxnext.vhd:1134 declares
     //   nr_11_video_timing := std_logic_vector(g_video_def);
-    // (3 bits, board generic — typically "011" for issue-2 +3 timing).
+    // (3 bits, board generic; g_video_def is "000" in every top level,
+    // zxnext_top_issue2/4/5.vhd:36).
     // No reset clause anywhere; the only mutator is the NR 0x11 write
     // handler at :5208-5217 (gated on config_mode). Value SURVIVES reset.
     // The write handler in emulator.cpp stores the masked byte (bits 2:0
-    // only) verbatim. Power-on default 0x03 is seeded in the constructor.
+    // only) verbatim. Power-on default 0x00 is seeded in the constructor.
     const uint8_t saved_11 = regs_[0x11];
 
     // PASS-8 NR 0x8A reset preservation. VHDL zxnext.vhd:1236 declares

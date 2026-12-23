@@ -448,10 +448,28 @@ while jnext runs neither starts nor stops it. Three pieces:
   line settings: the Pi console is 115200 8N1 (`PiUartDevice::kConsoleBaud`,
   the speed of the kernel line in `core/pi_qemu.cpp`), and
   `PiUartDevice::carries()` drops, and counts, a byte in either direction when
-  UART 1's prescaler or framing would not deliver it intact (the stop-bit
-  sample must fall inside the sender's stop bit; the Next's receiver re-centres
-  on the sender's edges, `uart_rx.vhd`, so 0x00 and 0xFF bound its window).
-  Pi bytes are paced at the Pi's rate (`kConsoleFrameTicks`), not UART 1's.
+  the Pi's line and UART 1's would not deliver it intact. The Pi's line is
+  `PiLine`: the PL011's divisor (`64 * IBRD + FBRD`, baud = 4 * 48 MHz /
+  divisor) and `LCR_H` (word length, parity, stop bits), read by a
+  `PiLineSource` once per frame (`PiMonitor`, below). With no source, and until
+  the first reading, the Pi is at `kBootLine`, the console's 115200 8N1. The
+  Next's end uses the clock of the current video timing, `clk28_hz()` of NR
+  0x11. `carries()` is a pure window test in integers: the receiver's stop
+  sample must fall inside the sender's stop bit; the Next's receiver
+  re-centres on the sender's edges (`uart_rx.vhd`), so bytes 0x00 and 0xFF
+  bound its window, and its framing must be the Pi's; the PL011 counts from the
+  start edge, so towards the Pi only the data bits must agree. A Pi at divisor
+  below 64 (IBRD 0, not set up) has no speed and nothing crosses. Pi bytes are
+  paced at the Pi's rate (`pi_byte_ticks()` of its line), not UART 1's.
+  **The order inside `poll()` is load-bearing**: the pipe is drained first and
+  the registers read after, once per live frame (never while the replay gate
+  holds the link inert). The bytes drained at frame k were sent between readings
+  k-1 and k, so each drained batch is judged against both and passes when UART 1
+  matches either; the batch is exact in every frame but the one where the Pi
+  switches speed, where a byte that crosses at either speed is let through. A
+  single reading cannot order a switch against bytes that arrived in the same
+  frame interval (a debugger pause between the Pi's reply and its switch would
+  drop the reply). A failed reading keeps the last line.
 * **`core/pi_qemu.{h,cpp}`** (POSIX launch) and **`core/pi_qemu_win.cpp`**
   (Windows launch) spawn `qemu-system-arm -M raspi0`. The transport is per
   platform (`PiQemu::Spec::transport`): on POSIX the Pi's console is a QEMU
@@ -468,13 +486,13 @@ while jnext runs neither starts nor stops it. Three pieces:
   explicit handle list (the counterpart of `addclosefrom_np`), a job object with
   kill-on-close in place of the shell watchdog, `LANG=C` / `LC_ALL=C` in an
   explicit Unicode environment block (names matched case-insensitively), and a
-  graceful stop by `quit` on QEMU's stdin (`-monitor stdio`) before the job is
+  graceful stop by QMP `quit` on QEMU's stdin (`-qmp stdio`) before the job is
   terminated. `PiQemu` belongs to `main()`, not
   to the `Emulator`: a hard reset rebuilds the Emulator, which re-opens the same
   FIFOs while QEMU — holding both ends read-write — keeps running, so the Pi
   neither reboots nor sees an EOF. A reaper thread logs a QEMU that exits on its
   own; the destructor stops it with SIGTERM (SIGKILL after three seconds; on
-  Windows `quit`, then the job is terminated). `Spec::extra_args` (the
+  Windows QMP `quit`, then the job is terminated). `Spec::extra_args` (the
   `[nextpi] qemu_args` preference, split by `PiQemu::split_extra_args`: spaces,
   `'...'` and `"..."` literal, backslash ordinary, no expansion) goes after
   jnext's own arguments as argv entries: through the watchdog's `"$@"` on POSIX
@@ -492,6 +510,30 @@ while jnext runs neither starts nor stops it. Three pieces:
   `usb-` prefix such as `u2f-passthru`) is not worth reproducing, because a
   wrong "yes" costs only CPU (today's behaviour) while a wrong "no" makes QEMU
   refuse to start ("no free ports" in `qemu.log`) where it started before.
+* **`core/pi_monitor.{h,cpp}`** is the `PiLineSource` over QMP: it sends
+  `qmp_capabilities`, then one `human-monitor-command` `xp /3wx 0x20201024` per
+  reading (the PL011's IBRD, FBRD and LCR_H) and matches the reply by request
+  id. QMP, not the HMP monitor: JSON with ids, no prompt or echo to parse, and
+  `-qmp` is not deprecated where `-mon` is. The transport is per platform, and
+  never the network (a loopback port would let any local user drive QEMU, which
+  can write host files): on POSIX a FIFO pair `<base>.qmp.in/.out` in the
+  launcher's private 0700 runtime directory (`-qmp pipe:<base>.qmp`), read with
+  `JoyUartEndpoint`'s non-blocking semantics; on Windows QEMU's stdin and stdout
+  (`-qmp stdio`), where stdout is a pipe jnext reads. QEMU's Windows stdio
+  chardev writes synchronously, so a full pipe would stall QEMU's main loop:
+  `pl011()` drains it every live frame (a paused machine runs no frames, so the
+  pipe is drained again when it resumes; only rare QMP events can queue up
+  meanwhile). The monitor is bounded: a call waits at
+  most 10 ms for its reply, one request is outstanding at a time, and a reply
+  that arrives after its request timed out is consumed but not used (the
+  monitor's timed-out flag, not its id, decides), so a stuck QEMU costs one
+  wait and then nothing per frame (the last line stands). The stream is untrusted (QEMU, or whatever
+  binary the user named): replies are accepted only as one JSON object with the
+  outstanding integer `id` and a `return` string of an address and exactly three
+  `0x` words of at most 8 hex digits, lines are capped at 4 KiB and reads per
+  call at 64 KiB, and the values are masked to the registers' widths.
+  `PiQemu::link_config` hands it to the Emulator as `EmulatorConfig::pi_monitor`
+  (non-owning, like `pi_audio`; the warm-start recording machine gets none).
 * **`core/nextpi_provisioner.{h,cpp}`** makes the NextPi directory exist, on
   the SD provisioner's seams (`DownloadFn`, `ConfirmFn`, `ProgressFn`,
   `BusyFn`, so the same GUI dialogs and terminal prompts serve both): it asks,

@@ -2576,9 +2576,10 @@ static void test_group16_pi_line() {
         for (uint32_t p : ps) {
             const bool h_want = p == 231 || p == 243 || p == 248 || p == 255 || p == 256;
             const bool g_want = h_want || p == 257;
-            if (D::carries(D::Direction::ToGuest, p, 0x18) != g_want)
+            const D::GuestLine g{p, 0x18, 28000000};
+            if (D::carries(D::Direction::ToGuest, g, D::kBootLine) != g_want)
                 bad += fmt("ToGuest(%u) ", p);
-            if (D::carries(D::Direction::ToPi, p, 0x18) != h_want)
+            if (D::carries(D::Direction::ToPi, g, D::kBootLine) != h_want)
                 bad += fmt("ToPi(%u) ", p);
         }
         check("PI-71",
@@ -2600,9 +2601,10 @@ static void test_group16_pi_line() {
         };
         std::string bad;
         for (const Row& r : rows) {
-            if (D::carries(D::Direction::ToPi, 243, r.f) != r.to_pi)
+            const D::GuestLine g{243, r.f, 28000000};
+            if (D::carries(D::Direction::ToPi, g, D::kBootLine) != r.to_pi)
                 bad += fmt("ToPi(%02X) ", r.f);
-            if (D::carries(D::Direction::ToGuest, 243, r.f) != r.to_guest)
+            if (D::carries(D::Direction::ToGuest, g, D::kBootLine) != r.to_guest)
                 bad += fmt("ToGuest(%02X) ", r.f);
         }
         check("PI-72",
@@ -2610,6 +2612,166 @@ static void test_group16_pi_line() {
               "or a second stop bit makes uart_rx.vhd S_PARITY / S_STOP_2 raise S_ERROR and "
               "throw the byte away; reset, break and flow bits do not matter",
               bad.empty(), "wrong: " + bad);
+    }
+
+    {
+        // One Pi byte in 28 MHz ticks: (start + data + parity + stop bits) * clk28 *
+        // divisor / (4 * 48 MHz). Oracle: PL011 TRM (baud = UARTCLK / (16 * (IBRD +
+        // FBRD / 64)), LCR_H word length, parity and stop bits) and NextPi's QEMU
+        // table (115176 baud = IBRD 26 FBRD 3, 8N1 = LCR_H 0x70).
+        struct Row { PiLine line; uint32_t clk; uint32_t want; };
+        const Row rows[] = {
+            {{1667, 0x70}, 28000000, 2431},       // 10 bits at 115176 baud
+            {{208, 0x70}, 28000000, 303},         // 921600 baud
+            {{64, 0x70}, 28000000, 93},           // 3,000,000 baud
+            {{1667, 0x56}, 28000000, 2431},       // 7E1 is 10 bits too
+            {{1667, 0x7A}, 28000000, 2917},       // 8 data, parity, 2 stop = 12 bits
+            {{1667, 0x70}, 33000000, 2865},       // the 33 MHz timing
+            {{0x3FFFFF, 0xFF}, 33000000, 8650750},// the largest divisor and frame: no 32-bit wrap
+            {{1667, 0x00}, 28000000, 1702},       // 5N1 = 7 bits
+        };
+        std::string bad;
+        for (const Row& r : rows) {
+            const uint32_t got = D::pi_byte_ticks(r.line, r.clk);
+            if (got != r.want) bad += fmt("{%u,%02X}@%u=%u(want %u) ", r.line.divisor, r.line.lcr_h,
+                                          r.clk, got, r.want);
+        }
+        check("PI-77",
+              "a Pi byte lasts (start + data + parity + stop bits) * clk28 * divisor / 192 MHz "
+              "28 MHz ticks, rounded: 2431 for the 115200 console, 303 at 921600, 93 at 3 Mbaud; "
+              "LCR_H word length, parity and stop bits and the video timing's clock all count",
+              bad.empty(), "wrong: " + bad);
+    }
+
+    {
+        // nextreg.txt 0x11: clk28 per video timing; zxnext.vhd:5208-5217 makes 7 unreachable.
+        const uint32_t want[] = {28000000, 28571429, 29464286, 30000000, 31000000, 32000000, 33000000,
+                                 28000000};
+        std::string bad;
+        for (unsigned t = 0; t < 8; ++t)
+            if (D::clk28_hz(static_cast<uint8_t>(t)) != want[t]) bad += fmt("%u ", t);
+        check("PI-78",
+              "the system clock of NR 0x11's video timing 0..6 is 28000000, 28571429, 29464286, "
+              "30000000, 31000000, 32000000, 33000000 Hz (nextreg.txt 0x11); 7 cannot be read and "
+              "maps to the base clock (zxnext.vhd:5208-5217)",
+              bad.empty(), "wrong timings: " + bad);
+    }
+
+    {
+        // 921600 baud (divisor 208, 8N1), both directions at once, per UART 1 prescaler.
+        // Derivation: PI-71's, with the Pi's bit T = clk28 * 208 / 192 MHz ticks. Round
+        // numbers: 28 MHz / 921600 = 30.4, 28571429 / 921600 = 31.0, 33 MHz / 921600 = 35.8.
+        auto window = [&](uint32_t clk, uint32_t divisor) {
+            std::string out;
+            for (uint32_t p = 1; p <= 40; ++p) {
+                const D::GuestLine g{p, 0x18, clk};
+                const PiLine pi{divisor, 0x70};
+                const bool a = D::carries(D::Direction::ToGuest, g, pi);
+                const bool b = D::carries(D::Direction::ToPi, g, pi);
+                if (a != b) out += fmt("(%u:%d%d)", p, a ? 1 : 0, b ? 1 : 0);   // equal windows here
+                else if (a) out += fmt("%u,", p);
+            }
+            return out;
+        };
+        const std::string w28   = window(28000000, 208);
+        const std::string w2857 = window(28571429, 208);
+        const std::string w33   = window(33000000, 208);
+        const std::string w3m   = window(28000000, 64);
+        check("PI-79",
+              "UART 1 matches a Pi at 921600 baud (divisor 208) in both directions for prescaler "
+              "29..32 at the 28 MHz clock, 30..32 at 28571429 Hz, 34..37 at 33 MHz (the program's "
+              "round(33e6 / 921600) = 36 among them), and a Pi at 3 Mbaud (divisor 64) only for 9",
+              w28 == "29,30,31,32," && w2857 == "30,31,32," && w33 == "34,35,36,37," && w3m == "9,",
+              fmt("28M [%s] 28.57M [%s] 33M [%s] 3M [%s]", w28.c_str(), w2857.c_str(), w33.c_str(),
+                  w3m.c_str()));
+    }
+
+    {
+        // Framing from LCR_H at divisor 1667, prescaler 243, clk28 28 MHz.
+        // Oracle: uart_rx.vhd (S_PARITY / S_STOP_2 raise S_ERROR, a mismatched data length
+        // samples the wrong bit); PL011 TRM LCR_H: WLEN 6:5, PEN 1, EPS 2, STP2 3, SPS 7.
+        auto frames = [&](D::Direction d, uint8_t lcr_h) {
+            std::string out;
+            for (unsigned f = 0; f < 0x20; ++f) {
+                const D::GuestLine g{243, static_cast<uint8_t>(f), 28000000};
+                if (D::carries(d, g, PiLine{1667, lcr_h})) out += fmt("%02X,", f);
+            }
+            return out;
+        };
+        // Pi to guest: the guest's framing must be the Pi's. Guest to Pi: the data bits only.
+        const std::string e71_in  = frames(D::Direction::ToGuest, 0x56);   // 7E1
+        const std::string e71_out = frames(D::Direction::ToPi, 0x56);
+        const std::string n82_in  = frames(D::Direction::ToGuest, 0x78);   // 8N2
+        const std::string o71_in  = frames(D::Direction::ToGuest, 0x52);   // 7O1
+        const std::string stick   = frames(D::Direction::ToGuest, 0xF6);   // 8 bits, stick parity
+        check("PI-80",
+              "the Pi's framing comes from LCR_H: a Pi at 7E1 is heard only by a UART 1 at 7 data bits, "
+              "even parity, one stop bit (0x14), and hears any UART 1 at 7 data bits; a Pi at 8N2 is "
+              "heard by 8N1 and 8N2 UART 1s; 7O1 only by 0x16; stick parity by none",
+              e71_in == "14," && e71_out == "10,11,12,13,14,15,16,17," &&
+                  n82_in == "18,19,1A,1B," && o71_in == "16," && stick.empty(),
+              fmt("7E1 in [%s] out [%s]; 8N2 in [%s]; 7O1 in [%s]; stick in [%s]", e71_in.c_str(),
+                  e71_out.c_str(), n82_in.c_str(), o71_in.c_str(), stick.c_str()));
+    }
+
+    {
+        // A Pi whose UART is not set up (IBRD 0 reads as a divisor below 64) has no speed:
+        // nothing crosses, and the arithmetic does not divide by zero or wrap.
+        const uint32_t divisors[] = {0, 26, 63};
+        std::string bad;
+        for (uint32_t dv : divisors) {
+            for (uint32_t p : {243u, 14u}) {
+                const D::GuestLine g{p, 0x18, 28000000};
+                const PiLine pi{dv, 0x70};
+                if (D::carries(D::Direction::ToGuest, g, pi)) bad += fmt("ToGuest(%u,%u) ", dv, p);
+                if (D::carries(D::Direction::ToPi, g, pi)) bad += fmt("ToPi(%u,%u) ", dv, p);
+            }
+            if (D::pi_byte_ticks(PiLine{dv, 0x70}, 28000000) < 1) bad += fmt("ticks(%u) ", dv);
+        }
+        check("PI-81",
+              "a Pi with no speed (divisor 0, 26 or 63: IBRD 0) carries nothing in either direction, "
+              "and its byte time is still at least one tick",
+              bad.empty(), "wrong: " + bad);
+    }
+
+    {
+        // The window edges, where the two sides of an inequality are EQUAL (integer, 8N1 both
+        // ends, n = 9 bits to the stop sample, M = 28 MHz, K = 192 MHz). Found by search, so a
+        // `<` turned into `<=` (or back) in either direction changes a result:
+        //   to guest: (2n+1)*P*K == 2n*M*D carries (>=);  (2n-1)*P*K == 2n*M*D does not (<)
+        //   to Pi:    2n*P*K == (2n+1)*M*D carries (<=);  (2n+1)*M*D == 2(n+1)*P*K does not (<)
+        const uint64_t K = 192000000ull, M = 28000000ull, n = 9;
+        int seen[4] = {0, 0, 0, 0};
+        std::string bad;
+        for (uint64_t dv = 64; dv <= 4000; ++dv) {
+            for (uint64_t p = 1; p <= 800; ++p) {
+                const D::GuestLine g{static_cast<uint32_t>(p), 0x18, 28000000};
+                const PiLine pi{static_cast<uint32_t>(dv), 0x70};
+                if ((2 * n + 1) * p * K == 2 * n * M * dv) {
+                    ++seen[0];
+                    if (!D::carries(D::Direction::ToGuest, g, pi)) bad += fmt("toGuest-low(%llu,%llu) ", (unsigned long long)dv, (unsigned long long)p);
+                }
+                if ((2 * n - 1) * p * K == 2 * n * M * dv) {
+                    ++seen[1];
+                    if (D::carries(D::Direction::ToGuest, g, pi)) bad += fmt("toGuest-high(%llu,%llu) ", (unsigned long long)dv, (unsigned long long)p);
+                }
+                if (2 * n * p * K == (2 * n + 1) * M * dv) {
+                    ++seen[2];
+                    if (!D::carries(D::Direction::ToPi, g, pi)) bad += fmt("toPi-low(%llu,%llu) ", (unsigned long long)dv, (unsigned long long)p);
+                }
+                if ((2 * n + 1) * M * dv == 2 * (n + 1) * p * K) {
+                    ++seen[3];
+                    if (D::carries(D::Direction::ToPi, g, pi)) bad += fmt("toPi-high(%llu,%llu) ", (unsigned long long)dv, (unsigned long long)p);
+                }
+            }
+        }
+        check("PI-90",
+              "at the exact edges of the sampling windows (both sides of the inequality equal) the "
+              "receiver's stop sample is accepted at the early edge and refused at the late edge, in "
+              "both directions (uart_rx.vhd:188; jnext-only integer form)",
+              bad.empty() && seen[0] > 0 && seen[1] > 0 && seen[2] > 0 && seen[3] > 0,
+              fmt("wrong: %s edges found %d %d %d %d (want all > 0)", bad.c_str(), seen[0], seen[1],
+                  seen[2], seen[3]));
     }
 }
 
