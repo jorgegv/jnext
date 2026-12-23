@@ -554,13 +554,13 @@ public:
     /// (it always comes: the commit wait ends at T0 plus one budget and each of
     /// the four states gives up after kWarmStartPhaseUnits, so at most 5 budgets
     /// after T0, about 2400 frames at 50 Hz and 2880 at 60 Hz), then run
-    /// warm_start_capture_ready(), which is what decides (and names what the
-    /// recipe was waiting for when it gave up).
+    /// warm_start_recording_acceptable(), which is what decides (and names what
+    /// the recipe was waiting for when it gave up).
     static bool warm_start_recipe_tick(Emulator& rec, uint32_t units_before,
                                        uint32_t units_after);
 
     /// True once the recipe has reached the executing statement or given up
-    /// waiting: stop stepping and run warm_start_capture_ready().
+    /// waiting: stop stepping and run warm_start_recording_acceptable().
     bool warm_start_recipe_done() const { return ws_recipe_.phase == WsPhase::kDone || ws_recipe_.phase == WsPhase::kGaveUp; }
 
     /// The error line the recorder logs when the checkpoint's residency check
@@ -585,6 +585,21 @@ public:
     /// software), read from bank 5 and not through the CPU's mapping; `why`
     /// names the first one that fails.
     bool warm_start_capture_ready(std::string& why) const;
+
+    /// True when the recipe stopped waiting for a state that never came
+    /// (a state's budget, or the commit's, ran out) instead of reaching the
+    /// executing statement.
+    bool warm_start_recipe_gave_up() const { return ws_recipe_.phase == WsPhase::kGaveUp; }
+
+    /// Whether the recording's final state may be saved: the recipe FINISHED,
+    /// and the capture criterion holds. The criterion alone is not enough,
+    /// because "a statement is executing" is also true of whatever a menu entry
+    /// the recipe did not expect launched (a customised menu whose second item
+    /// is a program, not the Command Line): that machine passes all six
+    /// questions and would be saved with the program's state in it. `why` names
+    /// what the recipe was waiting for when it gave up, or the first criterion
+    /// that failed.
+    bool warm_start_recording_acceptable(std::string& why) const;
 
     /// G156 — NEX `loading_delay`/`start_delay` (tbblue nexload.asm:541,
     /// 575-577). NexLoader::apply() computes the total frame count via
