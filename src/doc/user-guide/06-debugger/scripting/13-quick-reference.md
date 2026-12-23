@@ -110,7 +110,8 @@ Joystick bits: 0 right, 1 left, 2 down, 3 up, 4 B (fire 1), 5 C (fire 2), 6 A,
 | `--magic-script-port-file FILE` | print to FILE (truncated at startup) |
 | `--magic-script-port-file-append` | append to FILE instead |
 
-All of them are written to the `--magic-script-port PORT` port: see [The magic
+The two commands are written to the `--magic-script-port PORT` port; the two
+options go on the command line: see [The magic
 script port](../functions/22-the-magic-script-port.md).
 
 ## Exit status (headless and SDL)

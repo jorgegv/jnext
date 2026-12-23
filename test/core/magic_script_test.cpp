@@ -558,7 +558,7 @@ int main() {
     {
         struct Row { const char* fmt; int32_t v; const char* want; };
         const Row rows[] = {
-            { "%d", -1, "-1" }, { "%i", 42, "42" }, { "%u", -1, "4294967295" },
+            { "%d", -1, "-1" }, { "%i", 42, "42" }, { "%i", -1, "-1" }, { "%u", -1, "4294967295" },
             { "%x", 255, "ff" }, { "%x", -1, "ffffffff" }, { "%X", 0xBEEF, "BEEF" },
             { "%04x", 5, "0005" }, { "%-5d|", 42, "42   |" }, { "%+d", 5, "+5" }, { "% d", 5, " 5" },
             { "%#x", 255, "0xff" }, { "%#x", 0, "0" }, { "%#o", 8, "010" }, { "%o", 8, "10" },
@@ -583,10 +583,11 @@ int main() {
         const std::string z = fmt_vals("%c", { 0 }, ok);
         const std::string w = fmt_vals("%3c", { 66 }, ok);
         const std::string l = fmt_vals("%-3c|", { 66 }, ok);
+        const std::string hi = fmt_vals("%c", { 0xC1 }, ok);
         const std::string pc = fmt_vals("%%", {}, ok);
         auto nul = one("printf \"a\\x00b\"\n");
         check("MSCR-30", "%c is the low byte (a 0 is one NUL byte), width pads, %% is %, a \\x00 in the format is a byte",
-              oka && a == "A" && b == "A" && z == std::string(1, '\0') && w == "  B" && l == "B  |" &&
+              oka && a == "A" && b == "A" && hi == std::string("\xC1", 1) && z == std::string(1, '\0') && w == "  B" && l == "B  |" &&
               pc == "%" && nul.kind == K::Printf && nul.pieces[0].text == std::string("a\0b", 3));
     }
 
@@ -626,8 +627,11 @@ int main() {
         const bool ok2 = ok;
         fmt_vals("%s", { 0x10000 }, ok, peek, nullptr, &e2);
         const bool ok3 = ok;
-        check("MSCR-32", "a string with no NUL gives exactly 65536 bytes and `capped`; addresses -1 and 0x10000 are errors",
-              ok1 && a.size() == 65536 && capped && !ok2 && !ok3 && !e1.empty() && !e2.empty());
+        bool capped3 = true;
+        const std::string p3 = fmt_vals("%.3s", { 0x4000 }, ok, peek, &capped3);
+        check("MSCR-32", "a string with no NUL gives exactly 65536 bytes and `capped`; `%.3s` of it is `xxx` and not capped; addresses -1 and 0x10000 are errors",
+              ok1 && a.size() == 65536 && capped && ok && p3 == "xxx" && !capped3 &&
+              !ok2 && !ok3 && !e1.empty() && !e2.empty());
     }
 
     // MSCR-33: no newline is added.
@@ -728,8 +732,14 @@ int main() {
     {
         PrintfRig rig(false);
         const std::string err = capture_stderr([&] { port_write(rig.emu, 0xBEEF, "printf \"x\"\n"); });
-        check("MSCR-39", "a printf line with no hook installed is a failed line, never silently dropped",
-              rig.emu.take_magic_script_failure() && rig.content().empty());
+        // A sink that cannot write makes the line invalid (a closed sink stands in
+        // for a full disk, portably).
+        PrintfRig closed;
+        closed.out.close();
+        port_write(closed.emu, 0xBEEF, "printf \"x\"\n");
+        const bool closed_failed = closed.emu.take_magic_script_failure();
+        check("MSCR-39", "a printf line with no hook installed, or whose sink cannot write, is a failed line, never silently dropped",
+              rig.emu.take_magic_script_failure() && rig.content().empty() && closed_failed);
     }
 
     // MSCR-40: the sink.
