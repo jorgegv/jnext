@@ -99,6 +99,9 @@ public:
     void rename_selected(Side side);
     void delete_selected(Side side);
     void new_folder(Side side);
+    /// New Card Image...: asks the size, then the file, and makes an empty card (sdmanager::create_card_image). It writes no
+    /// slot's card; cancelling either question creates nothing.
+    void new_card_image();
     /// A drop: the card MIME on the host pane (a copy off the card), local files on the card pane (a copy onto it);
     /// `move` = Shift was held. False = refused (the reason was shown).
     bool drop_on_host(const QMimeData& data, bool move);
@@ -109,7 +112,7 @@ public:
     static bool accepts_host_drop(const QMimeData& data);
     /// The local paths of a drop's URLs.
     static QStringList local_paths(const QMimeData& data);
-    /// Files dropped on the main window and meant for the card: kept, with a bar over the card pane, until the user
+    /// Files dropped on the main window and meant for the card: kept, with a line over the card pane and Copy Here / Cancel in place of Close, until the user
     /// opens the folder they want and clicks Copy Here. Nothing is written before that. A newer drop replaces an older one.
     void set_pending_copy(const QStringList& paths);
     /// Copy Here: the pending files into the shown folder. A refusal (busy, read-only, card changed) keeps them;
@@ -122,10 +125,13 @@ public:
     using BoxHook = std::function<QMessageBox::StandardButton(const QString& title, const QString& text,
                                                               QMessageBox::StandardButtons buttons)>;
     using TextHook = std::function<std::optional<QString>(const QString& title, const QString& label, const QString& initial)>;
+    using SaveHook = std::function<std::optional<QString>(const QString& title, const QString& start)>;
     using TrashHook = std::function<bool(const QString& path, QString& err)>;
     /// Every message box goes through `h` (and is counted) instead of a real box.
     void set_box_hook_for_test(BoxHook h) { box_hook_ = std::move(h); }
     void set_text_hook_for_test(TextHook h) { text_hook_ = std::move(h); }
+    /// The save-file question of New Card Image... (replaces the real file dialog).
+    void set_save_hook_for_test(SaveHook h) { save_hook_ = std::move(h); }
     /// Replaces QFile::moveToTrash (a headless session has no trash).
     void set_trash_hook_for_test(TrashHook h) { trash_hook_ = std::move(h); }
     int boxes_shown_for_test() const { return boxes_shown_; }
@@ -223,13 +229,18 @@ private:
     QPushButton* new_folder_host_button_ = nullptr;   // "New Folder >": the host pane
     QPushButton* new_folder_card_button_ = nullptr;   // "< New Folder": the card pane
     QTimer* poll_ = nullptr;
-    QWidget* pending_bar_ = nullptr;          ///< over the card pane: what is waiting for Copy Here
+    QWidget* pending_bar_ = nullptr;          ///< over the card pane: the line naming what waits for Copy Here
     QLabel* pending_label_ = nullptr;
     QPushButton* pending_copy_here_ = nullptr;
+    QPushButton* pending_cancel_ = nullptr;
+    QPushButton* close_button_ = nullptr;
+    void show_pending(bool on);   ///< the pending line and Copy Here / Cancel shown, Close hidden (and back)
     QStringList pending_;
 
     BoxHook box_hook_;
     TextHook text_hook_;
+    SaveHook save_hook_;
+    QPushButton* new_card_image_button_ = nullptr;
     TrashHook trash_hook_;
     int boxes_shown_ = 0;
     bool resetting_ = false;

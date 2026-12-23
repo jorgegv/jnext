@@ -202,7 +202,7 @@
   <div class="md-source__repository">
     GitHub
     <ul class="md-source__facts jnext-facts">
-      <li class="md-source__fact" title="the jnext version this guide was rendered from">This version: v1.5.1</li>
+      <li class="md-source__fact" title="the jnext version this guide was rendered from">This version: v1.5.43</li>
       <li class="md-source__fact" id="jnext-latest-fact" title="version.yaml on GitHub main, fetched live and uncached">Latest version: &mdash;</li>
     </ul>
   </div>
@@ -283,7 +283,7 @@
   <div class="md-source__repository">
     GitHub
     <ul class="md-source__facts jnext-facts">
-      <li class="md-source__fact" title="the jnext version this guide was rendered from">This version: v1.5.1</li>
+      <li class="md-source__fact" title="the jnext version this guide was rendered from">This version: v1.5.43</li>
       <li class="md-source__fact" id="jnext-latest-fact" title="version.yaml on GitHub main, fetched live and uncached">Latest version: &mdash;</li>
     </ul>
   </div>
@@ -3320,13 +3320,86 @@ runs from the instruction loop, and <code>dma_holds_bus()</code> both stalls the
 silences the DMA ports. In burst mode the CPU is released during the prescaler
 wait; in continuous and byte mode it is not. The wait follows every byte, the
 last one of a block included, so a looping sample keeps its spacing across the
-auto-restart. The prescaler timer runs on the CPU clock at the CPU speed's
+auto-restart. A byte costs its read and write cycles (the WR1/WR2 timing
+codes give 4, 3, 2 and 4 CPU clocks; 3 + 3 at reset), which <code>Dma</code> adds up in
+<code>last_burst_tstates()</code> and the step charges; at 28 MHz a 2-cycle read from SRAM
+or bank 5 takes 3, because the wait pulse ends before a 3- or 4-cycle read
+checks it. The prescaler timer runs on the CPU clock at the CPU speed's
 increment (<code>zxnext.vhd:1776-1777</code>, <code>dma.vhd:250-254</code>), which is one count per
 28 MHz master cycle at any speed: the emulator hands <code>tick_burst_wait()</code> each
 step's CPU clocks and sets <code>set_turbo()</code> from the clock's divisor, so a
 prescaler of N spaces bytes N×32 master cycles apart. The status byte follows
 the VHDL's two flags exactly: the end of a block sets <em>end of block</em> and an
 auto-restart does not clear it, and the return to idle clears <em>at least one</em>.</p>
+<p><strong>zxnDDMA (<code>--experimental-core-30303</code>).</strong> With the option the same <code>Dma</code> is a
+zxnDDMA, after the 3.03.03 core's blitter. No VHDL has been published for it, so
+the oracle is <code>doc/design/ZXNDDMA-INTERIM-REQUIREMENTS.md</code> (IDs <code>DDMA-*</code> and
+<code>OP-*</code>, cited by the test rows) until the real <code>new_dma.vhd</code> replaces it.
+<code>set_ddma_enabled()</code> is called once by <code>Emulator::init()</code> before <code>reset()</code>; off,
+every new byte below is dropped exactly as before. The new WR6-pattern commands
+(<code>$D7 $DB</code> extended address bytes, <code>$DF</code> mode flags, <code>$E3 $E7</code> row length and
+count, <code>$EB $EF</code> strides, <code>$F3 $F7</code> transparent and fill bytes) are decoded by
+<code>decode_ddma_command_()</code> on port <code>0x6B</code> only, and a follow-up sequencer
+(<code>DdmaSeq</code>) swallows their argument bytes. The mode flags are latched into
+<code>active_flags_</code> when the transfer is enabled, and the loop, the end check and the
+per-byte cycles (the default loop's read + write cycles, accumulated in
+<code>last_burst_tstates()</code>: a fill byte has no read, so it costs its write cycles only) read that copy, so a <code>$DF</code> written mid-transfer only affects the next
+one. A transfer with any flag set runs <code>execute_burst_ddma_()</code> (physical 22-bit
+addresses through <code>read_phys</code>/<code>write_phys</code>, 2D rows with a stride per port, the
+Layer 2 X,Y form through <code>layer2_xy_info</code>); with no flag it takes the default
+loop, which is unchanged. The state block of the new registers is appended to
+<code>describe_state()</code> only when the option is on, so the option-off stream stays the
+43 bytes it was, and every new field declares its reset default for the
+save-state default gate.</p>
+<p>The option also moves three neighbours: <code>NextReg</code> reports 3.03.03 in NR <code>0x01</code>
+and <code>0x0E</code> (a configured constant, re-applied after <code>reset()</code> and <code>load_state</code>),
+the NEX loader compares a file's core requirement against 3.03.03, and the
+warm-start cache keeps a separate file (<code>warm-start-m&lt;N&gt;-x30303.jwss</code>) so a
+state recorded without the option is never loaded under it.</p>
+<p><strong>Bus contention.</strong> At 3.5 MHz, with contention possible, the ULA stops or
+waits the DMA's bus cycles like the CPU's (<code>zxula.vhd:587-600</code>), and
+<code>Emulator::init()</code> installs <code>Dma::bus_cycle_contention</code> to say by how much,
+reusing the CPU's own gate through <code>Z80Cpu::memory_contention_at()</code>. On 48K and
+128K timing the clock stops: a memory cycle is stopped on its first clock (the
+strobes fall on a falling edge, <code>dma.vhd:149-155</code>), an I/O cycle on every clock
+whose <em>page</em> is contended unless the <em>port</em> is, and never by the port term, since
+IORQ never falls on a rising edge as the T80's does. On +3 timing the WAIT is
+memory-only and the DMA samples it in the last base clock of the cycle
+(<code>dma.vhd:140-145</code>), so the stretch sits there. A <code>lead</code> stretch precedes the
+cycle's strobe (the write callback runs after it) and a <code>tail</code> follows. A step in
+which the DMA holds the bus but moves no byte is one idle clock, contended by the
+source page. The prescaler timer counts <code>CLK_CPU</code> edges, so a clock-stop stretch
+(the DMA's, or the CPU's while a burst-mode DMA waits, read as a difference of
+<code>Z80Cpu::contention_total()</code>) does not advance it, while a +3 WAIT clock does.
+A burst starts at the slot start: the bus-acquisition clocks are not charged, so
+the first byte's raster phase differs from hardware by them (48K/128K bursts
+phase-lock after a byte or two). The SPI master's wait is modelled (see <em>SPI and the SD card</em>).</p>
+<p><strong>A DMA port read samples where the DMA takes the byte.</strong> The DMA latches a
+source byte on the last CLK_CPU falling edge of its read cycle (<code>dma.vhd:163-170</code>;
+the rising edge that ends it at 14 MHz, <code>dma_d_p_s</code>, <code>dma.vhd:181</code>), after every wait and
+stretch of the cycle. <code>execute_burst()</code> therefore asks <code>bus_cycle_contention</code> for an
+I/O read before the callback and publishes the cycle's latch and reload clocks
+(<code>Dma::in_io_read()</code>, <code>read_latch_clock()</code>, <code>read_reload_clock()</code>);
+<code>Emulator::io_read_sample_cycle()</code> turns them into a master cycle. A combinational
+reader (the floating bus) shows the value at the latch edge; a register reloaded on
+falling edges (NR 0x1E/0x1F, CTC, UART, the tape EAR bit) shows the one loaded on the
+edge before, except at 14 MHz. Such a read synchronises the CTC, UART and tape to its
+own edge; it does not latch the IM2 fabric (see the CPU chapter).</p>
+<p>A DMA port <em>write</em> is placed the same way (<code>Dma::in_io_write()</code>, <code>write_strobe_clock()</code>): IORQ and WR
+fall on the falling edge in the write cycle's first clock, after its stretch, and a CTC or UART registers the write on
+the CLK_28 edge after (<code>Emulator::sync_for_port_write()</code>), so the write takes effect at its own byte's
+offset in the burst, not at the slot start.</p>
+<p>The real-time TAP deck advances through DMA slots as through CPU ones (minus
+what a port 0xFE read already advanced it by), so a tape keeps playing while a
+DMA runs; the tape-out echo and the TZX/WAV level are refreshed in CPU slots only.</p>
+<p>The zxnDDMA loop takes the same wait sources: its non-fill read cycle and every write cycle (a
+transparent byte pays the stretch of an opaque one) ask <code>bus_cycle_contention</code>, an I/O read is
+sampled at its latch edge and an I/O write lands at its strobe edge, and a fill byte, having no
+read cycle, asks for its write only. A physical memory cycle, and the held-bus idle clock of a
+physical source, bypass the MMU, whose page selects the contention (<code>mem_contend</code>), and are never contended. The 28 MHz read
+wait stays off under <code>--experimental-core-30303</code>; ULA contention does not depend on that option.
+The interim requirements document records these choices (OP-24) until the real core's source is
+read.</p>
 <h2 id="divmmc">DivMMC<a class="headerlink" href="#divmmc" title="Permanent link">&para;</a></h2>
 <p>DivMMC is the Next's SD-card interface, inherited from a family of third-party
 Spectrum add-ons. It is more than a card reader: it carries its own 8 KB ROM and
@@ -3364,13 +3437,41 @@ vectors and tape traps map, whether each is instant or delayed, and whether the
 <h2 id="spi-and-the-sd-card">SPI and the SD card<a class="headerlink" href="#spi-and-the-sd-card" title="Permanent link">&para;</a></h2>
 <p>SPI is the bus the SD card sits on, and <code>spi.{h,cpp}</code> (<code>serial/spi_master.vhd</code>)
 is the master: port <code>0xE7</code> selects a device, port <code>0xEB</code> exchanges a byte. It is
-<strong>zero-latency</strong> — a write completes the whole byte exchange synchronously — so
-<code>spi_wait_n()</code> is constantly asserted. That is faithful at byte granularity but
-not at cycle granularity, which matters only to a DMA-over-SPI consumer.</p>
+a <strong>byte-level</strong> model, not a 16-step state machine: a write or read completes the
+whole byte exchange synchronously, and the master keeps one stamp, the age in <code>CLK_CPU</code>
+edges of the latest begin (<code>since_begin()</code>, saturated at 17 = idle), plus the <code>miso_dat</code>
+value from before the latest result landed. <code>advance()</code> ages the stamp by the same edge
+count that ticks the DMA prescaler timer (clock stops excluded, WAIT clocks counted, the
+HALT and poll batches included). <code>spi_wait_n(t)</code> is low from a begin until <code>state_last</code>,
+16 edges later (<code>spi_master.vhd</code>, state_last).</p>
+<p>The CPU path is unchanged: data and timing as before, a CPU access inside the busy window
+still exchanges (the hardware drops it), and the begin edge is the third clock of the I/O
+cycle. The wait matters to the <strong>DMA</strong>: <code>dma_wait_n</code> is <code>z80_wait_n and spi_wait_n</code>
+(<code>zxnext.vhd:1844</code>), so every DMA cycle, on any port, ends no earlier than the edge after
+a running exchange's <code>state_last</code>; the hook is <code>Dma::bus_cycle_wait</code>, called by both the
+zxnDMA and the zxnDDMA loops. A DMA strobe on <code>0xEB</code> from an idle master takes 18 clocks
+and, on core 3.02.03, runs <strong>two</strong> exchanges: the strobe is still held at <code>state_last</code>, so
+the master begins again. A read therefore delivers every second response, a write sends
+each byte twice, and a stream runs at 34 clocks per byte. A strobe that starts inside a
+running exchange begins at <code>state_last</code>, and what follows depends on the length of the DMA
+cycle: one that is already in its last state then (a 2-clock cycle, or a longer one that
+started early enough) ends one edge later after a single exchange; a longer one is still held
+when <code>state_last_d</code> drops, so the held strobe begins a second exchange 16 edges on and the
+cycle ends 17 edges after <code>state_last</code>, returning the running exchange's result (a DMA
+write reaches this only in the zxnDDMA fill mode, which has no read cycle: elsewhere the read before a write
+always waits for <code>state_last_d</code>). Core 3.02.04 latches the strobe and
+does not double; the experimental 3.03.03 mode keeps the 3.02.03 behaviour until its VHDL
+is published. A host stream (a jnext facility) answers a read of port <code>0xEB</code> before the master and
+starts no exchange; a DMA write still reaches the master. A chip-select change inside a running exchange is applied to the whole
+byte at the begin, not to the remaining bits.</p>
 <p><code>sd_card.{h,cpp}</code> implements <code>SpiDevice</code> over a raw <code>.img</code> file, with enough of
 the SPI-mode command set for NextZXOS, esxdos and the firmware boot — including
-CMD18 multi-block streaming, which is how tbblue.fw reads <code>/TBBLUE.FW</code>. <strong>The
-image is opened read-write and guest writes persist.</strong> <code>--sdcard-readonly</code> opens
+CMD18 multi-block streaming, which is how tbblue.fw reads <code>/TBBLUE.FW</code>.
+A chip-select release keeps the card's status (its
+initialisation and a pending CMD55, so the next command is still an application
+command; esxDOS 0.8.9 releases CS between CMD55 and ACMD41) and an open CMD18
+stream, which resumes on reselect; any other transfer returns to idle.
+<strong>The image is opened read-write and guest writes persist.</strong> <code>--sdcard-readonly</code> opens
 it read-only, and the card then answers CMD24 with the write-error token exactly
 as a write-protected card would. The same holds when the image cannot be opened
 for writing. A refused block never reaches the host stream, so reads keep working
@@ -3534,7 +3635,32 @@ while jnext runs neither starts nor stops it. Three pieces:</p>
   NR 0xA0 GPIO mux (<code>zxnext.vhd:2278-2281</code>). The device asks
   <code>Emulator::pi_uart_connected()</code> — NR 0xA0 bits 5 and 4 both set, the value
   NextPi's <code>.pisend</code> writes — and drops traffic in both directions while it is
-  false, counting it, and logging the first loss once.</li>
+  false, counting it, and logging the first loss once. A second gate is the
+  line settings: the Pi console is 115200 8N1 (<code>PiUartDevice::kConsoleBaud</code>,
+  the speed of the kernel line in <code>core/pi_qemu.cpp</code>), and
+  <code>PiUartDevice::carries()</code> drops, and counts, a byte in either direction when
+  the Pi's line and UART 1's would not deliver it intact. The Pi's line is
+  <code>PiLine</code>: the PL011's divisor (<code>64 * IBRD + FBRD</code>, baud = 4 * 48 MHz /
+  divisor) and <code>LCR_H</code> (word length, parity, stop bits), read by a
+  <code>PiLineSource</code> once per frame (<code>PiMonitor</code>, below). With no source, and until
+  the first reading, the Pi is at <code>kBootLine</code>, the console's 115200 8N1. The
+  Next's end uses the clock of the current video timing, <code>clk28_hz()</code> of NR
+  0x11. <code>carries()</code> is a pure window test in integers: the receiver's stop
+  sample must fall inside the sender's stop bit; the Next's receiver
+  re-centres on the sender's edges (<code>uart_rx.vhd</code>), so bytes 0x00 and 0xFF
+  bound its window, and its framing must be the Pi's; the PL011 counts from the
+  start edge, so towards the Pi only the data bits must agree. A Pi at divisor
+  below 64 (IBRD 0, not set up) has no speed and nothing crosses. Pi bytes are
+  paced at the Pi's rate (<code>pi_byte_ticks()</code> of its line), not UART 1's.
+  <strong>The order inside <code>poll()</code> is load-bearing</strong>: the pipe is drained first and
+  the registers read after, once per live frame (never while the replay gate
+  holds the link inert). The bytes drained at frame k were sent between readings
+  k-1 and k, so each drained batch is judged against both and passes when UART 1
+  matches either; the batch is exact in every frame but the one where the Pi
+  switches speed, where a byte that crosses at either speed is let through. A
+  single reading cannot order a switch against bytes that arrived in the same
+  frame interval (a debugger pause between the Pi's reply and its switch would
+  drop the reply). A failed reading keeps the last line.</li>
 <li><strong><code>core/pi_qemu.{h,cpp}</code></strong> (POSIX launch) and <strong><code>core/pi_qemu_win.cpp</code></strong>
   (Windows launch) spawn <code>qemu-system-arm -M raspi0</code>. The transport is per
   platform (<code>PiQemu::Spec::transport</code>): on POSIX the Pi's console is a QEMU
@@ -3551,13 +3677,13 @@ while jnext runs neither starts nor stops it. Three pieces:</p>
   explicit handle list (the counterpart of <code>addclosefrom_np</code>), a job object with
   kill-on-close in place of the shell watchdog, <code>LANG=C</code> / <code>LC_ALL=C</code> in an
   explicit Unicode environment block (names matched case-insensitively), and a
-  graceful stop by <code>quit</code> on QEMU's stdin (<code>-monitor stdio</code>) before the job is
+  graceful stop by QMP <code>quit</code> on QEMU's stdin (<code>-qmp stdio</code>) before the job is
   terminated. <code>PiQemu</code> belongs to <code>main()</code>, not
   to the <code>Emulator</code>: a hard reset rebuilds the Emulator, which re-opens the same
   FIFOs while QEMU — holding both ends read-write — keeps running, so the Pi
   neither reboots nor sees an EOF. A reaper thread logs a QEMU that exits on its
   own; the destructor stops it with SIGTERM (SIGKILL after three seconds; on
-  Windows <code>quit</code>, then the job is terminated). <code>Spec::extra_args</code> (the
+  Windows QMP <code>quit</code>, then the job is terminated). <code>Spec::extra_args</code> (the
   <code>[nextpi] qemu_args</code> preference, split by <code>PiQemu::split_extra_args</code>: spaces,
   <code>'...'</code> and <code>"..."</code> literal, backslash ordinary, no expansion) goes after
   jnext's own arguments as argv entries: through the watchdog's <code>"$@"</code> on POSIX
@@ -3575,6 +3701,30 @@ while jnext runs neither starts nor stops it. Three pieces:</p>
   <code>usb-</code> prefix such as <code>u2f-passthru</code>) is not worth reproducing, because a
   wrong "yes" costs only CPU (today's behaviour) while a wrong "no" makes QEMU
   refuse to start ("no free ports" in <code>qemu.log</code>) where it started before.</li>
+<li><strong><code>core/pi_monitor.{h,cpp}</code></strong> is the <code>PiLineSource</code> over QMP: it sends
+  <code>qmp_capabilities</code>, then one <code>human-monitor-command</code> <code>xp /3wx 0x20201024</code> per
+  reading (the PL011's IBRD, FBRD and LCR_H) and matches the reply by request
+  id. QMP, not the HMP monitor: JSON with ids, no prompt or echo to parse, and
+  <code>-qmp</code> is not deprecated where <code>-mon</code> is. The transport is per platform, and
+  never the network (a loopback port would let any local user drive QEMU, which
+  can write host files): on POSIX a FIFO pair <code>&lt;base&gt;.qmp.in/.out</code> in the
+  launcher's private 0700 runtime directory (<code>-qmp pipe:&lt;base&gt;.qmp</code>), read with
+  <code>JoyUartEndpoint</code>'s non-blocking semantics; on Windows QEMU's stdin and stdout
+  (<code>-qmp stdio</code>), where stdout is a pipe jnext reads. QEMU's Windows stdio
+  chardev writes synchronously, so a full pipe would stall QEMU's main loop:
+  <code>pl011()</code> drains it every live frame (a paused machine runs no frames, so the
+  pipe is drained again when it resumes; only rare QMP events can queue up
+  meanwhile). The monitor is bounded: a call waits at
+  most 10 ms for its reply, one request is outstanding at a time, and a reply
+  that arrives after its request timed out is consumed but not used (the
+  monitor's timed-out flag, not its id, decides), so a stuck QEMU costs one
+  wait and then nothing per frame (the last line stands). The stream is untrusted (QEMU, or whatever
+  binary the user named): replies are accepted only as one JSON object with the
+  outstanding integer <code>id</code> and a <code>return</code> string of an address and exactly three
+  <code>0x</code> words of at most 8 hex digits, lines are capped at 4 KiB and reads per
+  call at 64 KiB, and the values are masked to the registers' widths.
+  <code>PiQemu::link_config</code> hands it to the Emulator as <code>EmulatorConfig::pi_monitor</code>
+  (non-owning, like <code>pi_audio</code>; the warm-start recording machine gets none).</li>
 <li>
 <p><strong><code>core/nextpi_provisioner.{h,cpp}</code></strong> makes the NextPi directory exist, on
   the SD provisioner's seams (<code>DownloadFn</code>, <code>ConfirmFn</code>, <code>ProgressFn</code>,
@@ -3645,8 +3795,18 @@ emulation is right, since the software on the other end is not ours. It is off
 by default and enabled with <code>--esp</code> (the GUI can persist that choice, which is
 why <code>--no-esp</code> also exists).</p>
 <p>The command set is deliberately narrow and every command in it is evidenced in
-software that actually runs on a Next. There is no <code>AT+CIPMODE</code> passthrough and
-no SSL, because nothing uses either.</p>
+software that actually runs on a Next. <code>AT+CIPMODE=1</code> passthrough exists (<code>.nbnget</code>, <code>.wget</code> and TerminexII use it); there is
+no SSL, because nothing uses it.</p>
+<p>Passthrough packetises the guest's bytes the way the firmware does: a packet closes
+after 20 ms of EMULATED time without a byte, or at 2048 bytes, and a packet that is
+exactly <code>+++</code> is the escape. The gap is emulated time because the guest measures its
+guard times in frames. The host installs its master clock with
+<code>ThreadedEsp::set_emulated_clock</code>; <code>ThreadedEsp::receive</code> stamps each byte on the
+emulation thread and the worker replays it with <code>AtEngine::receive_at</code>, so the gap is
+between the guest's own bytes, not between the moments the worker got to them. Closing
+a packet only queues it on the connection: the emulation thread (the <code>tick()</code> path)
+never does socket work, the worker's next service pass sends it. The tick gate is up
+only while a packet is open.</p>
 <p><strong>Server mode and multiplexing exist</strong> (<code>AT+CIPMUX=1</code>, <code>AT+CIPSERVER=1,&lt;port&gt;</code>,
 <code>+IPD,&lt;id&gt;,&lt;len&gt;:</code>, <code>AT+CIPCLOSE=&lt;id&gt;</code>), added once a consumer appeared — a debug
 stub that has to listen, because the debugger on the PC only ever dials out. The

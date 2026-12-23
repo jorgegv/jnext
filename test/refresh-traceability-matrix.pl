@@ -369,6 +369,8 @@ my @SUBSYS = (
      'ula_integration_test'],
     ['### Companion integration suite — `test/compositor/compositor_integration_test.cpp`',
      'compositor_integration_test'],
+    ['### Companion suite — `test/compositor/full_border_test.cpp`',
+     'full_border_test'],
     ['### Companion integration suite — `test/copper/copper_integration_test.cpp`',
      'copper_integration_test'],
     ['### Companion regression suite — `test/tilemap/tilemap_fetch_split_test.cpp`',
@@ -418,6 +420,7 @@ my %PLAN_DOC = (
     'copper_test'                 => 'COPPER',
     'compositor_test'             => 'COMPOSITOR',
     'compositor_integration_test' => 'COMPOSITOR',
+    'full_border_test'            => 'COMPOSITOR',
     'audio_test'                  => 'AUDIO',
     'audio_nextreg_test'          => 'AUDIO',
     'audio_port_dispatch_test'    => 'AUDIO',
@@ -1053,6 +1056,8 @@ my %NO_MATRIX_SECTION = (
     'sdcard_carry_test'      => 'SD card comparison / carry-over engine and rescue verbs (GH #555): the design in the issue and its plan as oracle, the hand-rolled FAT32 reader as the foreign reader (host feature, no core counterpart)',
     'sdcard_file_extract_test' => 'FatFs R0.15b and the FAT specification as oracle, with the issue and its plan (GH #557): host copy OUT of an SD card image, a host feature with no core counterpart; the core never reads a filesystem, only SPI blocks, which `## SD Card` traces',
     'sdcard_file_extract_posix_test' => 'SDFX-P01 moved out of sdcard_file_extract_test (a symbolic link needs POSIX, GH #557); same oracle',
+    'sdcard_create_test' => 'FatFs R0.15b (the f_mkfs cluster-size table, the FAT32 cluster minimum), the distribution image\'s MBR and the issue and its plan (GH #640): a new empty SD card image and its sparse copy, a host feature with no core counterpart; the core never reads a filesystem, only SPI blocks, which `## SD Card` traces',
+    'sdcard_create_posix_test' => 'The rows of sdcard_create_test that need POSIX (st_blocks allocation, symbolic links, RLIMIT_FSIZE, a UTF-8 file name through the narrow API, GH #640); same oracle',
     'sdcard_card_ops_test' => 'FatFs R0.15b and the FAT specification as oracle, with the issue and its plan (GH #558): host-side file operations on an SD card image for the SD card file manager, a host feature with no core counterpart; the core never reads a filesystem, only SPI blocks, which `## SD Card` traces',
     'sdcard_manager_test' => 'the issue and its decision comments (GH #558) and the guest\'s SPI view of the card and the FAT32 layout (SD Physical Layer spec, fatgen103) as oracle: the SD card file manager\'s host-side logic (the copy, move and delete runs, the listed-identity check, what the window opens on, the machine seeing the manager\'s changes and the manager the machine\'s), a host feature with no core counterpart',
     'sdcard_manager_window_test' => 'the issue and its decision comments (GH #558) as oracle: the SD card file manager window (two panes, read-only forcing, copy, move, rename, delete, New Folder, drops, what it opens on, the card pane following the card, the window staying modeless and inert during a card operation and the emulator winning), a host GUI feature with no core counterpart',
@@ -1100,6 +1105,7 @@ my %NO_MATRIX_SECTION = (
     'present_count_test'   => 'host present accounting (wall-clock, not core timing)',
     'frame_timer_test'     => 'host GUI frame-timer contract (Qt timer, not core timing)',
     'render_policy_test'   => 'host render/skip policy (wall-clock, not core timing)',
+    'run_end_test'        => 'the missed-capture error names what ended the run (host messages), no core counterpart',
 
     # ── Screenshot output files ──────────────────────────────────────
     # GH #18/#19. Which extension means which format, what an
@@ -1147,6 +1153,7 @@ my %NO_MATRIX_SECTION = (
     'startup_stop_test' => 'the --debugger / --break-at startup stop (host side): its stop points are the file formats\' own entry PCs and the Breakpoints panel\'s address rules',
     'pok_trainers_test' => 'the WoS POK trainer file format and jnext\'s apply/remove policy (host side); its bank-to-page rows cite zxnext.vhd in their own source',
     'pok_dialog_test'   => 'POK trainers dialog (GUI), no core counterpart',
+    'tape_browser_dialog_test' => 'Tape browser dialog (GUI), no core counterpart',
     'load_error_test' => 'GUI load-failure reporting, the Tape menu, and the file-dialog FILTERS (GUI), no core counterpart',
 
     # ── RZX File-menu dialogs ────────────────────────────────────────
@@ -1191,6 +1198,7 @@ my %NO_MATRIX_SECTION = (
     'sdcard_dialog_test'  => 'SD-card/NextPi download dialog through a dropped network (host GUI, GH #358)',
     'sdcard_upgrade_box_test' => 'SDL message box offering a newer NextZXOS image (host UI, GH #476)',
     'sdl_window_title_test' => 'SDL window title carries the version (host GUI)',
+    'sdl_display_resize_test' => 'SDL window follows the picture size, full border (host UI, GH #594)',
     'sdl_app_tick_test' => 'SdlApp::tick() host frame-loop iteration (host UI, GH #462)',
     'fast_boot_test' => 'fast boot (GH #499): host pacing of the first seconds of a Next start; no hardware counterpart',
     'web_api_test' => 'browser JavaScript API: options table, argv, man page, load hook (host UI, GH #465)',
@@ -1215,6 +1223,7 @@ my %NO_MATRIX_SECTION = (
     'config_keys_test'              => 'the table of jnext.conf keys and its --set setter (GH #417, host settings file, no VHDL oracle)',
     'cpu_runtime_binding_test'      => 'two machines in one process each run as they do alone (GH #551, jnext-internal: the oracle is the same fixture run alone); no FPGA counterpart',
     'warm_start_card_test'          => 'warm-start digest key and stepped recording against the real card (GH #464, jnext-internal); no FPGA counterpart',
+    'instant_boot_test'             => 'instant boot: the boot recording, its read-set key, the cache file and the launch table (GH #643, jnext-internal); no FPGA counterpart',
     'warm_start_test'               => 'warm-start cache file format and invalidation keys (GH #234, jnext-internal); the residency rows assert what the FIRMWARE leaves, which the FPGA core does not specify',
     'preferences_apply_test'        => 'Preferences dialog wiring (host GUI)',
     'preferences_apply_policy_test' => 'Preferences apply/revert policy (host GUI)',
@@ -1268,6 +1277,7 @@ my %NO_MATRIX_SECTION = (
     'source_debug_posix_test'   => 'source-map sidecars that are POSIX file types (jnext-internal); the T80N core has no debugger',
     'reexport_test'             => 'skoolkit control-file and Ghidra symbol-file exports of debugger labels and the coverage code/data map (GH #389, jnext-internal); the T80N core has no debugger',
     'persistent_bp_test'        => 'debugger breakpoint arming policy (GH #219, jnext-internal); the T80N core has no debugger',
+    'magic_script_test'         => 'magic script port (GH #644, host feature): the issue plan grammar is the oracle; the Next has no counterpart',
     'io_watchpoint_test'        => 'debugger I/O watchpoints (GH #222, jnext-internal); the T80N core has no debugger',
     'bp_enable_test'            => 'debugger breakpoint enable/disable policy (GH #225, jnext-internal); the T80N core has no debugger',
     'resume_step_off_test'      => 'debugger resume/step-off execution control (GH #221, jnext-internal); the T80N core has no debugger',

@@ -38,12 +38,49 @@ with **Tape > Auto Play/Stop**, **Settings > Preferences**, or
 without a finger (a TZX "stop the tape if in 48K mode" block stops only on a 48K
 machine, as the TZX specification says, whatever this setting is).
 
+**Tape > Play/Stop** (Alt+Y; Command+Y on a Mac; the SDL-only build has the key
+but no menu) is the deck's own STOP and PLAY, one toggle. Stop pauses the tape
+exactly where it is, and Play carries on from there, as a cassette does. A
+program that is loading in the meantime simply waits: stop between blocks to
+change what the program is doing, because stopping in the middle of a block
+makes most loaders fail that block, as on a real deck. In fast load, Stop makes
+the next load wait and Play gives it the next block. A Stop you press is never
+undone by Auto Play/Stop, and Play starts a tape that auto play is holding, or
+one left standing after a TZX stop block with auto play off. The menu entry
+reads **Play** while the tape is stopped and **Stop** while it runs, and a new
+tape starts playing as it always did.
+
 **Tape > Open Tape File…** (Alt+T) loads a tape, fast or in real time as
-**Tape > Fast Load** shows, and **Eject Tape** and **Rewind** do what they say (a
-`.wav` rewinds by starting again). The status bar shows the tape name and, while
-loading, the block position. A new tape replaces the one that was in, whatever
-its format; a file that is not a valid tape is refused with a warning, and the
+**Tape > Fast Load** shows, and **Eject Tape** and **Rewind** do what they say:
+Rewind goes back to the first block of a `.tap` or `.tzx`, wherever the tape
+had got to, and a `.wav` rewinds by starting again. The status bar shows the
+tape name, what the deck is doing (playing, waiting for a program to read the
+tape, fast, stopped, or end) and, while loading, the block position, as
+`[blocks done/total]` for a `.tap` or `.tzx`. Turning **Fast Load** on or off
+with a tape in carries on from the next block in the new mode. A new tape replaces the one that was in, whatever its
+format; a file that is not a valid tape is refused with a warning, and the
 tape that was in stays in.
+
+**Choosing a block.** A tape with several programs on it does not have to be
+played from the start. **Tape > Browse Tape…** lists the blocks of a `.tap` or
+`.tzx` (a `.wav` has none), with what each one is: a program or file header
+with its name, the size of a data block, a text, a pause, and so on. The block
+the tape will play next has a ▶ in front of its number. Choose a block, then
+**Go to Block** (or double-click it), and the tape is wound to it: the next
+load reads that block, as if you had spun a real cassette to the place. The
+list follows the tape while the window is open, and the status bar block
+position follows it too. A stopped tape stays stopped at the block you choose,
+and Play starts it there.
+
+![The Tape Browser on a tape of three games, the second game's loader chosen](../img/tape-browser.png)
+
+For a tape of several games: load the tape, reset the machine if a game is
+running, choose the first block of the game you want (its program header),
+then type `LOAD ""` (or use the 128K Tape Loader). JNEXT does not type it for
+you. In real time with **Auto Play/Stop** on, the tape waits at the chosen
+block until a program reads the tape port, and then plays from its start; with
+Auto Play/Stop off, it plays from there at once. In fast load the next load
+simply gets that block. **Rewind** is the same as choosing the first block.
 
 ## Saving to tape
 

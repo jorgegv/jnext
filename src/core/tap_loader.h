@@ -8,6 +8,8 @@
 #include <tuple>
 #include <vector>
 
+#include "core/tape_block_info.h"
+
 class Emulator;
 
 /// A single block from a TAP file.
@@ -199,8 +201,18 @@ public:
     /// Peek at the current block without advancing.
     const TapBlock* peek_block() const;
 
-    /// Rewind to the beginning of the tape.
-    void rewind() { current_block_ = 0; }
+    /// GH #617: what the tape browser lists for block `i` (kind "Standard data");
+    /// empty strings when `i` is out of range.
+    TapeBlockInfo block_info(size_t i) const;
+
+    /// GH #617: position the tape at block `i`, so the next block served (fast
+    /// trap) or played (real time) is block `i`. False, with nothing touched,
+    /// when no tape is loaded or `i` is past the last block. The deck stops
+    /// wherever it was; then, in real time, `play` starts block `i`'s leader at
+    /// once, else the deck is held there (auto play resumes it); in fast mode
+    /// only `play` starts it. A pending handover to fast loading completes: the
+    /// deck is not playing, so it turns fast at block `i`.
+    bool select_block(size_t i, bool play);
 
     /// Check if a tape is loaded.
     bool is_loaded() const { return loaded_; }
@@ -244,7 +256,23 @@ public:
     uint32_t ticks_since_edge() const;
 
     /// True if real-time playback is in progress.
-    bool is_playing() const { return playing_; }
+    bool is_playing() const { return playing_ && !stopped_; }
+
+    // -----------------------------------------------------------------------
+    // Manual Play/Stop (GH #619)
+    // -----------------------------------------------------------------------
+
+    /// The Stop key is down: the deck's own state is frozen underneath and the
+    /// loader reports itself neither playing nor held, so the fast trap, the EAR
+    /// feed and auto play all see a deck at rest. Invariant: a stopped loader
+    /// never begins playing; every start path leaves the deck at rest at its new
+    /// position and play() starts it from there. No-op with no tape.
+    void stop();
+    /// Release Stop. Real time: a deck that was playing continues exactly where
+    /// it was; a deck at rest or held starts the current block from its leader
+    /// (manual Play overrides an auto-play hold). Fast mode: only the flag.
+    void play();
+    bool stopped() const { return stopped_; }
 
     // -----------------------------------------------------------------------
     // Automatic play/stop (GH #395)
@@ -256,7 +284,7 @@ public:
 
     /// True when the deck is stopped at a gap boundary; resume() continues it
     /// at the next block, from its first pilot pulse.
-    bool is_held() const { return held_; }
+    bool is_held() const { return held_ && !stopped_; }
     void resume() { start_realtime_playback(); }
 
     /// Get the tape filename (for UI display).
@@ -327,6 +355,7 @@ private:
     bool gap_hold_ = false;
     bool handover_pending_ = false;   ///< not serialised: re-derived on restore
     bool held_ = false;
+    bool stopped_ = false;            ///< GH #619: manual Stop; not part of DeckState
     std::string filename_;
     std::string path_;
     std::string sha256_;

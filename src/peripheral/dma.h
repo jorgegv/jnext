@@ -117,17 +117,87 @@ public:
     /// GH #106 — extra T-states charged per source MEMORY read cycle.
     /// VHDL zxnext.vhd:3171-3181: at cpu_speed="11" (28 MHz) every memory
     /// READ machine cycle whose target asserts sram_req or cpu_bank5_sched
-    /// stretches +1 T-state — and during dma_holds_bus the bus signals
+    /// stretches +1 T-state for a CPU read — and during dma_holds_bus the bus signals
     /// (cpu_mreq_n/cpu_rd_n/cpu_a) are driven BY the DMA
     /// (zxnext.vhd:1828-1835), so DMA-driven read cycles take the same
     /// wait; it reaches the DMA via dma_wait_n <= z80_wait_n and spi_wait_n
     /// (zxnext.vhd:1839,1844). The emulator wires this to the same
     /// cpu_speed==3 gate + Mmu::sram_read_wait28() qualifier as the CPU
-    /// path (GH #92). Null (test harness default) = no extra wait.
+    /// path (GH #92); the gate is ContentionModel::sram_wait28_armed(),
+    /// which is also false under --experimental-core-30303 (GH #631).
+    /// Null (test harness default) = no extra wait.
+    /// It reports whether the target raises the one-clock wait pulse; Dma
+    /// applies it to 2-cycle reads only (the pulse is gone before a 3- or
+    /// 4-cycle read checks it, dma.vhd:140-145, :337-342).
     /// Only source MEMORY reads consult it: I/O cycles assert IORQ, not
     /// MREQ (sram_memcycle needs cpu_mreq_n='0', zxnext.vhd:3144), and
     /// destination writes have cpu_rd_n='1' (zxnext.vhd:3175).
     std::function<uint8_t(uint16_t addr)> read_mem_wait_tstates;
+
+    // ── zxnDDMA (GH #630, --experimental-core-30303) ───────────────────
+    //
+    // The zxnDMA plus the commands of the 26.11a card's zxnDDMA guide. Spec:
+    // doc/design/ZXNDDMA-INTERIM-REQUIREMENTS.md (requirement IDs DDMA-*, open
+    // points OP-*), standing in for new_dma.vhd until GH #632. Configuration,
+    // like turbo_: set once by Emulator::init() from the config and NOT cleared
+    // by reset(). Off = the 3.02.03 zxnDMA, byte for byte.
+    void set_ddma_enabled(bool e) { ddma_enabled_ = e; }
+    bool ddma_enabled() const { return ddma_enabled_; }
+
+    /// Physical (SRAM) memory access: the 22-bit address {ext(5:0), addr16}.
+    std::function<uint8_t(uint32_t phys)> read_phys;
+    std::function<void(uint32_t phys, uint8_t val)> write_phys;
+
+    /// 28 MHz wait of a physical read (a physical read is always an SRAM read,
+    /// OP-15). Null = no wait.
+    std::function<uint8_t()> phys_read_wait_tstates;
+
+    /// Layer 2 state the X,Y form needs (NR 0x12, NR 0x13, NR 0x70 bits 5:4).
+    struct Layer2XyInfo { uint8_t active_bank = 0; uint8_t shadow_bank = 0; uint8_t mode = 0; };
+    std::function<Layer2XyInfo()> layer2_xy_info;
+
+    uint8_t  ddma_flags() const { return ddma_flags_; }
+    uint8_t  port_a_ext() const { return port_a_ext_; }
+    uint8_t  port_b_ext() const { return port_b_ext_; }
+    uint16_t row_length() const { return row_len_; }
+    uint16_t row_count() const { return row_count_; }
+    uint16_t port_a_stride() const { return stride_a_; }
+    uint16_t port_b_stride() const { return stride_b_; }
+    uint8_t  transparent_colour() const { return transparent_; }
+    uint8_t  fill_value() const { return fill_; }
+    /// GH #629: true while the transfer's source is a physical SRAM address (the zxnDDMA physical flag on a
+    /// memory port). Physical mode bypasses the MMU (DDMA-P-03) and `mem_contend` derives from the MMU page of
+    /// cpu_a(15:13) (zxnext.vhd:2952-2959, :4489-4493), so no ULA contention is applied to such a cycle, nor to
+    /// the held-bus idle clock that addresses it (KNOWN DIVERGENCE, see OP-24).
+    bool src_is_physical() const {
+        return ddma_enabled_ && (active_flags_ & kFlagPhysical) && !(dir_a_to_b_ ? port_a_is_io_ : port_b_is_io_);
+    }
+
+    /// Kind of one DMA bus cycle, for bus_cycle_contention.
+    enum class BusCycle : uint8_t { Memory, Io, IoWrite /* bus_cycle_wait only: an I/O write cycle */ };
+
+    /// The stretch of one DMA bus cycle, in CPU clocks: `lead` before the strobe acts (the clock-1 stretch),
+    /// `tail` after it.
+    struct BusStretch {
+        uint8_t lead = 0;
+        uint8_t tail = 0;
+        uint8_t last = 0;   ///< the stretch held on the cycle's LAST clock (for the read's sample time)
+        bool    stop = false;  ///< GH #635: a clock STOP (48K/128K), not a WAIT: CLK_CPU has no edges in it
+    };
+
+    /// GH #634 - ULA contention of one DMA bus cycle of `clocks` base clocks that starts `at` CPU clocks into the
+    /// burst (zxula.vhd:587-600; dma.vhd:140-155, :307-379): 48K/128K clock stop on the first clock of a memory
+    /// cycle, on every clock of an I/O cycle whose page (not port) is contended; +3 WAIT on the last base clock of a
+    /// memory cycle. Null (bare-class tests) = no contention.
+    std::function<BusStretch(uint16_t addr, BusCycle kind, uint8_t clocks, uint32_t at)> bus_cycle_contention;
+
+    /// GH #635 - the SPI master's wait (dma_wait_n <= z80_wait_n and spi_wait_n, zxnext.vhd:1844) holds EVERY DMA
+    /// cycle until a running exchange reaches state_last_d, and a strobe on port 0xEB itself runs one or two
+    /// exchanges (spi_master.vhd:82, 94-97, 177). Times are CLK_CPU edges counted from the start of the slot, clock
+    /// stops excluded (last_burst_tstates() minus the stops): `start` is the cycle's first edge, `natural_end` the
+    /// edge it ends at without the SPI. Returns the edge it ends at, never before `natural_end`; the extra clocks
+    /// are WAIT clocks (in last_burst_tstates(), not in last_burst_contention_tstates()). Null = no SPI wait.
+    std::function<int32_t(uint16_t addr, BusCycle kind, int32_t start, int32_t natural_end)> bus_cycle_wait;
 
     // ── Accessors for debug / testing ─────────────────────────────────
 
@@ -143,7 +213,9 @@ public:
         return state_ == State::TRANSFERRING && in_waiting_cycles_ && prescaler_wait_active();
     }
     /// Master cycles until the gate opens (dma_timer_hi9() reaching the prescaler, dma.vhd:424, :451):
-    /// the timer counts one per master cycle at every speed. At least 1 while burst_wait_quiescent().
+    /// the timer counts one per master cycle at every speed, where no clock-stop contention applies, which is where
+    /// the HALT and poll batches run (they refuse contended pages / contention_possible(), emulator.cpp). At least 1
+    /// while burst_wait_quiescent().
     uint32_t    cycles_to_prescaler_gate() const {
         return 32u * port_b_prescaler_ - dma_timer_s_;
     }
@@ -204,17 +276,47 @@ public:
     uint8_t turbo() const          { return turbo_; }
 
     /// GH #106 — read-wait T-states accumulated by the LAST execute_burst()
-    /// call (sum of read_mem_wait_tstates over its source memory reads).
+    /// call (sum of the read_mem_wait_tstates actually applied: 2-cycle memory reads).
     /// Reset at the top of every execute_burst(); consumed by the caller in
     /// the same step, so it is transient and NOT part of the save state.
     uint32_t last_burst_read_wait_tstates() const {
         return last_burst_read_wait_tstates_;
     }
 
-    /// The T-states the emulator charges a burst per transferred byte (plus
-    /// the read waits above): Emulator::step_one_instruction() advances the
-    /// clock by this, and the tape-out capture times each transfer by it.
-    static constexpr uint32_t CHARGED_TSTATES_PER_BYTE = 2;
+    /// The CPU clocks the LAST execute_burst() took: per byte the read cycles
+    /// (+1 when the 28 MHz SRAM wait stretches a 2-cycle read) plus the write
+    /// cycles (dma.vhd:307-342, :359-405; zxnext.vhd:3161-3181). Running while
+    /// the burst executes: inside a write callback it holds every earlier byte
+    /// plus this byte's read, i.e. the start of this byte's write cycle.
+    /// Emulator::step_one_instruction() charges it and the tape-out capture
+    /// times each transfer by it. Transient, NOT part of the save state.
+    uint32_t last_burst_tstates() const { return last_burst_tstates_; }
+
+    /// GH #634 - the part of last_burst_tstates() that is 48K/128K/+3 contention stretch (lead + tail of every
+    /// cycle). Transient, NOT part of the save state.
+    uint32_t last_burst_contention_tstates() const { return last_burst_contention_tstates_; }
+
+    /// GH #634 - true for exactly the duration of an I/O source read callback (read_io). While it is true,
+    /// read_latch_clock() / read_reload_clock() are the CPU clocks into the burst (0-based) of the clock in which
+    /// the DMA takes the byte (dma_d_n_s, the last CLK_CPU falling edge of the read cycle, dma.vhd:163-170) and of
+    /// the clock before it, skipping that clock's stretch: the edge a register reloaded on falling edges last
+    /// loaded on. Transient, NOT part of the save state.
+    bool     in_io_read() const { return in_io_read_; }
+    uint32_t read_latch_clock() const { return read_latch_clock_; }
+    uint32_t read_reload_clock() const { return read_reload_clock_; }
+
+    /// GH #634 (N3) - true for exactly the duration of an I/O destination write callback (write_io). While it is
+    /// true, write_strobe_clock() is the CPU clock into the burst (0-based) of the write cycle's first clock after
+    /// its stretch: the falling edge in it is where WR and IORQ fall (dma.vhd:149-155), so a device registers the
+    /// write on the CLK_28 edge after. Transient, NOT part of the save state.
+    bool     in_io_write() const { return in_io_write_; }
+    uint32_t write_strobe_clock() const { return write_strobe_clock_; }
+
+    /// GH #635 - while in_io_read() or in_io_write(): the cycle's first CLK_CPU edge (clock stops excluded), the
+    /// `start` bus_cycle_wait was given. Transient, NOT part of the save state.
+    int32_t  io_cycle_edge() const { return io_cycle_edge_; }
+    /// The same cycle's natural end (the `natural_end` bus_cycle_wait was given), in the same edges.
+    int32_t  io_cycle_natural() const { return io_cycle_natural_; }
 
     // DMA_timer_s — 14-bit prescaler counter.  Exposed for test observation.
     uint16_t dma_timer() const     { return dma_timer_s_; }
@@ -266,7 +368,8 @@ private:
         R2_BYTE_0, R2_BYTE_1,
         R3_BYTE_0, R3_BYTE_1,
         R4_BYTE_0, R4_BYTE_1,
-        R6_BYTE_0
+        R6_BYTE_0,
+        R4_BYTE_2   // dma.vhd:608-609: no handler (:891), only reset leaves it
     };
 
     /// States for the sequential register read protocol (from VHDL reg_rd_seq_t).
@@ -315,6 +418,57 @@ private:
         TRANSFER,        // DMA owns the bus, moving bytes
         WAITING_CYCLES   // burst-mode prescaler wait with bus released
     };
+
+    // ── zxnDDMA registers and working state (GH #630) ─────────────────
+    //
+    // Mode flags of `$DF` (DDMA-F-*): bit 0 physical, 1 2D, 2 transparent, 3 fill,
+    // 4 Layer 2 X,Y, 5 hidden screen. Bits 7:6 are not kept (OP-06).
+    static constexpr uint8_t kFlagPhysical = 0x01;
+    static constexpr uint8_t kFlagTwoD     = 0x02;
+    static constexpr uint8_t kFlagTransp   = 0x04;
+    static constexpr uint8_t kFlagFill     = 0x08;
+    static constexpr uint8_t kFlagXy       = 0x10;
+    static constexpr uint8_t kFlagHidden   = 0x20;
+
+    /// Follow bytes of the zxnDDMA commands (its own sequencer, exclusive with
+    /// WrSeq: only one of the two is ever non-idle).
+    enum class DdmaSeq : uint8_t {
+        IDLE,
+        EXT_A, EXT_B, FLAGS, X_LO, X_HI, Y,
+        ROWLEN_LO, ROWLEN_HI, ROWS_LO, ROWS_HI,
+        STRA_LO, STRA_HI, STRB_LO, STRB_HI,
+        TRANSP, FILL
+    };
+
+    bool     ddma_enabled_ = false;       // configuration: not cleared by reset()
+    uint8_t  ddma_flags_   = 0;           // `$DF` register (bits 5:0)
+    uint8_t  active_flags_ = 0;           // flags latched at enable (OP-23)
+    uint8_t  port_a_ext_   = 0;           // `$D7`
+    uint8_t  port_b_ext_   = 0;           // `$DB`
+    uint16_t row_len_      = 0;           // `$E3`
+    uint16_t row_count_    = 0;           // `$E7`
+    uint16_t stride_a_     = 0;           // `$EB`
+    uint16_t stride_b_     = 0;           // `$EF` (256 after an X,Y form)
+    uint8_t  transparent_  = 0;           // `$F3`
+    uint8_t  fill_         = 0;           // `$F7`
+    uint8_t  src_ext_      = 0;           // extended byte of the working addresses
+    uint8_t  dst_ext_      = 0;
+    uint32_t src_row_      = 0;           // 24-bit start of the current row
+    uint32_t dst_row_      = 0;
+    uint16_t row_pos_      = 0;           // byte within the row
+    uint16_t row_idx_      = 0;           // rows completed
+    DdmaSeq  ddma_seq_     = DdmaSeq::IDLE;
+    uint16_t ddma_cmd_x_   = 0;           // X while the Y byte is pending
+
+    /// The zxnDDMA transfer loop: the default loop's per-byte order plus
+    /// physical addressing, 2D, transparency and fill. Entered only with the
+    /// option on and non-zero active flags.
+    int  execute_burst_ddma_(int max_bytes);
+    bool decode_ddma_command_(uint8_t val);
+    void ddma_follow_(uint8_t val);
+    void ddma_compute_xy_(uint16_t x, uint8_t y);
+    bool block_done_() const;
+    void latch_ddma_flags_() { active_flags_ = ddma_enabled_ ? ddma_flags_ : 0; }
 
     // ── DMA registers (matching VHDL signal names) ────────────────────
 
@@ -382,6 +536,21 @@ private:
     // execute_burst() call and consumed by the caller in the same
     // emulator step — deliberately NOT serialized in save_state().
     uint32_t last_burst_read_wait_tstates_ = 0;
+    // CPU clocks of the last burst (see last_burst_tstates()); transient,
+    // NOT serialized.
+    uint32_t last_burst_tstates_ = 0;
+    // Stretch part of last_burst_tstates_ (see last_burst_contention_tstates()); transient, not serialised.
+    uint32_t last_burst_contention_tstates_ = 0;
+    uint32_t last_burst_stop_tstates_ = 0;   // GH #635: the stops among the above (BusStretch::stop)
+    int32_t  io_cycle_edge_ = 0;
+    int32_t  io_cycle_natural_ = 0;
+    // See in_io_read(); transient, not serialised.
+    bool     in_io_read_ = false;
+    uint32_t read_latch_clock_ = 0;
+    uint32_t read_reload_clock_ = 0;
+    // See in_io_write(); transient, not serialised.
+    bool     in_io_write_ = false;
+    uint32_t write_strobe_clock_ = 0;
 
     // VHDL dma.vhd:424 / :451 wait gate:
     //   R2_portB_preescaler_s > 0 AND ('0' & preescaler) > DMA_timer_s(13:5)

@@ -7,6 +7,7 @@ One line per feature. Details are in the user guide (`doc/user-guide`) and the d
 - Pentagon personality on the Next (`--machine pentagon`): 128K ROM and paging, uncontended 50 Hz timing, Covox on 0xFB
 - **Native NextZXOS cold boot** through the authentic FPGA chain (bootrom → TBBLUE.FW → NextZXOS) from an SD card image
 - Fast boot: a plain Next start runs its first 15 seconds at full speed with the sound off, until any key, optionally with the screen hidden until it ends (`--fast-boot SECONDS`, Preferences > Startup)
+- Instant boot: a plain Next starts from a recording of the firmware boot, straight into NextZXOS, which runs its autoexec live (`--instant-boot`, Preferences > Startup)
 - FUSE-based Z80 core with all standard opcodes (100% pass rate on FUSE test suite)
 - All 26 Z80N extended opcodes (NEXTREG, MUL, LDIRX, barrel shifts, etc.)
 - Accurate memory contention for 48K, 128K, and +3 timing models
@@ -15,12 +16,13 @@ One line per feature. Details are in the user guide (`doc/user-guide`) and the d
 - Host USB gamepads (hot-plug) mapped to the Next's two joystick connectors (Kempston/Sinclair/Cursor/MD via NR 0x05)
 - Per-connector joystick source: a chosen controller, the host cursor keys + Space, or None (`--joy1-source`/`--joy2-source`, Input menu, Preferences)
 - Remembered controller identity per connector, so identical pads are told apart (`--joy1-device`/`--joy2-device`)
+- Gamepad mappings file in SDL gamecontrollerdb.txt format to correct a controller's layout (`--gamepad-mappings`, Preferences > Input)
 - DivMMC with 8KB SRAM, automap, and SD card image mounting
 - Live SD-card change without a reset: File > Insert SD Card Image / Eject SD Card, or `--delayed-sdcard-insert-frames N FILE` headless
 - Second SD card slot (D: in NextZXOS): `--sdcard2 FILE`, with `--sdcard2-readonly` and `--sdcard2-writes`
 - SD card upgrades keep your files: a newer NextZXOS is offered (File > Upgrade SD Card..., `--sdcard-upgrade yes|fresh|ask|no|never`), the files you added or changed and your `--sdcard-writes` files are carried over, the old card is kept as a backup you can go back to (File > Go Back..., `--sdcard-go-back`) or delete (`--sdcard-delete-backup`); an older jnext leaves a newer card alone
 - Rescue commands for the card: `--sdcard-writes-flatten OUT` (a plain image with your writes applied), `--sdcard-export-changes DIR` (your files as ordinary files plus `CHANGES.txt`) and `--sdcard-import-changes DIR` (into another card or a writes file)
-- SD Card File Manager (File menu or the toolbar): browse the card in either slot beside a host folder, copy, move (Shift), rename, delete and make folders both ways with the mouse or drag and drop, on the running machine with no pause and no restart (it sees the change when it next reads the folder); the window follows the card, warns when an image with a writes file is changed from outside; remembers its folders; a single-pane style (Preferences) shows only the card, with drag and drop to and from the system's file browser; files and folders dropped on the emulator window can be run or copied to a chosen folder of the card
+- SD Card File Manager (File menu or the toolbar): browse the card in either slot beside a host folder, copy, move (Shift), rename, delete and make folders both ways with the mouse or drag and drop, on the running machine with no pause and no restart (it sees the change when it next reads the folder); the window follows the card, warns when an image with a writes file is changed from outside; remembers its folders; a single-pane style (Preferences) shows only the card, with drag and drop to and from the system's file browser; files and folders dropped on the emulator window can be run or copied to a chosen folder of the card; **New Card Image...** makes an empty FAT32 card of 64 MB to 32 GB, stored sparse (also `--sdcard-create`)
 - One card, one jnext: a second jnext on the same SD image or writes file is refused (a lock that dies with its holder); the test suites use their own card and never touch yours
 - Start-up errors of a windowed jnext appear in a window as well as on stderr
 - Web page: `keepWrites` saves made on an older NextZXOS card are reset after a NextZXOS update, with an `onNotice('card-writes-reset', ...)` callback
@@ -37,7 +39,7 @@ One line per feature. Details are in the user guide (`doc/user-guide`) and the d
 - LoRes 128×96: 8-bit colour and Radastan 4-bit modes, X/Y hardware scroll, palette offset
 - Copper co-processor: WAIT/MOVE instructions, per-scanline register writes
 - 6-mode layer compositor (SLU/LSU/SUL/LUS/USL/ULS priority)
-- Per-scanline border colour updates (authentic tape loading stripes)
+- Border colour changes at their raster position (8-pixel cells, per pixel on Pentagon timing): tape loading stripes and mid-line border effects
 - Nirvana/BIFROST-class multicolour: per-scanline, column-accurate attribute racing (FUSE-verified)
 - Runtime NR 0x03 machine-timing changes re-derive the full video timing at the frame edge, incl. Pentagon timing
 
@@ -74,8 +76,11 @@ One line per feature. Details are in the user guide (`doc/user-guide`) and the d
 - Configurable station address: `--esp-ip-address ADDR`
 - Station address that changes across an outage: `--esp-ip-address-after ADDR`
 - Schedulable WiFi outage: `--esp-delayed-disassociate-frames N`, `--esp-delayed-associate-frames N`
-- No TLS and no transparent mode (`AT+CIPMODE`)
+- Transparent (passthrough) mode, `AT+CIPMODE=1` with the `+++` escape, so `.nbnget` works; no TLS
 - Downloads paced at the UART's real baud rate
+
+## Experimental core 3.03.03
+- `--experimental-core-30303`: 28 MHz zero wait states and the zxnDDMA (extended 22-bit physical addressing, 2 MB on the emulated board, 2D transfers, fill, transparent byte, Layer 2 X,Y destination on port 0x6B), the `NEXTREG A,n` read instruction (`ED C7 n`) and the NR 0x07 turbo timings (interim, from measurements); NextReg 0x01/0x0E report 3.03.03; unsupported, off by default
 
 ## File format support
 - NEX (v1.0/1.1/1.2): direct page loading, Layer 2 screen/palette, host-backed streaming for self-streaming NEX applications
@@ -105,6 +110,8 @@ One line per feature. Details are in the user guide (`doc/user-guide`) and the d
 - TAP: fast-load via a ROM trap plus real-time EAR bit simulation
 - Instant `LOAD ""` autostart on 48K/128K/+3 via a phantom typist
 - Tape automatic play/stop (default on; Tape > Auto Play/Stop, `--no-tape-auto-play`) so slow BASIC loaders load in real time
+- Tape Play/Stop (Tape > Play/Stop, Alt+Y): pause and resume a TAP, TZX or WAV where it is, fast or real time; the status bar shows the deck state
+- Tape browser (Tape > Browse Tape...): the blocks of a TAP or TZX, choose the one the next load reads; Rewind goes to the first block
 - TAP saving: BASIC `SAVE` appends to a `.tap` file (`--tape-save FILE`)
 - TZX and WAV saving: `--tape-save FILE.tzx|FILE.wav` or Tape > Start Saving records the MIC output, so custom savers are captured
 - TZX: full block support via ZOT library, fast-load and real-time playback (incl. Direct Recording and DeciLoad turbo loaders)
@@ -122,6 +129,7 @@ One line per feature. Details are in the user guide (`doc/user-guide`) and the d
 - Light and dark mode: windows (debugger included) follow the desktop colour scheme live (`JNEXT_COLOR_SCHEME=dark|light` forces one)
 - Hi-DPI pixel-perfect rendering at integer scale (2×/3×/4×)
 - True fullscreen with aspect-ratio letterbox (macOS green button and ⌃⌘F too)
+- Full border: the whole HDMI picture, border included, row by row (View menu, Preferences, `--full-border`); optional fill-the-screen fullscreen (`startup.fullscreen_fit`)
 - CRT effect: off, Scanlines, or GPU Soft scanlines / TV / PC-monitor looks (View menu, Preferences, `--crt`)
 - FPS counter, CPU speed, and machine mode in status bar
 - Two reset controls as on hardware: Power Reset (Alt+R/F1, cold boot) and Soft Reset (F4)
@@ -132,7 +140,7 @@ One line per feature. Details are in the user guide (`doc/user-guide`) and the d
 - macOS host shortcuts use Command (⌘) instead of Alt
 - Quick Screenshot (Alt+K): no dialog, timestamped name, configurable directory and format
 - Quick Save (Alt+Shift+F5) / Quick Load (Alt+Shift+F9): one-key `.jns` snapshots (`--quick-snapshot-keep N|unlimited`)
-- File > Recent Files (last ten) and File > Reload Last File (Alt+L)
+- File > Recent Files (last ten) and File > Reload Last File (Alt+L); optional reload of the last file when it changes on disk (Preferences > Startup, `--set startup.reload_on_change`)
 - Help > User Guide opens the online guide; a dialog at start-up when a newer release is out (Preferences > User Interface, `--set startup.check_for_updates`)
 - Video recording to MP4 via FFmpeg pipe (`--record`)
 - Direct audio recording to WAV (`--wav-record`, no FFmpeg required)
@@ -190,7 +198,7 @@ One line per feature. Details are in the user guide (`doc/user-guide`) and the d
 - Disassembly select & copy as assembly that pastes into a source file, or "Copy with Addresses" for bug reports
 - Disassembly PC line shows whether a conditional branch is taken and the value at the instruction's memory operand
 - Disassembly PC line shows where a taken jump, call or return goes: an up/down arrow, the destination line marked when in view, the target of RET and JP (HL)
-- Trace log (circular buffer, export to file)
+- Trace log (circular buffer, export to file with each instruction disassembled)
 - Stepping: Step Into (F6), Step Over (F7), Step Out (F8), Run to EOF, Run to EOSL
 - Dockable debugger panels: move, tab, float and close any panel but the Disassembly; the layout is remembered; Window > Panels and Window > Reset Layout
 - Debugger window: File > Reload Last File (Alt+L) reloads the rebuilt program with its maps, breakpoints kept
@@ -252,11 +260,11 @@ One line per feature. Details are in the user guide (`doc/user-guide`) and the d
 - `--rewind-buffer-size`, `--speed`, `--record`, `--wav-record`, `--dac-trace`, `--audio-log`, `--psg-record`, `--wav-record-stems`, `--rzx-play`, `--rzx-record`
 - `--audio-gain-db` master gain and per-subsystem `--audio-gain-beeper-db`/`--audio-gain-ay0-db`/`--audio-gain-ay1-db`/`--audio-gain-ay2-db`/`--audio-gain-dac-db`
 - `--when-slow-prefer audio|video` (what to sacrifice when the host cannot keep real time)
-- `--magic-breakpoint`, `--magic-port`, `--magic-port-mode`
+- `--magic-breakpoint`, `--magic-port`, `--magic-port-mode`, `--magic-script-port` (a program ends the run with `exit [N]` and prints with `printf`, a C format over debugger-script expressions, to stdout or `--magic-script-port-file FILE`, appended with `--magic-script-port-file-append`)
 - `--esp` / `--no-esp` and the repeatable `--esp-allow HOST` (emulated ESP-01 Wi-Fi; off by default)
 - `--joy-uart-rx FILE`: feed a serial byte source into the joystick-port UART (`--joy-uart-connector 1|2`, `--joy-uart-rx-delay-frames N`)
 - `--joy-uart-fifo PATH` / `--joy-uart-pty`: live bidirectional joystick-port UART cable for a host debugger such as DeZog (POSIX only)
-- `--nextpi`: a real NextPi under QEMU on UART 1, with `--no-nextpi` to override a saved enable (user guide: NextPi on the Raspberry Pi)
+- `--nextpi`: a real NextPi under QEMU on UART 1, with `--no-nextpi` to override a saved enable (user guide: NextPi on the Raspberry Pi); the Pi's serial speed follows what NextPi sets (921600 baud and up, any rate UART 1 can match)
 - NextPi tuning: `--nextpi-dir`/`--nextpi-release`/`--nextpi-qemu`/`--nextpi-audio`/`--nextpi-qemu-args`, or Settings > Preferences > NextPi
 - `--delayed-screenshot-layers ula,layer2,sprites,tiles,all` composes only the named layers into the screenshot
 - `--log-level` per subsystem (cpu, video, audio, etc.)

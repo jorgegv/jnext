@@ -162,7 +162,20 @@ public:
     void commit_pending_cpu_speed_on_bus_idle(bool bus_idle, bool dma_holds_bus = false) {
         if (!bus_idle || dma_holds_bus) return;
         cpu_speed_ = pending_cpu_speed_;
+        turbo_     = pending_turbo_;   // latched with the speed (GH #639)
     }
+
+    /// Core 3.03.03 turbo bit (NR 0x07 bit 2; --experimental-core-30303 only).
+    /// INTERIM spec from measurements (assumptions T1-T6 of the contention
+    /// test plan, GH #639). set_pending_turbo() is the production write path
+    /// (committed with the speed at the bus-idle latch); set_turbo() sets both
+    /// fields at once, for init, reset and state load.
+    void set_pending_turbo(bool on) { pending_turbo_ = on; }
+    void set_turbo(bool on)         { turbo_ = pending_turbo_ = on; }
+    /// The only test the CPU reads: turbo timings apply at a committed 28 MHz
+    /// only (T6).
+    bool pending_turbo_set() const { return pending_turbo_ != turbo_; }
+    bool turbo_armed() const { return turbo_ && cpu_speed_ == 3; }
 
     /// NR 0x08 bit 6 — eff_nr_08_contention_disable (zxnext.vhd:4481).
     /// **Immediate** commit of the effective gate; both shadow and
@@ -283,6 +296,17 @@ public:
 
     uint8_t mem_active_page()    const { return mem_active_page_; }
     uint8_t cpu_speed()          const { return cpu_speed_; }
+
+    /// The `cpu_speed = "11"` term of the 28 MHz read-wait generator
+    /// (zxnext.vhd:3171-3181; core 3.02.03). It also gates the DMA read wait,
+    /// which the same generator feeds (zxnext.vhd:1839,1844).
+    /// ASSUMPTION (GH #631, to be reconciled in GH #632): under
+    /// --experimental-core-30303 (core 3.03.03, "zero wait state 28MHz") the
+    /// generator is off for every read: CPU, bank 5, boot ROM and DMA.
+    /// Mmu::sram_read_wait28() stays pure routing; the callers ask this first.
+    bool    sram_wait28_armed()  const { return cpu_speed_ == 3 && !zero_wait28_; }
+    void    set_zero_wait28(bool on) { zero_wait28_ = on; }
+    bool    zero_wait28()        const { return zero_wait28_; }
     uint8_t pending_cpu_speed()  const { return pending_cpu_speed_; }
     bool    contention_disable() const { return contention_disable_; }
     bool    contention_disable_shadow() const { return contention_disable_shadow_; }
@@ -417,6 +441,13 @@ private:
     // mreq_n & iorq_n & m1_n & not dma_holds_bus).
     uint8_t cpu_speed_         = 0;
     uint8_t pending_cpu_speed_ = 0;
+    bool    turbo_             = false;   // NR 0x07 bit 2, committed (GH #639)
+    bool    pending_turbo_     = false;
+    // GH #631: experimental core 3.03.03 mode, 28 MHz read wait off.
+    // Configuration, not machine state: build() clears it (power-on =
+    // 3.02.03), rebuild_for_type() and state loads leave it alone, and
+    // Emulator::init() re-seeds it from the config after build().
+    bool    zero_wait28_       = false;
     // contention_disable_ is the **effective** signal consulted by
     // is_contended_access(); contention_disable_shadow_ is the latch
     // updated by every NR 0x08 bit-6 write. The two values are equal

@@ -172,6 +172,15 @@ That is what lets `tbblue.fw`'s `load_roms()` write ROM content through the
 config-mode window and have ordinary ROM reads see it afterwards. Without it,
 NextZXOS does not survive its own soft reset.
 
+`Mmu::phys_read()` and `Mmu::phys_write()` are the zxnDDMA's physical window
+(`--experimental-core-30303`): a 22-bit SRAM address, with no slot mapping, no ROM
+write protection and no bank 5/7 BRAM view, wrapping at 2 MB as the issue 2 board's
+unconnected address bit does. On a Next they address `Ram` directly (a write is
+logged to the SRAM beam log like any SRAM store, so a Layer 2 replay sees it, but
+raises no attribute-mux record); on the other machine types only the pages above
+0x40000 exist, as the RAM pages, and anything below reads 0xFF and drops writes.
+
+
 ## Legacy paging
 
 Ports 0x7FFD, 0x1FFD, 0xDFFD and 0xEFF7 do not maintain a separate page map.
@@ -278,6 +287,26 @@ pixel tick, not by a T-state. Indexing FUSE's eight-entry per-T-state pattern
 with a pixel counter under-charged five of the six contended phases and
 displaced contention-locked engines such as BIFROST by about 22 T-states per
 line — which is what the distinction costs when you get it wrong.
+
+On +3 the wait is `o_cpu_wait_n` (`zxula.vhd:600`), held low while MREQ is low
+and the window gate is open. The T80 samples WAIT at the end of T2
+(`t80n.vhd:1741`), when the raster counter has not yet stepped past T2's own
+position, so a +3 stretch belongs to the raster position of T2. That is what
+a Next does (measured on a KS2, issue 4, core 3.02.01, on 2026-12-19), and
+jnext evaluates `kPatP3` there for the three MREQ-low entries (`mreq_wait_ts()`
+in `z80_cpu.cpp`: M1 and operand reads, data reads, data writes), while the
+48K/128K clock stop is decided in T1 and keeps T1's position. `demo/p3_wait_phase`
+makes the measurement: it puts the CPU on the contention grid with contended
+accesses in 128K timing and again in +3 timing, then times when NR 0x1F steps to
+the next line. The difference D of the two timings, modulo 8, is 0 for T2
+(7 for T1, 1 for T3). The program, its screen and how to read it are in
+`demo/p3_wait_phase/README.md`; `p3-wait-phase-func` pins the values jnext gives.
+
+On +3 only a cycle with MREQ low waits: the internal T-states of `INC (HL)`, the
+tail of `JR` and `DJNZ`, and the IR cycles have MREQ high, so
+`contend_read_no_mreq()` and `contend_write_no_mreq()` add no stretch there.
+On 48K and 128K they do: the clock stop is keyed on the registered MREQ
+(`zxula.vhd:590-595`).
 
 Two axes stay separate throughout, following the VHDL. `MachineType`
 (`ZXN_ISSUE2`, `ZX48K`, `ZX128K`, `ZX_PLUS3`, `PENTAGON`) is the `typ_sel` axis and comes

@@ -59,7 +59,7 @@ QT_PLUGINS="$SYSROOT/lib/qt6/plugins"
 command -v "$OBJDUMP" >/dev/null 2>&1 || { echo "error: $OBJDUMP not found" >&2; exit 1; }
 
 # DLLs supplied by Windows itself — resolving/bundling these is wrong.
-SYS_DLL_RE='^(kernel32|user32|gdi32|shell32|shcore|advapi32|ole32|oleaut32|msvcrt|ws2_32|comdlg32|comctl32|winmm|imm32|setupapi|version|winspool|shlwapi|crypt32|dwmapi|uxtheme|rpcrt4|iphlpapi|netapi32|userenv|wtsapi32|dnsapi|secur32|bcrypt|ncrypt|winhttp|authz|d3d9|d3d11|d3d12|dxgi|dwrite|opengl32|glu32|mpr|normaliz|wldap32|ntdll|api-ms-win.*)\.dll$'
+SYS_DLL_RE='^(kernel32|user32|gdi32|shell32|shcore|advapi32|ole32|oleaut32|msvcrt|ws2_32|comdlg32|comctl32|winmm|imm32|setupapi|version|winspool|shlwapi|crypt32|dwmapi|mscms|uxtheme|rpcrt4|iphlpapi|netapi32|userenv|wtsapi32|dnsapi|secur32|bcrypt|ncrypt|winhttp|authz|d3d9|d3d11|d3d12|dxgi|dwrite|opengl32|glu32|mpr|normaliz|wldap32|ntdll|api-ms-win.*)\.dll$'
 
 # Qt major is detected from the exe's imports further down (qt6core.dll vs
 # qt5core.dll — the Qt5 leg is GH #108 Phase A); plugin root and the native
@@ -204,7 +204,7 @@ fi
 # licenses/: jnext's third-party texts (packaging/licenses.list) and, per bundled
 # sysroot DLL, the licence files of the Fedora package that owns it
 # (licenses/bundled/<package>/). A package without licence files (Fedora's
-# mingw bzip2, win-iconv and zlib) uses packaging/windows/license-fallbacks/
+# mingw bzip2, openssl, win-iconv and zlib) uses packaging/windows/license-fallbacks/
 # <name>.txt; no fallback either = the bundle is refused. %doc files are never
 # used: the CI containers install none.
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)

@@ -144,6 +144,28 @@ In the GUI, selecting such a file shows a warning dialog instead, with
 Cancel as the default.
 \f[CR]V1.0\f[R]\-\f[CR]V1.2\f[R] files are unaffected either way.
 .TP
+\f[B]\-\-experimental\-core\-30303\f[R]
+Experimental core \f[B]3.03.03\f[R] mode.
+Implemented so far: \f[B]28 MHz zero wait states\f[R] (at 28 MHz, memory
+reads take no wait state, for the CPU and the DMA), and the
+\f[B]zxnDDMA\f[R]: the zxnDMA gains extended addressing to 22\-bit
+physical addresses (2 MB on the emulated board, higher addresses wrap),
+2D transfers, a fill mode, a transparent byte and a Layer 2 X,Y
+destination, through new commands on port 0x6B (not 0x0B), and the
+\f[B]NEXTREG A,n\f[R] read instruction (\f[CR]ED C7 n\f[R]: A = NextReg
+n), and the \f[B]turbo\f[R] bit of NextReg 0x07 (bit 2): at 28 MHz the
+instructions whose shorter timings are published run faster (an interim
+description from measurements; the I/O block instructions and the DD/FD
+forms of their own (INC IX, ADD IX,rr and the like) keep their timings).
+NextReg 0x01 and 0x0E then report 3.03.03, and the warm\-start cache and
+the NEX core check follow.
+The behaviour is unsupported and follows the 3.03.03 release notes, the
+card\(cqs zxnDDMA guide and measurements published on real hardware, not
+the VHDL (none is published).
+Without this option jnext behaves as core 3.02.03 and ignores those
+commands and runs \f[CR]ED C7 n\f[R] as a NOP.
+The option is not saved in preferences.
+.TP
 \f[B]\-\-sdcard\f[R] \f[I]FILE\f[R]
 Mount SD\-card image \f[I]FILE\f[R] (\f[CR].img\f[R] or
 \f[CR].mmc\f[R]).
@@ -382,6 +404,24 @@ With \f[B]\-\-sdcard2\f[R] it reads the second card (and
 \f[B]\-\-sdcard2\-writes\f[R]), never both cards.
 See \f[B]GETTING YOUR FILES OUT\f[R].
 .TP
+\f[B]\-\-sdcard\-create\f[R] \f[I]FILE\f[R] \f[I]SIZE\f[R]
+Create \f[I]FILE\f[R], a new \f[B]empty\f[R] SD card image of
+\f[I]SIZE\f[R], and \f[B]exit without starting emulation\f[R].
+\f[I]SIZE\f[R] is a whole number and a unit, \f[CR]M\f[R] or
+\f[CR]G\f[R] (also \f[CR]MB\f[R], \f[CR]MiB\f[R], \f[CR]GB\f[R],
+\f[CR]GiB\f[R]; binary multiples), from \f[CR]64M\f[R] to
+\f[CR]32G\f[R].
+The card has the distribution\(cqs partition table and one empty FAT32
+volume, and is stored \f[B]sparse\f[R] where the host filesystem has
+holes (Linux, macOS and Windows with NTFS): a 2G card with 100 MB of
+files on it uses about 100 MB of disk.
+An existing \f[I]FILE\f[R] is refused and left as it is.
+No card is resolved, downloaded or mounted.
+Exits 0 when done, 1 on a usage error (given twice, with another SD card
+command, \f[B]\-\-load\f[R] or \f[B]\-\-inject\f[R]), 3 for a size or a
+path that cannot be used or a failure, 4 when \f[I]FILE\f[R] exists.
+See \f[B]A NEW EMPTY CARD\f[R].
+.TP
 \f[B]\-\-sdcard\-writes\-flatten\f[R] \f[I]OUT\f[R]
 Write \f[I]OUT\f[R], a plain image of the card with the
 \f[B]\-\-sdcard\-writes\f[R] \f[I]FILE\f[R] laid over it (the card as
@@ -446,6 +486,8 @@ See \f[B]GETTING YOUR FILES OUT\f[R].
 \f[B]\-\-warm\-start\-regenerate\f[R]
 Discard the cached warm\-start recording and take a fresh one on the
 next \f[B]\-\-load\f[R] of a \f[CR].nex\f[R] file.
+With \f[B]\-\-instant\-boot\f[R] (or the Preference) it also discards
+the boot recording and takes a fresh one.
 .RS
 .PP
 A \f[B]\-\-load\f[R] of a \f[CR].nex\f[R] on the ZX Spectrum Next runs
@@ -541,6 +583,16 @@ value.
 The same as \f[CR]\-\-set startup.window_scale\f[R].
 Qt window only: elsewhere \f[B]jnext\f[R] warns and ignores it.
 .TP
+\f[B]\-\-full\-border\f[R]
+Show the Next\(cqs whole HDMI picture: the 640x256 screen plus the
+border the HDMI output carries around it (360x288 pixels of the 7 MHz
+grid at 50 Hz, so 720x288 in the 640 grid, 720x576 in a screenshot; 60
+Hz crops 8 rows top and bottom).
+The border follows the colour the hardware would draw there, row by row.
+The same as \f[CR]\-\-set startup.full_border=true\f[R].
+Screenshots follow it; a video recording stays 640x512.
+The Qt window, the SDL\-only build and \f[B]\-\-headless\f[R].
+.TP
 \f[B]\-\-crt\f[R] \f[I]EFFECT\f[R]
 CRT effect for this run: \f[CR]off\f[R], \f[CR]scanlines\f[R],
 \f[CR]soft\f[R], \f[CR]tv\f[R] or \f[CR]pc\f[R], the choices of the
@@ -586,6 +638,35 @@ on; screenshots, recordings and the debugger still see the real screen.
 \f[B]\-\-headless\f[R] runs uncapped already, so there it has no effect,
 and \f[B]jnext\f[R] warns.
 The same as \f[CR]\-\-set startup.fast_boot_seconds\f[R].
+.TP
+\f[B]\-\-instant\-boot\f[R]
+Start a plain Next from a recording of the firmware boot, straight into
+NextZXOS, instead of running the firmware (the splash, its menu) first.
+The recording ends at the firmware\(cqs handover to NextZXOS, so
+NextZXOS\(cqs own start\-up, its \f[CR]autoexec.bas\f[R] and the menu
+run live as usual, and editing anything under \f[CR]/NEXTZXOS/\f[R] on
+the card keeps the recording valid.
+The first start, and one after a change to a file the firmware reads or
+to the card\(cqs size, boots the firmware once to record it (about two
+seconds longer); the recording is kept in
+\f[CR]\(ti/.jnext/warm\-start/\f[R].
+Off by default.
+Only the Next machine with an SD card, never when a program is loaded at
+start (\f[B]\-\-load\f[R], \f[B]\-\-inject\f[R],
+\f[B]\-\-rzx\-play\f[R]) and not in the browser build; \f[B]jnext\f[R]
+warns when asked and declined.
+It applies to the launch only: a hard reset, \f[B]F1\f[R] and a machine
+change boot the firmware, which is how to reach its menu.
+The machine frame counter is not rebased (the first frame shown is the
+recording\(cqs), so \f[CR]on frame N\f[R] script rules and
+\f[B]\-\-fast\-boot\f[R] keep their meaning, but the
+\f[B]\-\-delayed\-*\f[R] options count from the launch and so land about
+486 machine frames later, and the starting CPU speed is replaced by the
+one NextZXOS had set, breakpoints in the firmware do not fire and frames
+below the handover (about 486) never run.
+The same as \f[CR]\-\-set startup.instant_boot=true\f[R];
+\f[CR]\-\-set startup.instant_boot=false\f[R] turns the saved Preference
+off for one run.
 .TP
 \f[B]\-\-when\-slow\-prefer\f[R] \f[I]WHAT\f[R]
 What to sacrifice on a host that cannot emulate in real time:
@@ -639,6 +720,25 @@ Physical controller for Joy 2 (port 0x37); same form as
 \f[B]\-\-joy1\-device\f[R], an empty ID included.
 The two connectors cannot name the same controller.
 Interactive (SDL/Qt) frontends only; inert under \f[B]\-\-headless\f[R].
+.TP
+\f[B]\-\-gamepad\-mappings\f[R] \f[I]FILE\f[R]
+Controller mappings in SDL\(cqs \f[CR]gamecontrollerdb.txt\f[R] format,
+applied on top of SDL\(cqs own, to fix a pad whose buttons or directions
+come out wrong.
+One controller per line: its id, a name, then the mapping; copy the text
+after \f[CR]SDL mapping:\f[R] in the \f[CR]Joystick N connected:\f[R]
+log line and correct it.
+Lines starting with \f[CR]#\f[R] are comments; a line whose
+\f[CR]platform:\f[R] names another system is skipped, one with no
+\f[CR]platform:\f[R] applies.
+A file that cannot be read is logged and ignored; empty means SDL\(cqs
+own mappings only.
+The \f[CR]SDL_GAMECONTROLLERCONFIG\f[R] environment variable wins over
+the file.
+Wins over the saved preference for this run.
+Interactive (SDL/Qt) frontends only; inert under \f[B]\-\-headless\f[R].
+The GUI equivalent is \f[I]Gamepad mappings file\f[R] under
+\f[B]Settings > Preferences > Input\f[R], which applies live.
 .TP
 \f[B]\-\-mouse\-release\f[R] \f[I]METHOD\f[R]
 How a captured mouse is released: \f[CR]ctrl\-alt\f[R] (default; Alt+Cmd
@@ -829,9 +929,16 @@ never reach it, as on the real machine; the first such loss is logged
 once.
 While NR 0x0B gives UART 1 to the joystick connector, the Pi cannot be
 heard either.
-Host bytes are paced at UART 1\(cqs current baud; a rewind or an RZX
-playback holds the link inert, and nothing about it is saved in a
-snapshot.
+The Pi starts at 115200 baud, 8 data bits, no parity, 1 stop bit and
+keeps the speed and format NextPi\(cqs software sets (jnext reads them
+from QEMU once per frame).
+Bytes cross only while UART 1, at the clock of the current video timing
+(NR 0x11), matches that line within a UART\(cqs tolerance; otherwise
+they are lost both ways, as on a real Next, and the first such loss is
+logged once.
+The Pi\(cqs bytes arrive at its own speed whatever UART 1 is set to.
+A rewind or an RZX playback holds the link inert, and nothing about it
+is saved in a snapshot.
 A soft or hard reset leaves the Pi running.
 A Pi asked for with this option that cannot start (no QEMU, a failed
 download) is an error; declining the download is not \(em jnext then
@@ -1363,8 +1470,8 @@ comes due while the machine is paused \- by the debugger, or by a
 \f[B]\-\-magic\-breakpoint\f[R] \- it waits until the machine runs
 again; it is never written from the frame that was on screen before the
 pause.
-One still waiting when the exit comes is an error (see
-\f[B]\-\-delayed\-automatic\-exit\f[R]).
+One still waiting when the run ends is an error, and the log names what
+ended it (see \f[B]\-\-delayed\-automatic\-exit\f[R]).
 .TP
 \f[B]\-\-delayed\-screenshot\-time\f[R] \f[I]N\f[R]
 Delay in emulated seconds (default 10; see \f[I]Emulated seconds\f[R]
@@ -1986,6 +2093,28 @@ Magic\-port output mode: \f[CR]hex\f[R] (default), \f[CR]dec\f[R],
 \f[CR]ascii\f[R], \f[CR]line\f[R].
 Requires \f[B]\-\-magic\-port\f[R].
 .TP
+\f[B]\-\-magic\-script\-port\f[R] \f[I]PORT\f[R]
+Enable the magic script port at \f[I]PORT\f[R] (hex, \f[CR]0x\f[R]
+prefix optional, for example \f[CR]0xBEEF\f[R]): a program writes a
+command line to it, byte by byte; \f[CR]exit [N]\f[R] ends the run with
+status \f[I]N\f[R] (0 to 255, default 0) and
+\f[CR]printf \(dqFORMAT\(dq, ...\f[R] prints values from the machine.
+Cannot share \f[I]PORT\f[R] with \f[B]\-\-magic\-port\f[R].
+See \f[B]MAGIC SCRIPT PORT\f[R].
+.TP
+\f[B]\-\-magic\-script\-port\-file\f[R] \f[I]FILE\f[R]
+Write the \f[CR]printf\f[R] output of the magic script port to
+\f[I]FILE\f[R], truncated when jnext starts, instead of standard output.
+Requires \f[B]\-\-magic\-script\-port\f[R]; a \f[I]FILE\f[R] that cannot
+be created is a startup error.
+See \f[B]MAGIC SCRIPT PORT\f[R].
+.TP
+\f[B]\-\-magic\-script\-port\-file\-append\f[R]
+Append the \f[CR]printf\f[R] output to the
+\f[B]\-\-magic\-script\-port\-file\f[R] \f[I]FILE\f[R] instead of
+truncating it.
+Requires \f[B]\-\-magic\-script\-port\-file\f[R].
+.TP
 \f[B]\-\-profile\f[R]
 Enable the CPU T\-state profiler.
 It allocates an mmap\(cqd histogram and accumulates one entry per
@@ -2042,6 +2171,19 @@ The Qt window and the SDL\-only build.
 The window scale; \f[B]\-\-scale\f[R].
 The Qt window.
 .TP
+\f[CR]startup.full_border\f[R] \f[I]true|false\f[R]
+Show the whole HDMI picture, border included;
+\f[B]\-\-full\-border\f[R].
+View > Full Border switches it while running.
+The Qt window, the SDL\-only build and \f[B]\-\-headless\f[R].
+.TP
+\f[CR]startup.fullscreen_fit\f[R] \f[I]true|false\f[R]
+Fullscreen fills the screen on one axis at the picture\(cqs own aspect
+ratio instead of the largest whole\-number scale (square pixels, black
+bars).
+Default \f[CR]false\f[R].
+The Qt window.
+.TP
 \f[CR]startup.crt_filter\f[R] \f[I]true|false\f[R]
 The software scanlines effect; \f[B]\-\-crt scanlines\f[R].
 The Qt window and the browser build.
@@ -2074,6 +2216,12 @@ Seconds of a plain Next start run at maximum speed, 0 = off;
 \f[B]\-\-fast\-boot\f[R].
 The Qt window and the SDL\-only build.
 .TP
+\f[CR]startup.instant_boot\f[R] \f[I]true|false\f[R]
+Start a plain Next from a recording of the firmware boot;
+\f[B]\-\-instant\-boot\f[R].
+Default false.
+The Qt window, the SDL\-only build and \f[B]\-\-headless\f[R].
+.TP
 \f[CR]startup.fast_boot_hide_screen\f[R] \f[I]true|false\f[R]
 Keep the window black while fast boot runs; any key, a pause or a
 debugger stop shows the screen at once.
@@ -2084,6 +2232,13 @@ The Qt window and the SDL\-only build.
 Look for a newer JNEXT release on GitHub when the window opens, and say
 so in a dialog with a link to the releases page; silent when offline.
 Default true.
+The Qt window only.
+.TP
+\f[CR]startup.reload_on_change\f[R] \f[I]true|false\f[R]
+Reload the last loaded file (the newest File > Recent Files entry: a
+program, snapshot, tape, recording or archive) when it changes on disk,
+as Reload Last File does.
+Default false.
 The Qt window only.
 .TP
 \f[CR]startup.when_slow_prefer\f[R] \f[I]audio|video\f[R]
@@ -2176,6 +2331,11 @@ The Qt window and the SDL\-only build.
 The controller assigned to Joy 1 and Joy 2 (32 hex digits, optionally
 \f[CR]#N\f[R]); empty is Automatic, which \f[B]\-\-joy1\-device\f[R] and
 \f[B]\-\-joy2\-device\f[R] also take as an empty ID.
+The Qt window and the SDL\-only build.
+.TP
+\f[CR]input.gamepad_mappings\f[R] \f[I]FILE\f[R]
+The controller mappings file; \f[B]\-\-gamepad\-mappings\f[R].
+Empty means SDL\(cqs own only.
 The Qt window and the SDL\-only build.
 .TP
 \f[CR]input.mouse_release\f[R] \f[I]ctrl\-alt|middle\-click|esc\f[R]
@@ -2391,6 +2551,29 @@ then never written, and the machine\(cqs writes are kept in
 .PP
 The mounted image is also the SD card the emulated machine sees at
 runtime, through the SPI/DivMMC path: NextZXOS reads its files from it.
+.SS A NEW EMPTY CARD
+.IP
+.EX
+jnext \-\-sdcard\-create data.img 2G
+.EE
+.PP
+makes \f[CR]data.img\f[R], an empty 2 GiB card.
+It has no NextZXOS on it, so it is not a card to boot from by itself:
+use it as the second card (\f[B]\-\-sdcard2\f[R] \f[CR]data.img\f[R],
+which NextZXOS sees as the next drive), or copy files onto it with
+\f[B]\-\-sdcard\-file\-add\f[R] \f[B]\-\-sdcard\f[R]
+\f[CR]data.img\f[R], or with the SD card file manager.
+To make it boot, copy a NextZXOS system onto it yourself, from your own
+distribution download or your own card.
+The cluster size is chosen from the size (512 bytes at 64M, 32 KiB from
+4G); every size has the more than 65525 clusters the Next\(cqs firmware
+requires.
+The file is created exclusively: a path that is already there, a
+symbolic link included, is never opened.
+Because the card is sparse, the disk space it takes grows as files are
+written to it, and a host disk that is full can make a write to a sparse
+card fail where a fully allocated one would not; a host filesystem
+without holes (FAT32, exFAT) stores the whole size at once.
 .SS A SECOND SD CARD
 The Next board has two SD sockets.
 \f[B]\-\-sdcard2\f[R] \f[I]FILE\f[R] puts a second card in the second
@@ -2536,6 +2719,12 @@ Names may be long: an 8.3\-clean uppercase name such as
 \f[CR]DRV\-A.DSK\f[R] is written as a plain short entry, and anything
 else gets VFAT long\-name entries plus a generated short name, exactly
 as any other FAT32 driver would write it.
+.PP
+A copied file or directory keeps its host modification time (FAT stores
+local time to two seconds, 1980 to 2107; earlier and later times are
+clamped to those ends).
+Directories made along the destination path take the copied item\(cqs
+time; a directory already on the card keeps its own.
 .PP
 One run copies one source, so the pairing is never in doubt: giving
 \f[B]\-\-sdcard\-file\-add\f[R] or \f[B]\-\-sdcard\-file\-dest\f[R]
@@ -3510,7 +3699,9 @@ whoever last sent a packet, are answered \f[CR]ERROR\f[R] rather than
 accepted and ignored.
 \f[B]Server mode\f[R] and \f[B]multiplexed connections\f[R] are emulated
 too \- see \f[I]Letting a program listen\f[R] below.
-TLS and transparent mode are not.
+So is \f[B]transparent mode\f[R] (\f[CR]AT+CIPMODE=1\f[R], used by
+\f[CR].nbnget\f[R]), with the \f[CR]+++\f[R] escape.
+TLS is not.
 .SS It is off by default, and that is the point
 An enabled ESP gives the running program an \f[B]outbound TCP and UDP
 pipe out of the emulator\f[R], and the program can already read the
@@ -3642,7 +3833,7 @@ with \f[CR]ERROR\f[R] unless a server is already running, so it belongs
 \f[CR]AT+CIPSTO?\f[R] answers either way.
 jnext forgets the setting on a reset.
 .PP
-Still not emulated: TLS and transparent mode (\c
+Still not emulated: TLS (\c
 .UR https://github.com/jorgegv/jnext/issues/154
 issue #154
 .UE \c
@@ -3878,9 +4069,12 @@ freely (by default Ctrl+Alt releases it, Alt+Cmd on macOS; see
 \f[B]\-\-mouse\-release\f[R]).
 .TP
 \f[B]Tape\f[R]
-Open Tape File (Alt+T), Eject Tape, Rewind, Fast Load (toggle), Auto
-Play/Stop (toggle); Start Saving\&..., which saves to a TAP, TZX or WAV
-file as \f[B]\-\-tape\-save\f[R] does, and Stop Saving.
+Open Tape File (Alt+T), Eject Tape, Play/Stop (Alt+Y; Command+Y on
+macOS: pause and resume the tape where it is), Rewind, Browse Tape\&...
+(the blocks of a TAP or TZX tape: choose the one the next load reads),
+Fast Load (toggle), Auto Play/Stop (toggle); Start Saving\&..., which
+saves to a TAP, TZX or WAV file as \f[B]\-\-tape\-save\f[R] does, and
+Stop Saving.
 .TP
 \f[B]Debug\f[R]
 Magic Breakpoint (toggle), Debugger (Alt+D \- the same entry as in
@@ -3890,7 +4084,8 @@ Magic Breakpoint (toggle), Debugger (Alt+D \- the same entry as in
 Scale 1x / 2x / 3x, Fullscreen (F11, or Control+Command+F (⌃⌘F) on
 macOS; letterboxed), the CRT effect (CRT Scanlines, CRT Soft Scanlines,
 CRT TV, CRT PC Monitor; one at a time, none checked = off; the last
-three only in builds with GPU support), Debugger (Alt+D).
+three only in builds with GPU support), Full Border (the whole HDMI
+picture, border included), Debugger (Alt+D).
 .TP
 \f[B]Settings\f[R]
 Preferences\&...
@@ -4101,6 +4296,11 @@ On a real Next that key only resets the PS/2 keyboard interface, so no
 Spectrum key is lost.
 The SDL\-only build has no pause.
 .PP
+Alt+Y (Command+Y on macOS) is Tape > Play/Stop: it pauses the tape where
+it is and resumes it there.
+The SDL\-only build has the key too, and the chord\(cqs Y never reaches
+the guest.
+.PP
 Ctrl is left alone for the guest.
 No Ctrl+letter chord of any kind is a jnext shortcut, so the Symbol
 Shift sequences NextBASIC needs constantly \- Ctrl+O \f[CR];\f[R],
@@ -4131,7 +4331,7 @@ Command+8, Command+Shift+F5 and Command+Shift+F9 and Command+F4 (quit);
 Option+F1 and Option+F4 do nothing in either frontend.
 .PP
 Alt is the opposite: it is a host modifier, never a Spectrum key.
-jnext claims Alt + Q/O/L/S/K/R/T/D/P/U, Alt+F4, Alt+Shift+S,
+jnext claims Alt + Q/O/L/S/K/R/T/D/P/U/Y, Alt+F4, Alt+Shift+S,
 Alt+Shift+F5 and Alt+Shift+F9 (menu shortcuts), Alt + F/M/I/A/B/V/N/H
 (menu bar) and Alt + 1 to Alt + 8 (the script host keys), which leaves
 the guest only Alt + E/G/C (EDIT, GRAPH, CAPS LOCK) and Alt + the key
@@ -4170,6 +4370,11 @@ Choose the source per connector in the \f[B]Input\f[R] menu, in
 \f[CR]keys\f[R]; the choice is remembered across sessions.
 Only one connector may use the cursor keys at a time, and while it does,
 the arrows and Space stop acting as ZX keys.
+.PP
+A controller whose buttons or directions come out wrong (common for
+8BitDo pads in their Android or Switch modes; their X\-input mode is
+usually correct) can be fixed with a mappings file:
+\f[B]\-\-gamepad\-mappings\f[R].
 .SH THE DEBUGGER
 The debugger opens in its own window (\f[B]Debug > Debugger\f[R] or
 \f[B]View > Debugger\f[R] \- the same entry in both menus \- or Alt+D).
@@ -4890,6 +5095,63 @@ The magic debug port logs writes to a configurable port to stderr as
 hex, decimal, ASCII or line\-buffered text.
 Enable it with \f[B]\-\-magic\-port\f[R] \f[I]PORT\f[R] and
 \f[B]\-\-magic\-port\-mode\f[R] \f[I]MODE\f[R].
+.SH MAGIC SCRIPT PORT
+With \f[B]\-\-magic\-script\-port\f[R] \f[I]PORT\f[R] the program writes
+a command line to \f[I]PORT\f[R] (\f[CR]OUT (C),r\f[R], one byte at a
+time), ended by CR, LF or NUL.
+An empty line is ignored.
+A line is at most 255 bytes of printable ASCII or TAB, and the command
+word is in any case.
+Without the option the port is not decoded at all.
+Pick a port the Next does not decode: an even port is the ULA\(cqs,
+\f[CR]0xBEEF\f[R] is free.
+.PP
+\f[CR]exit [N]\f[R], \f[I]N\f[R] a decimal number from 0 to 255 (default
+0), ends the run at the end of the frame the line was completed in (in
+the windows, an unattended quit like SIGTERM, with no dialog), so the
+program should park (\f[CR]di : halt\f[R]) after writing it.
+The first \f[CR]exit\f[R] wins.
+.PP
+\f[CR]printf \(dqFORMAT\(dq, EXPR, EXPR...\f[R] prints, with commas
+between the arguments.
+The output is only the bytes the format specifies: no log header and no
+added newline.
+It goes to standard output, or to the
+\f[B]\-\-magic\-script\-port\-file\f[R] \f[I]FILE\f[R] (truncated when
+jnext starts, or appended to with
+\f[B]\-\-magic\-script\-port\-file\-append\f[R]), and is flushed after
+every \f[CR]printf\f[R].
+The format escapes are \f[CR]\(rsn\f[R], \f[CR]\(rst\f[R],
+\f[CR]\(rs\(rs\f[R], \f[CR]\(rs\(dq\f[R] and \f[CR]\(rsxHH\f[R] (any
+byte); any other escape is an error.
+The conversions are \f[CR]d i u x X o c s\f[R] and \f[CR]%%\f[R], with
+the C flags \f[CR]\- + space 0 #\f[R], a width and a precision (0 to
+65535), on 32\-bit values: \f[CR]%x\f[R] of \-1 is \f[CR]ffffffff\f[R].
+\f[CR]%s\f[R] takes an address and prints the bytes read from the
+CPU\(cqs 64 KB view up to a NUL, the precision or 64 KB (then a warning
+in the log), wrapping at 0xFFFF, every byte as it is.
+Floating point, length modifiers, \f[CR]*\f[R], the \f[CR]\(aq\f[R]
+flag, flags C leaves undefined for a conversion (\f[CR]#\f[R] with
+\f[CR]d i u c s\f[R], \f[CR]0\f[R] with \f[CR]c s\f[R], a precision with
+\f[CR]c\f[R]), a lone \f[CR]%\f[R] at the end and an argument count that
+does not match the conversions are errors.
+Each argument is a debugger\-script expression (registers, flags,
+\f[CR]FRAME\f[R], \f[CR]mem[]\f[R], \f[CR]mem16[]\f[R],
+\f[CR]phys[]\f[R], \f[CR]nextreg[]\f[R], every operator,
+\f[CR]\(atsymbol\f[R] from a loaded map, \f[CR]cvar()\f[R] with
+\f[B]\-\-source\-map\f[R]), read\-only: no variables, no event names, no
+actions.
+The arguments are read when the \f[CR]OUT\f[R] that writes the line\(cqs
+terminator executes, with the machine as it is in the middle of that
+instruction (PC is the address of the \f[CR]OUT\f[R] itself, every
+register as the instruction found it), not at the end of the frame.
+.PP
+An invalid line (a bad format, a bad expression, a count mismatch, a
+\f[CR]%s\f[R] address out of range, a write failure) prints nothing, is
+logged with the reason and makes the final status 1, whatever the status
+of any \f[CR]exit\f[R], except that a non\-zero one is kept; the machine
+keeps running.
+See the user guide page \(lqThe magic script port\(rq for examples.
 .SH THE BROWSER BUILD
 The same emulator, built for WebAssembly, runs inside a web page.
 The page loads one script, \f[CR]jnext\-VERSION.js\f[R] (with
@@ -5392,7 +5654,9 @@ ids for one run.
 An id that is not valid is ignored, with its name.
 Also under \f[CR][input]\f[R], \f[CR]mouse_release\f[R]
 (\f[CR]ctrl\-alt\f[R], \f[CR]middle\-click\f[R] or \f[CR]esc\f[R];
-\f[B]\-\-mouse\-release\f[R] overrides it for one run).
+\f[B]\-\-mouse\-release\f[R] overrides it for one run) and
+\f[CR]gamepad_mappings\f[R] (the controller mappings file; empty means
+none; \f[B]\-\-gamepad\-mappings\f[R] overrides it for one run).
 The quick screenshot is stored under \f[CR][screenshot]\f[R] as
 \f[CR]quick_dir\f[R] (empty means \f[CR]\(ti/.jnext/screenshots\f[R])
 and \f[CR]quick_format\f[R] (\f[CR]png\f[R] or \f[CR]scr\f[R]), edited
@@ -5456,7 +5720,9 @@ Where it goes is your choice; jnext keeps no folder of them.
 \f[CR]\(ti/.jnext/warm\-start/\f[R]
 The recorded NextZXOS\-resident machine a \f[B]\-\-load\f[R] of a
 \f[CR].nex\f[R] starts from, one file per machine type, around 100 KB
-each.
+each, and (with \f[B]\-\-instant\-boot\f[R]) the boot recording
+\f[CR]boot\-m<N>.jwss\f[R], keyed on the sectors the firmware reads, not
+on the card\(cqs modification time.
 Written on the first such load with a given SD image and re\-recorded
 whenever the image\(cqs size or modification time (or
 \f[B]\-\-sdcard\-sha256\f[R] digest) changes, or JNEXT writes to it, or
@@ -5516,14 +5782,18 @@ a pristine image) and \f[CR]qemu.log\f[R] (QEMU\(cqs own messages).
 About 15 GB.
 .SH EXIT STATUS
 \f[B]jnext\f[R] exits 0 on success and non\-zero on error.
+With \f[B]\-\-magic\-script\-port\f[R] a program ends the run with its
+own status (\f[CR]exit N\f[R]), and an invalid \f[CR]printf\f[R] line
+makes it 1; jnext itself uses 1 for errors.
 A command\-line usage error (an unknown option, or a value an option
 does not accept) exits 1.
 In particular it exits non\-zero when a
 \f[B]\-\-delayed\-screenshot\f[R] was requested but never taken, rather
-than silently writing nothing, and likewise when a \f[B]\-\-record\f[R]
-recording fails to materialize as a usable output file, and when
-\f[B]\-\-delayed\-automatic\-exit\f[R] fires before other deferred work
-(a \f[B]\-\-load\f[R], an \f[B]\-\-inject\f[R], a keypress\&...)
+than silently writing nothing (the error names what ended the run), and
+likewise when a \f[B]\-\-record\f[R] recording fails to materialize as a
+usable output file, and when \f[B]\-\-delayed\-automatic\-exit\f[R]
+fires before other deferred work (a \f[B]\-\-load\f[R], an
+\f[B]\-\-inject\f[R], a keypress\&...)
 has happened \(em see that option.
 .PP
 It also exits non\-zero when the program given to \f[B]\-\-load\f[R] (or

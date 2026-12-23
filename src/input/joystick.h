@@ -41,10 +41,10 @@ class Joystick {
 public:
     /// NR 0x05 mode codes per zxnext.vhd:3429-3438.
     enum class Mode : uint8_t {
-        Sinclair2 = 0,   ///< keys 0, 9, 8, 7, 6 on row 4
+        Sinclair2 = 0,   ///< keys 1..5 on row 3
         Kempston1 = 1,   ///< port 0x1F
         Cursor    = 2,   ///< keys 5, 6, 7, 8, 0 (Protek/Cursor via caps-shift)
-        Sinclair1 = 3,   ///< keys 1..5 on row 3
+        Sinclair1 = 3,   ///< keys 6, 7, 8, 9, 0 on row 4
         Kempston2 = 4,   ///< port 0x37
         Md3Left   = 5,   ///< MD 3-button, port 0x1F (bits 7:6 pass)
         Md3Right  = 6,   ///< MD 3-button, port 0x37

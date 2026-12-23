@@ -990,6 +990,51 @@ emulation FASTER (~+20% fps on the boot-next benchmark): a frame is a
 fixed T-state budget, so +1 T per read means FEWER instructions per
 frame, i.e. less host CPU per virtual frame.
 
+## GH #631 append (2026-12-18) - zero wait states at 28 MHz (`--experimental-core-30303`)
+
+Core 3.03.03 is announced as "Zero Wait State 28MHz". No VHDL or description of it is published (the FPGA
+repository has no 3.03 branch; the SD card docs and the wiki say nothing), so the rows below rest on
+assumptions, to be reconciled with the VHDL in GH #632:
+
+- A1 (measured): CPU memory reads take no wait at 28 MHz. The card's `zxnddma_compare.asm` publishes times
+  from a real issue 5 at 28 MHz for its two CPU-only ways: 7.2 ms and 15.6 ms. A hand count of the published
+  code gives exactly those with zero wait (204 853 and about 443 500 T) against 8.3 and 18.8 ms with the
+  3.02.03 wait.
+- A2: bank 5 BRAM and the boot ROM lose the wait too (the same generator, `zxnext.vhd:3171-3181`).
+- A3: DMA reads lose it too (the same generator feeds `dma_wait_n`, `:1839,1844`).
+- A4: nothing else changes (no enable bit; writes, I/O, other speeds and ULA contention as today).
+
+Oracle: the base Z80/T80N timing, i.e. the CT-SW28 rows minus their waits. The mode is
+`ContentionModel::zero_wait28()`, set by `Emulator::init()` from `EmulatorConfig::experimental_core_30303`;
+the one predicate `sram_wait28_armed()` replaces the speed test at the four read-wait sites.
+
+| ID | Check | Assumption |
+|----|-------|------------|
+| CT-SW28X-01 | LD A,(HL) from SRAM = 7 T (default 9) | A1 |
+| CT-SW28X-02 | NOP = 4 T (default 5) | A1 |
+| CT-SW28X-03 | LD HL,nn = 10 T (default 13) | A1 |
+| CT-SW28X-04 | LD IX,nn = 14 T (default 18) | A1 |
+| CT-SW28X-05 | DJNZ not taken = 8 T (default 10) | A1 |
+| CT-SW28X-06 | DJNZ taken = 13 T (default 15) | A1 |
+| CT-SW28X-07 | LD (HL),A = 7 T (default 8) | A4 |
+| CT-SW28X-08 | IN A,(n) = 11 T (default 13) | A4 |
+| CT-SW28X-09 | bank 5 BRAM read = 7 T (default 9) | A2 |
+| CT-SW28X-10 | bank 7 BRAM read = 7 T (default 8), BRAM byte | A1 |
+| CT-SW28X-11 | slot-0 ROM (boot ROM off) = 7 T | A1 |
+| CT-SW28X-12 | boot ROM overlay = 7 T, bootrom byte | A2 |
+| CT-SW28X-13 | DivMMC ROM and RAM windows = 7 T each, marker | A1 |
+| CT-SW28X-14 | Multiface ROM and RAM halves = 7 T each, marker | A1 |
+| CT-SW28X-15 | Layer 2 read mapping = 7 T, L2 marker | A1 |
+| CT-SW28X-16 | 70 DD + NOP = 71 x 4 T over 2 slots (the in-buffer M1s; no row reaches `contend_read`'s out-of-buffer arm, which calls the same predicate-gated `sram_wait28_read_tick`) | A1 |
+| CT-SW28X-17 | speeds 0, 1, 2 stay 7 T | A4 |
+| CT-SW28X-18 | 48K contended NOPs: same T-states with the option off and on | A4 |
+| CT-SW28X-19 | soft reset re-seeds the mode | - |
+| CT-SW28X-20 | load_state keeps the running mode | - |
+| CT-SW28X-21 | `sram_wait28_armed()` true only at speed 3 with the mode off | - |
+| CT-SW28X-22 | `build()` clears the mode, `rebuild_for_type()` keeps it | - |
+
+DMA source reads: dma_test rows 23.9-23.11.
+
 ## GH #183 append (2026-07-31) — ULA hc-origin phase invariance
 
 **Investigation outcome: no behavioural change.** GH #181 established from
@@ -1215,3 +1260,91 @@ into this suite as part of the 2026-04-26 closure.
 `PENT-07` (`contention_test`, group `CT-PENT-MACHINE`): `--machine pentagon`
 runs with no contention (`machine_timing_pentagon` gates `i_contention_en`,
 `zxnext.vhd:4481`), where the same bank-5 access on a `ZX128K` is contended.
+
+## GH #634: the CPU-side interface the DMA uses
+
+`Z80Cpu::memory_contention_at(ts, addr)` (the CPU's memory-cycle gate for a bus clock at FUSE time `ts`, binding
+its own CPU first) and `Z80Cpu::contention_total()` (a running total of the stretch added at the six stretching
+sites, read as a difference across `execute()`) are pinned from `test/dma/dma_test.cpp`, rows DWS-26..33: one row
+per stretch site and per `execute()` return path (INT and NMI acknowledge), plus the binding row. See
+`DMA-TEST-PLAN-DESIGN.md` section 24.
+
+## GH #636: where the +3 CPU wait lands
+
+The VHDL samples WAIT at the end of T2 (`t80n.vhd:1741`, `zxula.vhd:600`) with the old hc, so the +3
+stretch is the one at T2's raster position; `demo/p3_wait_phase` measured it on a KS2 (core 3.02.01,
+2026-12-19: D = 0). jnext applies it there (`mreq_wait_ts()`, `z80_cpu.cpp`). `contention_test` (group
+`CT-P3PH`) pins it: from all 8 start phases a +3 `LD E,(HL); LD E,(HL)` on bank 5 leaves the CPU on the
+grid at hc_ula = 6 (mod 16) (CT-P3PH-02; T1 would give 8, T3 4), and the same on 128K at 6 (CT-P3PH-01;
+clock stop decided at T1, `zxula.vhd:582-595`). The same program run in jnext is the functional row
+`p3-wait-phase-func` (the 16 e\* values, D = 0 on every row, +3 I/O never stretched) and the screenshot
+row `p3-wait-phase`.
+
+On +3 the wait needs MREQ low (`zxula.vhd:600`), so the internal T-states of `INC (HL)`, the tail of
+`JR` and the IR cycles never wait there, as in FUSE 1.6 (`specplus3.c:121`); on 128K they still do
+(`mreq23_n`, `zxula.vhd:590,595`). `CT-P3NM-01..03` pin it by start phase: +3 `INC (HL)` on bank 5
+(15 + P(p+5) T), the same on 128K (unchanged), and +3 `JR $+2` run from bank 5 (16 + P(p+1)). The totals
+were checked against FUSE 1.6.0 run headless on +3 and 128K snapshots (every start phase, 25 000 loops
+each): the cyclic sequences agree, with jnext's phase p = FUSE's in-line phase + 4 (+3, wait at T1) or + 6 (128K). With the wait moved to T2 the +3 sequence is the same one shifted by one T (FUSE phase + 5).
+
+## GH #636: the CPU clock on its own edge grid
+
+At 3.5, 7 and 14 MHz CLK_CPU is `CLK_3M5_CONT`, `CLK_7` or `CLK_14` (`zxnext_top_issue4.vhd:994-1029`), whose
+edges are multiples of the divisor from the frame start. jnext floors the contention counter at a speed change
+but kept `clock_` where the last 28 MHz instruction ended, so a 28 MHz prelude left the 3.5 MHz life of the
+program off the grid. `Emulator::align_cpu_clock_to_edge_()` idles the clock to the next edge at the NR 0x07
+commit and at a soft reset. `contention_test` (group `CT-OVS`) pins it. The prelude is
+`NEXTREG 7,3; IN A,(C); LD A,0; NEXTREG 7,n` (the IN is sample 0, at 160); it ends 207 master cycles into the
+frame (measured with the pad removed), 7 off the 3.5 MHz grid and 3 off the 7 MHz one:
+
+- CT-OVS-06: 28 -> 3.5 MHz. The loop's first IN is at 208 (207 without the pad) and counter * 8 = clock - frame
+  start at every IN.
+- CT-OVS-07: the same into 7 MHz: first IN at 208, counter * 4 = clock - frame start.
+- CT-OVS-08: a soft reset taken at 169 master cycles into the frame (`NEXTREG 7,3; LD A,0` at 28 MHz) resumes at
+  176 and counter * 8 = clock - frame start at every IN.
+- CT-OVS-09: the pad is time the CTC (CLK_28) sees once: at every IN of the 3.5 MHz loop a timer channel is
+  where a reference `Ctc` is that was ticked once per CLK_28 edge up to `Ctc::time()` (`cycles_to_zc()` and the
+  count).
+- CT-OVS-10: the same for the Copper (one step per CLK_28): a running all-NOP program is at the PC of a
+  reference `Copper` stepped once per CLK_28 edge up to the clock of each IN.
+
+The observable consequence, the NR 0x1F step phase, is the ANCHOR of the functional row `p3-wait-phase-func`
+(its residue asserts: 128K R/W/F 7, which the B + T2 experiment without the alignment gave as 6).
+
+CT-P3NM-04 and -05 (GH #636, B): the write-side no-MREQ gate (`contend_write_no_mreq`) on +3, from all 8 start
+phases: `EX (SP),HL` with SP in bank 5 (37,36,35,34,33,40,39,38 T) and `LDI` with HL and DE in bank 5
+(21,28,27,26,25,24,23,22 T). Oracle: FUSE 1.6 `spectrum_contend_delay_none` for +3 no-MREQ cycles, and the
+CT-P3NM-01 model (a contended MREQ access starting at phase y stretches by P(y+2), fitted on INC (HL)'s
+FUSE-checked totals) applied to each instruction's cycle structure.
+
+## GH #639: core 3.03.03 NR 0x07 bit 2 (turbo) timings
+
+INTERIM spec, from measurements, under `--experimental-core-30303` only; to be reconciled with the 3.03.03 VHDL in
+GH #632. Source: NextDAAD 1f1d48c, `tests/vidraw_contract.py:5101-5138` (the turbo table) and the KS3 measurements
+(`tests/core303/results/2026-11-25-ks3-legRAW1C/report.md`). Assumptions:
+
+- **T1** (measured): NR 0x07 bit 2 is a stored bit and reads back in bit 2 (`%111` reads `$37`); 3.02.03 keeps only
+  bits 1:0 (`zxnext.vhd:5789,5902-5903`).
+- **T2** (table): with bit 2 set at a committed 28 MHz: `inc/dec rr` 4, `ld sp,hl` 4, `add hl,rr` 10, `jr e` 10,
+  `jr cc` 10 taken / 7 not, `djnz` 10 taken / 8 not, `inc (hl)` / `dec (hl)` 10, `call nn` 16, `call cc` 16 / 10,
+  `ret cc` 10 taken / 4 not, `ex (sp),hl` 17; CB `bit b,(hl)` 11 and the other `(hl)` forms 14; ED `adc/sbc hl,rr` 14,
+  `ldi` 14, `ldir` 17n-3, `cpi` 14.
+- **T3** (siblings in the same `t80n_mcode.vhd` choice list take the listed member's figure): `inc/dec sp`
+  (`:928-937`); `ldd` 14, `lddr` 17n-3, `ldix` 14, `ldirx` 17n-3 (`:2095-2099`); `cpd` 14 (`:2258-2259`).
+- **T4** (measured, contradicts the table's `ini` row): `ini ind inir indr outi outd otir otdr outinb` keep Zilog
+  timing (ini on `$EB` costs 16.00 T a byte in turbo).
+- **T5**: everything else keeps its T: interrupt acknowledge, `push`, `ret`, `reti`, `cpir`/`cpdr`, every DD/FD
+  form with its own case; a prefix that falls through to an unprefixed opcode runs that opcode, so it takes T2.
+- **T6**: below 28 MHz the bit is stored and read back but changes nothing; it commits with the speed at the
+  bus-idle latch and a reset clears it (`zxnext.vhd:5785-5786`).
+- Which internal cycles go is not published: the trailing no-MREQ ones, by assumption.
+
+Rows (`contention_test`, group `CT-T303`; one per edited case body): `CT-T303-01..09` inc/dec rr and `ld sp,hl`
+(4 T), `-10..13` `add hl,rr` (10), `-14..19` `jr` (taken 10, not taken 7), `-20/21` `djnz` (10 / 8), `-22/23`
+`inc/dec (hl)` (10), `-24..26` `call` (16 / 16 / 10), `-27..35` `ret cc` (10, not taken 4), `-36` `ex (sp),hl` (17),
+`-C01..C32` the 32 CB `(hl)` forms (bit 11, others 14), `-41..48` `adc/sbc hl,rr` (14), `-49..56` `ldi ldd ldir lddr cpi
+cpd ldix ldirx` (14 / 31 for BC=2), `-60..75` what keeps its timing (T4, T5, including `DD 03` = 8), `-80` 14 MHz,
+`-81` option off, `-82` no turbo bit, `-83` state load, `-84` soft reset, `-85` the hardware anchor (the KS3 loop
+`dec bc; ld a,b; or c; jr nz`: 26*999+21 T without turbo, 22*999+19 with, ratio 0.8462 inside the measured
+[0.8455, 0.8475]), `-86` option off: a state saved with NR 0x07 = %111 and loaded into an option-off machine does not arm turbo. `C303-19..21` (`nextreg_integration_test`): `%111` reads `$37`, `%100` reads `$04`, a soft reset
+clears it.

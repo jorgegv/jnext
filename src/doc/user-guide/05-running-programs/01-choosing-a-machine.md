@@ -47,3 +47,35 @@ JNEXT reads the BASIC ROMs from, exactly as real Next hardware does. See
 > card). It is not a model of the original Russian clone's hardware.
 
 ---
+
+## Experimental core 3.03.03
+
+`--experimental-core-30303` makes the Next machines behave as core 3.03.03, so
+that programs written for it can be tried. It is experimental and unsupported:
+there is no published hardware description for 3.03.03 to follow, so jnext
+follows the release notes, the zxnDDMA guide on the NextZXOS card (in
+`docs/zxnDDMA`) and the timings measured on real hardware.
+
+- At 28 MHz, memory reads take no wait state, for the CPU and the DMA.
+- The DMA becomes the **zxnDDMA**: through port 0x6B it takes extended
+  22-bit physical addresses (2 MB on the emulated board, higher ones wrap), 2D transfers with a stride on each side, a fill mode,
+  a transparent byte, and a destination given as an X,Y position in Layer 2.
+  The new commands are ignored on port 0x0B and without the option.
+- The Z80N gains `NEXTREG A,n` (`ED C7 n`), which loads A with the value of
+  NextReg `n`. Without the option those bytes run as a two-byte NOP, as on
+  core 3.02.03.
+- NextReg 0x07 bit 2 (**turbo**) reads back, and at 28 MHz it shortens the
+  instructions whose faster timings have been published (`INC rr`, `ADD HL,rr`,
+  `JR`, `DJNZ`, `CALL`, `RET cc`, the `(HL)` forms and the block moves among
+  them). The figures come from measurements, not from a hardware description,
+  so they are interim. The I/O block instructions (`INI`, `OTIR` and the like)
+  and the `DD`/`FD` forms of their own (`INC IX`, `ADD IX,rr` and the like) keep their normal timings, and below 28 MHz
+  the bit changes nothing.
+- NextReg 0x01 and 0x0E read 3.03.03, and a NEX that asks for 3.03.03 loads
+  without the core warning.
+- The warm start keeps its own saved state for the option, so switching the
+  option never uses a state recorded without it.
+
+Without the option jnext behaves as core 3.02.03, as before. The option is
+not saved in the preferences; give it on the command line each time.
+

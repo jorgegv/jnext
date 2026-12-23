@@ -27,6 +27,7 @@ void VideoTiming::init_timing(MachineTimingMode mode, bool refresh_60hz)
 {
     // Storage holds VHDL-faithful c_max_hc / c_max_vc / c_int_h / c_int_v
     // (max-reached-before-wrap; not line/frame counts). Period is c_max_+1.
+    pentagon_ = mode == MachineTimingMode::TimingPentagon;   // GH #642
     // ── 50 Hz baseline (VHDL i_50_60='0' branch, zxula_timing.vhd:147-280)
     switch (mode) {
         case MachineTimingMode::Timing128:
@@ -39,6 +40,8 @@ void VideoTiming::init_timing(MachineTimingMode mode, bool refresh_60hz)
             int_v_        = 1;              // :199
             max_hblank_   = 95;             // :194 c_max_hblank
             max_vblank_   = 7;              // :202 c_max_vblank
+            hdmi_xmin_ = 88; hdmi_xmax_ = 447;   // :208-209
+            hdmi_ymin_ = 16; hdmi_ymax_ = 303;   // :210-211
             break;
         case MachineTimingMode::TimingPlus3:
             // +3 50 Hz (VHDL :184-204, i_timing(0)='1' branch at :189)
@@ -50,6 +53,8 @@ void VideoTiming::init_timing(MachineTimingMode mode, bool refresh_60hz)
             int_v_        = 1;              // :199
             max_hblank_   = 95;             // :194 c_max_hblank
             max_vblank_   = 7;              // :202 c_max_vblank
+            hdmi_xmin_ = 88; hdmi_xmax_ = 447;   // :208-209
+            hdmi_ymin_ = 16; hdmi_ymax_ = 303;   // :210-211
             break;
         case MachineTimingMode::TimingPentagon:
             // Pentagon (VHDL :150-168 — no 50/60 split; i_timing(2)='1').
@@ -64,6 +69,8 @@ void VideoTiming::init_timing(MachineTimingMode mode, bool refresh_60hz)
             int_v_        = 319;            // :163 c_int_v
             max_hblank_   = 63;             // :158 c_max_hblank
             max_vblank_   = 15;             // :166 c_max_vblank
+            hdmi_xmin_ = 76; hdmi_xmax_ = 435;   // :172-173
+            hdmi_ymin_ = 24; hdmi_ymax_ = 311;   // :174-175
             break;
         case MachineTimingMode::Timing48:
         default:
@@ -76,6 +83,8 @@ void VideoTiming::init_timing(MachineTimingMode mode, bool refresh_60hz)
             int_v_        = 0;              // :265
             max_hblank_   = 95;             // :260 c_max_hblank
             max_vblank_   = 7;              // :268 c_max_vblank
+            hdmi_xmin_ = 80; hdmi_xmax_ = 439;   // :274-275
+            hdmi_ymin_ = 16; hdmi_ymax_ = 303;   // :276-277
             break;
     }
 
@@ -93,6 +102,7 @@ void VideoTiming::init_timing(MachineTimingMode mode, bool refresh_60hz)
         vc_max_      = 263;     // VHDL c_max_vc :238/:298
         min_vactive_ = 40;      // VHDL c_min_vactive :237/:297
         int_v_       = 0;       // VHDL c_int_v :233/:293
+        hdmi_ymax_   = 255;     // VHDL c_hdmi_ymax :245/:305 (xmin/xmax/ymin as 50 Hz)
     }
 
     reset();

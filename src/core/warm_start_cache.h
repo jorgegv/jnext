@@ -2,7 +2,9 @@
 
 #include <array>
 #include <cstdint>
+#include <functional>
 #include <string>
+#include <utility>
 #include <vector>
 
 /// Warm-start state cache — the on-disk half of GH #234 / GH #72.
@@ -85,7 +87,12 @@ namespace warm_start {
 /// **6 - GH #587 (2026-11-29).** `Mmu::describe_state` appends `sram_a_dat`
 /// (1 byte), the SRAM port-A data latch a floating read returns. The length
 /// check alone would catch it; the bump is made for the same reason as 3's.
-constexpr uint32_t kFormatVersion = 6;
+///
+/// **7 - GH #635 (2026-12-19).** `SpiMaster::describe_state` appends `rx_prev`
+/// and `since_begin` (2 bytes), the previous `miso_dat` and the age of the last
+/// begin. The length check alone would catch it; the bump is made for the same
+/// reason as 3's.
+constexpr uint32_t kFormatVersion = 7;
 
 /// Recording-procedure version: what the recorder DOES to reach the state it
 /// captures, which neither the stream's shape nor the card's key can show.
@@ -99,6 +106,13 @@ constexpr uint32_t kFormatVersion = 6;
 /// welcome's BASIC program and screen resident) and is taken at the NextZXOS
 /// Command Line executing `PRINT ;: PAUSE 0`. Every cache written before has 0.
 constexpr uint32_t kRecordingVersion = 1;
+
+/// The same, for the boot recording of instant boot (`boot-m<N>.jwss`): what its recorder DOES
+/// (the capture point, the criterion, the read set). BUMP IT when that changes.
+///
+/// **1 - 2026-12-22.** Captured at the first frame boundary after the firmware's soft reset
+/// into NextZXOS (NR 0x02 bit 0 with NR 0x03 config mode clear).
+constexpr uint32_t kBootRecordingVersion = 1;
 
 /// Everything a cached recording must agree with before it may be restored.
 ///
@@ -150,6 +164,19 @@ struct Identity {
     /// on, which is the failure mode with no symptom.
     uint8_t machine_type = 0;
 
+    /// `--experimental-core-30303` (GH #630): the recording is of a core 3.03.03
+    /// machine, whose state stream is longer and whose firmware sees another
+    /// core. It selects the cache FILE (`cache_path(const Identity&)`) and is not
+    /// in the on-disk header, so a default run and an option run each keep their
+    /// own recording instead of overwriting one another's.
+    bool experimental_core_30303 = false;
+
+    /// The BOOT recording of instant boot, not a NEX recording: selects the file
+    /// (`boot-m<N>.jwss`), and the key is the firmware's read set (`sd_image_sha256`
+    /// holds `boot_digest()`, `sd_image_mtime` and the sd2 fields are 0). Not in the on-disk
+    /// header: the run block's presence (offset 76) says it.
+    bool boot = false;
+
     /// `kFormatVersion` at the time of recording.
     uint32_t format_version = kFormatVersion;
 
@@ -194,6 +221,12 @@ std::string cache_dir();
 /// leaving an orphan beside it.
 std::string cache_path(uint8_t machine_type);
 
+/// The cache file of an identity: `cache_path(machine_type)`, or, for an
+/// experimental-core-30303 recording, `warm-start-m<N>-x30303.jwss`; a boot recording
+/// (`boot`) is `boot-m<N>.jwss` / `boot-m<N>-x30303.jwss`. The ONE place
+/// that picks the file name; load(), store() and the log lines go through it.
+std::string cache_path(const Identity& id);
+
 /// Read the cached state for `want`, inflating the payload. Returns false —
 /// with a one-line human reason in `why` — when the file is absent,
 /// unreadable, disagrees with `want` in any field, or does not inflate to
@@ -206,6 +239,39 @@ bool load(const Identity& want, std::vector<uint8_t>& out, std::string& why);
 /// a failed store is never fatal to the caller, it only costs the next run
 /// another boot.
 bool store(const Identity& id, const std::vector<uint8_t>& state, std::string& why);
+
+/// A run of consecutive sectors: (first sector, count).
+using Run = std::pair<uint32_t, uint32_t>;
+
+/// Bounds on a boot recording's run list; a file declaring more is refused unread.
+constexpr uint32_t kMaxBootRuns = 4096;
+constexpr uint32_t kMaxBootSectors = 65536;
+
+/// Is `runs` a usable read set on a card of `card_bytes`: at most kMaxBootRuns runs and
+/// kMaxBootSectors sectors, each run of at least one sector, strictly ascending and not
+/// overlapping, and all inside the card. On false `why` says which.
+bool valid_runs(const std::vector<Run>& runs, uint64_t card_bytes, std::string& why);
+
+/// The sector reader the digest takes: the 512 bytes of `sector` as the guest reads them.
+using SectorReader = std::function<bool(uint32_t sector, uint8_t* out512)>;
+
+/// The boot recording's key: SHA-256(`power_on` || the run list (u32 LE first, u32 LE count
+/// each) || every sector of the runs, in order). False (with `why`) when a sector cannot be read.
+bool boot_digest(const std::array<uint8_t, 32>& power_on, const std::vector<Run>& runs,
+                 const SectorReader& read, std::array<uint8_t, 32>& out, std::string& why);
+
+/// Computes the digest of a file's run list against the live card (it reads the sectors).
+using BootDigestFn = std::function<bool(const std::vector<Run>&, std::array<uint8_t, 32>&, std::string&)>;
+
+/// `load()` for a boot recording (`want.boot`): the run list is read from the file and handed to
+/// `digest`, whose result must equal the file's key. Structure first, then the digest, then
+/// the payload is inflated; any refusal is a miss with a reason in `why`.
+bool load_boot(const Identity& want, const BootDigestFn& digest, std::vector<uint8_t>& out,
+               std::string& why);
+
+/// `store()` for a boot recording: `id.boot`, `id.sd_image_sha256` = boot_digest() of `runs`.
+bool store_boot(const Identity& id, const std::vector<Run>& runs,
+                const std::vector<uint8_t>& state, std::string& why);
 
 /// Called once after every SUCCESSFUL store(), when set. The browser build
 /// installs one that flushes its IndexedDB-backed warm-start directory, so the

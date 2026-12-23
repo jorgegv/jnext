@@ -11,7 +11,6 @@
 #include "core/sha256.h"
 #include "debug/debug_keymap.h"
 #include "debug/debugger.h"
-#include "debug/disasm.h"
 #include "debug/disasm_text.h"
 #include "debug/nextreg_names.h"
 #include "platform/config_keys.h"
@@ -348,6 +347,8 @@ ValueRule config_value_rule(config_keys::KeyId id)
         case K::StartupCpuSpeed:
         case K::StartupEmulatorSpeedPercent:
         case K::StartupWindowScale:
+        case K::StartupFullBorder:
+        case K::StartupFullscreenFit:
         case K::StartupCrtFilter:
         case K::StartupCrtShader:
         case K::StartupCrtShaderStyle:
@@ -357,7 +358,9 @@ ValueRule config_value_rule(config_keys::KeyId id)
         case K::StartupWhenSlowPrefer:
         case K::StartupFastBootSeconds:
         case K::StartupFastBootHideScreen:
+        case K::StartupInstantBoot:
         case K::StartupCheckForUpdates:
+        case K::StartupReloadOnChange:
         case K::AudioGainDb:
         case K::AudioGainBeeperDb:
         case K::AudioGainAy0Db:
@@ -395,6 +398,7 @@ ValueRule config_value_rule(config_keys::KeyId id)
         case K::InputJoy2Device:
         case K::InputJoy1DeviceName:
         case K::InputJoy2DeviceName:
+        case K::InputGamepadMappings:   // a path
         case K::EspAllowedHosts:
         case K::RemoteHost:         // names a machine
         case K::RemoteProgram:      // a path
@@ -745,13 +749,7 @@ json debugger_json(const dbg::Debugger& d, bool ram_ships, const Redactor& R)
                     for (int b = 0; b < n; ++b) ob.push_back(e.opcode_bytes[b]);
                     en["opcode_bytes"] = ob;
                     en["opcode_len"] = e.opcode_len;
-                    const uint16_t pc = e.pc;
-                    const uint8_t* bytes = e.opcode_bytes;
-                    const DisasmLine dl = disasm_one(pc, [pc, bytes](uint16_t a) -> uint8_t {
-                        const uint16_t off = static_cast<uint16_t>(a - pc);
-                        return off < 4 ? bytes[off] : 0;
-                    });
-                    en["disasm"] = std::string(dl.mnemonic);
+                    en["disasm"] = trace_mnemonic(e);
                 }
                 entries.push_back(en);
             }

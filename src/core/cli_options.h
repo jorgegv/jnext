@@ -49,6 +49,7 @@ enum class OptId {
     Load,
     NexArgs,
     ExperimentalNexV13,
+    ExperimentalCore30303,
     Sdcard,
     SdcardDownloadConfirm,
     SdcardDownloadForce,
@@ -56,6 +57,7 @@ enum class OptId {
     SdcardReadonly,
     SdcardFileAdd,
     SdcardWritesFlatten,
+    SdcardCreate,
     SdcardExportChanges,
     SdcardExportBase,
     SdcardImportChanges,
@@ -128,6 +130,9 @@ enum class OptId {
     EsxdosStubWritable,
     MagicPort,
     MagicPortMode,
+    MagicScriptPort,
+    MagicScriptPortFile,
+    MagicScriptPortFileAppend,
     Record,
     WavRecord,
     WavRecordStems,
@@ -149,6 +154,7 @@ enum class OptId {
     Joy2Source,
     Joy1Device,
     Joy2Device,
+    GamepadMappings,
     MouseRelease,
     TouchKeyboard,
     JoyUartRx,
@@ -185,6 +191,8 @@ enum class OptId {
     CpuSpeed,
     Scale,
     Crt,
+    FullBorder,
+    InstantBoot,   // GH #643
 };
 
 // Parsed gain values plus the independent "CLI supplied this value" bits used
@@ -294,6 +302,15 @@ inline constexpr Option OPTIONS[] = {
       "Allow loading NEX V1.3 files. V1.3 is an experimental\n"
       "format and is NOT supported in any way; without this flag\n"
       "a NEX above V1.2 is refused. V1.0-V1.2 are unaffected." },
+    // GH #629 -- experimental core 3.03.03 mode; without it jnext behaves as
+    // the 3.02.03 core it models.
+    { "--experimental-core-30303", 0, Doc::Documented, OptId::ExperimentalCore30303,
+      "",
+      "Experimental core 3.03.03 mode: 28 MHz zero wait states and the\n"
+      "zxnDDMA (2D, fill, transparent, X,Y), the NEXTREG A,n read\n"
+      "instruction, the NR 0x07 turbo timings; NextReg 0x01 = 3.03.03.\n"
+      "Unsupported; based on release notes and measurements, not the VHDL.\n"
+      "Without it jnext behaves as core 3.02.03." },
     { "--sdcard", 1, Doc::Documented, OptId::Sdcard,
       "FILE",
       "Mount SD card image FILE (.img or .mmc). If omitted, jnext falls\n"
@@ -363,6 +380,15 @@ inline constexpr Option OPTIONS[] = {
       "emulation. A local file or directory of that name is refused,\n"
       "untouched. Given once per run.", true },
     // GH #555 - rescue verbs: terminal commands like --sdcard-file-add. They share its exit statuses.
+    // GH #640 - a terminal command that makes a card; it resolves, provisions and mounts none.
+    { "--sdcard-create", 2, Doc::Documented, OptId::SdcardCreate,
+      "FILE SIZE",
+      "Create FILE, a new empty SD card image of SIZE (64M to 32G;\n"
+      "M and G are MiB and GiB), FAT32, stored sparse where the host\n"
+      "filesystem has holes, and exit without starting emulation.\n"
+      "An existing FILE is refused, untouched. The card has no\n"
+      "NextZXOS on it: use it as the second card, or copy files\n"
+      "onto it. Exits 0 done, 1 usage, 3 failed, 4 FILE exists.", true },
     { "--sdcard-writes-flatten", 1, Doc::Documented, OptId::SdcardWritesFlatten,
       "OUT",
       "Write OUT, a plain image of the card with the --sdcard-writes\n"
@@ -495,6 +521,11 @@ inline constexpr Option OPTIONS[] = {
       "CRT effect for this run: off, scanlines, soft, tv or pc\n"
       "(the Preferences pop-up's choices; soft, tv and pc need\n"
       "the GPU shader). Qt window and browser build" },
+    { "--full-border", 0, Doc::Documented, OptId::FullBorder,
+      "",
+      "Show the whole picture the Next's HDMI output carries (the\n"
+      "border around the 320x256 area), in the window and in\n"
+      "screenshots. The same as --set startup.full_border=true" },
     { "--speed", 1, Doc::Documented, OptId::Speed,
       "PERCENT",
       "Emulator speed as % (50=half, 100=normal, 200=2x, 400=4x)" },
@@ -503,6 +534,11 @@ inline constexpr Option OPTIONS[] = {
       "Run the first SECONDS (0..60, 0=off, default 15) of a\n"
       "plain Next start at maximum speed, sound off; any key\n"
       "returns to normal speed" },
+    { "--instant-boot", 0, Doc::Documented, OptId::InstantBoot,
+      "",
+      "Start a plain Next from a recording of the firmware boot,\n"
+      "straight into NextZXOS. The same as\n"
+      "--set startup.instant_boot=true" },
     { "--when-slow-prefer", 1, Doc::Documented, OptId::WhenSlowPrefer,
       "WHAT",
       "What to sacrifice when the host cannot emulate in\n"
@@ -528,6 +564,11 @@ inline constexpr Option OPTIONS[] = {
       "ID",
       "Physical controller for Joy 2 (port 0x37); same form\n"
       "as --joy1-device" },
+    { "--gamepad-mappings", 1, Doc::Documented, OptId::GamepadMappings,
+      "FILE",
+      "Controller mappings in SDL's gamecontrollerdb.txt\n"
+      "format, applied on top of SDL's own (fixes a pad whose\n"
+      "buttons or directions come out wrong). Empty = SDL's own only" },
     { "--mouse-release", 1, Doc::Documented, OptId::MouseRelease,
       "METHOD",
       "How a captured mouse is released: 'ctrl-alt' (default;\n"
@@ -1186,6 +1227,18 @@ inline constexpr Option OPTIONS[] = {
     { "--magic-port-mode", 1, Doc::Documented, OptId::MagicPortMode,
       "MODE",
       "Magic port output mode: hex, dec, ascii, line (default: hex)" },
+    { "--magic-script-port", 1, Doc::Documented, OptId::MagicScriptPort,
+      "PORT",
+      "Enable the magic script port at PORT (hex): a program ends the\n"
+      "run with exit [N] and prints with printf" },
+    { "--magic-script-port-file", 1, Doc::Documented, OptId::MagicScriptPortFile,
+      "FILE",
+      "Write the magic script port's printf output to FILE (truncated\n"
+      "at startup) instead of standard output" },
+    { "--magic-script-port-file-append", 0, Doc::Documented, OptId::MagicScriptPortFileAppend,
+      "",
+      "Append the printf output to the --magic-script-port-file FILE\n"
+      "instead of truncating it" },
     { "--profile", 0, Doc::Documented, OptId::Profile,
       "",
       "Enable the CPU T-state profiler (Task 21). Allocates an\n"

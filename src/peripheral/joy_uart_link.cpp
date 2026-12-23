@@ -241,7 +241,7 @@ std::unique_ptr<JoyUartEndpoint> JoyUartEndpoint::open_fifo_paths(const std::str
     // — that is the property the whole design rests on. (O_WRONLY | O_NONBLOCK
     // does the opposite and fails with ENXIO, which is why the TX side is
     // opened lazily in open_tx_if_needed() instead of here.)
-    const int rx_fd = ::open(rx_path.c_str(), O_RDONLY | O_NONBLOCK);
+    const int rx_fd = ::open(rx_path.c_str(), O_RDONLY | O_NONBLOCK | O_CLOEXEC);
     if (rx_fd < 0) {
         error = rx_path + ": " + std::strerror(errno);
         return nullptr;
@@ -333,7 +333,7 @@ void JoyUartEndpoint::open_tx_if_needed() {
     // ENXIO here is the normal state, not a failure: it means no reader has
     // attached to the FIFO yet. Retried on every flush, so a peer that starts
     // late — or restarts — is picked up within one frame.
-    const int fd = ::open(tx_path_.c_str(), O_WRONLY | O_NONBLOCK);
+    const int fd = ::open(tx_path_.c_str(), O_WRONLY | O_NONBLOCK | O_CLOEXEC);
     if (fd < 0) return;
     tx_fd_ = fd;
 }

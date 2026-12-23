@@ -36,7 +36,8 @@ public:
 /// The VHDL implementation (serial/spi_master.vhd) shifts 8 bits MSB-first
 /// with CPOL=0, CPHA=0.  For emulation purposes the transfer is instantaneous:
 /// writing to the data port immediately performs the full byte exchange via
-/// the attached device backend.
+/// the attached device backend.  A begin stamp (GH #635) gives spi_wait_n()
+/// and the DMA cycle length their time.
 ///
 /// VHDL reference: serial/spi_master.vhd, zxnext.vhd (port decode)
 class SpiMaster {
@@ -85,24 +86,56 @@ public:
     /// Port 0xEB write — start an SPI transfer.
     /// The byte is exchanged with the currently selected device (if any)
     /// and the received byte is stored for a subsequent read_data() call.
-    void write_data(uint8_t val);
+    /// `edge` is the CLK_CPU edge, counted from the start of the current slot, at which the
+    /// master sees the strobe and begins (GH #635); 0 outside an instruction.
+    ///
+    /// KNOWN DIVERGENCE FROM VHDL (owner WONT, GH #201, ST-08): a CPU access that lands inside the
+    /// 16-clock busy window of a running exchange is ignored by the hardware (spi_master.vhd:82,
+    /// spi_begin needs idle or state_last). Here it still exchanges. Likewise a chip-select change inside
+    /// a running exchange moves the remaining bits to the new slave on hardware; here the whole byte went
+    /// to the slave selected at the begin.
+    void write_data(uint8_t val, int32_t edge = 0);
 
     /// Port 0xEB read — triggers a new SPI transfer with MOSI=0xFF
     /// (matching VHDL: i_spi_rd starts a transfer) and returns the result.
-    uint8_t read_data();
+    uint8_t read_data(int32_t edge = 0);
 
-    /// VHDL `o_spi_wait_n <= state_idle or state_last_d` (serial/spi_master.vhd:177).
-    /// Consumed by DMA at zxnext.vhd:3297 to throttle DMA-via-SPI bursts to
-    /// the 16-cycle SPI transfer cadence.
-    ///
-    /// JNEXT's SpiMaster is a zero-latency byte wrapper: every write_data/
-    /// read_data completes synchronously and the master is always idle when
-    /// observed by callers. Therefore wait_n is constantly asserted (true,
-    /// VHDL '1'), meaning "no wait". This is VHDL-faithful at byte
-    /// granularity — a cycle-accurate consumer (DMA) would need an FSM
-    /// rewrite (G137 long-term), but the accessor surface lets the unit
-    /// test row ST-09 close on the byte-level invariant.
-    bool spi_wait_n() const { return true; }
+    // ── Time (GH #635) ────────────────────────────────────────────
+    // The master is a byte-level model plus a begin stamp; there is no 16-step FSM (GH #201).
+    // Time is counted in CLK_CPU rising edges (spi_master.vhd:89-100 runs on i_CLK_CPU), which excludes
+    // the 48K/128K clock-stop stretches and includes WAIT clocks. Edges are numbered from the start of
+    // the current slot; advance() moves the origin to the next slot.
+
+    /// A slot of `edges` CLK_CPU edges has ended (the same count the DMA prescaler timer ticks).
+    void advance(uint32_t edges);
+
+    /// Edges from the latest begin to the current slot's first edge, saturated at kIdle.
+    int32_t since_begin() const { return since_begin_; }
+
+    /// Saturation value of since_begin(): the master is idle (state_last_d clear) from this on.
+    static constexpr int32_t kIdle = 17;
+
+    /// VHDL `o_spi_wait_n <= state_idle or state_last_d` (serial/spi_master.vhd:177): the level during the
+    /// clock after edge `t`. The latest exchange began at L = -since_begin(); state_last is reached 16
+    /// edges after, state_last_d one clock later.
+    bool spi_wait_n(int32_t t = 0) const { return t >= 16 - since_begin_; }
+
+    /// First edge at which a DMA cycle held by spi_wait_n may end: the edge after state_last (X + 1).
+    int32_t wait_release_edge() const { return 17 - since_begin_; }
+
+    /// DMA cycle on 0xEB starting at edge `start` whose end without the SPI is `natural` (both CLK_CPU edges,
+    /// dma.vhd:147-155, 337-356, 407-436): the edge it ends at.
+    /// - Idle master (the first edge that sees the strobe is past state_last): the strobe starts one exchange and,
+    ///   still held at state_last, a second one (core 3.02.03; fixed by 3.02.04): 18 clocks.
+    /// - Busy master, cycle already in READ_4/WRITE_4 at state_last (natural <= X + 1): one exchange begun at
+    ///   state_last X, cycle ends at X + 1.
+    /// - Busy master, longer cycle (natural > X + 1: reset timing "01" or "00" starting close to X): the strobe is
+    ///   still held when state_last_d drops, so exchanges at X and X + 16 and the cycle ends at X + 17.
+    int32_t dma_strobe_end(int32_t start, int32_t natural) const;
+
+    /// DMA read / write cycle on 0xEB (see dma_strobe_end). A read returns the byte miso_dat holds at the latch.
+    uint8_t dma_read_data(int32_t start, int32_t natural);
+    void dma_write_data(uint8_t val, int32_t start, int32_t natural);
 
     void save_state(class StateWriter& w) const;
     void load_state(class StateReader& r);
@@ -130,6 +163,8 @@ private:
     // faithfulness was the wrong way around. Per the "0 pending of any
     // class" honest-convergence rule the NIT is now resolved.
     uint8_t rx_data_ = 0x00;     // last byte received from device (VHDL miso_dat init = 0x00)
+    uint8_t rx_prev_ = 0x00;     // GH #635: miso_dat before the latest exchange's result landed
+    int32_t since_begin_ = kIdle;  // GH #635: see since_begin()
     bool    sd_swap_ = false;    // NR 0x0A bit 5 — invert SD0/SD1 mapping
     bool    flash_cs_enable_ = false;  // VHDL zxnext.vhd:3319 composite gate
 
@@ -137,4 +172,11 @@ private:
 
     /// Return the device for the currently active CS, or nullptr if none.
     SpiDevice* active_device() const;
+
+    /// One byte-level exchange: the result becomes rx_data_, the previous one rx_prev_.
+    void exchange_(bool is_read, uint8_t val);
+    /// The outcome of a DMA strobe on 0xEB: the end edge, the begin edge of the last exchange (the stamp), and
+    /// whether two exchanges run.
+    struct DmaStrobe { int32_t end; int32_t stamp; bool two; };
+    DmaStrobe dma_strobe_(int32_t start, int32_t natural) const;
 };

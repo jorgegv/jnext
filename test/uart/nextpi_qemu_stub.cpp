@@ -33,8 +33,14 @@
 // `tone.loop` exists it writes its 44-byte header and then loops the rest at
 // 44.1 kHz until it is stopped (the audio functional row's Pi); otherwise it
 // holds the file open and silent (QEMU with a quiet Pi).
-// The orderly stop is SIGTERM on POSIX and a `quit` line on stdin when
-// `-monitor stdio` was given (Windows).
+// It also serves QMP, as QEMU's `-qmp` does (GH #649): `-qmp stdio` (Windows) on
+// stdin/stdout, `-qmp pipe:B` (POSIX) on B.in / B.out. It sends the greeting, answers `qmp_capabilities` with an empty
+// return, answers the `human-monitor-command` `xp /3wx 0x20201024` with the Pi's PL011
+// registers as three words (IBRD, FBRD, LCR_H) read from the file `pl011` in its
+// directory (three hex bytes, default `1a 03 70` = 115200 baud 8N1; re-read on each
+// request, so a row changes the Pi's speed by rewriting it), and on `quit` stops
+// the orderly way. The request's id is echoed verbatim.
+// The orderly stop is SIGTERM on POSIX and QMP `quit` when `-qmp` was given.
 //
 // JNEXT_NEXTPI_STUB_MODE: (unset) normal; `fails` exit 3 at once; `exit7` exit 7
 // after three seconds; `stubborn` ignores the orderly stop. Every mode is bounded:
@@ -52,6 +58,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <functional>
 #include <string>
 #include <thread>
 #include <vector>
@@ -234,19 +241,81 @@ void on_term(int) {
 }
 #endif
 
-void watch_stdin() {
-    // `-monitor stdio`: HMP commands arrive as lines on stdin.
+// The `pl011` file's three bytes as `xp /3wx 0x20201024` prints them.
+std::string pl011_text() {
+    unsigned a = 0x1a, b = 0x03, c = 0x70;
+    const std::string f = read_whole("pl011");
+    if (!f.empty()) std::sscanf(f.c_str(), "%x %x %x", &a, &b, &c);
+    char buf[96];
+    std::snprintf(buf, sizeof(buf), "20201024: 0x%08x 0x%08x 0x%08x\\r\\n", a, b, c);
+    return buf;
+}
+
+// One QMP request line; `out` writes the reply line.
+void qmp_handle(const std::string& line, const std::function<void(const std::string&)>& out) {
+    std::string id;   // verbatim text after "id":
+    const std::size_t at = line.find("\"id\":");
+    if (at != std::string::npos) {
+        std::size_t e = at + 5;
+        while (e < line.size() && line[e] != ',' && line[e] != '}') ++e;
+        id = line.substr(at + 5, e - at - 5);
+    }
+    const std::string tail = id.empty() ? "" : ", \"id\": " + id;
+    if (line.find("\"qmp_capabilities\"") != std::string::npos) {
+        out("{\"return\": {}" + tail + "}\n");
+    } else if (line.find("\"human-monitor-command\"") != std::string::npos) {
+        out("{\"return\": \"" + pl011_text() + "\"" + tail + "}\n");
+    } else if (line.find("\"quit\"") != std::string::npos) {
+        out("{\"return\": {}" + tail + "}\n");
+        orderly_stop();
+    }
+}
+
+const char* const kGreeting = "{\"QMP\": {\"version\": {}, \"capabilities\": []}}\n";
+
+void watch_qmp_stdio() {
+    const auto out = [](const std::string& text) {
+        std::fwrite(text.data(), 1, text.size(), stdout);
+        std::fflush(stdout);
+    };
+    out(kGreeting);
     std::string line;
     int c;
     while ((c = std::fgetc(stdin)) != EOF) {
         if (c == '\n') {
-            if (line == "quit") orderly_stop();
+            qmp_handle(line, out);
             line.clear();
         } else if (c != '\r') {
             line.push_back(static_cast<char>(c));
         }
     }
 }
+
+#ifndef _WIN32
+std::string g_qmp_base;
+
+void watch_qmp_pipe() {
+    const int in  = ::open((g_qmp_base + ".in").c_str(), O_RDWR | O_NONBLOCK);
+    const int out = ::open((g_qmp_base + ".out").c_str(), O_RDWR | O_NONBLOCK);
+    if (in < 0 || out < 0) return;
+    const auto put = [out](const std::string& text) {
+        if (::write(out, text.data(), text.size()) < 0) {}
+    };
+    put(kGreeting);
+    std::string line;
+    while (!g_stop) {
+        char ch;
+        const ssize_t n = ::read(in, &ch, 1);
+        if (n <= 0) { sleep_ms(1); continue; }
+        if (ch == '\n') {
+            qmp_handle(line, put);
+            line.clear();
+        } else if (ch != '\r') {
+            line.push_back(ch);
+        }
+    }
+}
+#endif
 
 void append_received(const std::uint8_t* data, std::size_t n) {
     if (std::FILE* f = std::fopen(join(g_dir, "received").c_str(), "ab")) {
@@ -323,11 +392,15 @@ int qemu_main(int argc, char** argv) {
     g_stubborn = mode == "stubborn";
 
     std::string chardev;
-    bool monitor_stdio = false;
+    bool qmp_stdio = false;
     for (int i = 1; i + 1 < argc; ++i) {
         if (std::strcmp(argv[i], "-chardev") == 0) chardev = argv[i + 1];
-        if (std::strcmp(argv[i], "-monitor") == 0 && std::strcmp(argv[i + 1], "stdio") == 0)
-            monitor_stdio = true;
+        if (std::strcmp(argv[i], "-qmp") == 0) {
+            if (std::strcmp(argv[i + 1], "stdio") == 0) qmp_stdio = true;
+#ifndef _WIN32
+            else if (std::strncmp(argv[i + 1], "pipe:", 5) == 0) g_qmp_base = argv[i + 1] + 5;
+#endif
+        }
     }
 
     const std::string wav_path = wav_audio_path(argc, argv);
@@ -342,7 +415,10 @@ int qemu_main(int argc, char** argv) {
 
     // Bounded whatever a row does or fails to do.
     esp::net::start_detached([] { sleep_ms(120000); std::exit(9); });   // not std::thread::detach (GH #328 lint)
-    if (monitor_stdio) esp::net::start_detached(watch_stdin);
+    if (qmp_stdio) esp::net::start_detached(watch_qmp_stdio);
+#ifndef _WIN32
+    if (!g_qmp_base.empty()) esp::net::start_detached(watch_qmp_pipe);
+#endif
 #ifndef _WIN32
     ::signal(SIGTERM, g_stubborn ? SIG_IGN : on_term);
 #endif

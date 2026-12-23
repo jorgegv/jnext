@@ -28,10 +28,12 @@
 
 #include "core/emulator.h"
 #include "core/emulator_config.h"
+#include "core/saveable.h"
 #include "cpu/z80_cpu.h"
 #include "memory/mmu.h"
 #include "memory/ram.h"
 #include "port/nextreg.h"
+#include "video/border_timing.h"
 #include "video/palette.h"
 #include "video/layer2.h"
 #include "video/renderer.h"
@@ -2001,6 +2003,825 @@ static void test_trb_integration(Emulator& emu) {
     }
 }
 
+// ══════════════════════════════════════════════════════════════════════
+// Group FBRD-INT — GH #594: the full-border picture's strip
+//
+// With the full border on, Emulator::display_frame() is the 640x256 framebuffer
+// with the Next's HDMI strip around it (here 128K-style timing: 16/24 pixels left/
+// right, 16/16 rows top/bottom, output 720x288, output row r = raw line 16 + r,
+// framebuffer row r - 16, columns 0..31 the left strip). The strip is the pixel the
+// real compositor emits where Layer 2, the tilemap and the sprites are clipped off
+// (layer2.vhd:164-167, tilemap.vhd:416-419, sprites.vhd:1043-1067) and only the ULA
+// border and the NR 0x4A fallback remain (zxnext.vhd:7100-7310).
+// ══════════════════════════════════════════════════════════════════════
+
+namespace {
+constexpr int kFbTop = 16;       // output rows above framebuffer row 0
+
+// The shown picture with the full border on.
+const uint32_t* shown_full(Emulator& emu, int& w, int& h) {
+    emu.set_full_border(true);
+    return emu.display_frame(w, h);
+}
+
+// The strip colour of output row `r` (column 0 of the shown picture).
+uint32_t strip_at(Emulator& emu, int r) {
+    int w = 0, h = 0;
+    const uint32_t* p = shown_full(emu, w, h);
+    return p[static_cast<size_t>(r) * static_cast<size_t>(w)];
+}
+
+// The NR 0x14 byte (RRRGGGBB) of an ARGB word, as the compositor compares it.
+uint8_t nr14_of(uint32_t argb) {
+    return static_cast<uint8_t>((((argb >> 21) & 7) << 5) | (((argb >> 13) & 7) << 2) | ((argb >> 6) & 3));
+}
+} // namespace
+
+static void test_fbrd_integration(Emulator& emu) {
+    set_group("FBRD-INT");
+    const uint32_t kFb1C = Renderer::fallback_to_argb(0x1C);
+
+    // FBRD-01 — a plain border: the shown picture is 720x288 and the strip is the ULA
+    // border colour on every row, equal to the framebuffer's own border pixel.
+    {
+        fresh(emu);
+        emu.set_full_border(true);   // tracked from the first frame: off costs nothing and tracks nothing
+        park_cpu_at_halt(emu);
+        emu.port().out(0xFE, 2);
+        emu.run_frame();
+        int w = 0, h = 0;
+        const uint32_t* p = shown_full(emu, w, h);
+        const uint32_t want = emu_paper_argb(emu, 2);   // zxula.vhd:418, 543-553: palette 0x10|border
+        int bad = 0;
+        for (int r = 0; r < h; ++r) {
+            const uint32_t strip = p[static_cast<size_t>(r) * w];
+            const uint32_t strip_r = p[static_cast<size_t>(r) * w + (w - 1)];
+            const int fr = r - kFbTop;
+            const bool in_fb = fr >= 0 && fr < Renderer::FB_HEIGHT;
+            if (strip != want || strip_r != want) ++bad;
+            else if (in_fb && fb_pixel(emu, fr, 0) != strip) ++bad;
+        }
+        check("FBRD-01",
+              "border colour 2: full-border picture is 720x288, every row's left and right strip is the "
+              "ULA palette entry for border 2 and equals the framebuffer's border pixel "
+              "(zxula.vhd:418,543-553; zxnext.vhd:7103)",
+              w == 720 && h == 288 && bad == 0,
+              fmt("%dx%d bad=%d want=0x%08X", w, h, bad, want));
+    }
+
+    // Two Copper programs on a ULA-disabled machine (every pixel is the NR 0x4A fallback), run for
+    // two frames so the Copper's per-frame restart (cvc 0, raw line 64) has set the OLD value and
+    // the WAIT's MOVE then writes the NEW one. A write in the raw line of cvc N first shows in that
+    // raw line (see the PSCAN group above).
+    // FBRD-02 — the split is inside the framebuffer window: every row's strip equals the
+    // framebuffer's own pixel, across the split (the strip follows the in-window convention).
+    {
+        fresh(emu);
+        emu.set_full_border(true);   // tracked from the first frame: off costs nothing and tracks nothing
+        park_cpu_at_halt(emu);
+        nr_write_port(emu, 0x68, 0x80);
+        copper_run(emu, {cu_move(0x4A, 0xE0), cu_wait(100), cu_move(0x4A, 0x1C), CU_HALT});
+        emu.run_frame();
+        emu.run_frame();
+        int w = 0, h = 0;
+        const uint32_t* p = shown_full(emu, w, h);
+        int bad = 0, red = 0, green = 0;
+        for (int fr = 0; fr < Renderer::FB_HEIGHT; ++fr) {
+            const uint32_t strip = p[static_cast<size_t>(fr + kFbTop) * w];
+            const uint32_t pix = fb_pixel(emu, fr, 0);
+            if (strip != pix) ++bad;
+            if (pix == P_RED) ++red;
+            if (pix == P_GREEN) ++green;
+        }
+        check("FBRD-02",
+              "ULA off, Copper restarting at cvc 0 with the old colour and moving the new one at cvc 100: the "
+              "strip equals the framebuffer pixel on every row, old on the 100 rows cvc 0..99 and new "
+              "on the others (zxnext.vhd:7103; copper timing)",
+              bad == 0 && red == 100 && green == Renderer::FB_HEIGHT - 100,
+              fmt("bad=%d red_rows=%d green_rows=%d", bad, red, green));
+    }
+
+    // FBRD-03 — the split is in the top strip (raw line 24 = cvc 271): rows above it keep the old colour.
+    {
+        fresh(emu);
+        emu.set_full_border(true);   // tracked from the first frame: off costs nothing and tracks nothing
+        park_cpu_at_halt(emu);
+        nr_write_port(emu, 0x68, 0x80);
+        copper_run(emu, {cu_move(0x4A, 0xE0), cu_wait(271), cu_move(0x4A, 0x1C), CU_HALT});
+        emu.run_frame();
+        emu.run_frame();
+        int bad = 0;
+        for (int r = 0; r < 16; ++r) {   // raw lines 16..31
+            const uint32_t want = (16 + r < 24) ? P_RED : P_GREEN;
+            if (strip_at(emu, r) != want) ++bad;
+        }
+        check("FBRD-03",
+              "ULA off, Copper MOVE NR 0x4A at raw line 24 (cvc 271): the top strip is the old colour on raw "
+              "lines 16..23 and the new one from line 24 (zxnext.vhd:7103; zxula_timing.vhd:455-466)",
+              bad == 0, fmt("bad rows=%d", bad));
+    }
+
+    // FBRD-04 — the same at the bottom strip (raw line 296 = cvc 232).
+    {
+        fresh(emu);
+        emu.set_full_border(true);   // tracked from the first frame: off costs nothing and tracks nothing
+        park_cpu_at_halt(emu);
+        nr_write_port(emu, 0x68, 0x80);
+        copper_run(emu, {cu_move(0x4A, 0xE0), cu_wait(232), cu_move(0x4A, 0x1C), CU_HALT});
+        emu.run_frame();
+        emu.run_frame();
+        int bad = 0;
+        for (int r = 288 - 16; r < 288; ++r) {   // output rows of raw lines 288..303
+            const uint32_t want = (16 + r < 296) ? P_RED : P_GREEN;
+            if (strip_at(emu, r) != want) ++bad;
+        }
+        check("FBRD-04",
+              "ULA off, Copper MOVE NR 0x4A at raw line 296 (cvc 232): the bottom strip is the old colour on "
+              "raw lines 288..295 and the new one from line 296 (zxnext.vhd:7103; zxula_timing.vhd:455-466)",
+              bad == 0, fmt("bad rows=%d", bad));
+    }
+
+    // FBRD-05 — the exhaustive cross-check against the real compositor: every priority, blend mode,
+    // stencil, ULA enable and NR 0x14 match. The reference is the framebuffer pixel at (0, 0), a
+    // border pixel of the window with the tilemap enabled but clipped off it (NR 0x1B).
+    {
+        fresh(emu);
+        emu.set_full_border(true);   // tracked from the first frame: off costs nothing and tracks nothing
+        park_cpu_at_halt(emu);
+        emu.port().out(0xFE, 2);
+        nr_write_port(emu, 0x4A, 0x1C);
+        const uint8_t border_rgb = nr14_of(emu_paper_argb(emu, 2));
+        for (uint8_t v : {100, 101, 100, 101}) nr_write_port(emu, 0x1B, v);   // clip window off (0,0)
+        int bad = 0, tried = 0, shows_fb = 0, shows_ula = 0;
+        std::string first;
+        for (int prio = 0; prio < 8; ++prio)
+        for (int blend = 0; blend < 4; ++blend)
+        for (int stencil = 0; stencil < 2; ++stencil)
+        for (int ula_off = 0; ula_off < 2; ++ula_off)
+        for (int match = 0; match < 2; ++match)
+        for (int tm_on = 0; tm_on < 2; ++tm_on)
+        for (int tiles_masked = 0; tiles_masked < 2; ++tiles_masked) {
+            nr_write_port(emu, 0x6B, tm_on ? 0x80 : 0x00);   // tilemap enable (the stencil needs it: zxnext.vhd:7130)
+            emu.renderer().set_layer_mask(tiles_masked ? (Renderer::LAYER_ALL & ~Renderer::LAYER_TILES)
+                                                       : Renderer::LAYER_ALL);
+            nr_write_port(emu, 0x15, static_cast<uint8_t>(prio << 2));
+            nr_write_port(emu, 0x68, static_cast<uint8_t>((ula_off << 7) | (blend << 5) | stencil));
+            nr_write_port(emu, 0x14, match ? border_rgb : 0xE3);
+            emu.run_frame();
+            const uint32_t ref = fb_pixel(emu, 0, 0);
+            const uint32_t got = strip_at(emu, 0);
+            ++tried;
+            if (ref == kFb1C) ++shows_fb; else ++shows_ula;
+            if (ref != got) {
+                ++bad;
+                if (first.empty())
+                    first = fmt("prio=%d blend=%d stencil=%d ula_off=%d match=%d tm=%d tiles_masked=%d ref=0x%08X got=0x%08X",
+                                prio, blend, stencil, ula_off, match, tm_on, tiles_masked, ref, got);
+            }
+        }
+        emu.renderer().set_layer_mask(Renderer::LAYER_ALL);
+        check("FBRD-05",
+              "the strip equals the real compositor's border pixel for every NR 0x15 priority x NR 0x68 blend x "
+              "stencil x ULA enable x NR 0x14 match x tilemap enable x tiles layer mask, both outcomes occurring (zxnext.vhd:7100-7352)",
+              bad == 0 && tried == 1024 && shows_fb > 0 && shows_ula > 0,
+              fmt("tried=%d bad=%d fallback=%d ula=%d %s", tried, bad, shows_fb, shows_ula, first.c_str()));
+    }
+
+    // FBRD-06 — a loaded state decides the strip: change the border after saving, load, render:
+    // the published strip is the SAVED border, not the one the frame after the save ended with.
+    {
+        fresh(emu);
+        emu.set_full_border(true);   // tracked from the first frame: off costs nothing and tracks nothing
+        park_cpu_at_halt(emu);
+        emu.port().out(0xFE, 2);
+        emu.run_frame();
+        StateWriter measure;
+        emu.save_state(measure);
+        std::vector<uint8_t> buf(measure.position(), 0);
+        StateWriter sw(buf.data(), buf.size());
+        emu.save_state(sw);
+        const uint32_t saved_colour = emu_paper_argb(emu, 2);
+        emu.port().out(0xFE, 5);
+        emu.run_frame();
+        const bool changed = strip_at(emu, 0) == emu_paper_argb(emu, 5);
+        StateReader sr(buf.data(), buf.size());
+        const bool loaded = emu.load_state(sr);
+        emu.render_framebuffer_now();
+        int bad = 0;
+        for (int r = 0; r < 288; ++r)
+            if (strip_at(emu, r) != saved_colour) ++bad;
+        check("FBRD-06",
+              "load_state() then a render: every strip row is the loaded border, not the colour the frame "
+              "before the load ended with (the refill the load performs)",
+              changed && loaded && bad == 0, fmt("changed=%d loaded=%d bad=%d", changed, loaded, bad));
+    }
+
+    // FBRD-07 — a frame that is not rendered publishes nothing: the strip stays the last rendered frame's.
+    {
+        fresh(emu);
+        emu.set_full_border(true);   // tracked from the first frame: off costs nothing and tracks nothing
+        park_cpu_at_halt(emu);
+        emu.port().out(0xFE, 2);
+        emu.run_frame();
+        emu.port().out(0xFE, 5);
+        emu.set_render_enabled(false);
+        emu.run_frame();
+        const bool held = strip_at(emu, 0) == emu_paper_argb(emu, 2) && strip_at(emu, 287) == emu_paper_argb(emu, 2);
+        emu.set_render_enabled(true);
+        emu.run_frame();
+        const bool moved = strip_at(emu, 0) == emu_paper_argb(emu, 5) && strip_at(emu, 287) == emu_paper_argb(emu, 5);
+        check("FBRD-07",
+              "a frame run with rendering off leaves the strip as the last rendered frame had it; the next "
+              "rendered frame shows the new border",
+              held && moved, fmt("held=%d moved=%d", held, moved));
+    }
+
+    // FBRD-08 — ULAnext format 0xFF: the border is ula_select_bgnd, so the strip is the fallback.
+    {
+        fresh(emu);
+        emu.set_full_border(true);   // tracked from the first frame: off costs nothing and tracks nothing
+        park_cpu_at_halt(emu);
+        emu.port().out(0xFE, 2);
+        nr_write_port(emu, 0x4A, 0x1C);
+        nr_write_port(emu, 0x42, 0xFF);
+        nr_write_port(emu, 0x43, 0x01);
+        emu.run_frame();
+        check("FBRD-08",
+              "ULAnext with format 0xFF: the strip is the NR 0x4A fallback, like the framebuffer's border "
+              "(zxula.vhd:498-502; zxnext.vhd:6987-6991)",
+              strip_at(emu, 0) == kFb1C && fb_pixel(emu, 0, 0) == kFb1C &&
+              strip_at(emu, 287) == kFb1C,
+              fmt("strip=0x%08X fb=0x%08X want=0x%08X", strip_at(emu, 0), fb_pixel(emu, 0, 0), kFb1C));
+    }
+
+    // FBRD-09 — Timex hi-res (port 0xFF = 0x1E: mode 110, paper 3): the border comes from the
+    // Timex route. zxula.vhd:419: attr = "01" & ~paper & paper; the std encoder gives
+    // ula_pixel = "00011" & attr(5:3) (:543-553) = 0x18 | 4 = 0x1C.
+    {
+        fresh(emu);
+        emu.set_full_border(true);   // tracked from the first frame: off costs nothing and tracks nothing
+        park_cpu_at_halt(emu);
+        emu.port().out(0xFE, 2);
+        emu.port().out(0xFF, 0x1E);
+        emu.run_frame();
+        const bool bank = emu.palette().read_control() & 0x02;
+        const uint32_t want = emu.palette().ula_colour(bank, 0x1C);
+        check("FBRD-09",
+              "Timex hi-res paper 3: the strip is ULA palette entry 0x1C (zxula.vhd:419,543-553) and equals "
+              "the framebuffer's border pixel",
+              strip_at(emu, 0) == want && fb_pixel(emu, 0, 0) == want && strip_at(emu, 287) == want,
+              fmt("strip=0x%08X fb=0x%08X want=0x%08X", strip_at(emu, 0), fb_pixel(emu, 0, 0), want));
+    }
+
+    // FBRD-10 — the host layer mask without the ULA removes the border: the strip is the fallback.
+    {
+        fresh(emu);
+        emu.set_full_border(true);   // tracked from the first frame: off costs nothing and tracks nothing
+        park_cpu_at_halt(emu);
+        emu.port().out(0xFE, 2);
+        nr_write_port(emu, 0x4A, 0x1C);
+        emu.renderer().set_layer_mask(Renderer::LAYER_ALL & ~Renderer::LAYER_ULA);
+        emu.run_frame();
+        const bool masked = strip_at(emu, 0) == kFb1C && fb_pixel(emu, 0, 0) == kFb1C;
+        emu.renderer().set_layer_mask(Renderer::LAYER_ALL);
+        emu.run_frame();
+        const bool back = strip_at(emu, 0) == emu_paper_argb(emu, 2);
+        check("FBRD-10",
+              "layer mask without the ULA: the strip is the NR 0x4A fallback, as the framebuffer's border "
+              "is; with the mask lifted it is the border again (renderer.h LayerMask)",
+              masked && back, fmt("masked=%d back=%d", masked, back));
+    }
+
+    // FBRD-11 — per Timex mode x encoder: the framebuffer's left border pixel of a DISPLAY row,
+    // the strip, and Ula::border_argb() agree.
+    {
+        struct Mode { const char* name; uint8_t port_ff; };
+        const Mode modes[] = {{"standard", 0x00}, {"hi-colour", 0x02}, {"hi-res", 0x1E}};
+        std::string bad;
+        for (const Mode& m : modes)
+        for (int enc = 0; enc < 3; ++enc) {
+            ula_fixture(emu, 0x07);
+            emu.set_full_border(true);   // tracked from the first frame: off costs nothing and tracks nothing
+            emu.port().out(0xFE, 2);
+            nr_write_port(emu, 0x4A, 0x1C);
+            emu.port().out(0xFF, m.port_ff);
+            if (enc == 1) {   // ULA+
+                emu.port().out(0xBF3B, 0x40);
+                emu.port().out(0xFF3B, 0x01);
+            } else if (enc == 2) {   // ULAnext, format 0x0F
+                nr_write_port(emu, 0x42, 0x0F);
+                nr_write_port(emu, 0x43, 0x01);
+            }
+            emu.run_frame();
+            const int fr = 100;   // a display row
+            const uint32_t fbpx = fb_pixel(emu, fr, 0);
+            const uint32_t strip = strip_at(emu, fr + kFbTop);
+            const uint32_t ula = emu.ula().border_argb(Renderer::fallback_to_argb(emu.renderer().fallback_colour()));
+            if (fbpx != strip || strip != ula)
+                bad += fmt("%s/enc%d fb=0x%08X strip=0x%08X ula=0x%08X; ", m.name, enc, fbpx, strip, ula);
+        }
+        check("FBRD-11",
+              "Timex standard / hi-colour / hi-res x standard / ULA+ / ULAnext encoders: the framebuffer's "
+              "left border pixel of a display row, the strip and the ULA's border colour agree "
+              "(zxula.vhd:414-419,492-553)",
+              bad.empty(), bad);
+    }
+
+    // FBRD-13 -- each toggle advances the framebuffer generation (frontends and the composed-picture
+    // cache key on it), and on / off / on with no frame between shows the NEW live colour, not the picture
+    // composed before the toggle.
+    {
+        fresh(emu);
+        park_cpu_at_halt(emu);
+        nr_write_port(emu, 0x68, 0x80);   // ULA off: the fallback colour is the border
+        nr_write_port(emu, 0x4A, 0xE0);
+        emu.set_full_border(true);
+        emu.run_frame();
+        int w = 0, h = 0;
+        const uint32_t before = emu.display_frame(w, h)[0];   // composed and cached with the old colour
+        const uint64_t g0 = emu.framebuffer_generation();
+        emu.set_full_border(false);
+        const uint64_t g1 = emu.framebuffer_generation();
+        nr_write_port(emu, 0x4A, 0x1C);
+        emu.set_full_border(true);
+        const uint64_t g2 = emu.framebuffer_generation();
+        const uint32_t after = emu.display_frame(w, h)[0];
+        check("FBRD-13",
+              "set_full_border() advances the framebuffer generation on each toggle, and on / off / on with the "
+              "fallback colour changed in between and no frame run shows the new live colour",
+              g1 > g0 && g2 > g1 && before == Renderer::fallback_to_argb(0xE0) &&
+                  after == Renderer::fallback_to_argb(0x1C),
+              fmt("g=%llu,%llu,%llu before=0x%08X after=0x%08X", (unsigned long long)g0, (unsigned long long)g1,
+                  (unsigned long long)g2, before, after));
+    }
+
+    // FBRD-12 -- off costs nothing and tracks nothing: a split run with the setting off leaves
+    // no per-line colours, so turning it on shows the live colour on every strip row until the
+    // next frame records its own (the zero-cost-when-off requirement).
+    {
+        fresh(emu);
+        park_cpu_at_halt(emu);
+        nr_write_port(emu, 0x68, 0x80);   // ULA off: the fallback colour is the border
+        copper_run(emu, {cu_move(0x4A, 0xE0), cu_wait(100), cu_move(0x4A, 0x1C), CU_HALT});
+        emu.run_frame();
+        emu.run_frame();
+        int w = 0, h = 0;
+        const uint32_t* off_px = emu.display_frame(w, h);
+        const bool plain = w == 640 && h == Renderer::FB_HEIGHT && off_px == emu.get_framebuffer();
+        const int mid = kFbTop + 40;   // inside the red part of the split (Copper restarts at framebuffer row 32)
+        const uint32_t top = strip_at(emu, mid);
+        const uint32_t bottom = strip_at(emu, 287);
+        const uint32_t live = Renderer::fallback_to_argb(emu.renderer().fallback_colour());
+        emu.run_frame();
+        const bool split_now = strip_at(emu, mid) != strip_at(emu, 287);
+        check("FBRD-12",
+              "with the full border off the shown picture is the plain 640x256 framebuffer and no strip is tracked: "
+              "switching it on shows one live colour on every row, and the next frame records the split",
+              plain && top == bottom && top == live && split_now,
+              fmt("plain=%d top=0x%08X bottom=0x%08X live=0x%08X split_next=%d", plain, top, bottom, live, split_now));
+    }
+}
+
+// ══════════════════════════════════════════════════════════════════════
+// Group BRAS-INT — the border at its raster position (GH #642)
+// VHDL: zxula.vhd:368-380 (sload: one sample per 8-pixel cell), :418, :421-431,
+//       :443-448 (Pentagon: per CLK_14 pixel), zxnext.vhd:3587-3605 (port_fe_reg,
+//       port_fe_border). A guest program writes port 0xFE at a place the test
+//       sweeps one NOP (or one INC HL) at a time; an io observer records the
+//       write's bus request edge, and the picture is compared with an oracle that
+//       scans the VHDL sample instants (a different formulation than the
+//       closed form in border_timing.h).
+// jnext: src/video/border_timing.h, Ula::border_write_at, Emulator port 0xFE handler
+// ══════════════════════════════════════════════════════════════════════
+
+namespace {
+struct BrasMachine { int cpl; int min_hactive; int vblank_top; bool pentagon; };
+constexpr BrasMachine kBrasNext{1824, 136, 32, false};   // zxula_timing.vhd:195-204
+constexpr BrasMachine kBrasPentagon{1792, 128, 48, true}; // :160-168
+
+struct BrasWrite { int64_t e; int div; uint8_t colour; };   // e: master cycles from the frame start
+
+struct BrasPos { int row; int x; };
+// The first framebuffer column (cell start, or Pentagon column) whose sample instant is
+// after the write reaches port_fe_border: scanned, not computed.
+BrasPos bras_oracle_pos(const BrasWrite& w, const BrasMachine& m) {
+    const int D = w.div / 2 > 1 ? w.div / 2 : 1;      // port_fe_reg then the falling CLK_CPU edge
+    const int64_t t = w.e + D;
+    const int line = static_cast<int>(t / m.cpl);
+    const int off = static_cast<int>(t % m.cpl);
+    const int base = 4 * (m.min_hactive - 31) + 2;    // sample of column 0's cell (phc -32, CLK_14 edge)
+    BrasPos p{line - m.vblank_top, 688};
+    if (m.pentagon) {
+        for (int c = -48; c < 688; ++c)
+            if (off < base + 2 * c) { p.x = c; break; }
+    } else {
+        for (int j = -3; j < 43; ++j)
+            if (off < base + 32 * j) { p.x = 16 * j; break; }
+    }
+    return p;
+}
+
+// The colour the border has at (row, column) after the writes, starting from `start`.
+uint8_t bras_oracle_colour(const std::vector<BrasWrite>& ws, const BrasMachine& m, int row, int col,
+                           uint8_t start = 0) {
+    uint8_t c = start;
+    for (const BrasWrite& w : ws) {
+        const BrasPos p = bras_oracle_pos(w, m);
+        if (p.row < row || (p.row == row && p.x <= col)) c = w.colour;
+    }
+    return c;
+}
+
+bool bras_fresh(Emulator& emu, MachineType type) {
+    EmulatorConfig cfg;
+    cfg.type = type;
+    cfg.rewind_buffer_frames = 0;
+    return emu.init(cfg);
+}
+
+struct BrasStep { int nops; bool inc_hl; uint8_t colour; };
+
+// Guest program at 0x8000: `lead` NOPs, then per step [INC HL] NOPs LD A,c OUT (0xFE),A; then HALT.
+// Records every port 0xFE write's bus request edge into `out`.
+void bras_start(Emulator& emu, int lead, const std::vector<BrasStep>& steps,
+                std::vector<BrasWrite>& out, const std::vector<uint8_t>& pre = {}) {
+    std::vector<uint8_t> prog = pre;
+    for (int i = 0; i < lead; ++i) prog.push_back(0x00);
+    for (const BrasStep& st : steps) {
+        if (st.inc_hl) prog.push_back(0x23);
+        for (int i = 0; i < st.nops; ++i) prog.push_back(0x00);
+        prog.push_back(0x3E); prog.push_back(st.colour);
+        prog.push_back(0xD3); prog.push_back(0xFE);
+    }
+    prog.push_back(0x76);
+    for (size_t i = 0; i < prog.size(); ++i)
+        emu.mmu().write(static_cast<uint16_t>(0x8000 + i), prog[i]);
+    auto regs = emu.cpu().get_registers();
+    regs.PC = 0x8000; regs.SP = 0xFFFD; regs.IFF1 = 0; regs.IFF2 = 0;
+    emu.cpu().set_registers(regs);
+    size_t k = 0;
+    std::vector<uint8_t> colours;
+    for (const BrasStep& st : steps) colours.push_back(st.colour);
+    emu.port().add_io_observer([&emu, &out, colours, k](uint16_t port, bool is_read) mutable {
+        if (is_read || (port & 1) != 0 || k >= colours.size()) return;
+        out.push_back({static_cast<int64_t>(emu.port_fe_write_time()) -
+                       static_cast<int64_t>(emu.current_frame_cycle()),
+                       emu.clock().cpu_divisor(), colours[k++]});
+    });
+}
+
+// Mismatches between the framebuffer and the oracle over every row, border columns only (the paper
+// columns of a display row must show the black paper); `why` names the first.
+int bras_check_fb(Emulator& emu, const std::vector<BrasWrite>& ws, const BrasMachine& m, std::string& why) {
+    int bad = 0;
+    for (int r = 0; r < Renderer::FB_HEIGHT; ++r) {
+        const bool display_row = r >= 32 && r < 224;
+        for (int c = 0; c < 640; ++c) {
+            uint32_t want;
+            if (display_row && c >= 64 && c < 576)
+                want = emu_paper_argb(emu, 0);
+            else
+                want = emu_paper_argb(emu, bras_oracle_colour(ws, m, r, c));
+            if (fb_pixel(emu, r, c) != want) {
+                if (bad++ == 0) why = fmt("row %d col %d got 0x%08X want 0x%08X", r, c, fb_pixel(emu, r, c), want);
+            }
+        }
+    }
+    return bad;
+}
+
+// The sweep: `lead` NOPs reach (about) the start of raw line `raw_line`; step counts 0..max add NOPs
+// before one OUT. Returns the number of runs and the failures; `cells` counts distinct first columns seen.
+struct BrasSweep { int runs = 0, bad = 0, in_row = 0, at_end = 0; std::string why; std::vector<int> xs; };
+BrasSweep bras_sweep(Emulator& emu, MachineType type, const BrasMachine& m, int raw_line,
+                     int from, int to, bool inc_hl, int row_mark) {
+    BrasSweep sw;
+    for (int s = from; s <= to; ++s) {
+        bras_fresh(emu, type);
+        std::vector<BrasWrite> ws;
+        bras_start(emu, raw_line * m.cpl / 32, {{s, inc_hl, 5}}, ws);
+        emu.run_frame();
+        ++sw.runs;
+        if (ws.size() != 1) { ++sw.bad; sw.why = "no write recorded"; continue; }
+        const BrasPos p = bras_oracle_pos(ws[0], m);
+        if (p.row == row_mark) { ++sw.in_row; sw.xs.push_back(p.x); }
+        if (p.row == row_mark && p.x >= 640) ++sw.at_end;
+        std::string w;
+        sw.bad += bras_check_fb(emu, ws, m, w) != 0;
+        if (!w.empty() && sw.why.empty()) sw.why = fmt("s=%d %s", s, w.c_str());
+    }
+    return sw;
+}
+} // namespace
+
+[[gnu::noinline]] static void test_bras_integration_grid(Emulator& emu) {
+    set_group("BRAS-INT");
+    // BRAS-40 — the write shows from the first sampled cell: a sweep of one NOP (= one 3.5 MHz cell) per
+    // run across top border row 10, every row of the picture checked against the oracle.
+    {
+        const BrasSweep sw = bras_sweep(emu, MachineType::ZXN_ISSUE2, kBrasNext, 32 + 10, 0, 52, false, 10);
+        bool moved = false;
+        for (size_t i = 1; i < sw.xs.size(); ++i) moved |= sw.xs[i] != sw.xs[0];
+        check("BRAS-40",
+              "zxula.vhd:368-380,421-431 - Next 3.5 MHz, one OUT per run in top border row 10, swept a cell "
+              "at a time: the picture shows it from the oracle's cell and every other row is unchanged",
+              sw.bad == 0 && sw.runs == 53 && sw.in_row >= 40 && moved,
+              fmt("runs=%d bad=%d in_row=%d %s", sw.runs, sw.bad, sw.in_row, sw.why.c_str()));
+    }
+    // BRAS-41 — the same with INC HL (6 T-states) ahead: a half-cell phase, so the strict boundary
+    // (W + D < S) is crossed from the other side.
+    {
+        const BrasSweep sw = bras_sweep(emu, MachineType::ZXN_ISSUE2, kBrasNext, 32 + 10, 0, 52, true, 10);
+        check("BRAS-41",
+              "zxnext.vhd:3601-3605 - the same sweep shifted by 6 T-states: still the oracle's cell",
+              sw.bad == 0 && sw.in_row >= 40,
+              fmt("runs=%d bad=%d in_row=%d %s", sw.runs, sw.bad, sw.in_row, sw.why.c_str()));
+    }
+    // BRAS-42 — a display row (fb row 100): left strip, paper and right strip against the oracle.
+    {
+        const BrasSweep sw = bras_sweep(emu, MachineType::ZXN_ISSUE2, kBrasNext, 32 + 100, 0, 52, false, 100);
+        check("BRAS-42",
+              "zxula.vhd:368-380,421-431 - OUT in display row 100's own time: left strip old up to the "
+              "cell, right strip new from it, the paper area untouched",
+              sw.bad == 0 && sw.in_row >= 40,
+              fmt("runs=%d bad=%d in_row=%d %s", sw.runs, sw.bad, sw.in_row, sw.why.c_str()));
+    }
+    // BRAS-43 — after the row's last sample (right border / hblank) the row keeps its colour and the
+    // next row starts with the new one.
+    {
+        const BrasSweep sw = bras_sweep(emu, MachineType::ZXN_ISSUE2, kBrasNext, 32 + 10, 48, 52, false, 10);
+        bool next_row_new = false;
+        {
+            bras_fresh(emu, MachineType::ZXN_ISSUE2);
+            std::vector<BrasWrite> ws;
+            bras_start(emu, (32 + 10) * kBrasNext.cpl / 32, {{52, false, 5}}, ws);
+            emu.run_frame();
+            next_row_new = ws.size() == 1 && bras_oracle_pos(ws[0], kBrasNext).x >= 640 &&
+                           fb_pixel(emu, 10, 639) == emu_paper_argb(emu, 0) &&
+                           fb_pixel(emu, 11, 0) == emu_paper_argb(emu, 5);
+        }
+        check("BRAS-43",
+              "zxula.vhd:368-380 - a write after the row's last sample: that row keeps the old colour, "
+              "the next one starts with the new (it used to recolour its own row)",
+              sw.bad == 0 && sw.at_end >= 1 && next_row_new,
+              fmt("runs=%d bad=%d at_end=%d next_row_new=%d %s", sw.runs, sw.bad, sw.at_end, next_row_new, sw.why.c_str()));
+    }
+}
+
+[[gnu::noinline]] static void test_bras_integration_machines(Emulator& emu) {
+    set_group("BRAS-INT");
+    // BRAS-44 — Next at 28 MHz: two OUTs close together in one top border row, so two splits.
+    {
+        int runs = 0, bad = 0, both_in_row = 0, two_cells = 0;
+        std::string why;
+        for (int s = 0; s <= 455; s += 29) {
+            for (int gap : {0, 3, 6}) {
+                bras_fresh(emu, MachineType::ZXN_ISSUE2);
+                nr_write_port(emu, 0x07, 3);          // 28 MHz, committed after the first instruction
+                // LD BC,n; DEC BC / LD A,B / OR C / JR NZ: 26 T-states a turn, about to raw line 42.
+                const int n = (42 * kBrasNext.cpl) / 26 - 4;
+                std::vector<BrasWrite> ws;
+                bras_start(emu, 0, {{s, false, 5}, {gap, false, 2}}, ws,
+                           {0x01, static_cast<uint8_t>(n & 0xFF), static_cast<uint8_t>(n >> 8),
+                            0x0B, 0x78, 0xB1, 0x20, 0xFB});
+                emu.run_frame();
+                ++runs;
+                if (ws.size() != 2) { ++bad; why = "writes recorded != 2"; continue; }
+                const BrasPos a = bras_oracle_pos(ws[0], kBrasNext), b = bras_oracle_pos(ws[1], kBrasNext);
+                if (a.row == b.row && a.row >= 0 && a.row < 256) {
+                    ++both_in_row;
+                    if (a.x != b.x) ++two_cells;
+                }
+                std::string w;
+                if (bras_check_fb(emu, ws, kBrasNext, w) != 0) { ++bad; if (why.empty()) why = fmt("s=%d gap=%d %s", s, gap, w.c_str()); }
+            }
+        }
+        check("BRAS-44",
+              "zxnext.vhd:3601-3605 - Next 28 MHz (D = 1): two OUTs a few T-states apart in one row give "
+              "the oracle's splits (a cell apart or in one cell)",
+              bad == 0 && both_in_row >= 4 && two_cells >= 1,
+              fmt("runs=%d bad=%d both_in_row=%d two_cells=%d %s", runs, bad, both_in_row, two_cells, why.c_str()));
+    }
+    // BRAS-45 — Pentagon timing: the split is at a COLUMN, not a cell.
+    {
+        const BrasSweep sw = bras_sweep(emu, MachineType::PENTAGON, kBrasPentagon, 48 + 10, 0, 52, true, 10);
+        bool column = false;
+        for (int x : sw.xs) column |= (x % 16) != 0 && x > 0 && x < 640;
+        check("BRAS-45",
+              "zxula.vhd:443-448 - Pentagon timing samples every CLK_14 edge: the split lands on a column "
+              "that is not a multiple of 16",
+              sw.bad == 0 && sw.in_row >= 40 && column,
+              fmt("runs=%d bad=%d in_row=%d column=%d %s", sw.runs, sw.bad, sw.in_row, column, sw.why.c_str()));
+    }
+}
+
+struct BrasDma { size_t writes = 0; int bad = -1; bool increasing = false; int dma_state = 0; int64_t min_gap = 0; std::string why; };
+
+// One DMA transfer of @p n bytes (colours 5,2,6,1 repeating up to 4 bytes; 5,2 alternating beyond) from
+// 0x9000 to port 0xFE; the guest's ENABLE lands about raw line 41. @p wr4 0xCD = burst mode, 0xAD = continuous mode (R4 bits 6:5, dma.vhd:92,601).
+BrasDma bras_dma_run(Emulator& emu, bool prescaler, uint8_t wr4, int n) {
+    BrasDma r;
+    bras_fresh(emu, MachineType::ZXN_ISSUE2);
+    std::vector<uint8_t> colours;
+    for (int i = 0; i < n; ++i) colours.push_back(n == 4 ? static_cast<uint8_t>("\x05\x02\x06\x01"[i]) : (i & 1 ? 2 : 5));
+    for (int i = 0; i < n; ++i) emu.mmu().write(static_cast<uint16_t>(0x9000 + i), colours[i]);
+    std::vector<uint8_t> dma = {0x7D, 0x00, 0x90, static_cast<uint8_t>(n & 0xFF), static_cast<uint8_t>(n >> 8), 0x14};
+    if (prescaler) { dma.push_back(0x68); dma.push_back(0x21); dma.push_back(0x37); }
+    else           dma.push_back(0x28);
+    for (uint8_t b : {wr4, uint8_t{0xFE}, uint8_t{0x00}, uint8_t{0xCF}}) dma.push_back(b);
+    nr_write_port(emu, 0x82, 0xFF);     // port 0x6B enabled (NR 0x82 b5)
+    for (uint8_t b : dma) emu.port().out(0x6B, b);
+    std::vector<uint8_t> pre(2300, 0x00);   // NOPs to about raw line 41
+    for (uint8_t b : {0x01, 0x6B, 0x00, 0x3E, 0x87, 0xED, 0x79}) pre.push_back(static_cast<uint8_t>(b));
+    std::vector<BrasWrite> ws;
+    bras_start(emu, 0, {}, ws, pre);
+    size_t k = 0;
+    emu.port().add_io_observer([&emu, &ws, &colours, &k](uint16_t port, bool is_read) {
+        if (is_read || (port & 1) != 0 || k >= colours.size()) return;
+        ws.push_back({static_cast<int64_t>(emu.port_fe_write_time()) - static_cast<int64_t>(emu.current_frame_cycle()),
+                      emu.clock().cpu_divisor(), colours[k++]});
+    });
+    emu.run_frame();
+    r.writes = ws.size();
+    r.dma_state = static_cast<int>(emu.dma().state());
+    r.increasing = ws.size() == static_cast<size_t>(n);
+    r.min_gap = 1 << 30;
+    for (size_t i = 1; i < ws.size(); ++i) {
+        const int64_t g = ws[i].e - ws[i - 1].e;
+        if (g < r.min_gap) r.min_gap = g;
+        r.increasing &= g >= ws[i].div;    // at least one CPU clock (one T-state) apart
+    }
+    if (n == 4) r.bad = ws.size() == 4 ? bras_check_fb(emu, ws, kBrasNext, r.why) : -1;
+    else r.bad = 0;
+    return r;
+}
+
+[[gnu::noinline]] static void test_bras_integration_dma_state(Emulator& emu) {
+    set_group("BRAS-INT");
+    // BRAS-46 — a DMA transfer to port 0xFE: each byte is a write at its own time in the burst.
+    {
+        const BrasDma r = bras_dma_run(emu, true, 0xCD, 4);
+        check("BRAS-46",
+              "zxnext.vhd:1829,1834,3587-3594 - a prescaled DMA burst to port 0xFE: four writes, each placed "
+              "at its own time in the burst (strictly later each), the picture matching the oracle",
+              r.bad == 0 && r.increasing, fmt("writes=%zu bad=%d increasing=%d dma_state=%d %s", r.writes, r.bad,
+                                              r.increasing, r.dma_state, r.why.c_str()));
+    }
+    // BRAS-50 — the same without the prescaler: one execute_burst() moves every byte with no clock advance
+    // between them, so only the burst mark can give each its own time. Continuous (0xAD) and burst (0xCD) modes.
+    {
+        const BrasDma a = bras_dma_run(emu, false, 0xAD, 4);   // continuous
+        const BrasDma c = bras_dma_run(emu, false, 0xCD, 4);   // burst
+        check("BRAS-50",
+              "zxnext.vhd:1829,1834,3587-3594 - an unprescaled continuous-mode and burst-mode DMA transfer to port 0xFE: "
+              "four writes at distinct strictly increasing times (at least one CPU clock apart), picture as the oracle",
+              a.bad == 0 && a.increasing && c.bad == 0 && c.increasing,
+              fmt("continuous: writes=%zu bad=%d inc=%d gap=%lld; burst: writes=%zu bad=%d inc=%d gap=%lld %s %s",
+                  a.writes, a.bad, a.increasing, static_cast<long long>(a.min_gap), c.writes, c.bad, c.increasing,
+                  static_cast<long long>(c.min_gap), a.why.c_str(), c.why.c_str()));
+    }
+    // BRAS-51 — the stress variant: 4096 alternating bytes in one unprescaled transfer.
+    {
+        const BrasDma r = bras_dma_run(emu, false, 0xAD, 4096);
+        check("BRAS-51",
+              "zxnext.vhd:1829,1834,3587-3594 - 4096 alternating bytes in one unprescaled continuous-mode DMA transfer to port "
+              "0xFE: every write has its own, strictly later time",
+              r.writes == 4096 && r.increasing,
+              fmt("writes=%zu increasing=%d gap=%lld", r.writes, r.increasing, static_cast<long long>(r.min_gap)));
+    }
+    // BRAS-47 — a loaded state keeps the row start colours and no split.
+    {
+        bras_fresh(emu, MachineType::ZXN_ISSUE2);
+        std::vector<BrasWrite> ws;
+        bras_start(emu, (32 + 10) * kBrasNext.cpl / 32, {{20, false, 5}}, ws);
+        emu.run_frame();
+        const BrasPos p = ws.size() == 1 ? bras_oracle_pos(ws[0], kBrasNext) : BrasPos{-1, -1};
+        const bool split = p.row == 10 && p.x > 0 && p.x < 640 && fb_pixel(emu, 10, 639) == emu_paper_argb(emu, 5)
+                           && fb_pixel(emu, 10, 0) == emu_paper_argb(emu, 0);
+        StateWriter measure;
+        emu.save_state(measure);
+        std::vector<uint8_t> buf(measure.position(), 0);
+        StateWriter sw(buf.data(), buf.size());
+        emu.save_state(sw);
+        StateReader sr(buf.data(), buf.size());
+        const bool loaded = emu.load_state(sr);
+        emu.render_framebuffer_now();
+        bool row_whole = true;
+        for (int c = 0; c < 640; ++c) row_whole &= fb_pixel(emu, 10, c) == fb_pixel(emu, 10, 0);
+        check("BRAS-47",
+              "load_state() then a render: rows keep their start colours and no split of the saved frame "
+              "survives (row 10 is one colour)",
+              split && loaded && row_whole && fb_pixel(emu, 12, 0) == emu_paper_argb(emu, 5),
+              fmt("split=%d loaded=%d row_whole=%d", split, loaded, row_whole));
+    }
+    // BRAS-52 — the saved row start colours (border_per_line) cross the stream at the right rows: a state saved
+    // from one Emulator and loaded into a FRESH one returns rows 0 and 255 (and 224..255) with their colours.
+    {
+        bras_fresh(emu, MachineType::ZXN_ISSUE2);
+        Ula& u = emu.ula();
+        u.set_border(0);
+        u.init_border_per_line();         // a frame start: no row fixed yet, live colour black
+        u.border_write_at(1, -1, 0);      // strip row -1 starts black, then 1
+        u.border_write_at(2, 0, 0);       // row 0 starts 1
+        u.border_write_at(3, 224, 0);     // rows 1..224 start 2
+        u.border_write_at(4, 230, 0);     // rows 225..230 start 3
+        u.border_write_at(5, 255, 0);     // rows 231..255 start 4
+        u.border_fix_rows_through(border_timing::kRowMax);
+        StateWriter measure;
+        emu.save_state(measure);
+        std::vector<uint8_t> buf(measure.position(), 0);
+        StateWriter sw(buf.data(), buf.size());
+        emu.save_state(sw);
+        Emulator fresh_emu;
+        bool built = build_next_emulator(fresh_emu);
+        bool loaded = false;
+        if (built) {
+            StateReader sr(buf.data(), buf.size());
+            loaded = fresh_emu.load_state(sr);
+        }
+        int bad = 0;
+        std::string first;
+        for (int r = 0; r < 256; ++r) {
+            if (!built || fresh_emu.ula().border_start(r) != emu.ula().border_start(r)) {
+                if (bad++ == 0) first = fmt("row %d", r);
+            }
+        }
+        const bool distinct = emu.ula().border_start(0) == 1 && emu.ula().border_start(1) == 2 &&
+                              emu.ula().border_start(224) == 2 && emu.ula().border_start(225) == 3 &&
+                              emu.ula().border_start(255) == 4;
+        check("BRAS-52",
+              "zxula.vhd:368-380 - the serialised row start colours are framebuffer rows 0..255: a fresh "
+              "Emulator loading a saved state gets rows 0, 224..255 back with their colours",
+              built && loaded && distinct && bad == 0,
+              fmt("built=%d loaded=%d distinct=%d bad=%d %s starts %d %d %d %d %d", built, loaded, distinct, bad, first.c_str(),
+                  emu.ula().border_start(0), emu.ula().border_start(1), emu.ula().border_start(224), emu.ula().border_start(225), emu.ula().border_start(255)));
+    }
+    // BRAS-49 — a split of one frame does not survive into the next: the second frame has no writes, so row 10
+    // starts with the colour the first ended with and is that one colour from end to end.
+    {
+        bras_fresh(emu, MachineType::ZXN_ISSUE2);
+        std::vector<BrasWrite> ws;
+        bras_start(emu, (32 + 10) * kBrasNext.cpl / 32, {{4, false, 5}, {20, false, 3}}, ws);
+        emu.run_frame();
+        const bool two = ws.size() == 2 && bras_oracle_pos(ws[0], kBrasNext).row == 10 &&
+                         bras_oracle_pos(ws[1], kBrasNext).row == 10 &&
+                         bras_oracle_pos(ws[0], kBrasNext).x < bras_oracle_pos(ws[1], kBrasNext).x &&
+                         bras_oracle_pos(ws[1], kBrasNext).x < 640;
+        emu.run_frame();   // the CPU is halted: no write
+        bool whole = true;
+        for (int c = 0; c < 640; ++c) whole &= fb_pixel(emu, 10, c) == emu_paper_argb(emu, 3);
+        check("BRAS-49",
+              "zxula.vhd:368-380 - the frame start re-baselines the border: the splits of the previous "
+              "frame are gone, row 10 of a frame with no write is the live colour end to end",
+              two && whole, fmt("two=%d whole=%d", two, whole));
+    }
+}
+
+[[gnu::noinline]] static void test_bras_integration_strip(Emulator& emu) {
+    set_group("BRAS-INT");
+    // BRAS-48 — full border on: the strips follow the splits. Rows outside the framebuffer
+    // (raw line 24 = fb row -8) and the left strip of fb row 10; the window is the framebuffer.
+    int runs = 0, bad = 0, bad_window = 0, strip_split = 0;
+    std::string why;
+    auto run = [&](int raw_line, int s) {
+        bras_fresh(emu, MachineType::ZXN_ISSUE2);
+        emu.set_full_border(true);
+        std::vector<BrasWrite> ws;
+        bras_start(emu, raw_line * kBrasNext.cpl / 32, {{s, false, 5}}, ws);
+        emu.run_frame();
+        ++runs;
+        if (ws.size() != 1) { ++bad; why = "no write"; return; }
+        int w = 0, h = 0;
+        const uint32_t* p = emu.display_frame(w, h);
+        const int lx = 32, top = 16;   // the window: 16 left, 24 right (HDMIW-03), 16 top
+        if (w != 720 || h != 288) { ++bad; why = fmt("size %dx%d", w, h); return; }
+        for (int r = 0; r < h; ++r) {
+            for (int c = 0; c < w; ++c) {
+                const int fr = r - top, fc = c - lx;
+                const bool in_fb = fr >= 0 && fr < 256 && fc >= 0 && fc < 640;
+                if (in_fb) {
+                    if (p[static_cast<size_t>(r) * w + c] != fb_pixel(emu, fr, fc)) ++bad_window;
+                    continue;
+                }
+                const uint32_t want = emu_paper_argb(emu, bras_oracle_colour(ws, kBrasNext, fr, fc));
+                if (p[static_cast<size_t>(r) * w + c] != want) {
+                    if (bad++ == 0) why = fmt("raw %d s=%d out(%d,%d) got 0x%08X want 0x%08X", raw_line, s, r, c,
+                                              p[static_cast<size_t>(r) * w + c], want);
+                }
+            }
+        }
+        const BrasPos q = bras_oracle_pos(ws[0], kBrasNext);
+        if ((q.row < 0 || q.row >= 256 || q.x < 0 || q.x >= 640) && q.row > -16 && q.row < 272) ++strip_split;
+    };
+    for (int s = 0; s <= 52; s += 4) run(24, s);
+    for (int s = 0; s <= 12; ++s) run(32 + 10, s);
+    check("BRAS-48",
+          "zxula.vhd:368-380 - full border on: the strip rows above the framebuffer and the left strip of a "
+          "framebuffer row follow the splits like the oracle; the in-window pixels are the framebuffer's",
+          bad == 0 && bad_window == 0 && strip_split >= 10,
+          fmt("runs=%d bad=%d bad_window=%d strip_split=%d %s", runs, bad, bad_window, strip_split, why.c_str()));
+}
+
 int main() {
     std::printf("Compositor Subsystem Integration Tests\n");
     std::printf("=======================================\n\n");
@@ -2029,6 +2850,15 @@ int main() {
 
     test_trb_integration(emu);
     std::printf("  Group: TRB-INT — done\n");
+
+    test_fbrd_integration(emu);
+    std::printf("  Group: FBRD-INT — done\n");
+
+    test_bras_integration_grid(emu);
+    test_bras_integration_machines(emu);
+    test_bras_integration_dma_state(emu);
+    test_bras_integration_strip(emu);
+    std::printf("  Group: BRAS-INT — done\n");
 
     std::printf("\n=======================================\n");
     std::printf("Total: %4d  Passed: %4d  Failed: %4d  Skipped: %4zu\n",

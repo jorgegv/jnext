@@ -212,7 +212,7 @@ int main() {
         // and exit, --headless, and every option main.cpp refuses (exit 1) without --headless.
         const std::vector<const char*> expected = {
             "--headless", "--help", "-h", "--version", "-V", "--sdcard-file-add", "--sdcard-file-extract",
-            "--sdcard-file-dest", "--sdcard-file-force", "--sdcard-writes-flatten", "--sdcard-export-changes",
+            "--sdcard-file-dest", "--sdcard-file-force", "--sdcard-create", "--sdcard-writes-flatten", "--sdcard-export-changes",
             "--sdcard-export-base", "--sdcard-import-changes", "--sdcard-go-back", "--sdcard-delete-backup",
             "--delayed-keypress", "--delayed-keypress-frames", "--delayed-nmi", "--delayed-nmi-frames",
             "--delayed-sdcard-insert-frames", "--delayed-sdcard2-insert-frames", "--delayed-snapshot",

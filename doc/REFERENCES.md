@@ -16,6 +16,7 @@ code comments, so there is one place to check when a link rots or a spec moves.
 | Next hardware wiki — registers, ports, file formats (start here)                   | <https://wiki.specnext.dev/>                                                |
 | NextREG Machine ID register                                                        | <https://wiki.specnext.dev/Machine_ID_Register>                             |
 | Boot sequence (authoritative)                                                      | <https://wiki.specnext.dev/Boot_Sequence>                                   |
+| NextDAAD (MIT, pinned at commit `1f1d48c`) — the published spec of the core 3.03.03 `NEXTREG A,n` instruction (`src/nextdaad.inc`, `tests/vidraw_contract.py`), the core 3.03.03 turbo table (`tests/vidraw_contract.py:5101-5138`) and the KS3 turbo measurements (`tests/core303/results/2026-11-25-ks3-legRAW1C/report.md`) | <https://github.com/absent42/NextDAAD>                                      |
 | TBBlue firmware source (GPLv3) — `TBBLUE.FW` / `TBBLUE.TBU`, the IPL + boot module | <https://gitlab.com/thesmog358/tbblue/-/tree/master>                        |
 | TBBlue machine-config boot files (`config.ini` / `menu.ini` / `menu.def`)          | <https://gitlab.com/thesmog358/tbblue/-/blob/master/docs/config/config.txt> |
 | ZX Next FPGA core, branch `30204` (core 3.02.04: the Pi debug control); see [the analysis](analysis/FPGA-CORE-3.02.04-PI-DEBUG-CONTROL.md) and [the 3.02.04/3.02.05 changes](analysis/FPGA-CORE-3.02.04-3.02.05-CHANGES.md) | <https://gitlab.com/SpectrumNext/ZX_Spectrum_Next_FPGA/-/tree/30204> |
@@ -71,6 +72,7 @@ Cited by tool, version and file path in [SOURCE-LEVEL-DEBUGGING.md](design/SOURC
 
 | Reference                                                                    | URL                                                      |
 |------------------------------------------------------------------------------|----------------------------------------------------------|
+| sjasmplus 1.23.1 (BSD-3-Clause) - assembles the card's zxnDDMA example sources in the `zxnddma-*-func` rows (`test/provision-sjasmplus.sh`, sha256-pinned source release) | <https://github.com/z00m128/sjasmplus> |
 | z88dk - the `-debug` map, `.lis` listings, `z88dk-gdb`, `appmake` (`src/appmake/zxn.c`) and the zxn memory maps (newlib `crt_memory_map.inc`: `libsrc/_DEVELOPMENT/target/zxn/` in 2.4, `libsrc/newlib/target/zxn/` on master; classic `lib/target/zxn/classic/memory_map.asm`) | <https://github.com/z88dk/z88dk> |
 | DeZog - its z88dk parsers (`src/labels/z88dklabelparserv2.ts`, `z88dkmapfile.ts`) are the oracle for the line-extent rule; read on master, 2026-10-18 (the files as last changed in 558d057877 and f3bb0f5f18; the latest release, v3.7.0 of 2025-12-19, predates both) | <https://github.com/maziac/DeZog> |
 | sjasmplus - the SLD format v1 (`docs/documentation.xml`, chapter "Source Level Debugging (SLD) data", read at v1.23.1) and the `--sym` / `--exp` EQU files | <https://github.com/z00m128/sjasmplus> |

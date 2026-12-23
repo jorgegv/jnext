@@ -61,7 +61,12 @@ bar says so. A program started with **--load** is recorded once it has loaded; a
 load that failed, and Quick Load, are not. Like Load NEX File…, an entry cold-boots the machine, so a
 `.tap` or `.tzx` entry boots and auto-loads rather than just inserting the tape.
 **File > Reload Last File** (Alt+L; also in the debugger window's File menu) loads the newest entry again in one keystroke, handy
-when you rebuild a program and want to run it again. **Clear Recent Files** empties the list. The list is kept between runs in
+when you rebuild a program and want to run it again. With **Reload the last file when it changes on disk** ticked in
+Preferences > Startup (off by default; `--set startup.reload_on_change=true` for one run), JNEXT does that by itself: about a
+second after the newest entry's file, a program, snapshot, tape, recording or archive, has changed and stopped changing,
+it is cold-booted and loaded as Alt+L would. A file that is missing or empty for a moment, while your build replaces it, waits;
+nothing is reloaded behind an open dialog, nor for a tape, recording or snapshot JNEXT itself writes into that file. A
+rebuild with the same size and the same modification time is not noticed. **Clear Recent Files** empties the list. The list is kept between runs in
 `~/.jnext/jnext.conf` (`[recent] files`), and **Load NEX File…** and **Open Tape
 File…** open with the file you loaded last selected when it is still in the
 folder they open in.
@@ -92,7 +97,7 @@ window. When the drop is complete JNEXT asks what to do with them, with up to th
   `.tap`, `.tzx`, `.wav`, `.rzx`, a `.zip` archive of programs, or a `.pok` trainer file). A
   folder, several files and any other kind of file get **Copy to the SD Card…** only.
 - **Copy to the SD Card…** is offered when an SD card is in a slot. It opens the
-  [SD card file manager](13-the-sd-card-file-manager.md) with a bar over the card list naming
+  [SD card file manager](13-the-sd-card-file-manager.md) with a line over the card list naming
   what you dropped. Open the folder of the card you want, then click **Copy Here**. Nothing is
   written to the card until you do, and the usual questions apply (a name that is already
   there, a read-only card). A drop is always a copy: your files are never moved or deleted.

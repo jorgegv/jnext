@@ -4,6 +4,7 @@
 #include <cstdint>
 #include <vector>
 #include "memory/attribute_mux.h"
+#include "video/border_timing.h"
 
 class Mmu;
 class Ram;
@@ -74,7 +75,7 @@ public:
         // (zxnext.vhd:3587-3593, 3601-3605): black, on hard and soft reset.
         border_colour_ = 0;
         if (hard)
-            border_per_line_.fill(0);
+            border_start_.fill(0);
         // The flash counter has no reset: zxula.vhd:474-480 only ever
         // increments flash_cnt, once a frame, and the zxula entity has no
         // reset input at all, so a soft reset leaves the flash phase running.
@@ -190,21 +191,63 @@ public:
     void set_border(uint8_t colour) { border_colour_ = colour & 0x07; }
     uint8_t get_border() const { return border_colour_; }
 
-    /// Snapshot the current border colour for a given scanline.
-    /// Called during the frame loop so per-line border changes are preserved.
-    void snapshot_border_for_line(int line) {
-        if (line >= 0 && line < FB_HEIGHT)
-            border_per_line_[line] = border_colour_;
+    /// The ARGB colour a border pixel has leaving the ULA (encoder output,
+    /// before the compositor), from the live members; @p select_bgnd_argb is
+    /// the NR $4A fallback a ULAnext `select_bgnd` border resolves to.
+    /// render_border_line() fills its row with this (GH #594).
+    uint32_t border_argb(uint32_t select_bgnd_argb) const;
+    /// The same for border colour @p colour (GH #642: a split's colour).
+    uint32_t border_argb_for(uint8_t colour, uint32_t select_bgnd_argb) const;
+
+    // ---- Border timeline (GH #642) ------------------------------------
+    //
+    // The ULA samples the border once per 8-pixel cell (per column on
+    // Pentagon timing), so a port 0xFE write shows from the first cell sampled
+    // after it (border_timing.h). A frame's border is the colour each extended
+    // row starts with plus a time-ordered list of splits (x, colour) inside
+    // the row. Rows are in framebuffer-row space, extended to
+    // [border_timing::kRowMin, kRowMax) so the HDMI strip is covered; x is a
+    // framebuffer column, extended to [kXMin, kXMax).
+
+    /// One colour change inside a row: from column x on (until the next split).
+    struct BorderSplit { int16_t x; uint8_t colour; };
+
+    /// A timed write (port 0xFE) shown from (row, x) on. A write that keeps the
+    /// colour is dropped at once. Sets the live colour.
+    void border_write_at(uint8_t colour, int row, int x);
+
+    /// Rows up to @p row get their start colour from the live colour, unless a
+    /// timed write already fixed them. Untimed setters (set_border, soft
+    /// reset, the debugger) reach the picture through this, line granular.
+    void border_fix_rows_through(int row);
+
+    /// The colour an extended row starts with (its first extended column).
+    uint8_t border_start(int row) const {
+        return border_start_[border_row_index(row)];
     }
+
+    /// The splits of an extended row, in time order (empty for most rows).
+    const std::vector<BorderSplit>& border_splits(int row) const {
+        return border_splits_[border_row_index(row)];
+    }
+
+    /// The loaded `border_per_line` carries only the framebuffer rows: the
+    /// rest start with the live colour and no split survives (GH #642).
+    void border_timeline_after_load();
 
     /// Initialize all per-line border colours to current value (called at frame start).
     void init_border_per_line() {
-        border_per_line_.fill(border_colour_);
+        border_start_.fill(border_colour_);
+        border_fixed_ = border_timing::kRowMin;
+        if (border_split_count_ != 0) {
+            for (auto& v : border_splits_) v.clear();
+            border_split_count_ = 0;
+        }
     }
 
-    /// Get the snapshotted border colour for a given line.
+    /// Get the start-of-row border colour for a given framebuffer line.
     uint8_t border_for_line(int line) const {
-        if (line >= 0 && line < FB_HEIGHT) return border_per_line_[line];
+        if (line >= 0 && line < FB_HEIGHT) return border_start_[border_row_index(line)];
         return border_colour_;
     }
 
@@ -852,7 +895,19 @@ private:
     uint8_t          clip_y1_        = 0;
     uint8_t          clip_y2_        = 191;
     uint8_t          border_colour_   = 7;     ///< ZX colour index 0–7 (white = 7)
-    std::array<uint8_t, FB_HEIGHT> border_per_line_; ///< Per-scanline border colour snapshots
+    static constexpr int kBorderRows = border_timing::kRowMax - border_timing::kRowMin;
+    static constexpr size_t border_row_index(int row) {
+        return static_cast<size_t>(row - border_timing::kRowMin);
+    }
+    /// Colour each extended row starts with (GH #642); the framebuffer rows
+    /// [0, FB_HEIGHT) are the serialised `border_per_line`.
+    std::array<uint8_t, kBorderRows> border_start_;
+    /// Rows below this have their start colour fixed.
+    int border_fixed_ = border_timing::kRowMin;
+    std::array<std::vector<BorderSplit>, kBorderRows> border_splits_;
+    int border_split_count_ = 0;
+    /// Paint the row's splits over its border pixels (GH #642).
+    void paint_border_splits(uint32_t* dst, int row);
     /// flash_cnt(3:0), flash_cnt(4) = flash_phase_. flash_cnt increments at the START of a
     /// frame's display (hc_ula = vc_ula = 0, zxula.vhd:472-480), and the first of those is
     /// in frame 0 (the timing counters power up at raw (0,0), zxula_timing.vhd:111-125), so

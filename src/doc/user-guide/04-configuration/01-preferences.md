@@ -14,17 +14,23 @@
 | When the host is too slow | Smooth sound / Smooth picture | Which of the two to sacrifice when one emulated frame costs more than its real-time budget; inert on a host with headroom |
 | Fast boot | Off, 1–60 s (default 15 s) | Run the first seconds of a plain Next start at full speed with the sound off; any key returns to normal speed. Not used when a program is loaded at start. Takes effect on next launch only; see [3.4](../03-first-run/04-the-first-boot.md) |
 | Hide the screen during fast boot | on / off (default off) | The window stays black until fast boot ends, so the first picture is the screen it ends on; any key shows it at once. Takes effect on next launch only |
+| Instant boot into NextZXOS | on / off (default off) | Start from a recording of the firmware boot and skip the firmware, its splash and its menu; NextZXOS and its `autoexec.bas` still run. The first start (and one after the firmware's files change) takes about two seconds longer to record it. Not used when a program is loaded at start. Takes effect on next launch only; see [3.4](../03-first-run/04-the-first-boot.md) |
 | Window scale | 1x, 2x, 3x | |
 | CRT effect | Off / Scanlines / Soft scanlines / TV / PC monitor | A pop-up; one choice, see [5.3](../05-running-programs/03-display.md). Soft scanlines, TV and PC monitor are drawn by the GPU and are absent from builds without GPU support |
+| Full border | on / off (default off) | Show the whole HDMI picture, border included; see [5.3](../05-running-programs/03-display.md). Applies at once; `--full-border` for one run |
+| Fullscreen fills the screen | on / off (default off) | Fullscreen scales to fill one axis instead of the largest whole-number scale; see [5.3](../05-running-programs/03-display.md) |
 | Start muted | on / off | Takes effect on next launch only |
 | Tape fast-load by default | on / off | See [5.5](../05-running-programs/05-recording-and-playback.md) |
 | Tape: automatic play/stop | on / off | The deck stops between blocks while no program listens; see [5.5](../05-running-programs/05-recording-and-playback.md) |
+| Reload the last file when it changes on disk | on / off (default off) | Reloads the newest File > Recent Files entry when its file changes, as Reload Last File does; see [5](../05-running-programs/index.md). `--set startup.reload_on_change=true\|false` gives it for one run |
 
 **Input** picks what drives each of the Next's two joystick connectors — the
 first free USB gamepad, a particular connected gamepad by name, the host cursor
 keys with Space as fire, or nothing. Only one connector can use the cursor keys
 and one gamepad can drive only one connector; the dialog enforces both for
 you. Details in [5.2](../05-running-programs/02-input.md).
+**Gamepad mappings file** names a file of SDL controller mappings that corrects a
+pad whose buttons or directions come out wrong; it applies at once.
 It also holds **Release captured mouse with**: Ctrl+Alt (the default), a middle click or Esc.
 The chosen click or key is not passed to the program while the mouse is captured;
 `--mouse-release` overrides it for one run.

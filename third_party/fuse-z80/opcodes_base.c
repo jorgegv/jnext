@@ -36,8 +36,8 @@
       writebyte(BC,A);
       break;
     case 0x03:		/* INC BC */
-	contend_read_no_mreq( IR, 1 );
-	contend_read_no_mreq( IR, 1 );
+	contend_read_no_mreq_nt( IR, 1 );
+	contend_read_no_mreq_nt( IR, 1 );
 	BC++;
       break;
     case 0x04:		/* INC B */
@@ -74,7 +74,7 @@
       contend_read_no_mreq( IR, 1 );
       contend_read_no_mreq( IR, 1 );
       contend_read_no_mreq( IR, 1 );
-      contend_read_no_mreq( IR, 1 );
+      contend_read_no_mreq_nt( IR, 1 );
       ADD16(HL,BC);
       break;
     case 0x0a:		/* LD A,(BC) */
@@ -82,8 +82,8 @@
       A=readbyte(BC);
       break;
     case 0x0b:		/* DEC BC */
-	contend_read_no_mreq( IR, 1 );
-	contend_read_no_mreq( IR, 1 );
+	contend_read_no_mreq_nt( IR, 1 );
+	contend_read_no_mreq_nt( IR, 1 );
 	BC--;
       break;
     case 0x0c:		/* INC C */
@@ -105,7 +105,7 @@
       contend_read_no_mreq( IR, 1 );
       B--;
       if(B) {
-	JR();
+	JR_DJNZ();
       } else {
 	contend_read( PC, 3 );
         PC++;
@@ -121,8 +121,8 @@
       writebyte(DE,A);
       break;
     case 0x13:		/* INC DE */
-	contend_read_no_mreq( IR, 1 );
-	contend_read_no_mreq( IR, 1 );
+	contend_read_no_mreq_nt( IR, 1 );
+	contend_read_no_mreq_nt( IR, 1 );
 	DE++;
       break;
     case 0x14:		/* INC D */
@@ -153,7 +153,7 @@
       contend_read_no_mreq( IR, 1 );
       contend_read_no_mreq( IR, 1 );
       contend_read_no_mreq( IR, 1 );
-      contend_read_no_mreq( IR, 1 );
+      contend_read_no_mreq_nt( IR, 1 );
       ADD16(HL,DE);
       break;
     case 0x1a:		/* LD A,(DE) */
@@ -161,8 +161,8 @@
       A=readbyte(DE);
       break;
     case 0x1b:		/* DEC DE */
-	contend_read_no_mreq( IR, 1 );
-	contend_read_no_mreq( IR, 1 );
+	contend_read_no_mreq_nt( IR, 1 );
+	contend_read_no_mreq_nt( IR, 1 );
 	DE--;
       break;
     case 0x1c:		/* INC E */
@@ -199,8 +199,8 @@
       LD16_NNRR(L,H);
       break;
     case 0x23:		/* INC HL */
-	contend_read_no_mreq( IR, 1 );
-	contend_read_no_mreq( IR, 1 );
+	contend_read_no_mreq_nt( IR, 1 );
+	contend_read_no_mreq_nt( IR, 1 );
 	HL++;
       break;
     case 0x24:		/* INC H */
@@ -242,15 +242,15 @@
       contend_read_no_mreq( IR, 1 );
       contend_read_no_mreq( IR, 1 );
       contend_read_no_mreq( IR, 1 );
-      contend_read_no_mreq( IR, 1 );
+      contend_read_no_mreq_nt( IR, 1 );
       ADD16(HL,HL);
       break;
     case 0x2a:		/* LD HL,(nnnn) */
       LD16_RRNN(L,H);
       break;
     case 0x2b:		/* DEC HL */
-	contend_read_no_mreq( IR, 1 );
-	contend_read_no_mreq( IR, 1 );
+	contend_read_no_mreq_nt( IR, 1 );
+	contend_read_no_mreq_nt( IR, 1 );
 	HL--;
       break;
     case 0x2c:		/* INC L */
@@ -290,14 +290,14 @@
       }
       break;
     case 0x33:		/* INC SP */
-	contend_read_no_mreq( IR, 1 );
-	contend_read_no_mreq( IR, 1 );
+	contend_read_no_mreq_nt( IR, 1 );
+	contend_read_no_mreq_nt( IR, 1 );
 	SP++;
       break;
     case 0x34:		/* INC (HL) */
       {
 	libspectrum_byte bytetemp = readbyte( HL );
-	contend_read_no_mreq( HL, 1 );
+	contend_read_no_mreq_nt( HL, 1 );
 	INC(bytetemp);
 	writebyte(HL,bytetemp);
       }
@@ -305,7 +305,7 @@
     case 0x35:		/* DEC (HL) */
       {
 	libspectrum_byte bytetemp = readbyte( HL );
-	contend_read_no_mreq( HL, 1 );
+	contend_read_no_mreq_nt( HL, 1 );
 	DEC(bytetemp);
 	writebyte(HL,bytetemp);
       }
@@ -334,7 +334,7 @@
       contend_read_no_mreq( IR, 1 );
       contend_read_no_mreq( IR, 1 );
       contend_read_no_mreq( IR, 1 );
-      contend_read_no_mreq( IR, 1 );
+      contend_read_no_mreq_nt( IR, 1 );
       ADD16(HL,SP);
       break;
     case 0x3a:		/* LD A,(nnnn) */
@@ -345,8 +345,8 @@
       }
       break;
     case 0x3b:		/* DEC SP */
-	contend_read_no_mreq( IR, 1 );
-	contend_read_no_mreq( IR, 1 );
+	contend_read_no_mreq_nt( IR, 1 );
+	contend_read_no_mreq_nt( IR, 1 );
 	SP--;
       break;
     case 0x3c:		/* INC A */
@@ -767,7 +767,7 @@
       CP(A);
       break;
     case 0xc0:		/* RET NZ */
-      contend_read_no_mreq( IR, 1 );
+      contend_read_no_mreq_nt( IR, 1 );
       if( PC==0x056c || PC == 0x0112 ) {
 	if( tape_load_trap() == 0 ) break;
       }
@@ -814,7 +814,7 @@
       RST(0x00);
       break;
     case 0xc8:		/* RET Z */
-      contend_read_no_mreq( IR, 1 );
+      contend_read_no_mreq_nt( IR, 1 );
       if( F & FLAG_Z ) { RET(); }
       break;
     case 0xc9:		/* RET */
@@ -869,7 +869,7 @@
       RST(0x08);
       break;
     case 0xd0:		/* RET NC */
-      contend_read_no_mreq( IR, 1 );
+      contend_read_no_mreq_nt( IR, 1 );
       if( ! ( F & FLAG_C ) ) { RET(); }
       break;
     case 0xd1:		/* POP DE */
@@ -917,7 +917,7 @@
       RST(0x10);
       break;
     case 0xd8:		/* RET C */
-      contend_read_no_mreq( IR, 1 );
+      contend_read_no_mreq_nt( IR, 1 );
       if( F & FLAG_C ) { RET(); }
       break;
     case 0xd9:		/* EXX */
@@ -987,7 +987,7 @@
       RST(0x18);
       break;
     case 0xe0:		/* RET PO */
-      contend_read_no_mreq( IR, 1 );
+      contend_read_no_mreq_nt( IR, 1 );
       if( ! ( F & FLAG_P ) ) { RET(); }
       break;
     case 0xe1:		/* POP HL */
@@ -1009,7 +1009,7 @@
 	bytetemph = readbyte( SP + 1 ); contend_read_no_mreq( SP + 1, 1 );
 	writebyte( SP + 1, H );
 	writebyte( SP,     L  );
-	contend_write_no_mreq( SP, 1 ); contend_write_no_mreq( SP, 1 );
+	contend_write_no_mreq_nt( SP, 1 ); contend_write_no_mreq_nt( SP, 1 );
 	L=z80.memptr.b.l=bytetempl;
 	H=z80.memptr.b.h=bytetemph;
       }
@@ -1038,7 +1038,7 @@
       RST(0x20);
       break;
     case 0xe8:		/* RET PE */
-      contend_read_no_mreq( IR, 1 );
+      contend_read_no_mreq_nt( IR, 1 );
       if( F & FLAG_P ) { RET(); }
       break;
     case 0xe9:		/* JP HL */
@@ -1093,7 +1093,7 @@
       RST(0x28);
       break;
     case 0xf0:		/* RET P */
-      contend_read_no_mreq( IR, 1 );
+      contend_read_no_mreq_nt( IR, 1 );
       if( ! ( F & FLAG_S ) ) { RET(); }
       break;
     case 0xf1:		/* POP AF */
@@ -1135,12 +1135,12 @@
       RST(0x30);
       break;
     case 0xf8:		/* RET M */
-      contend_read_no_mreq( IR, 1 );
+      contend_read_no_mreq_nt( IR, 1 );
       if( F & FLAG_S ) { RET(); }
       break;
     case 0xf9:		/* LD SP,HL */
-      contend_read_no_mreq( IR, 1 );
-      contend_read_no_mreq( IR, 1 );
+      contend_read_no_mreq_nt( IR, 1 );
+      contend_read_no_mreq_nt( IR, 1 );
       SP = HL;
       break;
     case 0xfa:		/* JP M,nnnn */

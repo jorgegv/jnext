@@ -2311,6 +2311,47 @@ static void b4_screenshot_rows() {
     }
     rm();
     {
+        // GH #594: with the full border on, the capture is the shown picture, 720x576 (50 Hz),
+        // and with it off it is the 640x512 of every other row here.
+        Emulator emu; build(emu);
+        Debugger dbg(emu);
+        const ClientId a = dbg.attach(client("A")).value;
+        emu.set_full_border(true);
+        dbg.screenshot(a, png, LAYER_MASK_ALL, ScreenshotFormat::Png);
+        emu.run_frame();
+        dbg.pump(jnext::dbg::PumpBudget{});
+        const std::vector<uint8_t> f = read_file(png);
+        auto be32 = [&](size_t o) {
+            return (uint32_t(f[o]) << 24) | (uint32_t(f[o + 1]) << 16) |
+                   (uint32_t(f[o + 2]) << 8) | uint32_t(f[o + 3]);
+        };
+        const bool big = f.size() >= 24 && be32(16) == 720 && be32(20) == 576;
+        std::remove(png.c_str());
+        emu.set_full_border(false);
+        dbg.screenshot(a, png, LAYER_MASK_ALL, ScreenshotFormat::Png);
+        emu.run_frame();
+        dbg.pump(jnext::dbg::PumpBudget{});
+        check("CAP-01-18", "a capture follows the full-border setting: 720x576 with it on at 50 Hz, "
+                           "640x512 with it off (GH #594)",
+              big && is_png_640x512(read_file(png)));
+    }
+    rm();
+    {
+        // GH #594: a cold boot (Power Reset, a machine change) keeps the live full-border setting even when
+        // the config it is handed says off: the View entry stays checked and the picture stays 720 wide.
+        Emulator emu; build(emu);
+        emu.set_full_border(true);
+        EmulatorConfig cfg = emu.config();
+        cfg.full_border = false;
+        emulator_frontend_cold_boot(emu, cfg, std::string(), ColdBootHooks{});
+        emu.run_frame();
+        int w = 0, h = 0;
+        emu.display_frame(w, h);
+        check("CAP-01-19", "a cold boot with a config saying full_border=false keeps the live setting on: full_border() true "
+                           "and display_frame() 720 wide (GH #594)",
+              emu.full_border() && w == 720, "w=" + std::to_string(w));
+    }
+    {
         // §5, DECIDED: allowed from inside a delivery — it executes nothing. A
         // handler's flush answers exactly as one from outside would, and drops.
         Emulator emu; build(emu);
@@ -5010,6 +5051,30 @@ static void q_wp3_rewind_rows() {
     }
 }
 
+/// C303-D03 — the trace records ED C7 n (core 3.03.03 NEXTREG A,n) at its encoded length: 3 bytes with
+/// --experimental-core-30303, 2 (a NOP, 3.02.03 t80n_mcode.vhd:2586) without it.
+static void c303_d03_trace_length_rows() {
+    int len[2] = {0, 0};
+    for (int on = 1; on >= 0; --on) {
+        Emulator emu;
+        EmulatorConfig cfg;
+        cfg.type = MachineType::ZXN_ISSUE2;
+        cfg.experimental_core_30303 = on != 0;
+        emu.init(cfg);
+        Debugger dbg(emu);
+        for (uint8_t i = 0; i < 4; ++i) emu.mmu().write(static_cast<uint16_t>(0x8000 + i), i == 0 ? 0xED : i == 1 ? 0xC7 : i == 2 ? 0x56 : 0x00);
+        Z80Registers r = emu.cpu().get_registers();
+        r.PC = 0x8000;
+        emu.cpu().set_registers(r);
+        dbg.set_trace_enabled(true);
+        dbg.trace_clear();
+        emu.execute_single_instruction();
+        len[on] = emu.trace_log().size() ? emu.trace_log().at(0).opcode_len : -1;
+    }
+    check("C303-D03", "the trace entry of ED C7 56 has opcode_len 3 with the core 3.03.03 option and 2 without",
+          len[1] == 3 && len[0] == 2, "on=" + std::to_string(len[1]) + " off=" + std::to_string(len[0]));
+}
+
 /// INS-13 — the export writes EVERY field of the entry (GH #278 WP3): the ones
 /// GH #276 B4 added (I, R, IM, IFF1/IFF2, the word at SP, the eight MMU pages)
 /// were recorded and never written; GH #280 adds the ROM-slot mask (ROM=).
@@ -5039,11 +5104,11 @@ static void q_wp3_trace_export_rows() {
     std::remove(path.c_str());
     char want[320];
     std::snprintf(want, sizeof(want),
-        "%012llu  $8000  AF=12D5 BC=3456 DE=789A HL=BCDE"
+        "%012llu  $8000  00           NOP               AF=12D5 BC=3456 DE=789A HL=BCDE"
         "  AF'=1111 BC'=2222 DE'=3333 HL'=4444"
         "  IX=5555 IY=6666 SP=FF00"
         "  (SP)=ABCD I=3F R=%02X IM1 IFF1=0 IFF2=1"
-        "  MMU=%02X %02X %02X %02X %02X %02X %02X %02X ROM=03 FETCH=P04  [SZ-H-P-C]  00",
+        "  MMU=%02X %02X %02X %02X %02X %02X %02X %02X ROM=03 FETCH=P04  [SZ-H-P-C]",
         static_cast<unsigned long long>(e.cycle), e.r,
         e.mmu[0], e.mmu[1], e.mmu[2], e.mmu[3], e.mmu[4], e.mmu[5], e.mmu[6], e.mmu[7]);
     // ROM= is a literal, not read back from the entry: a 48K maps ROM in
@@ -5057,6 +5122,121 @@ static void q_wp3_trace_export_rows() {
           rc == Result::Ok && e.sp_word == 0xABCD && e.i == 0x3F && e.rom_slots == 0x03 &&
               line == want,
           "got  '" + line + "'\nwant '" + want + "'");
+}
+
+/// INS-13-16..19 (GH #648): the export carries the decoded instruction beside the
+/// address and the bytes. Oracle: disasm_one(), the Disassembly panel's own
+/// decoder, and the CPU's single-execute() prefix chain (z80_cpu.cpp strip_prefixes_).
+static std::string q_648_export_line(Emulator& emu, Debugger& dbg, size_t idx) {
+    const std::string path = "/tmp/jnext_q_648_trace_" + std::to_string(::getpid()) + ".txt";
+    const Result rc = dbg.trace_export(path);
+    std::string line, l;
+    {
+        std::ifstream f(path);
+        for (size_t k = 0; std::getline(f, l); ++k) if (k == idx) line = l;
+    }
+    std::remove(path.c_str());
+    (void)emu;
+    return rc == Result::Ok ? line : std::string("EXPORT FAILED");
+}
+
+static void q_648_trace_mnemonic_rows() {
+    {
+        Emulator emu;
+        build(emu);
+        Debugger dbg(emu);
+        load_prog(emu, { 0x3E, 0x42 });                 // LD A,$42
+        dbg.set_trace_enabled(true);
+        dbg.trace_clear();
+        emu.execute_single_instruction();
+        emu.mmu().write(0x8000, 0x00);                  // memory no longer holds the instruction
+        emu.mmu().write(0x8001, 0x00);
+        const std::string line = q_648_export_line(emu, dbg, 0);
+        check("INS-13-16", "the export decodes the bytes the entry recorded, not what memory holds "
+                           "at export time (LD A,$42 stays LD A,$42 after the bytes are zeroed)",
+              emu.cpu().get_registers().AF >> 8 == 0x42 &&
+                  line.find("  $8000  3E 42        LD A,$42          AF=") != std::string::npos,
+              "'" + line + "'");
+    }
+    {
+        Emulator emu;
+        build(emu);
+        Debugger dbg(emu);
+        load_prog(emu, { 0xED, 0x91, 0x7F, 0xFF });     // NEXTREG $7F,$FF
+        dbg.set_trace_enabled(true);
+        dbg.trace_clear();
+        emu.execute_single_instruction();
+        const std::string line = q_648_export_line(emu, dbg, 0);
+        check("INS-13-17", "a four-byte instruction is decoded in full (ED 91 7F FF is NEXTREG $7F,$FF)",
+              emu.trace_log().size() == 1 && emu.trace_log().at(0).opcode_len == 4 &&
+                  line.find("  $8000  ED 91 7F FF  NEXTREG $7F,$FF   AF=") != std::string::npos,
+              "'" + line + "'");
+    }
+    {
+        Emulator emu;
+        build(emu);
+        Debugger dbg(emu);
+        load_prog(emu, { 0xDD, 0xDD, 0x21, 0x34, 0x12 });   // a redundant DD, then LD IX,$1234
+        dbg.set_trace_enabled(true);
+        dbg.trace_clear();
+        emu.execute_single_instruction();
+        const std::string line = q_648_export_line(emu, dbg, 0);
+        const Z80Registers r = emu.cpu().get_registers();
+        check("INS-13-18", "an instruction longer than the four recorded bytes (DD DD 21 34 12) is "
+                           "one entry of length 5 whose mnemonic is '?', never a decode of a "
+                           "truncated tail",
+              emu.trace_log().size() == 1 && emu.trace_log().at(0).opcode_len == 5 &&
+                  r.IX == 0x1234 && r.PC == 0x8005 &&
+                  trace_mnemonic(emu.trace_log().at(0)) == "?" &&
+                  line.find("  $8000  DD DD 21 34  ?                 AF=") != std::string::npos,
+              "'" + line + "'");
+    }
+    {
+        Emulator emu;
+        build(emu);
+        Debugger dbg(emu);
+        load_prog(emu, { 0x18, 0xFE });                 // JR $ at $8000: the target depends on the PC
+        dbg.set_trace_enabled(true);
+        dbg.trace_clear();
+        emu.execute_single_instruction();
+        const std::string line = q_648_export_line(emu, dbg, 0);
+        check("INS-13-20", "a relative branch is decoded at the entry's own address (18 FE at $8000 "
+                           "is JR $8000, never a target computed from address 0)",
+              line.find("  $8000  18 FE        JR $8000          AF=") != std::string::npos,
+              "'" + line + "'");
+    }
+    {
+        // Every spelling the disassembler produces fits the 16-wide column.
+        size_t maxw = 0;
+        std::string maxs;
+        uint8_t m[8];
+        auto one = [&]() {
+            const DisasmLine d = disasm_one(0x8000, [&](uint16_t a) -> uint8_t {
+                const uint16_t o = static_cast<uint16_t>(a - 0x8000);
+                return o < 8 ? m[o] : 0;
+            });
+            const size_t w = std::strlen(d.mnemonic);
+            if (w > maxw) { maxw = w; maxs = d.mnemonic; }
+        };
+        for (int p = 0; p < 6; ++p)
+            for (int a = 0; a < 256; ++a)
+                for (int b = 0; b < 256; ++b) {
+                    std::memset(m, 0x7F, sizeof(m));
+                    int k = 0;
+                    if (p == 1) m[k++] = 0xCB;
+                    if (p == 2) m[k++] = 0xED;
+                    if (p == 3) m[k++] = 0xDD;
+                    if (p == 4) m[k++] = 0xFD;
+                    if (p == 5) { m[k++] = 0xDD; m[k++] = 0xCB; m[k++] = 0x80; }
+                    m[k] = static_cast<uint8_t>(a);
+                    m[k + 1] = static_cast<uint8_t>(b);
+                    one();
+                    if (p == 0 && b > 0) break;
+                }
+        check("INS-13-19", "the longest mnemonic the disassembler produces over the unprefixed, CB, ED, "
+                           "DD, FD and DD CB sets is exactly 16 characters, the export's column width",
+              maxw == 16, "max " + std::to_string(maxw) + " '" + maxs + "'");
+    }
 }
 
 /// TRACE-ID-01..03 (GH #340, E23-08) - the fetch identity lives IN the entry, so
@@ -5104,6 +5284,202 @@ static void q_trace_fetch_identity_rows() {
                              "writes nothing: the second entry keeps the second identity",
               t.size() == 2 && t.at(1).pc == 1 && t.at(1).fetch_space() == MemSpace::page(0x41) &&
                   t.at(0).fetch_space() == MemSpace::page(0x40));
+    }
+}
+
+// GH #624 - a HALT run keeps the HALT and its newest halted slot, in place. A
+// repeat is a NOP M1 of a CPU whose Halt_FF is set (t80n.vhd:496-503,
+// :1743-1744), not an instruction; the user guide promises "the last 10 000
+// instructions", which a frame of repeats used to push out of the ring.
+static void q_trace_halt_rows() {
+    auto rec = [](TraceLog& t, uint16_t pc, uint64_t cycle, bool rep, uint16_t page) {
+        TraceEntry e{};
+        e.pc = pc;
+        e.cycle = cycle;
+        t.record(e, rep);
+        t.set_newest_fetch(MemSpace::page(page));
+    };
+    {
+        TraceLog t(8);
+        t.set_enabled(true);
+        rec(t, 1, 5, false, 0x30);      // A
+        rec(t, 2, 10, false, 0x31);     // H: the HALT itself
+        for (uint16_t k = 0; k < 5; ++k)
+            rec(t, 2, 20 + 10 * k, true, static_cast<uint16_t>(0x40 + k));
+        check("TRACE-HALT-01", "five halted slots after a HALT overwrite one tail in place: "
+                               "three entries, the tail holds the newest cycle and fetch "
+                               "identity, recorded() counts the HALT and the first repeat only",
+              t.size() == 3 && t.at(1).cycle == 10 && t.at(2).cycle == 60 &&
+                  t.at(2).fetch_space() == MemSpace::page(0x44) && t.recorded() == 3,
+              "size " + std::to_string(t.size()) + " recorded " + std::to_string(t.recorded()));
+    }
+    {
+        TraceLog t(4);
+        t.set_enabled(true);
+        rec(t, 1, 1, false, 0x30);      // A
+        rec(t, 2, 2, false, 0x30);      // B
+        rec(t, 3, 3, false, 0x30);      // H
+        for (uint64_t k = 0; k < 1000; ++k) rec(t, 3, 10 + k, true, 0x30);
+        const bool full_keeps_a = t.size() == 4 && t.at(0).pc == 1;
+        rec(t, 4, 2000, false, 0x30);   // C
+        check("TRACE-HALT-02", "a thousand halted slots evict nothing from a ring of four; one "
+                               "more real instruction then evicts the oldest as usual",
+              full_keeps_a && t.size() == 4 && t.at(0).pc == 2 && t.at(3).pc == 4);
+    }
+    {
+        TraceLog t(8);
+        t.set_enabled(true);
+        rec(t, 2, 10, false, 0x30);     // H
+        rec(t, 2, 20, true, 0x30);      // tail
+        const size_t before = t.size();
+        rec(t, 7, 30, true, 0x30);      // halted at ANOTHER pc: a new run
+        const bool appended = t.size() == before + 1 && t.at(before).pc == 7;
+        rec(t, 7, 40, true, 0x30);      // and that one is now the tail
+        check("TRACE-HALT-03", "a halted slot at a different PC appends and starts a new run "
+                               "(the PC guard), and becomes the tail",
+              appended && t.size() == before + 1 && t.at(before).cycle == 40);
+    }
+    {
+        // The stale slot must hold the same PC as the record after the reset, or
+        // the PC guard alone would append and hide a tail that survived: a ring
+        // of two wraps its head to 0 with the tail in slot 1 (clear()), and a
+        // resize() zeroes the slots, so the run there is at PC 0.
+        TraceLog t(2);
+        t.set_enabled(true);
+        rec(t, 3, 5, false, 0x30);
+        rec(t, 2, 10, false, 0x30);     // the HALT, in slot 1: head_ wraps to 0
+        rec(t, 2, 20, true, 0x30);      // the tail overwrites slot 1
+        t.clear();
+        rec(t, 2, 30, true, 0x30);
+        const bool after_clear = t.size() == 1 && t.at(0).cycle == 30;
+        TraceLog u(4);
+        u.set_enabled(true);
+        rec(u, 0, 10, false, 0x30);
+        rec(u, 0, 20, true, 0x30);
+        u.resize(8);
+        rec(u, 0, 50, true, 0x30);
+        check("TRACE-HALT-04", "clear() and resize() end the run: the next halted slot appends "
+                               "into the emptied ring instead of overwriting a stale slot",
+              after_clear && u.size() == 1 && u.at(0).cycle == 50);
+    }
+    {
+        TraceLog t(2);
+        t.set_enabled(true);
+        t.set_no_wrap(true);
+        rec(t, 2, 10, false, 0x30);
+        rec(t, 2, 20, true, 0x30);      // fills the ring
+        rec(t, 2, 30, true, 0x30);      // frozen: must not overwrite the tail
+        check("TRACE-HALT-05", "a full no-wrap ring stays frozen: a further halted slot does not "
+                               "overwrite the tail",
+              t.size() == 2 && t.at(1).cycle == 20 && t.recorded() == 2);
+    }
+    {
+        TraceLog t(8);
+        t.set_enabled(true);
+        rec(t, 2, 10, false, 0x30);     // H
+        rec(t, 2, 20, true, 0x30);      // tail
+        rec(t, 2, 30, false, 0x30);     // the same PC, NOT halted (a landing before the HALT)
+        const bool appended = t.size() == 3 && t.at(2).cycle == 30;
+        rec(t, 2, 40, true, 0x30);      // first halted slot of the new run: appends
+        check("TRACE-HALT-09", "a slot that is not halted never overwrites a tail, even at its PC, "
+                               "and the next halted slot there starts a new run instead of "
+                               "replacing the HALT",
+              appended && t.size() == 4 && t.at(0).cycle == 10 && t.at(1).cycle == 20 &&
+                  t.at(2).cycle == 30 && t.at(3).cycle == 40);
+    }
+    {
+        TraceLog t(8);
+        t.set_enabled(true);
+        rec(t, 2, 10, false, 0x30);     // H
+        rec(t, 2, 50, true, 0x30);      // stale tail from the abandoned future
+        rec(t, 2, 30, true, 0x30);      // a landing put the clock back: an older cycle appends
+        const bool appended = t.size() == 3 && t.at(1).cycle == 50 && t.at(2).cycle == 30;
+        rec(t, 2, 60, true, 0x30);      // later than the new tail: overwrites it
+        const bool overwrote = t.size() == 3 && t.at(2).cycle == 60;
+        rec(t, 2, 60, true, 0x30);      // EQUAL to the tail (a landing at its cycle): appends
+        check("TRACE-HALT-10", "a halted slot with a cycle older than or equal to the tail appends "
+                               "(the clock moved back); a later one overwrites the tail",
+              appended && overwrote && t.size() == 4 && t.at(1).cycle == 50 &&
+                  t.at(2).cycle == 60 && t.at(3).cycle == 60);
+    }
+    // The emulator's own record site: DI; NOP; HALT, one slot per call.
+    const std::string path = "/tmp/jnext_q_trace_halt_" + std::to_string(::getpid()) + ".txt";
+    {
+        Emulator emu;
+        build(emu);
+        load_prog(emu, { 0xF3, 0x00, 0x76 });
+        Debugger dbg(emu);
+        dbg.set_trace_enabled(true);
+        dbg.trace_clear();
+        uint64_t before_last = 0;
+        for (int k = 0; k < 100; ++k) {
+            before_last = emu.clock().get();
+            emu.execute_single_instruction();
+        }
+        const TraceLog& t = emu.trace_log();
+        check("TRACE-HALT-06", "DI; NOP; HALT then ninety-seven halted slots record four "
+                               "entries: the HALT once and its newest halted slot, stamped "
+                               "with the clock read before that slot",
+              t.size() == 4 && t.at(2).pc == 0x8002 && t.at(3).pc == 0x8002 &&
+                  t.at(3).cycle == before_last && t.at(2).cycle < t.at(3).cycle,
+              "size " + std::to_string(t.size()));
+        const Result rc = dbg.trace_export(path);
+        std::vector<std::string> lines;
+        {
+            std::ifstream f(path);
+            std::string l;
+            while (std::getline(f, l)) lines.push_back(l);
+        }
+        std::remove(path.c_str());
+        char want[40];
+        std::snprintf(want, sizeof(want), "%012llu  $8002",
+                      static_cast<unsigned long long>(before_last));
+        check("TRACE-HALT-08", "the export of that run is four lines, the last two the HALT at "
+                               "$8002 (bytes 76), the last carrying the newest cycle",
+              rc == Result::Ok && lines.size() == 4 &&
+                  lines[2].find("$8002") != std::string::npos &&
+                  lines[3].compare(0, std::strlen(want), want) == 0 &&
+                  lines[2].find("  $8002  76           HALT  ") != std::string::npos &&
+                  lines[3].find("  $8002  76           HALT  ") != std::string::npos,
+              "lines " + std::to_string(lines.size()));
+    }
+    {
+        // EI; HALT; JR $8000 under IM 2, a table of 0x82 so whatever vector
+        // the bus gives lands on the handler at $8282: EI; RETI.
+        Emulator emu;
+        build(emu);
+        load_prog(emu, { 0xFB, 0x76, 0x18, 0xFC });
+        for (uint16_t a = 0x8100; a <= 0x8200; ++a) emu.mmu().write(a, 0x82);
+        emu.mmu().write(0x8282, 0xFB);
+        emu.mmu().write(0x8283, 0xED);
+        emu.mmu().write(0x8284, 0x4D);
+        Z80Registers r = emu.cpu().get_registers();
+        r.IM = 2; r.I = 0x81;
+        emu.cpu().set_registers(r);
+        Debugger dbg(emu);
+        dbg.set_trace_enabled(true);
+        dbg.trace_clear();
+        for (int f = 0; f < 4; ++f) emu.run_frame();
+        const TraceLog& t = emu.trace_log();
+        int ei = 0, longest = 0, run = 0;
+        bool handler_follows = true;
+        for (size_t i = 0; i < t.size(); ++i) {
+            if (t.at(i).pc == 0x8000) ++ei;
+            if (t.at(i).pc == 0x8001) {
+                longest = std::max(longest, ++run);
+                // at the end of a run (the next entry is not the HALT PC again)
+                if (i + 1 < t.size() && t.at(i + 1).pc != 0x8001 && t.at(i + 1).pc != 0x8282)
+                    handler_follows = false;
+            } else {
+                run = 0;
+            }
+        }
+        check("TRACE-HALT-07", "four frames of an interrupt-driven HALT loop keep every pass "
+                               "of the loop: the EI at $8000 appears three times or more, no "
+                               "run of the HALT PC is longer than two, and the interrupt "
+                               "handler follows each run",
+              ei >= 3 && longest <= 2 && handler_follows,
+              "ei " + std::to_string(ei) + " longest " + std::to_string(longest));
     }
 }
 
@@ -20212,7 +20588,10 @@ int main() {
     q_wp2_host_order_rows();
     q_wp3_rewind_rows();          // GH #278 WP3
     q_wp3_trace_export_rows();    // GH #278 WP3
+    q_648_trace_mnemonic_rows();  // GH #648
+    c303_d03_trace_length_rows();
     q_trace_fetch_identity_rows();   // GH #340
+    q_trace_halt_rows();             // GH #624
     q4c_observer_rows();          // GH #278 WP4c
     q4c_master_mirror_rows();     // GH #278 WP4c
     q4c_magic_hold_rows();        // GH #278 WP4c

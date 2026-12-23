@@ -11,6 +11,7 @@
 #include "core/esxdos_hostfs.h"
 #include "core/rzx_recorder.h"
 #include "core/image_lock.h"
+#include "core/sdcard_create.h"
 #include "core/sdcard_file_add.h"
 #include "core/sdcard_file_extract.h"
 #include "core/sdcard_carry.h"
@@ -31,6 +32,7 @@
 #include "platform/audio_pacing.h"
 #include "platform/config_keys.h"       // GH #417 --set
 #include "platform/fast_boot.h"        // GH #499 --fast-boot
+#include "platform/instant_boot.h"     // GH #643 --instant-boot
 #include "platform/pointer_capture.h"   // GH #365 --mouse-release
 #include "platform/emulator_boot.h"   // emulator_boot_machine (RZX playback)
 #include "platform/quit_signal.h"      // SIGINT/SIGTERM as a quit request (GH #364)
@@ -156,7 +158,7 @@ static void print_usage(const char* prog) {
         if (o.args[0]) w += 1 + std::strlen(o.args);
         if (w > width) width = w;
     }
-    const std::size_t MAX_INLINE = 30;
+    const std::size_t MAX_INLINE = 40;   // fits the longest spelling today (38), so no option wraps onto its own line
     if (width > MAX_INLINE) width = MAX_INLINE;
 
     for (const cli::Option& o : cli::OPTIONS) {
@@ -402,6 +404,7 @@ static int run_main(int argc, char* argv[]) {
     std::string load_file;
     std::string nex_cli_args;      // --nex-args: argument line for a V1.3 CLI buffer
     bool     experimental_nex_v13 = false;  // --experimental-nex-v1.3 (GH #228)
+    bool     experimental_core_30303 = false;  // --experimental-core-30303 (GH #629)
     std::string positional_file;   // bare filename arg; shorthand for --load
     std::string sd_card_image;
     bool        sdcard_download_confirm = false;
@@ -424,9 +427,10 @@ static int run_main(int argc, char* argv[]) {
     std::string sdcard_file_add;       // host file or directory to copy onto the card
     std::string sdcard_file_dest;      // where it lands on the card ("" = root, GH #292)
     int         sdcard_file_add_count  = 0;  // occurrences, so a repeat is refused
+    std::string sdcard_create_file, sdcard_create_size;   // GH #640
     std::string sdcard_writes_flatten;   // GH #555: the rescue verbs, terminal commands like file-add
     std::string sdcard_export_dir, sdcard_export_base, sdcard_import_dir;
-    int         sdcard_go_back_count = 0, sdcard_delete_backup_count = 0;
+    int         sdcard_go_back_count = 0, sdcard_delete_backup_count = 0, sdcard_create_count = 0;
     int         sdcard_flatten_count = 0, sdcard_export_count = 0, sdcard_import_count = 0,
                 sdcard_export_base_count = 0;
     int         sdcard_file_dest_count = 0;
@@ -537,6 +541,10 @@ static int run_main(int argc, char* argv[]) {
 #endif
     bool        magic_port_enabled = false;
     uint16_t    magic_port_address = 0;
+    bool        magic_script_port_enabled = false;   // GH #644
+    uint16_t    magic_script_port_address = 0;
+    std::string magic_script_port_file;                  // GH #652
+    bool        magic_script_port_file_append = false;
     EmulatorConfig::MagicPortMode magic_port_mode = EmulatorConfig::MagicPortMode::HEX;
     bool        magic_port_mode_set = false;
     std::string record_file;
@@ -556,11 +564,15 @@ static int run_main(int argc, char* argv[]) {
     bool        when_slow_prefer_set = false;  // was --when-slow-prefer given?
     // GH #499 - the fast boot's length, in seconds (0 = off); `_set` lets the command line win over the saved one.
     int         fast_boot_seconds = fast_boot::DEFAULT_SECONDS;
+    bool        full_border = false, full_border_set = false;   // GH #594 --full-border / --set startup.full_border
     bool        fast_boot_hide = false, fast_boot_hide_set = false;   // GH #544 --set startup.fast_boot_hide_screen
+    bool        instant_boot = false, instant_boot_set = false;   // GH #643 --instant-boot / --set startup.instant_boot
     bool        fast_boot_set = false;         // was --fast-boot (or --set startup.fast_boot_seconds) given?
     // GH #365 — how a captured mouse is released.
     pointer_capture::ReleaseMethod mouse_release = pointer_capture::kDefaultReleaseMethod;
     bool        mouse_release_set = false;     // was --mouse-release given?
+    std::string gamepad_mappings;              // GH #626 - SDL gamecontrollerdb-format file
+    bool        gamepad_mappings_set = false;  // was --gamepad-mappings given?
     int         rewind_buffer_frames = 0;
     bool        trace_enabled = false;
     bool        coverage_enabled = false;
@@ -655,11 +667,17 @@ static int run_main(int argc, char* argv[]) {
             speed_percent = static_cast<int>(num);
             speed_percent_set = true;
             break;
+        case KeyId::StartupFullBorder:
+            full_border = on;
+            full_border_set = true;
+            break;
         case KeyId::StartupWindowScale:
+        case KeyId::StartupFullscreenFit:
         case KeyId::StartupCrtFilter:
         case KeyId::StartupCrtShader:
         case KeyId::StartupCrtShaderStyle:
         case KeyId::StartupCheckForUpdates:
+        case KeyId::StartupReloadOnChange:
         case KeyId::PathsLastLoadDir:
         case KeyId::PathsScreenshotDir:
         case KeyId::SdManagerCard:
@@ -695,6 +713,10 @@ static int run_main(int argc, char* argv[]) {
         case KeyId::StartupFastBootHideScreen:
             fast_boot_hide = on;
             fast_boot_hide_set = true;
+            break;
+        case KeyId::StartupInstantBoot:
+            instant_boot = on;
+            instant_boot_set = true;
             break;
         case KeyId::StartupWhenSlowPrefer:
             when_slow_prefer = (t == "video") ? audio_pacing::WhenSlowPrefer::Video
@@ -737,6 +759,10 @@ static int run_main(int argc, char* argv[]) {
         case KeyId::InputMouseRelease:
             pointer_capture::parse_release_method(t, mouse_release);
             mouse_release_set = true;
+            break;
+        case KeyId::InputGamepadMappings:
+            gamepad_mappings = t;
+            gamepad_mappings_set = true;
             break;
         case KeyId::DebuggerKey: {
             // A later entry for one action replaces the earlier one.
@@ -893,6 +919,9 @@ static int run_main(int argc, char* argv[]) {
             case cli::OptId::ExperimentalNexV13:
                 experimental_nex_v13 = true;
                 break;
+            case cli::OptId::ExperimentalCore30303:
+                experimental_core_30303 = true;
+                break;
             case cli::OptId::Sdcard:
                 // --sdcard is canonical; --sd-card is a silent (undocumented)
                 // alias kept for backward compatibility. Both land here and
@@ -925,6 +954,11 @@ static int run_main(int argc, char* argv[]) {
             case cli::OptId::SdcardFileExtract:
                 sdcard_extract_path = v[0];
                 ++sdcard_extract_count;
+                break;
+            case cli::OptId::SdcardCreate:
+                sdcard_create_file = v[0];
+                sdcard_create_size = v[1];
+                ++sdcard_create_count;
                 break;
             case cli::OptId::SdcardWritesFlatten:
                 sdcard_writes_flatten = v[0];
@@ -1082,6 +1116,14 @@ static int run_main(int argc, char* argv[]) {
             case cli::OptId::Silent:
                 silent = true;
                 silent_set = true;
+                break;
+            case cli::OptId::FullBorder:
+                full_border = true;
+                full_border_set = true;
+                break;
+            case cli::OptId::InstantBoot:
+                instant_boot = true;
+                instant_boot_set = true;
                 break;
             case cli::OptId::TapeRealtime:
                 tape_realtime = true;
@@ -1379,6 +1421,16 @@ static int run_main(int argc, char* argv[]) {
                 magic_port_enabled = true;
                 if (!hex16_arg(arg, opt, v[0], magic_port_address)) return 1;
                 break;
+            case cli::OptId::MagicScriptPort:
+                magic_script_port_enabled = true;
+                if (!hex16_arg(arg, opt, v[0], magic_script_port_address)) return 1;
+                break;
+            case cli::OptId::MagicScriptPortFile:
+                magic_script_port_file = v[0];
+                break;
+            case cli::OptId::MagicScriptPortFileAppend:
+                magic_script_port_file_append = true;
+                break;
             case cli::OptId::MagicPortMode: {
                 std::string mode = v[0];
                 for (auto& c : mode) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
@@ -1515,6 +1567,11 @@ static int run_main(int argc, char* argv[]) {
                                     : config_keys::KeyId::InputJoy2Device, arg);
                 break;
             }
+            case cli::OptId::GamepadMappings:
+                gamepad_mappings = v[0];
+                gamepad_mappings_set = true;
+                note_given(config_keys::KeyId::InputGamepadMappings, arg);
+                break;
             case cli::OptId::MouseRelease:
                 if (config_keys::Assignment ma;
                     !via_table(config_keys::KeyId::InputMouseRelease, v[0], ma) ||
@@ -1992,10 +2049,13 @@ static int run_main(int argc, char* argv[]) {
             for (auto& c : ws_ext)
                 c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
         }
-        if (load_file.empty()) {
+        // GH #643 - an instant boot regenerates its own recording; a saved Preference that turns
+        // it on is not known here, so the warning is for a run with neither it nor a program.
+        if (load_file.empty() && !instant_boot) {
             startup_report::report("--warm-start-regenerate has nothing to regenerate without "
-                            "--load: a run with no program boots the firmware anyway.\n");
-        } else if (ws_ext != ".nex") {
+                            "--load, unless instant boot is on (--instant-boot, or the Preference): a run with "
+                            "no program boots the firmware anyway.\n");
+        } else if (!load_file.empty() && ws_ext != ".nex") {
             startup_report::report("--warm-start-regenerate applies to .nex files only; '%s' "
                             "loads as it always has.\n", load_file.c_str());
         }
@@ -2040,6 +2100,10 @@ static int run_main(int argc, char* argv[]) {
               "--profile" },
             { magic_port_mode_set,          "--magic-port-mode",           magic_port_enabled,
               "--magic-port PORT" },
+            { !magic_script_port_file.empty(), "--magic-script-port-file", magic_script_port_enabled,
+              "--magic-script-port PORT" },
+            { magic_script_port_file_append, "--magic-script-port-file-append", !magic_script_port_file.empty(),
+              "--magic-script-port-file FILE" },
             { pok_trainers_count > 0,       "--pok-trainers",              pok_frames_count > 0,
               "--delayed-pok-frames N FILE" },
             { pok_frames_count > 0,         "--delayed-pok-frames",        pok_trainers_count > 0,
@@ -2050,6 +2114,12 @@ static int run_main(int argc, char* argv[]) {
                 startup_report::report("%s requires %s.\n", n.option, n.needs);
                 return 1;
             }
+        }
+        if (magic_script_port_enabled && magic_port_enabled &&
+            magic_script_port_address == magic_port_address) {
+            startup_report::report("--magic-script-port and --magic-port cannot share port 0x%04X.\n",
+                                   magic_port_address);
+            return 1;
         }
     }
     // GH #381 (owner Q1) - a POK trainer file from the command line. The pair is
@@ -2248,6 +2318,40 @@ static int run_main(int argc, char* argv[]) {
             return 1;
         }
         headless = true;
+    }
+    // GH #640 - --sdcard-create FILE SIZE makes a new empty card and exits: once, alone, never with "and
+    // then run this". It runs here, before any card is resolved, provisioned, locked or mounted, so it
+    // touches no card of the user's: the only thing it writes is the new FILE, created exclusively.
+    if (sdcard_create_count > 0) {
+        const char* usage = nullptr;
+        if (sdcard_create_count > 1)
+            usage = "--sdcard-create may be given once.";
+        else if (sdcard_file_add_count > 0 || sdcard_extract_count > 0 || sdcard_flatten_count > 0 ||
+                 sdcard_export_count > 0 || sdcard_import_count > 0 || sdcard_go_back_count > 0 ||
+                 sdcard_delete_backup_count > 0)
+            usage = "--sdcard-create is a separate command from the other SD card commands: give one per run.";
+        else if (!load_file.empty() || !inject_file.empty())
+            usage = "--sdcard-create cannot be combined with --load or --inject: it runs without starting emulation.";
+        if (usage) {
+            startup_report::report("%s\n", usage);
+            return 1;
+        }
+        uint64_t create_bytes = 0;
+        std::string cerr_text;
+        if (!sdcard::parse_card_size(sdcard_create_size, create_bytes, cerr_text)) {
+            std::fprintf(stderr, "error: --sdcard-create: %s\n", cerr_text.c_str());   // terminal verb: no start-up box
+            return static_cast<int>(sdcard::FileAddStatus::DestInvalid);
+        }
+        sdcard::CreatedCard created;
+        const sdcard::FileAddStatus st = sdcard::create_card(sdcard_create_file, create_bytes, cerr_text, &created);
+        if (st != sdcard::FileAddStatus::Ok) {
+            std::fprintf(stderr, "error: --sdcard-create: %s\n", cerr_text.c_str());   // terminal verb: no start-up box
+            return static_cast<int>(st);
+        }
+        std::fprintf(stdout, "Created '%s': %llu MiB, FAT32, %u clusters of %u bytes, empty\n",
+                     sdcard_create_file.c_str(), static_cast<unsigned long long>(created.bytes >> 20),
+                     created.clusters, created.cluster_bytes);
+        return 0;
     }
     // Headless automation (each says so in --help): the windowed frontends
     // never read these, so there they were accepted and did nothing (#138).
@@ -3154,6 +3258,7 @@ static int run_main(int argc, char* argv[]) {
         if (cfg.load_file.empty()) cfg.load_file = rzx_play_file;
         cfg.nex_cli_args = nex_cli_args;
         cfg.allow_experimental_nex_v13 = experimental_nex_v13;
+        cfg.experimental_core_30303 = experimental_core_30303;
         cfg.magic_breakpoint = magic_breakpoint;
         cfg.persistent_breakpoints = persistent_breakpoints;
         // GH #287. CLI-only, like --esp-listen-address: a listening address that
@@ -3210,6 +3315,10 @@ static int run_main(int argc, char* argv[]) {
         cfg.magic_port_enabled = magic_port_enabled;
         cfg.magic_port_address = magic_port_address;
         cfg.magic_port_mode = magic_port_mode;
+        cfg.magic_script_port_enabled = magic_script_port_enabled;
+        cfg.magic_script_port_address = magic_script_port_address;
+        cfg.magic_script_port_file = magic_script_port_file;
+        cfg.magic_script_port_file_append = magic_script_port_file_append;
         cfg.rewind_buffer_frames = rewind_buffer_frames;
         cfg.trace = trace_enabled;
         cfg.coverage = coverage_enabled;
@@ -3224,6 +3333,7 @@ static int run_main(int argc, char* argv[]) {
         cfg.rtc_fixed              = !rtc_fixed_arg.empty();
         cfg.rtc_fixed_tm           = rtc_fixed_tm;
         cfg.silent                 = silent;
+        cfg.full_border            = full_border;    // GH #594 (CLI value; the Qt window merges its saved one below)
         cfg.audio_gain_db          = audio_gain.master;
         cfg.audio_gain_beeper_db   = audio_gain.beeper;
         for (int chip = 0; chip < 3; ++chip)
@@ -3231,6 +3341,7 @@ static int run_main(int argc, char* argv[]) {
         cfg.audio_gain_dac_db      = audio_gain.dac;
         cfg.joy_source[0]          = joy_source[0];   // Task 79 (CLI value)
         cfg.joy_source[1]          = joy_source[1];
+        cfg.gamepad_mappings       = gamepad_mappings;   // GH #626 (CLI value; SDL-only has no config)
         cfg.joy_device[0].id       = joy_device_id[0];   // GH #311 (CLI value; SDL-only has no config)
         cfg.joy_device[1].id       = joy_device_id[1];
         cfg.esp_enabled            = esp_enabled;     // GH #25 (CLI value)
@@ -3267,6 +3378,8 @@ static int run_main(int argc, char* argv[]) {
 #ifdef ENABLE_QT_UI
         if constexpr (std::is_same_v<std::decay_t<decltype(app)>, QtApp>) {
             cfg.silent = merge_cli_precedence(silent_set, silent, gui_app_config.data().silent);
+            cfg.full_border = merge_cli_precedence(full_border_set, full_border,
+                                                   gui_app_config.data().full_border);   // GH #594
             cfg.quick_snapshot_keep = merge_cli_precedence(
                 quick_snapshot_keep_set, quick_snapshot_keep,
                 gui_app_config.data().quick_snapshot_keep);
@@ -3288,6 +3401,12 @@ static int run_main(int argc, char* argv[]) {
                                                      gui_app_config.data().joy_source[0]);
             cfg.joy_source[1] = merge_cli_precedence(joy_source_set[1], joy_source[1],
                                                      gui_app_config.data().joy_source[1]);
+            // GH #626 — controller mappings file: the CLI value wins for the run (a given empty
+            // value means none). Nothing from the command line is saved; a Preferences Apply takes
+            // over with the dialog's saved path, as for every other setting.
+            if (gamepad_mappings_set)
+                gui_app_config.data().gamepad_mappings = QString::fromStdString(gamepad_mappings);
+            cfg.gamepad_mappings = gui_app_config.data().gamepad_mappings.toStdString();
             // GH #311 — controller assignment: the CLI wins per connector. The
             // saved name goes with the id only when the id is the saved one.
             // GH #417: a GIVEN empty id (`--set input.joyN_device=`) is Automatic.
@@ -3604,6 +3723,8 @@ static int run_main(int argc, char* argv[]) {
                 gui_app_config.data().audio_gain_ay_db[chip] =
                     cfg.audio_gain_ay_db[chip];
             gui_app_config.data().audio_gain_dac_db = cfg.audio_gain_dac_db;
+            // GH #594 - the merged full-border setting, so the window shows what the machine runs.
+            gui_app_config.data().full_border = cfg.full_border;
             // Issue #35 — the degradation policy has a CLI competitor too, and
             // is resolved the same way. It is NOT carried in EmulatorConfig:
             // the emulated machine has no opinion about which of picture and
@@ -3673,6 +3794,37 @@ static int run_main(int argc, char* argv[]) {
         {
             if (cpu_speed_opt)
                 app.emulator().nextreg().write(0x07, static_cast<uint8_t>(*cpu_speed_opt));
+        }
+
+        // GH #643 - instant boot: a plain Next start is replaced, up to the firmware's handover to
+        // NextZXOS, by a recording of that boot. Decided and done here, once, before anything that
+        // snapshots or logs the machine (the recorders below, fast boot): it replaces the starting
+        // CPU speed written above by the recording's own (NextZXOS has set its own by then). Launch
+        // only: a hard reset and F1 still boot the firmware. The CLI over the saved Preference.
+        uint32_t instant_boot_frame = 0;   // machine frame the restore left, 0 = none
+        {
+            bool want = instant_boot;
+#ifdef ENABLE_QT_UI
+            if constexpr (std::is_same_v<std::decay_t<decltype(app)>, QtApp>)
+                want = merge_cli_precedence(instant_boot_set, instant_boot,
+                                            gui_app_config.data().instant_boot);
+#endif
+            instant_boot::Launch il;
+            il.enabled      = want;
+#ifdef __EMSCRIPTEN__
+            il.browser      = true;
+#endif
+            il.next_machine = fast_boot::is_next(app.emulator().config().type);
+            il.no_card      = app.emulator().config().no_sdcard || app.emulator().config().sd_card_image.empty();
+            il.program      = !load_file.empty() || !inject_file.empty() || !rzx_play_file.empty();
+            const instant_boot::Why iw = instant_boot::decide(il);
+            if (iw == instant_boot::Why::Armed) {
+                if (app.emulator().instant_boot()) instant_boot_frame = app.emulator().frame_num();
+            } else if (instant_boot_set && iw != instant_boot::Why::Off) {
+                Log::emulator()->warn("instant boot: off ({})", instant_boot::why_text(iw));
+            } else {
+                Log::emulator()->info("instant boot: off ({})", instant_boot::why_text(iw));
+            }
         }
 
         // The -frames form overrides the seconds form when both are given. The
@@ -3867,10 +4019,14 @@ static int run_main(int argc, char* argv[]) {
                               !dac_trace_file.empty() || !record_script_file.empty() ||
                               !wav_record_stems_dir.empty();
             const fast_boot::Decision fd = fast_boot::decide(fl);
-            if (fd.why == fast_boot::Why::Armed) {
-                app.emulator().arm_fast_boot(fd.frames, hide);
+            // After an instant boot the window still ends at the machine frame a real boot's does.
+            const uint32_t fb_frames = instant_boot::fast_boot_frames_after(fd.frames, instant_boot_frame);
+            if (fd.why == fast_boot::Why::Armed && fb_frames == 0) {
+                Log::emulator()->info("fast boot: off (the instant boot already passed the first {} s)", seconds);
+            } else if (fd.why == fast_boot::Why::Armed) {
+                app.emulator().arm_fast_boot(fb_frames, hide);
                 Log::emulator()->info("fast boot: the first {} s ({} frames) run at maximum speed; press any key to stop",
-                                      seconds, fd.frames);
+                                      seconds, fb_frames);
                 if (hide)
                     Log::emulator()->info("fast boot: the screen stays black until it ends");
             } else if (fast_boot_set && fd.why != fast_boot::Why::Off && fd.why != fast_boot::Why::Headless) {

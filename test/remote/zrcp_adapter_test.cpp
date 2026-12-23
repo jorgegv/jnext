@@ -488,6 +488,55 @@ static void table_rows() {
                   ends_with(help, "\ncommand> "),
               esc(help, 400));
 
+    // ZRCP-TAB-08 (GH #623): help's list ends a summary at a sentence end, not at the first dot.
+    // Oracle: the owner's rule on the issue, applied to the description `help <name>` prints.
+    {
+        const std::string all = c.cmd("help");
+        const std::size_t b   = all.find("Available commands:\n");
+        const std::size_t e   = all.find("\nYou can get descriptive help");
+        std::string bad;
+        int lines = 0;
+        std::string sm_smart, sm_ver;
+        if (b != std::string::npos && e != std::string::npos && e > b) {
+            std::size_t pos = b + std::string("Available commands:\n").size();
+            while (pos < e) {
+                std::size_t nl = all.find('\n', pos);
+                if (nl == std::string::npos || nl > e) nl = e;
+                const std::string ln = all.substr(pos, nl - pos);
+                pos = nl + 1;
+                if (ln.empty()) continue;
+                ++lines;
+                const std::size_t sp   = ln.find(' ');
+                const std::string name = ln.substr(0, sp);
+                const std::size_t st   = ln.find_first_not_of(' ', sp);
+                const std::string sum  = st == std::string::npos ? "" : ln.substr(st);
+                const std::string hr   = c.cmd("help " + name);
+                const std::size_t ds   = hr.find("\n\nDescription\n");
+                const std::size_t de   = hr.rfind("\ncommand> ");
+                std::string full;
+                if (ds != std::string::npos && de != std::string::npos && de > ds + 14)
+                    full = hr.substr(ds + 14, de - ds - 14);
+                bool ok = !sum.empty() && sum.back() != ' ' && sum.back() != '.' && sum.find(". ") == std::string::npos;
+                if (ok) {
+                    if (sum != full)
+                        ok = full.compare(0, sum.size(), sum) == 0 && full.size() > sum.size() && full[sum.size()] == '.' &&
+                             (sum.size() + 1 == full.size() || full[sum.size() + 1] == ' ');
+                }
+                if (!ok) bad += " [" + name + ": " + esc(sum) + " | " + esc(full) + "]";
+                if (name == "smartload") sm_smart = sum;
+                if (name == "get-version") sm_ver = sum;
+            }
+        }
+        check("ZRCP-TAB-08", "help's list: every one of the 69 summaries (67 served, 1 declined, sd-file-add) is its description's first sentence (non-empty, no "
+                             "trailing space or dot, no \". \", a prefix ending at a sentence end); smartload keeps its .nex, "
+                             ".sna, ... list and get-version its 12.0",
+              lines == 69 && bad.empty() &&
+                  sm_smart == "Smart-loads a .nex, .sna, .szx, .z80, .jns, .tap, .tzx, .wav or .rzx file into the machine, "
+                              "as jnext's --load does" &&
+                  sm_ver == "Shows the version: 12.0-jnext-<jnext version> (the ZEsarUX protocol level jnext speaks)",
+              "lines=" + std::to_string(lines) + bad + " smartload=" + esc(sm_smart) + " get-version=" + esc(sm_ver));
+    }
+
     const std::string hgr  = c.cmd("help get-registers");
     const std::string hsr  = c.cmd("help set-register");
     const std::string hun  = c.cmd("help get-io-ports");
@@ -816,6 +865,28 @@ static unsigned dezog_field(const std::string& line, const std::string& label, i
 }
 
 static void format_rows() {
+    {
+        // GH #623. Oracle: the owner's rule on the issue: a summary ends at a full stop followed by a space or the end.
+        struct Case { const char* in; const char* want; };
+        static const Case cases[] = {
+            {"Smart-loads a .nex file. More", "Smart-loads a .nex file"},
+            {"Shows the version: 12.0-jnext", "Shows the version: 12.0-jnext"},
+            {"One sentence.", "One sentence"},
+            {"First. Second. Third", "First"},
+            {"a.b.c. d", "a.b.c"},
+            {"No full stop", "No full stop"},
+            {"", ""},
+            {"v1.2.", "v1.2"},
+            {"Shows version 1.0", "Shows version 1.0"},
+            {"Wait.. Then", "Wait."},
+        };
+        std::string bad;
+        for (const Case& k : cases)
+            if (help_summary(k.in) != k.want) bad += std::string(" [") + k.in + " -> " + help_summary(k.in) + "]";
+        check("ZRCP-FMT-21", "help_summary ends at the first full stop followed by a space or the end of the text; a dot "
+                             "inside a sentence (.nex, 12.0) does not end it",
+              bad.empty(), bad);
+    }
     // [T1]'s get-registers, register for register.
     Z80Registers r{};
     r.PC = 0x0136; r.SP = 0xFFDD; r.AF = 0x03BE; r.BC = 0x4F9D; r.HL = 0x03DA; r.DE = 0x0000;
@@ -4338,6 +4409,222 @@ static void wp5_history_rows() {
               n(many) > 2 && few == reply_of("2", true) &&
                   pcs == reply_of("8001 8000 ", true),
               esc(many) + " / " + esc(few) + " / " + esc(pcs));
+    }
+    {
+        // GH #624: a clear issued while halted. The HALT run's newest entry is
+        // overwritten in place but keeps its sequence number, which predates the
+        // clear: the rest of that wait stays hidden.
+        Rig rig;
+        rig.load({0x00, 0x76});  // NOP / HALT, interrupts off (as ZRCP-HIS-08)
+        Zc c(rig);
+        c.cmd("enter-cpu-step");
+        c.cmd("cpu-history enabled yes");
+        c.cmd("exit-cpu-step");
+        rig.tick();
+        c.cmd("enter-cpu-step");
+        c.cmd("cpu-history clear");
+        c.cmd("exit-cpu-step");
+        rig.tick();
+        c.cmd("enter-cpu-step");
+        const std::string n  = c.cmd("cpu-history get-size");
+        check("ZRCP-HIS-21", "a clear issued while halted: the rest of that HALT wait stays hidden "
+                             "(the run's newest entry predates the clear and keeps its number)",
+              n == reply_of("0", true), esc(n));
+    }
+    {
+        // GH #624 review: a landing that keeps the trace (Frame Back) leaves the
+        // abandoned future in the ring, newer than everything recorded after
+        // it. A new session's clear takes the newest entry's cycle as its base;
+        // the three steps after it must be shown, not hidden behind that base.
+        Rig rig;
+        rig.load({0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x18, 0xFE});
+        rig.dbg->set_rewind_enabled(true);
+        rig.emu.resize_rewind_buffer(8);
+        for (int k = 0; k < 4; ++k) rig.emu.run_frame();
+        const auto landed = rig.emu.rewind_to_frame(rig.emu.rewind_buffer()->oldest_frame_num() + 1);
+        Zc c(rig);
+        c.cmd("enter-cpu-step");
+        c.cmd("cpu-history enabled yes");
+        c.cmd("cpu-history clear");
+        c.cmd("cpu-step");
+        c.cmd("cpu-step");
+        c.cmd("cpu-step");
+        const std::string n = c.cmd("cpu-history get-size");
+        check("ZRCP-HIS-22", "after a Frame Back (the trace keeps the abandoned future), a new "
+                             "session's clear then three steps: the history holds those three",
+              landed && n == reply_of("3", true), esc(n));
+    }
+    {
+        // GH #624 review round 2: the same landing, but the abandoned future has
+        // LEFT the ring by the time the history is read (the machine ran on
+        // until the ring holds only entries recorded since the landing, all
+        // older than the base cycle). Every one of them is newer than the clear.
+        Rig rig;
+        rig.load({0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x18, 0xFE});
+        rig.dbg->set_rewind_enabled(true);
+        rig.emu.resize_rewind_buffer(8);
+        for (int k = 0; k < 8; ++k) rig.emu.run_frame();
+        const bool landed = rig.emu.rewind_to_frame(rig.emu.rewind_buffer()->oldest_frame_num() + 1);
+        Zc c(rig);
+        c.cmd("enter-cpu-step");
+        c.cmd("cpu-history enabled yes");
+        c.cmd("cpu-history clear");
+        c.cmd("exit-cpu-step");
+        for (int k = 0; k < 3; ++k) rig.tick();
+        c.cmd("enter-cpu-step");
+        const std::string n = c.cmd("cpu-history get-size");
+        check("ZRCP-HIS-23", "after a Frame Back, a clear and enough running that the abandoned "
+                             "future has left the ring, the history holds the whole ring "
+                             "(all of it newer than the clear), not nothing",
+              landed && n == reply_of("10000", true), esc(n));
+    }
+    {
+        // GH #624 review 3 (probe s): the ring straddles the abandoned future's
+        // newest cycle F after a Frame Back and some running; a cycle rule shows
+        // only the entries after the crossing. By number, the whole ring is new.
+        Rig rig;
+        rig.load({0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x18, 0xFE});
+        rig.dbg->set_rewind_enabled(true);
+        rig.emu.resize_rewind_buffer(8);
+        for (int k = 0; k < 8; ++k) rig.emu.run_frame();
+        const bool landed = rig.emu.rewind_to_frame(rig.emu.rewind_buffer()->oldest_frame_num() + 1);
+        const auto before = rig.dbg->trace_entries();
+        const std::uint64_t F = (before && !before.value.empty()) ? before.value.back().cycle : 0;
+        Zc c(rig);
+        c.cmd("enter-cpu-step");
+        c.cmd("cpu-history enabled yes");
+        c.cmd("cpu-history clear");
+        Z80Registers r = rig.emu.cpu().get_registers();
+        r.PC = 0x8001;                    // shifts the JR $ lattice: no entry lands on F
+        rig.emu.cpu().set_registers(r);
+        c.cmd("exit-cpu-step");
+        // Run until the NEWEST ENTRY's cycle (the trace's own clock) passes F.
+        for (int k = 0; k < 40; ++k) {
+            rig.tick();
+            const auto cur = rig.dbg->trace_entries();
+            if (cur && !cur.value.empty() && cur.value.back().cycle > F) break;
+        }
+        c.cmd("enter-cpu-step");
+        const auto mid = rig.dbg->trace_entries();
+        bool below = false, above = false;
+        if (mid)
+            for (const auto& e : mid.value) {
+                below = below || e.cycle < F;
+                above = above || e.cycle > F;
+            }
+        for (int k = 0; k < 50; ++k) c.cmd("cpu-step");
+        const std::string n = c.cmd("cpu-history get-size");
+        check("ZRCP-HIS-24", "after a Frame Back and a clear, with the ring straddling the "
+                             "abandoned future's newest cycle: the history is the whole ring, "
+                             "not the entries after the crossing",
+              landed && F != 0 && below && above && n == reply_of("10000", true),
+              esc(n) + " below=" + (below ? "1" : "0") + " above=" + (above ? "1" : "0"));
+    }
+    {
+        // GH #624 review 3: a REAL cold boot builds a new TraceLog, whose count
+        // restarts at 0; the base (a count in the thousands) must go with the
+        // machine, or it would hide the new machine's first entries.
+        Rig rig;
+        rig.load({0x00, 0x00, 0x00, 0x18, 0xFE});
+        jnext::dbg::LoopDriver drv;
+        drv.cold_boot = [&rig]() {
+            emulator_cold_boot(rig.emu, rig.emu.config());
+            return true;
+        };
+        rig.dbg->set_loop_driver(drv);
+        Zc c(rig);
+        c.cmd("enter-cpu-step");
+        c.cmd("cpu-history enabled yes");
+        c.cmd("exit-cpu-step");
+        rig.tick();                                // a frame: the count is in the thousands
+        c.cmd("enter-cpu-step");
+        c.cmd("cpu-history clear");
+        c.cmd("exit-cpu-step");
+        rig.emu.run_frame();                       // the old machine's frame
+        rig.dbg->on_cold_boot_begin();
+        drv.cold_boot();
+        rig.dbg->on_cold_boot_done();
+        rig.emu.run_frame();                       // the new machine's frame, before the pump
+        c.cmd("enter-cpu-step");
+        const auto trace = rig.dbg->trace_entries();
+        const std::size_t want = trace ? trace.value.size() : 0;
+        const std::string got = c.cmd("cpu-history get-size");
+        check("ZRCP-HIS-25", "a real cold boot (a new trace whose count restarts) after a clear "
+                             "taken at a high count: the history shows the whole new trace",
+              want > 5 && got == reply_of(std::to_string(want), true),
+              "want " + std::to_string(want) + " got " + esc(got));
+    }
+    {
+        // GH #624 review 3: another client's trace_resize empties the ring but
+        // keeps the count; everything recorded after it is newer than the clear.
+        Rig rig;
+        rig.load({0x00, 0x00, 0x00, 0x00, 0x00, 0x18, 0xFE});
+        rig.dbg->set_trace_enabled(true);
+        Zc c(rig);
+        c.cmd("enter-cpu-step");
+        c.cmd("cpu-history enabled yes");
+        c.cmd("cpu-step");
+        c.cmd("cpu-step");
+        c.cmd("cpu-history clear");
+        rig.dbg->trace_resize(5000);
+        c.cmd("cpu-step");
+        c.cmd("cpu-step");
+        c.cmd("cpu-step");
+        const std::string n   = c.cmd("cpu-history get-size");
+        const std::string pcs = c.cmd("cpu-history get-pc 0 3");
+        check("ZRCP-HIS-26", "after another client resized the machine's trace, the three later "
+                             "steps are all shown",
+              n == reply_of("3", true) && pcs == reply_of("8004 8003 8002 ", true),
+              esc(n) + " / " + esc(pcs));
+    }
+    {
+        // GH #624 review 3: Step Back clears the ring and re-records it; the
+        // clock goes back, so the base is dropped and the whole re-recorded
+        // trace shows, as it always did.
+        Rig rig;
+        rig.load({0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x18, 0xFE});
+        rig.dbg->set_rewind_enabled(true);
+        rig.emu.resize_rewind_buffer(8);
+        Zc c(rig);
+        c.cmd("enter-cpu-step");
+        c.cmd("cpu-history enabled yes");
+        c.cmd("cpu-step");
+        c.cmd("cpu-step");
+        c.cmd("cpu-step");
+        c.cmd("cpu-history clear");
+        c.cmd("cpu-step");
+        c.cmd("cpu-step");
+        c.cmd("cpu-step");
+        const Result back = rig.dbg->step_back(rig.dbg->attach({"gui", ClientKind::Test}).value, 2);
+        const auto trace = rig.dbg->trace_entries();
+        const std::size_t want = trace ? trace.value.size() : 0;
+        const std::string got = c.cmd("cpu-history get-size");
+        check("ZRCP-HIS-27", "after Step Back re-records the trace, the history shows the whole "
+                             "re-recorded trace",
+              back == Result::Ok && want > 3 && got == reply_of(std::to_string(want), true),
+              "want " + std::to_string(want) + " got " + esc(got));
+    }
+    {
+        // GH #624 review 3: snapshot-load moves the clock back, so the watch
+        // drops the base and the two entries recorded before the clear show too
+        // (ZRCP-HIS-17 reads only the newest three, which passes either way).
+        Rig rig;
+        rig.load({0x00, 0x00, 0x00, 0x00, 0x00, 0x18, 0xFE});
+        Zc c(rig);
+        c.cmd("enter-cpu-step");
+        c.cmd("snapshot-save s");
+        c.cmd("cpu-history enabled yes");
+        c.cmd("cpu-step");
+        c.cmd("cpu-step");
+        c.cmd("cpu-history clear");
+        c.cmd("snapshot-load s");
+        c.cmd("cpu-step");
+        c.cmd("cpu-step");
+        c.cmd("cpu-step");
+        const std::string n = c.cmd("cpu-history get-size");
+        check("ZRCP-HIS-28", "after snapshot-load moves the clock back, the base is dropped: the "
+                             "history holds all five entries, the two before the clear included",
+              n == reply_of("5", true), esc(n));
     }
     {
         // The trace is the machine's: what the session did not turn on, it

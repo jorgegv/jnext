@@ -370,6 +370,46 @@ static int test_snapshot_roundtrip()
     return 0;
 }
 
+// ── GH #624: Step Back inside a HALT wait ──────────────────────────────────
+// A HALT run is the HALT plus its newest halted slot: Step Back 1 undoes that
+// slot (still halted), Step Back 2 lands on the HALT itself (not yet halted).
+
+static int test_step_back_halt()
+{
+    printf("\n--- GH #624: step_back() in a HALT wait ---\n");
+
+    auto setup = [](Emulator& emu) {
+        build_emulator(emu, 10);
+        emu.mmu().write(0x8000, 0xF3);   // DI
+        emu.mmu().write(0x8001, 0x00);   // NOP
+        emu.mmu().write(0x8002, 0x76);   // HALT
+        emu.run_frame();
+    };
+
+    Emulator a;
+    setup(a);
+    const size_t na = a.trace_log().size();
+    const uint64_t tail_cycle = na >= 1 ? a.trace_log().at(na - 1).cycle : 0;
+    const bool ok1 = a.step_back(1);
+    check("SB-HALT-01", ok1 && a.cpu().is_halted() &&
+                            a.cpu().get_registers().PC == 0x8002 &&
+                            a.clock().get() == tail_cycle,
+          "step_back(1) in a HALT wait undoes the newest halted slot: still halted, "
+          "PC on the HALT, clock at that slot's cycle");
+
+    Emulator b;
+    setup(b);
+    const size_t nb = b.trace_log().size();
+    const uint64_t halt_cycle = nb >= 2 ? b.trace_log().at(nb - 2).cycle : 0;
+    const bool ok2 = b.step_back(2);
+    check("SB-HALT-02", ok2 && !b.cpu().is_halted() &&
+                            b.cpu().get_registers().PC == 0x8002 &&
+                            b.clock().get() == halt_cycle,
+          "step_back(2) in a HALT wait lands on the HALT instruction itself: not yet "
+          "halted, clock at the HALT's cycle");
+    return 0;
+}
+
 // ── Test 5: step_back with disabled rewind returns false ──────────────────
 
 static int test_step_back_disabled()
@@ -2323,12 +2363,14 @@ static int test_s5_descriptor_layout()
               "pre-migration golden's sentinel map measures");
     }
 
-    // ── spi — block 14: 3 bytes ──
+    // ── spi — block 14: 3 bytes, then rx_prev and since_begin (GH #635) ──
     {
         static const char* const want[] = {
             "u8 cs 1",
             "u8 rx_data 1",
             "bool sd_swap 1",
+            "u8 rx_prev 1",
+            "u8 since_begin 1",
         };
         s3::RecordDesc rec;
         emu.spi().describe_state(rec);
@@ -2339,7 +2381,7 @@ static int test_s5_descriptor_layout()
         check("S5-DECL-SPI", d.empty(),
               "the declaration walks exactly the fields the golden's block "
               "carries, in that order");
-        check("S5-WIDTH-SPI", rec.width() == 3u,
+        check("S5-WIDTH-SPI", rec.width() == 5u,
               "the declaration is exactly as wide as the block the "
               "pre-migration golden's sentinel map measures");
     }
@@ -4432,10 +4474,10 @@ static int test_s5b_duplicated_ram_removed()
     // backing, so that array IS the store and still travels (§4.3(2)).
     {
         struct { MachineType type; const char* name; size_t want; } cases[] = {
-            { MachineType::ZXN_ISSUE2, "next",   2154901 },
-            { MachineType::ZX48K,      "48k",    2163093 },
-            { MachineType::ZX128K,     "128k",   2163093 },
-            { MachineType::ZX_PLUS3,   "plus3",  2163093 },
+            { MachineType::ZXN_ISSUE2, "next",   2154903 },
+            { MachineType::ZX48K,      "48k",    2163095 },
+            { MachineType::ZX128K,     "128k",   2163095 },
+            { MachineType::ZX_PLUS3,   "plus3",  2163095 },
         };
         bool all_ok = true;
         std::string detail;
@@ -4455,7 +4497,7 @@ static int test_s5b_duplicated_ram_removed()
         }
         if (!all_ok) fprintf(stderr, "  JNSX-S5B-LENGTHS: %s\n", detail.c_str());
         check("JNSX-S5B-LENGTHS", all_ok,
-              "the stream is 2 154 901 bytes on the Next and 2 163 093 on "
+              "the stream is 2 154 903 bytes on the Next and 2 163 095 on "
               "48K/128K/+3 — every deliberate change to the byte stream is a "
               "number in a test rather than a fact in a commit message, and "
               "the machine-dependence is exactly the Multiface array and "
@@ -4466,8 +4508,9 @@ static int test_s5b_duplicated_ram_removed()
               "cvc_offset_delta; GH #450 adds 11: the keyboard's guest view "
               "(held flag, extended copy, eight matrix rows); GH #505 adds 593: "
               "the second SD card's SPI FSM (589 + its 4-byte sentinel); GH #587 "
-              "adds 1: the Mmu's SRAM port-A data latch (sram_a_dat). All "
-              "six deltas are machine-independent, so "
+              "adds 1: the Mmu's SRAM port-A data latch (sram_a_dat); GH #635 adds 2: "
+              "the SPI master's previous miso_dat and begin stamp. All "
+              "seven deltas are machine-independent, so "
               "the 8 192-byte gap between the two numbers is unchanged");
     }
 
@@ -4617,14 +4660,54 @@ static int test_s5b_duplicated_ram_removed()
     // only when nothing else would catch the change is one nobody can reason
     // about.
     check("S5B-WARMSTART-VERSION",
-          warm_start::kFormatVersion == 6,
-          "the warm-start state-stream format version is 6: S5b changed the "
+          warm_start::kFormatVersion == 7,
+          "the warm-start state-stream format version is 7: S5b changed the "
           "shape of Emulator::save_state, S6 changed it again (mf_type + "
           "the SD FSM), GH #290 again (the tail's cvc_offset_delta) and GH "
           "#505 again (the second SD card's FSM), GH #587 again (the Mmu's "
-          "SRAM port-A latch, 1 byte), and "
+          "SRAM port-A latch, 1 byte), GH #635 again (the SPI master's begin "
+          "stamp and previous miso_dat, 2 bytes), and "
           "a cache recorded by an older jnext would otherwise be read "
           "field-for-field wrong");
+
+    // GH #635: the SPI master's two new fields carry declared defaults (idle, previous miso_dat 0); a `.jns`
+    // written before them has neither key and loads the post-construction values (§12.2).
+    {
+        SpiMaster fresh;
+        SpiMaster src;
+        struct Stub : SpiDevice { uint8_t exchange(uint8_t) override { return 0x99; } } stub;
+        src.attach_device(2, &stub);
+        src.write_cs(0xFB);
+        src.write_data(0, 0);
+        src.write_data(0, 0);                   // rx_prev = 0x99, begin stamp 0
+        jnext::save::JsonWriteDesc jw;
+        src.describe_state(jw);
+        std::string doc = jw.str();
+        size_t at = doc.find("\"rx_prev\"");
+        bool renamed = at != std::string::npos;
+        if (renamed) doc.replace(at, std::strlen("\"rx_prev\""), "\"zz_older_a\"");
+        at = doc.find("\"since_begin\"");
+        renamed = renamed && at != std::string::npos;
+        if (renamed) doc.replace(at, std::strlen("\"since_begin\""), "\"zz_older_b\"");
+        SpiMaster dst;
+        dst.attach_device(2, &stub);
+        dst.write_cs(0xFB);
+        dst.write_data(0, 0);
+        dst.write_data(0, 0);                   // dirty: stamp 0, rx_prev 0x99
+        jnext::save::JsonReadDesc jr(doc);
+        dst.describe_state(jr);
+        // rx_prev takes 0 (it was 0x99), since_begin the idle value (it was 0): the post-construction values.
+        std::vector<uint8_t> buf_dst(16, 0xEE), buf_fresh(16, 0xEE);
+        StateWriter wd(buf_dst.data(), buf_dst.size()), wf(buf_fresh.data(), buf_fresh.size());
+        dst.save_state(wd);
+        fresh.save_state(wf);
+        check("JNSX-SPI-DEFAULTS",
+              renamed && !jr.failed() && wd.position() == 5u && wf.position() == 5u &&
+                  buf_dst[3] == 0x00 && buf_dst[4] == SpiMaster::kIdle &&
+                  buf_dst[3] == buf_fresh[3] && buf_dst[4] == buf_fresh[4],
+              "a state document without the SPI master's `rx_prev` and `since_begin` keys loads the declared "
+              "defaults, equal to a freshly built master's values: idle, previous miso_dat 0");
+    }
 
     return 0;
 }
@@ -8078,6 +8161,160 @@ static int test_gh402_tape_reattach()
     return 0;
 }
 
+// GH #619: the Stop key is deck state, so a .jns records it.
+// Oracle: the uninterrupted machine (the suite's binary-equal method), and NEXT-SNAPSHOT-FORMAT
+// section 7.2 (a field added later is simply absent from an older file).
+[[gnu::noinline]] static void test_gh619_tape_stop()
+{
+    printf("\n--- GH #619: a stopped tape is saved and restored stopped ---\n");
+    using namespace g402;
+    const fs::path base = fs::temp_directory_path() / ("jnext-gh619-" + std::to_string(getpid()));
+    std::error_code ec;
+    fs::remove_all(base, ec);
+    fs::create_directories(base);
+    const std::string tap = (base / "three.tap").string(), tzx = (base / "three.tzx").string();
+    write(tap, tap_of(3));
+    write(tzx, tzx_of(3));
+    auto short_gap = [](int) { return wait_short(6000); };
+    const Prog three = loader_prog(3, short_gap);
+
+    // ── -42: real-time TZX stopped mid-DATA; both machines Play at the same T ──
+    {
+        auto a = make();
+        std::unique_ptr<Emulator> b;
+        a->load_tzx(tzx, false);
+        inject(*a, three.code);
+        const bool mid = run_until(*a, [&] {
+            const auto d = a->tzx_tape().deck_state(a->monotonic_tstates());
+            return d.phase == "data" && d.offset == 10 + 2 * 207 && d.data_pos >= 20;
+        }, 3000);
+        a->tape_stop();
+        Bytes j;
+        const bool saved = mid && save(*a, j);
+        const Fin f0 = cap(*a, false);
+        for (int i = 0; i < 5; ++i) a->run_frame();                // stopped: the deck does not move
+        const bool a_still = a->tzx_tape().stopped() && !a->tzx_tape().is_playing();
+        a->tape_play();
+        for (int i = 0; i < 400; ++i) a->run_frame();
+        const Fin fa = cap(*a, true);
+        a.reset();
+        b = make();
+        jnext::JnsLoadReport rep;
+        const bool loaded = saved && load(*b, j, true, rep);
+        const Fin g0 = cap(*b, false);
+        const bool b_stopped = loaded && b->tzx_tape().stopped() && !b->tzx_tape().is_playing();
+        for (int i = 0; i < 5; ++i) b->run_frame();
+        const bool b_still = b->tzx_tape().stopped() && !b->tzx_tape().is_playing();
+        b->tape_play();
+        for (int i = 0; i < 400; ++i) b->run_frame();
+        const Fin fb = cap(*b, true);
+        check("S6-EMU-TAPE-42", mid && a_still && loaded && f0.decks_same(g0) && f0.mono == g0.mono && b_stopped && b_still &&
+              fa.mono == fb.mono && fa.st == fb.st && fa.decks_same(fb) && block_in_ram(*b, 2) &&
+              b->cpu().pc() == three.end && tape_warnings(rep).empty(),
+              "a real-time TZX stopped mid-DATA of its second block restores stopped, with the deck where it was; "
+              "after both machines Play at the same T-state 400 frames later the state streams and decks are "
+              "identical and the program has loaded every block");
+    }
+    // ── -45: a real-time WAV stopped mid-recording ──
+    {
+        Bytes wav = {'R','I','F','F',0,0,0,0,'W','A','V','E','f','m','t',' ',16,0,0,0,1,0,1,0,
+                     0x44,0xAC,0,0,0x44,0xAC,0,0,1,0,8,0,'d','a','t','a',0x40,0x9C,0,0};   // 40000 samples
+        for (int i = 0; i < 40000; ++i) wav.push_back(((i / 7) & 1) ? 0xC0 : 0x40);
+        const std::string wp = (base / "s.wav").string();
+        write(wp, wav);
+        auto a = make();
+        a->load_wav(wp);
+        inject(*a, edge_poll_prog());
+        for (int i = 0; i < 90; ++i) a->run_frame();
+        a->tape_stop();
+        Bytes j;
+        const bool saved = save(*a, j);
+        nlohmann::json jt = nlohmann::json::parse(member_text(j, "state/tape.json"), nullptr, false);
+        const bool recorded = jt.is_object() && jt.value("stopped", false) == true;
+        const Fin f0 = cap(*a, false);
+        for (int i = 0; i < 5; ++i) a->run_frame();                // stopped: the deck does not move
+        const bool a_still = a->wav_tape().stopped() && !a->wav_tape().is_playing();
+        a->tape_play();
+        for (int i = 0; i < 120; ++i) a->run_frame();
+        const Fin fa = cap(*a, true);
+        a.reset();
+        auto b = make();
+        jnext::JnsLoadReport rep;
+        const bool loaded = saved && load(*b, j, true, rep);
+        const Fin g0 = cap(*b, false);
+        const bool b_stopped = loaded && b->wav_tape().stopped() && !b->wav_tape().is_playing();
+        for (int i = 0; i < 5; ++i) b->run_frame();
+        const bool b_still = b->wav_tape().stopped() && !b->wav_tape().is_playing();
+        b->tape_play();
+        for (int i = 0; i < 120; ++i) b->run_frame();
+        const Fin fb = cap(*b, true);
+        check("S6-EMU-TAPE-45", saved && recorded && a_still && loaded && f0.decks_same(g0) && f0.mono == g0.mono && b_stopped && b_still &&
+              fa.mono == fb.mono && fa.st == fb.st && fa.decks_same(fb) && tape_warnings(rep).empty(),
+              "a real-time WAV stopped mid-recording is written with \"stopped\": true and restores stopped, with the deck where it was; "
+              "after both machines Play at the same T-state 120 frames later the state streams and decks are identical");
+    }
+    // ── -43 / -44: a fast TAP stopped between blocks; the key in the member; older and hostile members ──
+    {
+        auto a = make();
+        a->load_tap(tap, true);
+        inject(*a, three.code);
+        const bool between = run_until(*a, [&] { return a->tape().current_block() == 1; }, 400);
+        a->tape_stop();
+        Bytes j;
+        const bool saved = between && save(*a, j);
+        a.reset();
+        nlohmann::json jt = nlohmann::json::parse(member_text(j, "state/tape.json"), nullptr, false);
+        const bool recorded = jt.is_object() && jt.contains("stopped") && jt["stopped"].is_boolean() &&
+                              jt["stopped"].get<bool>();
+        auto b = make();
+        jnext::JnsLoadReport rep;
+        const bool loaded = saved && load(*b, j, false, rep);
+        const bool b_stopped = loaded && b->tape().stopped() && b->tape().fast_load() && b->tape().current_block() == 1;
+        for (int i = 0; i < 60; ++i) b->run_frame();
+        const bool waits = b->tape().current_block() == 1 && !block_in_ram(*b, 1) && b->tape().stopped();
+        b->tape_play();
+        for (int i = 0; i < 60; ++i) b->run_frame();
+        check("S6-EMU-TAPE-43", recorded && b_stopped && waits && block_in_ram(*b, 0) && block_in_ram(*b, 1) &&
+              block_in_ram(*b, 2) && b->tape().current_block() == 3 && tape_warnings(rep).empty(),
+              "a fast TAP stopped between blocks is written with \"stopped\": true and restores stopped: the trap does "
+              "not fire for 60 frames, and after Play it serves blocks 2 and 3 into RAM");
+
+        // An older file has no "stopped" key: the deck is not stopped. A non-boolean is refused with one warning.
+        Bytes older, hostile;
+        nlohmann::json jo = jt, jh = jt;
+        jo.erase("stopped");
+        jh["stopped"] = "yes";
+        const std::string to = jo.dump(2), th = jh.dump(2);
+        const bool r1 = rewrite(j, nullptr, &to, false, older);
+        const bool r2 = rewrite(j, nullptr, &th, false, hostile);
+        auto c = make(), d = make();
+        jnext::JnsLoadReport rc, rd;
+        const bool lc = r1 && load(*c, older, false, rc);
+        const bool ld = r2 && load(*d, hostile, false, rd);
+        const auto wd = tape_warnings(rd);
+        // The saved fast stopped deck loaded into a real-time session with auto play OFF (the conversion that
+        // would start it): it stays stopped and nothing began playing underneath (the re-saved deck is at rest).
+        auto e = make();
+        e->set_tape_auto_play(false);
+        jnext::JnsLoadReport re;
+        const bool le = load(*e, j, true, re);
+        Bytes j2;
+        const bool resaved = le && save(*e, j2);
+        nlohmann::json jt2 = nlohmann::json::parse(member_text(j2, "state/tape.json"), nullptr, false);
+        const bool at_rest = resaved && jt2.is_object() && jt2.contains("tap") && jt2["tap"].value("playing", true) == false &&
+                             jt2.value("stopped", false) == true;
+        const bool conv_ok = le && e->tape().stopped() && !e->tape().is_playing() && !e->tape().fast_load() && at_rest;
+        check("S6-EMU-TAPE-44", r1 && r2 && lc && c->tape().is_loaded() && !c->tape().stopped() && tape_warnings(rc).empty() &&
+              ld && wd.size() == 1 && wd[0].find("tape.stopped") != std::string::npos && !d->tape().is_loaded() && conv_ok,
+              "a state/tape.json without \"stopped\" (an older jnext) reattaches the deck not stopped; "
+              "\"stopped\": \"yes\" is refused with exactly one warning naming tape.stopped and nothing attached; "
+              "a stopped fast deck loaded into a real-time auto-play-off session stays stopped, at rest",
+              wd.empty() ? "" : wd[0]);
+    }
+    fs::remove_all(base, ec);
+}
+
+
 // ── GH #400: the rewind setting survives a program load ────────────────────
 //
 // No VHDL counterpart (rewind is a host debugger facility). Oracle: the
@@ -8351,6 +8588,7 @@ int main()
     test_rewind_to_frame();
     test_snapshot_roundtrip();
     test_step_back_disabled();
+    test_step_back_halt();
     test_v16_cpu_01_load_state_repushes_port_ulap_io_en();
     test_monotonic_tape_clock_roundtrip();
     test_live_enable_resize();
@@ -8373,6 +8611,7 @@ int main()
     test_s8_jns_roundtrip();
     test_gh401_tape_path();
     test_gh402_tape_reattach();
+    test_gh619_tape_stop();
     test_rewind_setting_survives_load();
     test_gh428_rewind_advances_fb_generation();
 

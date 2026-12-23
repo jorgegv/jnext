@@ -253,7 +253,6 @@ void SdCardDevice::deselect() {
         // cmd_idx_ resets below and receive() accepts commands — CMD12
         // closes the stream properly.
         cmd_idx_ = 0;
-        app_cmd_ = false;
         pending_write_after_r1_ = false;
         persistent_response_byte_ = 0xFF;
         sd_log()->debug(
@@ -273,7 +272,9 @@ void SdCardDevice::deselect() {
     data_idx_ = 0;
     data_crc_count_ = 0;
     data_token_received_ = false;  // V12-DIVMMC-06 (Pass-12 reviewer fix)
-    app_cmd_ = false;
+    // app_cmd_ is NOT cleared: APP_CMD is card status, not SPI framing, so it
+    // survives a CS release like initialized_ does. esxDOS 0.8.9 releases CS
+    // between CMD55 and ACMD41; process_command() consumes the flag.
     multi_block_      = false;
     multi_block_addr_ = 0;
     // CMD24 R1-bridge flag also clears: a CS deassert mid-CMD24 (after R1
@@ -423,6 +424,7 @@ uint8_t SdCardDevice::receive(uint8_t tx) {
                     // here: the command refused it with ADDRESS_ERROR.
                     if (journal_->commit(static_cast<uint32_t>(sector), data_block_)) {
                         write_ok = true;
+                        ++write_commits_;
                         write_generation_.fetch_add(1, std::memory_order_relaxed);
                         sd_log()->debug("CMD24 journaled sector {}", sector);
                     } else {
@@ -447,6 +449,7 @@ uint8_t SdCardDevice::receive(uint8_t tx) {
                         recover_stream_after_failed_write();
                     } else {
                         write_ok = true;
+                        ++write_commits_;
                         // After the flush, and only on a committed write
                         // (GH #396): the warm-start cache keys on this.
                         write_generation_.fetch_add(1, std::memory_order_relaxed);
@@ -728,6 +731,7 @@ uint8_t SdCardDevice::send() {
 
 void SdCardDevice::process_command() {
     uint8_t cmd = cmd_buf_[0] & 0x3F;
+    ++commands_seen_;
 
     if (app_cmd_) {
         app_cmd_ = false;
@@ -1630,7 +1634,47 @@ bool SdCardDevice::is_overlay_addr(uint64_t byte_addr) const {
     return is_overlay_sector(static_cast<uint32_t>(sector));
 }
 
+std::vector<std::pair<uint32_t, uint32_t>> SdCardDevice::read_log_runs() const {
+    std::vector<std::pair<uint32_t, uint32_t>> runs;
+    for (const uint32_t s : read_log_) {
+        if (!runs.empty() && runs.back().first + runs.back().second == s)
+            ++runs.back().second;
+        else
+            runs.emplace_back(s, 1u);
+    }
+    return runs;
+}
+
+bool SdCardDevice::read_guest_sector(uint32_t sector, uint8_t* out512) {
+    const uint64_t byte_addr = static_cast<uint64_t>(sector) * kBlockLen;
+    if (!mounted() || byte_addr > file_size_ || kBlockLen > file_size_ - byte_addr) return false;
+    if (journal_ && journal_->lookup(sector, out512)) return true;
+    file_.clear();
+    file_.seekg(static_cast<std::streamoff>(byte_addr), std::ios::beg);
+    if (!file_) return false;
+    file_.read(reinterpret_cast<char*>(out512), kBlockLen);
+    return file_.gcount() == static_cast<std::streamsize>(kBlockLen);
+}
+
 bool SdCardDevice::load_read_block(uint64_t byte_addr) {
+    const bool ok = load_read_block_impl(byte_addr);
+    if (ok && read_log_on_) {
+        if (is_overlay_addr(byte_addr)) {
+            read_log_overlay_ = true;
+        } else if (block_len_ != 0) {
+            // The sector holding the first byte, and the next one when block_len_ spills over.
+            const uint64_t first = byte_addr / kBlockLen;
+            const uint64_t last  = (byte_addr + block_len_ - 1) / kBlockLen;
+            if (last <= 0xFFFFFFFFull) {
+                read_log_.insert(static_cast<uint32_t>(first));
+                read_log_.insert(static_cast<uint32_t>(last));
+            }
+        }
+    }
+    return ok;
+}
+
+bool SdCardDevice::load_read_block_impl(uint64_t byte_addr) {
     if (is_overlay_addr(byte_addr))
         return read_overlay_(static_cast<uint32_t>(byte_addr / kBlockLen),
                              data_block_);

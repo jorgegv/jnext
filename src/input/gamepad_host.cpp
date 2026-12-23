@@ -4,7 +4,10 @@
 
 #include <algorithm>
 #include <array>
+#include <cctype>
 #include <cstdlib>
+#include <filesystem>
+#include <fstream>
 #include <sstream>
 
 GamepadHost::~GamepadHost()
@@ -99,6 +102,61 @@ void GamepadHost::purge_id_registry()
     SDL_free(present);
 }
 
+// One debug line per routed controller event: what SDL delivered and the
+// connector's 12-bit vector after dispatch (--log-level input=debug).
+static void trace_routed_event(const JoystickDispatcher& d, const SDL_Event& e,
+                               bool applied = true)
+{
+    auto& log = Log::input();
+    if (!log->should_log(spdlog::level::debug)) return;
+    SDL_JoystickID iid = 0;
+    switch (e.type) {
+    case SDL_EVENT_GAMEPAD_BUTTON_DOWN:
+    case SDL_EVENT_GAMEPAD_BUTTON_UP:    iid = e.gbutton.which; break;
+    case SDL_EVENT_GAMEPAD_AXIS_MOTION:  iid = e.gaxis.which;   break;
+    case SDL_EVENT_JOYSTICK_BUTTON_DOWN:
+    case SDL_EVENT_JOYSTICK_BUTTON_UP:   iid = e.jbutton.which; break;
+    case SDL_EVENT_JOYSTICK_AXIS_MOTION: iid = e.jaxis.which;   break;
+    case SDL_EVENT_JOYSTICK_HAT_MOTION:  iid = e.jhat.which;    break;
+    default: return;
+    }
+    const int slot = d.slot_for_instance(iid);
+    if (slot < 0) return;
+    const unsigned bits = d.bits12(slot);
+    const char* mark = applied ? "" : " (gamepad-mapped, not applied)";
+    switch (e.type) {
+    case SDL_EVENT_GAMEPAD_BUTTON_DOWN:
+    case SDL_EVENT_GAMEPAD_BUTTON_UP: {
+        const char* n = SDL_GetGamepadStringForButton(
+            static_cast<SDL_GamepadButton>(e.gbutton.button));
+        log->debug("Joy {} <- gamepad button {} {} -> bits 0x{:03x}", slot + 1,
+                   n ? n : "?", e.gbutton.down ? "down" : "up", bits);
+        break;
+    }
+    case SDL_EVENT_GAMEPAD_AXIS_MOTION: {
+        const char* n = SDL_GetGamepadStringForAxis(
+            static_cast<SDL_GamepadAxis>(e.gaxis.axis));
+        log->debug("Joy {} <- gamepad axis {} {} -> bits 0x{:03x}", slot + 1,
+                   n ? n : "?", static_cast<int>(e.gaxis.value), bits);
+        break;
+    }
+    case SDL_EVENT_JOYSTICK_BUTTON_DOWN:
+    case SDL_EVENT_JOYSTICK_BUTTON_UP:
+        log->debug("Joy {} <- raw button {} {}{} -> bits 0x{:03x}", slot + 1,
+                   static_cast<int>(e.jbutton.button),
+                   e.jbutton.down ? "down" : "up", mark, bits);
+        break;
+    case SDL_EVENT_JOYSTICK_AXIS_MOTION:
+        log->debug("Joy {} <- raw axis {} {}{} -> bits 0x{:03x}", slot + 1,
+                   static_cast<int>(e.jaxis.axis), static_cast<int>(e.jaxis.value), mark, bits);
+        break;
+    default:
+        log->debug("Joy {} <- raw hat {} 0x{:02x}{} -> bits 0x{:03x}", slot + 1,
+                   static_cast<int>(e.jhat.hat), static_cast<int>(e.jhat.value), mark, bits);
+        break;
+    }
+}
+
 void GamepadHost::open_into_slot(SDL_JoystickID iid, int slot)
 {
     const char* name  = SDL_GetJoystickNameForID(iid);
@@ -115,8 +173,13 @@ void GamepadHost::open_into_slot(SDL_JoystickID iid, int slot)
         }
         SDL_Joystick* js = SDL_GetGamepadJoystick(controllers_[slot]);
         if (js) dispatcher_.map_instance_to_slot(SDL_GetJoystickID(js), slot);
-        Log::input()->info("Joystick {} connected: '{}' [{}] (gamepad, SDL mapping)",
-                           slot + 1, label, id);
+        // The applied mapping is what a bug report about swapped directions
+        // or buttons needs. The docs and the regression rows parse only the line
+        // up to "[id]"; the "(gamepad, SDL mapping: ...)" tail is pinned by GPD-01.
+        char* mapping = SDL_GetGamepadMapping(controllers_[slot]);
+        Log::input()->info("Joystick {} connected: '{}' [{}] (gamepad, SDL mapping: {})",
+                           slot + 1, label, id, mapping ? mapping : "(none)");
+        SDL_free(mapping);
     } else {
         // No SDL gamepad mapping — open it raw. Before Task 83 this
         // device was dropped on the floor with no message at all (issue #13).
@@ -269,9 +332,13 @@ void GamepadHost::handle_event(const SDL_Event& e)
         break;
 
     case SDL_EVENT_GAMEPAD_REMOVED:
+        // Deliberately a no-op: a real unplug always sends JOYSTICK_REMOVED too,
+        // while SDL_ReloadGamepadMappings sends GAMEPAD_REMOVED for a pad that is
+        // still plugged in, which must not be forgotten.
+        break;
+
     case SDL_EVENT_JOYSTICK_REMOVED: {
-        // e.*device.which is the instance-id here. Close whichever slot owns
-        // it; the paired event then finds nothing and no-ops.
+        // e.jdevice.which is the instance-id here. Close whichever slot owns it.
         const SDL_JoystickID iid = e.jdevice.which;
         for (size_t i = 0; i < known_.size(); ++i) {
             if (known_[i].iid != iid) continue;
@@ -307,15 +374,141 @@ void GamepadHost::handle_event(const SDL_Event& e)
         case SDL_EVENT_JOYSTICK_AXIS_MOTION: iid = e.jaxis.which;   break;
         default:                             iid = e.jhat.which;    break;
         }
-        if (!is_raw_instance(iid)) break;
-        dispatcher_.handle_sdl_event(e);
+        if (!is_raw_instance(iid)) {
+            // Traced, never applied: SDL makes a GAMEPAD event only for an element
+            // the mapping binds, so this copy is the only record of an unbound one.
+            trace_routed_event(dispatcher_, e, false);
+            break;
+        }
+        if (dispatcher_.handle_sdl_event(e)) trace_routed_event(dispatcher_, e);
         break;
     }
 
     default:
-        dispatcher_.handle_sdl_event(e);
+        if (dispatcher_.handle_sdl_event(e)) trace_routed_event(dispatcher_, e);
         break;
     }
+}
+
+namespace {
+
+std::string trim_blanks(const std::string& s)
+{
+    const char* ws = " \t\r";
+    const size_t b = s.find_first_not_of(ws);
+    if (b == std::string::npos) return std::string();
+    return s.substr(b, s.find_last_not_of(ws) - b + 1);
+}
+
+bool is_guid_field(const std::string& f)
+{
+    std::string l;
+    for (char c : f) l += static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    if (l == "default" || l == "xinput") return true;
+    if (f.size() != 32) return false;
+    for (char c : f) if (!std::isxdigit(static_cast<unsigned char>(c))) return false;
+    return true;
+}
+
+bool platform_matches(const std::string& v)
+{
+    const char* here = SDL_GetPlatform();
+    if (!here) return false;
+    if (SDL_strcasecmp(v.c_str(), here) == 0) return true;
+    return std::string(here) == "macOS" && v == "Mac OS X";
+}
+
+std::string mappings_fingerprint(const std::string& path)
+{
+    if (path.empty()) return {};
+    const auto p = std::filesystem::u8path(path);
+    std::error_code ec;
+    const auto size = std::filesystem::file_size(p, ec);
+    if (ec) return path + "|missing";
+    const auto mt = std::filesystem::last_write_time(p, ec);
+    return path + "|" + std::to_string(static_cast<unsigned long long>(size)) + "|" +
+           (ec ? std::string("?") : std::to_string(static_cast<long long>(mt.time_since_epoch().count())));
+}
+
+}  // namespace
+
+GamepadHost::MappingsLoad GamepadHost::load_mappings(const std::string& path)
+{
+    loaded_mappings_fp_ = mappings_fingerprint(path);
+    MappingsLoad r;
+    auto fail = [&](const std::string& why) {
+        Log::input()->error("Gamepad mappings '{}': cannot read it ({}); using SDL's own mappings", path, why);
+        return r;
+    };
+    const auto p = std::filesystem::u8path(path);
+    std::error_code ec;
+    if (!std::filesystem::exists(p, ec)) return fail(ec ? ec.message() : "no such file");
+    if (!std::filesystem::is_regular_file(p, ec)) return fail(ec ? ec.message() : "not a regular file");
+    const std::uintmax_t size = std::filesystem::file_size(p, ec);
+    if (ec) return fail(ec.message());
+    if (size > kMappingsFileMax) return fail("larger than 16 MiB, the limit for a mapping file");
+    std::string text(static_cast<size_t>(size), '\0');
+    {
+        std::ifstream in(p, std::ios::binary);
+        if (!in || (size > 0 && !in.read(&text[0], static_cast<std::streamsize>(size))))
+            return fail("read error");
+    }
+    if (text.find('\0') != std::string::npos)
+        return fail("not a text file (it contains NUL bytes, e.g. UTF-16); save it as UTF-8 or ASCII");
+    r.read = true;
+    if (text.compare(0, 3, "\xEF\xBB\xBF") == 0) text.erase(0, 3);
+
+    std::istringstream lines(text);
+    std::string raw;
+    int n = 0, warned = 0;
+    auto reject = [&](const std::string& why) {
+        ++r.rejected;
+        if (warned++ < 5) Log::input()->warn("Gamepad mappings '{}' line {}: {}", path, n, why);
+    };
+    while (std::getline(lines, raw, '\n')) {
+        ++n;
+        const std::string line = trim_blanks(raw);
+        if (line.empty() || line[0] == '#') continue;
+        if (!is_guid_field(line.substr(0, line.find(',')))) {
+            reject("the first field must be the controller's 32-hex-digit id (without #N)");
+            continue;
+        }
+        const size_t pf = line.find("platform:");
+        if (pf != std::string::npos && (pf == 0 || line[pf - 1] == ',')) {
+            const size_t e = line.find(',', pf);
+            const std::string v = line.substr(pf + 9, e == std::string::npos ? e : e - (pf + 9));
+            if (!platform_matches(v)) { ++r.other_platform; continue; }
+        }
+        if (SDL_AddGamepadMapping(line.c_str()) < 0) {
+            const std::string why = SDL_GetError();
+            reject(why);
+            continue;
+        }
+        ++r.applied;
+    }
+    Log::input()->info("Gamepad mappings '{}': {} applied, {} for other platforms skipped, {} rejected",
+                       path, r.applied, r.other_platform, r.rejected);
+    const char* hint = SDL_GetHint(SDL_HINT_GAMECONTROLLERCONFIG);
+    if (hint && *hint)
+        Log::input()->info("Gamepad mappings: SDL_GAMECONTROLLERCONFIG is set; its mappings win over the file's for the same controller");
+    return r;
+}
+
+bool GamepadHost::reload_mappings_if_changed(const std::string& path)
+{
+    if (mappings_fingerprint(path) == loaded_mappings_fp_) return false;
+    reload_mappings(path);
+    return true;
+}
+
+void GamepadHost::reload_mappings(const std::string& path)
+{
+    loaded_mappings_fp_ = mappings_fingerprint(path);
+    SDL_ReloadGamepadMappings();
+    if (path.empty()) Log::input()->info("Gamepad mappings: none; using SDL's own mappings");
+    else load_mappings(path);
+    for (int s = 0; s < JoystickDispatcher::NUM_CONNECTORS; ++s) close_slot(s);
+    reconcile();
 }
 
 int GamepadHost::attach_test_devices_from_env()

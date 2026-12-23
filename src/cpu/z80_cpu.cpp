@@ -94,6 +94,11 @@ static uint8_t  s_fetch_wait[68];
 // same `s_contention` gate, so on the FUSE-Z80 standalone path they all
 // stay inert.
 static ContentionModel* s_contention      = nullptr;
+// Core 3.03.03 turbo timings (NR 0x07 bit 2 at 28 MHz; interim spec, GH #639):
+// read by the FUSE opcode bodies (`contend_*_no_mreq_nt`) and z80n_ext.cpp.
+// Sampled once per slot at the top of execute(); stays 0 on the FUSE-Z80
+// standalone path (null s_contention).
+extern "C" { int jnext_z80_turbo = 0; }
 static Mmu*             s_contention_mmu  = nullptr;
 // 48K c_min_hactive(128) - 12 — the COMBINATIONAL compare value, one tick
 // before hc_ula actually reaches 0. Deliberate; see to_ula_counters() and
@@ -126,6 +131,9 @@ static uint32_t s_line_index   = 0;
 // 28 MHz). Published by Emulator::rebase_fuse_tstates_(), which defines the
 // counter's unit; the FUSE opcode harness keeps the default.
 static int      s_tstate_divisor = 8;
+// GH #634: running total of the contention stretch added to `tstates` (monotonic, never reset, u32 wrap is
+// harmless: only differences are read). Swapped in bind_slow_(), one per Z80Cpu.
+static uint32_t s_contention_total = 0;
 
 static void update_frame_geometry_derived() {
     s_line_ticks   = s_tstates_per_line * 2;
@@ -156,6 +164,7 @@ struct Z80CoreRuntime {
     uint32_t line_base_ts = 0;
     uint32_t line_index   = 0;
     int      tstate_divisor = 8;
+    uint32_t contention_total = 0;
 };
 
 namespace {
@@ -268,6 +277,17 @@ inline HcVc derive_hc_vc(uint32_t tstates) {
             static_cast<uint16_t>(s_line_index)};
 }
 
+/// The T-state counter value whose raster position decides the +3 CPU wait of
+/// an access that starts at T1 = `tstates` (GH #636). zxula.vhd:600 makes
+/// o_cpu_wait_n combinational on i_hc, and the T80 samples WAIT_n at the edge
+/// that ends T2 (t80n.vhd:1741): hc has not yet stepped past T2's own
+/// position there, so the stretch is the one at the raster position of
+/// T2 = `tstates + 1` (measured on a Next, demo/p3_wait_phase: D = 0). The
+/// 48K/128K clock stop is decided in T1, so those use `tstates`.
+inline uint32_t mreq_wait_ts() {
+    return s_contention->machine_timing() == MachineTimingMode::TimingPlus3 ? tstates + 1 : tstates;
+}
+
 /// VHDL `mem_active_page` — the MMU<i> register value for the 8K slot
 /// the CPU bus is currently addressing. Per zxnext.vhd:2949-2956,
 ///   mem_active_page <= MMU0 when cpu_a(15:13) = "000" else
@@ -319,9 +339,11 @@ inline uint8_t mem_active_page_for(uint16_t address) {
 /// cpu_speed() is ContentionModel's committed NR 0x07 value — the same
 /// bus-idle-latched `cpu_speed` signal the VHDL expression reads
 /// (zxnext.vhd:5816-5820). Null s_contention (FUSE Z80 standalone
-/// harness) or null s_contention_mmu keeps this inert.
+/// harness) or null s_contention_mmu keeps this inert. The speed test is
+/// ContentionModel::sram_wait28_armed(), which also turns the wait off under
+/// --experimental-core-30303 (GH #631).
 inline void sram_wait28_read_tick(libspectrum_word address, bool fetch = false) {
-    if (s_contention && s_contention->cpu_speed() == 3 && s_contention_mmu) {
+    if (s_contention && s_contention->sram_wait28_armed() && s_contention_mmu) {
         tstates += s_contention_mmu->sram_read_wait28(address, fetch);
     }
 }
@@ -333,7 +355,7 @@ inline void sram_wait28_read_tick(libspectrum_word address, bool fetch = false) 
 /// M1's. The wait of an M1 is the overlay's of its own read (divmmc.vhd:124-148,
 /// zxnext.vhd:3084-3099), so it is recorded here and contend_read consumes it.
 inline void record_m1_wait28(uint8_t idx, libspectrum_word address) {
-    s_fetch_wait[idx] = (s_contention && s_contention->cpu_speed() == 3 && s_contention_mmu)
+    s_fetch_wait[idx] = (s_contention && s_contention->sram_wait28_armed() && s_contention_mmu)
         ? s_contention_mmu->sram_read_wait28(address, true) : 0;
 }
 
@@ -368,11 +390,13 @@ libspectrum_byte fuse_z80_readbyte(libspectrum_word address) {
     if (s_contention && s_contention->contention_possible()) {
         // VHDL `cpu_mreq_n='0', cpu_iorq_n='1', cpu_rd_n='0'` — memory read.
         s_contention->set_mem_active_page(mem_active_page_for(address));
-        auto pos = to_ula_counters(derive_hc_vc(tstates));
-        tstates += s_contention->contention_tick(
+        auto pos = to_ula_counters(derive_hc_vc(mreq_wait_ts()));
+        const uint8_t st = s_contention->contention_tick(
             /*mreq_n*/false, /*iorq_n*/true,
             /*rd_n*/false,  /*wr_n*/true,
             address, pos.hc, pos.vc);
+        tstates += st;
+        s_contention_total += st;
     }
     // GH #92 — 28 MHz SRAM read wait (zxnext.vhd:3171-3181); +1 T-state
     // per data-read machine cycle at cpu_speed="11". Mutually exclusive
@@ -388,11 +412,13 @@ void fuse_z80_writebyte(libspectrum_word address, libspectrum_byte b) {
     if (s_contention && s_contention->contention_possible()) {   // C3 gate hoist
         // VHDL `cpu_mreq_n='0', cpu_iorq_n='1', cpu_wr_n='0'` — memory write.
         s_contention->set_mem_active_page(mem_active_page_for(address));
-        auto pos = to_ula_counters(derive_hc_vc(tstates));
-        tstates += s_contention->contention_tick(
+        auto pos = to_ula_counters(derive_hc_vc(mreq_wait_ts()));
+        const uint8_t st = s_contention->contention_tick(
             /*mreq_n*/false, /*iorq_n*/true,
             /*rd_n*/true,   /*wr_n*/false,
             address, pos.hc, pos.vc);
+        tstates += st;
+        s_contention_total += st;
     }
     tstates += 3;
     // G12 (Nirvana-class attribute mux) — tag this write with the beam
@@ -446,10 +472,12 @@ libspectrum_dword* fuse_z80_tstates_ptr(void) { return &tstates; }
 // inside the cycle after all the stretches that precede it.
 static uint32_t s_io_start_ts = 0;        // FUSE tstates when the I/O cycle began
 static uint8_t  s_io_stretch[4] = {};     // stretch charged at each clock
+static uint32_t s_io_start_contention = 0;  // GH #635: s_contention_total when the I/O cycle began
 
 namespace {
 inline void io_cycle_begin(libspectrum_word port) {
     s_io_start_ts = tstates;
+    s_io_start_contention = s_contention_total;
     s_io_stretch[0] = s_io_stretch[1] = s_io_stretch[2] = s_io_stretch[3] = 0;
     if (s_contention && s_contention->contention_possible())     // C3 gate hoist
         s_contention->set_mem_active_page(mem_active_page_for(port));
@@ -461,6 +489,7 @@ inline void io_clock_stretch(unsigned k, libspectrum_word port) {
         const uint8_t st = s_contention->io_clock_tick(k, port, pos.hc, pos.vc);
         s_io_stretch[k] = st;
         tstates += st;
+        s_contention_total += st;
     }
 }
 } // namespace
@@ -479,6 +508,15 @@ libspectrum_byte fuse_z80_readport(libspectrum_word port) {
     libspectrum_byte val = s_io->in(port);
     tstates++;
     return val;
+}
+
+// Core 3.03.03 NEXTREG A,n: the opcode is not an I/O-bus access, but the
+// time-sampled NextReg read handlers (NR 0x1E/0x1F, 0x22, ...) take their
+// sample point from the CPU's current I/O-cycle origin. Define it as the
+// current tstates with no stretch, so it is never the previous IN/OUT's.
+void fuse_z80_mark_pseudo_io_cycle(void) {
+    s_io_start_ts = tstates;
+    s_io_stretch[0] = s_io_stretch[1] = s_io_stretch[2] = s_io_stretch[3] = 0;
 }
 
 void fuse_z80_writeport(libspectrum_word port, libspectrum_byte b) {
@@ -506,43 +544,41 @@ void fuse_z80_writeport(libspectrum_word port, libspectrum_byte b) {
 // of zero (the legacy ula_contention[]/memory_map_read[] tables and
 // their builders/setters were retired in lockstep — G53).
 //
-// All three functions pass `mreq_n=false` even though the no-MREQ macros
-// nominally represent a non-MREQ tail cycle. Rationale (VHDL oracle —
+// All three functions pass `mreq_n=false` into `contention_tick()`, and the
+// two no-MREQ ones do so on 48K/128K only. Rationale (VHDL oracle —
 // zxula.vhd:582-600):
 //
 //   * `wait_s` (line 582-583) gates ON THE WINDOW — `(hc_adj × vc ×
-//     contention_en)` — independent of MREQ. So both data and no-MREQ
-//     macros need to enter contention_tick() during the same window.
+//     contention_en)` — independent of MREQ.
 //   * `o_cpu_contend` for 48K/128K (line 595) fires on:
 //       (mem_c AND mreq23_n='1') OR (port_c AND iorq_n='0' ...)
 //     where `mreq23_n` is the REGISTERED prior-cycle MREQ_n. The path
 //     therefore fires on contended-memory cycles whether the CURRENT
 //     MREQ is asserted or not — the registered version captures the
-//     in-opcode tail.
+//     in-opcode tail. So the no-MREQ macros contend on 48K/128K.
 //   * `o_cpu_wait_n` for +3 (line 600) fires on:
 //       (mreq_n='0' AND mem_c) AND timing_p3 AND wait_s
-//     i.e. only the asserted-MREQ memory path.
+//     i.e. only a cycle with MREQ low, combinationally. The T-states the
+//     no-MREQ macros stand for (INC (HL)'s internal T, the 5 T tail of
+//     JR/DJNZ, IR cycles, LDIR's) have MREQ high, so on +3 they never
+//     wait. FUSE agrees: specplus3.c:121 gives +3 no-MREQ cycles
+//     `spectrum_contend_delay_none`. GH #636: they used to be stretched
+//     here as if MREQ were low (a JR from contended memory took up to 33 T
+//     too long).
 //
-// jnext's `contention_tick()` collapses both paths into a single returned
-// stretch keyed on `(hc, vc)` and triggers the memory side on
-// `mreq_n == false && mem_c`. Passing `mreq_n=false` for all three macro
-// overrides therefore matches the 48K/128K registered-MREQ semantics
-// (Path A) and the +3 asserted-MREQ semantics (the only +3 path) — both
-// machines now produce the same per-cycle stretch the VHDL would emit.
-//
-// The conceptual model: the FUSE macros represent a cycle on the address
-// bus that touches a memory page; the contention gate keys on the page
-// being contended AND the raster window being active, NOT on whether the
-// CPU happens to assert MREQ on the wire that exact T-state. This is the
-// same model the data callbacks above use.
+// `contend_read` (M1 and operand reads, MREQ low) contends on every machine.
+// The data callbacks above use the same model: the contention gate keys on
+// the page being contended AND the raster window being active.
 extern "C" void contend_read(libspectrum_word address, libspectrum_dword time) {
     if (s_contention && s_contention->contention_possible()) {   // C3 gate hoist
         s_contention->set_mem_active_page(mem_active_page_for(address));
-        auto pos = to_ula_counters(derive_hc_vc(tstates));
-        tstates += s_contention->contention_tick(
+        auto pos = to_ula_counters(derive_hc_vc(mreq_wait_ts()));
+        const uint8_t st = s_contention->contention_tick(
             /*mreq_n*/false, /*iorq_n*/true,
             /*rd_n*/false,   /*wr_n*/true,
             address, pos.hc, pos.vc);
+        tstates += st;
+        s_contention_total += st;
     }
     // GH #92 — 28 MHz SRAM read wait (zxnext.vhd:3171-3181). contend_read
     // sites are REAL memory-read machine cycles with MREQ+RD asserted:
@@ -555,7 +591,7 @@ extern "C" void contend_read(libspectrum_word address, libspectrum_dword time) {
     if (time == 4) {
         const uint16_t off = static_cast<uint16_t>(address - s_fetch_base);
         if (off < s_fetch_n) {
-            if (s_contention && s_contention->cpu_speed() == 3 && s_contention_mmu)
+            if (s_contention && s_contention->sram_wait28_armed() && s_contention_mmu)
                 tstates += s_fetch_wait[off];
         } else {
             sram_wait28_read_tick(address, true);
@@ -567,25 +603,33 @@ extern "C" void contend_read(libspectrum_word address, libspectrum_dword time) {
 }
 
 extern "C" void contend_read_no_mreq(libspectrum_word address, libspectrum_dword time) {
-    if (s_contention && s_contention->contention_possible()) {   // C3 gate hoist
+    // +3: MREQ is high in these cycles, so the wait never applies (zxula.vhd:600).
+    if (s_contention && s_contention->contention_possible() &&   // C3 gate hoist
+        s_contention->machine_timing() != MachineTimingMode::TimingPlus3) {
         s_contention->set_mem_active_page(mem_active_page_for(address));
         auto pos = to_ula_counters(derive_hc_vc(tstates));
-        tstates += s_contention->contention_tick(
+        const uint8_t st = s_contention->contention_tick(
             /*mreq_n*/false, /*iorq_n*/true,
             /*rd_n*/true,    /*wr_n*/true,
             address, pos.hc, pos.vc);
+        tstates += st;
+        s_contention_total += st;
     }
     tstates += time;
 }
 
 extern "C" void contend_write_no_mreq(libspectrum_word address, libspectrum_dword time) {
-    if (s_contention && s_contention->contention_possible()) {   // C3 gate hoist
+    // +3: MREQ is high in these cycles, so the wait never applies (zxula.vhd:600).
+    if (s_contention && s_contention->contention_possible() &&   // C3 gate hoist
+        s_contention->machine_timing() != MachineTimingMode::TimingPlus3) {
         s_contention->set_mem_active_page(mem_active_page_for(address));
         auto pos = to_ula_counters(derive_hc_vc(tstates));
-        tstates += s_contention->contention_tick(
+        const uint8_t st = s_contention->contention_tick(
             /*mreq_n*/false, /*iorq_n*/true,
             /*rd_n*/true,    /*wr_n*/true,
             address, pos.hc, pos.vc);
+        tstates += st;
+        s_contention_total += st;
     }
     tstates += time;
 }
@@ -724,7 +768,7 @@ __attribute__((noinline)) void Z80Cpu::bind_slow_() const
         o.tstates_per_line = s_tstates_per_line;  o.tstates_per_frame = s_tstates_per_frame;
         o.line_ticks = s_line_ticks;  o.frame_lines = s_frame_lines;
         o.line_base_ts = s_line_base_ts;  o.line_index = s_line_index;
-        o.tstate_divisor = s_tstate_divisor;
+        o.tstate_divisor = s_tstate_divisor;  o.contention_total = s_contention_total;
     }
     const Z80CoreRuntime& n = *rt_;
     z80 = n.z80;  tstates = n.tstates;  event_next_event = n.event_next_event;
@@ -733,7 +777,7 @@ __attribute__((noinline)) void Z80Cpu::bind_slow_() const
     s_tstates_per_line = n.tstates_per_line;  s_tstates_per_frame = n.tstates_per_frame;
     s_line_ticks = n.line_ticks;  s_frame_lines = n.frame_lines;
     s_line_base_ts = n.line_base_ts;  s_line_index = n.line_index;
-    s_tstate_divisor = n.tstate_divisor;
+    s_tstate_divisor = n.tstate_divisor;  s_contention_total = n.contention_total;
     s_mem = &mem_;
     s_io  = &io_;
     s_bound_ = this;
@@ -751,6 +795,23 @@ void Z80Cpu::set_tstate_divisor(int d)
 { bind_(); z80_set_tstate_divisor(d); }
 uint32_t& Z80Cpu::tstates_ref() const
 { bind_(); return tstates; }
+
+uint32_t Z80Cpu::contention_total() const
+{ bind_(); return s_contention_total; }
+
+// The page term of the CPU's own memory-cycle gate for a bus clock that starts at FUSE time `ts` (GH #634):
+// 48K/128K `o_cpu_contend` with mreq23_n and ioreqtw3_n high; +3 `o_cpu_wait_n` with MREQ low (zxula.vhd:587-600).
+uint8_t Z80Cpu::memory_contention_at(uint32_t ts, uint16_t addr) const
+{
+    bind_();
+    if (!(s_contention && s_contention->contention_possible())) return 0;
+    s_contention->set_mem_active_page(mem_active_page_for(addr));
+    const auto pos = to_ula_counters(derive_hc_vc(ts));
+    return s_contention->contention_tick(
+        /*mreq_n*/false, /*iorq_n*/true,
+        /*rd_n*/true,    /*wr_n*/true,
+        addr, pos.hc, pos.vc);
+}
 
 void Z80Cpu::reset(bool hard) {
     bind_();
@@ -793,6 +854,13 @@ uint32_t Z80Cpu::io_clock_into_instruction(unsigned io_clock) const {
     if (!executing_ || io_clock > 3) return 0u;
     uint32_t t = static_cast<uint32_t>(s_io_start_ts - exec_start_tstates_) + io_clock;
     for (unsigned j = 0; j <= io_clock; ++j) t += s_io_stretch[j];
+    return t;
+}
+
+uint32_t Z80Cpu::io_edge_into_instruction(unsigned io_clock, bool stops_excluded) const {
+    if (!executing_ || io_clock > 3) return 0u;
+    uint32_t t = static_cast<uint32_t>(s_io_start_ts - exec_start_tstates_) + io_clock;
+    if (stops_excluded) t -= s_io_start_contention - exec_start_contention_;
     return t;
 }
 
@@ -870,6 +938,7 @@ int Z80Cpu::execute() {
         ~ExecutingGuard() { flag = false; }
     } executing_guard{executing_};
     exec_start_tstates_ = static_cast<uint32_t>(tstates);
+    exec_start_contention_ = s_contention_total;
     executing_ = true;
     ++execute_serial_;
 
@@ -879,6 +948,8 @@ int Z80Cpu::execute() {
     slot_kind_ = SlotKind::Other;
 
     s_fetch_n = 0;
+
+    jnext_z80_turbo = (s_contention && s_contention->turbo_armed()) ? 1 : 0;
 
     // Push any externally set registers into FUSE state
     sync_fuse_from_regs(regs_);
@@ -1192,7 +1263,7 @@ int Z80Cpu::execute() {
     if (opcode == 0xED) {
         uint8_t ext = chain_byte_(static_cast<uint16_t>(pc + 1));
 
-        if (kZ80NOpcodeTable[ext]) {
+        if (kZ80NOpcodeTable[ext] || (ext == static_cast<uint8_t>(Z80NOpcode::NEXTREG_RD) && core30303_ops_)) {
             // Guarded: see the should_log() rationale in PortDispatch::read
             // (src/port/port_dispatch.cpp). An unguarded trace() with
             // arguments costs an out-of-line call on every Z80N opcode with
@@ -1266,7 +1337,7 @@ int Z80Cpu::execute() {
             // — LD r,r' / JP / etc.):
             //   SWAPNIB, MIRROR_A, MUL_DE, BSLA/BSRA/BSRL/BSRF/BRLC_DE_B,
             //   ADD_HL_NN, ADD_DE_NN, ADD_BC_NN, PUSH_NN, OUTINB,
-            //   NEXTREG_NN, NEXTREG_A, PIXELDN, PIXELAD, SETAE, JP_C, LOOP.
+            //   NEXTREG_NN, NEXTREG_A, NEXTREG_RD, PIXELDN, PIXELAD, SETAE, JP_C, LOOP.
             //
             // Pre-fix: Q persisted from the prior FUSE opcode, poisoning
             // SCF/CCF X/Y bits across any Z80N → SCF sequence.

@@ -16,6 +16,7 @@
 #include "core/sdcard_provisioner.h"   // GH #593: DownloadFn
 #include "core/update_check.h"          // GH #593
 #include "gui/app_config.h"
+#include "gui/recent_files.h"          // GH #616
 #include "input/joy_assign.h"
 #include "gui/host_shortcuts.h"       // GH #403
 #include "platform/pointer_capture.h"
@@ -35,6 +36,7 @@ class QDragEnterEvent;
 class QDragMoveEvent;
 class QDropEvent;
 class PokDialog;
+class TapeBrowserDialog;
 #ifdef ENABLE_DEBUGGER
 class DebuggerManager;
 #endif
@@ -164,6 +166,9 @@ public:
 
     void set_crt_filter(bool enabled);
     bool crt_filter() const;
+    /// GH #594 - View > Full Border (the Emulator's display setting).
+    void set_full_border(bool on);
+    bool full_border() const;
 
     /// The OpenGL CRT shader, in the style last given to the widget (View menu /
     /// Preferences). Choosing it switches the scanline mode off and the other way
@@ -185,6 +190,13 @@ public:
     using WhenSlowPreferCallback = std::function<void(audio_pacing::WhenSlowPrefer)>;
     void set_when_slow_prefer_callback(WhenSlowPreferCallback cb) {
         when_slow_prefer_callback_ = std::move(cb);
+    }
+
+    // GH #626 - the controller mappings file lives in the GamepadHost the frontend
+    // owns; Preferences hands it the (possibly unchanged) path on every Apply.
+    using GamepadMappingsCallback = std::function<void(const std::string&)>;
+    void set_gamepad_mappings_callback(GamepadMappingsCallback cb) {
+        gamepad_mappings_callback_ = std::move(cb);
     }
 
     // Task 70 — file load from the menu triggers a full cold boot (as if the
@@ -229,6 +241,14 @@ public:
     /// directory). Public for the reason given at handle_load_path().
     QMenu* recent_menu() const { return recent_menu_; }
     QAction* reload_last_action() const { return reload_last_action_; }
+
+    /// GH #616 - Reload on change (startup.reload_on_change). One poll of the
+    /// newest Recent Files entry: when its file has changed and held still for
+    /// a poll, File > Reload Last File runs. The 500 ms timer calls it; public
+    /// for the reason given at handle_load_path(), so a test drives it without
+    /// sleeping. reload_on_change_active() is whether the timer is running.
+    void reload_on_change_tick();
+    bool reload_on_change_active() const;
 
     /// GH #406 - the startup --load: `file` is what the frontend will load
     /// (an archive member's extracted copy), `shown` what the user named; when
@@ -309,6 +329,8 @@ public:
     // each SAID to the user; before, the first two were a log line nobody
     // sees and the last was nothing at all.
     void handle_rzx_record_path(const QString& path);
+    /// File > Save Snapshot behind its picker: `path` (a suffix is added when it has none of .sna, .szx, .nex, .jns).
+    void handle_save_snapshot_path(QString path);
     void handle_rzx_stop();
     void handle_rzx_play_path(const QString& path);
 
@@ -559,6 +581,8 @@ private:
     void on_tape_open();
     void on_tape_eject();
     void on_tape_rewind();
+    void on_tape_play_stop();   // GH #619
+    void on_tape_browse();   // GH #617
     void on_tape_fast_load(bool checked);
     void on_tape_auto_play(bool checked);
     void on_tape_save_start();
@@ -648,6 +672,7 @@ private:
     KeyboardLostCallback keyboard_lost_callback_;
     SpeedCallback    speed_callback_;
     WhenSlowPreferCallback when_slow_prefer_callback_;
+    GamepadMappingsCallback gamepad_mappings_callback_;   // GH #626
     LoadFileCallback load_file_callback_;
     // The file handle_load_path() last handed to load_file_callback_, until
     // load_finished() reports on it.
@@ -667,6 +692,7 @@ private:
     // session, so it must be destroyed first (members die in reverse order).
     std::unique_ptr<jnext::pok::Session> pok_;
     std::unique_ptr<PokDialog> pok_dialog_;
+    std::unique_ptr<TapeBrowserDialog> tape_browser_;   // GH #617: made on first use
     RebootCallback   reboot_callback_;
     ConfirmRestartCallback confirm_restart_callback_;
     ConfirmDesktopOpenCallback confirm_desktop_open_callback_;
@@ -746,6 +772,7 @@ private:
 
     // CRT filter action
     QAction* crt_filter_action_ = nullptr;
+    QAction* full_border_action_ = nullptr;   // GH #594
     // The CRT effect is one choice: off, scanlines (above), or one of the OpenGL
     // shader's three looks. The actions are kept in step by sync_crt_actions().
     QAction* crt_soft_action_ = nullptr;     ///< null when the build has no OpenGL shader
@@ -775,6 +802,8 @@ private:
     // Tape menu actions
     QAction* tape_eject_action_  = nullptr;
     QAction* tape_rewind_action_ = nullptr;
+    QAction* tape_play_action_   = nullptr;   // GH #619: "&Play" / "S&top"
+    QAction* tape_browse_action_ = nullptr;   // GH #617
     QAction* tape_fast_action_   = nullptr;
     QAction* tape_auto_action_   = nullptr;
     QAction* tape_save_start_action_ = nullptr;   // GH #89
@@ -827,6 +856,15 @@ private:
     QMenu*        joy_menu_[2]  = { nullptr, nullptr };
     QMenu*        recent_menu_  = nullptr;   // GH #406
     QAction*      reload_last_action_ = nullptr;   // GH #406, Alt+L
+    // GH #616 - the watch on the newest Recent Files entry. reload_on_change_ is
+    // the setting IN EFFECT (like sd_manager_style_); the timer runs only while it is on.
+    QTimer*              reload_watch_timer_ = nullptr;
+    bool                 reload_on_change_ = false;
+    recent_files::Watch  reload_watch_;
+    bool                 reload_watch_own_write_ = false;   // the last tick saw jnext writing the watched file
+    recent_files::Stamp  reload_stamp(const QString& path) const;
+    bool                 reload_own_write_active(const QString& path) const;
+    void                 reload_note_own_write(const QString& path);
     void record_recent_file(const QString& path);
     void rebuild_recent_menu();
     QActionGroup* joy_group_[2] = { nullptr, nullptr };

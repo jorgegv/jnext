@@ -141,9 +141,11 @@ void merge_cli_assignments(AppConfigData& d, const std::vector<config_keys::Assi
         const QString text = QString::fromStdString(a.text);
         switch (a.id) {
         case KeyId::StartupWindowScale:     d.window_scale = text.toInt(); break;
+        case KeyId::StartupFullscreenFit:   d.fullscreen_fit = (a.text == "true"); break;
         case KeyId::StartupCrtFilter:       d.crt_filter = (a.text == "true"); break;
         case KeyId::StartupCrtShader:       d.crt_shader = (a.text == "true"); break;
         case KeyId::StartupCheckForUpdates: d.check_for_updates = (a.text == "true"); break;
+        case KeyId::StartupReloadOnChange:  d.reload_on_change = (a.text == "true"); break;
         case KeyId::StartupCrtShaderStyle:  d.crt_shader_style = crt_shader::style_from_int(text.toInt()); break;
         case KeyId::PathsLastLoadDir:       d.last_load_dir = text; break;
         case KeyId::PathsScreenshotDir:     d.screenshot_dir = text; break;
@@ -279,8 +281,16 @@ void AppConfig::load() {
             data_.fast_boot_seconds = fast_boot_s;
         data_.fast_boot_hide_screen = settings_.value(
             N(KeyId::StartupFastBootHideScreen), data_.fast_boot_hide_screen).toBool();
+        data_.instant_boot = settings_.value(
+            N(KeyId::StartupInstantBoot), data_.instant_boot).toBool();
         data_.check_for_updates = settings_.value(
             N(KeyId::StartupCheckForUpdates), data_.check_for_updates).toBool();
+        data_.full_border = settings_.value(
+            N(KeyId::StartupFullBorder), data_.full_border).toBool();
+        data_.fullscreen_fit = settings_.value(
+            N(KeyId::StartupFullscreenFit), data_.fullscreen_fit).toBool();
+        data_.reload_on_change = settings_.value(
+            N(KeyId::StartupReloadOnChange), data_.reload_on_change).toBool();
 
         const int scale = settings_.value(
             N(KeyId::StartupWindowScale), data_.window_scale).toInt(&ok);
@@ -422,6 +432,8 @@ void AppConfig::load() {
         if (pointer_capture::parse_release_method(v.toStdString(), m))
             data_.mouse_release = m;
     }
+    // GH #626 — verbatim path (ini_text keeps Windows backslashes).
+    data_.gamepad_mappings = ini_text(settings_.value(N(KeyId::InputGamepadMappings), data_.gamepad_mappings));
     // GH #311 — assigned controller. An id that does not parse is dropped
     // together with its name, so a hand-edit cannot leave a name with no id.
     const char* dev_keys[2]  = { N(KeyId::InputJoy1Device), N(KeyId::InputJoy2Device) };
@@ -512,8 +524,12 @@ void AppConfig::save() const {
     settings_.setValue(N(KeyId::StartupEmulatorSpeedPercent), data_.emulator_speed_percent);
     settings_.setValue(N(KeyId::StartupFastBootSeconds), data_.fast_boot_seconds);
     settings_.setValue(N(KeyId::StartupFastBootHideScreen), data_.fast_boot_hide_screen);
+    settings_.setValue(N(KeyId::StartupInstantBoot), data_.instant_boot);
     settings_.setValue(N(KeyId::StartupCheckForUpdates), data_.check_for_updates);
+    settings_.setValue(N(KeyId::StartupReloadOnChange), data_.reload_on_change);
     settings_.setValue(N(KeyId::StartupWindowScale), data_.window_scale);
+    settings_.setValue(N(KeyId::StartupFullBorder), data_.full_border);
+    settings_.setValue(N(KeyId::StartupFullscreenFit), data_.fullscreen_fit);
     settings_.setValue(N(KeyId::StartupCrtFilter), data_.crt_filter);
     settings_.setValue(N(KeyId::StartupCrtShader), data_.crt_shader);
     settings_.setValue(N(KeyId::StartupCrtShaderStyle), static_cast<int>(data_.crt_shader_style));
@@ -578,6 +594,7 @@ void AppConfig::save() const {
     settings_.setValue(N(KeyId::InputJoy1DeviceName), data_.joy_device_name[0]);
     settings_.setValue(N(KeyId::InputJoy2Device), data_.joy_device[1]);
     settings_.setValue(N(KeyId::InputJoy2DeviceName), data_.joy_device_name[1]);
+    settings_.setValue(N(KeyId::InputGamepadMappings), data_.gamepad_mappings);   // GH #626
     settings_.setValue(N(KeyId::InputMouseRelease),                          // GH #365
                        QString::fromLatin1(pointer_capture::release_method_name(data_.mouse_release)));
     settings_.endGroup();

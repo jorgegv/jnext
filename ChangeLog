@@ -1,13 +1,59 @@
 # ChangeLog
 
-## Unreleased (2026-12-02)
+## v1.5.44 (2026-12-23)
 
 ### User Features
-- Tidier SD card file manager Single pane and Preferences User Interface tab
+- SD card file manager: new empty card images of any size (also --sdcard-create), stored sparse; Copy Here and Cancel of a dropped copy sit in place of Close
+- Tape browser: list a TAP or TZX tape's blocks and choose which one loads next; Tape > Play/Stop (Alt+Y) pauses and resumes a tape mid-load
+- Optional automatic reload of the last loaded file when it changes on disk (Preferences > Startup)
+- Full border: optional HDMI-sized picture showing the border around the 320x256 area; fullscreen can fill the screen
+- Instant boot into NextZXOS: later starts restore a recording of the firmware boot; autoexec still runs (--instant-boot, Preferences)
+- NextPi: the Pi's serial link follows the speed the Pi sets, so programs can switch to faster rates (921600 and up)
+- ESP-01 WiFi: transparent (passthrough) mode, so `.nbnget` downloads from NextBestNetwork work
+- Experimental core 3.03.03 mode: 28 MHz turbo instruction timings (NextReg 0x07 bit 2)
+
+### Developer Features
+- Debugger trace export shows each instruction disassembled beside its address and bytes
+- Magic script port: a program can end jnext with its own exit status and print values with printf (`--magic-script-port`, `--magic-script-port-file`)
 
 ### Bug Fixes
-- Warm start no longer saves a program started by a rearranged NextZXOS menu; it reports the failure and falls back
+- Warm start no longer saves a program started by a rearranged NextZXOS menu; it falls back
+- Border colour changes show at their raster position, so mid-line border effects are drawn as on hardware
+- +3 contention: memory wait states fall where the hardware inserts them, fixing timing-sensitive +3 programs
+- Tape > Rewind in real time replays the first block (mid-load it skipped it; after the end it did nothing); toggling Fast Load mid-tape continues from the right block
+- Files and folders copied onto the SD card keep their host date and time instead of 2025-06-01
+- Windows: jnext started from a command prompt waits and gives the prompt back when it exits (new jnext.com)
+
+### Internal JNEXT Development
+- +3 wait-phase measurement program for real hardware (demo/p3_wait_phase), with contention and regression rows
+- `make test-affected` runs the screenshot-doc check when the screenshot list or its doc changes
+- Run-status panel shows how many remote build lanes are free, and when local builds are off; its Next list leaves out blocked issues
+- Build slots: with local builds off, queued runs wait for a remote lane instead of a local slot that never opens
+
+### Contributors in this release
+- @janko-jj, @Junagu, @koseid72, @robpearmain
+
+## v1.5.19 (2026-12-19)
+
+### User Features
+- Tidier SD card file manager: single pane and Preferences User Interface tab
+- Experimental core 3.03.03 mode (--experimental-core-30303): zxnDDMA blitter, 28 MHz zero wait states and the NEXTREG A,n instruction
+- Gamepad mappings file (--gamepad-mappings, Preferences > Input) to correct a controller's buttons and directions
+
+### Bug Fixes
+- DMA timing: programmed cycle lengths (were about 3x too fast), 48K/128K/+3 contention and SPI port pacing; tapes read through DMA play in real time
+- zxnDMA: a WR4 asking for an interrupt control byte now locks the DMA until reset, as on hardware
+- esxDOS 0.8.9 in 48K/128K personalities finds the SD card
 - Windows: the SD card file manager can browse every drive, not only the one it opened on
+- Linux rpm/deb packages show the real description and a free licence in software centres
+- NextPi: bytes sent at a speed the Pi is not listening at no longer reach it (`.pisend -q` could leave the Pi at a root shell)
+- Debugger trace no longer fills up with a waiting HALT: exports show the instructions that ran
+- --debugger's waiting line names the bound port and address (port 0, IPv6), as the listening line does
+- A missed --delayed-screenshot or --delayed-snapshot names what ended the run; a .jns delayed snapshot no longer ends a headless run
+- ZRCP help list no longer cuts a description at a dot inside its first sentence (smartload, get-version)
+
+### Contributors in this release
+- @janko-jj, @LeonisX, @shaeon
 
 ## v1.5.0 (2026-12-01)
 

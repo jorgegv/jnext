@@ -40,6 +40,8 @@
 // ---------------------------------------------------------------------------
 
 #include <memory>
+#include <string>
+#include <vector>
 
 #include "core/cli_options.h"
 #include "core/emulator_config.h"
@@ -93,6 +95,10 @@ public:
 
     /// Headless: the waiting budget.
     static jnext::dbg::PumpBudget headless_wait_budget();
+
+    /// One `"<proto> <endpoint>"` per socket server that is serving, in the order dzrp, zrcp, gdb; the
+    /// endpoint is its `Server::endpoint()`, the text of its `listening on` line. Empty in the browser.
+    std::vector<std::string> socket_endpoints() const;
 
     /// The host's end of `p`'s page channel; null when `cfg` did not ask for it.
     jnext::remote::PipeChannel* channel(cli::DebugProtocol p);

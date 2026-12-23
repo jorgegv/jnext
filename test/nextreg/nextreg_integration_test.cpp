@@ -24,6 +24,7 @@
 #include "core/sna_saver.h"
 #include "debug/debug_state.h"
 #include "debug/debugger.h"
+#include "debug/disasm.h"
 #include "platform/emulator_boot.h"
 #include "input/joystick.h"
 #include "input/mouse.h"
@@ -5645,13 +5646,13 @@ static void test_testcov_nmi_mf_port(Emulator& emu) {
     // ── TC-NR11-PRESERVE — NR 0x11 preserved across reset (Pass-8)
     //   VHDL :1134 initial-only video timing signal.
     //   Issue-2 board only captures bit 0 of write (VHDL :5215; jnext
-    //   defaults to ZXN_ISSUE2). Power-on default is 0x03 ("011"), so
-    //   to discriminate we write bit 0=0 and verify the new value
-    //   survives reset.
+    //   defaults to ZXN_ISSUE2). Power-on default is 0x00 ("000",
+    //   g_video_def), so to discriminate we write bit 0=1 and verify the
+    //   new value survives reset.
     {
         hard_reset(emu);
         nr_write(emu, 0x03, 0x07);  // bits[2:0]=111 → config_mode=1
-        nr_write(emu, 0x11, 0x00);          // capture bit 0 = 0
+        nr_write(emu, 0x11, 0x01);          // capture bit 0 = 1
         nr_write(emu, 0x03, 0x01);  // bits[2:0]=001 → config_mode=0
         const uint8_t before = nr_read(emu, 0x11);
         guest_soft_reset(emu);      // the `reset` domain (GH #239)
@@ -5659,7 +5660,7 @@ static void test_testcov_nmi_mf_port(Emulator& emu) {
         check("TC-NR11-PRESERVE",
               "NR 0x11 survives a soft reset (no VHDL reset clause) "
               "[zxnext.vhd:1134]",
-              before == 0x00 && after == 0x00,
+              before == 0x01 && after == 0x01,
               "before=" + hex2(before) + " after=" + hex2(after));
         hard_reset(emu);
     }
@@ -8392,6 +8393,332 @@ static void test_gh325_personality_port_enables() {
     }
 }
 
+// ── C303 — experimental core 3.03.03 (GH #630) ──────────────────────
+//
+// NR 0x01 / NR 0x0E are the core generics (zxnext.vhd g_version / g_sub_version).
+// ORACLE: doc/design/ZXNDDMA-INTERIM-REQUIREMENTS.md DDMA-G-* (the option reports
+// 3.03.03); 3.02.03 is the VHDL's own value without the option.
+static bool c303_build(Emulator& emu, bool on) {
+    EmulatorConfig cfg;
+    cfg.type = MachineType::ZXN_ISSUE2;
+    cfg.rewind_buffer_frames = 0;
+    cfg.experimental_core_30303 = on;
+    return emu.init(cfg);
+}
+
+static void test_c303_core_version() {
+    set_group("C303-CoreVersion");
+
+    {
+        Emulator emu;
+        const bool ok = c303_build(emu, false);
+        const uint8_t v = ok ? nr_read(emu, 0x01) : 0, sv = ok ? nr_read(emu, 0x0E) : 0;
+        check("C303-01", "without the option NR 0x01 = 0x32 and NR 0x0E = 0x03 (core 3.02.03)",
+              ok && v == 0x32 && sv == 0x03, fmt("nr01=%02X nr0E=%02X", v, sv));
+    }
+    {
+        Emulator emu;
+        const bool ok = c303_build(emu, true);
+        const uint8_t v = ok ? nr_read(emu, 0x01) : 0, sv = ok ? nr_read(emu, 0x0E) : 0;
+        check("C303-02", "with the option NR 0x01 = 0x33 and NR 0x0E = 0x03 (core 3.03.03)",
+              ok && v == 0x33 && sv == 0x03, fmt("nr01=%02X nr0E=%02X", v, sv));
+    }
+    {
+        Emulator emu;
+        bool ok = c303_build(emu, true);
+        uint8_t a = 0, b = 0;
+        if (ok) {
+            guest_soft_reset(emu);
+            a = nr_read(emu, 0x01);
+            hard_reset(emu);
+            b = nr_read(emu, 0x01);
+        }
+        check("C303-03", "the configured core version survives a guest soft reset and a hard reset",
+              ok && a == 0x33 && b == 0x33, fmt("soft=%02X hard=%02X", a, b));
+    }
+    {
+        Emulator on, off;
+        const bool ok = c303_build(on, true) && c303_build(off, false);
+        uint8_t into_off = 0, into_on = 0;
+        if (ok) {
+            // A saved state carries the saver's NR 0x01; the loader's own build decides it.
+            StateWriter m1; on.nextreg().save_state(m1);
+            std::vector<uint8_t> b1(m1.position());
+            StateWriter w1(b1.data(), b1.size()); on.nextreg().save_state(w1);
+            StateReader r1(b1.data(), b1.size());
+            off.nextreg().load_state(r1);
+            into_off = off.nextreg().read(0x01);
+            StateWriter m2; off.nextreg().save_state(m2);
+            std::vector<uint8_t> b2(m2.position());
+            StateWriter w2(b2.data(), b2.size()); off.nextreg().save_state(w2);
+            StateReader r2(b2.data(), b2.size());
+            on.nextreg().load_state(r2);
+            into_on = on.nextreg().read(0x01);
+        }
+        check("C303-04", "loading a NextReg state restores this build's NR 0x01, whichever build saved it",
+              ok && into_off == 0x32 && into_on == 0x33, fmt("on->off=%02X off->on=%02X", into_off, into_on));
+    }
+    {
+        Emulator emu;
+        const bool ok = c303_build(emu, true);
+        uint8_t v = 0, sv = 0;
+        if (ok) {
+            nr_write(emu, 0x01, 0x55);
+            nr_write(emu, 0x0E, 0x66);
+            v = nr_read(emu, 0x01);
+            sv = nr_read(emu, 0x0E);
+        }
+        check("C303-05", "NR 0x01 and NR 0x0E stay read-only with the option on",
+              ok && v == 0x33 && sv == 0x03, fmt("nr01=%02X nr0E=%02X", v, sv));
+    }
+}
+
+// ── C303-NextRegRead — core 3.03.03 NEXTREG A,n (ED C7 n), experimental ──
+//
+// No VHDL exists for core 3.03.03 (GH #632). ORACLE: 3.02.03's t80n_mcode.vhd
+// decodes ED C7 as a two-byte NOP (:230-235, `when others => null` :2586), so the
+// option OFF must keep that; with the option ON the semantics are the engine
+// author's published spec for the instruction [N1] "A = Next register n; other
+// registers, flags, $243B selection kept", 13 T measured on core 3.03.03 [N2]
+// (NextDAAD src/nextdaad.inc:33-37, tests/vidraw_contract.py:5098, MIT, commit
+// 1f1d48c; doc/REFERENCES.md).
+namespace {
+struct C303Run { int t; Z80Registers before, after; };
+
+// Execute the instruction `bytes` placed at `at` (RAM) and report T and registers.
+C303Run c303_exec(Emulator& emu, uint16_t at, std::initializer_list<uint8_t> bytes,
+                  const Z80Registers* preset = nullptr) {
+    uint16_t a = at;
+    for (uint8_t b : bytes) emu.mmu().write(a++, b);
+    Z80Registers r = preset ? *preset : emu.cpu().get_registers();
+    r.PC = at;
+    emu.cpu().set_registers(r);
+    C303Run out;
+    out.before = emu.cpu().get_registers();
+    out.t = emu.execute_single_instruction();
+    out.after = emu.cpu().get_registers();
+    return out;
+}
+}  // namespace
+
+static void test_c303_nextreg_read() {
+    set_group("C303-NextRegRead");
+
+    {
+        Emulator emu; const bool ok = c303_build(emu, false);
+        Z80Registers r{};
+        bool pc_ok = false, a_ok = false, t_ok = false, rr_ok = false, next_ok = false;
+        if (ok) {
+            r = emu.cpu().get_registers(); r.AF = 0x1000;
+            const C303Run x = c303_exec(emu, 0xC000, {0xED, 0xC7, 0x3C}, &r);
+            pc_ok = x.after.PC == 0xC002; a_ok = (x.after.AF >> 8) == 0x10; t_ok = x.t == 8;
+            rr_ok = x.after.R == ((x.before.R + 2) & 0x7F);
+            const C303Run y = c303_exec(emu, 0xC002, {0x3C});   // INC A runs as an opcode of its own
+            next_ok = (y.after.AF >> 8) == 0x11 && y.after.PC == 0xC003;
+        }
+        check("C303-06", "option OFF: ED C7 n is a 2-byte 8 T NOP (3.02.03 t80n_mcode.vhd:230-235,2586); n then runs as an opcode",
+              ok && pc_ok && a_ok && t_ok && rr_ok && next_ok,
+              fmt("pc=%d a=%d t=%d r=%d next=%d", pc_ok, a_ok, t_ok, rr_ok, next_ok));
+    }
+    {
+        Emulator emu; const bool ok = c303_build(emu, true);
+        uint8_t a = 0, shadow = 0; uint16_t pc = 0; bool r_ok = false;
+        if (ok) {
+            nr_write(emu, 0x07, 0x02);
+            shadow = emu.nextreg().cached(0x07);
+            const C303Run x = c303_exec(emu, 0xC000, {0xED, 0xC7, 0x07});
+            a = x.after.AF >> 8; pc = x.after.PC; r_ok = x.after.R == ((x.before.R + 2) & 0x7F);
+        }
+        check("C303-07", "option ON: NEXTREG A,0x07 gives the computed NR 0x07 read (0x22), not the cached write (0x02), PC+3, R+2",
+              ok && a == 0x22 && shadow == 0x02 && pc == 0xC003 && r_ok,
+              fmt("a=%02X cached=%02X pc=%04X r=%d", a, shadow, pc, r_ok));
+    }
+    {
+        Emulator emu; const bool ok = c303_build(emu, true);
+        uint8_t n00 = 0, n56 = 0, n7f = 0, i00 = 0, i56 = 0, i7f = 0;
+        if (ok) {
+            nr_write(emu, 0x56, 0x2A); nr_write(emu, 0x7F, 0xAB);
+            n00 = c303_exec(emu, 0xC000, {0xED, 0xC7, 0x00}).after.AF >> 8;
+            n56 = c303_exec(emu, 0xC000, {0xED, 0xC7, 0x56}).after.AF >> 8;
+            n7f = c303_exec(emu, 0xC000, {0xED, 0xC7, 0x7F}).after.AF >> 8;
+            i00 = nr_read(emu, 0x00); i56 = nr_read(emu, 0x56); i7f = nr_read(emu, 0x7F);
+        }
+        check("C303-08", "option ON: NEXTREG A,n equals IN(0x253B) of the same register (NR 0x00 ID, NR 0x56 MMU6, NR 0x7F scratch)",
+              ok && n00 == i00 && n56 == i56 && n7f == i7f && n00 == 0x0A && n56 == 0x2A && n7f == 0xAB,
+              fmt("00:%02X/%02X 56:%02X/%02X 7f:%02X/%02X", n00, i00, n56, i56, n7f, i7f));
+    }
+    {
+        Emulator emu; const bool ok = c303_build(emu, true);
+        uint8_t sel = 0, via = 0;
+        if (ok) {
+            nr_write(emu, 0x56, 0x2A);
+            emu.port().out(0x243B, 0x7F);
+            nr_write(emu, 0x7F, 0xAB);                  // select stays 0x7F
+            c303_exec(emu, 0xC000, {0xED, 0xC7, 0x56});
+            sel = emu.nextreg().selected(); via = emu.port().in(0x253B);
+        }
+        check("C303-09", "option ON: NEXTREG A,n leaves the port-0x243B select latch alone ([N1] \"$243B selection kept\")",
+              ok && sel == 0x7F && via == 0xAB, fmt("selected=%02X in=%02X", sel, via));
+    }
+    {
+        bool all_ok = true; std::string why;
+        for (int f = 0; f < 2; ++f) {
+            Emulator emu; const bool ok = c303_build(emu, true);
+            if (!ok) { all_ok = false; why += " build"; continue; }
+            nr_write(emu, 0x7F, 0x66);
+            Z80Registers r = emu.cpu().get_registers();
+            r.AF = static_cast<uint16_t>(0x1100 | (f ? 0xFF : 0x00));
+            r.BC = 0x2233; r.DE = 0x4455; r.HL = 0x6677; r.IX = 0x8899; r.IY = 0xAABB; r.SP = 0xDDEE;
+            r.AF2 = 0x1357; r.BC2 = 0x2468; r.DE2 = 0x369C; r.HL2 = 0x48AD;
+            const C303Run x = c303_exec(emu, 0xC000, {0xED, 0xC7, 0x7F}, &r);
+            const Z80Registers& a = x.after;
+            const bool same = (a.AF & 0xFF) == (r.AF & 0xFF) && a.BC == r.BC && a.DE == r.DE && a.HL == r.HL &&
+                              a.IX == r.IX && a.IY == r.IY && a.SP == r.SP && a.AF2 == r.AF2 && a.BC2 == r.BC2 &&
+                              a.DE2 == r.DE2 && a.HL2 == r.HL2 && (a.AF >> 8) == 0x66;
+            if (!same) { all_ok = false; why += fmt(" f%d", f); }
+        }
+        check("C303-10", "option ON: NEXTREG A,n changes only A (flags F=00 and F=FF, BC DE HL IX IY SP and the alternates kept)",
+              all_ok, why);
+    }
+    {
+        int t35 = 0, t28 = 0;
+        {
+            Emulator emu; if (c303_build(emu, true)) t35 = c303_exec(emu, 0xC000, {0xED, 0xC7, 0x7F}).t;
+        }
+        {
+            Emulator emu;
+            if (c303_build(emu, true)) {
+                nr_write(emu, 0x07, 0x03);
+                c303_exec(emu, 0xC000, {0x00});   // the speed change applies from the next instruction on
+                t28 = c303_exec(emu, 0xC000, {0xED, 0xC7, 0x7F}).t;
+            }
+        }
+        check("C303-11", "option ON: NEXTREG A,n takes 13 T at 3.5 MHz and at 28 MHz ([N2] measured on core 3.03.03)",
+              t35 == 13 && t28 == 13, fmt("t3.5=%d t28=%d", t35, t28));
+    }
+    {
+        Emulator emu; const bool ok = c303_build(emu, true);
+        uint8_t a = 0;
+        if (ok) {
+            const uint8_t prog[] = {0x3E, 0x5A, 0xED, 0x92, 0x7F, 0xAF, 0xED, 0xC7, 0x7F};
+            for (unsigned i = 0; i < sizeof prog; ++i) emu.mmu().write(static_cast<uint16_t>(0xC000 + i), prog[i]);
+            Z80Registers r = emu.cpu().get_registers(); r.PC = 0xC000; emu.cpu().set_registers(r);
+            for (int i = 0; i < 4; ++i) emu.execute_single_instruction();
+            a = emu.cpu().get_registers().AF >> 8;
+        }
+        check("C303-12", "option ON: LD A,5A; NEXTREG 7F,A; XOR A; NEXTREG A,7F reads the value just written (A = 5A)",
+              ok && a == 0x5A, fmt("a=%02X", a));
+    }
+    {
+        // A sled of NOPs finds the NOP boundary where NR 0x1F (the cvc low byte) changes; a second
+        // identical machine runs the NEXTREG A,0x1F 2 NOPs (64 master cycles) before that boundary.
+        // The change then falls inside the instruction's 107-master-cycle sample window, so A must
+        // be the NEW line: a read at the instruction start, or at a stale I/O origin, sees the old one.
+        auto prep = [](Emulator& e) {
+            c303_build(e, true);
+            for (unsigned i = 0; i < 200; ++i) e.mmu().write(static_cast<uint16_t>(0xC000 + i), 0x00);
+            Z80Registers r = e.cpu().get_registers(); r.PC = 0xC000; e.cpu().set_registers(r);
+        };
+        Emulator a; prep(a);
+        int k = -1; uint8_t before = 0, after = 0;
+        for (int i = 0; i < 150; ++i) {
+            const uint8_t v0 = nr_read(a, 0x1F);
+            a.execute_single_instruction();
+            const uint8_t v1 = nr_read(a, 0x1F);
+            if (v1 != v0) { k = i; before = v0; after = v1; break; }
+        }
+        uint8_t got = 0;
+        bool placed = k >= 2;
+        if (placed) {
+            Emulator b; prep(b);
+            const uint16_t at = static_cast<uint16_t>(0xC000 + (k - 2));
+            for (int i = 0; i < k - 2; ++i) b.execute_single_instruction();
+            const uint8_t start = nr_read(b, 0x1F);
+            const C303Run x = c303_exec(b, at, {0xED, 0xC7, 0x1F});
+            got = x.after.AF >> 8;
+            placed = start == before && got == after;
+        }
+        check("C303-13", "option ON: NEXTREG A,0x1F samples the raster line at the end of the instruction's own I/O cycle, not at its start",
+              placed, fmt("k=%d line before=%02X after=%02X got=%02X", k, before, after, got));
+    }
+    {
+        Emulator emu; const bool ok = c303_build(emu, true);
+        uint8_t a = 0; uint16_t pc = 0;
+        if (ok) {
+            nr_write(emu, 0x50, 0x00);                     // MMU0 = RAM page 0
+            nr_write(emu, 0x7F, 0x3D);
+            emu.mmu().write(0xFFFE, 0xED); emu.mmu().write(0xFFFF, 0xC7); emu.mmu().write(0x0000, 0x7F);
+            Z80Registers r = emu.cpu().get_registers(); r.PC = 0xFFFE; emu.cpu().set_registers(r);
+            emu.execute_single_instruction();
+            a = emu.cpu().get_registers().AF >> 8; pc = emu.cpu().get_registers().PC;
+        }
+        check("C303-14", "option ON: NEXTREG A,n with ED C7 at 0xFFFE-0xFFFF takes its operand from 0x0000 (PC wraps), PC = 0x0001",
+              ok && a == 0x3D && pc == 0x0001, fmt("a=%02X pc=%04X", a, pc));
+    }
+    {
+        Emulator emu; const bool ok = c303_build(emu, true);
+        uint8_t a = 0; uint16_t pc = 0; int t = 0;
+        if (ok) {
+            nr_write(emu, 0x07, 0x02);
+            c303_exec(emu, 0xC000, {0x00});   // the speed change (14 MHz) applies from the next instruction on
+            const C303Run x = c303_exec(emu, 0xC000, {0xDD, 0xED, 0xC7, 0x07});
+            a = x.after.AF >> 8; pc = x.after.PC; t = x.t;
+        }
+        check("C303-15", "option ON: DD ED C7 n is NEXTREG A,n behind one extra M1 prefix (4 bytes, 17 T; 3.02.03 t80n.vhd:521-526)",
+              ok && a == 0x22 && pc == 0xC004 && t == 17, fmt("a=%02X pc=%04X t=%d", a, pc, t));
+    }
+    {
+        Emulator emu; const bool ok = c303_build(emu, true);
+        uint8_t f = 0;
+        if (ok) {
+            nr_write(emu, 0x7F, 0x00);
+            Z80Registers r = emu.cpu().get_registers(); r.AF = 0x00FF;
+            c303_exec(emu, 0xC000, {0xED, 0xC7, 0x7F}, &r);     // A = 0x00, F untouched = FF, Q = 0
+            f = static_cast<uint8_t>(c303_exec(emu, 0xC003, {0x37}).after.AF & 0xFF);   // SCF
+        }
+        check("C303-16", "option ON: NEXTREG A,n leaves Q = 0, so a following SCF takes X/Y from A | F (bits 5 and 3 set from F=FF)",
+              ok && (f & 0x28) == 0x28, fmt("f=%02X", f));
+    }
+    {
+        Emulator emu; const bool ok1 = c303_build(emu, true);
+        const int on = instruction_length(0, [](uint16_t a) -> uint8_t { return a == 0 ? 0xED : a == 1 ? 0xC7 : 0x56; });
+        const bool ok2 = c303_build(emu, false);
+        const int off = instruction_length(0, [](uint16_t a) -> uint8_t { return a == 0 ? 0xED : a == 1 ? 0xC7 : 0x56; });
+        check("C303-D04", "Emulator::init sets the debugger decode mode from the option: ED C7 n is 3 bytes with it, 2 without, and the last init wins",
+              ok1 && ok2 && on == 3 && off == 2, fmt("on=%d off=%d", on, off));
+    }
+}
+
+// Core 3.03.03 NR 0x07 bit 2 (turbo): INTERIM spec from measurements, assumptions T1 and T6 of
+// doc/testing/CONTENTION-TEST-PLAN-DESIGN.md (GH #639), to be reconciled with the 3.03.03 VHDL in GH #632.
+// Oracle: NextDAAD tests/core303/results/2026-11-25-ks3-legRAW1C/report.md (%111 reads back $37);
+// 3.02.03 keeps only bits 1:0 (zxnext.vhd:5789,5902-5903), so the default mode is RW-01's.
+[[gnu::noinline]] static void test_c303_turbo_readback() {
+    set_group("C303-Turbo");
+
+    {
+        Emulator emu; const bool ok = c303_build(emu, true);
+        uint8_t v = 0;
+        if (ok) { nr_write(emu, 0x07, 0x07); v = nr_read(emu, 0x07); }
+        check("C303-19", "option ON: NR 0x07 = %111 reads back $37 (turbo bit 2 stored; interim, assumption T1)",
+              ok && v == 0x37, fmt("v=%02X", v));
+    }
+    {
+        Emulator emu; const bool ok = c303_build(emu, true);
+        uint8_t v = 0;
+        if (ok) { nr_write(emu, 0x07, 0x04); v = nr_read(emu, 0x07); }
+        check("C303-20", "option ON: NR 0x07 = %100 reads back $04 (bit 2 alone; speed bits 0; assumption T1)",
+              ok && v == 0x04, fmt("v=%02X", v));
+    }
+    {
+        Emulator emu; const bool ok = c303_build(emu, true);
+        uint8_t v = 0xFF;
+        if (ok) { nr_write(emu, 0x07, 0x07); guest_soft_reset(emu); v = nr_read(emu, 0x07); }
+        check("C303-21", "option ON: a soft reset clears NR 0x07 and with it the turbo bit (zxnext.vhd:5785-5786; assumption T6)",
+              ok && v == 0x00, fmt("v=%02X", v));
+    }
+}
+
 int main() {
     std::printf("NextREG Integration Tests (full-machine reset defaults)\n");
     std::printf("====================================\n\n");
@@ -8542,6 +8869,15 @@ int main() {
 
     test_gh325_personality_port_enables();
     std::printf("  Group: PERS-PORT-ENABLES — done\n");
+
+    test_c303_core_version();
+    std::printf("  Group: C303-CoreVersion — done\n");
+
+    test_c303_nextreg_read();
+    std::printf("  Group: C303-NextRegRead — done\n");
+
+    test_c303_turbo_readback();
+    std::printf("  Group: C303-Turbo — done\n");
 
     std::printf("\n====================================\n");
     std::printf("Total: %4d  Passed: %4d  Failed: %4d  Skipped: %4zu\n",

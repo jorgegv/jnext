@@ -243,8 +243,10 @@ void Debugger::Impl::service_captures() {
         if (c.format == ScreenshotFormat::Scr) {
             ok = save_screenshot_scr(c.path, emu->ula().screen_dump());
         } else {
-            ok = save_screenshot_png(c.path, emu->get_framebuffer(), emu->get_framebuffer_width(),
-                                     emu->get_framebuffer_height());
+            // GH #594: the picture as shown, so --full-border carries into the PNG.
+            int dw = 0, dh = 0;
+            const uint32_t* dpix = emu->display_frame(dw, dh);
+            ok = save_screenshot_png(c.path, dpix, dw, dh);
         }
         // `save_screenshot_*` has already logged WHY a write failed; this is the
         // line a listener (and a CI transcript) can key on. A failed write is not

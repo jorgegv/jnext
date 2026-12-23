@@ -83,7 +83,10 @@ void check(const char* id, const char* desc, bool cond,
 }  // namespace
 
 #include <functional>
+#include <ctime>
+#include "core/fat_time.h"
 #include "sdcard_file_add_helpers.h"
+#include "sdcard_dirent_oracle.h"
 
 namespace {
 
@@ -1515,7 +1518,7 @@ void test_tree_replace_lost() {
 // --sdcard-file-add with an SD-writes file bound to the image (SDFA-J??,
 // GH #507): the copy goes into the writes file and the image is never written.
 //
-// Oracles: (O1) FatFs is deterministic (FF_FS_NORTC: same reads, same writes),
+// Oracles: (O1) FatFs is deterministic (get_fattime() is the fixed 2025-06-01 outside a FatTimeScope, and the copy stamps from host times only: same reads, same writes),
 // so an image-mode add to a pristine copy is the reference for what the
 // journal must hold; (O2) the journal format table of the developer guide,
 // read by the test-local reader in the helpers (not by Journal::lookup);
@@ -1754,6 +1757,224 @@ void test_journal() {
               std::to_string(len1) + " vs " + std::to_string(len2) + " " + err);
         sd_write_journal::forget_all_for_test();
     }
+
+    // J15 (GH #647): the host time reaches the card the writes file describes.
+    {
+        const fs::path img = copy("j15.img"), jf = g_scratch / "j15.jsdw";
+        const fs::path srct = g_scratch / "j-TIMED";
+        write_host_file(srct, payload(500, 310));
+        set_host_mtime(srct, 2026, 12, 20, 21, 0, 4);
+        sd_write_journal::forget_all_for_test();
+        bind_journal(img, jf);
+        const FileAddStatus st =
+            sdcard::add_file_to_image(img.string(), srct.string(), "/TIMED.BIN", false, err);
+        const fs::path app = copy("j15-app.img");
+        const bool applied = apply_journal(jf, app);
+        const RawDirent e = raw_dirent(app, "/TIMED.BIN");
+        check("SDFA-J15", "journal mode: the card the writes file describes carries the host time and the image is untouched",
+              st == FileAddStatus::Ok && applied && file_digest(img) == pristine_digest &&
+              stamped(e, dent_date(2026, 12, 20), dent_time(21, 0, 4)),
+              err + stamp_detail(e));
+        sd_write_journal::forget_all_for_test();
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Timestamps (SDFA-T54..T62, SDFA-J15; GH #647): a copied entry carries its
+// HOST modification time, not FatFs's fixed no-RTC 2025-06-01.
+//
+// Oracle: the FAT32 specification's directory-entry layout, read RAW by the
+// test-local reader in sdcard_dirent_oracle.h (neither fat32_read_tree nor
+// FatFs); expectations are packed here with the bit layout spelled out, from
+// the LOCAL instant the host file was set to (FAT stores local time).
+// ---------------------------------------------------------------------------
+void test_timestamps() {
+    std::string why, err;
+    std::error_code ec;
+    const fs::path img = g_scratch / "ts.img";
+    if (!make_fixture(img, why)) {
+        std::printf("FATAL: cannot build fixture image (%s)\n", why.c_str());
+        std::exit(2);
+    }
+
+    // T54: a single file keeps its host time, in the modification AND creation fields.
+    const fs::path hello = g_scratch / "ts-hello.txt";
+    write_host_file(hello, payload(100, 301));
+    set_host_mtime(hello, 2026, 12, 20, 21, 0, 4);
+    FileAddStatus st = sdcard::add_to_image(img.string(), hello.string(), "/HELLO.TXT", false, err);
+    {
+        const RawDirent e = raw_dirent(img, "/HELLO.TXT");
+        check("SDFA-T54", "a copied file keeps its host date and time, in the modified and created fields",
+              st == FileAddStatus::Ok && stamped(e, dent_date(2026, 12, 20), dent_time(21, 0, 4)),
+              err + stamp_detail(e));
+    }
+
+    // T55: a forced replace takes the replacement's time.
+    const fs::path hello2 = g_scratch / "ts-hello2.txt";
+    write_host_file(hello2, payload(120, 302));
+    set_host_mtime(hello2, 2026, 2, 2, 10, 20, 30);
+    st = sdcard::add_to_image(img.string(), hello2.string(), "/HELLO.TXT", true, err);
+    {
+        const RawDirent e = raw_dirent(img, "/HELLO.TXT");
+        check("SDFA-T55", "a forced replace takes the replacement's host time",
+              st == FileAddStatus::Ok && stamped(e, dent_date(2026, 2, 2), dent_time(10, 20, 30)),
+              err + stamp_detail(e));
+    }
+
+    // T56: a tree; every file and folder its OWN host time. Set after the
+    // contents exist (creating a file changes its folder's mtime), deepest first.
+    const fs::path tree = g_scratch / "ts-tree";
+    fs::remove_all(tree, ec);
+    fs::create_directories(tree / "sub" / "empty");
+    write_host_file(tree / "a.bin", payload(40, 303));
+    write_host_file(tree / "sub" / "b.bin", payload(40, 304));
+    write_host_file(tree / "z.bin", {});
+    set_host_mtime(tree / "z.bin", 2020, 2, 3, 4, 5, 6);
+    set_host_mtime(tree / "a.bin", 2024, 3, 4, 5, 6, 8);
+    set_host_mtime(tree / "sub" / "b.bin", 2025, 7, 8, 9, 10, 12);
+    set_host_mtime(tree / "sub" / "empty", 2023, 1, 2, 3, 4, 6);
+    set_host_mtime(tree / "sub", 2022, 11, 12, 13, 14, 16);
+    set_host_mtime(tree, 2021, 9, 10, 11, 12, 14);
+    st = sdcard::add_to_image(img.string(), tree.string(), "/TT", false, err);
+    {
+        // The "." entry inside a made folder carries the folder's date too (a listing shows it).
+        const RawDirent dot = raw_dirent(img, "/TT/sub/.");
+        check("SDFA-T63", "a copied folder's own \".\" entry carries the folder's host time, not FatFs's default",
+              st == FileAddStatus::Ok && dot.found && dot.wrt_date == dent_date(2022, 11, 12) &&
+              dot.wrt_time == dent_time(13, 14, 16),
+              err + stamp_detail(dot));
+    }
+    {
+        const RawDirent d0 = raw_dirent(img, "/TT"), d1 = raw_dirent(img, "/TT/sub"),
+                        d2 = raw_dirent(img, "/TT/sub/empty"), f0 = raw_dirent(img, "/TT/a.bin"),
+                        f1 = raw_dirent(img, "/TT/sub/b.bin"), z = raw_dirent(img, "/TT/z.bin");
+        check("SDFA-T56", "a copied tree gives every file and folder its own host time",
+              st == FileAddStatus::Ok &&
+              stamped(d0, dent_date(2021, 9, 10), dent_time(11, 12, 14)) &&
+              stamped(d1, dent_date(2022, 11, 12), dent_time(13, 14, 16)) &&
+              stamped(d2, dent_date(2023, 1, 2), dent_time(3, 4, 6)) &&
+              stamped(f0, dent_date(2024, 3, 4), dent_time(5, 6, 8)) &&
+              stamped(f1, dent_date(2025, 7, 8), dent_time(9, 10, 12)) &&
+              stamped(z, dent_date(2020, 2, 3), dent_time(4, 5, 6)),
+              err + stamp_detail(d0) + " | " + stamp_detail(d1) + " | " + stamp_detail(d2) + " | " +
+              stamp_detail(f0) + " | " + stamp_detail(f1));
+    }
+
+    // T57: merging into an existing folder leaves its own entry alone.
+    {
+        const RawDirent before = raw_dirent(img, "/TT");
+        const fs::path more = g_scratch / "ts-more";
+        fs::remove_all(more, ec);
+        fs::create_directories(more);
+        write_host_file(more / "c.bin", payload(40, 305));
+        set_host_mtime(more / "c.bin", 2020, 5, 6, 7, 8, 10);
+        set_host_mtime(more, 2019, 4, 5, 6, 7, 8);
+        st = sdcard::add_to_image(img.string(), more.string(), "/TT", false, err);
+        const RawDirent after = raw_dirent(img, "/TT");
+        const RawDirent c = raw_dirent(img, "/TT/c.bin");
+        check("SDFA-T57", "a copy merged into an existing folder leaves that folder's entry byte-identical",
+              st == FileAddStatus::Ok && before.found && after.found && before.raw == after.raw &&
+              stamped(c, dent_date(2020, 5, 6), dent_time(7, 8, 10)),
+              err + stamp_detail(before) + " -> " + stamp_detail(after));
+    }
+
+    // T58: folders made along the destination path take the copied item's time.
+    {
+        st = sdcard::add_to_image(img.string(), hello.string(), "/NEWA/NEWB/F.BIN", false, err);
+        const RawDirent a = raw_dirent(img, "/NEWA"), b = raw_dirent(img, "/NEWA/NEWB"),
+                        f = raw_dirent(img, "/NEWA/NEWB/F.BIN");
+        const FileAddStatus st2 = sdcard::add_to_image(img.string(), tree.string(), "/NEWC/TREE", false, err);
+        const RawDirent c = raw_dirent(img, "/NEWC"), t = raw_dirent(img, "/NEWC/TREE");
+        const uint16_t fd = dent_date(2026, 12, 20), ft = dent_time(21, 0, 4);
+        const uint16_t td = dent_date(2021, 9, 10), tt = dent_time(11, 12, 14);
+        check("SDFA-T58", "folders made on the way to the destination take the copied item's time",
+              st == FileAddStatus::Ok && st2 == FileAddStatus::Ok && stamped(a, fd, ft) &&
+              stamped(b, fd, ft) && stamped(f, fd, ft) && stamped(c, td, tt) && stamped(t, td, tt),
+              err + stamp_detail(a) + " | " + stamp_detail(b) + " | " + stamp_detail(c));
+    }
+
+    // T59: destination "/" (the root has no entry): Ok, files stamped.
+    {
+        const fs::path rt = g_scratch / "ts-root";
+        fs::remove_all(rt, ec);
+        fs::create_directories(rt);
+        write_host_file(rt / "r.bin", payload(40, 306));
+        set_host_mtime(rt / "r.bin", 2018, 8, 9, 10, 11, 12);
+        set_host_mtime(rt, 2017, 7, 8, 9, 10, 12);
+        st = sdcard::add_to_image(img.string(), rt.string(), "/", false, err);
+        const RawDirent r = raw_dirent(img, "/r.bin");
+        check("SDFA-T59", "a folder copied to the card root succeeds and its files are stamped",
+              st == FileAddStatus::Ok && stamped(r, dent_date(2018, 8, 9), dent_time(10, 11, 12)),
+              err + stamp_detail(r));
+    }
+
+    // T60: exact values, including the two boundaries and the 2-second field.
+    {
+        uint16_t d = 0, t = 0;
+        fat_timestamp(ft_local(1980, 1, 1, 0, 0, 0), d, t);
+        const bool lo = d == 0x0021 && t == 0x0000;
+        fat_timestamp(ft_local(2107, 12, 31, 23, 59, 58), d, t);
+        const bool hi = d == 0xFF9F && t == 0xBF7D;
+        fat_timestamp(ft_local(2026, 12, 20, 21, 0, 5), d, t);
+        const bool odd = d == dent_date(2026, 12, 20) && t == dent_time(21, 0, 4) && (t & 31) == 2;
+        // In-range times INSIDE the two edge years: not the clamp constants, so an off-by-one year test fails them.
+        fat_timestamp(ft_local(1980, 6, 15, 12, 0, 0), d, t);
+        const bool lo_in = d == dent_date(1980, 6, 15) && t == dent_time(12, 0, 0);
+        fat_timestamp(ft_local(2107, 6, 15, 12, 0, 0), d, t);
+        const bool hi_in = d == dent_date(2107, 6, 15) && t == dent_time(12, 0, 0);
+        check("SDFA-T60", "fat_timestamp packs the 1980 and 2107 boundaries exactly, keeps mid-1980 and mid-2107 times unclamped, and halves the seconds",
+              lo && hi && odd && lo_in && hi_in);
+    }
+
+    // T61: out-of-range times clamp as a WHOLE stamp (the vfat driver's rule).
+    {
+        uint16_t d = 0, t = 0;
+        auto is_low = [&](int y, int mo, int dd, int h, int mi, int s) {
+            fat_timestamp(ft_local(y, mo, dd, h, mi, s), d, t);
+            return d == 0x0021 && t == 0x0000;
+        };
+        auto is_high = [&](int y, int mo, int dd, int h, int mi, int s) {
+            fat_timestamp(ft_local(y, mo, dd, h, mi, s), d, t);
+            return d == 0xFF9F && t == 0xBF7D;
+        };
+        check("SDFA-T61", "times before 1980 and from 2108 on clamp to the whole first and last stamp",
+              is_low(1979, 12, 31, 23, 59, 59) && is_low(1975, 7, 4, 12, 0, 0) &&
+              is_high(2108, 1, 1, 0, 0, 0) && is_high(2150, 6, 15, 12, 0, 0));
+    }
+
+    // T62: end to end through a copy (the 2150 half is SDFA-P20, which needs a host that stores such a time).
+    {
+        const fs::path old_f = g_scratch / "ts-old.bin";
+        write_host_file(old_f, payload(30, 307));
+        const bool set1 = set_host_mtime(old_f, 1975, 7, 4, 12, 0, 0);
+        const FileAddStatus s1 = sdcard::add_to_image(img.string(), old_f.string(), "/OLD.BIN", false, err);
+        const RawDirent o = raw_dirent(img, "/OLD.BIN");
+        check("SDFA-T62", "a file dated 1975 is copied with the clamped stamp",
+              set1 && s1 == FileAddStatus::Ok && stamped(o, 0x0021, 0x0000), stamp_detail(o));
+    }
+
+    // T64: get_fattime() is the default outside a scope, the innermost stamp inside nested scopes, and
+    // restores on each close. The default is the FF_NORTC_* date and, literally, 2025-06-01.
+    {
+        const uint32_t dflt = (static_cast<uint32_t>(FF_NORTC_YEAR - 1980) << 25) |
+                              (static_cast<uint32_t>(FF_NORTC_MON) << 21) |
+                              (static_cast<uint32_t>(FF_NORTC_MDAY) << 16);
+        const uint32_t literal = (45u << 25) | (6u << 21) | (1u << 16);
+        const bool d0 = get_fattime() == dflt && dflt == literal;
+        bool inner = false, outer = false, back = false, after = false;
+        {
+            FatTimeScope a(dent_date(2020, 2, 3), dent_time(4, 5, 6));
+            outer = get_fattime() == ((static_cast<uint32_t>(dent_date(2020, 2, 3)) << 16) | dent_time(4, 5, 6));
+            {
+                FatTimeScope b(dent_date(2021, 7, 8), dent_time(9, 10, 12));
+                inner = get_fattime() == ((static_cast<uint32_t>(dent_date(2021, 7, 8)) << 16) | dent_time(9, 10, 12));
+            }
+            back = get_fattime() == ((static_cast<uint32_t>(dent_date(2020, 2, 3)) << 16) | dent_time(4, 5, 6));
+        }
+        after = get_fattime() == dflt;
+        check("SDFA-T64", "get_fattime() is the 2025-06-01 default outside a scope, the innermost stamp inside nested scopes, and each close restores the one before",
+              d0 && outer && inner && back && after);
+    }
 }
 
 }  // namespace
@@ -1787,6 +2008,7 @@ int main() {
     test_unknown_fsinfo();
     test_create_grows_then_fails();
     test_journal();
+    test_timestamps();
 
     fs::remove_all(g_scratch, ec);
 

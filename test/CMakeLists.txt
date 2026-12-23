@@ -410,7 +410,7 @@ endif()
 # unchanged; the scaffolding is shared
 # through uart/uart_integration_includes.h + uart_integration_helpers.h.
 if(NOT WIN32 AND NOT EMSCRIPTEN)
-    add_executable(uart_posix_test uart/uart_posix_test.cpp uart/audio_log_capture.cpp)
+    add_executable(uart_posix_test uart/uart_posix_test.cpp uart/audio_log_capture.cpp uart/nextpi_log_capture.cpp)
     target_link_libraries(uart_posix_test PRIVATE
         jnext_core jnext_cpu jnext_memory jnext_video
         jnext_audio jnext_port jnext_peripheral jnext_input
@@ -608,6 +608,20 @@ if(NOT EMSCRIPTEN)
     target_include_directories(sdcard_card_ops_test PRIVATE ${CMAKE_SOURCE_DIR}/src)
     add_test(NAME sdcard_card_ops_tests COMMAND sdcard_card_ops_test)
 endif()
+# GH #640: a new empty SD card image (sdcard_create, sparse_file, the sparse default_copy_file). os native: the browser
+# build creates no card from a size, and the rows make multi-GiB sparse files. The posix twin measures allocation.
+if(NOT EMSCRIPTEN)
+    add_executable(sdcard_create_test sdcard_create/sdcard_create_test.cpp)
+    target_link_libraries(sdcard_create_test PRIVATE jnext_core ZLIB::ZLIB)
+    target_include_directories(sdcard_create_test PRIVATE ${CMAKE_SOURCE_DIR}/src)
+    add_test(NAME sdcard_create_tests COMMAND sdcard_create_test)
+endif()
+if(NOT WIN32 AND NOT EMSCRIPTEN)
+    add_executable(sdcard_create_posix_test sdcard_create/sdcard_create_posix_test.cpp)
+    target_link_libraries(sdcard_create_posix_test PRIVATE jnext_core ZLIB::ZLIB)
+    target_include_directories(sdcard_create_posix_test PRIVATE ${CMAKE_SOURCE_DIR}/src)
+    add_test(NAME sdcard_create_posix_tests COMMAND sdcard_create_posix_test)
+endif()
 # GH #558 S2: the SD card file manager's logic (src/platform/sdcard_manager.*): the session's pause/reset contract
 # on a real Emulator and Debugger, the transfers, the remembered view. No Qt. os native, like the card ops it drives.
 if(NOT EMSCRIPTEN)
@@ -730,6 +744,12 @@ target_link_libraries(warm_start_card_test PRIVATE jnext_core)
 target_include_directories(warm_start_card_test PRIVATE ${CMAKE_SOURCE_DIR}/src)
 add_test(NAME warm_start_card_tests COMMAND warm_start_card_test)
 
+# GH #643: instant boot - the boot recording, its key and the launch decision.
+add_executable(instant_boot_test warm_start/instant_boot_test.cpp)
+target_link_libraries(instant_boot_test PRIVATE jnext_core)
+target_include_directories(instant_boot_test PRIVATE ${CMAKE_SOURCE_DIR}/src)
+add_test(NAME instant_boot_tests COMMAND instant_boot_test)
+
 # `.jns` snapshot CONTAINER test (GH #27 stage S1). The ZIP framing, the
 # manifest.json grammar, the two version fields, the SD identity and the
 # reader-rule table of doc/design/NEXT-SNAPSHOT-FORMAT.md §12.4. No subsystem
@@ -839,6 +859,11 @@ target_link_libraries(compositor_integration_test PRIVATE
     jnext_save jnext_debug spdlog::spdlog zot_tzx ZLIB::ZLIB)
 target_include_directories(compositor_integration_test PRIVATE ${CMAKE_SOURCE_DIR}/src)
 add_test(NAME compositor_integration_tests COMMAND compositor_integration_test)
+
+# GH #594 - the full-border picture's pure compose (src/video/full_border.h). No Qt, no SDL.
+add_executable(full_border_test compositor/full_border_test.cpp)
+target_include_directories(full_border_test PRIVATE ${CMAKE_SOURCE_DIR}/src)
+add_test(NAME full_border_tests COMMAND full_border_test)
 
 # ULA video compliance test
 add_executable(ula_test ula/ula_test.cpp)
@@ -1471,6 +1496,12 @@ add_executable(render_policy_test platform/render_policy_test.cpp)
 target_include_directories(render_policy_test PRIVATE ${CMAKE_SOURCE_DIR}/src)
 add_test(NAME render_policy_tests COMMAND render_policy_test)
 
+# Missed-capture cause (GH #622): header-only message composer and first-wins
+# recorder (src/platform/run_end.h) — no Qt, no SDL, no emulator core.
+add_executable(run_end_test platform/run_end_test.cpp)
+target_include_directories(run_end_test PRIVATE ${CMAKE_SOURCE_DIR}/src)
+add_test(NAME run_end_tests COMMAND run_end_test)
+
 # Shared frontend cold-boot sequence (issue #40). The driver under test
 # (src/platform/emulator_boot.h) owns the ORDER of a cold boot for BOTH
 # frontends, so the order is what the suite pins; the frontend steps are
@@ -1661,6 +1692,15 @@ add_executable(sdl_window_title_test platform/sdl_window_title_test.cpp)
 target_include_directories(sdl_window_title_test PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(sdl_window_title_test PRIVATE jnext_platform)
 add_test(NAME sdl_window_title_tests COMMAND sdl_window_title_test)
+
+# GH #594 — the SDL window follows the picture size (full border). The real SdlDisplay
+# under the dummy video driver. Not for the browser build: its page owns the canvas.
+if(NOT EMSCRIPTEN)
+    add_executable(sdl_display_resize_test platform/sdl_display_resize_test.cpp)
+    target_include_directories(sdl_display_resize_test PRIVATE ${CMAKE_SOURCE_DIR}/src)
+    target_link_libraries(sdl_display_resize_test PRIVATE jnext_platform)
+    add_test(NAME sdl_display_resize_tests COMMAND sdl_display_resize_test)
+endif()
 
 # NMI source pipeline compliance test (Phase 1 scaffold + Wave A, 2026-04-24).
 # See doc/design/TASK-NMI-SOURCE-PIPELINE-PLAN.md + doc/testing/
@@ -1973,6 +2013,15 @@ target_link_libraries(persistent_bp_test PRIVATE
     jnext_save jnext_debug spdlog::spdlog zot_tzx ZLIB::ZLIB)
 target_include_directories(persistent_bp_test PRIVATE ${CMAKE_SOURCE_DIR}/src)
 add_test(NAME persistent_bp_tests COMMAND persistent_bp_test)
+
+# GH #644 — the magic script port: the line parser, and the port on a real machine.
+add_executable(magic_script_test core/magic_script_test.cpp)
+target_link_libraries(magic_script_test PRIVATE
+    jnext_core jnext_cpu jnext_memory jnext_video
+    jnext_audio jnext_port jnext_peripheral jnext_input
+    jnext_save jnext_debug jnext_platform jnext_script spdlog::spdlog zot_tzx ZLIB::ZLIB)
+target_include_directories(magic_script_test PRIVATE ${CMAKE_SOURCE_DIR}/src)
+add_test(NAME magic_script_tests COMMAND magic_script_test)
 
 # GH #222 — I/O watchpoints (WatchType::IO_READ / IO_WRITE): the port-address
 # matching rule in BreakpointSet, and its wiring into PortDispatch::read/write.
@@ -2436,6 +2485,15 @@ if(ENABLE_QT_UI)
     target_link_libraries(pok_dialog_test PRIVATE jnext_gui)
     target_include_directories(pok_dialog_test PRIVATE ${CMAKE_SOURCE_DIR}/src)
     add_test(NAME pok_dialog_tests COMMAND pok_dialog_test)
+
+    # GH #617 - Tape > Browse Tape...: the real menu action, dialog and status bar
+    # over a real MainWindow and 48K machine. The tape block API it views is
+    # tzx_loader_test's and tap_loader_test's; this pins the wiring on top.
+    add_executable(tape_browser_dialog_test gui/tape_browser_dialog_test.cpp)
+    set_target_properties(tape_browser_dialog_test PROPERTIES AUTOMOC ON)
+    target_link_libraries(tape_browser_dialog_test PRIVATE jnext_gui)
+    target_include_directories(tape_browser_dialog_test PRIVATE ${CMAKE_SOURCE_DIR}/src)
+    add_test(NAME tape_browser_dialog_tests COMMAND tape_browser_dialog_test)
 
     # The File menu's RZX actions: each failure (unwritable recording, one that
     # would replace a running recording, recording during playback, an

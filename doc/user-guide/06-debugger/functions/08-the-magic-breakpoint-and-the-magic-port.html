@@ -14,7 +14,7 @@
         <link rel="prev" href="07-backward-execution-rewind.html">
       
       
-        <link rel="next" href="09-changing-the-keys.html">
+        <link rel="next" href="22-the-magic-script-port.html">
       
       
         
@@ -200,7 +200,7 @@
   <div class="md-source__repository">
     GitHub
     <ul class="md-source__facts jnext-facts">
-      <li class="md-source__fact" title="the jnext version this guide was rendered from">This version: v1.5.1</li>
+      <li class="md-source__fact" title="the jnext version this guide was rendered from">This version: v1.5.43</li>
       <li class="md-source__fact" id="jnext-latest-fact" title="version.yaml on GitHub main, fetched live and uncached">Latest version: &mdash;</li>
     </ul>
   </div>
@@ -281,7 +281,7 @@
   <div class="md-source__repository">
     GitHub
     <ul class="md-source__facts jnext-facts">
-      <li class="md-source__fact" title="the jnext version this guide was rendered from">This version: v1.5.1</li>
+      <li class="md-source__fact" title="the jnext version this guide was rendered from">This version: v1.5.43</li>
       <li class="md-source__fact" id="jnext-latest-fact" title="version.yaml on GitHub main, fetched live and uncached">Latest version: &mdash;</li>
     </ul>
   </div>
@@ -2420,6 +2420,8 @@
       
         
       
+        
+      
     
     
     
@@ -2698,6 +2700,34 @@
 
       </a>
       
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="22-the-magic-script-port.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    The magic script port
+  
+
+    
+  </span>
+  
+  
+
+      </a>
     </li>
   
 
@@ -4620,7 +4650,8 @@
 
 
 <h1 id="the-magic-breakpoint-and-the-magic-port">The magic breakpoint and the magic port<a class="headerlink" href="#the-magic-breakpoint-and-the-magic-port" title="Permanent link">&para;</a></h1>
-<p>Two features for putting debugging hooks in your own code.</p>
+<p>Three features for putting hooks in your own code: two for debugging, one for
+talking to JNEXT from inside the program.</p>
 <p><strong>The magic breakpoint</strong> is an opcode that stops the emulator. JNEXT
 recognises two conventions:</p>
 <ul>
@@ -4650,7 +4681,8 @@ off, and differently from the hardware. Use <code>FD 00</code> instead.</p>
 <p><strong>The magic port</strong> is a port that prints to the host. Writes to it are logged
 to stderr, which makes it a <code>printf</code> for code that has nowhere to print. Enable
 it with <code>--magic-port PORT</code> (the full 16-bit port address is decoded, so you can
-pick something unused like <code>0xCAFE</code>) and choose the format with
+pick a port the Next does not decode, such as <code>0xBEEF</code>: an even port is the
+ULA's, and the Next decodes many odd ones too) and choose the format with
 <code>--magic-port-mode</code>:</p>
 <table>
 <thead>
@@ -4680,9 +4712,14 @@ pick something unused like <code>0xCAFE</code>) and choose the format with
 </table>
 <p><code>line</code> is usually what you want for text messages. The magic port is
 write-only: reads from it are not intercepted and follow normal port decoding.</p>
-<pre><code>jnext --magic-port 0xCAFE --magic-port-mode line --load mygame.nex
+<pre><code>jnext --magic-port 0xBEEF --magic-port-mode line --load mygame.nex
 </code></pre>
-<p>Working examples of both are in <code>demo/magic_bp_demo/</code> and
+<p><strong>The magic script port</strong> lets the program tell JNEXT what to do: <code>exit</code> ends
+the run with the program's own status, and <code>printf</code> prints values from the
+machine, with C's format and debugger script expressions as arguments, to
+standard output or a file. Enable it with <code>--magic-script-port PORT</code>. It has its
+own page: <a href="22-the-magic-script-port.html">The magic script port</a>.</p>
+<p>Working examples of the first two are in <code>demo/magic_bp_demo/</code> and
 <code>demo/magic_port_demo/</code> in the JNEXT source tree.</p>
 <hr />
 <p>For the full list of command-line options mentioned here, see <strong>jnext</strong>(1) or

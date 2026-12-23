@@ -29,6 +29,7 @@ extern "C" {
 // during the active raster lost the per-cycle stretch — for a 6 144-byte
 // blit that's ≈ 36 K T-states drift, a full frame.
 extern void contend_read_no_mreq( libspectrum_word address, libspectrum_dword time );
+extern int jnext_z80_turbo;   // z80_cpu.cpp: core 3.03.03 turbo, sampled per slot (GH #639)
 extern void contend_write_no_mreq( libspectrum_word address, libspectrum_dword time );
 }
 
@@ -452,10 +453,13 @@ int execute_z80n(uint8_t opcode, Z80Cpu& cpu) {
             // OUTI extended-M1 cycle: per FUSE z80_ed.c:334
             //     contend_read_no_mreq(IR, 1);
             // is emitted BEFORE the readbyte(HL) — IR is on the address bus
-            // during the M1 refresh + extended T-state. Per zxula.vhd:582-600
-            // the contention gate fires on (hc_adj × vc × contention_en)
-            // regardless of MREQ, so the 1T extended-M1 must traverse the
-            // gate to emit the per-cycle stretch on contended IR addresses.
+            // during the M1 refresh + extended T-state. Per zxula.vhd:582-595
+            // the 48K/128K gate fires on (hc_adj × vc × contention_en)
+            // regardless of the current MREQ (mreq23_n is the registered
+            // MREQ), so the 1T extended-M1 must traverse the gate to emit
+            // the per-cycle stretch on contended IR addresses. On +3 the wait
+            // needs MREQ low (zxula.vhd:600), so this cycle never waits there
+            // (contend_read_no_mreq skips it, GH #636).
             //
             // Pre-fix: raw `tstates += 1` advanced the FUSE clock but
             // bypassed the contention gate entirely. Functionally equivalent
@@ -512,6 +516,25 @@ int execute_z80n(uint8_t opcode, Z80Cpu& cpu) {
             cpu.io().nextreg_opcode_write(reg, a);
             tstates += 6;
             return 17;
+        }
+
+        case Z80NOpcode::NEXTREG_RD: {
+            // Core 3.03.03 (experimental) ED C7 n: A = NextReg n; flags, other
+            // registers, MEMPTR and the 0x243B select latch kept. 13 T =
+            // 8 (M1) + 3 (operand read) + 2 (internal). Reads through
+            // nextreg_opcode_read (the 0x253B read mux, no latch); the pseudo
+            // I/O cycle starts after the operand read, no stretch.
+            auto regs = cpu.get_registers();
+            uint8_t reg = fuse_z80_readbyte(regs.PC);
+            regs.PC = (regs.PC + 1) & 0xFFFF;
+            cpu.set_registers(regs);
+            fuse_z80_mark_pseudo_io_cycle();
+            uint8_t v = cpu.io().nextreg_opcode_read(reg);
+            regs = cpu.get_registers();
+            regs.AF = static_cast<uint16_t>((regs.AF & 0x00FF) | (v << 8));
+            cpu.set_registers(regs);
+            tstates += 2;
+            return 13;
         }
 
         case Z80NOpcode::PIXELDN: {
@@ -656,6 +679,9 @@ int execute_z80n(uint8_t opcode, Z80Cpu& cpu) {
             cpu.set_registers(regs);
             // Pass-7: per-cycle no-MREQ contention on DE (pre-increment) for
             // the 2T internal idle. Mirrors FUSE LDI (z80_ed.c:285).
+            // Turbo (interim, assumption T3 of the contention test plan,
+            // same list as LDI): the trailing 2T idle goes, 16 -> 14.
+            if (jnext_z80_turbo) return 14;
             contend_write_no_mreq(de_pre_inc, 1);
             contend_write_no_mreq(de_pre_inc, 1);
             return 16;
@@ -814,6 +840,13 @@ int execute_z80n(uint8_t opcode, Z80Cpu& cpu) {
                 regs.PC = (regs.PC - 2) & 0xFFFF;
                 t = 21;
                 internal_idle = 7;
+            }
+            // Turbo (interim, assumption T3, same list as LDIR): the 2T
+            // post-write idle goes and 2 of the 5T pause, 16 -> 14 and
+            // 21 -> 17; trailing cycles by assumption.
+            if (jnext_z80_turbo) {
+                internal_idle -= (regs.BC != 0) ? 4 : 2;
+                t             -= (regs.BC != 0) ? 4 : 2;
             }
             cpu.set_registers(regs);
             // Pass-7: per-cycle no-MREQ contention on DE (pre-increment) for

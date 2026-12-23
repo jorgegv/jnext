@@ -75,7 +75,7 @@ array of 256 entries is filled as the frame runs: `Emulator::on_scanline()`
 calls `renderer_.snapshot_fallback_for_line(row)` and its siblings, and
 `render_row()` later reads `fallback_per_line_[row]`. This covers NR 0x4A, the
 ULA enable, the NR 0x68 stencil and blend bits, NR 0x14, the NR 0x1A clip, the
-LoRes registers, the ULA border, the tilemap scroll and fetch bases, and the tilemap's output-stage inputs (the NR 0x1B clip and the NR 0x4C
+LoRes registers, the tilemap scroll and fetch bases, and the tilemap's output-stage inputs (the NR 0x1B clip and the NR 0x4C
 transparency index), the sprite engine's render controls (the NR 0x19 clip,
 NR 0x15 bits 6, 5 and 1, and the NR 0x4B transparency index), the ULA's ULA+ and
 ULAnext enables, the NR 0x42 ULAnext format and the shadow-screen bank, and the
@@ -85,7 +85,25 @@ hard `reset()` / `load_state()` clear, so until the first frame of a run they fa
 back to the live registers — which is also what a unit test that renders one
 row directly sees. The older arrays have no flag; `load_state()` refills them
 from the registers it has just loaded instead. The NR 0x4A fallback
-and the border arrays are the exceptions: they travel in the snapshot.
+and the border start colours are the exceptions: they travel in the snapshot.
+
+**The border is a timeline, not a snapshot.** The ULA samples the border colour once per
+8-pixel cell (zxula.vhd:368-380, `sload`; per CLK_14 pixel under Pentagon timing,
+:443-448), so a port 0xFE write shows from the first cell sampled after it, not from the
+line's start. `border_timing::write_pos()` (`src/video/border_timing.h`, pure) places a
+write from its bus request edge (`port_fe_write_time()`; a DMA byte at its place in the burst): the write reaches `port_fe_border`
+half a CPU clock later (at least one master cycle), and a cell shows it when that is before
+the cell's sample instant. The `Ula` keeps, per row of an extended space (framebuffer rows
+-32..287, columns -48..687, so the HDMI strip is covered), the colour the row starts with
+(`border_start()`; the 256 framebuffer rows are the serialised `border_per_line`) and the
+splits inside it (`border_splits()`, in time order). `Ula::border_write_at()` records a
+write that changes the colour; `border_fix_rows_through()` (called from
+`snapshot_row_render_state()` and `on_scanline()`) gives the rows already passed the live
+colour, which is how an untimed setter (soft reset, the debugger's set-border) stays line
+granular. `render_scanline_in_bank()` paints a row's splits over its border columns after
+the mode renderer. The splits are not serialised: the first frame rendered after a
+`load_state()` or a rewind shows each row in its start colour. A port 0xFF write (the Timex
+hi-res border colour) mid-line still applies from the next line.
 
 **Change logs with rewind and replay** handle state whose whole *object* has to
 be time-travelled — an entire palette, the sprite attribute table, the
@@ -175,6 +193,27 @@ Five details reliably bite newcomers:
   palette-select log, not in `PaletteManager`'s live member. Reading the live
   one collapses a frame that used two banks onto whichever bank happened to be
   selected when the frame ended.
+
+## The full border: a strip outside the framebuffer
+
+The framebuffer stays 640x256, the 320x256 window the layers draw in. The Next's HDMI
+output is wider: `VideoTiming::hdmi_window()` holds the window the VHDL's `c_hdmi_*`
+constants give per machine and refresh (16 rows above, 16 below, 32 columns left, 48
+right of the 640 grid at 50 Hz; at 60 Hz HDMI crops 8 rows top and bottom). Layer 2,
+the tilemap and the sprites are clipped to the window, so outside it the picture is
+the ULA border pixel or the NR 0x4A fallback and nothing else.
+
+`Emulator::on_scanline()` evaluates that outside colour once per raw line, at the end-of-line
+instant that `snapshot_row_render_state()` uses, with `Renderer::outer_border_argb()`: the
+compositor's rule reduced to one pixel, for the row's start colour. The colours go into
+`outer_work_` by raw vertical count, and each border split of the row (the timeline above) goes
+into `outer_segs_work_` as a segment; both are published with the framebuffer at
+`render_framebuffer_now()`. `Emulator::display_frame()` returns the plain 640x256 frame when
+the setting is off, and otherwise composes the larger picture with `full_border::compose()`
+(each output row's strip colour fills its margin columns, and the interior is copied byte for
+byte), then `full_border::apply_segments()` paints the splits over the strips. The tracking runs only while the setting is on (switching it on seeds one live colour for every row until the next frame records its own), so the option costs nothing when off. The colour changes where the ULA samples it, as in the window: a border change inside a line shows from
+the next cell. Screenshots and the frontends read `display_frame()`; the video recorder stays at
+640x512 and the replay and rewind paths never see the strip.
 
 ## Two things that are not the live path
 

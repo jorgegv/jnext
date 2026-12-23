@@ -127,6 +127,20 @@ callbacks the standard opcodes use, and the wrapper returns the elapsed
 because the opcode must not disturb the port-0x243B select latch: a following
 `IN A,(0x253B)` still has to read whatever that port last selected.
 
+`ED C7 n`, `NEXTREG A,n` of core 3.03.03 (A = NextReg `n`), is decoded only under
+`--experimental-core-30303`: `Z80Cpu::set_core30303_ops()` (set by `Emulator::init()`)
+adds it to the dispatch test, and `kZ80NOpcodeTable` keeps the 3.02.03 set, where the bytes
+are a two-byte NOP. It reads through `IoInterface::nextreg_opcode_read()`, the read twin of
+the write above (`PortDispatch::nextreg_opcode_read_cb` = `NextReg::read`, the 0x253B read
+mux, select latch untouched, no port watchpoint). Timing is 13 T: 8 for the M1s, 3 for the
+operand, 2 internal; only the total is published, so the split is an assumption. A pseudo
+I/O cycle (`fuse_z80_mark_pseudo_io_cycle()`) starts after the operand read, so the
+time-sampled registers (NR 0x1E/0x1F, 0x22) sample at a defined point and not at the
+previous instruction's I/O origin. The same option sets `disasm_set_core30303()`, the one
+decode flag the disassembler, `instruction_length()`, the step successors, the stack proof and the trace
+length read. RZX cannot record the instruction (it is not an `IN`), so during playback it
+reads emulated state and an input register (NR 0xB0-0xB2) can differ from the recording.
+
 ## Bus callbacks and contention
 
 On a 48K or 128K Spectrum the CPU and the ULA share the same RAM, and the ULA
@@ -179,6 +193,12 @@ value depends on time — the floating bus, NR 0x1E/0x1F, the tape EAR bit — a
 `Z80Cpu::io_clock_into_instruction()` tells those reads where each clock of the
 cycle began, stretches included.
 
+`Z80Cpu::memory_contention_at()` exposes the same memory-cycle gate to the DMA
+(for a bus clock starting at a given FUSE time), and `Z80Cpu::contention_total()`
+is a running total of the stretch added at the six stretching sites, read as a
+difference across `execute()` so that every return path counts; it feeds the
+DMA's prescaler timer, which does not count stopped clocks.
+
 `derive_hc_vc()` only gives the right answer if the FUSE counter and the master
 clock agree: counter × CPU divisor = clock − frame start, at every instruction
 boundary. `Emulator::rebase_fuse_tstates_()` re-establishes that where the
@@ -188,6 +208,19 @@ change — and `advance_fuse_tstates_()` moves it with the clock when the clock
 advances with no CPU instruction (DMA holding the bus, a parked CPU, a tape
 trap's synthetic cycles).
 
+The equation has a remainder when the boundary is off the CPU clock's own edge
+grid. At 3.5, 7 and 14 MHz CLK_CPU is `CLK_3M5_CONT`, `CLK_7` or `CLK_14`
+(`zxnext_top_issue4.vhd:994-1029`), so its edges are multiples of the divisor from
+the frame start; a program that drops from 28 MHz after a stretch of code whose
+length is not a multiple of 8 master cycles would otherwise run its whole
+3.5 MHz life a few master cycles off that grid, the counter floored and the
+clock not (an NR 0x1F read then samples the wrong half of a T-state).
+`Emulator::align_cpu_clock_to_edge_()` therefore idles the clock to the new
+clock's next edge when a speed change commits, and on a soft reset (NR 0x07 goes
+back to 3.5 MHz). The pad joins the slot that committed the change, so the
+Copper, CTC, UART and audio see those master cycles once. Which edge the clock
+multiplexer switches on is not in the VHDL; the next one is taken.
+
 A separate stretch is the 28 MHz SRAM read wait (`zxnext.vhd:3171-3181`): at CPU
 speed 3, a memory *read* cycle costs one extra T-state when it raises the SRAM
 request or schedules a bank-5 read. `Mmu::sram_read_wait28()` decides this in the
@@ -195,6 +228,32 @@ read's own overlay order (Multiface, DivMMC, an engaged Layer 2 mapping, then th
 slot). An engaged Layer 2 mapping decides alone: it waits on an active page and
 does not on an inactive one, whatever the slot holds. A boot-ROM read waits as
 the access beneath it would.
+
+The speed test is one predicate, `ContentionModel::sram_wait28_armed()`, used at all
+five sites (`sram_wait28_read_tick`, `record_m1_wait28`, the in-buffer arm of
+`contend_read`, and the DMA's `read_mem_wait_tstates` and `phys_read_wait_tstates` hooks). Under
+`--experimental-core-30303` (core 3.03.03, "zero wait state 28MHz") it is false:
+the generator is off for CPU reads, bank 5, the boot ROM and DMA reads, while
+`Mmu::sram_read_wait28()` stays pure routing. No 3.03 VHDL is published; the CPU
+part rests on the timings measured on real hardware in the SD card's
+`zxnddma_compare.asm`, the rest on the assumption that the one generator goes as a
+whole. The mode is `EmulatorConfig` configuration, re-seeded by `Emulator::init()`
+(`ContentionModel::build()` clears it), and is not part of a saved state.
+
+Under the same option NR 0x07 bit 2 is the **turbo** bit (reserved in 3.02.03). It is stored and read back at every
+speed, and it commits with the speed at the bus-idle latch (`ContentionModel::set_pending_turbo()`,
+`commit_pending_cpu_speed_on_bus_idle()`); the state load re-derives it from the NextReg cache. The one predicate is
+`ContentionModel::turbo_armed()` (bit set and a committed 28 MHz). `Z80Cpu::execute()` samples it once per slot into
+the C flag `jnext_z80_turbo`, which the FUSE opcode bodies read through `contend_read_no_mreq_nt` /
+`contend_write_no_mreq_nt`: in turbo those no-MREQ cycles are skipped, which gives the interim table (a NextDAAD
+measurement table plus siblings of the same microcode arm; the I/O block instructions, `cpir`/`cpdr` and the DD/FD forms
+keep Zilog timing). Which internal cycles go is not published; the trailing ones do, by assumption. The assumptions
+T1-T6 and the row table are in the contention test plan; no 3.03 VHDL is published, so the table is to be reconciled
+when it is.
+
+A DMA read waits only when it is a 2-cycle read: the DMA checks the wait
+through a falling-edge copy in its last read state, and the pulse is gone by
+the time a 3- or 4-cycle read gets there.
 
 The DivMMC term follows the view of the cycle that asks: the M1 view for an
 opcode fetch, the after-fetch (`hold`) view for every other read, DMA included.
@@ -328,6 +387,11 @@ keeps its edge for the status latch, but its pulse starts with the next
 instruction: jnext's DMA holds the bus for whole bursts, and letting a pulse
 expire unseen behind one would be a bus-arbitration model jnext does not have,
 not the VHDL.
+A DMA port read synchronises the devices to its sample edge but never latches
+the fabric: the status registers answer from the request's own edge, NR 0x22
+from the pulse already running, and the pulse of a request raised during the
+burst still starts with the next instruction; on hardware it runs in real time
+and a long burst can hide it.
 
 Peripherals do not call the controller directly in new code. They hold an
 `Im2Client` instead — a two-field facade binding one `DevIdx` — so a device

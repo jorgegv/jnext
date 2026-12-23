@@ -34,6 +34,7 @@
 #include <vector>
 
 #include "video/timing.h"
+#include "video/border_timing.h"
 #include "memory/contention.h"  // MachineType
 
 // Section 8 (G163) drives the full Emulator to exercise mid-frame
@@ -3287,6 +3288,118 @@ static void gh324_pentagon_frame() {
               m.master_cycles_per_frame == 573440);
 }
 
+// GH #594 -- the HDMI picture window (zxula_timing.vhd c_hdmi_xmin/xmax/ymin/ymax)
+// relative to jnext's 320x256 window, in 7 MHz pixels. Oracle: the VHDL constants
+// by line, with the framebuffer origin (c_min_hactive-32, c_min_vactive-32) the
+// plan derives them from: left = hdmi_xmin..origin, right = origin+319..hdmi_xmax,
+// top/bottom likewise on y (origin+255). A negative top/bottom is HDMI cropping.
+static std::string hdmiw_text(const HdmiWindow& w) {
+    return "l=" + std::to_string(w.left) + " r=" + std::to_string(w.right) +
+           " t=" + std::to_string(w.top) + " b=" + std::to_string(w.bottom) +
+           " y=" + std::to_string(w.ymin) + ".." + std::to_string(w.ymax);
+}
+static bool hdmiw_is(const HdmiWindow& w, int l, int r, int t, int b, int y0, int y1) {
+    return w.left == l && w.right == r && w.top == t && w.bottom == b &&
+           w.ymin == y0 && w.ymax == y1;
+}
+static void section17_gh594_hdmi_window() {
+    set_group("VT-S17-GH594-HDMI-WINDOW");
+    VideoTiming t;
+    t.init_timing(MachineTimingMode::Timing48, false);
+    check("HDMIW-01", "48K 50 Hz: HDMI window 16/24 left/right, 16/16 top/bottom, vc 16..303 "
+          "[zxula_timing.vhd:274-277, hact 128 :262, vact 64 :270]",
+          hdmiw_is(t.hdmi_window(), 16, 24, 16, 16, 16, 303), hdmiw_text(t.hdmi_window()));
+    t.init_timing(MachineTimingMode::Timing48, true);
+    check("HDMIW-02", "48K 60 Hz: HDMI window 16/24, top/bottom -8/-8 (HDMI crops 8 rows each), vc 16..255 "
+          "[zxula_timing.vhd:302-305, vact 40 :298]",
+          hdmiw_is(t.hdmi_window(), 16, 24, -8, -8, 16, 255), hdmiw_text(t.hdmi_window()));
+    t.init_timing(MachineTimingMode::Timing128, false);
+    check("HDMIW-03", "128K 50 Hz: HDMI window 16/24, 16/16, vc 16..303 "
+          "[zxula_timing.vhd:208-211, hact 136 :196, vact 64 :204]",
+          hdmiw_is(t.hdmi_window(), 16, 24, 16, 16, 16, 303), hdmiw_text(t.hdmi_window()));
+    t.init_timing(MachineTimingMode::Timing128, true);
+    check("HDMIW-04", "128K 60 Hz: HDMI window 16/24, -8/-8, vc 16..255 [zxula_timing.vhd:242-245, vact 40 :238]",
+          hdmiw_is(t.hdmi_window(), 16, 24, -8, -8, 16, 255), hdmiw_text(t.hdmi_window()));
+    t.init_timing(MachineTimingMode::TimingPlus3, false);
+    check("HDMIW-05", "+3 50 Hz: the 128K window (the i_timing(1) branch is shared) [zxula_timing.vhd:178-212]",
+          hdmiw_is(t.hdmi_window(), 16, 24, 16, 16, 16, 303), hdmiw_text(t.hdmi_window()));
+    t.init_timing(MachineTimingMode::TimingPentagon, false);
+    check("HDMIW-06", "Pentagon: HDMI window 20/20 left/right, 24/8 top/bottom, vc 24..311 "
+          "[zxula_timing.vhd:172-175, hact 128 :160, vact 80 :168]",
+          hdmiw_is(t.hdmi_window(), 20, 20, 24, 8, 24, 311), hdmiw_text(t.hdmi_window()));
+    t.init_timing(MachineTimingMode::TimingPentagon, true);
+    check("HDMIW-07", "Pentagon ignores 60 Hz: the same window [zxula_timing.vhd:150-176, no 60 Hz branch]",
+          hdmiw_is(t.hdmi_window(), 20, 20, 24, 8, 24, 311), hdmiw_text(t.hdmi_window()));
+}
+
+// GH #642 - border_timing::write_pos: where a port 0xFE write first shows.
+// o is the write's bus request edge as a master-cycle offset into raw line `line`.
+static border_timing::BorderPos bras_pos(const VideoTiming& t, int cpl, int div,
+                                         int line, int o) {
+    return border_timing::write_pos(static_cast<int64_t>(line) * cpl + o, div, cpl,
+                                    t.display_origin().hc, t.vblank_top(), t.is_pentagon());
+}
+static std::string bras_text(border_timing::BorderPos p) {
+    return "row=" + std::to_string(p.row) + " x=" + std::to_string(p.x);
+}
+[[gnu::noinline]] static void section18_gh642_border_raster_position() {
+    set_group("VT-S18-GH642-BORDER-RASTER");
+    VideoTiming t;
+    t.init_timing(MachineTimingMode::Timing48, false);
+    const int L = 32 + 10;   // raw line of framebuffer row 10 (vblank_top 32)
+    // Sample instant of cell j = 390 + 32j (c_min_hactive 128: 4*(128-31)+2).
+    auto p = bras_pos(t, 1792, 8, L, 384);
+    check("BRAS-01", "48K 3.5 MHz, o=384: W+4 < S_0=390, the first cell already shows it "
+          "[zxnext.vhd:3601-3605, zxula.vhd:368-380,421-431]",
+          p.row == 10 && p.x == 0, bras_text(p));
+    p = bras_pos(t, 1792, 8, L, 392);
+    check("BRAS-02", "48K 3.5 MHz, o=392: W+4=396 >= S_0, first shown in cell 1 (x=16) "
+          "[zxula.vhd:368-380,421-431]", p.row == 10 && p.x == 16, bras_text(p));
+    p = bras_pos(t, 1792, 8, L, 1632);
+    check("BRAS-03", "48K 3.5 MHz, o=1632: 1636 < S_39=1638, the last cell (x=624) "
+          "[zxula.vhd:368-380]", p.row == 10 && p.x == 624, bras_text(p));
+    p = bras_pos(t, 1792, 8, L, 1640);
+    check("BRAS-04", "48K 3.5 MHz, o=1640: past the last sample, x=640 (next row start) "
+          "[zxula.vhd:368-380]", p.row == 10 && p.x == 640, bras_text(p));
+    p = bras_pos(t, 1792, 4, L, 388);
+    check("BRAS-05", "48K 7 MHz, o=388: W+2 = S_0 is a tie, not visible in cell 0 (x=16) "
+          "[zxnext_top_issue2.vhd:1104-1152: the derived CLK_CPU trails CLK_14]",
+          p.row == 10 && p.x == 16, bras_text(p));
+    p = bras_pos(t, 1792, 4, L, 384);
+    check("BRAS-06", "48K 7 MHz, o=384: 386 < 390, x=0 [zxnext.vhd:3601-3605]",
+          p.row == 10 && p.x == 0, bras_text(p));
+    auto p1 = bras_pos(t, 1792, 2, L, 388), p2 = bras_pos(t, 1792, 2, L, 390);
+    check("BRAS-07", "48K 14 MHz: o=388 -> x=0, o=390 -> x=16 (D=1) [zxnext.vhd:3601-3605]",
+          p1.x == 0 && p2.x == 16, bras_text(p1) + " / " + bras_text(p2));
+    p1 = bras_pos(t, 1792, 1, L, 388); p2 = bras_pos(t, 1792, 1, L, 389);
+    check("BRAS-08", "48K 28 MHz: o=388 -> x=0, o=389 -> x=16 (W+1.5 vs S=390) [zxnext.vhd:3601-3605]",
+          p1.x == 0 && p2.x == 16, bras_text(p1) + " / " + bras_text(p2));
+    VideoTiming t128;
+    t128.init_timing(MachineTimingMode::Timing128, false);
+    p1 = bras_pos(t128, 1824, 8, L, 416); p2 = bras_pos(t128, 1824, 8, L, 424);
+    check("BRAS-09", "128K 3.5 MHz: base 422 (c_min_hactive 136), o=416 -> x=0, o=424 -> x=16 "
+          "[zxula_timing.vhd:195-196]", p1.x == 0 && p2.x == 16, bras_text(p1) + " / " + bras_text(p2));
+    VideoTiming tp;
+    tp.init_timing(MachineTimingMode::TimingPentagon, false);
+    const int LP = 48 + 10;
+    p = bras_pos(tp, 1792, 8, LP, 392);
+    check("BRAS-10", "Pentagon 3.5 MHz, o=392: a column, not a cell: x=4 [zxula.vhd:443-448]",
+          p.row == 10 && p.x == 4, bras_text(p));
+    p1 = bras_pos(tp, 1792, 1, LP, 390); p2 = bras_pos(tp, 1792, 1, LP, 391);
+    check("BRAS-11", "Pentagon 28 MHz: o=390 -> x=1, o=391 -> x=2 (column c sampled at 390+2c) "
+          "[zxula.vhd:443-448]", p1.x == 1 && p2.x == 2, bras_text(p1) + " / " + bras_text(p2));
+    p1 = bras_pos(t, 1792, 8, 10, 392);
+    p2 = bras_pos(t, 1792, 8, 320, 392);
+    check("BRAS-12", "raw line 10 and a line past the frame: rows -22 and 288, outside the shown rows "
+          "[zxula_timing.vhd:203-204]", p1.row == -22 && p2.row == 288,
+          bras_text(p1) + " / " + bras_text(p2));
+    VideoTiming t60;
+    t60.init_timing(MachineTimingMode::Timing48, true);
+    p = bras_pos(t60, 1792, 8, 40, 392);
+    check("BRAS-13", "48K 60 Hz (vblank_top 8): raw line 40, o=392 -> row 32, x=16 "
+          "[zxula_timing.vhd:297-298]", p.row == 32 && p.x == 16, bras_text(p));
+}
+
 int main() {
     std::printf("VideoTiming Expansion Compliance Tests\n");
     std::printf("======================================\n\n");
@@ -3348,6 +3461,12 @@ int main() {
 
     gh324_pentagon_frame();
     std::printf("  GH #324: VT-GH324-PENTAGON — done (1 live)\n");
+
+    section17_gh594_hdmi_window();
+    std::printf("  Section 17: VT-S17-GH594-HDMI-WINDOW — done (7 live)\n");
+
+    section18_gh642_border_raster_position();
+    std::printf("  Section 18: VT-S18-GH642-BORDER-RASTER — done (13 live)\n");
 
     std::printf("\n======================================\n");
     std::printf("Total: %4d  Passed: %4d  Failed: %4d  Skipped: %4d\n",

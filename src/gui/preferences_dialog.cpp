@@ -88,6 +88,7 @@ PreferencesDialog::PreferencesDialog(const AppConfigData& current, QWidget* pare
     emu_speed_spin_->setValue(current.emulator_speed_percent);
     fast_boot_spin_->setValue(current.fast_boot_seconds);
     fast_boot_hide_check_->setChecked(current.fast_boot_hide_screen);
+    instant_boot_check_->setChecked(current.instant_boot);
     when_slow_combo_->setCurrentIndex(
         when_slow_combo_->findData(static_cast<int>(current.when_slow_prefer)));
     mouse_release_combo_->setCurrentIndex(
@@ -107,6 +108,7 @@ PreferencesDialog::PreferencesDialog(const AppConfigData& current, QWidget* pare
     silent_check_->setChecked(current.silent);
     tape_fast_check_->setChecked(current.tape_fast_load);
     tape_auto_check_->setChecked(current.tape_auto_play);
+    reload_on_change_check_->setChecked(current.reload_on_change);
     audio_gain_slider_->setValue(static_cast<int>(std::lround(current.audio_gain_db)));
     audio_beeper_gain_slider_->setValue(
         static_cast<int>(std::lround(current.audio_gain_beeper_db)));
@@ -130,10 +132,13 @@ PreferencesDialog::PreferencesDialog(const AppConfigData& current, QWidget* pare
     nextpi_audio_combo_->setEditText(current.nextpi_audio);
     nextpi_qemu_args_edit_->setText(current.nextpi_qemu_args);
     last_load_dir_edit_->setText(current.last_load_dir);
+    gamepad_mappings_edit_->setText(current.gamepad_mappings);
     sd_card_path_edit_->setText(current.sd_card_path);
     sd_card2_path_edit_->setText(current.sd_card2_path);
     if (QAbstractButton* b = sd_manager_style_group_->button(static_cast<int>(current.sdmanager_style))) b->setChecked(true);
     check_for_updates_check_->setChecked(current.check_for_updates);
+    full_border_check_->setChecked(current.full_border);
+    fullscreen_fit_check_->setChecked(current.fullscreen_fit);
     screenshot_dir_edit_->setText(current.screenshot_dir);
     if (source_dirs_edit_) source_dirs_edit_->setPlainText(current.source_dirs.join(QLatin1Char('\n')));
     if (source_scheme_combo_)
@@ -235,6 +240,16 @@ QWidget* PreferencesDialog::build_startup_tab() {
            "Takes effect at the next start."));
     form->addRow(QString(), fast_boot_hide_check_);
 
+    // GH #643 - a launch setting too.
+    instant_boot_check_ = new QCheckBox(tr("Instant boot into NextZXOS"), tab);
+    instant_boot_check_->setObjectName(QStringLiteral("instantBootCheck"));
+    instant_boot_check_->setToolTip(
+        tr("Start a plain Next from a recording of the firmware boot, skipping the firmware and its "
+           "menu; NextZXOS starts and runs its autoexec as usual. The first start, and one after a "
+           "change to the firmware's files, takes about two seconds longer to record it. Not used "
+           "when a program is loaded at start. Takes effect at the next start."));
+    form->addRow(QString(), instant_boot_check_);
+
     scale_combo_ = new QComboBox(tab);
     for (int s = EmulatorWidget::MIN_SCALE; s <= EmulatorWidget::MAX_SCALE; ++s)
         scale_combo_->addItem(tr("%1x").arg(s), s);
@@ -253,6 +268,21 @@ QWidget* PreferencesDialog::build_startup_tab() {
     }
     form->addRow(tr("CRT effect:"), crt_combo_);
 
+    // GH #594 - the border around the 320x256 area, and the fullscreen fit. Both apply live.
+    full_border_check_ = new QCheckBox(tr("Full border (the Next's HDMI picture)"), tab);
+    full_border_check_->setObjectName(QStringLiteral("fullBorderCheck"));
+    full_border_check_->setToolTip(
+        tr("Show the whole picture the Next's HDMI output carries: the border around the 320x256 area "
+           "(720x288 at 50 Hz, 720x240 at 60 Hz, where HDMI crops 8 lines at the top and bottom). "
+           "Screenshots follow it. --full-border sets it for one run."));
+    form->addRow(QString(), full_border_check_);
+    fullscreen_fit_check_ = new QCheckBox(tr("Fullscreen fills the screen (not whole-number scaling)"), tab);
+    fullscreen_fit_check_->setObjectName(QStringLiteral("fullscreenFitCheck"));
+    fullscreen_fit_check_->setToolTip(
+        tr("Fullscreen scales the picture to fill the screen at its aspect ratio, instead of the "
+           "largest whole-number scale with black bars. --set startup.fullscreen_fit=true sets it for one run."));
+    form->addRow(QString(), fullscreen_fit_check_);
+
     silent_check_ = new QCheckBox(tr("Start muted (no audio output)"), tab);
     silent_check_->setToolTip(tr("Applies on next launch - there is no live audio-device toggle."));
     form->addRow(QString(), silent_check_);
@@ -261,6 +291,14 @@ QWidget* PreferencesDialog::build_startup_tab() {
     form->addRow(QString(), tape_fast_check_);
     tape_auto_check_ = new QCheckBox(tr("Tape: automatic play/stop"), tab);
     form->addRow(QString(), tape_auto_check_);
+    // GH #616 - File > Reload Last File runs by itself when the file it loads changes.
+    reload_on_change_check_ = new QCheckBox(tr("Reload the last file when it changes on disk"), tab);
+    reload_on_change_check_->setObjectName(QStringLiteral("reloadOnChangeCheck"));
+    reload_on_change_check_->setToolTip(
+        tr("Watches the newest file of File > Recent Files (a program, snapshot, tape, recording or archive) "
+           "and, a moment after it changes, reloads it as File > Reload Last File does. "
+           "--set startup.reload_on_change=true|false sets it for one run."));
+    form->addRow(QString(), reload_on_change_check_);
 
     return tab;
 }
@@ -307,6 +345,27 @@ QWidget* PreferencesDialog::build_input_tab() {
     joy2_source_combo_ = make_source_combo(1);
     form->addRow(tr("Joy 1 source (port 0x1F):"), joy1_source_combo_);
     form->addRow(tr("Joy 2 source (port 0x37):"), joy2_source_combo_);
+
+    // GH #626 - a file of SDL controller mappings, for a pad whose buttons or
+    // directions come out wrong. Applied live (the log says what it applied).
+    {
+        auto* row = new QWidget(tab);
+        auto* h = new QHBoxLayout(row);
+        h->setContentsMargins(0, 0, 0, 0);
+        gamepad_mappings_edit_ = new QLineEdit(row);
+        gamepad_mappings_edit_->setObjectName(QStringLiteral("gamepadMappingsEdit"));
+        gamepad_mappings_edit_->setPlaceholderText(tr("none (SDL's own mappings)"));
+        row->setToolTip(tr("A file of SDL controller mappings (gamecontrollerdb.txt format) to correct "
+                           "a controller's buttons or directions. Applies at once; the log says what "
+                           "it applied."));
+        auto* browse_btn = new QPushButton(tr("Browse..."), row);
+        h->addWidget(gamepad_mappings_edit_);
+        h->addWidget(browse_btn);
+        connect(browse_btn, &QPushButton::clicked, this, [this]() {
+            browse_gamepad_mappings(gamepad_mappings_edit_);
+        });
+        form->addRow(tr("Gamepad mappings file:"), row);
+    }
 
     // The host cursor keys can drive only one connector, and one controller
     // only one connector. Picking either on one side resets the other side to
@@ -725,6 +784,13 @@ void PreferencesDialog::browse_sd_image(QLineEdit* target) {
     if (!path.isEmpty()) target->setText(path);
 }
 
+void PreferencesDialog::browse_gamepad_mappings(QLineEdit* target) {
+    QString path = QFileDialog::getOpenFileName(
+        this, tr("Select Gamepad Mappings File"), target->text(),
+        tr("Text files (*.txt);;All Files (*)"));
+    if (!path.isEmpty()) target->setText(path);
+}
+
 // GH #420 - jnext.conf and --set hold the list as ONE string joined by the platform
 // separator, so a directory that contains it would load back as two. Refused here as
 // --source-dir refuses it.
@@ -762,6 +828,7 @@ AppConfigData PreferencesDialog::collect() const {
     cfg.emulator_speed_percent = emu_speed_spin_->value();
     cfg.fast_boot_seconds = fast_boot_spin_->value();
     cfg.fast_boot_hide_screen = fast_boot_hide_check_->isChecked();
+    cfg.instant_boot = instant_boot_check_->isChecked();
     cfg.when_slow_prefer = static_cast<audio_pacing::WhenSlowPrefer>(
         when_slow_combo_->currentData().toInt());
     cfg.window_scale = scale_combo_->currentData().toInt();
@@ -792,6 +859,7 @@ AppConfigData PreferencesDialog::collect() const {
     cfg.silent       = silent_check_->isChecked();
     cfg.tape_fast_load = tape_fast_check_->isChecked();
     cfg.tape_auto_play = tape_auto_check_->isChecked();
+    cfg.reload_on_change = reload_on_change_check_->isChecked();
     cfg.audio_gain_db = static_cast<float>(audio_gain_slider_->value());
     cfg.audio_gain_beeper_db = static_cast<float>(audio_beeper_gain_slider_->value());
     for (int chip = 0; chip < 3; ++chip)
@@ -809,6 +877,7 @@ AppConfigData PreferencesDialog::collect() const {
             cfg.joy_device_name[i] = joy_combo[i]->currentData(Qt::UserRole + 1).toString();
         }
     }
+    cfg.gamepad_mappings = gamepad_mappings_edit_->text();
     cfg.esp_enabled = esp_enabled_check_->isChecked();
     cfg.nextpi_enabled     = nextpi_enabled_check_->isChecked();
     cfg.nextpi_dir         = nextpi_dir_edit_->text().trimmed();
@@ -842,6 +911,8 @@ AppConfigData PreferencesDialog::collect() const {
     cfg.sd_card2_path  = sd_card2_path_edit_->text();
     cfg.sdmanager_style = static_cast<sdmanager::Style>(sd_manager_style_group_->checkedId());
     cfg.check_for_updates = check_for_updates_check_->isChecked();
+    cfg.full_border = full_border_check_->isChecked();
+    cfg.fullscreen_fit = fullscreen_fit_check_->isChecked();
     cfg.screenshot_dir = screenshot_dir_edit_->text();
     // GH #420 - trimmed, blank lines and exact duplicates dropped, order kept. No
     // existence check: a missing directory just finds nothing.

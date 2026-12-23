@@ -785,7 +785,7 @@ void ZrcpServer::on_resumed(jnext::dbg::ClientId /*by*/) {}
 void ZrcpServer::on_reset(jnext::dbg::ResetKind kind) {
     if (kind != jnext::dbg::ResetKind::Hard) return;
     // The fresh machine counts T-states from 0 again, and its cycles restart: a
-    // history `clear` base (a cycle) is dropped HERE, synchronously. The clock
+    // history `clear` base (a trace count) is dropped HERE, synchronously. The clock
     // watch alone is not enough for a cold boot: a loop owner's deferred one
     // (GUI Reset, F1, a guest NR 0x02 reset, a NEX `.run`, a menu load, an SD
     // swap) ends its tick before the pump, so the new machine runs frames
@@ -1113,10 +1113,8 @@ void ZrcpServer::cmd_help(const Cmd& c) {
         if (d.cls == CommandClass::Unsupported) continue;
         std::string line = d.name;
         line.resize(width + 2, ' ');
-        // The description up to its first full stop, as ZEsarUX's own list.
-        const std::string help  = d.help;
-        const std::size_t dot   = help.find('.');
-        line += dot == std::string::npos ? help : help.substr(0, dot);
+        // The description's first sentence (help_summary), as ZEsarUX's own list.
+        line += help_summary(d.help);
         out += line + "\n";
     }
     out += "\nYou can get descriptive help for every command with: help command\n";
@@ -2344,16 +2342,17 @@ const std::vector<::TraceEntry>& ZrcpServer::history_view() {
     hist_view_.clear();
     const auto all = dbg_.trace_entries();
     if (!all) return hist_view_;
-    // `clear`'s base: only what the machine recorded after it. Not found — it
-    // fell out of the ring, or the machine was rebuilt — means every entry is
-    // newer than the clear.
-    std::size_t from = 0;
-    if (hist_has_base_)
-        for (std::size_t k = all.value.size(); k-- > 0;)
-            if (all.value[k].cycle == hist_base_cycle_) {
-                from = k + 1;
-                break;
-            }
+    // `clear`'s base: only the entries numbered at or after the trace's count
+    // at the clear (entry i is number recorded - n + i). A base that has left
+    // the ring, or none, means every entry is newer than the clear. By number,
+    // not cycle: a Frame Back keeps the ring and puts the clock back, and a
+    // HALT run's overwritten tail keeps its number (GH #624).
+    const std::uint64_t n      = all.value.size();
+    const std::uint64_t oldest = dbg_.trace_recorded() - n;
+    const std::size_t from =
+        (hist_has_base_ && hist_base_seq_ > oldest)
+            ? static_cast<std::size_t>(std::min<std::uint64_t>(n, hist_base_seq_ - oldest))
+            : 0;
     // `cpu_history_add_element`'s rule, as a view: of a run of consecutive HALTs
     // (or LDIR / LDDR) only the first is kept.
     int halts = 0, ldxrs = 0;
@@ -2447,12 +2446,8 @@ void ZrcpServer::cmd_cpu_history(const Cmd& c) {
         return reply("");
     }
     if (iequals(p, "clear")) {
-        hist_has_base_ = false;
-        const auto all = dbg_.trace_entries();
-        if (all && !all.value.empty()) {
-            hist_has_base_   = true;
-            hist_base_cycle_ = all.value.back().cycle;
-        }
+        hist_has_base_ = true;
+        hist_base_seq_ = dbg_.trace_recorded();
         ++hist_gen_;
         return reply("");
     }

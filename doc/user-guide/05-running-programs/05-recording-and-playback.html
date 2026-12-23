@@ -200,7 +200,7 @@
   <div class="md-source__repository">
     GitHub
     <ul class="md-source__facts jnext-facts">
-      <li class="md-source__fact" title="the jnext version this guide was rendered from">This version: v1.5.1</li>
+      <li class="md-source__fact" title="the jnext version this guide was rendered from">This version: v1.5.43</li>
       <li class="md-source__fact" id="jnext-latest-fact" title="version.yaml on GitHub main, fetched live and uncached">Latest version: &mdash;</li>
     </ul>
   </div>
@@ -281,7 +281,7 @@
   <div class="md-source__repository">
     GitHub
     <ul class="md-source__facts jnext-facts">
-      <li class="md-source__fact" title="the jnext version this guide was rendered from">This version: v1.5.1</li>
+      <li class="md-source__fact" title="the jnext version this guide was rendered from">This version: v1.5.43</li>
       <li class="md-source__fact" id="jnext-latest-fact" title="version.yaml on GitHub main, fetched live and uncached">Latest version: &mdash;</li>
     </ul>
   </div>
@@ -2520,6 +2520,8 @@
       
         
       
+        
+      
     
     
     
@@ -2780,6 +2782,34 @@
     
   
     The magic breakpoint and the magic port
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../06-debugger/functions/22-the-magic-script-port.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    The magic script port
   
 
     
@@ -4741,12 +4771,45 @@ with <strong>Tape &gt; Auto Play/Stop</strong>, <strong>Settings &gt; Preference
 <code>--no-tape-auto-play</code> for a deck that runs straight through, like a cassette
 without a finger (a TZX "stop the tape if in 48K mode" block stops only on a 48K
 machine, as the TZX specification says, whatever this setting is).</p>
+<p><strong>Tape &gt; Play/Stop</strong> (Alt+Y; Command+Y on a Mac; the SDL-only build has the key
+but no menu) is the deck's own STOP and PLAY, one toggle. Stop pauses the tape
+exactly where it is, and Play carries on from there, as a cassette does. A
+program that is loading in the meantime simply waits: stop between blocks to
+change what the program is doing, because stopping in the middle of a block
+makes most loaders fail that block, as on a real deck. In fast load, Stop makes
+the next load wait and Play gives it the next block. A Stop you press is never
+undone by Auto Play/Stop, and Play starts a tape that auto play is holding, or
+one left standing after a TZX stop block with auto play off. The menu entry
+reads <strong>Play</strong> while the tape is stopped and <strong>Stop</strong> while it runs, and a new
+tape starts playing as it always did.</p>
 <p><strong>Tape &gt; Open Tape File…</strong> (Alt+T) loads a tape, fast or in real time as
-<strong>Tape &gt; Fast Load</strong> shows, and <strong>Eject Tape</strong> and <strong>Rewind</strong> do what they say (a
-<code>.wav</code> rewinds by starting again). The status bar shows the tape name and, while
-loading, the block position. A new tape replaces the one that was in, whatever
-its format; a file that is not a valid tape is refused with a warning, and the
+<strong>Tape &gt; Fast Load</strong> shows, and <strong>Eject Tape</strong> and <strong>Rewind</strong> do what they say:
+Rewind goes back to the first block of a <code>.tap</code> or <code>.tzx</code>, wherever the tape
+had got to, and a <code>.wav</code> rewinds by starting again. The status bar shows the
+tape name, what the deck is doing (playing, waiting for a program to read the
+tape, fast, stopped, or end) and, while loading, the block position, as
+<code>[blocks done/total]</code> for a <code>.tap</code> or <code>.tzx</code>. Turning <strong>Fast Load</strong> on or off
+with a tape in carries on from the next block in the new mode. A new tape replaces the one that was in, whatever its
+format; a file that is not a valid tape is refused with a warning, and the
 tape that was in stays in.</p>
+<p><strong>Choosing a block.</strong> A tape with several programs on it does not have to be
+played from the start. <strong>Tape &gt; Browse Tape…</strong> lists the blocks of a <code>.tap</code> or
+<code>.tzx</code> (a <code>.wav</code> has none), with what each one is: a program or file header
+with its name, the size of a data block, a text, a pause, and so on. The block
+the tape will play next has a ▶ in front of its number. Choose a block, then
+<strong>Go to Block</strong> (or double-click it), and the tape is wound to it: the next
+load reads that block, as if you had spun a real cassette to the place. The
+list follows the tape while the window is open, and the status bar block
+position follows it too. A stopped tape stays stopped at the block you choose,
+and Play starts it there.</p>
+<p><img alt="The Tape Browser on a tape of three games, the second game's loader chosen" src="../img/tape-browser.png" /></p>
+<p>For a tape of several games: load the tape, reset the machine if a game is
+running, choose the first block of the game you want (its program header),
+then type <code>LOAD ""</code> (or use the 128K Tape Loader). JNEXT does not type it for
+you. In real time with <strong>Auto Play/Stop</strong> on, the tape waits at the chosen
+block until a program reads the tape port, and then plays from its start; with
+Auto Play/Stop off, it plays from there at once. In fast load the next load
+simply gets that block. <strong>Rewind</strong> is the same as choosing the first block.</p>
 <h2 id="saving-to-tape">Saving to tape<a class="headerlink" href="#saving-to-tape" title="Permanent link">&para;</a></h2>
 <p><strong>Tape &gt; Start Saving…</strong> (or <code>--tape-save FILE</code>) sends what the machine saves to
 a file, until <strong>Tape &gt; Stop Saving</strong> (or until JNEXT exits). The file's

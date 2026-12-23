@@ -4884,6 +4884,189 @@ static void test_section19_beam_replay() {
     }
 }
 
+// =========================================================================
+// Section 20: border at its raster position (GH #642) - the timeline of
+// timed port 0xFE writes the ULA paints as splits over a row's start colour.
+// zxula.vhd:368-380 (one sample per cell), :418, :421-431, :443-448, :543-553.
+// =========================================================================
+
+namespace {
+using Row640 = std::array<uint32_t, Ula::FB_WIDTH>;
+Row640 bras_row(UlaBed& bed, int row) {
+    Row640 line{};
+    bed.ula.render_scanline(line.data(), row, bed.mmu);
+    return line;
+}
+// True when columns [a, b) of the row are all `px`.
+bool bras_run(const Row640& r, int a, int b, uint32_t px) {
+    for (int x = a; x < b; ++x) if (r[x] != px) return false;
+    return true;
+}
+} // namespace
+
+[[gnu::noinline]] static void test_section20_bras_positions() {
+    set_group("S20-BorderRaster");
+    {   // BRAS-20: a split in a display row: strips only, from the split on
+        UlaBed bed, ref;
+        bed.ula.set_border(2); bed.ula.init_border_per_line();
+        ref.ula.set_border(2); ref.ula.init_border_per_line();
+        bed.ula.border_write_at(5, 40, 16);
+        bed.ula.border_fix_rows_through(41);
+        const uint32_t c2 = bed_paper_argb(bed.palette, 2), c5 = bed_paper_argb(bed.palette, 5);
+        const Row640 r39 = bras_row(bed, 39), r40 = bras_row(bed, 40), r41 = bras_row(bed, 41);
+        const Row640 b40 = bras_row(ref, 40), b41 = bras_row(ref, 41);
+        const bool ok = bras_run(r39, 0, 64, c2) && bras_run(r39, 576, 640, c2)
+            && bras_run(r40, 0, 16, c2) && bras_run(r40, 16, 64, c5) && bras_run(r40, 576, 640, c5)
+            && std::equal(r40.begin() + 64, r40.begin() + 576, b40.begin() + 64)
+            && bras_run(r41, 0, 64, c5) && bras_run(r41, 576, 640, c5)
+            && std::equal(r41.begin() + 64, r41.begin() + 576, b41.begin() + 64);
+        check("BRAS-20",
+              "zxula.vhd:368-380,421-431,543-553 - a write at (row 40, x 16): row 39 old, row 40 old to "
+              "col 15 then new in both strips, paper untouched, row 41 new",
+              ok, fmt("r40[15]=%08X r40[16]=%08X r40[576]=%08X", r40[15], r40[16], r40[576]));
+    }
+    {   // BRAS-21: a write at the row's start / past its end moves the start colours
+        UlaBed bed;
+        bed.ula.set_border(1); bed.ula.init_border_per_line();
+        bed.ula.border_write_at(2, 10, -48);
+        bed.ula.border_write_at(3, 10, 688);
+        bed.ula.border_fix_rows_through(12);
+        const uint32_t c2 = bed_paper_argb(bed.palette, 2), c3 = bed_paper_argb(bed.palette, 3);
+        const Row640 r10 = bras_row(bed, 10), r11 = bras_row(bed, 11);
+        check("BRAS-21",
+              "zxula.vhd:368-380 - a write at the row's first column starts it; one past its last "
+              "column starts the next row; neither is a split",
+              bed.ula.border_start(9) == 1 && bed.ula.border_start(10) == 2
+              && bed.ula.border_start(11) == 3 && bed.ula.border_start(12) == 3
+              && bed.ula.border_splits(10).empty() && bed.ula.border_splits(11).empty()
+              && bras_run(r10, 0, 640, c2) && bras_run(r11, 0, 640, c3),
+              fmt("starts %d %d %d %d", bed.ula.border_start(9), bed.ula.border_start(10),
+                  bed.ula.border_start(11), bed.ula.border_start(12)));
+    }
+    {   // BRAS-22: one sample per cell: the latest value wins
+        UlaBed bed;
+        bed.ula.set_border(1); bed.ula.init_border_per_line();
+        bed.ula.border_write_at(2, 10, 16);
+        bed.ula.border_write_at(3, 10, 16);
+        bed.ula.border_fix_rows_through(11);
+        const uint32_t c1 = bed_paper_argb(bed.palette, 1), c3 = bed_paper_argb(bed.palette, 3);
+        const Row640 r = bras_row(bed, 10);
+        check("BRAS-22",
+              "zxula.vhd:368-380 - two writes in one cell: attr_reg takes the colour at the sample, "
+              "so the later one only",
+              bed.ula.border_splits(10).size() == 1 && bras_run(r, 0, 16, c1) && bras_run(r, 16, 640, c3),
+              fmt("splits=%zu", bed.ula.border_splits(10).size()));
+    }
+    {   // BRAS-23: a top-border row, three splits, four runs
+        UlaBed bed;
+        bed.ula.set_border(1); bed.ula.init_border_per_line();
+        bed.ula.border_write_at(2, 10, 16);
+        bed.ula.border_write_at(3, 10, 320);
+        bed.ula.border_write_at(4, 10, 624);
+        bed.ula.border_fix_rows_through(11);
+        const Row640 r = bras_row(bed, 10);
+        check("BRAS-23",
+              "zxula.vhd:368-380,543-553 - a border row with splits at 16, 320 and 624 shows four "
+              "colour runs exactly there",
+              bras_run(r, 0, 16, bed_paper_argb(bed.palette, 1)) && bras_run(r, 16, 320, bed_paper_argb(bed.palette, 2))
+              && bras_run(r, 320, 624, bed_paper_argb(bed.palette, 3)) && bras_run(r, 624, 640, bed_paper_argb(bed.palette, 4)),
+              fmt("r[15]=%08X r[16]=%08X r[319]=%08X r[320]=%08X", r[15], r[16], r[319], r[320]));
+    }
+}
+
+[[gnu::noinline]] static void test_section20_bras_modes() {
+    set_group("S20-BorderRaster");
+    {   // BRAS-24: Timex hi-res ignores port 0xFE (the border is port 0xFF bits 5:3)
+        UlaBed bed, ref;
+        for (UlaBed* b : {&bed, &ref}) {
+            b->ula.set_screen_mode(static_cast<uint8_t>((3 << 3) | 0x06));
+            b->ula.set_border(1); b->ula.init_border_per_line();
+        }
+        bed.ula.border_write_at(5, 40, 16);
+        bed.ula.border_fix_rows_through(41);
+        ref.ula.border_fix_rows_through(41);
+        const Row640 a = bras_row(bed, 40), b = bras_row(ref, 40);
+        check("BRAS-24",
+              "zxula.vhd:419,426-427 - in hi-res attr_reg loads border_clr_tmx, so a port 0xFE split "
+              "paints the same pixels",
+              a == b, fmt("a[16]=%08X b[16]=%08X", a[16], b[16]));
+    }
+    {   // BRAS-25: the split goes through the active encoder (ULAnext, ULA+)
+        UlaBed bed;
+        bed.ula.set_border(1); bed.ula.init_border_per_line();
+        bed.ula.set_ulanext_en(true);
+        bed.ula.border_write_at(5, 10, 16);
+        bed.ula.border_fix_rows_through(11);
+        const Row640 n = bras_row(bed, 10);
+        const uint32_t n1 = bed.palette.ula_colour(false, 0x81), n5 = bed.palette.ula_colour(false, 0x85);
+        bed.ula.set_ulanext_en(false);
+        bed.ula.set_ulap_en(true);
+        const Row640 p = bras_row(bed, 10);
+        const uint32_t p1 = bed.palette.ulap_colour(false, 0x08 | 1), p5 = bed.palette.ulap_colour(false, 0x08 | 5);
+        check("BRAS-25",
+              "zxula.vhd:494-504,535-540 - ULAnext border pixel 0x80|c, ULA+ slot 0x08|c: the split "
+              "colour goes through the same encoder as the row's start",
+              bras_run(n, 0, 16, n1) && bras_run(n, 16, 640, n5) && bras_run(p, 0, 16, p1) && bras_run(p, 16, 640, p5),
+              fmt("ulanext %08X/%08X ula+ %08X/%08X", n[15], n[16], p[15], p[16]));
+    }
+    {   // BRAS-26: Pentagon: a split at an odd column
+        UlaBed bed;
+        bed.ula.set_border(1); bed.ula.init_border_per_line();
+        bed.ula.border_write_at(2, 10, 37);
+        bed.ula.border_fix_rows_through(11);
+        const Row640 r = bras_row(bed, 10);
+        check("BRAS-26",
+              "zxula.vhd:443-448 - sampled per CLK_14 edge on Pentagon: column 36 old, 37 new",
+              r[36] == bed_paper_argb(bed.palette, 1) && r[37] == bed_paper_argb(bed.palette, 2),
+              fmt("r[36]=%08X r[37]=%08X", r[36], r[37]));
+    }
+    {   // BRAS-27: untimed set_border stays line granular from the current row
+        UlaBed bed;
+        bed.ula.set_border(1); bed.ula.init_border_per_line();
+        bed.ula.border_fix_rows_through(19);          // rows up to 19 end with colour 1
+        bed.ula.set_border(6);                        // an untimed setter (soft reset, debugger)
+        bed.ula.border_fix_rows_through(21);
+        const Row640 r19 = bras_row(bed, 19), r20 = bras_row(bed, 20), r21 = bras_row(bed, 21);
+        check("BRAS-27",
+              "zxnext.vhd:3587-3593 - an untimed setter shows from the current row on, rows already "
+              "fixed keep their colour",
+              bras_run(r19, 0, 640, bed_paper_argb(bed.palette, 1)) && bras_run(r20, 0, 640, bed_paper_argb(bed.palette, 6))
+              && bras_run(r21, 0, 640, bed_paper_argb(bed.palette, 6)),
+              fmt("r19=%08X r20=%08X", r19[0], r20[0]));
+    }
+    {   // BRAS-28: a write that keeps the colour logs nothing; one far outside the frame only moves the start
+        UlaBed bed;
+        bed.ula.set_border(4); bed.ula.init_border_per_line();
+        bed.ula.border_write_at(4, 10, 16);
+        const bool none = bed.ula.border_splits(10).empty();
+        bed.ula.border_write_at(2, -100, 0);          // before the frame: every row starts with it
+        bed.ula.border_write_at(6, 400, 0);           // past the frame: no row shows it
+        bed.ula.border_fix_rows_through(300);
+        check("BRAS-28",
+              "zxula_timing.vhd:203-204 - a write that keeps the colour is not logged; writes in vblank "
+              "move only the start colour",
+              none && bed.ula.border_start(0) == 2 && bed.ula.border_start(255) == 2
+              && bed.ula.border_start(287) == 2 && bed.ula.border_splits(10).empty(),
+              fmt("start0=%d start255=%d", bed.ula.border_start(0), bed.ula.border_start(255)));
+    }
+    {   // BRAS-29: ULAnext format 0xFF: the border is the NR $4A fallback, split or start alike
+        UlaBed bed;
+        const uint32_t fb = 0xFF123456u;
+        bed.ula.set_border(1); bed.ula.init_border_per_line();
+        bed.ula.set_ulanext_en(true);
+        bed.ula.set_ulanext_format(0xFF);
+        bed.ula.set_select_bgnd_argb(fb);
+        bed.ula.border_write_at(5, 10, 16);
+        bed.ula.border_fix_rows_through(11);
+        const Row640 r = bras_row(bed, 10);
+        check("BRAS-29",
+              "zxnext.vhd:6987-6991 - ULAnext format 0xFF routes the border to the NR $4A fallback colour: "
+              "the part of the row after a split shows it too, not the palette entry",
+              bras_run(r, 0, 16, fb) && bras_run(r, 16, 640, fb),
+              fmt("%08X/%08X want %08X", r[15], r[16], fb));
+    }
+}
+
 int main() {
     std::printf("=== ULA Video Compliance Test Suite (Phase-2 idiom, 122 plan rows) ===\n\n");
 
@@ -4906,6 +5089,8 @@ int main() {
     test_section17_palette_select();
     test_section18_scr_dump();
     test_section19_beam_replay();
+    test_section20_bras_positions();
+    test_section20_bras_modes();
 
     std::printf("\n=== Results by group ===\n");
     std::string last_group;

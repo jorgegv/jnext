@@ -25,6 +25,8 @@ bool WavLoader::load(const std::string& path)
     sha256_.clear();
     loaded_ = false;
     playing_ = false;
+    stopped_ = false;
+    stop_pos_ = 0;
     raw_data_.clear();
     data_size_ = 0;
 
@@ -147,9 +149,31 @@ bool WavLoader::apply(Emulator& /*emu*/)
 void WavLoader::start_playback(uint64_t start_tstates)
 {
     if (!loaded_) return;
+    if (stopped_) {   // GH #619: frozen at the start; Play plays it from sample 0
+        playing_ = true;
+        stop_pos_ = 0;
+        return;
+    }
     start_tstates_ = start_tstates;
     playing_ = true;
     Log::emulator()->info("WAV: playback started at T-state {}", start_tstates);
+}
+
+void WavLoader::stop(uint64_t now)
+{
+    if (!loaded_ || stopped_) return;
+    stopped_ = true;
+    stop_pos_ = now > start_tstates_ ? now - start_tstates_ : 0;
+    Log::emulator()->info("WAV: stopped {} T-states in", stop_pos_);
+}
+
+void WavLoader::play(uint64_t now)
+{
+    if (!loaded_ || !stopped_) return;
+    stopped_ = false;
+    Log::emulator()->info("WAV: play");
+    if (playing_) start_tstates_ = now >= stop_pos_ ? now - stop_pos_ : 0;
+    else start_playback(now);
 }
 
 void WavLoader::stop_playback()
@@ -246,7 +270,8 @@ WavLoader::DeckState WavLoader::deck_state(uint64_t now) const
 {
     DeckState d;
     d.playing = playing_;
-    d.start_in = static_cast<int64_t>(start_tstates_ - now);
+    d.start_in = (stopped_ && playing_) ? -static_cast<int64_t>(stop_pos_)   // GH #619
+                                        : static_cast<int64_t>(start_tstates_ - now);
     return d;
 }
 

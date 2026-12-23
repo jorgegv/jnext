@@ -4,7 +4,7 @@
   <name>JNEXT</name>
   <summary>Real-time ZX Spectrum Next emulator with an integrated debugger</summary>
   <metadata_license>CC0-1.0</metadata_license>
-  <project_license>GPL-3.0-only</project_license>
+  <project_license>GPL-3.0-or-later</project_license>
   <developer id="io.github.zxjogv">
     <name>ZXjogv</name>
   </developer>
@@ -44,6 +44,7 @@
        patch tags are NOT listed here (sync-version.sh gates this on
        releases.yaml membership). -->
   <releases>
+    <release version="1.5.19" date="2026-12-19"/>
     <release version="1.5.0" date="2026-12-01"/>
     <release version="1.4.26" date="2026-11-29"/>
     <release version="1.4.0" date="2026-11-25"/>

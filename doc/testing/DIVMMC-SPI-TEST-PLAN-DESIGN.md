@@ -462,6 +462,19 @@ bit 5 (`:3311-3314`, written in config mode only, `:5191-5194`, read back `:5912
 
 Further rows of the issue (live change, `.jns`, Preferences) are added with their stages.
 
+### 12b. APP_CMD across chip select (GH #628)
+
+APP_CMD (set by CMD55) is card status, not SPI framing: it survives a chip-select release and is
+consumed by the next command (SD Physical Layer spec 4.3.9.1). esxDOS 0.8.9's `ESXMMC.BIN`
+(sha256 `89706de5...259339`, `$1D83-$1E6C`) releases CS between CMD55 and ACMD41 on every pass of its
+init loop. The card is outside the FPGA reset domain (`zxnext.vhd:3308-3309`).
+
+| ID | Suite | Row |
+|----|-------|-----|
+| SD-APPCMD-PORT-01 | divmmc_integration_test | esxDOS 0.8.9 init idiom through ports 0xE7/0xEB: ACMD41 answers 0x00 on the first pass, CMD58 reports HCS, CMD17 reads the pattern sector |
+| SD-APPCMD-PORT-02 | divmmc_integration_test | CMD55, soft reset (CS pulsed), CMD41 still runs as ACMD41 |
+| SD-APPCMD-PORT-03 | divmmc_integration_test | CMD55, hard reset (card power-cycled), CMD41 is illegal (R1 0x05): the pending APP_CMD is gone |
+
 ### 13. Port 0xEB -- SPI Data Exchange
 
 Port 0xEB triggers SPI byte exchange. VHDL reference: `spi_master.vhd`.
@@ -492,11 +505,11 @@ lines 86-100.
 | ~~ST-02~~ | ~~Transfer start: state goes to "00000"~~ | **WONT 2026-09-24 (GH #201, owner decision)** — `spi_begin='1'` clears all five bits, idle flag included (`spi_master.vhd:94-95`). Needs the register. Same decision. No `check()` row exists. |
 | ~~ST-03~~ | ~~State increments each clock until 0x0F~~ | **WONT 2026-09-24 (GH #201, owner decision)** — `state_r <= state_r + 1` on every `i_CLK` while `state_idle='0'` (`spi_master.vhd:96-97`). Needs the register and a clocked SPI tick, neither of which exists in jnext. Same decision. No `check()` row exists. |
 | ~~ST-04~~ | ~~After state 0x0F, returns to idle ("10000")~~ | **WONT 2026-09-24 (GH #201, owner decision)** — the wrap is implicit rather than coded: incrementing `0_1111` carries into bit 4 and yields `1_0000`, which IS idle (`spi_master.vhd:66,87,97`). Needs the register. Same decision. No `check()` row exists. |
-| ~~ST-05~~ | ~~`spi_wait_n = 0` during active transfer~~ | **WONT 2026-09-24 (GH #201, owner decision)** — `o_spi_wait_n <= state_idle or state_last_d` (`spi_master.vhd:177`); it is low only for the states between start and `state_last_d`. jnext's `spi_wait_n()` is a literal `return true` (`src/peripheral/spi.h:103`), honest for a master that is never mid-transfer when observed. This row, with ST-06 and ML-06, is the DMA-pacing half of the cluster — the only part with a user-visible consequence (gap **G137**), and the part the cheaper alternative below would close. See "GH #201 — the SPI-master FSM cluster: WONT (2026-09-24)" below. No `check()` row exists. |
-| ~~ST-06~~ | ~~`spi_wait_n = 1` when idle or on last cycle~~ | **WONT 2026-09-24 (GH #201, owner decision)** — same expression (`spi_master.vhd:177`); the `state_last_d` term is what lets a back-to-back transfer be issued without stalling the DMA. ST-09 already pins the byte-granularity half of this invariant LIVE. Same decision. No `check()` row exists. |
+| ST-05 | `spi_wait_n = 0` during active transfer | LIVE (GH #635): `o_spi_wait_n <= state_idle or state_last_d` (`spi_master.vhd:94-97,140,177`), from a byte-level begin stamp: low from the begin edge to state_last. |
+| ST-06 | `spi_wait_n = 1` when idle or on last cycle | LIVE (GH #635): high at reset, at state_last (begin + 16) and after it (`spi_master.vhd:66,140,177`). |
 | ~~ST-07~~ | ~~Transfer can begin from idle OR from last state~~ | **WONT 2026-09-24 (GH #201, owner decision)** — `spi_begin` at `spi_master.vhd:82`; this is SX-10 seen from the counter side, blocked by the same absent register. Same decision. No `check()` row exists. |
 | ~~ST-08~~ | ~~Read/write during mid-transfer: ignored~~ | **WONT 2026-09-24 (GH #201, owner decision)** — the negative of `spi_begin` (`spi_master.vhd:82`): with neither `state_last` nor `state_idle` set, `i_spi_rd`/`i_spi_wr` have no effect. Unreachable in jnext, where there is no window during which a transfer is in progress. Same decision. No `check()` row exists. |
-| ST-09 | DMA-via-SPI: `o_spi_wait_n` stretches DMA byte to 16 SPI clocks | VHDL `serial/spi_master.vhd:56,177` consumed by DMA at `zxnext.vhd:3297`; G137 — closed 2026-04-28 (Task 8 t1) — `SpiMaster::spi_wait_n()` accessor surfaces the byte-level invariant (always idle when observed); cycle-accurate FSM remains future work |
+| ST-09 | DMA-via-SPI: `o_spi_wait_n` stretches the DMA cycle | VHDL `serial/spi_master.vhd:82,94-97,177`, `dma.vhd:147-155`; GH #635: a DMA read of 0xEB from an idle master takes 18 clocks and two exchanges (core 3.02.03) |
 
 ### 15. SPI MISO Data Latch
 
@@ -510,7 +523,7 @@ synchronization. VHDL reference: `spi_master.vhd` lines 121-168.
 | ML-03 | `miso_dat` holds value until next transfer completes | Stable between transfers |
 | ~~ML-04~~ | ~~Input and output shift registers are independent~~ | **WONT 2026-09-24 (GH #201, owner decision)** — the VHDL comment at `spi_master.vhd:145-146` says why they are kept apart: "without synchronization, problems are seen in some sd cards at higher system frequencies". That is a physical-timing workaround inside the FPGA with no software-visible consequence, and jnext has neither register. Same decision. No `check()` row exists. |
 | ML-05 | First read after reset reflects `miso_dat`'s power-on value 0x00 | Signal-declaration init at `spi_master.vhd:74`; `i_reset` is hardwired `'0'` at `zxnext.vhd:3285`, so the synchronous-reset clause at `spi_master.vhd:151-152` — the one that sets `ishift_r` to all ones — never fires on real hardware either. **Corrected 2026-09-24 (GH #201)** — this cell used to read "Reset sets `ishift_r` to all 1s / Safe default", asserting the dead clause as the row's expectation and contradicting the live row it names. |
-| ~~ML-06~~ | ~~16 cycles minimum between read/write operations~~ | **WONT 2026-09-24 (GH #201, owner decision)** — the quoted comment is real but is NOT in `spi_master.vhd`, as this cell used to claim: it is at `zxnext.vhd:3274`, immediately above the instantiation — "read/write to SPI must be separated by 16 cycles (dma has wait to guarantee this)". It is therefore a statement about the DMA pacing of ST-05/06 (gap **G137**), the only user-visible item in this cluster. See "GH #201 — the SPI-master FSM cluster: WONT (2026-09-24)" below. No `check()` row exists. |
+| ML-06 | 16 cycles minimum between read/write operations | LIVE (GH #635): `zxnext.vhd:3274`; a DMA strobe (a 2-clock cycle) inside a running exchange begins at state_last (begin + 16) and ends at 17; a longer cycle runs a second exchange (GH #635 review). |
 
 ### 16. SPI MISO Source Multiplexing
 
@@ -989,3 +1002,9 @@ the only one that reached a commit: it was a claim about the schema of one of
 **our own documents**, not about hardware. A memo asserting what one of our
 files contains deserves the same `grep` that a memo asserting what the VHDL
 contains gets.
+
+### GH #635 addendum
+
+GH #635 took the "cheaper alternative" above: a byte-level begin stamp (`SpiMaster::since_begin()`), no FSM, plus core 3.02.03's
+second exchange on a held DMA strobe. ST-05, ST-06 and ML-06 are LIVE; ST-09 was re-pointed to its title (a DMA read of 0xEB from an
+idle master takes 18 clocks and two exchanges). The other fourteen rows stay WONT.

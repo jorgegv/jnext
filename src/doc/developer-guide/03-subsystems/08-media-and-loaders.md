@@ -23,8 +23,8 @@ the guest's own driver talks to. Both are called out below.
 | `.sna` | yes | yes | `sna_loader.*`, `sna_saver.*` | Reads and writes both forms; the form follows the machine; refuses a Next, a +3 the format cannot describe, and any machine whose 0x4000-0xFFFF window it cannot name (extended paging) |
 | `.szx` | yes | yes | `szx_loader.*`, `szx_saver.*` | Writes only 48K/128K/Pentagon/+3, with the `AY` chunk (selected register + 16 registers) on all but the 48K; refuses Next |
 | `.z80` | yes | — | `z80_loader.*` | v1/v2/v3, 48K and 128K |
-| `.tap` | yes | yes | `tap_loader.*`, `tap_saver.*` | Save is a ROM `SA-BYTES` trap |
-| `.tzx` | yes | yes | `tzx_loader.*`, `tape_recorder.*` | Read: wraps ZOT (`third_party/zot`). Write: tape-out capture decoded into 0x10/0x11/0x13/0x20 |
+| `.tap` | yes | yes | `tap_loader.*`, `tap_saver.*`, `tape_block_info.*` | Save is a ROM `SA-BYTES` trap |
+| `.tzx` | yes | yes | `tzx_loader.*`, `tape_recorder.*`, `tape_block_info.*` | Read: wraps ZOT (`third_party/zot`). Write: tape-out capture decoded into 0x10/0x11/0x13/0x20 |
 | `.wav` | yes | yes | `wav_loader.*`, `tape_recorder.*` | Read: real-time only, no fast path. Write: the tape-out signal, 8-bit mono 44100 Hz |
 | `.rzx` | yes | yes | `rzx_player.*`, `rzx_recorder.*` | Input recording, not state |
 | `.zip` | yes | — | `core/program_archive.*`, `save/zip_interchange.*` | Not a format: a container resolved to one program file (a NEX with data files: its directory) at the two entry points (see ZIP archives) |
@@ -32,7 +32,7 @@ the guest's own driver talks to. Both are called out below.
 | `.pok` | yes | — | `platform/pok_trainers.*`, `gui/pok_dialog.*` | Not a loader: a list of trainers applied to the machine that is already running, through the debugger backend; Qt window only (see POK trainers) |
 
 Format selection is by **file extension**: for `--load` in `src/main.cpp`
-(the `ext` chain, `src/main.cpp:3730-3793`), and again in the GUI's file dialogs and in the headless
+(the `ext` chain, `src/main.cpp:3787-3881`), and again in the GUI's file dialogs and in the headless
 snapshot writer. There is no content sniffing of programs, and an extension jnext does not
 recognise is a hard error naming the supported set rather than a guess at what
 the file might be. The one exception is an archive (below), which is recognised
@@ -206,6 +206,36 @@ detect-loader fails the `xevious-deciload` tape.
   independent of the setting: a 0x2A block now stops only on a 48K machine (the
   TZX specification).
 
+**Play/Stop (manual).** Tape > Play/Stop (`Emulator::tape_stop()` / `tape_play()` /
+`tape_toggle_play()`, Alt+Y in both frontends) is a MASK over the deck, FUSE's
+model (`tape_stop()` keeps the block position and the time left to the next
+edge, `tape_play()` puts it back): each loader holds `stopped_`, and while it is
+set `is_playing()` and `is_held()` both read false, so the port read, the tick,
+the tape-out echo, auto play and the fast trap (`!stopped()` in the trap gate)
+all see a deck at rest, with no change at their call sites. Underneath, the
+deck is exactly as Stop found it. **A stopped loader never begins playing**:
+`start_realtime_playback()`, `TzxLoader::start_playback()` /
+`resume()` / `select_block(.., play)` /
+`start_playback_from_fast_position()` and `WavLoader::start_playback()` do
+their positioning and leave the deck at rest, so Browse / Go to Block, Rewind, a
+Fast Load toggle, an RZX recording starting and a `.jns` restore all keep a
+stopped deck stopped at its new place, and Play starts it from there. The
+accessors `is_playing()` / `is_held()` are therefore the MASKED view; code that
+asks what the deck is doing underneath reads the raw members, and the one
+internal use of the masked accessor that had to become raw is `TzxLoader::handover_to_fast_at_gap()`
+(a stopped mid-block deck is still playing underneath: masked, it would turn fast
+at once with the cursor past the block in progress). The TZX deck freezes the
+distance to its next edge (`stop(now)` records it, never calling `tzx_stop()`,
+which zeroes the level; `play(now)` re-adds it) and the WAV deck the position in
+the recording; `deck_state()` reports those frozen distances. Play on a deck at
+rest or held starts the next block from its first pulse (manual Play overrides an
+auto-play hold). `Emulator::tape_deck_state()` names what the status bar shows.
+`Emulator::set_tape_fast_load()` is what Tape > Fast Load and the preferences
+call with a tape in: to fast it hands over at the next gap, to real time it
+starts from the fast cursor (held under auto play), and under an RZX recording
+it stays real time. Tests: `TAPS-*`, `WAVS-*`, `TPS-*` in `tap_loader_test`,
+`TZXS-*`, `TPS-*` in `tzx_loader_test`, `TPLAY-*` in `load_error_test`.
+
 **Deck position.** Each loader can say where it is and be put back
 there, for a `.jns`: `deck_state()` returns a plain struct (TAP: block, phase,
 pulse and byte counters; TZX: the fast-load cursor and the whole ZOT player,
@@ -216,6 +246,30 @@ read sites of `tzx.c`), returning false with a reason otherwise. `sha256()` is
 the digest of the bytes `load()` read. `handover_to_fast_at_gap()` and
 `start_realtime_from_fast()` convert a restored deck to the session's mode
 without cutting a block. See [save state and rewind](../02-architecture/05-save-state-and-rewind.md).
+
+**Block positions.** The same two loaders can list their blocks and be put at
+one, which is what Tape > Browse Tape... and Rewind use. `block_info(i)`
+describes block `i` as a `TapeBlockInfo` (kind and detail, built by
+`tape_block_info.*`: `tape_text()` is the one sanitiser of tape bytes into
+display text, ASCII plus the three Spectrum glyphs, and `data_block_detail()`
+reads a ROM header's type and name); `current_block()` is the block the deck
+plays or serves next, and `select_block()` puts it there. A TAP's blocks are its
+parsed blocks; a TZX's are the offsets `validate()` records, numbered as
+libspectrum numbers them (a `$5A` glue block is not one) and capped at
+`TzxLoader::kMaxBlocks` (1 Mi, the TAP ceiling; a longer tape loads and plays, only the index
+stops). `TzxLoader::current_block()` reads the fast cursor, or, in real time,
+the player's offset, which ZOT has already moved past the block it plays.
+`select_block()` stops the deck at the block, drops a pending loop, and then
+either plays the block's first pulse (`play`) or, in real time, holds the deck
+there for auto play to resume. `Emulator::tape_select_block()` chooses between
+the two from auto play (on: hold; off, and in real time: play) and does not reset
+the tape poll run, so a load already listening resumes the deck at once;
+`Emulator::tape_rewind()` is `tape_select_block(0)` (a WAV starts again). The Qt
+side is `gui/tape_browser_dialog.*`, a view over that API with a lazy table model
+(`tape_block_count()` rows, each described when drawn) that follows the tape
+through an identity key (kind, `sha256()`, `path()`), so a row of one tape never
+seeks another. Tests: `TZXB-*` in `tzx_loader_test`, `TAPB-*` in
+`tap_loader_test`, `TBRW-*` in `tape_browser_dialog_test`.
 
 Saving works the same way in reverse. `--tape-save` (or Tape ▸ Start Saving,
 both through `Emulator::start_tape_save()`) arms one of two savers by the
@@ -326,6 +380,33 @@ TZX block counts as data in real time (`last_data_end_` includes it) but never i
 does not serve it. The ROM's own RAM routines on a 128K or +3 (paging stubs at 0x5B00) are never
 tape-loaded, so they never match. The limits are documented in the user guide: a BASIC program that
 runs code from a REM stops at its last block, and a tape that loads code that never runs is not stopped.
+
+### Reload on change
+
+`startup.reload_on_change` (Qt window only, off by default) makes `MainWindow` poll the newest File >
+Recent Files entry and run File > Reload Last File when its file changes: the same cold boot and load
+as the menu item, so the Recent Files bookkeeping, the debugger's maps and its breakpoints behave as
+for Alt+L. A 500 ms `QTimer` calls `MainWindow::reload_on_change_tick()`, started by
+`apply_startup_config()` only while the setting is on (a session that does not use it polls nothing).
+It is polling and not `QFileSystemWatcher` on purpose: a watcher loses the path when a build tool
+replaces the file by rename and must be re-armed, misses changes on some network file systems, and
+fires once per write chunk, which needs the same debounce anyway.
+
+The decision is the Qt-free `recent_files::poll()` (state: a `Watch`, with the `Stamp` of the
+last load and of the previous poll; a `Stamp` is existence, size and modification time, and any
+difference is a change). A newly watched path is never reloaded on sight; a file that is missing (or
+not a regular file: a directory, a FIFO, a dangling link, which `QFileInfo::isFile()` reports as
+absent; an empty file, a build between truncate and write, counts as absent too) never is, and is never dropped from the list; a changed file reloads only once its stamp is the
+same as at the previous poll, so a build still writing it is waited for. The baseline moves when the
+reload is triggered, so one change reloads once. The stamp is taken with `QFileInfo`, not
+`std::filesystem` on a narrow string, so a non-ASCII path works on Windows. Same size and same
+modification time after a rebuild (coarse FAT or network time stamps) is not seen.
+
+Three guards keep the watch from firing on jnext's own doing. No poll runs while a modal dialog is
+open (Alt+L cannot fire behind one either); the change is seen once it closes. A write jnext makes to
+the watched file is rebaselined: a tape being saved into it or an RZX recording into it
+(`reload_own_write_active()`, and the first tick after it ends, for the final write), and File > Save
+Snapshot, Tape > Stop Saving and the end of an RZX recording through `reload_note_own_write()`.
 
 ## NEX
 
@@ -496,7 +577,7 @@ Hz): a firmware that has not committed by then is given up, the checkpoint is th
 deadline and the refusal message says that the recorder waited. On the 24.11 card
 the commit is at frame 295, so the checkpoint is frame 400 and the recording is the
 same bytes as before the wait existed; on the 26.11 card it is at frame 472 (476 on 26.11a) and the
-recording takes about 777 frames (780 on 26.11a). A boot-ROM overlay still active at frame 400 (the
+recording takes about 777 frames (779 on 26.11a). A boot-ROM overlay still active at frame 400 (the
 IPL never handed over) is not loading: the checkpoint is frame 400 and the
 residency check refuses there.
 
@@ -509,7 +590,7 @@ both cards is a HALT at one instruction (with a different SP on each screen), an
 every busy phase moves the PC at each frame boundary. A wait loop that polls the
 keyboard without HALT would not be sampled at one instruction and would never read
 as idle, so the recipe would give up and the capture check refuse. The
-recording takes about 600 frames on the two 24.11 cards measured (about 780 on the 26.11a card), and is the same file
+recording takes about 600 frames on the two 24.11 cards measured (about 779 on the 26.11a card), and is the same file
 on every run of one card (the clock is pinned, below).
 
 Two things keep the recording a pure function of the card, the machine and the
@@ -728,6 +809,42 @@ end-to-end record → cache → restore round trip, which needs a real SD image
 and so cannot be a unit test, and `warm-start-chans-func`, which runs a
 program that prints through the ROM warm and through the real chain and
 compares the two (also on a welcome-disabled card and a 60 Hz card).
+
+### The boot recording: instant boot
+
+`--instant-boot` (`startup.instant_boot`) uses the same machinery for a plain Next start, with
+a recording of its own: `Emulator::instant_boot()` replaces the freshly `init()`ed machine by a
+recording of the firmware's boot and lets NextZXOS's start-up, `autoexec.bas` and the menu run
+live. `instant_boot::decide()` (`src/platform/instant_boot.h`, a table like `fast_boot::decide()`)
+says when it is asked for and not given; `main.cpp` calls it once, after the frontend is up and
+the starting CPU speed is written, and before any recorder or fast boot is armed.
+
+- **The capture point is a hardware event.** The recorder, a second `Emulator` booted from power-on
+  with `warm_start_boot_config()` (the RTC pinned, host outputs off) and with no input, runs until the
+  first frame boundary after a soft reset (NR 0x02 bit 0) made with NR 0x03 config mode clear:
+  the firmware's handover to NextZXOS, `boot_handover_seen_`, set in `Emulator::soft_reset()`
+  (about frame 486 on the distribution card). It then checks `nextzxos_resident()`, gives up after
+  `kInstantBootBudgetUnits` (1200 frames at 50 Hz), and refuses to cache a boot that wrote to the
+  card, touched the second card or read through a host overlay. Everything before that point depends
+  only on the firmware's own files; everything after it reads `/NEXTZXOS/`, so editing `autoexec.bas`
+  never invalidates the recording. `frame_num_` is NOT rebased (unlike the NEX recording's 500).
+- **The key is the read set, not the card's modification time.** `SdCardDevice::begin_read_log()`
+  logs every sector the guest reads (`load_read_block()`, the path CMD17 and every CMD18 block take,
+  the write journal included). The cache stores the log as ascending `(first sector, count)` runs and
+  its digest in the header's SHA-256 field: SHA-256 of the power-on digest (the recorder's state
+  stream right after `init()`, which covers every config field and the ROMs the host extractor reads
+  from the card), the run list, and the sectors as the guest reads them
+  (`SdCardDevice::read_guest_sector()`, through the journal, never an overlay). `Emulator::instant_boot()`
+  derives the same digest from a throwaway machine at start; any change to a sector the firmware read,
+  to a host-extracted ROM or to the card's size is a miss, and any write elsewhere on the card is not.
+- **The file is `boot-m<N>.jwss`** (`-x30303` under the experimental core): the NEX recording's
+  `JNEXTWS4` layout with the run count `N` in the 4 bytes at header offset 76 (reserved and zero
+  before, so NEX files read as they did) and `N` 8-byte runs between the header and the payload.
+  `warm_start::load_boot()` bounds `N` (4096) and the total (65536 sectors), requires strictly
+  ascending runs inside the card, compares the digest and only then inflates.
+- **Tests.** `test/warm_start/instant_boot_test.cpp` (`IB-EQ-*`: a restored machine is byte-identical
+  to a normal boot at the same frame; `IB-CAP-*`, `IB-KEY-*`, `IB-REC-*`, `IB-FILE-*`, `IBT-*`) and the
+  `instant-boot-func` regression row.
 
 ## The esxDOS stand-in for directly loaded programs
 
@@ -1653,6 +1770,18 @@ That recipe is versioned (`kFixedImageRecipe`, recorded in a `.recipe` sidecar
 next to the image). jnext never rebuilds an existing image because its recipe
 is old: the image holds the user's own files.
 
+The copy that becomes the fixed image is **sparse**: `default_copy_file` gives the destination the
+source's length through `set_sparse_length` (`src/core/sparse_file.*`: `truncate(2)` on POSIX; on
+Windows `FSCTL_SET_SPARSE` then `SetEndOfFile` on an `OPEN_EXISTING` handle, because MinGW's
+`resize_file` may write the zeros, and a later create-always open would clear the sparse flag) and
+writes only the 4 KiB blocks that are not all zero. The bytes are those of a full copy, so the recipe
+number did not move. `sdcard::create_card` (`src/core/sdcard_create.*`, `--sdcard-create`) makes a new
+empty card the same way: an exclusive create, the distribution's MBR from `fat32_make_mbr` (also what
+the minimal card writes), the length, then `fat32_format_and_populate` with an empty tree and
+`au_size = 0`, which lets FatFs pick the cluster size from the volume size (512 B at 64 MiB, 8 KiB at
+1 GiB, 16 KiB at 2 GiB, 32 KiB from 4 GiB); every result has more than 65525 clusters or `f_mkfs`
+refuses. Formatting goes through the FatFs glue, so it counts as a host write for the write generation. The SD card file manager's **New Card Image...** button goes through `sdmanager::create_card_image`, which refuses a path the machine holds before calling it.
+
 A distribution is identified by the file name of its zip (`sn-emulator-24.11.zip`),
 the basename of the effective download address. `provision_sd_card` records it in
 `<fixed>.distro` and `<raw>.distro`; an image with no such sidecar predates them,
@@ -2070,8 +2199,16 @@ image is opened `ios::in` only, `disk_read` overlays the journal's sectors on wh
 (the glue adds the partition's start LBA). `MountedCard::mount()` takes the journal from
 `for_image()` like `SdCardDevice::mount()`, so a bound image is always written through its
 journal; the SD-card provisioner passes none and still writes its image. FatFs is the only writer
-in both modes, and it is deterministic (`FF_FS_NORTC`), so the journal laid over a pristine card
-equals the card an image-mode add makes. The partition geometry is read from the raw image, so
+in both modes, and it is deterministic (`get_fattime()` in `src/core/fat_time.cpp` answers FatFs's
+fixed 2025-06-01 unless a `FatTimeScope` is open; the copy opens one around the calls that create or
+close an entry, with the HOST item's time, never the clock, so the same host files give the same
+bytes and every other FatFs user, the provisioner included, writes what it always wrote), so the journal laid over a pristine card equals the card an image-mode add makes.
+A copied file or folder takes its host modification time in both the modified and created
+fields, and a folder's own "." entry too; a folder made on the way to the destination takes the copied item's
+time; a folder already on the card is not touched; New Folder and the folders an import makes
+take the current time. `fat_timestamp()` (`src/core/fat_time.cpp`, shared with the esxDOS host
+file system) packs local time and clamps a whole stamp outside 1980..2107 as the Linux vfat
+driver does. The partition geometry is read from the raw image, so
 `mount()` refuses with `ImageUnusable` when the journal holds sector 0 or the partition's boot
 sector: the card the machine sees would differ from the one the copy is laid out for. The write
 failure messages name the journal file (`MountedCard::target`), not the image. A forced
@@ -2247,7 +2384,7 @@ directory, then home, and ignores a value that is relative, holds a NUL or (Wind
 (`src/gui/sdcard_card_model.*`) are a view over the logic above and decide nothing. The card pane is a `QListView` on
 `SdCardModel`: one directory as `cardops::list_dir` gives it, shown through `display_name`, every path it hands out built from
 an entry's `open_name` (an entry without one is shown and never acted on), and a drag payload whose lines are `%XX`-escaped
-so a name with a newline, a percent or a high byte survives. Both panes are plain lists. The host pane is a `QListView` on `SdHostModel`, a flat list over a `QFileSystemModel` (which keeps the listing, the sort, the icons and the watching; `SdHostModel` forwards its row changes, so a selection survives a re-sort). Every folder but the root (the card's `/`, the filesystem root) has an "up" row first in both models: the `up-dir.svg` icon (a list-row icon, listed in the toolbar icon set but shown by no toolbar button), the text `..`, `ItemIsEnabled` only, so it can never be selected, dragged or be the target of an action; a double-click and Enter (`DropView::activate`) on it go to the parent, on a folder they enter it. Each pane's actions are `QAction`s on its view, shown in its context menu, with `Qt::WidgetShortcut` keys (F2 Rename, Delete, F7 New Folder, F5 Refresh on the card), so a key acts on the focused pane only; the buttons between the panes (Copy >, < Copy, New Folder >, < New Folder) call the same functions, and `update_actions()` enables each button with the same condition as its pane's action. The note is a row of its own under the panes; the slot selector and the Read-only box are in the bottom row beside Close, so the two panes are the same size with aligned edges; the selector entries read `SD Card N: <file name>` (the full path as tooltip) or `SD Card N: <empty>` and are rebuilt whenever a slot's image changes. The default size is `SdManagerDialog::default_size()` (1080x624, the earlier 900x520 plus 20%). A card path is BYTES (code page 437) and a `QString` is Unicode, so every card path that crosses into Qt is carried as Latin-1 (`SdCardModel::card_text` / `card_bytes`, one code point per byte, lossless both ways) and the stored `card_dir` is the `%XX` escape of those bytes; host paths are UTF-8 and display strings are escaped ASCII. The copy engines take that verified path as bytes (`card_path_is_bytes` of `extract_from_image`, `dest_is_bytes` of `add_to_image`; FatFs matches CP437 bytes natively), so no 8.3 alias is ever substituted: an alias can resolve to ANOTHER entry on a card with a duplicate short name. The command line keeps refusing a byte above 0x7E. That mode has a precondition, stated in both engine headers: every component of the path is the `open_name` its listing gives for that entry. The engines enforce what they can see: a control byte or DEL is refused, and a component that FatFs resolves to a different directory slot than the entry carrying that name (`resolves_elsewhere()` in `add_to_image`, the slot comparison in `extract_from_image`) is refused with `DestInvalid` / `SourceUnreadable` instead of writing through to, or reading, the other entry. Every operation first re-reads
+so a name with a newline, a percent or a high byte survives. Both panes are plain lists. The host pane is a `QListView` on `SdHostModel`, a flat list over a `QFileSystemModel` (which keeps the listing, the sort, the icons and the watching; `SdHostModel` forwards its row changes, so a selection survives a re-sort). Every folder but the root (the card's `/`, the filesystem root) has an "up" row first in both models: the `up-dir.svg` icon (a list-row icon, listed in the toolbar icon set but shown by no toolbar button), the text `..`, `ItemIsEnabled` only, so it can never be selected, dragged or be the target of an action; a double-click and Enter (`DropView::activate`) on it go to the parent, on a folder they enter it. Each pane's actions are `QAction`s on its view, shown in its context menu, with `Qt::WidgetShortcut` keys (F2 Rename, Delete, F7 New Folder, F5 Refresh on the card), so a key acts on the focused pane only; the buttons between the panes (Copy >, < Copy, New Folder >, < New Folder) call the same functions, and `update_actions()` enables each button with the same condition as its pane's action. The note is a row of its own under the panes; the slot selector and the Read-only box are in the bottom row beside Close (which Copy Here and Cancel replace while a copy waits, see below), so the two panes are the same size with aligned edges; the selector entries read `SD Card N: <file name>` (the full path as tooltip) or `SD Card N: <empty>` and are rebuilt whenever a slot's image changes. The default size is `SdManagerDialog::default_size()` (1080x624, the earlier 900x520 plus 20%). A card path is BYTES (code page 437) and a `QString` is Unicode, so every card path that crosses into Qt is carried as Latin-1 (`SdCardModel::card_text` / `card_bytes`, one code point per byte, lossless both ways) and the stored `card_dir` is the `%XX` escape of those bytes; host paths are UTF-8 and display strings are escaped ASCII. The copy engines take that verified path as bytes (`card_path_is_bytes` of `extract_from_image`, `dest_is_bytes` of `add_to_image`; FatFs matches CP437 bytes natively), so no 8.3 alias is ever substituted: an alias can resolve to ANOTHER entry on a card with a duplicate short name. The command line keeps refusing a byte above 0x7E. That mode has a precondition, stated in both engine headers: every component of the path is the `open_name` its listing gives for that entry. The engines enforce what they can see: a control byte or DEL is refused, and a component that FatFs resolves to a different directory slot than the entry carrying that name (`resolves_elsewhere()` in `add_to_image`, the slot comparison in `extract_from_image`) is refused with `DestInvalid` / `SourceUnreadable` instead of writing through to, or reading, the other entry. Every operation first re-reads
 `card_slots()` and `held_host_files()`: the card in the slot may have changed under the window, a recording may have started.
 A change of the CARD while the window is open (polled by a timer every 500 ms, and checked before each operation)
 resets the card pane to the new card's ROOT, because the emulator wins over any remembered or shown state. A change of
@@ -2313,11 +2450,11 @@ box inside the handler would stall the drag source (XDND, OLE). A drop there is 
 `program_archive::is_program_ext()`, `is_archive_path()` or `jnext::pok::is_pok_path()`: no list of its own) and `can_copy`
 (a slot of `card_slots()` is mounted), asks through `drop_choice_dialog()` (or `set_drop_choice_callback()`, the
 test seam), and re-checks the answer against what was offered. Run is `handle_load_path()`, the route of File > Load.
-Copy is `on_sd_manager()` followed by `SdManagerDialog::set_pending_copy()`: the dialog keeps the paths and shows its
-`pending_bar`, and the write happens only in `copy_pending()` (Copy Here), which passes `card_now(true)` (busy, a card that
+Copy is `on_sd_manager()` followed by `SdManagerDialog::set_pending_copy()`: the dialog keeps the paths and `show_pending(true)` shows its
+`pending_bar` (the line naming the files, over the card list, and nothing else) and puts Copy Here and Cancel in the bottom row in place of Close, which it hides (`show_pending(false)` undoes it when the copy ends or is cancelled; a refusal keeps all of it). Copy Here is set as the dialog's default button explicitly: Qt's implicit choice is the first push button of the focus chain, which the buttons' place in the bottom row would make `Copy >`. The write happens only in `copy_pending()` (Copy Here), which passes `card_now(true)` (busy, a card that
 changed, read-only: a refusal KEEPS the pending copy) and then `copy_paths_to_card(paths, false, c)`, the same writer as a drop
 on the card pane, with its overwrite questions and held-file refusals. MainWindow never calls a card operation itself.
-The "replaces whatever is running" line of the box is left out for a `.pok` (it resets nothing). Rows: `SDMW-72..83` (`sdcard_manager_window_test`).
+The "replaces whatever is running" line of the box is left out for a `.pok` (it resets nothing). Rows: `SDMW-72..83`, `87..89` (`sdcard_manager_window_test`).
 
 **The manager in the main window.** `MainWindow::on_sd_manager()` (File ▸ SD Card File Manager..., and the Main toolbar
 button after Load, both without a hotkey) raises the open window if there is one (`sd_dialog_`, a `QPointer`: one

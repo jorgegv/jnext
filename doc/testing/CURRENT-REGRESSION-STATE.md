@@ -2,7 +2,7 @@
 
 Visual reference for every screenshot regression test in `test/00regression/`. Each entry shows the canonical reference screenshot the test runs are compared against. The full test suite is defined in [test/00regression/regression_tests.conf](../../test/00regression/regression_tests.conf) and run by [test/00regression/regression.sh](../../test/00regression/regression.sh); see [doc/testing/REGRESSION-TEST-SUITE.md](REGRESSION-TEST-SUITE.md) for execution details.
 
-**68 screenshot tests** + `rewind-func` functional test + `fuse_z80_test` (1356 opcode cases) + `z80n_test`. To regenerate references after intentional rendering changes: `bash test/00regression/generate-references.sh [test_name…]`.
+**75 screenshot tests** + `rewind-func` functional test + `fuse_z80_test` (1356 opcode cases) + `z80n_test`. To regenerate references after intentional rendering changes: `bash test/00regression/generate-references.sh [test_name…]`.
 
 This document is checked against the conf by `make regression-doc-check`, which
 is a prerequisite of `make regression`: a conf row with no entry here, an entry
@@ -82,6 +82,34 @@ Copper per-scanline colour-modulation demo (timing-sensitive).
 
 <img src="../../test/00regression/img/copper-demo-reference.png" width="384" alt="copper-demo reference"/>
 
+### `copper-demo-full-border`
+The same demo with `--full-border`: the 640x256 framebuffer plus the HDMI strip
+(32 columns left, 48 right, 16 rows above and below at 50 Hz), 720x576 in the PNG.
+The interior is pixel-identical to `copper-demo`; the strip carries each row's
+border colour.
+
+<img src="../../test/00regression/img/copper-demo-full-border-reference.png" width="384" alt="copper-demo-full-border reference"/>
+
+### `border-raster-48k`
+`demo/border_raster` on 48K timing, with the full border: the border colour changes every 12 T-states, six colours in rotation, so the border is a field of diagonal multicolour stripes. Each colour change sits on an 8-pixel cell boundary and the stripes slant by the colour period against the line length.
+
+<img src="../../test/00regression/img/border-raster-48k-reference.png" width="384" alt="border-raster-48k reference"/>
+
+### `border-raster-128k`
+The same program on 128K timing (228 T-states a line): a different slant.
+
+<img src="../../test/00regression/img/border-raster-128k-reference.png" width="384" alt="border-raster-128k reference"/>
+
+### `border-raster-pentagon`
+The same program on Pentagon timing: the ULA samples the border every pixel there, so the stripe edges fall on any column, not on 8-pixel cells.
+
+<img src="../../test/00regression/img/border-raster-pentagon-reference.png" width="384" alt="border-raster-pentagon reference"/>
+
+### `border-raster-next28`
+The NEX of the same program with the CPU at 28 MHz (seven times the loop per frame), full border.
+
+<img src="../../test/00regression/img/border-raster-next28-reference.png" width="384" alt="border-raster-next28 reference"/>
+
 ### `show512`
 All 512 ZX Next colours at once, as 8×8 squares in a Layer 2 field between a
 magenta text header and a magenta footer ("Ordered by sum of channel values").
@@ -106,6 +134,11 @@ Next tilemap layer display demo.
 48K memory-contention timing test (cycles-vs-T-states observable).
 
 <img src="../../test/00regression/img/contention-test-reference.png" width="384" alt="contention-test reference"/>
+
+### `p3-wait-phase`
++3 wait-phase measurement program (`demo/p3_wait_phase`): the screen after its sweeps, with the e\* tables, the D values and the verdict for the T-state at which jnext applies the +3 contention wait.
+
+<img src="../../test/00regression/img/p3-wait-phase-reference.png" width="384" alt="p3-wait-phase reference"/>
 
 ### `lores-demo`
 LoRes 128×96 8-bit mode — a colour-ramp grid filling the LoRes area over a green border, so the LoRes-vs-border boundary and the NR 0x32/0x33 origin are both observable. LoRes is not a layer: it substitutes the ULA-slot pixel (GH #63).
@@ -247,6 +280,11 @@ Next-mode `--load` TAP with ROM-1 char-set fallback — `out (0x7FFD),0x10` sele
 Xevious (Probe Software conversion) loaded from a real TZX with the ZX0 DeciLoad turbo loader, in `--tape-realtime` mode — so the whole turbo pulse train is decoded through the EAR path rather than the fast-load ROM trap. Captures the control-select / high-score menu.
 
 <img src="../../test/00regression/img/xevious-deciload-reference.png" width="384" alt="xevious-deciload reference"/>
+
+### `xevious-deciload-midload`
+The same Xevious tape captured mid-load (frame 700): the DeciLoad turbo loader's border stripes, which change inside a line, sit at their raster position (8-pixel cells) instead of painting flat bands.
+
+<img src="../../test/00regression/img/xevious-deciload-midload-reference.png" width="384" alt="xevious-deciload-midload reference"/>
 
 ### `dizzy-wav-deciload`
 The same DeciLoad turbo loader driven from a **WAV** rather than a TZX (Dizzy, Codemasters). WAV playback is always real-time — there is no fast-load path — so this is the end-to-end proof of the sample-to-EAR conversion. Captures the title screen.

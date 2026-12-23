@@ -40,6 +40,9 @@
 #include "memory/contention.h"
 #include "memory/mmu.h"
 #include "core/clock.h"
+#include "peripheral/copper.h"
+#include "peripheral/ctc.h"
+#include "port/nextreg.h"
 #include "peripheral/dma.h"
 
 #include "contention_helpers.h"
@@ -3965,6 +3968,333 @@ static void test_pfxch_contention() {
     }
 }
 
+// GH #631 - --experimental-core-30303 turns the 28 MHz read-wait generator off: every row here is the
+// CT-SW28 row minus its waits, i.e. the base Z80/T80N timing. Oracle: zxnext.vhd:3171-3181 (the 3.02.03
+// generator) switched off; ASSUMPTION A1 (CPU reads, backed by the real-hardware timings published in the
+// SD card's zxnddma_compare.asm, ways 1-2), A2 (bank 5 BRAM and the boot ROM), A3 (DMA reads), A4 (nothing
+// else changes). To be reconciled with the 3.03 VHDL in GH #632.
+static void test_sw28x_zero_wait() {
+    set_group("CT-SW28X");
+
+    auto init_zw = [](Emulator& emu, const char* id) {
+        if (make_emu_zw28(emu, MachineType::ZXN_ISSUE2)) return true;
+        check(id, "Emulator::init failed (Next machine)", false, "init returned false");
+        return false;
+    };
+    auto u = [](uint64_t v) { return static_cast<unsigned long long>(v); };
+
+    struct InstrRow {
+        const char* id;
+        std::initializer_list<uint8_t> code;
+        uint16_t hl, bc;
+        uint64_t expect;
+        const char* desc;
+    };
+    const InstrRow rows[] = {
+        {"CT-SW28X-01", {0x7E}, 0x9000, 0, 7,
+         "LD A,(HL) from SRAM at 28 MHz with the experimental core = 7 T (3.02.03: 9): fetch and data "
+         "read do not wait (zxnext.vhd:3171-3181 off; ASSUMPTION A1, GH #631)"},
+        {"CT-SW28X-02", {0x00}, 0x9000, 0, 4,
+         "NOP at 28 MHz with the experimental core = 4 T (3.02.03: 5): the M1 read does not wait (A1)"},
+        {"CT-SW28X-03", {0x21, 0x34, 0x12}, 0x9000, 0, 10,
+         "LD HL,nn at 28 MHz with the experimental core = 10 T (3.02.03: 13): M1 and both operand reads "
+         "do not wait (A1)"},
+        {"CT-SW28X-04", {0xDD, 0x21, 0x34, 0x12}, 0x9000, 0, 14,
+         "LD IX,nn at 28 MHz with the experimental core = 14 T (3.02.03: 18): prefix and opcode M1s and "
+         "both operand reads do not wait (A1)"},
+        {"CT-SW28X-05", {0x10, 0xFE}, 0x9000, 0x0100, 8,
+         "DJNZ not taken at 28 MHz with the experimental core = 8 T (3.02.03: 10): the displacement read "
+         "does not wait (A1)"},
+        {"CT-SW28X-06", {0x10, 0xFE}, 0x9000, 0x0200, 13,
+         "DJNZ taken at 28 MHz with the experimental core = 13 T (3.02.03: 15) (A1)"},
+        {"CT-SW28X-07", {0x77}, 0x9000, 0, 7,
+         "LD (HL),A at 28 MHz with the experimental core = 7 T (3.02.03: 8): writes never waited; only "
+         "the M1 changes (A4)"},
+        {"CT-SW28X-08", {0xDB, 0x1F}, 0x9000, 0, 11,
+         "IN A,(n) at 28 MHz with the experimental core = 11 T (3.02.03: 13): the I/O cycle never waited, "
+         "the M1 and the operand read no longer do (A4)"},
+    };
+    for (const auto& row : rows) {
+        Emulator emu;
+        if (!init_zw(emu, row.id)) continue;
+        sw28_set_speed(emu, 3);
+        const uint64_t t = sw28_step(emu, row.code, row.hl, row.bc);
+        check(row.id, row.desc, t == row.expect,
+              fmt("t=%llu expected=%llu", u(t), u(row.expect)));
+    }
+
+    // CT-SW28X-09: bank 5 BRAM (page 0x0A): cpu_bank5_sched term off (A2).
+    {
+        Emulator emu;
+        if (init_zw(emu, "CT-SW28X-09")) {
+            sw28_set_speed(emu, 3);
+            emu.nextreg().write(0x52, 0x0A);
+            const uint64_t t = sw28_step(emu, {0x7E}, /*hl=*/0x4100);
+            check("CT-SW28X-09",
+                  "LD A,(HL) from bank-5 BRAM (page 0x0A) at 28 MHz with the experimental core = 7 T "
+                  "(3.02.03: 9): the cpu_bank5_sched term of the wait expression is off too "
+                  "(zxnext.vhd:3175; ASSUMPTION A2)",
+                  t == 7, fmt("t=%llu expected=7", u(t)));
+        }
+    }
+
+    // CT-SW28X-10: bank 7 BRAM (page 0x0E): the data read never waited, the fetch no longer does.
+    {
+        Emulator emu;
+        if (init_zw(emu, "CT-SW28X-10")) {
+            sw28_set_speed(emu, 3);
+            emu.nextreg().write(0x52, 0x0E);
+            emu.mmu().write(0x4100, 0x5A);
+            const uint64_t t = sw28_step(emu, {0x7E}, /*hl=*/0x4100);
+            const uint8_t a = sw28_a(emu);
+            check("CT-SW28X-10",
+                  "LD A,(HL) from bank-7 BRAM (page 0x0E) at 28 MHz with the experimental core = 7 T "
+                  "(3.02.03: 8) and reads the BRAM byte (zxnext.vhd:6670-6685; A1)",
+                  t == 7 && a == 0x5A,
+                  fmt("t=%llu expected=7 A=0x%02X expected=0x5A", u(t), a));
+        }
+    }
+
+    // CT-SW28X-11 / -12: slot-0 ROM and the boot ROM overlay (the CT-SW28-16/17 setup).
+    {
+        Emulator emu;
+        if (!init_zw(emu, "CT-SW28X-11")) {
+            check("CT-SW28X-12", "Emulator::init failed (Next machine)", false, "init returned false");
+        } else {
+            sw28_set_speed(emu, 3);
+            std::vector<uint8_t> boot(0x2000, 0x00);
+            boot[0x0010] = 0x42;
+            emu.mmu().set_boot_rom(boot.data(), boot.size());
+            const uint64_t t_boot = sw28_step(emu, {0x7E}, /*hl=*/0x0010);
+            const uint8_t a_boot = sw28_a(emu);
+            check("CT-SW28X-12",
+                  "LD A,(HL) from the boot ROM overlay at 28 MHz with the experimental core = 7 T "
+                  "(3.02.03: 9) and reads the bootrom byte (zxnext.vhd:1856, :3051-3057; ASSUMPTION A2)",
+                  t_boot == 7 && a_boot == 0x42,
+                  fmt("t=%llu expected=7 A=0x%02X expected=0x42", u(t_boot), a_boot));
+            emu.mmu().set_boot_rom_enabled(false);
+            const uint64_t t_rom = sw28_step(emu, {0x7E}, /*hl=*/0x0010);
+            check("CT-SW28X-11",
+                  "LD A,(HL) from slot-0 ROM (bootrom off) at 28 MHz with the experimental core = 7 T "
+                  "(3.02.03: 9) (zxnext.vhd:3052-3053; A1)",
+                  t_rom == 7, fmt("t=%llu expected=7", u(t_rom)));
+        }
+    }
+
+    // CT-SW28X-13: DivMMC ROM and RAM windows (the CT-SW28-19 setup).
+    {
+        Emulator emu;
+        if (init_zw(emu, "CT-SW28X-13")) {
+            sw28_set_speed(emu, 3);
+            emu.port().out(0x00E3, 0x80);
+            emu.mmu().write(0x2140, 0xA7);
+            const uint64_t t_rom = sw28_step(emu, {0x7E}, /*hl=*/0x0140);
+            const uint64_t t_ram = sw28_step(emu, {0x7E}, /*hl=*/0x2140);
+            const uint8_t a_ram = sw28_a(emu);
+            check("CT-SW28X-13",
+                  "DivMMC ROM and RAM window reads at 28 MHz with the experimental core = 7 T each "
+                  "(3.02.03: 9), RAM marker read back (zxnext.vhd:3084-3099; A1)",
+                  t_rom == 7 && t_ram == 7 && a_ram == 0xA7,
+                  fmt("t_rom=%llu t_ram=%llu expected=7/7 A=0x%02X expected=0xA7", u(t_rom), u(t_ram), a_ram));
+        }
+    }
+
+    // CT-SW28X-14: Multiface ROM and RAM halves (the CT-SW28-20 setup).
+    {
+        Emulator emu;
+        if (init_zw(emu, "CT-SW28X-14")) {
+            sw28_set_speed(emu, 3);
+            emu.multiface().set_enabled(true);
+            emu.multiface().button_press();
+            emu.multiface().on_m1(0x0066, /*mreq_low=*/true);
+            const bool mf_active = emu.multiface().is_mem_active();
+            emu.mmu().write(0x2180, 0x5C);
+            const uint64_t t_rom = sw28_step(emu, {0x7E}, /*hl=*/0x0180);
+            const uint64_t t_ram = sw28_step(emu, {0x7E}, /*hl=*/0x2180);
+            const uint8_t a_ram = sw28_a(emu);
+            check("CT-SW28X-14",
+                  "Multiface ROM and RAM half reads at 28 MHz with the experimental core = 7 T each "
+                  "(3.02.03: 9), RAM marker read back (zxnext.vhd:3028-3035; A1)",
+                  mf_active && t_rom == 7 && t_ram == 7 && a_ram == 0x5C,
+                  fmt("mf_active=%d t_rom=%llu t_ram=%llu expected=7/7 A=0x%02X expected=0x5C",
+                      mf_active ? 1 : 0, u(t_rom), u(t_ram), a_ram));
+        }
+    }
+
+    // CT-SW28X-15: Layer 2 read mapping (the CT-SW28-21 setup).
+    {
+        Emulator emu;
+        if (init_zw(emu, "CT-SW28X-15")) {
+            sw28_set_speed(emu, 3);
+            emu.port().out(0x123B, 0x05);
+            emu.mmu().write(0x21C0, 0x99);
+            const uint64_t t = sw28_step(emu, {0x7E}, /*hl=*/0x21C0);
+            const uint8_t a = sw28_a(emu);
+            check("CT-SW28X-15",
+                  "Layer 2 read-over read at 28 MHz with the experimental core = 7 T (3.02.03: 9) with "
+                  "the L2 marker read back (zxnext.vhd:3077, :3100-3107; A1)",
+                  t == 7 && a == 0x99,
+                  fmt("t=%llu expected=7 A=0x%02X expected=0x99", u(t), a));
+        }
+    }
+
+    // CT-SW28X-16: the PFXCH-13 chain, 70 DD + NOP: 71 M1s of 4 T, across the cut after the 65th prefix.
+    {
+        Emulator emu;
+        if (init_zw(emu, "CT-SW28X-16")) {
+            sw28_set_speed(emu, 3);
+            emu.nextreg().write(0x54, 0x20);
+            for (int i = 0; i < 70; ++i) emu.mmu().write(static_cast<uint16_t>(0x8000 + i), 0xDD);
+            emu.mmu().write(0x8000 + 70, 0x00);
+            Z80Registers r = emu.cpu().get_registers();
+            r.PC = 0x8000;
+            r.halted = false;
+            emu.cpu().set_registers(r);
+            const uint64_t before = emu.monotonic_tstates();
+            int slots = 0;
+            do {
+                emu.execute_single_instruction();
+                ++slots;
+            } while (emu.cpu().prefix_pending() != 0 && slots < 8);
+            const uint64_t t = emu.monotonic_tstates() - before;
+            check("CT-SW28X-16",
+                  "70 DD then NOP at 28 MHz with the experimental core = 71 x 4 T over 2 slots (3.02.03: "
+                  "71 x 5): no M1 of the chain waits, each M1 read as it is fetched into the fetch buffer "
+                  "(zxnext.vhd:3171-3181; A1)",
+                  t == 71 * 4 && slots == 2,
+                  fmt("t=%llu slots=%d expected=284 slots=2", u(t), slots));
+        }
+    }
+
+    // CT-SW28X-17: the option touches only 28 MHz (A4): speeds 0..2 stay at 7 T.
+    {
+        bool ok = true;
+        std::string detail;
+        for (uint8_t speed = 0; speed < 3; ++speed) {
+            Emulator emu;
+            if (!make_emu_zw28(emu, MachineType::ZXN_ISSUE2)) { ok = false; detail += " init-failed"; continue; }
+            sw28_set_speed(emu, speed);
+            const uint64_t t = sw28_step(emu, {0x7E}, /*hl=*/0x9000);
+            if (t != 7) ok = false;
+            detail += fmt(" speed%u=%llu", speed, u(t));
+        }
+        check("CT-SW28X-17",
+              "LD A,(HL) with the experimental core at cpu_speed 0, 1 and 2 = 7 T each: the option "
+              "changes only the 28 MHz wait (A4)",
+              ok, "expected 7/7/7:" + detail);
+    }
+
+    // CT-SW28X-18: ULA contention at 3.5 MHz is untouched (A4): 71 NOPs in contended bank 5 take the
+    // same T-states with the option off and on, and more than 71 x 4.
+    {
+        auto run = [&](bool zw, bool& ok) {
+            Emulator emu;
+            ok = zw ? make_emu_zw28(emu, MachineType::ZX48K) : make_emu(emu, MachineType::ZX48K);
+            if (!ok) return uint32_t{0};
+            for (int i = 0; i < 71; ++i) emu.mmu().write(static_cast<uint16_t>(0x4000 + i), 0x00);
+            Z80Registers r = emu.cpu().get_registers();
+            r.PC = 0x4000;
+            r.IFF1 = r.IFF2 = 0;
+            r.halted = false;
+            emu.cpu().set_registers(r);
+            seek_to_display_window(emu);
+            const uint32_t t0 = *fuse_z80_tstates_ptr();
+            int slots = 0;
+            do {
+                emu.cpu().execute();
+                ++slots;
+            } while (emu.cpu().pc() != 0x4047 && slots < 200);
+            return *fuse_z80_tstates_ptr() - t0;
+        };
+        bool ok_off = false, ok_on = false;
+        const uint32_t t_off = run(false, ok_off);
+        const uint32_t t_on = run(true, ok_on);
+        check("CT-SW28X-18",
+              "71 NOPs from contended bank 5 on a 48K take the same T-states with the experimental core "
+              "as without, and more than 71 x 4: ULA contention is untouched (A4)",
+              ok_off && ok_on && t_off == t_on && t_on > 71 * 4,
+              fmt("off=%u on=%u uncontended=%u", t_off, t_on, 71 * 4));
+    }
+
+    // CT-SW28X-19: a soft reset re-runs init(), which re-seeds the mode from the config.
+    {
+        Emulator emu;
+        if (init_zw(emu, "CT-SW28X-19")) {
+            emu.soft_reset();
+            sw28_set_speed(emu, 3);
+            const uint64_t t = sw28_step(emu, {0x7E}, /*hl=*/0x9000);
+            check("CT-SW28X-19",
+                  "LD A,(HL) at 28 MHz after a soft reset with the experimental core = 7 T: init() "
+                  "re-seeds the mode from the configuration",
+                  t == 7, fmt("t=%llu expected=7", u(t)));
+        }
+    }
+
+    // CT-SW28X-20: load_state() keeps the running mode (the mode is configuration, not machine state):
+    // a state saved by a default-mode machine, loaded into an experimental one, still runs zero wait.
+    {
+        Emulator src;
+        Emulator emu;
+        if (!make_emu(src, MachineType::ZXN_ISSUE2)) {
+            check("CT-SW28X-20", "Emulator::init failed (Next machine)", false, "init returned false");
+        } else if (init_zw(emu, "CT-SW28X-20")) {
+            StateWriter measure;
+            src.save_state(measure);
+            const size_t snap_size = measure.position();
+            std::vector<uint8_t> buf(snap_size, 0);
+            StateWriter w(buf.data(), snap_size);
+            src.save_state(w);
+            StateReader r(buf.data(), snap_size);
+            emu.load_state(r);
+            sw28_set_speed(emu, 3);
+            const uint64_t t = sw28_step(emu, {0x7E}, /*hl=*/0x9000);
+            check("CT-SW28X-20",
+                  "LD A,(HL) at 28 MHz after load_state() of a default-mode snapshot into an experimental "
+                  "machine = 7 T: the snapshot neither carries nor clears the mode",
+                  emu.contention().zero_wait28() && t == 7,
+                  fmt("zero_wait28=%d t=%llu expected=7", emu.contention().zero_wait28() ? 1 : 0, u(t)));
+        }
+    }
+
+    // CT-SW28X-21: the predicate, every speed with the option off and on.
+    {
+        bool ok = true;
+        std::string detail;
+        for (uint8_t speed = 0; speed < 4; ++speed) {
+            for (int on = 0; on < 2; ++on) {
+                ContentionModel cm;
+                cm.build(MachineType::ZXN_ISSUE2);
+                cm.set_cpu_speed(speed);
+                cm.set_zero_wait28(on != 0);
+                const bool expect = (speed == 3 && on == 0);
+                if (cm.sram_wait28_armed() != expect) {
+                    ok = false;
+                    detail += fmt(" speed=%u zw=%d", speed, on);
+                }
+            }
+        }
+        check("CT-SW28X-21",
+              "ContentionModel::sram_wait28_armed() is true only at cpu_speed 3 with zero_wait28 off "
+              "(the cpu_speed=\"11\" term of zxnext.vhd:3175, switched off by the option)",
+              ok, "wrong combinations:" + detail);
+    }
+
+    // CT-SW28X-22: build() clears the mode (power-on = 3.02.03); rebuild_for_type() keeps it.
+    {
+        ContentionModel cm;
+        cm.build(MachineType::ZXN_ISSUE2);
+        cm.set_zero_wait28(true);
+        cm.build(MachineType::ZXN_ISSUE2);
+        const bool cleared = !cm.zero_wait28();
+        cm.set_zero_wait28(true);
+        cm.rebuild_for_type(MachineType::ZX48K);
+        const bool kept = cm.zero_wait28();
+        check("CT-SW28X-22",
+              "ContentionModel::build() clears zero_wait28; rebuild_for_type() leaves it alone",
+              cleared && kept, fmt("cleared=%d kept=%d expected=1/1", cleared ? 1 : 0, kept ? 1 : 0));
+    }
+}
+
 static void test_sw28_sram_read_wait() {
     set_group("CT-SW28");
 
@@ -5097,6 +5427,66 @@ static void test_gh265_port_read_after_stretch(void) {
     }
 }
 
+// ── C303-17/18 — core 3.03.03 NEXTREG A,n (ED C7 n) and the bus ────────
+//
+// No VHDL exists for core 3.03.03 (GH #632). The instruction reads its operand
+// with the same bus cycle as ED 92 n (NEXTREG n,A: M1, M1, operand read), so
+// its contention up to the end of the operand read is that of ED 92 n; only
+// the internal tail differs (2 T uncontended against 6 T). Oracle for C303-17:
+// T(ED C7 n) = T(ED 92 n) - 4 from the same start. For C303-18 the oracle is
+// the plan's definition of the pseudo I/O cycle: it starts after the operand
+// read with no stretch, so the sample of a time-sampled register is at
+// 11 + 2 = 13 T into the instruction whatever an earlier IN stretched.
+static void test_c303_nextreg_read_bus() {
+    set_group("C303-NextRegRead-Bus");
+
+    {
+        Emulator emu;
+        int t_rd = 0, t_wr = 0;
+        const bool ok = make_emu_zw28(emu, MachineType::ZX48K);
+        if (ok) {
+            auto run = [&emu](uint8_t second) {
+                emu.mmu().write(0x4000, 0xED);   // 0x4000-0x7FFF: contended RAM on a 48K
+                emu.mmu().write(0x4001, second);
+                emu.mmu().write(0x4002, 0x7F);
+                auto regs = emu.cpu().get_registers();
+                regs.PC = 0x4000; regs.IFF1 = 0; regs.IFF2 = 0;
+                emu.cpu().set_registers(regs);
+                seek_to_display_window(emu);
+                return emu.cpu().execute();
+            };
+            t_rd = run(0xC7);
+            t_wr = run(0x92);
+        }
+        check("C303-17",
+              "ED C7 n with its operand in contended RAM takes 4 T less than ED 92 n from the same start, and more than its 13 T",
+              ok && t_rd > 13 && t_rd == t_wr - 4, fmt("rd=%d wr=%d", t_rd, t_wr));
+    }
+    {
+        Emulator emu;
+        int into = -1, in_total = 0;
+        const bool ok = make_emu_zw28(emu, MachineType::ZX48K);
+        if (ok) {
+            emu.nextreg().set_read_handler(0x7F, [&emu, &into]() -> uint8_t {
+                into = static_cast<int>(emu.cpu().io_clock_into_instruction(2));
+                return 0;
+            });
+            emu.mmu().write(0x8000, 0xED); emu.mmu().write(0x8001, 0x78);   // IN A,(C), port 0x0012: contended
+            emu.mmu().write(0x8002, 0xED); emu.mmu().write(0x8003, 0xC7); emu.mmu().write(0x8004, 0x7F);
+            auto regs = emu.cpu().get_registers();
+            regs.PC = 0x8000; regs.BC = 0x0012; regs.IFF1 = 0; regs.IFF2 = 0;
+            emu.cpu().set_registers(regs);
+            seek_to_display_window(emu);
+            *fuse_z80_tstates_ptr() += 2;       // as CT-GH265-01: a clock of the I/O cycle falls in a contended phase
+            in_total = emu.cpu().execute();     // the IN leaves a stretch behind
+            emu.cpu().execute();                // NEXTREG A,$7F
+        }
+        check("C303-18",
+              "a contended IN before NEXTREG A,n does not move the sample point of a time-sampled register: 13 T into the instruction",
+              ok && in_total > 12 && into == 13, fmt("in_total=%d into=%d", in_total, into));
+    }
+}
+
 // ── CT-IOC — I/O cycles clock by clock (verifier finding 2) ────────────
 //
 // VHDL zxula.vhd:587-595: o_cpu_contend = ((mem_contend and mreq23_n='1'
@@ -5311,6 +5701,117 @@ static void test_io_clock_contention(void) {
     }
 }
 
+// ── CT-P3PH / CT-P3NM — the +3 CPU wait: its phase, and no-MREQ cycles (GH #636) ──
+//
+// VHDL zxula.vhd:600: o_cpu_wait_n = (mreq_n='0' and mem_contend) and timing_p3
+// and wait_s. Two facts follow.
+//  (1) The wait needs MREQ low. The cycles the FUSE macros call "no MREQ"
+//      (INC (HL)'s internal T, every JR/DJNZ tail, IR cycles) never wait on
+//      +3; FUSE gives them `spectrum_contend_delay_none` (specplus3.c:121).
+//      On 48K/128K they do contend (mreq23_n is the registered MREQ,
+//      zxula.vhd:590,595).
+//  (2) WHERE in the access the wait lands is decided by the hc/CLK_CPU race
+//      of the board. demo/p3_wait_phase measured it on a Next (KS2, core
+//      3.02.01, 2026-12-19): the T80 samples WAIT at the end of T2 with the
+//      old hc (t80n.vhd:1741), so the stretch is the one at T2's raster
+//      position, not T1's (the 48K/128K clock stop is decided at T1).
+//      CT-P3PH-02 pins it.
+//
+// Phase notation: x = (T-state in the line - 62) mod 8, with the ULA counter
+// hc_ula = 0 at line T 62 (zxnext.vhd; to_ula_counters). The rows start the
+// code at display line 20, x = p for p = 0..7. A stretch is Q(x) on 128K
+// (kPat48: 0,0,6,5,4,3,2,1) and P(x) = (1 - x) mod 8 on +3 (kPatP3, at T2's position).
+// A contended 3 T read from phase y ends at y + 3 + P(y) = 4 (mod 8) on +3,
+// whatever y is, so two reads put the CPU on the grid.
+
+namespace p3ph {
+struct Run { int total; int h16; };   // T-states of the sequence; hc_ula mod 16 where the next instruction starts
+constexpr uint32_t kLine20 = (64 + 20) * 228;   // raw frame T of display line 20
+constexpr uint32_t kStart  = kLine20 + 62 + 32;  // x = 0 inside the window
+
+static std::vector<Run> runs(MachineType mt, uint16_t at, std::initializer_list<uint8_t> code,
+                             uint16_t hl, int n_instr, uint16_t sp = 0, uint16_t de = 0) {
+    std::vector<Run> out;
+    Emulator emu;
+    if (!make_emu(emu, mt)) return out;
+    uint16_t a = at;
+    for (uint8_t b : code) emu.mmu().write(a++, b);
+    for (int p = 0; p < 8; ++p) {
+        auto regs = emu.cpu().get_registers();
+        regs.PC = at;
+        regs.HL = hl;
+        if (sp) regs.SP = sp;
+        if (de) regs.DE = de;
+        regs.IFF1 = regs.IFF2 = 0;
+        emu.cpu().set_registers(regs);
+        *fuse_z80_tstates_ptr() = kStart + p;
+        int total = 0;
+        for (int i = 0; i < n_instr; ++i) total += emu.cpu().execute();
+        const int in_line = static_cast<int>(kStart + p + total - kLine20);
+        out.push_back({total, (2 * in_line - 124) & 15});
+    }
+    return out;
+}
+static bool all_h16(const std::vector<Run>& r, int want, std::string& detail) {
+    bool ok = r.size() == 8;
+    detail = "h16:";
+    for (const Run& x : r) { detail += " " + std::to_string(x.h16); ok = ok && x.h16 == want; }
+    detail += " want " + std::to_string(want);
+    return ok;
+}
+static bool totals(const std::vector<Run>& r, const int* want, std::string& detail) {
+    bool ok = r.size() == 8;
+    detail = "got";
+    for (const Run& x : r) detail += " " + std::to_string(x.total);
+    detail += " want";
+    for (int i = 0; i < 8; ++i) {
+        detail += " " + std::to_string(want[i]);
+        if (i < static_cast<int>(r.size()) && r[i].total != want[i]) ok = false;
+    }
+    return ok;
+}
+} // namespace p3ph
+
+static void test_p3_wait_phase(void) {
+    std::string d;
+    set_group("CT-P3PH");
+    check("CT-P3PH-01", "128K LD E,(HL) twice on bank 5, from all 8 start phases: the next "
+          "instruction starts at hc_ula = 6 (mod 16) (clock stop decided at T1: zxula.vhd:582-595)",
+          p3ph::all_h16(p3ph::runs(MachineType::ZX128K, 0x8000, {0x5E, 0x5E}, 0x7F00, 2), 6, d), d);
+    check("CT-P3PH-02", "+3 LD E,(HL) twice on bank 5, from all 8 start phases: the next "
+          "instruction starts at hc_ula = 6 (mod 16): the wait is sampled at the end of T2 "
+          "with the old hc (t80n.vhd:1741, zxula.vhd:600; a Next measured D = 0; T1 would give 8, T3 4)",
+          p3ph::all_h16(p3ph::runs(MachineType::ZX_PLUS3, 0x8000, {0x5E, 0x5E}, 0x7F00, 2), 6, d), d);
+
+    // CT-P3NM: totals by start phase p. +3 (read and write waits at T2's position):
+    // INC (HL) = 15 + P(p+5); JR = 16 + P(p+1). 128K: INC (HL) unchanged.
+    static const int kInc128[8] = {20, 19, 18, 17, 16, 15, 22, 21};
+    static const int kInc3[8] = {19, 18, 17, 16, 15, 22, 21, 20};
+    static const int kJr3[8] = {16, 23, 22, 21, 20, 19, 18, 17};
+    set_group("CT-P3NM");
+    check("CT-P3NM-01", "+3 INC (HL) on bank 5: its internal no-MREQ T never waits, 15 + P(p+5) "
+          "(FUSE 1.6 specplus3.c:121 'none'; zxula.vhd:600 needs MREQ low; read and write at T2)",
+          p3ph::totals(p3ph::runs(MachineType::ZX_PLUS3, 0x8000, {0x34}, 0x7F00, 1), kInc3, d), d);
+    check("CT-P3NM-02", "128K INC (HL) on bank 5: the no-MREQ T still contends through the "
+          "registered MREQ (FUSE 1.6 128K '65432100' for both; zxula.vhd:590,595)",
+          p3ph::totals(p3ph::runs(MachineType::ZX128K, 0x8000, {0x34}, 0x7F00, 1), kInc128, d), d);
+    check("CT-P3NM-03", "+3 JR $+2 run from bank 5: the 5 T tail never waits, 16 + P(p+1) "
+          "(FUSE 1.6 JR() z80_macros.h:297-302 with no-MREQ 'none'; zxula.vhd:600)",
+          p3ph::totals(p3ph::runs(MachineType::ZX_PLUS3, 0x7F00, {0x18, 0x00}, 0x7F00, 1), kJr3, d), d);
+    // The write-side no-MREQ gate (contend_write_no_mreq): EX (SP),HL = M1 4, 2 reads, 1 no-MREQ, 2 writes, 2
+    // no-MREQ; LDI = ED M1 4+4, read, write, 2 no-MREQ. Oracle: the same model as CT-P3NM-01 (a contended
+    // MREQ access starting at phase y stretches by P(y+2); fitted on INC (HL)'s FUSE-checked totals), with
+    // the no-MREQ T-states plain (FUSE 1.6 specplus3.c:121 'none').
+    static const int kEx3[8] = {37, 36, 35, 34, 33, 40, 39, 38};
+    static const int kLdi3[8] = {21, 28, 27, 26, 25, 24, 23, 22};
+    check("CT-P3NM-04", "+3 EX (SP),HL with SP in bank 5: the internal T and the two write tails never wait "
+          "(FUSE 1.6 specplus3.c:121 'none'; zxula.vhd:600)",
+          p3ph::totals(p3ph::runs(MachineType::ZX_PLUS3, 0x8000, {0xE3}, 0x7F10, 1, 0x7F00), kEx3, d), d);
+    check("CT-P3NM-05", "+3 LDI with HL and DE in bank 5: the two write tails never wait "
+          "(FUSE 1.6 specplus3.c:121 'none'; zxula.vhd:600)",
+          p3ph::totals(p3ph::runs(MachineType::ZX_PLUS3, 0x8000, {0xED, 0xA0}, 0x7F00, 1, 0, 0x7F20), kLdi3, d), d);
+}
+
 // ── CT-OVS — the contention counter follows the clock (verifier finding 4) ─
 //
 // derive_hc_vc() turns the FUSE T-state counter into the raster position
@@ -5347,6 +5848,22 @@ static bool all_equal(const std::vector<Sample>& v, std::string& det) {
         }
     det = "samples=" + std::to_string(v.size()) + " mismatched=" + std::to_string(bad) + det;
     return !v.empty() && bad == 0;
+}
+// GH #636 — channel 3 of the CTC at each IN, with the CLK_28 edge it has ticked to (Ctc::time()).
+struct CtcSample { uint64_t ctc_t; uint32_t zc; uint8_t cnt; uint64_t clk; uint16_t copper_pc; };
+static void record_on_0011_both(Emulator& emu, std::vector<Sample>& out, std::vector<CtcSample>& ctc_out) {
+    emu.port().register_handler(0xFFFF, 0x0011,
+        [&emu, &out, &ctc_out](uint16_t) -> uint8_t {
+            const uint64_t start_ctr = *fuse_z80_tstates_ptr()
+                                       - emu.cpu().tstates_into_instruction();
+            out.push_back({start_ctr * static_cast<uint64_t>(emu.clock().cpu_divisor()),
+                           emu.clock().get() - emu.current_frame_cycle()});
+            const Ctc& ctc = emu.ctc();
+            ctc_out.push_back({ctc.time(), ctc.channel(3).cycles_to_zc(), ctc.channel(3).read(),
+                               emu.clock().get(), emu.copper().pc()});
+            return 0xFF;
+        },
+        nullptr);
 }
 } // namespace ovs
 
@@ -5498,6 +6015,123 @@ static void test_overshoot_counter(void) {
         check("CT-OVS-05", "A tape-trap frame advances the contention counter "
               "with the clock", ok, det);
     }
+
+    // CT-OVS-06..09 (GH #636) — CLK_CPU runs on its own edge grid at 3.5, 7
+    // and 14 MHz (zxnext_top_issue4.vhd:994-1029): every instruction boundary
+    // is a multiple of the divisor from the frame start. The 28 MHz prelude
+    // NEXTREG 7,3; IN A,(C); LD A,0; NEXTREG 7,n ends 207 master cycles into
+    // the frame (measured with the pad removed: 160 for the first NEXTREG,
+    // then 47 at 28 MHz with its I/O and SRAM waits), which is 7 off the 3.5
+    // MHz grid and 3 off the 7 MHz one. The CPU then idles to the new clock's
+    // next edge: the recording loop's first IN is at 208 in both. Every IN
+    // finds counter * divisor == clock - frame start. Before: the first IN
+    // was at 207.
+    auto prelude_loop = [](uint8_t speed) {
+        std::vector<uint8_t> prog = {0xED, 0x91, 0x07, 0x03,      // NEXTREG 7,3 (28 MHz)
+                                     0xED, 0x78,                  // IN A,(C)  (sample 0, at 160)
+                                     0x3E, 0x00,                  // LD A,0
+                                     0xED, 0x91, 0x07, speed};    // NEXTREG 7,speed
+        for (uint8_t b : {0xED, 0x78, 0x3E, 0x00, 0x18, 0xFA}) prog.push_back(b);
+        return prog;
+    };
+    for (int variant = 0; variant < 2; ++variant) {
+        Emulator emu;
+        std::vector<ovs::CtcSample> c;
+        std::vector<ovs::Sample> v;
+        std::string det;
+        bool ok = make_emu(emu, MachineType::ZX48K);
+        if (ok) {
+            emu.ctc().write(3, 0x05);   // channel 3: timer, prescaler 16, time constant follows
+            emu.ctc().write(3, 0x00);   // time constant 0 = 256
+            emu.copper().write_reg_0x62(0x40);   // Copper: run from 0, an all-NOP program (CT-OVS-10)
+            ovs::record_on_0011_both(emu, v, c);
+            const auto prog = prelude_loop(variant == 0 ? 0x00 : 0x01);
+            for (size_t i = 0; i < prog.size(); ++i)
+                emu.mmu().write(static_cast<uint16_t>(0x8000 + i), prog[i]);
+            auto r = emu.cpu().get_registers();
+            r.PC = 0x8000; r.BC = 0x0011; r.IFF1 = r.IFF2 = 0;
+            emu.cpu().set_registers(r);
+            emu.run_frame();
+        }
+        const bool shape = v.size() > 2 && v[0].clk_mc == 160 && v[1].clk_mc == 208;
+        const bool good = ok && shape && ovs::all_equal(v, det);
+        det += " first=" + std::to_string(v.size() > 1 ? v[1].clk_mc : 0) + " (want 208)";
+        if (variant == 0)
+            check("CT-OVS-06", "A 28 MHz prelude ending off the 3.5 MHz grid: the CPU idles to the next "
+                  "clock edge, every IN finds counter * 8 == clock - frame start "
+                  "(zxnext_top_issue4.vhd:994-1029 CLK_3M5_CONT)", good, det);
+        else
+            check("CT-OVS-07", "The same into 7 MHz: counter * 4 == clock - frame start "
+                  "(CLK_CPU = CLK_7, zxnext_top_issue4.vhd:1005-1012)", good, det);
+        // CT-OVS-09 shares the 3.5 MHz run: a CTC timer (it ticks on CLK_28, ctc.vhd) must be where a
+        // reference CTC is that was ticked once for every CLK_28 edge up to the same time.
+        if (variant == 0) {
+            bool same = !c.empty();
+            for (const auto& x : c) {
+                Ctc ref;
+                ref.write(3, 0x05);
+                ref.write(3, 0x00);
+                ref.tick(static_cast<uint32_t>(x.ctc_t));
+                if (ref.channel(3).cycles_to_zc() != x.zc || ref.channel(3).read() != x.cnt) same = false;
+            }
+            check("CT-OVS-09", "The pad is time the devices on the master clock see once: at every IN of the "
+                  "3.5 MHz loop a CTC timer is where a reference CTC ticked for every CLK_28 edge is "
+                  "(ctc.vhd prescaler on i_CLK_28)", ok && shape && same, "ctc channel 3 differs from the reference");
+        }
+        // CT-OVS-10: the Copper runs on CLK_28 too (copper.vhd, one step per cycle). A reference
+        // Copper stepped once per CLK_28 edge up to each IN's clock must be at the same PC.
+        if (variant == 0) {
+            Copper ref;
+            NextReg nr;
+            ref.write_reg_0x62(0x40);
+            uint64_t stepped = 0;
+            bool same = !c.empty();
+            for (const auto& x : c) {
+                for (; stepped < x.clk; ++stepped) ref.execute(0, 0, nr);
+                if (ref.pc() != x.copper_pc) same = false;
+            }
+            check("CT-OVS-10", "The pad is time the Copper sees once: at every IN of the 3.5 MHz loop a running "
+                  "Copper is at the PC of a reference Copper stepped once per CLK_28 edge "
+                  "(copper.vhd, one step per i_CLK_28)", ok && shape && same, "copper pc differs from the reference");
+        }
+    }
+
+    // CT-OVS-08 — a soft reset taken at 28 MHz off the grid: NR 0x07 goes back to 3.5 MHz
+    // (zxnext.vhd:1300) on the running clock, which is then idled to the 3.5 MHz edge.
+    {
+        Emulator emu;
+        std::vector<ovs::Sample> v;
+        std::string det;
+        bool ok = make_emu(emu, MachineType::ZX48K);
+        uint64_t before = 0;
+        if (ok) {
+            const std::vector<uint8_t> pre = {0xED, 0x91, 0x07, 0x03, 0x3E, 0x00};  // NEXTREG 7,3; LD A,0
+            const std::vector<uint8_t> loop = {0xED, 0x78, 0x3E, 0x00, 0x18, 0xFA};
+            for (size_t i = 0; i < pre.size(); ++i)
+                emu.mmu().write(static_cast<uint16_t>(0x8000 + i), pre[i]);
+            for (size_t i = 0; i < loop.size(); ++i)
+                emu.mmu().write(static_cast<uint16_t>(0x8100 + i), loop[i]);
+            auto r = emu.cpu().get_registers();
+            r.PC = 0x8000; r.BC = 0x0011; r.IFF1 = r.IFF2 = 0;
+            emu.cpu().set_registers(r);
+            emu.execute_single_instruction();   // NEXTREG 7,3: 28 MHz from here
+            emu.execute_single_instruction();   // LD A,0: 7 master cycles
+            before = emu.clock().get() - emu.current_frame_cycle();
+            emu.soft_reset();
+            ovs::record_on_0011(emu, v);   // the reset clears the port handlers
+            r = emu.cpu().get_registers();
+            r.PC = 0x8100; r.BC = 0x0011; r.IFF1 = r.IFF2 = 0;
+            emu.cpu().set_registers(r);
+            emu.run_frame();
+        }
+        det = "before=" + std::to_string(before) + " first=" + std::to_string(v.empty() ? 0 : v[0].clk_mc);
+        const bool shape = before == 169 && !v.empty() && v[0].clk_mc == 176;
+        std::string d2;
+        const bool eq = ovs::all_equal(v, d2);
+        check("CT-OVS-08", "A soft reset at 28 MHz, 169 master cycles into the frame (off the 3.5 MHz grid): "
+              "the CPU resumes on the next edge (176) and every IN finds counter * 8 == clock - frame start "
+              "(zxnext.vhd:1300)", ok && shape && eq, det + " " + d2);
+    }
 }
 
 // GH #324 -- the Pentagon personality has no contention (machine_timing_pentagon
@@ -5534,6 +6168,325 @@ static void test_pentagon_no_contention() {
           "[zxnext.vhd:5769-5770]",
           default_machine_timing_for(MachineType::PENTAGON) == MachineTimingMode::TimingPentagon &&
               default_machine_timing_for(MachineType::ZX128K) == MachineTimingMode::Timing128);
+}
+
+// GH #639 - core 3.03.03 NR 0x07 bit 2 (turbo) timings under --experimental-core-30303. INTERIM spec, from
+// measurements: NextDAAD 1f1d48c's turbo table (tests/vidraw_contract.py:5101-5138) is assumption T2, its
+// same-choice-list siblings T3 (t80n_mcode.vhd:928-937, 2095-2099, 2258-2259), the I/O block instructions
+// keep Zilog timing T4 (measured: ini on $EB, 16.00 T a byte, KS3 RAW1C), everything else T5, and the
+// timings change only at a committed 28 MHz T6. To be reconciled with the 3.03.03 VHDL in GH #632.
+namespace {
+
+struct T303Regs {
+    uint16_t af = 0x0000, bc = 0x0000, de = 0x9400, hl = 0x9000, sp = 0x9800, ix = 0x9000;
+};
+
+// Code at 0x8000 (slot 4 -> page 0x20, plain SRAM). Steps up to `max_steps` instructions, stopping when
+// PC leaves the code (a repeating block instruction ends when its last iteration retires); returns the
+// T-states spent.
+uint64_t t303_run(Emulator& emu, std::initializer_list<uint8_t> code, const T303Regs& g,
+                  int max_steps = 1) {
+    emu.nextreg().write(0x54, 0x20);
+    uint16_t a = 0x8000;
+    for (uint8_t b : code) emu.mmu().write(a++, b);
+    const uint16_t end = a;
+    for (uint16_t q = 0x9000; q < 0x9010; ++q) emu.mmu().write(q, 0x00);
+    Z80Registers r = emu.cpu().get_registers();
+    r.PC = 0x8000; r.AF = g.af; r.BC = g.bc; r.DE = g.de; r.HL = g.hl; r.SP = g.sp; r.IX = g.ix;
+    r.halted = false; r.IFF1 = r.IFF2 = 0;
+    emu.cpu().set_registers(r);
+    const uint64_t before = emu.monotonic_tstates();
+    for (int i = 0; i < max_steps; ++i) {
+        emu.execute_single_instruction();
+        const uint16_t pc = emu.cpu().get_registers().PC;
+        if (pc < 0x8000 || pc >= end) break;
+    }
+    return emu.monotonic_tstates() - before;
+}
+
+// A Next machine with the option, NR 0x07 = `nr07` written and committed (28 MHz needs bits 1:0 = 3).
+bool t303_emu(Emulator& emu, uint8_t nr07, const char* id) {
+    if (!make_emu_zw28(emu, MachineType::ZXN_ISSUE2)) {
+        check(id, "Emulator::init failed (Next machine)", false, "init returned false");
+        return false;
+    }
+    sw28_set_speed(emu, nr07);
+    return true;
+}
+
+struct T303Row {
+    const char* id;
+    std::initializer_list<uint8_t> code;
+    T303Regs regs;
+    uint64_t expect;
+    const char* desc;
+    int steps = 1;
+};
+
+void t303_table(const T303Row* rows, size_t n, uint8_t nr07) {
+    for (size_t i = 0; i < n; ++i) {
+        Emulator emu;
+        if (!t303_emu(emu, nr07, rows[i].id)) continue;
+        const uint64_t t = t303_run(emu, rows[i].code, rows[i].regs, rows[i].steps);
+        check(rows[i].id, rows[i].desc, t == rows[i].expect,
+              fmt("t=%llu expected=%llu", static_cast<unsigned long long>(t),
+                  static_cast<unsigned long long>(rows[i].expect)));
+    }
+}
+
+} // namespace
+
+[[gnu::noinline]] static void test_t303_unprefixed() {
+    const T303Regs z{};
+    T303Regs fz;  fz.af = 0x0040;   // Z
+    T303Regs fc;  fc.af = 0x0001;   // C
+    T303Regs fpe; fpe.af = 0x0004;  // P/V
+    T303Regs fm;  fm.af = 0x0080;   // S
+    T303Regs b2;  b2.bc = 0x0200;
+    T303Regs b1;  b1.bc = 0x0100;
+    const T303Row rows[] = {
+        {"CT-T303-01", {0x03}, z, 4, "turbo: INC BC = 4 T (Zilog 6); T2 `:5105`"},
+        {"CT-T303-02", {0x13}, z, 4, "turbo: INC DE = 4 T; T2"},
+        {"CT-T303-03", {0x23}, z, 4, "turbo: INC HL = 4 T; T2"},
+        {"CT-T303-04", {0x33}, z, 4, "turbo: INC SP = 4 T, the sibling of INC HL in t80n_mcode.vhd:928-937; T3"},
+        {"CT-T303-05", {0x0B}, z, 4, "turbo: DEC BC = 4 T; T2"},
+        {"CT-T303-06", {0x1B}, z, 4, "turbo: DEC DE = 4 T; T2"},
+        {"CT-T303-07", {0x2B}, z, 4, "turbo: DEC HL = 4 T; T2"},
+        {"CT-T303-08", {0x3B}, z, 4, "turbo: DEC SP = 4 T; T3"},
+        {"CT-T303-09", {0xF9}, z, 4, "turbo: LD SP,HL = 4 T (Zilog 6); T2 `:5105`"},
+        {"CT-T303-10", {0x09}, z, 10, "turbo: ADD HL,BC = 10 T (Zilog 11); T2 `:5106`"},
+        {"CT-T303-11", {0x19}, z, 10, "turbo: ADD HL,DE = 10 T; T2"},
+        {"CT-T303-12", {0x29}, z, 10, "turbo: ADD HL,HL = 10 T; T2"},
+        {"CT-T303-13", {0x39}, z, 10, "turbo: ADD HL,SP = 10 T; T2"},
+        {"CT-T303-14", {0x18, 0x00}, z, 10, "turbo: JR e = 10 T (Zilog 12); T2 `:5106`"},
+        {"CT-T303-15", {0x20, 0x00}, z, 10, "turbo: JR NZ taken = 10 T; T2 `:5110`"},
+        {"CT-T303-16", {0x28, 0x00}, fz, 10, "turbo: JR Z taken = 10 T; T2"},
+        {"CT-T303-17", {0x30, 0x00}, z, 10, "turbo: JR NC taken = 10 T; T2"},
+        {"CT-T303-18", {0x38, 0x00}, fc, 10, "turbo: JR C taken = 10 T; T2"},
+        {"CT-T303-19", {0x20, 0x00}, fz, 7, "turbo: JR NZ not taken = 7 T, unchanged; T2 `:5110`"},
+        {"CT-T303-20", {0x10, 0x00}, b2, 10, "turbo: DJNZ taken = 10 T (Zilog 13); T2 `:5109`"},
+        {"CT-T303-21", {0x10, 0x00}, b1, 8, "turbo: DJNZ not taken = 8 T, unchanged; T2 `:5109`"},
+        {"CT-T303-22", {0x34}, z, 10, "turbo: INC (HL) = 10 T (Zilog 11); T2 `:5106`"},
+        {"CT-T303-23", {0x35}, z, 10, "turbo: DEC (HL) = 10 T; T2"},
+        {"CT-T303-24", {0xCD, 0x00, 0x90}, z, 16, "turbo: CALL nn = 16 T (Zilog 17); T2 `:5107`"},
+        {"CT-T303-25", {0xC4, 0x00, 0x90}, z, 16, "turbo: CALL NZ taken = 16 T; T2 `:5112`"},
+        {"CT-T303-26", {0xC4, 0x00, 0x90}, fz, 10, "turbo: CALL NZ not taken = 10 T, unchanged; T2 `:5112`"},
+        {"CT-T303-27", {0xC0}, z, 10, "turbo: RET NZ taken = 10 T (Zilog 11); T2 `:5111`"},
+        {"CT-T303-28", {0xC8}, fz, 10, "turbo: RET Z taken = 10 T; T2"},
+        {"CT-T303-29", {0xD0}, z, 10, "turbo: RET NC taken = 10 T; T2"},
+        {"CT-T303-30", {0xD8}, fc, 10, "turbo: RET C taken = 10 T; T2"},
+        {"CT-T303-31", {0xE0}, z, 10, "turbo: RET PO taken = 10 T; T2"},
+        {"CT-T303-32", {0xE8}, fpe, 10, "turbo: RET PE taken = 10 T; T2"},
+        {"CT-T303-33", {0xF0}, z, 10, "turbo: RET P taken = 10 T; T2"},
+        {"CT-T303-34", {0xF8}, fm, 10, "turbo: RET M taken = 10 T; T2"},
+        {"CT-T303-35", {0xC0}, fz, 4, "turbo: RET NZ not taken = 4 T (Zilog 5); T2 `:5111`"},
+        {"CT-T303-36", {0xE3}, z, 17, "turbo: EX (SP),HL = 17 T (Zilog 19); T2 `:5107`"},
+    };
+    t303_table(rows, sizeof(rows) / sizeof(rows[0]), 7);
+}
+
+[[gnu::noinline]] static void test_t303_cb() {
+    const T303Regs z{};
+    const T303Row rows[] = {
+        {"CT-T303-C01", {0xCB, 0x06}, z, 14, "turbo: CB 06 = RLC (HL) = 14 T (Zilog 15); T2 CB rule `:5138`"},
+        {"CT-T303-C02", {0xCB, 0x0E}, z, 14, "turbo: CB 0E = RRC (HL) = 14 T (Zilog 15); T2 CB rule `:5138`"},
+        {"CT-T303-C03", {0xCB, 0x16}, z, 14, "turbo: CB 16 = RL (HL) = 14 T (Zilog 15); T2 CB rule `:5138`"},
+        {"CT-T303-C04", {0xCB, 0x1E}, z, 14, "turbo: CB 1E = RR (HL) = 14 T (Zilog 15); T2 CB rule `:5138`"},
+        {"CT-T303-C05", {0xCB, 0x26}, z, 14, "turbo: CB 26 = SLA (HL) = 14 T (Zilog 15); T2 CB rule `:5138`"},
+        {"CT-T303-C06", {0xCB, 0x2E}, z, 14, "turbo: CB 2E = SRA (HL) = 14 T (Zilog 15); T2 CB rule `:5138`"},
+        {"CT-T303-C07", {0xCB, 0x36}, z, 14, "turbo: CB 36 = SLL (HL) = 14 T (Zilog 15); T2 CB rule `:5138`"},
+        {"CT-T303-C08", {0xCB, 0x3E}, z, 14, "turbo: CB 3E = SRL (HL) = 14 T (Zilog 15); T2 CB rule `:5138`"},
+        {"CT-T303-C09", {0xCB, 0x46}, z, 11, "turbo: CB 46 = BIT 0,(HL) = 11 T (Zilog 12); T2 CB rule `:5138`"},
+        {"CT-T303-C10", {0xCB, 0x4E}, z, 11, "turbo: CB 4E = BIT 1,(HL) = 11 T (Zilog 12); T2 CB rule `:5138`"},
+        {"CT-T303-C11", {0xCB, 0x56}, z, 11, "turbo: CB 56 = BIT 2,(HL) = 11 T (Zilog 12); T2 CB rule `:5138`"},
+        {"CT-T303-C12", {0xCB, 0x5E}, z, 11, "turbo: CB 5E = BIT 3,(HL) = 11 T (Zilog 12); T2 CB rule `:5138`"},
+        {"CT-T303-C13", {0xCB, 0x66}, z, 11, "turbo: CB 66 = BIT 4,(HL) = 11 T (Zilog 12); T2 CB rule `:5138`"},
+        {"CT-T303-C14", {0xCB, 0x6E}, z, 11, "turbo: CB 6E = BIT 5,(HL) = 11 T (Zilog 12); T2 CB rule `:5138`"},
+        {"CT-T303-C15", {0xCB, 0x76}, z, 11, "turbo: CB 76 = BIT 6,(HL) = 11 T (Zilog 12); T2 CB rule `:5138`"},
+        {"CT-T303-C16", {0xCB, 0x7E}, z, 11, "turbo: CB 7E = BIT 7,(HL) = 11 T (Zilog 12); T2 CB rule `:5138`"},
+        {"CT-T303-C17", {0xCB, 0x86}, z, 14, "turbo: CB 86 = RES 0,(HL) = 14 T (Zilog 15); T2 CB rule `:5138`"},
+        {"CT-T303-C18", {0xCB, 0x8E}, z, 14, "turbo: CB 8E = RES 1,(HL) = 14 T (Zilog 15); T2 CB rule `:5138`"},
+        {"CT-T303-C19", {0xCB, 0x96}, z, 14, "turbo: CB 96 = RES 2,(HL) = 14 T (Zilog 15); T2 CB rule `:5138`"},
+        {"CT-T303-C20", {0xCB, 0x9E}, z, 14, "turbo: CB 9E = RES 3,(HL) = 14 T (Zilog 15); T2 CB rule `:5138`"},
+        {"CT-T303-C21", {0xCB, 0xA6}, z, 14, "turbo: CB A6 = RES 4,(HL) = 14 T (Zilog 15); T2 CB rule `:5138`"},
+        {"CT-T303-C22", {0xCB, 0xAE}, z, 14, "turbo: CB AE = RES 5,(HL) = 14 T (Zilog 15); T2 CB rule `:5138`"},
+        {"CT-T303-C23", {0xCB, 0xB6}, z, 14, "turbo: CB B6 = RES 6,(HL) = 14 T (Zilog 15); T2 CB rule `:5138`"},
+        {"CT-T303-C24", {0xCB, 0xBE}, z, 14, "turbo: CB BE = RES 7,(HL) = 14 T (Zilog 15); T2 CB rule `:5138`"},
+        {"CT-T303-C25", {0xCB, 0xC6}, z, 14, "turbo: CB C6 = SET 0,(HL) = 14 T (Zilog 15); T2 CB rule `:5138`"},
+        {"CT-T303-C26", {0xCB, 0xCE}, z, 14, "turbo: CB CE = SET 1,(HL) = 14 T (Zilog 15); T2 CB rule `:5138`"},
+        {"CT-T303-C27", {0xCB, 0xD6}, z, 14, "turbo: CB D6 = SET 2,(HL) = 14 T (Zilog 15); T2 CB rule `:5138`"},
+        {"CT-T303-C28", {0xCB, 0xDE}, z, 14, "turbo: CB DE = SET 3,(HL) = 14 T (Zilog 15); T2 CB rule `:5138`"},
+        {"CT-T303-C29", {0xCB, 0xE6}, z, 14, "turbo: CB E6 = SET 4,(HL) = 14 T (Zilog 15); T2 CB rule `:5138`"},
+        {"CT-T303-C30", {0xCB, 0xEE}, z, 14, "turbo: CB EE = SET 5,(HL) = 14 T (Zilog 15); T2 CB rule `:5138`"},
+        {"CT-T303-C31", {0xCB, 0xF6}, z, 14, "turbo: CB F6 = SET 6,(HL) = 14 T (Zilog 15); T2 CB rule `:5138`"},
+        {"CT-T303-C32", {0xCB, 0xFE}, z, 14, "turbo: CB FE = SET 7,(HL) = 14 T (Zilog 15); T2 CB rule `:5138`"},
+    };
+    t303_table(rows, sizeof(rows) / sizeof(rows[0]), 7);
+}
+
+[[gnu::noinline]] static void test_t303_ed() {
+    const T303Regs z{};
+    T303Regs b2; b2.bc = 0x0002;
+    T303Regs ca; ca.af = 0x0100; ca.bc = 0x0002;   // A = 1, never equals the 0 bytes read: no CPI match
+    const T303Row rows[] = {
+        {"CT-T303-41", {0xED, 0x4A}, z, 14, "turbo: ADC HL,BC = 14 T (Zilog 15); T2 `:5114`"},
+        {"CT-T303-42", {0xED, 0x5A}, z, 14, "turbo: ADC HL,DE = 14 T; T2"},
+        {"CT-T303-43", {0xED, 0x6A}, z, 14, "turbo: ADC HL,HL = 14 T; T2"},
+        {"CT-T303-44", {0xED, 0x7A}, z, 14, "turbo: ADC HL,SP = 14 T; T2"},
+        {"CT-T303-45", {0xED, 0x42}, z, 14, "turbo: SBC HL,BC = 14 T; T2"},
+        {"CT-T303-46", {0xED, 0x52}, z, 14, "turbo: SBC HL,DE = 14 T; T2"},
+        {"CT-T303-47", {0xED, 0x62}, z, 14, "turbo: SBC HL,HL = 14 T; T2"},
+        {"CT-T303-48", {0xED, 0x72}, z, 14, "turbo: SBC HL,SP = 14 T; T2"},
+        {"CT-T303-49", {0xED, 0xA0}, b2, 14, "turbo: LDI = 14 T (Zilog 16); T2 `:5114`"},
+        {"CT-T303-50", {0xED, 0xA8}, b2, 14, "turbo: LDD = 14 T, the sibling of LDI in t80n_mcode.vhd:2095; T3"},
+        {"CT-T303-51", {0xED, 0xB0}, b2, 31, "turbo: LDIR with BC=2 = 31 T = 17n-3 (Zilog 37); T2 `:5129`", 2},
+        {"CT-T303-52", {0xED, 0xB8}, b2, 31, "turbo: LDDR with BC=2 = 31 T = 17n-3; T3", 2},
+        {"CT-T303-53", {0xED, 0xA1}, ca, 14, "turbo: CPI (no match, BC=2) = 14 T (Zilog 16); T2 `:5114`"},
+        {"CT-T303-54", {0xED, 0xA9}, ca, 14, "turbo: CPD (no match, BC=2) = 14 T, the sibling of CPI in t80n_mcode.vhd:2258; T3"},
+        {"CT-T303-55", {0xED, 0xA4}, b2, 14, "turbo: LDIX = 14 T (Zilog-shaped 16), listed with LDI in t80n_mcode.vhd:2095-2099; T3"},
+        {"CT-T303-56", {0xED, 0xB4}, b2, 31, "turbo: LDIRX with BC=2 = 31 T = 17n-3; T3", 2},
+    };
+    t303_table(rows, sizeof(rows) / sizeof(rows[0]), 7);
+}
+
+// T4 and T5: what keeps its Zilog timing in turbo.
+[[gnu::noinline]] static void test_t303_unchanged() {
+    const T303Regs z{};
+    T303Regs b2; b2.bc = 0x01FE;     // B = 1, a port with no device
+    T303Regs bb; bb.bc = 0x02FE;     // B = 2
+    T303Regs cp; cp.af = 0x0100; cp.bc = 0x0002;
+    const T303Row rows[] = {
+        {"CT-T303-60", {0xC5}, z, 11, "turbo: PUSH BC keeps 11 T; T5"},
+        {"CT-T303-61", {0xC9}, z, 10, "turbo: RET keeps 10 T; T5"},
+        {"CT-T303-62", {0x7E}, z, 7, "turbo: LD A,(HL) keeps 7 T; T5"},
+        {"CT-T303-63", {0xDB, 0x1F}, z, 11, "turbo: IN A,(n) keeps 11 T; T5"},
+        {"CT-T303-64", {0xED, 0xA2}, b2, 16, "turbo: INI keeps 16 T (measured: ini on $EB, no shortening); T4"},
+        {"CT-T303-65", {0xED, 0xA3}, b2, 16, "turbo: OUTI keeps 16 T; T4"},
+        {"CT-T303-66", {0xED, 0xB2}, bb, 37, "turbo: INIR with B=2 keeps 37 T; T4", 2},
+        {"CT-T303-67", {0xED, 0xB3}, bb, 37, "turbo: OTIR with B=2 keeps 37 T; T4", 2},
+        {"CT-T303-68", {0xED, 0x90}, z, 16, "turbo: OUTINB keeps 16 T; T4"},
+        {"CT-T303-69", {0xED, 0xB1}, cp, 37, "turbo: CPIR (no match, BC=2) keeps 37 T (cpir/cpdr unchanged); T5", 2},
+        {"CT-T303-70", {0xDD, 0x23}, z, 10, "turbo: INC IX keeps 10 T (prefixed forms unchanged); T5"},
+        {"CT-T303-71", {0xDD, 0x09}, z, 15, "turbo: ADD IX,BC keeps 15 T; T5"},
+        {"CT-T303-72", {0xDD, 0xE3}, z, 23, "turbo: EX (SP),IX keeps 23 T; T5"},
+        {"CT-T303-73", {0xDD, 0x34, 0x00}, z, 23, "turbo: INC (IX+d) keeps 23 T; T5"},
+        {"CT-T303-74", {0xDD, 0xCB, 0x00, 0x46}, z, 20, "turbo: BIT 0,(IX+d) keeps 20 T; T5"},
+        {"CT-T303-75", {0xDD, 0x03}, z, 8, "turbo: DD 03 (the prefix falls through to INC BC) = 4 + 4 T: the opcode takes T2; T5"},
+    };
+    t303_table(rows, sizeof(rows) / sizeof(rows[0]), 7);
+}
+
+// T6, T1 and the state / reset paths.
+[[gnu::noinline]] static void test_t303_gating() {
+    const T303Regs z{};
+    auto inc_bc = [&z](Emulator& emu) { return t303_run(emu, {0x03}, z); };
+    auto u = [](uint64_t v) { return static_cast<unsigned long long>(v); };
+
+    {   // CT-T303-80: turbo below 28 MHz changes nothing
+        Emulator emu;
+        if (t303_emu(emu, 0x06, "CT-T303-80")) {
+            const uint64_t t = inc_bc(emu);
+            check("CT-T303-80", "NR 0x07 = %110 (14 MHz, turbo bit set): INC BC = 6 T, turbo acts at a committed 28 MHz only; T6",
+                  t == 6, fmt("t=%llu expected=6", u(t)));
+        }
+    }
+    {   // CT-T303-81: option OFF
+        Emulator emu;
+        if (!make_emu(emu, MachineType::ZXN_ISSUE2)) {
+            check("CT-T303-81", "Emulator::init failed (Next machine)", false, "init returned false");
+        } else {
+            sw28_set_speed(emu, 0x07);
+            const uint64_t t = inc_bc(emu);
+            check("CT-T303-81",
+                  "option OFF, NR 0x07 = %111 at 28 MHz: INC BC = 7 T (3.02.03: the M1 read waits, bit 2 is not stored; "
+                  "zxnext.vhd:5789,3171-3181); T1",
+                  t == 7, fmt("t=%llu expected=7", u(t)));
+        }
+    }
+    {   // CT-T303-82: bit 2 clear at 28 MHz; runs AFTER armed rows in this process (the flag is sampled per slot)
+        Emulator emu;
+        if (t303_emu(emu, 0x03, "CT-T303-82")) {
+            const uint64_t t = inc_bc(emu);
+            check("CT-T303-82", "option ON, NR 0x07 = %011 (28 MHz, no turbo): INC BC = 6 T; T1", t == 6,
+                  fmt("t=%llu expected=6", u(t)));
+        }
+    }
+    {   // CT-T303-83: state save/load
+        Emulator src;
+        Emulator dst;
+        if (t303_emu(src, 0x07, "CT-T303-83") && make_emu_zw28(dst, MachineType::ZXN_ISSUE2)) {
+            StateWriter measure;
+            src.save_state(measure);
+            std::vector<uint8_t> buf(measure.position(), 0);
+            StateWriter w(buf.data(), buf.size());
+            src.save_state(w);
+            StateReader r(buf.data(), buf.size());
+            dst.load_state(r);
+            const uint64_t t = inc_bc(dst);
+            check("CT-T303-83", "a state saved with turbo on and loaded into a fresh option-on machine: INC BC = 4 T (turbo is re-derived from NR 0x07); T6",
+                  t == 4, fmt("t=%llu expected=4", u(t)));
+        } else {
+            check("CT-T303-83", "Emulator::init failed", false, "init returned false");
+        }
+    }
+    {   // CT-T303-84: soft reset
+        Emulator emu;
+        if (t303_emu(emu, 0x07, "CT-T303-84")) {
+            emu.soft_reset();
+            // The speed is committed straight into the model: an NR 0x07 write would clear the pending turbo
+            // itself and hide a turbo bit the reset left behind.
+            emu.contention().set_cpu_speed(3);
+            const uint64_t t = inc_bc(emu);
+            check("CT-T303-84", "NR 0x07 = %111, soft reset, then a committed 28 MHz with no NR 0x07 write: INC BC = 6 T (the reset cleared turbo with the speed; zxnext.vhd:5785-5786); T6",
+                  t == 6, fmt("t=%llu expected=6", u(t)));
+        }
+    }
+}
+
+// CT-T303-86: the option gate of load_state. In the default mode the NR 0x07 write keeps bit 2 in the NextReg
+// cache, so only the option term stops a state load from arming turbo in a 3.02.03 machine.
+[[gnu::noinline]] static void test_t303_load_gate() {
+    Emulator src;
+    Emulator dst;
+    if (make_emu(src, MachineType::ZXN_ISSUE2) && make_emu(dst, MachineType::ZXN_ISSUE2)) {
+        sw28_set_speed(src, 0x07);
+        StateWriter measure;
+        src.save_state(measure);
+        std::vector<uint8_t> buf(measure.position(), 0);
+        StateWriter w(buf.data(), buf.size());
+        src.save_state(w);
+        StateReader r(buf.data(), buf.size());
+        dst.load_state(r);
+        const uint64_t t = t303_run(dst, {0x03}, T303Regs{});
+        check("CT-T303-86",
+              "option OFF: a state saved with NR 0x07 = %111 and loaded into a fresh option-off machine: INC BC = 7 T at 28 MHz (3.02.03: the M1 read waits, bit 2 never arms turbo); T1",
+              t == 7, fmt("t=%llu expected=7", static_cast<unsigned long long>(t)));
+    } else {
+        check("CT-T303-86", "Emulator::init failed (Next machine)", false, "init returned false");
+    }
+}
+
+// CT-T303-85: the hardware anchor, NextDAAD KS3 RAW1C (tests/core303/results/2026-11-25-ks3-legRAW1C/report.md):
+// the loop `l: dec bc; ld a,b; or c; jr nz,l` ran 1829 raster lines without and 1548 with turbo (ratio 0.8464).
+[[gnu::noinline]] static void test_t303_anchor() {
+    T303Regs g; g.bc = 1000;
+    uint64_t t_off = 0, t_on = 0;
+    bool ok = true;
+    for (int turbo = 0; turbo < 2; ++turbo) {
+        Emulator emu;
+        if (!t303_emu(emu, turbo ? 0x07 : 0x03, "CT-T303-85")) { ok = false; continue; }
+        const uint64_t t = t303_run(emu, {0x0B, 0x78, 0xB1, 0x20, 0xFB}, g, 5000);
+        (turbo ? t_on : t_off) = t;
+    }
+    // Per iteration: dec bc 6 + ld a,b 4 + or c 4 + jr nz taken 12 = 26 (turbo 4+4+4+10 = 22); the last one
+    // falls through: 21 (turbo 19).
+    const double ratio = t_off ? static_cast<double>(t_on) / static_cast<double>(t_off) : 0.0;
+    check("CT-T303-85",
+          "hardware anchor: 1000 iterations of dec bc; ld a,b; or c; jr nz take 26*999+21 T without turbo and 22*999+19 with, "
+          "ratio inside KS3's [0.8455, 0.8475]",
+          ok && t_off == 26 * 999 + 21 && t_on == 22 * 999 + 19 && ratio >= 0.8455 && ratio <= 0.8475,
+          fmt("off=%llu on=%llu ratio=%.4f", static_cast<unsigned long long>(t_off),
+              static_cast<unsigned long long>(t_on), ratio));
 }
 
 int main() {
@@ -5614,8 +6567,22 @@ int main() {
     // GH #92 — 28 MHz SRAM read wait (zxnext.vhd:3171-3181).
     test_sw28_sram_read_wait();
     std::printf("  Group: CT-SW28        — done\n");
+    test_sw28x_zero_wait();
+    std::printf("  Group: CT-SW28X       - done\n");
     test_pfxch_contention();
     std::printf("  Group: CT-PFXCH       - done\n");
+
+    // GH #639 - core 3.03.03 turbo timings (NR 0x07 bit 2). The armed groups run first, so CT-T303-82 and
+    // -84 prove the per-slot flag is re-sampled.
+    set_group("CT-T303");
+    test_t303_unprefixed();
+    test_t303_cb();
+    test_t303_ed();
+    test_t303_unchanged();
+    test_t303_anchor();
+    test_t303_gating();
+    test_t303_load_gate();
+    std::printf("  Group: CT-T303        - done\n");
 
     // GH #183 — ULA hc-origin phase invariance (zxula_timing.vhd:344,
     // 423-451; zxula.vhd:582-583).
@@ -5626,9 +6593,15 @@ int main() {
     test_gh265_port_read_after_stretch();
     std::printf("  Group: CT-GH265       — done\n");
 
+    test_c303_nextreg_read_bus();
+    std::printf("  Group: C303-NextRegRead-Bus — done\n");
+
     // GH #265 follow-up — verifier findings 2 and 4.
     test_io_clock_contention();
     std::printf("  Group: CT-IOC         — done\n");
+    // GH #636 — the +3 wait phase and the +3 no-MREQ cycles.
+    test_p3_wait_phase();
+    std::printf("  Group: CT-P3PH/NM     — done\n");
     test_overshoot_counter();
     std::printf("  Group: CT-OVS         — done\n");
 

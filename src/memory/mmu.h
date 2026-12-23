@@ -513,6 +513,45 @@ public:
         attr_mux_record_(page, off, val);
     }
 
+    /// zxnDDMA physical access (GH #630, ZXNDDMA-INTERIM-REQUIREMENTS DDMA-P-01..-P-04):
+    /// `phys` is the DMA's 22-bit SRAM address, no MMU. A Next machine's `ram_` IS the
+    /// SRAM, addressed as the VHDL sram_addr (ROMs and DivMMC/Multiface/alt ROM below
+    /// 0x40000, RAM page n at 0x40000 + n * 0x2000), wrapped at 2 MB (issue 2 leaves
+    /// SRAM address bit 21 unconnected, zxnext_top_issue2.vhd:1283, :2432). The bank 5 /
+    /// bank 7 BRAMs are separate buffers there, so these never touch them (DDMA-P-03).
+    /// No write protection (OP-11). A write is logged BEFORE the store so Layer 2's beam
+    /// replay sees it (sram_beam_log.h writers list).
+    uint8_t phys_read(uint32_t phys) const {
+        const uint32_t a = phys & 0x1FFFFF;
+        if (rom_in_sram_) {
+            const uint8_t* p = ram_.page_ptr(static_cast<uint16_t>(a >> 13));
+            return p ? p[a & 0x1FFF] : 0xFF;
+        }
+        // KNOWN DIVERGENCE: the other machine models keep ROM, DivMMC and Multiface
+        // outside `ram_`, so SRAM below 0x40000 does not exist there.
+        if (a < 0x40000) return 0xFF;
+        const uint8_t* p = ram_.page_ptr(static_cast<uint16_t>((a >> 13) - 0x20));
+        return p ? p[a & 0x1FFF] : 0xFF;
+    }
+    void phys_write(uint32_t phys, uint8_t val) {
+        const uint32_t a = phys & 0x1FFFFF;
+        if (rom_in_sram_) {
+            uint8_t* p = ram_.page_ptr(static_cast<uint16_t>(a >> 13));
+            if (!p) return;
+            p += a & 0x1FFF;
+            sram_log_write_(p, val);        // no attr_mux_record_: BRAM is not reached
+            *p = val;
+            return;
+        }
+        if (a < 0x40000) return;            // KNOWN DIVERGENCE (see phys_read)
+        const uint8_t page = static_cast<uint8_t>((a >> 13) - 0x20);
+        uint8_t* p = ram_.page_ptr(page);
+        if (!p) return;
+        p += a & 0x1FFF;
+        log_page_store(page, static_cast<uint16_t>(a & 0x1FFF), p, val);   // bank 5/7 ARE plain RAM here
+        *p = val;
+    }
+
     /// True beam position at the exact T-state the write lands on the bus,
     /// as derived from the FUSE T-state counter in fuse_z80_writebyte().
     /// `vc` is raw scanline (frame-relative); it is converted to the same

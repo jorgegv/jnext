@@ -87,6 +87,7 @@ private:
     bool remote_host_ok();   // refuses a Remote target host the link grammar refuses
     void browse_directory(QLineEdit* target);
     void browse_sd_image(QLineEdit* target);
+    void browse_gamepad_mappings(QLineEdit* target);   // GH #626
 
     QComboBox* machine_combo_    = nullptr;
     QComboBox* cpu_speed_combo_  = nullptr;
@@ -94,7 +95,10 @@ private:
     QComboBox* when_slow_combo_  = nullptr;   // issue #35
     QSpinBox*  fast_boot_spin_   = nullptr;   // GH #499
     QCheckBox* fast_boot_hide_check_ = nullptr;   // GH #544
+    QCheckBox* instant_boot_check_ = nullptr;     // GH #643
     QCheckBox* check_for_updates_check_ = nullptr;   // GH #593
+    QCheckBox* full_border_check_ = nullptr;          // GH #594
+    QCheckBox* fullscreen_fit_check_ = nullptr;       // GH #594
     QComboBox* scale_combo_      = nullptr;
     // The CRT effect is ONE choice, a pop-up: off, scanlines, or a shader look (Soft scanlines, TV, PC).
     enum { CRT_OFF = 0, CRT_SCANLINES = 1, CRT_TV = 2, CRT_PC = 3, CRT_SOFT = 4 };
@@ -102,10 +106,12 @@ private:
     QCheckBox* silent_check_     = nullptr;
     QCheckBox* tape_fast_check_  = nullptr;
     QCheckBox* tape_auto_check_  = nullptr;
+    QCheckBox* reload_on_change_check_ = nullptr;   // GH #616
 
     QComboBox* joy1_source_combo_ = nullptr;   // Task 79
     QComboBox* joy2_source_combo_ = nullptr;
     QComboBox* mouse_release_combo_ = nullptr;   // GH #365
+    QLineEdit* gamepad_mappings_edit_ = nullptr; // GH #626
     // GH #311 — the choices come from joy_choices(), the same builder the Input
     // menu uses. The dialog edits copies of these, so a controller that is not
     // plugged in right now keeps its (id, name) through OK.

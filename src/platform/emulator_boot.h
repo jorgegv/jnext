@@ -295,6 +295,8 @@ inline void emulator_cold_boot(Emulator& emu, const EmulatorConfig& cfg) {
     const uint8_t saved_mute   = emu.audio_mute_mask();
     const uint16_t saved_channel_mute = emu.audio_channel_mute_mask();
 
+    auto saved_printf          = std::move(emu.on_magic_printf);   // GH #652: host hook, not machine state
+
     const auto saved_drops     = emu.audio_drops();   // GH #530: host state, like the mask
     auto saved_esxdos_state    = emu.esxdos_stub_state();
     // GH #93 — a card change still pending dies with the machine unless it is
@@ -310,6 +312,9 @@ inline void emulator_cold_boot(Emulator& emu, const EmulatorConfig& cfg) {
     // since `cfg` was made). The old machine finishes the file; the new one
     // appends to it.
     boot_cfg.tape_save_file = emu.config().tape_save_file;
+    // GH #594 - the full-border display setting is the user's, changed live from
+    // the View menu or Preferences: the new machine keeps what the old one showed.
+    boot_cfg.full_border = emu.config().full_border;
 
     emu.~Emulator();
     new (&emu) Emulator();
@@ -392,6 +397,7 @@ inline void emulator_cold_boot(Emulator& emu, const EmulatorConfig& cfg) {
     // restore here would now be a second owner, so it is gone (qt-frontend.md
     // §7, B3 obligation 1).
     // ────────────────────────────────────────────────────────────────────────
+    emu.on_magic_printf = std::move(saved_printf);
     emu.carry_framebuffer_generation(saved_fb_generation);
     emu.set_audio_mute_mask(saved_mute);
     emu.set_audio_channel_mute_mask(saved_channel_mute);

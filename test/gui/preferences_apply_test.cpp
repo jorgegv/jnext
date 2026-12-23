@@ -2182,6 +2182,76 @@ void test_check_for_updates_control()
           " kept=" + std::to_string(kept) + " ticked=" + std::to_string(ticked));
 }
 
+// PA-47: GH #616 - the Startup tab's "Reload the last file when it changes on disk" check box is filled from the saved
+// value (true), an untouched Apply carries true through (a persisted field with no control would be wiped), and unticking it
+// collects false. Oracle: the owner's decision on the issue (a Preferences check box); the dialog's own collect().
+void test_reload_on_change_control()
+{
+    AppConfigData initial;
+    initial.reload_on_change = true;
+    PreferencesDialog dlg(initial);
+    auto* box = dlg.findChild<QCheckBox*>(QStringLiteral("reloadOnChangeCheck"));
+    auto* tabs = dlg.findChild<QTabWidget*>();
+    const bool on_startup_tab = box && tabs && tabs->tabText(tabs->indexOf(box->parentWidget())) == QStringLiteral("Startup");
+    const bool filled = box && box->isChecked() && box->text() == QStringLiteral("Reload the last file when it changes on disk");
+    bool kept = false, cleared = false;
+    if (box) {
+        AppConfigData got;
+        bool emitted = false;
+        QObject::connect(&dlg, &PreferencesDialog::apply_requested,
+                         [&](const AppConfigData& cfg) { emitted = true; got = cfg; });
+        auto* buttons = dlg.findChild<QDialogButtonBox*>();
+        auto* apply = buttons ? buttons->button(QDialogButtonBox::Apply) : nullptr;
+        if (apply) {
+            apply->click();
+            kept = emitted && got.reload_on_change;
+            emitted = false;
+            box->setChecked(false);
+            apply->click();
+            cleared = emitted && !got.reload_on_change;
+        }
+    }
+    check("PA-47", "the Startup tab has the Reload the last file when it changes on disk check box, starting from the saved value (true); an untouched Apply carries true and unticking it collects false",
+          on_startup_tab && filled && kept && cleared,
+          std::string("box=") + (box ? "yes" : "no") + " tab=" + std::to_string(on_startup_tab) + " filled=" + std::to_string(filled) +
+          " kept=" + std::to_string(kept) + " cleared=" + std::to_string(cleared));
+}
+
+// PA-48: GH #643 - the Startup tab's "Instant boot into NextZXOS" check box is filled from the saved value (true), an
+// untouched Apply carries true through, and unticking it collects false. Oracle: the issue's wording (a checkbox
+// "instant boot into NextZXOS" in Preferences); the dialog's own collect().
+void test_instant_boot_control()
+{
+    AppConfigData initial;
+    initial.instant_boot = true;
+    PreferencesDialog dlg(initial);
+    auto* box = dlg.findChild<QCheckBox*>(QStringLiteral("instantBootCheck"));
+    auto* tabs = dlg.findChild<QTabWidget*>();
+    const bool on_startup_tab = box && tabs && tabs->tabText(tabs->indexOf(box->parentWidget())) == QStringLiteral("Startup");
+    const bool filled = box && box->isChecked() && box->text() == QStringLiteral("Instant boot into NextZXOS");
+    bool kept = false, cleared = false;
+    if (box) {
+        AppConfigData got;
+        bool emitted = false;
+        QObject::connect(&dlg, &PreferencesDialog::apply_requested,
+                         [&](const AppConfigData& cfg) { emitted = true; got = cfg; });
+        auto* buttons = dlg.findChild<QDialogButtonBox*>();
+        auto* apply = buttons ? buttons->button(QDialogButtonBox::Apply) : nullptr;
+        if (apply) {
+            apply->click();
+            kept = emitted && got.instant_boot;
+            emitted = false;
+            box->setChecked(false);
+            apply->click();
+            cleared = emitted && !got.instant_boot;
+        }
+    }
+    check("PA-48", "the Startup tab has the Instant boot into NextZXOS check box, starting from the saved value (true); an untouched Apply carries true and unticking it collects false",
+          on_startup_tab && filled && kept && cleared,
+          std::string("box=") + (box ? "yes" : "no") + " tab=" + std::to_string(on_startup_tab) + " filled=" + std::to_string(filled) +
+          " kept=" + std::to_string(kept) + " cleared=" + std::to_string(cleared));
+}
+
 // PA-45: GH #595 - the User Interface tab is one QFormLayout of (name label, control) rows: no spanning row, no empty label, no check box
 // or radio button carrying its setting's name as its own text, and every label is the buddy of its control. A later row follows the
 // same shape because this one lists the tab's rows exactly.
@@ -2221,6 +2291,60 @@ void test_user_interface_tab_layout()
           shaped && no_span && buddies && texts_clean && labels == want,
           std::string("form=") + (form ? "yes" : "no") + " shaped=" + std::to_string(shaped) + " no_span=" + std::to_string(no_span) +
           " buddies=" + std::to_string(buddies) + " clean=" + std::to_string(texts_clean) + " labels=" + labels.join("|").toStdString());
+}
+
+// PA-46: GH #626 - the Input tab's "Gamepad mappings file" line edit starts from the saved value, an untouched Apply carries it,
+// an edit comes back from collect(); MainWindow::apply_preferences hands the path to the frontend's callback once, and
+// apply_startup_config does not (the CLI-merged value is already in effect).
+// Oracle: the plan's PA-46; the dialog's own collect() and MainWindow's apply entry points.
+void test_gamepad_mappings_control()
+{
+    AppConfigData initial;
+    initial.gamepad_mappings = QStringLiteral("/srv/u/a b/gamecontrollerdb.txt");
+    PreferencesDialog dlg(initial);
+    auto* edit = dlg.findChild<QLineEdit*>(QStringLiteral("gamepadMappingsEdit"));
+    auto* tabs = dlg.findChild<QTabWidget*>();
+    bool on_input_tab = false;
+    for (QWidget* w = edit; tabs && w; w = w->parentWidget())
+        if (tabs->indexOf(w) >= 0) on_input_tab = tabs->tabText(tabs->indexOf(w)) == QStringLiteral("Input");
+    QLabel* name = nullptr;
+    if (edit)
+        for (auto* form : dlg.findChildren<QFormLayout*>())
+            if (form->parentWidget() && form->parentWidget()->isAncestorOf(edit))
+                name = qobject_cast<QLabel*>(form->labelForField(edit->parentWidget()));
+    const bool filled = edit && edit->text() == initial.gamepad_mappings && name &&
+                        name->text() == QStringLiteral("Gamepad mappings file:");
+    bool kept = false, edited = false;
+    if (edit) {
+        AppConfigData got;
+        bool emitted = false;
+        QObject::connect(&dlg, &PreferencesDialog::apply_requested,
+                         [&](const AppConfigData& cfg) { emitted = true; got = cfg; });
+        auto* buttons = dlg.findChild<QDialogButtonBox*>();
+        auto* apply = buttons ? buttons->button(QDialogButtonBox::Apply) : nullptr;
+        if (apply) {
+            apply->click();
+            kept = emitted && got.gamepad_mappings == initial.gamepad_mappings;
+            emitted = false;
+            edit->setText(QStringLiteral("/tmp/other.txt"));
+            apply->click();
+            edited = emitted && got.gamepad_mappings == QStringLiteral("/tmp/other.txt");
+        }
+    }
+    Fixture f(MachineType::ZX48K);
+    std::vector<std::string> seen;
+    f.win.set_gamepad_mappings_callback([&](const std::string& p) { seen.push_back(p); });
+    AppConfigData cfg = live_prefs(MachineType::ZX48K);
+    cfg.gamepad_mappings = QStringLiteral("/tmp/m.txt");
+    f.win.apply_preferences(cfg);
+    const bool applied = seen.size() == 1 && seen[0] == "/tmp/m.txt";
+    f.win.apply_startup_config(cfg);
+    const bool startup_silent = seen.size() == 1;
+    check("PA-46", "the Input tab has the Gamepad mappings file line edit (labelled, filled from the saved value, an untouched Apply carries it, an edit comes back); apply_preferences hands the path to the frontend once and apply_startup_config does not",
+          on_input_tab && filled && kept && edited && applied && startup_silent,
+          std::string("edit=") + (edit ? "yes" : "no") + " tab=" + std::to_string(on_input_tab) + " filled=" + std::to_string(filled) +
+          " kept=" + std::to_string(kept) + " edited=" + std::to_string(edited) + " applied=" + std::to_string(applied) +
+          " startup_silent=" + std::to_string(startup_silent));
 }
 
 int main(int argc, char** argv)
@@ -2266,7 +2390,10 @@ int main(int argc, char** argv)
     test_remote_host_refused();
     test_sd_manager_style_control();
     test_check_for_updates_control();
+    test_reload_on_change_control();
+    test_instant_boot_control();
     test_user_interface_tab_layout();
+    test_gamepad_mappings_control();
 
     std::printf("Total: %4d  Passed: %4d  Failed: %4d  Skipped: %4d\n",
                 g_total, g_pass, g_fail, 0);

@@ -1302,3 +1302,48 @@ The matrix is a generated artifact now and carries no prose of its own; it
 links here instead. These notes were written alongside the rows they explain.
 
 Created 2026-04-24 (UDIS plan closure) to host end-to-end UDIS-class rows that require a full `Emulator` fixture (NR 0x68 bit 7 ULA-disable observed at the framebuffer level, including Copper mid-frame MOVE NR 0x68,0x80). GH #256 added `PSCAN-G04-02` and Group PLRS (12 rows, all recorded in their groups above); GH #264 added Group EOF255 (12 rows, recorded above); GH #263 added Group SRST (18 rows, recorded above). Runtime: `Total:   50  Passed:   50  Failed:    0  Skipped:    0`. Each row is a live pass. Only the 2 UDIS rows are listed below. Of the other 6 live rows, `PFF-G108-01/02/03` are recorded in the parent `## Compositor` table — they are Compositor plan rows re-homed here 2026-04-28, not new rows; `PFF-G108-02b` is recorded only by sub-letter aliasing under `PFF-G108-02` (the script's `ALIASED` report); and `PFF-G108-04` + `PSCAN-VBLANK-COALESCE-01` are recorded nowhere (its `UNRECORDED` report). Both reports print on every run.
+
+## GH #594: the full-border strip
+
+`FBRD-01..13` (`compositor_integration_test`, group `FBRD-INT`) and `FBC-01..07`
+(`full_border_test`). With the full border on, `Emulator::display_frame()` is the
+640x256 framebuffer with the strip the Next's HDMI output also carries
+(`VideoTiming::hdmi_window()`, `zxula_timing.vhd` `c_hdmi_*`). The strip is outside
+the 320x256 window, where Layer 2, the tilemap and the sprites are clipped off
+(`layer2.vhd:164-167`, `tilemap.vhd:416-419`, `sprites.vhd:1043-1067`), so it is the
+ULA border pixel or the NR 0x4A fallback (`zxnext.vhd:7100-7310`):
+
+- `FBRD-01` border colour 2: every strip row is ULA palette entry `0x10|2` and equals the framebuffer's border pixel (`zxula.vhd:418,543-553`).
+- `FBRD-02` ULA off, Copper NR 0x4A split inside the window: the strip equals the framebuffer pixel on every row.
+- `FBRD-03`, `FBRD-04` the same split in the top (raw line 24) and bottom (raw line 296) strip.
+- `FBRD-05` every NR 0x15 priority x NR 0x68 blend x stencil x ULA enable x NR 0x14 match x tilemap enable x tiles layer mask against the real compositor (1024 combinations; the stencil needs the tilemap enabled and not masked, `zxnext.vhd:7130`).
+- `FBRD-06` a loaded state decides the strip. `FBRD-07` a frame run without rendering publishes nothing.
+- `FBRD-08` ULAnext format 0xFF gives the fallback (`zxula.vhd:498-502`). `FBRD-09` Timex hi-res paper 3 gives ULA palette entry `0x1C` (`zxula.vhd:419,543-553`). `FBRD-10` the host layer mask without the ULA gives the fallback.
+- `FBRD-11` Timex mode x encoder: the framebuffer's border pixel of a display row, the strip and `Ula::border_argb()` agree.
+- `FBRD-12` with the setting off nothing is tracked (zero cost when off): the shown picture is the plain framebuffer, switching on shows one live colour per strip row until the next frame records its own.
+- `FBRD-13` each `set_full_border()` toggle advances the framebuffer generation, and on / off / on with the fallback colour changed in between and no frame run shows the new live colour.
+- `FBC-01..07` the pure compose (`src/video/full_border.h`): output size, placement, the 60 Hz crop, per-row strip colour, the Pentagon window, the hidden (fast boot) picture, the interior byte for byte.
+
+## GH #642: the border at its raster position
+
+`BRAS-40..49` (`compositor_integration_test`, group `BRAS-INT`): a guest program writes port 0xFE
+at a place the test sweeps one NOP (or one INC HL) at a time, an io observer records the bus
+request edge of each write, and every pixel of the border columns is compared with an oracle
+that scans the VHDL sample instants (`zxula.vhd:368-380,421-431`, `:443-448`;
+`zxnext.vhd:3587-3605`), a different formulation than `border_timing::write_pos()`.
+
+- `BRAS-40`, `BRAS-41` Next at 3.5 MHz, top border row 10, a 53-run sweep, then the same with
+  6 T-states ahead (the other half cell). `BRAS-42` display row 100: strips only, paper untouched.
+- `BRAS-43` a write after the row's last sample: that row keeps its colour, the next starts new.
+- `BRAS-44` Next at 28 MHz, two writes a few T-states apart. `BRAS-45` Pentagon timing: the split
+  is at a column that is not a multiple of 16.
+- `BRAS-46` a DMA burst to port 0xFE: four writes, each at its own time in the burst
+  (`zxnext.vhd:1829,1834`). `BRAS-47` a loaded state keeps row start colours and no split.
+- `BRAS-50` the same DMA transfer without the prescaler, continuous and burst mode (one `execute_burst()` moves
+  every byte with no clock advance between them): distinct, strictly increasing write times.
+  `BRAS-51` the stress variant, 4096 alternating bytes in one continuous-mode transfer.
+  `BRAS-52` a state saved from one Emulator and loaded into a fresh one returns the row start colours
+  of rows 0 and 224..255 (the serialised `border_per_line` offset).
+- `BRAS-49` the splits of one frame are gone in the next (the frame start re-baselines the border).
+- `BRAS-48` full border on: the strip rows above the framebuffer and the left strip of a
+  framebuffer row follow the splits; the in-window pixels are the framebuffer's.

@@ -202,7 +202,7 @@
   <div class="md-source__repository">
     GitHub
     <ul class="md-source__facts jnext-facts">
-      <li class="md-source__fact" title="the jnext version this guide was rendered from">This version: v1.5.1</li>
+      <li class="md-source__fact" title="the jnext version this guide was rendered from">This version: v1.5.43</li>
       <li class="md-source__fact" id="jnext-latest-fact" title="version.yaml on GitHub main, fetched live and uncached">Latest version: &mdash;</li>
     </ul>
   </div>
@@ -283,7 +283,7 @@
   <div class="md-source__repository">
     GitHub
     <ul class="md-source__facts jnext-facts">
-      <li class="md-source__fact" title="the jnext version this guide was rendered from">This version: v1.5.1</li>
+      <li class="md-source__fact" title="the jnext version this guide was rendered from">This version: v1.5.43</li>
       <li class="md-source__fact" id="jnext-latest-fact" title="version.yaml on GitHub main, fetched live and uncached">Latest version: &mdash;</li>
     </ul>
   </div>
@@ -3292,8 +3292,8 @@ plain structs of <code>src/debug/reexport.h</code>.</p>
   <code>view.ghidra.txt</code> exists because on a 48K or 128K machine every RAM label is paged, so the per-space
   files alone would need one overlay per page to import a 48K program into flat memory.</li>
 <li><strong>The Z80N table</strong>, <code>kZ80nEd</code> (<code>disasm.cpp:362</code>), is read by
-  <code>z80n_ed_length()</code> (<code>disasm.cpp:371</code>), by <code>instruction_length()</code> and by
-  <code>is_z80n_extension()</code> (<code>disasm.cpp:813</code>).</li>
+  <code>z80n_ed_length()</code> (<code>disasm.cpp:376</code>), by <code>instruction_length()</code> and by
+  <code>is_z80n_extension()</code> (<code>disasm.cpp:823</code>).</li>
 </ul>
 <h2 id="3-the-verbs-and-the-directory">3. The verbs and the directory<a class="headerlink" href="#3-the-verbs-and-the-directory" title="Permanent link">&para;</a></h2>
 <p>All in <code>debugger_reinterop.cpp</code>. <code>gather_labels()</code> (<code>debugger_reinterop.cpp:75</code>)
@@ -3393,9 +3393,9 @@ are unique in each submenu; <code>DACC-05</code> pins the new popups and mnemoni
 <h2 id="4-the-frontends">4. The frontends<a class="headerlink" href="#4-the-frontends" title="Permanent link">&para;</a></h2>
 <p><code>write_re_exports_at_exit()</code> (<code>re_export_at_exit.h:41</code>)
 is called from the three loop owners' <code>shutdown()</code>:
-<code>write_re_exports_at_exit()</code> (<code>headless_app.cpp:1143</code>),
-<code>write_re_exports_at_exit()</code> (<code>src/platform/sdl_app.cpp:957</code>) and
-<code>write_re_exports_at_exit()</code> (<code>qt_app.cpp:568</code>).
+<code>write_re_exports_at_exit()</code> (<code>headless_app.cpp:1166</code>),
+<code>write_re_exports_at_exit()</code> (<code>src/platform/sdl_app.cpp:988</code>) and
+<code>write_re_exports_at_exit()</code> (<code>qt_app.cpp:591</code>).
 A failure logs and sets the exit code to 1. <code>--export-skoolkit</code>, <code>--export-ghidra</code>, <code>--import-skoolkit</code>
 and <code>--import-ghidra</code> are in <code>src/core/cli_options.h</code>.</p>
 <h2 id="5-a-real-excerpt">5. A real excerpt<a class="headerlink" href="#5-a-real-excerpt" title="Permanent link">&para;</a></h2>

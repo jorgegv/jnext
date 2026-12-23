@@ -45,7 +45,7 @@ function that crosses a slot (`cross.c`, in the `*-cross` fixtures).
 ## The frames
 
 `Debugger::c_frames()` (`debugger_cframes.cpp:31`) returns the frames newest first. Frame 0 is where
-the CPU is; the `CFrame` (`struct CFrame`, `debugger.h:1348`) has its function (an index into
+the CPU is; the `CFrame` (`struct CFrame`, `debugger.h:1353`) has its function (an index into
 `variables()->functions()`, -1 for assembly), the `pc`, the source line and the base, with how it was found:
 
 - **Tracked.** With the tracker's frames (oldest first, `n` of them), frame `k` was entered by
@@ -312,7 +312,7 @@ bits and writes the whole unit back (`int_fits()`, `c_value.cpp:1700`, is its ra
 uses a synthetic record.
 
 The frontends: GDB `monitor set var [FRAME] PATH = VALUE` (`monitor_set_var()`, `rsp_server.cpp:1216`), and ZRCP `set-register CVAR(path)=value`
-(`cmd_set_register()`, `zrcp_server.cpp:1200`). A ZRCP command table cannot gain a command of this kind (its census pins ZEsarUX's names; `sd-file-add` is the one exception, see [3.10](../12-the-zrcp-server.md)), so it is the
+(`cmd_set_register()`, `zrcp_server.cpp:1198`). A ZRCP command table cannot gain a command of this kind (its census pins ZEsarUX's names; `sd-file-add` is the one exception, see [3.10](../12-the-zrcp-server.md)), so it is the
 `CVAR(` branch of the one assignment verb, in frame 0, with ZEsarUX's own failure text.
 
 ## Fixtures and rows

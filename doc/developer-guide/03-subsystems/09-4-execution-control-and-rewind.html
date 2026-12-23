@@ -202,7 +202,7 @@
   <div class="md-source__repository">
     GitHub
     <ul class="md-source__facts jnext-facts">
-      <li class="md-source__fact" title="the jnext version this guide was rendered from">This version: v1.5.1</li>
+      <li class="md-source__fact" title="the jnext version this guide was rendered from">This version: v1.5.43</li>
       <li class="md-source__fact" id="jnext-latest-fact" title="version.yaml on GitHub main, fetched live and uncached">Latest version: &mdash;</li>
     </ul>
   </div>
@@ -283,7 +283,7 @@
   <div class="md-source__repository">
     GitHub
     <ul class="md-source__facts jnext-facts">
-      <li class="md-source__fact" title="the jnext version this guide was rendered from">This version: v1.5.1</li>
+      <li class="md-source__fact" title="the jnext version this guide was rendered from">This version: v1.5.43</li>
       <li class="md-source__fact" id="jnext-latest-fact" title="version.yaml on GitHub main, fetched live and uncached">Latest version: &mdash;</li>
     </ul>
   </div>
@@ -3494,6 +3494,17 @@ region of <code>max_frames × snapshot_bytes</code> up front, so pages fault in 
 a point inside a frame restores that frame's snapshot and replays forward to the
 target instruction. That is why turning rewind on also turns on the trace log:
 <code>step_back()</code> needs it to know which cycle the target instruction started at.
+A HALT wait is not recorded slot by slot: <code>TraceLog::record(entry, halt_repeat)</code>
+takes <code>halt_repeat</code> from <code>Z80Cpu::is_halted()</code> read before <code>execute()</code>, and a
+halted slot at the PC of the run's newest entry overwrites it in place (the
+repeats are NOP M1 cycles of a halted CPU, not instructions; otherwise one frame
+of them fills the 10 000-entry ring). A run therefore holds the HALT and one
+tail entry, <code>recorded()</code> is not advanced by an overwrite, and a halted slot
+whose cycle is not later than the tail's (a landing that keeps the trace left a
+stale tail) appends instead. A <code>step_back(1)</code> inside a wait undoes one halted
+slot and stays halted, so the GUI's Step Back, which calls <code>step_back(1)</code> per
+press, goes back one slot per press; only a single <code>step_back(n)</code> with n of 2 or
+more (Source Back, an API client) reaches the HALT itself.
 Each slot also keeps the call-stack tracker's frames and the debugger's load
 generation (<code>DebugState::load_generation()</code>), which are debugger side state and
 not in the serialised stream; a restore puts them back (the generation before
@@ -3564,11 +3575,56 @@ sequences decode as ordinary Z80, so the hook can stay in shipped source.</p>
 registered on a full 16-bit decode (<code>register_handler(0xFFFF, addr, …)</code>) whose
 write side prints to <code>stderr</code> in one of four modes: <code>hex</code>, <code>dec</code>, <code>ascii</code> or
 <code>line</code>, the last buffering until CR or LF. Reads are not intercepted. It obeys
-the same dispatch rules as every other port (<a href="06-peripherals.html">3.6 Peripherals</a>).</p>
+the same dispatch rules as every other port (<a href="06-peripherals.html">3.6 Peripherals</a>).
+The <code>line</code> buffer is <code>Emulator::magic_port_line_</code>, not a local of the handler
+(dispatch runs a copy of the handler on every write, so state kept in the lambda
+would be lost) and not a <code>static</code> (it would carry a partial line into another
+<code>Emulator</code>). <code>Emulator::init</code> clears it, so a soft reset drops a partial line,
+and a cold boot builds a new <code>Emulator</code>.</p>
+<p>The <strong>magic script port</strong> is a second handler of the same kind, registered in
+<code>Emulator::init</code> when <code>magic_script_port_enabled</code> is set, and is how a program
+ends the run. Its writer feeds each byte to <code>MagicScript</code> (<code>src/core/magic_script.h</code>),
+a pure line parser (<code>Emulator::init</code> resets it, so a soft reset also drops a partial line; CR, LF or NUL end a line; <code>exit [N]</code> and <code>printf</code> are the commands;
+255-byte, printable-ASCII limits), and acts on its result: <code>exit</code> is latched
+(first wins) in <code>guest_exit_request_</code>, an invalid line logs an error and sets
+<code>magic_script_failed_</code>. Neither is serialised. A write made while
+<code>replay_mode_</code> is set (a rewind replay re-runs frames) is dropped, so the host
+sees one command, not one per replay. The frontends consume the latch with
+<code>take_guest_exit_request()</code> / <code>take_magic_script_failure()</code>, as they consume
+<code>take_hard_reset_request()</code>, through <code>take_guest_exit</code> in
+<code>src/platform/guest_exit.h</code>: it makes an invalid line status 1, applies the
+script <code>exit</code>'s rule (a non-zero status is kept, 0 never hides a failure) and
+records the <code>RunEnd</code> cause. It is polled right after <code>run_frame()</code>, BEFORE the
+cold-boot polls, because a hard reset reconstructs the <code>Emulator</code> and would
+drop a latched request; the exit therefore takes effect at the end of the frame
+(a frame batch, in the windows), and the Qt frontend quits as for SIGTERM
+(unattended, RZX finished). <code>warm_start_boot_config</code> switches the port off for
+the warm-start recorder, as it does the magic port.</p>
+<p><code>printf "FORMAT", EXPR, ...</code> is the second command. <code>MagicScript::feed</code> parses the
+format from the raw line into <code>Result::pieces</code> (literals with the escapes decoded,
+and conversions) and keeps the argument expressions as trimmed text in <code>Result::args</code>,
+split at top-level commas; every grammar error is an <code>Invalid</code> result, so a bad line
+never reaches the host. <code>MagicScript::render</code> is the pure formatter: it takes the
+evaluated <code>int32_t</code> values and a <code>peek</code> for <code>%s</code>, and uses <code>snprintf</code> for the integer
+conversions (the parser refuses every flag combination C leaves undefined, so all
+libcs agree). The expressions are evaluated where the expression library is
+reachable: <code>jnext_core</code> cannot link <code>jnext_script</code>, so the writer calls the
+<code>Emulator::on_magic_printf</code> hook, which <code>install_magic_printf</code>
+(<code>src/platform/magic_printf.h</code>) sets from each frontend's <code>init</code>, over the frontend's
+own <code>jnext::dbg::Debugger</code>. The hook runs INSIDE the port write that completes the
+line, so <code>jnext::script::eval_expr</code> (read-only, no script, no actions) sees the
+machine at that <code>OUT</code>, not at the end of the frame; a failure anywhere (evaluation,
+<code>%s</code> address, write) prints nothing for the line and takes the <code>magic_script_failed_</code>
+path. A missing hook is a failure too, never a silent drop. The hook is host state,
+not machine state: <code>emulator_cold_boot</code> moves it across the <code>~Emulator()</code> and
+placement-new, since that is the one site that rebuilds the <code>Emulator</code>. The sink,
+<code>MagicPrintfOutput</code>, is a frontend member opened once at <code>init</code>, so <code>--magic-script-port-file</code>
+truncates once and survives hard resets; it writes raw bytes and flushes after every
+<code>printf</code>. The replay gate in the writer comes first, so a rewind replay prints nothing.</p>
 <h2 id="tests">Tests<a class="headerlink" href="#tests" title="Permanent link">&para;</a></h2>
 <p><code>step_out_test</code>, <code>resume_step_off_test</code>, <code>bp_enable_test</code>, <code>io_watchpoint_test</code>,
 <code>persistent_bp_test</code>, <code>resume_guard_test</code> and <code>rewind_test</code> pin the primitives
-on this page without a Qt build. <code>debugger_backend_test</code>'s <code>CTL-*</code> rows drive
+on this page without a Qt build. <code>magic_script_test</code> pins the script port (parser, machine, exit rule, <code>printf</code>: grammar, formatting, evaluation at the <code>OUT</code>, errors, cold boot, the sink). <code>debugger_backend_test</code>'s <code>CTL-*</code> rows drive
 the same paths through the facade.</p>
 
 

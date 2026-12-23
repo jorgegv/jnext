@@ -116,6 +116,15 @@ rows of `make package-test` run it on each artifact, and
 The build trees (`build/win-release/jnext.exe` and the rest) stay unstripped,
 for debugging.
 
+`packaging/verify-linux-metadata.sh <rpm|deb>` checks what GNOME Software and
+apt show: the summary and long description (`packaging/assets/description.txt`,
+read by CPack for both packages), the rpm licence (the metainfo's SPDX
+`project_license`), the rpm's `hicolor-icon-theme` Requires, and that the rpm
+owns no directory but `/usr/share/doc/jnext` and `/usr/share/jnext` (the shared
+ones are listed in `CPACK_RPM_EXCLUDE_FROM_AUTO_FILELIST_ADDITION`).
+`package-rpm`, `package-deb` and the package rows run it;
+`test/packaging/linux-metadata-test.sh` pins it with stubbed tools.
+
 ### Windows cross-build (Fedora MinGW)
 
 `make package-win` cross-compiles with Fedora's MinGW wrapper `mingw64-cmake`.
@@ -178,6 +187,10 @@ fedora's Qt6Gui.dll statically imports `d3d12.dll` and Qt6Core/qwindows import
 several Win10-only kernel32/user32 APIs — none fixable from jnext (evidence
 and method: [doc/design/WINDOWS-COMPAT-PLAN.md](../doc/design/WINDOWS-COMPAT-PLAN.md),
 re-runnable via `packaging/windows/pe-floor-audit.sh`).
+
+The Qt6 zip itself carries `libcrypto-3-x64.dll` (Qt 6.12's Qt6Core imports it;
+its Apache-2.0 licence comes from `license-fallbacks/openssl.txt`); the
+SDL-only and Qt5 zips still must not (below).
 
 `make package-win-sdl` builds the same emulator core with the SDL frontend
 (`ENABLE_QT_UI=OFF`) and ships it without any Qt DLL. Its audited floor is

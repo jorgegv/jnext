@@ -1,4 +1,5 @@
 #include "core/tzx_loader.h"
+#include "core/tap_loader.h"
 #include "core/emulator.h"
 #include "core/log.h"
 #include "core/host_path.h"
@@ -9,6 +10,8 @@ extern "C" {
 #include "tzx.h"
 }
 
+#include <algorithm>
+#include <cstdio>
 #include <cstring>
 #include <filesystem>
 #include <fstream>
@@ -41,6 +44,8 @@ TzxLoader::TzxLoader(TzxLoader&& other) noexcept
     : holds_code_(other.holds_code_)
     , last_data_end_(other.last_data_end_)
     , file_data_(std::move(other.file_data_))
+    , block_offsets_(std::move(other.block_offsets_))
+    , blocks_truncated_(other.blocks_truncated_)
     , player_(other.player_)
     , loaded_(other.loaded_)
     , fast_load_(other.fast_load_)
@@ -50,6 +55,8 @@ TzxLoader::TzxLoader(TzxLoader&& other) noexcept
     , fast_load_offset_(other.fast_load_offset_)
     , handover_pending_(other.handover_pending_)
     , is_tzx_(other.is_tzx_)
+    , stopped_(other.stopped_)
+    , stop_edge_in_(other.stop_edge_in_)
 {
     other.player_ = new TZXPlayer;
     std::memset(static_cast<TZXPlayer*>(other.player_), 0, sizeof(TZXPlayer));
@@ -65,6 +72,8 @@ TzxLoader::TzxLoader(TzxLoader&& other) noexcept
 TzxLoader& TzxLoader::operator=(TzxLoader&& other) noexcept {
     if (this != &other) {
         file_data_ = std::move(other.file_data_);
+        block_offsets_ = std::move(other.block_offsets_);
+        blocks_truncated_ = other.blocks_truncated_;
         std::swap(player_, other.player_);
         loaded_ = other.loaded_;
         fast_load_ = other.fast_load_;
@@ -76,6 +85,8 @@ TzxLoader& TzxLoader::operator=(TzxLoader&& other) noexcept {
         is_tzx_ = other.is_tzx_;
         holds_code_ = other.holds_code_;
         last_data_end_ = other.last_data_end_;
+        stopped_ = other.stopped_;
+        stop_edge_in_ = other.stop_edge_in_;
 
         other.loaded_ = false;
 
@@ -159,7 +170,8 @@ static int64_t spec_skip_body(uint8_t id, const uint8_t* b, size_t remaining)
 }
 
 bool TzxLoader::validate(const std::vector<uint8_t>& data, std::string& error,
-                         std::vector<std::pair<size_t, uint8_t>>* unplayed)
+                         std::vector<std::pair<size_t, uint8_t>>* unplayed,
+                         std::vector<int>* offsets, bool* truncated)
 {
     char msg[160];
     const size_t size = data.size();
@@ -373,7 +385,13 @@ bool TzxLoader::validate(const std::vector<uint8_t>& data, std::string& error,
             error = msg;
             return false;
         }
-        if (id != 0x5A) ++blocks;
+        if (id != 0x5A) {
+            if (offsets) {
+                if (offsets->size() < kMaxBlocks) offsets->push_back(static_cast<int>(start));
+                else if (truncated) *truncated = true;
+            }
+            ++blocks;
+        }
     }
 
     // libspectrum reads a header-only file but finds no tape in it
@@ -405,7 +423,9 @@ bool TzxLoader::load(const std::string& path) {
     // (and whatever tape it held) exactly as it was.
     std::string why;
     std::vector<std::pair<size_t, uint8_t>> unplayed;
-    if (!validate(bytes, why, &unplayed)) {
+    std::vector<int> offsets;
+    bool truncated = false;
+    if (!validate(bytes, why, &unplayed, &offsets, &truncated)) {
         Log::emulator()->error("TZX: '{}' is not a valid TZX file: {}", path, why);
         return false;
     }
@@ -415,12 +435,16 @@ bool TzxLoader::load(const std::string& path) {
     }
     const std::string digest = sdcard::sha256_hex(bytes);
     file_data_ = std::move(bytes);
+    block_offsets_ = std::move(offsets);
+    blocks_truncated_ = truncated;
 
     // Load into ZOT player. validate() has seen the signature, so ZOT takes
     // the TZX branch; its TAP branch is unreachable from here.
     if (tzx_load(P(), file_data_.data(), static_cast<int>(file_data_.size())) != 0) {
         Log::emulator()->error("TZX: failed to parse '{}'", path);
         file_data_.clear();
+        block_offsets_.clear();
+        blocks_truncated_ = false;
         loaded_ = false;
         return false;
     }
@@ -447,32 +471,153 @@ void TzxLoader::eject() {
     tzx_stop(P());
     P()->held = 0;
     file_data_.clear();
+    block_offsets_.clear();
+    blocks_truncated_ = false;
     loaded_ = false;
     fast_load_offset_ = 0;
     holds_code_ = false;
     last_data_end_ = 0;
     handover_pending_ = false;
+    stopped_ = false;
+    stop_edge_in_ = 0;
     filename_.clear();
     path_.clear();
     sha256_.clear();
     Log::emulator()->info("TZX: tape ejected");
 }
 
-void TzxLoader::rewind() {
-    fast_load_offset_ = is_tzx_ ? 10 : 0;
-    // If playing, restart from beginning.
-    if (is_playing()) {
-        tzx_play(P(), P()->edge_clock);
-    } else if (P()->held) {
-        // A held deck stays held, at the start now.
-        P()->offset = is_tzx_ ? 10 : 0;
-        P()->phase = TZX_PHASE_IDLE;
-        P()->gap_done = 0;
+// ---------------------------------------------------------------------------
+// Block positions (GH #617)
+// ---------------------------------------------------------------------------
+
+static_assert(TzxLoader::kMaxBlocks == TapLoader::kMaxBlocks, "one block ceiling for both decks");
+
+size_t TzxLoader::current_block() const {
+    if (!loaded_) return 0;
+    // Index of the first block starting at or after `off`.
+    auto first_at_or_after = [&](int off) {
+        return static_cast<size_t>(
+            std::lower_bound(block_offsets_.begin(), block_offsets_.end(), off) -
+            block_offsets_.begin());
+    };
+    if (fast_load_) return first_at_or_after(fast_load_offset_);
+    switch (P()->phase) {
+    case TZX_PHASE_PILOT: case TZX_PHASE_SYNC1: case TZX_PHASE_SYNC2: case TZX_PHASE_DATA:
+    case TZX_PHASE_TONE:  case TZX_PHASE_PULSES: case TZX_PHASE_DIRECT: {
+        // The player's offset is already past the block it plays.
+        const size_t after = first_at_or_after(P()->offset);
+        return after ? after - 1 : 0;
+    }
+    default:
+        return first_at_or_after(P()->offset);
     }
 }
 
+TapeBlockInfo TzxLoader::block_info(size_t i) const {
+    if (!loaded_ || i >= block_offsets_.size()) return {};
+    const size_t off = static_cast<size_t>(block_offsets_[i]);
+    // The block ends where the next listed one starts (a $5A glue block between
+    // them is part of this block's span), or at the end of the file.
+    const size_t end = i + 1 < block_offsets_.size()
+                           ? static_cast<size_t>(block_offsets_[i + 1]) : file_data_.size();
+    const uint8_t id = file_data_[off];
+    const uint8_t* b = file_data_.data() + off + 1;   // the body
+    const size_t blen = end - off - 1;                // bytes of it inside this block
+    auto u8 = [&](size_t at) -> unsigned { return at < blen ? b[at] : 0; };
+    auto u16 = [&](size_t at) -> unsigned { return u8(at) | (u8(at + 1) << 8); };
+    auto u24 = [&](size_t at) -> unsigned { return u16(at) | (u8(at + 2) << 16); };
+    // A TZX string at `at`: a length byte then the text, clipped to the block.
+    auto text = [&](size_t at, bool spectrum) -> std::string {
+        if (at >= blen) return {};
+        const size_t n = std::min<size_t>(b[at], blen - at - 1);
+        return tape_text(b + at + 1, n, spectrum);
+    };
+    // Standard or turbo data: `len` bytes of flag + payload + checksum at `at`.
+    auto data = [&](size_t at, size_t len) -> std::string {
+        len = std::min(len, blen > at ? blen - at : 0);
+        if (len == 0) return data_block_detail(-1, nullptr, 0);
+        return data_block_detail(b[at], b + at + 1, len >= 2 ? len - 2 : 0);
+    };
+    // "1 entry", "2 entries": a count of one takes the singular ("ms" has none).
+    auto num = [](unsigned n, const char* unit) {
+        std::string u = unit;
+        if (n == 1 && u != "ms")
+            u = u == "entries" ? std::string("entry") : u.substr(0, u.size() - 1);
+        return std::to_string(n) + " " + u;
+    };
+
+    switch (id) {
+    case 0x10: return {"Standard data", data(4, u16(2))};
+    case 0x11: return {"Turbo data", data(18, u24(15))};
+    case 0x12: return {"Pure tone", num(u16(2), "pulses")};
+    case 0x13: return {"Pulse sequence", num(u8(0), "pulses")};
+    case 0x14: return {"Pure data", num(u24(7), "bytes")};
+    case 0x15: return {"Direct recording", num(u24(5), "bytes")};
+    case 0x16: return {"C64 data", "(not played)"};
+    case 0x17: return {"C64 data", "(not played)"};
+    case 0x18: return {"CSW recording", "(not played)"};
+    case 0x19: return {"Generalized data", "(not played)"};
+    case 0x20: return {"Pause", u16(0) == 0 ? std::string("Stop the tape") : num(u16(0), "ms")};
+    case 0x21: return {"Group start", text(0, false)};
+    case 0x22: return {"Group end", ""};
+    case 0x23: return {"Jump", "(ignored)"};
+    case 0x24: return {"Loop start", num(u16(0), "times")};
+    case 0x25: return {"Loop end", ""};
+    case 0x26: return {"Call sequence", "(ignored)"};
+    case 0x27: return {"Return from sequence", "(ignored)"};
+    case 0x28: return {"Select block", num(u8(2), "choices")};
+    case 0x2A: return {"Stop if 48K", ""};
+    case 0x2B: return {"Signal level", u8(4) ? "high" : "low"};
+    case 0x30: return {"Text", text(0, false)};
+    case 0x31: return {"Message", text(1, false)};
+    case 0x32: {
+        // Entries: an ID byte and a string each, as many as fit; the Title (ID 0)
+        // wins, else the first.
+        std::string first, title;
+        bool have_first = false, have_title = false;
+        size_t at = 3;
+        for (unsigned n = u8(2); n && at + 1 < blen; --n) {
+            const std::string t = text(at + 1, false);
+            if (!have_first) { first = t; have_first = true; }
+            if (b[at] == 0x00 && !have_title) { title = t; have_title = true; }
+            at += 2 + b[at + 1];
+        }
+        return {"Archive info", have_title ? title : first};
+    }
+    case 0x33: return {"Hardware type", num(u8(0), "entries")};
+    case 0x34: return {"Emulation info", "(not played)"};
+    case 0x35: return {"Custom info", tape_text(b, std::min<size_t>(16, blen), false)};
+    case 0x40: return {"Snapshot", "(not played)"};
+    default: {
+        char kind[24];
+        std::snprintf(kind, sizeof(kind), "Unknown ($%02X)", id);
+        return {kind, "(not played)"};
+    }
+    }
+}
+
+bool TzxLoader::select_block(size_t i, uint64_t now, bool play) {
+    if (!loaded_ || i >= block_offsets_.size()) return false;
+    const int off = block_offsets_[i];
+    fast_load_offset_ = off;
+    P()->offset = off;
+    P()->phase = TZX_PHASE_IDLE;
+    P()->level = 0;
+    P()->gap_done = 0;
+    P()->direct_level = 0;
+    P()->loop_count = 0;       // a jump out of or into a loop leaves no pending repeat
+    P()->loop_start_offset = 0;
+    P()->playing = 0;
+    // A pending handover to fast loading completes at the next update(), at this
+    // block, as on TAP: the deck is not played.
+    if (handover_pending_ || stopped_) play = false;
+    P()->held = (play || !fast_load_) ? 1 : 0;
+    if (play) tzx_resume(P(), now);
+    return true;
+}
+
 void TzxLoader::start_playback(uint64_t cpu_clocks) {
-    if (!loaded_) return;
+    if (!loaded_ || stopped_) return;
     tzx_play(P(), cpu_clocks);
     Log::emulator()->debug("TZX: playback started");
 }
@@ -488,12 +633,16 @@ void TzxLoader::start_playback_from_fast_position(uint64_t cpu_clocks, bool held
         P()->held = 1;
         P()->phase = TZX_PHASE_IDLE;
     }
+    if (stopped_) {   // GH #619: at the fast cursor, at rest; Play starts it
+        P()->playing = 0;
+        P()->held = 0;
+    }
     Log::emulator()->debug("TZX: playback started at offset {}", fast_load_offset_);
 }
 
 bool TzxLoader::handover_to_fast_at_gap() {
     if (!loaded_) return false;
-    if (!is_playing()) {
+    if (!P()->playing) {   // the RAW state: a stopped mid-block deck is still playing underneath
         P()->held = 0;
         fast_load_offset_ = P()->offset;
         fast_load_ = true;
@@ -515,7 +664,39 @@ void TzxLoader::stop_playback() {
 }
 
 bool TzxLoader::is_playing() const {
-    return loaded_ && tzx_is_playing(static_cast<TZXPlayer*>(player_));
+    return loaded_ && !stopped_ && tzx_is_playing(static_cast<TZXPlayer*>(player_));
+}
+
+void TzxLoader::stop(uint64_t now) {
+    if (!loaded_ || stopped_) return;
+    stopped_ = true;
+    const int64_t left = static_cast<int64_t>(P()->edge_clock) - static_cast<int64_t>(now);
+    stop_edge_in_ = (P()->playing && left > 0) ? left : 0;
+    Log::emulator()->info("TZX: stopped at offset {}", P()->offset);
+}
+
+void TzxLoader::play(uint64_t now) {
+    if (!loaded_) return;
+    if (stopped_) {
+        stopped_ = false;
+        Log::emulator()->info("TZX: play at offset {}", P()->offset);
+        if (fast_load_) return;
+        if (P()->playing) {
+            P()->edge_clock = now + static_cast<uint64_t>(stop_edge_in_);
+            return;
+        }
+    } else if (fast_load_ || P()->playing) {
+        return;
+    }
+    if (P()->offset < static_cast<int>(file_data_.size())) {
+        P()->held = 1;
+        tzx_resume(P(), now);
+    }
+}
+
+bool TzxLoader::played_out() const {
+    return loaded_ && !P()->playing && !P()->held &&
+           P()->offset >= static_cast<int>(file_data_.size());
 }
 
 uint8_t TzxLoader::update(uint64_t cpu_clocks) {
@@ -548,11 +729,11 @@ void TzxLoader::set_auto_policy(bool hold_at_gap, bool auto_play, bool is_48k) {
 }
 
 bool TzxLoader::is_held() const {
-    return loaded_ && static_cast<TZXPlayer*>(player_)->held != 0;
+    return loaded_ && !stopped_ && static_cast<TZXPlayer*>(player_)->held != 0;
 }
 
 bool TzxLoader::resume(uint64_t cpu_clocks) {
-    if (!loaded_) return false;
+    if (!loaded_ || stopped_) return false;
     const bool ok = tzx_resume(P(), cpu_clocks) != 0;
     if (ok) Log::emulator()->debug("TZX: auto play resumed at offset {}", P()->offset);
     return ok;
@@ -792,7 +973,8 @@ TzxLoader::DeckState TzxLoader::deck_state(uint64_t now) const {
     d.playing = p->playing != 0;
     d.held = p->held != 0;
     d.level = p->level;
-    d.edge_in = static_cast<int64_t>(p->edge_clock - now);
+    d.edge_in = (stopped_ && p->playing) ? stop_edge_in_   // GH #619: the frozen distance
+                                         : static_cast<int64_t>(p->edge_clock - now);
     d.phase = kTzxPhaseNames[static_cast<int>(p->phase)];
     d.pilot_pulse = p->pilot_pulse;
     d.sync1 = p->sync1;

@@ -111,6 +111,7 @@ nav:
           - The trace log: 06-debugger/functions/06-the-trace-log.md
           - Backward execution (rewind): 06-debugger/functions/07-backward-execution-rewind.md
           - The magic breakpoint and the magic port: 06-debugger/functions/08-the-magic-breakpoint-and-the-magic-port.md
+          - The magic script port: 06-debugger/functions/22-the-magic-script-port.md
           - Changing the keys: 06-debugger/functions/09-changing-the-keys.md
           - Remote debugging with DeZog: 06-debugger/functions/10-remote-debugging-with-dezog.md
           - Debugging with z88dk-gdb: 06-debugger/functions/11-debugging-with-z88dk-gdb.md

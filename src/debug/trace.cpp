@@ -1,6 +1,7 @@
 #include "debug/trace.h"
 
 #include "debug/long_address.h"
+#include "debug/disasm.h"
 
 #include <cstdio>
 #include <fstream>
@@ -47,6 +48,9 @@ static int instruction_length(uint16_t addr, uint8_t (*read)(void* ctx, uint16_t
             // Z80N: NEXTREG nn,A (ED 92 nn) = 3 bytes
             case 0x92:
                 return 3;
+            // Core 3.03.03 NEXTREG A,n (ED C7 n): 3 bytes only in that mode
+            case 0xC7:
+                return disasm_core30303() ? 3 : 2;
             // Z80N: TEST nn (ED 27 nn) = 3 bytes
             case 0x27:
                 return 3;
@@ -212,11 +216,22 @@ bool TraceLog::enabled() const
     return enabled_;
 }
 
-void TraceLog::record(const TraceEntry& entry)
+void TraceLog::record(const TraceEntry& entry, bool halt_repeat)
 {
     if (no_wrap_ && count_ >= capacity_) {
         newest_stored_ = false;
         return;  // freeze when full — preserves earliest entries
+    }
+    // GH #624: a halted slot at the PC of the run's newest entry replaces it,
+    // when it is LATER: a landing that keeps the trace (Frame Back, a snapshot
+    // load) leaves a stale tail from the abandoned future, and an older slot
+    // at its PC starts a new entry.
+    if (halt_repeat && halt_tail_ &&
+        buffer_[(head_ + capacity_ - 1) % capacity_].pc == entry.pc &&
+        buffer_[(head_ + capacity_ - 1) % capacity_].cycle < entry.cycle) {
+        buffer_[(head_ + capacity_ - 1) % capacity_] = entry;
+        newest_stored_ = true;
+        return;
     }
     buffer_[head_] = entry;
     head_ = (head_ + 1) % capacity_;
@@ -224,6 +239,7 @@ void TraceLog::record(const TraceEntry& entry)
         ++count_;
     ++recorded_;          // GH #342: entries ever stored (not a record the no-wrap freeze dropped)
     newest_stored_ = true;
+    halt_tail_ = halt_repeat;
 }
 
 void TraceLog::set_newest_fetch(jnext::dbg::MemSpace s)
@@ -238,6 +254,7 @@ void TraceLog::clear()
     head_ = 0;
     count_ = 0;
     newest_stored_ = false;
+    halt_tail_ = false;
 }
 
 void TraceLog::resize(size_t new_capacity)
@@ -247,6 +264,7 @@ void TraceLog::resize(size_t new_capacity)
     head_ = 0;
     count_ = 0;
     newest_stored_ = false;
+    halt_tail_ = false;
 }
 
 size_t TraceLog::size() const
@@ -266,6 +284,21 @@ const TraceEntry& TraceLog::at(size_t index) const
         physical = (head_ + index) % capacity_;
     }
     return buffer_[physical];
+}
+
+std::string trace_mnemonic(const TraceEntry& e)
+{
+    // More than the 4 recorded bytes (a chain of redundant DD/FD prefixes): the tail
+    // was not kept, and a decode would invent the operands.
+    if (e.opcode_len > 4)
+        return "?";
+    const uint16_t pc = e.pc;
+    const uint8_t* bytes = e.opcode_bytes;
+    const DisasmLine dl = disasm_one(pc, [pc, bytes](uint16_t a) -> uint8_t {
+        const uint16_t off = static_cast<uint16_t>(a - pc);
+        return off < 4 ? bytes[off] : 0;
+    });
+    return std::string(dl.mnemonic);
 }
 
 bool TraceLog::export_to_file(const std::string& path) const
@@ -299,29 +332,31 @@ bool TraceLog::export_to_file(const std::string& path) const
         flags[7] = (f & 0x01) ? 'C' : '-';
         flags[8] = '\0';
 
-        // GH #278 WP3 — the fields GH #276 B4 added to TraceEntry (REQ-zrcp-08)
+        // GH #278 WP3: the fields GH #276 B4 added to TraceEntry (REQ-zrcp-08)
         // are exported too: I, R, IM, IFF1/IFF2, the word at SP and the eight
-        // MMU pages. They were recorded and never written. APPENDED to the
-        // register block, before the flags and the opcode bytes, so every
-        // column a reader already knew keeps its place in the line.
+        // MMU pages, appended to the register block.
         // GH #280: ROM= is the entry's rom_slots mask (bit n: slot n held
         // ROM), two hex digits like I= and R=, right after the pages it
-        // qualifies and still before the flags and the opcode bytes.
+        // qualifies and before the flags.
+        // GH #648: the opcode bytes moved beside the PC, followed by the
+        // decoded instruction (16 wide, the disassembler's longest); the
+        // register block keeps its order and the line ends at the flags.
+        const std::string mnem = trace_mnemonic(e);
         std::snprintf(line, sizeof(line),
-            "%012llu  $%04X  AF=%04X BC=%04X DE=%04X HL=%04X"
+            "%012llu  $%04X  %-11s  %-16s  AF=%04X BC=%04X DE=%04X HL=%04X"
             "  AF'=%04X BC'=%04X DE'=%04X HL'=%04X"
             "  IX=%04X IY=%04X SP=%04X"
             "  (SP)=%04X I=%02X R=%02X IM%u IFF1=%u IFF2=%u"
-            "  MMU=%02X %02X %02X %02X %02X %02X %02X %02X ROM=%02X FETCH=%s  [%s]  %s\n",
+            "  MMU=%02X %02X %02X %02X %02X %02X %02X %02X ROM=%02X FETCH=%s  [%s]\n",
             static_cast<unsigned long long>(e.cycle),
-            e.pc, e.af, e.bc, e.de, e.hl,
+            e.pc, bytes_str, mnem.c_str(), e.af, e.bc, e.de, e.hl,
             e.af2, e.bc2, e.de2, e.hl2,
             e.ix, e.iy, e.sp,
             e.sp_word, e.i, e.r, static_cast<unsigned>(e.im),
             static_cast<unsigned>(e.iff1), static_cast<unsigned>(e.iff2),
             e.mmu[0], e.mmu[1], e.mmu[2], e.mmu[3],
             e.mmu[4], e.mmu[5], e.mmu[6], e.mmu[7], e.rom_slots,
-            jnext::dbg::space_tag(e.fetch_space()).c_str(), flags, bytes_str);
+            jnext::dbg::space_tag(e.fetch_space()).c_str(), flags);
 
         ofs << line;
     }

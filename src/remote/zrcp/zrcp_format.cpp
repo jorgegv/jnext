@@ -339,6 +339,12 @@ bool decode_arg(const std::string& enc, std::string& out) {
     return true;
 }
 
+std::string help_summary(const std::string& help) {
+    std::size_t end = 0;
+    while ((end = help.find('.', end)) != std::string::npos && end + 1 < help.size() && help[end + 1] != ' ') ++end;
+    return help.substr(0, end);   // npos: the whole text
+}
+
 std::vector<std::string> split_args(const std::string& text) {
     std::vector<std::string> out;
     std::string cur;

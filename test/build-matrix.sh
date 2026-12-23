@@ -18,8 +18,16 @@
 # are broken or one is the difference between a missing edge and a wrong graph
 # — then prints the undefined references for each and exits non-zero. A broken
 # combo is a hard failure, never a warning.
+#
+# Each combination's build tree is removed as soon as its result is known (its
+# log is kept): the four trees are 16 + 20 + 21 + 28 GB, and keeping them all
+# filled the CI runner disk during the last link (GH #641). Disk use is one
+# tree at a time. A build failure also shows ld's own `final link failed: <reason>`
+# line (No space left on device, memory exhausted, ...), which carries no `error:`.
+# The children run under LC_ALL=C so those lines are not translated.
 
 set -uo pipefail
+export LC_ALL=C
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$REPO_ROOT"
@@ -55,20 +63,26 @@ for combo in "${COMBOS[@]}"; do
         tail -20 "$log" | sed 's/^/    /'
         RESULTS+=("FAIL(configure) qt=$qt dbg=$dbg")
         failed=1
+        rm -rf "$dir"
         continue
     fi
 
     if ! cmake --build "$dir" -j"$JOBS" >> "$log" 2>&1; then
         printf 'BUILD FAILED\n'
         # Undefined references are the signature of this failure class; show
-        # them first, then whatever else the tail holds.
+        # them first, then whatever else the tail holds. ld's own failure line
+        # (`final link failed: ...`, e.g. a full disk) has no `error:` (GH #641);
+        # shown first so a long error list cannot push it past the head -15 below.
+        grep -m 3 -E "final link failed|No space left" "$log" | sed 's/^/    /'
         grep -E "undefined reference|error:" "$log" | head -15 | sed 's/^/    /'
         RESULTS+=("FAIL(build) qt=$qt dbg=$dbg  (log: $log)")
         failed=1
+        rm -rf "$dir"
         continue
     fi
 
     printf 'OK\n'
+    rm -rf "$dir"
     RESULTS+=("PASS qt=$qt dbg=$dbg")
 done
 

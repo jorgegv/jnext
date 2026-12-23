@@ -202,7 +202,7 @@
   <div class="md-source__repository">
     GitHub
     <ul class="md-source__facts jnext-facts">
-      <li class="md-source__fact" title="the jnext version this guide was rendered from">This version: v1.5.1</li>
+      <li class="md-source__fact" title="the jnext version this guide was rendered from">This version: v1.5.43</li>
       <li class="md-source__fact" id="jnext-latest-fact" title="version.yaml on GitHub main, fetched live and uncached">Latest version: &mdash;</li>
     </ul>
   </div>
@@ -283,7 +283,7 @@
   <div class="md-source__repository">
     GitHub
     <ul class="md-source__facts jnext-facts">
-      <li class="md-source__fact" title="the jnext version this guide was rendered from">This version: v1.5.1</li>
+      <li class="md-source__fact" title="the jnext version this guide was rendered from">This version: v1.5.43</li>
       <li class="md-source__fact" id="jnext-latest-fact" title="version.yaml on GitHub main, fetched live and uncached">Latest version: &mdash;</li>
     </ul>
   </div>
@@ -3308,6 +3308,13 @@ pages 0..7 rather than the <code>Rom</code> buffer, after seeding those pages fr
 That is what lets <code>tbblue.fw</code>'s <code>load_roms()</code> write ROM content through the
 config-mode window and have ordinary ROM reads see it afterwards. Without it,
 NextZXOS does not survive its own soft reset.</p>
+<p><code>Mmu::phys_read()</code> and <code>Mmu::phys_write()</code> are the zxnDDMA's physical window
+(<code>--experimental-core-30303</code>): a 22-bit SRAM address, with no slot mapping, no ROM
+write protection and no bank 5/7 BRAM view, wrapping at 2 MB as the issue 2 board's
+unconnected address bit does. On a Next they address <code>Ram</code> directly (a write is
+logged to the SRAM beam log like any SRAM store, so a Layer 2 replay sees it, but
+raises no attribute-mux record); on the other machine types only the pages above
+0x40000 exist, as the RAM pages, and anything below reads 0xFF and drops writes.</p>
 <h2 id="legacy-paging">Legacy paging<a class="headerlink" href="#legacy-paging" title="Permanent link">&para;</a></h2>
 <p>Ports 0x7FFD, 0x1FFD, 0xDFFD and 0xEFF7 do not maintain a separate page map.
 Their write handlers update latch registers and then call
@@ -3401,6 +3408,24 @@ pixel tick, not by a T-state. Indexing FUSE's eight-entry per-T-state pattern
 with a pixel counter under-charged five of the six contended phases and
 displaced contention-locked engines such as BIFROST by about 22 T-states per
 line — which is what the distinction costs when you get it wrong.</p>
+<p>On +3 the wait is <code>o_cpu_wait_n</code> (<code>zxula.vhd:600</code>), held low while MREQ is low
+and the window gate is open. The T80 samples WAIT at the end of T2
+(<code>t80n.vhd:1741</code>), when the raster counter has not yet stepped past T2's own
+position, so a +3 stretch belongs to the raster position of T2. That is what
+a Next does (measured on a KS2, issue 4, core 3.02.01, on 2026-12-19), and
+jnext evaluates <code>kPatP3</code> there for the three MREQ-low entries (<code>mreq_wait_ts()</code>
+in <code>z80_cpu.cpp</code>: M1 and operand reads, data reads, data writes), while the
+48K/128K clock stop is decided in T1 and keeps T1's position. <code>demo/p3_wait_phase</code>
+makes the measurement: it puts the CPU on the contention grid with contended
+accesses in 128K timing and again in +3 timing, then times when NR 0x1F steps to
+the next line. The difference D of the two timings, modulo 8, is 0 for T2
+(7 for T1, 1 for T3). The program, its screen and how to read it are in
+<code>demo/p3_wait_phase/README.md</code>; <code>p3-wait-phase-func</code> pins the values jnext gives.</p>
+<p>On +3 only a cycle with MREQ low waits: the internal T-states of <code>INC (HL)</code>, the
+tail of <code>JR</code> and <code>DJNZ</code>, and the IR cycles have MREQ high, so
+<code>contend_read_no_mreq()</code> and <code>contend_write_no_mreq()</code> add no stretch there.
+On 48K and 128K they do: the clock stop is keyed on the registered MREQ
+(<code>zxula.vhd:590-595</code>).</p>
 <p>Two axes stay separate throughout, following the VHDL. <code>MachineType</code>
 (<code>ZXN_ISSUE2</code>, <code>ZX48K</code>, <code>ZX128K</code>, <code>ZX_PLUS3</code>, <code>PENTAGON</code>) is the <code>typ_sel</code> axis and comes
 from <code>--machine</code>. <code>MachineTimingMode</code> (<code>Timing48</code>, <code>Timing128</code>, <code>TimingPlus3</code>,

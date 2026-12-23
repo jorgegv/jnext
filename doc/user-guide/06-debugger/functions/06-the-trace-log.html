@@ -200,7 +200,7 @@
   <div class="md-source__repository">
     GitHub
     <ul class="md-source__facts jnext-facts">
-      <li class="md-source__fact" title="the jnext version this guide was rendered from">This version: v1.5.1</li>
+      <li class="md-source__fact" title="the jnext version this guide was rendered from">This version: v1.5.43</li>
       <li class="md-source__fact" id="jnext-latest-fact" title="version.yaml on GitHub main, fetched live and uncached">Latest version: &mdash;</li>
     </ul>
   </div>
@@ -281,7 +281,7 @@
   <div class="md-source__repository">
     GitHub
     <ul class="md-source__facts jnext-facts">
-      <li class="md-source__fact" title="the jnext version this guide was rendered from">This version: v1.5.1</li>
+      <li class="md-source__fact" title="the jnext version this guide was rendered from">This version: v1.5.43</li>
       <li class="md-source__fact" id="jnext-latest-fact" title="version.yaml on GitHub main, fetched live and uncached">Latest version: &mdash;</li>
     </ul>
   </div>
@@ -2420,6 +2420,8 @@
       
         
       
+        
+      
     
     
     
@@ -2690,6 +2692,34 @@
     
   
     The magic breakpoint and the magic port
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="22-the-magic-script-port.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    The magic script port
   
 
     
@@ -4621,24 +4651,45 @@
 
 <h1 id="the-trace-log">The trace log<a class="headerlink" href="#the-trace-log" title="Permanent link">&para;</a></h1>
 <p>The trace log records the machine state <em>before</em> every instruction executed: the
-master cycle count, <code>PC</code>, all main and alternate registers, <code>IX</code>, <code>IY</code>, <code>SP</code>,
+master cycle count, <code>PC</code>, the instruction's raw bytes and its decoded form, all
+main and alternate registers, <code>IX</code>, <code>IY</code>, <code>SP</code>,
 the word on top of the stack, <code>I</code>, <code>R</code>, the interrupt mode and both interrupt
 flip-flops, the memory page mapped in each of the eight slots and which of them
-held ROM, the memory the instruction was fetched from, the decoded flags and the raw
-opcode bytes. It is a ring buffer of 10 000
+held ROM, the memory the instruction was fetched from and the decoded flags. It is a ring buffer of 10 000
 entries, so it always holds the last 10 000 instructions.</p>
+<p>A HALT is recorded once when it runs and once more for the latest moment the CPU
+spent halted in it (or the interrupt that ended it). The repeats in between are
+not recorded, so a program waiting for the next frame cannot push its own
+instructions out of the trace. The cycle count between the two lines is how long
+it waited.</p>
+<p>To capture a routine, stop at its end (a breakpoint on its last instruction or
+on its return address). Breaking by hand later keeps only the newest 10 000
+instructions, which by then are the program's idle loop.</p>
 <ul>
 <li><strong>F2</strong>, the toolbar <code>F2: Trace</code> button (its indicator turns green), or
   <strong>Debug ▸ Trace ▸ Enable Trace</strong> switches it on.</li>
 <li><strong>Debug ▸ Trace ▸ Clear Trace</strong> empties it.</li>
 <li><strong>F3</strong>, the <code>F3: Export Trace</code> button, or <strong>Debug ▸ Trace ▸ Export Trace…</strong>
-  writes it to a text file, one instruction per line. <code>ROM=</code> is a hex mask of
+  writes it to a text file, one instruction per line (lines end in LF: on
+  Windows 8.1 and older, open it in WordPad or a programmer's editor, since
+  Notepad there shows one long line). <code>ROM=</code> is a hex mask of
   the slots that held ROM: bit 0 is slot 0, so <code>ROM=03</code> means slots 0 and 1.
   <code>FETCH=</code> names the memory the instruction itself was fetched from, which a
   slot's page number cannot say when an overlay answers; it is one of the tags
   in the table below.</li>
 <li><code>--trace</code> on the command line starts with it enabled.</li>
 </ul>
+<p>A line of the exported file reads, left to right: the cycle count, the address,
+the instruction's bytes, the instruction as the Disassembly panel spells it (without labels), the
+registers, <code>(SP)=</code> (the word on top of the stack), <code>I=</code>, <code>R=</code>, <code>IM</code>, <code>IFF1=</code>,
+<code>IFF2=</code>, <code>MMU=</code> (the eight slot pages), <code>ROM=</code>, <code>FETCH=</code> and the flags in
+brackets:</p>
+<pre><code>002284384712  $0CB5  76           HALT              AF=03A2 BC=0AA4 ...  FETCH=ROM0  [S-5---N-]
+</code></pre>
+<p>The instruction is decoded from the bytes the entry recorded, so it shows what
+ran even if the program has since overwritten that memory. An instruction longer
+than four bytes (only a chain of redundant <code>DD</code>/<code>FD</code> prefixes) shows its first
+four bytes and <code>?</code> as its instruction.</p>
 <p><strong>F2</strong> and <strong>F3</strong> are the defaults and can be rebound — see
 <a href="09-changing-the-keys.html">Changing the keys</a>.</p>
 <table>
@@ -4693,8 +4744,8 @@ entries, so it always holds the last 10 000 instructions.</p>
 </table>
 <p>The spelling of a tag is stable: capital letters and digits only, never changed
 between versions.</p>
-<p>An interrupt or NMI fetches no instruction; its line names the memory the
-interrupted instruction will come from.</p>
+<p>An interrupt or NMI fetches no instruction; its line shows the bytes and
+instruction it delayed, and names the memory that instruction will come from.</p>
 <p>The trace is what makes "how did we get <em>here</em>?" answerable after a breakpoint
 fires. It is also a prerequisite for stepping backwards.</p>
 

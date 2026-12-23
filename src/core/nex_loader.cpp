@@ -520,12 +520,13 @@ bool NexLoader::load(const std::string& path)
     // refuse working files for a number that means little here. Warn instead,
     // naming both versions, so an unsupported-core failure is diagnosable.
     if (!nex_core_version_ok(header_.core_version[0], header_.core_version[1],
-                             header_.core_version[2])) {
+                             header_.core_version[2],
+                             adv_major_, adv_minor_, adv_subminor_)) {
         Log::emulator()->warn(
             "NEX: '{}' asks for core {}.{:02}.{:02}, above the {}.{:02}.{:02} jnext reports; "
             "loading anyway (nexload.asm:311 skips this check on emulators)",
             path, header_.core_version[0], header_.core_version[1], header_.core_version[2],
-            kJnextCoreMajor, kJnextCoreMinor, kJnextCoreSubminor);
+            adv_major_, adv_minor_, adv_subminor_);
     }
 
     // Locate the end of the fixed machine-state image. Count the banks the

@@ -487,6 +487,27 @@ public:
     /// debugger API's 8-bit colour and is not the fallback.)
     static uint32_t fallback_to_argb(uint8_t nr4a);
 
+    /// GH #594 — the compositor's output for a pixel OUTSIDE the 320x256
+    /// window (the HDMI picture's extra border strip), from the LIVE
+    /// registers. There Layer 2, the tilemap and the sprites are all clipped
+    /// off (layer2.vhd:164-167, tilemap.vhd:416-419, sprites.vhd:1043-1067),
+    /// so only the ULA border pixel and the NR 0x4A fallback remain. Result:
+    ///   ula_px  = ULA enabled ? ula.border_argb(fallback) : transparent (7103)
+    ///   ula_tr  = masked || transparent || rgb8(ula_px) == NR 0x14       (7100)
+    ///   stencil = NR 0x68 b0 && tm_en && ula_en && !masked ULA/tiles     (7130)
+    ///   show    = prio < 6 ? !stencil          (7218-7278: the ULA wins unless
+    ///                                           the stencil AND with the
+    ///                                           transparent tilemap erases it)
+    ///                      : blend is 01 or 11 (7141-7176, 7300-7352: only those
+    ///                                           route the ULA to mix_top/bot;
+    ///                                           00 and 10 leave all three
+    ///                                           transparent)
+    ///   result  = show && !ula_tr ? ula_px : fallback
+    /// Row FBRD-05 pins this against composite_scanline for every combination.
+    uint32_t outer_border_argb_live() const;
+    /// The same for border colour @p colour (GH #642: a row's start, a split).
+    uint32_t outer_border_argb(uint8_t colour) const;
+
     /// Render one complete frame into the ARGB8888 framebuffer.
     ///
     /// @param framebuffer  Pointer to FB_WIDTH x FB_HEIGHT pixels (always 640×256).

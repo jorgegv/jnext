@@ -51,6 +51,12 @@ struct TraceEntry {
     uint8_t  rom_slots;
 };
 
+/// The entry's instruction as the disassembler spells it, decoded from the bytes the
+/// entry recorded (what ran, not what memory holds now). "?" when the instruction is
+/// longer than the four bytes kept (a chain of redundant DD/FD prefixes): its tail
+/// was not recorded, and a decode would invent operands.
+std::string trace_mnemonic(const TraceEntry& e);
+
 /// Determine the byte length of a Z80/Z80N instruction starting at `addr`.
 /// `read` is a plain function pointer that reads a byte from memory at the
 /// given address; `ctx` is passed through opaquely (e.g. the Mmu instance).
@@ -71,7 +77,16 @@ public:
     /// Record one instruction execution (before it runs: the entry holds the
     /// pre-execution state). Its fetch identity is provisional (`entry`'s own)
     /// until set_newest_fetch().
-    void record(const TraceEntry& entry);
+    ///
+    /// GH #624: `halt_repeat` is true when the CPU was already halted before
+    /// this slot (a HALT repeat, or the slot that accepts the INT/NMI ending
+    /// the wait). On the hardware those are NOP M1 cycles of a CPU whose
+    /// Halt_FF is set (t80n.vhd:496-503, :1743-1744), not instructions, and a
+    /// frame of them would push every real instruction out of the ring. A HALT
+    /// run therefore keeps two entries: the HALT itself and the newest halted
+    /// slot, which each further, later halted slot at the same PC overwrites in place
+    /// (head_, size() and recorded() unchanged).
+    void record(const TraceEntry& entry, bool halt_repeat = false);
 
     /// GH #340: write the fetch identity of the entry the LAST record() stored,
     /// once the instruction has fetched. A no-op when that record() dropped its
@@ -93,7 +108,8 @@ public:
     size_t size() const;
 
     /// Entries ever stored: never reset by `clear()` or `resize()`, and a
-    /// record dropped by the no-wrap freeze is not counted. Entry `i`'s
+    /// record dropped by the no-wrap freeze is not counted, nor is a halted slot
+    /// that replaces the HALT run's newest entry (that entry keeps its number). Entry `i`'s
     /// sequence number is `recorded() - size() + i` (GH #342: a stable
     /// identity for the Back search's generation markers).
     uint64_t recorded() const { return recorded_; }
@@ -102,9 +118,9 @@ public:
     const TraceEntry& at(size_t index) const;
 
     /// Export all entries to a text file, one line per instruction:
-    /// CYCLE  $PC  AF= BC= DE= HL=  AF'= BC'= DE'= HL'=  IX= IY= SP=
-    /// (SP)= I= R= IMn IFF1= IFF2=  MMU=p0 .. p7 ROM=mask FETCH=tag
-    /// [FLAGS]  BYTES
+    /// CYCLE  $PC  BYTES  MNEMONIC  AF= BC= DE= HL=  AF'= BC'= DE'= HL'=
+    /// IX= IY= SP=  (SP)= I= R= IMn IFF1= IFF2=  MMU=p0 .. p7 ROM=mask
+    /// FETCH=tag  [FLAGS]   (BYTES padded to 11, MNEMONIC to 16; GH #648)
     bool export_to_file(const std::string& path) const;
 
 private:
@@ -115,5 +131,6 @@ private:
     uint64_t recorded_ = 0;  // entries ever stored
     bool enabled_ = false;
     bool no_wrap_ = false;  // stop recording when full instead of overwriting
+    bool halt_tail_ = false;      // GH #624: the newest stored entry is a halted slot
     bool newest_stored_ = false;  // the last record() stored its entry (set_newest_fetch target)
 };

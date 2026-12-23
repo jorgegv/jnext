@@ -38,6 +38,8 @@
 #     4. the worktree's branch is an issue branch gh<N>-<slug> (never main, epic*, gate-*, detached);
 #     5. `git status --porcelain` there is empty, untracked files included: the remote runs only
 #        committed state, so an edit-and-test cycle stays local (a mutant is a --patch run: see PATCH RUNS).
+#   A CLEAN DETACHED worktree (a reviewer's, at a pushed tip) is eligible too when exactly one issue branch of origin points
+#   at HEAD: it is sent at that commit and nothing is pushed (that branch stands in for condition 4).
 #   An eligible command (any heavy target: the full unit-test targets, wasm-browser-test, the full
 #   regression, regression-win/-wasm, regression-rows, test-affected, mutant-test) is sent to a remote lane FIRST, whenever
 #   one is free right now, and runs here only when every lane of every host is busy or unusable (then it
@@ -84,6 +86,12 @@
 # JNEXT_REMOTE_RUN_DIR=<remote work directory> (see the
 # autonomous-run skill), or every heavy command stays local and says why.
 #
+# LOCAL ADMISSION OFF (JNEXT_SLOT_LOAD_LIMIT=0 / --limit 0: the run allows no local builds; at_limit is then always true)
+#   No run may become a local wait it can never leave. The last host is called WITHOUT --fallback-local (a lane lost after
+#   its probe is a 75: the next host, else the wait loop re-probes every host), so the driver never re-enters this script
+#   locally. A command that cannot go remote (not eligible, the push failed, the remote refused, or the nested local half
+#   of a fallback) exits 2 `REFUSED: local runs are off` with the reason instead of waiting.
+#
 # Every admission appends one line to <dir>/admissions.log:
 #   <ISO time> <slot N | remote <alias>> waited=<s>s load=<1-min> <command, first 120 characters>
 #
@@ -101,6 +109,7 @@ POLL=${JNEXT_SLOT_POLL:-20}
 GIT_SEC=${JNEXT_SLOT_GIT_SEC:-60}
 LOGDIR=${JNEXT_SLOT_REMOTE_LOG_DIR:-$HOME/tmp/remote-run}
 LIMIT=${JNEXT_SLOT_LOAD_LIMIT:-$(nproc 2>/dev/null || echo 12)}
+LIMIT_NOTE=""    # set once the options are read: with local runs off, "running here" would be a lie
 DIR=${JNEXT_SLOT_DIR:-}
 
 # Targets worth sending (the remote-run skill's D14 list, plus the full regression, regression-rows and test-affected,
@@ -123,6 +132,7 @@ while [[ $# -gt 0 ]]; do
 done
 [[ -n "$DIR" && $# -gt 0 ]] || usage
 [[ "$LIMIT" =~ ^[0-9]+$ ]] || { echo "[slot.sh] bad load limit '$LIMIT'" >&2; exit 2; }
+[[ $LIMIT -ne 0 ]] || LIMIT_NOTE="local runs are off, not run here"
 mkdir -p "$DIR"
 CMD=("$@")
 T0=$SECONDS
@@ -167,10 +177,23 @@ try_local() {
     return 1
 }
 
+# origin_base: sets OV_BRANCH to the ONE issue branch gh<N>-<slug> of origin that points at HEAD, else OV_REASON (the
+# caller returns). Used by a --patch run (attached or detached) and by a clean detached worktree.
+origin_base() {
+    local refs b n=0 names=""
+    refs=$(git -C "$OV_WT" for-each-ref --points-at HEAD --format='%(refname:strip=3)' refs/remotes/origin 2>/dev/null) || refs=""
+    while IFS= read -r b; do
+        [[ "$b" =~ ^gh[0-9]+-[A-Za-z0-9._-]+$ ]] || continue
+        n=$((n + 1)); names+="${names:+ }$b"; OV_BRANCH=$b
+    done <<<"$refs"
+    [[ $n -ne 0 ]] || { OV_BRANCH=""; OV_REASON="no issue branch on origin is at HEAD (push it first)"; return 1; }
+    [[ $n -eq 1 ]] || { OV_BRANCH=""; OV_REASON="several issue branches on origin are at HEAD ($names): the base is ambiguous"; return 1; }
+}
+
 # parse_overflow: sets OV_REASON ("" = eligible), OV_SHAPE (1 = the command names a heavy target), OV_WT,
 # OV_BRANCH and the array OV_TARGETS (the remote-run targets).
 parse_overflow() {
-    OV_REASON=""; OV_SHAPE=0; OV_WT=""; OV_BRANCH=""; OV_TARGETS=()
+    OV_REASON=""; OV_SHAPE=0; OV_WT=""; OV_BRANCH=""; OV_TARGETS=(); NOPUSH=0
     if [[ -n "${JNEXT_SLOT_NO_OVERFLOW:-}" || -n "${REMOTE_RUN_FALLBACK:-}" ]]; then OV_REASON=SILENT; return; fi
     local a=("${CMD[@]}") i=0 w words=() vars=() targets=() spaced=0
     for w in "${a[@]}"; do [[ "$HEAVY_TARGETS" != *" $w "* ]] || OV_SHAPE=1; done   # names a heavy target: the reason is worth printing
@@ -201,22 +224,22 @@ parse_overflow() {
     [[ -d "$OV_WT" ]] || { OV_REASON="'$OV_WT' is not a directory"; return; }
     if [[ $PATCH -eq 1 ]]; then
         # 4p: the base is the ONE issue branch of origin at HEAD (attached or detached alike); the change travels as a patch
-        local refs b n=0 names=""
-        refs=$(git -C "$OV_WT" for-each-ref --points-at HEAD --format='%(refname:strip=3)' refs/remotes/origin 2>/dev/null) || refs=""
-        while IFS= read -r b; do
-            [[ "$b" =~ ^gh[0-9]+-[A-Za-z0-9._-]+$ ]] || continue
-            n=$((n + 1)); names+="${names:+ }$b"; OV_BRANCH=$b
-        done <<<"$refs"
-        [[ $n -ne 0 ]] || { OV_BRANCH=""; OV_REASON="no issue branch on origin is at HEAD (push it first)"; return; }
-        [[ $n -eq 1 ]] || { OV_BRANCH=""; OV_REASON="several issue branches on origin are at HEAD ($names): the base is ambiguous"; return; }
+        origin_base || return
     else
-        OV_BRANCH=$(git -C "$OV_WT" symbolic-ref --short -q HEAD 2>/dev/null) \
-            || { OV_REASON="detached HEAD (only an issue branch gh<N>-<slug> is sent)"; return; }
-        [[ "$OV_BRANCH" =~ ^gh[0-9]+-[A-Za-z0-9._-]+$ ]] \
-            || { OV_REASON="branch '$OV_BRANCH' is not an issue branch gh<N>-<slug>"; return; }
         local st
-        st=$(git -C "$OV_WT" status --porcelain 2>/dev/null) || { OV_REASON="git status failed in '$OV_WT'"; return; }
-        [[ -z "$st" ]] || { OV_REASON="the worktree has uncommitted or untracked files (the remote runs committed state)"; return; }
+        if OV_BRANCH=$(git -C "$OV_WT" symbolic-ref --short -q HEAD 2>/dev/null); then
+            [[ "$OV_BRANCH" =~ ^gh[0-9]+-[A-Za-z0-9._-]+$ ]] \
+                || { OV_REASON="branch '$OV_BRANCH' is not an issue branch gh<N>-<slug>"; return; }
+            st=$(git -C "$OV_WT" status --porcelain 2>/dev/null) || { OV_REASON="git status failed in '$OV_WT'"; return; }
+            [[ -z "$st" ]] || { OV_REASON="the worktree has uncommitted or untracked files (the remote runs committed state)"; return; }
+        else
+            # a CLEAN detached worktree (a reviewer's, at a pushed tip) is sent at that commit, as a --patch run is with
+            # an empty patch: its base is the one issue branch of origin at HEAD, so nothing is pushed
+            st=$(git -C "$OV_WT" status --porcelain 2>/dev/null) || { OV_REASON="git status failed in '$OV_WT'"; return; }
+            [[ -z "$st" ]] || { OV_REASON="detached HEAD with uncommitted or untracked files (the remote runs committed state)"; return; }
+            origin_base || { OV_REASON="detached HEAD: $OV_REASON"; return; }
+            NOPUSH=1
+        fi
     fi
     if [[ $spaced -eq 1 ]]; then
         local q="make" x
@@ -238,7 +261,7 @@ parse_overflow() {
 # (the push failed, the remote refused, the commit cannot be read).
 go_remote() {
     local quiet=${1:-0} sha id rc pid h i n=${#HOSTS[@]} pushed=0 fb pa=()
-    [[ $PATCH -eq 0 ]] || pushed=1    # patch mode never pushes
+    [[ $PATCH -eq 0 && $NOPUSH -eq 0 ]] || pushed=1    # patch mode and a detached worktree never push
     sha=$(git -C "$OV_WT" rev-parse HEAD) || return 98
     id="${OV_BRANCH//\//-}-$(date +%H%M)-$$"
     for ((i = 0; i < n; i++)); do
@@ -256,11 +279,13 @@ go_remote() {
                 # Both network calls are bounded: a stalled one would hang this script and its waiting agent.
                 JNEXT_ALLOW_PUSH=1 timeout --kill-after=5s "${GIT_SEC}s" git -C "$OV_WT" push origin "$OV_BRANCH" >&2 \
                     || [[ "$(timeout --kill-after=5s "${GIT_SEC}s" git -C "$OV_WT" ls-remote origin "refs/heads/$OV_BRANCH" 2>/dev/null | cut -f1)" == "$sha" ]] \
-                    || { echo "[slot.sh] push failed; running here" >&2; return 98; }
+                    || { echo "[slot.sh] push failed; ${LIMIT_NOTE:-running here}" >&2; return 98; }
             fi
             pushed=1
         fi
-        fb=(); [[ $i -ne $((n - 1)) ]] || fb=(--fallback-local "$OV_WT")
+        # no --fallback-local when local admission can never succeed (load limit 0): the driver's local re-entry would wait
+        # for a slot forever; without it a lane lost after the probe is a 75, the next host or the caller's re-probe
+        fb=(); [[ $i -ne $((n - 1)) || $LIMIT -eq 0 ]] || fb=(--fallback-local "$OV_WT")
         if [[ $PATCH -eq 1 && -z "$PATCH_FILE" ]]; then
             # made once, when a host is free (the tree is quiet now); a worktree that cannot be carried runs here
             local pn perr
@@ -286,7 +311,7 @@ go_remote() {
         trap - INT TERM
 
         [[ $rc -eq 0 ]] || paused     # PAUSED set while the run waited: say 75, not the driver's folded 1
-        if [[ $rc -eq 3 ]]; then echo "[slot.sh] the remote refused (the push did not land); running here" >&2; return 98; fi
+        if [[ $rc -eq 3 ]]; then echo "[slot.sh] the remote refused (the push did not land); ${LIMIT_NOTE:-running here}" >&2; return 98; fi
         if [[ $rc -eq 75 ]]; then echo "[slot.sh] remote host $h could not be used (nothing ran)" >&2; continue; fi
         return "$rc"
     done
@@ -396,6 +421,13 @@ while :; do
     paused
     if try_local; then break; fi
     announce
+    if [[ $LIMIT -eq 0 && $can_remote -eq 0 ]]; then
+        why=$OV_REASON; [[ "$why" != SILENT ]] || why="overflow is switched off for this run"
+        # a --patch run says PATCH REFUSED: no verdict, never to be read as a kill (the unmutated tree must not pass as a survivor)
+        [[ $PATCH -eq 0 ]] || patch_refused "local runs are off (load limit 0) and this mutant cannot go to the remote: ${why:-the remote cannot be used}"
+        echo "[slot.sh] REFUSED: local runs are off (load limit 0) and this command cannot go to the remote: ${why:-the remote cannot be used}" >&2
+        exit 2
+    fi
     if [[ $can_remote -eq 1 ]]; then
         polls=$((polls + 1))
         if (( polls % REPROBE == 0 )); then remote_try 1; fi

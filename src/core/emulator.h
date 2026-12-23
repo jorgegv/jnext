@@ -17,6 +17,7 @@ namespace jnext { namespace zip { class Reader; } namespace jns { struct Manifes
 #include "core/emulator_config.h"
 #include "core/esxdos_hostfs.h"
 #include "core/jns_snapshot.h"
+#include "core/magic_script.h"
 #include "core/extended_nex_host.h"
 #include "core/scheduler.h"
 #include "cpu/z80_cpu.h"
@@ -30,6 +31,7 @@ namespace jnext { namespace zip { class Reader; } namespace jns { struct Manifes
 #include "video/renderer.h"
 #include "video/palette.h"
 #include "video/timing.h"
+#include "video/full_border.h"
 #include "video/layer2.h"
 #include "video/sprites.h"
 #include "video/tilemap.h"
@@ -259,6 +261,20 @@ public:
         return r;
     }
 
+    /// GH #644: the magic script port's `exit [N]`. Latched (first wins) and
+    /// consumed once by the frontend after run_frame(), like the hard reset.
+    std::optional<int> take_guest_exit_request() {
+        auto r = guest_exit_request_;
+        guest_exit_request_.reset();
+        return r;
+    }
+    /// An invalid line was written to the magic script port (consume-once).
+    bool take_magic_script_failure() {
+        bool r = magic_script_failed_;
+        magic_script_failed_ = false;
+        return r;
+    }
+
     /// Consume a sibling-NEX request raised by the esxDOS callback.
     std::string take_nex_load_request();
 
@@ -430,6 +446,36 @@ public:
     /// The recorded state, empty until ensure_warm_start_state() succeeds.
     const std::vector<uint8_t>& warm_start_state() const { return warm_start_state_; }
 
+    // ── Instant boot (GH #643) ───────────────────────────────────────────
+
+    /// What the last instant_boot() did, for the log lines and the tests.
+    struct InstantBootReport {
+        bool restored = false;          ///< the machine was replaced by the recording
+        bool from_cache = false;        ///< the recording came from the cache file, not a fresh boot
+        uint32_t frame = 0;             ///< frame_num() right after the restore
+        uint32_t recorded_frames = 0;   ///< frames the recording boot ran (0 on a cache hit)
+        uint32_t sectors = 0;           ///< sectors in the firmware's read set (fresh recording only)
+        std::string path;               ///< the boot recording's file
+        std::vector<std::pair<uint32_t, uint32_t>> runs;   ///< the firmware's read set: (first sector, count)
+    };
+
+    /// Replace this freshly init()ed machine (nothing has run) by a recording of the firmware's
+    /// boot, taken at its handover to NextZXOS: the first frame boundary after the soft reset
+    /// (NR 0x02 bit 0) made once the machine type is committed. The recording is the cache
+    /// file `boot-m<N>.jwss` when its key still holds, else it is recorded here on a machine
+    /// of its own and cached. False, with the machine init()ed as before (a normal boot),
+    /// when it cannot; the reason is logged. Launch only: the caller decides whether to ask.
+    bool instant_boot();
+    const InstantBootReport& instant_boot_report() const { return instant_boot_report_; }
+
+    /// The firmware has made its soft reset into NextZXOS (not state; cleared by a hard init()).
+    bool boot_handover_seen() const { return boot_handover_seen_; }
+
+    /// Tests only: called after every frame of an instant-boot recording, with the recorder.
+    static void set_instant_boot_recorder_hook_for_test(std::function<void(Emulator&, uint32_t)> hook);
+    /// Tests only: called with the state instant_boot() is about to restore (a hand-damaged one).
+    static void set_instant_boot_state_hook_for_test(std::function<void(std::vector<uint8_t>&)> hook);
+
     /// Is NextZXOS resident RIGHT NOW? The capture criterion, checked after
     /// the recording boot and again after the restore.
     ///
@@ -447,6 +493,8 @@ public:
     /// 50 Hz frame count times 6.
     static constexpr uint32_t kWarmStartUnitsPer50HzFrame = 6;
     static constexpr uint32_t kWarmStartUnitsPer60HzFrame = 5;
+    /// The instant-boot recording gives up after this many emulated-time units (1200 frames at 50 Hz).
+    static constexpr uint32_t kInstantBootBudgetUnits = 1200 * kWarmStartUnitsPer50HzFrame;
     /// T0: frame 400, the EARLIEST look at the machine. From T0 the recipe waits
     /// (WsPhase::kCommit) while the firmware is still loading, i.e. the boot-ROM
     /// overlay is off but NR 0x03 config mode is still set (VHDL zxnext.vhd: any
@@ -759,6 +807,46 @@ public:
     TapLoader& tape() { return tape_; }
     const TapLoader& tape() const { return tape_; }
 
+    /// GH #617: the blocks of the attached TAP or TZX tape (a WAV has none:
+    /// 0 blocks, empty info). `tape_current_block()` is the block the deck plays or
+    /// serves next (the count at the end).
+    size_t tape_block_count() const;
+    TapeBlockInfo tape_block_info(size_t i) const;
+    size_t tape_current_block() const;
+    /// Position the tape at block `i` (false when `i` is not a block of an
+    /// attached TAP or TZX). A fast deck serves that block to the next load. A
+    /// real-time deck waits there for auto play to resume it, or, with auto play
+    /// off, plays it at once. The tape poll run is not reset: a load already
+    /// listening resumes the deck at once.
+    bool tape_select_block(size_t i);
+    /// Tape > Rewind: block 0 of a TAP or TZX (tape_select_block(0)); a WAV plays
+    /// again from its start.
+    void tape_rewind();
+
+    /// GH #619: Tape > Play/Stop. Stop freezes the loaded deck where it is (TAP, TZX
+    /// or WAV; real time or fast: a stopped fast deck makes the ROM loader wait) and
+    /// Play continues from there; a deck at rest or held by auto play starts its
+    /// next block. Positioning (select block, Rewind, a Fast Load toggle, an RZX
+    /// recording starting, a `.jns` restore) leaves a stopped deck stopped at its
+    /// new place. No-ops with no tape.
+    void tape_stop();
+    void tape_play();
+    bool tape_stopped() const;
+    void tape_toggle_play();
+    /// What the status bar and the Play/Stop action show, first match wins:
+    /// None (no tape); Stopped (the Stop key is down); Playing; Waiting (held by
+    /// auto play); Fast (a fast deck with blocks left) or End (at the end);
+    /// End (a real-time TAP or TZX played out, a WAV past its last edge); else
+    /// Stopped (a deck at rest, e.g. after a stop block with auto play off).
+    enum class TapeDeckState { None, Playing, Waiting, Fast, Stopped, End };
+    TapeDeckState tape_deck_state() const;
+
+    /// GH #619: Tape > Fast Load toggled with a tape in. A deck mid-tape continues
+    /// from the right block in the new mode (to fast: at the next gap boundary;
+    /// to real time: held or playing the next block, per auto play); an RZX
+    /// recording forces real time. With no tape loaded: the setting only.
+    void set_tape_fast_load(bool fast);
+
     /// Access the tape saver (G33 Phase 1 — trap-based SAVE→TAP).
     TapSaver& tap_saver() { return tap_saver_; }
     const TapSaver& tap_saver() const { return tap_saver_; }
@@ -854,6 +942,19 @@ public:
     /// counter at 0; emulator_cold_boot() calls this after init() with the
     /// old machine's value, so the new generation exceeds every earlier one.
     void carry_framebuffer_generation(uint64_t prior) { framebuffer_generation_ += prior; }
+
+    /// GH #594 -- the picture to SHOW: the 640x256 framebuffer, or with
+    /// full_border() on, the HDMI picture around it (full_border::out_width x
+    /// out_height, 720x288 at 50 Hz, 720x240 at 60 Hz). Sets @p w / @p h.
+    /// Valid until the next call or the next render. Everything that is
+    /// SHOWN or screenshotted goes through it; the recorder, .SCR and
+    /// get_framebuffer() stay on the 640x256 framebuffer.
+    const uint32_t* display_frame(int& w, int& h);
+
+    /// GH #594 -- the full-border display setting (EmulatorConfig::full_border).
+    /// Changing it advances framebuffer_generation(), so frontends re-upload.
+    bool full_border() const { return config_.full_border; }
+    void set_full_border(bool on);
 
     /// Framebuffer width in pixels (canonical 640 post-G104).
     int get_framebuffer_width()  const { return FRAMEBUFFER_WIDTH; }
@@ -1464,6 +1565,17 @@ public:
     /// invoked only when set. No SDL/Qt type crosses this boundary.
     std::function<void()> on_input_state_restored;
 
+    /// GH #652 - the magic script port's `printf`: a platform hook that
+    /// evaluates the line's argument expressions against the debugger facade,
+    /// renders the format and writes the bytes to the host's sink (stdout or
+    /// a file). jnext_core cannot reach the expression library, so the
+    /// frontend installs it (platform/magic_printf.h), and emulator_cold_boot
+    /// carries it across the reconstruct. Called inside the port write that
+    /// completes the line, so the machine is as it is at that OUT. Returns
+    /// false with `error` set when the line failed (nothing printed). Host
+    /// side, never serialised; init() does not touch it.
+    std::function<bool(const MagicScript::Result& printf_line, std::string& error)> on_magic_printf;
+
     /// Access the rewind buffer (may be null if disabled).
     RewindBuffer* rewind_buffer() { return rewind_buffer_.get(); }
     const RewindBuffer* rewind_buffer() const { return rewind_buffer_.get(); }
@@ -2047,6 +2159,7 @@ private:
     /// One-shot latches: endpoint fault, and traffic lost to a closed NR 0xA0.
     bool pi_uart_fault_reported_ = false;
     bool pi_uart_gate_reported_  = false;
+    bool pi_uart_line_reported_  = false;
     /// feed_pi_audio: the PiAudio::underruns() count already seen, so each
     /// tape-mode underrun is logged once.
     uint64_t pi_audio_underruns_seen_ = 0;
@@ -2291,7 +2404,6 @@ private:
     // GH #89 — set around dma_.execute_burst(), only while capturing, so a
     // port 0xFE write made by the DMA is timed by its place in the burst.
     bool            in_dma_burst_ = false;
-    uint16_t        dma_counter_base_ = 0;
     // Becoming live takes the current level as the baseline: the capture
     // samples only where the level can change (port 0xFE writes, a playing
     // tape), so a change made while it was off must not read as an edge.
@@ -2361,6 +2473,10 @@ private:
     /// Task 70 — set by request_hard_reset() (NR 0x02 bit 1 / F1); consumed by
     /// the host frontend after run_frame() to perform a cold boot.
     bool hard_reset_requested_ = false;
+    std::string        magic_port_line_;         // the magic port's `line` mode buffer (GH #644)
+    MagicScript        magic_script_;            // GH #644, host-side, never serialised
+    std::optional<int> guest_exit_request_;
+    bool               magic_script_failed_ = false;
 
     /// Task 27 C6 — frontend render hint (see set_render_enabled()). NOT
     /// serialised: it is host-presentation state, not machine state.
@@ -2668,6 +2784,11 @@ private:
     /// verdict belongs to the card, not to the run.
     std::string warm_start_failed_image_;
 
+    bool boot_handover_seen_ = false;
+    InstantBootReport instant_boot_report_;
+    /// The state to restore for instant_boot(): the cache hit or a fresh recording.
+    bool instant_boot_state(std::vector<uint8_t>& state);
+
     /// Start a recording: a freshly constructed Emulator at power-on state,
     /// initialised for the boot. False, having logged why, when it cannot.
     bool begin_warm_start_recording();
@@ -2702,6 +2823,23 @@ private:
 
     /// ARGB8888 framebuffer (canonical 640 × 256 pixels post-G104).
     std::vector<uint32_t> framebuffer_;
+
+    /// GH #594 -- the border colour of each raw line of the HDMI window, as it
+    /// stands at the END of the line (the instant the per-line render
+    /// snapshots are taken). Indexed by raw vc; not serialised: refilled from
+    /// the live registers at every frame start, init and load_state().
+    std::array<uint32_t, 320> outer_work_{};
+    /// The colours published with the last render (one per HDMI row, ymin..ymax)
+    /// and the window they belong to; display_frame() composes from these.
+    std::vector<uint32_t> outer_frame_;
+    /// GH #642 -- the border splits that fall in the strip, as the frame builds
+    /// them and as published (output row, framebuffer column, ARGB).
+    std::vector<full_border::Segment> outer_segs_work_, outer_segs_;
+    HdmiWindow            outer_geom_{16, 24, 16, 16, 16, 303};
+    std::vector<uint32_t> display_buf_;
+    uint64_t              display_buf_gen_ = ~uint64_t{0};
+    void refill_outer_border_();
+    void publish_outer_border_();
 
     /// Master cycle counter at which the current frame started.
     uint64_t frame_cycle_ = 0;
@@ -2799,6 +2937,16 @@ private:
     /// CPU, a NEX boot hold, a tape trap's synthetic cycles).
     void rebase_fuse_tstates_();
     void advance_fuse_tstates_(uint64_t master_cycles);
+    /// The CPU clock runs on its own edge grid (GH #636). At 3.5 / 7 / 14 MHz CLK_CPU
+    /// is CLK_3M5_CONT / CLK_7 / CLK_14 (zxnext_top_issue4.vhd:994-1029;
+    /// issue 2 :1104-1131), whose edges sit at multiples of the divisor from
+    /// the frame start (a frame is a whole number of 8 master cycles). After a
+    /// speed change, or a soft reset back to 3.5 MHz, an instruction boundary
+    /// can sit off that grid (a 28 MHz prelude of 27 master cycles): the clock
+    /// then idles to the next edge. Ticks `clock_` by that pad and returns it
+    /// (master cycles, < divisor, 0 when already aligned); the caller feeds it
+    /// to the devices that run on `clock_` and re-bases the counter.
+    uint64_t align_cpu_clock_to_edge_();
     /// A tape ROM trap's synthetic cycles: clock, FUSE counter, scheduler.
     void skip_trap_cycles_(uint64_t master_cycles);
 
@@ -3091,6 +3239,9 @@ private:
     bool     tap_sync_valid_  = false;
     uint64_t tap_sync_serial_ = 0;
     uint32_t tap_sync_ts_     = 0;
+    /// Advance the real-time TAP deck over a slot of `slot_tstates` CPU T-states, minus what a port 0xFE read
+    /// inside the slot already advanced it by, and refresh the EAR level. One body for the CPU and the DMA slots.
+    void tap_tick_realtime_(uint32_t slot_tstates);
 
     // GH #395 - automatic tape play/stop. Host deck state: not serialised,
     // reset on every state load (tape position is excluded from rewind and
@@ -3301,8 +3452,21 @@ private:
     /// that clock (Z80Cpu::io_clock_into_instruction()). clock_ only advances
     /// when an instruction completes, so without this every read would see
     /// the position at the instruction's START. Outside an instruction (test
-    /// harness, debugger, DMA) it is clock_.get().
+    /// harness, debugger) it is clock_.get(); a DMA port read samples at its read cycle's latch edge
+    /// (dma.vhd:163-181).
     uint64_t io_read_sample_cycle(unsigned io_clock) const;
+
+    /// GH #635 - the CLK_CPU edge of the current slot at which the SPI master sees a CPU strobe on port
+    /// 0xEB: the start of the I/O cycle's third clock (t80na.vhd:151-154, :334-352), clock stops excluded;
+    /// 0 outside an instruction.
+    int32_t spi_cpu_edge_() const;
+    /// GH #635 - true when a strobe on port 0xEB reaches the SPI master: the port is enabled (NR 0x83 bit 3)
+    /// and no host stream (a jnext facility) answers instead.
+    bool spi_strobe_reaches_master_() const;
+
+    /// A port read that is a bus cycle of the machine: the CPU's `IN` (inside execute()) or a DMA I/O source read
+    /// (inside Dma::read_io). The readers that synchronise devices and tape to the read's own edge test this.
+    bool io_read_in_bus_cycle_() const { return cpu_.executing() || dma_.in_io_read(); }
 
     /// GH #265 — the CPU rising edge at which the bus request of the
     /// instruction now executing asserts: IORQ and WR of a port write

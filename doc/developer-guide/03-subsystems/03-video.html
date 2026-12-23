@@ -202,7 +202,7 @@
   <div class="md-source__repository">
     GitHub
     <ul class="md-source__facts jnext-facts">
-      <li class="md-source__fact" title="the jnext version this guide was rendered from">This version: v1.5.1</li>
+      <li class="md-source__fact" title="the jnext version this guide was rendered from">This version: v1.5.43</li>
       <li class="md-source__fact" id="jnext-latest-fact" title="version.yaml on GitHub main, fetched live and uncached">Latest version: &mdash;</li>
     </ul>
   </div>
@@ -283,7 +283,7 @@
   <div class="md-source__repository">
     GitHub
     <ul class="md-source__facts jnext-facts">
-      <li class="md-source__fact" title="the jnext version this guide was rendered from">This version: v1.5.1</li>
+      <li class="md-source__fact" title="the jnext version this guide was rendered from">This version: v1.5.43</li>
       <li class="md-source__fact" id="jnext-latest-fact" title="version.yaml on GitHub main, fetched live and uncached">Latest version: &mdash;</li>
     </ul>
   </div>
@@ -1015,6 +1015,17 @@
     <span class="md-ellipsis">
       
         The compositor
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#the-hdmi-window-and-the-full-border" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        The HDMI window and the full border
       
     </span>
   </a>
@@ -3261,7 +3272,9 @@ in the instruction — <code>Z80Cpu::io_clock_into_instruction()</code>, counted
 counter the bus cycles advance, contention stretches included — and places the
 read where the VHDL latches it: for port 0x253B, the CLK_CPU falling edge of the
 I/O cycle's third clock. A read made outside an instruction (a test, the debugger) samples at
-<code>clock_</code> itself. The floating bus below uses the same helper.</p>
+<code>clock_</code> itself; a DMA port read samples at its read cycle's latch edge, the last CLK_CPU
+falling edge of the cycle (the rising edge that ends it at 14 MHz). The floating bus below
+uses the same helper.</p>
 <p><code>cvc</code>'s offset is NR 0x64, but not <em>live</em>. The counter loads the register once
 per frame, at <code>hc_ula == 0</code> of the <code>c_min_vactive</code> line
 (<code>zxula_timing.vhd:457-462</code>), and only increments everywhere else, so a
@@ -3295,7 +3308,9 @@ attribute cells, a border, and the Timex extensions that predate the Next
 itself. The Next adds hardware scrolling and a choice of palettes on top of it.</p>
 <p><code>src/video/ula.{h,cpp}</code> renders one framebuffer row at a time through
 <code>Ula::render_scanline</code>. Border rows go to <code>render_border_line</code>; display rows
-dispatch on the Timex screen mode last written to port 0xFF. <code>STANDARD</code>,
+dispatch on the Timex screen mode last written to port 0xFF. The border colour
+is sampled per 8-pixel cell (per pixel under Pentagon timing), so a row can change colour inside
+it; the timeline that does this is in <a href="../02-architecture/04-the-video-pipeline.html">2.4</a>. <code>STANDARD</code>,
 <code>STANDARD_1</code> (the 0x6000 screen) and <code>HI_COLOUR</code> each double every source bit
 into two adjacent framebuffer cells, while <code>HI_RES</code> emits a true 512-pixel line
 from screens 0 and 1 byte-interleaved. The ULA also owns ULA scroll (NR 0x26 /
@@ -3422,6 +3437,14 @@ wherever <em>every</em> layer is transparent. <code>Renderer::LayerMask</code> �
 <code>--delayed-screenshot-layers</code> drives — forces a layer transparent at that input;
 it is host-side debug state, which is why <code>reset()</code> and <code>save_state()</code>
 deliberately ignore it.</p>
+<h2 id="the-hdmi-window-and-the-full-border">The HDMI window and the full border<a class="headerlink" href="#the-hdmi-window-and-the-full-border" title="Permanent link">&para;</a></h2>
+<p><code>VideoTiming</code> carries the HDMI output window of each machine and refresh rate
+(<code>hdmi_window()</code>, from <code>c_hdmi_xmin/xmax/ymin/ymax</code> in <code>zxula_timing.vhd</code>); the
+full-border setting (<code>--full-border</code>, View &gt; Full Border, <code>startup.full_border</code>) widens
+the displayed picture to it. How the strip is computed and published is in
+<a href="../02-architecture/04-the-video-pipeline.html">2.4</a>. The ULA's border colour for the
+strip comes from <code>Ula::border_argb()</code>, the same function <code>render_border_line()</code> fills
+the framebuffer's border rows with, so the two cannot disagree.</p>
 <h2 id="per-scanline-state-snapshots-and-change-logs">Per-scanline state: snapshots and change logs<a class="headerlink" href="#per-scanline-state-snapshots-and-change-logs" title="Permanent link">&para;</a></h2>
 <p>This is where the deferred-rendering problem from the top of the page is paid
 for. Splitting the screen mid-frame is the standard trick of the machine: change

@@ -10,8 +10,10 @@
 #include "debug/debugger.h"
 #include "platform/cli_delay.h"
 #include "platform/host_probe.h"
+#include "platform/magic_printf.h"
 #include "platform/debug_servers.h"
 #include "platform/startup_stop.h"
+#include "platform/run_end.h"
 #include "platform/pok_trainers.h"
 #ifndef __EMSCRIPTEN__
 #include "script/script_host.h"
@@ -165,6 +167,7 @@ private:
     // GH #276 B4 — declared AFTER emulator_ so it is destroyed FIRST: its
     // destructor retires what it published into the emulator's DebugState.
     std::unique_ptr<jnext::dbg::Debugger> debugger_;
+    MagicPrintfOutput magic_printf_;   // GH #652: the magic script port's printf sink (opened once)
     // GH #276 B5 — the JNEXT_HOST_PROBE regression fixture (platform/host_probe.h):
     // null unless the variable is set. Declared AFTER debugger_ so it is
     // destroyed FIRST — it detaches its client and removes its service.
@@ -229,6 +232,7 @@ private:
 
     // Non-zero when a requested screenshot was never taken (see shutdown()).
     int         exit_code_ = 0;
+    RunEnd      run_end_;   // GH #622: what ended the run, for the missed-capture error
 
     EmulatorConfig config_;
     bool           config_set_ = false;

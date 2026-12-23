@@ -11,6 +11,7 @@
 
 #include <cstdint>
 #include <cstdlib>
+#include <functional>
 #include <memory>
 #include <string>
 #include <vector>
@@ -37,6 +38,13 @@ struct Case {
     bool load = true;            // false: VERIFY
     Bytes prefill;               // written at 0xA000 before the run
     uint8_t bordcr = 0;          // 0x5C48
+    bool auto_play = true;       // EmulatorConfig::tape_auto_play
+    // GH #617: act on the machine with the tape attached, before the caller runs
+    // (`before`), and look at it once the frames are done (`after`).
+    std::function<void(Emulator&)> before, after;
+    // GH #619: called after each frame of the budget loop (frame = 0-based index
+    // of the frame just run), so a row can Stop / Play the deck at frame k.
+    std::function<void(Emulator&, int)> each_frame;
 };
 
 struct Result {
@@ -78,9 +86,11 @@ inline Result run(const Case& c, bool fast, int budget_frames, int extra_frames 
     cfg.rewind_buffer_frames = 0;
     cfg.sd_card_image = sd_image();
     cfg.sd_card_readonly = true;
+    cfg.tape_auto_play = c.auto_play;
     if (!emu->init(cfg)) return res;
     if (!(c.tzx ? emu->load_tzx(c.path, fast) : emu->load_tap(c.path, fast))) return res;
     res.built = true;
+    if (c.before) c.before(*emu);
 
     Bytes code = caller(c);
     const uint16_t jr = static_cast<uint16_t>(0x8000 + code.size());
@@ -97,6 +107,7 @@ inline Result run(const Case& c, bool fast, int budget_frames, int extra_frames 
 
     for (res.frames = 0; res.frames < budget_frames; ++res.frames) {
         emu->run_frame();
+        if (c.each_frame) c.each_frame(*emu, res.frames);
         if (emu->cpu().pc() == jr) { res.reached = true; break; }
     }
     // Frames past the caller's JR $ (no more tape reads): where the deck is left.
@@ -111,6 +122,7 @@ inline Result run(const Case& c, bool fast, int budget_frames, int extra_frames 
     res.at_end = c.tzx ? emu->tzx_tape().at_end() : emu->tape().at_end();
     res.block = emu->tape().current_block();
     res.border = emu->renderer().ula().get_border();
+    if (c.after) c.after(*emu);
     return res;
 }
 

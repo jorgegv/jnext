@@ -151,6 +151,52 @@ controller for one run; the id is the one in the log line `Joystick 1
 connected: 'name' [id]`, and `--joy1-source none` / `--joy2-source none` leave
 a connector unused.
 
+If a controller's directions or buttons come out mixed up, run `jnext
+--log-level input=debug --log-file pad.log`, press up, down, left and right and
+then each button once, and attach the log to a bug report. The `Joystick 1
+connected:` line names the mapping SDL applied to the controller. A press can
+log two lines: what SDL's mapping made of it, and the raw input the controller
+sent. For a controller SDL maps, every raw line is marked "not applied": it
+shows what the controller itself sent, next to what SDL's mapping made of it.
+
+### Fixing a controller's layout
+
+Buttons that come out mirrored, or directions that come out swapped, are common
+with 8BitDo pads in their Android (D-input) or Switch modes. Try the pad's
+**X-input** (Windows) mode first: SDL, the library JNEXT uses for controllers,
+maps that layout (the Xbox one) correctly for most pads. The pad's manual gives
+the button combination that selects it.
+
+Otherwise give JNEXT a mapping file, in **Settings > Preferences > Input >
+Gamepad mappings file** (**Browse...** picks it) or with `--gamepad-mappings
+FILE` for one run. It is a text file in SDL's `gamecontrollerdb.txt` format, one
+controller per line: the controller's id, a name, then which button (`bN`), hat
+(`hN.M`) or axis (`aN`) of the controller each standard element is. `a` is the
+bottom face button, `b` the right one, `x` the left one and `y` the top one.
+
+The easiest start is the line JNEXT already logs. Copy the text after `SDL
+mapping: ` in the `Joystick 1 connected:` line (without the closing
+parenthesis) into a text file, correct it, and choose the file. For example, an
+SN30 Pro in Android mode on Linux has its four face buttons mirrored; changing
+`a:b0,b:b1,x:b3,y:b4` to `a:b1,b:b0,x:b4,y:b3` fixes that:
+
+```
+0500d640c82d00000161000000010000,8Bitdo SN30 Controller,a:b1,b:b0,x:b4,y:b3,back:b10,guide:b12,start:b11,leftstick:b13,rightstick:b14,leftshoulder:b6,rightshoulder:b7,dpup:h0.1,dpdown:h0.4,dpleft:h0.8,dpright:h0.2,leftx:a0,lefty:a1,rightx:a2,righty:a3,lefttrigger:a5,righttrigger:a4,platform:Linux,
+```
+
+To find which number a button has, run with `--log-level input=debug` and press
+it: the raw line names it. A controller that connects as `raw joystick` has no
+mapping at all: write its line from scratch, using the id from its connect line
+without any `#N`.
+
+A file chosen in Preferences applies at once, and so does a later edit of it:
+press Apply again. The log says how many lines it applied and why a line was refused (at most five are listed). Lines starting
+with `#` are comments, and a line whose `platform:` names another system is
+skipped, so the community-maintained SDL controller database file
+(`gamecontrollerdb.txt`) can be used as it is. A file that cannot be read is
+logged and ignored. Mappings in SDL's `SDL_GAMECONTROLLERCONFIG` environment
+variable win over the file's.
+
 With no gamepad, point a connector at the host cursor keys instead: arrows to
 move, Space to fire. Choose it in the **Input** menu, in **Settings >
 Preferences > Input**, or with `--joy1-source keys` / `--joy2-source keys`;

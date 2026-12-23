@@ -6,6 +6,7 @@
 #include "gui/preferences_dialog.h"
 #include "gui/preferences_apply_policy.h"
 #include "gui/pok_dialog.h"           // GH #381
+#include "gui/tape_browser_dialog.h"   // GH #617
 #include "gui/qt_ctrl_is_command.h"   // GH #365
 #include "gui/host_shortcuts.h"        // GH #403
 #include "gui/fullscreen_sync.h"      // GH #404
@@ -78,6 +79,7 @@
 #include <QInputDialog>
 #include <QTimer>
 #include <QFileInfo>
+#include <QDateTime>
 #include <QDragEnterEvent>
 #include <QDragMoveEvent>
 #include <QDropEvent>
@@ -283,6 +285,12 @@ MainWindow::MainWindow(QWidget* parent)
     base_window_title_ = windowTitle();
     setAcceptDrops(true);   // files dropped on the window: run one, or copy to the SD card (see dropEvent)
 
+    // GH #616 - started by apply_startup_config() only while startup.reload_on_change is on,
+    // so a session that does not use it polls nothing.
+    reload_watch_timer_ = new QTimer(this);
+    reload_watch_timer_->setInterval(500);
+    connect(reload_watch_timer_, &QTimer::timeout, this, &MainWindow::reload_on_change_tick);
+
     // Task 66 \u2014 load persisted GUI preferences. This is the production
     // AppConfig ctor (~/.jnext/jnext.conf); MainWindow is only ever
     // constructed by the real (non-headless) GUI path (QtApp::init()), so
@@ -459,6 +467,8 @@ void MainWindow::set_emulator(Emulator* emu) {
     // the item always opened unchecked.
     if (magic_bp_action_ && debugger_ && emu)
         magic_bp_action_->setChecked(debugger_->magic_breakpoint());
+    // GH #617 - an open tape browser lists the new machine's tape.
+    if (tape_browser_) tape_browser_->set_emulator(emu);
     // GH #89 — Tape > Start / Stop Saving show a --tape-save at once, not at
     // the first status tick.
     update_tape_status();
@@ -870,6 +880,17 @@ bool MainWindow::set_crt_shader(bool enabled) {
 
 bool MainWindow::crt_shader() const {
     return emulator_widget_->crt_shader();
+}
+
+// GH #594 - View > Full Border and Preferences: the emulator's display setting,
+// the menu check mirroring it. The widget follows the frame size by itself.
+void MainWindow::set_full_border(bool on) {
+    if (emulator_) emulator_->set_full_border(on);
+    if (full_border_action_) full_border_action_->setChecked(on);
+}
+
+bool MainWindow::full_border() const {
+    return emulator_ && emulator_->full_border();
 }
 
 // ---------------------------------------------------------------------------
@@ -1377,9 +1398,20 @@ void MainWindow::create_menus() {
     tape_eject_action_->setEnabled(false);
     connect(tape_eject_action_, &QAction::triggered, this, &MainWindow::on_tape_eject);
 
+    // GH #619 - one toggle for the deck; its text follows the deck state.
+    tape_play_action_ = tape_menu->addAction(tr("&Play"));
+    tape_play_action_->setShortcut(host_shortcuts::sequence(host_shortcuts::Action::TapePlay));
+    tape_play_action_->setEnabled(false);
+    connect(tape_play_action_, &QAction::triggered, this, &MainWindow::on_tape_play_stop);
+
     tape_rewind_action_ = tape_menu->addAction(tr("&Rewind"));
     tape_rewind_action_->setEnabled(false);
     connect(tape_rewind_action_, &QAction::triggered, this, &MainWindow::on_tape_rewind);
+
+    // GH #617 - the tape's blocks, and a way to choose the one the next load reads.
+    tape_browse_action_ = tape_menu->addAction(tr("&Browse Tape..."));
+    tape_browse_action_->setEnabled(false);
+    connect(tape_browse_action_, &QAction::triggered, this, &MainWindow::on_tape_browse);
 
     tape_menu->addSeparator();
 
@@ -1393,9 +1425,9 @@ void MainWindow::create_menus() {
     tape_auto_action_->setChecked(true);
     connect(tape_auto_action_, &QAction::triggered, this, &MainWindow::on_tape_auto_play);
 
-    // GH #89 — what --tape-save does, from the menu. No shortcut, like the
-    // rest of this menu: a host Alt shortcut takes a key from the guest, and
-    // saving is not frequent. Their enabled state follows the emulator
+    // GH #89 — what --tape-save does, from the menu. No shortcut, unlike
+    // Open and Play/Stop above: a host Alt shortcut takes a key from the guest,
+    // and saving is not frequent. Their enabled state follows the emulator
     // (update_tape_status()), so a --tape-save start shows Stop enabled.
     tape_menu->addSeparator();
     tape_save_start_action_ = tape_menu->addAction(tr("Start &Saving..."));
@@ -1495,6 +1527,16 @@ void MainWindow::create_menus() {
         crt_soft_action_->setToolTip(tr("Soft scanlines only, drawn by the GPU"));
         crt_tv_action_->setToolTip(tr("Curved glass, bloom, scanlines and shadow mask, drawn by the GPU"));
     }
+
+    // GH #594: the border around the 320x256 area, as the Next's HDMI output carries it.
+    // No mnemonic, like the CRT entries (the Alt-letter space is full).
+    full_border_action_ = view_menu->addAction(tr("Full Border"));
+    full_border_action_->setCheckable(true);
+    full_border_action_->setToolTip(tr("Show the whole picture the Next's HDMI output carries, "
+                                       "the border around the 320x256 area"));
+    connect(full_border_action_, &QAction::triggered, this, [this](bool checked) {
+        set_full_border(checked);
+    });
 
 #ifdef ENABLE_DEBUGGER
     view_menu->addSeparator();
@@ -1925,6 +1967,75 @@ void MainWindow::on_recent_file(const QString& path) {
     // same route.
     remember_load_dir(QFileInfo(path).absolutePath());
     handle_load_path(path);
+}
+
+// GH #616 - what one poll sees of `path`. QFileInfo, not std::filesystem on a std::string, so a
+// non-ASCII path works on Windows; isFile() follows a symlink and is false for a directory, a FIFO,
+// a socket, a device or a dangling link, which therefore count as "not there" and are never opened.
+recent_files::Stamp MainWindow::reload_stamp(const QString& path) const {
+    const QFileInfo fi(path);
+    recent_files::Stamp s;
+    // An empty file is a build caught between truncate and write: "not there" until it has content.
+    s.exists = fi.isFile() && fi.size() > 0;
+    if (s.exists) {
+        s.size = fi.size();
+        s.mtime_ms = fi.lastModified().toMSecsSinceEpoch();
+    }
+    return s;
+}
+
+static bool same_file(const QString& a, const QString& b) {
+    if (a.isEmpty() || b.isEmpty()) return false;
+    const QFileInfo fa(a), fb(b);
+    const QString ca = fa.canonicalFilePath(), cb = fb.canonicalFilePath();
+    if (!ca.isEmpty() && !cb.isEmpty()) return ca == cb;
+    return fa.absoluteFilePath() == fb.absoluteFilePath();
+}
+
+// jnext itself is writing `path` right now: a tape saved into it, or an RZX recording that will
+// write it when it stops (the recorder holds the file until then).
+bool MainWindow::reload_own_write_active(const QString& path) const {
+    if (!emulator_) return false;
+    if (emulator_->tape_save_active() &&
+        same_file(path, QString::fromStdString(emulator_->config().tape_save_file)))
+        return true;
+    return emulator_->rzx_recorder().is_recording() &&
+           same_file(path, QString::fromStdString(emulator_->rzx_recorder().output_path()));
+}
+
+// A write jnext just finished (File > Save Snapshot): not a change to reload.
+void MainWindow::reload_note_own_write(const QString& path) {
+    if (!reload_on_change_ || reload_watch_.path.empty()) return;
+    if (same_file(path, QString::fromStdString(reload_watch_.path)))
+        recent_files::rebaseline(reload_watch_, reload_stamp(path));
+}
+
+bool MainWindow::reload_on_change_active() const {
+    return reload_watch_timer_ && reload_watch_timer_->isActive();
+}
+
+void MainWindow::reload_on_change_tick() {
+    if (!reload_on_change_) return;
+    // Alt+L cannot fire behind a modal dialog either; nothing is polled meanwhile, so a change is
+    // seen once it closes.
+    if (QApplication::activeModalWidget()) return;
+    const QString path = app_config_.data().recent_files.value(0);
+    const std::string spath = path.toStdString();
+    const recent_files::Stamp now = reload_stamp(path);
+    const bool own = reload_own_write_active(path);
+    if (own || reload_watch_own_write_) {
+        // While jnext writes the file, and on the first tick after it stops (its final write).
+        if (spath != reload_watch_.path) recent_files::poll(reload_watch_, spath, now);
+        recent_files::rebaseline(reload_watch_, now);
+        reload_watch_own_write_ = own;
+        return;
+    }
+    if (recent_files::poll(reload_watch_, spath, now) && reload_last_action_) {
+        const QString msg = tr("%1 changed on disk: reloading it").arg(QFileInfo(path).fileName());
+        statusBar()->showMessage(msg, 5000);
+        Log::platform()->info("status bar: {}", msg.toStdString());
+        reload_last_action_->trigger();
+    }
 }
 
 QString MainWindow::load_dialog_seed() const {
@@ -2847,21 +2958,32 @@ void MainWindow::on_tape_eject() {
 
 void MainWindow::on_tape_rewind() {
     if (!emulator_) return;
-    if (emulator_->tzx_tape().is_loaded()) {
-        emulator_->tzx_tape().rewind();
-    } else if (emulator_->wav_tape().is_loaded()) {
-        // A WAV is always playing in real time: rewinding restarts it.
-        emulator_->wav_tape().start_playback(emulator_->monotonic_tstates());
-    } else {
-        emulator_->tape().rewind();
-    }
+    emulator_->tape_rewind();   // GH #617: block 0 of a TAP or TZX; a WAV plays again
     update_tape_status();
+}
+
+void MainWindow::on_tape_browse() {
+    if (!emulator_) return;
+    if (!tape_browser_) {
+        tape_browser_ = std::make_unique<TapeBrowserDialog>(this);
+        tape_browser_->set_emulator(emulator_);
+    }
+    tape_browser_->refresh();
+    tape_browser_->show();
+    tape_browser_->raise();
+    tape_browser_->activateWindow();
 }
 
 void MainWindow::on_tape_fast_load(bool checked) {
     if (!emulator_) return;
-    emulator_->tape().set_fast_load(checked);
-    emulator_->tzx_tape().set_fast_load(checked);
+    emulator_->set_tape_fast_load(checked);   // GH #619: a tape in continues from the right block
+    update_tape_status();
+}
+
+void MainWindow::on_tape_play_stop() {
+    if (!emulator_) return;
+    emulator_->tape_toggle_play();
+    update_tape_status();
 }
 
 void MainWindow::on_tape_auto_play(bool checked) {
@@ -2903,7 +3025,9 @@ void MainWindow::handle_tape_save_path(const QString& path) {
 
 void MainWindow::on_tape_save_stop() {
     if (!emulator_) return;
+    const QString saved = QString::fromStdString(emulator_->config().tape_save_file);
     emulator_->stop_tape_save();
+    reload_note_own_write(saved);   // GH #616: the final write is not a change to reload
     update_tape_status();
 }
 
@@ -2926,15 +3050,32 @@ void MainWindow::update_tape_status() {
     const auto& tzx = emulator_->tzx_tape();
     const auto& wav = emulator_->wav_tape();
 
+    // GH #619: the deck state goes BEFORE the block counter.
+    const Emulator::TapeDeckState deck = emulator_->tape_deck_state();
+    QString state;
+    switch (deck) {
+    case Emulator::TapeDeckState::Playing: state = tr("playing"); break;
+    case Emulator::TapeDeckState::Waiting: state = tr("waiting"); break;
+    case Emulator::TapeDeckState::Fast:    state = tr("fast");    break;
+    case Emulator::TapeDeckState::Stopped: state = tr("stopped"); break;
+    case Emulator::TapeDeckState::End:     state = tr("end");     break;
+    case Emulator::TapeDeckState::None:    break;
+    }
+
     if (tzx.is_loaded()) {
         QString name = QString::fromStdString(tzx.filename());
-        tape_label_->setText(tr("Tape: %1").arg(name));
+        tape_label_->setText(tr("Tape: %1 (%2) [%3/%4]")
+            .arg(name)
+            .arg(state)
+            .arg(tzx.current_block())
+            .arg(tzx.block_count()));
     } else if (wav.is_loaded()) {
-        tape_label_->setText(tr("Tape: %1").arg(QString::fromStdString(wav.filename())));
+        tape_label_->setText(tr("Tape: %1 (%2)").arg(QString::fromStdString(wav.filename())).arg(state));
     } else if (tap.is_loaded()) {
         QString name = QString::fromStdString(tap.filename());
-        tape_label_->setText(tr("Tape: %1 [%2/%3]")
+        tape_label_->setText(tr("Tape: %1 (%2) [%3/%4]")
             .arg(name)
+            .arg(state)
             .arg(tap.current_block())
             .arg(tap.block_count()));
     } else {
@@ -2945,6 +3086,16 @@ void MainWindow::update_tape_status() {
     bool has_tape = tap.is_loaded() || tzx.is_loaded() || wav.is_loaded();
     if (tape_eject_action_)  tape_eject_action_->setEnabled(has_tape);
     if (tape_rewind_action_) tape_rewind_action_->setEnabled(has_tape);
+    if (tape_play_action_) {
+        tape_play_action_->setEnabled(has_tape);
+        const bool is_stopped = deck == Emulator::TapeDeckState::Stopped ||
+                                deck == Emulator::TapeDeckState::End ||
+                                deck == Emulator::TapeDeckState::None;
+        const QString text = is_stopped ? tr("&Play") : tr("S&top");
+        if (tape_play_action_->text() != text) tape_play_action_->setText(text);
+    }
+    if (tape_browse_action_) tape_browse_action_->setEnabled(tap.is_loaded() || tzx.is_loaded());
+    if (tape_browser_ && tape_browser_->isVisible()) tape_browser_->refresh();
 }
 
 // GH #25 — see the declaration in main_window.h for why this is a persistent
@@ -3184,7 +3335,9 @@ void MainWindow::handle_rzx_stop() {
         return;
     }
     const QString path = QString::fromStdString(emulator_->rzx_recorder().output_path());
-    if (emulator_->stop_rzx_recording()) {
+    const bool stopped = emulator_->stop_rzx_recording();
+    reload_note_own_write(path);   // GH #616: the recording's write is not a change to reload
+    if (stopped) {
         statusBar()->showMessage(tr("RZX recording saved to %1").arg(path), 3000);
     } else {
         QMessageBox::warning(this, tr("RZX Recording"),
@@ -3194,6 +3347,7 @@ void MainWindow::handle_rzx_stop() {
 }
 
 void MainWindow::rzx_recording_ended_by_reset(const QString& path, bool written) {
+    reload_note_own_write(path);   // GH #616
     if (written) {
         statusBar()->showMessage(
             tr("The reset ended the RZX recording; it was saved to %1").arg(path), 5000);
@@ -3258,11 +3412,10 @@ bool MainWindow::write_screenshot(const QString& path) {
     // vertically doubles it to 640×512 with square pixels (G104). The .SCR
     // route ignores the framebuffer entirely and dumps the ULA screen
     // memory instead (GH #18).
-    const bool ok = save_screenshot(path.toStdString(),
-                                    emulator_->get_framebuffer(),
-                                    emulator_->get_framebuffer_width(),
-                                    emulator_->get_framebuffer_height(),
-                                    emulator_->ula());
+    // GH #594: the picture as shown (full border included when it is on).
+    int dw = 0, dh = 0;
+    const uint32_t* dpix = emulator_->display_frame(dw, dh);
+    const bool ok = save_screenshot(path.toStdString(), dpix, dw, dh, emulator_->ula());
     if (ok) {
         statusBar()->showMessage(tr("Screenshot saved: %1").arg(path), 3000);
     } else {
@@ -3459,6 +3612,19 @@ void MainWindow::on_save_snapshot() {
     QString path = QFileDialog::getSaveFileName(
         this, tr("Save Snapshot"), QString(), save_filter(next_machine));
     if (path.isEmpty()) return;
+    handle_save_snapshot_path(path);
+}
+
+// GH #616 - the part of File > Save Snapshot behind the picker, a seam for the tests (as handle_rzx_record_path).
+void MainWindow::handle_save_snapshot_path(QString path) {
+    if (!emulator_) return;
+    const bool next_machine =
+        emulator_->config().type == MachineType::ZXN_ISSUE2;
+    // Whatever this save writes is not a change to reload (every exit below).
+    struct OwnWrite {
+        MainWindow* w; const QString& p;
+        ~OwnWrite() { w->reload_note_own_write(p); }
+    } own_write{this, path};
     if (!path.endsWith(".sna", Qt::CaseInsensitive) &&
         !path.endsWith(".szx", Qt::CaseInsensitive) &&
         !path.endsWith(".nex", Qt::CaseInsensitive) &&
@@ -3563,6 +3729,15 @@ void MainWindow::apply_startup_config(const AppConfigData& cfg, bool program_cpu
     remote_ = { cfg.remote_host, cfg.remote_port, cfg.remote_connect_timeout_ms, cfg.remote_response_timeout_ms,
                 cfg.remote_program };   // GH #517
     push_remote_settings();
+    // GH #616 - off to on starts a fresh watch (a change made while it was off is not reloaded); on to on
+    // leaves it alone, so a pending change survives an unrelated Apply; to off stops the timer.
+    if (cfg.reload_on_change != reload_on_change_) {
+        reload_on_change_ = cfg.reload_on_change;
+        reload_watch_ = recent_files::Watch{};
+        reload_watch_own_write_ = false;
+        if (reload_on_change_) reload_watch_timer_->start();
+        else reload_watch_timer_->stop();
+    }
     sd_manager_style_ = cfg.sdmanager_style;   // GH #586: an open window follows at once
     if (sd_dialog_) sd_dialog_->set_style(sd_manager_style_);
     // Machine type and silent are deliberately NOT applied here: main.cpp
@@ -3573,8 +3748,7 @@ void MainWindow::apply_startup_config(const AppConfigData& cfg, bool program_cpu
     if (emulator_) {
         if (program_cpu_speed)
             emulator_->nextreg().write(0x07, static_cast<uint8_t>(cfg.cpu_speed));
-        emulator_->tape().set_fast_load(cfg.tape_fast_load);
-        emulator_->tzx_tape().set_fast_load(cfg.tape_fast_load);
+        emulator_->set_tape_fast_load(cfg.tape_fast_load);
         emulator_->set_tape_auto_play(cfg.tape_auto_play);
         emulator_->mixer().set_output_gain_db(cfg.audio_gain_db);
         emulator_->mixer().set_beeper_gain_db(cfg.audio_gain_beeper_db);
@@ -3587,6 +3761,8 @@ void MainWindow::apply_startup_config(const AppConfigData& cfg, bool program_cpu
 
     set_mouse_release_method(cfg.mouse_release);   // GH #365
     set_scale(cfg.window_scale);
+    set_full_border(cfg.full_border);                    // GH #594
+    emulator_widget_->set_fullscreen_fit(cfg.fullscreen_fit);
     // One effect: resolve the exclusivity before touching the widget. The shader
     // (any style, Lite = Soft Scanlines) wins over the software Scanlines. In a build
     // without it a saved Soft Scanlines choice is the nearest thing it has: Scanlines.
@@ -3681,6 +3857,11 @@ void MainWindow::apply_preferences(const AppConfigData& cfg) {
     // machine. All this can do is make the NEXT cold boot honour the change
     // instead of stranding it until the next launch.
     if (esp_config_callback_) esp_config_callback_(cfg.esp_enabled, cfg.esp_allowed_hosts);
+
+    // GH #626 - the controller mappings file. Only here, never in apply_startup_config():
+    // the command-line value is already in effect from init, and the saved one would clobber it.
+    // The frontend re-loads only if the path changed.
+    if (gamepad_mappings_callback_) gamepad_mappings_callback_(cfg.gamepad_mappings.toStdString());
 
     const PreferencesApplyOutcome outcome = preferences_apply_outcome(restart_required, confirmed);
     switch (outcome) {

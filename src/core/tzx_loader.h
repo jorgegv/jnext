@@ -6,6 +6,8 @@
 #include <utility>
 #include <vector>
 
+#include "core/tape_block_info.h"
+
 class Emulator;
 
 /// TZX file loader for the ZX Spectrum emulator.
@@ -54,9 +56,17 @@ public:
     /// its General Extension Rule; such a block is accepted when its length
     /// fields fit the file, and the tape player skips it. `unplayed`, when
     /// given, receives (block index, ID) of each block the player skips
-    /// without playing its content.
+    /// without playing its content. `offsets`, when given, receives the file
+    /// offset of each block it counts (libspectrum's numbering: a $5A glue
+    /// block appends none), at most kMaxBlocks of them; `truncated` is set
+    /// when there were more.
     static bool validate(const std::vector<uint8_t>& data, std::string& error,
-                         std::vector<std::pair<size_t, uint8_t>>* unplayed = nullptr);
+                         std::vector<std::pair<size_t, uint8_t>>* unplayed = nullptr,
+                         std::vector<int>* offsets = nullptr, bool* truncated = nullptr);
+
+    /// Most blocks listed and selectable (GH #617); equals TapLoader::kMaxBlocks.
+    /// A tape with more still loads and plays; only the index stops here.
+    static constexpr size_t kMaxBlocks = 1024 * 1024;
 
     /// True if a file is loaded.
     bool is_loaded() const { return loaded_; }
@@ -64,9 +74,26 @@ public:
     /// Eject the tape (free all data).
     void eject();
 
-    /// Rewind to the beginning without ejecting.
-    void rewind();
+    /// GH #617: the blocks of the tape, numbered as libspectrum numbers them
+    /// ($5A glue blocks are not blocks), at most kMaxBlocks.
+    size_t block_count() const { return block_offsets_.size(); }
+    bool blocks_truncated() const { return blocks_truncated_; }
 
+    /// What the tape browser lists for block `i`; empty strings when out of range.
+    TapeBlockInfo block_info(size_t i) const;
+
+    /// The block the deck plays or serves next; the block being played while one
+    /// plays; block_count() at the end of the tape.
+    size_t current_block() const;
+
+    /// Position the tape at block `i`: the next block served (fast) or played
+    /// (real time) is block `i`, from its first pulse. False, with nothing
+    /// touched, when no tape is loaded or `i` is not a listed block. The deck
+    /// stops and any loop or call state is dropped; then `play` starts block `i`
+    /// at `now` (the monotonic T-state clock), else a real-time deck is held
+    /// there for auto play to resume. A pending handover to fast loading
+    /// completes at the next update().
+    bool select_block(size_t i, uint64_t now, bool play);
     /// Fast-load mode toggle.
     bool fast_load() const { return fast_load_; }
     void set_fast_load(bool enabled) { fast_load_ = enabled; }
@@ -88,8 +115,28 @@ public:
     /// Stop playback.
     void stop_playback();
 
-    /// True if the tape is currently playing.
+    /// True if the tape is currently playing (never while stopped, GH #619).
     bool is_playing() const;
+
+    // -----------------------------------------------------------------------
+    // Manual Play/Stop (GH #619)
+    // -----------------------------------------------------------------------
+
+    /// The Stop key is down: the player is frozen underneath (its state, the
+    /// distance to the next edge) and the loader reports itself neither playing
+    /// nor held. A stopped loader never begins playing: every start path leaves
+    /// the deck at rest at its new position and play() starts it from there.
+    /// `now` is the monotonic T-state clock. No-op with no tape.
+    void stop(uint64_t now);
+    /// Release Stop. Real time: a deck that was playing continues exactly where
+    /// it was (the next edge lands as far from `now` as it was from the Stop);
+    /// a deck at rest or held starts the next block from its first pulse at
+    /// `now`. Fast mode: only the flag.
+    void play(uint64_t now);
+    bool stopped() const { return stopped_; }
+    /// Real time: the player has played the tape out (at its end, not playing,
+    /// not held).
+    bool played_out() const;
 
     // -----------------------------------------------------------------------
     // Automatic play/stop (GH #395)
@@ -238,6 +285,8 @@ private:
     bool scan_exotic_ = false;    ///< set by next_data_block() on a non-standard data block
 
     std::vector<uint8_t> file_data_;    // owned copy of the file
+    std::vector<int> block_offsets_;    // GH #617: file offset of each block (validate())
+    bool blocks_truncated_ = false;
     void* player_ = nullptr;            // ZOT TZXPlayer* (opaque, defined in tzx.h)
     bool loaded_ = false;
     bool fast_load_ = true;
@@ -249,4 +298,6 @@ private:
     int fast_load_offset_ = 0;
     bool handover_pending_ = false;
     bool is_tzx_ = false;  // true for TZX, false for TAP
+    bool stopped_ = false;         ///< GH #619: manual Stop
+    int64_t stop_edge_in_ = 0;     ///< GH #619: distance to the next edge at the Stop, >= 0
 };

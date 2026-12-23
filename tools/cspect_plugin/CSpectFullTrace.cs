@@ -5,7 +5,9 @@
 // TraceLog::export_to_file(), so the two files can be diffed line-by-line
 // to find the first divergent instruction.
 //
-// Output format (identical to jnext trace.cpp export_to_file):
+// Output format (the column subset jnext's trace.cpp export_to_file wrote before
+// GH #278, bytes last; jnext now writes more columns and the bytes right after the
+// PC; tools/trace_writes_decoder/decode.py reads both):
 //   {12-digit cycle, zero-padded}  ${4-digit PC hex}  AF={hex4} BC={hex4} DE={hex4} HL={hex4}  AF'={hex4} BC'={hex4} DE'={hex4} HL'={hex4}  IX={hex4} IY={hex4} SP={hex4}  [{SZ5H3PNC}]  {opcode bytes, space-separated}
 //
 // NOTE: jnext's "cycle" field is T-states. CSpect does NOT expose T-states

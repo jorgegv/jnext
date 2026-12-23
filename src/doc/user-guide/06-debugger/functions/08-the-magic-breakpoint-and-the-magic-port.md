@@ -1,6 +1,7 @@
 # The magic breakpoint and the magic port
 
-Two features for putting debugging hooks in your own code.
+Three features for putting hooks in your own code: two for debugging, one for
+talking to JNEXT from inside the program.
 
 **The magic breakpoint** is an opcode that stops the emulator. JNEXT
 recognises two conventions:
@@ -40,7 +41,8 @@ In sjasmplus assembly:
 **The magic port** is a port that prints to the host. Writes to it are logged
 to stderr, which makes it a `printf` for code that has nowhere to print. Enable
 it with `--magic-port PORT` (the full 16-bit port address is decoded, so you can
-pick something unused like `0xCAFE`) and choose the format with
+pick a port the Next does not decode, such as `0xBEEF`: an even port is the
+ULA's, and the Next decodes many odd ones too) and choose the format with
 `--magic-port-mode`:
 
 | Mode | Output |
@@ -54,10 +56,16 @@ pick something unused like `0xCAFE`) and choose the format with
 write-only: reads from it are not intercepted and follow normal port decoding.
 
 ```
-jnext --magic-port 0xCAFE --magic-port-mode line --load mygame.nex
+jnext --magic-port 0xBEEF --magic-port-mode line --load mygame.nex
 ```
 
-Working examples of both are in `demo/magic_bp_demo/` and
+**The magic script port** lets the program tell JNEXT what to do: `exit` ends
+the run with the program's own status, and `printf` prints values from the
+machine, with C's format and debugger script expressions as arguments, to
+standard output or a file. Enable it with `--magic-script-port PORT`. It has its
+own page: [The magic script port](22-the-magic-script-port.md).
+
+Working examples of the first two are in `demo/magic_bp_demo/` and
 `demo/magic_port_demo/` in the JNEXT source tree.
 
 ---

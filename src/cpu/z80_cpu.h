@@ -70,6 +70,15 @@ public:
         out(0x243B, reg);
         out(0x253B, val);
     }
+
+    /// Core 3.03.03 `NEXTREG A,n` (`ED C7 n`): the read twin of
+    /// nextreg_opcode_write. Returns the value an `IN A,(0x253B)` of register
+    /// `reg` would, WITHOUT touching the port-0x243B select latch. The default
+    /// is the port pair, only for bare IoInterface stubs; PortDispatch overrides.
+    virtual uint8_t nextreg_opcode_read(uint8_t reg) {
+        out(0x243B, reg);
+        return in(0x253B);
+    }
 };
 
 // Access to FUSE tstates counter (for contention delay injection)
@@ -178,6 +187,12 @@ public:
     /// This CPU's FUSE T-state counter. The reference is valid until another
     /// CPU's entry point runs: use it at once.
     uint32_t& tstates_ref() const;
+    /// GH #634: running total of the contention stretch this CPU has added to its T-state counter (monotonic,
+    /// wraps harmlessly: read it as a difference across execute()).
+    uint32_t contention_total() const;
+    /// GH #634: the stretch the CPU's own memory-cycle gate gives a bus clock that starts at FUSE time `ts` at
+    /// `addr`; 0 where contention cannot fire. Used for DMA bus cycles. Binds this CPU first.
+    uint8_t memory_contention_at(uint32_t ts, uint16_t addr) const;
 
     // hard=false = t80n soft-reset semantics (t80n.vhd:429-447 + empty
     // register-file reset branch at :1493-1498): PC/AF/AF'/I/R/IFF/IM reset,
@@ -264,6 +279,12 @@ public:
     // Z80Cpu directly without an Emulator wiring this in.
     void set_machine_timing_48_or_p3(bool v) { machine_48_or_p3_ = v; }
     bool machine_timing_48_or_p3() const { return machine_48_or_p3_; }
+
+    /// Core 3.03.03 experimental ops: decode `ED C7 n` as NEXTREG A,n. Off
+    /// (the 3.02.03 behaviour: a 2-byte NOP) unless Emulator::init() sets it.
+    /// Configuration, not saved state.
+    void set_core30303_ops(bool v) { core30303_ops_ = v; }
+    bool core30303_ops() const { return core30303_ops_; }
 
     // Public memory access for Z80N instruction implementations
     MemoryInterface& memory() { return mem_; }
@@ -444,6 +465,12 @@ public:
     /// meaningful inside a port handler during execute(); 0 otherwise.
     uint32_t io_clock_into_instruction(unsigned io_clock) const;
 
+    /// GH #635 - the same place as io_clock_into_instruction(), in CLK_CPU EDGES: with `stops_excluded` the
+    /// 48K/128K clock-stop stretches charged before this I/O cycle are left out (the clock is gated by them,
+    /// zxnext_top_issue2.vhd:1031, 1109), and the stretches of the cycle itself are not counted at all. Only
+    /// meaningful inside a port handler during execute(); 0 otherwise.
+    uint32_t io_edge_into_instruction(unsigned io_clock, bool stops_excluded) const;
+
     void save_state(class StateWriter& w) const;
     void load_state(class StateReader& r);
 
@@ -539,6 +566,7 @@ private:
     // preserves byte-identical FUSE Z80 test behaviour (1356/1356) for tests
     // that instantiate Z80Cpu without an Emulator.
     bool             machine_48_or_p3_ = true;
+    bool             core30303_ops_ = false;
     // Set after a stackless NMI acknowledge and consumed by RETN (not RETI).
     // During the handler SP remains two below its entry value, exactly as
     // t80n's suppressed NMIACK writes dictate.
@@ -552,6 +580,7 @@ private:
     // value it started at. See tstates_into_instruction().
     bool             executing_ = false;
     uint32_t         exec_start_tstates_ = 0;
+    uint32_t         exec_start_contention_ = 0;   // GH #635: contention_total() at the same point
     uint64_t         execute_serial_ = 0;
     uint64_t         resumed_serial_ = 0;   // execute_serial_ of the last slot that resumed a prefix
 };

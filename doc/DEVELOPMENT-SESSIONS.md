@@ -275,4 +275,15 @@
 | 1/12    |      | #589 sticky debugger window (TomHarte); #586 single-pane SD manager (janko-jj); #590 drop on           |
 |         |      | window; epic #486 merged; #575 #576 guide audits; #592 real-Next set-up guide, KS2 run, pictures;      |
 |         |      | #593 Help > User Guide, new-version alert (PeterJ). v1.4.31->1.4.42; v1.5.0 PUBLIC RELEASE             |
+| 2/12    |      | #595; epic #255 Android planned (17 sub-issues). v1.5.1                                                |
+| 18/12   |      | epic #629 experimental core 3.03.03: zxnDDMA blitter, 28 MHz zero wait (#630 #631); #628 #633          |
+|         |      | #620 rpm metadata; #621-#623 #634 #625 #626 gamepad mappings (LeonisX); #637 Qt 6.12. v1.5.2->1.5.14   |
+| 19/12   |      | #624 #635 DMA timing + SPI pacing; #638 NEXTREG A,n; #626 mappings file; #641 build-matrix             |
+|         |      | disk; #636 +3 wait phase (A approved). v1.5.15->1.5.18; v1.5.19 PUBLIC RELEASE                         |
+| 20/12   |      | #616 reload on change; #640 new SD image; #617 tape browser; #615 Copy Here; #619 tape Play/Stop;      |
+|         |      | #594 full border; #639 core 3.03.03 turbo timings; #636 +3 wait phase; #642 border raster.             |
+|         |      | v1.5.20->1.5.33                                                                                        |
+| 22/12   |      | #648 trace export disassembly; #647 SD copy timestamps. v1.5.34->1.5.36                                |
+| 23/12   |      | #643 instant boot; #646 Windows jnext.com; #644 magic script port; #649 NextPi link speed;             |
+|         |      | #650 ESP-01 passthrough; #652 magic port printf. v1.5.37->1.5.43; v1.5.44 PUBLIC RELEASE               |
 | TOTAL:  | 666h |                                                                                                        |

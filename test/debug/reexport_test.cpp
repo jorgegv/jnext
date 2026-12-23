@@ -440,6 +440,25 @@ static void pure_rows() {
               bad.empty() && not_ed, bad);
     }
 
+    // C303-D01: the decode mode of core 3.03.03 (--experimental-core-30303): ED C7 n is NEXTREG A,n.
+    // Oracle: the instruction's encoding (3 bytes); 3.02.03 decodes ED C7 as a 2-byte NOP (t80n_mcode.vhd:2586).
+    {
+        const uint8_t mem[4] = {0xED, 0xC7, 0x56, 0x00};
+        const auto rd = [&](uint16_t a) -> uint8_t { return a < 4 ? mem[a] : 0; };
+        disasm_set_core30303(true);
+        const DisasmLine on = disasm_one(0, rd);
+        const int on_len = instruction_length(0, rd);
+        const bool on_ext = is_z80n_extension(0, rd);
+        disasm_set_core30303(false);
+        const DisasmLine off = disasm_one(0, rd);
+        const int off_len = instruction_length(0, rd);
+        const bool off_ext = is_z80n_extension(0, rd);
+        check("C303-D01", "ED C7 56: with the decode mode on it is `NEXTREG A,$56`, 3 bytes, a Z80N extension; off, a 2-byte non-extension",
+              std::string(on.mnemonic) == "NEXTREG A,$56" && on.byte_count == 3 && on_len == 3 && on_ext &&
+                  off_len == 2 && off.byte_count == 2 && !off_ext,
+              std::string(on.mnemonic) + " / " + off.mnemonic);
+    }
+
     // SKCTL-08c: a label name both formats would split on is skipped, and the report says so.
     {
         const MemSpace p10 = MemSpace::page(0x10);

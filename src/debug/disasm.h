@@ -24,6 +24,11 @@ int instruction_length(uint16_t addr, DisasmReadFn read_fn);
 /// the Next adds: NEXTREG, MUL, PUSH nn, ...). A plain Z80 (skoolkit's) does not decode these.
 bool is_z80n_extension(uint16_t addr, DisasmReadFn read_fn);
 
+/// Core 3.03.03 decode mode (--experimental-core-30303): `ED C7 n` is NEXTREG A,n (3 bytes).
+/// Off: a 2-byte NOP. Set by Emulator::init(); read by the disassembler and the trace length.
+void disasm_set_core30303(bool on);
+bool disasm_core30303();
+
 /// Returns true if the instruction at addr is CALL-like (CALL nn, CALL cc,nn, RST n, DJNZ).
 /// Used by step-over to decide whether to set a one-shot breakpoint.
 bool is_call_like(uint16_t addr, DisasmReadFn read_fn);

@@ -200,7 +200,7 @@
   <div class="md-source__repository">
     GitHub
     <ul class="md-source__facts jnext-facts">
-      <li class="md-source__fact" title="the jnext version this guide was rendered from">This version: v1.5.1</li>
+      <li class="md-source__fact" title="the jnext version this guide was rendered from">This version: v1.5.43</li>
       <li class="md-source__fact" id="jnext-latest-fact" title="version.yaml on GitHub main, fetched live and uncached">Latest version: &mdash;</li>
     </ul>
   </div>
@@ -281,7 +281,7 @@
   <div class="md-source__repository">
     GitHub
     <ul class="md-source__facts jnext-facts">
-      <li class="md-source__fact" title="the jnext version this guide was rendered from">This version: v1.5.1</li>
+      <li class="md-source__fact" title="the jnext version this guide was rendered from">This version: v1.5.43</li>
       <li class="md-source__fact" id="jnext-latest-fact" title="version.yaml on GitHub main, fetched live and uncached">Latest version: &mdash;</li>
     </ul>
   </div>
@@ -2416,6 +2416,8 @@
       
         
       
+        
+      
     
     
     
@@ -2676,6 +2678,34 @@
     
   
     The magic breakpoint and the magic port
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../06-debugger/functions/22-the-magic-script-port.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    The magic script port
   
 
     
@@ -4844,6 +4874,25 @@ NEX file whose header version exceeds <code>V1.2</code> is refused with an
 error naming the version found (exit status 1). In the GUI,
 selecting such a file shows a warning dialog instead, with Cancel as
 the default. <code>V1.0</code>-<code>V1.2</code> files are unaffected either way.</dd>
+<dt><strong>--experimental-core-30303</strong></dt>
+<dd>Experimental core <strong>3.03.03</strong> mode. Implemented so far: <strong>28 MHz
+zero wait states</strong> (at 28 MHz, memory reads take no wait state, for
+the CPU and the DMA), and the <strong>zxnDDMA</strong>: the zxnDMA gains extended
+addressing to 22-bit physical addresses (2 MB on the emulated board,
+higher addresses wrap), 2D transfers, a fill mode, a transparent
+byte and a Layer 2 X,Y destination, through new commands on port
+0x6B (not 0x0B), and the <strong>NEXTREG A,n</strong> read instruction
+(<code>ED C7 n</code>: A = NextReg n), and the <strong>turbo</strong> bit of NextReg 0x07
+(bit 2): at 28 MHz the instructions whose shorter timings are
+published run faster (an interim description from measurements; the
+I/O block instructions and the DD/FD forms of their own (INC IX, ADD
+IX,rr and the like) keep their timings). NextReg 0x01 and 0x0E then
+report 3.03.03, and the warm-start cache and the NEX core check
+follow. The behaviour is unsupported and follows the 3.03.03 release
+notes, the card’s zxnDDMA guide and measurements published on real
+hardware, not the VHDL (none is published). Without this option
+jnext behaves as core 3.02.03 and ignores those commands and runs
+<code>ED C7 n</code> as a NOP. The option is not saved in preferences.</dd>
 <dt><strong>--sdcard</strong> <em>FILE</em></dt>
 <dd>Mount SD-card image <em>FILE</em> (<code>.img</code> or <code>.mmc</code>). Optional; see <a href="../03-first-run/01-why-jnext-needs-an-sd-card-image.html">Why
 JNEXT needs an SD-card
@@ -5019,6 +5068,19 @@ written; the writes file keeps its contents (as for any run given
 it, it may be compacted). With <strong>--sdcard2</strong> it reads the second
 card (and <strong>--sdcard2-writes</strong>), never both cards. See <strong>GETTING
 YOUR FILES OUT</strong>.</dd>
+<dt><strong>--sdcard-create</strong> <em>FILE</em> <em>SIZE</em></dt>
+<dd>Create <em>FILE</em>, a new <strong>empty</strong> SD card image of <em>SIZE</em>, and <strong>exit
+without starting emulation</strong>. <em>SIZE</em> is a whole number and a unit,
+<code>M</code> or <code>G</code> (also <code>MB</code>, <code>MiB</code>, <code>GB</code>, <code>GiB</code>; binary multiples), from
+<code>64M</code> to <code>32G</code>. The card has the distribution’s partition table and
+one empty FAT32 volume, and is stored <strong>sparse</strong> where the host
+filesystem has holes (Linux, macOS and Windows with NTFS): a 2G card
+with 100 MB of files on it uses about 100 MB of disk. An existing
+<em>FILE</em> is refused and left as it is. No card is resolved, downloaded
+or mounted. Exits 0 when done, 1 on a usage error (given twice, with
+another SD card command, <strong>--load</strong> or <strong>--inject</strong>), 3 for a size
+or a path that cannot be used or a failure, 4 when <em>FILE</em> exists.
+See <strong>A NEW EMPTY CARD</strong>.</dd>
 <dt><strong>--sdcard-writes-flatten</strong> <em>OUT</em></dt>
 <dd>Write <em>OUT</em>, a plain image of the card with the <strong>--sdcard-writes</strong>
 <em>FILE</em> laid over it (the card as the machine sees it), and <strong>exit
@@ -5068,7 +5130,9 @@ YOUR FILES OUT</strong>.</dd>
 <dt><strong>--warm-start-regenerate</strong></dt>
 <dd>
 <p>Discard the cached warm-start recording and take a fresh one on the
-next <strong>--load</strong> of a <code>.nex</code> file.</p>
+next <strong>--load</strong> of a <code>.nex</code> file. With <strong>--instant-boot</strong> (or the
+Preference) it also discards the boot recording and takes a fresh
+one.</p>
 <p>A <strong>--load</strong> of a <code>.nex</code> on the ZX Spectrum Next runs the program on
 a RECORDING of a real firmware boot, not on the machine <strong>jnext</strong>
 assembles. This is the behaviour, not an option: on the first load
@@ -5141,6 +5205,15 @@ Works in the Qt window, the SDL-only build and <strong>--headless</strong>.</dd>
 <dd>Window scale 1 to 3 for this run, over the saved <strong>Preferences</strong>
 value. The same as <code>--set startup.window_scale</code>. Qt window only:
 elsewhere <strong>jnext</strong> warns and ignores it.</dd>
+<dt><strong>--full-border</strong></dt>
+<dd>Show the Next’s whole HDMI picture: the 640x256 screen plus the
+border the HDMI output carries around it (360x288 pixels of the 7
+MHz grid at 50 Hz, so 720x288 in the 640 grid, 720x576 in a
+screenshot; 60 Hz crops 8 rows top and bottom). The border follows
+the colour the hardware would draw there, row by row. The same as
+<code>--set startup.full_border=true</code>. Screenshots follow it; a video
+recording stays 640x512. The Qt window, the SDL-only build and
+<strong>--headless</strong>.</dd>
 <dt><strong>--crt</strong> <em>EFFECT</em></dt>
 <dd>CRT effect for this run: <code>off</code>, <code>scanlines</code>, <code>soft</code>, <code>tv</code> or <code>pc</code>,
 the choices of the <strong>Preferences</strong> CRT effect pop-up. The same as
@@ -5175,6 +5248,30 @@ until fast boot ends, so the first picture is the screen it ends on;
 screenshots, recordings and the debugger still see the real screen.
 <strong>--headless</strong> runs uncapped already, so there it has no effect, and
 <strong>jnext</strong> warns. The same as <code>--set startup.fast_boot_seconds</code>.</dd>
+<dt><strong>--instant-boot</strong></dt>
+<dd>Start a plain Next from a recording of the firmware boot, straight
+into NextZXOS, instead of running the firmware (the splash, its
+menu) first. The recording ends at the firmware’s handover to
+NextZXOS, so NextZXOS’s own start-up, its <code>autoexec.bas</code> and the
+menu run live as usual, and editing anything under <code>/NEXTZXOS/</code> on
+the card keeps the recording valid. The first start, and one after a
+change to a file the firmware reads or to the card’s size, boots the
+firmware once to record it (about two seconds longer); the recording
+is kept in <code>~/.jnext/warm-start/</code>. Off by default. Only the Next
+machine with an SD card, never when a program is loaded at start
+(<strong>--load</strong>, <strong>--inject</strong>, <strong>--rzx-play</strong>) and not in the browser
+build; <strong>jnext</strong> warns when asked and declined. It applies to the
+launch only: a hard reset, <strong>F1</strong> and a machine change boot the
+firmware, which is how to reach its menu. The machine frame counter
+is not rebased (the first frame shown is the recording’s), so
+<code>on frame N</code> script rules and <strong>--fast-boot</strong> keep their meaning,
+but the <strong>--delayed-*</strong> options count from the launch and so land
+about 486 machine frames later, and the starting CPU speed is
+replaced by the one NextZXOS had set, breakpoints in the firmware do
+not fire and frames below the handover (about 486) never run. The
+same as <code>--set startup.instant_boot=true</code>;
+<code>--set startup.instant_boot=false</code> turns the saved Preference off
+for one run.</dd>
 <dt><strong>--when-slow-prefer</strong> <em>WHAT</em></dt>
 <dd>
 <p>What to sacrifice on a host that cannot emulate in real time:
@@ -5217,6 +5314,20 @@ saved choice for this run.</dd>
 <strong>--joy1-device</strong>, an empty ID included. The two connectors cannot
 name the same controller. Interactive (SDL/Qt) frontends only; inert
 under <strong>--headless</strong>.</dd>
+<dt><strong>--gamepad-mappings</strong> <em>FILE</em></dt>
+<dd>Controller mappings in SDL’s <code>gamecontrollerdb.txt</code> format, applied
+on top of SDL’s own, to fix a pad whose buttons or directions come
+out wrong. One controller per line: its id, a name, then the
+mapping; copy the text after <code>SDL mapping:</code> in the
+<code>Joystick N connected:</code> log line and correct it. Lines starting with
+<code>#</code> are comments; a line whose <code>platform:</code> names another system is
+skipped, one with no <code>platform:</code> applies. A file that cannot be read
+is logged and ignored; empty means SDL’s own mappings only. The
+<code>SDL_GAMECONTROLLERCONFIG</code> environment variable wins over the file.
+Wins over the saved preference for this run. Interactive (SDL/Qt)
+frontends only; inert under <strong>--headless</strong>. The GUI equivalent is
+<em>Gamepad mappings file</em> under <strong>Settings &gt; Preferences &gt; Input</strong>,
+which applies live.</dd>
 <dt><strong>--mouse-release</strong> <em>METHOD</em></dt>
 <dd>How a captured mouse is released: <code>ctrl-alt</code> (default; Alt+Cmd in
 the Qt GUI on macOS), <code>middle-click</code> or <code>esc</code>. The methods are
@@ -5361,18 +5472,24 @@ signal: how a Next loads a tape the Pi plays to it.</p>
 they talk to it. Until then the Pi’s bytes are lost on the wire and
 the guest’s never reach it, as on the real machine; the first such
 loss is logged once. While NR 0x0B gives UART 1 to the joystick
-connector, the Pi cannot be heard either. Host bytes are paced at
-UART 1’s current baud; a rewind or an RZX playback holds the link
-inert, and nothing about it is saved in a snapshot. A soft or hard
-reset leaves the Pi running. A Pi asked for with this option that
-cannot start (no QEMU, a failed download) is an error; declining the
-download is not — jnext then starts without the Pi. On Linux and
-macOS the link is a pair of FIFOs; on Windows (QEMU for Windows, its
-folder on <code>PATH</code> or set in Preferences) it is a loopback TCP socket
-QEMU listens on. <strong>--nextpi</strong> starts the Pi with any machine (the
-header and UART 1 are there in every personality); the saved
-preference starts it only when jnext starts the ZX Next. Changing
-the machine while jnext runs neither starts nor stops it.</p>
+connector, the Pi cannot be heard either. The Pi starts at 115200
+baud, 8 data bits, no parity, 1 stop bit and keeps the speed and
+format NextPi’s software sets (jnext reads them from QEMU once per
+frame). Bytes cross only while UART 1, at the clock of the current
+video timing (NR 0x11), matches that line within a UART’s tolerance;
+otherwise they are lost both ways, as on a real Next, and the first
+such loss is logged once. The Pi’s bytes arrive at its own speed
+whatever UART 1 is set to. A rewind or an RZX playback holds the
+link inert, and nothing about it is saved in a snapshot. A soft or
+hard reset leaves the Pi running. A Pi asked for with this option
+that cannot start (no QEMU, a failed download) is an error;
+declining the download is not — jnext then starts without the Pi. On
+Linux and macOS the link is a pair of FIFOs; on Windows (QEMU for
+Windows, its folder on <code>PATH</code> or set in Preferences) it is a
+loopback TCP socket QEMU listens on. <strong>--nextpi</strong> starts the Pi with
+any machine (the header and UART 1 are there in every personality);
+the saved preference starts it only when jnext starts the ZX Next.
+Changing the machine while jnext runs neither starts nor stops it.</p>
 </dd>
 <dt><strong>--no-nextpi</strong></dt>
 <dd>Do not start NextPi this run, overriding a saved preference that
@@ -5779,8 +5896,8 @@ below. The capture is taken from the next frame the machine renders,
 so if it comes due while the machine is paused - by the debugger, or
 by a <strong>--magic-breakpoint</strong> - it waits until the machine runs again;
 it is never written from the frame that was on screen before the
-pause. One still waiting when the exit comes is an error (see
-<strong>--delayed-automatic-exit</strong>).</dd>
+pause. One still waiting when the run ends is an error, and the log
+names what ended it (see <strong>--delayed-automatic-exit</strong>).</dd>
 <dt><strong>--delayed-screenshot-time</strong> <em>N</em></dt>
 <dd>Delay in emulated seconds (default 10; see <em>Emulated seconds</em> under
 HEADLESS MODE). Requires <strong>--delayed-screenshot</strong>.</dd>
@@ -6256,6 +6373,23 @@ for example <code>0x00FF</code>).</dd>
 <dt><strong>--magic-port-mode</strong> <em>MODE</em></dt>
 <dd>Magic-port output mode: <code>hex</code> (default), <code>dec</code>, <code>ascii</code>, <code>line</code>.
 Requires <strong>--magic-port</strong>.</dd>
+<dt><strong>--magic-script-port</strong> <em>PORT</em></dt>
+<dd>Enable the magic script port at <em>PORT</em> (hex, <code>0x</code> prefix optional,
+for example <code>0xBEEF</code>): a program writes a command line to it, byte
+by byte; <code>exit [N]</code> ends the run with status <em>N</em> (0 to 255,
+default 0) and <code>printf "FORMAT", ...</code> prints values from the
+machine. Cannot share <em>PORT</em> with <strong>--magic-port</strong>. See <a href="../06-debugger/functions/22-the-magic-script-port.html">The magic
+script port</a>.</dd>
+<dt><strong>--magic-script-port-file</strong> <em>FILE</em></dt>
+<dd>Write the <code>printf</code> output of the magic script port to <em>FILE</em>,
+truncated when jnext starts, instead of standard output. Requires
+<strong>--magic-script-port</strong>; a <em>FILE</em> that cannot be created is a
+startup error. See <a href="../06-debugger/functions/22-the-magic-script-port.html">The magic script
+port</a>.</dd>
+<dt><strong>--magic-script-port-file-append</strong></dt>
+<dd>Append the <code>printf</code> output to the <strong>--magic-script-port-file</strong>
+<em>FILE</em> instead of truncating it. Requires
+<strong>--magic-script-port-file</strong>.</dd>
 <dt><strong>--profile</strong></dt>
 <dd>Enable the CPU T-state profiler. It allocates an mmap’d histogram
 and accumulates one entry per executed instruction; on exit the
@@ -6300,6 +6434,14 @@ own speed while it boots. All frontends.</dd>
 The Qt window and the SDL-only build.</dd>
 <dt><code>startup.window_scale</code> <em>1..3</em></dt>
 <dd>The window scale; <strong>--scale</strong>. The Qt window.</dd>
+<dt><code>startup.full_border</code> <em>true|false</em></dt>
+<dd>Show the whole HDMI picture, border included; <strong>--full-border</strong>.
+View &gt; Full Border switches it while running. The Qt window, the
+SDL-only build and <strong>--headless</strong>.</dd>
+<dt><code>startup.fullscreen_fit</code> <em>true|false</em></dt>
+<dd>Fullscreen fills the screen on one axis at the picture’s own aspect
+ratio instead of the largest whole-number scale (square pixels,
+black bars). Default <code>false</code>. The Qt window.</dd>
 <dt><code>startup.crt_filter</code> <em>true|false</em></dt>
 <dd>The software scanlines effect; <strong>--crt scanlines</strong>. The Qt window
 and the browser build.</dd>
@@ -6319,6 +6461,10 @@ All frontends.</dd>
 <dt><code>startup.fast_boot_seconds</code> <em>0..60</em></dt>
 <dd>Seconds of a plain Next start run at maximum speed, 0 = off;
 <strong>--fast-boot</strong>. The Qt window and the SDL-only build.</dd>
+<dt><code>startup.instant_boot</code> <em>true|false</em></dt>
+<dd>Start a plain Next from a recording of the firmware boot;
+<strong>--instant-boot</strong>. Default false. The Qt window, the SDL-only build
+and <strong>--headless</strong>.</dd>
 <dt><code>startup.fast_boot_hide_screen</code> <em>true|false</em></dt>
 <dd>Keep the window black while fast boot runs; any key, a pause or a
 debugger stop shows the screen at once. Default false. The Qt window
@@ -6327,6 +6473,10 @@ and the SDL-only build.</dd>
 <dd>Look for a newer JNEXT release on GitHub when the window opens, and
 say so in a dialog with a link to the releases page; silent when
 offline. Default true. The Qt window only.</dd>
+<dt><code>startup.reload_on_change</code> <em>true|false</em></dt>
+<dd>Reload the last loaded file (the newest File &gt; Recent Files entry:
+a program, snapshot, tape, recording or archive) when it changes on
+disk, as Reload Last File does. Default false. The Qt window only.</dd>
 <dt><code>startup.when_slow_prefer</code> <em>audio|video</em></dt>
 <dd>What a host too slow for real time sacrifices;
 <strong>--when-slow-prefer</strong>. The Qt window and the SDL-only build.</dd>
@@ -6385,6 +6535,9 @@ The Qt window.</dd>
 optionally <code>#N</code>); empty is Automatic, which <strong>--joy1-device</strong> and
 <strong>--joy2-device</strong> also take as an empty ID. The Qt window and the
 SDL-only build.</dd>
+<dt><code>input.gamepad_mappings</code> <em>FILE</em></dt>
+<dd>The controller mappings file; <strong>--gamepad-mappings</strong>. Empty means
+SDL’s own only. The Qt window and the SDL-only build.</dd>
 <dt><code>input.mouse_release</code> <em>ctrl-alt|middle-click|esc</em></dt>
 <dd>How a captured mouse is released; <strong>--mouse-release</strong>. The Qt window
 and the SDL-only build.</dd>

@@ -25,6 +25,7 @@ the two can never disagree. For building jnext from source, see
   - [Settings for --set](#settings-for---set)
 - [MACHINES](#machines)
 - [SD CARD AND ROMS](#sd-card-and-roms)
+  - [A NEW EMPTY CARD](#a-new-empty-card)
   - [A SECOND SD CARD](#a-second-sd-card)
   - [CHANGING THE CARD WHILE RUNNING](#changing-the-card-while-running)
   - [PUTTING A FILE ON THE CARD](#putting-a-file-on-the-card)
@@ -66,6 +67,7 @@ the two can never disagree. For building jnext from source, see
 - [SCRIPTING](#scripting)
 - [REMOTE DEBUGGING (ZRCP)](#remote-debugging-zrcp)
 - [MAGIC BREAKPOINT AND MAGIC PORT](#magic-breakpoint-and-magic-port)
+- [MAGIC SCRIPT PORT](#magic-script-port)
 - [THE BROWSER BUILD](#the-browser-build)
   - [JavaScript options](#javascript-options)
   - [The player](#the-player)
@@ -218,6 +220,25 @@ whose header version exceeds `V1.2` is refused with an error naming the
 version found (exit status 1). In the GUI, selecting such a file shows a
 warning dialog instead, with Cancel as the default. `V1.0`-`V1.2` files
 are unaffected either way.
+
+**--experimental-core-30303**  
+Experimental core **3.03.03** mode. Implemented so far: **28 MHz zero
+wait states** (at 28 MHz, memory reads take no wait state, for the CPU
+and the DMA), and the **zxnDDMA**: the zxnDMA gains extended addressing
+to 22-bit physical addresses (2 MB on the emulated board, higher
+addresses wrap), 2D transfers, a fill mode, a transparent byte and a
+Layer 2 X,Y destination, through new commands on port 0x6B (not 0x0B),
+and the **NEXTREG A,n** read instruction (`ED C7 n`: A = NextReg n), and
+the **turbo** bit of NextReg 0x07 (bit 2): at 28 MHz the instructions
+whose shorter timings are published run faster (an interim description
+from measurements; the I/O block instructions and the DD/FD forms of
+their own (INC IX, ADD IX,rr and the like) keep their timings). NextReg
+0x01 and 0x0E then report 3.03.03, and the warm-start cache and the NEX
+core check follow. The behaviour is unsupported and follows the 3.03.03
+release notes, the card’s zxnDDMA guide and measurements published on
+real hardware, not the VHDL (none is published). Without this option
+jnext behaves as core 3.02.03 and ignores those commands and runs
+`ED C7 n` as a NOP. The option is not saved in preferences.
 
 **--sdcard** *FILE*  
 Mount SD-card image *FILE* (`.img` or `.mmc`). Optional; see **SD CARD
@@ -397,6 +418,19 @@ file). The image is never written; the writes file keeps its contents
 reads the second card (and **--sdcard2-writes**), never both cards. See
 **GETTING YOUR FILES OUT**.
 
+**--sdcard-create** *FILE* *SIZE*  
+Create *FILE*, a new **empty** SD card image of *SIZE*, and **exit
+without starting emulation**. *SIZE* is a whole number and a unit, `M`
+or `G` (also `MB`, `MiB`, `GB`, `GiB`; binary multiples), from `64M` to
+`32G`. The card has the distribution’s partition table and one empty
+FAT32 volume, and is stored **sparse** where the host filesystem has
+holes (Linux, macOS and Windows with NTFS): a 2G card with 100 MB of
+files on it uses about 100 MB of disk. An existing *FILE* is refused and
+left as it is. No card is resolved, downloaded or mounted. Exits 0 when
+done, 1 on a usage error (given twice, with another SD card command,
+**--load** or **--inject**), 3 for a size or a path that cannot be used
+or a failure, 4 when *FILE* exists. See **A NEW EMPTY CARD**.
+
 **--sdcard-writes-flatten** *OUT*  
 Write *OUT*, a plain image of the card with the **--sdcard-writes**
 *FILE* laid over it (the card as the machine sees it), and **exit
@@ -448,7 +482,8 @@ restored. All or nothing, as **--sdcard-file-add**. It acts on one card:
 
 **--warm-start-regenerate**  
 Discard the cached warm-start recording and take a fresh one on the next
-**--load** of a `.nex` file.
+**--load** of a `.nex` file. With **--instant-boot** (or the Preference)
+it also discards the boot recording and takes a fresh one.
 
 A **--load** of a `.nex` on the ZX Spectrum Next runs the program on a
 RECORDING of a real firmware boot, not on the machine **jnext**
@@ -525,6 +560,15 @@ Window scale 1 to 3 for this run, over the saved **Preferences** value.
 The same as `--set startup.window_scale`. Qt window only: elsewhere
 **jnext** warns and ignores it.
 
+**--full-border**  
+Show the Next’s whole HDMI picture: the 640x256 screen plus the border
+the HDMI output carries around it (360x288 pixels of the 7 MHz grid at
+50 Hz, so 720x288 in the 640 grid, 720x576 in a screenshot; 60 Hz crops
+8 rows top and bottom). The border follows the colour the hardware would
+draw there, row by row. The same as `--set startup.full_border=true`.
+Screenshots follow it; a video recording stays 640x512. The Qt window,
+the SDL-only build and **--headless**.
+
 **--crt** *EFFECT*  
 CRT effect for this run: `off`, `scanlines`, `soft`, `tv` or `pc`, the
 choices of the **Preferences** CRT effect pop-up. The same as setting
@@ -559,6 +603,29 @@ fast boot ends, so the first picture is the screen it ends on;
 screenshots, recordings and the debugger still see the real screen.
 **--headless** runs uncapped already, so there it has no effect, and
 **jnext** warns. The same as `--set startup.fast_boot_seconds`.
+
+**--instant-boot**  
+Start a plain Next from a recording of the firmware boot, straight into
+NextZXOS, instead of running the firmware (the splash, its menu) first.
+The recording ends at the firmware’s handover to NextZXOS, so NextZXOS’s
+own start-up, its `autoexec.bas` and the menu run live as usual, and
+editing anything under `/NEXTZXOS/` on the card keeps the recording
+valid. The first start, and one after a change to a file the firmware
+reads or to the card’s size, boots the firmware once to record it (about
+two seconds longer); the recording is kept in `~/.jnext/warm-start/`.
+Off by default. Only the Next machine with an SD card, never when a
+program is loaded at start (**--load**, **--inject**, **--rzx-play**)
+and not in the browser build; **jnext** warns when asked and declined.
+It applies to the launch only: a hard reset, **F1** and a machine change
+boot the firmware, which is how to reach its menu. The machine frame
+counter is not rebased (the first frame shown is the recording’s), so
+`on frame N` script rules and **--fast-boot** keep their meaning, but
+the **--delayed-\*** options count from the launch and so land about 486
+machine frames later, and the starting CPU speed is replaced by the one
+NextZXOS had set, breakpoints in the firmware do not fire and frames
+below the handover (about 486) never run. The same as
+`--set startup.instant_boot=true`; `--set startup.instant_boot=false`
+turns the saved Preference off for one run.
 
 **--when-slow-prefer** *WHAT*  
 What to sacrifice on a host that cannot emulate in real time: `audio`
@@ -605,6 +672,20 @@ Physical controller for Joy 2 (port 0x37); same form as
 **--joy1-device**, an empty ID included. The two connectors cannot name
 the same controller. Interactive (SDL/Qt) frontends only; inert under
 **--headless**.
+
+**--gamepad-mappings** *FILE*  
+Controller mappings in SDL’s `gamecontrollerdb.txt` format, applied on
+top of SDL’s own, to fix a pad whose buttons or directions come out
+wrong. One controller per line: its id, a name, then the mapping; copy
+the text after `SDL mapping:` in the `Joystick N connected:` log line
+and correct it. Lines starting with `#` are comments; a line whose
+`platform:` names another system is skipped, one with no `platform:`
+applies. A file that cannot be read is logged and ignored; empty means
+SDL’s own mappings only. The `SDL_GAMECONTROLLERCONFIG` environment
+variable wins over the file. Wins over the saved preference for this
+run. Interactive (SDL/Qt) frontends only; inert under **--headless**.
+The GUI equivalent is *Gamepad mappings file* under **Settings \>
+Preferences \> Input**, which applies live.
 
 **--mouse-release** *METHOD*  
 How a captured mouse is released: `ctrl-alt` (default; Alt+Cmd in the Qt
@@ -756,18 +837,23 @@ on GPIO 14/15, wired for a Pi — which NextPi’s tools set before they
 talk to it. Until then the Pi’s bytes are lost on the wire and the
 guest’s never reach it, as on the real machine; the first such loss is
 logged once. While NR 0x0B gives UART 1 to the joystick connector, the
-Pi cannot be heard either. Host bytes are paced at UART 1’s current
-baud; a rewind or an RZX playback holds the link inert, and nothing
-about it is saved in a snapshot. A soft or hard reset leaves the Pi
-running. A Pi asked for with this option that cannot start (no QEMU, a
-failed download) is an error; declining the download is not — jnext then
-starts without the Pi. On Linux and macOS the link is a pair of FIFOs;
-on Windows (QEMU for Windows, its folder on `PATH` or set in
-Preferences) it is a loopback TCP socket QEMU listens on. **--nextpi**
-starts the Pi with any machine (the header and UART 1 are there in every
-personality); the saved preference starts it only when jnext starts the
-ZX Next. Changing the machine while jnext runs neither starts nor stops
-it.
+Pi cannot be heard either. The Pi starts at 115200 baud, 8 data bits, no
+parity, 1 stop bit and keeps the speed and format NextPi’s software sets
+(jnext reads them from QEMU once per frame). Bytes cross only while UART
+1, at the clock of the current video timing (NR 0x11), matches that line
+within a UART’s tolerance; otherwise they are lost both ways, as on a
+real Next, and the first such loss is logged once. The Pi’s bytes arrive
+at its own speed whatever UART 1 is set to. A rewind or an RZX playback
+holds the link inert, and nothing about it is saved in a snapshot. A
+soft or hard reset leaves the Pi running. A Pi asked for with this
+option that cannot start (no QEMU, a failed download) is an error;
+declining the download is not — jnext then starts without the Pi. On
+Linux and macOS the link is a pair of FIFOs; on Windows (QEMU for
+Windows, its folder on `PATH` or set in Preferences) it is a loopback
+TCP socket QEMU listens on. **--nextpi** starts the Pi with any machine
+(the header and UART 1 are there in every personality); the saved
+preference starts it only when jnext starts the ZX Next. Changing the
+machine while jnext runs neither starts nor stops it.
 
 **--no-nextpi**  
 Do not start NextPi this run, overriding a saved preference that enables
@@ -1192,8 +1278,8 @@ capture is taken from the next frame the machine renders, so if it comes
 due while the machine is paused - by the debugger, or by a
 **--magic-breakpoint** - it waits until the machine runs again; it is
 never written from the frame that was on screen before the pause. One
-still waiting when the exit comes is an error (see
-**--delayed-automatic-exit**).
+still waiting when the run ends is an error, and the log names what
+ended it (see **--delayed-automatic-exit**).
 
 **--delayed-screenshot-time** *N*  
 Delay in emulated seconds (default 10; see *Emulated seconds* under
@@ -1689,6 +1775,23 @@ example `0x00FF`).
 Magic-port output mode: `hex` (default), `dec`, `ascii`, `line`.
 Requires **--magic-port**.
 
+**--magic-script-port** *PORT*  
+Enable the magic script port at *PORT* (hex, `0x` prefix optional, for
+example `0xBEEF`): a program writes a command line to it, byte by byte;
+`exit [N]` ends the run with status *N* (0 to 255, default 0) and
+`printf "FORMAT", ...` prints values from the machine. Cannot share
+*PORT* with **--magic-port**. See **MAGIC SCRIPT PORT**.
+
+**--magic-script-port-file** *FILE*  
+Write the `printf` output of the magic script port to *FILE*, truncated
+when jnext starts, instead of standard output. Requires
+**--magic-script-port**; a *FILE* that cannot be created is a startup
+error. See **MAGIC SCRIPT PORT**.
+
+**--magic-script-port-file-append**  
+Append the `printf` output to the **--magic-script-port-file** *FILE*
+instead of truncating it. Requires **--magic-script-port-file**.
+
 **--profile**  
 Enable the CPU T-state profiler. It allocates an mmap’d histogram and
 accumulates one entry per executed instruction; on exit the histogram is
@@ -1739,6 +1842,16 @@ Qt window and the SDL-only build.
 `startup.window_scale` *1..3*  
 The window scale; **--scale**. The Qt window.
 
+`startup.full_border` *true\|false*  
+Show the whole HDMI picture, border included; **--full-border**. View \>
+Full Border switches it while running. The Qt window, the SDL-only build
+and **--headless**.
+
+`startup.fullscreen_fit` *true\|false*  
+Fullscreen fills the screen on one axis at the picture’s own aspect
+ratio instead of the largest whole-number scale (square pixels, black
+bars). Default `false`. The Qt window.
+
 `startup.crt_filter` *true\|false*  
 The software scanlines effect; **--crt scanlines**. The Qt window and
 the browser build.
@@ -1765,6 +1878,11 @@ Automatic tape play and stop; **--tape-auto-play** and
 Seconds of a plain Next start run at maximum speed, 0 = off;
 **--fast-boot**. The Qt window and the SDL-only build.
 
+`startup.instant_boot` *true\|false*  
+Start a plain Next from a recording of the firmware boot;
+**--instant-boot**. Default false. The Qt window, the SDL-only build and
+**--headless**.
+
 `startup.fast_boot_hide_screen` *true\|false*  
 Keep the window black while fast boot runs; any key, a pause or a
 debugger stop shows the screen at once. Default false. The Qt window and
@@ -1774,6 +1892,11 @@ the SDL-only build.
 Look for a newer JNEXT release on GitHub when the window opens, and say
 so in a dialog with a link to the releases page; silent when offline.
 Default true. The Qt window only.
+
+`startup.reload_on_change` *true\|false*  
+Reload the last loaded file (the newest File \> Recent Files entry: a
+program, snapshot, tape, recording or archive) when it changes on disk,
+as Reload Last File does. Default false. The Qt window only.
 
 `startup.when_slow_prefer` *audio\|video*  
 What a host too slow for real time sacrifices; **--when-slow-prefer**.
@@ -1846,6 +1969,10 @@ The host source for Joy 1 and Joy 2; **--joy1-source** and
 The controller assigned to Joy 1 and Joy 2 (32 hex digits, optionally
 `#N`); empty is Automatic, which **--joy1-device** and **--joy2-device**
 also take as an empty ID. The Qt window and the SDL-only build.
+
+`input.gamepad_mappings` *FILE*  
+The controller mappings file; **--gamepad-mappings**. Empty means SDL’s
+own only. The Qt window and the SDL-only build.
 
 `input.mouse_release` *ctrl-alt\|middle-click\|esc*  
 How a captured mouse is released; **--mouse-release**. The Qt window and
@@ -2026,6 +2153,25 @@ over it on every run.
 The mounted image is also the SD card the emulated machine sees at
 runtime, through the SPI/DivMMC path: NextZXOS reads its files from it.
 
+### A NEW EMPTY CARD
+
+    jnext --sdcard-create data.img 2G
+
+makes `data.img`, an empty 2 GiB card. It has no NextZXOS on it, so it
+is not a card to boot from by itself: use it as the second card
+(**--sdcard2** `data.img`, which NextZXOS sees as the next drive), or
+copy files onto it with **--sdcard-file-add** **--sdcard** `data.img`,
+or with the SD card file manager. To make it boot, copy a NextZXOS
+system onto it yourself, from your own distribution download or your own
+card. The cluster size is chosen from the size (512 bytes at 64M, 32 KiB
+from 4G); every size has the more than 65525 clusters the Next’s
+firmware requires. The file is created exclusively: a path that is
+already there, a symbolic link included, is never opened. Because the
+card is sparse, the disk space it takes grows as files are written to
+it, and a host disk that is full can make a write to a sparse card fail
+where a fully allocated one would not; a host filesystem without holes
+(FAT32, exFAT) stores the whole size at once.
+
 ### A SECOND SD CARD
 
 The Next board has two SD sockets. **--sdcard2** *FILE* puts a second
@@ -2143,6 +2289,11 @@ card with no `/DEMOS`. Names may be long: an 8.3-clean uppercase name
 such as `DRV-A.DSK` is written as a plain short entry, and anything else
 gets VFAT long-name entries plus a generated short name, exactly as any
 other FAT32 driver would write it.
+
+A copied file or directory keeps its host modification time (FAT stores
+local time to two seconds, 1980 to 2107; earlier and later times are
+clamped to those ends). Directories made along the destination path take
+the copied item’s time; a directory already on the card keeps its own.
 
 One run copies one source, so the pairing is never in doubt: giving
 **--sdcard-file-add** or **--sdcard-file-dest** twice is refused (exit
@@ -2929,7 +3080,8 @@ the optional local-port argument of `AT+CIPSTART="UDP",...` is honoured.
 UDP “modes” 1 and 2, which let the far end of a link become whoever last
 sent a packet, are answered `ERROR` rather than accepted and ignored.
 **Server mode** and **multiplexed connections** are emulated too - see
-*Letting a program listen* below. TLS and transparent mode are not.
+*Letting a program listen* below. So is **transparent mode**
+(`AT+CIPMODE=1`, used by `.nbnget`), with the `+++` escape. TLS is not.
 
 ### It is off by default, and that is the point
 
@@ -3041,7 +3193,7 @@ real module — is refused with `ERROR` unless a server is already
 running, so it belongs *after* `AT+CIPSERVER=1,<port>`; the query form
 `AT+CIPSTO?` answers either way. jnext forgets the setting on a reset.
 
-Still not emulated: TLS and transparent mode ([issue
+Still not emulated: TLS ([issue
 \#154](https://github.com/jorgegv/jnext/issues/154)).
 
 ### Making the WiFi go away
@@ -3241,9 +3393,11 @@ freely (by default Ctrl+Alt releases it, Alt+Cmd on macOS; see
 **--mouse-release**).
 
 **Tape**  
-Open Tape File (Alt+T), Eject Tape, Rewind, Fast Load (toggle), Auto
-Play/Stop (toggle); Start Saving…, which saves to a TAP, TZX or WAV file
-as **--tape-save** does, and Stop Saving.
+Open Tape File (Alt+T), Eject Tape, Play/Stop (Alt+Y; Command+Y on
+macOS: pause and resume the tape where it is), Rewind, Browse Tape… (the
+blocks of a TAP or TZX tape: choose the one the next load reads), Fast
+Load (toggle), Auto Play/Stop (toggle); Start Saving…, which saves to a
+TAP, TZX or WAV file as **--tape-save** does, and Stop Saving.
 
 **Debug**  
 Magic Breakpoint (toggle), Debugger (Alt+D - the same entry as in
@@ -3253,7 +3407,8 @@ Magic Breakpoint (toggle), Debugger (Alt+D - the same entry as in
 Scale 1x / 2x / 3x, Fullscreen (F11, or Control+Command+F (⌃⌘F) on
 macOS; letterboxed), the CRT effect (CRT Scanlines, CRT Soft Scanlines,
 CRT TV, CRT PC Monitor; one at a time, none checked = off; the last
-three only in builds with GPU support), Debugger (Alt+D).
+three only in builds with GPU support), Full Border (the whole HDMI
+picture, border included), Debugger (Alt+D).
 
 **Settings**  
 Preferences… (Alt+P), which opens the settings dialog (Startup, Input,
@@ -3351,6 +3506,10 @@ keyboards, use Alt+U (Command+U on macOS). On a real Next that key only
 resets the PS/2 keyboard interface, so no Spectrum key is lost. The
 SDL-only build has no pause.
 
+Alt+Y (Command+Y on macOS) is Tape \> Play/Stop: it pauses the tape
+where it is and resumes it there. The SDL-only build has the key too,
+and the chord’s Y never reaches the guest.
+
 Ctrl is left alone for the guest. No Ctrl+letter chord of any kind is a
 jnext shortcut, so the Symbol Shift sequences NextBASIC needs
 constantly - Ctrl+O `;`, Ctrl+D `STEP`, Ctrl+R `<`, Ctrl+T `>`, Ctrl+Q
@@ -3378,8 +3537,8 @@ Command+F4 (quit); Option+F1 and Option+F4 do nothing in either
 frontend.
 
 Alt is the opposite: it is a host modifier, never a Spectrum key. jnext
-claims Alt + Q/O/L/S/K/R/T/D/P/U, Alt+F4, Alt+Shift+S, Alt+Shift+F5 and
-Alt+Shift+F9 (menu shortcuts), Alt + F/M/I/A/B/V/N/H (menu bar) and
+claims Alt + Q/O/L/S/K/R/T/D/P/U/Y, Alt+F4, Alt+Shift+S, Alt+Shift+F5
+and Alt+Shift+F9 (menu shortcuts), Alt + F/M/I/A/B/V/N/H (menu bar) and
 Alt + 1 to Alt + 8 (the script host keys), which leaves the guest only
 Alt + E/G/C (EDIT, GRAPH, CAPS LOCK) and Alt + the key left of `1` (INV
 VIDEO). Alt + 1 to Alt + 8 no longer type their digit into the program
@@ -3413,6 +3572,11 @@ Preferences \> Input**, or with **--joy1-source** `keys` /
 **--joy2-source** `keys`; the choice is remembered across sessions. Only
 one connector may use the cursor keys at a time, and while it does, the
 arrows and Space stop acting as ZX keys.
+
+A controller whose buttons or directions come out wrong (common for
+8BitDo pads in their Android or Switch modes; their X-input mode is
+usually correct) can be fixed with a mappings file:
+**--gamepad-mappings**.
 
 ## THE DEBUGGER
 
@@ -3925,6 +4089,50 @@ The magic debug port logs writes to a configurable port to stderr as
 hex, decimal, ASCII or line-buffered text. Enable it with
 **--magic-port** *PORT* and **--magic-port-mode** *MODE*.
 
+## MAGIC SCRIPT PORT
+
+With **--magic-script-port** *PORT* the program writes a command line to
+*PORT* (`OUT (C),r`, one byte at a time), ended by CR, LF or NUL. An
+empty line is ignored. A line is at most 255 bytes of printable ASCII or
+TAB, and the command word is in any case. Without the option the port is
+not decoded at all. Pick a port the Next does not decode: an even port
+is the ULA’s, `0xBEEF` is free.
+
+`exit [N]`, *N* a decimal number from 0 to 255 (default 0), ends the run
+at the end of the frame the line was completed in (in the windows, an
+unattended quit like SIGTERM, with no dialog), so the program should
+park (`di : halt`) after writing it. The first `exit` wins.
+
+`printf "FORMAT", EXPR, EXPR...` prints, with commas between the
+arguments. The output is only the bytes the format specifies: no log
+header and no added newline. It goes to standard output, or to the
+**--magic-script-port-file** *FILE* (truncated when jnext starts, or
+appended to with **--magic-script-port-file-append**), and is flushed
+after every `printf`. The format escapes are `\n`, `\t`, `\\`, `\"` and
+`\xHH` (any byte); any other escape is an error. The conversions are
+`d i u x X o c s` and `%%`, with the C flags `- + space 0 #`, a width
+and a precision (0 to 65535), on 32-bit values: `%x` of -1 is
+`ffffffff`. `%s` takes an address and prints the bytes read from the
+CPU’s 64 KB view up to a NUL, the precision or 64 KB (then a warning in
+the log), wrapping at 0xFFFF, every byte as it is. Floating point,
+length modifiers, `*`, the `'` flag, flags C leaves undefined for a
+conversion (`#` with `d i u c s`, `0` with `c s`, a precision with `c`),
+a lone `%` at the end and an argument count that does not match the
+conversions are errors. Each argument is a debugger-script expression
+(registers, flags, `FRAME`, `mem[]`, `mem16[]`, `phys[]`, `nextreg[]`,
+every operator, `@symbol` from a loaded map, `cvar()` with
+**--source-map**), read-only: no variables, no event names, no actions.
+The arguments are read when the `OUT` that writes the line’s terminator
+executes, with the machine as it is in the middle of that instruction
+(PC is the address of the `OUT` itself, every register as the
+instruction found it), not at the end of the frame.
+
+An invalid line (a bad format, a bad expression, a count mismatch, a
+`%s` address out of range, a write failure) prints nothing, is logged
+with the reason and makes the final status 1, whatever the status of any
+`exit`, except that a non-zero one is kept; the machine keeps running.
+See the user guide page “The magic script port” for examples.
+
 ## THE BROWSER BUILD
 
 The same emulator, built for WebAssembly, runs inside a web page. The
@@ -4318,27 +4526,28 @@ and `joy2_device_name` (the name shown while that controller is not
 connected). **--joy1-device** and **--joy2-device** override the ids for
 one run. An id that is not valid is ignored, with its name. Also under
 `[input]`, `mouse_release` (`ctrl-alt`, `middle-click` or `esc`;
-**--mouse-release** overrides it for one run). The quick screenshot is
-stored under `[screenshot]` as `quick_dir` (empty means
-`~/.jnext/screenshots`) and `quick_format` (`png` or `scr`), edited
-under **Settings \> Preferences \> Paths**; an unrecognised format keeps
-the default. The Quick Save retention is stored under `[snapshot]` as
-`quick_keep` (a number from 1, or `unlimited`; default 20), edited under
-**Settings \> Preferences \> Paths**; **--quick-snapshot-keep**
-overrides it for one run, and an unrecognised value keeps the default.
-The debugger window’s layout is stored under `[debugger]`: `size`
-(`W, H`), `position` (`X, Y`, written only while the window is
-detached), `attached` (`true`/`false`) and `layout` (the arrangement of
-its panels, one line of plain text; deleting it, or Window \> Reset
-Layout, restores the default). An older `~/.jnext/Debugger.conf` is
-merged into this section once and removed. All section names are
-lowercase. CLI options always take precedence over saved values, and
-headless runs never read it. Every setting above can also be set for one
-run, without touching the file (the Recent Files history, the joystick
-controller names `joy1_device_name` and `joy2_device_name`,
-`[config] version` and the debugger window’s `size`, `position` and
-`layout` are refused), with **--set** *section.key=value* (see
-**Settings for --set**).
+**--mouse-release** overrides it for one run) and `gamepad_mappings`
+(the controller mappings file; empty means none; **--gamepad-mappings**
+overrides it for one run). The quick screenshot is stored under
+`[screenshot]` as `quick_dir` (empty means `~/.jnext/screenshots`) and
+`quick_format` (`png` or `scr`), edited under **Settings \> Preferences
+\> Paths**; an unrecognised format keeps the default. The Quick Save
+retention is stored under `[snapshot]` as `quick_keep` (a number from 1,
+or `unlimited`; default 20), edited under **Settings \> Preferences \>
+Paths**; **--quick-snapshot-keep** overrides it for one run, and an
+unrecognised value keeps the default. The debugger window’s layout is
+stored under `[debugger]`: `size` (`W, H`), `position` (`X, Y`, written
+only while the window is detached), `attached` (`true`/`false`) and
+`layout` (the arrangement of its panels, one line of plain text;
+deleting it, or Window \> Reset Layout, restores the default). An older
+`~/.jnext/Debugger.conf` is merged into this section once and removed.
+All section names are lowercase. CLI options always take precedence over
+saved values, and headless runs never read it. Every setting above can
+also be set for one run, without touching the file (the Recent Files
+history, the joystick controller names `joy1_device_name` and
+`joy2_device_name`, `[config] version` and the debugger window’s `size`,
+`position` and `layout` are refused), with **--set** *section.key=value*
+(see **Settings for --set**).
 
 `~/.jnext/locks/`  
 One small lock file per SD card image and per SD-writes file a running
@@ -4367,9 +4576,11 @@ is your choice; jnext keeps no folder of them.
 
 `~/.jnext/warm-start/`  
 The recorded NextZXOS-resident machine a **--load** of a `.nex` starts
-from, one file per machine type, around 100 KB each. Written on the
-first such load with a given SD image and re-recorded whenever the
-image’s size or modification time (or **--sdcard-sha256** digest)
+from, one file per machine type, around 100 KB each, and (with
+**--instant-boot**) the boot recording `boot-m<N>.jwss`, keyed on the
+sectors the firmware reads, not on the card’s modification time. Written
+on the first such load with a given SD image and re-recorded whenever
+the image’s size or modification time (or **--sdcard-sha256** digest)
 changes, or JNEXT writes to it, or the machine type, the state format or
 the recording procedure changes - see **--warm-start-regenerate**.
 Deleting it costs one cold boot, nothing else.
@@ -4418,10 +4629,13 @@ messages). About 15 GB.
 
 ## EXIT STATUS
 
-**jnext** exits 0 on success and non-zero on error. A command-line usage
-error (an unknown option, or a value an option does not accept) exits 1.
-In particular it exits non-zero when a **--delayed-screenshot** was
-requested but never taken, rather than silently writing nothing, and
+**jnext** exits 0 on success and non-zero on error. With
+**--magic-script-port** a program ends the run with its own status
+(`exit N`), and an invalid `printf` line makes it 1; jnext itself uses 1
+for errors. A command-line usage error (an unknown option, or a value an
+option does not accept) exits 1. In particular it exits non-zero when a
+**--delayed-screenshot** was requested but never taken, rather than
+silently writing nothing (the error names what ended the run), and
 likewise when a **--record** recording fails to materialize as a usable
 output file, and when **--delayed-automatic-exit** fires before other
 deferred work (a **--load**, an **--inject**, a keypress…) has happened

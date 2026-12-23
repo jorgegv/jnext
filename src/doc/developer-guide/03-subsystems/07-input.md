@@ -232,6 +232,23 @@ in the machine-side class, plus a stated policy.
   translate SDL button, axis, motion and wheel events into the machine-side
   vectors and counters. Both frontends use the same classes, so behaviour
   cannot drift between them.
+  The connect line of a gamepad ends with the SDL mapping applied, and at
+  `--log-level input=debug` `GamepadHost` logs each routed controller event with
+  the connector's 12-bit vector after dispatch. The raw JOY* copies of a
+  gamepad-opened device are never dispatched but are traced with a "not
+  applied" marker, because an element the mapping leaves unbound has no
+  GAMEPAD event at all.
+  The user's mappings file (`--gamepad-mappings`, `[input] gamepad_mappings`)
+  is read by `GamepadHost::load_mappings`, one `SDL_AddGamepadMapping` per line
+  (`SDL_AddGamepadMappingsFromFile` ignores lines without `platform:` and
+  counts only new GUIDs), after `SDL_Init` and before the first enumerate. A
+  run-time change (`reload_mappings`) resets SDL's database, loads the file and
+  re-opens the held slots, because a device can move between the raw and the
+  gamepad path. Preferences Apply goes through `reload_mappings_if_changed`,
+  which reloads only when the path or the file's size and last-write time
+  differ from the last load. `SDL_EVENT_GAMEPAD_REMOVED` is ignored: a real unplug also
+  sends JOYSTICK_REMOVED, while a mapping reload sends GAMEPAD_REMOVED for a
+  pad that is still plugged in.
 
 - **Which controller drives which connector** is policy in
   `joy_assign.{h,cpp}` (pure, no SDL), not an accident of arrival order.
@@ -464,6 +481,12 @@ keeps its meaning on a Mac build. The debugger keymap's reserved chords follow
 the same flag (`validate_combo(c, why, host_mod_is_ctrl)`). Add a host
 shortcut to the `host_shortcuts::Action` table, never as a literal `Qt::ALT`
 (`HS403-27` fails on one).
+
+**Tape > Play/Stop** is Alt+Y (Command+Y): `host_shortcuts::Action::TapePlay`. The SDL
+frontend carries it in `QuickChordTracker` (`QuickChord::TapePlay`, scancode Y,
+the host modifier and no other, autorepeat swallowed): the chord's press is acted on
+through `Router::on_host_action` and never reaches the guest; the Y release is not
+swallowed, so a guest Y still releases.
 
 The one bare non-function host key is **Pause**, an alternate shortcut on
 Machine > Pause (an owner-approved exception to the Alt rule; it is the

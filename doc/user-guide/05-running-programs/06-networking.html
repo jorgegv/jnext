@@ -200,7 +200,7 @@
   <div class="md-source__repository">
     GitHub
     <ul class="md-source__facts jnext-facts">
-      <li class="md-source__fact" title="the jnext version this guide was rendered from">This version: v1.5.1</li>
+      <li class="md-source__fact" title="the jnext version this guide was rendered from">This version: v1.5.43</li>
       <li class="md-source__fact" id="jnext-latest-fact" title="version.yaml on GitHub main, fetched live and uncached">Latest version: &mdash;</li>
     </ul>
   </div>
@@ -281,7 +281,7 @@
   <div class="md-source__repository">
     GitHub
     <ul class="md-source__facts jnext-facts">
-      <li class="md-source__fact" title="the jnext version this guide was rendered from">This version: v1.5.1</li>
+      <li class="md-source__fact" title="the jnext version this guide was rendered from">This version: v1.5.43</li>
       <li class="md-source__fact" id="jnext-latest-fact" title="version.yaml on GitHub main, fetched live and uncached">Latest version: &mdash;</li>
     </ul>
   </div>
@@ -1651,6 +1651,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#programs-that-use-transparent-mode" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Programs that use transparent mode
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#what-is-not-emulated-yet" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -2608,6 +2619,8 @@
       
         
       
+        
+      
     
     
     
@@ -2868,6 +2881,34 @@
     
   
     The magic breakpoint and the magic port
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../06-debugger/functions/22-the-magic-script-port.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    The magic script port
   
 
     
@@ -5192,13 +5233,35 @@ a query succeeds — and if one fails, or the server is blocked — the module
 reports <code>Thu Jan 01 00:00:00 1970</code>, which is what a real module that has never
 synchronised reports, so a program that polls until the year looks sensible
 keeps working.</p>
+<h2 id="programs-that-use-transparent-mode">Programs that use transparent mode<a class="headerlink" href="#programs-that-use-transparent-mode" title="Permanent link">&para;</a></h2>
+<p>Some programs, such as <code>.nbnget</code> (which downloads files from NextBestNetwork),
+<code>.wget</code> and the TerminexII terminal, switch the module to <strong>transparent
+mode</strong> (<code>AT+CIPMODE=1</code>): after a bare <code>AT+CIPSEND</code> every byte the program sends
+goes straight to the far end and every byte from the far end reaches the
+program as it is, with no <code>+IPD</code> header. jnext emulates this, so for example</p>
+<pre><code>.nbnget /dot/spun
+</code></pre>
+<p>works when jnext is started with <code>--esp --esp-allow cdn.nextbestnetwork.com</code>.</p>
+<p>A few things behave as they do on the real module:</p>
+<ul>
+<li>The program leaves transparent mode by sending <code>+++</code> on its own, with a
+  moment of silence before and after it. jnext measures that moment in
+  emulated time, so it works the same headless, paused or at full speed.
+  Nothing is printed and the link stays open.</li>
+<li>Transparent mode is single-connection only: <code>AT+CIPMODE=1</code> is refused while
+  <code>AT+CIPMUX=1</code>, and the other way round.</li>
+<li>The mode sticks, like <code>AT+CIPMUX</code>: a program that sets it and exits leaves it
+  set, and a later program that sends <code>AT+CIPSEND=&lt;n&gt;</code> gets <code>ERROR</code> until
+  something sends <code>AT+CIPMODE=0</code> or <code>AT+RST</code>. A hard reset clears it.</li>
+<li>If the far end closes the link while the program is in transparent mode, the
+  real module keeps trying to reconnect; jnext does not. Bytes the program
+  sends afterwards are dropped, and <code>CLOSED</code> is reported once the program
+  escapes with <code>+++</code>.</li>
+</ul>
 <h2 id="what-is-not-emulated-yet">What is not emulated yet<a class="headerlink" href="#what-is-not-emulated-yet" title="Permanent link">&para;</a></h2>
 <p>The command set covers the Next's own documented setup session and everything
 evidenced in software that actually runs on a Next. Beyond that:</p>
 <ul>
-<li><strong>transparent mode</strong> (<code>AT+CIPMODE=1</code>), where the module stops interpreting AT
-  commands and every byte becomes data. <code>AT+CIPMODE=0</code> — asking to stay in the
-  normal mode jnext is always in — does work;</li>
 <li><strong>TLS</strong>, so a program cannot make an <code>https</code> request;</li>
 <li><strong>being an access point</strong> — <code>AT+CWMODE=2</code> records that the station is gone,
   but nothing can connect <em>to</em> jnext over Wi-Fi. A program that wants to be

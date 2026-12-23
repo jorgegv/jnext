@@ -33,9 +33,11 @@
 
 #include "core/emulator.h"
 #include "core/emulator_config.h"
+#include "core/fat32_image.h"
 #include "core/fatfs_diskio.h"
 #include "core/sd_rom_extractor.h"
 #include "core/sdcard_carry.h"
+#include "core/sdcard_create.h"
 #include "core/sdcard_file_add.h"
 #include "core/sdcard_file_extract.h"
 #include "core/sha256.h"
@@ -72,6 +74,9 @@ extern "C" {
 #include <set>
 #include <string>
 #include <vector>
+#include <chrono>
+#include <ctime>
+#include "../sdcard_file_add/sdcard_dirent_oracle.h"
 
 namespace fs = std::filesystem;
 using sdcard::FileAddStatus;
@@ -458,6 +463,29 @@ int main() {
         check("SDMT-01", "host to card, two files and a folder: all on the card with their bytes, done lists 3, the gate runs once per item and each before that item's write",
               r.done.size() == 3 && r.failed.empty() && r.error.empty() && !r.cancelled && r.card_write_attempted &&
                   first_before_any_write && content && hk.count("gate") == 3 && hk.count("ask") == 0,
+              rep_str(r));
+    }
+    // SDMT-46 (GH #647): the Copy Here path (run_transfer -> add_to_image): a file and a folder land on the card with
+    // their host dates (modified and created fields), not FatFs's fixed 2025-06-01. Oracle: the raw directory entry.
+    {
+        Img c(G);
+        Hk hk;
+        sm::TransferHooks h = hk.hooks();
+        fs::create_directories(host / "tsdir");
+        write_host_file(host / "ts.bin", kOne);
+        write_host_file(host / "tsdir" / "q.bin", kTwo);
+        set_host_mtime(host / "ts.bin", 2026, 12, 20, 21, 0, 4);
+        set_host_mtime(host / "tsdir" / "q.bin", 2025, 7, 8, 9, 10, 12);
+        set_host_mtime(host / "tsdir", 2024, 3, 4, 5, 6, 8);
+        const sm::TransferReport r = sm::run_transfer(host_req(c.p, "/", {host / "ts.bin", host / "tsdir"}), h);
+        const RawDirent f = raw_dirent(c.p, "/ts.bin"), d = raw_dirent(c.p, "/tsdir"), q = raw_dirent(c.p, "/tsdir/q.bin");
+        auto at = [](const RawDirent& e, int y, int mo, int dd, int hh, int mi, int ss) {
+            return e.found && e.wrt_date == dent_date(y, mo, dd) && e.wrt_time == dent_time(hh, mi, ss) &&
+                   e.crt_date == e.wrt_date && e.crt_time == e.wrt_time;
+        };
+        check("SDMT-46", "host to card (Copy Here): a file, a folder and the file inside it carry their host dates, not 2025-06-01",
+              r.done.size() == 2 && r.failed.empty() && at(f, 2026, 12, 20, 21, 0, 4) && at(d, 2024, 3, 4, 5, 6, 8) &&
+                  at(q, 2025, 7, 8, 9, 10, 12),
               rep_str(r));
     }
     // SDMT-02
@@ -2062,6 +2090,40 @@ int main() {
                   miss.status == 2 && !miss.text.empty() && sha_file(a.p) == before_busy, miss.text);
             unmount(emu);
         }
+    }
+
+    // ======================= a new card image (GH #640) =======================
+    // Oracle: the plan and sdcard_manager.h: the ten sizes the window offers, each accepted by the one parser;
+    // a path the machine holds (a writes file not made yet) refused; a free path made; bad input refused with
+    // nothing created. The card's own bytes are the core suite's (sdcard_create_test).
+    {
+        const std::vector<std::string> sizes = sm::card_size_choices();
+        bool all_parse = sizes.size() == 10;
+        for (const std::string& t : sizes) {
+            uint64_t b = 0;
+            std::string e;
+            all_parse = all_parse && sdcard::parse_card_size(t, b, e);
+        }
+        check("SDMT-42", "card_size_choices() are the ten sizes 64 MB .. 32 GB, each accepted by the size parser, and the default is '1 GB'",
+              all_parse && sizes.front() == "64 MB" && sizes.back() == "32 GB" && sm::card_size_default() >= 0 &&
+                  sm::card_size_default() < static_cast<int>(sizes.size()) &&
+                  sizes[static_cast<size_t>(sm::card_size_default())] == "1 GB");
+        const fs::path hp = g_dir / "held-writes.bin";   // a writes file before its first commit: it does not exist yet
+        const sm::TransferReport r = sm::create_card_image(hp.string(), "64 MB", {hp.string()});
+        check("SDMT-43", "create_card_image on a path the machine holds (a writes file that does not exist yet) is refused with an error, and nothing is created",
+              !r.error.empty() && r.done.empty() && !fs::exists(hp), r.error);
+        const fs::path np = g_dir / "new-card.img";
+        const sm::TransferReport ok = sm::create_card_image(np.string(), "128 MB", {});
+        std::error_code sec;
+        uint32_t lba = 0;
+        check("SDMT-44", "create_card_image on a free path with '128 MB': no error, the path is reported done, the file is 128 MiB and a FAT32 card",
+              ok.error.empty() && ok.done.size() == 1 && fs::file_size(np, sec) == (128ull << 20) &&
+                  fat32_find_partition(np.string(), lba) && lba == 63, ok.error);
+        const fs::path ep = g_dir / "never.img";
+        const sm::TransferReport e1 = sm::create_card_image("", "64 MB", {});
+        const sm::TransferReport e2 = sm::create_card_image(ep.string(), "abc", {});
+        check("SDMT-45", "create_card_image with an empty path, and with a size that is not a size: refused with an error, nothing created",
+              !e1.error.empty() && !e2.error.empty() && e1.done.empty() && e2.done.empty() && !fs::exists(ep), e1.error + " | " + e2.error);
     }
 
     std::error_code ec;

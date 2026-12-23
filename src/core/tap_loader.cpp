@@ -115,6 +115,7 @@ void TapLoader::eject() {
     loaded_ = false;
     playing_ = false;
     held_ = false;
+    stopped_ = false;
     handover_pending_ = false;
     filename_.clear();
     path_.clear();
@@ -123,11 +124,61 @@ void TapLoader::eject() {
 }
 
 // ---------------------------------------------------------------------------
+// Block positions (GH #617)
+// ---------------------------------------------------------------------------
+
+TapeBlockInfo TapLoader::block_info(size_t i) const {
+    if (i >= blocks_.size()) return {};
+    const TapBlock& b = blocks_[i];
+    return {"Standard data", data_block_detail(b.flag, b.data.data(), b.data.size())};
+}
+
+bool TapLoader::select_block(size_t i, bool play) {
+    if (!loaded_ || i >= blocks_.size()) return false;
+    current_block_ = i;
+    playing_ = false;
+    held_ = false;
+    play_phase_ = PlayPhase::DONE;
+    ear_bit_ = 0;
+    play_tstates_ = 0;
+    play_byte_idx_ = 0;
+    play_bit_idx_ = 0;
+    play_pulse_count_ = 0;
+    phase_tstates_ = 0;
+    leader_pulses_ = 0;
+    if (handover_pending_) {
+        // The deck is not playing now: it turns fast at this block.
+        handover_pending_ = false;
+        fast_load_ = true;
+        play = false;
+    }
+    if (play) start_realtime_playback();
+    else if (!fast_load_) held_ = true;
+    return true;
+}
+
+// ---------------------------------------------------------------------------
 // Real-time tape playback
 // ---------------------------------------------------------------------------
 
+void TapLoader::stop() {
+    if (!loaded_ || stopped_) return;
+    stopped_ = true;
+    Log::emulator()->info("TAP: stopped at block {}", current_block_);
+}
+
+void TapLoader::play() {
+    if (!loaded_) return;
+    if (stopped_) {
+        stopped_ = false;
+        Log::emulator()->info("TAP: play at block {}", current_block_);
+    }
+    if (fast_load_ || playing_ || at_end()) return;
+    start_realtime_playback();
+}
+
 void TapLoader::start_realtime_playback() {
-    if (!loaded_ || at_end()) return;
+    if (!loaded_ || at_end() || stopped_) return;
 
     const TapBlock* block = peek_block();
     if (!block) return;

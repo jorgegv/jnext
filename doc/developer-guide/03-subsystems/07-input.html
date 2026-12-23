@@ -202,7 +202,7 @@
   <div class="md-source__repository">
     GitHub
     <ul class="md-source__facts jnext-facts">
-      <li class="md-source__fact" title="the jnext version this guide was rendered from">This version: v1.5.1</li>
+      <li class="md-source__fact" title="the jnext version this guide was rendered from">This version: v1.5.43</li>
       <li class="md-source__fact" id="jnext-latest-fact" title="version.yaml on GitHub main, fetched live and uncached">Latest version: &mdash;</li>
     </ul>
   </div>
@@ -283,7 +283,7 @@
   <div class="md-source__repository">
     GitHub
     <ul class="md-source__facts jnext-facts">
-      <li class="md-source__fact" title="the jnext version this guide was rendered from">This version: v1.5.1</li>
+      <li class="md-source__fact" title="the jnext version this guide was rendered from">This version: v1.5.43</li>
       <li class="md-source__fact" id="jnext-latest-fact" title="version.yaml on GitHub main, fetched live and uncached">Latest version: &mdash;</li>
     </ul>
   </div>
@@ -3388,7 +3388,24 @@ in the machine-side class, plus a stated policy.</p>
   <code>GamepadHost</code> owns the SDL controller lifecycle; the two dispatchers
   translate SDL button, axis, motion and wheel events into the machine-side
   vectors and counters. Both frontends use the same classes, so behaviour
-  cannot drift between them.</p>
+  cannot drift between them.
+  The connect line of a gamepad ends with the SDL mapping applied, and at
+  <code>--log-level input=debug</code> <code>GamepadHost</code> logs each routed controller event with
+  the connector's 12-bit vector after dispatch. The raw JOY* copies of a
+  gamepad-opened device are never dispatched but are traced with a "not
+  applied" marker, because an element the mapping leaves unbound has no
+  GAMEPAD event at all.
+  The user's mappings file (<code>--gamepad-mappings</code>, <code>[input] gamepad_mappings</code>)
+  is read by <code>GamepadHost::load_mappings</code>, one <code>SDL_AddGamepadMapping</code> per line
+  (<code>SDL_AddGamepadMappingsFromFile</code> ignores lines without <code>platform:</code> and
+  counts only new GUIDs), after <code>SDL_Init</code> and before the first enumerate. A
+  run-time change (<code>reload_mappings</code>) resets SDL's database, loads the file and
+  re-opens the held slots, because a device can move between the raw and the
+  gamepad path. Preferences Apply goes through <code>reload_mappings_if_changed</code>,
+  which reloads only when the path or the file's size and last-write time
+  differ from the last load. <code>SDL_EVENT_GAMEPAD_REMOVED</code> is ignored: a real unplug also
+  sends JOYSTICK_REMOVED, while a mapping reload sends GAMEPAD_REMOVED for a
+  pad that is still plugged in.</p>
 </li>
 <li>
 <p><strong>Which controller drives which connector</strong> is policy in
@@ -3617,6 +3634,11 @@ keeps its meaning on a Mac build. The debugger keymap's reserved chords follow
 the same flag (<code>validate_combo(c, why, host_mod_is_ctrl)</code>). Add a host
 shortcut to the <code>host_shortcuts::Action</code> table, never as a literal <code>Qt::ALT</code>
 (<code>HS403-27</code> fails on one).</p>
+<p><strong>Tape &gt; Play/Stop</strong> is Alt+Y (Command+Y): <code>host_shortcuts::Action::TapePlay</code>. The SDL
+frontend carries it in <code>QuickChordTracker</code> (<code>QuickChord::TapePlay</code>, scancode Y,
+the host modifier and no other, autorepeat swallowed): the chord's press is acted on
+through <code>Router::on_host_action</code> and never reaches the guest; the Y release is not
+swallowed, so a guest Y still releases.</p>
 <p>The one bare non-function host key is <strong>Pause</strong>, an alternate shortcut on
 Machine &gt; Pause (an owner-approved exception to the Alt rule; it is the
 conventional emulator pause key). It is safe because Next PS/2 Pause/Break is

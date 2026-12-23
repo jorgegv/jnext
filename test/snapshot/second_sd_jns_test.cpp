@@ -449,6 +449,59 @@ int main() {
               why);
     }
 
+    // SNAP-DDMA-01/02 (GH #630): a .jns crosses the experimental-core option both ways.
+    {
+        auto opt = [&](bool on) {
+            auto e = std::make_unique<Emulator>();
+            EmulatorConfig cfg;
+            cfg.type = MachineType::ZXN_ISSUE2;
+            cfg.rewind_buffer_frames = 0;
+            cfg.experimental_core_30303 = on;
+            e->init(cfg);
+            return e;
+        };
+        // Written without the option, loaded with it: every zxnDDMA register is at its reset value.
+        {
+            auto src = opt(false);
+            auto dst = opt(true);
+            for (int i = 0; i < 3; ++i) src->run_frame();
+            for (uint8_t b : {0xDF, 0x1F}) dst->dma().write(b, false);   // dirty the target first
+            jnext::JnsSaveOptions so;
+            jnext::JnsLoadReport rep, lrep;
+            std::string why;
+            std::vector<uint8_t> z;
+            const bool wrote = src->save_jns(so, z, rep, why);
+            jnext::JnsLoadOptions lo;
+            const bool read = wrote && dst->load_jns(z.data(), z.size(), lo, lrep, why);
+            const Dma& d = dst->dma();
+            const bool reset_vals = d.ddma_flags() == 0 && d.port_a_ext() == 0 && d.port_b_ext() == 0 &&
+                                    d.row_length() == 0 && d.row_count() == 0 && d.port_a_stride() == 0 &&
+                                    d.port_b_stride() == 0 && d.transparent_colour() == 0 && d.fill_value() == 0;
+            check("SNAP-DDMA-01",
+                  "a .jns written without the option loads with it: every zxnDDMA register at its reset value",
+                  wrote && read && reset_vals && d.ddma_enabled(), why);
+        }
+        // Written with it, loaded without: loads; the zxnDDMA keys are reported as unknown, never a failure.
+        {
+            auto src = opt(true);
+            auto dst = opt(false);
+            for (int i = 0; i < 3; ++i) src->run_frame();
+            for (uint8_t b : {0xDF, 0x1F}) src->dma().write(b, false);
+            jnext::JnsSaveOptions so;
+            jnext::JnsLoadReport rep, lrep;
+            std::string why;
+            std::vector<uint8_t> z;
+            const bool wrote = src->save_jns(so, z, rep, why);
+            jnext::JnsLoadOptions lo;
+            const bool read = wrote && dst->load_jns(z.data(), z.size(), lo, lrep, why);
+            const bool named = !lrep.ignored_keys.empty();
+            check("SNAP-DDMA-02",
+                  "a .jns written with the option loads without it: it loads, the zxnDDMA keys are reported as ignored",
+                  wrote && read && named && !dst->dma().ddma_enabled(),
+                  det("wrote=%d read=%d ignored_keys=%zu %s", wrote, read, lrep.ignored_keys.size(), why.c_str()));
+        }
+    }
+
     if (!dir.empty()) {
         std::error_code ec;
         fs::remove_all(dir, ec);

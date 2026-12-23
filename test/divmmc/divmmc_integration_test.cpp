@@ -700,6 +700,117 @@ static void test_second_sd_card() {
     fs::remove_all(dir, ec);
 }
 
+// ══════════════════════════════════════════════════════════════════════
+// §12b. APP_CMD across chip select (GH #628) — SD-APPCMD-PORT-01/02
+// ══════════════════════════════════════════════════════════════════════
+//
+// Oracle: SD Physical Layer Simplified Spec 4.3.9.1 (CMD55 sets APP_CMD, card
+// status, consumed by the next command) and esxDOS 0.8.9 ESXMMC.BIN (sha256
+// 89706de560d66432fe19ddb895e7cde49e252e932687dcb57fb92259a0259339) $1D83-$1E6C:
+// its init loop releases CS (OUT ($E7),$FF at $1DE1) after CMD55's non-zero R1,
+// reselects, then sends ACMD41. The card sits outside the FPGA reset domain
+// (zxnext.vhd:3308-3309 drives only port_e7_reg).
+
+static void test_app_cmd_across_cs() {
+    set_group("12b. APP_CMD across chip select");
+
+    const std::string dir = jtp::make_temp_dir("jnext-appcmd-");
+    if (dir.empty()) {
+        check("SD-APPCMD-PORT-01", "cannot make a scratch directory", false);
+        return;
+    }
+    const std::string card = make_pattern_card(dir, "p.img");
+
+    // SD-APPCMD-PORT-01: the esxDOS 0.8.9 init idiom through ports 0xE7/0xEB.
+    {
+        Emulator emu;
+        emu.init(two_card_config(card, ""));
+        PortSd g{emu};
+        g.sel(0xFE);
+        g.cmd(0, 0);
+        g.cmd(8, 0x1AA);
+        for (int i = 0; i < 4; ++i) (void)g.rx();
+        int r1_41 = -1, passes = 0;
+        for (; passes < 8; ++passes) {
+            (void)g.rx();
+            g.sel(0xFE);
+            const uint8_t r55 = g.cmd(55, 0);
+            if (r55 != 0) g.sel(0xFF);
+            (void)g.rx();
+            g.sel(0xFE);
+            r1_41 = g.cmd(41, 0x40000000);
+            if (r1_41 != 0) g.sel(0xFF);
+            else break;
+        }
+        const int r1_58 = g.cmd(58, 0);
+        const int ocr0 = g.rx();
+        for (int i = 0; i < 3; ++i) (void)g.rx();
+        const int r1_17 = g.cmd(17, 3);
+        int first = -1;
+        if (r1_17 == 0x00)
+            for (int i = 0; i < 24; ++i)
+                if (g.rx() == 0xFE) { first = g.rx(); break; }
+        g.sel(0xFF);
+        check("SD-APPCMD-PORT-01",
+              "esxDOS 0.8.9 init idiom (CS released between CMD55 and ACMD41, "
+              "ESXMMC.BIN $1D83-$1E6C): ACMD41 answers 0x00 on the first pass, "
+              "CMD58 reports HCS and CMD17 reads sector 3 (SD spec 4.3.9.1)",
+              r1_41 == 0x00 && passes == 0 && r1_58 == 0x00 && ocr0 == 0xC0 &&
+                  r1_17 == 0x00 && first == ((3 * 5) & 0xFF),
+              fmt("r1_41=%d passes=%d r1_58=%d ocr0=%02x r1_17=%d first=%d", r1_41, passes,
+                  r1_58, ocr0, r1_17, first));
+    }
+
+    // SD-APPCMD-PORT-02: a soft reset pulses CS but the card keeps its status.
+    {
+        Emulator emu;
+        emu.init(two_card_config(card, ""));
+        PortSd g{emu};
+        g.sel(0xFE);
+        g.cmd(0, 0);
+        g.cmd(8, 0x1AA);
+        for (int i = 0; i < 4; ++i) (void)g.rx();
+        const int r1_55 = g.cmd(55, 0);
+        emu.soft_reset();
+        g.sel(0xFE);
+        const int r1_41 = g.cmd(41, 0x40000000);
+        const int r1_58 = g.cmd(58, 0);
+        const int ocr0 = g.rx();
+        g.sel(0xFF);
+        check("SD-APPCMD-PORT-02",
+              "CMD55 then a soft reset (CS pulsed, card outside the FPGA reset "
+              "domain, zxnext.vhd:3308-3309): the next CMD41 still runs as ACMD41",
+              r1_55 == 0x01 && r1_41 == 0x00 && r1_58 == 0x00 && (ocr0 & 0xC0) == 0xC0,
+              fmt("r1_55=%d r1_41=%d r1_58=%d ocr0=%02x", r1_55, r1_41, r1_58, ocr0));
+    }
+
+    // SD-APPCMD-PORT-03: a hard reset power-cycles the card, so APP_CMD goes.
+    {
+        const auto cfg = two_card_config(card, "");
+        Emulator emu;
+        emu.init(cfg);
+        PortSd g{emu};
+        g.sel(0xFE);
+        g.cmd(0, 0);
+        g.cmd(8, 0x1AA);
+        for (int i = 0; i < 4; ++i) (void)g.rx();
+        const int r1_55 = g.cmd(55, 0);
+        g.sel(0xFF);
+        emu.init(cfg);   // a cold boot: the card is power-cycled
+        g.sel(0xFE);
+        const int r1_41 = g.cmd(41, 0x40000000);
+        g.sel(0xFF);
+        check("SD-APPCMD-PORT-03",
+              "CMD55 then a hard reset (card power-cycled, emulator.cpp:480-488): "
+              "the next CMD41 is illegal (R1 0x05), the pending APP_CMD is gone",
+              r1_55 == 0x01 && r1_41 == 0x05,
+              fmt("r1_55=%d r1_41=%d", r1_55, r1_41));
+    }
+
+    std::error_code ec;
+    fs::remove_all(dir, ec);
+}
+
 int main() {
     std::printf("DivMMC Integration Test (GH #201)\n");
     std::printf("====================================\n\n");
@@ -715,6 +826,9 @@ int main() {
 
     test_second_sd_card();
     std::printf("  Group: 12a. Second SD card — done\n");
+
+    test_app_cmd_across_cs();
+    std::printf("  Group: 12b. APP_CMD across chip select — done\n");
 
     std::printf("\n====================================\n");
     std::printf("Total: %4d  Passed: %4d  Failed: %4d  Skipped:    0\n",

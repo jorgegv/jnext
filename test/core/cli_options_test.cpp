@@ -1107,6 +1107,16 @@ int main() {
                   !cli::browser_refusal(o->id) && !browser_page::option_refusal(o->id));
     }
 
+    // --- CLI-GPM-01: --gamepad-mappings (GH #626) ------------------------------------------------
+    {
+        const cli::Option* o = cli::find("--gamepad-mappings");
+        check("CLI-GPM-01", "--gamepad-mappings is Documented with one FILE value, and neither cli::browser_refusal nor "
+                            "browser_page::option_refusal refuses it (a page accepts it and logs that it cannot read the file)",
+              o && o->doc == cli::Doc::Documented && o->arity == 1 && o->id == cli::OptId::GamepadMappings &&
+                  std::string(o->args) == "FILE" &&
+                  !cli::browser_refusal(o->id) && !browser_page::option_refusal(o->id));
+    }
+
     // --- CLI-DCH-01..03: --debug-channel (GH #545), the browser page's debugger channel -----------
     {
         const cli::Option* o = cli::find("--debug-channel");

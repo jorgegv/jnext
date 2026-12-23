@@ -148,7 +148,13 @@ generated schema, like `esxdos_hostfs`), written and listed in `subsystems` only
 when a tape is attached. `TapLoader`, `TzxLoader` and `WavLoader` each expose a
 `DeckState` (`deck_state()` / `restore_deck()`); times are signed distances from
 the save instant and file pointers are byte offsets. The member also carries
-the poll detector, the phantom typist and the recorded auto play. On load,
+the poll detector, the phantom typist, the recorded auto play and the Stop key
+(`stopped`, an optional key: a file without it, from an older jnext, is not
+stopped; a value that is not a boolean refuses the reattach with one warning; an
+older jnext reading a newer file ignores the key and plays the deck). The
+deck's frozen distances travel as ordinary relative values and the Stop is
+applied right after `restore_deck()`, before the mode conversions, so those run
+on a stopped deck and leave it stopped. On load,
 `Emulator::reattach_jns_tape_()` runs last (the state round trip resets the
 detector and, like every `load_state()`, a rewind's included, closes the
 fast-load pacing window): it re-opens the tape (from the archive when there is one), checks
@@ -249,7 +255,9 @@ the machine is left *paused* rather than reported as a success.
 The video subsystems' per-scanline render history — the change logs with
 their frame-start baselines, and the per-line snapshot arrays (see
 [2.4 The video pipeline](04-the-video-pipeline.md)) — is not in the stream,
-bar the NR 0x4A fallback, the border and the port 0xFF log. `begin_new_frame()`
+bar the NR 0x4A fallback, the border row start colours and the port 0xFF log (the splits of a row
+inside the border are not saved, so the first frame rendered after a load shows each row in one
+colour). `begin_new_frame()`
 would rebuild it, but `rewind_to_frame()` renders before any
 `begin_new_frame()` runs. So every `load_state()` rebuilds it from the
 registers it has just loaded, and `Emulator::load_state()` re-syncs the two

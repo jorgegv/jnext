@@ -78,7 +78,9 @@ in the instruction — `Z80Cpu::io_clock_into_instruction()`, counted on the FUS
 counter the bus cycles advance, contention stretches included — and places the
 read where the VHDL latches it: for port 0x253B, the CLK_CPU falling edge of the
 I/O cycle's third clock. A read made outside an instruction (a test, the debugger) samples at
-`clock_` itself. The floating bus below uses the same helper.
+`clock_` itself; a DMA port read samples at its read cycle's latch edge, the last CLK_CPU
+falling edge of the cycle (the rising edge that ends it at 14 MHz). The floating bus below
+uses the same helper.
 
 `cvc`'s offset is NR 0x64, but not *live*. The counter loads the register once
 per frame, at `hc_ula == 0` of the `c_min_vactive` line
@@ -118,7 +120,9 @@ itself. The Next adds hardware scrolling and a choice of palettes on top of it.
 
 `src/video/ula.{h,cpp}` renders one framebuffer row at a time through
 `Ula::render_scanline`. Border rows go to `render_border_line`; display rows
-dispatch on the Timex screen mode last written to port 0xFF. `STANDARD`,
+dispatch on the Timex screen mode last written to port 0xFF. The border colour
+is sampled per 8-pixel cell (per pixel under Pentagon timing), so a row can change colour inside
+it; the timeline that does this is in [2.4](../02-architecture/04-the-video-pipeline.md). `STANDARD`,
 `STANDARD_1` (the 0x6000 screen) and `HI_COLOUR` each double every source bit
 into two adjacent framebuffer cells, while `HI_RES` emits a true 512-pixel line
 from screens 0 and 1 byte-interleaved. The ULA also owns ULA scroll (NR 0x26 /
@@ -238,6 +242,16 @@ wherever *every* layer is transparent. `Renderer::LayerMask` — what
 `--delayed-screenshot-layers` drives — forces a layer transparent at that input;
 it is host-side debug state, which is why `reset()` and `save_state()`
 deliberately ignore it.
+
+## The HDMI window and the full border
+
+`VideoTiming` carries the HDMI output window of each machine and refresh rate
+(`hdmi_window()`, from `c_hdmi_xmin/xmax/ymin/ymax` in `zxula_timing.vhd`); the
+full-border setting (`--full-border`, View > Full Border, `startup.full_border`) widens
+the displayed picture to it. How the strip is computed and published is in
+[2.4](../02-architecture/04-the-video-pipeline.md). The ULA's border colour for the
+strip comes from `Ula::border_argb()`, the same function `render_border_line()` fills
+the framebuffer's border rows with, so the two cannot disagree.
 
 ## Per-scanline state: snapshots and change logs
 

@@ -748,3 +748,43 @@ the distribution card's real chain. Idle was chosen over FLAGS bit 5 (always cle
 while waiting, measured) and over a pinned PC (the key-wait address is a property
 of one build, plan §7.3); the sample at 0C8F that every wait shared is incidental.
 
+
+## 13. Instant boot (2026-12)
+
+A plain Next start can begin from a recording of the firmware boot (`--instant-boot`,
+`startup.instant_boot`), with NextZXOS's start-up, `autoexec.bas` and the menu running live.
+The NEX warm start (sections 10-12) is not changed: its key, its recipe and its recording point
+stay as they were.
+
+**Measurements** (distribution card sn-emulator-26.11a, `--rtc 2026-07-10 08:55:00`, machine frames
+since power-on). `nextboot.rom` reads the card from frame 5 and `TBBLUE.FW` from 29; the firmware's
+splash wait is frames 210-457 (no SD traffic); `KEYMAP.BIN` and the ROM files load at 458-474;
+the machine type is committed at 475 (`NR 03 33 -> B3`); the firmware hands over at **486** with a
+soft reset (`NR 02 80 -> 01`) and NextZXOS starts at address 0. After that NextZXOS reads
+`/NEXTZXOS/` (the autoexec lookup at 546-558), the welcome screen is complete at 577 and the first
+RTC read is at 664. The firmware reads about 151 single sectors and the multi-block runs of its
+ROM files (under 400 sectors) and writes nothing; card 1 is untouched before the handover.
+Changing `/NEXTZXOS/AUTOEXEC.BAS` changes none of the sectors read before 486.
+
+**Decisions.**
+- *Capture at the handover (the first frame boundary after the soft reset with config mode
+  clear), not just before the autoexec.* It is a hardware event any NextZXOS build produces, it
+  precedes every `/NEXTZXOS/` read, second-card access and RTC read, so the recording is
+  clock-independent and edits to the OS files never invalidate it. Cost: about 1.2 s of emulated
+  time (0.1 s of wall time under fast boot) that the requested point would save.
+- *The key is the firmware's read set plus the power-on digest plus the card size, not
+  `(size, mtime)`.* Under `(size, mtime)` any card write invalidates, which defeats "edit
+  autoexec.bas before every start". The read log sits in `SdCardDevice::load_read_block()`; the
+  power-on digest (SHA-256 of the recorder's state stream after `init()`) covers every config field
+  and the ROMs the host extracts from the card, with no hand-kept list.
+- *A separate cold-booted recorder*, as the NEX recording (section 10.2): a live boot is
+  contaminated by keys, the debugger and starting writes.
+- *Launch only*, as fast boot: a hard reset and F1 boot the firmware, so its menu stays reachable.
+- *Off by default.* *The browser build declines* (a synchronous recording would block the page).
+- *The run block lives in the header's reserved bytes* (offset 76), the magic is unchanged: every
+  NEX recording stays valid and reads as before.
+- *`--warm-start-regenerate` regenerates this recording too.* *No negative cache* for a card that
+  cannot boot: it retries within the 1200-frame budget at each start and says to turn the setting
+  off.
+- *The frame counter is not rebased* (the NEX recording's 500 is): frame N after an instant boot
+  is frame N of a normal boot.

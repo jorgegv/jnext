@@ -40,7 +40,8 @@ NextReg::NextReg() : write_source_(jnext::dbg::EventSource::Cpu) {
     //                                        composite read = 0x01
     //                                        (mouse_dpi="01")
     //   nr_10_coreid="00001" (:1133)         read mux = 0_00001_00 = 0x04
-    //   nr_11_video_timing := g_video_def    (:1134), typically 0x03 ("011")
+    //   nr_11_video_timing := g_video_def    (:1134), g_video_def = "000"
+    //                                        (zxnext_top_issue2/4/5.vhd:36)
     regs_[0x82] = 0xFF;
     regs_[0x83] = 0xFF;
     regs_[0x84] = 0xFF;
@@ -55,7 +56,7 @@ NextReg::NextReg() : write_source_(jnext::dbg::EventSource::Cpu) {
     regs_[0x09] = 0x00;  // explicit — matches `0 & 0xEF` from reset()
     regs_[0x0A] = 0x01;
     regs_[0x10] = 0x04;
-    regs_[0x11] = 0x03;
+    regs_[0x11] = 0x00;   // g_video_def "000": zxnext_top_issue2.vhd:36
     reset();
 }
 
@@ -192,11 +193,12 @@ void NextReg::reset() {
 
     // PASS-8 NR 0x11 reset preservation. VHDL zxnext.vhd:1134 declares
     //   nr_11_video_timing := std_logic_vector(g_video_def);
-    // (3 bits, board generic — typically "011" for issue-2 +3 timing).
+    // (3 bits, board generic; g_video_def is "000" in every top level,
+    // zxnext_top_issue2/4/5.vhd:36).
     // No reset clause anywhere; the only mutator is the NR 0x11 write
     // handler at :5208-5217 (gated on config_mode). Value SURVIVES reset.
     // The write handler in emulator.cpp stores the masked byte (bits 2:0
-    // only) verbatim. Power-on default 0x03 is seeded in the constructor.
+    // only) verbatim. Power-on default 0x00 is seeded in the constructor.
     const uint8_t saved_11 = regs_[0x11];
 
     // PASS-8 NR 0x8A reset preservation. VHDL zxnext.vhd:1236 declares
@@ -227,7 +229,7 @@ void NextReg::reset() {
     // end-to-end with 0x0A. Covered by test MID-01 in
     // test/nextreg/nextreg_integration_test.cpp.
     regs_[0x00] = 0x0A;
-    regs_[0x01] = 0x32;  // core version 3.02 (VHDL g_version = X"32")
+    regs_[0x01] = core_version_;  // core version, 3.02 by default (VHDL g_version = X"32")
     regs_[0x03] = 0x00;  // machine type: ZXNext
     // NR 0x05 power-on default: 0x41 per VHDL read formula at zxnext.vhd:5897.
     // VHDL signal defaults: nr_05_joy0 = "001" (Kempston1, :1105),
@@ -294,7 +296,7 @@ void NextReg::reset() {
     // Sub-version: VHDL g_sub_version = X"03" generic in
     // zxnext_top_issue2.vhd:38 (also issue4/issue5). Read mux at
     // zxnext.vhd:5917-5918 returns g_sub_version verbatim.
-    regs_[0x0E] = 0x03;
+    regs_[0x0E] = core_sub_version_;
     // Port-enable registers: VHDL zxnext.vhd:1226-1230, 5052-5057.
     // When reset_type='1' (the power-on default), nr_82-85 enable[3:0]
     // bits reload to ones. The reset_type bit (NR 0x85 bit 7) itself is
@@ -650,4 +652,8 @@ void NextReg::load_state(StateReader& r)
     // and every setter in this class masks them the same way.
     nr_03_machine_timing_ = static_cast<uint8_t>(nr_03_machine_timing_ & 0x07);
     nr_03_machine_type_   = static_cast<uint8_t>(nr_03_machine_type_ & 0x07);
+    // NR 0x01 / 0x0E are generics, not state (GH #630): the loaded file's copy
+    // is replaced by this build's configured core version.
+    regs_[0x01] = core_version_;
+    regs_[0x0E] = core_sub_version_;
 }

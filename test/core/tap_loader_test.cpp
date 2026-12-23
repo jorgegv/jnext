@@ -37,6 +37,7 @@
 
 #include <cstdint>
 #include <cstdio>
+#include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <memory>
@@ -70,6 +71,646 @@ std::string detail(const Loaded& l) {
 }
 
 } // namespace
+
+
+// GH #619: manual tape Play/Stop, in their own functions: main() must stay under the wasm
+// function-size bound (developer guide, section 4.7).
+//
+// Oracle: FUSE 1.6.0 tape.c. tape_stop() saves the time left to the next edge and removes the
+// edge event, leaves the block position alone; tape_play() re-adds the saved distance
+// (tape_toggle_play() is the one toggle). So Stop/Play is a pure pause: the signal after Play
+// is the uninterrupted signal shifted by the stopped time. Fast mode has no FUSE equivalent;
+// the issue fixes it (Stop holds the tape, the 48K ROM LD-BYTES waits, Play serves the next
+// block): the uninterrupted run of the same tape through the real ROM is the oracle for it.
+[[gnu::noinline]] static void run_play_stop_loader_rows()
+{
+    const Bytes hdr = tap_block(0x00, {3, 'T', 'E', 'S', 'T', ' ', ' ', ' ', ' ', ' ', ' ',
+                                       5, 0, 0x00, 0x80, 0x00, 0x80});
+    const Bytes d1 = tap_block(0xFF, {1, 2, 3, 4, 5});
+    const Bytes d2 = tap_block(0xFF, {6, 7, 8, 9, 10});
+    const std::string path = write_file("ps3.tap", concat({hdr, d1, d2}));
+    // A deck on the tape: real time and playing block 0's leader, or fast.
+    auto fresh = [&](TapLoader& t, bool rt) {
+        t.load(path);
+        t.set_fast_load(!rt);
+        if (rt) t.start_realtime_playback();
+    };
+    // Tick 500 T at a time until the deck is in the data of `block`, two bytes in.
+    auto to_data = [](TapLoader& t, uint32_t block) {
+        for (int i = 0; i < 4000000; ++i) {
+            const auto d = t.deck_state();
+            if (d.block == block && d.phase == "data" && d.byte >= 2) return true;
+            t.tick_realtime(500);
+        }
+        return false;
+    };
+    // The same EAR level from both decks for `n` ticks of `step` T-states; `edges` counts
+    // the level changes seen, so a vacuous (flat) comparison does not pass.
+    auto same_levels = [](TapLoader& a, TapLoader& b, int n, uint64_t step, int* edges = nullptr) {
+        uint8_t prev = a.tick_realtime(0);
+        for (int i = 0; i < n; ++i) {
+            const uint8_t x = a.tick_realtime(step), y = b.tick_realtime(step);
+            if (x != y) return false;
+            if (x != prev && edges) ++*edges;
+            prev = x;
+        }
+        return true;
+    };
+
+    {   // TAPS-01
+        TapLoader a, b;
+        fresh(a, true); fresh(b, true);
+        const bool at = to_data(a, 1) && to_data(b, 1);
+        const auto before = b.deck_state();
+        b.stop();
+        b.play();
+        const bool playing_again = b.is_playing();
+        int edges = 0;
+        const bool same_pos = b.deck_state() == before && a.deck_state() == before;
+        const bool same = same_levels(a, b, 200000, 100, &edges);
+        check("TAPS-01", "Stop in the middle of block 1's data and Play: the deck is exactly where it was and its EAR level is the "
+                         "uninterrupted deck's at every step to the end of the tape (FUSE tape_stop/tape_play: a pure pause)",
+              at && same_pos && same && edges > 100 && playing_again, "edges=" + std::to_string(edges));
+    }
+    {   // TAPS-02
+        TapLoader p; fresh(p, true);
+        const bool at = to_data(p, 1);
+        p.stop();
+        const bool a = at && !p.is_playing() && !p.is_held() && p.stopped();
+        TapLoader h; h.load(path);
+        h.start_realtime_from_fast(true);
+        const bool held_before = h.is_held();
+        h.stop();
+        h.resume();
+        const bool b = held_before && !h.is_held() && !h.is_playing() && h.stopped();
+        check("TAPS-02", "a stopped deck is neither playing nor held, a playing one and a held one alike; resume() on a stopped held deck starts nothing",
+              a && b, std::to_string(a) + std::to_string(b));
+    }
+    {   // TAPS-03
+        TapLoader h, r;
+        h.load(path);
+        h.start_realtime_from_fast(true);
+        h.stop();
+        h.play();
+        r.load(path); r.set_fast_load(false); r.start_realtime_playback();
+        int edges = 0;
+        const bool same = h.deck_state() == r.deck_state() && same_levels(h, r, 5000, 100, &edges);
+        check("TAPS-03", "Play on a stopped deck that auto play held starts the next block from its first pilot pulse (the levels of a fresh deck at that block)",
+              same && edges > 50 && h.is_playing() && !h.is_held(), "edges=" + std::to_string(edges));
+    }
+    {   // TAPS-04
+        TapLoader t; fresh(t, true);
+        t.stop();
+        const bool sel = t.select_block(2, true);
+        const bool at_rest = sel && t.current_block() == 2 && !t.is_playing() && !t.is_held() && t.stopped() &&
+                             !t.deck_state().playing;   // the RAW state too: nothing began playing underneath
+        t.play();
+        const auto d = t.deck_state();
+        check("TAPS-04", "select_block(2, play) while stopped leaves the deck at block 2, not playing, not held, stopped; Play plays block 2 from its leader",
+              at_rest && t.is_playing() && d.block == 2 && d.phase == "leader" && d.leader_left == 3223,
+              "block=" + std::to_string(d.block) + " leader=" + std::to_string(d.leader_left));
+    }
+    {   // TAPS-05
+        TapLoader t; t.load(path);
+        t.stop();
+        t.start_realtime_from_fast(false);
+        const bool at_rest = !t.fast_load() && !t.is_playing() && t.stopped() && !t.deck_state().playing;
+        t.play();
+        const auto d = t.deck_state();
+        check("TAPS-05", "start_realtime_from_fast(false) while stopped makes the deck real time but not playing; Play plays the current block",
+              at_rest && t.is_playing() && d.block == 0 && d.phase == "leader" && d.leader_left == 8063,
+              "block=" + std::to_string(d.block) + " leader=" + std::to_string(d.leader_left));
+    }
+    {   // TAPS-06
+        TapLoader t; t.load(path); t.set_fast_load(false);
+        const bool rest = !t.is_playing() && !t.is_held() && !t.stopped();
+        t.play();
+        const bool started = t.is_playing() && t.deck_state().block == 0 && t.deck_state().phase == "leader";
+        TapLoader e; e.load(path); e.set_fast_load(false);
+        e.next_block(); e.next_block(); e.next_block();
+        e.play();
+        check("TAPS-06", "Play on a real-time deck at rest starts the current block; at the end of the tape it leaves the deck not playing",
+              rest && started && e.at_end() && !e.is_playing() && !e.stopped());
+    }
+    {   // TAPS-07
+        TapLoader t; t.load(path);
+        t.next_block();
+        t.stop();
+        const bool held = t.stopped() && t.fast_load() && t.current_block() == 1 && !t.is_playing() &&
+                          !t.is_held() && !t.handover_pending();
+        t.play();
+        check("TAPS-07", "fast mode: Stop and Play change only the flag; the block, the mode and the handover are untouched and the deck never plays",
+              held && !t.stopped() && t.fast_load() && t.current_block() == 1 && !t.is_playing() &&
+                  !t.is_held() && !t.handover_pending());
+    }
+    {   // TAPS-08
+        TapLoader a, b;
+        fresh(a, true); fresh(b, true);
+        const bool at = to_data(a, 1) && to_data(b, 1);
+        const bool pa = !a.handover_to_fast_at_gap() && a.handover_pending();
+        const bool pb = !b.handover_to_fast_at_gap() && b.handover_pending();
+        b.stop();
+        const bool wait = b.handover_pending() && !b.fast_load() && !b.is_playing();
+        b.play();
+        bool same = true;
+        for (int i = 0; i < 200000; ++i)
+            if (a.tick_realtime(100) != b.tick_realtime(100)) same = false;
+        check("TAPS-08", "a handover to fast loading pending when Stop is pressed waits; after Play the block finishes in real time "
+                         "(the uninterrupted deck's levels) and the deck turns fast at the gap, before block 2",
+              at && pa && pb && wait && same && b.fast_load() && b.current_block() == 2 && !b.is_playing() &&
+                  a.fast_load() && a.current_block() == 2,
+              "fast=" + std::to_string(b.fast_load()) + " cur=" + std::to_string(b.current_block()));
+    }
+    {   // TAPS-09
+        TapLoader n;
+        n.stop();
+        const bool noop = !n.stopped();
+        TapLoader t; t.load(path);
+        t.stop();
+        const bool was = t.stopped();
+        t.eject();
+        const bool cleared = !t.stopped();
+        t.load(path);
+        check("TAPS-09", "stop() with no tape loaded does nothing; eject() clears the Stop and a tape loaded afterwards is not stopped",
+              noop && was && cleared && !t.stopped());
+    }
+}
+
+[[gnu::noinline]] static void run_play_stop_wav_rows()
+{
+    // A WAV of 4000 samples toggling every 5 samples (the WAVD-01 fixture).
+    Bytes wav = {'R', 'I', 'F', 'F', 0, 0, 0, 0, 'W', 'A', 'V', 'E',
+                 'f', 'm', 't', ' ', 16, 0, 0, 0, 1, 0, 1, 0,
+                 0x44, 0xAC, 0, 0, 0x44, 0xAC, 0, 0, 1, 0, 8, 0,
+                 'd', 'a', 't', 'a', 0xA0, 0x0F, 0, 0};
+    for (int i = 0; i < 4000; ++i) wav.push_back(((i / 5) & 1) ? 0xC0 : 0x40);
+    const std::string wpath = write_file("ps.wav", wav);
+    const uint64_t t0 = 100000, D = 50000;
+
+    {   // WAVS-01
+        WavLoader a, b;
+        const bool ok = a.load(wpath) && b.load(wpath);
+        a.start_playback(t0); b.start_playback(t0);
+        const uint64_t stop_at = t0 + 10000;
+        b.stop(stop_at);
+        const bool silent = !b.is_playing() && b.stopped();
+        b.play(stop_at + D);
+        bool same = true;
+        int edges = 0;
+        uint8_t prev = a.get_ear_bit(stop_at);
+        for (int i = 0; i < 300; ++i) {
+            const uint64_t t = stop_at + 29u * static_cast<uint64_t>(i);
+            const uint8_t ea = a.get_ear_bit(t), eb = b.get_ear_bit(t + D);
+            if (ea != eb) same = false;
+            if (ea != prev) ++edges;
+            prev = ea;
+        }
+        check("WAVS-01", "a WAV stopped 10000 T-states in and played 50000 T-states later returns the uninterrupted deck's EAR level at every sample time (a pure pause)",
+              ok && silent && same && edges >= 4 && b.is_playing() && !b.stopped(), "edges=" + std::to_string(edges));
+    }
+    {   // WAVS-02
+        WavLoader b, c;
+        const bool ok = b.load(wpath) && c.load(wpath);
+        b.start_playback(t0);
+        b.stop(t0 + 10000);
+        b.start_playback(t0 + 20000);            // Rewind while stopped
+        const bool frozen = !b.is_playing() && b.stopped() && b.deck_state(t0 + 30000).start_in == 0;
+        const uint64_t tp = t0 + 60000;
+        b.play(tp);
+        c.start_playback(tp);
+        bool same = true;
+        int edges = 0;
+        uint8_t prev = 0;
+        for (int i = 0; i < 300; ++i) {
+            const uint64_t t = tp + 29u * static_cast<uint64_t>(i);
+            const uint8_t eb = b.get_ear_bit(t), ec = c.get_ear_bit(t);
+            if (eb != ec) same = false;
+            if (eb != prev) ++edges;
+            prev = eb;
+        }
+        check("WAVS-02", "start_playback() (Rewind) while stopped leaves the WAV frozen at sample 0; Play plays it from sample 0 (a fresh deck's levels)",
+              ok && frozen && same && edges >= 4 && b.is_playing(), "edges=" + std::to_string(edges));
+    }
+    {   // WAVS-03
+        WavLoader a, b;
+        const bool ok = a.load(wpath) && b.load(wpath);
+        a.start_playback(t0);
+        const uint64_t now = t0 + 10000, shift = 123457;
+        a.stop(now);
+        std::string why;
+        const bool restored = ok && b.restore_deck(a.deck_state(now), now + shift, why);
+        b.stop(now + shift);
+        const uint64_t pa = now + D;
+        a.play(pa);
+        b.play(pa + shift);
+        bool same = true;
+        int edges = 0;
+        uint8_t prev = a.get_ear_bit(pa);
+        for (int i = 0; i < 300; ++i) {
+            const uint64_t t = pa + 29u * static_cast<uint64_t>(i);
+            const uint8_t ea = a.get_ear_bit(t), eb = b.get_ear_bit(t + shift);
+            if (ea != eb) same = false;
+            if (ea != prev) ++edges;
+            prev = ea;
+        }
+        check("WAVS-03", "a stopped WAV's deck_state() restored onto a clock re-based by 123457 T, stopped and played, returns the original's levels after its Play",
+              ok && restored && same && edges >= 4 && b.is_playing(), why + " edges=" + std::to_string(edges));
+    }
+    {   // WAVS-04
+        WavLoader b, c;
+        const bool ok = b.load(wpath) && c.load(wpath);
+        WavLoader::DeckState d;
+        d.playing = true;
+        d.start_in = 5000;                       // hostile: playback "starts" after now
+        std::string why;
+        const uint64_t now = t0;
+        const bool restored = ok && b.restore_deck(d, now, why);
+        b.stop(now);
+        const uint64_t tp = now + 7000;
+        b.play(tp);
+        c.start_playback(tp);
+        bool same = true;
+        for (int i = 0; i < 300; ++i) {
+            const uint64_t t = tp + 29u * static_cast<uint64_t>(i);
+            if (b.get_ear_bit(t) != c.get_ear_bit(t)) same = false;
+        }
+        check("WAVS-04", "a stopped WAV restored with a start after now is clamped to position 0 (no unsigned wrap): Play plays from sample 0",
+              ok && restored && same && b.is_playing(), why);
+    }
+}
+
+
+// A 48K machine with the SD image the ROM comes from; auto play as given.
+static std::unique_ptr<Emulator> ps_emu(bool auto_play = true)
+{
+    auto e = std::make_unique<Emulator>();
+    EmulatorConfig cfg;
+    cfg.type = MachineType::ZX48K;
+    cfg.rewind_buffer_frames = 0;
+    cfg.sd_card_image = ldrig::sd_image();
+    cfg.sd_card_readonly = true;
+    cfg.tape_auto_play = auto_play;
+    if (!e->init(cfg)) return nullptr;
+    return e;
+}
+
+// Serve the next block of a fast TAP to IX = 0xA000, DE = 5 (the trap's own entry).
+static void ps_serve(Emulator& e)
+{
+    auto r = e.cpu().get_registers();
+    r.AF2 = 0xFF01; r.IX = 0xA000; r.DE = 5; r.AF = 0;
+    e.cpu().set_registers(r);
+    e.tape().handle_ld_bytes_trap(e);
+}
+
+// The rows that run the real 48K ROM LD-BYTES (ldrig) against a stopped deck.
+[[gnu::noinline]] static void run_play_stop_rom_rows()
+{
+    using namespace ldrig;
+    const Bytes d1 = tap_block(0xFF, {1, 2, 3, 4, 5});
+    const Bytes d2 = tap_block(0xFF, {6, 7, 8, 9, 10});
+    const Bytes d3 = tap_block(0xFF, {11, 12, 13, 14, 15});
+    const std::string three = write_file("psr3.tap", concat({d1, d2, d3}));
+    const uint16_t jr = static_cast<uint16_t>(0x8000 + caller(Case{}).size());
+
+    {   // TPS-01
+        Case c; c.path = three; c.prefill = Bytes(5, 0xEE);
+        const Result base = run(c, true, 30);
+        bool waited = false;
+        Case s = c;
+        s.before = [](Emulator& e) { e.tape_stop(); };
+        s.each_frame = [&](Emulator& e, int f) {
+            if (f == 98)
+                waited = e.cpu().pc() != jr && e.mmu().peek(0xA000) == 0xEE && e.tape_current_block() == 0 &&
+                         e.tape().stopped();
+            if (f == 99) e.tape_play();
+        };
+        const Result r = run(s, true, 130);
+        std::string why;
+        check("TPS-01", "TAP fast: a stopped deck makes the ROM LD-BYTES wait (100 frames: memory untouched, block 0 still next, the trap did not fire); "
+                        "Play, and the load completes with the state of the uninterrupted fast load",
+              base.reached && r.built && waited && r.reached && same_state(r, base, &why) && r.mem[0] == 1 && r.block == 1, why);
+    }
+    {   // TPS-03
+        Case c; c.path = three;
+        const Result base = run(c, false, 400);
+        bool still = false;
+        Case s = c;
+        s.before = [](Emulator& e) { e.tape_stop(); };
+        s.each_frame = [&](Emulator& e, int f) {
+            if (f == 98)
+                still = e.tape().stopped() && !e.tape().is_playing() && !e.tape().is_held();
+            if (f == 99) e.tape_play();
+        };
+        const Result r = run(s, false, 500);
+        std::string why;
+        check("TPS-03", "TAP real time, auto play on: a Stop before the leader is not undone by auto play (100 frames of the ROM polling: still stopped, not playing, not held); "
+                        "Play, and the load completes with the state of the uninterrupted real-time load",
+              base.reached && r.built && still && r.reached && same_state(r, base, &why) && r.mem[0] == 1, why);
+    }
+    {   // TPS-05
+        Case c; c.path = three; c.auto_play = false;
+        const Result base = run(c, false, 400);
+        bool still = false;
+        Case s = c;
+        s.each_frame = [&](Emulator& e, int f) {
+            if (f == 30) e.tape_stop();                 // about 1000 pilot pulses in
+            if (f == 79)
+                still = e.tape().stopped() && !e.tape().is_playing() && e.tape().deck_state().phase == "leader";
+            if (f == 80) e.tape_play();
+        };
+        const Result r = run(s, false, 500);
+        std::string why;
+        check("TPS-05", "TAP real time, auto play off: Stop in the leader, 50 frames, Play: the ROM re-synchronises on the rest of the leader and the load completes with the uninterrupted state",
+              base.reached && r.built && still && r.reached && same_state(r, base, &why) && r.mem[0] == 1, why);
+    }
+    {   // TPS-06
+        std::string bad;
+        for (int mode = 0; mode < 3; ++mode) {          // fast, real time auto on, real time auto off
+            Case c; c.path = three; c.auto_play = mode != 2; c.prefill = Bytes(5, 0xEE);
+            bool at_rest = false;
+            c.before = [&](Emulator& e) {
+                e.tape_stop();
+                const bool ok = e.tape_select_block(1);
+                at_rest = ok && e.tape_current_block() == 1 && e.tape().stopped() &&
+                          !e.tape().is_playing() && !e.tape().is_held();
+            };
+            bool waited = false;
+            c.each_frame = [&](Emulator& e, int f) {
+                if (f == 48) waited = e.cpu().pc() != jr && e.mmu().peek(0xA000) == 0xEE && e.tape().stopped();
+                if (f == 49) e.tape_play();
+            };
+            const Result r = run(c, mode == 0, 450);
+            if (!(r.built && at_rest && waited && r.reached && carry(r) && r.mem[0] == 6))
+                bad += " mode" + std::to_string(mode) + " mem0=" + std::to_string(r.mem.empty() ? -1 : r.mem[0]);
+        }
+        check("TPS-06", "tape_select_block(1) while stopped (fast, real time auto on, real time auto off): the deck is at block 1, stopped, not playing, "
+                        "not held; the ROM does not load until Play, then loads block 1 (the second block's 6..10)",
+              bad.empty(), bad);
+    }
+}
+
+[[gnu::noinline]] static void run_play_stop_emulator_rows()
+{
+    const Bytes d1 = tap_block(0xFF, {1, 2, 3, 4, 5});
+    const Bytes d2 = tap_block(0xFF, {6, 7, 8, 9, 10});
+    const Bytes d3 = tap_block(0xFF, {11, 12, 13, 14, 15});
+    const std::string three = write_file("pse3.tap", concat({d1, d2, d3}));
+    Bytes wav = {'R', 'I', 'F', 'F', 0, 0, 0, 0, 'W', 'A', 'V', 'E',
+                 'f', 'm', 't', ' ', 16, 0, 0, 0, 1, 0, 1, 0,
+                 0x44, 0xAC, 0, 0, 0x44, 0xAC, 0, 0, 1, 0, 8, 0,
+                 'd', 'a', 't', 'a', 0xA0, 0x0F, 0, 0};
+    for (int i = 0; i < 4000; ++i) wav.push_back(((i / 5) & 1) ? 0xC0 : 0x40);
+    const std::string wpath = write_file("pse.wav", wav);
+    using S = Emulator::TapeDeckState;
+
+    {   // TPS-07
+        auto e = ps_emu();
+        const bool ok = e && e->load_tap(three, false);
+        e->tape_select_block(2);
+        e->tape_stop();
+        e->tape_rewind();
+        const bool tap = e->tape_current_block() == 0 && e->tape().stopped() && !e->tape().is_playing();
+        auto w = ps_emu();
+        w->run_frame();
+        const bool wok = w && w->load_wav(wpath);
+        for (int i = 0; i < 3; ++i) w->run_frame();
+        w->tape_stop();
+        w->tape_rewind();
+        const bool wavok = w->wav_tape().stopped() && !w->wav_tape().is_playing() &&
+                           w->wav_tape().deck_state(w->monotonic_tstates()).start_in == 0;
+        w->tape_play();
+        check("TPS-07", "Tape > Rewind while stopped: a TAP is at block 0 and stopped; a WAV is stopped at sample 0, and Play plays it from there",
+              ok && tap && wok && wavok && w->wav_tape().is_playing() && !w->wav_tape().stopped());
+    }
+    {   // TPS-08
+        auto e = ps_emu(true);
+        const bool ok = e && e->load_tap(three, false);
+        e->tape_select_block(1);                       // held for auto play
+        const bool held = e->tape().is_held();
+        e->tape_stop();
+        e->set_tape_auto_play(false);                  // would resume a held deck
+        const bool stays = e->tape().stopped() && !e->tape().is_playing() && !e->tape().is_held();
+        e->tape_play();
+        const auto d = e->tape().deck_state();
+        check("TPS-08", "set_tape_auto_play(false) on a deck that was held and then stopped leaves it stopped; Play then plays the held block",
+              ok && held && stays && e->tape().is_playing() && d.block == 1 && d.phase == "leader",
+              "held=" + std::to_string(held) + " block=" + std::to_string(d.block));
+    }
+    {   // TPS-09
+        // Fast deck, two blocks served, Tape > Fast Load unchecked: it continues with block 2 (index 2), in real time.
+        auto a = ps_emu(false);
+        const bool oka = a && a->load_tap(three, true);
+        ps_serve(*a); ps_serve(*a);
+        const size_t cur_a = a->tape_current_block();
+        a->set_tape_fast_load(false);
+        const auto da = a->tape().deck_state();
+        const bool plays = oka && cur_a == 2 && !a->tape().fast_load() && a->tape().is_playing() &&
+                           da.block == 2 && da.phase == "leader";
+        auto b = ps_emu(true);
+        const bool okb = b && b->load_tap(three, true);
+        ps_serve(*b); ps_serve(*b);
+        b->set_tape_fast_load(false);
+        const bool waits = okb && b->tape().is_held() && !b->tape().is_playing() && b->tape_current_block() == 2 &&
+                           b->tape_deck_state() == S::Waiting;
+        auto c = ps_emu(false);
+        const bool okc = c && c->load_tap(three, true);
+        ps_serve(*c); ps_serve(*c);
+        c->tape_stop();
+        c->set_tape_fast_load(false);
+        const bool at_rest = okc && c->tape().stopped() && !c->tape().is_playing() && c->tape_current_block() == 2;
+        c->tape_play();
+        const bool plays_c = c->tape().is_playing() && c->tape().deck_state().block == 2;
+        check("TPS-09", "Tape > Fast Load unchecked mid-tape (two blocks served): auto play off plays block 2 in real time, auto play on holds it there; "
+                        "stopped first, the deck stays stopped at block 2 and Play plays it",
+              plays && waits && at_rest && plays_c,
+              std::to_string(plays) + std::to_string(waits) + std::to_string(at_rest) + std::to_string(plays_c));
+    }
+    {   // TPS-17
+        // A guest that does nothing: JR $ at 0x8000, interrupts off, so frames only run the deck.
+        auto idle = [](Emulator& e) {
+            e.mmu().write(0x8000, 0x18); e.mmu().write(0x8001, 0xFE);
+            auto r = e.cpu().get_registers();
+            r.PC = 0x8000; r.SP = 0x9000; r.IFF1 = r.IFF2 = 0;
+            e.cpu().set_registers(r);
+        };
+        auto to_mid_block1 = [&](Emulator& e) {
+            for (int i = 0; i < 600; ++i) {
+                e.run_frame();
+                if (e.tape_current_block() == 1 && e.tape().deck_state().phase == "data") return true;
+            }
+            return false;
+        };
+        auto e = ps_emu(false);
+        if (e) idle(*e);
+        const bool ok = e && e->load_tap(three, false) && to_mid_block1(*e);
+        e->set_tape_fast_load(true);
+        const bool pending = e->tape().handover_pending() && e->tape().is_playing() && !e->tape().fast_load();
+        for (int i = 0; i < 600 && !e->tape().fast_load(); ++i) e->run_frame();
+        const bool cursor = e->tape().fast_load() && !e->tape().is_playing() && e->tape_current_block() == 2;
+        e->mmu().write(0xA000, 0xEE);
+        ps_serve(*e);
+        const bool served = e->mmu().peek(0xA000) == 11;     // block 2's payload, not block 0's or block 1's
+        auto f = ps_emu(false);
+        if (f) idle(*f);
+        const bool okf = f && f->load_tap(three, false) && to_mid_block1(*f);
+        f->set_tape_fast_load(true);
+        f->set_tape_fast_load(false);
+        for (int i = 0; i < 600 && f->tape_current_block() == 1; ++i) f->run_frame();
+        const bool back = okf && !f->tape().handover_pending() && !f->tape().fast_load() && f->tape_current_block() == 2;
+        check("TPS-17", "Tape > Fast Load checked while a TAP plays block 1: the block finishes in real time, then the deck is fast at block 2 and the trap serves it; "
+                        "unchecked again before the gap, the deck stays real time and goes on to block 2",
+              ok && pending && cursor && served && back,
+              std::string(ok ? "" : " ok") + (pending ? "" : " pending") + (cursor ? "" : " cursor") + (served ? "" : " served") + (back ? "" : " back") +
+              " fast=" + std::to_string(e->tape().fast_load()) + " play=" + std::to_string(e->tape().is_playing()) +
+              " blk=" + std::to_string(e->tape_current_block()) + " mem=" + std::to_string(e->mmu().peek(0xA000)));
+    }
+    {   // TPS-11
+        auto e = ps_emu();
+        const bool ok = e && e->load_tap(three, false);
+        const bool rec = ok && e->start_rzx_recording((g_root / "ps11.rzx").string());
+        e->set_tape_fast_load(true);
+        const bool real = !e->tape().fast_load() && !e->tape().handover_pending();
+        e->stop_rzx_recording();
+        check("TPS-11", "with an RZX recording running, Tape > Fast Load checked leaves the deck real time (the traps are off: a fast deck would never load)",
+              ok && rec && real);
+    }
+    {   // TPS-12
+        auto e = ps_emu();
+        const bool ok = e && e->load_tap(three, true);
+        ps_serve(*e);
+        e->tape_stop();
+        e->rzx_suspend_tape_traps();
+        const bool real = !e->tape().fast_load() && e->tape().stopped() && !e->tape().is_playing() &&
+                          e->tape_current_block() == 1;
+        e->tape_play();
+        check("TPS-12", "an RZX recording starting under a stopped fast deck makes it real time at its block, still stopped and not playing; Play plays that block",
+              ok && real && e->tape().is_playing() && e->tape().deck_state().block == 1);
+    }
+    {   // TPS-13
+        auto e = ps_emu();
+        const bool ok = e && e->load_tap(three, false);
+        e->tape_stop();
+        const bool was = e->tape().stopped();
+        const bool again = e->load_tap(three, false);
+        const bool rt = !e->tape().stopped() && e->tape().is_playing();
+        e->tape_stop();
+        const bool again_fast = e->load_tap(three, true);
+        const bool fast = !e->tape().stopped() && e->tape().fast_load();
+        e->tape_stop();
+        e->run_frame();
+        const bool wavl = e->load_wav(wpath);
+        const bool wav = !e->wav_tape().stopped() && e->wav_tape().is_playing() && !e->tape().is_loaded();
+        check("TPS-13", "a tape loaded after a Stop is not stopped: a TAP in real time plays at once, a fast one serves the trap, a WAV plays",
+              ok && was && again && rt && again_fast && fast && wavl && wav);
+    }
+    {   // TPS-14
+        auto e = ps_emu();
+        const bool none = e->tape_deck_state() == S::None;
+        e->load_tap(three, false);
+        const bool playing = e->tape_deck_state() == S::Playing;
+        e->tape_stop();
+        const bool stopped = e->tape_deck_state() == S::Stopped;
+        e->load_tap(three, true);
+        const bool fast = e->tape_deck_state() == S::Fast;
+        ps_serve(*e); ps_serve(*e); ps_serve(*e);
+        const bool end_fast = e->tape_deck_state() == S::End;
+        auto w = ps_emu(true);
+        w->load_tap(three, false);
+        w->tape_select_block(1);
+        const bool waiting = w->tape_deck_state() == S::Waiting;
+        auto r = ps_emu(true);
+        r->load_tap(three, false);
+        TapLoader::DeckState d;
+        d.block = 1;
+        d.phase = "done";
+        std::string why;
+        const bool restored = r->tape().restore_deck(d, why);
+        const bool at_rest = restored && r->tape_deck_state() == S::Stopped && !r->tape().stopped();
+        auto o = ps_emu(true);
+        o->load_tap(three, false);
+        o->tape().tick_realtime(UINT64_MAX / 8);
+        const bool end_rt = o->tape_deck_state() == S::End;
+        auto v = ps_emu();
+        v->run_frame();
+        v->load_wav(wpath);
+        const bool wplay = v->tape_deck_state() == S::Playing;
+        v->tape_stop();
+        const bool wstop = v->tape_deck_state() == S::Stopped;
+        v->tape_play();
+        for (int i = 0; i < 20; ++i) v->run_frame();
+        const bool wend = v->tape_deck_state() == S::End;
+        check("TPS-14", "tape_deck_state(): None with no tape; Playing, Stopped, Fast, End (a fast deck at its end, a real-time TAP played out, a WAV past its last edge), "
+                        "Waiting (held by auto play), and Stopped for a deck at rest",
+              none && playing && stopped && fast && end_fast && waiting && at_rest && end_rt && wplay && wstop && wend,
+              std::string(none ? "" : " none") + (playing ? "" : " playing") + (stopped ? "" : " stopped") + (fast ? "" : " fast") +
+              (end_fast ? "" : " end_fast") + (waiting ? "" : " waiting") + (at_rest ? "" : " at_rest " + why) +
+              (end_rt ? "" : " end_rt") + (wplay ? "" : " wplay") + (wstop ? "" : " wstop") + (wend ? "" : " wend"));
+    }
+    {   // TPS-15
+        auto e = ps_emu();
+        e->load_tap(three, false);
+        e->tape_toggle_play();
+        const bool a = e->tape_deck_state() == S::Stopped;
+        e->tape_toggle_play();
+        const bool b = e->tape_deck_state() == S::Playing;
+        auto w = ps_emu(true);
+        w->load_tap(three, false);
+        w->tape_select_block(1);
+        w->tape_toggle_play();
+        const bool c = w->tape_deck_state() == S::Stopped;
+        w->tape_toggle_play();
+        const bool d = w->tape_deck_state() == S::Playing;
+        auto f = ps_emu();
+        f->load_tap(three, true);
+        f->tape_toggle_play();
+        const bool g = f->tape_deck_state() == S::Stopped;
+        f->tape_toggle_play();
+        const bool h = f->tape_deck_state() == S::Fast;
+        auto r = ps_emu(true);
+        r->load_tap(three, false);
+        TapLoader::DeckState rest;
+        rest.block = 1;
+        rest.phase = "done";
+        std::string why;
+        r->tape().restore_deck(rest, why);
+        r->tape_toggle_play();
+        const bool i = r->tape_deck_state() == S::Playing;
+        check("TPS-15", "tape_toggle_play(): Playing -> Stopped -> Playing; Waiting -> Stopped -> Playing; Fast -> Stopped -> Fast; a deck at rest starts playing",
+              a && b && c && d && g && h && i,
+              std::string(a ? "" : " a") + (b ? "" : " b") + (c ? "" : " c") + (d ? "" : " d") + (g ? "" : " g") + (h ? "" : " h") + (i ? "" : " i"));
+    }
+    {   // TPS-16
+        // IN A,(C) with BC = 0xFFFE in a loop; A's bit 6 is the EAR input.
+        auto edges_of = [&](bool stop) {
+            auto e = ps_emu(false);
+            e->load_tap(three, false);
+            if (stop) e->tape_stop();
+            const Bytes prog = {0xF3, 0xED, 0x78, 0x18, 0xFC};       // DI; IN A,(C); JR $-2
+            for (size_t i = 0; i < prog.size(); ++i) e->mmu().write(uint16_t(0x8000 + i), prog[i]);
+            auto r = e->cpu().get_registers();
+            r.PC = 0x8000; r.SP = 0x9000; r.BC = 0xFFFE; r.IFF1 = r.IFF2 = 0;
+            e->cpu().set_registers(r);
+            const uint64_t t0 = e->monotonic_tstates();
+            int edges = 0, last = -1;
+            bool tape_ear_seen = false;
+            while (e->monotonic_tstates() < t0 + 40000) {
+                e->execute_single_instruction();
+                if (e->beeper().tape_ear()) tape_ear_seen = true;
+                if (e->cpu().pc() == 0x8003) {
+                    const int bit = (e->cpu().get_registers().AF >> 8) & 0x40;
+                    if (last >= 0 && bit != last) ++edges;
+                    last = bit;
+                }
+            }
+            return std::make_pair(edges, tape_ear_seen);
+        };
+        const auto playing = edges_of(false), stopped = edges_of(true);
+        check("TPS-16", "port 0xFE bit 6 of a stopped real-time TAP shows no edge over 40000 T-states and the tape EAR line stays low; the same tape playing shows edges",
+              playing.first >= 4 && stopped.first == 0 && !stopped.second,
+              "playing=" + std::to_string(playing.first) + " stopped=" + std::to_string(stopped.first));
+    }
+}
 
 int main() {
     std::printf("TAP container validation tests\n");
@@ -1362,6 +2003,206 @@ int main() {
                   holds("tape03c.tap", program_code) && holds("tape03d.tap", headerless) &&
                   holds("tape03e.tap", screen_elsewhere));
     }
+
+    // ---- GH #617: browsing the blocks of a tape (TAPB-01..11) ---------------
+    // Oracles. Names and kinds: the ROM tape header layout (flag 0x00, type byte 0..3,
+    // 10-character name; 48K ROM SA-BYTES) and the Spectrum character set (manual
+    // appendix: 0x5E up arrow, 0x60 pound, 0x7F copyright). "The deck plays block k
+    // next": the real 48K ROM LD-BYTES reading the deck in real time (ldrig) and the
+    // fast-load trap; the pilot counts 8063 (header) and 3223 (data) are the ROM's.
+    // FUSE's tape browser gives the semantics: choosing a block makes it the current one.
+    {
+        using namespace ldrig;
+        auto name10 = [](const char* s) {
+            Bytes n(s, s + std::strlen(s));
+            n.resize(10, ' ');
+            return n;
+        };
+        auto hdr = [&](uint8_t type, const Bytes& name) {
+            Bytes p = {type};
+            p.insert(p.end(), name.begin(), name.end());
+            p.insert(p.end(), size_t(6), uint8_t(0));
+            return tap_block(0x00, p);
+        };
+        const Bytes dataA = tap_block(0xFF, {1, 2, 3, 4, 5});
+        const Bytes dataB = tap_block(0xFF, {6, 7, 8, 9});
+        const Bytes hdrA = hdr(3, name10("AAAA")), hdrB = hdr(3, name10("BBBB"));
+
+        {   // TAPB-01
+            const Bytes flag_only = {0x01, 0x00, 0xFF};
+            TapLoader t;
+            const bool ok = t.load(write_file("b01.tap", concat({
+                hdr(0, name10("GAME1")), hdr(1, name10("A")), hdr(2, name10("S")), hdr(3, name10("SCREEN")),
+                hdr(7, name10("X")), tap_block(0xFF, Bytes(6912, 0)), tap_block(0x42, {1, 2, 3}), flag_only,
+                tap_block(0x00, Bytes(20, 0x41)) })));
+            const char* const want[] = {"Program: GAME1", "Number array: A", "Character array: S", "Bytes: SCREEN",
+                                        "Header type 7: X", "6912 bytes", "3 bytes, flag $42", "0 bytes", "20 bytes"};
+            std::string bad;
+            for (size_t i = 0; i < 9; ++i) {
+                const TapeBlockInfo b = t.block_info(i);
+                if (b.kind != "Standard data" || b.detail != want[i]) bad += " [" + std::to_string(i) + "] " + b.detail;
+            }
+            check("TAPB-01", "block_info() lists headers of types 0-3 and an unknown type by name, data blocks by their payload size, a non-standard flag as '$XX', and a flag-only block as 0 bytes",
+                  ok && t.block_count() == 9 && bad.empty() && t.block_info(9).kind.empty(), bad);
+        }
+        {   // TAPB-02
+            const Bytes name = {0x60, 0x5E, 0x7F, 0x80, 0x01, ' ', ' ', ' ', ' ', ' '};
+            TapLoader t;
+            const bool ok = t.load(write_file("b02.tap", hdr(0, name)));
+            check("TAPB-02", "a header name shows the Spectrum pound, up arrow and copyright as their glyphs and every other non-printable byte as '?'",
+                  ok && t.block_info(0).detail == "Program: \xC2\xA3\xE2\x86\x91\xC2\xA9??", t.block_info(0).detail);
+        }
+        {   // TAPB-03
+            const std::string path = write_file("b03.tap", concat({hdrA, dataA, hdrB}));
+            std::string bad;
+            for (int mode = 0; mode < 3; ++mode) {
+                TapLoader t;
+                if (!t.load(path)) { bad += " load"; continue; }
+                if (mode == 1) {                         // real time, mid-block
+                    t.set_fast_load(false);
+                    t.start_realtime_playback();
+                    t.tick_realtime(500000);
+                } else if (mode == 2) {                  // real time, held
+                    t.start_realtime_from_fast(true);
+                }
+                const auto before = t.deck_state();
+                const bool a = t.select_block(t.block_count(), false);
+                const bool b = t.select_block(SIZE_MAX, true);
+                if (a || b || !(t.deck_state() == before)) bad += " mode" + std::to_string(mode);
+            }
+            check("TAPB-03", "choosing a block that does not exist (the count, SIZE_MAX) is refused and leaves a fast, a playing and a held deck exactly as they were",
+                  bad.empty(), bad);
+        }
+        const std::string four = write_file("b04.tap", concat({hdrA, dataA, hdrB, dataB}));
+        {   // TAPB-04
+            Case c; c.path = four; c.flag = 0x00; c.de = 17;
+            bool sel = false; size_t cur_before = 99;
+            c.before = [&](Emulator& e) { sel = e.tape_select_block(2); cur_before = e.tape_current_block(); };
+            Result r = run(c, true, 30);
+            check("TAPB-04", "fast mode: after choosing block 2 the trapped LD-BYTES loads block 2 (B's header) and the current block moves to 3",
+                  r.built && r.reached && sel && carry(r) && r.mem[1] == 'B' && cur_before == 2 && r.block == 3,
+                  "sel=" + std::to_string(sel) + " name=" + std::to_string(r.mem[1]) + " block=" + std::to_string(r.block));
+        }
+        {   // TAPB-11
+            Case c; c.path = four; c.flag = 0x00; c.de = 17; c.auto_play = false;
+            bool sel = false, playing = true, held = true; size_t cur = 99;
+            c.before = [&](Emulator& e) {
+                sel = e.tape_select_block(2);
+                playing = e.tape().is_playing();
+                held = e.tape().is_held();
+                cur = e.tape_current_block();
+            };
+            Result r = run(c, true, 30);
+            check("TAPB-11", "fast mode, auto play off: choosing block 2 leaves the deck neither playing nor held, and the trapped LD-BYTES loads block 2 (B's header)",
+                  r.built && r.reached && sel && !playing && !held && cur == 2 && carry(r) && r.mem[1] == 'B' && r.block == 3,
+                  "playing=" + std::to_string(playing) + " held=" + std::to_string(held) + " name=" + std::to_string(r.mem[1]) +
+                  " block=" + std::to_string(r.block));
+        }
+        // Tick the real-time TAP deck until it is in `phase` of block `block` (bounded).
+        auto tick_to = [](Emulator& e, uint32_t block, const char* phase) {
+            for (int i = 0; i < 2000000; ++i) {
+                const auto d = e.tape().deck_state();
+                if (d.block == block && d.phase == phase) return true;
+                e.tape().tick_realtime(100);
+            }
+            return false;
+        };
+        {   // TAPB-05
+            Case c; c.path = four; c.flag = 0x00; c.de = 17;
+            bool at = false, sel = false, held = false, playing = true; size_t cur = 99;
+            c.before = [&](Emulator& e) {
+                at = tick_to(e, 0, "data");
+                sel = e.tape_select_block(2);
+                held = e.tape().is_held();
+                playing = e.tape().is_playing();
+                cur = e.tape_current_block();
+            };
+            Result r = run(c, false, 900);
+            check("TAPB-05", "real time, auto play on: choosing block 2 in the middle of block 0 holds the deck there; the real ROM LD-BYTES then loads block 2 (B's header)",
+                  r.built && at && sel && held && !playing && cur == 2 && r.reached && carry(r) && r.mem[1] == 'B',
+                  "held=" + std::to_string(held) + " cur=" + std::to_string(cur) + " name=" + std::to_string(r.mem[1]));
+        }
+        {   // TAPB-06
+            Case c; c.path = four; c.auto_play = false;
+            bool s1 = false, s0 = false;
+            TapLoader::DeckState d1, d0;
+            c.before = [&](Emulator& e) {
+                s1 = e.tape_select_block(1);                 // a data block
+                d1 = e.tape().deck_state();
+                s0 = e.tape_select_block(0);                 // a header
+                d0 = e.tape().deck_state();
+            };
+            Result r = run(c, false, 1);
+            check("TAPB-06", "real time, auto play off: choosing a block plays it at once from its first pilot pulse (3223 for a data block, 8063 for a header)",
+                  r.built && s1 && s0 && d1.playing && !d1.held && d1.phase == "leader" && d1.block == 1 && d1.leader_left == 3223 &&
+                  d0.playing && !d0.held && d0.phase == "leader" && d0.block == 0 && d0.leader_left == 8063,
+                  "d1=" + std::to_string(d1.leader_left) + " d0=" + std::to_string(d0.leader_left));
+        }
+        {   // TAPB-07
+            Case c; c.path = four; c.flag = 0x00; c.de = 17;
+            bool at = false, held = false; size_t cur = 99;
+            c.before = [&](Emulator& e) {
+                at = tick_to(e, 1, "data");                  // in the middle of block 1
+                e.tape_rewind();
+                held = e.tape().is_held();
+                cur = e.tape_current_block();
+            };
+            Result r = run(c, false, 900);
+            check("TAPB-07", "Tape > Rewind in the middle of block 1 goes to block 0: the real ROM LD-BYTES then loads block 0 (A's header), not block 1",
+                  r.built && at && held && cur == 0 && r.reached && carry(r) && r.mem[1] == 'A',
+                  "held=" + std::to_string(held) + " cur=" + std::to_string(cur) + " name=" + std::to_string(r.mem[1]));
+        }
+        {   // TAPB-08
+            Case c; c.path = write_file("b08.tap", concat({hdrA, dataA})); c.flag = 0x00; c.de = 17;
+            bool ended = false, held = false; size_t cur = 99;
+            c.before = [&](Emulator& e) {
+                e.tape().tick_realtime(UINT64_MAX / 8);      // play the whole tape out
+                ended = !e.tape().is_playing() && !e.tape().is_held() && e.tape().at_end();
+                e.tape_rewind();
+                held = e.tape().is_held();
+                cur = e.tape_current_block();
+            };
+            Result r = run(c, false, 900);
+            check("TAPB-08", "Tape > Rewind of a tape played to its end puts the deck at block 0, held for auto play: a ROM LD-BYTES then loads block 0",
+                  r.built && ended && held && cur == 0 && r.reached && carry(r) && r.mem[1] == 'A',
+                  "ended=" + std::to_string(ended) + " held=" + std::to_string(held) + " name=" + std::to_string(r.mem[1]));
+        }
+        {   // TAPB-09
+            const std::string path = write_file("b09.tap", concat({hdrA, dataA, hdrB}));
+            TapLoader p, h, f;
+            const bool ok = p.load(path) && h.load(path) && f.load(path);
+            p.set_fast_load(false); p.next_block(); p.start_realtime_playback();      // playing block 1
+            h.start_realtime_from_fast(false); h.next_block(); h.start_realtime_from_fast(true);   // held at block 1
+            f.next_block();                                                           // fast, cursor at 1
+            p.select_block(0, true); h.select_block(0, false); f.select_block(0, false);
+            const auto dp = p.deck_state();
+            check("TAPB-09", "select_block(0) keeps the deck's state (what Rewind uses): a playing deck plays block 0's header leader, a held one stays held at 0, a fast one only moves its cursor",
+                  ok && dp.block == 0 && dp.playing && dp.phase == "leader" && dp.leader_left == 8063 &&
+                  h.current_block() == 0 && h.is_held() && !h.is_playing() &&
+                  f.current_block() == 0 && !f.is_held() && !f.is_playing(),
+                  "p.block=" + std::to_string(dp.block) + " h.held=" + std::to_string(h.is_held()));
+        }
+        {   // TAPB-10
+            const std::string path = write_file("b10.tap", concat({hdrA, dataA, hdrB, dataA}));
+            TapLoader t;
+            const bool ok = t.load(path);
+            t.set_fast_load(false);
+            t.start_realtime_playback();
+            t.tick_realtime(500000);
+            const bool mid = t.is_playing() && !t.handover_to_fast_at_gap() && t.handover_pending();
+            const bool sel = t.select_block(3, false);
+            check("TAPB-10", "choosing a block while a handover to fast loading is pending completes it at that block: the deck turns fast, stopped, at block 3 with nothing pending",
+                  ok && mid && sel && t.fast_load() && !t.is_playing() && !t.is_held() &&
+                  !t.handover_pending() && t.current_block() == 3,
+                  "fast=" + std::to_string(t.fast_load()) + " cur=" + std::to_string(t.current_block()) +
+                  " pending=" + std::to_string(t.handover_pending()));
+        }
+    }
+
+    run_play_stop_loader_rows();
+    run_play_stop_wav_rows();
+    run_play_stop_rom_rows();
+    run_play_stop_emulator_rows();
 
     Log::emulator()->sinks().pop_back();
     std::filesystem::remove_all(g_root, ec);

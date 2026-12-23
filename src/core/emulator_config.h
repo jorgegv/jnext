@@ -173,12 +173,27 @@ struct EmulatorConfig {
     // GUI's Proceed on its warning dialog are the only ways to set this.
     bool allow_experimental_nex_v13 = false;
 
+    // GH #629 -- --experimental-core-30303: experimental core 3.03.03 mode
+    // (the zxnDDMA, NR 0x01/0x0E = 3.03.03, the NEX core check, a separate
+    // warm-start file, 28 MHz zero wait states). Off = the 3.02.03 behaviour jnext
+    // models today. Configuration only: not serialized, no Preferences row.
+    bool experimental_core_30303 = false;
+
+    // GH #594 -- --full-border: show the picture area the Next's HDMI output
+    // carries (the border around the 320x256 window), not just the 320x256
+    // window. Display only: the framebuffer, savestates and the recorder are
+    // unchanged, and Emulator::set_full_border() flips it live.
+    bool full_border = false;
+
     // Task 79 — host input source for each Next joystick connector
     // (index 0 = Joy 1 / port 0x1F, index 1 = Joy 2 / port 0x37). Resolved
     // from --joy1-source/--joy2-source and (Qt build) ~/.jnext config with
     // CLI-wins precedence. Default Sdl/Sdl = historical behaviour. At most
     // one may be CursorKeys (main.cpp enforces it before this is populated).
     JoySource joy_source[2] = { JoySource::Sdl, JoySource::Sdl };
+    // SDL gamecontrollerdb-format file added to SDL's mapping database (empty = none).
+    // Configuration only, not serialized.
+    std::string  gamepad_mappings;
     JoyDeviceRef joy_device[2];   // GH #311 — assigned physical controller (empty = Automatic)
 
     // SD card image. Wave 0.3 (Task 8 Multiface plan, 2026-05-04) made this
@@ -394,6 +409,11 @@ struct EmulatorConfig {
     uint16_t magic_port_address = 0x0000;  // 16-bit port address (default disabled)
     enum class MagicPortMode : uint8_t { HEX, DEC, ASCII, LINE };
     MagicPortMode magic_port_mode = MagicPortMode::HEX;
+    // GH #644: a second port, on which a program writes `exit [N]` to end the run.
+    bool     magic_script_port_enabled = false;
+    uint16_t magic_script_port_address = 0x0000;
+    std::string magic_script_port_file;          // GH #652: printf output file ("" = stdout)
+    bool     magic_script_port_file_append = false;
 
     // Compositor per-pixel trace (debug). When path is non-empty, the
     // renderer dumps one CSV row per pixel for the target frame to that
@@ -582,6 +602,10 @@ struct EmulatorConfig {
     // across cold boots too. Null when there is no Pi or its sound goes to the
     // host directly.
     class PiAudio*           pi_audio = nullptr;
+    // The reader of the Pi's PL011 (its speed and format, over QEMU's QMP
+    // monitor): the link follows what NextPi sets. Non-owning, PiQemu owns it,
+    // like `pi_audio`. Null: the Pi stays at the kernel console's 115200 8N1.
+    class PiLineSource*      pi_monitor = nullptr;
 
     // Host capture callbacks are reattached by init() after a cold boot.
     std::function<void(const int16_t*, int)> audio_capture_callback;

@@ -200,7 +200,7 @@
   <div class="md-source__repository">
     GitHub
     <ul class="md-source__facts jnext-facts">
-      <li class="md-source__fact" title="the jnext version this guide was rendered from">This version: v1.5.1</li>
+      <li class="md-source__fact" title="the jnext version this guide was rendered from">This version: v1.5.43</li>
       <li class="md-source__fact" id="jnext-latest-fact" title="version.yaml on GitHub main, fetched live and uncached">Latest version: &mdash;</li>
     </ul>
   </div>
@@ -281,7 +281,7 @@
   <div class="md-source__repository">
     GitHub
     <ul class="md-source__facts jnext-facts">
-      <li class="md-source__fact" title="the jnext version this guide was rendered from">This version: v1.5.1</li>
+      <li class="md-source__fact" title="the jnext version this guide was rendered from">This version: v1.5.43</li>
       <li class="md-source__fact" id="jnext-latest-fact" title="version.yaml on GitHub main, fetched live and uncached">Latest version: &mdash;</li>
     </ul>
   </div>
@@ -2418,6 +2418,8 @@
       
         
       
+        
+      
     
     
     
@@ -2678,6 +2680,34 @@
     
   
     The magic breakpoint and the magic port
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../functions/22-the-magic-script-port.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    The magic script port
   
 
     
@@ -3626,6 +3656,17 @@
     <span class="md-ellipsis">
       
         Command line
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#from-the-program-the-magic-script-port" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        From the program: the magic script port
       
     </span>
   </a>
@@ -5034,6 +5075,36 @@ delete</code>.</p>
 </tr>
 </tbody>
 </table>
+<h2 id="from-the-program-the-magic-script-port">From the program: the magic script port<a class="headerlink" href="#from-the-program-the-magic-script-port" title="Permanent link">&para;</a></h2>
+<table>
+<thead>
+<tr>
+<th></th>
+<th></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>exit [N]</code></td>
+<td>the program ends the run with status N</td>
+</tr>
+<tr>
+<td><code>printf "fmt", args</code></td>
+<td>print C-formatted debugger expressions to standard output</td>
+</tr>
+<tr>
+<td><code>--magic-script-port-file FILE</code></td>
+<td>print to FILE (truncated at startup)</td>
+</tr>
+<tr>
+<td><code>--magic-script-port-file-append</code></td>
+<td>append to FILE instead</td>
+</tr>
+</tbody>
+</table>
+<p>The two commands are written to the <code>--magic-script-port PORT</code> port; the two
+options go on the command line: see <a href="../functions/22-the-magic-script-port.html">The magic
+script port</a>.</p>
 <h2 id="exit-status-headless-and-sdl">Exit status (headless and SDL)<a class="headerlink" href="#exit-status-headless-and-sdl" title="Permanent link">&para;</a></h2>
 <table>
 <thead>

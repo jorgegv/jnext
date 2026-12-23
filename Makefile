@@ -242,7 +242,7 @@ BADGE_FAIL := $(FG_WHITE)$(BG_FAIL)
        package-src package-rpm package-deb sdl3-vendor package-flatpak package-win package-macos win-release win-release-non-pgo package-test \
        win-sdl-release package-win-sdl win32-sdl-release package-win32-sdl \
        win-qt5-release package-win-qt5 win32-qt5-release package-win32-qt5 qt5-guard-build \
-       package-contract-test minimal-image-test flatpak-prefetch packaging-selftest verify-macos-dmg verify-flatpak-permissions z88dk-gdb skoolkit ghidra emsdk playwright wasm-core wasm-web package-web pages-site web-package-test pages-site-test wasm-browser-test wasm-core-clean unit-test-wasm unit-test-wasm-build wasm-function-size-check wasm-function-size-selftest regression-wasm
+       package-contract-test minimal-image-test flatpak-prefetch packaging-selftest verify-macos-dmg verify-flatpak-permissions z88dk-gdb sjasmplus skoolkit ghidra emsdk playwright wasm-core wasm-web package-web pages-site web-package-test pages-site-test wasm-browser-test wasm-core-clean unit-test-wasm unit-test-wasm-build wasm-function-size-check wasm-function-size-selftest regression-wasm
 .SILENT:
 
 # Show this help message with descriptions for all targets
@@ -621,6 +621,14 @@ z88dk-gdb:
 	@# in seconds into ~/.cache/jnext/tools (test/provision-z88dk-gdb.sh).
 	bash test/provision-z88dk-gdb.sh
 
+# Provide sjasmplus 1.23.1 for the zxnDDMA rows: the one on PATH, or a sha256-pinned source build in the user cache
+sjasmplus:
+	@# GH #630: the zxnddma-*-func rows assemble the card's own example sources at run
+	@# time (their licence forbids committing them or a binary). A SKIP fails the run, so
+	@# the suite provisions the assembler like z88dk-gdb: no-op once cached, else a 1.2 MB
+	@# source download built under a memory cap (test/provision-sjasmplus.sh).
+	bash test/provision-sjasmplus.sh
+
 # Provide the skoolkit 10.1 tools for skoolkit-foreign-func: a sha256-pinned PyPI sdist in the user cache
 skoolkit:
 	@# GH #389: the skoolkit control-file export is proved by running skoolkit
@@ -784,7 +792,7 @@ wasm-core-clean:
 	rm -rf build/wasm-core
 
 # Run the full regression test suite (screenshot + functional tests)
-regression: lint-makefile-help lint-thread-detach lint-ascii-text regression-doc-check unit-test-build gui-release fuse-pgo sdl-release docs-check cli-check z88dk-gdb skoolkit ghidra
+regression: lint-makefile-help lint-thread-detach lint-ascii-text regression-doc-check unit-test-build gui-release fuse-pgo sdl-release docs-check cli-check z88dk-gdb sjasmplus skoolkit ghidra
 	@# Depends on unit-test-build: regression.sh runs build/test/rewind_test, and a
 	@# `make clean` deletes it. It used to vanish from the suite with no row printed.
 	@# gui-release is a REAL prerequisite, not a convenience: regression.sh runs
@@ -809,7 +817,7 @@ regression: lint-makefile-help lint-thread-detach lint-ascii-text regression-doc
 	JNEXT_REGRESSION_STAMP=1 bash test/00regression/regression.sh
 
 # Run named regression rows (ROWS="a-func b-func") on the non-PGO Release build; ROWS_PGO=1 for the PGO one
-regression-rows: unit-test-build $(ROWS_BUILD) sdl-release z88dk-gdb skoolkit ghidra
+regression-rows: unit-test-build $(ROWS_BUILD) sdl-release z88dk-gdb sjasmplus skoolkit ghidra
 	@# GH #295: the targeted run a reviewer, a mutation or a diagnosis uses
 	@# instead of a full one. The three prerequisites are the binaries rows
 	@# execute (the Qt jnext, build/sdl-release/jnext for sdl-keypress-func,
@@ -829,7 +837,7 @@ regression-rows: unit-test-build $(ROWS_BUILD) sdl-release z88dk-gdb skoolkit gh
 	JNEXT=$(CURDIR)/build/$(ROWS_BUILD)/jnext bash test/00regression/regression.sh $(ROWS)
 
 # Re-run SOLO the rows a full run failed on a loaded host; stamp the run if all pass
-regression-confirm: unit-test-build gui-release sdl-release z88dk-gdb skoolkit ghidra
+regression-confirm: unit-test-build gui-release sdl-release z88dk-gdb sjasmplus skoolkit ghidra
 	@# GH #295, the owner's rule: a timing row that fails under load and passes
 	@# SOLO counts as a pass. A full `make regression` whose only FAILs were
 	@# functional rows failing at a 1-minute load >= nproc records them as
@@ -2057,6 +2065,9 @@ package-rpm:
 	@# GH #572: the rpm's binary must be stripped (CPACK_STRIP_FILES).
 	ver=$$(grep '^version:' version.yaml | awk '{print $$2}') && \
 	 bash packaging/verify-stripped.sh $(BUILD_DIR_RPM_RELEASE)/jnext-$$ver-*.rpm
+	@# GH #620: real description, SPDX licence, no shared directories owned.
+	ver=$$(grep '^version:' version.yaml | awk '{print $$2}') && \
+	 bash packaging/verify-linux-metadata.sh $(BUILD_DIR_RPM_RELEASE)/jnext-$$ver-*.rpm
 	@printf "$(BOLD)RPM(s) produced:$(RESET)\n"; ls -1 $(BUILD_DIR_RPM_RELEASE)/*.rpm
 
 # Provide SDL3 dev files on a distro that ships none (Ubuntu 24.04 LTS); no-op elsewhere
@@ -2078,6 +2089,9 @@ package-deb: sdl3-vendor
 	@# GH #572: the deb's binary must be stripped (CPACK_STRIP_FILES).
 	ver=$$(grep '^version:' version.yaml | awk '{print $$2}') && \
 	 bash packaging/verify-stripped.sh $(BUILD_DIR_DEB_RELEASE)/jnext_$${ver}_*.deb
+	@# GH #620: the deb carries the real long description.
+	ver=$$(grep '^version:' version.yaml | awk '{print $$2}') && \
+	 bash packaging/verify-linux-metadata.sh $(BUILD_DIR_DEB_RELEASE)/jnext_$${ver}_*.deb
 	@printf "$(BOLD)DEB(s) produced:$(RESET)\n"; ls -1 $(BUILD_DIR_DEB_RELEASE)/*.deb
 
 # Build a Flatpak bundle from packaging/flatpak (needs flatpak-builder + the KDE runtime/SDK)
@@ -2186,12 +2200,13 @@ package-win: win-release
 	 stage="$(BUILD_DIR_WIN_RELEASE)/dist/$$name" && \
 	 rm -rf "$(BUILD_DIR_WIN_RELEASE)/dist" && mkdir -p "$$stage" && \
 	 bash packaging/windows/bundle-dlls.sh $(BUILD_DIR_WIN_RELEASE)/jnext.exe "$$stage" && \
-	 for f in jnext.exe Qt6Core.dll Qt6Svg.dll platforms/qwindows.dll SDL3.dll; do \
+	 cp $(BUILD_DIR_WIN_RELEASE)/jnext.com "$$stage"/ && \
+	 for f in jnext.exe jnext.com Qt6Core.dll Qt6Svg.dll platforms/qwindows.dll SDL3.dll; do \
 		if [ ! -f "$$stage/$$f" ]; then \
 			printf "$(BADGE_FAIL) ERROR $(RESET) $$f missing from the Windows bundle.\n"; exit 1; \
 		fi; \
 	 done && \
-	 find "$$stage" -type f \( -iname '*.exe' -o -iname '*.dll' \) \
+	 find "$$stage" -type f \( -iname '*.exe' -o -iname '*.com' -o -iname '*.dll' \) \
 		-exec x86_64-w64-mingw32-strip --strip-all {} + && \
 	 bash packaging/verify-stripped.sh "$$stage" && \
 	 cp LICENSE README.md ChangeLog USAGE.md data/48rom.map "$$stage"/ && \
@@ -2211,15 +2226,16 @@ package-win-sdl: win-sdl-release
 	 stage="$(BUILD_DIR_WIN_SDL_RELEASE)/dist/$$name" && \
 	 rm -rf "$(BUILD_DIR_WIN_SDL_RELEASE)/dist" && mkdir -p "$$stage" && \
 	 bash packaging/windows/bundle-dlls.sh $(BUILD_DIR_WIN_SDL_RELEASE)/jnext.exe "$$stage" && \
+	 cp $(BUILD_DIR_WIN_SDL_RELEASE)/jnext.com "$$stage"/ && \
 	 if ls "$$stage"/Qt6*.dll >/dev/null 2>&1 || [ -d "$$stage/platforms" ]; then \
 		printf "$(BADGE_FAIL) ERROR $(RESET) Qt files leaked into the SDL-only bundle.\n"; exit 1; \
 	 fi && \
-	 for f in jnext.exe SDL3.dll; do \
+	 for f in jnext.exe jnext.com SDL3.dll; do \
 		if [ ! -f "$$stage/$$f" ]; then \
 			printf "$(BADGE_FAIL) ERROR $(RESET) $$f missing from the SDL-only bundle.\n"; exit 1; \
 		fi; \
 	 done && \
-	 find "$$stage" -type f \( -iname '*.exe' -o -iname '*.dll' \) \
+	 find "$$stage" -type f \( -iname '*.exe' -o -iname '*.com' -o -iname '*.dll' \) \
 		-exec x86_64-w64-mingw32-strip --strip-all {} + && \
 	 bash packaging/verify-stripped.sh "$$stage" && \
 	 cp LICENSE README.md ChangeLog USAGE.md data/48rom.map "$$stage"/ && \
@@ -2240,15 +2256,16 @@ package-win-qt5: win-qt5-release
 	 stage="$(BUILD_DIR_WIN_QT5_RELEASE)/dist/$$name" && \
 	 rm -rf "$(BUILD_DIR_WIN_QT5_RELEASE)/dist" && mkdir -p "$$stage" && \
 	 bash packaging/windows/bundle-dlls.sh $(BUILD_DIR_WIN_QT5_RELEASE)/jnext.exe "$$stage" && \
+	 cp $(BUILD_DIR_WIN_QT5_RELEASE)/jnext.com "$$stage"/ && \
 	 if ls "$$stage"/Qt6*.dll >/dev/null 2>&1; then \
 		printf "$(BADGE_FAIL) ERROR $(RESET) Qt6 DLLs leaked into the Qt5 bundle.\n"; exit 1; \
 	 fi && \
-	 for f in jnext.exe Qt5Core.dll Qt5Svg.dll platforms/qwindows.dll SDL3.dll; do \
+	 for f in jnext.exe jnext.com Qt5Core.dll Qt5Svg.dll platforms/qwindows.dll SDL3.dll; do \
 		if [ ! -f "$$stage/$$f" ]; then \
 			printf "$(BADGE_FAIL) ERROR $(RESET) $$f missing from the Qt5 bundle.\n"; exit 1; \
 		fi; \
 	 done && \
-	 find "$$stage" -type f \( -iname '*.exe' -o -iname '*.dll' \) \
+	 find "$$stage" -type f \( -iname '*.exe' -o -iname '*.com' -o -iname '*.dll' \) \
 		-exec x86_64-w64-mingw32-strip --strip-all {} + && \
 	 bash packaging/verify-stripped.sh "$$stage" && \
 	 cp LICENSE README.md ChangeLog USAGE.md data/48rom.map "$$stage"/ && \
@@ -2269,15 +2286,16 @@ package-win32-qt5: win32-qt5-release
 	 stage="$(BUILD_DIR_WIN32_QT5_RELEASE)/dist/$$name" && \
 	 rm -rf "$(BUILD_DIR_WIN32_QT5_RELEASE)/dist" && mkdir -p "$$stage" && \
 	 bash packaging/windows/bundle-dlls.sh $(BUILD_DIR_WIN32_QT5_RELEASE)/jnext.exe "$$stage" && \
+	 cp $(BUILD_DIR_WIN32_QT5_RELEASE)/jnext.com "$$stage"/ && \
 	 if ls "$$stage"/Qt6*.dll >/dev/null 2>&1; then \
 		printf "$(BADGE_FAIL) ERROR $(RESET) Qt6 DLLs leaked into the Qt5 bundle.\n"; exit 1; \
 	 fi && \
-	 for f in jnext.exe Qt5Core.dll Qt5Svg.dll platforms/qwindows.dll SDL3.dll; do \
+	 for f in jnext.exe jnext.com Qt5Core.dll Qt5Svg.dll platforms/qwindows.dll SDL3.dll; do \
 		if [ ! -f "$$stage/$$f" ]; then \
 			printf "$(BADGE_FAIL) ERROR $(RESET) $$f missing from the Qt5 bundle.\n"; exit 1; \
 		fi; \
 	 done && \
-	 find "$$stage" -type f \( -iname '*.exe' -o -iname '*.dll' \) \
+	 find "$$stage" -type f \( -iname '*.exe' -o -iname '*.com' -o -iname '*.dll' \) \
 		-exec i686-w64-mingw32-strip --strip-all {} + && \
 	 bash packaging/verify-stripped.sh "$$stage" && \
 	 cp LICENSE README.md ChangeLog USAGE.md data/48rom.map "$$stage"/ && \
@@ -2298,15 +2316,16 @@ package-win32-sdl: win32-sdl-release
 	 stage="$(BUILD_DIR_WIN32_SDL_RELEASE)/dist/$$name" && \
 	 rm -rf "$(BUILD_DIR_WIN32_SDL_RELEASE)/dist" && mkdir -p "$$stage" && \
 	 bash packaging/windows/bundle-dlls.sh $(BUILD_DIR_WIN32_SDL_RELEASE)/jnext.exe "$$stage" && \
+	 cp $(BUILD_DIR_WIN32_SDL_RELEASE)/jnext.com "$$stage"/ && \
 	 if ls "$$stage"/Qt6*.dll >/dev/null 2>&1 || [ -d "$$stage/platforms" ]; then \
 		printf "$(BADGE_FAIL) ERROR $(RESET) Qt files leaked into the SDL-only bundle.\n"; exit 1; \
 	 fi && \
-	 for f in jnext.exe SDL3.dll; do \
+	 for f in jnext.exe jnext.com SDL3.dll; do \
 		if [ ! -f "$$stage/$$f" ]; then \
 			printf "$(BADGE_FAIL) ERROR $(RESET) $$f missing from the SDL-only bundle.\n"; exit 1; \
 		fi; \
 	 done && \
-	 find "$$stage" -type f \( -iname '*.exe' -o -iname '*.dll' \) \
+	 find "$$stage" -type f \( -iname '*.exe' -o -iname '*.com' -o -iname '*.dll' \) \
 		-exec i686-w64-mingw32-strip --strip-all {} + && \
 	 bash packaging/verify-stripped.sh "$$stage" && \
 	 cp LICENSE README.md ChangeLog USAGE.md data/48rom.map "$$stage"/ && \

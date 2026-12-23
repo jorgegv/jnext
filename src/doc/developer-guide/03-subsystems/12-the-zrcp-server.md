@@ -15,7 +15,7 @@ every deviation; §10 lists the deliberate divergences from ZEsarUX).
 | File | What it holds |
 |---|---|
 | `src/remote/zrcp/zrcp_server.{h,cpp}` | `ZrcpServer`, a `remote::Protocol` and a `dbg::Listener`: the line reader, the command table — every one of the 125 names ZEsarUX 12.0's own `ls` prints: 67 served, 1 declined (`exit-emulator`), 57 answered `Error. Unsupported command in jnext:` — the session state, the `run` state machine, the breakpoint slots and the memory-breakpoint map |
-| `src/remote/zrcp/zrcp_format.{h,cpp}` | the reply formatters: the register line at the widths DeZog's `decodezesaruxdata.ts` reads, `MMU=`, disassembly at column 7, hexdump, the `cpu-history` line, quoted-argument splitting |
+| `src/remote/zrcp/zrcp_format.{h,cpp}` | the reply formatters: the register line at the widths DeZog's `decodezesaruxdata.ts` reads, `MMU=`, disassembly at column 7, hexdump, the `cpu-history` line, the `help` list's one-line summary, quoted-argument splitting |
 | `src/remote/zrcp/zrcp_condition.{h,cpp}` | ZEsarUX's breakpoint-condition dialect: its tokeniser and its operator grouping, translated into a fully bracketed DSL expression that `script::compile_expr` ([3.10.6](13-the-debugger-scripting-language.md)) compiles; `SEGn` / `ROM` / `RAM` are evaluated here, since the DSL cannot read whether a slot is ROM |
 | `src/platform/debug_servers.{h,cpp}` | `DebugServers` opens it beside the DZRP and GDB servers — its own listener, its own backend client — in all three loop owners |
 
@@ -64,7 +64,7 @@ that fails answers `Error evaluating parsed string: CVAR(path)`, with no reason 
 `monitor print` show the reason). A condition with no `PC=` first term is checked at every instruction, so one with a `CVAR`
 builds the C frames each time: `help set-breakpoint` says to put a `PC=` term first.
 
-The write is the same extension on the one assignment verb: `set-register CVAR(path)=value` (`cmd_set_register()`, `zrcp_server.cpp:1200`) writes
+The write is the same extension on the one assignment verb: `set-register CVAR(path)=value` (`cmd_set_register()`, `zrcp_server.cpp:1198`) writes
 a C variable of frame 0 through `write_c_value()` ([3.9.5.10](09-5-source-level-debugging/10-c-frames-and-values.md)). The table's census (`ZRCP-TAB-01`)
 pins the command names to ZEsarUX's `ls` over every row that is not an extension, so no `set-cvar` could be added; the one
 exception is `sd-file-add` (below). Success answers the register line, and every failure (no `)` or `=`, an
@@ -103,7 +103,8 @@ subscription at that address); any other condition fires on its false-to-true
 edge, as in ZEsarUX, keyed to the master cycle. Memory breakpoints are kept as
 ZEsarUX's per-address type map and turned into one `Mem` range subscription
 per run of equal type. The history (`cpu-history`) is a view over the
-machine's trace log: `clear` and `set-max-size` move the session's view, never
+machine's trace log (a HALT wait is two entries in it, the HALT and its newest
+halted slot, so `ignrephalt no` lists two): `clear` (the base is the trace's sequence number, `Debugger::trace_recorded()`; a cold boot's `Reset{Hard}` drops it, and so does a backward clock) and `set-max-size` move the session's view, never
 the trace jnext's own Step Back reads. Turning the trace, coverage or call
 tracking on is owned: a client turns off only what it turned on. `smartload`
 goes through the loop owner's `LoopDriver::load`, the same path as `--load`;

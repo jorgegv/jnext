@@ -173,6 +173,27 @@ program of your own has to do the same. The first time traffic is lost this
 way, JNEXT says so once in its log. Everything the Pi prints while it boots is
 lost the same way, which is harmless: `.pisend -q` starts a fresh conversation.
 
+The Pi starts at 115200 baud, 8 data bits, no parity, 1 stop bit, and keeps
+whatever speed and format NextPi's software sets afterwards (`stty`, a program's
+`termios` calls), so a program can switch the link to a faster rate, 921600 baud
+for example. JNEXT reads the Pi's serial port settings from QEMU once per frame
+and follows them, with nothing to configure. The Next's UART 1 has to match: it
+is judged as on a real Next, from the UART's own prescaler and frame format and
+the system clock of the current video timing (NextREG `0x11`), and a byte that
+would arrive garbled is lost instead of garbled. While the two do not match,
+nothing crosses in either direction, and the first loss is logged once. The match
+is tolerant, as on a real Next: at 921600 baud, prescaler 30 (28 MHz / 921600
+is 30.4) works, and so do the values just around it. The one-frame exception is
+the moment the Pi changes speed: during that frame a byte that would cross at
+either the old or the new speed is let through. `.pisend -q` also tries
+2,000,000 baud against a Pi at 115200, and that attempt is simply lost.
+
+NextPi under QEMU can answer more slowly than a Raspberry Pi Zero, especially on
+a busy computer. `.pisend -q` restarts NextPi's Supervisor and waits about a
+second and a half for its banner, and reports "Unable to read SUP> from Pi!"
+when the restart takes longer. Run it again, if possible when the computer is
+less busy. A miss leaves NextPi at its `SUP>` prompt.
+
 The Pi also cannot be heard while NextREG `0x0B` gives the same UART to the
 joystick port ([5.7](07-the-joystick-port-serial-cable.md)).
 

@@ -1,11 +1,16 @@
 # 7.3 Exit codes, and the capture that was never taken
 
-`jnext` exits 0 on success and non-zero on error. One case deserves calling
+`jnext` exits 0 on success and non-zero on error. With `--magic-script-port`,
+a program can end the run with its own status (`exit 7`, see [The magic script
+port](../06-debugger/functions/22-the-magic-script-port.md)); JNEXT itself uses 1
+for errors, so a program that wants to be told apart from a failure of the run
+should pick another number. One case deserves calling
 out, because it is the one that silently ruins a CI pipeline everywhere else:
 
-> **A screenshot that was requested and never taken is an error.** If the
-> automatic exit fires before the capture comes due, or before a frame has been
-> rendered for it, JNEXT logs an error and exits non-zero. It never writes
+> **A screenshot that was requested and never taken is an error.** If the run
+> ends (the automatic exit, a script's `exit`, a signal, closing the window)
+> before the capture comes due, or before a frame has been rendered for it,
+> JNEXT logs an error naming what ended the run and exits non-zero. It never writes
 > nothing and reports success, and it never writes a stale frame in place of
 > the one you asked for.
 
@@ -34,8 +39,8 @@ $ jnext --headless --magic-breakpoint --load stops-itself.nex \
       --delayed-automatic-exit-frames 250
 ...
 [platform] [error] --delayed-screenshot: NO screenshot was written to
-  'paused.png' (layers: all); the emulator exited with the capture still
-  pending. Exiting non-zero.
+  'paused.png' (layers: all); --delayed-automatic-exit fired with the capture
+  still pending. Exiting non-zero.
 $ echo $?
 1
 ```

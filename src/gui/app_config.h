@@ -53,7 +53,13 @@ struct AppConfigData {
     int         fast_boot_seconds      = fast_boot::DEFAULT_SECONDS;
     // GH #544 - keep the window black while fast boot runs. A launch setting.
     bool        fast_boot_hide_screen  = false;
+    bool        instant_boot           = false;   // GH #643
     bool        check_for_updates      = true;   // GH #593: startup.check_for_updates
+    // GH #594 - the HDMI picture's border around the 320x256 area (live), and fullscreen
+    // that fills the screen at the picture's aspect instead of a whole-number scale.
+    bool        full_border            = false;
+    bool        fullscreen_fit         = false;
+    bool        reload_on_change       = false;  // GH #616: startup.reload_on_change
 
     // Host-side gain applied after the emulated hardware mix. Unlike
     // `silent`, this can be changed live from Preferences. The CLI option
@@ -80,6 +86,9 @@ struct AppConfigData {
     // Edited from the Input menu and Preferences > Input.
     QString     joy_device[2];
     QString     joy_device_name[2];
+    // GH #626 - SDL gamecontrollerdb-format file of controller mappings ("" = SDL's own
+    // only). Persisted as `[input] gamepad_mappings`.
+    QString     gamepad_mappings;
 
     // GH #25 — the emulated ESP-01 WiFi module. Defaults match the CLI's
     // (off, no host restriction), so a machine with no config file is not on
@@ -204,7 +213,7 @@ inline T merge_cli_precedence(bool cli_provided, const T& cli_value, const T& sa
 }
 
 /// GH #417 - lay command-line `--set` / `--scale` / `--crt` values over `data`:
-/// the eight keys only the Qt window has a use for (window_scale, crt_filter,
+/// the keys only the Qt window has a use for (window_scale, fullscreen_fit, crt_filter,
 /// crt_shader, crt_shader_style, last_load_dir, screenshot_dir, quick_dir,
 /// quick_format), in order, so a later one of a key wins. Every other field is
 /// left alone. The texts are the CANONICAL ones config_keys::parse_assignment()

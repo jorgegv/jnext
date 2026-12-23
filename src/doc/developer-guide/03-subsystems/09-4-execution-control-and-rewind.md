@@ -274,6 +274,17 @@ region of `max_frames × snapshot_bytes` up front, so pages fault in lazily, and
 a point inside a frame restores that frame's snapshot and replays forward to the
 target instruction. That is why turning rewind on also turns on the trace log:
 `step_back()` needs it to know which cycle the target instruction started at.
+A HALT wait is not recorded slot by slot: `TraceLog::record(entry, halt_repeat)`
+takes `halt_repeat` from `Z80Cpu::is_halted()` read before `execute()`, and a
+halted slot at the PC of the run's newest entry overwrites it in place (the
+repeats are NOP M1 cycles of a halted CPU, not instructions; otherwise one frame
+of them fills the 10 000-entry ring). A run therefore holds the HALT and one
+tail entry, `recorded()` is not advanced by an overwrite, and a halted slot
+whose cycle is not later than the tail's (a landing that keeps the trace left a
+stale tail) appends instead. A `step_back(1)` inside a wait undoes one halted
+slot and stays halted, so the GUI's Step Back, which calls `step_back(1)` per
+press, goes back one slot per press; only a single `step_back(n)` with n of 2 or
+more (Source Back, an API client) reaches the HALT itself.
 Each slot also keeps the call-stack tracker's frames and the debugger's load
 generation (`DebugState::load_generation()`), which are debugger side state and
 not in the serialised stream; a restore puts them back (the generation before
@@ -350,10 +361,57 @@ registered on a full 16-bit decode (`register_handler(0xFFFF, addr, …)`) whose
 write side prints to `stderr` in one of four modes: `hex`, `dec`, `ascii` or
 `line`, the last buffering until CR or LF. Reads are not intercepted. It obeys
 the same dispatch rules as every other port ([3.6 Peripherals](06-peripherals.md)).
+The `line` buffer is `Emulator::magic_port_line_`, not a local of the handler
+(dispatch runs a copy of the handler on every write, so state kept in the lambda
+would be lost) and not a `static` (it would carry a partial line into another
+`Emulator`). `Emulator::init` clears it, so a soft reset drops a partial line,
+and a cold boot builds a new `Emulator`.
+
+The **magic script port** is a second handler of the same kind, registered in
+`Emulator::init` when `magic_script_port_enabled` is set, and is how a program
+ends the run. Its writer feeds each byte to `MagicScript` (`src/core/magic_script.h`),
+a pure line parser (`Emulator::init` resets it, so a soft reset also drops a partial line; CR, LF or NUL end a line; `exit [N]` and `printf` are the commands;
+255-byte, printable-ASCII limits), and acts on its result: `exit` is latched
+(first wins) in `guest_exit_request_`, an invalid line logs an error and sets
+`magic_script_failed_`. Neither is serialised. A write made while
+`replay_mode_` is set (a rewind replay re-runs frames) is dropped, so the host
+sees one command, not one per replay. The frontends consume the latch with
+`take_guest_exit_request()` / `take_magic_script_failure()`, as they consume
+`take_hard_reset_request()`, through `take_guest_exit` in
+`src/platform/guest_exit.h`: it makes an invalid line status 1, applies the
+script `exit`'s rule (a non-zero status is kept, 0 never hides a failure) and
+records the `RunEnd` cause. It is polled right after `run_frame()`, BEFORE the
+cold-boot polls, because a hard reset reconstructs the `Emulator` and would
+drop a latched request; the exit therefore takes effect at the end of the frame
+(a frame batch, in the windows), and the Qt frontend quits as for SIGTERM
+(unattended, RZX finished). `warm_start_boot_config` switches the port off for
+the warm-start recorder, as it does the magic port.
+
+`printf "FORMAT", EXPR, ...` is the second command. `MagicScript::feed` parses the
+format from the raw line into `Result::pieces` (literals with the escapes decoded,
+and conversions) and keeps the argument expressions as trimmed text in `Result::args`,
+split at top-level commas; every grammar error is an `Invalid` result, so a bad line
+never reaches the host. `MagicScript::render` is the pure formatter: it takes the
+evaluated `int32_t` values and a `peek` for `%s`, and uses `snprintf` for the integer
+conversions (the parser refuses every flag combination C leaves undefined, so all
+libcs agree). The expressions are evaluated where the expression library is
+reachable: `jnext_core` cannot link `jnext_script`, so the writer calls the
+`Emulator::on_magic_printf` hook, which `install_magic_printf`
+(`src/platform/magic_printf.h`) sets from each frontend's `init`, over the frontend's
+own `jnext::dbg::Debugger`. The hook runs INSIDE the port write that completes the
+line, so `jnext::script::eval_expr` (read-only, no script, no actions) sees the
+machine at that `OUT`, not at the end of the frame; a failure anywhere (evaluation,
+`%s` address, write) prints nothing for the line and takes the `magic_script_failed_`
+path. A missing hook is a failure too, never a silent drop. The hook is host state,
+not machine state: `emulator_cold_boot` moves it across the `~Emulator()` and
+placement-new, since that is the one site that rebuilds the `Emulator`. The sink,
+`MagicPrintfOutput`, is a frontend member opened once at `init`, so `--magic-script-port-file`
+truncates once and survives hard resets; it writes raw bytes and flushes after every
+`printf`. The replay gate in the writer comes first, so a rewind replay prints nothing.
 
 ## Tests
 
 `step_out_test`, `resume_step_off_test`, `bp_enable_test`, `io_watchpoint_test`,
 `persistent_bp_test`, `resume_guard_test` and `rewind_test` pin the primitives
-on this page without a Qt build. `debugger_backend_test`'s `CTL-*` rows drive
+on this page without a Qt build. `magic_script_test` pins the script port (parser, machine, exit rule, `printf`: grammar, formatting, evaluation at the `OUT`, errors, cold boot, the sink). `debugger_backend_test`'s `CTL-*` rows drive
 the same paths through the facade.

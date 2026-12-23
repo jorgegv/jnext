@@ -501,7 +501,7 @@ int main(int argc, char** argv) {
         cfg.debugger_start = true;
         StartupStop ss;                            // after the fixture: destroyed before the backend
         std::string why;
-        const bool started = ss.start(*fx.backend, fx.emu, cfg, 0, /*has_window=*/true, why);
+        const bool started = ss.start(*fx.backend, fx.emu, cfg, 0, /*waiting_on=*/{}, why);
         const bool shut_before = !fx.window_visible() && !fx.mgr->is_enabled();
 
         fx.mgr->check_breakpoint_hit();
@@ -528,7 +528,7 @@ int main(int argc, char** argv) {
         cfg.break_at       = "8003";
         StartupStop ss;                            // after the fixture: destroyed before the backend
         std::string why;
-        const bool started = ss.start(*fx.backend, fx.emu, cfg, 0, /*has_window=*/true, why);
+        const bool started = ss.start(*fx.backend, fx.emu, cfg, 0, /*waiting_on=*/{}, why);
         fx.mgr->on_pause();
         fx.mgr->on_run();                          // no poll between: one tick's worth of slots
         ss.poll();                                 // what pre_frames() does first

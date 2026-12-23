@@ -2,6 +2,7 @@
 #include "core/log.h"
 
 #include <cctype>
+#include <cstring>
 #include <fstream>
 #include <vector>
 
@@ -251,6 +252,35 @@ std::vector<Fat32Entry> fat32_parse_dir(const std::vector<uint8_t>& dir) {
     }
     return out;
 }
+
+namespace {
+// The CHS bytes of an LBA with 255 heads and 63 sectors per track (what sfdisk writes);
+// 0xFE/0xFF/0xFF above cylinder 1023.
+void mbr_chs(uint32_t lba, uint8_t out[3]) {
+    const uint32_t cyl = lba / (255u * 63u);
+    if (cyl > 1023) { out[0] = 0xFE; out[1] = 0xFF; out[2] = 0xFF; return; }
+    out[0] = static_cast<uint8_t>((lba / 63u) % 255u);
+    out[1] = static_cast<uint8_t>(((lba % 63u) + 1u) | ((cyl >> 2) & 0xC0u));
+    out[2] = static_cast<uint8_t>(cyl & 0xFFu);
+}
+void mbr_wr32(uint8_t* p, uint32_t v) {
+    p[0] = static_cast<uint8_t>(v); p[1] = static_cast<uint8_t>(v >> 8);
+    p[2] = static_cast<uint8_t>(v >> 16); p[3] = static_cast<uint8_t>(v >> 24);
+}
+}  // namespace
+
+void fat32_make_mbr(uint8_t mbr[512], uint32_t part_lba, uint32_t card_sectors) {
+    std::memset(mbr, 0, 512);
+    uint8_t* pe = mbr + 0x1BE;
+    pe[0] = 0x80;
+    mbr_chs(part_lba, pe + 1);
+    pe[4] = 0x0C;
+    mbr_chs(card_sectors - 1, pe + 5);
+    mbr_wr32(pe + 8, part_lba);
+    mbr_wr32(pe + 12, card_sectors - part_lba);
+    mbr[510] = 0x55; mbr[511] = 0xAA;
+}
+
 
 bool fat32_find_partition(const std::string& image_path, uint32_t& part_lba_out) {
     std::ifstream f(image_path, std::ios::binary);
