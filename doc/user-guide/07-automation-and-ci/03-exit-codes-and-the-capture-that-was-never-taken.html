@@ -2416,6 +2416,8 @@
       
         
       
+        
+      
     
     
     
@@ -2676,6 +2678,34 @@
     
   
     The magic breakpoint and the magic port
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../06-debugger/functions/22-the-magic-script-port.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    The magic script port
   
 
     
@@ -4619,7 +4649,8 @@
 
 <h1 id="73-exit-codes-and-the-capture-that-was-never-taken">7.3 Exit codes, and the capture that was never taken<a class="headerlink" href="#73-exit-codes-and-the-capture-that-was-never-taken" title="Permanent link">&para;</a></h1>
 <p><code>jnext</code> exits 0 on success and non-zero on error. With <code>--magic-script-port</code>,
-a program can end the run with its own status (<code>exit 7</code>); JNEXT itself uses 1
+a program can end the run with its own status (<code>exit 7</code>, see <a href="../06-debugger/functions/22-the-magic-script-port.html">The magic script
+port</a>); JNEXT itself uses 1
 for errors, so a program that wants to be told apart from a failure of the run
 should pick another number. One case deserves calling
 out, because it is the one that silently ruins a CI pipeline everywhere else:</p>

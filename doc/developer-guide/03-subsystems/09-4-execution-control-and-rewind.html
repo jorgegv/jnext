@@ -3584,7 +3584,7 @@ and a cold boot builds a new <code>Emulator</code>.</p>
 <p>The <strong>magic script port</strong> is a second handler of the same kind, registered in
 <code>Emulator::init</code> when <code>magic_script_port_enabled</code> is set, and is how a program
 ends the run. Its writer feeds each byte to <code>MagicScript</code> (<code>src/core/magic_script.h</code>),
-a pure line parser (<code>Emulator::init</code> resets it, so a soft reset also drops a partial line; CR, LF or NUL end a line; <code>exit [N]</code> is the only command;
+a pure line parser (<code>Emulator::init</code> resets it, so a soft reset also drops a partial line; CR, LF or NUL end a line; <code>exit [N]</code> and <code>printf</code> are the commands;
 255-byte, printable-ASCII limits), and acts on its result: <code>exit</code> is latched
 (first wins) in <code>guest_exit_request_</code>, an invalid line logs an error and sets
 <code>magic_script_failed_</code>. Neither is serialised. A write made while
@@ -3600,10 +3600,31 @@ drop a latched request; the exit therefore takes effect at the end of the frame
 (a frame batch, in the windows), and the Qt frontend quits as for SIGTERM
 (unattended, RZX finished). <code>warm_start_boot_config</code> switches the port off for
 the warm-start recorder, as it does the magic port.</p>
+<p><code>printf "FORMAT", EXPR, ...</code> is the second command. <code>MagicScript::feed</code> parses the
+format from the raw line into <code>Result::pieces</code> (literals with the escapes decoded,
+and conversions) and keeps the argument expressions as trimmed text in <code>Result::args</code>,
+split at top-level commas; every grammar error is an <code>Invalid</code> result, so a bad line
+never reaches the host. <code>MagicScript::render</code> is the pure formatter: it takes the
+evaluated <code>int32_t</code> values and a <code>peek</code> for <code>%s</code>, and uses <code>snprintf</code> for the integer
+conversions (the parser refuses every flag combination C leaves undefined, so all
+libcs agree). The expressions are evaluated where the expression library is
+reachable: <code>jnext_core</code> cannot link <code>jnext_script</code>, so the writer calls the
+<code>Emulator::on_magic_printf</code> hook, which <code>install_magic_printf</code>
+(<code>src/platform/magic_printf.h</code>) sets from each frontend's <code>init</code>, over the frontend's
+own <code>jnext::dbg::Debugger</code>. The hook runs INSIDE the port write that completes the
+line, so <code>jnext::script::eval_expr</code> (read-only, no script, no actions) sees the
+machine at that <code>OUT</code>, not at the end of the frame; a failure anywhere (evaluation,
+<code>%s</code> address, write) prints nothing for the line and takes the <code>magic_script_failed_</code>
+path. A missing hook is a failure too, never a silent drop. The hook is host state,
+not machine state: <code>emulator_cold_boot</code> moves it across the <code>~Emulator()</code> and
+placement-new, since that is the one site that rebuilds the <code>Emulator</code>. The sink,
+<code>MagicPrintfOutput</code>, is a frontend member opened once at <code>init</code>, so <code>--magic-script-port-file</code>
+truncates once and survives hard resets; it writes raw bytes and flushes after every
+<code>printf</code>. The replay gate in the writer comes first, so a rewind replay prints nothing.</p>
 <h2 id="tests">Tests<a class="headerlink" href="#tests" title="Permanent link">&para;</a></h2>
 <p><code>step_out_test</code>, <code>resume_step_off_test</code>, <code>bp_enable_test</code>, <code>io_watchpoint_test</code>,
 <code>persistent_bp_test</code>, <code>resume_guard_test</code> and <code>rewind_test</code> pin the primitives
-on this page without a Qt build. <code>magic_script_test</code> pins the script port (parser, machine, exit rule). <code>debugger_backend_test</code>'s <code>CTL-*</code> rows drive
+on this page without a Qt build. <code>magic_script_test</code> pins the script port (parser, machine, exit rule, <code>printf</code>: grammar, formatting, evaluation at the <code>OUT</code>, errors, cold boot, the sink). <code>debugger_backend_test</code>'s <code>CTL-*</code> rows drive
 the same paths through the facade.</p>
 
 

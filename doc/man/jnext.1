@@ -2096,10 +2096,24 @@ Requires \f[B]\-\-magic\-port\f[R].
 \f[B]\-\-magic\-script\-port\f[R] \f[I]PORT\f[R]
 Enable the magic script port at \f[I]PORT\f[R] (hex, \f[CR]0x\f[R]
 prefix optional, for example \f[CR]0xBEEF\f[R]): a program writes a
-command line to it, byte by byte, and \f[CR]exit [N]\f[R] ends the run
-with status \f[I]N\f[R] (0 to 255, default 0).
+command line to it, byte by byte; \f[CR]exit [N]\f[R] ends the run with
+status \f[I]N\f[R] (0 to 255, default 0) and
+\f[CR]printf \(dqFORMAT\(dq, ...\f[R] prints values from the machine.
 Cannot share \f[I]PORT\f[R] with \f[B]\-\-magic\-port\f[R].
-See \f[B]MAGIC BREAKPOINT AND MAGIC PORT\f[R].
+See \f[B]MAGIC SCRIPT PORT\f[R].
+.TP
+\f[B]\-\-magic\-script\-port\-file\f[R] \f[I]FILE\f[R]
+Write the \f[CR]printf\f[R] output of the magic script port to
+\f[I]FILE\f[R], truncated when jnext starts, instead of standard output.
+Requires \f[B]\-\-magic\-script\-port\f[R]; a \f[I]FILE\f[R] that cannot
+be created is a startup error.
+See \f[B]MAGIC SCRIPT PORT\f[R].
+.TP
+\f[B]\-\-magic\-script\-port\-file\-append\f[R]
+Append the \f[CR]printf\f[R] output to the
+\f[B]\-\-magic\-script\-port\-file\f[R] \f[I]FILE\f[R] instead of
+truncating it.
+Requires \f[B]\-\-magic\-script\-port\-file\f[R].
 .TP
 \f[B]\-\-profile\f[R]
 Enable the CPU T\-state profiler.
@@ -5081,24 +5095,62 @@ The magic debug port logs writes to a configurable port to stderr as
 hex, decimal, ASCII or line\-buffered text.
 Enable it with \f[B]\-\-magic\-port\f[R] \f[I]PORT\f[R] and
 \f[B]\-\-magic\-port\-mode\f[R] \f[I]MODE\f[R].
-.PP
-The magic script port lets a program end jnext: with
-\f[B]\-\-magic\-script\-port\f[R] \f[I]PORT\f[R] the program writes a
-command line to \f[I]PORT\f[R] (\f[CR]OUT (C),r\f[R], one byte at a
+.SH MAGIC SCRIPT PORT
+With \f[B]\-\-magic\-script\-port\f[R] \f[I]PORT\f[R] the program writes
+a command line to \f[I]PORT\f[R] (\f[CR]OUT (C),r\f[R], one byte at a
 time), ended by CR, LF or NUL.
-The one command is \f[CR]exit [N]\f[R], \f[I]N\f[R] a decimal number
-from 0 to 255 (default 0), the command word in any case; a line is at
-most 255 bytes of printable ASCII or TAB.
-jnext ends the run at the end of the frame the line was completed in (in
-the windows, an unattended quit like SIGTERM, with no dialog), so the
-program should park (\f[CR]di : halt\f[R]) after writing it.
-The first \f[CR]exit\f[R] wins.
-An invalid line is logged with the reason and makes the final status 1,
-whatever the status of any \f[CR]exit\f[R], except that a non\-zero one
-is kept; the machine keeps running.
+An empty line is ignored.
+A line is at most 255 bytes of printable ASCII or TAB, and the command
+word is in any case.
 Without the option the port is not decoded at all.
 Pick a port the Next does not decode: an even port is the ULA\(cqs,
 \f[CR]0xBEEF\f[R] is free.
+.PP
+\f[CR]exit [N]\f[R], \f[I]N\f[R] a decimal number from 0 to 255 (default
+0), ends the run at the end of the frame the line was completed in (in
+the windows, an unattended quit like SIGTERM, with no dialog), so the
+program should park (\f[CR]di : halt\f[R]) after writing it.
+The first \f[CR]exit\f[R] wins.
+.PP
+\f[CR]printf \(dqFORMAT\(dq, EXPR, EXPR...\f[R] prints, with commas
+between the arguments.
+The output is only the bytes the format specifies: no log header and no
+added newline.
+It goes to standard output, or to the
+\f[B]\-\-magic\-script\-port\-file\f[R] \f[I]FILE\f[R] (truncated when
+jnext starts, or appended to with
+\f[B]\-\-magic\-script\-port\-file\-append\f[R]), and is flushed after
+every \f[CR]printf\f[R].
+The format escapes are \f[CR]\(rsn\f[R], \f[CR]\(rst\f[R],
+\f[CR]\(rs\(rs\f[R], \f[CR]\(rs\(dq\f[R] and \f[CR]\(rsxHH\f[R] (any
+byte); any other escape is an error.
+The conversions are \f[CR]d i u x X o c s\f[R] and \f[CR]%%\f[R], with
+the C flags \f[CR]\- + space 0 #\f[R], a width and a precision (0 to
+65535), on 32\-bit values: \f[CR]%x\f[R] of \-1 is \f[CR]ffffffff\f[R].
+\f[CR]%s\f[R] takes an address and prints the bytes read from the
+CPU\(cqs 64 KB view up to a NUL, the precision or 64 KB (then a warning
+in the log), wrapping at 0xFFFF, every byte as it is.
+Floating point, length modifiers, \f[CR]*\f[R], the \f[CR]\(aq\f[R]
+flag, flags C leaves undefined for a conversion (\f[CR]#\f[R] with
+\f[CR]d i u c s\f[R], \f[CR]0\f[R] with \f[CR]c s\f[R]) and an argument
+count that does not match the conversions are errors.
+Each argument is a debugger\-script expression (registers, flags,
+\f[CR]FRAME\f[R], \f[CR]mem[]\f[R], \f[CR]mem16[]\f[R],
+\f[CR]phys[]\f[R], \f[CR]nextreg[]\f[R], every operator,
+\f[CR]\(atsymbol\f[R] from a loaded map, \f[CR]cvar()\f[R] with
+\f[B]\-\-source\-map\f[R]), read\-only: no variables, no event names, no
+actions.
+The arguments are read when the \f[CR]OUT\f[R] that writes the line\(cqs
+terminator executes, with the machine as it is in the middle of that
+instruction (PC already past the \f[CR]OUT\f[R]), not at the end of the
+frame.
+.PP
+An invalid line (a bad format, a bad expression, a count mismatch, a
+\f[CR]%s\f[R] address out of range, a write failure) prints nothing, is
+logged with the reason and makes the final status 1, whatever the status
+of any \f[CR]exit\f[R], except that a non\-zero one is kept; the machine
+keeps running.
+See the user guide page \(lqThe magic script port\(rq for examples.
 .SH THE BROWSER BUILD
 The same emulator, built for WebAssembly, runs inside a web page.
 The page loads one script, \f[CR]jnext\-VERSION.js\f[R] (with
@@ -5730,7 +5782,8 @@ About 15 GB.
 .SH EXIT STATUS
 \f[B]jnext\f[R] exits 0 on success and non\-zero on error.
 With \f[B]\-\-magic\-script\-port\f[R] a program ends the run with its
-own status (\f[CR]exit N\f[R]); jnext itself uses 1 for errors.
+own status (\f[CR]exit N\f[R]), and an invalid \f[CR]printf\f[R] line
+makes it 1; jnext itself uses 1 for errors.
 A command\-line usage error (an unknown option, or a value an option
 does not accept) exits 1.
 In particular it exits non\-zero when a

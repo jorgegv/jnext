@@ -2418,6 +2418,8 @@
       
         
       
+        
+      
     
     
     
@@ -2678,6 +2680,34 @@
     
   
     The magic breakpoint and the magic port
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../functions/22-the-magic-script-port.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    The magic script port
   
 
     
@@ -4785,6 +4815,9 @@ triggers the register's own read side effects (NR 0x1E/0x1F, for instance,
 are read as they are). Every name reads the machine as it is when the rule
 runs — except <code>PC</code> and <code>CYCLE</code> inside an event rule, which are the event's
 (see <a href="03-events.html#when-a-rule-runs">Events</a>).</p>
+<p>The same names work in the arguments of a <a href="../functions/22-the-magic-script-port.html">magic script port
+<code>printf</code></a>, which prints them from the
+program itself, with no script.</p>
 <p>Most of these names can also be changed with <code>set</code>: see <a href="08-changing-the-machine.html">Changing the
 machine</a>.</p>
 <h2 id="registers-and-flags">Registers and flags<a class="headerlink" href="#registers-and-flags" title="Permanent link">&para;</a></h2>

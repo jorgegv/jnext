@@ -2416,6 +2416,8 @@
       
         
       
+        
+      
     
     
     
@@ -2676,6 +2678,34 @@
     
   
     The magic breakpoint and the magic port
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../06-debugger/functions/22-the-magic-script-port.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    The magic script port
   
 
     
@@ -6346,10 +6376,20 @@ Requires <strong>--magic-port</strong>.</dd>
 <dt><strong>--magic-script-port</strong> <em>PORT</em></dt>
 <dd>Enable the magic script port at <em>PORT</em> (hex, <code>0x</code> prefix optional,
 for example <code>0xBEEF</code>): a program writes a command line to it, byte
-by byte, and <code>exit [N]</code> ends the run with status <em>N</em> (0 to 255,
-default 0). Cannot share <em>PORT</em> with <strong>--magic-port</strong>. See <a href="../06-debugger/functions/08-the-magic-breakpoint-and-the-magic-port.html">The
-magic breakpoint and the magic
+by byte; <code>exit [N]</code> ends the run with status <em>N</em> (0 to 255,
+default 0) and <code>printf "FORMAT", ...</code> prints values from the
+machine. Cannot share <em>PORT</em> with <strong>--magic-port</strong>. See <a href="../06-debugger/functions/22-the-magic-script-port.html">The magic
+script port</a>.</dd>
+<dt><strong>--magic-script-port-file</strong> <em>FILE</em></dt>
+<dd>Write the <code>printf</code> output of the magic script port to <em>FILE</em>,
+truncated when jnext starts, instead of standard output. Requires
+<strong>--magic-script-port</strong>; a <em>FILE</em> that cannot be created is a
+startup error. See <a href="../06-debugger/functions/22-the-magic-script-port.html">The magic script
 port</a>.</dd>
+<dt><strong>--magic-script-port-file-append</strong></dt>
+<dd>Append the <code>printf</code> output to the <strong>--magic-script-port-file</strong>
+<em>FILE</em> instead of truncating it. Requires
+<strong>--magic-script-port-file</strong>.</dd>
 <dt><strong>--profile</strong></dt>
 <dd>Enable the CPU T-state profiler. It allocates an mmap’d histogram
 and accumulates one entry per executed instruction; on exit the
