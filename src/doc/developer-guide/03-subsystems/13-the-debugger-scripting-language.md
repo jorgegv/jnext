@@ -221,11 +221,13 @@ Every engine log line is stamped `[jds F:frame C:cycle]`.
 reserved words); `log to NAME` is `Action::name` / `name_pos`, resolved by the
 checker to `Action::slot`, the index into `Script::targets`. The `ScriptEngine::Unit`
 owns the open files (`sinks`, one `FILE*` per target) and `load()` opens them in two
-phases, after the rules' subscriptions are built and before any is registered: every
-target is opened for append, which creates a missing file and truncates nothing, and
-only when all have opened are the ones without `append` truncated (a second `fopen "wb"`
-closed at once). So a script that fails to load has emptied none of its files, and the
-errors are positioned at the file string. The handles stay append-only, so two targets
+phases, as its last step, after every other check has passed and the subscriptions are
+registered: every target is opened for append, which creates a missing file and truncates
+nothing, and only when all have opened are the ones without `append` truncated (a second
+`fopen "wb"` closed at once). So a script rejected for any other reason has emptied none of
+its files, and an open error is positioned at the file string and unregisters the rules.
+(One host-file case remains: if a `wb` open fails after an earlier target was truncated,
+that earlier file stays empty.) The handles stay append-only, so two targets
 or two scripts on one file (an alias of any kind) interleave lines in write order and
 never overwrite one another; truncation happens only at load, which is why a reload
 (`unload_all()` closes the files through `units_.clear()`) empties the files again.

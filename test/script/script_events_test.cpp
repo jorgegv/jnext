@@ -3659,7 +3659,8 @@ static void logt_rows() {
         want += "%\n";
         check("SCRIPT-EV-LOGT-04", "a formatted targeted line: indent, C conversions with flags and width, `%s` an address, "
                                    "`%c` 0 a NUL byte, `%%`; the file holds exactly those bytes",
-              ok && slurp(p) == want, dstr(g.last.errors) + " len=" + std::to_string(slurp(p).size()));
+              ok && slurp(p) == want && g.sink.count("without a NUL") == 0,
+              dstr(g.last.errors) + " len=" + std::to_string(slurp(p).size()) + g.sink.tail());
     }
     {
         const std::string p = sev_tmp("logt05.txt");
@@ -3759,6 +3760,16 @@ static void logt_rows() {
         g.frames(1);
         check("SCRIPT-EV-LOGT-11", "a non-ASCII (UTF-8) file name is passed through unchanged and the line is read back by it",
               ok && slurp(p) == "u\n", dstr(g.last.errors));
+    }
+    {
+        const std::string keep = sev_tmp("logt12.txt");
+        write_file(keep, "KEEP");
+        Rig g(kWriter);
+        const bool ok = g.load("log_target t \"" + keep + "\"\non execute 0x10000 do log to t \"x\" end\n");
+        check("SCRIPT-EV-LOGT-12", "a script rejected for another load error (a filter bound out of range) empties none of its log "
+                                   "target files: the files are opened last",
+              !ok && !g.last.errors.empty() && slurp(keep) == "KEEP" && g.subs().empty(),
+              dstr(g.last.errors) + " file=[" + slurp(keep) + "]");
     }
     {
         const std::string t = sev_tmp("logt-host-t.txt"), u = sev_tmp("logt-host-u.txt");

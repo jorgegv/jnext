@@ -220,27 +220,6 @@ LoadResult ScriptEngine::load(const std::string& text, const std::string& file) 
         rec->enabled = !r.disabled;
         u->rules.push_back(std::move(rec));
     }
-    // Log targets (GH #653), two phases so that a failing one truncates no file:
-    // open every one for append (creates a missing file, truncates nothing), and
-    // only when all opened, truncate the ones that are not `append`.
-    for (const LogTargetDecl& t : u->parsed.script.targets) {
-        FilePtr f(std::fopen(t.path.c_str(), "ab"));
-        if (!f) {
-            out.errors.push_back(Diagnostic{t.path_pos, "log target `" + t.name + "`: cannot open \"" +
-                                                            t.path + "\": " + std::strerror(errno)});
-            return out;
-        }
-        u->sinks.push_back(std::move(f));
-    }
-    for (const LogTargetDecl& t : u->parsed.script.targets) {
-        if (t.append) continue;
-        FilePtr f(std::fopen(t.path.c_str(), "wb"));
-        if (!f) {
-            out.errors.push_back(Diagnostic{t.path_pos, "log target `" + t.name + "`: cannot truncate \"" +
-                                                            t.path + "\": " + std::strerror(errno)});
-            return out;
-        }
-    }
     // Build every subscription first: a filter error anywhere rejects the
     // whole script before anything is registered.
     for (auto& rec : u->rules) {
@@ -263,6 +242,33 @@ LoadResult ScriptEngine::load(const std::string& text, const std::string& file) 
         for (auto& rec : u->rules)
             for (dbg::EventId id : rec->subs) dbg_.unsubscribe(cid_, id);
         return out;
+    }
+    auto unload_subs = [&]() {
+        for (auto& rec : u->rules)
+            for (dbg::EventId id : rec->subs) dbg_.unsubscribe(cid_, id);
+        return out;
+    };
+    // Log targets (GH #653), last, after every other load error is ruled out, so a script that
+    // does not load empties no file. Two phases so that a failing target truncates none either:
+    // open every one for append (creates a missing file, truncates nothing), and
+    // only when all opened, truncate the ones that are not `append`.
+    for (const LogTargetDecl& t : u->parsed.script.targets) {
+        FilePtr f(std::fopen(t.path.c_str(), "ab"));
+        if (!f) {
+            out.errors.push_back(Diagnostic{t.path_pos, "log target `" + t.name + "`: cannot open \"" +
+                                                            t.path + "\": " + std::strerror(errno)});
+            return unload_subs();
+        }
+        u->sinks.push_back(std::move(f));
+    }
+    for (const LogTargetDecl& t : u->parsed.script.targets) {
+        if (t.append) continue;
+        FilePtr f(std::fopen(t.path.c_str(), "wb"));
+        if (!f) {
+            out.errors.push_back(Diagnostic{t.path_pos, "log target `" + t.name + "`: cannot truncate \"" +
+                                                            t.path + "\": " + std::strerror(errno)});
+            return unload_subs();
+        }
     }
     for (const Diagnostic& w : out.warnings)
         log(dbg::LogLevel::Warn, "SCRIPT WARNING " + file + ":" + w.to_string());
