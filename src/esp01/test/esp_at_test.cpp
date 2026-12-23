@@ -3533,14 +3533,16 @@ int main() {
         {   Rig r; enter(r);
             r.tr.peer_closes(); r.settle();
             const bool quiet_in = r.take().empty();
+            const bool gate_down = !r.eng.wants_tick();
             r.send("zz"); quiet(r, GAP); r.eng.poll();
             const bool dropped = r.tr.sent.empty();
             r.send("+++"); quiet(r, GAP); r.settle();
             const std::string closed = r.take();
             r.send("AT+CIPCLOSE\r\n"); r.drain();
             check("TPM-20", "peer close in passthrough: nothing printed, guest bytes dropped, "
-                  "CLOSED after +++ (no redial: known divergence), CIPCLOSE is ERROR",
-                  quiet_in && dropped && closed == "\r\nCLOSED\r\n" &&
+                  "the tick gate drops, CLOSED after +++ (no redial: known divergence), "
+                  "CIPCLOSE is ERROR",
+                  quiet_in && gate_down && dropped && closed == "\r\nCLOSED\r\n" &&
                   r.take() == "\r\nERROR\r\n"); }
         {   Rig r; enter(r, true);
             r.send("ab"); quiet(r, GAP); r.send("cd"); quiet(r, GAP); r.eng.poll();
@@ -3646,6 +3648,87 @@ int main() {
         {   Rig r; r.connect(); r.send("AT+CIPSEND=5\r\n"); r.drain();
             check_eq("TPM-28", "a session that never sets CIPMODE=1 keeps the counted prompt",
                      r.take(), "\r\nOK\r\n> "); }
+        {   Rig r; enter(r);
+            r.send("AT+CIPMODE=0\r\n");           // data, not a command: still in passthrough
+            quiet(r, GAP); r.eng.poll();
+            r.send("+++"); quiet(r, GAP);
+            r.send("AT+CIPMODE=0\r\n"); r.drain();
+            std::string z = r.take();
+            r.send("AT+CIPMODE?\r\n"); r.drain();
+            std::string q = r.take();
+            r.send("AT+CIPSEND=5\r\n"); r.drain();
+            std::string c = r.take();
+            r.send("AT+CIPSEND\r\n"); r.drain();
+            check_eq("TPM-29", "after +++ and AT+CIPMODE=0: OK, the query says 0, the counted "
+                     "send is back and a bare AT+CIPSEND is ERROR", z + q + c + r.take(),
+                     "\r\nOK\r\n\r\n+CIPMODE:0\r\n\r\nOK\r\n\r\nOK\r\n> \r\nERROR\r\n"); }
+        {   FakeTransport tr;                    // started, NO clock installed
+            ThreadedEsp   esp{tr};
+            std::string guest;
+            esp.set_output([&guest](std::uint8_t b) { guest.push_back(static_cast<char>(b)); });
+            esp.start();
+            auto pump = [&](const std::string& s) {
+                for (unsigned char c : s) esp.receive(c);
+                for (int i = 0; i < 200; ++i) {
+                    esp.wait_idle(50);
+                    for (int j = 0; j < 4096 && esp.wants_tick(); ++j) esp.tick(BYTE_TICKS, BYTE_TICKS);
+                    if (!esp.wants_tick()) break;
+                }
+            };
+            // Emulated time with the guest silent: tick() alone must advance it.
+            auto gap = [&] {
+                for (int i = 0; i < 8; ++i) {
+                    esp.tick(100000, 100000);
+                    std::this_thread::sleep_for(std::chrono::milliseconds(1));
+                }
+                esp.wait_idle(200);
+            };
+            pump("AT+CIPSTART=\"TCP\",\"example.test\",2048\r\n");
+            pump("AT+CIPMODE=1\r\n");
+            pump("AT+CIPSEND\r\n");
+            guest.clear();
+            esp.receive('x');   gap();
+            for (unsigned char c : std::string("+++")) esp.receive(c);
+            gap();
+            pump("AT\r\n");
+            esp.wait_idle(200);
+            const std::string reply = guest;
+            esp.stop();
+            check("TPM-30", "ThreadedEsp with no clock installed: tick() advances its own time, "
+                  "so +++ still escapes and is never sent",
+                  reply == "\r\nOK\r\n" && tr.sent == "x"); }
+        {   FakeTransport tr;                    // NOT started, host clock installed
+            ThreadedEsp   esp{tr};
+            std::uint64_t t = 1000;
+            esp.set_emulated_clock([&t] { return t; }, 28000000);
+            esp.set_output([](std::uint8_t) {});
+            auto pump = [&](const std::string& s) {
+                for (unsigned char c : s) esp.receive(c);
+                for (int i = 0; i < 200; ++i) {
+                    esp.poll();
+                    if (!esp.wants_tick()) break;
+                    for (int j = 0; j < 4096 && esp.wants_tick(); ++j) esp.tick(BYTE_TICKS, BYTE_TICKS);
+                }
+                esp.poll();
+            };
+            pump("AT+CIPSTART=\"UDP\",\"time.test\",123\r\n");
+            pump("AT+CIPMODE=1\r\n");
+            pump("AT+CIPSEND\r\n");
+            for (unsigned char c : std::string("ab")) esp.receive(c);
+            t += 840000;                                   // 30 ms, no tick between
+            for (unsigned char c : std::string("cd")) esp.receive(c);
+            t += 840000;
+            esp.tick(1, 1); esp.poll();
+            check("TPM-31", "ThreadedEsp not started: bytes 30 ms apart on the host clock are "
+                  "two UDP datagrams (the passive path stamps with the caller's clock)",
+                  tr.sent_datagrams.size() == 2 && tr.sent_datagrams[0] == "ab" &&
+                  tr.sent_datagrams[1] == "cd"); }
+        {   Rig r; enter(r);
+            std::string big(5000, 'q');
+            r.tr.queue_from_peer(big);
+            r.eng.poll(); r.eng.poll();
+            check("TPM-32", "passthrough keeps the guest-bound wire one chunk deep across polls "
+                  "with no tick", r.eng.pending_to_guest() <= 2048 && r.eng.pending_to_guest() > 0); }
     }
 
     // ── AT+CIPSTATUS — the missing half of AT+CIPCLOSE=<id> ────────────

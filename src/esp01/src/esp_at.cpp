@@ -2343,7 +2343,11 @@ void AtEngine::refresh_tick_gate() {
     // session would pay a tick per instruction for nothing).
     bool work = !wire_.empty() || !pt_packet_.empty();
     for (std::size_t cid = 0; !work && cid < MAX_CONNECTIONS; ++cid) {
-        work = conn_[cid].has_peer_data() || conn_[cid].close_pending;
+        // In passthrough the owed CLOSED is held until `+++` (D3), so it is no
+        // work and must not keep the gate up for the rest of the session.
+        const bool owed_close = conn_[cid].close_pending &&
+                                !(mode_ == Mode::Passthrough && cid == SINGLE_CID);
+        work = conn_[cid].has_peer_data() || owed_close;
     }
     tick_wanted_ = work;
 }

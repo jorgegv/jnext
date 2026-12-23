@@ -112,10 +112,14 @@ PY
         # What the peer was sent: the GET line, then status lines that all start
         # with '!' (the card's v0.2.0 writes "!1" or "!" in them: the first byte
         # is the status), at least five of them (one per block, the remainder
-        # request, the final acknowledgement), and then the exit chatter. That
-        # command sends `+++AT+CIPMODE=0` as ONE burst, which the firmware
-        # also takes as data (a packet is `+++` only when alone), so the peer
-        # sees it. A retry '<' or anything else fails here.
+        # request, the final acknowledgement), and then the exit chatter. The
+        # card's v0.2.0 sends its first `+++` glued to the last acknowledgement
+        # (`!\r\n!\r\n+++`), which the firmware takes as data (a packet is `+++`
+        # only when alone), then `AT+CIPMODE=0` as a packet of its own, also
+        # data; it times out waiting for the OK, retries `+++` after its own
+        # guard time, and that one escapes. The peer therefore sees the glued
+        # `+++` and the `AT+CIPMODE=0`; the log assertions below check the escape.
+        # A retry '<' or anything else fails the peer check.
         rx_check=$(python3 -I - "$peer_log" <<'PY'
 import sys
 data = b""
@@ -135,6 +139,12 @@ PY
 )
         [[ "$rx_check" == ok ]] \
             || faults+=("the peer was sent ${rx_check#bad }, expected GET pt.bin and at least five '!' status lines, no retry")
+        # The real client leaves passthrough (its retried +++ escapes) and then
+        # runs its exit commands as commands: CIPMODE=0, then CIPCLOSE.
+        grep -aq '+++ - leaving passthrough' "$run_log" \
+            || faults+=("nbnget never left passthrough: no '+++ - leaving passthrough' in the esp01 log")
+        grep -aq 'AT <- "AT+CIPCLOSE"' "$run_log" \
+            || faults+=("nbnget never ran AT+CIPCLOSE after leaving passthrough")
         grep -aq 'peer: transfer complete' "$peer_log" \
             || faults+=("the peer never saw the final acknowledgement")
 
