@@ -1680,6 +1680,10 @@ int main()
                      !fec && it != std::filesystem::directory_iterator(); it.increment(fec)) ++n;
                 return n;
             };
+            {   // an empty cache directory, so a stored recording adds a file the count can see
+                std::error_code rec_ec;
+                std::filesystem::remove_all(warm_start::cache_dir(), rec_ec);
+            }
             const size_t files_before = count_files();
             LogTap tap(Log::emulator());
             const Emulator::WarmStartProgress p = host.prepare_warm_start(50);
