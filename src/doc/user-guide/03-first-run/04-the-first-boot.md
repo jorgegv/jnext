@@ -37,3 +37,18 @@ with **D**), tick **Hide the screen during fast boot**
 in Preferences (`--set startup.fast_boot_hide_screen=true` for one run). The
 window stays black until fast boot ends; any key shows the screen at once. If
 the first picture is still the start-up, raise **Fast boot**.
+
+**Instant boot.** Tick **Instant boot into NextZXOS** in Preferences (`--instant-boot`
+for one run; `--set startup.instant_boot=false` turns the saved setting off for one run) to skip
+the firmware as well: JNEXT starts from a recording of the firmware boot, taken at the moment
+the firmware hands over to NextZXOS. What the firmware does (its splash and its menu) does not
+run; what NextZXOS does (its own start-up, your `autoexec.bas`, the menu) runs live as usual,
+and the clock it reads is the live one. The first start, and the first after a file the
+firmware reads changes (a new NextZXOS distribution, the `config.ini` of the machine) or the
+card changes size, takes about two seconds longer to make the recording, which is kept in
+`~/.jnext/warm-start/`. Editing your own files, `autoexec.bas` included, does not cost a new
+recording. It applies to the launch of a plain Next with an SD card only: with a program to load
+(`--load`) or in the browser it is not used (the log says so), and a hard reset or **F1**
+boots the firmware as before, which is how to reach its menu. With **Fast boot** also on, fast
+boot's window still ends at the same point of the boot. The CPU speed given at start does not
+apply: NextZXOS has set its own by then.

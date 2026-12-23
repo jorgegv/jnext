@@ -18,6 +18,17 @@ work on the emulated timeline, loads a program or records, it has no effect
 under `--headless`, and it never changes the emulated machine, only how fast
 the host runs it.
 
+**Instant boot and frame numbers.** With `--instant-boot` the machine starts from a recording
+of the firmware boot, so the first frames (about 486 of them, the firmware's) never run:
+`on frame N` rules and breakpoints below that point never fire, and a breakpoint in the firmware
+does not stop. Frame numbers are not rebased: frame N after an instant boot is frame N of a
+normal boot, so `on frame N` rules keep their meaning above the handover. The `--delayed-*`
+options (screenshots, exit, key presses, and their seconds forms) count from the launch, not from
+the machine's frame 0, so after an instant boot they land about 486 machine frames later than
+after a normal one: subtract the frame the log reports (`instant boot: restored ... (machine frame
+N)`). Do not use it
+where the firmware's own start-up is under test.
+
 **Pin the clock.** Anything that draws the date or time — the NextZXOS menu,
 most obviously — changes between runs. `--rtc` freezes it:
 

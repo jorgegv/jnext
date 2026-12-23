@@ -200,7 +200,7 @@
   <div class="md-source__repository">
     GitHub
     <ul class="md-source__facts jnext-facts">
-      <li class="md-source__fact" title="the jnext version this guide was rendered from">This version: v1.5.34</li>
+      <li class="md-source__fact" title="the jnext version this guide was rendered from">This version: v1.5.39</li>
       <li class="md-source__fact" id="jnext-latest-fact" title="version.yaml on GitHub main, fetched live and uncached">Latest version: &mdash;</li>
     </ul>
   </div>
@@ -281,7 +281,7 @@
   <div class="md-source__repository">
     GitHub
     <ul class="md-source__facts jnext-facts">
-      <li class="md-source__fact" title="the jnext version this guide was rendered from">This version: v1.5.34</li>
+      <li class="md-source__fact" title="the jnext version this guide was rendered from">This version: v1.5.39</li>
       <li class="md-source__fact" id="jnext-latest-fact" title="version.yaml on GitHub main, fetched live and uncached">Latest version: &mdash;</li>
     </ul>
   </div>
@@ -4618,7 +4618,10 @@
 
 
 <h1 id="73-exit-codes-and-the-capture-that-was-never-taken">7.3 Exit codes, and the capture that was never taken<a class="headerlink" href="#73-exit-codes-and-the-capture-that-was-never-taken" title="Permanent link">&para;</a></h1>
-<p><code>jnext</code> exits 0 on success and non-zero on error. One case deserves calling
+<p><code>jnext</code> exits 0 on success and non-zero on error. With <code>--magic-script-port</code>,
+a program can end the run with its own status (<code>exit 7</code>); JNEXT itself uses 1
+for errors, so a program that wants to be told apart from a failure of the run
+should pick another number. One case deserves calling
 out, because it is the one that silently ruins a CI pipeline everywhere else:</p>
 <blockquote>
 <p><strong>A screenshot that was requested and never taken is an error.</strong> If the run

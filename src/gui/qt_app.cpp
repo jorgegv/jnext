@@ -12,6 +12,7 @@
 #include "platform/cli_capture.h"
 #include "platform/cli_delay.h"
 #include "platform/auto_exit.h"
+#include "platform/guest_exit.h"   // GH #644
 #include "platform/coverage_startup.h"   // GH #388
 #include "platform/bug_report_at_exit.h"
 #include "platform/re_export_at_exit.h"   // GH #389
@@ -918,6 +919,15 @@ void QtApp::TickEffects::post_frames(int frames_rendered) {
     // paused tick emulates nothing, so the hold is not yet honoured) lives in
     // Router::on_tick_end and is pinned by rows RT-04a/b/c.
     a.key_router_.on_tick_end(frames_rendered);
+
+    // GH #644 — the program's magic script `exit [N]`: an unattended quit (as a
+    // signal), before the cold-boot polls so a same-frame reset cannot drop it.
+    if (take_guest_exit(a.emulator_, a.exit_code_, a.run_end_)) {
+        a.main_window_->set_unattended(true);
+        if (!emulator_finish_rzx(a.emulator_, a.rzx_record_file_)) a.exit_code_ = 1;
+        a.qapp_->quit();
+        return;
+    }
 
     // GH #386 - a Quick Save / Quick Load that has waited its turn behind the
     // keys typed before it. The Router holds every later key until

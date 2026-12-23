@@ -202,7 +202,7 @@
   <div class="md-source__repository">
     GitHub
     <ul class="md-source__facts jnext-facts">
-      <li class="md-source__fact" title="the jnext version this guide was rendered from">This version: v1.5.34</li>
+      <li class="md-source__fact" title="the jnext version this guide was rendered from">This version: v1.5.39</li>
       <li class="md-source__fact" id="jnext-latest-fact" title="version.yaml on GitHub main, fetched live and uncached">Latest version: &mdash;</li>
     </ul>
   </div>
@@ -283,7 +283,7 @@
   <div class="md-source__repository">
     GitHub
     <ul class="md-source__facts jnext-facts">
-      <li class="md-source__fact" title="the jnext version this guide was rendered from">This version: v1.5.34</li>
+      <li class="md-source__fact" title="the jnext version this guide was rendered from">This version: v1.5.39</li>
       <li class="md-source__fact" id="jnext-latest-fact" title="version.yaml on GitHub main, fetched live and uncached">Latest version: &mdash;</li>
     </ul>
   </div>
@@ -3386,7 +3386,10 @@ tarball and zip, the rpm, the deb and the Windows zips carry the 48K ROM symbol
 map <code>48rom.map</code> (<code>share/jnext</code> in the rpm and deb, the zip root in the Windows
 zips; the Flatpak build checks its <code>share/jnext</code> too, and <code>verify-macos-dmg</code>
 checks the macOS bundle's <code>Contents/Resources</code>), and that <code>jnext.exe</code>
-is a GUI-subsystem binary with no stray console window attached. Each row
+is a GUI-subsystem binary with no stray console window attached and that
+<code>jnext.com</code>, the console launcher that makes a command prompt wait for it, ships
+in every Windows zip, runs the staged build correctly under a wine console and
+returns its exit status. Each row
 checks the artifact named for the current <code>version.yaml</code> version, after
 deleting earlier ones: a build directory keeps every previous version's
 artifacts, and a row that took the first match once passed on the previous

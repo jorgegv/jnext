@@ -406,7 +406,9 @@ with status 1.
 **--warm-start-regenerate**
 
 :   Discard the cached warm-start recording and take a fresh one on the
-    next **--load** of a `.nex` file.
+    next **--load** of a `.nex` file. With **--instant-boot** (or the
+    Preference) it also discards the boot recording and takes a fresh
+    one.
 
     A **--load** of a `.nex` on the ZX Spectrum Next runs the program on
     a RECORDING of a real firmware boot, not on the machine **jnext**
@@ -533,6 +535,31 @@ with status 1.
     screenshots, recordings and the debugger still see the real screen.
     **--headless** runs uncapped already, so there it has no effect, and
     **jnext** warns. The same as `--set startup.fast_boot_seconds`.
+
+**--instant-boot**
+:   Start a plain Next from a recording of the firmware boot, straight
+    into NextZXOS, instead of running the firmware (the splash, its
+    menu) first. The recording ends at the firmware’s handover to
+    NextZXOS, so NextZXOS’s own start-up, its `autoexec.bas` and the
+    menu run live as usual, and editing anything under `/NEXTZXOS/` on
+    the card keeps the recording valid. The first start, and one after a
+    change to a file the firmware reads or to the card’s size, boots the
+    firmware once to record it (about two seconds longer); the recording
+    is kept in `~/.jnext/warm-start/`. Off by default. Only the Next
+    machine with an SD card, never when a program is loaded at start
+    (**--load**, **--inject**, **--rzx-play**) and not in the browser
+    build; **jnext** warns when asked and declined. It applies to the
+    launch only: a hard reset, **F1** and a machine change boot the
+    firmware, which is how to reach its menu. The machine frame counter
+    is not rebased (the first frame shown is the recording’s), so
+    `on frame N` script rules and **--fast-boot** keep their meaning,
+    but the **--delayed-\*** options count from the launch and so land
+    about 486 machine frames later, and the starting CPU speed is
+    replaced by the one NextZXOS had set, breakpoints in the firmware do
+    not fire and frames below the handover (about 486) never run. The
+    same as `--set startup.instant_boot=true`;
+    `--set startup.instant_boot=false` turns the saved Preference off
+    for one run.
 
 **--when-slow-prefer** *WHAT*
 
@@ -1753,6 +1780,14 @@ with status 1.
 :   Magic-port output mode: `hex` (default), `dec`, `ascii`, `line`.
     Requires **--magic-port**.
 
+**--magic-script-port** *PORT*
+:   Enable the magic script port at *PORT* (hex, `0x` prefix optional,
+    for example `0xBEEF`): a program writes a command line to it, byte
+    by byte, and `exit [N]` ends the run with status *N* (0 to 255,
+    default 0). Cannot share *PORT* with **--magic-port**. See [The
+    magic breakpoint and the magic
+    port](../06-debugger/functions/08-the-magic-breakpoint-and-the-magic-port.md).
+
 **--profile**
 :   Enable the CPU T-state profiler. It allocates an mmap’d histogram
     and accumulates one entry per executed instruction; on exit the
@@ -1841,6 +1876,11 @@ use the key: the Qt window, the SDL-only build (both interactive) or
 `startup.fast_boot_seconds` *0..60*
 :   Seconds of a plain Next start run at maximum speed, 0 = off;
     **--fast-boot**. The Qt window and the SDL-only build.
+
+`startup.instant_boot` *true\|false*
+:   Start a plain Next from a recording of the firmware boot;
+    **--instant-boot**. Default false. The Qt window, the SDL-only build
+    and **--headless**.
 
 `startup.fast_boot_hide_screen` *true\|false*
 :   Keep the window black while fast boot runs; any key, a pause or a

@@ -17,6 +17,7 @@ namespace jnext { namespace zip { class Reader; } namespace jns { struct Manifes
 #include "core/emulator_config.h"
 #include "core/esxdos_hostfs.h"
 #include "core/jns_snapshot.h"
+#include "core/magic_script.h"
 #include "core/extended_nex_host.h"
 #include "core/scheduler.h"
 #include "cpu/z80_cpu.h"
@@ -260,6 +261,20 @@ public:
         return r;
     }
 
+    /// GH #644: the magic script port's `exit [N]`. Latched (first wins) and
+    /// consumed once by the frontend after run_frame(), like the hard reset.
+    std::optional<int> take_guest_exit_request() {
+        auto r = guest_exit_request_;
+        guest_exit_request_.reset();
+        return r;
+    }
+    /// An invalid line was written to the magic script port (consume-once).
+    bool take_magic_script_failure() {
+        bool r = magic_script_failed_;
+        magic_script_failed_ = false;
+        return r;
+    }
+
     /// Consume a sibling-NEX request raised by the esxDOS callback.
     std::string take_nex_load_request();
 
@@ -431,6 +446,36 @@ public:
     /// The recorded state, empty until ensure_warm_start_state() succeeds.
     const std::vector<uint8_t>& warm_start_state() const { return warm_start_state_; }
 
+    // ── Instant boot (GH #643) ───────────────────────────────────────────
+
+    /// What the last instant_boot() did, for the log lines and the tests.
+    struct InstantBootReport {
+        bool restored = false;          ///< the machine was replaced by the recording
+        bool from_cache = false;        ///< the recording came from the cache file, not a fresh boot
+        uint32_t frame = 0;             ///< frame_num() right after the restore
+        uint32_t recorded_frames = 0;   ///< frames the recording boot ran (0 on a cache hit)
+        uint32_t sectors = 0;           ///< sectors in the firmware's read set (fresh recording only)
+        std::string path;               ///< the boot recording's file
+        std::vector<std::pair<uint32_t, uint32_t>> runs;   ///< the firmware's read set: (first sector, count)
+    };
+
+    /// Replace this freshly init()ed machine (nothing has run) by a recording of the firmware's
+    /// boot, taken at its handover to NextZXOS: the first frame boundary after the soft reset
+    /// (NR 0x02 bit 0) made once the machine type is committed. The recording is the cache
+    /// file `boot-m<N>.jwss` when its key still holds, else it is recorded here on a machine
+    /// of its own and cached. False, with the machine init()ed as before (a normal boot),
+    /// when it cannot; the reason is logged. Launch only: the caller decides whether to ask.
+    bool instant_boot();
+    const InstantBootReport& instant_boot_report() const { return instant_boot_report_; }
+
+    /// The firmware has made its soft reset into NextZXOS (not state; cleared by a hard init()).
+    bool boot_handover_seen() const { return boot_handover_seen_; }
+
+    /// Tests only: called after every frame of an instant-boot recording, with the recorder.
+    static void set_instant_boot_recorder_hook_for_test(std::function<void(Emulator&, uint32_t)> hook);
+    /// Tests only: called with the state instant_boot() is about to restore (a hand-damaged one).
+    static void set_instant_boot_state_hook_for_test(std::function<void(std::vector<uint8_t>&)> hook);
+
     /// Is NextZXOS resident RIGHT NOW? The capture criterion, checked after
     /// the recording boot and again after the restore.
     ///
@@ -448,6 +493,8 @@ public:
     /// 50 Hz frame count times 6.
     static constexpr uint32_t kWarmStartUnitsPer50HzFrame = 6;
     static constexpr uint32_t kWarmStartUnitsPer60HzFrame = 5;
+    /// The instant-boot recording gives up after this many emulated-time units (1200 frames at 50 Hz).
+    static constexpr uint32_t kInstantBootBudgetUnits = 1200 * kWarmStartUnitsPer50HzFrame;
     /// T0: frame 400, the EARLIEST look at the machine. From T0 the recipe waits
     /// (WsPhase::kCommit) while the firmware is still loading, i.e. the boot-ROM
     /// overlay is off but NR 0x03 config mode is still set (VHDL zxnext.vhd: any
@@ -2400,6 +2447,10 @@ private:
     /// Task 70 — set by request_hard_reset() (NR 0x02 bit 1 / F1); consumed by
     /// the host frontend after run_frame() to perform a cold boot.
     bool hard_reset_requested_ = false;
+    std::string        magic_port_line_;         // the magic port's `line` mode buffer (GH #644)
+    MagicScript        magic_script_;            // GH #644, host-side, never serialised
+    std::optional<int> guest_exit_request_;
+    bool               magic_script_failed_ = false;
 
     /// Task 27 C6 — frontend render hint (see set_render_enabled()). NOT
     /// serialised: it is host-presentation state, not machine state.
@@ -2706,6 +2757,11 @@ private:
     /// a DIFFERENT image (File > Insert SD Card Image) gets its own chance; the
     /// verdict belongs to the card, not to the run.
     std::string warm_start_failed_image_;
+
+    bool boot_handover_seen_ = false;
+    InstantBootReport instant_boot_report_;
+    /// The state to restore for instant_boot(): the cache hit or a fresh recording.
+    bool instant_boot_state(std::vector<uint8_t>& state);
 
     /// Start a recording: a freshly constructed Emulator at power-on state,
     /// initialised for the boot. False, having logged why, when it cannot.

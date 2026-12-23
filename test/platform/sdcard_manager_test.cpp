@@ -74,6 +74,9 @@ extern "C" {
 #include <set>
 #include <string>
 #include <vector>
+#include <chrono>
+#include <ctime>
+#include "../sdcard_file_add/sdcard_dirent_oracle.h"
 
 namespace fs = std::filesystem;
 using sdcard::FileAddStatus;
@@ -460,6 +463,29 @@ int main() {
         check("SDMT-01", "host to card, two files and a folder: all on the card with their bytes, done lists 3, the gate runs once per item and each before that item's write",
               r.done.size() == 3 && r.failed.empty() && r.error.empty() && !r.cancelled && r.card_write_attempted &&
                   first_before_any_write && content && hk.count("gate") == 3 && hk.count("ask") == 0,
+              rep_str(r));
+    }
+    // SDMT-46 (GH #647): the Copy Here path (run_transfer -> add_to_image): a file and a folder land on the card with
+    // their host dates (modified and created fields), not FatFs's fixed 2025-06-01. Oracle: the raw directory entry.
+    {
+        Img c(G);
+        Hk hk;
+        sm::TransferHooks h = hk.hooks();
+        fs::create_directories(host / "tsdir");
+        write_host_file(host / "ts.bin", kOne);
+        write_host_file(host / "tsdir" / "q.bin", kTwo);
+        set_host_mtime(host / "ts.bin", 2026, 12, 20, 21, 0, 4);
+        set_host_mtime(host / "tsdir" / "q.bin", 2025, 7, 8, 9, 10, 12);
+        set_host_mtime(host / "tsdir", 2024, 3, 4, 5, 6, 8);
+        const sm::TransferReport r = sm::run_transfer(host_req(c.p, "/", {host / "ts.bin", host / "tsdir"}), h);
+        const RawDirent f = raw_dirent(c.p, "/ts.bin"), d = raw_dirent(c.p, "/tsdir"), q = raw_dirent(c.p, "/tsdir/q.bin");
+        auto at = [](const RawDirent& e, int y, int mo, int dd, int hh, int mi, int ss) {
+            return e.found && e.wrt_date == dent_date(y, mo, dd) && e.wrt_time == dent_time(hh, mi, ss) &&
+                   e.crt_date == e.wrt_date && e.crt_time == e.wrt_time;
+        };
+        check("SDMT-46", "host to card (Copy Here): a file, a folder and the file inside it carry their host dates, not 2025-06-01",
+              r.done.size() == 2 && r.failed.empty() && at(f, 2026, 12, 20, 21, 0, 4) && at(d, 2024, 3, 4, 5, 6, 8) &&
+                  at(q, 2025, 7, 8, 9, 10, 12),
               rep_str(r));
     }
     // SDMT-02

@@ -200,7 +200,7 @@
   <div class="md-source__repository">
     GitHub
     <ul class="md-source__facts jnext-facts">
-      <li class="md-source__fact" title="the jnext version this guide was rendered from">This version: v1.5.34</li>
+      <li class="md-source__fact" title="the jnext version this guide was rendered from">This version: v1.5.39</li>
       <li class="md-source__fact" id="jnext-latest-fact" title="version.yaml on GitHub main, fetched live and uncached">Latest version: &mdash;</li>
     </ul>
   </div>
@@ -281,7 +281,7 @@
   <div class="md-source__repository">
     GitHub
     <ul class="md-source__facts jnext-facts">
-      <li class="md-source__fact" title="the jnext version this guide was rendered from">This version: v1.5.34</li>
+      <li class="md-source__fact" title="the jnext version this guide was rendered from">This version: v1.5.39</li>
       <li class="md-source__fact" id="jnext-latest-fact" title="version.yaml on GitHub main, fetched live and uncached">Latest version: &mdash;</li>
     </ul>
   </div>
@@ -704,6 +704,17 @@
       Table of contents
     </label>
     <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#running-from-a-command-prompt" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Running from a command prompt
+      
+    </span>
+  </a>
+  
+</li>
       
         <li class="md-nav__item">
   <a href="#why-the-warning-appears" class="md-nav__link">
@@ -4749,6 +4760,19 @@ uninstalls it.</p>
 unrecognised app from starting</em> and show no publisher name. That is expected,
 and the next section explains why. Getting past it takes one of the routes
 below; you only do it once.</p>
+<h2 id="running-from-a-command-prompt">Running from a command prompt<a class="headerlink" href="#running-from-a-command-prompt" title="Permanent link">&para;</a></h2>
+<p>At a <code>cmd</code> prompt in the JNEXT folder, type <code>jnext</code> (not <code>jnext.exe</code>); in PowerShell
+type <code>.\jnext</code>, since PowerShell never runs a command from the current folder
+unless it is named that way. That runs
+<code>jnext.com</code>, a small launcher next to <code>jnext.exe</code>: it starts JNEXT, waits for it
+and gives the prompt back when JNEXT closes. Output, redirection
+(<code>jnext --version &gt;version.txt</code>), the exit status and batch files all work as
+for any other command. Typing <code>jnext.exe</code> returns to the prompt at once, because
+Windows does not wait for a program of that kind; it is what you double-click in
+Explorer. To start JNEXT from a prompt and keep using the prompt meanwhile, type
+<code>start jnext.exe</code>.</p>
+<p><code>jnext.com</code> is for the command line. Double-clicking it opens a console window
+that stays open while JNEXT runs, and closing that window closes JNEXT.</p>
 <h2 id="why-the-warning-appears">Why the warning appears<a class="headerlink" href="#why-the-warning-appears" title="Permanent link">&para;</a></h2>
 <p>JNEXT is not code-signed, and that is a deliberate choice. Authenticode signing
 requires a certificate bought from a commercial certificate authority and
@@ -4789,7 +4813,7 @@ depends on which tool you extract with: Explorer's own zip handler and WinRAR
 copy it onto every extracted file, while 7-Zip only does so when that option is
 turned on. Unblocking the zip first sidesteps the question. If you have already
 extracted, apply the same <strong>Properties → Unblock</strong> or <code>Unblock-File</code> to
-<code>jnext.exe</code> itself.</p>
+<code>jnext.exe</code> and <code>jnext.com</code>.</p>
 <p>This is you deciding to trust one particular download, which is why it names
 one file. Do <strong>not</strong> switch SmartScreen off, and do not add Microsoft Defender
 exclusions to avoid the prompt: this route covers a single download and leaves

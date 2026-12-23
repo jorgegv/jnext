@@ -32,6 +32,7 @@
 #include "platform/audio_pacing.h"
 #include "platform/config_keys.h"       // GH #417 --set
 #include "platform/fast_boot.h"        // GH #499 --fast-boot
+#include "platform/instant_boot.h"     // GH #643 --instant-boot
 #include "platform/pointer_capture.h"   // GH #365 --mouse-release
 #include "platform/emulator_boot.h"   // emulator_boot_machine (RZX playback)
 #include "platform/quit_signal.h"      // SIGINT/SIGTERM as a quit request (GH #364)
@@ -540,6 +541,8 @@ static int run_main(int argc, char* argv[]) {
 #endif
     bool        magic_port_enabled = false;
     uint16_t    magic_port_address = 0;
+    bool        magic_script_port_enabled = false;   // GH #644
+    uint16_t    magic_script_port_address = 0;
     EmulatorConfig::MagicPortMode magic_port_mode = EmulatorConfig::MagicPortMode::HEX;
     bool        magic_port_mode_set = false;
     std::string record_file;
@@ -561,6 +564,7 @@ static int run_main(int argc, char* argv[]) {
     int         fast_boot_seconds = fast_boot::DEFAULT_SECONDS;
     bool        full_border = false, full_border_set = false;   // GH #594 --full-border / --set startup.full_border
     bool        fast_boot_hide = false, fast_boot_hide_set = false;   // GH #544 --set startup.fast_boot_hide_screen
+    bool        instant_boot = false, instant_boot_set = false;   // GH #643 --instant-boot / --set startup.instant_boot
     bool        fast_boot_set = false;         // was --fast-boot (or --set startup.fast_boot_seconds) given?
     // GH #365 — how a captured mouse is released.
     pointer_capture::ReleaseMethod mouse_release = pointer_capture::kDefaultReleaseMethod;
@@ -707,6 +711,10 @@ static int run_main(int argc, char* argv[]) {
         case KeyId::StartupFastBootHideScreen:
             fast_boot_hide = on;
             fast_boot_hide_set = true;
+            break;
+        case KeyId::StartupInstantBoot:
+            instant_boot = on;
+            instant_boot_set = true;
             break;
         case KeyId::StartupWhenSlowPrefer:
             when_slow_prefer = (t == "video") ? audio_pacing::WhenSlowPrefer::Video
@@ -1111,6 +1119,10 @@ static int run_main(int argc, char* argv[]) {
                 full_border = true;
                 full_border_set = true;
                 break;
+            case cli::OptId::InstantBoot:
+                instant_boot = true;
+                instant_boot_set = true;
+                break;
             case cli::OptId::TapeRealtime:
                 tape_realtime = true;
                 tape_realtime_set = true;
@@ -1406,6 +1418,10 @@ static int run_main(int argc, char* argv[]) {
             case cli::OptId::MagicPort:
                 magic_port_enabled = true;
                 if (!hex16_arg(arg, opt, v[0], magic_port_address)) return 1;
+                break;
+            case cli::OptId::MagicScriptPort:
+                magic_script_port_enabled = true;
+                if (!hex16_arg(arg, opt, v[0], magic_script_port_address)) return 1;
                 break;
             case cli::OptId::MagicPortMode: {
                 std::string mode = v[0];
@@ -2025,10 +2041,13 @@ static int run_main(int argc, char* argv[]) {
             for (auto& c : ws_ext)
                 c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
         }
-        if (load_file.empty()) {
+        // GH #643 - an instant boot regenerates its own recording; a saved Preference that turns
+        // it on is not known here, so the warning is for a run with neither it nor a program.
+        if (load_file.empty() && !instant_boot) {
             startup_report::report("--warm-start-regenerate has nothing to regenerate without "
-                            "--load: a run with no program boots the firmware anyway.\n");
-        } else if (ws_ext != ".nex") {
+                            "--load, unless instant boot is on (--instant-boot, or the Preference): a run with "
+                            "no program boots the firmware anyway.\n");
+        } else if (!load_file.empty() && ws_ext != ".nex") {
             startup_report::report("--warm-start-regenerate applies to .nex files only; '%s' "
                             "loads as it always has.\n", load_file.c_str());
         }
@@ -2083,6 +2102,12 @@ static int run_main(int argc, char* argv[]) {
                 startup_report::report("%s requires %s.\n", n.option, n.needs);
                 return 1;
             }
+        }
+        if (magic_script_port_enabled && magic_port_enabled &&
+            magic_script_port_address == magic_port_address) {
+            startup_report::report("--magic-script-port and --magic-port cannot share port 0x%04X.\n",
+                                   magic_port_address);
+            return 1;
         }
     }
     // GH #381 (owner Q1) - a POK trainer file from the command line. The pair is
@@ -3278,6 +3303,8 @@ static int run_main(int argc, char* argv[]) {
         cfg.magic_port_enabled = magic_port_enabled;
         cfg.magic_port_address = magic_port_address;
         cfg.magic_port_mode = magic_port_mode;
+        cfg.magic_script_port_enabled = magic_script_port_enabled;
+        cfg.magic_script_port_address = magic_script_port_address;
         cfg.rewind_buffer_frames = rewind_buffer_frames;
         cfg.trace = trace_enabled;
         cfg.coverage = coverage_enabled;
@@ -3755,6 +3782,37 @@ static int run_main(int argc, char* argv[]) {
                 app.emulator().nextreg().write(0x07, static_cast<uint8_t>(*cpu_speed_opt));
         }
 
+        // GH #643 - instant boot: a plain Next start is replaced, up to the firmware's handover to
+        // NextZXOS, by a recording of that boot. Decided and done here, once, before anything that
+        // snapshots or logs the machine (the recorders below, fast boot): it replaces the starting
+        // CPU speed written above by the recording's own (NextZXOS has set its own by then). Launch
+        // only: a hard reset and F1 still boot the firmware. The CLI over the saved Preference.
+        uint32_t instant_boot_frame = 0;   // machine frame the restore left, 0 = none
+        {
+            bool want = instant_boot;
+#ifdef ENABLE_QT_UI
+            if constexpr (std::is_same_v<std::decay_t<decltype(app)>, QtApp>)
+                want = merge_cli_precedence(instant_boot_set, instant_boot,
+                                            gui_app_config.data().instant_boot);
+#endif
+            instant_boot::Launch il;
+            il.enabled      = want;
+#ifdef __EMSCRIPTEN__
+            il.browser      = true;
+#endif
+            il.next_machine = fast_boot::is_next(app.emulator().config().type);
+            il.no_card      = app.emulator().config().no_sdcard || app.emulator().config().sd_card_image.empty();
+            il.program      = !load_file.empty() || !inject_file.empty() || !rzx_play_file.empty();
+            const instant_boot::Why iw = instant_boot::decide(il);
+            if (iw == instant_boot::Why::Armed) {
+                if (app.emulator().instant_boot()) instant_boot_frame = app.emulator().frame_num();
+            } else if (instant_boot_set && iw != instant_boot::Why::Off) {
+                Log::emulator()->warn("instant boot: off ({})", instant_boot::why_text(iw));
+            } else {
+                Log::emulator()->info("instant boot: off ({})", instant_boot::why_text(iw));
+            }
+        }
+
         // The -frames form overrides the seconds form when both are given. The
         // seconds form is EMULATED seconds, counted by the frontends per frame
         // at the refresh the machine runs at (cli::Delay, GH #320).
@@ -3947,10 +4005,14 @@ static int run_main(int argc, char* argv[]) {
                               !dac_trace_file.empty() || !record_script_file.empty() ||
                               !wav_record_stems_dir.empty();
             const fast_boot::Decision fd = fast_boot::decide(fl);
-            if (fd.why == fast_boot::Why::Armed) {
-                app.emulator().arm_fast_boot(fd.frames, hide);
+            // After an instant boot the window still ends at the machine frame a real boot's does.
+            const uint32_t fb_frames = instant_boot::fast_boot_frames_after(fd.frames, instant_boot_frame);
+            if (fd.why == fast_boot::Why::Armed && fb_frames == 0) {
+                Log::emulator()->info("fast boot: off (the instant boot already passed the first {} s)", seconds);
+            } else if (fd.why == fast_boot::Why::Armed) {
+                app.emulator().arm_fast_boot(fb_frames, hide);
                 Log::emulator()->info("fast boot: the first {} s ({} frames) run at maximum speed; press any key to stop",
-                                      seconds, fd.frames);
+                                      seconds, fb_frames);
                 if (hide)
                     Log::emulator()->info("fast boot: the screen stays black until it ends");
             } else if (fast_boot_set && fd.why != fast_boot::Why::Off && fd.why != fast_boot::Why::Headless) {

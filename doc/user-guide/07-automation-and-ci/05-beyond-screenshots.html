@@ -200,7 +200,7 @@
   <div class="md-source__repository">
     GitHub
     <ul class="md-source__facts jnext-facts">
-      <li class="md-source__fact" title="the jnext version this guide was rendered from">This version: v1.5.34</li>
+      <li class="md-source__fact" title="the jnext version this guide was rendered from">This version: v1.5.39</li>
       <li class="md-source__fact" id="jnext-latest-fact" title="version.yaml on GitHub main, fetched live and uncached">Latest version: &mdash;</li>
     </ul>
   </div>
@@ -281,7 +281,7 @@
   <div class="md-source__repository">
     GitHub
     <ul class="md-source__facts jnext-facts">
-      <li class="md-source__fact" title="the jnext version this guide was rendered from">This version: v1.5.34</li>
+      <li class="md-source__fact" title="the jnext version this guide was rendered from">This version: v1.5.39</li>
       <li class="md-source__fact" id="jnext-latest-fact" title="version.yaml on GitHub main, fetched live and uncached">Latest version: &mdash;</li>
     </ul>
   </div>
@@ -4624,6 +4624,9 @@
   program writes to it, JNEXT prints to stderr. With <code>--magic-port-mode line</code>
   it buffers until a CR/LF, which makes it a <code>printf</code> your test can grep. JNEXT
   uses exactly this in <code>test/00regression/scripts/magic-port-func.sh</code>.</li>
+<li><strong><code>--magic-script-port</code></strong> lets the program end the run itself with its own
+  exit status (<code>exit 7</code> written to the port), so a test program can report its
+  result to the shell (chapter 6).</li>
 <li><strong><code>--magic-breakpoint</code></strong> lets a program halt the emulator from inside itself
   (see chapter 6).</li>
 <li><strong><code>--delayed-snapshot</code></strong> saves machine state rather than a picture, at a

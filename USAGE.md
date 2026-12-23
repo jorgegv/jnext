@@ -481,7 +481,8 @@ restored. All or nothing, as **--sdcard-file-add**. It acts on one card:
 
 **--warm-start-regenerate**  
 Discard the cached warm-start recording and take a fresh one on the next
-**--load** of a `.nex` file.
+**--load** of a `.nex` file. With **--instant-boot** (or the Preference)
+it also discards the boot recording and takes a fresh one.
 
 A **--load** of a `.nex` on the ZX Spectrum Next runs the program on a
 RECORDING of a real firmware boot, not on the machine **jnext**
@@ -601,6 +602,29 @@ fast boot ends, so the first picture is the screen it ends on;
 screenshots, recordings and the debugger still see the real screen.
 **--headless** runs uncapped already, so there it has no effect, and
 **jnext** warns. The same as `--set startup.fast_boot_seconds`.
+
+**--instant-boot**  
+Start a plain Next from a recording of the firmware boot, straight into
+NextZXOS, instead of running the firmware (the splash, its menu) first.
+The recording ends at the firmware’s handover to NextZXOS, so NextZXOS’s
+own start-up, its `autoexec.bas` and the menu run live as usual, and
+editing anything under `/NEXTZXOS/` on the card keeps the recording
+valid. The first start, and one after a change to a file the firmware
+reads or to the card’s size, boots the firmware once to record it (about
+two seconds longer); the recording is kept in `~/.jnext/warm-start/`.
+Off by default. Only the Next machine with an SD card, never when a
+program is loaded at start (**--load**, **--inject**, **--rzx-play**)
+and not in the browser build; **jnext** warns when asked and declined.
+It applies to the launch only: a hard reset, **F1** and a machine change
+boot the firmware, which is how to reach its menu. The machine frame
+counter is not rebased (the first frame shown is the recording’s), so
+`on frame N` script rules and **--fast-boot** keep their meaning, but
+the **--delayed-\*** options count from the launch and so land about 486
+machine frames later, and the starting CPU speed is replaced by the one
+NextZXOS had set, breakpoints in the firmware do not fire and frames
+below the handover (about 486) never run. The same as
+`--set startup.instant_boot=true`; `--set startup.instant_boot=false`
+turns the saved Preference off for one run.
 
 **--when-slow-prefer** *WHAT*  
 What to sacrifice on a host that cannot emulate in real time: `audio`
@@ -1750,6 +1774,13 @@ example `0x00FF`).
 Magic-port output mode: `hex` (default), `dec`, `ascii`, `line`.
 Requires **--magic-port**.
 
+**--magic-script-port** *PORT*  
+Enable the magic script port at *PORT* (hex, `0x` prefix optional, for
+example `0xBEEF`): a program writes a command line to it, byte by byte,
+and `exit [N]` ends the run with status *N* (0 to 255, default 0).
+Cannot share *PORT* with **--magic-port**. See **MAGIC BREAKPOINT AND
+MAGIC PORT**.
+
 **--profile**  
 Enable the CPU T-state profiler. It allocates an mmap’d histogram and
 accumulates one entry per executed instruction; on exit the histogram is
@@ -1835,6 +1866,11 @@ Automatic tape play and stop; **--tape-auto-play** and
 `startup.fast_boot_seconds` *0..60*  
 Seconds of a plain Next start run at maximum speed, 0 = off;
 **--fast-boot**. The Qt window and the SDL-only build.
+
+`startup.instant_boot` *true\|false*  
+Start a plain Next from a recording of the firmware boot;
+**--instant-boot**. Default false. The Qt window, the SDL-only build and
+**--headless**.
 
 `startup.fast_boot_hide_screen` *true\|false*  
 Keep the window black while fast boot runs; any key, a pause or a
@@ -2242,6 +2278,11 @@ card with no `/DEMOS`. Names may be long: an 8.3-clean uppercase name
 such as `DRV-A.DSK` is written as a plain short entry, and anything else
 gets VFAT long-name entries plus a generated short name, exactly as any
 other FAT32 driver would write it.
+
+A copied file or directory keeps its host modification time (FAT stores
+local time to two seconds, 1980 to 2107; earlier and later times are
+clamped to those ends). Directories made along the destination path take
+the copied item’s time; a directory already on the card keeps its own.
 
 One run copies one source, so the pairing is never in doubt: giving
 **--sdcard-file-add** or **--sdcard-file-dest** twice is refused (exit
@@ -4036,6 +4077,20 @@ The magic debug port logs writes to a configurable port to stderr as
 hex, decimal, ASCII or line-buffered text. Enable it with
 **--magic-port** *PORT* and **--magic-port-mode** *MODE*.
 
+The magic script port lets a program end jnext: with
+**--magic-script-port** *PORT* the program writes a command line to
+*PORT* (`OUT (C),r`, one byte at a time), ended by CR, LF or NUL. The
+one command is `exit [N]`, *N* a decimal number from 0 to 255 (default
+0), the command word in any case; a line is at most 255 bytes of
+printable ASCII or TAB. jnext ends the run at the end of the frame the
+line was completed in (in the windows, an unattended quit like SIGTERM,
+with no dialog), so the program should park (`di : halt`) after writing
+it. The first `exit` wins. An invalid line is logged with the reason and
+makes the final status 1, whatever the status of any `exit`, except that
+a non-zero one is kept; the machine keeps running. Without the option
+the port is not decoded at all. Pick a port the Next does not decode: an
+even port is the ULA’s, `0xBEEF` is free.
+
 ## THE BROWSER BUILD
 
 The same emulator, built for WebAssembly, runs inside a web page. The
@@ -4479,9 +4534,11 @@ is your choice; jnext keeps no folder of them.
 
 `~/.jnext/warm-start/`  
 The recorded NextZXOS-resident machine a **--load** of a `.nex` starts
-from, one file per machine type, around 100 KB each. Written on the
-first such load with a given SD image and re-recorded whenever the
-image’s size or modification time (or **--sdcard-sha256** digest)
+from, one file per machine type, around 100 KB each, and (with
+**--instant-boot**) the boot recording `boot-m<N>.jwss`, keyed on the
+sectors the firmware reads, not on the card’s modification time. Written
+on the first such load with a given SD image and re-recorded whenever
+the image’s size or modification time (or **--sdcard-sha256** digest)
 changes, or JNEXT writes to it, or the machine type, the state format or
 the recording procedure changes - see **--warm-start-regenerate**.
 Deleting it costs one cold boot, nothing else.
@@ -4530,9 +4587,11 @@ messages). About 15 GB.
 
 ## EXIT STATUS
 
-**jnext** exits 0 on success and non-zero on error. A command-line usage
-error (an unknown option, or a value an option does not accept) exits 1.
-In particular it exits non-zero when a **--delayed-screenshot** was
+**jnext** exits 0 on success and non-zero on error. With
+**--magic-script-port** a program ends the run with its own status
+(`exit N`); jnext itself uses 1 for errors. A command-line usage error
+(an unknown option, or a value an option does not accept) exits 1. In
+particular it exits non-zero when a **--delayed-screenshot** was
 requested but never taken, rather than silently writing nothing (the
 error names what ended the run), and likewise when a **--record**
 recording fails to materialize as a usable output file, and when

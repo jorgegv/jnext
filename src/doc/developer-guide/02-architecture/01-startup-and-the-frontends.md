@@ -98,6 +98,28 @@ than this jnext knows is used as it is, with a notice once per version, and neve
 only an older card reaches the upgrade offer. [3.8.1](../03-subsystems/08-1-the-sd-card-set.md)
 describes each stage.
 
+## The Windows console
+
+`jnext.exe` is linked as a GUI-subsystem binary, so an Explorer double-click opens no console
+window. A console launch then hands it no standard streams: `win_attach_parent_console()`
+(`src/platform/win_console.cpp`) attaches to the parent console and binds the C streams onto it, except
+those the shell redirected. cmd.exe does not wait for a GUI-subsystem child, so it prints its next
+prompt at once and jnext's output lands after it. For a quick exit (`--help`, `--version`, a usage
+error) jnext posts an Enter into the console input at exit so cmd redraws its prompt;
+`win_console_note_app_running()` disarms that before SD-card provisioning, because by then the user
+may have typed a command into the waiting shell. A direct `jnext.exe` session therefore ends without
+a prompt, which no code in the exe can fix.
+
+`jnext.com` (`src/platform/win_console_launcher.c`, the `jnext_console_launcher` target) is the
+fix: a console-subsystem program that cmd finds before `jnext.exe` (PATHEXT lists
+`.COM` first; PowerShell is expected to resolve `.\jnext` the same way, unverified), which runs the `.exe` beside it with the same command line and standard handles,
+waits and returns its exit status. cmd waits for a console program, so the prompt returns by
+itself. The launcher sets `JNEXT_CONSOLE_LAUNCHER=1` for the child, and
+`win_attach_parent_console()` never arms the Enter signal when it sees it: the caller waits, and an
+injected Enter would be a second prompt or would answer a later `pause` in a batch file. It imports
+only KERNEL32 and msvcrt, and its Ctrl+C handler is a routine, not the inherited
+ignore flag, so `jnext.exe` still gets the event.
+
 ## Choosing a frontend
 
 The choice comes down to a single runtime condition wrapped around a single
@@ -192,6 +214,13 @@ was terminated BY the signal, plus headless held paused by a DZRP client) and
   once and holds it.
 - **`HeadlessApp`** (`src/platform/headless_app.h`) owns nothing but the
   `Emulator`. Its `run()` is a bare `run_frame()` loop with no sleep in it.
+
+The launch also decides two things about the start itself, in `main.cpp` after the frontend is
+up. `instant_boot::decide()` (`src/platform/instant_boot.h`) says whether a plain Next start is
+replaced, up to the firmware's handover, by a recording (`Emulator::instant_boot()`, section 3.8);
+it replaces the starting CPU speed written just before it with NextZXOS's own. Then
+`fast_boot::decide()` arms the fast-boot window, shortened by the machine frame the restore
+left, so it ends at the same machine frame a real boot's does.
 
 ## Light and dark
 

@@ -7,6 +7,7 @@ One line per feature. Details are in the user guide (`doc/user-guide`) and the d
 - Pentagon personality on the Next (`--machine pentagon`): 128K ROM and paging, uncontended 50 Hz timing, Covox on 0xFB
 - **Native NextZXOS cold boot** through the authentic FPGA chain (bootrom → TBBLUE.FW → NextZXOS) from an SD card image
 - Fast boot: a plain Next start runs its first 15 seconds at full speed with the sound off, until any key, optionally with the screen hidden until it ends (`--fast-boot SECONDS`, Preferences > Startup)
+- Instant boot: a plain Next starts from a recording of the firmware boot, straight into NextZXOS, which runs its autoexec live (`--instant-boot`, Preferences > Startup)
 - FUSE-based Z80 core with all standard opcodes (100% pass rate on FUSE test suite)
 - All 26 Z80N extended opcodes (NEXTREG, MUL, LDIRX, barrel shifts, etc.)
 - Accurate memory contention for 48K, 128K, and +3 timing models
@@ -197,7 +198,7 @@ One line per feature. Details are in the user guide (`doc/user-guide`) and the d
 - Disassembly select & copy as assembly that pastes into a source file, or "Copy with Addresses" for bug reports
 - Disassembly PC line shows whether a conditional branch is taken and the value at the instruction's memory operand
 - Disassembly PC line shows where a taken jump, call or return goes: an up/down arrow, the destination line marked when in view, the target of RET and JP (HL)
-- Trace log (circular buffer, export to file)
+- Trace log (circular buffer, export to file with each instruction disassembled)
 - Stepping: Step Into (F6), Step Over (F7), Step Out (F8), Run to EOF, Run to EOSL
 - Dockable debugger panels: move, tab, float and close any panel but the Disassembly; the layout is remembered; Window > Panels and Window > Reset Layout
 - Debugger window: File > Reload Last File (Alt+L) reloads the rebuilt program with its maps, breakpoints kept
@@ -259,7 +260,7 @@ One line per feature. Details are in the user guide (`doc/user-guide`) and the d
 - `--rewind-buffer-size`, `--speed`, `--record`, `--wav-record`, `--dac-trace`, `--audio-log`, `--psg-record`, `--wav-record-stems`, `--rzx-play`, `--rzx-record`
 - `--audio-gain-db` master gain and per-subsystem `--audio-gain-beeper-db`/`--audio-gain-ay0-db`/`--audio-gain-ay1-db`/`--audio-gain-ay2-db`/`--audio-gain-dac-db`
 - `--when-slow-prefer audio|video` (what to sacrifice when the host cannot keep real time)
-- `--magic-breakpoint`, `--magic-port`, `--magic-port-mode`
+- `--magic-breakpoint`, `--magic-port`, `--magic-port-mode`, `--magic-script-port` (a program ends the run with `exit [N]`)
 - `--esp` / `--no-esp` and the repeatable `--esp-allow HOST` (emulated ESP-01 Wi-Fi; off by default)
 - `--joy-uart-rx FILE`: feed a serial byte source into the joystick-port UART (`--joy-uart-connector 1|2`, `--joy-uart-rx-delay-frames N`)
 - `--joy-uart-fifo PATH` / `--joy-uart-pty`: live bidirectional joystick-port UART cable for a host debugger such as DeZog (POSIX only)

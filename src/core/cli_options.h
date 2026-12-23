@@ -130,6 +130,7 @@ enum class OptId {
     EsxdosStubWritable,
     MagicPort,
     MagicPortMode,
+    MagicScriptPort,
     Record,
     WavRecord,
     WavRecordStems,
@@ -189,6 +190,7 @@ enum class OptId {
     Scale,
     Crt,
     FullBorder,
+    InstantBoot,   // GH #643
 };
 
 // Parsed gain values plus the independent "CLI supplied this value" bits used
@@ -530,6 +532,11 @@ inline constexpr Option OPTIONS[] = {
       "Run the first SECONDS (0..60, 0=off, default 15) of a\n"
       "plain Next start at maximum speed, sound off; any key\n"
       "returns to normal speed" },
+    { "--instant-boot", 0, Doc::Documented, OptId::InstantBoot,
+      "",
+      "Start a plain Next from a recording of the firmware boot,\n"
+      "straight into NextZXOS. The same as\n"
+      "--set startup.instant_boot=true" },
     { "--when-slow-prefer", 1, Doc::Documented, OptId::WhenSlowPrefer,
       "WHAT",
       "What to sacrifice when the host cannot emulate in\n"
@@ -1218,6 +1225,10 @@ inline constexpr Option OPTIONS[] = {
     { "--magic-port-mode", 1, Doc::Documented, OptId::MagicPortMode,
       "MODE",
       "Magic port output mode: hex, dec, ascii, line (default: hex)" },
+    { "--magic-script-port", 1, Doc::Documented, OptId::MagicScriptPort,
+      "PORT",
+      "Enable the magic script port at PORT (hex): a program ends the\n"
+      "run with exit [N]" },
     { "--profile", 0, Doc::Documented, OptId::Profile,
       "",
       "Enable the CPU T-state profiler (Task 21). Allocates an\n"

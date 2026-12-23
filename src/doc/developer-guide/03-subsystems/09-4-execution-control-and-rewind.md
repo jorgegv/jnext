@@ -361,10 +361,35 @@ registered on a full 16-bit decode (`register_handler(0xFFFF, addr, …)`) whose
 write side prints to `stderr` in one of four modes: `hex`, `dec`, `ascii` or
 `line`, the last buffering until CR or LF. Reads are not intercepted. It obeys
 the same dispatch rules as every other port ([3.6 Peripherals](06-peripherals.md)).
+The `line` buffer is `Emulator::magic_port_line_`, not a local of the handler
+(dispatch runs a copy of the handler on every write, so state kept in the lambda
+would be lost) and not a `static` (it would carry a partial line into another
+`Emulator`). `Emulator::init` clears it, so a soft reset drops a partial line,
+and a cold boot builds a new `Emulator`.
+
+The **magic script port** is a second handler of the same kind, registered in
+`Emulator::init` when `magic_script_port_enabled` is set, and is how a program
+ends the run. Its writer feeds each byte to `MagicScript` (`src/core/magic_script.h`),
+a pure line parser (`Emulator::init` resets it, so a soft reset also drops a partial line; CR, LF or NUL end a line; `exit [N]` is the only command;
+255-byte, printable-ASCII limits), and acts on its result: `exit` is latched
+(first wins) in `guest_exit_request_`, an invalid line logs an error and sets
+`magic_script_failed_`. Neither is serialised. A write made while
+`replay_mode_` is set (a rewind replay re-runs frames) is dropped, so the host
+sees one command, not one per replay. The frontends consume the latch with
+`take_guest_exit_request()` / `take_magic_script_failure()`, as they consume
+`take_hard_reset_request()`, through `take_guest_exit` in
+`src/platform/guest_exit.h`: it makes an invalid line status 1, applies the
+script `exit`'s rule (a non-zero status is kept, 0 never hides a failure) and
+records the `RunEnd` cause. It is polled right after `run_frame()`, BEFORE the
+cold-boot polls, because a hard reset reconstructs the `Emulator` and would
+drop a latched request; the exit therefore takes effect at the end of the frame
+(a frame batch, in the windows), and the Qt frontend quits as for SIGTERM
+(unattended, RZX finished). `warm_start_boot_config` switches the port off for
+the warm-start recorder, as it does the magic port.
 
 ## Tests
 
 `step_out_test`, `resume_step_off_test`, `bp_enable_test`, `io_watchpoint_test`,
 `persistent_bp_test`, `resume_guard_test` and `rewind_test` pin the primitives
-on this page without a Qt build. `debugger_backend_test`'s `CTL-*` rows drive
+on this page without a Qt build. `magic_script_test` pins the script port (parser, machine, exit rule). `debugger_backend_test`'s `CTL-*` rows drive
 the same paths through the facade.
