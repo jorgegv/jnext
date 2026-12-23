@@ -126,6 +126,8 @@ the start of what is written; `${...}` works as everywhere.
 - A relative name is relative to the folder JNEXT was started in, as for
   `screenshot`. It is a plain string: no `${...}`, and no escapes (a Windows path
   is written as it is).
+- A target on a named pipe (FIFO) blocks the load until a reader opens the
+  other end, as any program opening a pipe for writing does.
 - Every line is written to disk at once, so a run that is cut short has left
   what it logged.
 - Declarations may come anywhere in the file; a name is used for one target in

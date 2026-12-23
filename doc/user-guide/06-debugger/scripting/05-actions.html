@@ -4975,6 +4975,8 @@ the start of what is written; <code>${...}</code> works as everywhere.</p>
 <li>A relative name is relative to the folder JNEXT was started in, as for
   <code>screenshot</code>. It is a plain string: no <code>${...}</code>, and no escapes (a Windows path
   is written as it is).</li>
+<li>A target on a named pipe (FIFO) blocks the load until a reader opens the
+  other end, as any program opening a pipe for writing does.</li>
 <li>Every line is written to disk at once, so a run that is cut short has left
   what it logged.</li>
 <li>Declarations may come anywhere in the file; a name is used for one target in
