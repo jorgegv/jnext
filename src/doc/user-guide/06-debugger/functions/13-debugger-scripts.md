@@ -5,7 +5,9 @@ sees: stop when a range of memory is written, log every NextREG write, check
 an invariant at the end of every frame, press a key at a given frame.
 [Debugger scripting](../scripting/index.md) is the full guide: the language,
 every event and action, recording sessions, and checks for memory-corruption
-bugs. This page is the short version of loading and running them.
+bugs. This page is the short version of loading and running them. To print from
+the program itself, without a script, see [The magic script
+port](22-the-magic-script-port.md).
 
 ## Loading scripts
 

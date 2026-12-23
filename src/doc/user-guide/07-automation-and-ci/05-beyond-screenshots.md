@@ -7,8 +7,10 @@ Screenshots are the general-purpose check, but they are not the only one.
   it buffers until a CR/LF, which makes it a `printf` your test can grep. JNEXT
   uses exactly this in `test/00regression/scripts/magic-port-func.sh`.
 - **`--magic-script-port`** lets the program end the run itself with its own
-  exit status (`exit 7` written to the port), so a test program can report its
-  result to the shell (chapter 6).
+  exit status (`exit 7` written to the port), and print its results with
+  `printf`, to standard output or a file, so a test program can report its
+  result to the shell ([The magic script
+  port](../06-debugger/functions/22-the-magic-script-port.md)).
 - **`--magic-breakpoint`** lets a program halt the emulator from inside itself
   (see chapter 6).
 - **`--delayed-snapshot`** saves machine state rather than a picture, at a

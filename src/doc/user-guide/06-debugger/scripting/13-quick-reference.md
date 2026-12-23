@@ -101,6 +101,18 @@ Joystick bits: 0 right, 1 left, 2 down, 3 up, 4 B (fire 1), 5 C (fire 2), 6 A,
 | `--record-script FILE` | record the session |
 | `--delayed-automatic-exit-frames N` | the bound — and the watchdog |
 
+## From the program: the magic script port
+
+| | |
+|---|---|
+| `exit [N]` | the program ends the run with status N |
+| `printf "fmt", args` | print C-formatted debugger expressions to standard output |
+| `--magic-script-port-file FILE` | print to FILE (truncated at startup) |
+| `--magic-script-port-file-append` | append to FILE instead |
+
+All of them are written to the `--magic-script-port PORT` port: see [The magic
+script port](../functions/22-the-magic-script-port.md).
+
 ## Exit status (headless and SDL)
 
 | | |
