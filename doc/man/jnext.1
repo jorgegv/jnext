@@ -5132,8 +5132,9 @@ CPU\(cqs 64 KB view up to a NUL, the precision or 64 KB (then a warning
 in the log), wrapping at 0xFFFF, every byte as it is.
 Floating point, length modifiers, \f[CR]*\f[R], the \f[CR]\(aq\f[R]
 flag, flags C leaves undefined for a conversion (\f[CR]#\f[R] with
-\f[CR]d i u c s\f[R], \f[CR]0\f[R] with \f[CR]c s\f[R]) and an argument
-count that does not match the conversions are errors.
+\f[CR]d i u c s\f[R], \f[CR]0\f[R] with \f[CR]c s\f[R], a precision with
+\f[CR]c\f[R]), a lone \f[CR]%\f[R] at the end and an argument count that
+does not match the conversions are errors.
 Each argument is a debugger\-script expression (registers, flags,
 \f[CR]FRAME\f[R], \f[CR]mem[]\f[R], \f[CR]mem16[]\f[R],
 \f[CR]phys[]\f[R], \f[CR]nextreg[]\f[R], every operator,
@@ -5142,8 +5143,8 @@ Each argument is a debugger\-script expression (registers, flags,
 actions.
 The arguments are read when the \f[CR]OUT\f[R] that writes the line\(cqs
 terminator executes, with the machine as it is in the middle of that
-instruction (PC already past the \f[CR]OUT\f[R]), not at the end of the
-frame.
+instruction (PC is the address of the \f[CR]OUT\f[R] itself, every
+register as the instruction found it), not at the end of the frame.
 .PP
 An invalid line (a bad format, a bad expression, a count mismatch, a
 \f[CR]%s\f[R] address out of range, a write failure) prints nothing, is

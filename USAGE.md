@@ -4116,15 +4116,16 @@ and a precision (0 to 65535), on 32-bit values: `%x` of -1 is
 CPU’s 64 KB view up to a NUL, the precision or 64 KB (then a warning in
 the log), wrapping at 0xFFFF, every byte as it is. Floating point,
 length modifiers, `*`, the `'` flag, flags C leaves undefined for a
-conversion (`#` with `d i u c s`, `0` with `c s`) and an argument count
-that does not match the conversions are errors. Each argument is a
-debugger-script expression (registers, flags, `FRAME`, `mem[]`,
-`mem16[]`, `phys[]`, `nextreg[]`, every operator, `@symbol` from a
-loaded map, `cvar()` with **--source-map**), read-only: no variables, no
-event names, no actions. The arguments are read when the `OUT` that
-writes the line’s terminator executes, with the machine as it is in the
-middle of that instruction (PC already past the `OUT`), not at the end
-of the frame.
+conversion (`#` with `d i u c s`, `0` with `c s`, a precision with `c`),
+a lone `%` at the end and an argument count that does not match the
+conversions are errors. Each argument is a debugger-script expression
+(registers, flags, `FRAME`, `mem[]`, `mem16[]`, `phys[]`, `nextreg[]`,
+every operator, `@symbol` from a loaded map, `cvar()` with
+**--source-map**), read-only: no variables, no event names, no actions.
+The arguments are read when the `OUT` that writes the line’s terminator
+executes, with the machine as it is in the middle of that instruction
+(PC is the address of the `OUT` itself, every register as the
+instruction found it), not at the end of the frame.
 
 An invalid line (a bad format, a bad expression, a count mismatch, a
 `%s` address out of range, a write failure) prints nothing, is logged
