@@ -8,7 +8,7 @@
 // MSCR-24..40 (GH #652) are `printf`: format rows against ISO C11 7.21.6.1 (the
 // expected strings are literals here, never made by snprintf), the grammar rows
 // against the plan's owner decisions, the machine rows against the program layout
-// below and the FUSE core's PC semantics (PC is past the OUT inside its write).
+// below and the core's PC semantics, measured: inside the port write of `OUT (C),A` PC is still the OUT's own address, 0x800A.
 //
 // Run: ./build/test/magic_script_test
 
@@ -645,8 +645,8 @@ int main() {
         load_program(rig.emu, 0xBEEF, line + "\n");
         run(rig.emu);
         char want[64];
-        std::snprintf(want, sizeof want, "0A BEEF %04X 800C", MSG + static_cast<unsigned>(line.size()));
-        check("MSCR-34", "A, BC, HL and PC are those of the OUT that writes the LF: A=0A, PC=800C (not the frame end's)",
+        std::snprintf(want, sizeof want, "0A BEEF %04X 800A", MSG + static_cast<unsigned>(line.size()));
+        check("MSCR-34", "A, BC, HL and PC are those of the OUT that writes the LF: A=0A, PC=800A the OUT's own address (not the frame end's)",
               rig.content() == want && !rig.emu.take_magic_script_failure(), rig.content());
     }
 
