@@ -285,5 +285,6 @@
 |         |      | v1.5.20->1.5.33                                                                                        |
 | 22/12   |      | #648 trace export disassembly; #647 SD copy timestamps. v1.5.34->1.5.36                                |
 | 23/12   |      | #643 instant boot; #646 Windows jnext.com; #644 magic script port; #649 NextPi link speed;             |
-|         |      | #650 ESP-01 passthrough; #652 magic port printf. v1.5.37->1.5.43; v1.5.44 PUBLIC RELEASE               |
+|         |      | #650 ESP-01 passthrough; #652 magic port printf; PR #627 warm start menu; #653 script log              |
+|         |      | targets. v1.5.37->1.5.45; v1.5.46 PUBLIC RELEASE                                                       |
 | TOTAL:  | 666h |                                                                                                        |
