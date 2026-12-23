@@ -152,6 +152,10 @@ const AtEngine::CommandEntry AtEngine::kCommands[] = {
     {"AT+CIPSTART=",   true,  &AtEngine::cmd_cipstart},
     {"AT+CIPSENDEX=",  true,  &AtEngine::cmd_cipsendex},
     {"AT+CIPSEND=",    true,  &AtEngine::cmd_cipsend},
+    // GH #650: the BARE `AT+CIPSEND` of passthrough mode. Exact, so
+    // `dispatch_line` skips it when text follows and `AT+CIPSEND=`/`AT+CIPSENDEX=`
+    // still reach their own rows.
+    {"AT+CIPSEND",     false, &AtEngine::cmd_cipsend_passthrough},
     // The exact `AT+CIPCLOSE` entry above cannot shadow this one: an exact
     // entry with trailing text is skipped by `dispatch_line`, so
     // `AT+CIPCLOSE=1` walks past it and lands here (GH #211).
@@ -212,7 +216,15 @@ AtEngine::AtEngine(EspTransport& transport, EspListener* listener, EspResolver* 
 
 // ─── Guest TX -> engine ───────────────────────────────────────────────
 
-void AtEngine::receive(std::uint8_t byte) {
+void AtEngine::set_emulated_clock(EmulatedClock now, std::uint64_t ticks_per_second) {
+    emu_clock_    = std::move(now);
+    pt_gap_ticks_ = ticks_per_second * PASSTHROUGH_GAP_MS / 1000;
+}
+
+void AtEngine::receive(std::uint8_t byte) { receive_at(byte, emulated_now()); }
+
+void AtEngine::receive_at(std::uint8_t byte, std::uint64_t stamp) {
+    rx_stamp_ = stamp;
     // GH #319: the guest is starting a command. What the engine has released so
     // far, EXACTLY, and how many bytes it still holds for the guest: if the guest
     // timed out waiting for a reply, `queued` says whether the reply was all out.
@@ -249,6 +261,20 @@ void AtEngine::feed(std::uint8_t byte) {
         payload_.push_back(byte);
         if (payload_.size() >= payload_len_) finish_payload();
         return;
+    }
+
+    if (mode_ == Mode::Passthrough) {
+        // A byte that arrives a full gap after the last one ends the packet
+        // before it, which may be the `+++` escape: then this byte is already
+        // a command byte and falls through to the line parser below.
+        expire_packet(rx_stamp_);
+        if (mode_ == Mode::Passthrough) {
+            // No echo and no parsing: these are data (firmware: no echo).
+            pt_packet_.push_back(byte);
+            pt_last_ = rx_stamp_;
+            if (pt_packet_.size() >= MAX_SEND_LEN) close_packet();
+            return;
+        }
     }
 
     if (byte == '\r') {
@@ -394,6 +420,11 @@ void AtEngine::cmd_reset(const std::string&) {
     // Back to the power-on default, which is the value nextsync depends on
     // never having to ask for.
     cipmux_ = false;
+    // And CIPMODE (GH #650): the NONOS firmware does not store it (only
+    // `AT+SAVETRANSLINK` does, and jnext has no flash), so a restart ends
+    // passthrough and an open packet with it.
+    cipmode_ = false;
+    pt_packet_.clear();
     // And so is the server idle timeout: `AT+CIPSTO` is absent from the v1.5.4
     // list of commands that write to flash, so a restart really does forget it
     // (GH #240, simplification 9c). Real hardware answering `+CIPSTO:180` on a
@@ -578,6 +609,14 @@ void AtEngine::begin_send(const std::string& args, const char* name) {
     // Deciding by "does it contain a comma" would silently accept the wrong
     // form for the mode, and the failure would land as a payload length the
     // guest never meant.
+    // GH #650: under `AT+CIPMODE=1` the data is sent with the bare `AT+CIPSEND`
+    // and a length-counted send is refused (firmware: ERROR, with its own
+    // `IPMODE=1` diagnostic line, which jnext does not emit).
+    if (cipmode_) {
+        log_debug("{} while AT+CIPMODE=1 - answering ERROR", name);
+        queue_error();
+        return;
+    }
     std::string   rest = args;
     std::size_t   cid  = SINGLE_CID;
     if (cipmux_) {
@@ -614,6 +653,24 @@ void AtEngine::begin_send(const std::string& args, const char* name) {
     queue("\r\nOK\r\n> ");
     log_debug("{}={} accepted - '>' prompt issued, awaiting {} payload byte(s)", name, len,
                len);
+}
+
+void AtEngine::cmd_cipsend_passthrough(const std::string&) {
+    // Bare `AT+CIPSEND` is the entry to passthrough, and only that. The
+    // preconditions are the firmware's (ESP-AT AT+CIPSEND, GH #650).
+    if (!cipmode_ || cipmux_ || !conn_[SINGLE_CID].open) {
+        log_debug("bare AT+CIPSEND needs AT+CIPMODE=1, CIPMUX=0 and an open link - "
+                  "answering ERROR");
+        queue_error();
+        return;
+    }
+    mode_ = Mode::Passthrough;
+    pt_packet_.clear();
+    // NO trailing space after `>`, unlike the `AT+CIPSEND=<n>` prompt: the
+    // byte after the prompt is passthrough DATA, and nbnget reads it as its
+    // protocol version byte.
+    queue("\r\nOK\r\n\r\n>");
+    log_debug("AT+CIPSEND: entering passthrough on cid {}", SINGLE_CID);
 }
 
 void AtEngine::cmd_cipclose(const std::string&) {
@@ -728,6 +785,14 @@ void AtEngine::cmd_cipmux(const std::string& args) {
     // subject to the guards below.
     if (want == cipmux_) {
         queue_ok();
+        return;
+    }
+
+    // GH #650: passthrough is single-connection only, so a CHANGE to multiplexed
+    // while `AT+CIPMODE=1` is refused (firmware: "IPMODE must be 0").
+    if (want && cipmode_) {
+        log_debug("AT+CIPMUX=1 while AT+CIPMODE=1 - answering ERROR");
+        queue_error();
         return;
     }
 
@@ -1097,34 +1162,29 @@ void AtEngine::cmd_cipserver_query(const std::string&) {
 }
 
 void AtEngine::cmd_cipmode(const std::string& args) {
-    // REFUSE A CHANGE, NOT THE COMMAND — the `AT+CIPMUX` precedent
-    // (design doc §13.7c). jnext is permanently in mode 0, so a guest asking
-    // for mode 0 is asking for the status quo and gets it. Before this change
-    // even `AT+CIPMODE=0` answered ERROR, which failed a client for defensively
-    // asserting the mode it was already in.
-    //
-    // Mode 1 — passthrough — stays refused. It has no consumer: every one of
-    // the 31 mentions across the local Next corpus is a comment explaining that
-    // it CANNOT be used beside `AT+CIPMUX=1`/`AT+CIPSERVER`, and the one real
-    // code path is in a fork that does not compile it. It would also suspend
-    // every framing guarantee in design-doc §5.2, which is the part of this
-    // module that hangs the emulated machine when it is wrong.
+    // Both modes are accepted (GH #650), with a link open or not, which is what
+    // nbnget does (it sends `AT+CIPSTART`, then `AT+CIPMODE=1`). Consumers:
+    // nbnget, wget, TerminexII. Mode 1 is single-connection only: it is
+    // refused while `AT+CIPMUX=1` (firmware: "CIPMUX and CIPSERVER must be 0"),
+    // and the reverse is checked in `cmd_cipmux`. Anything but 0 or 1 stays ERROR.
     std::uint32_t mode = 0;
     if (!parse_uint(args, 1, mode)) {
         log_debug("AT+CIPMODE=\"{}\" unparseable - answering ERROR", escape(args));
         queue_error();
         return;
     }
-    if (mode != 0) {
-        log_debug("AT+CIPMODE=1 (passthrough) is not implemented - answering ERROR");
+    if (mode == 1 && cipmux_) {
+        log_debug("AT+CIPMODE=1 while CIPMUX=1 - answering ERROR");
         queue_error();
         return;
     }
+    cipmode_ = (mode == 1);
+    log_debug("AT+CIPMODE={}", mode);
     queue_ok();
 }
 
 void AtEngine::cmd_cipmode_query(const std::string&) {
-    queue("\r\n+CIPMODE:0\r\n\r\nOK\r\n");
+    queue(std::string("\r\n+CIPMODE:") + (cipmode_ ? "1" : "0") + "\r\n\r\nOK\r\n");
 }
 
 // ─── AT+CIPDOMAIN (GH #154) ───────────────────────────────────────────
@@ -2092,7 +2152,31 @@ bool AtEngine::wire_is_quiet() const {
            !command_line_in_flight();
 }
 
+void AtEngine::frame_passthrough() {
+    if (!wire_.empty()) return;
+    Connection& c = conn_[SINGLE_CID];
+    // RAW, no `+IPD` header (firmware). One datagram or one capped chunk per
+    // quiet moment, like the framed path, so the wire stays one message deep.
+    if (!c.rx_datagrams.empty()) {
+        const std::vector<std::uint8_t> dg = std::move(c.rx_datagrams.front());
+        c.rx_datagrams.pop_front();
+        wire_.push(dg.data(), dg.size());
+        refresh_tick_gate();
+        return;
+    }
+    if (c.rx.empty()) return;   // a pending CLOSED waits for `+++` (GH #650, D3)
+    const std::size_t        n = std::min(c.rx.size(), MAX_IPD_CHUNK);
+    std::vector<std::uint8_t> raw(c.rx.begin(), c.rx.begin() + static_cast<std::ptrdiff_t>(n));
+    c.rx.erase(c.rx.begin(), c.rx.begin() + static_cast<std::ptrdiff_t>(n));
+    wire_.push(raw.data(), raw.size());
+    refresh_tick_gate();
+}
+
 void AtEngine::frame_ipd() {
+    if (mode_ == Mode::Passthrough) {
+        frame_passthrough();
+        return;
+    }
     if (!wire_is_quiet()) return;
 
     for (std::size_t cid = 0; cid < MAX_CONNECTIONS; ++cid) {
@@ -2164,6 +2248,8 @@ void AtEngine::frame_ipd() {
 }
 
 void AtEngine::tick(std::uint32_t elapsed_ticks, std::uint32_t ticks_per_byte) {
+    // The engine's own emulated clock, used when the host installed none.
+    own_ticks_ += elapsed_ticks;
     // Cut a new +IPD the moment the wire falls quiet, so the pacer never
     // stalls with data buffered behind it; release; and if that emptied the
     // wire, cut the next one at once. Built from the two halves a threaded host
@@ -2177,9 +2263,46 @@ bool AtEngine::release_to_guest(std::uint32_t elapsed_ticks, std::uint32_t ticks
     return wire_.release(elapsed_ticks, ticks_per_byte, out_sink_);
 }
 
-void AtEngine::service_wire() {
+void AtEngine::service_wire() { service_wire(emulated_now()); }
+
+void AtEngine::service_wire(std::uint64_t now) {
+    expire_packet(now);
     if (wire_.empty()) frame_ipd();
     refresh_tick_gate();
+}
+
+void AtEngine::expire_packet(std::uint64_t now) {
+    if (pt_packet_.empty()) return;
+    // A clock reading BELOW the last byte's (a hard reset zeroes the master
+    // clock, a snapshot or rewind moves it) counts as a full gap: the packet
+    // closes, and no unsigned wrap decides it.
+    if (now < pt_last_ || now - pt_last_ >= pt_gap_ticks_) close_packet();
+}
+
+void AtEngine::close_packet() {
+    // Never calls the transport: under `ThreadedEsp` the tick path runs on the
+    // emulation thread, which does no socket work. The packet is queued on the
+    // connection and the next service pass flushes it.
+    std::vector<std::uint8_t> p;
+    p.swap(pt_packet_);
+    if (p.size() == 3 && p[0] == '+' && p[1] == '+' && p[2] == '+') {
+        // The escape: exactly `+++` as one packet. Nothing is sent, nothing is
+        // printed, the link stays open and CIPMODE stays 1.
+        log_debug("+++ - leaving passthrough");
+        mode_ = Mode::Command;
+        return;
+    }
+    Connection& c = conn_[SINGLE_CID];
+    if (!c.open) {
+        log_debug("passthrough packet of {} byte(s) dropped: the link is closed", p.size());
+        return;
+    }
+    log_debug("passthrough packet of {} byte(s) for the peer", p.size());
+    if (c.protocol == Protocol::Udp) {
+        c.tx_datagrams.push_back(std::move(p));   // one packet, one datagram
+    } else {
+        for (std::uint8_t b : p) c.tx.push_back(b);
+    }
 }
 
 bool AtEngine::server_listening() const {
@@ -2215,9 +2338,16 @@ void AtEngine::refresh_tick_gate() {
     // framed; lowered otherwise, which is what keeps the per-instruction call
     // site free. The per-slot scan is 5 iterations of a deque-empty test and
     // only ever runs from inside the gated path or from `receive`.
-    bool work = !wire_.empty();
+    // An open passthrough packet needs the tick that closes it, and only that
+    // long: the gate is NOT held for the whole of passthrough (an idle terminal
+    // session would pay a tick per instruction for nothing).
+    bool work = !wire_.empty() || !pt_packet_.empty();
     for (std::size_t cid = 0; !work && cid < MAX_CONNECTIONS; ++cid) {
-        work = conn_[cid].has_peer_data() || conn_[cid].close_pending;
+        // In passthrough the owed CLOSED is held until `+++` (D3), so it is no
+        // work and must not keep the gate up for the rest of the session.
+        const bool owed_close = conn_[cid].close_pending &&
+                                !(mode_ == Mode::Passthrough && cid == SINGLE_CID);
+        work = conn_[cid].has_peer_data() || owed_close;
     }
     tick_wanted_ = work;
 }

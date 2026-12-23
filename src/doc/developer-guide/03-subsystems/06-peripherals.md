@@ -605,8 +605,19 @@ by default and enabled with `--esp` (the GUI can persist that choice, which is
 why `--no-esp` also exists).
 
 The command set is deliberately narrow and every command in it is evidenced in
-software that actually runs on a Next. There is no `AT+CIPMODE` passthrough and
-no SSL, because nothing uses either.
+software that actually runs on a Next. `AT+CIPMODE=1` passthrough exists (`.nbnget`, `.wget` and TerminexII use it); there is
+no SSL, because nothing uses it.
+
+Passthrough packetises the guest's bytes the way the firmware does: a packet closes
+after 20 ms of EMULATED time without a byte, or at 2048 bytes, and a packet that is
+exactly `+++` is the escape. The gap is emulated time because the guest measures its
+guard times in frames. The host installs its master clock with
+`ThreadedEsp::set_emulated_clock`; `ThreadedEsp::receive` stamps each byte on the
+emulation thread and the worker replays it with `AtEngine::receive_at`, so the gap is
+between the guest's own bytes, not between the moments the worker got to them. Closing
+a packet only queues it on the connection: the emulation thread (the `tick()` path)
+never does socket work, the worker's next service pass sends it. The tick gate is up
+only while a packet is open.
 
 **Server mode and multiplexing exist** (`AT+CIPMUX=1`, `AT+CIPSERVER=1,<port>`,
 `+IPD,<id>,<len>:`, `AT+CIPCLOSE=<id>`), added once a consumer appeared — a debug

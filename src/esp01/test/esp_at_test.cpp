@@ -3395,9 +3395,9 @@ int main() {
                  "succeeds - refusing the status quo failed a defensive client for nothing",
                  r.take(), "\r\nOK\r\n"); }
     {   Rig r; r.send("AT+CIPMODE=1\r\n"); r.drain();
-        check_eq("CPM-02", "passthrough is still refused - it has no consumer and would "
-                 "suspend every framing guarantee in design doc §5.2", r.take(),
-                 "\r\nERROR\r\n"); }
+        check_eq("CPM-02", "passthrough is accepted (GH #650: nbnget, wget and TerminexII "
+                 "send it, and nbnget fails with 'ESP AT protocol error' when refused)",
+                 r.take(), "\r\nOK\r\n"); }
     {   Rig r; r.send("AT+CIPMODE?\r\n"); r.drain();
         check_eq("CPM-03", "the query reports mode 0", r.take(),
                  "\r\n+CIPMODE:0\r\n\r\nOK\r\n"); }
@@ -3405,6 +3405,331 @@ int main() {
         check_eq("CPM-04", "mode 2 does not exist", r.take(), "\r\nERROR\r\n"); }
     {   Rig r; r.send("AT+CIPMODE=?\r\n"); r.drain();
         check_eq("CPM-05", "and the =? test form is refused", r.take(), "\r\nERROR\r\n"); }
+
+    // ── Passthrough (transparent) mode, GH #650 ─────────────────────────
+    // Oracle: Espressif "ESP8266 AT Instruction Set" (AT+CIPMODE, AT+CIPSEND)
+    // and ESP-AT v2.3.0.0 for ESP8266; the 20 ms gap and the `+++` escape are
+    // the firmware's, in EMULATED time. GAP = 20 ms at 28 MHz = 560 000 ticks.
+    {
+        static constexpr std::uint64_t GAP = 560000;
+        // Let `ticks` of emulated time pass with the guest silent.
+        auto quiet = [](Rig& r, std::uint64_t ticks) {
+            while (ticks != 0) {
+                const std::uint32_t e = ticks > 100000 ? 100000u : static_cast<std::uint32_t>(ticks);
+                r.eng.tick(e, BYTE_TICKS);
+                ticks -= e;
+            }
+        };
+        // A live link, CIPMODE=1, and the bare CIPSEND's prompt discarded.
+        auto enter = [](Rig& r, bool udp = false) {
+            if (udp) r.connect_udp(); else r.connect();
+            r.send("AT+CIPMODE=1\r\n");
+            r.send("AT+CIPSEND\r\n");
+            r.settle();
+            r.take();
+        };
+
+        {   Rig r; r.send("AT+CIPMODE=1\r\n"); r.drain();
+            std::string ok = r.take();
+            r.send("AT+CIPMODE?\r\n"); r.drain();
+            check_eq("TPM-01", "AT+CIPMODE=1 is accepted and the query reports 1",
+                     ok + r.take(), "\r\nOK\r\n\r\n+CIPMODE:1\r\n\r\nOK\r\n"); }
+        {   Rig r; r.send("AT+CIPMUX=1\r\n"); r.drain(); r.take();
+            r.send("AT+CIPMODE=1\r\n"); r.drain();
+            std::string e = r.take();
+            r.send("AT+CIPMODE?\r\n"); r.drain();
+            check_eq("TPM-02", "AT+CIPMODE=1 while CIPMUX=1 is ERROR and the mode stays 0",
+                     e + r.take(), "\r\nERROR\r\n\r\n+CIPMODE:0\r\n\r\nOK\r\n"); }
+        {   Rig r; r.send("AT+CIPMODE=1\r\n"); r.drain(); r.take();
+            r.send("AT+CIPMUX=1\r\n"); r.drain();
+            std::string e = r.take();
+            r.send("AT+CIPMUX=0\r\n"); r.drain();
+            check_eq("TPM-03", "AT+CIPMUX=1 while CIPMODE=1 is ERROR; a no-op CIPMUX=0 is OK",
+                     e + r.take(), "\r\nERROR\r\n\r\nOK\r\n"); }
+        {   Rig r; r.connect(); r.send("AT+CIPSEND\r\n"); r.drain();
+            check_eq("TPM-04", "bare AT+CIPSEND with CIPMODE=0 is ERROR, no prompt", r.take(),
+                     "\r\nERROR\r\n"); }
+        {   Rig r; r.send("AT+CIPMODE=1\r\n"); r.drain(); r.take();
+            r.send("AT+CIPSEND\r\n"); r.drain();
+            check_eq("TPM-05", "bare AT+CIPSEND with no open link is ERROR", r.take(),
+                     "\r\nERROR\r\n"); }
+        {   Rig r; r.connect(); r.send("AT+CIPMODE=1\r\n"); r.drain(); r.take();
+            r.send("AT+CIPSEND\r\n"); r.drain();
+            check_eq("TPM-06", "the passthrough prompt is OK then '>' with NO trailing space "
+                     "(nbnget reads the next byte as its version byte)", r.take(),
+                     "\r\nOK\r\n\r\n>"); }
+        {   Rig r; r.connect(); r.send("AT+CIPMODE=1\r\n"); r.drain(); r.take();
+            r.send("AT+CIPSEND=5\r\n"); r.drain();
+            std::string a = r.take();
+            r.send("AT+CIPSENDEX=5\r\n"); r.drain();
+            check_eq("TPM-07", "a length-counted send under CIPMODE=1 is ERROR, both spellings",
+                     a + r.take(), "\r\nERROR\r\n\r\nERROR\r\n"); }
+        {   Rig r; enter(r);
+            r.send("GET x\n"); quiet(r, GAP); r.eng.poll();
+            check("TPM-08", "the packet reaches the peer once the gap passes, without the "
+                  "LF of the AT+CIPSEND line and with nothing queued to the guest",
+                  r.tr.sent == "GET x\n" && r.take().empty()); }
+        {   Rig r; enter(r);
+            r.send("hello"); quiet(r, GAP - 1); r.eng.poll();
+            const bool early = r.tr.sent.empty();
+            quiet(r, 1); r.eng.poll();
+            check("TPM-09", "nothing is sent before the 20 ms gap and all of it at the gap",
+                  early && r.tr.sent == "hello"); }
+        {   Rig r; enter(r);
+            r.send(std::string(2048, 'a')); r.eng.poll();
+            const bool cap = r.tr.sent.size() == 2048;
+            r.send("b"); r.eng.poll();
+            const bool held = r.tr.sent.size() == 2048;
+            quiet(r, GAP); r.eng.poll();
+            check("TPM-10", "2048 bytes close a packet at once; the 2049th waits for the gap",
+                  cap && held && r.tr.sent.size() == 2049); }
+        {   Rig r; enter(r);
+            r.send("+++"); quiet(r, GAP); r.eng.poll();
+            const bool silent = r.tr.sent.empty() && r.take().empty() && !r.eng.in_passthrough();
+            r.send("AT\r\n"); r.drain();
+            check("TPM-11", "+++ alone is not sent, prints nothing and leaves passthrough",
+                  silent && r.take() == "\r\nOK\r\n"); }
+        {   Rig r; enter(r);
+            r.send("x+++"); quiet(r, GAP); r.eng.poll();
+            check("TPM-12", "x+++ in one packet is data, passthrough continues",
+                  r.tr.sent == "x+++" && r.eng.in_passthrough()); }
+        {   Rig r; enter(r);
+            r.send("+++"); quiet(r, GAP / 2); r.send("y"); quiet(r, GAP); r.eng.poll();
+            check("TPM-13", "+++ followed by a byte inside the gap is data",
+                  r.tr.sent == "+++y" && r.eng.in_passthrough()); }
+        {   Rig r; enter(r);
+            r.send("++++"); quiet(r, GAP); r.eng.poll();
+            check("TPM-14", "++++ is data", r.tr.sent == "++++" && r.eng.in_passthrough()); }
+        {   Rig r; enter(r);
+            r.send("+++"); quiet(r, GAP);
+            r.send("AT+CIPMODE?\r\n"); r.drain();
+            std::string q = r.take();
+            r.send("AT+CIPMODE=0\r\n"); r.drain();
+            std::string m = r.take();
+            r.send("AT+CIPCLOSE\r\n"); r.settle();
+            check_eq("TPM-15", "after +++ the link is open and CIPMODE is 1; nbnget's exit "
+                     "(CIPMODE=0, CIPCLOSE) works", q + m + r.take(),
+                     "\r\n+CIPMODE:1\r\n\r\nOK\r\n\r\nOK\r\n\r\nCLOSED\r\n\r\nOK\r\n"); }
+        {   Rig r; enter(r);
+            r.tr.queue_from_peer("HELLO"); r.settle();
+            check_eq("TPM-16", "peer data reaches the guest raw, no +IPD", r.take(), "HELLO"); }
+        {   Rig r; enter(r);
+            std::string big;
+            for (int i = 0; i < 5000; ++i) big.push_back(static_cast<char>('A' + i % 23));
+            r.tr.queue_from_peer(big);
+            std::string got;
+            for (int i = 0; i < 20 && got.size() < big.size(); ++i) { r.settle(); got += r.take(); }
+            check("TPM-17", "5000 raw bytes arrive whole and in order", got == big); }
+        {   Rig r; enter(r);
+            r.send("+++"); quiet(r, GAP);
+            r.tr.queue_from_peer("ABC"); r.settle();
+            check_eq("TPM-18", "after +++ the peer's data is framed with +IPD again",
+                     r.take(), "\r\n+IPD,3:ABC"); }
+        {   Rig r; r.send("ATE1\r\n"); r.drain();
+            r.connect(); r.send("AT+CIPMODE=1\r\n"); r.send("AT+CIPSEND\r\n"); r.settle(); r.take();
+            r.send("xyz"); quiet(r, GAP); r.eng.poll(); r.drain();
+            check("TPM-19", "passthrough data is not echoed even with ATE1",
+                  r.take().empty() && r.tr.sent == "xyz"); }
+        {   Rig r; enter(r);
+            r.tr.peer_closes(); r.settle();
+            const bool quiet_in = r.take().empty();
+            const bool gate_down = !r.eng.wants_tick();
+            r.send("zz"); quiet(r, GAP); r.eng.poll();
+            const bool dropped = r.tr.sent.empty();
+            r.send("+++"); quiet(r, GAP); r.settle();
+            const std::string closed = r.take();
+            r.send("AT+CIPCLOSE\r\n"); r.drain();
+            check("TPM-20", "peer close in passthrough: nothing printed, guest bytes dropped, "
+                  "the tick gate drops, CLOSED after +++ (no redial: known divergence), "
+                  "CIPCLOSE is ERROR",
+                  quiet_in && gate_down && dropped && closed == "\r\nCLOSED\r\n" &&
+                  r.take() == "\r\nERROR\r\n"); }
+        {   Rig r; enter(r, true);
+            r.send("ab"); quiet(r, GAP); r.send("cd"); quiet(r, GAP); r.eng.poll();
+            check("TPM-21", "UDP: one packet is one datagram, never concatenated",
+                  r.tr.sent_datagrams.size() == 2 && r.tr.sent_datagrams[0] == "ab" &&
+                  r.tr.sent_datagrams[1] == "cd"); }
+        {   Rig r; enter(r, true);
+            r.tr.queue_datagram_from_peer("PONG"); r.settle();
+            check_eq("TPM-22", "a UDP datagram reaches the guest raw", r.take(), "PONG"); }
+        {   Rig r; enter(r);
+            r.send("+++"); quiet(r, GAP);
+            r.send("AT+RST\r\n"); r.settle(); r.take();
+            r.send("AT+CIPMODE?\r\n"); r.drain();
+            check_eq("TPM-23", "AT+RST puts CIPMODE back to 0", r.take(),
+                     "\r\n+CIPMODE:0\r\n\r\nOK\r\n"); }
+        {   Rig r; enter(r, true);
+            std::uint64_t t = 1000;
+            r.eng.set_emulated_clock([&t] { return t; }, 28000000);
+            r.send("ab"); t += 840000; r.send("cd"); t += 840000; r.eng.tick(1, 1); r.eng.poll();
+            check("TPM-24", "host clock: bytes 30 ms apart make two packets with no tick between",
+                  r.tr.sent_datagrams.size() == 2 && r.tr.sent_datagrams[0] == "ab" &&
+                  r.tr.sent_datagrams[1] == "cd"); }
+        {   Rig r; enter(r, true);
+            std::uint64_t t = 10000000;
+            r.eng.set_emulated_clock([&t] { return t; }, 28000000);
+            r.send("xy"); t = 5000000; r.eng.tick(1, 1); r.eng.poll();
+            check("TPM-25", "a clock that goes backwards closes the open packet",
+                  r.tr.sent_datagrams.size() == 1 && r.tr.sent_datagrams[0] == "xy"); }
+        {   // The worker: bytes are stamped on the caller's thread, not when the
+            // worker gets to them.
+            FakeTransport tr;
+            ThreadedEsp   esp{tr};
+            std::uint64_t t = 1000;
+            esp.set_emulated_clock([&t] { return t; }, 28000000);
+            std::string guest;
+            esp.set_output([&guest](std::uint8_t b) { guest.push_back(static_cast<char>(b)); });
+            esp.start();
+            auto pump = [&](const std::string& s) {
+                for (unsigned char c : s) esp.receive(c);
+                for (int i = 0; i < 200; ++i) {
+                    esp.wait_idle(50);
+                    for (int j = 0; j < 4096 && esp.wants_tick(); ++j) esp.tick(BYTE_TICKS, BYTE_TICKS);
+                    if (!esp.wants_tick()) break;
+                }
+            };
+            pump("AT+CIPSTART=\"TCP\",\"example.test\",2048\r\n");
+            pump("AT+CIPMODE=1\r\n");
+            pump("AT+CIPSEND\r\n");
+            guest.clear();
+            for (unsigned char c : std::string("GET\n")) esp.receive(c);
+            t += 2240000;                                  // 80 ms
+            for (unsigned char c : std::string("+++")) esp.receive(c);
+            t += 33600000;                                 // 1.2 s
+            pump("AT\r\n");
+            esp.wait_idle(200);
+            const std::string reply = guest;
+            esp.stop();
+            check("TPM-26", "ThreadedEsp: +++ after a packet, 1.2 s before the next command, "
+                  "leaves passthrough (OK) and is never sent; the packet before it is",
+                  reply == "\r\nOK\r\n" && tr.sent == "GET\n"); }
+        {   FakeTransport tr;
+            ThreadedEsp   esp{tr};
+            std::uint64_t t = 1000;
+            esp.set_emulated_clock([&t] { return t; }, 28000000);
+            std::string guest;
+            esp.set_output([&guest](std::uint8_t b) { guest.push_back(static_cast<char>(b)); });
+            esp.start();
+            auto pump = [&](const std::string& s) {
+                for (unsigned char c : s) esp.receive(c);
+                for (int i = 0; i < 200; ++i) {
+                    esp.wait_idle(50);
+                    for (int j = 0; j < 4096 && esp.wants_tick(); ++j) esp.tick(BYTE_TICKS, BYTE_TICKS);
+                    if (!esp.wants_tick()) break;
+                }
+            };
+            pump("AT+CIPSTART=\"UDP\",\"time.test\",123\r\n");
+            pump("AT+CIPMODE=1\r\n");
+            pump("AT+CIPSEND\r\n");
+            for (unsigned char c : std::string("ab")) esp.receive(c);
+            t += 840000;                                   // 30 ms
+            for (unsigned char c : std::string("cd")) esp.receive(c);
+            t += 840000;
+            // Tick unconditionally: the worker's end-of-pass mirror can lower the
+            // gate for a moment after `receive()` raised it (the next pass raises it
+            // again), so waiting on `wants_tick()` here would race the worker.
+            for (int i = 0; i < 300; ++i) {
+                esp.tick(1, 1);
+                std::this_thread::sleep_for(std::chrono::milliseconds(1));
+            }
+            esp.wait_idle(500);
+            esp.wait_idle(500);
+            esp.stop();
+            check("TPM-26b", "ThreadedEsp: bytes 30 ms apart (emulated) are two UDP datagrams",
+                  tr.sent_datagrams.size() == 2 && tr.sent_datagrams[0] == "ab" &&
+                  tr.sent_datagrams[1] == "cd"); }
+        {   Rig r; enter(r);
+            const bool idle = !r.eng.wants_tick();
+            r.send("x");
+            const bool open = r.eng.wants_tick();
+            quiet(r, GAP);
+            check("TPM-27", "the tick gate is up only while a packet is open",
+                  idle && open && !r.eng.wants_tick()); }
+        {   Rig r; r.connect(); r.send("AT+CIPSEND=5\r\n"); r.drain();
+            check_eq("TPM-28", "a session that never sets CIPMODE=1 keeps the counted prompt",
+                     r.take(), "\r\nOK\r\n> "); }
+        {   Rig r; enter(r);
+            r.send("AT+CIPMODE=0\r\n");           // data, not a command: still in passthrough
+            quiet(r, GAP); r.eng.poll();
+            r.send("+++"); quiet(r, GAP);
+            r.send("AT+CIPMODE=0\r\n"); r.drain();
+            std::string z = r.take();
+            r.send("AT+CIPMODE?\r\n"); r.drain();
+            std::string q = r.take();
+            r.send("AT+CIPSEND\r\n"); r.drain();
+            std::string b = r.take();
+            r.send("AT+CIPSEND=5\r\n"); r.drain();
+            check_eq("TPM-29", "after +++ and AT+CIPMODE=0: OK, the query says 0, a bare "
+                     "AT+CIPSEND is ERROR and the counted send is back", z + q + b + r.take(),
+                     "\r\nOK\r\n\r\n+CIPMODE:0\r\n\r\nOK\r\n\r\nERROR\r\n\r\nOK\r\n> "); }
+        {   FakeTransport tr;                    // started, NO clock installed
+            ThreadedEsp   esp{tr};
+            std::string guest;
+            esp.set_output([&guest](std::uint8_t b) { guest.push_back(static_cast<char>(b)); });
+            esp.start();
+            auto pump = [&](const std::string& s) {
+                for (unsigned char c : s) esp.receive(c);
+                for (int i = 0; i < 200; ++i) {
+                    esp.wait_idle(50);
+                    for (int j = 0; j < 4096 && esp.wants_tick(); ++j) esp.tick(BYTE_TICKS, BYTE_TICKS);
+                    if (!esp.wants_tick()) break;
+                }
+            };
+            // Emulated time with the guest silent: tick() alone must advance it.
+            auto gap = [&] {
+                for (int i = 0; i < 8; ++i) {
+                    esp.tick(100000, 100000);
+                    std::this_thread::sleep_for(std::chrono::milliseconds(1));
+                }
+                esp.wait_idle(200);
+            };
+            pump("AT+CIPSTART=\"TCP\",\"example.test\",2048\r\n");
+            pump("AT+CIPMODE=1\r\n");
+            pump("AT+CIPSEND\r\n");
+            guest.clear();
+            esp.receive('x');   gap();
+            for (unsigned char c : std::string("+++")) esp.receive(c);
+            gap();
+            pump("AT\r\n");
+            esp.wait_idle(200);
+            const std::string reply = guest;
+            esp.stop();
+            check("TPM-30", "ThreadedEsp with no clock installed: tick() advances its own time, "
+                  "so +++ still escapes and is never sent",
+                  reply == "\r\nOK\r\n" && tr.sent == "x"); }
+        {   FakeTransport tr;                    // NOT started, host clock installed
+            ThreadedEsp   esp{tr};
+            std::uint64_t t = 1000;
+            esp.set_emulated_clock([&t] { return t; }, 28000000);
+            esp.set_output([](std::uint8_t) {});
+            auto pump = [&](const std::string& s) {
+                for (unsigned char c : s) esp.receive(c);
+                for (int i = 0; i < 200; ++i) {
+                    esp.poll();
+                    if (!esp.wants_tick()) break;
+                    for (int j = 0; j < 4096 && esp.wants_tick(); ++j) esp.tick(BYTE_TICKS, BYTE_TICKS);
+                }
+                esp.poll();
+            };
+            pump("AT+CIPSTART=\"UDP\",\"time.test\",123\r\n");
+            pump("AT+CIPMODE=1\r\n");
+            pump("AT+CIPSEND\r\n");
+            for (unsigned char c : std::string("ab")) esp.receive(c);
+            t += 840000;                                   // 30 ms, no tick between
+            for (unsigned char c : std::string("cd")) esp.receive(c);
+            t += 840000;
+            esp.tick(1, 1); esp.poll();
+            check("TPM-31", "ThreadedEsp not started: bytes 30 ms apart on the host clock are "
+                  "two UDP datagrams (the passive path stamps with the caller's clock)",
+                  tr.sent_datagrams.size() == 2 && tr.sent_datagrams[0] == "ab" &&
+                  tr.sent_datagrams[1] == "cd"); }
+        {   Rig r; enter(r);
+            std::string big(5000, 'q');
+            r.tr.queue_from_peer(big);
+            r.eng.poll(); r.eng.poll();
+            check("TPM-32", "passthrough keeps the guest-bound wire one chunk deep across polls "
+                  "with no tick", r.eng.pending_to_guest() <= 2048 && r.eng.pending_to_guest() > 0); }
+    }
 
     // ── AT+CIPSTATUS — the missing half of AT+CIPCLOSE=<id> ────────────
     {   Rig r; r.send("AT+CIPSTATUS\r\n"); r.drain();

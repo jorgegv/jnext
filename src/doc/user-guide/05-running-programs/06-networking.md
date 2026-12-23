@@ -419,14 +419,41 @@ reports `Thu Jan 01 00:00:00 1970`, which is what a real module that has never
 synchronised reports, so a program that polls until the year looks sensible
 keeps working.
 
+## Programs that use transparent mode
+
+Some programs, such as `.nbnget` (which downloads files from NextBestNetwork),
+`.wget` and the TerminexII terminal, switch the module to **transparent
+mode** (`AT+CIPMODE=1`): after a bare `AT+CIPSEND` every byte the program sends
+goes straight to the far end and every byte from the far end reaches the
+program as it is, with no `+IPD` header. jnext emulates this, so for example
+
+```
+.nbnget /dot/spun
+```
+
+works when jnext is started with `--esp --esp-allow cdn.nextbestnetwork.com`.
+
+A few things behave as they do on the real module:
+
+- The program leaves transparent mode by sending `+++` on its own, with a
+  moment of silence before and after it. jnext measures that moment in
+  emulated time, so it works the same headless, paused or at full speed.
+  Nothing is printed and the link stays open.
+- Transparent mode is single-connection only: `AT+CIPMODE=1` is refused while
+  `AT+CIPMUX=1`, and the other way round.
+- The mode sticks, like `AT+CIPMUX`: a program that sets it and exits leaves it
+  set, and a later program that sends `AT+CIPSEND=<n>` gets `ERROR` until
+  something sends `AT+CIPMODE=0` or `AT+RST`. A hard reset clears it.
+- If the far end closes the link while the program is in transparent mode, the
+  real module keeps trying to reconnect; jnext does not. Bytes the program
+  sends afterwards are dropped, and `CLOSED` is reported once the program
+  escapes with `+++`.
+
 ## What is not emulated yet
 
 The command set covers the Next's own documented setup session and everything
 evidenced in software that actually runs on a Next. Beyond that:
 
-- **transparent mode** (`AT+CIPMODE=1`), where the module stops interpreting AT
-  commands and every byte becomes data. `AT+CIPMODE=0` — asking to stay in the
-  normal mode jnext is always in — does work;
 - **TLS**, so a program cannot make an `https` request;
 - **being an access point** — `AT+CWMODE=2` records that the station is gone,
   but nothing can connect *to* jnext over Wi-Fi. A program that wants to be

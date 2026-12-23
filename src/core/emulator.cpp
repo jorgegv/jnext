@@ -11089,6 +11089,10 @@ void Emulator::setup_esp()
                                                      esp_resolver_.get(), esp_pinger_.get(),
                                                      esp_sntp_.get());
     esp_adapter_ = std::make_unique<EspUartAdapter>(*esp_device_);
+    // GH #650: passthrough mode measures its 20 ms packet gap in EMULATED time.
+    // The clock is read only on the emulation thread (receive/tick), never by
+    // the worker.
+    esp_device_->set_emulated_clock([this] { return clock_.get(); }, MASTER_CLOCK_HZ);
     // GH #246 — the reported station address, BEFORE the worker starts, so no
     // guest command can ever be answered with the default and then a second
     // one with the override.

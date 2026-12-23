@@ -10,6 +10,7 @@
 #include <mutex>
 #include <string>
 #include <thread>
+#include <utility>
 
 /// OPTIONAL thread wrapper for the emulated ESP-01 (GH #25, branch 3.5 of 6).
 ///
@@ -209,6 +210,13 @@ public:
     /// that calls `poll()` per frame works whether or not the thread is up.
     void poll() override;
 
+    /// The emulated clock for passthrough mode's 20 ms packet gap (GH #650); see
+    /// `AtEngine::set_emulated_clock`. `now` is called ONLY on the thread that
+    /// calls `receive()`/`tick()`, never by the worker: `receive()` stamps each
+    /// byte with it as the guest sends it, and `tick()` reads it to close an
+    /// open packet. Call before `start()`.
+    void set_emulated_clock(AtEngine::EmulatedClock now, std::uint64_t ticks_per_second);
+
     /// Paces guest-bound bytes on the CALLER's thread, without the core lock.
     /// Only the framing of the NEXT message try-locks the core — see the
     /// guest-bound-wire note above.
@@ -272,6 +280,11 @@ private:
     void note_pass_exception(const std::string& what);
     /// Feed the inbound queue into the core. Caller must hold `core_mutex_`.
     void drain_inbound();
+    /// The emulated time on the CALLER's thread: the host clock when installed,
+    /// else a counter `tick()` advances.
+    std::uint64_t caller_now() const { return host_clock_ ? host_clock_() : fallback_ticks_; }
+    /// Re-publish the core's gate and passthrough flag. Caller holds `core_mutex_`.
+    void mirror_core();
 
     AtEngine                  core_;
     std::chrono::milliseconds poll_interval_;
@@ -300,8 +313,17 @@ private:
     /// A plain deque rather than a lock-free ring: the hold is O(1) and spans
     /// no syscall, and a hand-rolled lock-free queue would be more code to get
     /// subtly wrong for no measurable gain at 230 bytes/frame.
-    std::mutex               inbound_mutex_;
-    std::deque<std::uint8_t> inbound_;
+    std::mutex                                                inbound_mutex_;
+    /// Each byte carries the emulated time the guest sent it (`caller_now()`).
+    std::deque<std::pair<std::uint8_t, std::uint64_t>>        inbound_;
+
+    /// GH #650. Written by `set_emulated_clock` before `start()`; read only on
+    /// the caller's thread.
+    AtEngine::EmulatedClock host_clock_;
+    std::uint64_t           fallback_ticks_ = 0;
+    /// Mirrors `core_.in_passthrough()` so `receive()` can raise the tick gate
+    /// for a passthrough byte before the worker has drained it.
+    std::atomic<bool>       passthrough_{false};
 
     std::thread             worker_;
     std::atomic<bool>       running_{false};

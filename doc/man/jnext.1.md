@@ -2827,8 +2827,9 @@ an internet SNTP server, so `.newt sntp 0 pool.ntp.org` works; the optional
 local-port argument of `AT+CIPSTART="UDP",...` is honoured. UDP "modes" 1 and 2,
 which let the far end of a link become whoever last sent a packet, are answered
 `ERROR` rather than accepted and ignored. **Server mode** and **multiplexed
-connections** are emulated too - see *Letting a program listen* below. TLS and
-transparent mode are not.
+connections** are emulated too - see *Letting a program listen* below. So is
+**transparent mode** (`AT+CIPMODE=1`, used by `.nbnget`), with the `+++` escape.
+TLS is not.
 
 ## It is off by default, and that is the point
 
@@ -2936,8 +2937,7 @@ with `ERROR` unless a server is already running, so it belongs *after*
 `AT+CIPSERVER=1,<port>`; the query form `AT+CIPSTO?` answers either way. jnext
 forgets the setting on a reset.
 
-Still not emulated: TLS and transparent mode
-([issue #154](https://github.com/jorgegv/jnext/issues/154)).
+Still not emulated: TLS ([issue #154](https://github.com/jorgegv/jnext/issues/154)).
 
 ## Making the WiFi go away
 
