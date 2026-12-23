@@ -41,7 +41,7 @@ public:
                        (cur().kind == Tok::Ident && at(1).kind == Tok::Colon)) {
                 s.rules.push_back(parse_rule());
             } else {
-                fail(cur().pos, "expected `var` or a rule (`on ...`), found " + describe(cur()));
+                fail(cur().pos, "expected `var`, `log_target` or a rule (`on ...`), found " + describe(cur()));
             }
         }
         return s;

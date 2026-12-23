@@ -692,7 +692,7 @@ static void rule_rows() {
               r.ok() && r.script.vars.size() == 2 && r.script.rules.size() == 2, dstr(r.error));
     }
     check("PERR-TOPLEVEL", "an action at the top level is an error (§1: nothing runs outside an event)",
-          err_at(P("log \"x\"").error, 1, 1, "expected `var` or a rule"),
+          err_at(P("log \"x\"").error, 1, 1, "expected `var`, `log_target` or a rule"),
           dstr(P("log \"x\"").error));
     check("PERR-VAR-ASSIGN", "`var x 1` is missing its `=`",
           err_at(P("var x 1").error, 1, 7, "expected `=`"), dstr(P("var x 1").error));
