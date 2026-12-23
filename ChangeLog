@@ -28,8 +28,6 @@
 ### Internal JNEXT Development
 - +3 wait-phase measurement program for real hardware (demo/p3_wait_phase), with contention and regression rows
 - `make test-affected` runs the screenshot-doc check when the screenshot list or its doc changes
-- Run-status panel shows how many remote build lanes are free, and when local builds are off; its Next list leaves out blocked issues
-- Build slots: with local builds off, queued runs wait for a remote lane instead of a local slot that never opens
 
 ### Contributors in this release
 - @bitbymonster, @janko-jj, @Junagu, @koseid72, @robpearmain
