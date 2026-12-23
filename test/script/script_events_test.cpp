@@ -3703,8 +3703,7 @@ static void logt_rows() {
             det += "[" + path + ": " + dstr(g.last.errors) + "] ";
         }
         Rig g(kWriter);
-        const bool ok = g.load("log_target a \"" + keep + "\" append\nlog_target b \"" + missing + "\"\n"
-                               "log_target c \"" + keep + "\"\non frame do end\n");
+        const bool ok = g.load("log_target a \"" + keep + "\"\nlog_target b \"" + missing + "\"\non frame do end\n");
         check("SCRIPT-EV-LOGT-07", "a target that cannot be opened (missing directory, empty name, a directory) is a load error "
                                    "at the file string with nothing registered, and no earlier target's file is truncated",
               all && !ok && slurp(keep) == "KEEP" && g.subs().empty(), det + dstr(g.last.errors));
