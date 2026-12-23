@@ -280,13 +280,6 @@ EmulatorConfig tcp_config(std::uint16_t port) {
     return cfg;
 }
 
-// jnext boots with NR 0x11 = 3 (30 MHz); the rows below are written for the
-// 28 MHz window, so they select timing 0 (writable in config mode) first.
-static void pi_timing_28mhz(Emulator& emu) {
-    emu.nextreg().write(0x03, 0x07);
-    emu.nextreg().write(0x11, 0x00);
-}
-
 EmulatorConfig launcher_config(const PiQemu& qemu) {
     EmulatorConfig cfg;
     cfg.type                 = MachineType::ZXN_ISSUE2;
@@ -3010,7 +3003,7 @@ static void test_pi_monitor_rows() {
 
     // PIT-70 - BOUNDED. A QEMU that never answers costs the frame one wait (set to 20 ms here), then
     // nothing: one request stays outstanding and later frames write nothing. Its late reply is
-    // discarded by id: the reading that arrives is the NEXT request's.
+    // consumed without becoming a reading: the reading that arrives is the NEXT request's.
     {
         auto f = std::make_unique<FakeQmp>();
         FakeQmp* fp = f.get();
@@ -3039,7 +3032,7 @@ static void test_pi_monitor_rows() {
         check("PIT-70",
               "a QMP monitor that does not answer costs one bounded wait (20 ms here), then nothing: no "
               "second request while one is outstanding and the next calls return at once; a late reply "
-              "is discarded by id and the following request is answered normally",
+              "is consumed without becoming a reading (the request had timed out) and the following request is answered normally",
               !first && first_ms >= 19 && first_ms < 1000 && !any && slowest < 5 && quiet && !second &&
                   third && got.divisor == 1667 && fp->requests.size() == 3,
               fmt("first=%d after %ld ms (want >= 19, < 1000) later calls any=%d slowest %ld ms (want < 5) "
@@ -3100,7 +3093,6 @@ static void test_pi_monitor_rows() {
         if (started) {
             Emulator emu;
             emu.init(launcher_config(*qemu));
-            pi_timing_28mhz(emu);
             auto set_prescaler = [&](uint32_t p) {
                 emu.port().out(0x153B, 0x40);
                 emu.port().out(0x143B, static_cast<uint8_t>(p & 0x7F));
@@ -3325,7 +3317,6 @@ int main(int argc, char** argv) {
         const bool listening = lis.open();
         Emulator emu;
         emu.init(tcp_config(lis.port()));
-        pi_timing_28mhz(emu);
         const PiUartDevice* pi = emu.pi_uart();
         const std::string want_desc = "TCP 127.0.0.1:" + std::to_string(lis.port());
 
@@ -3377,7 +3368,6 @@ int main(int argc, char** argv) {
         const std::uint16_t port = PiQemu::free_loopback_port(perr);
         Emulator emu;
         emu.init(tcp_config(port));
-        pi_timing_28mhz(emu);
         const PiUartDevice* pi = emu.pi_uart();
         pi_transmit_frame(emu, 'E');
         std::vector<uint8_t> early;
@@ -3652,7 +3642,6 @@ int main(int argc, char** argv) {
         if (started) {
             Emulator emu;
             emu.init(launcher_config(*qemu));
-            pi_timing_28mhz(emu);
             pump(emu, heard, 10000, [&] { return heard.size() >= kSup.size(); });
             pi_transmit_frame(emu, 0x0D);
             sent = pump_until_received(emu, fx, "\r", 10000);
@@ -3696,13 +3685,11 @@ int main(int argc, char** argv) {
             {
                 Emulator emu;
                 emu.init(launcher_config(qemu));
-                pi_timing_28mhz(emu);
                 pi_transmit_frame(emu, 'A');
                 first = pump_until_received(emu, fx, "A", 10000);
             }
             Emulator emu;
             emu.init(launcher_config(qemu));
-            pi_timing_28mhz(emu);
             pi_transmit_frame(emu, 'B');
             second = pump_until_received(emu, fx, "AB", 10000);
         }
@@ -4168,7 +4155,6 @@ int main(int argc, char** argv) {
         if (started && arrived) {
             Emulator emu;
             emu.init(launcher_config(qemu));
-            pi_timing_28mhz(emu);
             closed = mixer_swing(emu, 0x00, 3);
             open   = mixer_levels(emu, 0xC0, 5);
         }
