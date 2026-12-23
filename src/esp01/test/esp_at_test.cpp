@@ -3623,11 +3623,15 @@ int main() {
             t += 840000;                                   // 30 ms
             for (unsigned char c : std::string("cd")) esp.receive(c);
             t += 840000;
-            for (int i = 0; i < 400 && esp.wants_tick(); ++i) {
+            // Tick unconditionally: the worker's end-of-pass mirror can lower the
+            // gate for a moment after `receive()` raised it (the next pass raises it
+            // again), so waiting on `wants_tick()` here would race the worker.
+            for (int i = 0; i < 300; ++i) {
                 esp.tick(1, 1);
                 std::this_thread::sleep_for(std::chrono::milliseconds(1));
             }
-            esp.wait_idle(200);
+            esp.wait_idle(500);
+            esp.wait_idle(500);
             esp.stop();
             check("TPM-26b", "ThreadedEsp: bytes 30 ms apart (emulated) are two UDP datagrams",
                   tr.sent_datagrams.size() == 2 && tr.sent_datagrams[0] == "ab" &&
