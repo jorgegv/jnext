@@ -412,6 +412,8 @@ struct EmulatorConfig {
     // GH #644: a second port, on which a program writes `exit [N]` to end the run.
     bool     magic_script_port_enabled = false;
     uint16_t magic_script_port_address = 0x0000;
+    std::string magic_script_port_file;          // GH #652: printf output file ("" = stdout)
+    bool     magic_script_port_file_append = false;
 
     // Compositor per-pixel trace (debug). When path is non-empty, the
     // renderer dumps one CSV row per pixel for the target frame to that

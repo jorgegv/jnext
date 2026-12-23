@@ -55,6 +55,9 @@ my %SECTION_LINK = (
     'MAGIC BREAKPOINT AND MAGIC PORT' =>
         '[The magic breakpoint and the magic port]'
         . '(../06-debugger/functions/08-the-magic-breakpoint-and-the-magic-port.md)',
+    'MAGIC SCRIPT PORT' =>
+        '[The magic script port]'
+        . '(../06-debugger/functions/22-the-magic-script-port.md)',
     'BUG REPORTS' =>
         '[5.12 Bug reports](../05-running-programs/12-bug-reports.md)',
     'LOADING PROGRAMS' =>

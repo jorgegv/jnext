@@ -1550,6 +1550,17 @@ public:
     /// invoked only when set. No SDL/Qt type crosses this boundary.
     std::function<void()> on_input_state_restored;
 
+    /// GH #652 - the magic script port's `printf`: a platform hook that
+    /// evaluates the line's argument expressions against the debugger facade,
+    /// renders the format and writes the bytes to the host's sink (stdout or
+    /// a file). jnext_core cannot reach the expression library, so the
+    /// frontend installs it (platform/magic_printf.h), and emulator_cold_boot
+    /// carries it across the reconstruct. Called inside the port write that
+    /// completes the line, so the machine is as it is at that OUT. Returns
+    /// false with `error` set when the line failed (nothing printed). Host
+    /// side, never serialised; init() does not touch it.
+    std::function<bool(const MagicScript::Result& printf_line, std::string& error)> on_magic_printf;
+
     /// Access the rewind buffer (may be null if disabled).
     RewindBuffer* rewind_buffer() { return rewind_buffer_.get(); }
     const RewindBuffer* rewind_buffer() const { return rewind_buffer_.get(); }

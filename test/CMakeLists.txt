@@ -2019,7 +2019,7 @@ add_executable(magic_script_test core/magic_script_test.cpp)
 target_link_libraries(magic_script_test PRIVATE
     jnext_core jnext_cpu jnext_memory jnext_video
     jnext_audio jnext_port jnext_peripheral jnext_input
-    jnext_save jnext_debug spdlog::spdlog zot_tzx ZLIB::ZLIB)
+    jnext_save jnext_debug jnext_platform jnext_script spdlog::spdlog zot_tzx ZLIB::ZLIB)
 target_include_directories(magic_script_test PRIVATE ${CMAKE_SOURCE_DIR}/src)
 add_test(NAME magic_script_tests COMMAND magic_script_test)
 

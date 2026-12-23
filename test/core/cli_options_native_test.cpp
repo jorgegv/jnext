@@ -7,7 +7,7 @@
 // descriptions are in the header of cli_options_test.cpp:
 //   CLI-ENV-01, CLI-BIN-01..04, CLI-TAP-01, CLI-JNS-05, CLI-NUM-05..07,
 //   CLI-SET-03..12, CLI-SET-14, CLI-COV-01, CLI-ANN-01, CLI-REX-01, CLI-REX-02, CLI-TKB-02,
-//   CLI-DBG-07..08, CLI-RT-02..05, CLI-GPM-02, CLI-MSP-01.
+//   CLI-DBG-07..08, CLI-RT-02..05, CLI-GPM-02, CLI-MSP-01..03.
 // `make cli-check` runs both suites (CLI-BIN-04 checks the binary's --help against
 // the man page).
 
@@ -170,6 +170,10 @@ int main() {
                  "jnext binary not built at " + bin);
             skip("CLI-MSP-01", "--magic-script-port may not share a port with --magic-port",
                  "jnext binary not built at " + bin);
+            skip("CLI-MSP-02", "--magic-script-port-file and -append each require their base flag",
+                 "jnext binary not built at " + bin);
+            skip("CLI-MSP-03", "an unopenable --magic-script-port-file is a startup error naming the file",
+                 "jnext binary not built at " + bin);
             skip("CLI-RT-02", "--remote-target refuses a bad URI, naming the flag and the reason",
                  "jnext binary not built at " + bin);
             skip("CLI-RT-03", "--remote-target under --headless exits 1 without connecting",
@@ -236,6 +240,10 @@ int main() {
             skip("CLI-DBG-08", "--debugger counts as a debugger server for --debug-listen-address; without it the flag is refused",
                  "no timeout(1) on this host; refusing to run unbounded");
             skip("CLI-MSP-01", "--magic-script-port may not share a port with --magic-port",
+                 "no timeout(1) on this host; refusing to run unbounded");
+            skip("CLI-MSP-02", "--magic-script-port-file and -append each require their base flag",
+                 "no timeout(1) on this host; refusing to run unbounded");
+            skip("CLI-MSP-03", "an unopenable --magic-script-port-file is a startup error naming the file",
                  "no timeout(1) on this host; refusing to run unbounded");
             skip("CLI-RT-02", "--remote-target refuses a bad URI, naming the flag and the reason",
                  "no timeout(1) on this host; refusing to run unbounded");
@@ -970,6 +978,31 @@ int main() {
                           same_err.find("--magic-port") != std::string::npos && rc_diff == 0,
                       "rc_same=" + std::to_string(rc_same) + " rc_diff=" + std::to_string(rc_diff) + " " +
                           same_err.substr(0, 160));
+            }
+
+            // CLI-MSP-02 / 03 (GH #652): the printf file flags. Each needs its base flag (the
+            // Needs table, exit 1, "requires"); a file jnext cannot create is a startup error.
+            {
+                const std::string base = "--headless --machine 48k" + sd_arg + " --delayed-automatic-exit-frames 1";
+                const std::string f = out_path + ".msp.txt";   // beside this run's own outputs
+                const int rc_file = run_split(base + " --magic-script-port-file " + f);
+                const std::string file_err = slurp(err_path);
+                const int rc_app = run_split(base + " --magic-script-port 0xBEEF --magic-script-port-file-append");
+                const std::string app_err = slurp(err_path);
+                check("CLI-MSP-02", "--magic-script-port-file without --magic-script-port, and -append without --magic-script-port-file, exit 1 saying `requires`",
+                      (rc_file == 1 || rc_file == 256) &&
+                          file_err.find("requires --magic-script-port") != std::string::npos &&
+                          (rc_app == 1 || rc_app == 256) &&
+                          app_err.find("requires --magic-script-port-file") != std::string::npos,
+                      "rc_file=" + std::to_string(rc_file) + " " + file_err.substr(0, 120) +
+                          " rc_app=" + std::to_string(rc_app) + " " + app_err.substr(0, 120));
+                const std::string nofile = out_path + ".nodir/such/dir/out.txt";
+                const int rc_bad = run_split(base + " --magic-script-port 0xBEEF --magic-script-port-file " + nofile);
+                const std::string bad_err = slurp(err_path);
+                check("CLI-MSP-03", "an unopenable --magic-script-port-file exits 1 naming the file",
+                      (rc_bad == 1 || rc_bad == 256) && bad_err.find(nofile) != std::string::npos,
+                      "rc=" + std::to_string(rc_bad) + " " + bad_err.substr(0, 200));
+                std::filesystem::remove(f);
             }
 
             // CLI-RT-02..05 (GH #517): --remote-target. Oracle: parse_link_uri's own reasons

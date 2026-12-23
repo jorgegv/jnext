@@ -1629,9 +1629,19 @@ naming the option and the value, and exits with status 1.
 
 **\--magic-script-port** *PORT*
 :   Enable the magic script port at *PORT* (hex, `0x` prefix optional, for example
-    `0xBEEF`): a program writes a command line to it, byte by byte, and `exit [N]`
-    ends the run with status *N* (0 to 255, default 0). Cannot share *PORT* with
-    **\--magic-port**. See **MAGIC BREAKPOINT AND MAGIC PORT**.
+    `0xBEEF`): a program writes a command line to it, byte by byte; `exit [N]`
+    ends the run with status *N* (0 to 255, default 0) and `printf "FORMAT", ...`
+    prints values from the machine. Cannot share *PORT* with
+    **\--magic-port**. See **MAGIC SCRIPT PORT**.
+
+**\--magic-script-port-file** *FILE*
+:   Write the `printf` output of the magic script port to *FILE*, truncated when
+    jnext starts, instead of standard output. Requires **\--magic-script-port**;
+    a *FILE* that cannot be created is a startup error. See **MAGIC SCRIPT PORT**.
+
+**\--magic-script-port-file-append**
+:   Append the `printf` output to the **\--magic-script-port-file** *FILE* instead
+    of truncating it. Requires **\--magic-script-port-file**.
 
 **\--profile**
 :   Enable the CPU T-state profiler. It allocates an mmap'd histogram and
@@ -3767,17 +3777,44 @@ The magic debug port logs writes to a configurable port to stderr as hex,
 decimal, ASCII or line-buffered text. Enable it with **\--magic-port** *PORT*
 and **\--magic-port-mode** *MODE*.
 
-The magic script port lets a program end jnext: with **\--magic-script-port**
-*PORT* the program writes a command line to *PORT* (`OUT (C),r`, one byte at a
-time), ended by CR, LF or NUL. The one command is `exit [N]`, *N* a decimal number
-from 0 to 255 (default 0), the command word in any case; a line is at most 255
-bytes of printable ASCII or TAB. jnext ends the run at the end of the frame the
-line was completed in (in the windows, an unattended quit like SIGTERM, with no
-dialog), so the program should park (`di : halt`) after writing it. The first
-`exit` wins. An invalid line is logged with the reason and makes the final status 1,
-whatever the status of any `exit`, except that a non-zero one is kept; the machine
-keeps running. Without the option the port is not decoded at all. Pick a port the
-Next does not decode: an even port is the ULA's, `0xBEEF` is free.
+# MAGIC SCRIPT PORT
+
+With **\--magic-script-port** *PORT* the program writes a command line to *PORT*
+(`OUT (C),r`, one byte at a time), ended by CR, LF or NUL. An empty line is
+ignored. A line is at most 255 bytes of printable ASCII or TAB, and the command
+word is in any case. Without the option the port is not decoded at all. Pick a
+port the Next does not decode: an even port is the ULA's, `0xBEEF` is free.
+
+`exit [N]`, *N* a decimal number from 0 to 255 (default 0), ends the run at the
+end of the frame the line was completed in (in the windows, an unattended quit
+like SIGTERM, with no dialog), so the program should park (`di : halt`) after
+writing it. The first `exit` wins.
+
+`printf "FORMAT", EXPR, EXPR...` prints, with commas between the arguments. The
+output is only the bytes the format specifies: no log header and no added
+newline. It goes to standard output, or to the **\--magic-script-port-file**
+*FILE* (truncated when jnext starts, or appended to with
+**\--magic-script-port-file-append**), and is flushed after every `printf`. The
+format escapes are `\n`, `\t`, `\\`, `\"` and `\xHH` (any byte); any other
+escape is an error. The conversions are `d i u x X o c s` and `%%`, with the C
+flags `- + space 0 #`, a width and a precision (0 to 65535), on 32-bit values:
+`%x` of -1 is `ffffffff`. `%s` takes an address and prints the bytes read from
+the CPU's 64 KB view up to a NUL, the precision or 64 KB (then a warning in the
+log), wrapping at 0xFFFF, every byte as it is. Floating point, length modifiers,
+`*`, the `'` flag, flags C leaves undefined for a conversion (`#` with `d i u c
+s`, `0` with `c s`) and an argument count that does not match the conversions
+are errors. Each argument is a debugger-script expression (registers, flags,
+`FRAME`, `mem[]`, `mem16[]`, `phys[]`, `nextreg[]`, every operator, `@symbol`
+from a loaded map, `cvar()` with **\--source-map**), read-only: no variables, no
+event names, no actions. The arguments are read when the `OUT` that writes the
+line's terminator executes, with the machine as it is in the middle of that
+instruction (PC already past the `OUT`), not at the end of the frame.
+
+An invalid line (a bad format, a bad expression, a count mismatch, a `%s`
+address out of range, a write failure) prints nothing, is logged with the reason
+and makes the final status 1, whatever the status of any `exit`, except that a
+non-zero one is kept; the machine keeps running. See the user guide page "The
+magic script port" for examples.
 
 # THE BROWSER BUILD
 
@@ -4217,7 +4254,7 @@ Capture Layer 2 on its own, then the ULA and sprites together:
 # EXIT STATUS
 
 **jnext** exits 0 on success and non-zero on error. With **\--magic-script-port**
-a program ends the run with its own status (`exit N`); jnext itself uses 1 for errors. A command-line usage error
+a program ends the run with its own status (`exit N`), and an invalid `printf` line makes it 1; jnext itself uses 1 for errors. A command-line usage error
 (an unknown option, or a value an option does not accept) exits 1. In particular it exits
 non-zero when a **\--delayed-screenshot** was requested but never taken,
 rather than silently writing nothing (the error names what ended the run), and likewise when a **\--record**
