@@ -12,6 +12,7 @@
 
 ### Developer Features
 - Debugger trace export shows each instruction disassembled beside its address and bytes
+- Magic script port: a program can end jnext with its own exit status (`--magic-script-port`)
 
 ### Bug Fixes
 - Border colour changes show at their raster position, so mid-line border effects are drawn as on hardware
