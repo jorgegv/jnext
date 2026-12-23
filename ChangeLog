@@ -15,6 +15,7 @@
 ### Developer Features
 - Debugger trace export shows each instruction disassembled beside its address and bytes
 - Magic script port: a program can end jnext with its own exit status and print values with printf (`--magic-script-port`, `--magic-script-port-file`)
+- Debugger scripts: log lines to files of their own, raw, truncated or appended (`log_target`, `log to`), and printf-style log formats
 
 ### Bug Fixes
 - Warm start no longer records a program launched from a rearranged NextZXOS start-up menu
