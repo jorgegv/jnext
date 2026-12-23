@@ -104,7 +104,7 @@ void main(void)
     }
 
     print_str(6, 2, "MAGIC PORT DEMO");
-    print_str(1, 4, "Writing to port 0xFF...");
+    print_str(1, 4, "Writing to port 0xCAFE...");
     print_str(1, 5, "Check stderr for output.");
 
     /* Test 1: individual bytes */
