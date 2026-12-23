@@ -1647,7 +1647,8 @@ int main()
             std::string why;
             check("WSR-GUP-04",
                   "a recipe that gave up waiting for the menu after the cursor key is refused",
-                  h.e.warm_start_recipe_gave_up() && !h.e.warm_start_recording_acceptable(why),
+                  h.e.warm_start_recipe_gave_up() && !h.e.warm_start_recording_acceptable(why) &&
+                      why.find("recipe gave up") != std::string::npos,
                   why);
         }
         {   // The recorder itself uses the verdict: prepare_warm_start() refuses a gave-up recipe.
@@ -1658,7 +1659,19 @@ int main()
             const bool crit_ok = rec->warm_start_capture_ready(cap);
             const bool gave_up = rec->warm_start_recipe_gave_up();
             Emulator host;
-            make_next(host);
+            {   // A mounted (fake) card, as WSR-RES-07: a recording that was accepted would
+                // come back Ready and be cached, so status and cache can tell a refusal apart.
+                EmulatorConfig hc;
+                hc.type = MachineType::ZXN_ISSUE2;
+                hc.rewind_buffer_frames = 0;
+                hc.sd_card_image = g_dir + "/gup05-card.img";
+                std::vector<uint8_t> zeroes(1024 * 1024, 0);
+                std::ofstream f(hc.sd_card_image, std::ios::binary | std::ios::trunc);
+                f.write(reinterpret_cast<const char*>(zeroes.data()),
+                        static_cast<std::streamsize>(zeroes.size()));
+                f.close();
+                host.init(hc);
+            }
             host.set_warm_start_recorder_for_test(std::move(rec));
             auto count_files = [] {
                 std::error_code fec;
@@ -1670,6 +1683,7 @@ int main()
             const size_t files_before = count_files();
             LogTap tap(Log::emulator());
             const Emulator::WarmStartProgress p = host.prepare_warm_start(50);
+            const size_t files_after = count_files();
             check("WSR-GUP-05",
                   "a recorder whose recipe gave up on a machine that satisfies the capture "
                   "criterion is refused by prepare_warm_start() naming the recipe, and no cache "
@@ -1677,10 +1691,10 @@ int main()
                   gave_up && crit_ok &&
                       p.status == Emulator::WarmStartProgress::Status::Unavailable &&
                       tap.count("the recording recipe gave up") == 1 &&
-                      count_files() == files_before,
-                  det("gave_up=%d crit=%d status=%d gave-up-lines=%d", gave_up ? 1 : 0,
+                      files_after == files_before,
+                  det("gave_up=%d crit=%d status=%d gave-up-lines=%d files=%zu->%zu", gave_up ? 1 : 0,
                       crit_ok ? 1 : 0, static_cast<int>(p.status),
-                      tap.count("the recording recipe gave up")));
+                      tap.count("the recording recipe gave up"), files_before, files_after));
         }
         {   // A recipe that finished is still held to the capture criterion.
             Emulator e; FakeZxos z;
