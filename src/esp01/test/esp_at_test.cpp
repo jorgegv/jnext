@@ -3656,12 +3656,12 @@ int main() {
             std::string z = r.take();
             r.send("AT+CIPMODE?\r\n"); r.drain();
             std::string q = r.take();
-            r.send("AT+CIPSEND=5\r\n"); r.drain();
-            std::string c = r.take();
             r.send("AT+CIPSEND\r\n"); r.drain();
-            check_eq("TPM-29", "after +++ and AT+CIPMODE=0: OK, the query says 0, the counted "
-                     "send is back and a bare AT+CIPSEND is ERROR", z + q + c + r.take(),
-                     "\r\nOK\r\n\r\n+CIPMODE:0\r\n\r\nOK\r\n\r\nOK\r\n> \r\nERROR\r\n"); }
+            std::string b = r.take();
+            r.send("AT+CIPSEND=5\r\n"); r.drain();
+            check_eq("TPM-29", "after +++ and AT+CIPMODE=0: OK, the query says 0, a bare "
+                     "AT+CIPSEND is ERROR and the counted send is back", z + q + b + r.take(),
+                     "\r\nOK\r\n\r\n+CIPMODE:0\r\n\r\nOK\r\n\r\nERROR\r\n\r\nOK\r\n> "); }
         {   FakeTransport tr;                    // started, NO clock installed
             ThreadedEsp   esp{tr};
             std::string guest;
