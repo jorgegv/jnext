@@ -1,6 +1,6 @@
 # ChangeLog
 
-## v1.5.44 (2026-12-23)
+## Unreleased (2026-12-23)
 
 ### User Features
 - SD card file manager: new empty card images of any size (also --sdcard-create), stored sparse; Copy Here and Cancel of a dropped copy sit in place of Close
