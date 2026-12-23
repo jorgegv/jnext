@@ -8407,6 +8407,18 @@ void Emulator::warm_start_finish_recording(Emulator& rec)
     rec.frame_num_ = kWarmStartProgramFrame;
 }
 
+bool Emulator::warm_start_recording_acceptable(std::string& why) const
+{
+    // The recipe's verdict comes first. A recipe that gave up never typed the
+    // statement the criterion expects; a machine that nonetheless satisfies the
+    // criterion is running something else (see the declaration).
+    if (warm_start_recipe_gave_up()) {
+        why = "the recording recipe gave up and did not reach its own typed statement";
+        return false;
+    }
+    return warm_start_capture_ready(why);
+}
+
 bool Emulator::warm_start_capture_ready(std::string& why) const
 {
     // 48K-ROM system variables, as byte offsets into bank 5 (0x4000-0x7FFF).
@@ -8540,11 +8552,11 @@ bool Emulator::finish_warm_start_recording(std::vector<uint8_t>& out, uint64_t w
     warm_start_recorded_frames_ = 0;
     warm_start_recorded_units_ = 0;
 
-    // The capture check decides, whether the recipe finished or gave up: a
-    // recipe that stopped waiting leaves a machine this refuses, and says what
-    // the state is.
+    // A recipe that gave up is refused outright, and the capture criterion is
+    // checked for one that finished. The criterion alone cannot tell the
+    // statement the recipe typed from a program a customised menu launched.
     std::string why;
-    if (!rec->warm_start_capture_ready(why)) {
+    if (!rec->warm_start_recording_acceptable(why)) {
         Log::emulator()->error(
             "warm start: NextZXOS could not be brought to its Command Line ({}; the "
             "recipe was waiting for {} after {} frames). Not recording; this load "

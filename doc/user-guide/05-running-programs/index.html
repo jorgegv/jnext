@@ -200,7 +200,7 @@
   <div class="md-source__repository">
     GitHub
     <ul class="md-source__facts jnext-facts">
-      <li class="md-source__fact" title="the jnext version this guide was rendered from">This version: v1.5.43</li>
+      <li class="md-source__fact" title="the jnext version this guide was rendered from">This version: v1.5.44</li>
       <li class="md-source__fact" id="jnext-latest-fact" title="version.yaml on GitHub main, fetched live and uncached">Latest version: &mdash;</li>
     </ul>
   </div>
@@ -281,7 +281,7 @@
   <div class="md-source__repository">
     GitHub
     <ul class="md-source__facts jnext-facts">
-      <li class="md-source__fact" title="the jnext version this guide was rendered from">This version: v1.5.43</li>
+      <li class="md-source__fact" title="the jnext version this guide was rendered from">This version: v1.5.44</li>
       <li class="md-source__fact" id="jnext-latest-fact" title="version.yaml on GitHub main, fetched live and uncached">Latest version: &mdash;</li>
     </ul>
   </div>
@@ -4936,8 +4936,10 @@ machine instead. The reasons are:</p>
 <li>no SD card image is mounted, so there is no firmware to boot;</li>
 <li>the card has no firmware on it, or the boot does not end with NextZXOS
   resident;</li>
-<li>NextZXOS could not be brought to its Command Line (for example a customised
-  start-up menu);</li>
+<li>NextZXOS could not be brought to its Command Line. JNEXT presses the cursor
+  key down once from the top of the start-up menu and then ENTER, so the Command
+  Line must be the second item. On a menu arranged differently JNEXT does not
+  record the machine that item starts: it reports this reason and falls back;</li>
 <li>the saved machine will not load back, or is not NextZXOS-resident once it
   has been through a file.</li>
 </ul>
