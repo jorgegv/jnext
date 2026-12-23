@@ -76,6 +76,11 @@ The escapes are exactly these:
 
 Any other escape (`\r`, `\0`, `\q`...) is an error: write `\x0D` for CR.
 
+A debugger script's [`log`](../scripting/05-actions.md#formatting-with-arguments)
+takes the same format after a comma (`log "A=%02X", A`), and
+[`log to`](../scripting/05-actions.md#log-targets) writes it to a file as this
+port does, with no newline added. It has the escapes above except `\"`.
+
 The conversions, on 32-bit values:
 
 | Conversion | Prints |

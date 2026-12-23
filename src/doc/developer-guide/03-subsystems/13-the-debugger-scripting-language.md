@@ -216,6 +216,36 @@ active, the first mutation logs a warning.
 
 Every engine log line is stamped `[jds F:frame C:cycle]`.
 
+**Log targets.** `log_target NAME "file" [append]` is a top-level declaration
+(`Script::targets`, one `LogTargetDecl` each; `log_target`, `append` and `to` are
+reserved words); `log to NAME` is `Action::name` / `name_pos`, resolved by the
+checker to `Action::slot`, the index into `Script::targets`. The `ScriptEngine::Unit`
+owns the open files (`sinks`, one `FILE*` per target) and `load()` opens them in two
+phases, after the rules' subscriptions are built and before any is registered: every
+target is opened for append, which creates a missing file and truncates nothing, and
+only when all have opened are the ones without `append` truncated (a second `fopen "wb"`
+closed at once). So a script that fails to load has emptied none of its files, and the
+errors are positioned at the file string. The handles stay append-only, so two targets
+or two scripts on one file (an alias of any kind) interleave lines in write order and
+never overwrite one another; truncation happens only at load, which is why a reload
+(`unload_all()` closes the files through `units_.clear()`) empties the files again.
+The files are binary and each targeted line is one `fwrite` and an `fflush`; a failure
+of either is an `EvalError`, a run-time error like any other. `bp_specs_from_script()`
+refuses a `log_target`, as it does a `var`.
+
+**The format of `log`.** A `log` with a target or arguments is *decoded*
+(`Action::decoded`): the parser (`decode_log()`) decodes the escapes `\n \t \\ \xHH`
+(the magic script port's set; `\"` is not one, since the lexer ends a string at its first
+`"` and cannot know what follows), and with arguments parses each `%` conversion
+through `MagicScript::parse_conversion()`, the function `MagicScript::feed()` uses for the
+port's `printf` (so the two share one grammar), into `Action::fmt`, parallel to the string's
+parts (an interpolation has none: its output is never scanned). At run time the engine
+builds a `MagicScript::Result` from those pieces plus each interpolation as a literal piece
+and calls `MagicScript::render()` with a CPU-view `peek`; nothing is written when an argument
+or the render fails. The text of a targeted line is written as rendered, with no header and
+no added newline; an untargeted one is logged as before (its `\n` breaks the line inside the
+log). A plain `log` is not decoded at all.
+
 ## Stop, exit and the exit code
 
 There are three verdicts:
@@ -430,12 +460,13 @@ and [3.10.7](10-7-extending-the-debug-subsystem.md)), and have its own
 |---|---|
 | `script_parse_test` | grammar, error positions, precedence, the payload table, every name against a real `Debugger`, every worked script of the design |
 | `script_eval_test` | the value model, the snapshot stacks, interpolation |
-| `script_events_test` | the engine on real 48K and Next machines, the `ScriptHost` (SCRIPT-HOST-*) and the stop/exit rules |
+| `script_events_test` | the engine on real 48K and Next machines, the `ScriptHost` (SCRIPT-HOST-*) and the stop/exit rules; the log targets (SCRIPT-EV-LOGT-*, SCRIPT-HOST-LOGT-01) |
 | `bp_script_test` | the breakpoint file codec (BPJ-*): the spelling of every breakpoint type (Interrupt, NMI and count-only included), each refusal, the round trip, the decoder's refusals, and the engine as an independent reader of the saved text |
 | `script_record_test` | the recorder, including a record → emit → replay round trip on a fresh machine (REC-RT-*) |
 | QBPJ-* (`debugger_verbs_test`) | Breakpoints > Save as Script / Load from Script through the real menu, dialogs and boxes, and a round trip into a fresh session |
 | QSCR-* (`debugger_panels_test`), DKSK-* (`debugger_keymap_test`), H-SCRIPT-* (`host_hotkey_test`), HKL-SK-* (`host_key_latch_test`) | the Qt Script tab and menu, the host keys in both windows |
 | `script-*-func` (regression) | the binary end to end |
+| `jds-log-target-func` (regression, Linux) | `--script` with log targets: truncate and append, the bytes written, an unopenable file at load, a failing write (`/dev/full`) |
 
 The `script-*-func` regression rows cover:
 

@@ -4804,8 +4804,10 @@ many, and several actions can share a line —</p>
 <pre><code>on frame 0 once do set AUDIO_MUTE = 0b00111 end
 </code></pre>
 <p>is as good as the same rule written over five lines.</p>
-<p>A file holds <strong>variable declarations</strong> (<code>var</code>) and <strong>rules</strong> (<code>on … end</code>), in
-any order.</p>
+<p>A file holds <strong>variable declarations</strong> (<code>var</code>), <strong>log targets</strong> (<code>log_target</code>)
+and <strong>rules</strong> (<code>on … end</code>), in any order. A log target names a file that <code>log to</code>
+writes to (see <a href="05-actions.html#log-targets"><code>log</code></a>):
+<code>log_target NAME "file" [append]</code>.</p>
 <h2 id="comments">Comments<a class="headerlink" href="#comments" title="Permanent link">&para;</a></h2>
 <p>Three forms, each running to the end of the line: <code>;</code> (the assembler's), <code>//</code>
 and <code>#</code>.</p>
@@ -4829,9 +4831,9 @@ names, nor can a built-in name:</p>
 </code></pre>
 <pre><code>[debugger] [error] SCRIPT ERROR reserved.jds:1:5: `start` is a reserved name and cannot be a variable name
 </code></pre>
-<p>The reserved words are: <code>var disabled on once when do end execute read write
+<p>The reserved words are: <code>var log_target append disabled on once when do end execute read write
 read_write io_read io_write nextreg frame scanline cycle interrupt nmi reset hostkey stop
-copper move wait halt at dma start byte page mask value log indent assert exit
+copper move wait halt at dma start byte page mask value log to indent assert exit
 dump_regs dump_mmu dump_mem snap unsnap dump_diff enable disable screenshot
 save_snapshot compare_scr press for release joystick set out if then else and
 or not true false mem mem16 phys mmu stack changed depth cvar ay_write audio_write
@@ -4892,7 +4894,8 @@ event's <code>SOURCE</code>.</p>
 <h2 id="strings-and-interpolation">Strings and interpolation<a class="headerlink" href="#strings-and-interpolation" title="Permanent link">&para;</a></h2>
 <p>A string is <code>"…"</code> on one line. There are no escape sequences: a backslash is an
 ordinary character (a Windows path is written as it is), and a string cannot
-contain <code>"</code>.</p>
+contain <code>"</code>. (A <code>log</code> with a target or arguments is a format, and decodes
+<code>\n</code>, <code>\t</code>, <code>\\</code> and <code>\xHH</code>: see <a href="05-actions.html#formatting-with-arguments"><code>log</code></a>.)</p>
 <p>Inside a string, <code>${expr}</code> is replaced by the value of <code>expr</code>, and
 <code>${expr:fmt}</code> formats it:</p>
 <table>
@@ -5093,6 +5096,9 @@ on frame 1 do log &quot;${ADDR}&quot; end
 [debugger] [error] --script err2.jds: not loaded (2 errors)
 [debugger] [error] --script: not starting; no script is loaded (exit 1)
 </code></pre>
+<p>A log target whose file cannot be opened is one of them, reported at the file name:</p>
+<pre><code>[debugger] [error] SCRIPT ERROR ex3.jds:1:14: log target `t`: cannot open &quot;/no/such/dir/x.txt&quot;: No such file or directory
+</code></pre>
 <p>More of them, as JNEXT reports them:</p>
 <pre><code>[debugger] [error] SCRIPT ERROR err1.jds:2:17: unknown variable `X` (declare it with `var`)
 [debugger] [error] SCRIPT ERROR err3.jds:1:12: unknown symbol `@no_such_symbol` (not in any loaded MAP)
@@ -5100,6 +5106,10 @@ on frame 1 do log &quot;${ADDR}&quot; end
 [debugger] [error] SCRIPT ERROR err6.jds:1:24: expected an action or `end`, found `en`
 [debugger] [error] SCRIPT ERROR fmt.jds:1:28: unknown format 'x8' (expected x2, x4 or d)
 [debugger] [error] SCRIPT ERROR strerr.jds:1:22: a string literal cannot appear inside `${...}`
+[debugger] [error] SCRIPT ERROR ex4.jds:1:22: `t` names no log target (declare it with `log_target`)
+[debugger] [error] SCRIPT ERROR ex5.jds:2:1: log target `t` is already declared at line 1
+[debugger] [error] SCRIPT ERROR ex6.jds:2:24: `log`: the format has 2 conversions and 1 argument
+[debugger] [error] SCRIPT ERROR ex7.jds:2:24: `log`: unknown escape '\q'
 </code></pre>
 <p><strong>Run-time errors</strong> — a division by zero, an accessor out of range, a page that
 cannot be read, a refused change to the machine — <strong>switch the rule off</strong>,

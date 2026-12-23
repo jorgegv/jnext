@@ -4937,6 +4937,10 @@ The log, which goes to standard error, never carries the output.</p>
 </tbody>
 </table>
 <p>Any other escape (<code>\r</code>, <code>\0</code>, <code>\q</code>...) is an error: write <code>\x0D</code> for CR.</p>
+<p>A debugger script's <a href="../scripting/05-actions.html#formatting-with-arguments"><code>log</code></a>
+takes the same format after a comma (<code>log "A=%02X", A</code>), and
+<a href="../scripting/05-actions.html#log-targets"><code>log to</code></a> writes it to a file as this
+port does, with no newline added. It has the escapes above except <code>\"</code>.</p>
 <p>The conversions, on 32-bit values:</p>
 <table>
 <thead>

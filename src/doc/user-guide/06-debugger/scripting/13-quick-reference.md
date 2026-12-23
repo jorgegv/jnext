@@ -5,6 +5,7 @@
 ```
 ; comments: ;  //  #   (never inside a string)
 var NAME = EXPR                          ; an integer, set once when the script loads
+log_target NAME "FILE" [append]          ; a file for `log to NAME`, emptied at load unless `append`
 
 [disabled] [LABEL:] on EVENT [once] [when EXPR] do
     ACTION ...
@@ -59,7 +60,7 @@ end
 
 | Action | |
 |---|---|
-| `log [indent N] "…"` | a log line; `${expr}`, `${expr:FMT}` with FMT `x2`, `x4` or `d` |
+| `log [to T] [indent N] "…" [, EXPR ...]` | a log line; `${expr}`, `${expr:FMT}` with FMT `x2`, `x4` or `d`; with `to T`, the bytes (no header, no newline: write `\n`) to a `log_target` file; with `, EXPR ...`, a C printf format |
 | `stop ["…"]`, `assert EXPR "…"` | fail: stop here (exit 3 headless) |
 | `exit N` | end the run with status N (0..255) |
 | `dump_regs`, `dump_mmu`, `dump_mem A LEN` | dumps (`LEN` ≤ 4096) |

@@ -4789,6 +4789,7 @@
 <h2 id="a-script">A script<a class="headerlink" href="#a-script" title="Permanent link">&para;</a></h2>
 <pre><code>; comments: ;  //  #   (never inside a string)
 var NAME = EXPR                          ; an integer, set once when the script loads
+log_target NAME &quot;FILE&quot; [append]          ; a file for `log to NAME`, emptied at load unless `append`
 
 [disabled] [LABEL:] on EVENT [once] [when EXPR] do
     ACTION ...
@@ -4976,8 +4977,8 @@ end
 </thead>
 <tbody>
 <tr>
-<td><code>log [indent N] "…"</code></td>
-<td>a log line; <code>${expr}</code>, <code>${expr:FMT}</code> with FMT <code>x2</code>, <code>x4</code> or <code>d</code></td>
+<td><code>log [to T] [indent N] "…" [, EXPR ...]</code></td>
+<td>a log line; <code>${expr}</code>, <code>${expr:FMT}</code> with FMT <code>x2</code>, <code>x4</code> or <code>d</code>; with <code>to T</code>, the bytes (no header, no newline: write <code>\n</code>) to a <code>log_target</code> file; with <code>, EXPR ...</code>, a C printf format</td>
 </tr>
 <tr>
 <td><code>stop ["…"]</code>, <code>assert EXPR "…"</code></td>
