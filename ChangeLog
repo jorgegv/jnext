@@ -32,7 +32,7 @@
 - Build slots: with local builds off, queued runs wait for a remote lane instead of a local slot that never opens
 
 ### Contributors in this release
-- @janko-jj, @Junagu, @koseid72, @robpearmain
+- @bitbymonster, @janko-jj, @Junagu, @koseid72, @robpearmain
 
 ## v1.5.19 (2026-12-19)
 
