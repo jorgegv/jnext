@@ -7,6 +7,7 @@
 #include "platform/cli_capture.h"
 #include "platform/cli_delay.h"
 #include "platform/auto_exit.h"
+#include "platform/guest_exit.h"   // GH #644
 #include "platform/coverage_startup.h"   // GH #388
 #include "platform/bug_report_at_exit.h"
 #include "platform/re_export_at_exit.h"   // GH #389
@@ -782,6 +783,12 @@ bool SdlApp::tick(uint32_t& sleep_ms) {
     // this placement keeps "frames ran => the hold is discharged" true
     // unconditionally instead of true-by-consequence.
     key_router_.on_tick_end(frames_rendered);
+
+    // GH #644 — the program's magic script `exit [N]`, before the cold-boot polls.
+    if (take_guest_exit(emulator_, exit_code_, run_end_)) {
+        running_ = false;
+        return running_;
+    }
 
     if (std::string load_file = emulator_.take_nex_load_request(); !load_file.empty()) {
         cold_boot(load_file);

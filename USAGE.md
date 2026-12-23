@@ -1772,6 +1772,13 @@ example `0x00FF`).
 Magic-port output mode: `hex` (default), `dec`, `ascii`, `line`.
 Requires **--magic-port**.
 
+**--magic-script-port** *PORT*  
+Enable the magic script port at *PORT* (hex, `0x` prefix optional, for
+example `0xBEEF`): a program writes a command line to it, byte by byte,
+and `exit [N]` ends the run with status *N* (0 to 255, default 0).
+Cannot share *PORT* with **--magic-port**. See **MAGIC BREAKPOINT AND
+MAGIC PORT**.
+
 **--profile**  
 Enable the CPU T-state profiler. It allocates an mmap’d histogram and
 accumulates one entry per executed instruction; on exit the histogram is
@@ -4068,6 +4075,20 @@ The magic debug port logs writes to a configurable port to stderr as
 hex, decimal, ASCII or line-buffered text. Enable it with
 **--magic-port** *PORT* and **--magic-port-mode** *MODE*.
 
+The magic script port lets a program end jnext: with
+**--magic-script-port** *PORT* the program writes a command line to
+*PORT* (`OUT (C),r`, one byte at a time), ended by CR, LF or NUL. The
+one command is `exit [N]`, *N* a decimal number from 0 to 255 (default
+0), the command word in any case; a line is at most 255 bytes of
+printable ASCII or TAB. jnext ends the run at the end of the frame the
+line was completed in (in the windows, an unattended quit like SIGTERM,
+with no dialog), so the program should park (`di : halt`) after writing
+it. The first `exit` wins. An invalid line is logged with the reason and
+makes the final status 1, whatever the status of any `exit`, except that
+a non-zero one is kept; the machine keeps running. Without the option
+the port is not decoded at all. Pick a port the Next does not decode: an
+even port is the ULA’s, `0xBEEF` is free.
+
 ## THE BROWSER BUILD
 
 The same emulator, built for WebAssembly, runs inside a web page. The
@@ -4564,9 +4585,11 @@ messages). About 15 GB.
 
 ## EXIT STATUS
 
-**jnext** exits 0 on success and non-zero on error. A command-line usage
-error (an unknown option, or a value an option does not accept) exits 1.
-In particular it exits non-zero when a **--delayed-screenshot** was
+**jnext** exits 0 on success and non-zero on error. With
+**--magic-script-port** a program ends the run with its own status
+(`exit N`); jnext itself uses 1 for errors. A command-line usage error
+(an unknown option, or a value an option does not accept) exits 1. In
+particular it exits non-zero when a **--delayed-screenshot** was
 requested but never taken, rather than silently writing nothing (the
 error names what ended the run), and likewise when a **--record**
 recording fails to materialize as a usable output file, and when

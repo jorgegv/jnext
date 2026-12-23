@@ -52,6 +52,9 @@ my %SECTION_LINK = (
         '[5.6 Networking](../05-running-programs/06-networking.md)',
     'JNEXT SNAPSHOTS' =>
         '[5.9 Snapshots](../05-running-programs/09-snapshots.md)',
+    'MAGIC BREAKPOINT AND MAGIC PORT' =>
+        '[The magic breakpoint and the magic port]'
+        . '(../06-debugger/functions/08-the-magic-breakpoint-and-the-magic-port.md)',
     'BUG REPORTS' =>
         '[5.12 Bug reports](../05-running-programs/12-bug-reports.md)',
     'LOADING PROGRAMS' =>

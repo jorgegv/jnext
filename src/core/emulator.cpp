@@ -6997,6 +6997,7 @@ bool Emulator::init(const EmulatorConfig& cfg, bool preserve_memory)
 
     // --- Magic Port (debug output) ---
     if (cfg.magic_port_enabled) {
+        magic_port_line_.clear();
         Log::emulator()->info("Magic port enabled at {:#06x}, mode={}",
                               cfg.magic_port_address,
                               cfg.magic_port_mode == EmulatorConfig::MagicPortMode::HEX ? "hex" :
@@ -7004,7 +7005,7 @@ bool Emulator::init(const EmulatorConfig& cfg, bool preserve_memory)
                               cfg.magic_port_mode == EmulatorConfig::MagicPortMode::ASCII ? "ascii" : "line");
         port_.register_handler(0xFFFF, cfg.magic_port_address,
             nullptr,  // reads return 0xFF (default)
-            [mode = cfg.magic_port_mode](uint16_t, uint8_t val) {
+            [this, mode = cfg.magic_port_mode](uint16_t, uint8_t val) {
                 switch (mode) {
                     case EmulatorConfig::MagicPortMode::HEX:
                         fprintf(stderr, "%02X\n", val);
@@ -7016,18 +7017,43 @@ bool Emulator::init(const EmulatorConfig& cfg, bool preserve_memory)
                         fputc(val, stderr);
                         break;
                     case EmulatorConfig::MagicPortMode::LINE: {
-                        // Buffer until CR or LF, then output full line
-                        static std::string line_buf;
+                        // Buffer until CR or LF, then output full line. The buffer is the
+                        // Emulator's, not the handler's: dispatch copies the handler per
+                        // write (a buffer in the lambda would be a copy's), and a static
+                        // would carry a partial line into another Emulator (GH #644).
                         if (val == '\r' || val == '\n') {
-                            if (!line_buf.empty()) {
-                                fprintf(stderr, "%s\n", line_buf.c_str());
-                                line_buf.clear();
+                            if (!magic_port_line_.empty()) {
+                                fprintf(stderr, "%s\n", magic_port_line_.c_str());
+                                magic_port_line_.clear();
                             }
                         } else {
-                            line_buf += static_cast<char>(val);
+                            magic_port_line_ += static_cast<char>(val);
                         }
                         break;
                     }
+                }
+            });
+    }
+
+    // --- Magic script port (GH #644): a program ends the run with `exit [N]` ---
+    if (cfg.magic_script_port_enabled) {
+        magic_script_ = MagicScript{};
+        Log::emulator()->info("Magic script port enabled at {:#06x}", cfg.magic_script_port_address);
+        port_.register_handler(0xFFFF, cfg.magic_script_port_address,
+            nullptr,
+            [this](uint16_t, uint8_t val) {
+                if (replay_mode_) return;   // a rewind replay re-runs frames: no host effect twice
+                const MagicScript::Result r = magic_script_.feed(val);
+                if (r.kind == MagicScript::Result::Kind::Exit) {
+                    if (!guest_exit_request_) {
+                        guest_exit_request_ = r.code;
+                        Log::emulator()->info("magic script port: \"{}\" at PC={:#06x}",
+                                              r.line, cpu_.pc());
+                    }
+                } else if (r.kind == MagicScript::Result::Kind::Invalid) {
+                    magic_script_failed_ = true;
+                    Log::emulator()->error("magic script port: {}: \"{}\" - the run will exit 1",
+                                           r.message, r.line);
                 }
             });
     }
@@ -8465,7 +8491,7 @@ bool Emulator::begin_warm_start_recording()
     //   profile        the recorder is not the run the user is measuring.
     //   capture cbs    audio and DAC callbacks belong to the host's output
     //                  path; the boot is not something the host is playing.
-    //   host outputs   the tape save, compositor trace, magic port and the
+    //   host outputs   the tape save, compositor trace, magic ports and the
     //                  joystick-port cable belong to the live machine; a second
     //                  opener would be a second writer (GH #89 review B4).
     //
@@ -17255,6 +17281,7 @@ EmulatorConfig Emulator::warm_start_boot_config(const EmulatorConfig& live)
     boot_cfg.tape_save_file.clear();
     boot_cfg.compositor_trace_path.clear();
     boot_cfg.magic_port_enabled   = false;
+    boot_cfg.magic_script_port_enabled = false;
     boot_cfg.joy_uart_rx_file.clear();
     boot_cfg.joy_uart_fifo.clear();
     boot_cfg.joy_uart_pty         = false;

@@ -6,6 +6,9 @@ Screenshots are the general-purpose check, but they are not the only one.
   program writes to it, JNEXT prints to stderr. With `--magic-port-mode line`
   it buffers until a CR/LF, which makes it a `printf` your test can grep. JNEXT
   uses exactly this in `test/00regression/scripts/magic-port-func.sh`.
+- **`--magic-script-port`** lets the program end the run itself with its own
+  exit status (`exit 7` written to the port), so a test program can report its
+  result to the shell (chapter 6).
 - **`--magic-breakpoint`** lets a program halt the emulator from inside itself
   (see chapter 6).
 - **`--delayed-snapshot`** saves machine state rather than a picture, at a

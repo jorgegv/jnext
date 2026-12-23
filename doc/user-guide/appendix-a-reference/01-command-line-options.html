@@ -6341,6 +6341,13 @@ for example <code>0x00FF</code>).</dd>
 <dt><strong>--magic-port-mode</strong> <em>MODE</em></dt>
 <dd>Magic-port output mode: <code>hex</code> (default), <code>dec</code>, <code>ascii</code>, <code>line</code>.
 Requires <strong>--magic-port</strong>.</dd>
+<dt><strong>--magic-script-port</strong> <em>PORT</em></dt>
+<dd>Enable the magic script port at <em>PORT</em> (hex, <code>0x</code> prefix optional,
+for example <code>0xBEEF</code>): a program writes a command line to it, byte
+by byte, and <code>exit [N]</code> ends the run with status <em>N</em> (0 to 255,
+default 0). Cannot share <em>PORT</em> with <strong>--magic-port</strong>. See <a href="../06-debugger/functions/08-the-magic-breakpoint-and-the-magic-port.html">The
+magic breakpoint and the magic
+port</a>.</dd>
 <dt><strong>--profile</strong></dt>
 <dd>Enable the CPU T-state profiler. It allocates an mmap’d histogram
 and accumulates one entry per executed instruction; on exit the
