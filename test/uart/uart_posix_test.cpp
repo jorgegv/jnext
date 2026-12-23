@@ -1539,8 +1539,10 @@ static void test_pi_follows_pl011() {
         emu.nextreg().write(0xA0, 0x30);
         pi_set_prescaler(emu, 243);
         pi_frames(emu, 2);
-        cable.send(std::vector<uint8_t>(1000, 0x55));
-        pi_frame(emu, 0x30);                         // ~233 consumed, 767 queued: batch 1 holds them
+        pi_transmit_frame(emu, 0x30, 0x40);          // opens the host's end (the loss shows on a write to it)
+        cable.drain();
+        cable.send(std::vector<uint8_t>(4000, 0x55));
+        pi_frame(emu, 0x30);                         // ~233 consumed, the rest queued: batch 1 holds them
         cable.close_host_tx_reader();
         pi_transmit_frame(emu, 0x30, 0x41);          // EPIPE: the queue is discarded with the peer
         pi_frames(emu, 2);
@@ -1554,9 +1556,12 @@ static void test_pi_follows_pl011() {
               "after a peer loss discarded the queue, bytes of a new peer are judged by their own "
               "reading, not by the batch of the discarded ones: ten bytes at 921600 to a Next at 243 "
               "are all lost and counted",
-              attached && reopened && pi && pi->rx_line_mismatch() == 10 && heard.empty(),
-              fmt("reopened=%d mismatch=%zu (want 10) heard [%s] (want none)", reopened ? 1 : 0,
-                  pi ? pi->rx_line_mismatch() : 99, bytes_hex(heard).c_str()));
+              attached && reopened && pi && pi->rx_line_mismatch() == 10 && heard.empty() &&
+                  pi->link().delivered() > 0 && pi->link().delivered() < 4000,
+              fmt("reopened=%d mismatch=%zu (want 10) heard [%s] (want none) delivered %zu (want 1..3999: "
+                  "the queue was cut short by the loss)",
+                  reopened ? 1 : 0, pi ? pi->rx_line_mismatch() : 99, bytes_hex(heard).c_str(),
+                  pi ? pi->link().delivered() : 0));
     }
 
     // PI-95 - NO FIRMWARE, NO SETTING: a machine that never ran NextZXOS (jnext's power-on NR 0x11)
