@@ -5,7 +5,7 @@
 // `# os: native` in test/unit-tests.conf and absent there. The rows keep their IDs and
 // assertions; cli_options_test keeps the table, man page and parser rows. The row
 // descriptions are in the header of cli_options_test.cpp:
-//   CLI-ENV-01, CLI-BIN-01..04, CLI-TAP-01, CLI-JNS-05, CLI-NUM-05..07,
+//   CLI-ENV-01, CLI-BIN-01..05, CLI-TAP-01, CLI-JNS-05, CLI-NUM-05..07,
 //   CLI-SET-03..12, CLI-SET-14, CLI-COV-01, CLI-ANN-01, CLI-REX-01, CLI-REX-02, CLI-TKB-02,
 //   CLI-DBG-07..08, CLI-RT-02..05, CLI-GPM-02, CLI-MSP-01..03.
 // `make cli-check` runs both suites (CLI-BIN-04 checks the binary's --help against
@@ -124,6 +124,8 @@ int main() {
             // against a manifest pinning 19 whenever the binary was absent.
             skip("CLI-BIN-04", "`jnext --help` lists every documented flag",
                  "jnext binary not built at " + bin);
+            skip("CLI-BIN-05", "no option line of `jnext --help` wraps right after its name",
+                 "jnext binary not built at " + bin);
             skip("CLI-JNS-05", "the real binary honours the .jns flag values",
                  "jnext binary not built at " + bin);
             skip("CLI-NUM-05", "no option that takes a value aborts on `x`",
@@ -194,6 +196,8 @@ int main() {
             // CLI-BIN-04 had no skip arm, so this suite reported 18 rows
             // against a manifest pinning 19 whenever the binary was absent.
             skip("CLI-BIN-04", "`jnext --help` lists every documented flag",
+                 "no timeout(1) on this host; refusing to run unbounded");
+            skip("CLI-BIN-05", "no option line of `jnext --help` wraps right after its name",
                  "no timeout(1) on this host; refusing to run unbounded");
             skip("CLI-JNS-05", "the real binary honours the .jns flag values",
                  "no timeout(1) on this host; refusing to run unbounded");
@@ -451,6 +455,19 @@ int main() {
                     }
                     if (!found) missing_from_help.push_back(o.name);
                 }
+            }
+            // CLI-BIN-05: the name column is wide enough for every spelling, so no option line
+            // ends right after its name (the description on a line of its own).
+            {
+                std::vector<std::string> wrapped;
+                std::istringstream hs(help_text);
+                for (std::string ln; std::getline(hs, ln);) {
+                    while (!ln.empty() && ln.back() == '\r') ln.pop_back();
+                    if (ln.compare(0, 3, "  -") == 0 && ln.find("  ", 2) == std::string::npos)
+                        wrapped.push_back(ln);
+                }
+                check("CLI-BIN-05", "no option line of `jnext --help` wraps right after its name",
+                      !help_text.empty() && wrapped.empty(), join(wrapped));
             }
             check("CLI-BIN-04", "`jnext --help` lists every flag the table documents",
                   missing_from_help.empty(),

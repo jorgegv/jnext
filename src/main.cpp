@@ -158,7 +158,7 @@ static void print_usage(const char* prog) {
         if (o.args[0]) w += 1 + std::strlen(o.args);
         if (w > width) width = w;
     }
-    const std::size_t MAX_INLINE = 30;
+    const std::size_t MAX_INLINE = 40;   // fits the longest spelling today (38), so no option wraps onto its own line
     if (width > MAX_INLINE) width = MAX_INLINE;
 
     for (const cli::Option& o : cli::OPTIONS) {
