@@ -433,7 +433,7 @@ int main() {
                          at != std::string::npos;
                          at = help_text.find(entry, at + 1)) {
                         const char next = help_text[at + entry.size()];
-                        if (next == ' ' || next == '\n' || next == ',') {
+                        if (next == ' ' || next == '\n' || next == '\r' || next == ',') {   // '\r': a Windows stdout is text mode, and a name too long for the column wraps right after it
                             found = true;
                             break;
                         }
