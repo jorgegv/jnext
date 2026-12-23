@@ -38,14 +38,14 @@ VHDL-derived compliance test suite for the JNEXT ZX Spectrum Next emulator. All 
 | CTC + Interrupts      |      141 |      141 |      0 |       0 |    100% | 🟢 All tests pass. |
 | CTC (integration)     |       93 |       93 |      0 |       0 |    100% | 🟢 All tests pass. |
 | Layer 2               |      174 |      174 |      0 |       0 |    100% | 🟢 All tests pass. |
-| UART + I2C/RTC        |      106 |      106 |      0 |       0 |    100% | 🟢 All tests pass. |
+| UART + I2C/RTC        |      112 |      112 |      0 |       0 |    100% | 🟢 All tests pass. |
 | UART (integration)    |       38 |       38 |      0 |       0 |    100% | 🟢 All tests pass. |
 | UART (integration, ESP) |        4 |        4 |      0 |       0 |    100% | 🟢 All tests pass. |
-| UART (POSIX-only rows) |       58 |       58 |      0 |       0 |    100% | 🟢 All tests pass. |
-| NextPi launcher + TCP link (all OSes) |      104 |      104 |      0 |       0 |    100% | 🟢 All tests pass. |
+| UART (POSIX-only rows) |       71 |       71 |      0 |       0 |    100% | 🟢 All tests pass. |
+| NextPi launcher + TCP link (all OSes) |      112 |      112 |      0 |       0 |    100% | 🟢 All tests pass. |
 | ESP-01 socket transport |      250 |      250 |      0 |       0 |    100% | 🟢 All tests pass. |
 | ESP-01 socket SIGPIPE (POSIX) |        2 |        2 |      0 |       0 |    100% | 🟢 All tests pass. |
-| ESP-01 AT command engine |      499 |      499 |      0 |       0 |    100% | 🟢 All tests pass. |
+| ESP-01 AT command engine |      532 |      532 |      0 |       0 |    100% | 🟢 All tests pass. |
 | ESP-01 jnext UART adapter |       30 |       30 |      0 |       0 |    100% | 🟢 All tests pass. |
 | ESP-01 jnext policy + wiring |      127 |      127 |      0 |       0 |    100% | 🟢 All tests pass. |
 | DivMMC + SPI          |      159 |      159 |      0 |       0 |    100% | 🟢 All tests pass. |
@@ -285,6 +285,6 @@ VHDL-derived compliance test suite for the JNEXT ZX Spectrum Next emulator. All 
 | Debugger Verbs (GH #278) |      203 |      203 |      0 |       0 |    100% | 🟢 All tests pass. |
 | Debugger Source panel |      301 |      301 |      0 |       0 |    100% | 🟢 All tests pass. |
 | Debugger Variables panel |       55 |       55 |      0 |       0 |    100% | 🟢 All tests pass. |
-| **Total**             | **20563**| **20563**|  **0** |   **0** | **100%**| 🟢 All tests pass. |
+| **Total**             | **20623**| **20623**|  **0** |   **0** | **100%**| 🟢 All tests pass. |
 
 **SKIP:** A row its suite could not exercise on the host that ran it. A SKIP fails the run (owner, 2026-10-06). A planned row whose feature does not exist yet is PLANNED in its `*-TEST-PLAN-DESIGN.md`, not a SKIP.

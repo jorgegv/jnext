@@ -53,7 +53,7 @@ mentions them, so a test can no longer be absent from this document.
 | CPU/Z80N/IM2 regressions                   |    83 |   83 |    0 |    0 |       0 |          0 |
 | ESP-01 socket transport                    |   252 |  252 |    0 |    0 |       0 |          0 |
 | Companion: esp_sigpipe_test                |     2 |    2 |    0 |    0 |       0 |          0 |
-| ESP-01 AT engine                           |   499 |  499 |    0 |    0 |       0 |          0 |
+| ESP-01 AT engine                           |   532 |  532 |    0 |    0 |       0 |          0 |
 | ESP-01 jnext UART adapter                  |    30 |   30 |    0 |    0 |       0 |          0 |
 | Companion: mmu_integration_test            |   148 |  148 |    0 |    0 |       0 |          0 |
 | Companion: ula_integration_test            |    20 |   20 |    0 |    0 |       0 |          0 |
@@ -72,9 +72,9 @@ mentions them, so a test can no longer be absent from this document.
 | Companion: uart_integration_native_test    |     4 |    4 |    0 |    0 |       0 |          0 |
 | Companion: uart_posix_test                 |    71 |   71 |    0 |    0 |       0 |          0 |
 | Companion: nextpi_test                     |   112 |  112 |    0 |    0 |       0 |          0 |
-| **Total**                                  |  7324 | 7324 |    0 |    0 |       0 |          0 |
+| **Total**                                  |  7357 | 7357 |    0 |    0 |       0 |          0 |
 
-Rows the sections above carry: **7324**. Distinct row IDs recorded anywhere in this document (every table, including "Extra coverage"): **6752**. Rows the 279 suites declared in `test/unit-tests.conf` run live: **20590**.
+Rows the sections above carry: **7357**. Distinct row IDs recorded anywhere in this document (every table, including "Extra coverage"): **6785**. Rows the 279 suites declared in `test/unit-tests.conf` run live: **20623**.
 
 The `Rows` column counts rows that publish a **`Status`**, so it equals pass+fail+skip+missing by construction. A further **0** rows live in the 4-column "Extra coverage (not in plan)" tables, which have no `Status` column: their `VHDL file:line` and `Test file:line` ARE recomputed on every run (they were not, for two years — GH #192), and a row asserted nowhere reads `missing` in the location column exactly as it would in a main table. A further **0** rows sit in **0** tables that carry neither column and are therefore not refreshed at all; each says so above itself.
 
@@ -6616,106 +6616,139 @@ Notes and rationale: [NMI-PIPELINE-TEST-PLAN-DESIGN.md](NMI-PIPELINE-TEST-PLAN-D
 | QRY-07 | AT+CIPSERVER? reports no server without inventing a port | (ESP-AT firmware) | pass | src/esp01/test/esp_at_test.cpp:3385 |
 | QRY-08 | ...and reports the guest's own chosen port once one is up | (ESP-AT firmware) | pass | src/esp01/test/esp_at_test.cpp:3389 |
 | CPM-01 | AT+CIPMODE=0 asks for the mode jnext is permanently in, so it succeeds - refusing the status quo failed a defensive client for nothing | (ESP-AT firmware) | pass | src/esp01/test/esp_at_test.cpp:3394 |
-| CPM-02 | passthrough is still refused - it has no consumer and would suspend every framing guarantee in design doc §5.2 | (ESP-AT firmware) | pass | src/esp01/test/esp_at_test.cpp:3398 |
+| CPM-02 | passthrough is accepted (GH #650: nbnget, wget and TerminexII send it, and nbnget fails with 'ESP AT protocol error' when refused) | (ESP-AT firmware) | pass | src/esp01/test/esp_at_test.cpp:3398 |
 | CPM-03 | the query reports mode 0 | (ESP-AT firmware) | pass | src/esp01/test/esp_at_test.cpp:3402 |
 | CPM-04 | mode 2 does not exist | (ESP-AT firmware) | pass | src/esp01/test/esp_at_test.cpp:3405 |
 | CPM-05 | and the =? test form is refused | (ESP-AT firmware) | pass | src/esp01/test/esp_at_test.cpp:3407 |
-| CSTAT-01 | with an address and no links, the status is 2 (got IP) | (ESP-AT firmware) | pass | src/esp01/test/esp_at_test.cpp:3411 |
-| CSTAT-02 | with no AP, the status is 5 | (ESP-AT firmware) | pass | src/esp01/test/esp_at_test.cpp:3415 |
-| CSTAT-03 | an open outbound TCP link reports status 3 and one line naming it: id 0, TCP, the RESOLVED peer address (the spec's <"remote IP">, not the name the guest typed), its port, local port 0, tetype 0 (client) | (ESP-AT firmware) | pass | src/esp01/test/esp_at_test.cpp:3420 |
-| CSTAT-04 | a UDP link reports its own protocol, and still no host port | (ESP-AT firmware) | pass | src/esp01/test/esp_at_test.cpp:3431 |
-| CSTAT-05 | a closed link is gone from the report, which is the whole point of pairing this with AT+CIPCLOSE=<id> | (ESP-AT firmware) | pass | src/esp01/test/esp_at_test.cpp:3438 |
-| CSTAT-08 | an accepted link is reported as id 1 - never id 0, which stays the guest's own outbound slot (design doc §13.7a) | (ESP-AT firmware) | pass | src/esp01/test/esp_at_test.cpp:3452 |
-| CSTAT-09 | ...with tetype 1, marking it as one the module SERVES rather than one it dialled | (ESP-AT firmware) | pass | src/esp01/test/esp_at_test.cpp:3455 |
-| CSTAT-10 | ...and <local port> is the listener's own port, which the guest chose and already knows | (ESP-AT firmware) | pass | src/esp01/test/esp_at_test.cpp:3458 |
-| CSTAT-11 | a HOST outage reports status 5, exactly as AT+CIFSR reports no address in the same state | (ESP-AT firmware) | pass | src/esp01/test/esp_at_test.cpp:3469 |
-| CSTAT-06 | AT+CIPSTATUS is an exact entry - trailing text is not swallowed | (ESP-AT firmware) | pass | src/esp01/test/esp_at_test.cpp:3472 |
-| CSTAT-07 | AT+CIPSTA? is not shadowed by the new AT+CIPSTATUS row | (ESP-AT firmware) | pass | src/esp01/test/esp_at_test.cpp:3478 |
-| DOM-01 | with no resolver wired the command answers ERROR | (ESP-AT firmware) | pass | src/esp01/test/esp_at_test.cpp:3496 |
-| DOM-02 | AT+CIPDOMAIN answers NOTHING from its own dispatch - the address is not knowable yet | (ESP-AT firmware) | pass | src/esp01/test/esp_at_test.cpp:3501 |
-| DOM-03 | ...and the reply arrives from poll(), unquoted per the 1.x manual | (ESP-AT firmware) | pass | src/esp01/test/esp_at_test.cpp:3506 |
-| DOM-03b | ...and the resolver was asked for the name the guest typed | (ESP-AT firmware) | pass | src/esp01/test/esp_at_test.cpp:3508 |
-| DOM-04 | a lookup that finds nothing answers DNS Fail then ERROR (§5.2.2) | (ESP-AT firmware) | pass | src/esp01/test/esp_at_test.cpp:3513 |
-| DOM-05 | a POLICY refusal is byte-identical to a DNS miss - the guest cannot use this command as an allowlist or address-policy oracle | (ESP-AT firmware) | pass | src/esp01/test/esp_at_test.cpp:3524 |
-| DOM-06 | an unquoted name is refused | (ESP-AT firmware) | pass | src/esp01/test/esp_at_test.cpp:3530 |
-| DOM-07 | an empty name is refused | (ESP-AT firmware) | pass | src/esp01/test/esp_at_test.cpp:3532 |
-| DOM-08 | the bare command with no argument is refused | (ESP-AT firmware) | pass | src/esp01/test/esp_at_test.cpp:3534 |
-| DOM-09 | the =? test form is refused, as everywhere else | (ESP-AT firmware) | pass | src/esp01/test/esp_at_test.cpp:3537 |
-| DOM-10 | a 63-byte name is accepted - the longest the manual allows | (ESP-AT firmware) | pass | src/esp01/test/esp_at_test.cpp:3546 |
-| DOM-11 | a 64-byte name is the first one refused | (ESP-AT firmware) | pass | src/esp01/test/esp_at_test.cpp:3550 |
-| DOM-11b | ...and it never reached the resolver at all | (ESP-AT firmware) | pass | src/esp01/test/esp_at_test.cpp:3552 |
-| DOM-12 | a name longer than the whole command buffer is refused WHOLE, never truncated to something resolvable | (ESP-AT firmware) | pass | src/esp01/test/esp_at_test.cpp:3555 |
-| DOM-12b | ...and it too never reached the resolver | (ESP-AT firmware) | pass | src/esp01/test/esp_at_test.cpp:3559 |
-| DOM-13 | a hostname containing a forged +CIPDOMAIN reply cannot inject it - the answer is built from the resolved address, never from the name | (ESP-AT firmware) | pass | src/esp01/test/esp_at_test.cpp:3569 |
-| DOM-14 | a name carrying 8-bit and NUL bytes produces only the ordinary failure reply - no crash, no echo, nothing extra | (ESP-AT firmware) | pass | src/esp01/test/esp_at_test.cpp:3591 |
-| DOM-14b | ...and the resolver was handed the name WHOLE, NUL included | (ESP-AT firmware) | pass | src/esp01/test/esp_at_test.cpp:3595 |
-| DOM-15 | input typed during a lookup is DEFERRED, not answered | (ESP-AT firmware) | pass | src/esp01/test/esp_at_test.cpp:3605 |
-| DOM-16 | ...and once the answer is out, the deferred line is replayed in order | (ESP-AT firmware) | pass | src/esp01/test/esp_at_test.cpp:3608 |
-| DOM-17 | the first lookup answers and the second is started, not merged | (ESP-AT firmware) | pass | src/esp01/test/esp_at_test.cpp:3621 |
-| DOM-17b | ...and the second really is the one now in flight | (ESP-AT firmware) | pass | src/esp01/test/esp_at_test.cpp:3623 |
-| DOM-18 | the second answers next, and only then the line behind it | (ESP-AT firmware) | pass | src/esp01/test/esp_at_test.cpp:3626 |
-| DOM-19 | a resolver that never answers holds the guest, it does not answer early | (ESP-AT firmware) | pass | src/esp01/test/esp_at_test.cpp:3636 |
-| DOM-20 | ...and the deadline ends it with the ordinary failure reply | (ESP-AT firmware) | pass | src/esp01/test/esp_at_test.cpp:3640 |
-| DOM-21 | a resolver that rejects the request answers ERROR from dispatch | (ESP-AT firmware) | pass | src/esp01/test/esp_at_test.cpp:3645 |
-| DOM-23 | with the station turned off by AT+CWMODE=2, a lookup is refused | (ESP-AT firmware) | pass | src/esp01/test/esp_at_test.cpp:3658 |
-| DOM-23b | ...and the resolver is never even asked | (ESP-AT firmware) | pass | src/esp01/test/esp_at_test.cpp:3660 |
-| DOM-24 | and the same after AT+CWQAP - no AP, no name server | (ESP-AT firmware) | pass | src/esp01/test/esp_at_test.cpp:3665 |
-| DOM-24b | ...resolver untouched here too | (ESP-AT firmware) | pass | src/esp01/test/esp_at_test.cpp:3667 |
-| DOM-25 | a HOST outage does NOT refuse a lookup - only the guest's own AT+CWMODE=2 / AT+CWQAP do | (ESP-AT firmware) | pass | src/esp01/test/esp_at_test.cpp:3678 |
-| DOM-22 | a second lookup after the first has answered works normally | (ESP-AT firmware) | pass | src/esp01/test/esp_at_test.cpp:3686 |
-| DOM-22b | ...and the engine really started two lookups | (ESP-AT firmware) | pass | src/esp01/test/esp_at_test.cpp:3688 |
-| PING-01 | with no pinger wired the command answers ERROR | (ESP-AT firmware) | pass | src/esp01/test/esp_at_test.cpp:3703 |
-| PING-02 | AT+PING answers NOTHING from its own dispatch | (ESP-AT firmware) | pass | src/esp01/test/esp_at_test.cpp:3708 |
-| PING-03 | ...and the reply is the 1.x bare form: +<time> then OK | (ESP-AT firmware) | pass | src/esp01/test/esp_at_test.cpp:3710 |
-| PING-03b | ...for the host the guest named | (ESP-AT firmware) | pass | src/esp01/test/esp_at_test.cpp:3712 |
-| PING-04 | a sub-millisecond reply reports +0, which is a real answer | (ESP-AT firmware) | pass | src/esp01/test/esp_at_test.cpp:3716 |
-| PING-05 | an unreachable host answers +timeout then ERROR (§5.2.21) | (ESP-AT firmware) | pass | src/esp01/test/esp_at_test.cpp:3721 |
-| PING-06 | an allowlist refusal is byte-identical to a host that did not answer | (ESP-AT firmware) | pass | src/esp01/test/esp_at_test.cpp:3732 |
-| PING-07 | with the station off by AT+CWMODE=2, a ping is refused | (ESP-AT firmware) | pass | src/esp01/test/esp_at_test.cpp:3741 |
-| PING-07b | ...and the pinger is never even asked | (ESP-AT firmware) | pass | src/esp01/test/esp_at_test.cpp:3743 |
-| PING-08 | and the same after AT+CWQAP | (ESP-AT firmware) | pass | src/esp01/test/esp_at_test.cpp:3747 |
-| PING-08b | ...pinger untouched here too | (ESP-AT firmware) | pass | src/esp01/test/esp_at_test.cpp:3748 |
-| PING-09 | a HOST outage does NOT refuse a ping - only the guest's own AT+CWMODE=2 / AT+CWQAP do | (ESP-AT firmware) | pass | src/esp01/test/esp_at_test.cpp:3754 |
-| PING-10 | an unquoted host is refused | (ESP-AT firmware) | pass | src/esp01/test/esp_at_test.cpp:3758 |
-| PING-11 | an empty host is refused | (ESP-AT firmware) | pass | src/esp01/test/esp_at_test.cpp:3760 |
-| PING-12 | the =? test form is refused | (ESP-AT firmware) | pass | src/esp01/test/esp_at_test.cpp:3762 |
-| PING-13 | a host the pinger refuses - a leading '-' would be an OPTION, not a host - answers ERROR from dispatch | (ESP-AT firmware) | pass | src/esp01/test/esp_at_test.cpp:3765 |
-| PING-14 | a 63-byte host is accepted | (ESP-AT firmware) | pass | src/esp01/test/esp_at_test.cpp:3771 |
-| PING-15 | a 64-byte host is the first refused | (ESP-AT firmware) | pass | src/esp01/test/esp_at_test.cpp:3774 |
-| PING-15b | ...and never reaches the pinger | (ESP-AT firmware) | pass | src/esp01/test/esp_at_test.cpp:3775 |
-| PING-16 | a host containing a forged +<time> reply cannot inject it - the answer is built from the measured RTT, never from the host string | (ESP-AT firmware) | pass | src/esp01/test/esp_at_test.cpp:3781 |
-| PING-17 | input typed during a ping is DEFERRED | (ESP-AT firmware) | pass | src/esp01/test/esp_at_test.cpp:3790 |
-| PING-18 | ...and replayed in order once the answer is out | (ESP-AT firmware) | pass | src/esp01/test/esp_at_test.cpp:3792 |
-| PING-19 | a pinger that never answers holds the guest | (ESP-AT firmware) | pass | src/esp01/test/esp_at_test.cpp:3797 |
-| PING-20 | ...and the deadline ends it with the ordinary failure reply | (ESP-AT firmware) | pass | src/esp01/test/esp_at_test.cpp:3800 |
-| PWORK-01 | the THREADED wrapper services a ping - a hook added only to poll() would never run for any real consumer, and this is the only row that looks | (ESP-AT firmware) | pass | src/esp01/test/esp_at_test.cpp:3840 |
-| SCFG-01 | power-on: disabled, UTC, and the three servers the manual names | (ESP-AT firmware) | pass | src/esp01/test/esp_at_test.cpp:3851 |
-| SCFG-02 | enabling with a timezone is accepted and reported back | (ESP-AT firmware) | pass | src/esp01/test/esp_at_test.cpp:3856 |
-| SCFG-03 | enabling with NO timezone is refused - the manual makes it required there | (ESP-AT firmware) | pass | src/esp01/test/esp_at_test.cpp:3859 |
-| SCFG-04 | disabling needs no timezone | (ESP-AT firmware) | pass | src/esp01/test/esp_at_test.cpp:3863 |
-| SCFG-05 | -11 is the documented lower bound and is accepted | (ESP-AT firmware) | pass | src/esp01/test/esp_at_test.cpp:3865 |
-| SCFG-06 | +13 is the documented upper bound and is accepted | (ESP-AT firmware) | pass | src/esp01/test/esp_at_test.cpp:3868 |
-| SCFG-07 | -12 is the first refused below | (ESP-AT firmware) | pass | src/esp01/test/esp_at_test.cpp:3871 |
-| SCFG-08 | +14 is the first refused above | (ESP-AT firmware) | pass | src/esp01/test/esp_at_test.cpp:3873 |
-| SCFG-09 | a non-numeric timezone is refused, never coerced | (ESP-AT firmware) | pass | src/esp01/test/esp_at_test.cpp:3875 |
-| SCFG-10 | an enable other than 0/1 is refused | (ESP-AT firmware) | pass | src/esp01/test/esp_at_test.cpp:3878 |
-| SCFG-11 | named servers replace the defaults and are reported back | (ESP-AT firmware) | pass | src/esp01/test/esp_at_test.cpp:3882 |
-| SCFG-12 | an unquoted server is REFUSED rather than ignored - a guest that named one and was not told must not end up querying a different server | (ESP-AT firmware) | pass | src/esp01/test/esp_at_test.cpp:3885 |
-| SCFG-13 | a server that cannot be a hostname is refused | (ESP-AT firmware) | pass | src/esp01/test/esp_at_test.cpp:3890 |
-| SCFG-14 | the =? test form is refused | (ESP-AT firmware) | pass | src/esp01/test/esp_at_test.cpp:3893 |
-| STIME-01 | with SNTP disabled the module reports the epoch and asks nobody - a guest polling for a sane year keeps polling, which ERROR would not allow | (ESP-AT firmware) | pass | src/esp01/test/esp_at_test.cpp:3896 |
-| STIME-01b | ...and no query was made | (ESP-AT firmware) | pass | src/esp01/test/esp_at_test.cpp:3900 |
-| STIME-02 | the query answers NOTHING from its own dispatch | (ESP-AT firmware) | pass | src/esp01/test/esp_at_test.cpp:3903 |
-| STIME-03 | ...and the reply is the real time, asctime style | (ESP-AT firmware) | pass | src/esp01/test/esp_at_test.cpp:3905 |
-| STIME-03b | ...from the configured server | (ESP-AT firmware) | pass | src/esp01/test/esp_at_test.cpp:3907 |
-| STIME-04 | the configured timezone is applied to the reply | (ESP-AT firmware) | pass | src/esp01/test/esp_at_test.cpp:3911 |
-| STIME-05 | a refused server is byte-identical to one that did not answer | (ESP-AT firmware) | pass | src/esp01/test/esp_at_test.cpp:3919 |
-| STIME-06 | with no station the module reports the epoch and asks nobody | (ESP-AT firmware) | pass | src/esp01/test/esp_at_test.cpp:3924 |
-| STIME-07 | input typed during a query is DEFERRED | (ESP-AT firmware) | pass | src/esp01/test/esp_at_test.cpp:3931 |
-| STIME-08 | ...and replayed in order after the reply | (ESP-AT firmware) | pass | src/esp01/test/esp_at_test.cpp:3933 |
-| STIME-09 | a server that never answers holds the guest | (ESP-AT firmware) | pass | src/esp01/test/esp_at_test.cpp:3938 |
-| STIME-10 | ...and the deadline ends it with the epoch, not a hang | (ESP-AT firmware) | pass | src/esp01/test/esp_at_test.cpp:3941 |
-| PWORK-02 | the THREADED wrapper services an SNTP query too - its own hook, its own row | (ESP-AT firmware) | pass | src/esp01/test/esp_at_test.cpp:3966 |
+| TPM-01 | AT+CIPMODE=1 is accepted and the query reports 1 | (ESP-AT firmware) | pass | src/esp01/test/esp_at_test.cpp:3435 |
+| TPM-02 | AT+CIPMODE=1 while CIPMUX=1 is ERROR and the mode stays 0 | (ESP-AT firmware) | pass | src/esp01/test/esp_at_test.cpp:3441 |
+| TPM-03 | AT+CIPMUX=1 while CIPMODE=1 is ERROR; a no-op CIPMUX=0 is OK | (ESP-AT firmware) | pass | src/esp01/test/esp_at_test.cpp:3447 |
+| TPM-04 | bare AT+CIPSEND with CIPMODE=0 is ERROR, no prompt | (ESP-AT firmware) | pass | src/esp01/test/esp_at_test.cpp:3450 |
+| TPM-05 | bare AT+CIPSEND with no open link is ERROR | (ESP-AT firmware) | pass | src/esp01/test/esp_at_test.cpp:3454 |
+| TPM-06 | the passthrough prompt is OK then '>' with NO trailing space (nbnget reads the next byte as its version byte) | (ESP-AT firmware) | pass | src/esp01/test/esp_at_test.cpp:3458 |
+| TPM-07 | a length-counted send under CIPMODE=1 is ERROR, both spellings | (ESP-AT firmware) | pass | src/esp01/test/esp_at_test.cpp:3465 |
+| TPM-08 | the packet reaches the peer once the gap passes, without the LF of the AT+CIPSEND line and with nothing queued to the guest | (ESP-AT firmware) | pass | src/esp01/test/esp_at_test.cpp:3469 |
+| TPM-09 | nothing is sent before the 20 ms gap and all of it at the gap | (ESP-AT firmware) | pass | src/esp01/test/esp_at_test.cpp:3476 |
+| TPM-10 | 2048 bytes close a packet at once; the 2049th waits for the gap | (ESP-AT firmware) | pass | src/esp01/test/esp_at_test.cpp:3484 |
+| TPM-11 | +++ alone is not sent, prints nothing and leaves passthrough | (ESP-AT firmware) | pass | src/esp01/test/esp_at_test.cpp:3490 |
+| TPM-12 | x+++ in one packet is data, passthrough continues | (ESP-AT firmware) | pass | src/esp01/test/esp_at_test.cpp:3494 |
+| TPM-13 | +++ followed by a byte inside the gap is data | (ESP-AT firmware) | pass | src/esp01/test/esp_at_test.cpp:3498 |
+| TPM-14 | ++++ is data | (ESP-AT firmware) | pass | src/esp01/test/esp_at_test.cpp:3502 |
+| TPM-15 | after +++ the link is open and CIPMODE is 1; nbnget's exit (CIPMODE=0, CIPCLOSE) works | (ESP-AT firmware) | pass | src/esp01/test/esp_at_test.cpp:3510 |
+| TPM-16 | peer data reaches the guest raw, no +IPD | (ESP-AT firmware) | pass | src/esp01/test/esp_at_test.cpp:3515 |
+| TPM-17 | 5000 raw bytes arrive whole and in order | (ESP-AT firmware) | pass | src/esp01/test/esp_at_test.cpp:3522 |
+| TPM-18 | after +++ the peer's data is framed with +IPD again | (ESP-AT firmware) | pass | src/esp01/test/esp_at_test.cpp:3526 |
+| TPM-19 | passthrough data is not echoed even with ATE1 | (ESP-AT firmware) | pass | src/esp01/test/esp_at_test.cpp:3531 |
+| TPM-20 | peer close in passthrough: nothing printed, guest bytes dropped, the tick gate drops, CLOSED after +++ (no redial: known divergence), CIPCLOSE is ERROR | (ESP-AT firmware) | pass | src/esp01/test/esp_at_test.cpp:3542 |
+| TPM-21 | UDP: one packet is one datagram, never concatenated | (ESP-AT firmware) | pass | src/esp01/test/esp_at_test.cpp:3549 |
+| TPM-22 | a UDP datagram reaches the guest raw | (ESP-AT firmware) | pass | src/esp01/test/esp_at_test.cpp:3554 |
+| TPM-23 | AT+RST puts CIPMODE back to 0 | (ESP-AT firmware) | pass | src/esp01/test/esp_at_test.cpp:3559 |
+| TPM-24 | host clock: bytes 30 ms apart make two packets with no tick between | (ESP-AT firmware) | pass | src/esp01/test/esp_at_test.cpp:3565 |
+| TPM-25 | a clock that goes backwards closes the open packet | (ESP-AT firmware) | pass | src/esp01/test/esp_at_test.cpp:3572 |
+| TPM-26 | ThreadedEsp: +++ after a packet, 1.2 s before the next command, leaves passthrough (OK) and is never sent; the packet before it is | (ESP-AT firmware) | pass | src/esp01/test/esp_at_test.cpp:3603 |
+| TPM-26b | ThreadedEsp: bytes 30 ms apart (emulated) are two UDP datagrams | (ESP-AT firmware) | pass | src/esp01/test/esp_at_test.cpp:3638 |
+| TPM-27 | the tick gate is up only while a packet is open | (ESP-AT firmware) | pass | src/esp01/test/esp_at_test.cpp:3646 |
+| TPM-28 | a session that never sets CIPMODE=1 keeps the counted prompt | (ESP-AT firmware) | pass | src/esp01/test/esp_at_test.cpp:3649 |
+| TPM-29 | after +++ and AT+CIPMODE=0: OK, the query says 0, a bare AT+CIPSEND is ERROR and the counted send is back | (ESP-AT firmware) | pass | src/esp01/test/esp_at_test.cpp:3662 |
+| TPM-30 | ThreadedEsp with no clock installed: tick() advances its own time, so +++ still escapes and is never sent | (ESP-AT firmware) | pass | src/esp01/test/esp_at_test.cpp:3697 |
+| TPM-31 | ThreadedEsp not started: bytes 30 ms apart on the host clock are two UDP datagrams (the passive path stamps with the caller's clock) | (ESP-AT firmware) | pass | src/esp01/test/esp_at_test.cpp:3722 |
+| TPM-32 | passthrough keeps the guest-bound wire one chunk deep across polls with no tick | (ESP-AT firmware) | pass | src/esp01/test/esp_at_test.cpp:3730 |
+| CSTAT-01 | with an address and no links, the status is 2 (got IP) | (ESP-AT firmware) | pass | src/esp01/test/esp_at_test.cpp:3736 |
+| CSTAT-02 | with no AP, the status is 5 | (ESP-AT firmware) | pass | src/esp01/test/esp_at_test.cpp:3740 |
+| CSTAT-03 | an open outbound TCP link reports status 3 and one line naming it: id 0, TCP, the RESOLVED peer address (the spec's <"remote IP">, not the name the guest typed), its port, local port 0, tetype 0 (client) | (ESP-AT firmware) | pass | src/esp01/test/esp_at_test.cpp:3745 |
+| CSTAT-04 | a UDP link reports its own protocol, and still no host port | (ESP-AT firmware) | pass | src/esp01/test/esp_at_test.cpp:3756 |
+| CSTAT-05 | a closed link is gone from the report, which is the whole point of pairing this with AT+CIPCLOSE=<id> | (ESP-AT firmware) | pass | src/esp01/test/esp_at_test.cpp:3763 |
+| CSTAT-08 | an accepted link is reported as id 1 - never id 0, which stays the guest's own outbound slot (design doc §13.7a) | (ESP-AT firmware) | pass | src/esp01/test/esp_at_test.cpp:3777 |
+| CSTAT-09 | ...with tetype 1, marking it as one the module SERVES rather than one it dialled | (ESP-AT firmware) | pass | src/esp01/test/esp_at_test.cpp:3780 |
+| CSTAT-10 | ...and <local port> is the listener's own port, which the guest chose and already knows | (ESP-AT firmware) | pass | src/esp01/test/esp_at_test.cpp:3783 |
+| CSTAT-11 | a HOST outage reports status 5, exactly as AT+CIFSR reports no address in the same state | (ESP-AT firmware) | pass | src/esp01/test/esp_at_test.cpp:3794 |
+| CSTAT-06 | AT+CIPSTATUS is an exact entry - trailing text is not swallowed | (ESP-AT firmware) | pass | src/esp01/test/esp_at_test.cpp:3797 |
+| CSTAT-07 | AT+CIPSTA? is not shadowed by the new AT+CIPSTATUS row | (ESP-AT firmware) | pass | src/esp01/test/esp_at_test.cpp:3803 |
+| DOM-01 | with no resolver wired the command answers ERROR | (ESP-AT firmware) | pass | src/esp01/test/esp_at_test.cpp:3821 |
+| DOM-02 | AT+CIPDOMAIN answers NOTHING from its own dispatch - the address is not knowable yet | (ESP-AT firmware) | pass | src/esp01/test/esp_at_test.cpp:3826 |
+| DOM-03 | ...and the reply arrives from poll(), unquoted per the 1.x manual | (ESP-AT firmware) | pass | src/esp01/test/esp_at_test.cpp:3831 |
+| DOM-03b | ...and the resolver was asked for the name the guest typed | (ESP-AT firmware) | pass | src/esp01/test/esp_at_test.cpp:3833 |
+| DOM-04 | a lookup that finds nothing answers DNS Fail then ERROR (§5.2.2) | (ESP-AT firmware) | pass | src/esp01/test/esp_at_test.cpp:3838 |
+| DOM-05 | a POLICY refusal is byte-identical to a DNS miss - the guest cannot use this command as an allowlist or address-policy oracle | (ESP-AT firmware) | pass | src/esp01/test/esp_at_test.cpp:3849 |
+| DOM-06 | an unquoted name is refused | (ESP-AT firmware) | pass | src/esp01/test/esp_at_test.cpp:3855 |
+| DOM-07 | an empty name is refused | (ESP-AT firmware) | pass | src/esp01/test/esp_at_test.cpp:3857 |
+| DOM-08 | the bare command with no argument is refused | (ESP-AT firmware) | pass | src/esp01/test/esp_at_test.cpp:3859 |
+| DOM-09 | the =? test form is refused, as everywhere else | (ESP-AT firmware) | pass | src/esp01/test/esp_at_test.cpp:3862 |
+| DOM-10 | a 63-byte name is accepted - the longest the manual allows | (ESP-AT firmware) | pass | src/esp01/test/esp_at_test.cpp:3871 |
+| DOM-11 | a 64-byte name is the first one refused | (ESP-AT firmware) | pass | src/esp01/test/esp_at_test.cpp:3875 |
+| DOM-11b | ...and it never reached the resolver at all | (ESP-AT firmware) | pass | src/esp01/test/esp_at_test.cpp:3877 |
+| DOM-12 | a name longer than the whole command buffer is refused WHOLE, never truncated to something resolvable | (ESP-AT firmware) | pass | src/esp01/test/esp_at_test.cpp:3880 |
+| DOM-12b | ...and it too never reached the resolver | (ESP-AT firmware) | pass | src/esp01/test/esp_at_test.cpp:3884 |
+| DOM-13 | a hostname containing a forged +CIPDOMAIN reply cannot inject it - the answer is built from the resolved address, never from the name | (ESP-AT firmware) | pass | src/esp01/test/esp_at_test.cpp:3894 |
+| DOM-14 | a name carrying 8-bit and NUL bytes produces only the ordinary failure reply - no crash, no echo, nothing extra | (ESP-AT firmware) | pass | src/esp01/test/esp_at_test.cpp:3916 |
+| DOM-14b | ...and the resolver was handed the name WHOLE, NUL included | (ESP-AT firmware) | pass | src/esp01/test/esp_at_test.cpp:3920 |
+| DOM-15 | input typed during a lookup is DEFERRED, not answered | (ESP-AT firmware) | pass | src/esp01/test/esp_at_test.cpp:3930 |
+| DOM-16 | ...and once the answer is out, the deferred line is replayed in order | (ESP-AT firmware) | pass | src/esp01/test/esp_at_test.cpp:3933 |
+| DOM-17 | the first lookup answers and the second is started, not merged | (ESP-AT firmware) | pass | src/esp01/test/esp_at_test.cpp:3946 |
+| DOM-17b | ...and the second really is the one now in flight | (ESP-AT firmware) | pass | src/esp01/test/esp_at_test.cpp:3948 |
+| DOM-18 | the second answers next, and only then the line behind it | (ESP-AT firmware) | pass | src/esp01/test/esp_at_test.cpp:3951 |
+| DOM-19 | a resolver that never answers holds the guest, it does not answer early | (ESP-AT firmware) | pass | src/esp01/test/esp_at_test.cpp:3961 |
+| DOM-20 | ...and the deadline ends it with the ordinary failure reply | (ESP-AT firmware) | pass | src/esp01/test/esp_at_test.cpp:3965 |
+| DOM-21 | a resolver that rejects the request answers ERROR from dispatch | (ESP-AT firmware) | pass | src/esp01/test/esp_at_test.cpp:3970 |
+| DOM-23 | with the station turned off by AT+CWMODE=2, a lookup is refused | (ESP-AT firmware) | pass | src/esp01/test/esp_at_test.cpp:3983 |
+| DOM-23b | ...and the resolver is never even asked | (ESP-AT firmware) | pass | src/esp01/test/esp_at_test.cpp:3985 |
+| DOM-24 | and the same after AT+CWQAP - no AP, no name server | (ESP-AT firmware) | pass | src/esp01/test/esp_at_test.cpp:3990 |
+| DOM-24b | ...resolver untouched here too | (ESP-AT firmware) | pass | src/esp01/test/esp_at_test.cpp:3992 |
+| DOM-25 | a HOST outage does NOT refuse a lookup - only the guest's own AT+CWMODE=2 / AT+CWQAP do | (ESP-AT firmware) | pass | src/esp01/test/esp_at_test.cpp:4003 |
+| DOM-22 | a second lookup after the first has answered works normally | (ESP-AT firmware) | pass | src/esp01/test/esp_at_test.cpp:4011 |
+| DOM-22b | ...and the engine really started two lookups | (ESP-AT firmware) | pass | src/esp01/test/esp_at_test.cpp:4013 |
+| PING-01 | with no pinger wired the command answers ERROR | (ESP-AT firmware) | pass | src/esp01/test/esp_at_test.cpp:4028 |
+| PING-02 | AT+PING answers NOTHING from its own dispatch | (ESP-AT firmware) | pass | src/esp01/test/esp_at_test.cpp:4033 |
+| PING-03 | ...and the reply is the 1.x bare form: +<time> then OK | (ESP-AT firmware) | pass | src/esp01/test/esp_at_test.cpp:4035 |
+| PING-03b | ...for the host the guest named | (ESP-AT firmware) | pass | src/esp01/test/esp_at_test.cpp:4037 |
+| PING-04 | a sub-millisecond reply reports +0, which is a real answer | (ESP-AT firmware) | pass | src/esp01/test/esp_at_test.cpp:4041 |
+| PING-05 | an unreachable host answers +timeout then ERROR (§5.2.21) | (ESP-AT firmware) | pass | src/esp01/test/esp_at_test.cpp:4046 |
+| PING-06 | an allowlist refusal is byte-identical to a host that did not answer | (ESP-AT firmware) | pass | src/esp01/test/esp_at_test.cpp:4057 |
+| PING-07 | with the station off by AT+CWMODE=2, a ping is refused | (ESP-AT firmware) | pass | src/esp01/test/esp_at_test.cpp:4066 |
+| PING-07b | ...and the pinger is never even asked | (ESP-AT firmware) | pass | src/esp01/test/esp_at_test.cpp:4068 |
+| PING-08 | and the same after AT+CWQAP | (ESP-AT firmware) | pass | src/esp01/test/esp_at_test.cpp:4072 |
+| PING-08b | ...pinger untouched here too | (ESP-AT firmware) | pass | src/esp01/test/esp_at_test.cpp:4073 |
+| PING-09 | a HOST outage does NOT refuse a ping - only the guest's own AT+CWMODE=2 / AT+CWQAP do | (ESP-AT firmware) | pass | src/esp01/test/esp_at_test.cpp:4079 |
+| PING-10 | an unquoted host is refused | (ESP-AT firmware) | pass | src/esp01/test/esp_at_test.cpp:4083 |
+| PING-11 | an empty host is refused | (ESP-AT firmware) | pass | src/esp01/test/esp_at_test.cpp:4085 |
+| PING-12 | the =? test form is refused | (ESP-AT firmware) | pass | src/esp01/test/esp_at_test.cpp:4087 |
+| PING-13 | a host the pinger refuses - a leading '-' would be an OPTION, not a host - answers ERROR from dispatch | (ESP-AT firmware) | pass | src/esp01/test/esp_at_test.cpp:4090 |
+| PING-14 | a 63-byte host is accepted | (ESP-AT firmware) | pass | src/esp01/test/esp_at_test.cpp:4096 |
+| PING-15 | a 64-byte host is the first refused | (ESP-AT firmware) | pass | src/esp01/test/esp_at_test.cpp:4099 |
+| PING-15b | ...and never reaches the pinger | (ESP-AT firmware) | pass | src/esp01/test/esp_at_test.cpp:4100 |
+| PING-16 | a host containing a forged +<time> reply cannot inject it - the answer is built from the measured RTT, never from the host string | (ESP-AT firmware) | pass | src/esp01/test/esp_at_test.cpp:4106 |
+| PING-17 | input typed during a ping is DEFERRED | (ESP-AT firmware) | pass | src/esp01/test/esp_at_test.cpp:4115 |
+| PING-18 | ...and replayed in order once the answer is out | (ESP-AT firmware) | pass | src/esp01/test/esp_at_test.cpp:4117 |
+| PING-19 | a pinger that never answers holds the guest | (ESP-AT firmware) | pass | src/esp01/test/esp_at_test.cpp:4122 |
+| PING-20 | ...and the deadline ends it with the ordinary failure reply | (ESP-AT firmware) | pass | src/esp01/test/esp_at_test.cpp:4125 |
+| PWORK-01 | the THREADED wrapper services a ping - a hook added only to poll() would never run for any real consumer, and this is the only row that looks | (ESP-AT firmware) | pass | src/esp01/test/esp_at_test.cpp:4165 |
+| SCFG-01 | power-on: disabled, UTC, and the three servers the manual names | (ESP-AT firmware) | pass | src/esp01/test/esp_at_test.cpp:4176 |
+| SCFG-02 | enabling with a timezone is accepted and reported back | (ESP-AT firmware) | pass | src/esp01/test/esp_at_test.cpp:4181 |
+| SCFG-03 | enabling with NO timezone is refused - the manual makes it required there | (ESP-AT firmware) | pass | src/esp01/test/esp_at_test.cpp:4184 |
+| SCFG-04 | disabling needs no timezone | (ESP-AT firmware) | pass | src/esp01/test/esp_at_test.cpp:4188 |
+| SCFG-05 | -11 is the documented lower bound and is accepted | (ESP-AT firmware) | pass | src/esp01/test/esp_at_test.cpp:4190 |
+| SCFG-06 | +13 is the documented upper bound and is accepted | (ESP-AT firmware) | pass | src/esp01/test/esp_at_test.cpp:4193 |
+| SCFG-07 | -12 is the first refused below | (ESP-AT firmware) | pass | src/esp01/test/esp_at_test.cpp:4196 |
+| SCFG-08 | +14 is the first refused above | (ESP-AT firmware) | pass | src/esp01/test/esp_at_test.cpp:4198 |
+| SCFG-09 | a non-numeric timezone is refused, never coerced | (ESP-AT firmware) | pass | src/esp01/test/esp_at_test.cpp:4200 |
+| SCFG-10 | an enable other than 0/1 is refused | (ESP-AT firmware) | pass | src/esp01/test/esp_at_test.cpp:4203 |
+| SCFG-11 | named servers replace the defaults and are reported back | (ESP-AT firmware) | pass | src/esp01/test/esp_at_test.cpp:4207 |
+| SCFG-12 | an unquoted server is REFUSED rather than ignored - a guest that named one and was not told must not end up querying a different server | (ESP-AT firmware) | pass | src/esp01/test/esp_at_test.cpp:4210 |
+| SCFG-13 | a server that cannot be a hostname is refused | (ESP-AT firmware) | pass | src/esp01/test/esp_at_test.cpp:4215 |
+| SCFG-14 | the =? test form is refused | (ESP-AT firmware) | pass | src/esp01/test/esp_at_test.cpp:4218 |
+| STIME-01 | with SNTP disabled the module reports the epoch and asks nobody - a guest polling for a sane year keeps polling, which ERROR would not allow | (ESP-AT firmware) | pass | src/esp01/test/esp_at_test.cpp:4221 |
+| STIME-01b | ...and no query was made | (ESP-AT firmware) | pass | src/esp01/test/esp_at_test.cpp:4225 |
+| STIME-02 | the query answers NOTHING from its own dispatch | (ESP-AT firmware) | pass | src/esp01/test/esp_at_test.cpp:4228 |
+| STIME-03 | ...and the reply is the real time, asctime style | (ESP-AT firmware) | pass | src/esp01/test/esp_at_test.cpp:4230 |
+| STIME-03b | ...from the configured server | (ESP-AT firmware) | pass | src/esp01/test/esp_at_test.cpp:4232 |
+| STIME-04 | the configured timezone is applied to the reply | (ESP-AT firmware) | pass | src/esp01/test/esp_at_test.cpp:4236 |
+| STIME-05 | a refused server is byte-identical to one that did not answer | (ESP-AT firmware) | pass | src/esp01/test/esp_at_test.cpp:4244 |
+| STIME-06 | with no station the module reports the epoch and asks nobody | (ESP-AT firmware) | pass | src/esp01/test/esp_at_test.cpp:4249 |
+| STIME-07 | input typed during a query is DEFERRED | (ESP-AT firmware) | pass | src/esp01/test/esp_at_test.cpp:4256 |
+| STIME-08 | ...and replayed in order after the reply | (ESP-AT firmware) | pass | src/esp01/test/esp_at_test.cpp:4258 |
+| STIME-09 | a server that never answers holds the guest | (ESP-AT firmware) | pass | src/esp01/test/esp_at_test.cpp:4263 |
+| STIME-10 | ...and the deadline ends it with the epoch, not a hang | (ESP-AT firmware) | pass | src/esp01/test/esp_at_test.cpp:4266 |
+| PWORK-02 | the THREADED wrapper services an SNTP query too - its own hook, its own row | (ESP-AT firmware) | pass | src/esp01/test/esp_at_test.cpp:4291 |
 
 ## ESP-01 jnext UART adapter — `test/esp/esp_uart_adapter_test.cpp`
 
