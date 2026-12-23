@@ -1650,6 +1650,54 @@ int main()
                   h.e.warm_start_recipe_gave_up() && !h.e.warm_start_recording_acceptable(why),
                   why);
         }
+        {   // The recorder itself uses the verdict: prepare_warm_start() refuses a gave-up recipe.
+            auto rec = std::make_unique<Emulator>();
+            FakeZxos z; z.program_second = true;
+            run_fake(*rec, z, 1500);
+            std::string cap;
+            const bool crit_ok = rec->warm_start_capture_ready(cap);
+            const bool gave_up = rec->warm_start_recipe_gave_up();
+            Emulator host;
+            make_next(host);
+            host.set_warm_start_recorder_for_test(std::move(rec));
+            auto count_files = [] {
+                std::error_code fec;
+                size_t n = 0;
+                for (auto it = std::filesystem::directory_iterator(warm_start::cache_dir(), fec);
+                     !fec && it != std::filesystem::directory_iterator(); it.increment(fec)) ++n;
+                return n;
+            };
+            const size_t files_before = count_files();
+            LogTap tap(Log::emulator());
+            const Emulator::WarmStartProgress p = host.prepare_warm_start(50);
+            check("WSR-GUP-05",
+                  "a recorder whose recipe gave up on a machine that satisfies the capture "
+                  "criterion is refused by prepare_warm_start() naming the recipe, and no cache "
+                  "file is written",
+                  gave_up && crit_ok &&
+                      p.status == Emulator::WarmStartProgress::Status::Unavailable &&
+                      tap.count("the recording recipe gave up") == 1 &&
+                      count_files() == files_before,
+                  det("gave_up=%d crit=%d status=%d gave-up-lines=%d", gave_up ? 1 : 0,
+                      crit_ok ? 1 : 0, static_cast<int>(p.status),
+                      tap.count("the recording recipe gave up")));
+        }
+        {   // A recipe that finished is still held to the capture criterion.
+            Emulator e; FakeZxos z;
+            const FakeZxos::S end = run_fake(e, z, 1500);
+            std::string ok_why;
+            const bool ok_before = e.warm_start_recording_acceptable(ok_why);
+            e.mmu().bank5_vram()[kSvTvFlag - 0x4000] |= 0x01;   // output now goes to the lower screen
+            std::string why;
+            const bool acceptable = e.warm_start_recording_acceptable(why);
+            check("WSR-GUP-06",
+                  "a recipe that finished, on a machine that then fails a capture clause "
+                  "(TV_FLAG bit 0 set), is refused naming that clause",
+                  end == FakeZxos::EXEC && !e.warm_start_recipe_gave_up() && ok_before &&
+                      !acceptable && why.find("TV_FLAG") != std::string::npos,
+                  det("end=%d ok_before=%d acceptable=%d why=%s", static_cast<int>(end),
+                      ok_before ? 1 : 0, acceptable ? 1 : 0, why.c_str()));
+        }
     }
 
     // ── GH #481 follow-up: every clause of the recipe's state tests is pinned ──
