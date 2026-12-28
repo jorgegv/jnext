@@ -647,8 +647,12 @@ void Layer2::render_scanline(uint32_t* dst, int row, const Ram& ram,
             // The span reads l2_addr_base + src_x, src_x < 256, from a row
             // base that is a multiple of 256: one 16 KB bank (layer2.vhd:160
             // `'0' & y & x(7:0)`, :173 bank_eff + addr(16:14)).
-            const bool slog = blog && !blog->banks_clean(
-                compute_ram_addr(seg_bank, l2_addr_base, rom_in_sram) >> 14, 1);
+            const uint32_t row_addr = compute_ram_addr(seg_bank, l2_addr_base, rom_in_sram);
+            if (row_addr >= ram_limit) {   // one bank, so the whole span is transparent
+                x = x_end;
+                continue;
+            }
+            const bool slog = blog && !blog->banks_clean(row_addr >> 14, 1);
 
             auto span = [&](auto fetch) {
                 for (; x < x_end; ++x) {
@@ -667,7 +671,6 @@ void Layer2::render_scanline(uint32_t* dst, int row, const Ram& ram,
 
                     uint32_t l2_addr = l2_addr_base + src_x;
                     uint32_t ram_addr = compute_ram_addr(seg_bank, l2_addr, rom_in_sram);
-                    if (ram_addr >= ram_limit) continue;
                     uint8_t pixel = fetch(ram_addr, x);
 
                     uint8_t colour_idx = static_cast<uint8_t>(

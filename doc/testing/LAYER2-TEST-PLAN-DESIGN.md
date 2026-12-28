@@ -483,8 +483,9 @@ always sources from NR 0x12 regardless of the `shadow` flag.
 | G7-23 | 256x192 bitmap crossing 2 MB | NR 0x12 = 0x6F (`bank_eff` = 127), 4 MB SRAM | render rows 63 and 64 | the byte at SRAM 0x1FFFFF is shown, row 64 (0x200000) is transparent | layer2.vhd:173-175 |
 | G7-24 | 320x256 bitmap crossing 2 MB | as G7-23 | render one row | columns 0-63 shown, 64-319 transparent | layer2.vhd:173-175 |
 | G7-25 | 640x256 bitmap crossing 2 MB | as G7-23 | render one row | byte columns 0-63 shown, 64-319 transparent | layer2.vhd:173-175 |
-| G7-26 | The guard is on every board | NR 0x12 = 0x6F, 2 MB SRAM (issues 2/4) | render rows 63 and 64 | row 63 shown, row 64 transparent | layer2.vhd:173-175 |
+| G7-26 | The guard is on every board | NR 0x12 = 0x6F, 2 MB SRAM (issues 2/4), NR 0x14 = 0xE3 | render rows 63 and 64, then one row in 320x256 and 640x256 | row 63 shown, row 64 transparent; the wide rows show columns 0-63 only | layer2.vhd:173-175 |
 | G7-27 | The guard without the SRAM layout (48K/128K/+3) | NR 0x12 = 0x6F, `rom_in_sram = false`: RAM offset = SRAM address - 0x40000 | render rows 63 and 64 | RAM page 111 shown, page 112 (SRAM 0x200000) transparent | layer2.vhd:172-175 |
+| G7-28 | The guard follows a mid-line NR 0x12 write | NR 0x12 = 0x78, rewritten to 0x08 at column 67 of one 256x192 row, 4 MB SRAM | render that row | transparent to column 66, shown from column 67 | layer2.vhd:113-121, 173-175 |
 
 ### Group 8 — Layer priority interactions at the Layer 2 boundary
 
@@ -642,7 +643,7 @@ L2-BR-18) and a mid-line NR 0x12 segment (L2-BR-16, L2-BR-17, after L2-BR-13).
 | 4 | Clip window (auto-index, NR 0x1C, coordinates, inclusivity, doubling) | 16 |
 | 5 | Palette (offset wrap, 4-bit, palette select) | 9 |
 | 6 | Transparency (palette-RGB check, NR 0x14, clip, disable, fallback, priority gate) | 11 |
-| 7 | Bank selection and port 0x123B mapping | 26 |
+| 7 | Bank selection and port 0x123B mapping | 27 |
 | 8 | Layer priority interactions at the L2 boundary | 5 |
 | 9 | Negative / boundary / retracted-tautology cases | 4 |
 | G10b | Per-scanline NR 0x15 replay | 2 |
@@ -650,7 +651,7 @@ L2-BR-18) and a mid-line NR 0x12 segment (L2-BR-16, L2-BR-17, after L2-BR-13).
 | G10d | Per-scanline NR 0x12 / NR 0x13 active-bank replay | 2 |
 | G10e | Per-scanline Layer 2 enable replay | 2 |
 | G12 | Beam-time fetch (GH #362) | 18 |
-| | **Total** | **133** |
+| | **Total** | **134** |
 
 Counted from the catalogue above (2026-12-28), one per row ID. The four retired
 Group 9 rows (struck through: G9-04, G9-06, L2-G17-01, G9-G28-01) are not counted.
@@ -734,7 +735,7 @@ Those have been re-expressed as concrete pixel values or read-back bytes.
    because the Copper / DMA-timed mid-frame write is Copper-plan territory.
    Flagged so the Copper plan owner knows the VHDL semantics.
 
-4. **"Bit 21 disables pixel" (G7-04, G7-21..G7-27).** The VHDL uses
+4. **"Bit 21 disables pixel" (G7-04, G7-21..G7-28).** The VHDL uses
    `layer2_addr_eff` as a 22-bit value and `layer2_en` needs its bit 21 clear
    (layer2.vhd:175), on every board. jnext refuses the fetch at the same address,
    so a pixel past it is transparent and the RAM is not read.

@@ -1126,6 +1126,30 @@ static void backend_rows() {
               join(after));
     }
 
+    // SRCDBG-REX-05b: SRAM is a space TAG, but no export writes it (a symbol has 16 address bits),
+    // so SRAM.ghidra.txt and a 1234-SRAM.bin are the user's even beside a header-marked .ctl.
+    {
+        const fs::path d = g_dir / "r05b";
+        Emulator emu; build_next(emu);
+        Debugger dbg(emu);
+        load_labels(dbg, g_dir / "r05b.sld", {{"a", 0x10, 0xC000}});
+        std::string why;
+        const Result e1 = dbg.export_ghidra(d.string(), nullptr, &why);
+        const Result k1 = dbg.export_skoolkit(d.string(), nullptr, &why);
+        write_text(d / "SRAM.ghidra.txt", "mine\n");
+        write_text(d / "1234-SRAM.bin", "mine\n");
+        write_text(d / "1234-SRAM.ctl", "# jnext space SRAM\n");
+        dbg.clear_symbols();
+        const Result e2 = dbg.export_ghidra(d.string(), nullptr, &why);
+        const Result k2 = dbg.export_skoolkit(d.string(), nullptr, &why);
+        const std::vector<std::string> after = ls(d);
+        check("SRCDBG-REX-05b", "a re-export keeps SRAM.ghidra.txt and 1234-SRAM.bin: no export writes the sram "
+                                "space (the stale header-marked 1234-SRAM.ctl is removed by its header)",
+              e1 == Result::Ok && k1 == Result::Ok && e2 == Result::Ok && k2 == Result::Ok &&
+                  after == std::vector<std::string>{"1234-SRAM.bin", "SRAM.ghidra.txt"},
+              join(after));
+    }
+
     // SRCDBG-REX-06: refusals.
     {
         const fs::path d = g_dir / "r06";

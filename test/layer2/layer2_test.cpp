@@ -1250,7 +1250,7 @@ static void test_group7_bank_transform() {
         }
     }
 
-    // G7-04 and G7-21..G7-27 (the VHDL SRAM bit-21 guard) are in
+    // G7-04, G7-21..G7-28 (the VHDL SRAM bit-21 guard) are in
     // test_group7_sram_limit(). G7-06 (320x256 uses 5 pages) is G7-20's.
 
     // ---- G7-17 / G7-18 / G7-19 (Task 8 Tier 1 Wave 2 — G92 / G144 / G145)
@@ -1488,17 +1488,28 @@ static void test_group7_sram_limit() {
               DETAIL("col63=%08X col64=%08X drawn=%d", last, first_above, drawn()));
     }
     {
-        Ram ram; Layer2 l2;      // 2 MB: issues 2 and 4
+        // 2 MB: issues 2 and 4. A fetch past the RAM reads 0xFF, the group's
+        // transparent colour, so this row uses the reset one (NR 0x14 = 0xE3):
+        // only a refused fetch draws nothing.
+        pal.set_global_transparency(0xE3);
+        Ram ram; Layer2 l2;
         fill_pages(ram, 127, 1);
         setup(l2, 0, 0x6F);
         render_row_sram(l2, ram, pal, buf, DISP_Y_NARROW + 63);
         const uint32_t last = buf[DISP_X_NARROW + 2 * 255];
         render_row_sram(l2, ram, pal, buf, DISP_Y_NARROW + 64);
         const int above = drawn();
+        setup(l2, 1, 0x6F);
+        render_row_sram(l2, ram, pal, buf, WIDE_ROW);
+        const int wide = drawn();
+        setup(l2, 2, 0x6F);
+        render_row_sram(l2, ram, pal, buf, WIDE_ROW);
+        const int hires = drawn();
         check("G7-26", "2 MB SRAM (issues 2/4): the part of the bitmap past $1FFFFF is "
-                       "transparent too (VHDL layer2.vhd:173-175)",
-              last == pal.layer2_colour(IDX) && above == 0,
-              DETAIL("last=%08X above=%d", last, above));
+                       "transparent too, in the three modes (VHDL layer2.vhd:173-175)",
+              last == pal.layer2_colour(IDX) && above == 0 && wide == 128 && hires == 128,
+              DETAIL("last=%08X above=%d wide=%d hires=%d", last, above, wide, hires));
+        pal.set_global_transparency(0xFF);
     }
     {
         // No SRAM layout: RAM offset = SRAM address - $040000 and no +16, so
@@ -1515,6 +1526,27 @@ static void test_group7_sram_limit() {
                        "(VHDL layer2.vhd:172-175)",
               last == pal.layer2_colour(IDX) && above == 0,
               DETAIL("last=%08X above=%d", last, above));
+    }
+    {
+        // NR 0x12 changes mid-line from 0x78 (above 2 MB) to 0x08 (below):
+        // only the columns of the first bank are transparent.
+        Ram ram(MB4); Layer2 l2;
+        fill_pages(ram, 136, 1);
+        fill_pages(ram, 24, 1);
+        setup(l2, 0, 0x78);
+        l2.start_frame();
+        l2.set_current_line(DISP_Y_NARROW);
+        l2.set_current_hpos(65);      // column 67
+        l2.set_active_bank(0x08);
+        l2.rewind_to_baseline();
+        for (int row = 0; row <= DISP_Y_NARROW; ++row) l2.apply_changes_for_line(row);
+        render_row_sram(l2, ram, pal, buf, DISP_Y_NARROW);
+        const uint32_t left  = buf[DISP_X_NARROW + 2 * 66];
+        const uint32_t right = buf[DISP_X_NARROW + 2 * 67];
+        check("G7-28", "256x192, NR 0x12 rewritten mid-line from a bank above 2 MB to one "
+                       "below: transparent to column 66, shown from column 67",
+              left == 0 && right == pal.layer2_colour(IDX) && drawn() == 2 * (256 - 67),
+              DETAIL("left=%08X right=%08X drawn=%d", left, right, drawn()));
     }
 }
 
@@ -2120,7 +2152,7 @@ static void log_deferred() {
         // Group 6 — compositor fallback / priority gate
         "G6-07", "G6-08", "G6-09",
         // Group 7 — port 0x123B bit map, out-of-range guard, 5-page wide fill
-        "G7-04", "G7-06", "G7-07", "G7-08", "G7-09", "G7-10", "G7-11",
+        "G7-06", "G7-07", "G7-08", "G7-09", "G7-10", "G7-11",
         "G7-12", "G7-13", "G7-14", "G7-15", "G7-16",
         // Group 8 — compositor test plan
         "G8-01", "G8-02", "G8-03", "G8-04", "G8-05",
@@ -2156,8 +2188,8 @@ static void test_group10_per_scanline_scroll() {
     // G10-01 — the frame-start baseline snapshots exactly the two registers a
     // mid-frame Copper write moves. The citation sits in THIS comment and not
     // in the check() below for a historical reason: log_deferred()'s
-    // `deferred[]` table above lists 44 IDs with no call of their own, and the
-    // then-unbounded `next` tier handed all 44 the citation of the first
+    // `deferred[]` table above lists 43 IDs with no call of their own, and the
+    // then-unbounded `next` tier handed all 43 the citation of the first
     // check() below the table — this one — measured. GH #189 bounded the tier
     // (it now refuses a call that spells a row out), so that leak is closed at
     // source; the citation stays here because moving it changes nothing.
