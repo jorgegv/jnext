@@ -7668,7 +7668,7 @@ Notes and rationale: [NEXTREG-TEST-PLAN-DESIGN.md](NEXTREG-TEST-PLAN-DESIGN.md).
 | FPB-04 | issue 5: NR 0x0F is 0x03 after a write, a soft reset and a hard reset (no write strobe) | — | pass | test/nextreg/nextreg_integration_test.cpp:8781 |
 | FPB-05 | a state saved on another board reads the running board's NR 0x0F (a generic, not state) | — | pass | test/nextreg/nextreg_integration_test.cpp:8791 |
 | FPB-06 | issue 2, config mode: NR 0x10 takes all five core id bits (0x1F, 0x0F) (:5677-5687) | — | pass | test/nextreg/nextreg_integration_test.cpp:8802 |
-| FPB-07 | issue 4: NR 0x10 refuses a core id with bit 4 set or low nibble 1111 (0x05,0x15,0x0F,0x0E -> 5,5,5,0x0E) (:5700) | — | pass | test/nextreg/nextreg_integration_test.cpp:8819 |
+| FPB-07 | issue 4: NR 0x10 refuses a core id with bit 4 set or low nibble 1111 (0x05,0x13,0x0F,0x0E -> 5,5,5,0x0E) (:5700) | — | pass | test/nextreg/nextreg_integration_test.cpp:8819 |
 | FPB-08 | issue 5: NR 0x10 refuses the same core ids (:5691, g_board_issue >= 2) | — | pass | test/nextreg/nextreg_integration_test.cpp:8826 |
 | FPB-09 | issue 2 and 4: NR 0x04 = 0x85 selects bank 0x05, bit 7 is dropped (:5717) | — | pass | test/nextreg/nextreg_integration_test.cpp:8842 |
 | FPB-10 | issue 5: NR 0x04 = 0x85 keeps bit 7 (:5732): a write reaches neither bank 0x05 nor bank 0, NR 0x04 reads 0 | — | pass | test/nextreg/nextreg_integration_test.cpp:8855 |
