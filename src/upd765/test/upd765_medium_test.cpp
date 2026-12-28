@@ -84,7 +84,7 @@ void crc_rows()
     std::uint16_t c = 0xFFFF;
     for (const char* p = "123456789"; *p; ++p)
         c = upd765::detail::crc_byte(c, static_cast<std::uint8_t>(*p));
-    check("F7M-CRC-01", "the CRC after A1 A1 A1 is CDB4; of \"123456789\" 29B1 (NEC83 p.471)",
+    check("F7M-CRC-01", "the CRC after A1 A1 A1 is CDB4; of \"123456789\" 29B1 (CRC-CCITT)",
           upd765::detail::crc_sync(true) == 0xCDB4 && c == 0x29B1);
 
     Layout one;
@@ -515,6 +515,11 @@ void hostile_rows()
             if ((r.error == ImageError::None) != r.disk.has_value())
                 bad = "error and disk at " + std::to_string(i);
             disks += r.disk.has_value();
+            if (r.disk && i % 10 == 0) {
+                const Bytes state = r.disk->save_state();
+                if (!Disk::load_state(state.data(), state.size()))
+                    bad = "not loadable at " + std::to_string(i);
+            }
             if (i % 1000 == 0 && r.disk) {  // what was read can be written and decoded
                 (void)upd765::write_dsk(*r.disk);
                 (void)sectors(r);
@@ -535,6 +540,61 @@ void hostile_rows()
     }
 }
 
+// --- Every disk that is read can be saved ----------------------------------
+
+bool keeps(const Disk& disk)
+{
+    const Bytes state = disk.save_state();
+    const std::optional<Disk> back = Disk::load_state(state.data(), state.size());
+    return back && back->save_state() == state;
+}
+
+void kept_rows()
+{
+    // A track whose last ID would start past its end: 8 x 512, 7 x 128 with
+    // bad data, then 13 IDs of 512 without data.
+    make_disk::Track t;
+    for (int i = 0; i < 28; ++i) {
+        make_disk::Sector s;
+        s.r = static_cast<std::uint8_t>(i + 1);
+        s.n = i >= 8 && i < 15 ? 0 : 2;
+        if (i >= 8 && i < 15)
+            s.st1 = s.st2 = 0x20;
+        if (i >= 15)
+            s.st1 = s.st2 = 0x01;
+        else
+            s.data.assign(128u << s.n, 0x5A);
+        t.sectors.push_back(s);
+    }
+    const ReadResult r = read(make_disk::edsk(1, 1, {t}));
+    check("F7M-HOS-08", "sectors that run off the track: the disk still saves and loads",
+          r.disk && noted(r, ImageNote::SectorOverflow) && keeps(*r.disk));
+
+    const ReadResult one = read(make_disk::edsk(1, 1, {make_disk::uniform(0, 0, 1)}));
+    Bytes state = one.disk ? one.disk->save_state() : Bytes(4, 0);
+    // The last number of the state is the ID position of the last sector.
+    const auto with = [&state](std::uint32_t at) {
+        Bytes copy = state;
+        for (int k = 0; k < 4; ++k)
+            copy[copy.size() - 4 + static_cast<std::size_t>(k)] =
+                static_cast<std::uint8_t>(at >> (8 * k));
+        return Disk::load_state(copy.data(), copy.size()).has_value();
+    };
+    check("F7M-ST-03", "an ID position past the longest track: nullopt",
+          one.disk && with(Track::kMaxBytes - 1) && !with(Track::kMaxBytes));
+
+    // 20 x 256 need 6396 bytes with the shortest gaps, 21 need 6715.
+    std::string got;
+    for (const unsigned count : {20u, 21u}) {
+        const ReadResult h = read(make_disk::edsk(1, 1, {make_disk::uniform(0, 0, count, 1)}));
+        got += h.disk ? std::to_string(h.disk->track(0, 0)->sectors().size()) +
+                            (noted(h, ImageNote::HighDensityTrack) ? "H " : " ")
+                      : "? ";
+    }
+    check("F7M-EDS-12", "a track is high density only when its sectors need over 6500 bytes",
+          got == "20 0H ", got);
+}
+
 }  // namespace
 
 int main()
@@ -546,5 +606,6 @@ int main()
     round_trip_rows();
     state_rows();
     hostile_rows();
+    kept_rows();
     return t765::summary();
 }

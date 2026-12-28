@@ -102,7 +102,11 @@ std::vector<TrackByte> build_track(const std::uint8_t* header, const std::vector
         for (const Described& s : list) {
             if (b.overflowed)
                 break;
-            positions[i++] = b.units() + detail::layout(mfm).sync * unit;
+            // A mark that will not fit has no position (0).
+            const std::uint32_t at = b.units() + detail::layout(mfm).sync * unit;
+            if (at < Track::kMaxBytes)
+                positions[i] = at;
+            ++i;
             b.mark(0xFE);
             for (int k = 0; k < 4; ++k)
                 b.byte(s.info[k]);
