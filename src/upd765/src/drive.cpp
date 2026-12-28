@@ -15,15 +15,19 @@ namespace {
 
 constexpr Clock kEmptyCell = 128;  // time per byte where no disk turns (our choice)
 
-// The first unit that starts at or after `angle`, and the instant the turn
-// under way at `at` began.
+// The first unit that starts at or after `at`, where the disk is at `angle`.
 struct Place {
-    std::uint64_t unit;  // counted from that instant; may run past the track
-    Clock base;
+    std::uint64_t unit;  // counted from the index before `at`; may run past the track
+    Clock at, angle;
+    // When unit `u`, not before the first one, starts.
+    Clock start(std::uint64_t u, Clock turn, std::uint32_t length) const
+    {
+        return detail::add_time(at, u * turn / length - angle);
+    }
 };
 Place place(std::uint32_t length, Clock turn, Clock angle, Clock at)
 {
-    return {(angle * length + turn - 1) / turn, at - angle};
+    return {(angle * length + turn - 1) / turn, at, angle};
 }
 
 }  // namespace
@@ -31,7 +35,9 @@ Place place(std::uint32_t length, Clock turn, Clock angle, Clock at)
 Drive::Drive(DriveProfile profile) : profile_(profile)
 {
     profile_.rpm = std::max(profile_.rpm, 1u);
-    profile_.clock_hz = std::max<Clock>(profile_.clock_hz, 1000);
+    // Bounds that keep the sums on a Clock from wrapping (our choice).
+    profile_.clock_hz = std::clamp<Clock>(profile_.clock_hz, 1000, Clock{1} << 32);
+    profile_.ready_index_pulses = std::min(profile_.ready_index_pulses, 1000u);
 }
 
 Clock Drive::turn() const { return std::max<Clock>(60 * profile_.clock_hz / profile_.rpm, 1); }
@@ -40,7 +46,7 @@ Clock Drive::angle(Clock at) const
 {
     if (!motor_ || at < angle_ref_)
         return angle_base_;
-    return (angle_base_ + (at - angle_ref_)) % turn();
+    return (angle_base_ + (at - angle_ref_) % turn()) % turn();
 }
 
 // Running time until the READY index pulse, starting at this angle (6128 P50).
@@ -62,6 +68,7 @@ std::optional<Disk> Drive::insert(Disk disk, Clock now)
 
 std::optional<Disk> Drive::eject(Clock now)
 {
+    now = std::min(now, kTimeLimit);
     if (motor_) {
         angle_base_ = angle(now);
         angle_ref_ = now;
@@ -77,6 +84,7 @@ void Drive::set_motor(bool on, Clock now)
 {
     if (on == motor_)
         return;
+    now = std::min(now, kTimeLimit);
     if (on) {
         // A short cut keeps READY and the count of index pulses (6128 P50).
         const bool kept = off_at_ != kNever && now - off_at_ <= profile_.motor_cut_grace;
@@ -122,7 +130,7 @@ Clock Drive::next_index(Clock after) const
 {
     if (!motor_ || !disk_)
         return kNever;
-    return after + turn() - angle(after);
+    return detail::add_time(after, turn() - angle(after));
 }
 
 const Track* Drive::track_under(unsigned head) const
@@ -143,12 +151,12 @@ bool Drive::next_mark(unsigned head, Encoding encoding, Clock from, Clock until,
     const std::uint32_t length = t->size();
     Place p = place(length, turn(), angle(from), from);
     for (std::uint32_t n = 0; n < 3 * length; ++n, ++p.unit) {
-        const Clock start = p.base + p.unit * turn() / length;
+        const Clock start = p.start(p.unit, turn(), length);
         if (start >= until)
             break;
         std::uint8_t value = 0;
         if (detail::mark_at(*t, static_cast<std::uint32_t>(p.unit % length), mfm, value)) {
-            out = {start, p.base + (p.unit + (mfm ? 4 : 2)) * turn() / length, value};
+            out = {start, p.start(p.unit + (mfm ? 4 : 2), turn(), length), value};
             return true;
         }
     }
@@ -161,12 +169,12 @@ Cell Drive::read(unsigned head, Encoding encoding, Clock at) const
     const unsigned units = mfm ? 1 : 2;
     const Track* t = track_under(head);
     if (!motor_ || !t || !t->size())
-        return {at, at + kEmptyCell * units, 0};
+        return {at, detail::add_time(at, kEmptyCell * units), 0};
     const std::uint32_t length = t->size();
     Place p = place(length, turn(), angle(at), at);
     if (!mfm && (t->at(static_cast<std::uint32_t>(p.unit % length)).flags & kFmTail))
         ++p.unit;
-    return {p.base + p.unit * turn() / length, p.base + (p.unit + units) * turn() / length,
+    return {p.start(p.unit, turn(), length), p.start(p.unit + units, turn(), length),
             t->value_for_read(static_cast<std::uint32_t>(p.unit % length), 0)};
 }
 
@@ -175,14 +183,14 @@ Cell Drive::write(unsigned head, Encoding encoding, Clock at, std::uint8_t value
     const bool mfm = encoding == Encoding::MFM;
     const unsigned units = mfm ? 1 : 2;
     if (!motor_ || !disk_ || head >= profile_.heads)
-        return {at, at + kEmptyCell * units, value};
+        return {at, detail::add_time(at, kEmptyCell * units), value};
     if (profile_.one_sided_disk_ignores_head && disk_->heads() == 1)
         head = 0;
     const Track* before = head < disk_->heads() ? disk_->track(cylinder_, head) : nullptr;
     const std::uint32_t length = before && before->size() ? before->size() : Track::kNominalBytes;
     Place p = place(length, turn(), angle(at), at);
-    const Cell cell{p.base + p.unit * turn() / length,
-                    p.base + (p.unit + units) * turn() / length, value};
+    const Cell cell{p.start(p.unit, turn(), length), p.start(p.unit + units, turn(), length),
+                    value};
     if (disk_->write_protected || head >= disk_->heads())
         return cell;
     Track& t = disk_->edit(cylinder_, head);
@@ -241,9 +249,9 @@ bool Drive::load(const std::uint8_t* data, std::size_t size)
         if (pad != 0)
             return false;
     }
-    constexpr Clock kFar = Clock{1} << 62;
-    if (!tag || !r.ok || version != 1 || length != kStateSize || motor > 1 || ref > kFar ||
-        base >= turn() || (off != kNever && off > kFar) || (spin != kNever && spin > kFar) ||
+    if (!tag || !r.ok || version != 1 || length != kStateSize || motor > 1 || ref > kTimeLimit ||
+        base >= turn() || (off != kNever && off > kTimeLimit) ||
+        (spin != kNever && spin > kTimeLimit) ||
         cylinder > profile_.last_cylinder)
         return false;
     motor_ = motor != 0;
@@ -257,6 +265,8 @@ bool Drive::load(const std::uint8_t* data, std::size_t size)
 
 void Drive::rebase(Clock old_now, Clock new_now)
 {
+    old_now = std::min(old_now, kTimeLimit);
+    new_now = std::min(new_now, kTimeLimit);
     if (motor_) {
         const Clock run = old_now > angle_ref_ ? old_now - angle_ref_ : 0;
         angle_base_ = angle(old_now);
@@ -302,7 +312,7 @@ Cell DriveSet::read(unsigned unit, unsigned head, Encoding encoding, Clock at)
 {
     if (const Drive* d = units_[unit & 3])
         return d->read(head, encoding, at);
-    return {at, at + kEmptyCell, 0};
+    return {at, detail::add_time(at, kEmptyCell), 0};
 }
 
 Cell DriveSet::write(unsigned unit, unsigned head, Encoding encoding, Clock at,
@@ -310,7 +320,7 @@ Cell DriveSet::write(unsigned unit, unsigned head, Encoding encoding, Clock at,
 {
     if (Drive* d = units_[unit & 3])
         return d->write(head, encoding, at, value, kind);
-    return {at, at + kEmptyCell, value};
+    return {at, detail::add_time(at, kEmptyCell), value};
 }
 
 }  // namespace upd765

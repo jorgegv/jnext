@@ -119,7 +119,10 @@ int main()
 the usual 3-inch machines: 1 us = 4) from any origin you choose. Calls that can
 change or observe the chip take `now`, and do the work up to it first. Nothing
 advances between calls. With interrupts or DMA, call `run_until` at the instant
-`next_event()` gives.
+`next_event()` gives. `kNever` is not a time: a call with it lets no time pass,
+so `run_until(next_event())` is safe when nothing is pending, as in a result
+phase that waits to be read. Times above `kTimeLimit` (73,000 years) count as
+`kTimeLimit`.
 
 **Order.** Before you change anything behind the `DriveBus` (motor, a disk in
 or out), call `run_until(now)`, so that the chip has seen the past as it was.
@@ -134,8 +137,8 @@ bytes of a file. Reading and writing the file is yours. `Disk::modified()` says
 whether there is something to save.
 
 **What can fail.** Only `read_dsk`, `write_dsk` and the `load` functions, and
-they say so in their return value. The controller accepts any byte at any time
-and never gets stuck. `std::bad_alloc` is the only exception that leaves the
+they say so in their return value. The controller accepts any byte at any time,
+and every call returns. `std::bad_alloc` is the only exception that leaves the
 library. One object belongs to one thread; there is no global state.
 
 ## State
@@ -153,6 +156,8 @@ from another origin, call `rebase` on the controller and on the drives.
   a sector are not reproduced; the first copy of an image is used.
 - Not present: the write with A0 = 0 (the chip ignores it), the VCO/PLL pins,
   the raw drive pins (`DriveBus` stands for them), head load hardware.
+- A terminal count ends the data transfer of a read, write or scan. During
+  FORMAT it has no effect.
 - On an overrun DRQ drops at once on both chips; a real uPD765A keeps it until
   the DMA controller acknowledges.
 - The position tables of an EDSK ("Offset-Info") are not read.

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// The disk CRC: x^16 + x^12 + x^5 + 1 (NEC83 p.471), preset FFFF, over the
+// The disk CRC: x^16 + x^12 + x^5 + 1, preset FFFF (the CCITT CRC of the IBM
+// track formats; none of the datasheet pages cited here prints it), over the
 // three A1 of an address mark (MFM), the mark byte and the field.
 #pragma once
 

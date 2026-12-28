@@ -5,7 +5,9 @@
 //  - Time is a Clock (types.h), absolute and chosen by you. Every call that can
 //    change or observe the chip takes `now`; the work up to and including
 //    `now` is done first. A `now` smaller than an earlier one counts as the
-//    earlier one.
+//    earlier one. kNever is not a time: a call with it lets no time pass, so
+//    run_until(next_event()) is safe when nothing is pending. A `now` above
+//    kTimeLimit counts as kTimeLimit, and nothing is due later than that.
 //  - Talk to it as to the chip: poll read_status() and, when RQM (bit 7) is
 //    set, move one byte with write_data() (DIO, bit 6, clear) or read_data()
 //    (DIO set). A command is its bytes, then an execution phase, then result
@@ -17,7 +19,8 @@
 //    run_until(next_event()) when that instant comes.
 //
 // Invalid bytes, reads and writes at the wrong time and any order of calls are
-// accepted: the chip answers in some defined way and never gets stuck.
+// accepted: the chip answers in some defined way, and every call returns. In a
+// result phase nothing more happens until you read the result bytes.
 // Not thread-safe: one object belongs to one thread. No global state.
 #pragma once
 
@@ -71,8 +74,8 @@ public:
     void save(std::uint8_t (&out)[kStateSize]) const;
     // False, and nothing changes, if `data` is not a valid saved state.
     bool load(const std::uint8_t* data, std::size_t size);
-    // You restarted your clock: what was `old_now` is now `new_now`. Rebase the
-    // drives too (Drive::rebase), in any order.
+    // You restarted your clock: what was `old_now`, your present, is now
+    // `new_now`. Rebase the drives too (Drive::rebase), in any order.
     void rebase(Clock old_now, Clock new_now);
 
 private:
@@ -134,6 +137,7 @@ private:
         std::uint8_t overrun = 0;
         std::uint8_t offered = 0;  // a byte waits to be read
         std::uint8_t wanted = 0;   // a byte is asked from the host
+        std::uint8_t held = 0;     // the host's byte has not gone to the disk side yet
         std::uint8_t last_byte = 0;  // the offered byte is the last of its sector
         std::uint8_t seen_id = 0;    // a good ID field was read in this search
         std::uint8_t wrong_mark = 0;  // stop after this sector (deleted data mark)

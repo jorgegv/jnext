@@ -14,6 +14,10 @@ using Clock = std::uint64_t;
 // "No such instant".
 inline constexpr Clock kNever = ~Clock{0};
 
+// The latest time the library works with (at 4 MHz, 73,000 years). A later one
+// counts as this, which keeps every sum on a Clock from wrapping.
+inline constexpr Clock kTimeLimit = Clock{1} << 63;
+
 // Recording method of a track: FM (single density) or MFM (double density).
 enum class Encoding : std::uint8_t { FM = 0, MFM = 1 };
 

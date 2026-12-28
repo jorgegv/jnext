@@ -54,7 +54,6 @@ private:
     friend class DriveSet;
     Clock turn() const;
     Clock angle(Clock at) const;
-    bool turning(Clock at) const;
     Clock spin_needed(Clock from_angle) const;
     DriveLines lines(Clock at) const;
     void step(bool inward);

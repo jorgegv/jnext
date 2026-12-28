@@ -86,6 +86,12 @@ private:
     std::size_t at_ = 0;
 };
 
+// a + b, or all ones (kNever) when the sum does not fit.
+inline std::uint64_t add_time(std::uint64_t a, std::uint64_t b)
+{
+    return a > ~std::uint64_t{0} - b ? ~std::uint64_t{0} : a + b;
+}
+
 // Move a stored time to a restarted clock (see rebase()). kNever stays; a time
 // that would fall before the new origin becomes 0.
 inline void shift_time(std::uint64_t& t, std::uint64_t old_now, std::uint64_t new_now)

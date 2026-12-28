@@ -289,6 +289,189 @@ void timing_rows()
           r.data.size() == 9 * 512 && took > 7 * kTurn / 8 && took < kTurn, std::to_string(took));
 }
 
+void limit_rows()
+{
+    {
+        Drive d;
+        d.insert(disk_of(), 0);
+        DriveSet set{{&d, nullptr, nullptr, nullptr}};
+        d.set_motor(true, 0);
+        d.disk()->write_protected = true;
+        const auto before = d.disk()->save_state();
+        set.write(0, 0, upd765::Encoding::MFM, kUp + 5000, 0x55, upd765::Write::Data);
+        check("F7V-WPR-02", "a write to a protected disk through the bus changes nothing",
+              d.disk()->save_state() == before && !d.disk()->modified());
+    }
+    {
+        upd765::DriveProfile huge;
+        huge.clock_hz = kNever;
+        huge.ready_index_pulses = ~0u;
+        Drive d, odd(huge);
+        d.insert(disk_of(), 0);
+        odd.insert(disk_of(), 0);
+        DriveSet set{{&d, &odd, nullptr, nullptr}};
+        d.set_motor(true, 0);
+        odd.set_motor(true, 0);
+        const Clock late = kNever - 10;
+        bool ok = set.next_index(0, late) == kNever && !set.lines(1, kUp).ready;
+        for (const unsigned unit : {0u, 2u}) {  // a drive, and none
+            const upd765::Cell r = set.read(unit, 0, upd765::Encoding::MFM, late);
+            const upd765::Cell w =
+                set.write(unit, 0, upd765::Encoding::MFM, late, 0x55, upd765::Write::Data);
+            ok = ok && r.start >= late && r.end >= r.start && w.start >= late && w.end >= w.start;
+        }
+        // The motor switched at kNever, or a clock moved there: still a state
+        // that loads.
+        d.set_motor(false, kNever);
+        std::uint8_t state[Drive::kStateSize];
+        d.save(state);
+        ok = ok && d.load(state, sizeof state);
+        d.set_motor(true, kNever);
+        d.rebase(5, kNever);
+        d.save(state);
+        ok = ok && d.load(state, sizeof state);
+        check("F7V-CLK-01", "at the end of the Clock no sum wraps, and the drive state loads", ok);
+    }
+}
+
+// --- Random sessions, twice -----------------------------------------------
+
+// Mostly valid commands on two formatted disks. With `swap`, controller,
+// drives and disks are saved and loaded into new ones before commands and at
+// some status polls. Returns what the host saw and the two disks at the end.
+std::string session(std::uint32_t seed, bool swap, unsigned& normal, unsigned& swaps)
+{
+    Rig rig;
+    for (Drive* d : {&rig.a, &rig.b}) {
+        d->insert(disk_of(6, 2), 0);
+        d->set_motor(true, 0);
+    }
+    rig.h.now = kUp;
+    rig.h.specify();
+    std::uint32_t roll = seed * 2654435761u + 1;
+    const auto next = [&roll](unsigned below) {
+        roll = roll * 1103515245u + 12345u;
+        return (roll >> 16) % below;
+    };
+    std::uint32_t polls = seed;
+    const auto save_load = [&] {
+        ++swaps;
+        for (Drive* d : {&rig.a, &rig.b}) {
+            std::uint8_t mechanics[Drive::kStateSize];
+            d->save(mechanics);
+            const auto saved = d->disk()->save_state();
+            auto disk = Disk::load_state(saved.data(), saved.size());
+            *d = Drive{};
+            if (disk)
+                d->insert(std::move(*disk), 0);
+            if (!d->load(mechanics, sizeof mechanics))
+                ++swaps;  // shows as a difference below
+        }
+        std::uint8_t state[Controller::kStateSize];
+        rig.fdc.save(state);
+        rig.fdc = Controller(rig.set);
+        rig.fdc.load(state, sizeof state);
+    };
+    if (swap)
+        rig.h.hook = [&](Host&) {
+            polls = polls * 1103515245u + 12345u;
+            if ((polls >> 16) % 997 == 0)
+                save_load();
+        };
+    std::string log;
+    for (int i = 0; i < 60; ++i) {
+        if (swap)
+            save_load();
+        const std::uint8_t unit = static_cast<std::uint8_t>(next(2));
+        const std::uint8_t head = static_cast<std::uint8_t>(next(2));
+        const std::uint8_t sel = static_cast<std::uint8_t>(unit | (head << 2));
+        const std::uint8_t c = rig.fdc.view().pcn[unit];
+        const std::uint8_t r = static_cast<std::uint8_t>(1 + next(9));
+        const std::uint8_t eot = static_cast<std::uint8_t>(r + next(10u - r));
+        const std::uint8_t mt = next(4) ? 0 : 0x80;
+        const std::uint8_t sk = next(2) ? 0x20 : 0;
+        Bytes cmd, feed;
+        for (int k = 0; k < 256; ++k)
+            feed.push_back(static_cast<std::uint8_t>(next(3) ? 0xFF : next(256)));
+        const unsigned kind = next(9);
+        const auto transfer = [&](std::uint8_t code) {
+            return Bytes{code, sel, c, head, r, 2, eot, 0x2A, 0xFF};
+        };
+        switch (kind) {
+        case 0: cmd = transfer(static_cast<std::uint8_t>(0x46 | mt | sk)); break;
+        case 1: cmd = transfer(static_cast<std::uint8_t>(0x45 | mt)); break;
+        case 2: cmd = transfer(static_cast<std::uint8_t>(0x49 | mt)); break;
+        case 3: cmd = transfer(static_cast<std::uint8_t>(0x4C | mt | sk)); break;
+        case 4: cmd = transfer(0x42); break;
+        case 5:
+            cmd = transfer(static_cast<std::uint8_t>((next(2) ? 0x51 : next(2) ? 0x59 : 0x5D) | mt));
+            cmd[8] = 1;  // STP
+            break;
+        case 6:
+            cmd = {0x4D, sel, 2, 9, 0x52, static_cast<std::uint8_t>(next(256))};
+            feed.clear();
+            for (std::uint8_t s = 1; s <= 9; ++s)
+                feed.insert(feed.end(), {c, head, s, 2});
+            break;
+        case 7: cmd = {0x4A, sel}; break;
+        default:
+            cmd = {0x0F, sel, static_cast<std::uint8_t>(next(6))};
+            break;
+        }
+        rig.h.send(cmd);
+        if (kind == 8) {
+            rig.h.wait(100'000 + 40'000 * next(20));
+            for (int s = 0; s < 3; ++s)
+                log += hex(rig.h.sense());
+            continue;
+        }
+        Bytes moved;
+        if (next(3) == 0) {  // TC after some bytes
+            const std::size_t after = 1 + next(1500);
+            std::size_t n = 0;
+            while (n < after && rig.fdc.view().phase == Controller::View::Phase::Execution) {
+                const std::uint8_t s = rig.h.status();
+                if ((s & 0xA0) == 0xA0) {
+                    if (s & 0x40)
+                        moved.push_back(rig.fdc.read_data(rig.h.now));
+                    else
+                        rig.fdc.write_data(feed[n % feed.size()], rig.h.now);
+                    ++n;
+                }
+                rig.h.idle();
+            }
+            rig.fdc.terminal_count(rig.h.now);
+        }
+        // Now and then the host stops short: an overrun.
+        const host::Result res = rig.h.finish(feed, next(8) ? SIZE_MAX : next(700));
+        const bool good = res.result.size() == 7 &&
+                          ((res.result[0] & 0xC0) == 0 || res.result[1] == 0x80);
+        normal += good;
+        log += hex(moved) + hex(res.data) + hex(res.result) + std::to_string(res.end) +
+               (res.hung ? "HUNG " : " ");
+    }
+    for (Drive* d : {&rig.a, &rig.b}) {
+        const auto disk = d->disk()->save_state();
+        log.append(disk.begin(), disk.end());
+    }
+    return log;
+}
+
+void session_row()
+{
+    std::string bad;
+    unsigned normal = 0, swapped_normal = 0, swaps = 0, none = 0;
+    for (std::uint32_t seed = 1; seed <= 6; ++seed) {
+        const std::string a = session(seed, false, normal, none);
+        const std::string b = session(seed, true, swapped_normal, swaps);
+        if (a != b || a.find("HUNG") != std::string::npos)
+            bad += std::to_string(seed) + " ";
+    }
+    check("F7V-ST-02", "random sessions continue the same through save and load of every part",
+          bad.empty() && normal > 180 && normal == swapped_normal && swaps > 360,
+          bad + "normal " + std::to_string(normal) + " swaps " + std::to_string(swaps));
+}
+
 }  // namespace
 
 int main()
@@ -298,6 +481,8 @@ int main()
     wiring_rows();
     state_row();
     timing_rows();
+    limit_rows();
+    session_row();
     check("F7V-README-01", "the README's program reads back the sector it wrote", readme_main() == 0);
     return t765::summary();
 }

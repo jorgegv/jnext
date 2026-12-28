@@ -27,15 +27,15 @@ constexpr Clock kRqmAfterResult = 44;                   // 6128 P51
 constexpr Clock kEndToResult = 360;                     // last CRC byte to INT (HC)
 constexpr Clock kHeadAlreadyLoaded = 270;               // HC
 constexpr Clock kStepUnit = 8192;                       // 6128 P47
-constexpr Clock kHeadLoadUnit = 16384;                  // NEC83 p.473, unit of 6128 P47
+constexpr Clock kHeadLoadUnit = 16384;                  // NEC83 p.474, unit of 6128 P47
 constexpr Clock kHeadLoadZero = 128;                    // units for HLT 0 (HC)
-constexpr Clock kHeadUnloadUnit = 131072;               // NEC83 p.473
+constexpr Clock kHeadUnloadUnit = 131072;               // NEC83 p.474
 constexpr Clock kHeadUnloadZero = 256 * kStepUnit;      // HUT 0 (HC)
 constexpr Clock kFirstStep = 5520;                      // 6128 P47
 constexpr Clock kSeekTail = 480;                        // 6128 P47: fixed part 6000
-constexpr Clock kPollPeriod = 8192;                     // NEC83 p.468, doubled at 4 MHz
+constexpr Clock kPollPeriod = 8192;                     // NEC83 p.469, doubled at 4 MHz
 constexpr Clock kOverrunMfm = 136;                      // 6128 P49; FM twice as much
-constexpr unsigned kRecalibratePulses = 77;             // NEC83 p.473
+constexpr unsigned kRecalibratePulses = 77;             // NEC83 p.474
 
 // Guards against a DriveBus that breaks its contract (our choice).
 constexpr Clock kMaxCellWait = Clock{1} << 21, kMaxCell = 4096, kMaxMark = 65536,
@@ -43,7 +43,7 @@ constexpr Clock kMaxCellWait = Clock{1} << 21, kMaxCell = 4096, kMaxMark = 65536
 // Times in a saved state may lie this far ahead of its own time (our choice).
 constexpr Clock kMaxAhead = Clock{1} << 40;
 
-// --- Status register bits (NEC83 p.474-476). ------------------------------
+// --- Status register bits (NEC83 p.475-476). ------------------------------
 constexpr std::uint8_t kAbnormal = 0x40, kSeekEnd = 0x20, kEquipment = 0x10, kNotReady = 0x08;
 constexpr std::uint8_t kEndOfCylinder = 0x80, kDataError = 0x20, kOverRun = 0x10, kNoData = 0x04,
                        kNotWritable = 0x02, kMissingMark = 0x01;
@@ -56,7 +56,7 @@ enum class Op : std::uint8_t {
     ScanEqual, ScanLow, ScanHigh, Recalibrate, SenseInterrupt, Specify, SenseDrive, Seek, Version
 };
 
-// NEC83 p.470-471; VERSION: NEC87 5-9. Codes 03 04 07 08 0F take no upper bits.
+// NEC83 p.466-467; VERSION: NEC87 5-7. Codes 03 04 07 08 0F take no upper bits.
 Op decode(std::uint8_t byte)
 {
     const bool plain = (byte & 0xE0) == 0;
@@ -135,7 +135,7 @@ void Controller::reset(Clock now)
     advance(now);
     if (s_.loaded_unit != 0xFF)
         bus_->head_load(s_.loaded_unit, false, s_.now);
-    State fresh;  // NEC83 p.467: idle, lines low; the SPECIFY values stay
+    State fresh;  // NEC83 p.461: idle, lines low; the SPECIFY values stay
     fresh.now = s_.now;
     fresh.rqm_at = s_.now;
     fresh.poll_at = s_.now + kPollPeriod;
@@ -168,9 +168,6 @@ std::uint8_t Controller::read_data(Clock now)
         if (s_.result_pos == s_.result_length) {
             s_.phase = static_cast<std::uint8_t>(Phase::Idle);
             s_.rqm_at = s_.now + kRqmAfterResult;
-            for (const Seek& seek : s_.seek)
-                if (seek.cause)
-                    s_.irq = 1;
             resume_polling(s_.now);
         } else {
             s_.rqm_at = s_.now + kRqmResultByte;
@@ -207,6 +204,9 @@ void Controller::terminal_count(Clock now)
     advance(now);
     if (static_cast<Phase>(s_.phase) != Phase::Execution || s_.step == kFinish)
         return;
+    const Op op = decode(s_.command[0]);
+    if (op == Op::Format)  // TC ends the transfer of Read, Write and Scan only (NEC87 5-4)
+        return;
     s_.terminal = 1;
     s_.offered = 0;
     s_.wanted = 0;
@@ -214,7 +214,14 @@ void Controller::terminal_count(Clock now)
     // Between two sectors there is nothing left to complete (NEC83 p.471).
     const bool between = s_.step == kIdDone || s_.step == kNoId || s_.step == kDataStart ||
                          s_.step == kNoMark;
-    if (between && s_.sector_count > 0) {
+    // A scan in which no byte of this sector was or will be compared has not
+    // found it (NEC83 p.473, table 4; our choice for SN).
+    const bool untried =
+        between || s_.step == kBegin || (s_.step == kReadByte && s_.index == 0 && !s_.held);
+    if (is_scan(op) && untried) {
+        s_.st2 |= kScanNotSatisfied;
+        finish(0);
+    } else if (between && s_.sector_count > 0) {
         finish(0);
     }
 }
@@ -236,7 +243,20 @@ void Controller::dma_write(std::uint8_t value, Clock now)
         supply(value);
 }
 
-bool Controller::interrupt() const { return s_.irq != 0; }
+// A seek or ready cause holds INT until SENSE INTERRUPT takes it (NEC83
+// p.474), whatever else the host writes. It is not shown during an execution
+// phase, where INT asks for bytes, nor while SENSE INTERRUPT is answered.
+bool Controller::interrupt() const
+{
+    if (s_.irq)
+        return true;
+    const Phase phase = static_cast<Phase>(s_.phase);
+    if (phase == Phase::Execution ||
+        (phase == Phase::Result && decode(s_.command[0]) == Op::SenseInterrupt))
+        return false;
+    return std::any_of(s_.seek.begin(), s_.seek.end(),
+                       [](const Seek& seek) { return seek.cause != 0; });
+}
 
 bool Controller::dma_request() const
 {
@@ -244,7 +264,11 @@ bool Controller::dma_request() const
            (s_.offered || s_.wanted);
 }
 
-Clock Controller::next_event() const { return next_internal(); }
+Clock Controller::next_event() const
+{
+    const Clock t = next_internal();
+    return t > kTimeLimit ? kNever : t;
+}
 
 Controller::View Controller::view() const
 {
@@ -262,7 +286,7 @@ Controller::View Controller::view() const
     return v;
 }
 
-// MSR (NEC83 p.468-469).
+// MSR (NEC83 p.465).
 std::uint8_t Controller::main_status() const
 {
     const std::uint8_t rqm = s_.now >= s_.rqm_at ? 0x80 : 0;
@@ -307,7 +331,9 @@ Clock Controller::next_internal() const
 
 void Controller::advance(Clock now)
 {
-    now = std::max(now, s_.now);
+    // kNever is no time, so nothing passes. No time goes past kTimeLimit, so
+    // no sum on a Clock here can wrap.
+    now = now == kNever ? s_.now : std::max(std::min(now, kTimeLimit), s_.now);
     for (;;) {
         const Clock t = next_internal();
         if (t > now || t == kNever)
@@ -367,7 +393,7 @@ void Controller::sample(Clock at)
         if (ready == (((s_.ready_mask >> u) & 1) != 0))
             continue;
         s_.ready_mask ^= static_cast<std::uint8_t>(1u << u);
-        // NEC83 p.473 table 5: ready changed.
+        // NEC83 p.474 table 5: ready changed.
         post_cause(u, static_cast<std::uint8_t>(0xC0 | u | (ready ? 0 : kNotReady)),
                    s_.seek[u].pcn);
     }
@@ -385,7 +411,6 @@ void Controller::post_cause(unsigned unit, std::uint8_t st0, std::uint8_t pcn)
     s_.seek[unit].cause = 1;
     s_.seek[unit].cause_st0 = st0;
     s_.seek[unit].cause_pcn = pcn;
-    s_.irq = 1;
 }
 
 // --- Seek and recalibrate -------------------------------------------------
@@ -438,7 +463,7 @@ void Controller::seek_step(unsigned u)
     } else if (seek.recalibrate && l.track0) {
         end = kSeekEnd;
     } else if (seek.recalibrate && seek.count >= kRecalibratePulses) {
-        end = kAbnormal | kSeekEnd | kEquipment;  // NEC83 p.473
+        end = kAbnormal | kSeekEnd | kEquipment;  // NEC83 p.474
     } else if (!seek.recalibrate && seek.pcn == seek.ncn) {
         end = kSeekEnd;
     }
@@ -453,7 +478,7 @@ void Controller::seek_step(unsigned u)
     ++seek.count;
     if (!seek.recalibrate)
         seek.pcn = static_cast<std::uint8_t>(seek.pcn + (inward ? 1 : -1));
-    seek.at = s_.now + (16u - s_.step_rate) * kStepUnit;  // NEC83 p.473
+    seek.at = s_.now + (16u - s_.step_rate) * kStepUnit;  // NEC83 p.474
 }
 
 // --- Command phase --------------------------------------------------------
@@ -496,9 +521,9 @@ void Controller::start_command()
         answer(0x80, 1);  // no INT (NEC83 p.474)
         break;
     case Op::Version:
-        answer(chip_ == Chip::UPD765B ? 0x90 : 0x80, 1);  // NEC87 5-9
+        answer(chip_ == Chip::UPD765B ? 0x90 : 0x80, 1);  // NEC87 5-7
         break;
-    case Op::Specify:  // NEC83 p.473
+    case Op::Specify:  // NEC83 p.474
         s_.step_rate = s_.command[1] >> 4;
         s_.head_unload = s_.command[1] & 0x0F;
         s_.head_load = s_.command[2] >> 1;
@@ -519,7 +544,7 @@ void Controller::start_command()
         s_.sense_unit = static_cast<std::uint8_t>(u);
         break;
     }
-    case Op::SenseDrive: {  // ST3, NEC83 p.474
+    case Op::SenseDrive: {  // ST3, NEC83 p.476
         const DriveLines l = lines(s_.command[1] & 3, s_.now);
         answer(static_cast<std::uint8_t>((l.fault << 7) | (l.write_protected << 6) |
                                          (l.ready << 5) | (l.track0 << 4) | (l.two_side << 3) |
@@ -548,7 +573,7 @@ void Controller::start_data_command()
     s_.unit = s_.command[1] & 3;
     s_.head = (s_.command[1] >> 2) & 1;
     s_.st1 = s_.st2 = 0;
-    s_.terminal = s_.overrun = s_.offered = s_.wanted = 0;
+    s_.terminal = s_.overrun = s_.offered = s_.wanted = s_.held = 0;
     s_.seen_id = s_.wrong_mark = s_.compare = s_.deleted = 0;
     s_.sector_count = 0;
     s_.index = 0;
@@ -576,7 +601,7 @@ void Controller::start_data_command()
         s_.st1 = kNotWritable;
         refused = kAbnormal;
     } else if (writes && l.fault) {
-        refused = kAbnormal | kEquipment;  // NEC83 p.471
+        refused = kAbnormal | kEquipment;  // NEC83 p.475
     }
     if (refused) {
         set_result(refused);
@@ -624,7 +649,7 @@ void Controller::enter_result(Clock at)
     end_execution(s_.now);
 }
 
-// The head unload time runs from the end of the execution phase (NEC83 p.473).
+// The head unload time runs from the end of the execution phase (NEC83 p.474).
 void Controller::end_execution(Clock at)
 {
     if (s_.loaded_unit != 0xFF && s_.unload_at == kNever)
@@ -673,7 +698,7 @@ void Controller::exec_step()
     case kIdDone: id_read(); break;
     case kNoId: no_id(); break;
     case kDataStart: data_field_start(); break;
-    case kNoMark:  // NEC83 p.475-476
+    case kNoMark:  // NEC83 p.476
         s_.st1 |= kMissingMark;
         s_.st2 |= kMissingDataMark;
         finish(kAbnormal);
@@ -688,7 +713,8 @@ void Controller::exec_step()
 // Look for the next ID field; give up at the second index hole.
 void Controller::search_id()
 {
-    Clock from = s_.position;
+    // The position is now or ahead; a loaded state may hold any.
+    Clock from = std::max(s_.position, s_.now);
     Mark mark;
     while (next_mark(from, s_.search_end, mark)) {
         if (mark.value != 0xFE) {
@@ -769,7 +795,7 @@ void Controller::id_read()
         find_data_mark();
         return;
     }
-    // The field starts gap 2 after the ID CRC (NEC83 p.476); the first byte is
+    // The field starts gap 2 after the ID CRC (NEC87 5-19 fig. 3); the first byte is
     // asked for now.
     const Clock cell = s_.cell_length;
     s_.position += detail::layout(encoding() == Encoding::MFM).gap2 * cell - cell / 2;
@@ -854,17 +880,18 @@ void Controller::read_byte()
     bool in_crc = true;
 
     if (i < length && is_scan(op)) {
-        if (!s_.terminal && !s_.overrun) {
+        if (!s_.overrun) {
             if (s_.wanted) {  // the host's byte did not come in time
                 s_.overrun = 1;
                 s_.wanted = 0;
-            } else {
+            } else if (s_.held) {  // also the last one before TC (NEC83 p.473)
                 // NEC83 p.472; FF from the host matches (KT fdctest3); the
                 // first difference decides.
                 const std::uint8_t host = s_.data_register;
                 if (!s_.compare && host != 0xFF && s_.cur != host)
                     s_.compare = s_.cur < host ? 1 : 2;
-                if (i + 1 < length)
+                s_.held = 0;
+                if (i + 1 < length && !s_.terminal)
                     want();
             }
         }
@@ -1030,18 +1057,19 @@ void Controller::write_byte()
     } else if (i < data + length) {
         const std::uint32_t k = i - data;
         if (k < taken) {
-            if (s_.terminal) {
-                value = 0;  // NEC83 p.472
-            } else {
-                if (s_.wanted) {  // not served: the register value is used (HC)
+            if (s_.wanted) {  // not served: the register value is used (our choice)
+                // The 765A does not report it on the final byte (NEC87 5-7).
+                if (chip_ == Chip::UPD765B || k + 1 < taken)
                     s_.overrun = 1;
-                    s_.wanted = 0;
-                    s_.deadline = kNever;
-                }
-                value = s_.data_register;
-                if (!s_.overrun && k + 1 < taken)
-                    want();
+                s_.wanted = 0;
+                s_.deadline = kNever;
             }
+            // After TC the rest is 00 (NEC83 p.471); the byte that came with
+            // it is still written (p.470: TC comes with the last DACK).
+            value = s_.terminal && !s_.held ? 0 : s_.data_register;
+            s_.held = 0;
+            if (!s_.terminal && !s_.overrun && k + 1 < taken)
+                want();
         }
         s_.crc = detail::crc_byte(s_.crc, value);
     } else if (i == data + length) {
@@ -1063,7 +1091,7 @@ void Controller::sector_written()
 {
     ++s_.sector_count;
     if (lines(s_.unit, s_.now).fault) {
-        finish(kAbnormal | kEquipment);  // NEC83 p.471
+        finish(kAbnormal | kEquipment);  // NEC83 p.472
     } else if (s_.overrun) {
         s_.st1 |= kOverRun;
         finish(kAbnormal);
@@ -1101,10 +1129,6 @@ void Controller::format_byte()
             finish(0);
         }
     };
-    if (s_.terminal) {
-        end();
-        return;
-    }
     if (i < preamble) {
         if (i >= lay.gap4a && i < lay.gap4a + lay.sync) {
             value = 0;
@@ -1140,6 +1164,7 @@ void Controller::format_byte()
                 s_.wanted = 0;
             }
             value = s_.data_register;
+            s_.held = 0;
             s_.crc = detail::crc_byte(s_.crc, value);
             if (j < id_mark + 4 && !s_.overrun)
                 want();
@@ -1177,6 +1202,7 @@ void Controller::offer(std::uint8_t value, bool last)
 void Controller::want()
 {
     s_.wanted = 1;
+    s_.held = 0;
     s_.irq = s_.non_dma;
 }
 
@@ -1184,6 +1210,7 @@ void Controller::supply(std::uint8_t value)
 {
     s_.data_register = value;
     s_.wanted = 0;
+    s_.held = 1;
     s_.deadline = kNever;
 }
 
@@ -1196,8 +1223,8 @@ void Controller::overrun_timeout()
         if (s_.last_byte && chip_ == Chip::UPD765A)
             return;
         s_.offered = 0;
-    } else if (!s_.wanted) {
-        return;
+    } else if (!s_.wanted || (chip_ == Chip::UPD765A && s_.command[5] == 0 && s_.command[8] == 1)) {
+        return;  // a write of one byte: it is the final one, write_byte() takes the register
     }
     s_.wanted = 0;
     s_.overrun = 1;
@@ -1307,18 +1334,19 @@ void Controller::fields(Archive& a, State& s)
         a(k.cause_st0);
         a(k.cause_pcn);
     }
+    a(s.held);
 }
 
 // Every value that indexes, selects or times something.
 bool Controller::valid(const State& s)
 {
-    if (s.now > kNever - 2 * kMaxAhead)
+    if (s.now > kTimeLimit)
         return false;
     const auto near = [&s](Clock t) { return t <= s.now + kMaxAhead; };
     const auto timer = [&](Clock t) { return t == kNever || (t >= s.now && near(t)); };
     const Phase phase = static_cast<Phase>(s.phase);
     if (s.phase > 3 || s.step > kFinish || !near(s.rqm_at) || !near(s.poll_at) ||
-        !near(s.search_end) || !near(s.position) || !timer(s.deadline) || !timer(s.unload_at))
+        s.search_end > s.now + 2 * kMaxIndexWait || !near(s.position) || !timer(s.deadline) || !timer(s.unload_at))
         return false;
     if (phase == Phase::Execution ? (s.exec_at == kNever || !timer(s.exec_at)) : s.exec_at != kNever)
         return false;
@@ -1336,7 +1364,7 @@ bool Controller::valid(const State& s)
         return false;
     if (s.terminal > 1 || s.overrun > 1 || s.offered > 1 || s.wanted > 1 || s.last_byte > 1 ||
         s.seen_id > 1 || s.wrong_mark > 1 || s.deleted > 1 || s.compare > 2 || s.ready_mask > 15 ||
-        s.busy_mask > 15 || s.sense_unit > 4)
+        s.busy_mask > 15 || s.sense_unit > 4 || s.held > 1)
         return false;
     for (const Seek& k : s.seek) {
         if (k.stage > 2 || k.recalibrate > 1 || k.head > 1 || k.cause > 1)
@@ -1391,7 +1419,14 @@ bool Controller::load(const std::uint8_t* data, std::size_t size)
 // controller and the drives can be rebased in either order.
 void Controller::rebase(Clock old_now, Clock new_now)
 {
-    for (Clock* t : {&s_.now, &s_.rqm_at, &s_.exec_at, &s_.deadline, &s_.unload_at, &s_.poll_at,
+    old_now = std::max(std::min(old_now, kTimeLimit), s_.now);
+    new_now = std::min(new_now, kTimeLimit);
+    // The drive poll keeps its phase even where the shift would put it before 0.
+    if (old_now > new_now && s_.poll_at < old_now - new_now)
+        s_.poll_at = (kPollPeriod - (old_now - new_now - s_.poll_at) % kPollPeriod) % kPollPeriod;
+    else
+        detail::shift_time(s_.poll_at, old_now, new_now);
+    for (Clock* t : {&s_.now, &s_.rqm_at, &s_.exec_at, &s_.deadline, &s_.unload_at,
                      &s_.search_end, &s_.position})
         detail::shift_time(*t, old_now, new_now);
     for (Seek& seek : s_.seek)
