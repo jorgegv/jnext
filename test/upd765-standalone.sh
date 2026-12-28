@@ -116,7 +116,7 @@ done
 
 # Contract: an include of something outside the library is refused.
 cp -r "$lib" "$work/planted/upd765"
-sed -i '1i #include "core/log.h"' "$work/planted/upd765/src/drive.cpp"
+printf '#include "core/log.h"\n' >>"$work/planted/upd765/src/drive.cpp"
 [[ -n $(bad_includes "$work/planted/upd765") ]] || die "a planted include was accepted"
 
 echo "upd765-standalone: PASS"
