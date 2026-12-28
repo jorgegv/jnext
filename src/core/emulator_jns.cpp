@@ -1201,7 +1201,7 @@ bool Emulator::load_jns(const uint8_t* data, std::size_t len,
     // So: serialise the just-restored machine and load it straight back. The
     // round trip is a no-op on every field (`RW-RT-03`/`RW-RT-04` pin that
     // save->load->save is byte-identical) and runs every re-derivation in its
-    // own order, from the one place that defines it. It costs one ~2 MB
+    // own order, from the one place that defines it. It costs one ~2 MB (~4 MB on issue 5)
     // serialise per FILE load, which is not a rate anyone notices, and it
     // cannot drift from `load_state` because it IS `load_state`.
     {

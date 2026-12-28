@@ -366,7 +366,10 @@ bool Emulator::init(const EmulatorConfig& cfg, bool preserve_memory)
     // window pages 0..7 for Next) survives RESET_SOFT, matching VHDL: SRAM
     // is not in any reset domain (only the FF-based subsystems are).
     if (!preserve_memory) {
-        ram_.reset();
+        // The SRAM size follows the board. The storage may move: every pointer into
+        // it (MMU slots, DivMMC, Multiface) is re-seated below; do not move this later.
+        mmu_.sram_log_stop();
+        ram_.reset(board_ram_bytes(cfg.board));
         rom_.reset();
         // GH #492: RAM is clean again. Only a --no-sdcard machine (no ROM or firmware
         // bytes in it at all) starts clean for the bug report; the boot ROM
@@ -4173,9 +4176,8 @@ bool Emulator::init(const EmulatorConfig& cfg, bool preserve_memory)
     // The stored width depends on the board (VHDL zxnext.vhd:5709-5738).
     nextreg_.set_write_handler(0x04, [this](uint8_t v) -> uint8_t {
         // Issue 2/3/4 (gen_romram_234, :5717) force bit 7 to '0'; issue 5
-        // (gen_romram_5, :5732) stores all 8 bits. A bank >= 0x80 on issue 5
-        // addresses SRAM past the 2 MB jnext models: it reaches no page
-        // (Ram::page_ptr returns nullptr), so writes are lost.
+        // (gen_romram_5, :5732) stores all 8 bits: a bank >= 0x80 is the upper 2 MB
+        // of the issue 5 board's SRAM (:3045).
         const uint8_t bank = static_cast<uint8_t>(
             nextreg_.board_issue() >= 3 ? v : (v & 0x7F));
         nextreg_.set_nr_04_romram_bank(bank);
@@ -8850,8 +8852,8 @@ Emulator::WarmStartProgress Emulator::prepare_warm_start(uint32_t max_frames)
         id.plain_bytes = measure.position();
     }
     // The recording came off a DIFFERENT Emulator, so the length it produced
-    // is asserted here rather than assumed. It cannot differ today — every
-    // Emulator constructs the same fixed-size Ram — but the length is the
+    // is asserted here rather than assumed. It cannot differ today — the recording
+    // Emulator is built from the same config, so its Ram has the same size — but the length is the
     // guard that stops a foreign stream writing past that buffer
     // (Ram::load_state reads a count-prefixed blob straight into it), and a
     // guard derived from an assumption is not one.
@@ -8890,7 +8892,7 @@ Emulator::WarmStartProgress Emulator::prepare_warm_start(uint32_t max_frames)
                               "will boot again", why);
     } else {
         // The on-disk size is read back rather than computed: it is the
-        // compressed length, the plain stream above is ~2.2 MB, and printing
+        // compressed length, the plain stream above is ~2.2 MB (~4.3 MB on issue 5), and printing
         // the number that is actually on the disk is the only way a reader
         // can tell the compression is doing anything.
         std::error_code sz_ec;

@@ -85,7 +85,8 @@ public:
 
     /// Slots there ARE — the `max_frames` the ring was constructed with, which
     /// is `slots_.size()` because the vector is sized once at construction and
-    /// never resized (a resize builds a new RewindBuffer).
+    /// never resized (a resize builds a new RewindBuffer). The machine's RAM is
+    /// sized at hard init, before the ring is built.
     ///
     /// Distinct from depth(): until the ring has wrapped, depth() is how many
     /// frames have run and this is how many it can hold. GH #276 ST-03
@@ -137,8 +138,8 @@ public:
     ///   Keyboard::auto_queue_      FIXED — writes MAX_AUTO_TYPE_KEYS
     ///   FifoBuffer<T,Capacity>     FIXED — writes Capacity (UART tx/rx,
     ///                                      2 channels x 2 FIFOs)
-    ///   Ram::data_                 SAFE  — sized in the ctor, never
-    ///                                      resized; constant for the
+    ///   Ram::data_                 SAFE  — sized at hard init, before the
+    ///                                      ring is built; constant for the
     ///                                      lifetime of a RewindBuffer
     ///   AttributeMux::log_         SAFE  — deliberately NOT serialised;
     ///                                      rebuilt each frame. Serialising

@@ -1,4 +1,5 @@
 #pragma once
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -489,7 +490,8 @@ public:
         // The Layer 2 SRAM log restarts with the VRAM mux, disarmed
         // (sram_log_arm(), GH #362).
         sram_base_ = ram_.page_ptr(0);
-        sram_size_ = ram_.size();
+        // Layer 2 cannot fetch above 2 MB (layer2.vhd:172-184), so neither is it logged.
+        sram_size_ = std::min<size_t>(ram_.size(), 0x200000);
         sram_log_.start_frame(hc_origin, static_cast<uint32_t>(sram_size_));
     }
 
@@ -516,13 +518,14 @@ public:
     /// zxnDDMA physical access (GH #630, ZXNDDMA-INTERIM-REQUIREMENTS DDMA-P-01..-P-04):
     /// `phys` is the DMA's 22-bit SRAM address, no MMU. A Next machine's `ram_` IS the
     /// SRAM, addressed as the VHDL sram_addr (ROMs and DivMMC/Multiface/alt ROM below
-    /// 0x40000, RAM page n at 0x40000 + n * 0x2000), wrapped at 2 MB (issue 2 leaves
-    /// SRAM address bit 21 unconnected, zxnext_top_issue2.vhd:1283, :2432). The bank 5 /
+    /// 0x40000, RAM page n at 0x40000 + n * 0x2000), wrapped at the board's SRAM size
+    /// (2 MB on issues 2 and 4, which leave SRAM address bit 21 unconnected,
+    /// zxnext_top_issue2.vhd:1283, :2432, zxnext_top_issue4.vhd:2322; 4 MB on issue 5). The bank 5 /
     /// bank 7 BRAMs are separate buffers there, so these never touch them (DDMA-P-03).
     /// No write protection (OP-11). A write is logged BEFORE the store so Layer 2's beam
     /// replay sees it (sram_beam_log.h writers list).
     uint8_t phys_read(uint32_t phys) const {
-        const uint32_t a = phys & 0x1FFFFF;
+        const uint32_t a = phys & static_cast<uint32_t>(ram_.size() - 1);   // a power of two
         if (rom_in_sram_) {
             const uint8_t* p = ram_.page_ptr(static_cast<uint16_t>(a >> 13));
             return p ? p[a & 0x1FFF] : 0xFF;
@@ -534,7 +537,7 @@ public:
         return p ? p[a & 0x1FFF] : 0xFF;
     }
     void phys_write(uint32_t phys, uint8_t val) {
-        const uint32_t a = phys & 0x1FFFFF;
+        const uint32_t a = phys & static_cast<uint32_t>(ram_.size() - 1);   // a power of two
         if (rom_in_sram_) {
             uint8_t* p = ram_.page_ptr(static_cast<uint16_t>(a >> 13));
             if (!p) return;
@@ -544,11 +547,13 @@ public:
             return;
         }
         if (a < 0x40000) return;            // KNOWN DIVERGENCE (see phys_read)
-        const uint8_t page = static_cast<uint8_t>((a >> 13) - 0x20);
+        // 16 bits: above 2 MB a page is past 0xFF and is neither screen nor Layer 2 memory.
+        const uint16_t page = static_cast<uint16_t>((a >> 13) - 0x20);
         uint8_t* p = ram_.page_ptr(page);
         if (!p) return;
         p += a & 0x1FFF;
-        log_page_store(page, static_cast<uint16_t>(a & 0x1FFF), p, val);   // bank 5/7 ARE plain RAM here
+        if (page <= 0xFF)                   // bank 5/7 ARE plain RAM here
+            log_page_store(static_cast<uint8_t>(page), static_cast<uint16_t>(a & 0x1FFF), p, val);
         *p = val;
     }
 
