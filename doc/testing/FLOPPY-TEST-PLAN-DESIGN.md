@@ -11,36 +11,36 @@ target; `make upd765-standalone-check` also builds them outside the source tree.
 
 | ID | What it checks |
 |---|---|
-| F7C-RST-01 | after RESET: MSR 80, INT and DRQ low (NEC83 p.467) |
-| F7C-RST-02 | RESET keeps the SPECIFY step time (NEC83 p.467) |
+| F7C-RST-01 | after RESET: MSR 80, INT and DRQ low (NEC83 p.461) |
+| F7C-RST-02 | RESET keeps the SPECIFY step time (NEC83 p.461) |
 | F7C-RST-03 | a ready drive interrupts again after RESET; SIS gives C0 00 (NEC83) |
 | F7C-RST-04 | nothing ready: SIS gives 80 four times (KT poweron) |
-| F7C-RST-05 | RESET mid-read: MSR 80 and no result (NEC83 p.467) |
+| F7C-RST-05 | RESET mid-read: MSR 80 and no result (NEC83 p.461) |
 | F7C-RST-06 | one cause per unit, its latest state: C8 00 CA 00 80 80 (KT poweron) |
 | F7C-RST-07 | new chip: MSR 80, data 00, step time 16 x 8192 (KT poweron) |
 | F7C-RST-08 | new chip is in DMA mode: polled FORMAT overruns, 40 10 00 (KT) |
-| F7C-DEC-01 | bytes each command takes (NEC83 p.470) |
-| F7C-DEC-02 | every other code answers one byte 80, no INT (NEC83 p.471) |
+| F7C-DEC-01 | bytes each command takes (NEC83 p.466-467) |
+| F7C-DEC-02 | every other code answers one byte 80, no INT (NEC83 p.474) |
 | F7C-DEC-03 | 03 04 07 08 0F with an upper bit are invalid (KT gen) |
 | F7C-DEC-04 | VERSION: 80 on a 765A, 90 on a 765B, upper bits free (NEC87 5-9) |
 | F7C-REG-02 | data register after 42h reads 02h (6128 P51) |
 | F7C-REG-03 | a write while a result byte waits is lost (HC) |
-| F7C-SIS-01 | SIS with nothing pending: 80 alone, no INT (NEC83 p.473) |
+| F7C-SIS-01 | SIS with nothing pending: 80 alone, no INT (NEC83 p.474) |
 | F7C-SIS-02 | seek ends by unit: 20 01, 21 02, 22 03 (KT seek) |
 | F7C-SIS-03 | D0B stays until the ST0 byte is read (NEC83 p.473) |
 | F7C-SIS-04 | a seek replaces the pending ready change (KT gen) |
-| F7C-POL-01 | READY rising and falling: C0, then C8 (NEC83 p.473 table 5) |
+| F7C-POL-01 | READY rising and falling: C0, then C8 (NEC83 p.474 table 5) |
 | F7C-POL-02 | no interrupt for a change between polls or during a command (NEC83) |
-| F7C-SEK-03 | step time SRT F: 8192, SRT 0: 131072 (NEC83 p.473) |
+| F7C-SEK-03 | step time SRT F: 8192, SRT 0: 131072 (NEC83 p.474) |
 | F7C-SEK-04 | seek to the same cylinder: 20, no pulse (KT seek) |
 | F7C-SEK-05 | seek on a drive not ready: 68 (KT seek) |
 | F7C-SEK-06 | seek to 80: 20 50 after 80 pulses inward (KT seek) |
 | F7C-SEK-07 | MSR during seeks: DnB only, 81 then 83 (NEC83 p.473) |
-| F7C-REC-01 | recalibrate from 5: 5 pulses outward, 20 00 (NEC83 p.473) |
-| F7C-REC-02 | TRACK0 never: 77 pulses, 70 00 (NEC83 p.473, KT) |
+| F7C-REC-01 | recalibrate from 5: 5 pulses outward, 20 00 (NEC83 p.474) |
+| F7C-REC-02 | TRACK0 never: 77 pulses, 70 00 (NEC83 p.474, KT) |
 | F7C-REC-03 | READY lost during a recalibrate: 78 (KT seek) |
-| F7C-SDS-01 | ST3 from the lines: 30 20 10 60 28 A0 (NEC83 p.474, KT) |
-| F7C-SDS-02 | ST3 echoes HD, US1, US0 (NEC83 p.474) |
+| F7C-SDS-01 | ST3 from the lines: 30 20 10 60 28 A0 (NEC83 p.476, KT) |
+| F7C-SDS-02 | ST3 echoes HD, US1, US0 (NEC83 p.476) |
 | F7C-RD-01 | one sector, no TC, EOT = R: 512 bytes, 40 80 00, R stays (KT read) |
 | F7C-RD-02 | three sectors to EOT: 1, 2, 3; R = 3 (KT read) |
 | F7C-RD-03 | TC in sector 2: 00 00 00 R = 3; its CRC is still checked (NEC83 p.471) |
@@ -67,9 +67,9 @@ target; `make upd765-standalone-check` also builds them outside the source tree.
 | F7C-OVR-05 | read 127, 132, 140 clocks late: in time; a byte lost (data error); overrun (6128 P49) |
 | F7C-WR-01 | one sector: FB, good CRC, 40 80 00, sync 22 bytes after the ID CRC |
 | F7C-WR-02 | WRITE DELETED writes F8 (NEC83 p.471) |
-| F7C-WR-03 | TC after 100 bytes: the rest of the sector is 00 (NEC83 p.472) |
+| F7C-WR-03 | TC after 100 bytes: the rest of the sector is 00 (NEC83 p.471) |
 | F7C-WR-04 | protected: 40 02 00, the command's ID, nothing written (KT wp) |
-| F7C-WR-05 | FAULT on a write: 50 (NEC83 p.471) |
+| F7C-WR-05 | FAULT on a write: 50 (NEC83 p.472) |
 | F7C-WR-06 | no byte given: 40 10 00, the sector filled and good (KT write) |
 | F7C-RT-01 | READ TRACK: sectors as they come, EOT of them, ND (NEC83 p.471) |
 | F7C-RT-02 | READ TRACK goes on past a data CRC error: DE DD (NEC83 p.471) |
@@ -94,11 +94,41 @@ target; `make upd765-standalone-check` also builds them outside the source tree.
 | F7C-DMA-01 | DMA read with TC: DRQ per byte, MSR 10, 00 00 00 (NEC83 p.469, KT) |
 | F7C-DMA-02 | DRQ unanswered: 40 10 00 (NEC83 p.470) |
 | F7C-INT-01 | polled read: INT per byte and at the result, any access clears it |
+| F7C-TC-01 | DMA write, TC with the last byte's DACK: it is written (NEC83 p.470) |
+| F7C-TC-02 | DMA write, TC at byte 100: it is written, then 00 (NEC83 p.471) |
+| F7C-TC-03 | polled write, TC at once after the last byte: it is written (NEC83 p.470) |
+| F7C-TC-04 | scan, TC with the last byte: it is compared (NEC83 p.473) |
+| F7C-TC-05 | scan, TC in a sector: up to that byte; before any byte: SN, never a hit |
+| F7C-TC-06 | scan, TC between sectors: not satisfied, at once (NEC83 p.473) |
+| F7C-TC-07 | read, TC between sectors: ends at once, R of the next (NEC83 p.471) |
+| F7C-TC-08 | FORMAT by DMA: TC does not end it, the track is whole (NEC87 5-4) |
+| F7C-CLK-01 | run_until(kNever) when idle lets no time pass |
+| F7C-CLK-02 | in execution and result phases too, and the command goes on |
+| F7C-CLK-03 | near the end of the Clock every call returns and the state loads |
+| F7C-CLK-04 | rebase() to 0 keeps the phase of the drive poll |
+| F7C-CLK-05 | rebase() past the time limit: a state that loads, calls return |
+| F7C-INT-02 | a pending cause holds INT until SENSE INTERRUPT takes it (NEC83 p.474) |
+| F7C-DMA-03 | in non-DMA mode dma_read() and dma_write() take no byte |
+| F7C-OVR-06 | 765A write, only the last byte missing: no overrun (NEC87 5-7) |
+| F7C-OVR-07 | the same on a 765B: 40 10 00, the register value written (NEC87 5-7) |
+| F7C-OVR-08 | a write of one byte, never given: no overrun on a 765A only (NEC87 5-7) |
+| F7C-OVR-09 | 765A scan, the last byte missing: overrun all the same (NEC87 5-7) |
+| F7C-OVR-10 | after an overrun INT is low until the result |
+| F7C-OVR-11 | FM: a byte may wait 250 clocks (6128 P49, doubled for FM) |
+| F7C-FLT-01 | FAULT raised during a data field: 50 at its end (NEC83 p.472) |
+| F7C-FLT-02 | FAULT raised during FORMAT: 50 (NEC83 p.472) |
+| F7C-NRD-01 | READY lost during FORMAT: 48 before the next sector (KT) |
+| F7C-NRD-02 | READY lost as a sector ends: 48 at once, not at the next ID (KT) |
+| F7C-NRD-03 | the same in READ TRACK (KT) |
+| F7C-FMT-07 | FORMAT with GPL 0 lays a gap 3 of 256 bytes (KT format_GPL_all) |
+| F7C-RT-04 | READ TRACK with EOT 0 reads on past one sector: EOT 0 = 256 (HC) |
+| F7C-BUS-02 | cells before the instant asked count as one clock each, from then on |
 | F7C-TIM-01 | clock steps of 1, 7, 1000 or one jump: same bytes, same instants |
 | F7C-TIM-02 | 10^12 idle clocks: under 100 bus calls |
 | F7C-TIM-03 | a `now` in the past counts as the last one |
 | F7C-ST-01 | save and load before every poll: the run continues the same |
 | F7C-ST-02 | a bad header, enum, count or time: load fails, the chip is unchanged |
+| F7C-ST-05 | a search end over two waits ahead is refused; a past position is cheap |
 | F7C-ST-03 | 20,000 changed states, 50 calls each: no crash, bounded work |
 | F7C-BUS-01 | end = start, kNever, marks before `from`: every command ends |
 
@@ -106,7 +136,7 @@ target; `make upd765-standalone-check` also builds them outside the source tree.
 
 | ID | What it checks |
 |---|---|
-| F7M-CRC-01 | the CRC after A1 A1 A1 is CDB4; of "123456789" 29B1 (NEC83 p.471) |
+| F7M-CRC-01 | the CRC after A1 A1 A1 is CDB4; of "123456789" 29B1 (CRC-CCITT) |
 | F7M-CRC-02 | ID FE 00 00 01 02 carries CA 6F |
 | F7M-CRC-03 | FB and 512 x E5 carry C4 0B |
 | F7M-CRC-04 | F8 and 512 x E5 carry 65 6C |
@@ -133,6 +163,9 @@ target; `make upd765-standalone-check` also builds them outside the source tree.
 | F7M-HOS-04 | N 255, 255 sectors, lengths FFFF: a bounded track and notes |
 | F7M-HOS-06 | 200,000 changed images: no crash, allocation under the bound |
 | F7M-HOS-07 | 16 MiB + 1: TooLarge; 16 MiB is read |
+| F7M-HOS-08 | sectors that run off the track: the disk still saves and loads |
+| F7M-ST-03 | an ID position past the longest track: nullopt |
+| F7M-EDS-12 | a track is high density only when its sectors need over 6500 bytes |
 
 ## All layers, with drives (`upd765_drive_test`)
 
@@ -149,4 +182,7 @@ target; `make upd765-standalone-check` also builds them outside the source tree.
 | F7V-MIR-01 | units 2 and 3 wired as mirrors are the same drives |
 | F7V-ST-01 | drive and controller saved in a data field and loaded: the same continuation |
 | F7V-TIM-01 | nine sectors in ID order are read within one turn |
+| F7V-WPR-02 | a write to a protected disk through the bus changes nothing |
+| F7V-CLK-01 | at the end of the Clock no sum wraps, and the drive state loads |
+| F7V-ST-02 | random sessions continue the same through save and load of every part |
 | F7V-README-01 | the README's program reads back the sector it wrote |
