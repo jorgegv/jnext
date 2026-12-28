@@ -344,6 +344,7 @@ ValueRule config_value_rule(config_keys::KeyId id)
     using K = config_keys::KeyId;
     switch (id) {
         case K::StartupMachineType:
+        case K::StartupBoard:
         case K::StartupCpuSpeed:
         case K::StartupEmulatorSpeedPercent:
         case K::StartupWindowScale:
@@ -384,8 +385,6 @@ ValueRule config_value_rule(config_keys::KeyId id)
         case K::DebuggerAttached:
         case K::DebuggerPhysicalAddresses:
             return ValueRule::Plain;
-        // GH #656: one of three fixed words, but BR-35 pins the kept list; manifest.json names the board.
-        case K::StartupBoard:
         case K::PathsLastLoadDir:
         case K::PathsSdCardPath:
         case K::PathsSdCard2Path:
