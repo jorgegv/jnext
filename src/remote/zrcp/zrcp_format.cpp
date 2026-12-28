@@ -188,7 +188,8 @@ SlotName next_slot_name(const jnext::dbg::SlotInfo& s, int slot) {
         case K::MultifaceRam:
         case K::Layer2:
         case K::AltRom:
-        case K::Floating:  break;
+        case K::Floating:
+        case K::Sram:      break;   // never a slot identity
     }
     // The slot's own mapping: a ROM image, or the page NR 0x50+slot names.
     if (s.is_rom) return rom_page(s.effective_page);

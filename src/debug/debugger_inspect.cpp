@@ -72,6 +72,9 @@ std::string space_name(MemSpace space, uint32_t addr) {
             std::snprintf(buf, sizeof(buf), "mem rom%u:0x%04X",
                           static_cast<unsigned>(space.index), addr);
             break;
+        case MemSpace::Kind::Sram:
+            std::snprintf(buf, sizeof(buf), "mem sram:0x%06X", addr);
+            break;
         // The identity-only kinds (GH #339) are refused before anything can be
         // mutated, so no MUTATE line is ever written for one; they are listed so
         // this switch stays total and `-Werror=switch` notices the next kind.
@@ -103,6 +106,7 @@ bool identity_only(MemSpace::Kind kind) {
         case MemSpace::Kind::Cpu:
         case MemSpace::Kind::Page:
         case MemSpace::Kind::Rom:
+        case MemSpace::Kind::Sram:
             return false;
         case MemSpace::Kind::BootRom:
         case MemSpace::Kind::MultifaceRom:
@@ -206,6 +210,7 @@ Expected<size_t> Debugger::peek(MemSpace space, uint32_t addr, size_t n,
         case MemSpace::Kind::Page:
         case MemSpace::Kind::Rom:
         case MemSpace::Kind::DivMmcRam:
+        case MemSpace::Kind::Sram:
             break;
         case MemSpace::Kind::BootRom:
         case MemSpace::Kind::MultifaceRom:

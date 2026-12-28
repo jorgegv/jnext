@@ -169,9 +169,10 @@ std::string s(const QString& q) { return q.toStdString(); }
 
 /// A machine of the given type, not booted: every row writes its own program
 /// and registers, so no ROM code runs unless a row executes it on purpose.
-bool build(Emulator& emu, MachineType type) {
+bool build(Emulator& emu, MachineType type, Board board = Board::Issue2) {
     EmulatorConfig cfg;
     cfg.type                 = type;
+    cfg.board                = board;
     cfg.rewind_buffer_frames = 0;
     return emu.init(cfg);
 }
@@ -3517,6 +3518,50 @@ static void test_memory_panel() {
               fmt("in_no_slot=%d prompt=%d item='%s' row=%s landed=%02X cancel->%d bad->%d",
                   in_no_slot, ans.seen, combo ? s(combo->itemText(9)).c_str() : "",
                   s(joined(row.bytes)).c_str(), landed, after_cancel, after_bad));
+    }
+
+    // KS3M-80..82 -- GH #654: "Page..." takes a six-digit SRAM address, which
+    // reaches an issue 5 board's upper 2 MB.
+    {
+        Emulator emu;
+        const bool built = build(emu, MachineType::ZXN_ISSUE2, Board::Issue5);
+        jnext::dbg::Debugger dbg(emu);
+        for (int i = 0; i < 16; ++i) emu.ram().page_ptr(0x180)[0x10 + i] = static_cast<uint8_t>(0x60 + i);
+        MemoryPanel mem(&dbg);
+        mem.resize(700, 600);
+        auto* combo = mem.findChild<QComboBox*>();
+        const PageAnswer ans = select_page_view(&mem, "300000");
+        const DumpRow row = dump_row(painted(&mem), "$0010");
+        check("KS3M-80", "Page... takes an SRAM address: the view shows the 8K block at $300000, labelled SRAM 300000",
+              built && ans.seen && combo && combo->itemText(9) == "SRAM 300000" && row.found &&
+                  row.bytes == want_row(0x60),
+              fmt("item='%s' row=%s", combo ? s(combo->itemText(9)).c_str() : "", s(joined(row.bytes)).c_str()));
+        go_to(&mem, "0011");
+        send_key(&mem, Qt::Key_E);
+        send_key(&mem, Qt::Key_E);
+        check("KS3M-82", "a hex edit in an SRAM view writes the byte at that SRAM address",
+              emu.ram().page_ptr(0x180)[0x11] == 0xEE, fmt("got=%02X", emu.ram().page_ptr(0x180)[0x11]));
+    }
+    {
+        Emulator i2, i5;
+        const bool built = build(i2, MachineType::ZXN_ISSUE2, Board::Issue2) &&
+                           build(i5, MachineType::ZXN_ISSUE2, Board::Issue5);
+        jnext::dbg::Debugger d2(i2), d5(i5);
+        std::string bad;
+        const auto refused = [&](jnext::dbg::Debugger& d, const char* text) {
+            MemoryPanel mem(&d);
+            mem.resize(700, 600);
+            auto* combo = mem.findChild<QComboBox*>();
+            select_view(&mem, 3);
+            const PageAnswer a = select_page_view(&mem, text);
+            if (!a.seen || !combo || combo->currentIndex() != 3) bad += std::string(" ") + text;
+        };
+        refused(d2, "200000");
+        refused(d5, "400000");
+        refused(d5, "12345");
+        refused(d5, "1234567");
+        check("KS3M-81", "an address past the RAM, or of five or seven digits, leaves the view",
+              built && bad.empty(), bad);
     }
 
     // QMP-09 — a Layer 2 write-over (port 0x123B) in slot 0 does not leak into

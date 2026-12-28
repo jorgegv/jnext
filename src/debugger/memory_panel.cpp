@@ -17,6 +17,7 @@
 #include <QResizeEvent>
 #include <QPaintEvent>
 #include <QInputDialog>
+#include <QRegularExpression>
 #include <QSignalBlocker>
 #include <QContextMenuEvent>
 #include <QMenu>
@@ -183,8 +184,11 @@ MemoryPanel::Where MemoryPanel::locate(uint16_t addr) const {
     if (mode == 0)                                   // CPU view: as the CPU sees it
         return {jnext::dbg::MemSpace::cpu(), addr};
     const uint32_t off = addr & 0x1FFF;              // within the 8K view
-    if (mode == PAGE_ITEM)                           // the NR page the user picked
+    if (mode == PAGE_ITEM) {                         // the NR page or SRAM block picked
+        if (sram_base_ >= 0)
+            return {jnext::dbg::MemSpace::sram(), static_cast<uint32_t>(sram_base_) + off};
         return {jnext::dbg::MemSpace::page(static_cast<uint16_t>(page_)), off};
+    }
     // A slot: its physical backing store, exactly as the backend names it.
     const jnext::dbg::SlotInfo slot = dbg_->mmu_slots()[mode - 1];
     return {slot.space, slot.space_offset + off};
@@ -212,17 +216,32 @@ void MemoryPanel::write_byte(uint16_t addr, uint8_t val) {
 bool MemoryPanel::choose_page() {
     bool ok = false;
     QString text = QInputDialog::getText(
-        this, tr("Physical Page"), tr("NR page number (hex, 00-DF):"), QLineEdit::Normal,
-        page_ >= 0 ? QString::asprintf("%02X", page_) : QString(), &ok).trimmed();
+        this, tr("Physical Page"), tr("NR page (hex, 00-DF), or SRAM address (6 hex digits):"),
+        QLineEdit::Normal,
+        sram_base_ >= 0 ? QString::asprintf("%06X", sram_base_)
+        : page_ >= 0    ? QString::asprintf("%02X", page_)
+                        : QString(),
+        &ok).trimmed();
     if (!ok) return false;
     if (text.startsWith('$')) text = text.mid(1);
-    // No "0x" strip: QString::toUInt(base 16) accepts the prefix itself
-    // (QMP-15 types 0x47), so a strip line here was dead (review R11).
+    else if (text.startsWith("0x", Qt::CaseInsensitive)) text = text.mid(2);
+    // One or two digits are a page number, six an SRAM address; nothing else is either.
     bool num = false;
     const unsigned v = text.toUInt(&num, 16);
-    if (!num || v > 0xDF) return false;          // 0xE0.. has no backing store
-    page_ = static_cast<int>(v);
-    page_selector_->setItemText(PAGE_ITEM, QString::asprintf("Page %02X", page_));
+    if (!num || !QRegularExpression("^[0-9A-Fa-f]+$").match(text).hasMatch()) return false;
+    if (text.size() <= 2) {
+        if (v > 0xDF) return false;                  // 0xE0.. has no backing store
+        page_ = static_cast<int>(v);
+        sram_base_ = -1;
+        page_selector_->setItemText(PAGE_ITEM, QString::asprintf("Page %02X", page_));
+        return true;
+    }
+    if (text.size() != 6 || !dbg_) return false;
+    uint8_t probe = 0;   // past the RAM, or (not a Next) below it: refused by the backend
+    if (!dbg_->peek(jnext::dbg::MemSpace::sram(), v, 1, &probe)) return false;
+    sram_base_ = static_cast<int>(v & ~0x1FFFu);
+    page_ = -1;
+    page_selector_->setItemText(PAGE_ITEM, QString::asprintf("SRAM %06X", sram_base_));
     return true;
 }
 
@@ -814,6 +833,8 @@ bool MemoryPanel::plan_block(const QString& verb, uint32_t start, uint32_t len, 
 QString MemoryPanel::loc_text(const Where& w, uint32_t space_addr) const {
     if (w.space.kind == jnext::dbg::MemSpace::Kind::Cpu)
         return QString::asprintf("$%04X", space_addr);
+    if (w.space.kind == jnext::dbg::MemSpace::Kind::Sram)
+        return QString::asprintf("SRAM $%06X", space_addr);
     return QString::asprintf("offset $%04X of ", space_addr) +
            QString::fromStdString(jnext::dbg::space_tag(w.space));
 }
@@ -877,14 +898,14 @@ void MemoryPanel::run_find(const mt::Pattern& p, size_t from) {
     const int mode = page_selector_->currentIndex();
     if (mode == 0) {
         cpu_addr = static_cast<int>(off);
-    } else if (mode == PAGE_ITEM) {
+    } else if (mode == PAGE_ITEM && sram_base_ < 0) {
         const auto slot_info = dbg_->mmu_slots();
         for (int k = 0; k < 8; ++k)
             if (slot_info[k].space == jnext::dbg::MemSpace::page(static_cast<uint16_t>(page_))) {
                 cpu_addr = k * 0x2000 + static_cast<int>(off);
                 break;
             }
-    } else {
+    } else if (mode != PAGE_ITEM) {
         cpu_addr = (mode - 1) * 0x2000 + static_cast<int>(off);
     }
     QString text = tr("Found at %1").arg(loc_text(base, base.addr + off));
@@ -981,9 +1002,13 @@ void MemoryPanel::load_block(uint32_t start, std::optional<uint32_t> len, const 
         // Only Cpu and Page blocks get here: a ROM space refuses the poke with nothing landed.
         why_not << (w.space.kind == jnext::dbg::MemSpace::Kind::Cpu
                         ? tr("the rest would run past $FFFF")
+                    : w.space.kind == jnext::dbg::MemSpace::Kind::Sram
+                        ? tr("the rest would run past the SRAM")
                         : tr("the rest would run past page DF"));
     }
-    if (L < T) why_not << tr("the rest is ROM, which is read-only");
+    if (L < T)
+        why_not << (w.space.kind == jnext::dbg::MemSpace::Kind::Sram ? tr("the rest is past the end of the RAM")
+                                                                   : tr("the rest is ROM, which is read-only"));
     emit message(tr("Loaded %1 of %2 bytes at %3 from %4: %5")
                      .arg(L).arg(M).arg(loc_text(w, w.addr), name, why_not.join("; ")));
 }
@@ -1001,8 +1026,11 @@ void MemoryPanel::fill_block(uint32_t start, uint32_t len, const std::vector<uin
     if (L == len)
         emit message(tr("Filled %1 bytes at %2 with %3").arg(len).arg(loc_text(b.w, b.w.addr), hex));
     else
-        emit message(tr("Filled %1 of %2 bytes at %3 with %4: the rest is ROM, which is read-only")
-                         .arg(L).arg(len).arg(loc_text(b.w, b.w.addr), hex));
+        emit message(tr("Filled %1 of %2 bytes at %3 with %4: %5")
+                         .arg(L).arg(len).arg(loc_text(b.w, b.w.addr), hex,
+                              b.w.space.kind == jnext::dbg::MemSpace::Kind::Sram
+                                  ? tr("the rest is past the end of the RAM")
+                                  : tr("the rest is ROM, which is read-only")));
 }
 
 // ---- the dialogs: stack objects parented to the panel, gone when they return ------------------

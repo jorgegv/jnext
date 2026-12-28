@@ -64,6 +64,7 @@ const char* space_kind_name(dbg::MemSpace::Kind k)
         case K::Layer2:       return "layer2";
         case K::Config:       return "config";
         case K::Floating:     return "floating";
+        case K::Sram:         return "sram";
     }
     return "unknown";
 }
