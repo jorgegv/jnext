@@ -605,7 +605,9 @@ by default and enabled with `--esp` (the GUI can persist that choice, which is
 why `--no-esp` also exists).
 
 The command set is deliberately narrow and every command in it is evidenced in
-software that actually runs on a Next. `AT+CIPMODE=1` passthrough exists (`.nbnget`, `.wget` and TerminexII use it); there is
+software that actually runs on a Next. The module's RTS/CTS flow control, which
+an issue 4 or 5 board wires to the ESP, is not modelled on any board: the flow
+argument of `AT+UART_CUR` is not parsed. `AT+CIPMODE=1` passthrough exists (`.nbnget`, `.wget` and TerminexII use it); there is
 no SSL, because nothing uses it.
 
 Passthrough packetises the guest's bytes the way the firmware does: a packet closes

@@ -32,7 +32,7 @@ the guest's own driver talks to. Both are called out below.
 | `.pok` | yes | — | `platform/pok_trainers.*`, `gui/pok_dialog.*` | Not a loader: a list of trainers applied to the machine that is already running, through the debugger backend; Qt window only (see POK trainers) |
 
 Format selection is by **file extension**: for `--load` in `src/main.cpp`
-(the `ext` chain, `src/main.cpp:3787-3881`), and again in the GUI's file dialogs and in the headless
+(the `ext` chain, `src/main.cpp:3811-3905`), and again in the GUI's file dialogs and in the headless
 snapshot writer. There is no content sniffing of programs, and an extension jnext does not
 recognise is a hard error naming the supported set rather than a guess at what
 the file might be. The one exception is an archive (below), which is recognised
@@ -837,7 +837,8 @@ the starting CPU speed is written, and before any recorder or fast boot is armed
   (`SdCardDevice::read_guest_sector()`, through the journal, never an overlay). `Emulator::instant_boot()`
   derives the same digest from a throwaway machine at start; any change to a sector the firmware read,
   to a host-extracted ROM or to the card's size is a miss, and any write elsewhere on the card is not.
-- **The file is `boot-m<N>.jwss`** (`-x30303` under the experimental core): the NEX recording's
+- **The file is `boot-m<N>.jwss`** (`-issue4` or `-issue5` for that board, then
+  `-x30303` under the experimental core; the NEX recording's name takes the same suffixes): the NEX recording's
   `JNEXTWS4` layout with the run count `N` in the 4 bytes at header offset 76 (reserved and zero
   before, so NEX files read as they did) and `N` 8-byte runs between the header and the payload.
   `warm_start::load_boot()` bounds `N` (4096) and the total (65536 sectors), requires strictly

@@ -4,6 +4,7 @@ One line per feature. Details are in the user guide (`doc/user-guide`) and the d
 
 ## Machine emulation
 - ZX Spectrum 48K, 128K, +2A/+3, Pentagon 128 and ZX Spectrum Next machine types
+- Choice of the emulated Next board: issue 2, 4 or 5 (KS1, KS2, KS3), with `--board` or in Preferences
 - Pentagon personality on the Next (`--machine pentagon`): 128K ROM and paging, uncontended 50 Hz timing, Covox on 0xFB
 - **Native NextZXOS cold boot** through the authentic FPGA chain (bootrom → TBBLUE.FW → NextZXOS) from an SD card image
 - Fast boot: a plain Next start runs its first 15 seconds at full speed with the sound off, until any key, optionally with the screen hidden until it ends (`--fast-boot SECONDS`, Preferences > Startup)

@@ -64,7 +64,7 @@ mentions them, so a test can no longer be absent from this document.
 | Companion: lores_integration_test          |     2 |    2 |    0 |    0 |       0 |          0 |
 | Companion: divmmc_integration_test         |    18 |   18 |    0 |    0 |       0 |          0 |
 | Companion: ctc_interrupts_test             |    93 |   93 |    0 |    0 |       0 |          0 |
-| Companion: nextreg_integration_test        |   399 |  399 |    0 |    0 |       0 |          0 |
+| Companion: nextreg_integration_test        |   416 |  416 |    0 |    0 |       0 |          0 |
 | Companion: nmi_integration_test            |    10 |   10 |    0 |    0 |       0 |          0 |
 | Companion: input_integration_test          |    72 |   72 |    0 |    0 |       0 |          0 |
 | Companion: input_integration_native_test   |    19 |   19 |    0 |    0 |       0 |          0 |
@@ -72,9 +72,9 @@ mentions them, so a test can no longer be absent from this document.
 | Companion: uart_integration_native_test    |     4 |    4 |    0 |    0 |       0 |          0 |
 | Companion: uart_posix_test                 |    71 |   71 |    0 |    0 |       0 |          0 |
 | Companion: nextpi_test                     |   112 |  112 |    0 |    0 |       0 |          0 |
-| **Total**                                  |  7357 | 7357 |    0 |    0 |       0 |          0 |
+| **Total**                                  |  7374 | 7374 |    0 |    0 |       0 |          0 |
 
-Rows the sections above carry: **7357**. Distinct row IDs recorded anywhere in this document (every table, including "Extra coverage"): **6785**. Rows the 279 suites declared in `test/unit-tests.conf` run live: **20681**.
+Rows the sections above carry: **7374**. Distinct row IDs recorded anywhere in this document (every table, including "Extra coverage"): **6802**. Rows the 279 suites declared in `test/unit-tests.conf` run live: **20713**.
 
 The `Rows` column counts rows that publish a **`Status`**, so it equals pass+fail+skip+missing by construction. A further **0** rows live in the 4-column "Extra coverage (not in plan)" tables, which have no `Status` column: their `VHDL file:line` and `Test file:line` ARE recomputed on every run (they were not, for two years — GH #192), and a row asserted nowhere reads `missing` in the location column exactly as it would in a main table. A further **0** rows sit in **0** tables that carry neither column and are therefore not refreshed at all; each says so above itself.
 
@@ -86,7 +86,7 @@ The `Rows` column counts rows that publish a **`Status`**, so it equals pass+fai
 
 Every suite `test/unit-tests.conf` declares is accounted for: it is either traced by a section above or listed below with the authority it is actually written against. **Anything else is a hard failure** — `test/refresh-traceability-matrix.pl` refuses to run (exit 2) and rewrites nothing, in the manner of `test/run-unit-tests.sh` refusing when its manifest and CMake disagree. That refusal is the anti-drift mechanism: the traced-suite count sat at 28 for the whole v0.98 series while the manifest grew 49 → 80, because each of the ~31 additions arrived as one more name on a warning line that already listed fifty.
 
-These 225 suites (13980 live rows) have no VHDL-derived plan row to map, so they have no section here. They are still declared, counted and run; their runtime view is `test/SUBSYSTEM-TESTS-STATUS.md`.
+These 225 suites (13995 live rows) have no VHDL-derived plan row to map, so they have no section here. They are still declared, counted and run; their runtime view is `test/SUBSYSTEM-TESTS-STATUS.md`.
 
 | Suite | Rows | Authority it is written against |
 |-------|-----:|---------------------------------|
@@ -131,12 +131,12 @@ These 225 suites (13980 live rows) have no VHDL-derived plan row to map, so they
 | `sha256_test` | 15 | SHA-256 of every backend (OpenSSL, BCrypt, the portable WebAssembly one; host utility): NIST FIPS 180-2 Appendix B and the NIST CSRC SHA-2 example as oracles, coreutils sha256sum for the rest; the FPGA core has no counterpart |
 | `minimal_card_test` | 43 | the minimal NextZXOS card builder (GH #458): a synthetic MS-FAT32-spec distribution and a zlib zip built in the test, the card read back with ChaN FatFs (host SD-image tool, jnext-internal; the FPGA core has no counterpart) |
 | `sdcard_provisioner_posix_test` | 4 | PROV-REASON-06 and 07, rows that need libcurl itself (an HTTP proxy put in front of it through the environment; the codes it gives for a reply it cannot use) and have no WinHTTP counterpart, so they are POSIX-only (GH #385); same oracle: libcurl documentation and jnext SD-image download/patch policy (host side) |
-| `warm_start_test` | 129 | warm-start cache file format and invalidation keys (GH #234, jnext-internal); the residency rows assert what the FIRMWARE leaves, which the FPGA core does not specify |
-| `warm_start_card_test` | 6 | warm-start digest key and stepped recording against the real card (GH #464, jnext-internal); no FPGA counterpart |
-| `instant_boot_test` | 39 | instant boot: the boot recording, its read-set key, the cache file and the launch table (GH #643, jnext-internal); no FPGA counterpart |
+| `warm_start_test` | 130 | warm-start cache file format and invalidation keys (GH #234, jnext-internal); the residency rows assert what the FIRMWARE leaves, which the FPGA core does not specify |
+| `warm_start_card_test` | 7 | warm-start digest key and stepped recording against the real card (GH #464, jnext-internal); no FPGA counterpart |
+| `instant_boot_test` | 40 | instant boot: the boot recording, its read-set key, the cache file and the launch table (GH #643, jnext-internal); no FPGA counterpart |
 | `snapshot_test` | 299 | the .jns snapshot CONTAINER and FIELD DESCRIPTOR layers (doc/design/NEXT-SNAPSHOT-FORMAT.md): ZIP framing, manifest.json grammar, format_version rules, SD identity, and the one field list behind the binary/JSON/schema encodings. A jnext-internal on-disk format; the FPGA core never sees a file |
 | `sd_identity_test` | 35 | the .jns snapshot SD-card MEDIA IDENTITY (doc/design/NEXT-SNAPSHOT-FORMAT.md §11.3): the Tier-1 identity read off a REAL image -- MBR partition table, FAT32 BS_VolID (Tier 2 retired, GH #396) -- and the refusal/warning matrix it feeds. The oracle is that design section plus the FAT32 on-disk format; the FPGA core never sees a filesystem, only SPI blocks, which `## SD Card` traces |
-| `second_sd_jns_test` | 11 | the second SD card in a .jns (GH #505 stage 3): media.sdcard2 and the state/sdcard2.json member, with the first card's refusal/warning matrix (doc/design/NEXT-SNAPSHOT-FORMAT.md §11.3) applied to the second slot, and the optional-slot rule: a snapshot without one is byte-for-byte what it was before the slot existed. The oracle is that design section; the container rows build their files by hand |
+| `second_sd_jns_test` | 12 | the second SD card in a .jns (GH #505 stage 3): media.sdcard2 and the state/sdcard2.json member, with the first card's refusal/warning matrix (doc/design/NEXT-SNAPSHOT-FORMAT.md §11.3) applied to the second slot, and the optional-slot rule: a snapshot without one is byte-for-byte what it was before the slot existed. The oracle is that design section; the container rows build their files by hand |
 | `sd_no_digest_linux_test` | 5 | GH #396: no whole-card read on .jns save/probe/load or a warm-start hit, measured by Linux /proc/self/io rchar; jnext-internal host behaviour (a UI-thread stall), the FPGA core has no counterpart |
 | `jns_host_path_linux_test` | 4 | GH #401: a non-UTF-8 host path is written with U+FFFD and never aborts a .jns save; jnext-internal host behaviour, the FPGA core has no counterpart |
 | `ay_cache_test` | 19 | AY output / TurboSound mix caches vs an always-recompute reference (GH #440; equivalence of two implementations, VHDL cited in the suite header) |
@@ -149,11 +149,11 @@ These 225 suites (13980 live rows) have no VHDL-derived plan row to map, so they
 | `render_policy_test` | 14 | host render/skip policy (wall-clock, not core timing) |
 | `run_end_test` | 11 | the missed-capture error names what ended the run (host messages), no core counterpart |
 | `screenshot_test` | 24 | host screenshot file formats and auto-naming, no core counterpart |
-| `bug_report_test` | 36 | bug report writer (GH #492): a host-side diagnostic file; its oracles are the debugger facade, files on disk and the issue rules, with no VHDL counterpart |
+| `bug_report_test` | 37 | bug report writer (GH #492): a host-side diagnostic file; its oracles are the debugger facade, files on disk and the issue rules, with no VHDL counterpart |
 | `bug_view_test` | 19 | bug report viewer tools/jnext-bug-view.py (host tool run as python3 in a child; GH #492): no VHDL counterpart |
 | `emulator_boot_test` | 134 | host cold-boot choreography (GH #40 contract, no VHDL oracle) |
 | `emulator_boot_native_test` | 4 | host cold-boot of a live emulated ESP-01 (threaded; split out of emulator_boot_test, GH #460; no VHDL oracle) |
-| `preferences_apply_policy_test` | 20 | Preferences apply/revert policy (host GUI) |
+| `preferences_apply_policy_test` | 21 | Preferences apply/revert policy (host GUI) |
 | `fullscreen_sync_test` | 11 | macOS full-screen state sync and window size lock (GH #404, host GUI, no VHDL oracle) |
 | `recent_files_test` | 26 | File > Recent Files list logic and load-dialog seed (GH #406, host GUI, no VHDL oracle) |
 | `recent_files_posix_test` | 8 | File > Recent Files symlink dedup (GH #406, POSIX-only, host GUI, no VHDL oracle) |
@@ -180,10 +180,10 @@ These 225 suites (13980 live rows) have no VHDL-derived plan row to map, so they
 | `quit_signal_test` | 14 | SIGINT/SIGTERM as a quit request (host process behaviour; GH #364) |
 | `log_test` | 22 | jnext logging façade (spdlog wiring) |
 | `log_gate_test` | 27 | jnext log-level gating |
-| `cli_options_test` | 55 | CLI flag table vs the man page (see `make cli-check`) |
+| `cli_options_test` | 56 | CLI flag table vs the man page (see `make cli-check`) |
 | `update_check_test` | 15 | the new-version check: version grammar, reply scanner, size bound, cancel (host software), no core counterpart |
-| `cli_options_native_test` | 39 | CLI rows that run the built jnext binary (split out of cli_options_test, GH #460; see `make cli-check`) |
-| `config_keys_test` | 34 | the table of jnext.conf keys and its --set setter (GH #417, host settings file, no VHDL oracle) |
+| `cli_options_native_test` | 40 | CLI rows that run the built jnext binary (split out of cli_options_test, GH #460; see `make cli-check`) |
+| `config_keys_test` | 36 | the table of jnext.conf keys and its --set setter (GH #417, host settings file, no VHDL oracle) |
 | `video_recorder_cmd_test` | 46 | FFmpeg command-line construction (host encoder) |
 | `video_recorder_cmd_native_test` | 9 | FFmpeg recording through a stand-in child process (host encoder, split out of video_recorder_cmd_test, GH #460) |
 | `nex_loader_test` | 179 | NEX file-format spec (host loader), no core counterpart |
@@ -259,7 +259,7 @@ These 225 suites (13980 live rows) have no VHDL-derived plan row to map, so they
 | `bp_script_test` | 49 | Breakpoints panel breakpoint file, .jds codec (GH #376, jnext-internal); the T80N core has no debugger |
 | `zrcp_adapter_test` | 253 | ZRCP remote-debugger adapter (GH #280; ZEsarUX 12.0 transcripts, jnext-internal); the T80N core has no debugger |
 | `crt_shader_policy_test` | 22 | OpenGL CRT shader decision rules: style numbers, fullscreen placement, ARGB-to-GL byte order (host GUI) |
-| `app_config_test` | 197 | jnext.conf schema/precedence (host settings file) |
+| `app_config_test` | 199 | jnext.conf schema/precedence (host settings file) |
 | `audio_gain_config_test` | 22 | gain settings persistence (host settings file) |
 | `audio_gain_preferences_test` | 10 | gain controls in the Preferences dialog (host GUI) |
 | `mouse_release_test` | 23 | captured-mouse release gesture in the Qt window (host UI, GH #365) |
@@ -294,7 +294,7 @@ These 225 suites (13980 live rows) have no VHDL-derived plan row to map, so they
 | `sdcard_dialog_test` | 20 | SD-card/NextPi download dialog through a dropped network (host GUI, GH #358) |
 | `quit_cleanup_test` | 12 | host shutdown ordering (GUI lifecycle) |
 | `toolbar_icons_test` | 28 | toolbar icon set: SVG loader, Main/Debug toolbars, icon-file lint (host GUI, doc/design/ICONSET-DESIGN.md) |
-| `preferences_apply_test` | 114 | Preferences dialog wiring (host GUI) |
+| `preferences_apply_test` | 117 | Preferences dialog wiring (host GUI) |
 | `debugger_video_panel_test` | 122 | debugger panel RENDERING; the hardware it displays is traced in `## Compositor`/`## Layer2`/`## ULA Video` (GUI-gated build) |
 | `debugger_audio_panel_test` | 98 | debugger panel RENDERING; the hardware it displays is traced in `## Audio` (GUI-gated build) |
 | `debugger_quit_gate_test` | 11 | debugger quit gating (host GUI lifecycle) |
@@ -7662,6 +7662,23 @@ Notes and rationale: [NEXTREG-TEST-PLAN-DESIGN.md](NEXTREG-TEST-PLAN-DESIGN.md).
 | C303-19 | option ON: NR 0x07 = %111 reads back $37 (turbo bit 2 stored; interim, assumption T1) | — | pass | test/nextreg/nextreg_integration_test.cpp:8703 |
 | C303-20 | option ON: NR 0x07 = %100 reads back $04 (bit 2 alone; speed bits 0; assumption T1) | — | pass | test/nextreg/nextreg_integration_test.cpp:8710 |
 | C303-21 | option ON: a soft reset clears NR 0x07 and with it the turbo bit (zxnext.vhd:5785-5786; assumption T6) | zxnext.vhd:5785-5786 | pass | test/nextreg/nextreg_integration_test.cpp:8717 |
+| FPB-01 | NR 0x0F reads 0x00 with the default configuration (issue 2, top_issue2.vhd:39, :5921) | — | pass | test/nextreg/nextreg_integration_test.cpp:8761 |
+| FPB-02 | NR 0x0F reads 0x02 on issue 4 (top_issue4.vhd:39) | — | pass | test/nextreg/nextreg_integration_test.cpp:8766 |
+| FPB-03 | NR 0x0F reads 0x03 on issue 5 (top_issue5.vhd:39) | — | pass | test/nextreg/nextreg_integration_test.cpp:8770 |
+| FPB-04 | issue 5: NR 0x0F is 0x03 after a write, a soft reset and a hard reset (no write strobe) | — | pass | test/nextreg/nextreg_integration_test.cpp:8781 |
+| FPB-05 | a state saved on another board reads the running board's NR 0x0F (a generic, not state) | — | pass | test/nextreg/nextreg_integration_test.cpp:8791 |
+| FPB-06 | issue 2, config mode: NR 0x10 takes all five core id bits (0x1F, 0x0F) (:5677-5687) | — | pass | test/nextreg/nextreg_integration_test.cpp:8802 |
+| FPB-07 | issue 4: NR 0x10 refuses a core id with bit 4 set or low nibble 1111 (0x05,0x15,0x0F,0x0E -> 5,5,5,0x0E) (:5700) | — | pass | test/nextreg/nextreg_integration_test.cpp:8819 |
+| FPB-08 | issue 5: NR 0x10 refuses the same core ids (:5691, g_board_issue >= 2) | — | pass | test/nextreg/nextreg_integration_test.cpp:8826 |
+| FPB-09 | issue 2 and 4: NR 0x04 = 0x85 selects bank 0x05, bit 7 is dropped (:5717) | — | pass | test/nextreg/nextreg_integration_test.cpp:8842 |
+| FPB-10 | issue 5: NR 0x04 = 0x85 keeps bit 7 (:5732): a write reaches neither bank 0x05 nor bank 0, NR 0x04 reads 0 | — | pass | test/nextreg/nextreg_integration_test.cpp:8855 |
+| FPB-11 | issue 5: bank 0xFF, past the modelled SRAM, is harmless to write and read and bank 0x05 still routes afterwards | — | pass | test/nextreg/nextreg_integration_test.cpp:8871 |
+| FPB-12 | config mode, NR 0x11 = 0x06 stores bit 0 on issue 2 and all three bits on issue 4/5 (:5212-5216) | — | pass | test/nextreg/nextreg_integration_test.cpp:8883 |
+| FPB-13 | issue 4/5: NR 0x11 = 111 stores 000, and a write outside config mode is ignored (:5209-5211) | — | pass | test/nextreg/nextreg_integration_test.cpp:8903 |
+| FPB-14 | NR 0xF0 reads 0x80 after reset on issue 4/5 (also after a soft reset), 0x00 on issue 2 (:7424, :7446-7469) | — | pass | test/nextreg/nextreg_integration_test.cpp:8914 |
+| FPB-15 | issue 4: NR 0xF0 enables change only with bits 7:6 = 11 and never both: C1,C2,C3,C0,C2,81 -> 81,82,80,80,82,82 (:7463-7465) | — | pass | test/nextreg/nextreg_integration_test.cpp:8927 |
+| FPB-16 | issue 4, deselected: the XADC status reads 0x03 (not busy, done) and the DNA bit 0, every time (:7479-7484) | — | pass | test/nextreg/nextreg_integration_test.cpp:8942 |
+| FPB-17 | issue 4: NR 0xF8/0xF9/0xFA read back (0x45, 0x12, 0x34) and survive a soft reset (:6277-6284, :7553 on) | — | pass | test/nextreg/nextreg_integration_test.cpp:8954 |
 
 ### Companion integration suite — `test/nmi/nmi_integration_test.cpp`
 

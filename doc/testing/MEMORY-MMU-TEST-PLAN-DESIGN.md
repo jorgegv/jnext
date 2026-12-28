@@ -1436,3 +1436,9 @@ parallel with 0x7FFD (`:2601`), and +3 timing still needs A14 = 1. `PENT-14`..
 `rzx::snapshot_machine` maps SZX 7 / `.z80` hardware 9 to PENTAGON.
 `SZXW-EXT-01`/`02`: a map moved by 0xDFFD or NR 0x8F (`:3763-3766`) is refused
 as `.szx`, like the SNA saver.
+
+## GH #656: NR 0x04 bank width by board
+
+`zxnext.vhd:5709-5738`: issue 2, 3 and 4 store `'0' & dat(6:0)`, issue 5 stores all eight bits. jnext models 2 MB of
+SRAM on every board, so on issue 5 a bank of 0x80 or more reaches no page: writes are lost and nothing below 2 MB is
+touched. Rows `FPB-09`..`FPB-11` (`nextreg_integration_test`).

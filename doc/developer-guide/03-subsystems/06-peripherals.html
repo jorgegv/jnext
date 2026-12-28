@@ -3795,7 +3795,9 @@ emulation is right, since the software on the other end is not ours. It is off
 by default and enabled with <code>--esp</code> (the GUI can persist that choice, which is
 why <code>--no-esp</code> also exists).</p>
 <p>The command set is deliberately narrow and every command in it is evidenced in
-software that actually runs on a Next. <code>AT+CIPMODE=1</code> passthrough exists (<code>.nbnget</code>, <code>.wget</code> and TerminexII use it); there is
+software that actually runs on a Next. The module's RTS/CTS flow control, which
+an issue 4 or 5 board wires to the ESP, is not modelled on any board: the flow
+argument of <code>AT+UART_CUR</code> is not parsed. <code>AT+CIPMODE=1</code> passthrough exists (<code>.nbnget</code>, <code>.wget</code> and TerminexII use it); there is
 no SSL, because nothing uses it.</p>
 <p>Passthrough packetises the guest's bytes the way the firmware does: a packet closes
 after 20 ms of EMULATED time without a byte, or at 2048 bytes, and a packet that is

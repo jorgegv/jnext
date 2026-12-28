@@ -583,3 +583,20 @@ instructions share their bus cycles up to the operand; only the 2 T against 6 T 
 `C303-19` option on, NR 0x07 = `%111` reads `$37`; `C303-20` `%100` reads `$04` (interim spec from measurements,
 assumption T1 of the contention test plan); `C303-21` a soft reset clears the bit with the speed (`zxnext.vhd:5785-5786`).
 The default mode is pinned by `RW-01` (writing 0xFF reads 0x33).
+
+## GH #656: the emulated board, issue 2 / 4 / 5 (`--board`)
+
+Oracle: the generics `g_board_issue` (`zxnext_top_issue{2,4,5}.vhd:39`: 0, 2, 3) and `g_video_inc`
+(`zxnext_top_issue2.vhd:40` "10"; `zxnext_top_issue4.vhd:2181`, `zxnext_top_issue5.vhd:2365` "11") and the arms of
+`zxnext.vhd` they select.
+
+Rows `FPB-01`..`FPB-17` (`nextreg_integration_test`, group `FPB-Board`): NR 0x0F per board, read-only, kept across
+resets and state loads (`FPB-01`..`FPB-05`); NR 0x10 core id (`FPB-06`..`FPB-08`, `:5673-5707`); NR 0x04 bank width
+(`FPB-09`..`FPB-11`, `:5709-5738`); NR 0x11 (`FPB-12`, `FPB-13`, `:5208-5217`); NR 0xF0 and 0xF8-0xFA on issue 4/5
+(`FPB-14`..`FPB-17`, `:7420-7580`).
+
+The setting, the frontends and the caches: `FPB-20`, `FPB-21` (`config_keys_test`), `FPB-22` (`cli_options_test`),
+`FPB-23`, `FPB-24` (`app_config_test`), `FPB-25` (`preferences_apply_policy_test`), `FPB-26`..`FPB-28`
+(`preferences_apply_test`), `FPB-29` (`warm_start_test`), `FPB-30` (`instant_boot_test`), `FPB-31`
+(`second_sd_jns_test`), `FPB-32` (`bug_report_test`), `FPB-33` (`cli_options_native_test`), `FPB-34`
+(`warm_start_card_test`); the functional row `board-boot-func` boots NextZXOS on issue 4 and 5.

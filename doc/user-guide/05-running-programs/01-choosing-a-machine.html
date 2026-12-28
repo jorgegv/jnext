@@ -1379,6 +1379,17 @@
     <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
       
         <li class="md-nav__item">
+  <a href="#the-board" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        The board
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#experimental-core-30303" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -4761,6 +4772,51 @@ JNEXT reads the BASIC ROMs from, exactly as real Next hardware does. See
 <a href="../03-first-run/index.html">chapter 3</a>.</p>
 <p><img alt="48K" src="../img/machine-48k.png" /> <img alt="Next" src="../img/machine-next.png" /></p>
 <p><em>A 48K start-up screen, and the Next booting NextZXOS.</em></p>
+<h2 id="the-board">The board<a class="headerlink" href="#the-board" title="Permanent link">&para;</a></h2>
+<p>A ZX Spectrum Next was made with more than one circuit board. Pick the one
+JNEXT emulates with <code>--board</code>, or with <strong>Board</strong> on the Startup tab of the
+Preferences:</p>
+<table>
+<thead>
+<tr>
+<th><code>--board</code></th>
+<th>Also</th>
+<th>Board</th>
+<th>NextREG 0x0F</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>issue2</code></td>
+<td><code>ks1</code></td>
+<td>Issue 2, the first Kickstarter (<strong>default</strong>)</td>
+<td>0x00</td>
+</tr>
+<tr>
+<td><code>issue4</code></td>
+<td><code>ks2</code></td>
+<td>Issue 4, the second Kickstarter</td>
+<td>0x02</td>
+</tr>
+<tr>
+<td><code>issue5</code></td>
+<td><code>ks3</code></td>
+<td>Issue 5, the third Kickstarter</td>
+<td>0x03</td>
+</tr>
+</tbody>
+</table>
+<p>A program sees the board in NextREG 0x0F. On issue 4 and 5, NextREG 0x11
+keeps all three bits of the video timing, NextREG 0x10 refuses some core
+numbers, and NextREG 0xF0 and 0xF8-0xFA (the chip's sensors and serial number)
+answer. On issue 5, NextREG 0x04 keeps all eight bits.</p>
+<p>What is not emulated, on any board: there is 2 MB of RAM (an issue 5 board has
+more, which JNEXT does not have yet), the serial number reads as empty and the
+sensors give no values, there is no floppy disc bus on the expansion connector,
+and the ESP's flow control is not used.</p>
+<p>Changing the board means a new machine, as changing the machine type does. The
+board applies to every machine type. The firmware of an older SD card may refuse
+to start on issue 5; the card JNEXT downloads starts on it.</p>
 <blockquote>
 <p>The Pentagon is the Next's own Pentagon 128 personality, the one the Next
 firmware's machine menu starts: it uses the 128K ROM (<code>128.rom</code> on the SD

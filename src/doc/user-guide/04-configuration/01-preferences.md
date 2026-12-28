@@ -9,6 +9,7 @@
 | Setting | Choices | Notes |
 |---|---|---|
 | Machine type | 48K, 128K, +3, Pentagon, Next | See [5.1](../05-running-programs/01-choosing-a-machine.md) |
+| Board | Issue 2 (KS1), Issue 4 (KS2), Issue 5 (KS3) | The emulated Next board; `--board` for one run. See [5.1](../05-running-programs/01-choosing-a-machine.md#the-board) |
 | CPU speed | 3.5, 7, 14, 28 MHz | The emulated Next's own clock |
 | Emulator speed | 10%–1000% | How fast the emulator runs against real time |
 | When the host is too slow | Smooth sound / Smooth picture | Which of the two to sacrifice when one emulated frame costs more than its real-time budget; inert on a host with headroom |
@@ -136,7 +137,7 @@ running at 28 MHz.
 
 Three settings cannot work that way, and each says so:
 
-- **Machine type** is a power cycle. If you change it, JNEXT asks whether to
+- **Machine type** and **Board** are a power cycle. If you change either, JNEXT asks whether to
   restart now and warns that anything running will be lost. Answer **No** and
   the machine keeps running — your choice is still saved and takes effect the
   next time JNEXT starts. Every *other* setting in the dialog applies either

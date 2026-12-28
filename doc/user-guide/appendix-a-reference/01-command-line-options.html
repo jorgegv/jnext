@@ -4797,6 +4797,17 @@ with status 1.</p>
 A snapshot given to <strong>--load</strong> (<code>.jns</code>, <code>.sna</code>, <code>.szx</code>, <code>.z80</code>) runs
 on the machine it was saved on instead, and <strong>jnext</strong> warns when
 that is not the one given here.</dd>
+<dt><strong>--board</strong> <em>BOARD</em></dt>
+<dd>The ZX Next board to emulate: <code>issue2</code> (default), <code>issue4</code> or
+<code>issue5</code>, also written <code>ks1</code>, <code>ks2</code> and <code>ks3</code> after the Kickstarter
+campaign that shipped each. A program sees the board in NextREG
+<code>0x0F</code> (<code>0x00</code>, <code>0x02</code>, <code>0x03</code>) and in the way NextREGs <code>0x04</code>,
+<code>0x10</code>, <code>0x11</code>, <code>0xF0</code> and <code>0xF8</code>-<code>0xFA</code> behave. It applies to every
+<strong>--machine</strong> type, and a change needs a new machine. Every board
+has 2 MB of RAM here; there is no FPGA serial number, no voltage or
+temperature sensor, no floppy bus and no ESP flow control. The
+firmware of an older SD card may refuse <code>issue5</code>; the card <strong>jnext</strong>
+downloads starts on it.</dd>
 <dt><strong>--load</strong> <em>FILE</em></dt>
 <dd>
 <p>Load a program. The format is detected from the extension: <code>.nex</code>,
@@ -6424,6 +6435,9 @@ use the key: the Qt window, the SDL-only build (both interactive) or
 <dl>
 <dt><code>startup.machine_type</code> <em>48k|128k|plus3|pentagon|next</em></dt>
 <dd>The machine type; <strong>--machine</strong>. All frontends.</dd>
+<dt><code>startup.board</code> <em>issue2|issue4|issue5</em></dt>
+<dd>The ZX Next board; <strong>--board</strong>. <code>ks1</code>, <code>ks2</code> and <code>ks3</code> are accepted
+too. All frontends.</dd>
 <dt><code>startup.cpu_speed</code> <em>0..3</em></dt>
 <dd>The CPU speed at start: 0 is 3.5 MHz, 1 is 7, 2 is 14, 3 is 28;
 <strong>--cpu-speed</strong> takes the MHz. A starting value: NextZXOS sets its

@@ -175,7 +175,9 @@ NextZXOS does not survive its own soft reset.
 `Mmu::phys_read()` and `Mmu::phys_write()` are the zxnDDMA's physical window
 (`--experimental-core-30303`): a 22-bit SRAM address, with no slot mapping, no ROM
 write protection and no bank 5/7 BRAM view, wrapping at 2 MB as the issue 2 board's
-unconnected address bit does. On a Next they address `Ram` directly (a write is
+unconnected address bit does. Every emulated board has 2 MB: an issue 5 board's
+address bit 21 is not modelled, so an NR 0x04 bank of 0x80 or more reaches no RAM
+there. On a Next they address `Ram` directly (a write is
 logged to the SRAM beam log like any SRAM store, so a Layer 2 replay sees it, but
 raises no attribute-mux record); on the other machine types only the pages above
 0x40000 exist, as the RAM pages, and anything below reads 0xFF and drops writes.
