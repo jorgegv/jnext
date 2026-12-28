@@ -1250,9 +1250,8 @@ static void test_group7_bank_transform() {
         }
     }
 
-    // G7-04 (out-of-range bit-21 guard) and G7-06 (320x256 uses 5 pages)
-    // both stress the VHDL SRAM bit-21 check which the C++ renderer does
-    // not model at all. Deferred to integration.
+    // G7-04 and G7-21..G7-27 (the VHDL SRAM bit-21 guard) are in
+    // test_group7_sram_limit(). G7-06 (320x256 uses 5 pages) is G7-20's.
 
     // ---- G7-17 / G7-18 / G7-19 (Task 8 Tier 1 Wave 2 — G92 / G144 / G145)
     //
@@ -1390,6 +1389,132 @@ static void test_group7_bank_transform() {
               DETAIL("sb2 got=0x%08X want=0x%08X, sb3 got=0x%08X want=0x%08X, "
                      "sb4 got=0x%08X want=0x%08X",
                      got_sb2, want_sb2, got_sb3, want_sb3, got_sb4, want_sb4));
+    }
+}
+
+// VHDL layer2.vhd:173-175: layer2_en needs layer2_addr_eff(21) = '0', on every
+// board, so a pixel whose SRAM address is $200000 or above is transparent and
+// the SRAM is not read. Issue 5 has RAM up there, issues 2/4 do not. Without
+// the SRAM layout (48K/128K/+3) `ram` starts at SRAM $040000, so the same
+// limit is RAM offset $1C0000.
+static void test_group7_sram_limit() {
+    set_group("G7 SRAM bit-21 guard");
+
+    constexpr uint8_t IDX = 0x21;
+    constexpr uint32_t MB4 = 4096u * 1024u;
+    constexpr int WIDE_ROW = 10;
+    PaletteManager pal;
+    pal.set_global_transparency(0xFF);
+    set_l2_palette_8bit(pal, IDX, 0x1C);
+    uint32_t buf[BUF_WIDTH];
+
+    // Fill 16K pages first..first+count-1 of `ram` (RAM offsets) with IDX.
+    auto fill_pages = [&](Ram& ram, uint32_t first, uint32_t count) {
+        for (uint32_t a = first * 16384u; a < (first + count) * 16384u; ++a)
+            ram.write(a, IDX);
+    };
+    // A Layer 2 in resolution `res` (NR 0x70 b5:4) showing NR 0x12 = `bank`.
+    auto setup = [](Layer2& l2, int res, uint8_t bank) {
+        l2.reset();
+        l2.set_enabled(true);
+        l2.set_control(static_cast<uint8_t>(res << 4));
+        if (res != 0) l2.set_clip_y2(0xFF);
+        l2.set_active_bank(bank);
+    };
+    auto drawn = [&]() {
+        int n = 0;
+        for (int i = 0; i < BUF_WIDTH; ++i) n += buf[i] != 0;
+        return n;
+    };
+
+    // NR 0x12 = 0x78: bank_eff = 136, so every page of the bitmap is above 2 MB.
+    auto wholly_above = [&](const char* id, const char* desc, int res) {
+        Ram ram(MB4); Layer2 l2;
+        fill_pages(ram, 136, 5);
+        setup(l2, res, 0x78);
+        const int rows = res == 0 ? 192 : 256;
+        const int top  = res == 0 ? DISP_Y_NARROW : 0;
+        int n = 0;
+        for (int y = 0; y < rows; ++y) {
+            render_row_sram(l2, ram, pal, buf, top + y);
+            n += drawn();
+        }
+        check(id, desc, n == 0, DETAIL("%d pixels drawn", n));
+    };
+    wholly_above("G7-04", "NR 0x12=0x78, 256x192, 4 MB SRAM: bank_eff 136 has address "
+                          "bit 21 set, no pixel (VHDL layer2.vhd:173-175)", 0);
+    wholly_above("G7-21", "NR 0x12=0x78, 320x256, 4 MB SRAM: no pixel "
+                          "(VHDL layer2.vhd:173-175)", 1);
+    wholly_above("G7-22", "NR 0x12=0x78, 640x256, 4 MB SRAM: no pixel "
+                          "(VHDL layer2.vhd:173-175)", 2);
+
+    // NR 0x12 = 0x6F: bank_eff = 127, the last 16K page below 2 MB; the rest of
+    // the bitmap is in pages 128 and up.
+    {
+        Ram ram(MB4); Layer2 l2;
+        fill_pages(ram, 127, 3);
+        setup(l2, 0, 0x6F);
+        render_row_sram(l2, ram, pal, buf, DISP_Y_NARROW + 63);
+        const uint32_t last = buf[DISP_X_NARROW + 2 * 255];       // $1FFFFF
+        render_row_sram(l2, ram, pal, buf, DISP_Y_NARROW + 64);   // $200000
+        const int above = drawn();
+        check("G7-23", "256x192 bitmap crossing 2 MB (NR 0x12=0x6F): the byte at $1FFFFF "
+                       "is shown, row 64 at $200000 is transparent (VHDL layer2.vhd:173-175)",
+              last == pal.layer2_colour(IDX) && above == 0,
+              DETAIL("last=%08X above=%d", last, above));
+    }
+    {
+        Ram ram(MB4); Layer2 l2;
+        fill_pages(ram, 127, 5);
+        setup(l2, 1, 0x6F);
+        render_row_sram(l2, ram, pal, buf, WIDE_ROW);
+        const uint32_t last = buf[2 * 63];
+        const uint32_t first_above = buf[2 * 64];
+        check("G7-24", "320x256 bitmap crossing 2 MB (NR 0x12=0x6F): columns 0-63 are "
+                       "shown, 64-319 are transparent (VHDL layer2.vhd:173-175)",
+              last == pal.layer2_colour(IDX) && first_above == 0 && drawn() == 128,
+              DETAIL("col63=%08X col64=%08X drawn=%d", last, first_above, drawn()));
+    }
+    {
+        Ram ram(MB4); Layer2 l2;
+        fill_pages(ram, 127, 5);
+        setup(l2, 2, 0x6F);
+        render_row_sram(l2, ram, pal, buf, WIDE_ROW);
+        const uint32_t last = buf[2 * 63 + 1];
+        const uint32_t first_above = buf[2 * 64];
+        check("G7-25", "640x256 bitmap crossing 2 MB (NR 0x12=0x6F): byte columns 0-63 are "
+                       "shown, 64-319 are transparent (VHDL layer2.vhd:173-175)",
+              last == pal.layer2_colour(IDX & 0x0F) && first_above == 0 && drawn() == 128,
+              DETAIL("col63=%08X col64=%08X drawn=%d", last, first_above, drawn()));
+    }
+    {
+        Ram ram; Layer2 l2;      // 2 MB: issues 2 and 4
+        fill_pages(ram, 127, 1);
+        setup(l2, 0, 0x6F);
+        render_row_sram(l2, ram, pal, buf, DISP_Y_NARROW + 63);
+        const uint32_t last = buf[DISP_X_NARROW + 2 * 255];
+        render_row_sram(l2, ram, pal, buf, DISP_Y_NARROW + 64);
+        const int above = drawn();
+        check("G7-26", "2 MB SRAM (issues 2/4): the part of the bitmap past $1FFFFF is "
+                       "transparent too (VHDL layer2.vhd:173-175)",
+              last == pal.layer2_colour(IDX) && above == 0,
+              DETAIL("last=%08X above=%d", last, above));
+    }
+    {
+        // No SRAM layout: RAM offset = SRAM address - $040000 and no +16, so
+        // NR 0x12 = 0x6F is RAM page 111 and page 112 is SRAM $200000.
+        Ram ram(MB4); Layer2 l2;
+        fill_pages(ram, 111, 3);
+        setup(l2, 0, 0x6F);
+        render_row(l2, ram, pal, buf, DISP_Y_NARROW + 63);
+        const uint32_t last = buf[DISP_X_NARROW + 2 * 255];
+        render_row(l2, ram, pal, buf, DISP_Y_NARROW + 64);
+        const int above = drawn();
+        check("G7-27", "without the SRAM layout (48K/128K/+3) the limit is RAM offset "
+                       "$1C0000: page 111 shown, page 112 transparent "
+                       "(VHDL layer2.vhd:172-175)",
+              last == pal.layer2_colour(IDX) && above == 0,
+              DETAIL("last=%08X above=%d", last, above));
     }
 }
 
@@ -3448,6 +3573,7 @@ int main() {
     test_group6_transparency();
     printf("  Group: G6 transparency — done\n");
     test_group7_bank_transform();
+    test_group7_sram_limit();
     printf("  Group: G7 bank transform — done\n");
     test_group9_boundary();
     printf("  Group: G9 boundary — done\n");

@@ -462,7 +462,7 @@ always sources from NR 0x12 regardless of the `shadow` flag.
 | G7-01 | Bank `+1` transform on default bank | reset; NR 0x12=0x08 (default) | **LIVE since GH #201** — write the probe byte at the VHDL-transformed RAM address and a decoy at the untransformed one, render with `rom_in_sram = true` | display sources from SRAM 16K page 24 (0x60000) — `(0+1)&1000 = "00011000"` | layer2.vhd:172 |
 | G7-02 | Bank `+1` transform, nonzero high 3 bits | NR 0x12 = `"0011000"` = 0x18 | **LIVE since GH #201** — probe + decoy as G7-01 | `layer2_bank_eff = (001+1)&1000 = "00101000"` = 40; display sources from SRAM page 40 | layer2.vhd:172 |
 | G7-03 | Bank `+1` transform, max legal | NR 0x12 = `"1101000"` = 0x68 | **LIVE since GH #201** — probe + decoy as G7-01 | `layer2_bank_eff = (110+1)&1000 = "01111000"` = 120; visible (bit 21 = 0) | layer2.vhd:172-175 |
-| G7-04 | Out-of-range bank → no pixel | NR 0x12 = `"1111000"` | enable L2, fill VRAM, screenshot | no L2 pixel anywhere: `(111+1)&1000 = "10001000"` → addr bit 21 = 1 → `layer2_en=0` | layer2.vhd:173-175 |
+| G7-04 | Out-of-range bank → no pixel | NR 0x12 = `"1111000"` | **LIVE since GH #654** — 4 MB SRAM with opaque data in 16K pages 136-140, render all 192 rows with `rom_in_sram = true` | no L2 pixel anywhere: `(111+1)&1000 = "10001000"` → addr bit 21 = 1 → `layer2_en=0` | layer2.vhd:173-175 |
 | G7-05 | Address bits 16:14 select 16K page within 48K | NR 0x70=0x00, NR 0x12=0x08 | **LIVE since GH #201** — three distinct bytes at the transformed addresses of `l2_addr` 0 / 16384 / 32768, decoys at the untransformed ones; render fb rows 32 / 96 / 160 | rows 0..63 come from page 24, rows 64..127 from page 25, rows 128..191 from page 26 | layer2.vhd:173 |
 | G7-06 | 320x256 uses 5 pages | NR 0x70=0x10, NR 0x12=0x08, fill all 5 pages with distinct marker bytes | screenshot | all 5 column-major stripes appear in the expected screen regions | layer2.vhd:160 wide + 173 |
 | G7-07 | Port 0x123B bit 0 enables CPU writes | reset, port 0x123B ← 0x01 (bit0=1, bit2=0) | write byte to segment 0 (0x0000-0x3FFF), then set bit0=0 and bit2=1 to read | readback = written byte; display not enabled | zxnext.vhd:3917, 3025 |
@@ -478,6 +478,13 @@ always sources from NR 0x12 regardless of the `shadow` flag.
 | G7-17 | port 0x123B write with bit 4 = 1 latches offset, leaves enable/wr_en/rd_en/segment unchanged | reset, port 0x123B ← 0x12 (bit 4 = 1, bits 2:0 = 010), then read-back | `port_123b_layer2_offset = "010"`; `enable`, `wr_en`, `rd_en`, `map_shadow` all unchanged from prior values (Wave-2 G92 closed: `Mmu::set_l2_port` bifurcates on bit 4) | zxnext.vhd:3914-3923 |
 | G7-18 | port 0x123B bit 3 = 1 routes CPU writes/reads to `nr_13_layer2_shadow_bank` | NR 0x12 = 0x08, NR 0x13 = 0x0B, port 0x123B ← 0x09 (bit 0 = 1, bit 3 = 1), write marker byte at segment-0 offset; toggle bit 3 = 0 and bit 2 = 1 to read | first read returns shadow-bank marker; write landed in NR 0x13 page (0x0B), not NR 0x12 page (0x08) (Wave-2 G144 closed: `Mmu::l2_map_shadow_` + `set_l2_shadow_bank`) | zxnext.vhd:2968 |
 | G7-19 | port 0x123B read returns the formatted control word, not PortDispatch default 0xFF | reset; port 0x123B ← 0x49 (bit 0 = 1, bit 3 = 1, bits 7:6 = 01); IN A,(0x123B) | read returns `0x49` (matches written control word per G7-16 formatter); NOT `0xFF` (Wave-2 G145 closed: read handler in emulator.cpp + `Mmu::l2_port_readback`) | zxnext.vhd:3933, emulator.cpp |
+| G7-21 | Out-of-range bank → no pixel, 320x256 | NR 0x12 = 0x78, 4 MB SRAM, pages 136-140 filled | render all 256 rows | no L2 pixel | layer2.vhd:173-175 |
+| G7-22 | Out-of-range bank → no pixel, 640x256 | as G7-21 | render all 256 rows | no L2 pixel | layer2.vhd:173-175 |
+| G7-23 | 256x192 bitmap crossing 2 MB | NR 0x12 = 0x6F (`bank_eff` = 127), 4 MB SRAM | render rows 63 and 64 | the byte at SRAM 0x1FFFFF is shown, row 64 (0x200000) is transparent | layer2.vhd:173-175 |
+| G7-24 | 320x256 bitmap crossing 2 MB | as G7-23 | render one row | columns 0-63 shown, 64-319 transparent | layer2.vhd:173-175 |
+| G7-25 | 640x256 bitmap crossing 2 MB | as G7-23 | render one row | byte columns 0-63 shown, 64-319 transparent | layer2.vhd:173-175 |
+| G7-26 | The guard is on every board | NR 0x12 = 0x6F, 2 MB SRAM (issues 2/4) | render rows 63 and 64 | row 63 shown, row 64 transparent | layer2.vhd:173-175 |
+| G7-27 | The guard without the SRAM layout (48K/128K/+3) | NR 0x12 = 0x6F, `rom_in_sram = false`: RAM offset = SRAM address - 0x40000 | render rows 63 and 64 | RAM page 111 shown, page 112 (SRAM 0x200000) transparent | layer2.vhd:172-175 |
 
 ### Group 8 — Layer priority interactions at the Layer 2 boundary
 
@@ -635,7 +642,7 @@ L2-BR-18) and a mid-line NR 0x12 segment (L2-BR-16, L2-BR-17, after L2-BR-13).
 | 4 | Clip window (auto-index, NR 0x1C, coordinates, inclusivity, doubling) | 16 |
 | 5 | Palette (offset wrap, 4-bit, palette select) | 9 |
 | 6 | Transparency (palette-RGB check, NR 0x14, clip, disable, fallback, priority gate) | 11 |
-| 7 | Bank selection and port 0x123B mapping | 19 |
+| 7 | Bank selection and port 0x123B mapping | 26 |
 | 8 | Layer priority interactions at the L2 boundary | 5 |
 | 9 | Negative / boundary / retracted-tautology cases | 4 |
 | G10b | Per-scanline NR 0x15 replay | 2 |
@@ -643,9 +650,9 @@ L2-BR-18) and a mid-line NR 0x12 segment (L2-BR-16, L2-BR-17, after L2-BR-13).
 | G10d | Per-scanline NR 0x12 / NR 0x13 active-bank replay | 2 |
 | G10e | Per-scanline Layer 2 enable replay | 2 |
 | G12 | Beam-time fetch (GH #362) | 18 |
-| | **Total** | **126** |
+| | **Total** | **133** |
 
-Counted from the catalogue above (2026-10-17), one per row ID. The four retired
+Counted from the catalogue above (2026-12-28), one per row ID. The four retired
 Group 9 rows (struck through: G9-04, G9-06, L2-G17-01, G9-G28-01) are not counted.
 
 The prior plan listed ~91 tests and reported 61/61 passing, meaning at most
@@ -727,13 +734,10 @@ Those have been re-expressed as concrete pixel values or read-back bytes.
    because the Copper / DMA-timed mid-frame write is Copper-plan territory.
    Flagged so the Copper plan owner knows the VHDL semantics.
 
-4. **"Bit 21 disables pixel" test (G7-04).** The VHDL uses `layer2_addr_eff`
-   as a 22-bit value and masks display when bit 21 is set (layer2.vhd:175).
-   JNEXT's emulation may or may not model SRAM with 22-bit addressing; the
-   test should still pass visually (no L2 pixel) but the underlying failure
-   mode may be different (e.g. JNEXT might wrap the bank to a valid page
-   instead). If G7-04 reports an L2 pixel, the first thing to check is
-   whether the C++ bank computation even has a bit-21 check.
+4. **"Bit 21 disables pixel" (G7-04, G7-21..G7-27).** The VHDL uses
+   `layer2_addr_eff` as a 22-bit value and `layer2_en` needs its bit 21 clear
+   (layer2.vhd:175), on every board. jnext refuses the fetch at the same address,
+   so a pixel past it is transparent and the RAM is not read.
 
 5. **Transparency on the 9-bit RGB**. zxnext.vhd:7121 compares
    `layer2_rgb_2(8:1)` against the 8-bit `transparent_rgb_2`. Bit 0 of the

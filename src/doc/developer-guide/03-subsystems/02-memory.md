@@ -178,7 +178,9 @@ NextZXOS does not survive its own soft reset.
 write protection and no bank 5/7 BRAM view, wrapping at the RAM size: issues 2 and 4
 leave SRAM address bit 21 unconnected and wrap at 2 MB, issue 5 does not. Only the
 DMA's physical address and config mode (an NR 0x04 bank of 0x80 or more) reach the
-upper 2 MB; the MMU, Layer 2, DivMMC, Multiface and the ROMs force address bit 21 to 0. On a Next they address `Ram` directly (a write is
+upper 2 MB; the MMU, DivMMC, Multiface and the ROMs force address bit 21 to 0, and
+Layer 2 draws nothing from an address with bit 21 set (`layer2.vhd` `layer2_en`):
+that part of its bitmap is transparent, on every board and machine type. On a Next they address `Ram` directly (a write is
 logged to the SRAM beam log like any SRAM store, so a Layer 2 replay sees it, but
 raises no attribute-mux record); on the other machine types only the pages above
 0x40000 exist, as the RAM pages, and anything below reads 0xFF and drops writes.
