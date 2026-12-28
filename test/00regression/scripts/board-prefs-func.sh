@@ -70,7 +70,7 @@ if want board-prefs-func; then
             "$@" >"$log" 2>&1 &
             pid=$!
             # Both waits last as long as the run lives, up to 75 s each: the window saves
-            # jnext.conf (an fdatasync on the window's UI thread) before it asks, and on a busy disk
+            # jnext.conf (an fdatasync on the UI thread of the window) before it asks, and on a busy disk
             # that alone takes tens of seconds.
             # reads <n>: wait until <n> NR 0x0F reads are logged.
             reads() {
