@@ -3574,11 +3574,12 @@ The same holds for a \f[B]\-\-load\f[R], \f[B]\-\-inject\f[R] or
 keypress still to come.
 .IP \(bu 2
 \f[B]\-\-delayed\-screenshot\-layers\f[R] isolates a layer.
-An excluded layer is composed as if its hardware enable bit were clear,
-so the remaining ones still follow the NR 0x15 priority order and the NR
-0x4A fallback colour shows through where everything is transparent.
-Excluding \f[CR]ula\f[R] also removes the border: the ULA is what draws
-it.
+An excluded layer is composed as if switched off, so the remaining ones
+still follow the NR 0x15 priority order and the NR 0x4A fallback colour
+shows through where everything is transparent.
+Excluding \f[CR]ula\f[R] also removes the border (the ULA is what draws
+it), and an excluded \f[CR]ula\f[R] adds nothing to the blend modes
+either.
 .IP \(bu 2
 Video recording (\f[B]\-\-record\f[R] \f[I]FILE\f[R], or \f[B]File >
 Record MPEG4 Video\f[R]) pipes video and audio to ffmpeg, which must be

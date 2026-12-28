@@ -40,14 +40,16 @@ public:
     //
     // Selects which layers the compositor is allowed to see. A masked-out
     // layer is forced TRANSPARENT at the compositor input, which is
-    // exactly what the hardware does when that layer is disabled:
+    // what the hardware does when that layer is disabled:
     //   ULA      NR 0x68 b7 = 1  → ula_transparent      (zxnext.vhd:7103)
-    //   Layer 2  NR 0x69 b7 = 0  → l2_transparent       (zxnext.vhd:7106)
+    //   Layer 2  NR 0x69 b7 = 0  → l2_transparent       (zxnext.vhd:7121)
     //   Sprites  NR 0x15 b0 = 0  → sprite_transparent   (zxnext.vhd:7118)
     //   Tilemap  NR 0x6B b7 = 0  → tm_transparent       (zxnext.vhd:7109)
     // Everything downstream — the NR 0x15 priority order, the ULA/TM
     // merge, the blend modes, and the NR 0x4A fallback colour — then
-    // behaves per the VHDL with no special-casing.
+    // behaves per the VHDL, with one exception: a masked ULA adds nothing
+    // to blend mode 00 either, whereas NR 0x68 b7 = 1 leaves its colour as
+    // the blend colour there (zxnext.vhd:7100, 7142-7144).
     //
     // The one place that needs the enables and not just the transparency
     // flags is STENCIL: zxnext.vhd:7130 selects the AND-branch only when
@@ -678,8 +680,9 @@ private:
     /// Always operates at FB_WIDTH (640) columns post-G104 Phase 1.
     /// @param fallback_argb  ARGB8888 fallback colour for when all layers are transparent.
     /// @param row  Framebuffer row, used to read the per-line ULA-enable
-    ///             snapshot (ula_enabled_per_line_) for the stencil gate
-    ///             (VHDL zxnext.vhd:7130 requires ula_en_2 = '1').
+    ///             snapshot (ula_enabled_per_line_) for ULA transparency
+    ///             (VHDL zxnext.vhd:7103) and the stencil gate (:7130
+    ///             requires ula_en_2 = '1').
     void composite_scanline(uint32_t* dst, uint32_t fallback_argb, int row);
 
     /// Per-priority-mode specialisation of the compositor inner loop.

@@ -192,8 +192,8 @@ Parallax scrolling demo (steady-state animation).
 ## Per-layer screenshot capture (`--delayed-screenshot-layers`)
 
 Same demo (`beast.nex`) and same frame (100) as `beast-demo` above, captured one
-layer at a time. Excluded layers are composed as if their hardware enable bit were
-clear, so the four images are disjoint slices of the `beast-demo` reference —
+layer at a time. Excluded layers are composed as if switched off (an excluded
+`ula` adds nothing to the blend modes either), so the four images are disjoint slices of the `beast-demo` reference —
 excluding `ula` removes the border too (the ULA draws it), leaving the NR 0x4A
 fallback colour, which beast sets to black.
 

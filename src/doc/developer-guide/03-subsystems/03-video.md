@@ -228,8 +228,8 @@ region aliased at ULA indices 0xC0-0xFF. See
 ## The compositor
 
 `Renderer::render_row` is the whole per-row pipeline: clear the layer buffers,
-render each layer, substitute LoRes, apply the NR 0x68 b7 blank and the ULA
-clip, then call `composite_scanline`. That last step dispatches once per row on
+render each layer, substitute LoRes, apply the ULA clip, then call
+`composite_scanline`, which also applies the NR 0x68 b7 ULA disable. That last step dispatches once per row on
 the NR 0x15 priority into a `composite_scanline_mode<PRIO>` specialisation, so
 the per-pixel loop that follows carries no branch on the mode at all.
 
