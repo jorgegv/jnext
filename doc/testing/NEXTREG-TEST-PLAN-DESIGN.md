@@ -593,7 +593,7 @@ Oracle: the generics `g_board_issue` (`zxnext_top_issue{2,4,5}.vhd:39`: 0, 2, 3)
 Rows `FPB-01`..`FPB-17` (`nextreg_integration_test`, group `FPB-Board`): NR 0x0F per board, read-only, kept across
 resets and state loads (`FPB-01`..`FPB-05`); NR 0x10 core id (`FPB-06`..`FPB-08`, `:5673-5707`); NR 0x04 bank width
 (`FPB-09`..`FPB-11`, `:5709-5738`); NR 0x11 (`FPB-12`, `FPB-13`, `:5208-5217`); NR 0xF0 and 0xF8-0xFA on issue 4/5
-(`FPB-14`..`FPB-17`, `:7420-7580`).
+(`FPB-14`..`FPB-17`, `:7420-7580`); NR 0xF8 reads 0 on issue 2 across resets (`FPB-35`, `:7425`).
 
 The setting, the frontends and the caches: `FPB-20`, `FPB-21` (`config_keys_test`), `FPB-22` (`cli_options_test`),
 `FPB-23`, `FPB-24` (`app_config_test`), `FPB-25` (`preferences_apply_policy_test`), `FPB-26`..`FPB-28`

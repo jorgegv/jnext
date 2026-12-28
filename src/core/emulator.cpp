@@ -3935,13 +3935,13 @@ bool Emulator::init(const EmulatorConfig& cfg, bool preserve_memory)
         return 0x00;
     });
 
-    // NR 0xF8 reads '0' & daddr (zxnext.vhd:6277-6278, :7553-7558).
-    //
-    // KNOWN DIVERGENCE FROM VHDL: on issue 2/3 daddr is wired to 0 (:7425), so
-    // hardware reads 0x00 whatever was written. jnext returns the written byte
-    // with bit 7 clear on every board (row V19R-NMP-NIT-04 pins it).
+    // NR 0xF8 reads '0' & daddr (zxnext.vhd:6277-6278).
+    // Issue 4/5 latch daddr from bits 6:0 of the byte written (:7553-7558).
+    // On issue 2/3 it is wired to 0 (:7425), so the read is 0x00 whatever was
+    // written.
     nextreg_.set_read_handler(0xF8, [this]() -> uint8_t {
-        return static_cast<uint8_t>(nextreg_.cached(0xF8) & 0x7F);
+        return nextreg_.board_issue() >= 2
+                   ? static_cast<uint8_t>(nextreg_.cached(0xF8) & 0x7F) : 0x00;
     });
 
     // NR 0xF9 / 0xFA are the XADC data latches (zxnext.vhd:6280-6284): wired to

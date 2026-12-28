@@ -6627,27 +6627,20 @@ static void test_v19r_nmp_xadc_read_stubs(Emulator& emu) {
               got == 0x00, detail_eq(got, uint8_t{0x00}));
     }
 
-    // V19R-NMP-NIT-04 — NR 0xF8 read masks bit 7.
+    // V19R-NMP-NIT-04 — NR 0xF8 on issue 2/3.
     //
     // VHDL zxnext.vhd:6277-6278: when X"F8" => port_253b_dat <= '0' & nr_f8_xadc_daddr;
-    // Bit 7 is always '0' on read, irrespective of board issue. The write
-    // path at :7553-7558 (Issue 4/5) splits bit 7 to nr_f8_xadc_dwe and
-    // bits 6:0 to nr_f8_xadc_daddr — bit 7 never makes it back through
-    // the read mux. For Issue 2/3 (:7425) nr_f8_xadc_daddr is constant 0,
-    // so the strict Issue-2 read would be 0x00; the conservative stub
-    // `cached & 0x7F` accommodates both paths.
-    //
-    // Pre-V19R the bare cache stored the full byte verbatim, leaking bit 7
-    // on readback. Discriminative: write 0xC5 (bit 7 = 1, bits 6:0 = 0x45)
-    // and verify the read returns 0x45 (bit 7 cleared), not 0xC5.
+    // On issue 2/3 (g_board_issue <= 1, :7425) nr_f8_xadc_daddr is wired to 0,
+    // so a write does not reach the read. The bit-7 mask of the issue 4/5 arm
+    // is FPB-17's.
     {
         hard_reset(emu);
         nr_write(emu, 0xF8, 0xC5);
         const uint8_t got = nr_read(emu, 0xF8);
         check("V19R-NMP-NIT-04",
-              "NR 0xF8 read masks bit 7: write 0xC5 reads back 0x45 "
-              "(VHDL '0' & nr_f8_xadc_daddr) [zxnext.vhd:6277-6278, :7555]",
-              got == 0x45, detail_eq(got, uint8_t{0x45}));
+              "NR 0xF8 on issue 2 reads 0x00 whatever was written: write 0xC5 reads back 0x00 "
+              "(nr_f8_xadc_daddr wired to 0) [zxnext.vhd:6277-6278, :7425]",
+              got == 0x00, detail_eq(got, uint8_t{0x00}));
     }
 
     // V20-NMP-XADC — NR 0xF9 / NR 0xFA XADC d0/d1 composed-read stubs.
@@ -8954,6 +8947,19 @@ static void test_fpb_board() {
         check("FPB-17", "issue 4: NR 0xF8/0xF9/0xFA read back (0x45, 0x12, 0x34) and survive a soft reset (:6277-6284, :7553 on)",
               ok && a == 0x45 && b == 0x12 && c == 0x34 && d == 0x45 && e == 0x12 && f == 0x34,
               fmt("%02X %02X %02X / %02X %02X %02X", a, b, c, d, e, f));
+    }
+    {
+        Emulator emu;
+        const bool ok = fpb_build(emu, Board::Issue2);
+        nr_write(emu, 0xF8, 0xC5);
+        const uint8_t a = nr_read(emu, 0xF8);
+        guest_soft_reset(emu);
+        const uint8_t b = nr_read(emu, 0xF8);
+        nr_write(emu, 0xF8, 0x45);
+        hard_reset(emu);
+        const uint8_t c = nr_read(emu, 0xF8);
+        check("FPB-35", "issue 2: NR 0xF8 reads 0x00 after a write, a soft reset and a hard reset (:7425)",
+              ok && a == 0x00 && b == 0x00 && c == 0x00, fmt("%02X %02X %02X", a, b, c));
     }
 }
 
