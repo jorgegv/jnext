@@ -2958,7 +2958,7 @@ bool Emulator::init(const EmulatorConfig& cfg, bool preserve_memory)
     // i.e. ACTIVE-HIGH combinational held-state of the F9 (M1, bit 0) and
     // F10 (Drive, bit 1) front-panel buttons, sampled live on every NR 0x10
     // read. coreid is tracked in nr_10_coreid_ (5 bits), config_mode-gated
-    // on writes per VHDL Issue 2/3 path. Reset default 0x01 ("00001"),
+    // on writes (which bits land depends on the board). Reset default 0x01 ("00001"),
     // VHDL zxnext.vhd:1133. G56.
     //
     // V16-NMP-01 (Pass-16 verify-audit fix): pre-fix the write_handler

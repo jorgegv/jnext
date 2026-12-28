@@ -2876,11 +2876,12 @@ reports in the log instead of the status bar. Plain F5/F9 and Alt+F5/F9
 are unchanged.
 
 Loading a `.jns` restores the machine *type* as well as its contents, so
-one taken on a Next comes back as a Next whatever **--machine** says. A
-snapshot is only ever taken at a frame boundary: if the debugger has
-stopped the machine part-way through a frame, that frame is completed
-first and the restored machine is up to one frame past where you
-stopped.
+one taken on a Next comes back as a Next whatever **--machine** says.
+The board does not follow the snapshot: the running board (**--board**)
+stays. A snapshot is only ever taken at a frame boundary: if the
+debugger has stopped the machine part-way through a frame, that frame is
+completed first and the restored machine is up to one frame past where
+you stopped.
 
 The attached tape is recorded by its path, with a digest and the deck’s
 position, and put back at that position on load (a tape that came out of
