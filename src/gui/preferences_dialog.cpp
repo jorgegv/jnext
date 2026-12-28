@@ -84,6 +84,7 @@ PreferencesDialog::PreferencesDialog(const AppConfigData& current, QWidget* pare
 
     // --- Fill from `current` ---
     machine_combo_->setCurrentIndex(machine_combo_->findData(static_cast<int>(current.machine_type)));
+    board_combo_->setCurrentIndex(board_combo_->findData(static_cast<int>(current.board)));
     cpu_speed_combo_->setCurrentIndex(cpu_speed_combo_->findData(static_cast<int>(current.cpu_speed)));
     emu_speed_spin_->setValue(current.emulator_speed_percent);
     fast_boot_spin_->setValue(current.fast_boot_seconds);
@@ -186,6 +187,12 @@ QWidget* PreferencesDialog::build_startup_tab() {
     machine_combo_->addItem(tr("Pentagon"), static_cast<int>(MachineType::PENTAGON));
     machine_combo_->addItem(tr("Next"), static_cast<int>(MachineType::ZXN_ISSUE2));
     form->addRow(tr("Machine type:"), machine_combo_);
+
+    board_combo_ = new QComboBox(tab);
+    board_combo_->setObjectName(QStringLiteral("boardCombo"));
+    for (const Board b : {Board::Issue2, Board::Issue4, Board::Issue5})
+        board_combo_->addItem(tr(board_label(b)), static_cast<int>(b));
+    form->addRow(tr("Board:"), board_combo_);
 
     cpu_speed_combo_ = new QComboBox(tab);
     cpu_speed_combo_->addItem(tr(cpu_speed_str(CpuSpeed::MHZ_3_5)), static_cast<int>(CpuSpeed::MHZ_3_5));
@@ -824,6 +831,7 @@ bool PreferencesDialog::remote_host_ok() {
 AppConfigData PreferencesDialog::collect() const {
     AppConfigData cfg;
     cfg.machine_type = static_cast<MachineType>(machine_combo_->currentData().toInt());
+    cfg.board        = static_cast<Board>(board_combo_->currentData().toInt());
     cfg.cpu_speed    = static_cast<CpuSpeed>(cpu_speed_combo_->currentData().toInt());
     cfg.emulator_speed_percent = emu_speed_spin_->value();
     cfg.fast_boot_seconds = fast_boot_spin_->value();

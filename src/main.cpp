@@ -461,6 +461,8 @@ static int run_main(int argc, char* argv[]) {
     MachineType machine_type = MachineType::ZXN_ISSUE2;
     bool        machine_type_set = false;
     std::string machine_arg = "next";  // raw --machine string, for the benchmark label
+    Board       board = Board::Issue2;   // GH #656, --board
+    bool        board_set = false;
     bool        headless = false;
     int         benchmark_frames = 0;  // --benchmark N; 0 = disabled
     std::string benchmark_label;       // --benchmark-label; empty = derive
@@ -659,6 +661,10 @@ static int run_main(int argc, char* argv[]) {
             parse_machine_type(t, machine_type);
             machine_type_set = true;
             machine_arg = t;
+            break;
+        case KeyId::StartupBoard:
+            parse_board(t, board);
+            board_set = true;
             break;
         case KeyId::StartupCpuSpeed:
             cpu_speed_opt = static_cast<int>(num);
@@ -1094,6 +1100,15 @@ static int run_main(int argc, char* argv[]) {
                 }
                 machine_type_set = true;
                 machine_arg = v[0];
+                break;
+            case cli::OptId::Board:
+                if (config_keys::Assignment a;
+                    !via_table(config_keys::KeyId::StartupBoard, v[0], a) ||
+                    !parse_board(a.text, board)) {
+                    startup_report::report("Unknown board: %s (valid: issue2, issue4, issue5, or ks1, ks2, ks3)\n", v[0]);
+                    return 1;
+                }
+                board_set = true;
                 break;
             case cli::OptId::Headless:
                 headless = true;
@@ -3061,6 +3076,14 @@ static int run_main(int argc, char* argv[]) {
 #endif
         return machine_type;
     }();
+    // GH #656: the board, merged the same way.
+    const Board configured_board = [&] {
+#ifdef ENABLE_QT_UI
+        if (!headless)
+            return merge_cli_precedence(board_set, board, gui_app_config.data().board);
+#endif
+        return board;
+    }();
     // --no-sdcard runs the Next's synthetic machine: the saved Preferences machine joins the CLI
     // one in the merge above, so the check made with the CLI value alone (above) cannot see it.
     if (no_sdcard && configured_machine != MachineType::ZXN_ISSUE2) {
@@ -3232,6 +3255,7 @@ static int run_main(int argc, char* argv[]) {
         // Configure emulator before init.
         EmulatorConfig cfg;
         cfg.type = configured_machine;
+        cfg.board = configured_board;
         cfg.sd_card_image = sd_card_image;
         cfg.sd_card_readonly = sdcard_readonly;
         cfg.no_sdcard = no_sdcard;

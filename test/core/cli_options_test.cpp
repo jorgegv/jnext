@@ -1214,6 +1214,15 @@ int main() {
                   !o->terminal && cli::browser_refusal(o->id) == nullptr);
     }
 
+    // FPB-22 (GH #656): --board is the flag of startup.board.
+    {
+        const cli::Option* o = cli::find("--board");
+        const config_keys::Key& k = config_keys::info(config_keys::KeyId::StartupBoard);
+        check("FPB-22", "--board is Documented, takes one value (BOARD) and is the flag of startup.board",
+              o && o->id == cli::OptId::Board && o->doc == cli::Doc::Documented && o->arity == 1 &&
+                  std::string(o->args) == "BOARD" && k.flag && std::string(k.flag) == "--board");
+    }
+
     std::printf("\n====================================\n");
     std::printf("Total: %4d  Passed: %4d  Failed: %4d  Skipped: %4d\n",
                 g_total + g_skip, g_pass, g_fail, g_skip);

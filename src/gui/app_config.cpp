@@ -262,6 +262,10 @@ void AppConfig::load() {
         if (parse_machine_type(mt_key.toStdString(), parsed_mt))
             data_.machine_type = parsed_mt;
 
+        // GH #656: a value that names no board leaves the default.
+        parse_board(settings_.value(N(KeyId::StartupBoard), QString::fromLatin1(board_key(data_.board)))
+                        .toString().toStdString(), data_.board);
+
         const int speed_idx = settings_.value(
             N(KeyId::StartupCpuSpeed), static_cast<int>(data_.cpu_speed)).toInt(&ok);
         if (ok && speed_idx >= config_keys::info(KeyId::StartupCpuSpeed).lo
@@ -520,6 +524,7 @@ void AppConfig::save() const {
 
     settings_.beginGroup(S(KeyId::StartupMachineType));
     settings_.setValue(N(KeyId::StartupMachineType), machine_type_to_key(data_.machine_type));
+    settings_.setValue(N(KeyId::StartupBoard), QString::fromLatin1(board_key(data_.board)));
     settings_.setValue(N(KeyId::StartupCpuSpeed), static_cast<int>(data_.cpu_speed));
     settings_.setValue(N(KeyId::StartupEmulatorSpeedPercent), data_.emulator_speed_percent);
     settings_.setValue(N(KeyId::StartupFastBootSeconds), data_.fast_boot_seconds);

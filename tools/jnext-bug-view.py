@@ -234,6 +234,7 @@ def html_summary(rep):
         ("operating system", "%s %s" % (p.get("os", ""), p.get("os_release", ""))),
         ("architecture", p.get("arch", "")), ("frontend", p.get("frontend", "")),
         ("toolkit", p.get("toolkit", "")), ("machine", m.get("machine", "")),
+        *([("board", m["board"])] if m.get("board") else []),
         ("created (UTC)", m.get("created_utc", "")), ("format version", m.get("format_version", "")),
     ]
     out = [table(rows, ["", ""])]
@@ -453,6 +454,8 @@ def render_text_unsafe(rep, with_memory):
            "platform: %s  os: %s %s  arch: %s" % (p.get("platform", ""), p.get("os", ""), p.get("os_release", ""), p.get("arch", "")),
            "frontend: %s  toolkit: %s" % (p.get("frontend", ""), p.get("toolkit", "")),
            "machine: %s" % m.get("machine", ""), "created (UTC): %s" % m.get("created_utc", "")]
+    if m.get("board"):
+        out.append("board: %s" % m["board"])
     for c in m.get("cards", []):
         if isinstance(c, dict):
             out.append("card %s: %s %s bytes sha256 %s" % (c.get("slot"), c.get("name"), c.get("bytes"), c.get("sha256")))

@@ -385,6 +385,8 @@ bool Emulator::init(const EmulatorConfig& cfg, bool preserve_memory)
     // GH #630: the experimental core reports 3.03.03 in NR 0x01 / NR 0x0E
     // (configuration: re-applied by NextReg::reset() and load_state()).
     nextreg_.set_core_version(cfg.experimental_core_30303 ? 0x33 : 0x32, 0x03);
+    // GH #656: the board issue NR 0x0F reports; configuration like the above.
+    nextreg_.set_board_issue(static_cast<uint8_t>(cfg.board));
     nextreg_.reset();
     // GH #263 — the video owners take the same hard/soft split. A soft reset
     // keeps the BRAMs (palette RAM, sprite attribute and pattern RAM — no
@@ -2489,9 +2491,13 @@ bool Emulator::init(const EmulatorConfig& cfg, bool preserve_memory)
         uint8_t stored;
         if ((v & 0x07) == 0x07) {
             stored = 0x00;                           // VHDL :5210-5211
-        } else {
-            // Issue 2 board ("g_video_inc = 10"): only bit 0 captured.
+        } else if (nextreg_.board_issue() == 0) {
+            // Issue 2 board (g_video_inc = "10"): only bit 0 captured.
             stored = static_cast<uint8_t>(v & 0x01);
+        } else {
+            // Issue 4 / 5 (g_video_inc = "11", zxnext_top_issue4.vhd:2181,
+            // zxnext_top_issue5.vhd:2365): all three bits, :5215.
+            stored = static_cast<uint8_t>(v & 0x07);
         }
         return stored;  // bits 7:3 = 0 implicit (mask 0x07).
     });
@@ -2970,7 +2976,11 @@ bool Emulator::init(const EmulatorConfig& cfg, bool preserve_memory)
     // bits 1:0 are recomposed on every read by the read_handler.
     nextreg_.set_write_handler(0x10, [this](uint8_t v) -> uint8_t {
         if (nextreg_.nr_03_config_mode()) {
-            nr_10_coreid_ = static_cast<uint8_t>(v & 0x1F);
+            if (nextreg_.board_issue() < 2) {
+                nr_10_coreid_ = static_cast<uint8_t>(v & 0x1F);     // :5677-5687
+            } else if ((v & 0x10) == 0 && (v & 0x0F) != 0x0F) {
+                nr_10_coreid_ = static_cast<uint8_t>(v & 0x0F);     // issue 4/5, :5691-5707
+            }
         }
         // Cache stores the static (button-less) portion. Read-handler
         // recomposes bits 1:0 live from i_SPKEY_BUTTONS at read time
@@ -3891,94 +3901,57 @@ bool Emulator::init(const EmulatorConfig& cfg, bool preserve_memory)
         return static_cast<uint8_t>(nr_da_iotrap_cause_ & 0x03);
     });
 
-    // V19R-NMP-NIT-03 — NR 0xF0 XADC composed-read stub.
+    // NR 0xF0 / 0xF8 / 0xF9 / 0xFA: the Xilinx XADC and device DNA. The arm
+    // depends on the board (GH #656).
     //
-    // VHDL zxnext.vhd:6273-6274 read mux:
-    //   when X"F0" => port_253b_dat <= nr_f0_xdev_cmd;
+    // Issue 2/3 (g_board_issue <= 1, zxnext.vhd:7420-7436): all four are wired
+    // to 0. NR 0xF8 is the exception here: see below.
     //
-    // The driver of `nr_f0_xdev_cmd` is board-issue dependent:
-    //   • Issue 2/3 (g_board_issue <= 1, zxnext.vhd:7420-7436):
-    //     nr_f0_xdev_cmd is hard-wired to (others => '0') — always 0x00,
-    //     irrespective of writes to NR 0xF0.
-    //   • Issue 4/5 (g_board_issue >= 2, zxnext.vhd:7438-7484):
-    //     `nr_f0_xdev_cmd` composes from XADC live state (`i_XADC_BUSY`,
-    //     `nr_f0_xadc_eoc`, `nr_f0_xadc_eos`) when xadc/xdna are enabled.
-    //
-    // jnext seeds NR 0x0F (= g_board_issue) to 0x00 (Issue 2; see
-    // src/port/nextreg.cpp). The Issue 2 VHDL path therefore applies,
-    // and the VHDL-faithful readback is a constant 0x00. The XADC and
-    // XDNA blocks are not modeled in jnext — there is no boot path nor
-    // any NextZXOS code that depends on the XADC temperature/voltage
-    // monitor, so this stub is conservative.
-    //
-    // Pre-V19R the read fell through to `regs_[0xF0]` which leaked the
-    // raw last-written byte (Class-(c) inert divergence). The stub
-    // returns the VHDL-correct constant regardless of writes.
-    nextreg_.set_read_handler(0xF0, []() -> uint8_t {
+    // Issue 4/5 (g_board_issue >= 2, zxnext.vhd:7438 on): NR 0xF0 holds a
+    // select bit (1 at reset) and two enables, written only when bits 7:6 are
+    // "11" (:7463-7465). Reading it (:7474-7484) gives, selected,
+    // 1000 00<xadc><dna>; else the DNA bit; else the XADC status
+    // 0 busy 0000 eoc eos. No DNA or XADC is modelled: DNA reads 0 (no serial
+    // number) and the status reads 0x03 (not busy, conversion and sequence
+    // done), so that a wait for either ends. The latches live in regs_[0xF0] as
+    // select<<7 | xadc<<1 | dna; reset() sets it to 0x80.
+    nextreg_.set_write_handler(0xF0, [this](uint8_t v) -> uint8_t {
+        if (nextreg_.board_issue() < 2) return v;
+        uint8_t enables = static_cast<uint8_t>(nextreg_.cached(0xF0) & 0x03);
+        if ((v & 0xC0) == 0xC0) {
+            const bool b0 = (v & 0x01) != 0;
+            const bool b1 = (v & 0x02) != 0;
+            enables = static_cast<uint8_t>(((b1 && !b0) ? 0x02 : 0x00) |
+                                           ((b0 && !b1) ? 0x01 : 0x00));
+        }
+        return static_cast<uint8_t>((v & 0x80) | enables);
+    });
+    nextreg_.set_read_handler(0xF0, [this]() -> uint8_t {
+        if (nextreg_.board_issue() < 2) return 0x00;
+        const uint8_t s = nextreg_.cached(0xF0);
+        if (s & 0x80) return static_cast<uint8_t>(0x80 | (s & 0x03));
+        if (s & 0x01) return 0x00;                  // DNA shift-out
+        if (s & 0x02) return 0x03;                  // XADC status
         return 0x00;
     });
 
-    // V19R-NMP-NIT-04 — NR 0xF8 XADC-daddr readback bit-7 mask.
+    // NR 0xF8 reads '0' & daddr (zxnext.vhd:6277-6278, :7553-7558).
     //
-    // VHDL zxnext.vhd:6277-6278 read mux:
-    //   when X"F8" => port_253b_dat <= '0' & nr_f8_xadc_daddr;
-    // Bit 7 is hard-wired to '0' on read regardless of board issue.
-    //
-    // VHDL write path zxnext.vhd:7553-7558 (Issue 4/5):
-    //   nr_f8_xadc_dwe   <= nr_wr_dat(7);     -- bit 7 stored elsewhere
-    //   nr_f8_xadc_daddr <= nr_wr_dat(6:0);   -- only 7 bits land in daddr
-    // For Issue 2/3 path zxnext.vhd:7425, nr_f8_xadc_daddr is (others=>'0')
-    // — writes don't update it at all; the readback is therefore always 0.
-    //
-    // jnext is Issue 2 per NR 0x0F = 0x00, so the strictest VHDL-faithful
-    // stub would return 0x00 always. The conservative-but-Issue-4/5-aware
-    // stub is `regs_[0xF8] & 0x7F` — that drops the bit-7 leak and matches
-    // VHDL for any board issue (jnext could conceivably be retargeted to
-    // Issue 4/5 in the future).
-    //
-    // Pre-V19R the bare cache stored the full byte, leaking bit 7 on
-    // readback (Class-(c) inert divergence). The XADC is not modeled and
-    // never exercised by NextZXOS boot, so this is non-functional, but the
-    // strict VHDL-faithfulness rule requires the mask.
+    // KNOWN DIVERGENCE FROM VHDL: on issue 2/3 daddr is wired to 0 (:7425), so
+    // hardware reads 0x00 whatever was written. jnext returns the written byte
+    // with bit 7 clear on every board (row V19R-NMP-NIT-04 pins it).
     nextreg_.set_read_handler(0xF8, [this]() -> uint8_t {
         return static_cast<uint8_t>(nextreg_.cached(0xF8) & 0x7F);
     });
 
-    // V20-NMP-XADC — NR 0xF9 / NR 0xFA XADC d0/d1 composed-read stubs.
-    //
-    // VHDL zxnext.vhd:6280-6284 read mux:
-    //   when X"F9" => port_253b_dat <= nr_f9_xadc_d0;
-    //   when X"FA" => port_253b_dat <= nr_fa_xadc_d1;
-    //
-    // The drivers of these signals are board-issue dependent:
-    //   • Issue 2/3 (g_board_issue <= 1, zxnext.vhd:7420-7436):
-    //     `nr_f9_xadc_d0` and `nr_fa_xadc_d1` are hard-wired to
-    //     (others => '0') (lines 7428-7429), irrespective of writes to
-    //     NR 0xF9/0xFA. The NR-write decoder still strobes `nr_f9_we` /
-    //     `nr_fa_we` (lines 4823-4824, 4904-4905), but the register
-    //     signals themselves are never updated on the Issue 2/3 path.
-    //   • Issue 4/5 (g_board_issue >= 2, zxnext.vhd:7438+):
-    //     The clocked processes around line 7570+ latch `nr_wr_dat` into
-    //     `nr_f9_xadc_d0` / `nr_fa_xadc_d1` on `nr_f9_we` / `nr_fa_we`.
-    //     The 16-bit XADC `o_XADC_DI` output (line 1719) concatenates
-    //     them as `nr_fa_xadc_d1 & nr_f9_xadc_d0`.
-    //
-    // jnext seeds NR 0x0F (= g_board_issue) to 0x00 (Issue 2; see
-    // src/port/nextreg.cpp). The Issue 2 VHDL path therefore applies,
-    // and the VHDL-faithful readback is a constant 0x00 for both NR 0xF9
-    // and NR 0xFA. The XADC block is not modeled in jnext — no NextZXOS
-    // boot path nor any application is known to depend on the XADC
-    // temperature/voltage monitor, so this stub is conservative.
-    //
-    // Pre-V20 the reads fell through to `regs_[0xF9]` / `regs_[0xFA]`
-    // which leaked the raw last-written byte (Class-(c) inert
-    // divergence). The stubs return the VHDL-correct constant
-    // regardless of writes. Same shape as V19R-NMP-NIT-03 for NR 0xF0.
-    nextreg_.set_read_handler(0xF9, []() -> uint8_t {
-        return 0x00;
+    // NR 0xF9 / 0xFA are the XADC data latches (zxnext.vhd:6280-6284): wired to
+    // 0 on issue 2/3 (:7428-7429), the last byte written on issue 4/5 (the
+    // unmodelled XADC never loads them).
+    nextreg_.set_read_handler(0xF9, [this]() -> uint8_t {
+        return nextreg_.board_issue() >= 2 ? nextreg_.cached(0xF9) : 0x00;
     });
-    nextreg_.set_read_handler(0xFA, []() -> uint8_t {
-        return 0x00;
+    nextreg_.set_read_handler(0xFA, [this]() -> uint8_t {
+        return nextreg_.board_issue() >= 2 ? nextreg_.cached(0xFA) : 0x00;
     });
 
     // Register 0x03: Machine type + config_mode transitions.
@@ -4197,22 +4170,17 @@ bool Emulator::init(const EmulatorConfig& cfg, bool preserve_memory)
 
     // Register 0x04: ROM/RAM bank select used by tbblue.fw's load_roms() to
     // populate Spectrum/DivMMC/Multiface ROMs in SRAM while config_mode=1.
-    // VHDL zxnext.vhd:1104,5716-5732 — we take all 8 bits (Issue-5 behaviour);
-    // out-of-range banks fall back to 0xFF reads via Ram::page_ptr()==nullptr.
+    // The stored width depends on the board (VHDL zxnext.vhd:5709-5738).
     nextreg_.set_write_handler(0x04, [this](uint8_t v) -> uint8_t {
-        // VHDL zxnext.vhd:5709-5722 (gen_romram_234, board issue ≤ 2):
-        //   nr_04_romram_bank <= '0' & nr_wr_dat(6 downto 0);
-        // i.e. bit 7 is forced to zero on Issue 2/3/4 boards (jnext defaults
-        // to ZXN_ISSUE2 — see emulator_config.h:67). Issue 5 stores the full
-        // 8 bits (gen_romram_5, :5724-5736). VERIFY4 / pass-4: prior code
-        // forwarded the raw byte verbatim to the SRAM address compose, so a
-        // firmware write of NR 0x04 with bit 7 set would route slot 0/1
-        // page index `(0xFF << 1) | slot` = page 0x1FE/0x1FF, out of the
-        // emulated 1 MiB SRAM range (256 × 8 KiB pages = pages 0..0xFF).
-        const uint8_t bank = static_cast<uint8_t>(v & 0x7F);
+        // Issue 2/3/4 (gen_romram_234, :5717) force bit 7 to '0'; issue 5
+        // (gen_romram_5, :5732) stores all 8 bits. A bank >= 0x80 on issue 5
+        // addresses SRAM past the 2 MB jnext models: it reaches no page
+        // (Ram::page_ptr returns nullptr), so writes are lost.
+        const uint8_t bank = static_cast<uint8_t>(
+            nextreg_.board_issue() >= 3 ? v : (v & 0x7F));
         nextreg_.set_nr_04_romram_bank(bank);
         mmu_.set_nr_04_romram_bank(bank);
-        Log::emulator()->debug("NextREG 0x04 <- {:#04x}  (romram_bank, masked to {:#04x})", v, bank);
+        Log::emulator()->debug("NextREG 0x04 <- {:#04x}  (romram_bank, stored {:#04x})", v, bank);
         // G149: VHDL zxnext.vhd:5878-6289 read-mux has no entry for NR 0x04
         // (write-only ROM/RAM bank latch; only consumed by the SRAM
         // address-composition path). Fall-through is (others => '0'); return
@@ -8653,6 +8621,7 @@ Emulator::WarmStartProgress Emulator::prepare_warm_start(uint32_t max_frames)
     warm_start::Identity id;
     id.machine_type   = static_cast<uint8_t>(config_.type);
     id.experimental_core_30303 = config_.experimental_core_30303;   // GH #630: its own cache file
+    id.board = config_.board;                                      // GH #656: likewise
     id.format_version = warm_start::kFormatVersion;
     id.recording_version = warm_start::kRecordingVersion;
 
@@ -8987,6 +8956,7 @@ bool Emulator::instant_boot_state(std::vector<uint8_t>& state)
     id.boot = true;
     id.machine_type = static_cast<uint8_t>(config_.type);
     id.experimental_core_30303 = config_.experimental_core_30303;
+    id.board = config_.board;
     id.format_version = warm_start::kFormatVersion;
     id.recording_version = warm_start::kBootRecordingVersion;
     {

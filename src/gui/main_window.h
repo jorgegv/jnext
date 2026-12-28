@@ -411,6 +411,12 @@ public:
     using RebootCallback = std::function<void(MachineType)>;
     void set_reboot_callback(RebootCallback cb) { reboot_callback_ = std::move(cb); }
 
+    // GH #656 - the board of every later cold boot. The frontend owns the
+    // EmulatorConfig, so an accepted board change is handed to it before the
+    // reboot callback runs.
+    using BoardCallback = std::function<void(Board)>;
+    void set_board_callback(BoardCallback cb) { board_callback_ = std::move(cb); }
+
     // Issue #40 — the "switching machine restarts the emulator" confirmation.
     // Injectable so apply_preferences() is reachable by tests without a modal
     // Qt dialog blocking forever; when unset it puts up the real QMessageBox.
@@ -659,7 +665,7 @@ private:
     void on_open_preferences();
     /// The real modal confirmation, used when no ConfirmRestartCallback is
     /// installed (i.e. always, in production).
-    bool confirm_machine_restart_dialog(MachineType requested);
+    bool confirm_machine_restart_dialog(MachineType requested, Board board, bool board_only);
 
     /// Recompute the window's fixed size from the widget + chrome.
     void apply_fixed_window_size();
@@ -694,6 +700,7 @@ private:
     std::unique_ptr<PokDialog> pok_dialog_;
     std::unique_ptr<TapeBrowserDialog> tape_browser_;   // GH #617: made on first use
     RebootCallback   reboot_callback_;
+    BoardCallback    board_callback_;     // GH #656
     ConfirmRestartCallback confirm_restart_callback_;
     ConfirmDesktopOpenCallback confirm_desktop_open_callback_;
     /// open_from_desktop() is asking: the question's own event loop can

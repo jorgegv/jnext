@@ -87,6 +87,7 @@ enum class OptId {
     SnapshotMode,
     QuickSnapshotKeep,
     Machine,
+    Board,
     Headless,
     Benchmark,
     BenchmarkLabel,
@@ -282,6 +283,9 @@ inline constexpr Option OPTIONS[] = {
     { "--machine", 1, Doc::Documented, OptId::Machine,
       "TYPE",
       "Machine type: 48k, 128k, plus3, pentagon, next (default)" },
+    { "--board", 1, Doc::Documented, OptId::Board,
+      "BOARD",
+      "Next board: issue2 (default), issue4, issue5 (or ks1, ks2, ks3)" },
     { "--load", 1, Doc::Documented, OptId::Load,
       "FILE",
       "Load a program file (auto-detect format by extension)\n"

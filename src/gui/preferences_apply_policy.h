@@ -3,9 +3,10 @@
 // Issue #40 — what pressing "Apply" in the Preferences dialog is allowed to do.
 //
 // "Apply" means *apply these settings to what is running*. Every setting in the
-// dialog can be pushed into a live machine EXCEPT the machine type: a 48K and a
-// Next are different machines, and switching between them is a power cycle, not
-// a setting. The old code re-applied the machine type unconditionally on every
+// dialog can be pushed into a live machine EXCEPT the machine type and the board
+// (GH #656): a 48K and a Next, or a KS1 and a KS3 Next, are different machines,
+// and switching between them is a power cycle, not a setting. What follows says
+// "machine type" for both. The old code re-applied the machine type unconditionally on every
 // Apply, so changing a joypad source rebooted the machine and threw away
 // whatever the user was running.
 //
@@ -25,14 +26,16 @@
 // MainWindow under the offscreen QPA platform (the esc_break_test.cpp pattern)
 // and asserts on what actually happens to the running machine.
 
-#include "memory/contention.h"   // MachineType
+#include "core/emulator_config.h"   // MachineType, Board
 
 /// Does applying `requested` to a machine currently running `running` require a
-/// cold boot? The machine type is the ONLY preference that cannot be applied to
-/// a running machine.
+/// cold boot? The machine type and the board are the ONLY preferences that
+/// cannot be applied to a running machine.
 constexpr bool preferences_restart_required(MachineType running,
-                                            MachineType requested) {
-    return running != requested;
+                                            MachineType requested,
+                                            Board running_board = Board::Issue2,
+                                            Board requested_board = Board::Issue2) {
+    return running != requested || running_board != requested_board;
 }
 
 /// What an Apply should actually do.

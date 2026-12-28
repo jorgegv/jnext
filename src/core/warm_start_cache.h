@@ -7,6 +7,8 @@
 #include <utility>
 #include <vector>
 
+#include "core/emulator_config.h"   // Board (GH #656)
+
 /// Warm-start state cache — the on-disk half of GH #234 / GH #72.
 ///
 /// `--load` skips the firmware (the boot ROM at 0x0000-0x1FFF would clobber
@@ -171,6 +173,11 @@ struct Identity {
     /// own recording instead of overwriting one another's.
     bool experimental_core_30303 = false;
 
+    /// The board (GH #656): a recording holds NextREG and RAM made on one board.
+    /// Like the flag above it selects the cache FILE and is not in the header;
+    /// issue 2 keeps the names it had.
+    Board board = Board::Issue2;
+
     /// The BOOT recording of instant boot, not a NEX recording: selects the file
     /// (`boot-m<N>.jwss`), and the key is the firmware's read set (`sd_image_sha256`
     /// holds `boot_digest()`, `sd_image_mtime` and the sd2 fields are 0). Not in the on-disk
@@ -221,9 +228,9 @@ std::string cache_dir();
 /// leaving an orphan beside it.
 std::string cache_path(uint8_t machine_type);
 
-/// The cache file of an identity: `cache_path(machine_type)`, or, for an
-/// experimental-core-30303 recording, `warm-start-m<N>-x30303.jwss`; a boot recording
-/// (`boot`) is `boot-m<N>.jwss` / `boot-m<N>-x30303.jwss`. The ONE place
+/// The cache file of an identity: `cache_path(machine_type)`, or
+/// `warm-start-m<N>[-issue4|-issue5][-x30303].jwss`; a boot recording
+/// (`boot`) is `boot-m<N>...` with the same suffixes. The ONE place
 /// that picks the file name; load(), store() and the log lines go through it.
 std::string cache_path(const Identity& id);
 

@@ -17,11 +17,14 @@
 
 #include "core/emulator.h"
 #include "core/jns_snapshot.h"
+#include "core/log.h"
 #include "peripheral/sd_card.h"
 #include "save/jns_container.h"
 #include "save/zip_archive.h"
 #include "../row_id.h"
 #include "../test_portable.h"
+
+#include <spdlog/sinks/ringbuffer_sink.h>
 
 #include <algorithm>
 #include <cstdarg>
@@ -500,6 +503,50 @@ int main() {
                   wrote && read && named && !dst->dma().ddma_enabled(),
                   det("wrote=%d read=%d ignored_keys=%zu %s", wrote, read, lrep.ignored_keys.size(), why.c_str()));
         }
+    }
+
+    // FPB-31 (GH #656): NR 0x0F is a generic. A .jns saved on issue 5 loads on issue 2, which keeps
+    // reading its own board and says so once; on the same board nothing is said.
+    {
+        auto machine = [](Board board) {
+            auto e = std::make_unique<Emulator>();
+            EmulatorConfig cfg;
+            cfg.type = MachineType::ZXN_ISSUE2;
+            cfg.rewind_buffer_frames = 0;
+            cfg.board = board;
+            e->init(cfg);
+            return e;
+        };
+        auto src = machine(Board::Issue5);
+        for (int i = 0; i < 3; ++i) src->run_frame();
+        jnext::JnsSaveOptions so;
+        jnext::JnsLoadReport rep;
+        std::string why;
+        std::vector<uint8_t> z;
+        const bool wrote = src->save_jns(so, z, rep, why);
+        // Loads into `dst` and returns how many "board issue" warnings the load logged (-1 = failed).
+        auto load_warnings = [&](Emulator& dst) {
+            auto ring = std::make_shared<spdlog::sinks::ringbuffer_sink_mt>(1024);
+            auto log = Log::nextreg();
+            log->sinks().push_back(ring);
+            jnext::JnsLoadOptions lo;
+            jnext::JnsLoadReport lrep;
+            const bool ok = wrote && dst.load_jns(z.data(), z.size(), lo, lrep, why);
+            log->sinks().pop_back();
+            int n = 0;
+            for (const auto& line : ring->last_formatted())
+                if (line.find("board issue") != std::string::npos) ++n;
+            return ok ? n : -1;
+        };
+        auto two = machine(Board::Issue2);
+        auto five = machine(Board::Issue5);
+        const int n2 = load_warnings(*two);
+        const int n5 = load_warnings(*five);
+        const int id2 = two->nextreg().read(0x0F), id5 = five->nextreg().read(0x0F);
+        check("FPB-31", "a .jns saved on issue 5 loads on issue 2, which still reads NR 0x0F = 0x00 and warns once; "
+                        "loaded on issue 5 it reads 0x03 with no warning",
+              wrote && n2 == 1 && n5 == 0 && id2 == 0x00 && id5 == 0x03,
+              det("wrote=%d warn2=%d warn5=%d id2=%02X id5=%02X %s", wrote, n2, n5, id2, id5, why.c_str()));
     }
 
     if (!dir.empty()) {

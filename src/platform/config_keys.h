@@ -53,6 +53,7 @@ enum class Owner : uint8_t { AppConfig, DebuggerWindow };
 /// to compile (-Werror=switch) when a row is added without an arm.
 enum class KeyId : uint8_t {
     StartupMachineType,
+    StartupBoard,
     StartupCpuSpeed,
     StartupEmulatorSpeedPercent,
     StartupWindowScale,
@@ -143,6 +144,9 @@ inline constexpr Key KEYS[] = {
     { KeyId::StartupMachineType, "startup", "machine_type", Type::Machine, 0, 0,
       "48k|128k|plus3|pentagon|next", "--machine", QT | SDL | HEADLESS, false, Owner::AppConfig, nullptr,
       "Machine type to start" },
+    { KeyId::StartupBoard, "startup", "board", Type::Word, 0, 0,
+      "issue2|issue4|issue5", "--board", QT | SDL | HEADLESS, false, Owner::AppConfig, nullptr,
+      "Next board to emulate (ks1, ks2 and ks3 name the same three)" },
     { KeyId::StartupCpuSpeed, "startup", "cpu_speed", Type::Int, 0, 3,
       "0..3", "--cpu-speed", QT | SDL | HEADLESS, false, Owner::AppConfig, nullptr,
       "CPU speed at start: 0 = 3.5, 1 = 7, 2 = 14, 3 = 28 MHz" },

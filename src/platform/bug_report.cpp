@@ -344,6 +344,7 @@ ValueRule config_value_rule(config_keys::KeyId id)
     using K = config_keys::KeyId;
     switch (id) {
         case K::StartupMachineType:
+        case K::StartupBoard:
         case K::StartupCpuSpeed:
         case K::StartupEmulatorSpeedPercent:
         case K::StartupWindowScale:
@@ -1078,6 +1079,7 @@ std::vector<uint8_t> build(Emulator& emu, const dbg::Debugger& d, const Inputs& 
         {"frontend", in.frontend}, {"toolkit", in.toolkit},
     };
     man["machine"] = machine_type_key(cfg.type);
+    man["board"] = board_key(cfg.board);
     json mem = json{{"included", ram_ships}};
     if (!ram_ships)
         mem["withheld"] = json{{"code", ram_withheld_code(withheld)}, {"reason", ram_withheld_reason(withheld)}};

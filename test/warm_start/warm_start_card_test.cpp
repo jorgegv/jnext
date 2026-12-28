@@ -297,6 +297,26 @@ int main() {
                   std::filesystem::exists(cache, ec)));
     }
 
+    // ── FPB-34 (GH #656) ─────────────────────────────────────────────
+    {
+        warm_start::Identity bid;
+        bid.machine_type = static_cast<uint8_t>(MachineType::ZXN_ISSUE2);
+        bid.board = Board::Issue5;
+        const std::string bcache = warm_start::cache_path(bid);
+        const auto plain_before = read_file(cache);
+        EmulatorConfig bc = card_config(card, false);
+        bc.board = Board::Issue5;
+        Emulator e;
+        e.init(bc);
+        LogTap tap(Log::emulator());
+        const bool ok = e.ensure_warm_start_state();
+        check("FPB-34",
+              "a program-load recording on issue 5 goes to its own cache file and leaves the issue 2 one untouched",
+              ok && tap.count(kRecorded) == 1 && std::filesystem::exists(bcache, ec) && bcache != cache &&
+                  !plain_before.empty() && plain_before == read_file(cache),
+              det("ok=%d recorded=%d exists=%d", ok, tap.count(kRecorded), std::filesystem::exists(bcache, ec)));
+    }
+
     std::filesystem::remove_all(dir, ec);
     std::printf("\nTotal: %4d  Passed: %4d  Failed: %4d  Skipped: %4d\n",
                 g_total, g_pass, g_fail, 0);

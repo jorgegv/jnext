@@ -483,6 +483,13 @@ bool QtApp::init(int argc, char* argv[]) {
         cold_boot();
     });
 
+    // GH #656 - an accepted board change, written into config_ for the cold boot
+    // that follows and every later one.
+    main_window_->set_board_callback([this](Board board) {
+        config_.board = board;
+        config_set_   = true;
+    });
+
     // GH #25 — the ESP-01 cannot be built or torn down on a running machine
     // (Emulator::setup_esp()), so a Preferences change is written into config_
     // and picked up by the next cold boot — a hard reset, a menu load, or the

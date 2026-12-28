@@ -3805,14 +3805,21 @@ void MainWindow::apply_startup_config(const AppConfigData& cfg, bool program_cpu
     }
 }
 
-bool MainWindow::confirm_machine_restart_dialog(MachineType requested) {
+bool MainWindow::confirm_machine_restart_dialog(MachineType requested, Board board,
+                                                bool board_only) {
+    const QString text =
+        board_only ? tr("Switching to the %1 board restarts the emulator - anything currently "
+                        "running will be lost.\n\nRestart now?\n\n"
+                        "(Choosing No keeps the machine running and applies the new "
+                        "board the next time jnext starts.)")
+                         .arg(tr(board_label(board)))
+                   : tr("Switching to %1 restarts the emulator - anything currently "
+                        "running will be lost.\n\nRestart now?\n\n"
+                        "(Choosing No keeps the machine running and applies the new "
+                        "machine type the next time jnext starts.)")
+                         .arg(tr(machine_type_str(requested)));
     const auto answer = QMessageBox::question(
-        this, tr("Change Machine Type"),
-        tr("Switching to %1 restarts the emulator - anything currently "
-           "running will be lost.\n\nRestart now?\n\n"
-           "(Choosing No keeps the machine running and applies the new "
-           "machine type the next time jnext starts.)")
-            .arg(tr(machine_type_str(requested))),
+        this, board_only ? tr("Change Board") : tr("Change Machine Type"), text,
         QMessageBox::Yes | QMessageBox::No, QMessageBox::No);
     return answer == QMessageBox::Yes;
 }
@@ -3832,13 +3839,17 @@ void MainWindow::apply_preferences(const AppConfigData& cfg) {
     // Declining leaves the machine running and the new type persisted (the
     // dialog saved it before calling us), so it takes effect on next launch.
     const bool restart_required =
-        emulator_ && preferences_restart_required(emulator_->config().type,
-                                                  cfg.machine_type);
+        emulator_ && preferences_restart_required(emulator_->config().type, cfg.machine_type,
+                                                  emulator_->config().board, cfg.board);
+    // Which of the two differs, read before anything reboots the machine.
+    const bool type_changed  = emulator_ && emulator_->config().type != cfg.machine_type;
+    const bool board_changed = emulator_ && emulator_->config().board != cfg.board;
     bool confirmed = false;
     if (restart_required) {
         confirmed = confirm_restart_callback_
                         ? confirm_restart_callback_(cfg.machine_type)
-                        : confirm_machine_restart_dialog(cfg.machine_type);
+                        : confirm_machine_restart_dialog(cfg.machine_type, cfg.board,
+                                                         !type_changed);
     }
 
     // GH #25 — the ESP settings go to the frontend BEFORE anything below can
@@ -3865,14 +3876,24 @@ void MainWindow::apply_preferences(const AppConfigData& cfg) {
 
     const PreferencesApplyOutcome outcome = preferences_apply_outcome(restart_required, confirmed);
     switch (outcome) {
-    case PreferencesApplyOutcome::RebootThenApplyLive:
-        on_machine_type(cfg.machine_type);
+    case PreferencesApplyOutcome::RebootThenApplyLive: {
+        // GH #656: the board first, so the one cold boot below is built from it.
+        const bool board_handed = board_changed && board_callback_ && reboot_callback_;
+        if (board_handed) board_callback_(cfg.board);
+        else if (board_changed)
+            Log::platform()->error("Board change to {} ignored: no board or reboot callback installed.",
+                                   board_label(cfg.board));
+        // on_machine_type() does nothing for an unchanged type, so a board-only
+        // change asks for the cold boot itself.
+        if (type_changed) on_machine_type(cfg.machine_type);
+        else if (board_handed) reboot_callback_(cfg.machine_type);
         break;
+    }
     case PreferencesApplyOutcome::DeferMachineType:
         Log::platform()->info(
-            "Preferences: machine type {} saved but NOT applied (restart "
-            "declined); it takes effect on next launch.",
-            machine_type_str(cfg.machine_type));
+            "Preferences: machine type {}, board {} saved but NOT applied (restart "
+            "declined); they take effect on next launch.",
+            machine_type_str(cfg.machine_type), board_label(cfg.board));
         break;
     case PreferencesApplyOutcome::ApplyLiveOnly:
         break;
