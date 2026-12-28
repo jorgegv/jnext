@@ -3390,7 +3390,7 @@ the guest's own driver talks to. Both are called out below.</p>
 </tbody>
 </table>
 <p>Format selection is by <strong>file extension</strong>: for <code>--load</code> in <code>src/main.cpp</code>
-(the <code>ext</code> chain, <code>src/main.cpp:3787-3881</code>), and again in the GUI's file dialogs and in the headless
+(the <code>ext</code> chain, <code>src/main.cpp:3811-3905</code>), and again in the GUI's file dialogs and in the headless
 snapshot writer. There is no content sniffing of programs, and an extension jnext does not
 recognise is a hard error naming the supported set rather than a guess at what
 the file might be. The one exception is an archive (below), which is recognised
@@ -4131,7 +4131,8 @@ the starting CPU speed is written, and before any recorder or fast boot is armed
   (<code>SdCardDevice::read_guest_sector()</code>, through the journal, never an overlay). <code>Emulator::instant_boot()</code>
   derives the same digest from a throwaway machine at start; any change to a sector the firmware read,
   to a host-extracted ROM or to the card's size is a miss, and any write elsewhere on the card is not.</li>
-<li><strong>The file is <code>boot-m&lt;N&gt;.jwss</code></strong> (<code>-x30303</code> under the experimental core): the NEX recording's
+<li><strong>The file is <code>boot-m&lt;N&gt;.jwss</code></strong> (<code>-issue4</code> or <code>-issue5</code> for that board, then
+  <code>-x30303</code> under the experimental core; the NEX recording's name takes the same suffixes): the NEX recording's
   <code>JNEXTWS4</code> layout with the run count <code>N</code> in the 4 bytes at header offset 76 (reserved and zero
   before, so NEX files read as they did) and <code>N</code> 8-byte runs between the header and the payload.
   <code>warm_start::load_boot()</code> bounds <code>N</code> (4096) and the total (65536 sectors), requires strictly

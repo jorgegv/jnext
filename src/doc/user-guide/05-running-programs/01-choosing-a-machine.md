@@ -42,6 +42,32 @@ JNEXT reads the BASIC ROMs from, exactly as real Next hardware does. See
 
 *A 48K start-up screen, and the Next booting NextZXOS.*
 
+## The board
+
+A ZX Spectrum Next was made with more than one circuit board. Pick the one
+JNEXT emulates with `--board`, or with **Board** on the Startup tab of the
+Preferences:
+
+| `--board` | Also | Board | NextREG 0x0F |
+|---|---|---|---|
+| `issue2` | `ks1` | Issue 2, the first Kickstarter (**default**) | 0x00 |
+| `issue4` | `ks2` | Issue 4, the second Kickstarter | 0x02 |
+| `issue5` | `ks3` | Issue 5, the third Kickstarter | 0x03 |
+
+A program sees the board in NextREG 0x0F. On issue 4 and 5, NextREG 0x11
+keeps all three bits of the video timing, NextREG 0x10 refuses some core
+numbers, and NextREG 0xF0 and 0xF8-0xFA (the chip's sensors and serial number)
+answer. On issue 5, NextREG 0x04 keeps all eight bits.
+
+What is not emulated, on any board: there is 2 MB of RAM (an issue 5 board has
+more, which JNEXT does not have yet), the serial number reads as empty and the
+sensors give no values, there is no floppy disc bus on the expansion connector,
+and the ESP's flow control is not used.
+
+Changing the board means a new machine, as changing the machine type does. The
+board applies to every machine type. The firmware of an older SD card may refuse
+to start on issue 5; the card JNEXT downloads starts on it.
+
 > The Pentagon is the Next's own Pentagon 128 personality, the one the Next
 > firmware's machine menu starts: it uses the 128K ROM (`128.rom` on the SD
 > card). It is not a model of the original Russian clone's hardware.

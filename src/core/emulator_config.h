@@ -87,6 +87,49 @@ inline const char* machine_type_key(MachineType t) {
     return "next";
 }
 
+/// GH #656 — the ZX Next board being emulated. The values are the FPGA top
+/// levels' `g_board_issue` generic (zxnext_top_issue{2,4,5}.vhd:39), which is
+/// what NR 0x0F reports and what zxnext.vhd's board generates test (<= 1, >= 2,
+/// >= 3). Issue 3 (value 1) is not offered. `MachineType::ZXN_ISSUE2` means
+/// "the Next" on every board, whatever its name says.
+enum class Board : uint8_t { Issue2 = 0, Issue4 = 2, Issue5 = 3 };
+
+/// Canonical key of a Board (`--board`, `startup.board`, the settings file).
+inline const char* board_key(Board b) {
+    switch (b) {
+        case Board::Issue2: return "issue2";
+        case Board::Issue4: return "issue4";
+        case Board::Issue5: return "issue5";
+    }
+    return "issue2";
+}
+
+/// Display string of a Board.
+inline const char* board_label(Board b) {
+    switch (b) {
+        case Board::Issue2: return "Issue 2 (KS1)";
+        case Board::Issue4: return "Issue 4 (KS2)";
+        case Board::Issue5: return "Issue 5 (KS3)";
+    }
+    return "unknown";
+}
+
+/// Parse a board name: a whole key (`issue2|issue4|issue5`) or its Kickstarter
+/// synonym (`ks1|ks2|ks3`), surrounding blanks ignored, ASCII case folded (no
+/// locale). Returns false and leaves `out` alone for anything else.
+inline bool parse_board(const std::string& s, Board& out) {
+    const char* blanks = " \t\r\n";
+    const size_t b = s.find_first_not_of(blanks);
+    if (b == std::string::npos) return false;
+    std::string w = s.substr(b, s.find_last_not_of(blanks) - b + 1);
+    for (auto& c : w)
+        if (c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a');
+    if (w == "issue2" || w == "ks1") { out = Board::Issue2; return true; }
+    if (w == "issue4" || w == "ks2") { out = Board::Issue4; return true; }
+    if (w == "issue5" || w == "ks3") { out = Board::Issue5; return true; }
+    return false;
+}
+
 /// Task 28 — parse a `--rtc` datetime of the form "YYYY-MM-DD HH:MM:SS"
 /// (ISO-8601 "YYYY-MM-DDTHH:MM:SS" also accepted, so the value can be
 /// passed where shell quoting is awkward, e.g. regression_tests.conf)
@@ -149,6 +192,7 @@ inline bool parse_rtc_datetime(const std::string& s, std::tm& out) {
 
 struct EmulatorConfig {
     MachineType type        = MachineType::ZXN_ISSUE2;
+    Board       board       = Board::Issue2;   // GH #656, `--board`
     bool        turbo_sound = false;      // Enable TurboSound (3× AY chips)
     CpuSpeed    cpu_speed   = CpuSpeed::MHZ_3_5;
 

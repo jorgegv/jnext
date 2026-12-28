@@ -1393,7 +1393,7 @@ int main() {
         // THE LIST: a key added to config_keys::KEYS is blanked unless it is decided here and in
         // bug_report.cpp's config_value_rule().
         const std::set<std::string> expected = {
-            "startup.machine_type", "startup.cpu_speed", "startup.emulator_speed_percent", "startup.window_scale",
+            "startup.machine_type", "startup.board", "startup.cpu_speed", "startup.emulator_speed_percent", "startup.window_scale",
             "startup.crt_filter", "startup.crt_shader", "startup.crt_shader_style", "startup.silent",
             "startup.tape_fast_load", "startup.tape_auto_play", "startup.when_slow_prefer",
             "startup.fast_boot_seconds", "startup.fast_boot_hide_screen", "startup.instant_boot", "startup.check_for_updates",
@@ -1436,6 +1436,21 @@ int main() {
               r.ok && two && es[0]["disasm"] == trace_mnemonic(tl.at(0)) && es[0]["disasm"] == "LD A,$42" &&
                   es[1]["disasm"] == trace_mnemonic(tl.at(1)) && es[1]["disasm"] == "?",
               fmtf("ok=%d two=%d", r.ok, two));
+    }
+
+    // ---- FPB-32 the manifest names the emulated board (GH #656) ----------------------------
+    {
+        EmulatorConfig cfg = nocard_config();
+        cfg.board = Board::Issue5;
+        Session s5 = open_session(cfg);
+        Report r5 = make_report(s5);
+        Session s2 = nocard_session();
+        Report r2 = make_report(s2);
+        const json m5 = r5.ok ? r5.js("manifest.json") : json::object();
+        const json m2 = r2.ok ? r2.js("manifest.json") : json::object();
+        check("FPB-32", "manifest.json names the board beside the machine: issue5, and issue2 by default",
+              m5.value("board", "") == "issue5" && m2.value("board", "") == "issue2",
+              fmtf("i5='%s' default='%s'", m5.value("board", "").c_str(), m2.value("board", "").c_str()));
     }
 
     std::error_code ec;

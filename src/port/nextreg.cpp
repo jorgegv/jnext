@@ -213,7 +213,21 @@ void NextReg::reset() {
     // set bus-port-propagate mask.
     const uint8_t saved_8a = regs_[0x8A];
 
+    // GH #656: on issue 4/5 NR 0xF8..0xFA are registers with no reset clause
+    // (zxnext.vhd:7553 on); on issue 2/3 they are wired to 0 (:7424-7429) and
+    // the cache is wiped as before.
+    const uint8_t saved_f8 = regs_[0xF8];
+    const uint8_t saved_f9 = regs_[0xF9];
+    const uint8_t saved_fa = regs_[0xFA];
+
     regs_.fill(0);
+    if (board_issue_ >= 2) {
+        regs_[0xF0] = 0x80;   // select = 1, XADC/DNA off (zxnext.vhd:7446-7469)
+        regs_[0xF8] = saved_f8;
+        regs_[0xF9] = saved_f9;
+        regs_[0xFA] = saved_fa;
+    }
+    regs_[0x0F] = board_issue_;
     regs_[0x80] = computed_80;
     regs_[0x7F] = saved_7f;
     regs_[0x8C] = computed_8c;
@@ -482,8 +496,9 @@ void NextReg::write(uint8_t reg, uint8_t val) {
     // (because no handler was registered), polluting the cache and
     // causing subsequent reads to return the polluted byte instead of
     // the static generic. Drop those writes silently — the install-time
-    // values from reset() (regs_[0x01]=0x32, regs_[0x0E]=0x03,
-    // regs_[0x0F]=0x00) become the read-back source of truth.
+    // values from reset() (regs_[0x01] / [0x0E] = the configured core
+    // version, regs_[0x0F] = the configured board issue) become the read-back
+    // source of truth.
     //
     // V22-NMP-01 (Pass-22) — REJECTED by independent reviewer. The
     // commented-out `nr_c2_we`/`nr_c3_we` at zxnext.vhd:5601-5605 are
@@ -656,4 +671,14 @@ void NextReg::load_state(StateReader& r)
     // is replaced by this build's configured core version.
     regs_[0x01] = core_version_;
     regs_[0x0E] = core_sub_version_;
+    // NR 0x0F is a generic too (GH #656): the running board wins, and a state
+    // saved on another board says so once.
+    if (regs_[0x0F] != board_issue_) {
+        Log::nextreg()->warn(
+            "loaded state was saved on a board issue {} Next; this machine is issue {} "
+            "(NR 0x0F reads the running board)",
+            static_cast<int>(regs_[0x0F]) + 2,
+            static_cast<int>(board_issue_) + 2);
+        regs_[0x0F] = board_issue_;
+    }
 }

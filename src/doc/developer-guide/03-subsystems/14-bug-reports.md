@@ -16,7 +16,7 @@ member not listed there is never written. Member names follow the container's gr
 
 | Member | Content | Shipped |
 |---|---|---|
-| `manifest.json` | `format_version` (1), `created_utc`, `producer` (version, platform, OS, architecture, frontend, toolkit), `machine`, `memory` (`included`, or `withheld` with a code and a reason), `cards`, `programs`, `members`, `warnings` | always |
+| `manifest.json` | `format_version` (1), `created_utc`, `producer` (version, platform, OS, architecture, frontend, toolkit), `machine`, `board`, `memory` (`included`, or `withheld` with a code and a reason), `cards`, `programs`, `members`, `warnings` | always |
 | `settings.json` | the command line (paths reduced to `<path>/name`), the settings file as `section.key` to value (the Qt frontend reads it through `AppConfig::file_for_report()` and the writer blanks what could name the host; the SDL and headless frontends read none and it says "not read by this frontend"), and the session switches | always |
 | `machine.json` | registers, the 256 NextREGs with names, the paging map, video (raster, ULA, clip windows, 128 sprites, Copper state, eight palettes), interrupts, DivMMC, Multiface, audio | always; the Copper program only with memory |
 | `state/<subsystem>.json` | the `.jns` per-subsystem state, filtered by key class (below) | always, filtered |

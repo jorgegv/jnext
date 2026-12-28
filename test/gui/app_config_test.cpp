@@ -2088,6 +2088,46 @@ static void test_full_border_keys(QTemporaryDir& dir) {
 // ── AC-116 / AC-117: GH #616 - `[startup] reload_on_change` (off by default) ──────────────────────────────
 // Oracle: the issue's request ("have as a settings option") and the owner's decision on it (a Preferences check box, off
 // by default, `--set startup.reload_on_change=`); the key row is Bool true|false, so `maybe` is refused; read from the real file.
+// ── FPB-23 / FPB-24: GH #656 - `[startup] board` ───────────────────────────
+static void test_board_key(QTemporaryDir& dir) {
+    set_group("AC-BOARD");
+    const QString none = fresh_ini_path(dir, "board-none");
+    AppConfig empty(none);
+    empty.load();
+    bool round = true;
+    std::string raws;
+    const struct { Board b; const char* key; } all[] = {
+        {Board::Issue2, "issue2"}, {Board::Issue4, "issue4"}, {Board::Issue5, "issue5"}};
+    for (const auto& e : all) {
+        const QString p = fresh_ini_path(dir, (std::string("board-") + e.key).c_str());
+        { AppConfig w(p); w.load(); w.data().board = e.b; w.save(); }
+        AppConfig back(p);
+        back.load();
+        const std::string raw = raw_text(p, "startup/board");
+        raws += raw + " ";
+        round = round && raw == e.key && back.data().board == e.b;
+    }
+    check("FPB-23", "startup/board saves as issue2|issue4|issue5 and loads back; a file without it gives issue 2",
+          round && AppConfigData().board == Board::Issue2 && empty.data().board == Board::Issue2, raws);
+
+    std::string bad;
+    int i = 0;
+    for (const char* v : {"issue3", "issue5x", "", "ks4", "3"}) {
+        const QString p = fresh_ini_path(dir, ("board-bad" + std::to_string(i++)).c_str());
+        { QSettings s(p, QSettings::IniFormat); s.setValue("startup/board", QString::fromLatin1(v)); }
+        AppConfig back(p);
+        back.load();
+        if (back.data().board != Board::Issue2) bad += std::string("'") + v + "' ";
+    }
+    const QString ks = fresh_ini_path(dir, "board-ks3");
+    { QSettings s(ks, QSettings::IniFormat); s.setValue("startup/board", QStringLiteral("ks3")); }
+    AppConfig kb(ks);
+    kb.load();
+    if (kb.data().board != Board::Issue5) bad += "ks3 ";
+    check("FPB-24", "a damaged startup/board value loads as issue 2; a hand-written ks3 is read as issue 5",
+          bad.empty(), bad);
+}
+
 static void test_reload_on_change(QTemporaryDir& dir) {
     set_group("AC-RELOAD");
     using config_keys::KeyId;
@@ -2162,6 +2202,7 @@ int main() {
     test_check_for_updates(dir);
     test_gamepad_mappings(dir);
     test_full_border_keys(dir);
+    test_board_key(dir);
     test_reload_on_change(dir);
 
     std::printf("\n");

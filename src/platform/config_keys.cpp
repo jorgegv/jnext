@@ -112,6 +112,11 @@ bool canon_value(const Key& k, const std::string& key, const std::string& val,
                     }
                     break;
                 }
+                case KeyId::StartupBoard: {
+                    Board b;
+                    if (parse_board(val, b)) { canon = board_key(b); return true; }
+                    break;
+                }
                 default: {
                     const int i = word_index(k.values, v);
                     if (i >= 0) { canon = std::string(word_at(k.values, i)); return true; }

@@ -2347,6 +2347,73 @@ void test_gamepad_mappings_control()
           " startup_silent=" + std::to_string(startup_silent));
 }
 
+/// FPB-26/27/28 (GH #656) - a board change is a power cycle, like a machine-type change.
+void test_board_change()
+{
+    auto run = [](Fixture& f, MachineType type, Board board, std::vector<Board>& boards) {
+        f.win.set_board_callback([&f, &boards](Board b) {
+            boards.push_back(b);
+            f.order.push_back("board");
+        });
+        AppConfigData c = live_prefs(type);
+        c.board = board;
+        f.win.apply_preferences(c);
+    };
+    const std::vector<std::string> board_then_reboot = {"board", "reboot"};
+    {
+        Fixture f(MachineType::ZX48K);
+        f.answer = true;
+        std::vector<Board> boards;
+        run(f, MachineType::ZX48K, Board::Issue5, boards);
+        const bool only = f.confirms.size() == 1 && f.order == board_then_reboot &&
+                          boards == std::vector<Board>{Board::Issue5} &&
+                          f.reboots == std::vector<MachineType>{MachineType::ZX48K} && live_applied(f);
+        Fixture g(MachineType::ZX48K);
+        g.answer = true;
+        std::vector<Board> boards2;
+        run(g, MachineType::ZX128K, Board::Issue4, boards2);
+        const bool both = g.confirms.size() == 1 && g.order == board_then_reboot &&
+                          boards2 == std::vector<Board>{Board::Issue4} &&
+                          g.reboots == std::vector<MachineType>{MachineType::ZX128K};
+        check("FPB-26", "an accepted board change hands the board to the frontend before the one reboot, "
+                        "alone or with a machine-type change",
+              only && both, "only=" + std::to_string(only) + " both=" + std::to_string(both));
+    }
+    {
+        Fixture f(MachineType::ZX48K);
+        f.answer = false;
+        std::vector<Board> boards;
+        run(f, MachineType::ZX48K, Board::Issue5, boards);
+        check("FPB-27", "a declined board change asks once, reboots nothing, hands the frontend no board and still "
+                        "applies the live settings",
+              f.confirms.size() == 1 && f.reboots.empty() && boards.empty() &&
+                  f.emu.config().board == Board::Issue2 && live_applied(f),
+              "confirms=" + std::to_string(f.confirms.size()) + " reboots=" + std::to_string(f.reboots.size()) +
+                  " boards=" + std::to_string(boards.size()) + " " + live_detail(f));
+    }
+    {
+        AppConfigData initial;
+        initial.board = Board::Issue4;
+        PreferencesDialog dlg(initial);
+        auto* combo = dlg.findChild<QComboBox*>(QStringLiteral("boardCombo"));
+        AppConfigData got;
+        QObject::connect(&dlg, &PreferencesDialog::apply_requested,
+                         [&](const AppConfigData& cfg) { got = cfg; });
+        auto* buttons = dlg.findChild<QDialogButtonBox*>();
+        auto* apply = buttons ? buttons->button(QDialogButtonBox::Apply) : nullptr;
+        bool shown = combo && combo->count() == 3 && combo->currentData().toInt() == 2 &&
+                     combo->currentText() == QStringLiteral("Issue 4 (KS2)");
+        if (apply) apply->click();
+        const bool kept = got.board == Board::Issue4;
+        if (combo) combo->setCurrentIndex(combo->findText(QStringLiteral("Issue 5 (KS3)")));
+        if (apply) apply->click();
+        check("FPB-28", "the Preferences Board combo lists three boards, shows the configured one and collects the chosen one",
+              shown && kept && got.board == Board::Issue5,
+              "shown=" + std::to_string(shown) + " kept=" + std::to_string(kept) +
+                  " got=" + std::to_string(static_cast<int>(got.board)));
+    }
+}
+
 int main(int argc, char** argv)
 {
     qputenv("QT_QPA_PLATFORM", "offscreen");
@@ -2394,6 +2461,7 @@ int main(int argc, char** argv)
     test_instant_boot_control();
     test_user_interface_tab_layout();
     test_gamepad_mappings_control();
+    test_board_change();
 
     std::printf("Total: %4d  Passed: %4d  Failed: %4d  Skipped: %4d\n",
                 g_total, g_pass, g_fail, 0);

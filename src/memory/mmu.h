@@ -516,9 +516,10 @@ public:
     /// zxnDDMA physical access (GH #630, ZXNDDMA-INTERIM-REQUIREMENTS DDMA-P-01..-P-04):
     /// `phys` is the DMA's 22-bit SRAM address, no MMU. A Next machine's `ram_` IS the
     /// SRAM, addressed as the VHDL sram_addr (ROMs and DivMMC/Multiface/alt ROM below
-    /// 0x40000, RAM page n at 0x40000 + n * 0x2000), wrapped at 2 MB (issue 2 leaves
-    /// SRAM address bit 21 unconnected, zxnext_top_issue2.vhd:1283, :2432). The bank 5 /
-    /// bank 7 BRAMs are separate buffers there, so these never touch them (DDMA-P-03).
+    /// 0x40000, RAM page n at 0x40000 + n * 0x2000), wrapped at 2 MB: issue 2 and 4 have
+    /// no SRAM address bit 21 (zxnext.vhd:1645-1649). KNOWN DIVERGENCE FROM VHDL: issue 5
+    /// drives it (:1652-1658); that upper SRAM is not modelled, so there too a DMA access
+    /// wraps here (GH #654). The bank 5 / bank 7 BRAMs are separate buffers there, so these never touch them (DDMA-P-03).
     /// No write protection (OP-11). A write is logged BEFORE the store so Layer 2's beam
     /// replay sees it (sram_beam_log.h writers list).
     uint8_t phys_read(uint32_t phys) const {

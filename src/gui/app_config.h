@@ -31,6 +31,7 @@ struct AppConfigData {
 
     // --- Startup defaults (applied when the CLI did not override them) ---
     MachineType machine_type           = MachineType::ZXN_ISSUE2;
+    Board       board                  = Board::Issue2;   // GH #656
     CpuSpeed    cpu_speed              = CpuSpeed::MHZ_3_5;
     int         emulator_speed_percent = 100;   // 10..1000, matches --speed's clamp
     int         window_scale           = 1;     // matches MainWindow's default (G104)

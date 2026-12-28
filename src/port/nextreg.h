@@ -94,9 +94,9 @@ public:
     // through while config_mode=1 (see zxnext.vhd:3044-3050). Owned by NextReg
     // so the value survives selected-register shuffling; the MMU consults the
     // Emulator-pushed mirror rather than reaching back through NextReg.
-    // VHDL issue-5 boards take all 8 bits (line 5732); older boards mask bit 7
-    // (line 5717). We keep the full 8 bits and let out-of-range banks fall
-    // back to 0xFF reads via Ram::page_ptr() returning nullptr.
+    // The NR 0x04 write handler applies the board's mask: issue 5 takes all 8
+    // bits (:5732), older boards force bit 7 to 0 (:5717). A bank past the
+    // modelled SRAM (issue 5, bank >= 0x80) reaches no page: writes are lost.
     uint8_t nr_04_romram_bank() const { return nr_04_romram_bank_; }
     void    set_nr_04_romram_bank(uint8_t v) { nr_04_romram_bank_ = v; }
 
@@ -171,6 +171,16 @@ public:
         regs_[0x0E] = sub_version;
     }
 
+    /// The board issue NR 0x0F reports (the VHDL g_board_issue generic,
+    /// zxnext.vhd:5920-5921): 0 = issue 2 (default), 2 = issue 4, 3 = issue 5
+    /// (GH #656). Configuration like the core version: applied by reset() and
+    /// re-applied after load_state().
+    void set_board_issue(uint8_t issue) {
+        board_issue_ = issue;
+        regs_[0x0F] = issue;
+    }
+    uint8_t board_issue() const { return board_issue_; }
+
     void save_state(class StateWriter& w) const;
     void load_state(class StateReader& r);
 
@@ -180,6 +190,7 @@ public:
 private:
     uint8_t core_version_     = 0x32;  // NR 0x01 (g_version)
     uint8_t core_sub_version_ = 0x03;  // NR 0x0E (g_sub_version)
+    uint8_t board_issue_      = 0;     // NR 0x0F (g_board_issue)
     std::array<uint8_t, 256> regs_{};
     uint8_t selected_ = 0x24;  // VHDL zxnext.vhd:4594-4596 reset default
     bool nr_03_config_mode_ = true;  // VHDL zxnext.vhd:1102 power-on default '1'

@@ -6627,27 +6627,20 @@ static void test_v19r_nmp_xadc_read_stubs(Emulator& emu) {
               got == 0x00, detail_eq(got, uint8_t{0x00}));
     }
 
-    // V19R-NMP-NIT-04 — NR 0xF8 read masks bit 7.
+    // V19R-NMP-NIT-04 — NR 0xF8 on issue 2/3.
     //
     // VHDL zxnext.vhd:6277-6278: when X"F8" => port_253b_dat <= '0' & nr_f8_xadc_daddr;
-    // Bit 7 is always '0' on read, irrespective of board issue. The write
-    // path at :7553-7558 (Issue 4/5) splits bit 7 to nr_f8_xadc_dwe and
-    // bits 6:0 to nr_f8_xadc_daddr — bit 7 never makes it back through
-    // the read mux. For Issue 2/3 (:7425) nr_f8_xadc_daddr is constant 0,
-    // so the strict Issue-2 read would be 0x00; the conservative stub
-    // `cached & 0x7F` accommodates both paths.
-    //
-    // Pre-V19R the bare cache stored the full byte verbatim, leaking bit 7
-    // on readback. Discriminative: write 0xC5 (bit 7 = 1, bits 6:0 = 0x45)
-    // and verify the read returns 0x45 (bit 7 cleared), not 0xC5.
+    // On issue 2/3 (g_board_issue <= 1, :7425) nr_f8_xadc_daddr is wired to 0,
+    // so a write does not reach the read. The bit-7 mask of the issue 4/5 arm
+    // is FPB-17's.
     {
         hard_reset(emu);
         nr_write(emu, 0xF8, 0xC5);
         const uint8_t got = nr_read(emu, 0xF8);
         check("V19R-NMP-NIT-04",
-              "NR 0xF8 read masks bit 7: write 0xC5 reads back 0x45 "
-              "(VHDL '0' & nr_f8_xadc_daddr) [zxnext.vhd:6277-6278, :7555]",
-              got == 0x45, detail_eq(got, uint8_t{0x45}));
+              "NR 0xF8 on issue 2 reads 0x00 whatever was written: write 0xC5 reads back 0x00 "
+              "(nr_f8_xadc_daddr wired to 0) [zxnext.vhd:6277-6278, :7425]",
+              got == 0x00, detail_eq(got, uint8_t{0x00}));
     }
 
     // V20-NMP-XADC — NR 0xF9 / NR 0xFA XADC d0/d1 composed-read stubs.
@@ -8719,6 +8712,257 @@ static void test_c303_nextreg_read() {
     }
 }
 
+// ── FPB — the emulated board, issue 2 / 4 / 5 (GH #656) ─────────────
+//
+// The VHDL builds one of two or three arms per register from the generics
+// g_board_issue (zxnext_top_issue{2,4,5}.vhd:39: 0, 2, 3) and g_video_inc
+// (top_issue2.vhd:40 "10"; top_issue4.vhd:2181, top_issue5.vhd:2365 "11").
+
+static bool fpb_build(Emulator& emu, Board board) {
+    EmulatorConfig cfg;
+    cfg.type = MachineType::ZXN_ISSUE2;
+    cfg.rewind_buffer_frames = 0;
+    cfg.board = board;
+    return emu.init(cfg);
+}
+
+static void fpb_config_mode(Emulator& emu) { nr_write(emu, 0x03, 0x07); }   // zxnext.vhd:5147-5151
+
+static uint8_t fpb_core_id(Emulator& emu) {
+    return static_cast<uint8_t>((nr_read(emu, 0x10) >> 2) & 0x1F);          // :5924
+}
+
+static void fpb_load_nextreg(Emulator& from, Emulator& into) {
+    StateWriter measure; from.nextreg().save_state(measure);
+    std::vector<uint8_t> buf(measure.position());
+    StateWriter w(buf.data(), buf.size()); from.nextreg().save_state(w);
+    StateReader r(buf.data(), buf.size());
+    into.nextreg().load_state(r);
+}
+
+static void test_fpb_board() {
+    set_group("FPB-Board");
+
+    auto id_of = [](Board b) -> int {
+        Emulator emu;
+        return fpb_build(emu, b) ? nr_read(emu, 0x0F) : -1;
+    };
+    {
+        Emulator emu;                       // the default configuration
+        const bool ok = build_next_emulator(emu);
+        const uint8_t v = nr_read(emu, 0x0F);
+        check("FPB-01", "NR 0x0F reads 0x00 with the default configuration (issue 2, top_issue2.vhd:39, :5921)",
+              ok && v == 0x00, fmt("nr0F=%02X", v));
+    }
+    {
+        const int v = id_of(Board::Issue4);
+        check("FPB-02", "NR 0x0F reads 0x02 on issue 4 (top_issue4.vhd:39)", v == 0x02, fmt("nr0F=%d", v));
+    }
+    {
+        const int v = id_of(Board::Issue5);
+        check("FPB-03", "NR 0x0F reads 0x03 on issue 5 (top_issue5.vhd:39)", v == 0x03, fmt("nr0F=%d", v));
+    }
+    {
+        Emulator emu;
+        const bool ok = fpb_build(emu, Board::Issue5);
+        nr_write(emu, 0x0F, 0xFF);
+        const uint8_t a = nr_read(emu, 0x0F);
+        guest_soft_reset(emu);
+        const uint8_t b = nr_read(emu, 0x0F);
+        hard_reset(emu);
+        const uint8_t c = nr_read(emu, 0x0F);
+        check("FPB-04", "issue 5: NR 0x0F is 0x03 after a write, a soft reset and a hard reset (no write strobe)",
+              ok && a == 0x03 && b == 0x03 && c == 0x03, fmt("write=%02X soft=%02X hard=%02X", a, b, c));
+    }
+    {
+        Emulator i2, i5;
+        const bool ok = fpb_build(i2, Board::Issue2) && fpb_build(i5, Board::Issue5);
+        fpb_load_nextreg(i2, i5);
+        const uint8_t on5 = nr_read(i5, 0x0F);
+        fpb_load_nextreg(i5, i2);
+        const uint8_t on2 = nr_read(i2, 0x0F);
+        check("FPB-05", "a state saved on another board reads the running board's NR 0x0F (a generic, not state)",
+              ok && on5 == 0x03 && on2 == 0x00, fmt("2->5=%02X 5->2=%02X", on5, on2));
+    }
+    {
+        Emulator emu;
+        const bool ok = fpb_build(emu, Board::Issue2);
+        fpb_config_mode(emu);
+        nr_write(emu, 0x10, 0x1F);
+        const uint8_t a = fpb_core_id(emu);
+        nr_write(emu, 0x10, 0x0F);
+        const uint8_t b = fpb_core_id(emu);
+        check("FPB-06", "issue 2, config mode: NR 0x10 takes all five core id bits (0x1F, 0x0F) (:5677-5687)",
+              ok && a == 0x1F && b == 0x0F, fmt("1F->%02X 0F->%02X", a, b));
+    }
+    auto coreid_45 = [](Board board, uint8_t (&got)[4]) {
+        Emulator emu;
+        const bool ok = fpb_build(emu, board);
+        fpb_config_mode(emu);
+        const uint8_t writes[4] = {0x05, 0x13, 0x0F, 0x0E};
+        for (int i = 0; i < 4; ++i) {
+            nr_write(emu, 0x10, writes[i]);
+            got[i] = fpb_core_id(emu);
+        }
+        return ok;
+    };
+    {
+        uint8_t g[4] = {};
+        const bool ok = coreid_45(Board::Issue4, g);
+        check("FPB-07", "issue 4: NR 0x10 refuses a core id with bit 4 set or low nibble 1111 (0x05,0x13,0x0F,0x0E -> 5,5,5,0x0E) (:5700)",
+              ok && g[0] == 5 && g[1] == 5 && g[2] == 5 && g[3] == 0x0E,
+              fmt("%02X %02X %02X %02X", g[0], g[1], g[2], g[3]));
+    }
+    {
+        uint8_t g[4] = {};
+        const bool ok = coreid_45(Board::Issue5, g);
+        check("FPB-08", "issue 5: NR 0x10 refuses the same core ids (:5691, g_board_issue >= 2)",
+              ok && g[0] == 5 && g[1] == 5 && g[2] == 5 && g[3] == 0x0E,
+              fmt("%02X %02X %02X %02X", g[0], g[1], g[2], g[3]));
+    }
+    // NR 0x04 routes 0x0000-0x3FFF to SRAM page (bank << 1) | a13 in config mode (:3044-3050).
+    auto bank_lands = [](Board board) {
+        Emulator emu;
+        if (!fpb_build(emu, board)) return false;
+        fpb_config_mode(emu);
+        nr_write(emu, 0x04, 0x85);
+        emu.ram().page_ptr(0x0A)[0] = 0x11;
+        emu.mmu().write(0x0000, 0xA5);
+        return emu.ram().page_ptr(0x0A)[0] == 0xA5;
+    };
+    {
+        const bool a = bank_lands(Board::Issue2), b = bank_lands(Board::Issue4);
+        check("FPB-09", "issue 2 and 4: NR 0x04 = 0x85 selects bank 0x05, bit 7 is dropped (:5717)",
+              a && b, fmt("issue2=%d issue4=%d", a, b));
+    }
+    {
+        Emulator emu;
+        const bool ok = fpb_build(emu, Board::Issue5);
+        fpb_config_mode(emu);
+        emu.ram().page_ptr(0x0A)[0] = 0x11;
+        emu.ram().page_ptr(0x00)[0] = 0x22;
+        nr_write(emu, 0x04, 0x85);
+        emu.mmu().write(0x0000, 0xA5);
+        const uint8_t p0a = emu.ram().page_ptr(0x0A)[0], p00 = emu.ram().page_ptr(0x00)[0];
+        const uint8_t rd = nr_read(emu, 0x04);
+        check("FPB-10", "issue 5: NR 0x04 = 0x85 keeps bit 7 (:5732): a write reaches neither bank 0x05 nor bank 0, NR 0x04 reads 0",
+              ok && p0a == 0x11 && p00 == 0x22 && rd == 0x00, fmt("page0A=%02X page00=%02X nr04=%02X", p0a, p00, rd));
+    }
+    {
+        Emulator emu;
+        const bool ok = fpb_build(emu, Board::Issue5);
+        fpb_config_mode(emu);
+        nr_write(emu, 0x04, 0xFF);
+        emu.mmu().write(0x0000, 0x5A);
+        emu.mmu().write(0x3FFF, 0x5A);
+        (void)emu.mmu().read(0x0000);
+        (void)emu.mmu().read(0x3FFF);
+        nr_write(emu, 0x04, 0x05);
+        emu.ram().page_ptr(0x0A)[0] = 0x11;
+        emu.mmu().write(0x0000, 0xC3);
+        const uint8_t p0a = emu.ram().page_ptr(0x0A)[0];
+        check("FPB-11", "issue 5: bank 0xFF, past the modelled SRAM, is harmless to write and read and bank 0x05 still routes afterwards",
+              ok && p0a == 0xC3, fmt("page0A=%02X", p0a));
+    }
+    auto nr11_06 = [](Board board) -> int {
+        Emulator emu;
+        if (!fpb_build(emu, board)) return -1;
+        fpb_config_mode(emu);
+        nr_write(emu, 0x11, 0x06);
+        return nr_read(emu, 0x11);
+    };
+    {
+        const int a = nr11_06(Board::Issue2), b = nr11_06(Board::Issue4), c = nr11_06(Board::Issue5);
+        check("FPB-12", "config mode, NR 0x11 = 0x06 stores bit 0 on issue 2 and all three bits on issue 4/5 (:5212-5216)",
+              a == 0 && b == 6 && c == 6, fmt("issue2=%d issue4=%d issue5=%d", a, b, c));
+    }
+    {
+        bool all = true;
+        std::string d;
+        for (const Board board : {Board::Issue4, Board::Issue5}) {
+            Emulator emu;
+            const bool ok = fpb_build(emu, board);
+            fpb_config_mode(emu);
+            nr_write(emu, 0x11, 0x05);
+            nr_write(emu, 0x11, 0x07);
+            const uint8_t seven = nr_read(emu, 0x11);
+            nr_write(emu, 0x11, 0x05);
+            nr_write(emu, 0x03, 0x03);          // leaves config mode
+            nr_write(emu, 0x11, 0x02);
+            const uint8_t held = nr_read(emu, 0x11);
+            all = all && ok && seven == 0 && held == 5;
+            d += fmt("[%d: 07->%02X held=%02X]", static_cast<int>(board), seven, held);
+        }
+        check("FPB-13", "issue 4/5: NR 0x11 = 111 stores 000, and a write outside config mode is ignored (:5209-5211)",
+              all, d);
+    }
+    {
+        Emulator i2, i4, i5;
+        const bool ok = fpb_build(i2, Board::Issue2) && fpb_build(i4, Board::Issue4) &&
+                        fpb_build(i5, Board::Issue5);
+        const uint8_t a2 = nr_read(i2, 0xF0), a4 = nr_read(i4, 0xF0), a5 = nr_read(i5, 0xF0);
+        nr_write(i4, 0xF0, 0xC2);
+        guest_soft_reset(i4);
+        const uint8_t r4 = nr_read(i4, 0xF0);
+        check("FPB-14", "NR 0xF0 reads 0x80 after reset on issue 4/5 (also after a soft reset), 0x00 on issue 2 (:7424, :7446-7469)",
+              ok && a2 == 0x00 && a4 == 0x80 && a5 == 0x80 && r4 == 0x80,
+              fmt("i2=%02X i4=%02X i5=%02X i4-soft=%02X", a2, a4, a5, r4));
+    }
+    {
+        Emulator emu;
+        const bool ok = fpb_build(emu, Board::Issue4);
+        const uint8_t writes[6] = {0xC1, 0xC2, 0xC3, 0xC0, 0xC2, 0x81};
+        uint8_t got[6] = {};
+        for (int i = 0; i < 6; ++i) {
+            nr_write(emu, 0xF0, writes[i]);
+            got[i] = nr_read(emu, 0xF0);
+        }
+        check("FPB-15", "issue 4: NR 0xF0 enables change only with bits 7:6 = 11 and never both: C1,C2,C3,C0,C2,81 -> 81,82,80,80,82,82 (:7463-7465)",
+              ok && got[0] == 0x81 && got[1] == 0x82 && got[2] == 0x80 && got[3] == 0x80 &&
+                  got[4] == 0x82 && got[5] == 0x82,
+              fmt("%02X %02X %02X %02X %02X %02X", got[0], got[1], got[2], got[3], got[4], got[5]));
+    }
+    {
+        Emulator emu;
+        const bool ok = fpb_build(emu, Board::Issue4);
+        bool xadc = true, dna = true;
+        nr_write(emu, 0xF0, 0xC2);
+        nr_write(emu, 0xF0, 0x00);
+        for (int i = 0; i < 8; ++i) xadc = (nr_read(emu, 0xF0) == 0x03) && xadc;
+        nr_write(emu, 0xF0, 0xC1);
+        nr_write(emu, 0xF0, 0x00);
+        for (int i = 0; i < 8; ++i) dna = (nr_read(emu, 0xF0) == 0x00) && dna;
+        check("FPB-16", "issue 4, deselected: the XADC status reads 0x03 (not busy, done) and the DNA bit 0, every time (:7479-7484)",
+              ok && xadc && dna, fmt("xadc=%d dna=%d", xadc, dna));
+    }
+    {
+        Emulator emu;
+        const bool ok = fpb_build(emu, Board::Issue4);
+        nr_write(emu, 0xF8, 0xC5);
+        nr_write(emu, 0xF9, 0x12);
+        nr_write(emu, 0xFA, 0x34);
+        const uint8_t a = nr_read(emu, 0xF8), b = nr_read(emu, 0xF9), c = nr_read(emu, 0xFA);
+        guest_soft_reset(emu);
+        const uint8_t d = nr_read(emu, 0xF8), e = nr_read(emu, 0xF9), f = nr_read(emu, 0xFA);
+        check("FPB-17", "issue 4: NR 0xF8/0xF9/0xFA read back (0x45, 0x12, 0x34) and survive a soft reset (:6277-6284, :7553 on)",
+              ok && a == 0x45 && b == 0x12 && c == 0x34 && d == 0x45 && e == 0x12 && f == 0x34,
+              fmt("%02X %02X %02X / %02X %02X %02X", a, b, c, d, e, f));
+    }
+    {
+        Emulator emu;
+        const bool ok = fpb_build(emu, Board::Issue2);
+        nr_write(emu, 0xF8, 0xC5);
+        const uint8_t a = nr_read(emu, 0xF8);
+        guest_soft_reset(emu);
+        const uint8_t b = nr_read(emu, 0xF8);
+        nr_write(emu, 0xF8, 0x45);
+        hard_reset(emu);
+        const uint8_t c = nr_read(emu, 0xF8);
+        check("FPB-35", "issue 2: NR 0xF8 reads 0x00 after a write, a soft reset and a hard reset (:7425)",
+              ok && a == 0x00 && b == 0x00 && c == 0x00, fmt("%02X %02X %02X", a, b, c));
+    }
+}
+
 int main() {
     std::printf("NextREG Integration Tests (full-machine reset defaults)\n");
     std::printf("====================================\n\n");
@@ -8878,6 +9122,9 @@ int main() {
 
     test_c303_turbo_readback();
     std::printf("  Group: C303-Turbo — done\n");
+
+    test_fpb_board();
+    std::printf("  Group: FPB-Board — done\n");
 
     std::printf("\n====================================\n");
     std::printf("Total: %4d  Passed: %4d  Failed: %4d  Skipped: %4zu\n",

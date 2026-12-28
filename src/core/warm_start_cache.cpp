@@ -213,12 +213,14 @@ std::string cache_path(uint8_t machine_type)
 
 std::string cache_path(const Identity& id)
 {
-    if (id.boot)
-        return cache_dir() + "/boot-m" + std::to_string(static_cast<int>(id.machine_type)) +
-               (id.experimental_core_30303 ? "-x30303.jwss" : ".jwss");
-    if (!id.experimental_core_30303) return cache_path(id.machine_type);
-    return cache_dir() + "/warm-start-m" + std::to_string(static_cast<int>(id.machine_type)) +
-           "-x30303.jwss";
+    // The suffixes come from the enum and the flag, never from text.
+    std::string suffix;
+    if (id.board != Board::Issue2) suffix += std::string("-") + board_key(id.board);
+    if (id.experimental_core_30303) suffix += "-x30303";
+    const std::string m = std::to_string(static_cast<int>(id.machine_type));
+    if (id.boot) return cache_dir() + "/boot-m" + m + suffix + ".jwss";
+    if (suffix.empty()) return cache_path(id.machine_type);
+    return cache_dir() + "/warm-start-m" + m + suffix + ".jwss";
 }
 
 namespace {

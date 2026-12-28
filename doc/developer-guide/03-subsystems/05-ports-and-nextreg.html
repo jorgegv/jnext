@@ -3250,6 +3250,13 @@ the masked or unchanged byte, so the readback matches hardware. Without a
 handler the raw byte is stored. NR <code>0x01</code>, <code>0x0E</code> and <code>0x0F</code> are guarded
 read-only, being board-generic constants with no write strobe in the VHDL
 decoder.</p>
+<p><strong>The emulated board</strong> (<code>EmulatorConfig::board</code>, <code>--board</code>) is configuration that
+<code>NextReg</code> holds as it holds the core version: <code>set_board_issue()</code> gets the VHDL
+<code>g_board_issue</code> value (0, 2 or 3), <code>reset()</code> and <code>load_state()</code> re-apply it to NR
+<code>0x0F</code>, and a state saved on another board is warned about and otherwise loaded.
+The handlers of NR <code>0x04</code>, <code>0x10</code>, <code>0x11</code>, <code>0xF0</code> and <code>0xF8</code>-<code>0xFA</code> test it the
+way <code>zxnext.vhd</code>'s board generates do. The unmodelled XADC reads "not busy, done"
+and the device DNA reads 0.</p>
 <p><strong>Reads</strong> go through <code>read_handlers_[reg]</code>, which normally pull live state from
 the owning subsystem, and otherwise fall back to the cache. Two further shapes
 exist:</p>

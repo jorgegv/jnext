@@ -19,8 +19,9 @@ const char* nextreg_name(uint8_t reg) {
         case 0x09: return "Peripheral 4";
         case 0x0A: return "Peripheral 5";
         case 0x0B: return "Joystick";
-        case 0x0E: return "Core Boot";
-        case 0x10: return "Mouse Config";
+        case 0x0E: return "Core Sub-minor";
+        case 0x0F: return "Board ID";
+        case 0x10: return "Core Boot";
         case 0x11: return "Video Timing";
         case 0x12: return "L2 Active Bank";
         case 0x13: return "L2 Shadow Bank";

@@ -143,6 +143,19 @@ int main()
               PreferencesApplyOutcome::DeferMachineType,
           outcome_name(preferences_apply_outcome(true, false)));
 
+    // --- FPB-25 (GH #656): the board needs a restart too ---------------------
+    {
+        constexpr Board boards[] = {Board::Issue2, Board::Issue4, Board::Issue5};
+        std::string bad;
+        for (const Board running : boards)
+            for (const Board requested : boards)
+                if (preferences_restart_required(MachineType::ZX48K, MachineType::ZX48K, running, requested) !=
+                    (running != requested))
+                    bad += std::string(board_key(running)) + "->" + board_key(requested) + " ";
+        check("FPB-25", "with the machine type unchanged, a restart is needed exactly when the board differs (all 9 pairs)",
+              bad.empty(), bad);
+    }
+
     // NOTE — PAP-06 and PAP-07 used to live here, asserting
     // preferences_reboots() and preferences_applies_live_settings(). Both
     // helpers ignored their argument or returned a constant and were called

@@ -125,6 +125,7 @@
 #include <functional>
 #include <memory>
 #include <fstream>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -592,6 +593,30 @@ int main()
               warm_start::cache_path(0) != warm_start::cache_path(1) &&
               warm_start::cache_path(0).rfind(warm_start::cache_dir(), 0) == 0,
               warm_start::cache_path(0) + " vs " + warm_start::cache_path(1));
+    }
+
+    // ── GH #656: one cache file per board; issue 2 keeps its names ───
+    {
+        const std::string dir = warm_start::cache_dir() + "/";
+        std::set<std::string> names;
+        std::string issue2;
+        for (const bool boot : {false, true})
+            for (const Board board : {Board::Issue2, Board::Issue4, Board::Issue5})
+                for (const bool x : {false, true}) {
+                    warm_start::Identity id;
+                    id.machine_type = 0;
+                    id.boot = boot;
+                    id.board = board;
+                    id.experimental_core_30303 = x;
+                    const std::string p = warm_start::cache_path(id);
+                    names.insert(p);
+                    if (board == Board::Issue2) issue2 += p.substr(dir.size()) + " ";
+                }
+        check("FPB-29", "warm-start and boot cache names differ for every board and option (12 names); issue 2 names "
+                        "are warm-start-m0[-x30303].jwss and boot-m0[-x30303].jwss",
+              names.size() == 12 && issue2 == "warm-start-m0.jwss warm-start-m0-x30303.jwss "
+                                              "boot-m0.jwss boot-m0-x30303.jwss ",
+              std::to_string(names.size()) + " " + issue2);
     }
 
     // ── experimental core 3.03.03 (GH #630): its own cache file ──────

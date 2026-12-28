@@ -43,6 +43,18 @@ with status 1.
     on the machine it was saved on instead, and **jnext** warns when
     that is not the one given here.
 
+**--board** *BOARD*
+:   The ZX Next board to emulate: `issue2` (default), `issue4` or
+    `issue5`, also written `ks1`, `ks2` and `ks3` after the Kickstarter
+    campaign that shipped each. A program sees the board in NextREG
+    `0x0F` (`0x00`, `0x02`, `0x03`) and in the way NextREGs `0x04`,
+    `0x10`, `0x11`, `0xF0` and `0xF8`-`0xFA` behave. It applies to every
+    **--machine** type, and a change needs a new machine. Every board
+    has 2 MB of RAM here; there is no FPGA serial number, no voltage or
+    temperature sensor, no floppy bus and no ESP flow control. The
+    firmware of an older SD card may refuse `issue5`; the card **jnext**
+    downloads starts on it.
+
 **--load** *FILE*
 
 :   Load a program. The format is detected from the extension: `.nex`,
@@ -1839,6 +1851,10 @@ use the key: the Qt window, the SDL-only build (both interactive) or
 
 `startup.machine_type` *48k\|128k\|plus3\|pentagon\|next*
 :   The machine type; **--machine**. All frontends.
+
+`startup.board` *issue2\|issue4\|issue5*
+:   The ZX Next board; **--board**. `ks1`, `ks2` and `ks3` are accepted
+    too. All frontends.
 
 `startup.cpu_speed` *0..3*
 :   The CPU speed at start: 0 is 3.5 MHz, 1 is 7, 2 is 14, 3 is 28;

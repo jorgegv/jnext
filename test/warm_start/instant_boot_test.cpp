@@ -695,6 +695,28 @@ int main() {
               det("ok=%d x_exists=%d", ok, fs::exists(xcache, ec)));
     }
 
+    // ── FPB-30 (GH #656): a board has its own boot recording ─────────
+    {
+        warm_start::Identity bid = cid;
+        bid.board = Board::Issue5;
+        const std::string bcache = warm_start::cache_path(bid);
+        const auto plain_before = read_file(cache);
+        EmulatorConfig bc = card_config(card);
+        bc.board = Board::Issue5;
+        auto b_heap = std::make_unique<Emulator>(); Emulator& b = *b_heap;
+        b.init(bc);
+        const bool ok = b.instant_boot();
+        const uint8_t id = b.nextreg().read(0x0F);
+        check("FPB-30",
+              "an issue 5 start records its own boot-m<N>-issue5.jwss, does not use the issue 2 recording and "
+              "leaves it alone",
+              ok && !b.instant_boot_report().from_cache && fs::exists(bcache, ec) && bcache != cache &&
+                  !plain_before.empty() && read_file(cache) == plain_before &&
+                  fs::path(bcache).filename() == "boot-m" + std::to_string(kNext) + "-issue5.jwss" && id == 0x03,
+              det("ok=%d from_cache=%d x_exists=%d id=%02X", ok, b.instant_boot_report().from_cache,
+                  fs::exists(bcache, ec), id));
+    }
+
     // ── IB-FILE-01..07: crafted cache files ──────────────────────────
     {
         warm_start::Identity id;

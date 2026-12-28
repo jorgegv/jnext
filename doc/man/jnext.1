@@ -43,6 +43,22 @@ A snapshot given to \f[B]\-\-load\f[R] (\f[CR].jns\f[R],
 it was saved on instead, and \f[B]jnext\f[R] warns when that is not the
 one given here.
 .TP
+\f[B]\-\-board\f[R] \f[I]BOARD\f[R]
+The ZX Next board to emulate: \f[CR]issue2\f[R] (default),
+\f[CR]issue4\f[R] or \f[CR]issue5\f[R], also written \f[CR]ks1\f[R],
+\f[CR]ks2\f[R] and \f[CR]ks3\f[R] after the Kickstarter campaign that
+shipped each.
+A program sees the board in NextREG \f[CR]0x0F\f[R] (\f[CR]0x00\f[R],
+\f[CR]0x02\f[R], \f[CR]0x03\f[R]) and in the way NextREGs
+\f[CR]0x04\f[R], \f[CR]0x10\f[R], \f[CR]0x11\f[R], \f[CR]0xF0\f[R] and
+\f[CR]0xF8\f[R]\-\f[CR]0xFA\f[R] behave.
+It applies to every \f[B]\-\-machine\f[R] type, and a change needs a new
+machine.
+Every board has 2 MB of RAM here; there is no FPGA serial number, no
+voltage or temperature sensor, no floppy bus and no ESP flow control.
+The firmware of an older SD card may refuse \f[CR]issue5\f[R]; the card
+\f[B]jnext\f[R] downloads starts on it.
+.TP
 \f[B]\-\-load\f[R] \f[I]FILE\f[R]
 Load a program.
 The format is detected from the extension: \f[CR].nex\f[R],
@@ -2155,6 +2171,11 @@ Booleans are \f[CR]true\f[R] or \f[CR]false\f[R].
 The machine type; \f[B]\-\-machine\f[R].
 All frontends.
 .TP
+\f[CR]startup.board\f[R] \f[I]issue2|issue4|issue5\f[R]
+The ZX Next board; \f[B]\-\-board\f[R].
+\f[CR]ks1\f[R], \f[CR]ks2\f[R] and \f[CR]ks3\f[R] are accepted too.
+All frontends.
+.TP
 \f[CR]startup.cpu_speed\f[R] \f[I]0..3\f[R]
 The CPU speed at start: 0 is 3.5 MHz, 1 is 7, 2 is 14, 3 is 28;
 \f[B]\-\-cpu\-speed\f[R] takes the MHz.
@@ -2450,7 +2471,8 @@ Covox on port 0xFB, and Pentagon\-512/1024 paging through NextREG 0x8F.
 Not the original Russian clone\(cqs own hardware.
 .TP
 \f[CR]next\f[R]
-ZX Spectrum Next (Issue 2) \- full Next hardware and extended features.
+ZX Spectrum Next \- full Next hardware and extended features; the board
+is chosen with \f[B]\-\-board\f[R].
 .PP
 Like the Next firmware\(cqs own 48K, 128K, +3 and Pentagon
 personalities, the four standalone machines start with the Next\-only
@@ -3408,6 +3430,8 @@ Plain F5/F9 and Alt+F5/F9 are unchanged.
 Loading a \f[CR].jns\f[R] restores the machine \f[I]type\f[R] as well as
 its contents, so one taken on a Next comes back as a Next whatever
 \f[B]\-\-machine\f[R] says.
+The board does not follow the snapshot: the running board
+(\f[B]\-\-board\f[R]) stays.
 A snapshot is only ever taken at a frame boundary: if the debugger has
 stopped the machine part\-way through a frame, that frame is completed
 first and the restored machine is up to one frame past where you

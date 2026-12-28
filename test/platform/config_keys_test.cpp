@@ -14,6 +14,7 @@
 #include "platform/config_keys.h"
 
 #include "core/cli_options.h"
+#include "core/emulator_config.h"
 #include "core/float_parse.h"
 #include "debug/debug_keymap.h"
 #include "debug/source_search.h"
@@ -239,7 +240,7 @@ int main() {
             config_keys::word_index("audio|video", "vide") != -1 || config_keys::word_index("audio|video", "") != -1)
             bad += "word_index ";
         check("SETK-10", "for every Word and Machine key each listed word is accepted in upper case and canonicalises to itself; nonsense is refused",
-              bad.empty() && n == 8, bad + " keys=" + std::to_string(n));
+              bad.empty() && n == 9, bad + " keys=" + std::to_string(n));
     }
 
     // SETK-11
@@ -635,6 +636,46 @@ int main() {
         if (config_keys::browser_refusal(k) != nullptr) bad += "browser ";
         check("SETK-27", "input.gamepad_mappings is a Path key parsed verbatim (blanks and backslashes kept, empty allowed), "
                          "flag --gamepad-mappings, frontends Qt and SDL only, not refused by the browser build",
+              bad.empty(), bad);
+    }
+
+    // FPB-20 / FPB-21 (GH #656): startup.board and parse_board(). Oracle: the three board keys and their
+    // Kickstarter synonyms; a whole-string match, ASCII case folded, surrounding blanks ignored.
+    {
+        std::string bad;
+        const struct { const char* in; const char* key; Board b; } good[] = {
+            {"issue2", "issue2", Board::Issue2}, {"issue4", "issue4", Board::Issue4},
+            {"issue5", "issue5", Board::Issue5}, {"ks1", "issue2", Board::Issue2},
+            {"ks2", "issue4", Board::Issue4},    {"ks3", "issue5", Board::Issue5},
+            {"  IsSuE4 ", "issue4", Board::Issue4}, {"\tKS3\t", "issue5", Board::Issue5},
+        };
+        for (const auto& g : good) {
+            Board out = Board::Issue2;
+            if (!parse_board(g.in, out) || out != g.b) bad += std::string("parse '") + g.in + "' ";
+            if (canon(std::string("startup.board=") + g.in) != g.key) bad += std::string("canon '") + g.in + "' ";
+        }
+        const config_keys::Key& k = config_keys::info(KeyId::StartupBoard);
+        if (!k.flag || std::string(k.flag) != "--board") bad += "flag ";
+        if (k.frontends != (config_keys::QT | config_keys::SDL | config_keys::HEADLESS)) bad += "frontends ";
+        check("FPB-20", "startup.board: every key and ks synonym, mixed case and padded, gives the canonical key; "
+                        "flag --board, Qt, SDL and headless",
+              bad.empty(), bad);
+    }
+    {
+        const std::string words[] = {
+            "", "   ", "issue3", "issue", "issue22", "issue2x", "2", "ks", "ks4", "xks1", "issue 2",
+            std::string("issue2\0", 7), std::string("ks1\0junk", 8), std::string(64 * 1024, 'i'),
+            "issue\xD9\xA2", "\xD1\x96ssue2", "\xEF\xBC\xAB\xEF\xBC\xB3" "1",
+        };
+        std::string bad;
+        for (size_t i = 0; i < sizeof(words) / sizeof(words[0]); ++i) {
+            Board out = Board::Issue4;
+            if (parse_board(words[i], out) || out != Board::Issue4) bad += std::to_string(i) + " ";
+            if (words[i].find('\0') == std::string::npos && canon("startup.board=" + words[i]) != "<refused>")
+                bad += "set" + std::to_string(i) + " ";
+        }
+        check("FPB-21", "a board name that is not one of the six (empty, issue3, a prefix or suffix, an embedded NUL, "
+                        "64 KB, non-ASCII) is refused and the output is left alone",
               bad.empty(), bad);
     }
 

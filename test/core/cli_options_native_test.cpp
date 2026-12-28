@@ -186,6 +186,8 @@ int main() {
                  "jnext binary not built at " + bin);
             skip("CLI-GPM-02", "--gamepad-mappings and --set input.gamepad_mappings are accepted; --headless warns it has no effect",
                  "jnext binary not built at " + bin);
+            skip("FPB-33", "--board and --set startup.board reach the machine",
+                 "jnext binary not built at " + bin);
         } else if (!have_timeout) {
             skip("CLI-BIN-01", "real binary honours the table",
                  "no timeout(1) on this host; refusing to run unbounded");
@@ -258,6 +260,8 @@ int main() {
             skip("CLI-RT-05", "--set remote.port warns under --headless and the run goes on",
                  "no timeout(1) on this host; refusing to run unbounded");
             skip("CLI-GPM-02", "--gamepad-mappings and --set input.gamepad_mappings are accepted; --headless warns it has no effect",
+                 "no timeout(1) on this host; refusing to run unbounded");
+            skip("FPB-33", "--board and --set startup.board reach the machine",
                  "no timeout(1) on this host; refusing to run unbounded");
         } else {
             probe.close();
@@ -1109,6 +1113,32 @@ int main() {
                 check("CLI-GPM-02", "--gamepad-mappings FILE and --set input.gamepad_mappings=FILE are accepted; under --headless "
                                     "\"--gamepad-mappings has no effect with --headless\" and the run exits 0",
                       bad.empty(), join(bad));
+            }
+
+            // FPB-33 (GH #656): --board and --set startup.board are one setting and reach the machine,
+            // read by the machine's own NR 0x0F.
+            {
+                const std::string bjds = bin + tag + ".board.jds";
+                { std::ofstream f(bjds); f << "on frame 5 once do log \"NR0F=${nextreg[0x0F]:x2}\" end\n"; }
+                auto nr0f = [&](const std::string& flags) {
+                    run_split("--headless --machine 48k" + sd_arg + " " + flags + " --script \"" + bjds +
+                              "\" --delayed-automatic-exit-frames 8");
+                    const std::string all = slurp(out_path) + slurp(err_path);
+                    const size_t at = all.find("NR0F=");
+                    return at == std::string::npos ? std::string("none") : all.substr(at + 5, 2);
+                };
+                const std::string d0 = nr0f(""), a = nr0f("--board ks3"), b = nr0f("--set startup.board=issue5"),
+                                  c = nr0f("--board issue5 --set startup.board=issue4"),
+                                  d = nr0f("--set startup.board=issue4 --board ks1");
+                const int rc = run_split("--board issue3 --version");
+                const std::string e = slurp(err_path);
+                std::remove(bjds.c_str());
+                check("FPB-33", "NR 0x0F reads 00 by default, 03 for --board ks3 and for --set startup.board=issue5, "
+                                "the later of the two wins, and --board issue3 exits non-zero naming the valid boards",
+                      d0 == "00" && a == "03" && b == "03" && c == "02" && d == "00" && rc != 0 &&
+                          e.find("Unknown board: issue3") != std::string::npos,
+                      "default=" + d0 + " ks3=" + a + " set=" + b + " then-set4=" + c + " then-ks1=" + d +
+                          " rc=" + std::to_string(rc) + " " + e.substr(0, 160));
             }
 
             // CLI-SET-06: the CPU speed reaches the machine. A 48K run, so the firmware does not
