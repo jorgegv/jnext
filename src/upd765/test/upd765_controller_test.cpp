@@ -1301,22 +1301,48 @@ void time_rows()
 
 // --- State ----------------------------------------------------------------
 
-// Run one command; with `swap`, before every status poll the chip is saved and
-// loaded into a new one.
-std::string transcript(const Bytes& command, const Bytes& feed, bool swap, int cylinder = 0)
+// One command of a state scenario: the bytes it is fed, how many transfers are
+// served, after how many a terminal count comes, and how long the host then
+// keeps polling the status.
+struct Step {
+    Bytes command;
+    Bytes feed = {};
+    std::size_t limit = SIZE_MAX;
+    std::size_t tc_after = SIZE_MAX;
+    Clock poll_for = 0;
+};
+
+// Run the commands and record everything a host can see; with `swap`, before
+// every status poll the chip is saved and loaded into a new one.
+std::string transcript(const std::vector<Step>& steps, bool swap, int cylinder = 0)
 {
     Bus bus;
     auto fdc = std::make_unique<Controller>(bus);
     Host h(*fdc);
     h.specify();
+    // Unit 0: three good sectors. Unit 2: a good one, a deleted one and one
+    // with a bad data CRC on head 0, and a track on head 1.
     std::vector<SectorSpec> s;
     for (int r = 1; r <= 3; ++r)
         s.push_back(sector(r, static_cast<std::uint8_t>(r * 9)));
     bus.track(0, cylinder) = Track::of(s);
     bus.units[0].cylinder = cylinder;
-    std::string log;
-    if (swap)
-        h.hook = [&](Host& host) {
+    SectorSpec bad = sector(3, 0x33);
+    bad.bad_data = true;
+    SectorSpec gone = sector(2, 0x22);
+    gone.deleted = true;
+    bus.track(2, 0) = Track::of({sector(1, 0x11), gone, bad});
+    SectorSpec other = sector(1, 0x44);
+    other.h = 1;
+    bus.track(2, 0, 1) = Track::of({other});
+    bus.units[2].ready = true;
+    bus.units[2].track0_stuck_off = true;
+    // Unit 3: an FM track.
+    bus.track(3, 0) = Track::of({sector(1, 0x66, 0)}, true);
+    bus.units[3].ready = true;
+    std::string log, seen;
+    h.hook = [&](Host& host) {
+        if (swap) {
             std::uint8_t state[Controller::kStateSize];
             fdc->save(state);
             auto next = std::make_unique<Controller>(bus);
@@ -1324,14 +1350,36 @@ std::string transcript(const Bytes& command, const Bytes& feed, bool swap, int c
                 log += "LOAD FAILED ";
             fdc = std::move(next);
             host.fdc = fdc.get();
-        };
-    h.send(command);
-    const Result r = h.finish(feed);
-    log += hex(r.data) + "| " + hex(r.result) + "@" + std::to_string(r.end);
+        }
+        const Controller::View v = fdc->view();
+        char pins[128];
+        std::snprintf(pins, sizeof pins, "%d%d %llu %02X %02X %02X %02X %02X %d%d %d.%d.%d.%d;",
+                      fdc->interrupt(), fdc->dma_request(),
+                      static_cast<unsigned long long>(fdc->next_event()), v.msr, v.command, v.st0,
+                      v.st1, v.st2, v.unit, v.head, v.pcn[0], v.pcn[1], v.pcn[2], v.pcn[3]);
+        if (seen != pins)
+            log += seen = pins;
+    };
+    for (const Step& step : steps) {
+        h.send(step.command);
+        if (step.tc_after != SIZE_MAX) {
+            log += hex(partial(h, step.tc_after, step.feed).data);
+            fdc->terminal_count(h.now);
+        }
+        const Result r = h.finish(step.feed, step.limit);
+        log += "[" + hex(r.data) + "| " + hex(r.result) + "@" + std::to_string(r.end) + "]";
+        for (Clock t = 0; t < step.poll_for; t += 4096) {
+            h.status();
+            h.now += 4096;
+        }
+    }
     h.wait(1'000'000);
-    log += " | " + hex(h.sense());
+    for (int i = 0; i < 4; ++i)
+        log += " | " + hex(h.sense());
     for (const auto& step : bus.steps)
         log += std::to_string(step.first) + " ";
+    for (const auto& load : bus.head_loads)
+        log += std::to_string(load.first) + (load.second ? "L " : "U ");
     for (const auto& b : bus.track(0, cylinder).bytes)
         log += std::to_string(b.value) + (b.mark ? "m" : "");
     return log;
@@ -1340,22 +1388,43 @@ std::string transcript(const Bytes& command, const Bytes& feed, bool swap, int c
 void state_rows()
 {
     {
-        const std::pair<const char*, std::pair<Bytes, Bytes>> cases[] = {
-            {"read", {read_cmd(1, 3), {}}},
-            {"write", {read_cmd(2, 3, 0x45), pattern(1024)}},
-            {"format", {{0x4D, 0, 1, 5, 0x20, 0xF6}, chrn(5, 1)}},
-            {"scan", {read_cmd(1, 3, 0x51), {9}}},
-            {"read track", {read_cmd(1, 3, 0x42), {}}},
-            {"seek", {{0x0F, 0, 9}, {}}},
-            {"recalibrate", {{0x07, 0}, {}}},
+        struct Scenario {
+            const char* name;
+            std::vector<Step> steps;
+            int cylinder = 0;
+        };
+        const Scenario cases[] = {
+            {"read", {{read_cmd(1, 3)}}},
+            {"write", {{read_cmd(2, 3, 0x45), pattern(1024)}}},
+            {"format, read id", {{{0x4D, 0, 1, 5, 0x20, 0xF6}, chrn(5, 1)}, {{0x4A, 0}}}},
+            {"scan equal", {{read_cmd(1, 3, 0x51), {9}}}},
+            {"scan low", {{read_cmd(1, 2, 0x59), {0}}}},
+            {"read track", {{read_cmd(1, 3, 0x42)}}},
+            {"seek two", {{{0x0F, 0, 9}}, {{0x0F, 5, 3}, {}, SIZE_MAX, SIZE_MAX, 2'000'000}}},
+            {"recalibrate fails", {{{0x07, 2}, {}, SIZE_MAX, SIZE_MAX, 12'000'000}}},
+            {"sense, idle, sense", {{{0x08}, {}, SIZE_MAX, SIZE_MAX, 100'000}, {{0x08}}, {{0x08}}}},
+            {"last byte left", {{read_cmd(1, 3), {}, 511}}},
+            {"read id, no track", {{read_cmd(1, 1, 0x46, 0, 1, 2, 6)}, {{0x4A, 0x04}}}},
+            {"fm", {{read_cmd(1, 1, 0x06, 0, 0, 0, 3)}}},
+            {"seek, then read", {{{0x0F, 0, 0}}, {read_cmd(1, 1)}, {{0x04, 0}}}},
+            {"recalibrate", {{{0x07, 0}}}, 4},
+            {"skip deleted", {{read_cmd(1, 3, 0x66, 0, 0, 2, 2)}}},
+            {"deleted stops", {{read_cmd(1, 3, 0x46, 0, 0, 2, 2)}}},
+            {"bad crc", {{read_cmd(3, 3, 0x46, 0, 0, 2, 2)}}},
+            {"head 1", {{read_cmd(1, 1, 0x46, 0, 1, 2, 6)}, {{0x4A, 0x06}}}},
+            {"read overrun", {{read_cmd(1, 1), {}, 10}}},
+            {"write overrun", {{read_cmd(2, 3, 0x45), pattern(1024), 10}}},
+            {"tc", {{read_cmd(1, 3), {}, SIZE_MAX, 100}}},
+            {"not ready", {{read_cmd(1, 1, 0x46, 0, 0, 2, 1)}}},
+            {"dma mode", {{{0x03, 0x1F, 0x02}}, {read_cmd(1, 1)}}},
+            {"version, invalid", {{{0x10}}, {{0x1F}}}},
         };
         std::string bad;
-        for (const auto& c : cases) {
-            const int cylinder = std::strcmp(c.first, "recalibrate") == 0 ? 4 : 0;
-            const std::string a = transcript(c.second.first, c.second.second, false, cylinder);
-            const std::string b = transcript(c.second.first, c.second.second, true, cylinder);
+        for (const Scenario& c : cases) {
+            const std::string a = transcript(c.steps, false, c.cylinder);
+            const std::string b = transcript(c.steps, true, c.cylinder);
             if (a != b || a.size() < 20)
-                bad += std::string(c.first) + " ";
+                bad += std::string(c.name) + " ";
         }
         check("F7C-ST-01", "save and load before every poll: the run continues the same", bad.empty(),
               bad);

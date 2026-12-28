@@ -1,12 +1,16 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // The row reporter of the library's suites. Each row is one check() with a
-// literal ID. When JNEXT_TEST_ROW_IDS names a file, each row also appends its
-// ID there, so that an outer harness can count them.
+// literal ID. When the environment variable T765_ROW_IDS_ENV names a file, each
+// row also appends its ID there, so that an outer harness can count them.
 #pragma once
 
 #include <cstdio>
 #include <cstdlib>
 #include <string>
+
+#ifndef T765_ROW_IDS_ENV
+#define T765_ROW_IDS_ENV "UPD765_TEST_ROW_IDS"
+#endif
 
 namespace t765 {
 
@@ -15,7 +19,7 @@ inline int total = 0, passed = 0, failed = 0;
 inline void report_row_id(const char* id)
 {
     static std::FILE* const out = [] {
-        const char* path = std::getenv("JNEXT_TEST_ROW_IDS");
+        const char* path = std::getenv(T765_ROW_IDS_ENV);
         return (path && *path) ? std::fopen(path, "ab") : nullptr;  // binary: no CRLF
     }();
     if (out) {

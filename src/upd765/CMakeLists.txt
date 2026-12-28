@@ -37,7 +37,7 @@ target_link_libraries(upd765 INTERFACE upd765_controller upd765_drive upd765_med
 
 if(UPD765_TESTS)
     enable_testing()
-    if(JNEXT_WERROR AND CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
+    if(UPD765_WERROR AND CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
         add_compile_options(-Werror)
     endif()
     if(EMSCRIPTEN)  # run under node, reading the host's environment and files
@@ -80,5 +80,9 @@ if(UPD765_TESTS)
     foreach(suite upd765_controller_test upd765_medium_test upd765_drive_test)
         set_target_properties(${suite} PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${UPD765_TEST_DIR})
         add_test(NAME ${suite}s COMMAND ${suite})
+        # A project that counts rows names its own variable for the row IDs.
+        if(UPD765_ROW_IDS_ENV)
+            target_compile_definitions(${suite} PRIVATE T765_ROW_IDS_ENV="${UPD765_ROW_IDS_ENV}")
+        endif()
     endforeach()
 endif()

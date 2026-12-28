@@ -435,6 +435,9 @@ add_subdirectory(src/esp01)
 
 # The floppy controller, drive and disk image library. Self-contained: it links
 # nothing of jnext and builds on its own too (test/upd765-standalone.sh).
+# Its suites take jnext's -Werror switch and report their row IDs to the harness.
+set(UPD765_WERROR ${JNEXT_WERROR})
+set(UPD765_ROW_IDS_ENV JNEXT_TEST_ROW_IDS)
 add_subdirectory(src/upd765)
 # GH #287 — the debugger protocol servers' shared socket transport (arch §3.1,
 # `jnext_remote`). Over esp01's public socket seam and the jnext_debug backend;
