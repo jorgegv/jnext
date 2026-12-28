@@ -153,6 +153,8 @@ from another origin, call `rebase` on the controller and on the drives.
   a sector are not reproduced; the first copy of an image is used.
 - Not present: the write with A0 = 0 (the chip ignores it), the VCO/PLL pins,
   the raw drive pins (`DriveBus` stands for them), head load hardware.
+- On an overrun DRQ drops at once on both chips; a real uPD765A keeps it until
+  the DMA controller acknowledges.
 - The position tables of an EDSK ("Offset-Info") are not read.
 
 ## Sources

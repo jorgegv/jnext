@@ -61,6 +61,7 @@ target; `make upd765-standalone-check` also builds them outside the source tree.
 | F7C-RD-21 | FM read of an MFM track: 40 01 00 (KT write) |
 | F7C-OVR-01 | no byte read: 40 10 00 after the sector (KT read) |
 | F7C-OVR-03 | only the last byte unread: no overrun, 40 80 00 (NEC87 5-7) |
+| F7C-OVR-04 | the same on a 765B: the overrun is reported, 40 10 00 (NEC87 5-7) |
 | F7C-WR-01 | one sector: FB, good CRC, 40 80 00, sync 22 bytes after the ID CRC |
 | F7C-WR-02 | WRITE DELETED writes F8 (NEC83 p.471) |
 | F7C-WR-03 | TC after 100 bytes: the rest of the sector is 00 (NEC83 p.472) |

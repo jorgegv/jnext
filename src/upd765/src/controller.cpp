@@ -1191,8 +1191,10 @@ void Controller::overrun_timeout()
 {
     s_.deadline = kNever;
     if (s_.offered) {
-        if (s_.last_byte)
-            return;  // no overrun for the last byte of a sector (NEC87 5-7)
+        // The 765A does not report an overrun on the last byte of a sector;
+        // the 765B does (NEC87 5-7).
+        if (s_.last_byte && chip_ == Chip::UPD765A)
+            return;
         s_.offered = 0;
     } else if (!s_.wanted) {
         return;

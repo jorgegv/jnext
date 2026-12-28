@@ -806,6 +806,19 @@ void overrun_rows()
         check("F7C-OVR-03", "only the last byte unread: no overrun, 40 80 00 (NEC87 5-7)",
               is(r, {0x40, 0x80, 0, 0, 0, 1, 2}) && head.data.size() == 511, show(r));
     }
+    {
+        Rig rig;
+        Controller b{rig.bus, upd765::Chip::UPD765B};
+        Host h{b};
+        h.specify();
+        rig.nine();
+        h.send(read_cmd(1, 1));
+        const Result head = partial(h, 511);
+        h.wait(100'000);
+        const Result r = h.finish();
+        check("F7C-OVR-04", "the same on a 765B: the overrun is reported, 40 10 00 (NEC87 5-7)",
+              head.data.size() == 511 && is(r, {0x40, 0x10, 0, 0, 0, 1, 2}), show(r));
+    }
 }
 
 // --- WRITE DATA, WRITE DELETED DATA ---------------------------------------
