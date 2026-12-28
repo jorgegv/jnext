@@ -410,14 +410,14 @@ std::string session(std::uint32_t seed, bool swap, unsigned& normal, unsigned& s
             cmd[8] = 1;  // STP
             break;
         case 6:
-            cmd = {0x4D, sel, 2, 9, 0x52, static_cast<std::uint8_t>(next(256))};
+            cmd = Bytes{0x4D, sel, 2, 9, 0x52, static_cast<std::uint8_t>(next(256))};
             feed.clear();
             for (std::uint8_t s = 1; s <= 9; ++s)
                 feed.insert(feed.end(), {c, head, s, 2});
             break;
-        case 7: cmd = {0x4A, sel}; break;
+        case 7: cmd = Bytes{0x4A, sel}; break;
         default:
-            cmd = {0x0F, sel, static_cast<std::uint8_t>(next(6))};
+            cmd = Bytes{0x0F, sel, static_cast<std::uint8_t>(next(6))};
             break;
         }
         rig.h.send(cmd);
