@@ -85,6 +85,7 @@ enum class ExprKind : uint8_t {
     Depth,      ///< `depth(text)`
     CVar,       ///< `cvar(text)`: a C variable of frame 0, as an int32 (GH #436)
     Ay,         ///< `ay[a, b]` -- a = chip 0..2, b = register 0..15 (read-only)
+    Sram,       ///< `sram[a]` -- a = SRAM address (the zxnDDMA's physical one, GH #654)
 };
 
 enum class Op : uint8_t {
@@ -208,7 +209,7 @@ struct Action {
     /// dump_mem: length; out: value.
     ExprPtr e2;
     /// set: the lvalue — a Var, a Name (register, flag, IFF1, IFF2, IM,
-    /// AUDIO_MUTE), or a Mem / Mem16 / Phys / NextReg node.
+    /// AUDIO_MUTE), or a Mem / Mem16 / Phys / Sram / NextReg node.
     ExprPtr target;
     /// log/assert message, stop reason (optional), screenshot / save_snapshot /
     /// compare_scr file, press / release key.

@@ -202,7 +202,7 @@
   <div class="md-source__repository">
     GitHub
     <ul class="md-source__facts jnext-facts">
-      <li class="md-source__fact" title="the jnext version this guide was rendered from">This version: v1.5.46</li>
+      <li class="md-source__fact" title="the jnext version this guide was rendered from">This version: v1.5.49</li>
       <li class="md-source__fact" id="jnext-latest-fact" title="version.yaml on GitHub main, fetched live and uncached">Latest version: &mdash;</li>
     </ul>
   </div>
@@ -283,7 +283,7 @@
   <div class="md-source__repository">
     GitHub
     <ul class="md-source__facts jnext-facts">
-      <li class="md-source__fact" title="the jnext version this guide was rendered from">This version: v1.5.46</li>
+      <li class="md-source__fact" title="the jnext version this guide was rendered from">This version: v1.5.49</li>
       <li class="md-source__fact" id="jnext-latest-fact" title="version.yaml on GitHub main, fetched live and uncached">Latest version: &mdash;</li>
     </ul>
   </div>
@@ -3274,16 +3274,16 @@ error is <code>line N: reason</code>.</p>
    <code>"lone backslash"</code>, <code>:37</code>).</li>
 <li><strong>Names and text</strong> are checked by the store, not the adapter, so the API and the
    file cannot disagree: <code>UserAnnotations::valid_label_name()</code>
-   (<code>src/debug/user_annotations.cpp:29</code>: components <code>[A-Za-z_][A-Za-z0-9_]*</code>
+   (<code>src/debug/user_annotations.cpp:30</code>: components <code>[A-Za-z_][A-Za-z0-9_]*</code>
    joined by single dots, exactly what the DSL's <code>@name</code> lexes,
-   <code>lex_symbol()</code>, <code>src/script/lexer.cpp:243-261</code>), <code>valid_utf8()</code> (<code>src/debug/user_annotations.cpp:39</code>: no overlong form, no
+   <code>lex_symbol()</code>, <code>src/script/lexer.cpp:243-261</code>), <code>valid_utf8()</code> (<code>src/debug/user_annotations.cpp:40</code>: no overlong form, no
    surrogate, nothing past U+10FFFF) and the uniqueness of a name
    (<code>set_label()</code>, <code>src/debug/user_annotations.cpp:62-80</code>).</li>
 <li><strong>A key the file can name.</strong> <code>nameable()</code> (<code>src/debug/user_annotations.cpp:15</code>)
    refuses any memory with <code>parse_space_tag(space_tag(s)) != s</code> (page 0xE0, ROM 4,
    DivMMC bank 16 ...), so Save never writes a file that Load then refuses whole.
    The rule is the parser's own; there is no second range table.
-   <code>set_comment()</code> (<code>:92</code>) applies the same checks, turns CRLF and a lone CR into
+   <code>set_comment()</code> (<code>:93</code>) applies the same checks, turns CRLF and a lone CR into
    LF and treats empty text as "remove".</li>
 </ol>
 <h2 id="5-space-and-extent">5. Space and extent<a class="headerlink" href="#5-space-and-extent" title="Permanent link">&para;</a></h2>

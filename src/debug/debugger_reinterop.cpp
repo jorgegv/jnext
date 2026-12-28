@@ -52,7 +52,7 @@ bool is_ghidra_export_name(const std::string& name) {
     const std::string stem = name.substr(0, name.size() - suffix.size());
     if (stem == "CPU" || stem == "view") return true;
     const auto sp = parse_space_tag(stem);
-    return sp && sp->kind != MemSpace::Kind::Cpu && space_tag(*sp) == stem;
+    return sp && sp->kind != MemSpace::Kind::Cpu && sp->kind != MemSpace::Kind::Sram && space_tag(*sp) == stem;
 }
 
 /// The stem of a control file the skoolkit export writes: WWWW-TAG (4 upper-case hex digits).
@@ -62,7 +62,8 @@ bool is_ctl_stem(const std::string& stem) {
         if (!std::isxdigit(static_cast<unsigned char>(stem[i])) || std::islower(static_cast<unsigned char>(stem[i])))
             return false;
     const auto sp = parse_space_tag(stem.substr(5));
-    return sp && sp->kind != MemSpace::Kind::Cpu && space_tag(*sp) == stem.substr(5);
+    return sp && sp->kind != MemSpace::Kind::Cpu && sp->kind != MemSpace::Kind::Sram &&
+           space_tag(*sp) == stem.substr(5);
 }
 
 Result refuse(Result r, std::string* why, const std::string& text) {

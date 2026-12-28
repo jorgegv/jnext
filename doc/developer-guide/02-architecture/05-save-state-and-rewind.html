@@ -202,7 +202,7 @@
   <div class="md-source__repository">
     GitHub
     <ul class="md-source__facts jnext-facts">
-      <li class="md-source__fact" title="the jnext version this guide was rendered from">This version: v1.5.46</li>
+      <li class="md-source__fact" title="the jnext version this guide was rendered from">This version: v1.5.49</li>
       <li class="md-source__fact" id="jnext-latest-fact" title="version.yaml on GitHub main, fetched live and uncached">Latest version: &mdash;</li>
     </ul>
   </div>
@@ -283,7 +283,7 @@
   <div class="md-source__repository">
     GitHub
     <ul class="md-source__facts jnext-facts">
-      <li class="md-source__fact" title="the jnext version this guide was rendered from">This version: v1.5.46</li>
+      <li class="md-source__fact" title="the jnext version this guide was rendered from">This version: v1.5.49</li>
       <li class="md-source__fact" id="jnext-latest-fact" title="version.yaml on GitHub main, fetched live and uncached">Latest version: &mdash;</li>
     </ul>
   </div>
@@ -3351,7 +3351,7 @@ is that the restored machine is up to one frame past where the user paused.</p>
 <p><code>RewindBuffer</code> (<code>src/debug/rewind_buffer.h</code>) is a ring of fixed-width slots
 backed by a single anonymous mapping, obtained from <code>anon_mem::alloc</code> in
 <code>src/core/anon_mem.h</code>. The mapping matters: 500 frames of a snapshot around
-2.3 MB is over a gigabyte of address space, and an anonymous mapping lets those
+2.3 MB (4.4 MB on an issue 5 board) is over a gigabyte of address space, and an anonymous mapping lets those
 pages fault in lazily as they are first used instead of being eagerly zeroed up
 front. The slot size is decided once, at construction, by running <code>save_state</code>
 in measure mode:</p>

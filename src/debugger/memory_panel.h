@@ -129,7 +129,7 @@ private:
     void write_byte(uint16_t addr, uint8_t val);
 
     /// GH #278 WP8 — the selector's last item, "Page...": asks for an NR page
-    /// number and shows that physical page, mapped in a slot or not. Returns
+    /// number (or a six-digit SRAM address, GH #654) and shows that physical page, mapped in a slot or not. Returns
     /// false (and changes nothing) on cancel or a number outside 00-DF.
     bool choose_page();
 
@@ -177,6 +177,7 @@ private:
     // View state
     static constexpr int PAGE_ITEM = 9;  // selector index of "Page..."
     int page_ = -1;                // the NR page the Page view shows
+    int sram_base_ = -1;           // or the 8K SRAM block it shows (>= 0, GH #654)
     int prev_mode_ = 0;            // selector index before the last change
     int scroll_offset_ = 0;        // first visible row index
     int selected_addr_ = -1;       // currently selected byte address (-1 = none)

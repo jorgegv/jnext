@@ -297,7 +297,7 @@ struct Binder {
                 return ValueType::Int;
             }
             case ExprKind::Mem: case ExprKind::Mem16: case ExprKind::NextReg:
-            case ExprKind::Mmu: case ExprKind::Page: case ExprKind::Stack:
+            case ExprKind::Mmu: case ExprKind::Page: case ExprKind::Stack: case ExprKind::Sram:
                 need_int(*e.a, walk(*e.a), "an index");
                 return ValueType::Int;
             case ExprKind::Ay:
@@ -385,7 +385,7 @@ struct ScriptChecker {
                 t->slot = it->second;
             return;
         }
-        bind(t, scope);  // mem[] / mem16[] / phys[] / nextreg[]: bind the index
+        bind(t, scope);  // mem[] / mem16[] / phys[] / sram[] / nextreg[]: bind the index
     }
 
     void check_actions(std::vector<Action>& body, const PayloadScope& scope) {

@@ -17,9 +17,10 @@
 // jnext wiring under test:
 //   * src/core/emulator.cpp:816-825 — NR 0x68 handler forwards bit 7 to
 //     Ula::set_ula_enabled (inverted).
-//   * src/video/renderer.cpp:83-85 — when !ula_enabled, ula_line_ is
-//     filled with TRANSPARENT, causing composite output to fall through
-//     to the NR 0x4A fallback colour.
+//   * src/video/renderer.cpp composite_scanline_mode — when !ula_enabled,
+//     the ULA is transparent to the compositor, causing composite output to
+//     fall through to the NR 0x4A fallback colour (blend mode 00 excepted,
+//     see the UBLD-INT group).
 //   * src/core/emulator.cpp:2609-2616 — Copper::execute is driven per
 //     raster position inside run_frame(), so a mid-frame MOVE takes
 //     effect starting from the line where its WAIT condition is met.
@@ -195,7 +196,7 @@ static inline uint32_t emu_paper_argb(Emulator& emu, uint8_t colour) {
 // ══════════════════════════════════════════════════════════════════════
 // Group UDIS-INT — NR 0x68 bit 7 ULA-disable end-to-end (full-frame)
 // VHDL: zxnext.vhd:7103 (ula_transparent when ula_en=0), :5445 (NR decode)
-// jnext: src/core/emulator.cpp:816-825, src/video/renderer.cpp:83-85
+// jnext: src/core/emulator.cpp:816-825, src/video/renderer.cpp composite_scanline_mode
 // ══════════════════════════════════════════════════════════════════════
 
 static void test_udis_integration(Emulator& emu) {
@@ -220,9 +221,8 @@ static void test_udis_integration(Emulator& emu) {
     //
     // Path B — ULA disabled (NR 0x68 bit 7 = 1):
     //   VHDL zxnext.vhd:7103 forces ula_transparent regardless of
-    //   display pixels; renderer.cpp:83-85 fills ula_line_ with
-    //   TRANSPARENT; composite_scanline falls through to fallback_argb
-    //   (NR 0x4A). Both marker and off-marker pixels equal the fallback.
+    //   display pixels; composite_scanline_mode applies the per-line
+    //   enable and falls through to fallback_argb (NR 0x4A). Both marker and off-marker pixels equal the fallback.
     //   NR 0x4A is set to 0xE0 = RRR=111 GGG=000 BB=00 → pure bright red
     //   so it is distinct from both WHITE and BLACK.
     //
@@ -281,7 +281,7 @@ static void test_udis_integration(Emulator& emu) {
         check("UDIS-01",
               "NR 0x68 bit 7 toggles ULA transparency → display pixel "
               "switches between ULA ink and NR 0x4A fallback "
-              "(zxnext.vhd:7103; emulator.cpp:816-825; renderer.cpp:83-85)",
+              "(zxnext.vhd:7103; emulator.cpp:816-825; renderer.cpp composite_scanline_mode)",
               ok_a && ok_b,
               fmt("A_marker=0x%08X exp WHITE 0x%08X A_offmk=0x%08X exp BLACK 0x%08X "
                   "B_marker=0x%08X B_offmk=0x%08X exp RED 0x%08X "
@@ -2822,6 +2822,263 @@ BrasDma bras_dma_run(Emulator& emu, bool prescaler, uint8_t wr4, int n) {
           fmt("runs=%d bad=%d bad_window=%d strip_split=%d %s", runs, bad, bad_window, strip_split, why.c_str()));
 }
 
+// ══════════════════════════════════════════════════════════════════════
+// Group UBLD-INT — the ULA as Layer 2 blend colour with NR 0x68 bit 7 set
+// VHDL: zxnext.vhd:7100-7101 (ula_mix_transparent: NR 0x14 match or clipped,
+//       no ula_en_2) feeds blend 00 (:7142-7144); :7103 (ula_transparent,
+//       which adds ula_en_2) feeds every other consumer.
+// Colours by hand (zxnext.vhd:7201-7203, 7286-7338): Layer 2 0x49 = (2,2,3),
+// ULA paper 0x92 = (4,4,5), border 0x6D = (3,3,3), NR 0x14 key 0xE3.
+// ══════════════════════════════════════════════════════════════════════
+
+namespace {
+constexpr uint32_t UB_L2       = 0xFF49496Du;   // Layer 2 alone
+constexpr uint32_t UB_ADD      = 0xFFDBDBFFu;   // 110: L2 + paper
+constexpr uint32_t UB_SUB      = 0xFF24246Du;   // 111: L2 + paper - 5
+constexpr uint32_t UB_ADD_BRD  = 0xFFB6B6DBu;   // 110: L2 + border
+constexpr uint32_t UB_SUB_BRD  = 0xFF000024u;   // 111: L2 + border - 5
+constexpr uint32_t UB_ULA      = 0xFF9292B6u;   // the ULA paper itself
+constexpr uint32_t UB_FALLBACK = 0xFFFF0000u;   // NR 0x4A = 0xE0
+
+constexpr int UB_ROW     = Renderer::DISP_Y + 20;    // a display row
+constexpr int UB_PAPER_X = Renderer::DISP_X + 40;    // left half: paper 7
+constexpr int UB_KEY_X   = Renderer::DISP_X + 400;   // right half: paper 5 (the key)
+constexpr int UB_SIDE_X  = 10;                       // side border
+constexpr int UB_TOP_ROW = 5;                        // top border
+} // namespace
+
+// Left half paper 7 (ULA palette 0x17 = 0x92), right half paper 5 (0x15 =
+// the NR 0x14 key 0xE3), border 2 (0x12 = 0x6D), Layer 2 index 5 = 0x49,
+// NR 0x4A = 0xE0. `wide` selects 320x256 Layer 2 (else 256x192).
+static void ublend_fixture(Emulator& emu, bool wide = true) {
+    ula_fixture(emu, 0x38);
+    for (uint16_t addr = 0x5800; addr < 0x5B00; ++addr) {
+        if ((addr & 31) >= 16) poke_bank5(emu, addr, 0x28);
+    }
+    pal8(emu, 0x00, 0x17, 0x92);
+    pal8(emu, 0x00, 0x15, 0xE3);
+    pal8(emu, 0x00, 0x12, 0x6D);
+    pal8(emu, 0x10, 0x05, 0x49);
+    nr_write_port(emu, 0x43, 0x00);
+    emu.port().out(0xFE, 2);
+    for (uint32_t a = 0; a < 5u * 16384u; ++a)
+        emu.ram().write(24u * 16384u + a, 0x05);   // NR 0x12 bank 8
+    if (wide) {
+        nr_write_port(emu, 0x70, 0x10);
+        for (uint8_t v : {0, 255, 0, 255}) nr_write_port(emu, 0x18, v);
+    }
+    nr_write_port(emu, 0x69, 0x80);
+    nr_write_port(emu, 0x14, 0xE3);
+    nr_write_port(emu, 0x4A, 0xE0);
+}
+
+// Set NR 0x15 (order in bits 4:2, LoRes in bit 7) and NR 0x68, render a frame.
+static void ublend_frame(Emulator& emu, int order, uint8_t nr68, uint8_t nr15_extra = 0) {
+    nr_write_port(emu, 0x15, static_cast<uint8_t>((order << 2) | nr15_extra));
+    nr_write_port(emu, 0x68, nr68);
+    emu.run_frame();
+}
+
+static void test_ubld_integration(Emulator& emu) {
+    set_group("UBLD-INT");
+    std::string d;
+
+    // UBLD-01/02 — the ULA is off and its paper still is the blend colour.
+    ublend_fixture(emu);
+    ublend_frame(emu, 6, 0x80);
+    {
+        const uint32_t got = fb_pixel(emu, UB_ROW, UB_PAPER_X);
+        check("UBLD-01", "order 110, blend 00, ULA off: opaque paper is added to Layer 2 "
+              "(zxnext.vhd:7142-7144,7286-7298)",
+              got == UB_ADD, fmt("got 0x%08X want 0x%08X", got, UB_ADD));
+    }
+    ublend_frame(emu, 7, 0x80);
+    {
+        const uint32_t got = fb_pixel(emu, UB_ROW, UB_PAPER_X);
+        check("UBLD-02", "order 111, blend 00, ULA off: opaque paper enters the subtractive mix "
+              "(zxnext.vhd:7142-7144,7314-7338)",
+              got == UB_SUB, fmt("got 0x%08X want 0x%08X", got, UB_SUB));
+    }
+
+    // UBLD-03/04 — the border inside the window is a blend colour too (never clipped).
+    ublend_frame(emu, 6, 0x80);
+    {
+        const uint32_t side = fb_pixel(emu, UB_ROW, UB_SIDE_X);
+        const uint32_t top = fb_pixel(emu, UB_TOP_ROW, UB_PAPER_X);
+        check("UBLD-03", "order 110, blend 00, ULA off: side and top border are added to Layer 2 "
+              "(zxnext.vhd:7100; zxula.vhd:415,562)",
+              side == UB_ADD_BRD && top == UB_ADD_BRD,
+              fmt("side 0x%08X top 0x%08X want 0x%08X", side, top, UB_ADD_BRD));
+    }
+    ublend_frame(emu, 7, 0x80);
+    {
+        const uint32_t side = fb_pixel(emu, UB_ROW, UB_SIDE_X);
+        const uint32_t top = fb_pixel(emu, UB_TOP_ROW, UB_PAPER_X);
+        check("UBLD-04", "order 111, blend 00, ULA off: side and top border enter the subtractive "
+              "mix (zxnext.vhd:7100; zxula.vhd:415,562)",
+              side == UB_SUB_BRD && top == UB_SUB_BRD,
+              fmt("side 0x%08X top 0x%08X want 0x%08X", side, top, UB_SUB_BRD));
+    }
+
+    // UBLD-05 — paper of the NR 0x14 colour stays out of the mix: no "minus 5".
+    {
+        ublend_frame(emu, 6, 0x80);
+        const uint32_t add = fb_pixel(emu, UB_ROW, UB_KEY_X);
+        ublend_frame(emu, 7, 0x80);
+        const uint32_t sub = fb_pixel(emu, UB_ROW, UB_KEY_X);
+        check("UBLD-05", "orders 110/111, blend 00, ULA off: paper matching NR 0x14 leaves Layer 2 "
+              "as it is (zxnext.vhd:7100,7314)",
+              add == UB_L2 && sub == UB_L2,
+              fmt("110 0x%08X 111 0x%08X want 0x%08X", add, sub, UB_L2));
+    }
+
+    // UBLD-06 — NR 0x1A still clips the hidden ULA; the border is never clipped.
+    {
+        ublend_fixture(emu);
+        for (uint8_t v : {100, 101, 0, 191}) nr_write_port(emu, 0x1A, v);
+        ublend_frame(emu, 6, 0x80);
+        const uint32_t add = fb_pixel(emu, UB_ROW, UB_PAPER_X);
+        const uint32_t add_b = fb_pixel(emu, UB_ROW, UB_SIDE_X);
+        ublend_frame(emu, 7, 0x80);
+        const uint32_t sub = fb_pixel(emu, UB_ROW, UB_PAPER_X);
+        const uint32_t sub_b = fb_pixel(emu, UB_ROW, UB_SIDE_X);
+        check("UBLD-06", "orders 110/111, ULA off, NR 0x1A clip: clipped paper is not mixed, the "
+              "border of the same row is (zxnext.vhd:7100; zxula.vhd:562)",
+              add == UB_L2 && sub == UB_L2 && add_b == UB_ADD_BRD && sub_b == UB_SUB_BRD,
+              fmt("paper 0x%08X/0x%08X border 0x%08X/0x%08X", add, sub, add_b, sub_b));
+    }
+
+    // UBLD-07 — a LoRes pixel is the ULA slot, so it is the blend colour too.
+    {
+        ublend_fixture(emu, false);
+        for (uint32_t a = 0; a < 0x4000; ++a)
+            emu.mmu().bank5_vram()[a] = 0x99;
+        pal8(emu, 0x00, 0x99, 0x92);
+        nr_write_port(emu, 0x43, 0x00);
+        ublend_frame(emu, 6, 0x80, 0x80);
+        const uint32_t add = fb_pixel(emu, UB_ROW, UB_PAPER_X);
+        ublend_frame(emu, 7, 0x80, 0x80);
+        const uint32_t sub = fb_pixel(emu, UB_ROW, UB_PAPER_X);
+        check("UBLD-07", "orders 110/111, blend 00, ULA off, LoRes on: the LoRes pixel is the blend "
+              "colour (zxnext.vhd:6980-6981,7100)",
+              add == UB_ADD && sub == UB_SUB,
+              fmt("110 0x%08X 111 0x%08X", add, sub));
+    }
+
+    // UBLD-08/09/10 — the other blends use ula_transparent, which ULA off raises.
+    struct OnOff { uint32_t on6, off6, on7, off7; };
+    auto on_off = [&](uint8_t blend) {
+        ublend_fixture(emu);
+        OnOff r{};
+        ublend_frame(emu, 6, static_cast<uint8_t>(blend));
+        r.on6 = fb_pixel(emu, UB_ROW, UB_PAPER_X);
+        ublend_frame(emu, 6, static_cast<uint8_t>(0x80 | blend));
+        r.off6 = fb_pixel(emu, UB_ROW, UB_PAPER_X);
+        ublend_frame(emu, 7, static_cast<uint8_t>(blend));
+        r.on7 = fb_pixel(emu, UB_ROW, UB_PAPER_X);
+        ublend_frame(emu, 7, static_cast<uint8_t>(0x80 | blend));
+        r.off7 = fb_pixel(emu, UB_ROW, UB_PAPER_X);
+        d = fmt("110 on 0x%08X off 0x%08X, 111 on 0x%08X off 0x%08X",
+                r.on6, r.off6, r.on7, r.off7);
+        return r;
+    };
+    {
+        const OnOff r = on_off(0x20);
+        check("UBLD-08", "orders 110/111, blend 01: the ULA shows on top when on and is gone when "
+              "off (zxnext.vhd:7163-7176)",
+              r.on6 == UB_ULA && r.off6 == UB_L2 && r.on7 == UB_ULA && r.off7 == UB_L2, d);
+    }
+    {
+        const OnOff r = on_off(0x40);
+        check("UBLD-09", "orders 110/111, blend 10: ULA on is blended, off leaves Layer 2 "
+              "(zxnext.vhd:7149-7151,7115)",
+              r.on6 == UB_ADD && r.off6 == UB_L2 && r.on7 == UB_SUB && r.off7 == UB_L2, d);
+    }
+    {
+        const OnOff r = on_off(0x60);
+        check("UBLD-10", "orders 110/111, blend 11: the ULA shows over the mix when on and is gone "
+              "when off (zxnext.vhd:7156-7162)",
+              r.on6 == UB_ULA && r.off6 == UB_L2 && r.on7 == UB_ULA && r.off7 == UB_L2, d);
+    }
+
+    // UBLD-11 — blend 00 with Layer 2 off: the ULA never shows by itself.
+    {
+        ublend_fixture(emu);
+        nr_write_port(emu, 0x69, 0x00);
+        int bad = 0;
+        for (int order : {6, 7}) {
+            for (uint8_t nr68 : {0x00, 0x80}) {
+                ublend_frame(emu, order, nr68);
+                if (fb_pixel(emu, UB_ROW, UB_PAPER_X) != UB_FALLBACK) ++bad;
+                if (fb_pixel(emu, UB_ROW, UB_SIDE_X) != UB_FALLBACK) ++bad;
+            }
+        }
+        check("UBLD-11", "orders 110/111, blend 00, Layer 2 off, ULA on and off: paper and border "
+              "show the NR 0x4A fallback (zxnext.vhd:7300-7352)",
+              bad == 0, fmt("bad=%d", bad));
+    }
+
+    // UBLD-12/13/14 — Copper switches NR 0x68 bit 7 on at cvc 60 of each frame.
+    auto split = [&](int order, uint8_t blend) {
+        ublend_fixture(emu);
+        nr_write_port(emu, 0x15, static_cast<uint8_t>(order << 2));
+        copper_run(emu, {cu_move(0x68, blend), cu_wait(kSplitCvc),
+                         cu_move(0x68, static_cast<uint8_t>(0x80 | blend)), CU_HALT});
+        emu.run_frame();
+        emu.run_frame();
+    };
+    constexpr int kBottom = Renderer::DISP_Y + Renderer::DISP_H;
+    {
+        split(6, 0x00);
+        const bool col = column_ok(emu, UB_PAPER_X, Renderer::DISP_Y, kBottom,
+                                   [](int) { return UB_ADD; }, d);
+        const uint8_t nr68 = emu.nextreg().read(0x68);
+        check("UBLD-12", "order 110, blend 00, Copper turns the ULA off mid-frame: the blend does "
+              "not change on any display row (zxnext.vhd:6809,7142-7144)",
+              col && (nr68 & 0x80), d + fmt(" nr68=0x%02X", nr68));
+    }
+    {
+        split(7, 0x00);
+        const bool col = column_ok(emu, UB_PAPER_X, Renderer::DISP_Y, kBottom,
+                                   [](int) { return UB_SUB; }, d);
+        const uint8_t nr68 = emu.nextreg().read(0x68);
+        check("UBLD-13", "order 111, blend 00, Copper turns the ULA off mid-frame: the blend does "
+              "not change on any display row (zxnext.vhd:6809,7142-7144)",
+              col && (nr68 & 0x80), d + fmt(" nr68=0x%02X", nr68));
+    }
+    {
+        bool ok = true;
+        std::string both;
+        for (int order : {6, 7}) {
+            split(order, 0x60);
+            ok = column_ok(emu, UB_PAPER_X, Renderer::DISP_Y, kBottom,
+                           [](int row) { return row < kSplitRow ? UB_ULA : UB_L2; }, d) && ok;
+            both += d + "; ";
+        }
+        check("UBLD-14", "orders 110/111, blend 11, same Copper split: the ULA shows above the "
+              "split row and Layer 2 from it (zxnext.vhd:6809,7103,7159-7162)",
+              ok, both);
+    }
+
+    // UBLD-15 — orders 000..101: the ULA off is absent.
+    {
+        int bad = 0;
+        for (int l2_on = 0; l2_on < 2; ++l2_on) {
+            ublend_fixture(emu);
+            nr_write_port(emu, 0x69, l2_on ? 0x80 : 0x00);
+            const uint32_t want = l2_on ? UB_L2 : UB_FALLBACK;
+            for (int order = 0; order < 6; ++order) {
+                ublend_frame(emu, order, 0x80);
+                if (fb_pixel(emu, UB_ROW, UB_PAPER_X) != want) ++bad;
+                if (fb_pixel(emu, UB_ROW, UB_SIDE_X) != want) ++bad;
+            }
+        }
+        check("UBLD-15", "orders 000..101, ULA off, Layer 2 on and off: paper and border pixels "
+              "are Layer 2 or the fallback (zxnext.vhd:7103,7218-7284)",
+              bad == 0, fmt("bad=%d", bad));
+    }
+}
+
 int main() {
     std::printf("Compositor Subsystem Integration Tests\n");
     std::printf("=======================================\n\n");
@@ -2859,6 +3116,9 @@ int main() {
     test_bras_integration_dma_state(emu);
     test_bras_integration_strip(emu);
     std::printf("  Group: BRAS-INT — done\n");
+
+    test_ubld_integration(emu);
+    std::printf("  Group: UBLD-INT — done\n");
 
     std::printf("\n=======================================\n");
     std::printf("Total: %4d  Passed: %4d  Failed: %4d  Skipped: %4zu\n",

@@ -62,7 +62,9 @@ naming the option and the value, and exits with status 1.
     each. A program sees the board in NextREG `0x0F` (`0x00`, `0x02`, `0x03`)
     and in the way NextREGs `0x04`, `0x10`, `0x11`, `0xF0` and `0xF8`-`0xFA`
     behave. It applies to every **\--machine** type, and a change needs a new
-    machine. Every board has 2 MB of RAM here; there is no FPGA serial number,
+    machine. `issue5` has 4 MB of RAM, the others 2 MB; the upper 2 MB is
+    reached through config mode (NextREG `0x04`) and the zxnDDMA physical
+    address only, as on the board. There is no FPGA serial number,
     no voltage or temperature sensor, no floppy bus and no ESP flow control. The
     firmware of an older SD card may refuse `issue5`; the card **jnext**
     downloads starts on it.
@@ -143,7 +145,7 @@ naming the option and the value, and exits with status 1.
 :   Experimental core **3.03.03** mode. Implemented so far: **28 MHz zero
     wait states** (at 28 MHz, memory reads take no wait state, for the CPU and
     the DMA), and the **zxnDDMA**: the zxnDMA gains extended addressing to
-    22-bit physical addresses (2 MB on the emulated board, higher addresses wrap), 2D transfers, a fill mode, a transparent byte and a Layer 2 X,Y
+    22-bit physical addresses (4 MB on `issue5`, 2 MB on the other boards, where higher addresses wrap), 2D transfers, a fill mode, a transparent byte and a Layer 2 X,Y
     destination, through new commands on port 0x6B (not 0x0B), and the
     **NEXTREG A,n** read instruction (`ED C7 n`: A = NextReg n), and the
     **turbo** bit of NextReg 0x07 (bit 2): at 28 MHz the instructions whose
@@ -2664,6 +2666,12 @@ is only ever taken at a frame boundary: if the debugger has stopped the machine
 part-way through a frame, that frame is completed first and the restored
 machine is up to one frame past where you stopped.
 
+The board is not part of a snapshot: it loads on the board that is running. A
+file saved on issue 2 or 4 (2 MB of RAM) loads on issue 5 with the upper 2 MB
+cleared. A file saved on issue 5 loads on issues 2 and 4 when nothing was stored
+above 2 MB, and is refused, naming **\--board** `issue5`, when something was.
+The log warns when the file was saved on another board.
+
 The attached tape is recorded by its path, with a digest and the deck's
 position, and put back at that position on load (a tape that came out of a
 `.zip` is re-extracted from the archive). A snapshot never changes a setting: the
@@ -2766,10 +2774,10 @@ Notes worth knowing:
   or writing the picture from before the pause. The same holds for a
   **\--load**, **\--inject** or keypress still to come.
 - **\--delayed-screenshot-layers** isolates a layer. An excluded layer is
-  composed as if its hardware enable bit were clear, so the remaining ones
-  still follow the NR 0x15 priority order and the NR 0x4A fallback colour shows
-  through where everything is transparent. Excluding `ula` also removes the
-  border: the ULA is what draws it.
+  composed as if switched off, so the remaining ones still follow the NR 0x15
+  priority order and the NR 0x4A fallback colour shows through where everything
+  is transparent. Excluding `ula` also removes the border (the ULA is what
+  draws it), and an excluded `ula` adds nothing to the blend modes either.
 
 - Video recording (**\--record** *FILE*, or **File > Record MPEG4 Video**)
   pipes video and audio to ffmpeg, which must be installed.

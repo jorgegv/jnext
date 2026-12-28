@@ -200,7 +200,7 @@
   <div class="md-source__repository">
     GitHub
     <ul class="md-source__facts jnext-facts">
-      <li class="md-source__fact" title="the jnext version this guide was rendered from">This version: v1.5.46</li>
+      <li class="md-source__fact" title="the jnext version this guide was rendered from">This version: v1.5.49</li>
       <li class="md-source__fact" id="jnext-latest-fact" title="version.yaml on GitHub main, fetched live and uncached">Latest version: &mdash;</li>
     </ul>
   </div>
@@ -281,7 +281,7 @@
   <div class="md-source__repository">
     GitHub
     <ul class="md-source__facts jnext-facts">
-      <li class="md-source__fact" title="the jnext version this guide was rendered from">This version: v1.5.46</li>
+      <li class="md-source__fact" title="the jnext version this guide was rendered from">This version: v1.5.49</li>
       <li class="md-source__fact" id="jnext-latest-fact" title="version.yaml on GitHub main, fetched live and uncached">Latest version: &mdash;</li>
     </ul>
   </div>
@@ -4701,7 +4701,8 @@
 <p>Rewind lets you go back to an earlier instruction or an earlier frame. It works
 by snapshotting the whole machine at frame boundaries into a ring buffer, so it
 is <strong>off by default</strong> — the snapshots are large, and a few hundred frames run
-to hundreds of megabytes.</p>
+to hundreds of megabytes. A frame holds the whole RAM, so on an issue 5 board
+(4 MB) each is about twice as big as on issues 2 and 4.</p>
 <p>Turn it on either way:</p>
 <ul>
 <li><code>--rewind-buffer-size N</code> on the command line, where <em>N</em> is the number of

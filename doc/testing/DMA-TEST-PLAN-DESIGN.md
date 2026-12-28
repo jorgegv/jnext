@@ -805,6 +805,21 @@ contention (OP-24 lists the two alternative readings).
 | ZDD-W21 | bare DDMA, I/O source 2 cycles, memory destination 4: the hook gets 2 then 4 clocks |
 | ZDD-W22 | bare DDMA, memory source 4 cycles, I/O destination 2: the hook gets 4 then 2 clocks |
 
+### 29. Physical addresses on the issue 5 board's 4 MB (GH #654) (8 tests)
+
+A zxnDDMA physical address is 22 bits on issue 5 and wraps at 2 MB on issues 2 and 4 (DDMA-P-02).
+
+| # | Test (as asserted) |
+|---|---------------------|
+| KS3M-20 | issue 5: a pattern written to $300000 and its inverse to $100000, $300000 reads the pattern |
+| KS3M-21 | issue 4: the same reads the inverse, address bit 21 is open |
+| KS3M-22 | issue 2: the same reads the inverse |
+| KS3M-23 | issue 5: incrementing from $1FFFFF continues at $200000 |
+| KS3M-24 | issue 5: incrementing from $3FFFFF continues at $000000, decrementing from $000000 at $3FFFFF |
+| KS3M-25 | issue 5: extended byte $F0 addresses the same byte as $30 |
+| KS3M-26 | 48K on issue 5: $300000 is distinct from $100000; a write to $254000 changes neither page 0x0A nor the screen |
+| KS3M-27 | issue 5: a write to $264000 adds no beam-log entry, one to $064000 does |
+
 ## Test Count Summary
 
 | Section | Tests |
@@ -837,7 +852,8 @@ contention (OP-24 lists the two alternative readings).
 | 26. zxnDDMA (GH #630) | 87 |
 | 27. DMA port-read sample time, port-write time; DMA slots and the real-time TAP deck (GH #634) | 24 |
 | 28. zxnDDMA wait sources (GH #629) | 22 |
-| **Total** (plan rows, retired and struck ones included; the suite runs 372) | **377** |
+| 29. Physical addresses on the issue 5 board (GH #654) | 8 |
+| **Total** (plan rows, retired and struck ones included; the suite runs 405) | **385** |
 
 ## Implementation Notes
 

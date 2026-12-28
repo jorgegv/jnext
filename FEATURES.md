@@ -5,6 +5,7 @@ One line per feature. Details are in the user guide (`doc/user-guide`) and the d
 ## Machine emulation
 - ZX Spectrum 48K, 128K, +2A/+3, Pentagon 128 and ZX Spectrum Next machine types
 - Choice of the emulated Next board: issue 2, 4 or 5 (KS1, KS2, KS3), with `--board` or in Preferences
+- 4 MB of RAM on the issue 5 (KS3) board, reached by config mode and the zxnDDMA physical address
 - Pentagon personality on the Next (`--machine pentagon`): 128K ROM and paging, uncontended 50 Hz timing, Covox on 0xFB
 - **Native NextZXOS cold boot** through the authentic FPGA chain (bootrom → TBBLUE.FW → NextZXOS) from an SD card image
 - Fast boot: a plain Next start runs its first 15 seconds at full speed with the sound off, until any key, optionally with the screen hidden until it ends (`--fast-boot SECONDS`, Preferences > Startup)
@@ -81,7 +82,7 @@ One line per feature. Details are in the user guide (`doc/user-guide`) and the d
 - Downloads paced at the UART's real baud rate
 
 ## Experimental core 3.03.03
-- `--experimental-core-30303`: 28 MHz zero wait states and the zxnDDMA (extended 22-bit physical addressing, 2 MB on the emulated board, 2D transfers, fill, transparent byte, Layer 2 X,Y destination on port 0x6B), the `NEXTREG A,n` read instruction (`ED C7 n`) and the NR 0x07 turbo timings (interim, from measurements); NextReg 0x01/0x0E report 3.03.03; unsupported, off by default
+- `--experimental-core-30303`: 28 MHz zero wait states and the zxnDDMA (extended 22-bit physical addressing, 4 MB on issue 5 and 2 MB on the other boards, 2D transfers, fill, transparent byte, Layer 2 X,Y destination on port 0x6B), the `NEXTREG A,n` read instruction (`ED C7 n`) and the NR 0x07 turbo timings (interim, from measurements); NextReg 0x01/0x0E report 3.03.03; unsupported, off by default
 
 ## File format support
 - NEX (v1.0/1.1/1.2): direct page loading, Layer 2 screen/palette, host-backed streaming for self-streaming NEX applications

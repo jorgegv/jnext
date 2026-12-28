@@ -18,6 +18,7 @@ const char* tok_name(Tok t) {
         case Tok::MemL:     return "`mem[`";
         case Tok::Mem16L:   return "`mem16[`";
         case Tok::PhysL:    return "`phys[`";
+        case Tok::SramL:    return "`sram[`";
         case Tok::NextRegL: return "`nextreg[`";
         case Tok::AyL:      return "`ay[`";
         case Tok::MmuL:     return "`mmu[`";
@@ -171,7 +172,8 @@ struct Lexer {
         struct Acc { const char* name; char open; Tok tok; };
         static const Acc acc[] = {
             {"mem", '[', Tok::MemL},       {"mem16", '[', Tok::Mem16L},
-            {"phys", '[', Tok::PhysL},     {"nextreg", '[', Tok::NextRegL},
+            {"phys", '[', Tok::PhysL},     {"sram", '[', Tok::SramL},
+            {"nextreg", '[', Tok::NextRegL},
             {"mmu", '[', Tok::MmuL},       {"page", '[', Tok::PageL},
             {"stack", '[', Tok::StackL},   {"changed", '(', Tok::ChangedL},
             {"depth", '(', Tok::DepthL},   {"ay", '[', Tok::AyL},

@@ -3,7 +3,8 @@
 Rewind lets you go back to an earlier instruction or an earlier frame. It works
 by snapshotting the whole machine at frame boundaries into a ring buffer, so it
 is **off by default** — the snapshots are large, and a few hundred frames run
-to hundreds of megabytes.
+to hundreds of megabytes. A frame holds the whole RAM, so on an issue 5 board
+(4 MB) each is about twice as big as on issues 2 and 4.
 
 Turn it on either way:
 

@@ -1,6 +1,6 @@
 # 3.2 Memory
 
-A Z80 can address 64 KB. A ZX Spectrum Next has up to 2 MB of RAM, several
+A Z80 can address 64 KB. A ZX Spectrum Next has 2 MB of RAM (4 MB on an issue 5 board), several
 ROMs, a DivMMC overlay, a Multiface window and a Layer 2 bitmap that can be
 paged in over the top of any of it. The memory subsystem is what reconciles
 those two facts, and it is the busiest code in the emulator: every instruction
@@ -147,8 +147,9 @@ Next mode only). `get_page()` returns the register value, and
 
 ## RAM, ROM, and where ROMs come from
 
-`Ram` is a flat `std::vector<uint8_t>`, 2 MB by default, addressed in 8 KB
-pages. `Rom` is 4×16 KB plus the NR 0x8C alt-ROM configuration byte — and note
+`Ram` is a flat `std::vector<uint8_t>`, addressed in 8 KB pages. Its size follows
+the board (`board_ram_bytes()`: 4 MB on issue 5, else 2 MB) and is set at a hard
+init, before any pointer into it is cached. `Rom` is 4×16 KB plus the NR 0x8C alt-ROM configuration byte — and note
 that `Rom` holds only the *configuration*. Alt-ROM **content** lives in `Ram`,
 and `Mmu::nr_8c_*` is the authoritative gate.
 
@@ -174,10 +175,12 @@ NextZXOS does not survive its own soft reset.
 
 `Mmu::phys_read()` and `Mmu::phys_write()` are the zxnDDMA's physical window
 (`--experimental-core-30303`): a 22-bit SRAM address, with no slot mapping, no ROM
-write protection and no bank 5/7 BRAM view, wrapping at 2 MB as the issue 2 board's
-unconnected address bit does. Every emulated board has 2 MB: an issue 5 board's
-address bit 21 is not modelled, so an NR 0x04 bank of 0x80 or more reaches no RAM
-there. On a Next they address `Ram` directly (a write is
+write protection and no bank 5/7 BRAM view, wrapping at the RAM size: issues 2 and 4
+leave SRAM address bit 21 unconnected and wrap at 2 MB, issue 5 does not. Only the
+DMA's physical address and config mode (an NR 0x04 bank of 0x80 or more) reach the
+upper 2 MB; the MMU, DivMMC, Multiface and the ROMs force address bit 21 to 0, and
+Layer 2 draws nothing from an address with bit 21 set (`layer2.vhd` `layer2_en`):
+that part of its bitmap is transparent, on every board and machine type. On a Next they address `Ram` directly (a write is
 logged to the SRAM beam log like any SRAM store, so a Layer 2 replay sees it, but
 raises no attribute-mux record); on the other machine types only the pages above
 0x40000 exist, as the RAM pages, and anything below reads 0xFF and drops writes.
@@ -356,8 +359,8 @@ A (0,0) write that follows a later-tagged one (a coarse DMA write after a CPU
 write on row 0) is chained as before (`mmu_test` G12-MUX-15..17).
 
 `SramBeamLog` is the same idea for Layer 2, which fetches the SRAM bitmap one
-pixel ahead of the beam (`layer2.vhd`, `hc_eff <= hc + 1`). The SRAM is 2 MB,
-so it is sparse: an append-only per-frame log of `(key, address, value)` in
+pixel ahead of the beam (`layer2.vhd`, `hc_eff <= hc + 1`). The SRAM
+Layer 2 can fetch is 2 MB (it never reaches the upper half), so it is sparse: an append-only per-frame log of `(key, address, value)` in
 which each address remembers the byte its first write replaced, so an address
 that was written reads back its frame-start value, and one that never was reads
 live from `Ram` (also its frame-start value). It also keeps a bit per 16 KB SRAM

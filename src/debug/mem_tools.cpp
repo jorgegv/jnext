@@ -180,6 +180,8 @@ uint32_t block_room(MemSpace s, uint32_t addr) {
         }
         case MemSpace::Kind::Rom:
             return addr >= 0x4000 ? 0 : 0x4000 - addr;
+        case MemSpace::Kind::Sram:   // the machine's RAM may end sooner: the poke is short
+            return addr >= space_size(s.kind) ? 0 : space_size(s.kind) - addr;
         default:
             return 0;
     }
@@ -221,6 +223,11 @@ std::optional<std::vector<Chunk>> split_block(MemSpace s, uint32_t addr, uint32_
                 set_why(why, "the block runs past the end of ROM" + std::to_string(s.index));
                 return std::nullopt;
             }
+            out.push_back({s, addr, len});
+            return out;
+        case MemSpace::Kind::Sram:
+            if (addr >= space_size(s.kind)) { set_why(why, "the start is outside the SRAM"); return std::nullopt; }
+            if (len > block_room(s, addr)) { set_why(why, "the block runs past the SRAM"); return std::nullopt; }
             out.push_back({s, addr, len});
             return out;
         default:

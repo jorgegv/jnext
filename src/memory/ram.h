@@ -13,6 +13,9 @@ public:
     uint8_t* page_ptr(uint16_t page);       // pointer to start of 8K page
     const uint8_t* page_ptr(uint16_t page) const;
     void reset();
+    /// Zeroed contents at `size_bytes`; the storage moves, so every cached page pointer
+    /// must be re-seated (Emulator::init does, on a hard init).
+    void reset(size_t size_bytes);
     size_t size() const { return data_.size(); }
 
     void save_state(class StateWriter& w) const;
