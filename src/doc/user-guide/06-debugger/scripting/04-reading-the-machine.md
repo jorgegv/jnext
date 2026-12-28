@@ -34,10 +34,18 @@ machine](08-changing-the-machine.md).
 | `mem[a]` | the byte at CPU address `a` (0 to 0xFFFF), as the CPU sees it now |
 | `mem16[a]` | the little-endian word at `a` |
 | `phys[p, o]` | the byte at offset `o` (0 to 0x1FFF) of physical 8K page `p`, wherever it is paged |
+| `sram[a]` | the byte at SRAM address `a`, the zxnDDMA's physical address (0 up to the RAM size) |
 | `stack[n]` | the word at `SP + 2n`: `stack[0]` is the top of the stack |
 
 `phys[]` reads a page whether or not it is mapped; a page that does not exist
 is a run-time error.
+
+`sram[]` reads the SRAM itself: on a Next, RAM page *n* starts at
+`(n + 0x20) * 0x2000`, ROM, DivMMC and Multiface sit below `0x40000`, and on an
+issue 5 board the addresses from `0x200000` to `0x3FFFFF` are the upper 2 MB.
+`sram[0x54000]` is the SRAM byte, not the bank 5 screen RAM. On a machine that
+is not a Next, addresses below `0x40000` do not exist. An address outside the
+RAM is a run-time error.
 
 ## The MMU
 

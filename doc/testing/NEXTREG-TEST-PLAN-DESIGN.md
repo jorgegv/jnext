@@ -600,3 +600,5 @@ The setting, the frontends and the caches: `FPB-20`, `FPB-21` (`config_keys_test
 (`preferences_apply_test`), `FPB-29` (`warm_start_test`), `FPB-30` (`instant_boot_test`), `FPB-31`
 (`second_sd_jns_test`), `FPB-32` (`bug_report_test`), `FPB-33` (`cli_options_native_test`), `FPB-34`
 (`warm_start_card_test`); the functional row `board-boot-func` boots NextZXOS on issue 4 and 5.
+
+The issue 5 board's 4 MB of SRAM (`KS3M-01`..`KS3M-08`, NR 0x04 banks included) is in `MEMORY-MMU-TEST-PLAN-DESIGN.md`.

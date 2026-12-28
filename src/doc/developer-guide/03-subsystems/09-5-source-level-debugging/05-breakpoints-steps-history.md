@@ -327,7 +327,7 @@ slot for the whole body, and its internal jumps are not returns. `CallStack::not
 `CALL` frame; the latest store wins. The copy is live (`CallStack::ret_copy_live_()`,
 `call_stack.cpp:69`) while it sits at or above SP and still holds that value. The words are read
 through a stack reader that `Emulator::Emulator()` (`emulator.cpp:51`) installs over `Mmu::peek()`
-(`mmu.h:367`), which has no watchpoint or latch side effect. Without a reader (the bare tracker
+(`mmu.h:368`), which has no watchpoint or latch side effect. Without a reader (the bare tracker
 rows) nothing is recorded and clause B is "SP above the slot".
 
 Then `pop_frames_to_sp()` ends the older frames whose slot is below SP. Only the newest frame is

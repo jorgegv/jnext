@@ -25,6 +25,7 @@ member not listed there is never written. Member names follow the container's gr
 | `debugger.json` | run state, PC symbol and source, breakpoints, call stack, the last 256 trace entries | always; opcode bytes, disassembly and stack bytes only with memory |
 | `program/<name>` | a program file loaded since memory was last cleared, as it is now on disk | unless it is a jnext snapshot (a `.jns`, or an `.rzx` whose embedded snapshot is not a classic one: code `snapshot`), changed on disk since it was loaded, unreadable, or larger than 32 MiB (then its SHA-256 and size only) |
 | `memory/ram.bin`, `cpu.bin`, `patterns.bin`, `cpu-disasm.txt` | every logical RAM page, the CPU's 64 KB view, sprite pattern RAM, a linear disassembly | only with memory |
+| `memory/ram-high.bin` | an issue 5 board's upper 2 MB of RAM, which no logical page names | only with memory, and only when it is not all zero |
 
 The writer describes the machine where it stands. It never advances to a frame
 boundary (the `.jns` writer does): a report written at a breakpoint shows that

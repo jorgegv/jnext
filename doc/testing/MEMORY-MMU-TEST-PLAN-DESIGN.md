@@ -1440,5 +1440,18 @@ as `.szx`, like the SNA saver.
 ## GH #656: NR 0x04 bank width by board
 
 `zxnext.vhd:5709-5738`: issue 2, 3 and 4 store `'0' & dat(6:0)`, issue 5 stores all eight bits. jnext models 2 MB of
-SRAM on every board, so on issue 5 a bank of 0x80 or more reaches no page: writes are lost and nothing below 2 MB is
-touched. Rows `FPB-09`..`FPB-11` (`nextreg_integration_test`).
+Rows `FPB-09`..`FPB-11` (`nextreg_integration_test`); what those banks reach is the next section.
+
+## GH #654: 4 MB of SRAM on the issue 5 board
+
+Only the issue 5 board wires all 22 SRAM address bits (`zxnext.vhd:1644-1658`, `zxnext_top_issue5.vhd:1224`); issues 2
+and 4 leave bit 21 open (`zxnext_top_issue2.vhd:2432`, `zxnext_top_issue4.vhd:2322`). SRAM is in no reset domain
+(`zxnext.vhd:1730`). MMU pages 0xE0 and above select no RAM on any board (`:3060-3061`), so the upper 2 MB is reached
+through config mode (`:3045`, page = NR 0x04 & a13), the zxnDDMA's physical addresses (`DMA-TEST-PLAN-DESIGN.md`) and
+the debugger.
+
+Rows `KS3M-01`..`KS3M-08` (`nextreg_integration_test`: sizes, config-mode banks, MMU pages, resets, re-initialisation),
+`KS3M-40`..`KS3M-46` (`second_sd_jns_test`, saved states across boards), `KS3M-50`, `KS3M-51` (`rewind_test`),
+`KS3M-85`, `KS3M-86` (`bug_report_test`), `KS3M-60`..`KS3M-67` (`debugger_backend_test`, the `sram` memory space),
+`KS3M-70`..`KS3M-75` (`script_parse_test`, `script_eval_test`, `script_events_test`) and `KS3M-80`..`KS3M-82`
+(`debugger_panels_test`).

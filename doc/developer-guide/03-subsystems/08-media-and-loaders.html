@@ -4020,8 +4020,8 @@ insert all end in a mount, and a ZIP archive mounted as a card makes the
 firmware read garbage; <code>program_archive::is_archive_path()</code> recognises one, and
 main and <code>Emulator::change_sd_card()</code> refuse it. <code>extract_single_sd_image()</code>
 unpacks the single <code>.img</code> member (the browser build's route).</p>
-<p><strong>The header is plain; the payload is deflated.</strong> The stream is ~2.29 MB, of
-which RAM is 91.5 % and 89.5 % of the whole file is zero bytes; zlib takes it
+<p><strong>The header is plain; the payload is deflated.</strong> The stream is ~2.29 MB (on an
+issue 5 board, ~4.4 MB), of which RAM is 91.5 % and 89.5 % of the whole file is zero bytes; zlib takes it
 to ~126 KB. zlib rather than zstd because zlib is already a required
 dependency (<code>find_package(ZLIB REQUIRED)</code>; <code>rzx.h</code>, <code>szx_loader.cpp</code> and
 <code>sdcard_provisioner.cpp</code> all use it). The header is <strong>not</strong> compressed,

@@ -67,16 +67,16 @@ error is `line N: reason`.
    `"lone backslash"`, `:37`).
 4. **Names and text** are checked by the store, not the adapter, so the API and the
    file cannot disagree: `UserAnnotations::valid_label_name()`
-   (`src/debug/user_annotations.cpp:29`: components `[A-Za-z_][A-Za-z0-9_]*`
+   (`src/debug/user_annotations.cpp:30`: components `[A-Za-z_][A-Za-z0-9_]*`
    joined by single dots, exactly what the DSL's `@name` lexes,
-   `lex_symbol()`, `src/script/lexer.cpp:243-261`), `valid_utf8()` (`src/debug/user_annotations.cpp:39`: no overlong form, no
+   `lex_symbol()`, `src/script/lexer.cpp:243-261`), `valid_utf8()` (`src/debug/user_annotations.cpp:40`: no overlong form, no
    surrogate, nothing past U+10FFFF) and the uniqueness of a name
    (`set_label()`, `src/debug/user_annotations.cpp:62-80`).
 5. **A key the file can name.** `nameable()` (`src/debug/user_annotations.cpp:15`)
    refuses any memory with `parse_space_tag(space_tag(s)) != s` (page 0xE0, ROM 4,
    DivMMC bank 16 ...), so Save never writes a file that Load then refuses whole.
    The rule is the parser's own; there is no second range table.
-   `set_comment()` (`:92`) applies the same checks, turns CRLF and a lone CR into
+   `set_comment()` (`:93`) applies the same checks, turns CRLF and a lone CR into
    LF and treats empty text as "remove".
 
 ## 5. Space and extent

@@ -59,8 +59,20 @@ keeps all three bits of the video timing, NextREG 0x10 refuses some core
 numbers, and NextREG 0xF0 and 0xF8-0xFA (the chip's sensors and serial number)
 answer. On issue 5, NextREG 0x04 keeps all eight bits.
 
-What is not emulated, on any board: there is 2 MB of RAM (an issue 5 board has
-more, which JNEXT does not have yet), the serial number reads as empty and the
+An issue 5 board has 4 MB of RAM, the others 2 MB. As on the board, only two
+things reach the upper 2 MB: config mode (NextREG 0x03, with the bank in
+NextREG 0x04) and a zxnDDMA physical address. The MMU, Layer 2, DivMMC, the
+ROMs and the sprites and tiles stay in the lower 2 MB. A program that only uses
+the MMU sees no difference. The upper 2 MB can be read and written from a
+debugger script (`sram[]`) and the Memory panel.
+
+A `.jns` snapshot loads on the board that is running. One saved on issue 2 or 4
+loads on issue 5 with the upper 2 MB cleared. One saved on issue 5 loads on
+issues 2 and 4 if nothing was stored above 2 MB, and is refused (naming
+`--board issue5`) if something was. With rewind on, each frame holds twice as
+much on issue 5.
+
+What is not emulated, on any board: the serial number reads as empty and the
 sensors give no values, there is no floppy disc bus on the expansion connector,
 and the ESP's flow control is not used.
 
@@ -84,7 +96,8 @@ follows the release notes, the zxnDDMA guide on the NextZXOS card (in
 
 - At 28 MHz, memory reads take no wait state, for the CPU and the DMA.
 - The DMA becomes the **zxnDDMA**: through port 0x6B it takes extended
-  22-bit physical addresses (2 MB on the emulated board, higher ones wrap), 2D transfers with a stride on each side, a fill mode,
+  22-bit physical addresses (4 MB on issue 5; 2 MB on the other boards, where
+  higher ones wrap), 2D transfers with a stride on each side, a fill mode,
   a transparent byte, and a destination given as an X,Y position in Layer 2.
   The new commands are ignored on port 0x0B and without the option.
 - The Z80N gains `NEXTREG A,n` (`ED C7 n`), which loads A with the value of
