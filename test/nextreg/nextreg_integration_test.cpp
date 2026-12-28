@@ -8870,7 +8870,7 @@ static void test_fpb_board() {
         emu.ram().page_ptr(0x0A)[0] = 0x11;
         emu.mmu().write(0x0000, 0xC3);
         const uint8_t p0a = emu.ram().page_ptr(0x0A)[0];
-        check("FPB-11", "issue 5: bank 0xFF, past the modelled SRAM, is harmless to write and read and bank 0x05 still routes afterwards",
+        check("FPB-11", "issue 5: bank 0xFF is harmless to write and read and bank 0x05 still routes afterwards",
               ok && p0a == 0xC3, fmt("page0A=%02X", p0a));
     }
     auto nr11_06 = [](Board board) -> int {
