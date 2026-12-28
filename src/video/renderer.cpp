@@ -461,30 +461,16 @@ void Renderer::render_row(uint32_t* out, int row, Mmu& mmu, Ram& ram,
     ula_.render_scanline(ula_line_.data(), row, mmu, ula_border_.data());
 
     // LoRes substitution into the ULA slot (VHDL zxnext.vhd:6980-6981).
-    // Runs immediately after the ULA emits its line and BEFORE both the
-    // NR 0x68 bit 7 blank and the NR 0x1A clip, which is the VHDL order:
-    // the substitution happens at pipeline stage 1 (6980), `ula_en_2` and
-    // `ula_clipped_2` are consumed at stage 2 (7103, 7100), and both apply
-    // to whatever the ULA slot holds — so NR 0x68 b7 blanks a LoRes pixel
-    // exactly as it blanks a ULA pixel (LR-27), and the shared clip window
-    // clips both identically (LR-120/127/128).
-    apply_lores(ula_line_.data(), row, ram, palette);
-    // When ULA is disabled (NR 0x68 bit 7 = 1), the whole ULA output
-    // is transparent — display AND border — per VHDL zxnext.vhd:7103
-    //   ula_transparent <= '1' when (ula_mix_transparent = '1')
-    //                             or (ula_en_2 = '0') else '0';
-    // That makes the border pixels fall through to the fallback
-    // colour (NR 0x4A) just like the display area, which is what
-    // copper_demo relies on to paint the rainbow across the border.
+    // Runs immediately after the ULA emits its line and BEFORE the NR 0x1A
+    // clip, which is the VHDL order: the substitution happens at pipeline
+    // stage 1 (6980), `ula_clipped_2` and `ula_en_2` are consumed at stage 2
+    // (7100, 7103), and both apply to whatever the ULA slot holds (LR-27,
+    // LR-120/127/128).
     //
-    // Read the per-line snapshot (not the live Ula::ula_enabled())
-    // so a Copper MOVE to NR 0x68 mid-frame flips transparency only
-    // for rows that follow the toggle. Matches the per-line fallback
-    // snapshot handling already used for NR 0x4A.
-    if (!ula_enabled_per_line_[row]) {
-        // G104 Phase 2: ULA emits native 640, zero the full line.
-        std::fill_n(ula_line_.begin(), FB_WIDTH, TRANSPARENT);
-    }
+    // NR 0x68 bit 7 does NOT blank the line here: the ULA colour is still
+    // the blend colour of blend mode 00 (7100-7101, 7142-7144), so the
+    // compositor applies the enable (see composite_scanline_mode).
+    apply_lores(ula_line_.data(), row, ram, palette);
 
     // ULA clip window (NextREG 0x1A) — see Renderer::apply_ula_clip.
     apply_ula_clip(ula_line_.data(), row);
@@ -675,6 +661,8 @@ void Renderer::apply_ula_clip(uint32_t* line, int row) const
 //
 //   Transparency detection (VHDL 7100-7123):
 //     ULA:    palette RGB[8:1] == NR 0x14 OR ula_clipped OR ula_en=0
+//             (ula_transparent, 7103). Blend mode 00 alone uses the term
+//             without ula_en (ula_mix_transparent, 7100).
 //     Layer2: palette RGB[8:1] == NR 0x14 OR pixel_en=0
 //     Sprite: pixel_en=0 only (no RGB compare)
 //     TM:     pixel_en=0 OR (text_mode AND palette RGB[8:1]==NR 0x14) OR tm_en=0
@@ -788,12 +776,16 @@ void Renderer::composite_scanline_mode(uint32_t* dst, uint32_t fallback_argb, in
 
     // Host-side layer mask (--delayed-screenshot-layers). A masked-out
     // layer is forced transparent at the compositor input, i.e. treated
-    // exactly as if its hardware enable bit were clear (see LayerMask in
-    // renderer.h). Default LAYER_ALL leaves every flag below untouched.
+    // as if its hardware enable bit were clear, except that a masked ULA is
+    // also left out of blend mode 00 (see LayerMask in renderer.h). Default
+    // LAYER_ALL leaves every flag below untouched.
     const bool mask_ula     = (layer_mask_ & LAYER_ULA)     == 0;
     const bool mask_l2      = (layer_mask_ & LAYER_LAYER2)  == 0;
     const bool mask_sprites = (layer_mask_ & LAYER_SPRITES) == 0;
     const bool mask_tiles   = (layer_mask_ & LAYER_TILES)   == 0;
+    // VHDL 7103: ula_transparent adds ula_en_2='0' (NR 0x68 bit 7, per-line
+    // snapshot, so a mid-frame Copper MOVE affects only the rows after it).
+    const bool ula_hidden   = mask_ula || !ula_enabled_per_line_[row];
     // Stencil mode requires ALL THREE enables (VHDL zxnext.vhd:7130):
     //   if ula_stencil_mode_2 = '1' and ula_en_2 = '1' and tm_en_2 = '1'
     // so masking out the ULA, the tilemap, OR disabling the ULA itself
@@ -827,8 +819,9 @@ void Renderer::composite_scanline_mode(uint32_t* dst, uint32_t fallback_argb, in
         // The `mask_*` terms are the host-side layer mask; they sit
         // alongside the hardware enable bits because that is precisely
         // what they emulate (a masked layer == a disabled layer).
-        const bool ula_transp = mask_ula || is_transparent(ula_px) ||
+        const bool ula_key    = is_transparent(ula_px) ||
                                 ((ula_px & kArgbRgb8Mask) == nr14_rgb);
+        const bool ula_transp = ula_hidden || ula_key;   // VHDL 7103
         // VHDL 7121: layer2_rgb_2(8 downto 1) = transparent_rgb_2. Layer2::
         // render_scanline already skip-writes pixels whose layer2_rgb8()
         // equals the same per-line NR 0x14 snapshot (Task 46), so this clause
@@ -959,7 +952,7 @@ void Renderer::composite_scanline_mode(uint32_t* dst, uint32_t fallback_argb, in
                 switch (blend_mode_for_line(row)) {
                     case 0:  // "00" — VHDL 7142-7148 (existing default behaviour).
                         mix_rgb_px     = ula_px;
-                        mix_rgb_transp = ula_transp;
+                        mix_rgb_transp = mask_ula || ula_key;  // 7100: no ula_en_2
                         mix_top_px     = tm_px;
                         mix_top_transp = tm_transp || tm_below;
                         mix_bot_px     = tm_px;

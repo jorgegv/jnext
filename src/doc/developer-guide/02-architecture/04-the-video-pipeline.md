@@ -35,10 +35,12 @@ buffers to transparent, and then asks each layer in turn to paint its row:
 
 Three ULA-slot passes then run, in the order the VHDL applies them.
 `apply_lores()` substitutes the LoRes pixel into the ULA slot — LoRes is **not**
-a layer of its own; it replaces the ULA pixel before palette lookup. NR 0x68
-bit 7 blanks the entire ULA output if the row's snapshot says the ULA was
-disabled. And `apply_ula_clip()` masks the display-area pixels outside the NR 0x1A clip
-window; the border is never clipped, as on the hardware.
+a layer of its own; it replaces the ULA pixel before palette lookup. And
+`apply_ula_clip()` masks the display-area pixels outside the NR 0x1A clip
+window; the border is never clipped, as on the hardware. NR 0x68 bit 7 does not
+touch the line buffer: the compositor applies the row's snapshot, making the ULA
+transparent everywhere except as the blend colour of blend mode 00
+(`zxnext.vhd:7100-7104`).
 
 Finally `composite_scanline()` dispatches on the row's NR 0x15 layer priority
 into a `composite_scanline_mode<PRIO>` template. There are eight
@@ -219,9 +221,10 @@ the next cell. Screenshots and the frontends read `display_frame()`; the video r
 
 `--delayed-screenshot-layers` sets `Renderer::set_layer_mask()`, which forces
 the masked-out layers to transparent **at the compositor's input**. That is
-exactly what the hardware does when a layer's enable bit is clear, so priority,
+what the hardware does when a layer's enable bit is clear, so priority,
 blending and the fallback colour all continue to behave correctly rather than
-leaving a hole. It is host-side debug state, and it is deliberately never
+leaving a hole. The one difference is deliberate: a masked ULA is also left out
+of blend mode 00, where NR 0x68 bit 7 would keep its colour in the mix. It is host-side debug state, and it is deliberately never
 reset, saved or loaded.
 
 `run_sprite_side_effects()` is a sprites-only pass with the identical
