@@ -118,7 +118,7 @@ private:
     bool starts_expr() const {
         switch (cur().kind) {
             case Tok::Int: case Tok::String: case Tok::Symbol: case Tok::LParen:
-            case Tok::MemL: case Tok::Mem16L: case Tok::PhysL: case Tok::NextRegL:
+            case Tok::MemL: case Tok::Mem16L: case Tok::PhysL: case Tok::SramL: case Tok::NextRegL:
             case Tok::MmuL: case Tok::PageL: case Tok::StackL: case Tok::ChangedL:
             case Tok::DepthL: case Tok::CVar: case Tok::Minus: case Tok::Tilde:
             case Tok::AyL:
@@ -653,7 +653,7 @@ private:
     ExprPtr parse_lvalue() {
         static const char* const WHAT =
             "expected a variable, a register, a flag, IFF1, IFF2, IM, AUDIO_MUTE, AUDIO_CHANNEL_MUTE, "
-            "mem[], mem16[], phys[], nextreg[] or cvar()";
+            "mem[], mem16[], phys[], sram[], nextreg[] or cvar()";
         const Token& tk = cur();
         auto node = std::make_shared<Expr>();
         node->pos = tk.pos;
@@ -680,9 +680,11 @@ private:
             }
             case Tok::MemL:
             case Tok::Mem16L:
+            case Tok::SramL:
             case Tok::NextRegL: {
                 node->kind = tk.kind == Tok::MemL     ? ExprKind::Mem
                            : tk.kind == Tok::Mem16L   ? ExprKind::Mem16
+                           : tk.kind == Tok::SramL    ? ExprKind::Sram
                                                       : ExprKind::NextReg;
                 take();
                 node->a = parse_expr();
@@ -915,6 +917,7 @@ private:
             case Tok::MemL:     take(); return index_node(ExprKind::Mem, p, "to close `mem[`");
             case Tok::Mem16L:   take(); return index_node(ExprKind::Mem16, p, "to close `mem16[`");
             case Tok::NextRegL: take(); return index_node(ExprKind::NextReg, p, "to close `nextreg[`");
+            case Tok::SramL:    take(); return index_node(ExprKind::Sram, p, "to close `sram[`");
             case Tok::MmuL:     take(); return index_node(ExprKind::Mmu, p, "to close `mmu[`");
             case Tok::PageL:    take(); return index_node(ExprKind::Page, p, "to close `page[`");
             case Tok::StackL:   take(); return index_node(ExprKind::Stack, p, "to close `stack[`");

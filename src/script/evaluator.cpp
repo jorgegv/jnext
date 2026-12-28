@@ -349,6 +349,15 @@ int32_t eval_int(const Expr& e, const EvalContext& ctx) {
                             dbg::result_name(r.status) + ")");
             return b;
         }
+        case ExprKind::Sram: {
+            const int32_t a = eval_int(*e.a, ctx);
+            if (a < 0) fail(e, "`sram[]` address " + hex(a) + " is negative");
+            uint8_t b = 0;
+            const auto r = ctx.dbg.peek(dbg::MemSpace::sram(), static_cast<uint32_t>(a), 1, &b);
+            if (!r)
+                fail(e, "`sram[]` address " + hex(a) + " cannot be read (" + dbg::result_name(r.status) + ")");
+            return b;
+        }
         case ExprKind::Var:
             return script_state(e, ctx).var(e.slot);
         case ExprKind::SnapField:

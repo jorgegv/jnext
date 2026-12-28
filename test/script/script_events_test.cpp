@@ -3791,6 +3791,28 @@ static void logt_rows() {
     }
 }
 
+// -- KS3M -- `set sram[]` (GH #654) ------------------------------------------
+static void ks3m_rows() {
+    {
+        Rig g(kPark);
+        const bool ok = g.load("on execute 0x8000 once do set sram[0x40005] = 0x5C end\n");
+        g.frames(1);
+        check("KS3M-74", "`set sram[a]` writes the byte and logs the MUTATE line",
+              ok && g.emu.ram().page_ptr(0)[5] == 0x5C && g.sink.count("MUTATE mem sram:0x040005") == 1,
+              g.sink.tail());
+    }
+    {
+        Rig g(kPark);
+        const bool ok = g.load("on execute 0x8000 once do set sram[0x200000] = 1 end\n");
+        g.frames(1);
+        const auto r = g.eng->rules();
+        check("KS3M-75", "`set sram[]` past the RAM disables the rule and exits 1",
+              ok && r.size() == 1 && r[0].dead && g.sink.count("`set sram[]`") == 1 &&
+                  g.host_exits == std::vector<int>{1},
+              g.sink.tail());
+    }
+}
+
 int main() {
     std::printf("script_events_test — the debugger DSL engine on a real machine (GH #26 WP3)\n");
 
@@ -3822,6 +3844,7 @@ int main() {
     run_group("exit", exit_rows);
     run_group("src", src_rows);
     run_group("logt", logt_rows);
+    run_group("ks3m", ks3m_rows);
 
     std::printf("\n======================================================\n");
     std::printf("Total: %4d  Passed: %4d  Failed: %4d  Skipped: %4d\n", g_total, g_pass, g_fail, g_skip);

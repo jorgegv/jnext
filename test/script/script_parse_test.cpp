@@ -2653,6 +2653,21 @@ static void logt_rows() {
     }
 }
 
+// -- KS3M -- `sram[]` (GH #654) ----------------------------------------------
+static void ks3m_rows() {
+    {
+        const ExprPtr e = var_init("var x = sram[0x300000]");
+        check("KS3M-70", "`sram[a]` parses as an SRAM read of its address",
+              is_kind(e, ExprKind::Sram) && is_int(e->a, 0x300000));
+    }
+    {
+        const ParseResult r = P("on frame do set sram[0x300000] = 1 end");
+        const bool ok = r.ok() && r.script.rules.size() == 1 && r.script.rules[0].body.size() == 1;
+        check("KS3M-71", "`set sram[a] = v` parses with an SRAM target",
+              ok && is_kind(r.script.rules[0].body[0].target, ExprKind::Sram), r.ok() ? "" : dstr(std::vector<Diagnostic>{*r.error}));
+    }
+}
+
 int main() {
     std::printf("script_parse_test — the debugger DSL front end and expression library (GH #26 WP1)\n");
 
@@ -2666,6 +2681,7 @@ int main() {
     check_rows();
     logt_rows();
     work_rows();
+    ks3m_rows();
 
     // The machine the evaluation rows read: a 48K parked on `JR $`, run two
     // frames and then 700 instructions into the next, so the clocks and raster
