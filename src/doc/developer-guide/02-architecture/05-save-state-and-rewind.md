@@ -198,7 +198,7 @@ is that the restored machine is up to one frame past where the user paused.
 `RewindBuffer` (`src/debug/rewind_buffer.h`) is a ring of fixed-width slots
 backed by a single anonymous mapping, obtained from `anon_mem::alloc` in
 `src/core/anon_mem.h`. The mapping matters: 500 frames of a snapshot around
-2.3 MB is over a gigabyte of address space, and an anonymous mapping lets those
+2.3 MB (4.4 MB on an issue 5 board) is over a gigabyte of address space, and an anonymous mapping lets those
 pages fault in lazily as they are first used instead of being eagerly zeroed up
 front. The slot size is decided once, at construction, by running `save_state`
 in measure mode:

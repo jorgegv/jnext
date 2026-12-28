@@ -542,7 +542,7 @@ static void test_group3_scroll() {
     // ---------- G3-04: narrow Y wrap with y_pre=193 ----------
     // VHDL: layer2.vhd:157  y_pre(7:6)="11" at 193 → +1 branch, y(7:6)→"00";
     //       low 6 bits pass through: 193 & 0x3F = 1 → row 1 of source.
-    // The emulator uses (row+scroll_y) % 192, giving (0+193)%192 = 1 too.
+    // The emulator takes 192 off the sum once: 193 - 192 = 1 too.
     l2.set_scroll_y(193);
     render_row(l2, ram, pal, buf, DISP_Y_NARROW + 0);
     check("G3-04", "narrow scroll_y=193: row 0 sources y=1 (0x11)",
@@ -563,6 +563,51 @@ static void test_group3_scroll() {
     render_row(l2, ram, pal, buf, DISP_Y_NARROW + 96);
     check("G3-05c", "narrow scroll_y=96 row 96 = 0x11 (wrap y=0)",
           buf[DISP_X_NARROW + 0] == pal.layer2_colour(0x11));
+
+    // ---------- G3-13..G3-16: the Y sum wraps once, not modulo 192 ----------
+    // VHDL layer2.vhd:156-158: y_pre = vc + scroll_y (up to 446). Below 192
+    // it is the source row; from 192 up, y(7:6) = y_pre(7:6) + 1, which is
+    // y_pre - 192 in 8 bits: 384..446 give rows 192..254.
+    {
+        Ram r; PaletteManager p;
+        Layer2 l; l.reset(); l.set_enabled(true); l.set_control(0x00);
+        p.set_global_transparency(0xE3);   // none of the rows read below
+        // Every source row holds its own number, rows 192..255 included.
+        for (int y = 0; y < 256; ++y)
+            for (int x = 0; x < 256; ++x)
+                write_both(r, 8, static_cast<uint32_t>(y) * 256u + x, static_cast<uint8_t>(y));
+        uint32_t b[BUF_WIDTH];
+        auto row = [&](int sy, int y) -> uint32_t {
+            l.set_scroll_y(static_cast<uint8_t>(sy));
+            render_row(l, r, p, b, DISP_Y_NARROW + y);
+            return b[DISP_X_NARROW];
+        };
+        auto src = [&](int n) { return p.layer2_colour(static_cast<uint8_t>(n)); };
+        const uint32_t s383 = row(255, 128);
+        check("G3-13", "narrow Y sum 383 sources row 191 (VHDL layer2.vhd:156-158)",
+              s383 == src(191), DETAIL("got %08X want %08X", s383, src(191)));
+        const uint32_t s384 = row(255, 129);
+        check("G3-14", "narrow Y sum 384 sources row 192, not row 0 (VHDL layer2.vhd:156-158)",
+              s384 == src(192), DETAIL("got %08X want %08X", s384, src(192)));
+        const uint32_t s446 = row(255, 191);
+        check("G3-15", "narrow Y sum 446 sources row 254, not row 62 (VHDL layer2.vhd:156-158)",
+              s446 == src(254), DETAIL("got %08X want %08X", s446, src(254)));
+
+        // NR 0x17 rewritten mid-line, taking the sum from 129 to 384.
+        l.set_scroll_y(0);
+        l.start_frame();
+        l.set_current_line(DISP_Y_NARROW + 129);
+        l.set_current_hpos(65);      // column 67
+        l.set_scroll_y(255);
+        l.rewind_to_baseline();
+        for (int line = 0; line <= DISP_Y_NARROW + 129; ++line) l.apply_changes_for_line(line);
+        render_row(l, r, p, b, DISP_Y_NARROW + 129);
+        const uint32_t left  = b[DISP_X_NARROW + 2 * 66];
+        const uint32_t right = b[DISP_X_NARROW + 2 * 67];
+        check("G3-16", "narrow NR 0x17 rewritten mid-line into the 384..446 sums: row 129 to "
+                       "column 66, row 192 from column 67",
+              left == src(129) && right == src(192), DETAIL("left=%08X right=%08X", left, right));
+    }
 
     // ---------- G3-06: narrow scroll X MSB has no effect ----------
     // VHDL: layer2.vhd:160 narrow uses only x(7:0). scroll_x = 256 aliases
@@ -1250,9 +1295,8 @@ static void test_group7_bank_transform() {
         }
     }
 
-    // G7-04 (out-of-range bit-21 guard) and G7-06 (320x256 uses 5 pages)
-    // both stress the VHDL SRAM bit-21 check which the C++ renderer does
-    // not model at all. Deferred to integration.
+    // G7-04, G7-21..G7-29 (the VHDL SRAM bit-21 guard) are in
+    // test_group7_sram_limit(). G7-06 (320x256 uses 5 pages) is G7-20's.
 
     // ---- G7-17 / G7-18 / G7-19 (Task 8 Tier 1 Wave 2 — G92 / G144 / G145)
     //
@@ -1390,6 +1434,180 @@ static void test_group7_bank_transform() {
               DETAIL("sb2 got=0x%08X want=0x%08X, sb3 got=0x%08X want=0x%08X, "
                      "sb4 got=0x%08X want=0x%08X",
                      got_sb2, want_sb2, got_sb3, want_sb3, got_sb4, want_sb4));
+    }
+}
+
+// VHDL layer2.vhd:173-175: layer2_en needs layer2_addr_eff(21) = '0', on every
+// board, so a pixel whose SRAM address is $200000 or above is transparent and
+// the SRAM is not read. Issue 5 has RAM up there, issues 2/4 do not. Without
+// the SRAM layout (48K/128K/+3) `ram` starts at SRAM $040000, so the same
+// limit is RAM offset $1C0000.
+static void test_group7_sram_limit() {
+    set_group("G7 SRAM bit-21 guard");
+
+    constexpr uint8_t IDX = 0x21;
+    constexpr uint32_t MB4 = 4096u * 1024u;
+    constexpr int WIDE_ROW = 10;
+    PaletteManager pal;
+    pal.set_global_transparency(0xFF);
+    set_l2_palette_8bit(pal, IDX, 0x1C);
+    uint32_t buf[BUF_WIDTH];
+
+    // Fill 16K pages first..first+count-1 of `ram` (RAM offsets) with IDX.
+    auto fill_pages = [&](Ram& ram, uint32_t first, uint32_t count) {
+        for (uint32_t a = first * 16384u; a < (first + count) * 16384u; ++a)
+            ram.write(a, IDX);
+    };
+    // A Layer 2 in resolution `res` (NR 0x70 b5:4) showing NR 0x12 = `bank`.
+    auto setup = [](Layer2& l2, int res, uint8_t bank) {
+        l2.reset();
+        l2.set_enabled(true);
+        l2.set_control(static_cast<uint8_t>(res << 4));
+        if (res != 0) l2.set_clip_y2(0xFF);
+        l2.set_active_bank(bank);
+    };
+    auto drawn = [&]() {
+        int n = 0;
+        for (int i = 0; i < BUF_WIDTH; ++i) n += buf[i] != 0;
+        return n;
+    };
+
+    // NR 0x12 = 0x78: bank_eff = 136, so every page of the bitmap is above 2 MB.
+    auto wholly_above = [&](const char* id, const char* desc, int res) {
+        Ram ram(MB4); Layer2 l2;
+        fill_pages(ram, 136, 5);
+        setup(l2, res, 0x78);
+        const int rows = res == 0 ? 192 : 256;
+        const int top  = res == 0 ? DISP_Y_NARROW : 0;
+        int n = 0;
+        for (int y = 0; y < rows; ++y) {
+            render_row_sram(l2, ram, pal, buf, top + y);
+            n += drawn();
+        }
+        check(id, desc, n == 0, DETAIL("%d pixels drawn", n));
+    };
+    wholly_above("G7-04", "NR 0x12=0x78, 256x192, 4 MB SRAM: bank_eff 136 has address "
+                          "bit 21 set, no pixel (VHDL layer2.vhd:173-175)", 0);
+    wholly_above("G7-21", "NR 0x12=0x78, 320x256, 4 MB SRAM: no pixel "
+                          "(VHDL layer2.vhd:173-175)", 1);
+    wholly_above("G7-22", "NR 0x12=0x78, 640x256, 4 MB SRAM: no pixel "
+                          "(VHDL layer2.vhd:173-175)", 2);
+
+    // NR 0x12 = 0x6F: bank_eff = 127, the last 16K page below 2 MB; the rest of
+    // the bitmap is in pages 128 and up.
+    {
+        Ram ram(MB4); Layer2 l2;
+        fill_pages(ram, 127, 3);
+        setup(l2, 0, 0x6F);
+        render_row_sram(l2, ram, pal, buf, DISP_Y_NARROW + 63);
+        const uint32_t last = buf[DISP_X_NARROW + 2 * 255];       // $1FFFFF
+        render_row_sram(l2, ram, pal, buf, DISP_Y_NARROW + 64);   // $200000
+        const int above = drawn();
+        check("G7-23", "256x192 bitmap crossing 2 MB (NR 0x12=0x6F): the byte at $1FFFFF "
+                       "is shown, row 64 at $200000 is transparent (VHDL layer2.vhd:173-175)",
+              last == pal.layer2_colour(IDX) && above == 0,
+              DETAIL("last=%08X above=%d", last, above));
+    }
+    {
+        Ram ram(MB4); Layer2 l2;
+        fill_pages(ram, 127, 5);
+        setup(l2, 1, 0x6F);
+        render_row_sram(l2, ram, pal, buf, WIDE_ROW);
+        const uint32_t last = buf[2 * 63];
+        const uint32_t first_above = buf[2 * 64];
+        check("G7-24", "320x256 bitmap crossing 2 MB (NR 0x12=0x6F): columns 0-63 are "
+                       "shown, 64-319 are transparent (VHDL layer2.vhd:173-175)",
+              last == pal.layer2_colour(IDX) && first_above == 0 && drawn() == 128,
+              DETAIL("col63=%08X col64=%08X drawn=%d", last, first_above, drawn()));
+    }
+    {
+        Ram ram(MB4); Layer2 l2;
+        fill_pages(ram, 127, 5);
+        setup(l2, 2, 0x6F);
+        render_row_sram(l2, ram, pal, buf, WIDE_ROW);
+        const uint32_t last = buf[2 * 63 + 1];
+        const uint32_t first_above = buf[2 * 64];
+        check("G7-25", "640x256 bitmap crossing 2 MB (NR 0x12=0x6F): byte columns 0-63 are "
+                       "shown, 64-319 are transparent (VHDL layer2.vhd:173-175)",
+              last == pal.layer2_colour(IDX & 0x0F) && first_above == 0 && drawn() == 128,
+              DETAIL("col63=%08X col64=%08X drawn=%d", last, first_above, drawn()));
+    }
+    {
+        // 2 MB: issues 2 and 4. A fetch past the RAM reads 0xFF, the group's
+        // transparent colour, so this row uses the reset one (NR 0x14 = 0xE3):
+        // only a refused fetch draws nothing.
+        pal.set_global_transparency(0xE3);
+        Ram ram; Layer2 l2;
+        fill_pages(ram, 127, 1);
+        setup(l2, 0, 0x6F);
+        render_row_sram(l2, ram, pal, buf, DISP_Y_NARROW + 63);
+        const uint32_t last = buf[DISP_X_NARROW + 2 * 255];
+        render_row_sram(l2, ram, pal, buf, DISP_Y_NARROW + 64);
+        const int above = drawn();
+        setup(l2, 1, 0x6F);
+        render_row_sram(l2, ram, pal, buf, WIDE_ROW);
+        const int wide = drawn();
+        setup(l2, 2, 0x6F);
+        render_row_sram(l2, ram, pal, buf, WIDE_ROW);
+        const int hires = drawn();
+        check("G7-26", "2 MB SRAM (issues 2/4): the part of the bitmap past $1FFFFF is "
+                       "transparent too, in the three modes (VHDL layer2.vhd:173-175)",
+              last == pal.layer2_colour(IDX) && above == 0 && wide == 128 && hires == 128,
+              DETAIL("last=%08X above=%d wide=%d hires=%d", last, above, wide, hires));
+        pal.set_global_transparency(0xFF);
+    }
+    {
+        // No SRAM layout: RAM offset = SRAM address - $040000 and no +16, so
+        // NR 0x12 = 0x6F is RAM page 111 and page 112 is SRAM $200000.
+        Ram ram(MB4); Layer2 l2;
+        fill_pages(ram, 111, 3);
+        setup(l2, 0, 0x6F);
+        render_row(l2, ram, pal, buf, DISP_Y_NARROW + 63);
+        const uint32_t last = buf[DISP_X_NARROW + 2 * 255];
+        render_row(l2, ram, pal, buf, DISP_Y_NARROW + 64);
+        const int above = drawn();
+        check("G7-27", "without the SRAM layout (48K/128K/+3) the limit is RAM offset "
+                       "$1C0000: page 111 shown, page 112 transparent "
+                       "(VHDL layer2.vhd:172-175)",
+              last == pal.layer2_colour(IDX) && above == 0,
+              DETAIL("last=%08X above=%d", last, above));
+    }
+    {
+        // NR 0x12 changes mid-line from 0x78 (above 2 MB) to 0x08 (below):
+        // only the columns of the first bank are transparent.
+        Ram ram(MB4); Layer2 l2;
+        fill_pages(ram, 136, 1);
+        fill_pages(ram, 24, 1);
+        setup(l2, 0, 0x78);
+        l2.start_frame();
+        l2.set_current_line(DISP_Y_NARROW);
+        l2.set_current_hpos(65);      // column 67
+        l2.set_active_bank(0x08);
+        l2.rewind_to_baseline();
+        for (int row = 0; row <= DISP_Y_NARROW; ++row) l2.apply_changes_for_line(row);
+        render_row_sram(l2, ram, pal, buf, DISP_Y_NARROW);
+        const uint32_t left  = buf[DISP_X_NARROW + 2 * 66];
+        const uint32_t right = buf[DISP_X_NARROW + 2 * 67];
+        check("G7-28", "256x192, NR 0x12 rewritten mid-line from a bank above 2 MB to one "
+                       "below: transparent to column 66, shown from column 67",
+              left == 0 && right == pal.layer2_colour(IDX) && drawn() == 2 * (256 - 67),
+              DETAIL("left=%08X right=%08X drawn=%d", left, right, drawn()));
+    }
+    {
+        // NR 0x12 = 0x6D: bank_eff = 125, so the first three 16 KB banks are
+        // below 2 MB and the fourth, rows 192..254, is not.
+        Ram ram(MB4); Layer2 l2;
+        fill_pages(ram, 125, 4);
+        setup(l2, 0, 0x6D);
+        l2.set_scroll_y(255);
+        render_row_sram(l2, ram, pal, buf, DISP_Y_NARROW + 128);   // row 191
+        const uint32_t last = buf[DISP_X_NARROW];
+        render_row_sram(l2, ram, pal, buf, DISP_Y_NARROW + 129);   // row 192
+        const int above = drawn();
+        check("G7-29", "256x192 Y scroll into the fourth bank past 2 MB: row 191 is shown, "
+                       "row 192 is transparent (VHDL layer2.vhd:156-158, 173-175)",
+              last == pal.layer2_colour(IDX) && above == 0,
+              DETAIL("last=%08X above=%d", last, above));
     }
 }
 
@@ -1995,7 +2213,7 @@ static void log_deferred() {
         // Group 6 — compositor fallback / priority gate
         "G6-07", "G6-08", "G6-09",
         // Group 7 — port 0x123B bit map, out-of-range guard, 5-page wide fill
-        "G7-04", "G7-06", "G7-07", "G7-08", "G7-09", "G7-10", "G7-11",
+        "G7-06", "G7-07", "G7-08", "G7-09", "G7-10", "G7-11",
         "G7-12", "G7-13", "G7-14", "G7-15", "G7-16",
         // Group 8 — compositor test plan
         "G8-01", "G8-02", "G8-03", "G8-04", "G8-05",
@@ -2031,8 +2249,8 @@ static void test_group10_per_scanline_scroll() {
     // G10-01 — the frame-start baseline snapshots exactly the two registers a
     // mid-frame Copper write moves. The citation sits in THIS comment and not
     // in the check() below for a historical reason: log_deferred()'s
-    // `deferred[]` table above lists 44 IDs with no call of their own, and the
-    // then-unbounded `next` tier handed all 44 the citation of the first
+    // `deferred[]` table above lists 43 IDs with no call of their own, and the
+    // then-unbounded `next` tier handed all 43 the citation of the first
     // check() below the table — this one — measured. GH #189 bounded the tier
     // (it now refuses a call that spells a row out), so that leak is closed at
     // source; the citation stays here because moving it changes nothing.
@@ -3448,6 +3666,7 @@ int main() {
     test_group6_transparency();
     printf("  Group: G6 transparency — done\n");
     test_group7_bank_transform();
+    test_group7_sram_limit();
     printf("  Group: G7 bank transform — done\n");
     test_group9_boundary();
     printf("  Group: G9 boundary — done\n");

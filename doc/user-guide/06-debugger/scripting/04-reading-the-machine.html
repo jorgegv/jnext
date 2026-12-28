@@ -4881,6 +4881,10 @@ machine</a>.</p>
 <td>the byte at offset <code>o</code> (0 to 0x1FFF) of physical 8K page <code>p</code>, wherever it is paged</td>
 </tr>
 <tr>
+<td><code>sram[a]</code></td>
+<td>the byte at SRAM address <code>a</code>, the zxnDDMA's physical address (0 up to the RAM size)</td>
+</tr>
+<tr>
 <td><code>stack[n]</code></td>
 <td>the word at <code>SP + 2n</code>: <code>stack[0]</code> is the top of the stack</td>
 </tr>
@@ -4888,6 +4892,12 @@ machine</a>.</p>
 </table>
 <p><code>phys[]</code> reads a page whether or not it is mapped; a page that does not exist
 is a run-time error.</p>
+<p><code>sram[]</code> reads the SRAM itself: on a Next, RAM page <em>n</em> starts at
+<code>(n + 0x20) * 0x2000</code>, ROM, DivMMC and Multiface sit below <code>0x40000</code>, and on an
+issue 5 board the addresses from <code>0x200000</code> to <code>0x3FFFFF</code> are the upper 2 MB.
+<code>sram[0x54000]</code> is the SRAM byte, not the bank 5 screen RAM. On a machine that
+is not a Next, addresses below <code>0x40000</code> do not exist. An address outside the
+RAM is a run-time error.</p>
 <h2 id="the-mmu">The MMU<a class="headerlink" href="#the-mmu" title="Permanent link">&para;</a></h2>
 <table>
 <thead>

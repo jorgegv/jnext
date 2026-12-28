@@ -13,6 +13,7 @@ bool ident_char(char c) { return ident_start(c) || (c >= '0' && c <= '9'); }
 // Whether the project file can name `s`: the rule is the parser's own (long_address.h), so the
 // store holds no key that Save writes and Load then refuses (the whole file).
 bool nameable(MemSpace s) {
+    if (s.kind == MemSpace::Kind::Sram) return false;   // a key holds 16 address bits
     const std::optional<MemSpace> back = parse_space_tag(space_tag(s));
     return back && *back == s;
 }

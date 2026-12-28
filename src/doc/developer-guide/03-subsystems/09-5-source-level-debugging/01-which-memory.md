@@ -71,7 +71,7 @@ Three facts the table does not show:
   past `DivMmc::kRamPages` is `InvalidPage` (`local_target.cpp:204-212`), and
   `poke` of it stays `Unsupported`. Every other kind is *identity-only*: the arbiter
   names it, and `peek` and `poke` refuse it with `Result::Unsupported`
-  (`identity_only()`, `debugger_inspect.cpp:101`, one total `switch` with no
+  (`identity_only()`, `debugger_inspect.cpp:104`, one total `switch` with no
   `default`, so a new kind is a compile error there). `Rom` is read-only
   (`RefusedReadOnly`). Coverage is the exception: `mem_coverage()` accepts the
   identity-only kinds.
@@ -156,9 +156,10 @@ memory go through it ([3.9.5.7](07-frontends.md)).
 - **The tag.** `space_tag()` (`long_address.cpp:46`) is the stable name: `Page{n}` is `P%02X`
   (`P04`, `P0E`), `Rom{i}` `ROM%u`, `BootRom` `BOOT`, `MultifaceRom` `MFROM`, `MultifaceRam`
   `MFRAM`, `DivMmcRom` `DIVROM`, `DivMmcRam{b}` `DIVRAM%u` (decimal), `AltRom{i}` `ALTROM%u`,
-  `Layer2{p}` `L2P%02X`, `Config{b}` `CFG%02X`, `Floating` `FLOAT`, `Cpu` `CPU`. The charset
+  `Layer2{p}` `L2P%02X`, `Config{b}` `CFG%02X`, `Floating` `FLOAT`, `Cpu` `CPU`, `Sram` `SRAM`
+  (the flat physical address space; its 22-bit address does not fit a 16-bit project-file key). The charset
   is `[A-Z0-9]`: no whitespace and no `:`.
-- **The inverse.** `parse_space_tag()` (`long_address.cpp:64`) is strict: digits only, any case, no leading zero
+- **The inverse.** `parse_space_tag()` (`long_address.cpp:65`) is strict: digits only, any case, no leading zero
   on a decimal index, the hardware's ranges (a page `0..0xDF`, ROM `0..3`, DivMMC bank `0..15`,
   alt ROM `0..1`). It refuses `PE5`: a slot 2-7 that holds NR >= `0xE0` reads nothing, so
   `SlotInfo::now` is `Floating` while `SlotInfo::space` is `Page{0xE5}`. A view therefore names
@@ -168,7 +169,7 @@ memory go through it ([3.9.5.7](07-frontends.md)).
   them, so changing a spelling is a format break, not a tidy-up (the header says so, in the
   comment on `parse_space_tag`, `long_address.h:9-11`). The trace export's `FETCH=` column is `space_tag(fetch_space())`
   (`trace.cpp:359`), never the GUI's style ([3.9.1](../09-1-the-backend-api.md)).
-- **The Next layout.** `physical_text(space, addr)` (`long_address.cpp:111`) says where the byte sits in the Next's
+- **The Next layout.** `physical_text(space, addr)` (`long_address.cpp:113`) says where the byte sits in the Next's
   memory: `$` and six hex digits of the SRAM address (`Page{n}` and `Layer2{n}` are
   `(n + 0x20) << 13 | offset`, `zxnext.vhd:2964`, `zxnext.vhd:2971`; `Rom{i}` `i << 14 | offset`, `zxnext.vhd:3052-3057`;
   alt ROM `0x018000 + 0x4000 * i`, `zxnext.vhd:2924-2925`; Multiface `0x014000` / `0x016000`; DivMMC ROM
@@ -181,7 +182,7 @@ memory go through it ([3.9.5.7](07-frontends.md)).
   `memory_text.h:20`).
 
 The instruction at the PC is a special read. `Debugger::memory_reader()`
-(`debugger_inspect.cpp:838`) returns the bytes the CPU *will fetch* for that one instruction
+(`debugger_inspect.cpp:843`) returns the bytes the CPU *will fetch* for that one instruction
 (`Emulator::predict_instruction_bytes()`, at most four) and `Mmu::peek()` for everything else,
 because at a DivMMC instant entry the M1 itself maps DivMMC. That is the prediction half of this
 page applied to the bytes instead of the identity.

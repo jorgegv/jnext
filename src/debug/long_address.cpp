@@ -57,6 +57,7 @@ std::string space_tag(MemSpace s) {
         case Kind::Layer2:       return fmt("L2P%02X", s.index);
         case Kind::Config:       return fmt("CFG%02X", s.index);
         case Kind::Floating:     return "FLOAT";
+        case Kind::Sram:         return "SRAM";
     }
     return "CPU";
 }
@@ -74,6 +75,7 @@ std::optional<MemSpace> parse_space_tag(std::string_view tag) {
     if (v == "MFRAM")  return MemSpace::multiface_ram();
     if (v == "DIVROM") return MemSpace::divmmc_rom();
     if (v == "FLOAT")  return MemSpace::floating();
+    if (v == "SRAM")   return MemSpace::sram();
     // Longest prefixes first: DIVRAM / ALTROM / ROM / L2P / CFG before P.
     if (starts("DIVRAM")) {
         auto n = dec_digits(rest("DIVRAM"), 15);
@@ -113,6 +115,7 @@ std::string physical_text(MemSpace s, uint16_t addr) {
     switch (s.kind) {
         case Kind::Cpu:      return "";
         case Kind::Floating: return "FLOAT";
+        case Kind::Sram:     return "SRAM";   // a 22-bit address: not in a 16-bit `addr`
         case Kind::BootRom:  return fmt("BOOT+$%04X", off);
         case Kind::Page:
             // The two block-RAM banks are not in the SRAM space: bank 5 (pages

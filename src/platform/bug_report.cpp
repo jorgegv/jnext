@@ -64,6 +64,7 @@ const char* space_kind_name(dbg::MemSpace::Kind k)
         case K::Layer2:       return "layer2";
         case K::Config:       return "config";
         case K::Floating:     return "floating";
+        case K::Sram:         return "sram";
     }
     return "unknown";
 }
@@ -967,6 +968,18 @@ void add_memory(std::vector<Member>& members, const dbg::Debugger& d, Outcome& o
              disasm_text::format_lines(lines, disasm_text::CopyFormat::WithAddresses));
 }
 
+// The issue 5 board's upper 2 MB, which the page space cannot name. Only when the
+// machine has it and something was written there.
+void add_memory_high(std::vector<Member>& members, Emulator& emu) {
+    const Ram& ram = emu.ram();
+    constexpr size_t kLow = 2048u * 1024u;
+    if (ram.size() <= kLow) return;
+    const uint8_t* base = ram.page_ptr(0);
+    std::vector<uint8_t> high(base + kLow, base + ram.size());
+    if (std::all_of(high.begin(), high.end(), [](uint8_t b) { return b == 0; })) return;
+    members.push_back({"memory/ram-high.bin", std::move(high)});
+}
+
 }  // namespace
 
 // ---------------------------------------------------------------------------
@@ -1064,7 +1077,10 @@ std::vector<uint8_t> build(Emulator& emu, const dbg::Debugger& d, const Inputs& 
     ProgramResult programs = programs_json(emu, R);
     for (Member& m : programs.members) members.push_back(std::move(m));
 
-    if (ram_ships) add_memory(members, d, out);
+    if (ram_ships) {
+        add_memory(members, d, out);
+        add_memory_high(members, emu);
+    }
 
     // manifest.json
     json man = json::object();

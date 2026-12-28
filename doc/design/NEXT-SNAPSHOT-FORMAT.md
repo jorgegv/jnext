@@ -1189,14 +1189,20 @@ Notes on the parts that carry weight:
   calls `init()` with it and then applies, the same way
   `Emulator::load_snapshot_buffer` already does for `.sna`/`.szx`/`.z80`
   (`emulator.cpp:8066-8083`). The user should not have to remember `--machine`.
-- **`model.ram_kb` is always 2048 today, and the key exists anyway.** There is
-  no configurable RAM size: `Ram ram_;` (`emulator.h:1126`) takes the
-  `2048 * 1024` default and no CLI flag or `EmulatorConfig` field changes it.
-  The key is written because it is what makes `mem/ram.bin`'s declared length
+- **`model.ram_kb` is 2048 on a board issue 2 or 4 and 4096 on issue 5.** The
+  RAM size follows the board (`board_ram_bytes()`), which is configuration and
+  not in the file. The key is what makes `mem/ram.bin`'s declared length
   *checkable* by an external validator (§13's constraint overlay asserts
-  `ram_kb * 1024 == members["mem/ram.bin"].bytes`), and because the hardware's
-  768K/2048K distinction means a future flag is plausible. A reader refuses any
-  value it cannot construct rather than assuming 2048.
+  `ram_kb * 1024 == members["mem/ram.bin"].bytes`). A reader refuses any other
+  value rather than assuming 2048, and across boards:
+
+  | File | Loaded on | Result |
+  |---|---|---|
+  | 2048 | issue 2, 4 | loads |
+  | 4096 | issue 5 | loads |
+  | 2048 | issue 5 | loads; the upper 2 MB is zeroed; the board warning |
+  | 4096, upper half all zero | issue 2, 4 | loads the lower 2 MB; the board warning |
+  | 4096, data in the upper half | issue 2, 4 | refused before the machine is touched, naming `--board issue5` |
 - **`capture.frame_boundary` is always `true`, or the file was not written.**
   It is recorded as a fact a reader can check, not as a mode. There is
   deliberately **no `"paused"` key**: see §10.2 P7 — a mid-frame pause is a

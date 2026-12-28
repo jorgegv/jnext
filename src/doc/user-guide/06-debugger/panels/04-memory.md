@@ -17,7 +17,11 @@ come from (`P0A`, `ROM0`, `DIVROM`; the physical address in
   Multiface or Layer 2 overlay switched on over the slot does not show there;
   a ROM slot shows the ROM. `Page...` asks for a page number (hex, `00`–`DF`,
   the numbering of `NEXTREG $50`–`$57`) and shows that page whether any slot
-  maps it or not.
+  maps it or not. It also takes exactly six hex digits (`300000`, `$300000` or
+  `0x300000`), an address in the SRAM as the zxnDDMA numbers it: the view shows
+  the 8K block holding that address, labelled `SRAM 300000`. This is how to see
+  and edit the upper 2 MB of an issue 5 board, which no page number reaches. On
+  a machine that is not a Next, addresses below `$040000` do not exist.
 - In `CPU View`, rows are colour-coded: the row containing `SP` in orange,
   pixel VRAM `$4000`–`$57FF` in cyan, and attributes `$5800`–`$5AFF` in yellow.
 

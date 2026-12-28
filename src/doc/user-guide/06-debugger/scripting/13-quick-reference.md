@@ -45,7 +45,7 @@ end
 |---|---|
 | `A B C D E H L F I R AF BC DE HL IX IY SP PC AF2 BC2 DE2 HL2` | registers |
 | `SF ZF HF PF NF CF`, `IFF1 IFF2 IM HALTED` | flags, interrupt state |
-| `mem[a] mem16[a] phys[p, o] stack[n]` | memory |
+| `mem[a] mem16[a] phys[p, o] sram[a] stack[n]` | memory |
 | `cvar(PATH)` | a C variable of the frame the CPU is in, as a 32-bit integer (z88dk `-debug` map); every refusal a run-time error |
 | `set cvar(PATH) = v` | writes a C variable of frame 0: a 32-bit integer, range-checked, no floats |
 | `mmu[s] page[s] nextreg[r]` | MMU, NextREGs |
@@ -71,7 +71,7 @@ end
 | `press "K" [for N]`, `release "K"` | keys, at the next frame edge; the guest sees them from the following interrupt |
 | `joystick N BITS` | connector N (1 or 2), 12 bits, at the next frame edge |
 | `set VAR = EXPR` | a variable |
-| `set TARGET = EXPR` | change the machine (logged `MUTATE`); TARGET is a register, a flag, `IFF1`, `IFF2`, `IM`, `mem[]`, `mem16[]`, `phys[]`, `nextreg[]`, `AUDIO_MUTE` or `AUDIO_CHANNEL_MUTE` |
+| `set TARGET = EXPR` | change the machine (logged `MUTATE`); TARGET is a register, a flag, `IFF1`, `IFF2`, `IM`, `mem[]`, `mem16[]`, `phys[]`, `sram[]`, `nextreg[]`, `AUDIO_MUTE` or `AUDIO_CHANNEL_MUTE` |
 | `out PORT VALUE` | change the machine (logged `MUTATE`) |
 | `if EXPR then … [else …] end` | |
 

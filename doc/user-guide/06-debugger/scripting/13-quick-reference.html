@@ -4926,7 +4926,7 @@ end
 <td>flags, interrupt state</td>
 </tr>
 <tr>
-<td><code>mem[a] mem16[a] phys[p, o] stack[n]</code></td>
+<td><code>mem[a] mem16[a] phys[p, o] sram[a] stack[n]</code></td>
 <td>memory</td>
 </tr>
 <tr>
@@ -5022,7 +5022,7 @@ end
 </tr>
 <tr>
 <td><code>set TARGET = EXPR</code></td>
-<td>change the machine (logged <code>MUTATE</code>); TARGET is a register, a flag, <code>IFF1</code>, <code>IFF2</code>, <code>IM</code>, <code>mem[]</code>, <code>mem16[]</code>, <code>phys[]</code>, <code>nextreg[]</code>, <code>AUDIO_MUTE</code> or <code>AUDIO_CHANNEL_MUTE</code></td>
+<td>change the machine (logged <code>MUTATE</code>); TARGET is a register, a flag, <code>IFF1</code>, <code>IFF2</code>, <code>IM</code>, <code>mem[]</code>, <code>mem16[]</code>, <code>phys[]</code>, <code>sram[]</code>, <code>nextreg[]</code>, <code>AUDIO_MUTE</code> or <code>AUDIO_CHANNEL_MUTE</code></td>
 </tr>
 <tr>
 <td><code>out PORT VALUE</code></td>

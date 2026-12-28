@@ -19,6 +19,7 @@ changes is as repeatable as one that does not.
 | `IFF1`, `IFF2`, `IM` | the interrupt state (`IM` 0, 1 or 2) |
 | `mem[a]`, `mem16[a]` | a byte or a little-endian word, as the CPU sees address `a` |
 | `phys[p, o]` | a byte in physical 8K page `p` |
+| `sram[a]` | a byte of the SRAM at address `a`, including the upper 2 MB of an issue 5 board |
 | `nextreg[r]` | a NextREG, as a `NEXTREG` instruction would write it |
 | `AUDIO_MUTE` | the host-side mute mask (not the machine; never saved in a snapshot) |
 | `AUDIO_CHANNEL_MUTE` | the host-side mute mask of the 13 channels (bit 0 to 8: the AY channels, 3 per chip; bit 9 to 12: DAC A to D; bits above 12 are dropped); also not the machine, never saved. `set AUDIO_CHANNEL_MUTE = 0x1FE` leaves only chip 0 channel A audible among the AY channels |

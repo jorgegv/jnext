@@ -32,14 +32,16 @@ const uint8_t* Ram::page_ptr(uint16_t page) const {
 
 void Ram::reset() { std::fill(data_.begin(), data_.end(), 0); }
 
+void Ram::reset(size_t size_bytes) { data_.assign(size_bytes, 0); }
+
 // GH #27 S3 — the ONE field list (design §9.2). Block 1 of the byte-identity
-// stream (§17.1): a u64 count prefix, then the 2 MB of guest RAM, 2 097 160
-// bytes in all.
+// stream (§17.1): a u64 count prefix, then the guest RAM, 2 097 160 bytes in all
+// (4 194 312 on an issue 5 board).
 //
 // `blob` rather than `bytes`: §6.1 case 1 — guest memory in the CPU address
 // space. In the binary stream the two are the same call; in a `.jns` a blob
 // emits NO key and becomes the ZIP member `mem/ram.bin`, which is the only
-// sane encoding for 2 MB (a hex string would be 4 MB of text).
+// sane encoding for megabytes (a hex string of 2 MB would be 4 MB of text).
 void Ram::describe_state(jnext::save::StateDesc& d)
 {
     // GH #402 (review): set here too, not only in save_state(): the `.jns` walk

@@ -30,7 +30,7 @@
 //
 // Same contract as AttributeMux (attribute_mux.h): a write is visible to a
 // fetch when its (line, hc) tag is at or before the fetch instant. The two
-// differ in what they store. The SRAM is 2 MB, so there is no dense baseline
+// differ in what they store. The SRAM Layer 2 can fetch is 2 MB, so there is no dense baseline
 // or per-offset array here: the log is sparse and append-only, and each entry
 // remembers the byte it overwrote (`prev`), so the frame-start value of an
 // address that is written is its first entry's `prev`, and an address that is

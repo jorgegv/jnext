@@ -210,6 +210,18 @@ Expected<size_t> LocalTarget::read(MemSpace space, uint32_t addr, size_t n, uint
                 buf[done] = p[addr + done];
             return Expected<size_t>{done == n ? Result::Ok : Result::RefusedUnavailable, done};
         }
+        // GH #654: the flat SRAM, by the DMA's physical address.
+        case MemSpace::Kind::Sram: {
+            const size_t size = emu.ram().size();
+            if (addr >= size) return make_refused<size_t>(Result::InvalidPage);
+            // The other machines keep ROM and the peripherals outside `ram_`.
+            if (!emu.mmu().rom_in_sram() && addr < 0x40000)
+                return make_refused<size_t>(Result::Unsupported);
+            size_t done = 0;
+            for (; done < n && done < size - addr; ++done)
+                buf[done] = emu.mmu().phys_read(addr + static_cast<uint32_t>(done));
+            return Expected<size_t>{done == n ? Result::Ok : Result::RefusedUnavailable, done};
+        }
         // The identity-only kinds (GH #339): named by the read arbiter, accessed
         // by no verb yet. Listed one by one (no `default`) so `-Werror=switch`
         // flags the next kind added to `MemSpace::Kind`.
@@ -260,6 +272,16 @@ Expected<size_t> LocalTarget::write(MemSpace space, uint32_t addr, size_t n, con
             if (emu.mmu().write_landed(static_cast<uint16_t>((addr + done) & 0xFFFF), buf[done]))
                 ++landed;
         return Expected<size_t>{landed == n ? Result::Ok : Result::RefusedReadOnly, landed};
+    }
+
+    if (space.kind == MemSpace::Kind::Sram) {   // the same bounds as `read`
+        const size_t size = emu.ram().size();
+        if (addr >= size) return make_refused<size_t>(Result::InvalidPage);
+        if (!emu.mmu().rom_in_sram() && addr < 0x40000)
+            return make_refused<size_t>(Result::Unsupported);
+        for (; done < n && done < size - addr; ++done)
+            emu.mmu().phys_write(addr + static_cast<uint32_t>(done), buf[done]);
+        return Expected<size_t>{done == n ? Result::Ok : Result::RefusedUnavailable, done};
     }
 
     // Page: same two guards as `read`, in the same order and for the same reasons.

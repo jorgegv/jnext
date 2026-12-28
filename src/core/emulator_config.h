@@ -94,6 +94,12 @@ inline const char* machine_type_key(MachineType t) {
 /// "the Next" on every board, whatever its name says.
 enum class Board : uint8_t { Issue2 = 0, Issue4 = 2, Issue5 = 3 };
 
+/// SRAM fitted on a board: issue 5 wires all 22 address bits to a 4 MB chip
+/// (zxnext.vhd:1644-1658, zxnext_top_issue5.vhd:1224), issues 2 and 4 have 2 MB.
+inline size_t board_ram_bytes(Board b) {
+    return (b == Board::Issue5 ? 4096u : 2048u) * 1024u;
+}
+
 /// Canonical key of a Board (`--board`, `startup.board`, the settings file).
 inline const char* board_key(Board b) {
     switch (b) {

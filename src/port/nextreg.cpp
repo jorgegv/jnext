@@ -667,6 +667,9 @@ void NextReg::load_state(StateReader& r)
     // and every setter in this class masks them the same way.
     nr_03_machine_timing_ = static_cast<uint8_t>(nr_03_machine_timing_ & 0x07);
     nr_03_machine_type_   = static_cast<uint8_t>(nr_03_machine_type_ & 0x07);
+    // Issue 2/4 force bit 7 of NR 0x04 to 0 (zxnext.vhd:5717); an issue 5 state
+    // may hold it.
+    if (board_issue_ < 3) nr_04_romram_bank_ &= 0x7F;
     // NR 0x01 / 0x0E are generics, not state (GH #630): the loaded file's copy
     // is replaced by this build's configured core version.
     regs_[0x01] = core_version_;

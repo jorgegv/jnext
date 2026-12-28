@@ -718,8 +718,8 @@ firmware read garbage; `program_archive::is_archive_path()` recognises one, and
 main and `Emulator::change_sd_card()` refuse it. `extract_single_sd_image()`
 unpacks the single `.img` member (the browser build's route).
 
-**The header is plain; the payload is deflated.** The stream is ~2.29 MB, of
-which RAM is 91.5 % and 89.5 % of the whole file is zero bytes; zlib takes it
+**The header is plain; the payload is deflated.** The stream is ~2.29 MB (on an
+issue 5 board, ~4.4 MB), of which RAM is 91.5 % and 89.5 % of the whole file is zero bytes; zlib takes it
 to ~126 KB. zlib rather than zstd because zlib is already a required
 dependency (`find_package(ZLIB REQUIRED)`; `rzx.h`, `szx_loader.cpp` and
 `sdcard_provisioner.cpp` all use it). The header is **not** compressed,

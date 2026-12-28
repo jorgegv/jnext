@@ -48,7 +48,7 @@ consumes its vectors.
 | `zxnext.vhd` (SRAM arbiter, MMU, paging ports) | `src/memory` — `Mmu` | 8×8 KB slot map, every memory overlay, ROM serving |
 | `zxnext.vhd` + `video/zxula.vhd` (contention gate) | `src/memory` — `ContentionModel` | Per-bus-cycle CPU stretch/WAIT decision |
 | `video/zxula.vhd`, `zxula_timing.vhd`, `tilemap.vhd`, `lores.vhd`, `layer2.vhd` | `src/memory` — `AttributeMux`, `SramBeamLog` | Beam-time replay of every VRAM byte the ULA, tilemap and LoRes fetch, and of Layer 2's SRAM bitmap (Nirvana-class effects, tile-map scrolling) |
-| (backing stores) | `src/memory` — `Ram`, `Rom` | Flat 2 MB SRAM image; 4×16 KB ROM banks + NR 0x8C config |
+| (backing stores) | `src/memory` — `Ram`, `Rom` | Flat SRAM image (2 or 4 MB, by board); 4×16 KB ROM banks + NR 0x8C config |
 | `video/zxula_timing.vhd` | `src/video` — `VideoTiming` | hc/vc raster counters, display window, per-machine geometry |
 | `video/zxula.vhd` | `src/video` — `Ula` | ULA pixel/attribute fetch, Timex modes, border, floating bus |
 | `video/lores.vhd` | `src/video` — `Lores` | LoRes 128×96 and Radastan; substitutes the ULA pixel slot |

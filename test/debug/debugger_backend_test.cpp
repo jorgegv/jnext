@@ -59,6 +59,8 @@
 #include "debug/disasm.h"
 #include "debug/event_table.h"
 #include "debug/long_address.h"
+#include "debug/user_annotations.h"
+#include "debug/annotations_file.h"
 #include "peripheral/copper.h"
 #include "peripheral/nmi_source.h"
 #include "port/nextreg.h"
@@ -96,6 +98,7 @@
 #include <tuple>
 #include <memory>
 #include <set>
+#include <sstream>
 #include <fstream>
 #include <filesystem>
 
@@ -20537,6 +20540,140 @@ static void gh428_rev_rows() {
 
 }
 
+// -- KS3M -- the `sram` memory space on the issue 5 board's 4 MB (GH #654) ----
+//
+// `Sram` takes the zxnDDMA's physical address (ZXNDDMA-INTERIM-REQUIREMENTS
+// DDMA-P-01..05); 22 bits on issue 5 (zxnext.vhd:1644-1658), 21 on issue 2/4.
+
+static void ks3m_build(Emulator& emu, MachineType type, Board board) {
+    EmulatorConfig cfg;
+    cfg.type  = type;
+    cfg.board = board;
+    emu.init(cfg);
+}
+
+static void ks3m_sram_rows() {
+    using jnext::dbg::MemSpace;
+    using jnext::dbg::Result;
+    const MemSpace sram = MemSpace::sram();
+    {
+        Emulator emu; ks3m_build(emu, MachineType::ZXN_ISSUE2, Board::Issue5);
+        Debugger dbg(emu);
+        emu.ram().page_ptr(0x180)[0] = 0x6D;
+        uint8_t b = 0;
+        const auto r = dbg.peek(sram, 0x300000, 1, &b);
+        check("KS3M-60", "issue 5: peek(sram, $300000) reads SRAM page 0x180",
+              r.status == Result::Ok && r.value == 1 && b == 0x6D, hex(b));
+        auto ring = std::make_shared<spdlog::sinks::ringbuffer_sink_mt>(16);
+        Log::debugger()->sinks().push_back(ring);
+        const uint8_t v = 0x9E;
+        const auto w = dbg.poke(4, sram, 0x300001, 1, &v);
+        bool logged = false;
+        for (const auto& l : ring->last_formatted())
+            logged = logged || l.find("MUTATE mem sram:0x300001") != std::string::npos;
+        Log::debugger()->sinks().pop_back();
+        check("KS3M-61", "issue 5: poke(sram, $300001) lands in page 0x180 and logs a MUTATE mem sram: line",
+              w.status == Result::Ok && w.value == 1 && emu.ram().page_ptr(0x180)[1] == 0x9E && logged,
+              "logged=" + std::to_string(logged));
+    }
+    {
+        Emulator i2; ks3m_build(i2, MachineType::ZXN_ISSUE2, Board::Issue2);
+        Emulator i5; ks3m_build(i5, MachineType::ZXN_ISSUE2, Board::Issue5);
+        Debugger d2(i2), d5(i5);
+        uint8_t b[4] = {};
+        const uint8_t src[4] = { 1, 2, 3, 4 };
+        const bool past =
+            d2.peek(sram, 0x200000, 1, b).status == Result::InvalidPage &&
+            d2.poke(1, sram, 0x200000, 1, src).status == Result::InvalidPage &&
+            d5.peek(sram, 0x400000, 1, b).status == Result::InvalidPage &&
+            d5.poke(1, sram, 0x400000, 1, src).status == Result::InvalidPage &&
+            d5.peek(sram, 0xFFFFFFFFu, 1, b).status == Result::InvalidPage &&
+            d5.poke(1, sram, 0xFFFFFFFFu, 1, src).status == Result::InvalidPage;
+        const auto s5 = d5.peek(sram, 0x3FFFFE, 4, b);
+        const auto s2 = d2.poke(1, sram, 0x1FFFFE, 4, src);
+        check("KS3M-62", "an address past the RAM is InvalidPage ($200000 on issue 2, $400000 on issue 5, $FFFFFFFF); "
+                         "a span over the end is short",
+              past && s5.status == Result::RefusedUnavailable && s5.value == 2 &&
+                  s2.status == Result::RefusedUnavailable && s2.value == 2 &&
+                  i2.ram().page_ptr(0xFF)[0x1FFF] == 2 && i2.ram().page_ptr(0)[0] != 3,
+              "past=" + std::to_string(past) + " s5=" + std::to_string(s5.value) + " s2=" + std::to_string(s2.value));
+    }
+    {
+        Emulator emu; ks3m_build(emu, MachineType::ZX48K, Board::Issue5);
+        Debugger dbg(emu);
+        emu.ram().page_ptr(0)[0] = 0x3B;
+        uint8_t b = 0;
+        const uint8_t v = 0x11;
+        const auto low_r = dbg.peek(sram, 0x3FFFF, 1, &b);
+        const auto low_w = dbg.poke(1, sram, 0x3FFFF, 1, &v);
+        const auto first = dbg.peek(sram, 0x40000, 1, &b);
+        check("KS3M-63", "48K: below $40000 is Unsupported for peek and poke, $40000 is RAM page 0",
+              low_r.status == Result::Unsupported && low_w.status == Result::Unsupported &&
+                  first.status == Result::Ok && b == 0x3B,
+              hex(b));
+    }
+    {
+        Emulator emu; ks3m_build(emu, MachineType::ZXN_ISSUE2, Board::Issue5);
+        Debugger dbg(emu);
+        emu.ram().page_ptr(0x180)[0] = 0x10;
+        emu.rzx_player().start(RzxRecording{});
+        const uint8_t v = 0x22;
+        const auto w = dbg.poke(1, sram, 0x300000, 1, &v);
+        emu.rzx_player().stop();
+        check("KS3M-64", "a poke of sram during an RZX playback is refused and writes nothing",
+              w.status == Result::RefusedRzx && emu.ram().page_ptr(0x180)[0] == 0x10);
+    }
+    {
+        // $54000 is SRAM page 0x2A, not the bank 5 screen BRAM (RAM page 0x0A).
+        Emulator emu; ks3m_build(emu, MachineType::ZXN_ISSUE2, Board::Issue5);
+        Debugger dbg(emu);
+        uint8_t screen = 0, got = 0;
+        const uint8_t old = 0x44, v = 0x99;
+        dbg.poke(1, MemSpace::page(0x0A), 0, 1, &old);
+        dbg.poke(1, sram, 0x54000, 1, &v);
+        dbg.peek(MemSpace::page(0x0A), 0, 1, &screen);
+        dbg.peek(sram, 0x54000, 1, &got);
+        check("KS3M-65", "poke(sram, $54000) writes SRAM, not the bank 5 screen memory",
+              screen == 0x44 && got == 0x99, "screen=" + hex(screen) + " sram=" + hex(got));
+    }
+    {
+        Emulator emu; ks3m_build(emu, MachineType::ZXN_ISSUE2, Board::Issue5);
+        Debugger dbg(emu);
+        emu.mmu().attr_mux_start_frame(116, 32);
+        emu.mmu().sram_log_arm();
+        const size_t n0 = emu.mmu().sram_log().log_size();
+        const uint8_t v = 0x21;
+        dbg.poke(1, sram, 0x264000, 1, &v);
+        const size_t n1 = emu.mmu().sram_log().log_size();
+        dbg.poke(1, sram, 0x064000, 1, &v);
+        const size_t n2 = emu.mmu().sram_log().log_size();
+        check("KS3M-66", "a poke of sram reaches the Layer 2 replay log below 2 MB and none above (layer2.vhd:172-184)",
+              n1 == n0 && n2 == n1 + 1, "high=" + std::to_string(n1 - n0) + " low=" + std::to_string(n2 - n1));
+    }
+    {
+        const std::string tag = jnext::dbg::space_tag(sram);
+        const auto back = jnext::dbg::parse_space_tag(tag);
+        check("KS3M-67", "the sram space's tag is SRAM and parses back", tag == "SRAM" && back && *back == sram, tag);
+    }
+    {
+        jnext::dbg::UserAnnotations a;
+        const std::string l = a.set_label(sram, 0x0100, "Start");
+        const std::string c = a.set_comment(sram, 0x0100, "note");
+        check("KS3M-68", "no label or comment names the sram space: a key holds 16 address bits",
+              !l.empty() && !c.empty() && a.find(sram, 0x0100) == nullptr, "label='" + l + "' comment='" + c + "'");
+    }
+    {
+        const auto refused = [&](const char* record) {
+            std::istringstream in(std::string("jnext-annotations 1\n") + record + "\n");
+            jnext::dbg::UserAnnotations a;
+            std::string why;
+            return !jnext::dbg::read_annotations(in, a, why) && why.rfind("line 2: ", 0) == 0;
+        };
+        check("KS3M-69", "an annotations file with an SRAM record, label or comment, is refused at its line",
+              refused("label SRAM $0100 Start") && refused("comment SRAM $0100 note"));
+    }
+}
+
 int main() {
     std::printf("=== jnext::dbg::Debugger backend tests (GH #276 B1) ===\n\n");
     backend_part_01();
@@ -20558,6 +20695,7 @@ int main() {
     backend_part_17();
     backend_part_18();
     backend_part_19();
+    ks3m_sram_rows();
     backend_part_20();
     backend_part_21();
     backend_part_22();

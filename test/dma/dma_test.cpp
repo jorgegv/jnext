@@ -4517,6 +4517,174 @@ bool g26_build_next(Emulator& emu, bool on = true) {
 
 void g26_prog(Dma& d, std::initializer_list<int> bytes) { g26_w(d, bytes); }
 
+// ── KS3M — the issue 5 board's 4 MB (GH #654), through port 0x6B ─────
+//
+// DDMA-P-01: 22 address bits, {extended byte bits 5:0, 16-bit address}. Issue 5 wires
+// all of them to the SRAM (zxnext.vhd:1644-1658, zxnext_top_issue5.vhd:1224); issues 2
+// and 4 leave bit 21 open (zxnext_top_issue2.vhd:2432, zxnext_top_issue4.vhd:2322).
+
+bool ks3_build(Emulator& emu, Board board, MachineType type = MachineType::ZXN_ISSUE2) {
+    EmulatorConfig cfg;
+    cfg.type = type;
+    cfg.rewind_buffer_frames = 0;
+    cfg.experimental_core_30303 = true;
+    cfg.board = board;
+    return emu.init(cfg);
+}
+
+// A physical memory-to-memory copy of `len` bytes, A to B; wr1 / wr2 0x14 / 0x10 increment,
+// 0x04 / 0x00 decrement.
+void ks3_copy(Emulator& emu, uint32_t a, uint32_t b, uint16_t len, uint8_t wr1 = 0x14,
+              uint8_t wr2 = 0x10) {
+    for (int v : {0xC3, 0xD7, static_cast<int>(a >> 16), 0xDB, static_cast<int>(b >> 16),
+                  0x7D, static_cast<int>(a & 0xFF), static_cast<int>((a >> 8) & 0xFF),
+                  len & 0xFF, len >> 8, static_cast<int>(wr1), static_cast<int>(wr2), 0xAD,
+                  static_cast<int>(b & 0xFF), static_cast<int>((b >> 8) & 0xFF), 0xDF, 0x01,
+                  0xCF, 0x87})
+        emu.port().out(0x006B, static_cast<uint8_t>(v));
+    emu.execute_single_instruction();
+}
+
+// A pattern to $300000, its inverse to $100000, then $300000 read back to $068000.
+// Returns the sixteen bytes read back.
+std::vector<uint8_t> ks3_alias_read(Emulator& emu) {
+    for (int i = 0; i < 16; ++i) {
+        emu.ram().write(0x064000 + i, static_cast<uint8_t>(0x5A ^ i));
+        emu.ram().write(0x066000 + i, static_cast<uint8_t>(~(0x5A ^ i)));
+    }
+    ks3_copy(emu, 0x064000, 0x300000, 16);
+    ks3_copy(emu, 0x066000, 0x100000, 16);
+    ks3_copy(emu, 0x300000, 0x068000, 16);
+    std::vector<uint8_t> out(16);
+    for (int i = 0; i < 16; ++i) out[static_cast<size_t>(i)] = emu.ram().read(0x068000 + i);
+    return out;
+}
+
+void group_ks3_4mb() {
+    set_group("KS3M 4 MB on issue 5 GH654");
+
+    std::vector<uint8_t> pattern(16), inverse(16);
+    for (int i = 0; i < 16; ++i) {
+        pattern[static_cast<size_t>(i)] = static_cast<uint8_t>(0x5A ^ i);
+        inverse[static_cast<size_t>(i)] = static_cast<uint8_t>(~(0x5A ^ i));
+    }
+    {
+        Emulator emu;
+        const bool ok = ks3_build(emu, Board::Issue5);
+        const auto got = ok ? ks3_alias_read(emu) : std::vector<uint8_t>();
+        check("KS3M-20", "issue 5: a pattern written to $300000 and its inverse to $100000, $300000 reads the pattern",
+              got == pattern, fmt("first=%02X  DDMA-P-01, -02", got.empty() ? 0 : got[0]));
+    }
+    {
+        Emulator emu;
+        const bool ok = ks3_build(emu, Board::Issue4);
+        const auto got = ok ? ks3_alias_read(emu) : std::vector<uint8_t>();
+        check("KS3M-21", "issue 4: the same reads the inverse, address bit 21 is open (zxnext_top_issue4.vhd:2322)",
+              got == inverse, fmt("first=%02X", got.empty() ? 0 : got[0]));
+    }
+    {
+        Emulator emu;
+        const bool ok = ks3_build(emu, Board::Issue2);
+        const auto got = ok ? ks3_alias_read(emu) : std::vector<uint8_t>();
+        check("KS3M-22", "issue 2: the same reads the inverse (zxnext_top_issue2.vhd:2432)",
+              got == inverse, fmt("first=%02X", got.empty() ? 0 : got[0]));
+    }
+    {
+        Emulator emu;
+        bool ok = ks3_build(emu, Board::Issue5);
+        uint8_t a = 0, b = 0, z = 0xFF;
+        if (ok) {
+            emu.ram().write(0x064000, 0xA1);
+            emu.ram().write(0x064001, 0xB2);
+            emu.ram().write(0x000000, 0x00);
+            ks3_copy(emu, 0x064000, 0x1FFFFF, 2);
+            a = emu.ram().read(0x1FFFFF);
+            b = emu.ram().read(0x200000);
+            z = emu.ram().read(0x000000);
+        }
+        check("KS3M-23", "issue 5: incrementing from $1FFFFF continues at $200000",
+              ok && a == 0xA1 && b == 0xB2 && z == 0x00, fmt("1FFFFF=%02X 200000=%02X 000000=%02X  DDMA-P-05", a, b, z));
+    }
+    {
+        Emulator emu;
+        bool ok = ks3_build(emu, Board::Issue5);
+        uint8_t i0 = 0, i1 = 0, d0 = 0, d1 = 0;
+        if (ok) {
+            emu.ram().write(0x064000, 0xA1);
+            emu.ram().write(0x064001, 0xB2);
+            ks3_copy(emu, 0x064000, 0x3FFFFF, 2);
+            i0 = emu.ram().read(0x3FFFFF);
+            i1 = emu.ram().read(0x000000);
+            emu.ram().write(0x064000, 0xC3);
+            emu.ram().write(0x064001, 0xD4);
+            ks3_copy(emu, 0x064000, 0x000000, 2, 0x14, 0x00);
+            d0 = emu.ram().read(0x000000);
+            d1 = emu.ram().read(0x3FFFFF);
+        }
+        check("KS3M-24", "issue 5: incrementing from $3FFFFF continues at $000000, decrementing from $000000 at $3FFFFF",
+              ok && i0 == 0xA1 && i1 == 0xB2 && d0 == 0xC3 && d1 == 0xD4,
+              fmt("inc %02X %02X dec %02X %02X  DDMA-P-01, -05", i0, i1, d0, d1));
+    }
+    {
+        Emulator emu;
+        const bool ok = ks3_build(emu, Board::Issue5);
+        uint8_t v = 0;
+        if (ok) {
+            emu.ram().write(0x064000, 0x7E);
+            ks3_copy(emu, 0x064000, 0xF00000, 1);
+            v = emu.ram().read(0x300000);
+        }
+        check("KS3M-25", "issue 5: extended byte $F0 addresses the same byte as $30 (bits 7:6 dropped)",
+              ok && v == 0x7E, fmt("300000=%02X  DDMA-P-01", v));
+    }
+    {
+        Emulator emu;
+        const bool ok = ks3_build(emu, Board::Issue5, MachineType::ZX48K);
+        uint8_t hi = 0, lo = 0, pg = 0, scr = 0, at = 0;
+        size_t high_logged = 1, low_logged = 0;   // screen change log entries
+        if (ok) {
+            emu.dma().write_phys(0x300000, 0x31);
+            emu.dma().write_phys(0x100000, 0x13);
+            hi = emu.dma().read_phys(0x300000);
+            lo = emu.dma().read_phys(0x100000);
+            emu.mmu().write(0x4000, 0x44);
+            emu.ram().page_ptr(0x0A)[0] = 0x44;
+            emu.mmu().attr_mux_start_frame(116, 32);
+            const size_t n0 = emu.mmu().attr_mux5().log_size();
+            emu.dma().write_phys(0x254000, 0x99);      // 8K page 0x10A, not page 0x0A
+            high_logged = emu.mmu().attr_mux5().log_size() - n0;
+            pg = emu.ram().page_ptr(0x0A)[0];
+            scr = emu.mmu().read(0x4000);
+            at = emu.ram().page_ptr(0x10A)[0];
+            emu.dma().write_phys(0x054000, 0x44);      // page 0x0A: the screen's log sees it
+            low_logged = emu.mmu().attr_mux5().log_size() - n0 - high_logged;
+        }
+        check("KS3M-26", "48K on issue 5: $300000 is distinct from $100000; a write to $254000 changes neither page 0x0A nor the screen",
+              ok && hi == 0x31 && lo == 0x13 && pg == 0x44 && scr == 0x44 && at == 0x99 &&
+                  high_logged == 0 && low_logged == 1,
+              fmt("hi=%02X lo=%02X page0A=%02X screen=%02X page10A=%02X logged high=%zu low=%zu", hi, lo, pg, scr, at,
+                  high_logged, low_logged));
+    }
+    {
+        Emulator emu;
+        bool ok = ks3_build(emu, Board::Issue5);
+        size_t high = 99, low = 99;
+        if (ok) {
+            emu.mmu().attr_mux_start_frame(116, 32);
+            emu.mmu().sram_log_arm();
+            const size_t n0 = emu.mmu().sram_log().log_size();
+            emu.dma().write_phys(0x264000, 0x21);
+            const size_t n1 = emu.mmu().sram_log().log_size();
+            emu.dma().write_phys(0x064000, 0x22);
+            const size_t n2 = emu.mmu().sram_log().log_size();
+            high = n1 - n0;
+            low = n2 - n1;
+        }
+        check("KS3M-27", "issue 5: a write to $264000 adds no beam-log entry (Layer 2 cannot fetch there), one to $064000 does (layer2.vhd:172-184)",
+              ok && high == 0 && low == 1, fmt("high=%zu low=%zu", high, low));
+    }
+}
+
 void group26_zxnddma() {
     set_group("G26 zxnDDMA GH630");
 
@@ -7796,6 +7964,7 @@ int main() {
                                    std::printf("  G24 GH230 write_io life  done\n");
     group25_gh283_rzx();           std::printf("  G25 GH283 DMA RZX        done\n");
     group26_zxnddma();             std::printf("  G26 zxnDDMA GH630        done\n");
+    group_ks3_4mb();               std::printf("  KS3M 4 MB GH654          done\n");
     group27_dma_bus_contention();  std::printf("  G27 DMA Bus Contention   done\n");
     group28_dma_port_read_sample();std::printf("  G28 DMA Port-Read Sample done\n");
     group29_ddma_wait_sources();   std::printf("  G29 zxnDDMA wait sources done\n");

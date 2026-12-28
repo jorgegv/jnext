@@ -339,6 +339,9 @@ static_assert(MemSpace::boot_rom().kind == MemSpace::Kind::BootRom, "");
 static_assert(MemSpace::divmmc_ram(5).kind == MemSpace::Kind::DivMmcRam &&
               MemSpace::divmmc_ram(5).index == 5, "");
 static_assert(MemSpace::floating().kind == MemSpace::Kind::Floating, "");
+static_assert(MemSpace::sram().kind == MemSpace::Kind::Sram, "");
+static_assert(static_cast<unsigned>(MemSpace::Kind::Sram) <= 15,
+              "MemSpace::Kind must fit the 4 bits the route packing gives it");
 // Equality is by decode path: the same number under another kind is another
 // space, and so is the same kind under another number.
 static_assert(MemSpace::divmmc_ram(5) != MemSpace::page(5), "");

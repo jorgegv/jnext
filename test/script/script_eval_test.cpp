@@ -1686,6 +1686,27 @@ static void ay_rows() {
     }
 }
 
+// -- KS3M -- `sram[]` (GH #654); the rig is a 48K, whose $40000 is RAM page 0 --
+static void ks3m_rows() {
+    g_emu->ram().page_ptr(0)[5] = 0x5C;
+    {
+        Loaded L = load("on frame when sram[0x40005] == 0x5C do end");
+        const auto v = when_of(L, 0);
+        check("KS3M-72", "`sram[a]` reads the byte at that SRAM address", v && *v == 1, dstr(L.errs));
+    }
+    {
+        Loaded n = load("on frame when sram[0 - 1] == 0 do end");
+        Loaded p = load("on frame when sram[0x200000] == 0 do end");
+        const auto a = when_err(n, 0);
+        const auto b = when_err(p, 0);
+        check("KS3M-73", "a negative `sram[]` address and one past the RAM are run-time errors naming the address",
+              a && a->message.find("`sram[]` address") != std::string::npos &&
+                  a->message.find("negative") != std::string::npos &&
+                  b && b->message.find("200000") != std::string::npos,
+              dstr(a) + dstr(b));
+    }
+}
+
 int main() {
     std::printf("script_eval_test — the debugger DSL evaluator (GH #26 WP2)\n");
 
@@ -1733,6 +1754,7 @@ int main() {
     run_group("cvar", cvar_rows);
     run_group("cvw", cvw_rows);
     run_group("ay", ay_rows);
+    run_group("ks3m", ks3m_rows);
 
     std::printf("\n======================================================\n");
     std::printf("Total: %4d  Passed: %4d  Failed: %4d  Skipped: %4d\n",

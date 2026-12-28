@@ -978,6 +978,15 @@ void ScriptEngine::exec(RuleRec& r, const std::vector<Action>& body, const Event
                     if (res.value < 1) fail(a.pos, "`set phys[]`: the byte did not land");
                     break;
                 }
+                if (t.kind == ExprKind::Sram) {
+                    const int32_t addr = eval_int(*t.a, ctx);
+                    if (addr < 0) fail(t.pos, "`set sram[]` address is negative");
+                    const uint8_t b = static_cast<uint8_t>(v & 0xFF);
+                    const auto res = d.poke(cid_, dbg::MemSpace::sram(), static_cast<uint32_t>(addr), 1, &b);
+                    refused(a.pos, "`set sram[]`", res.status);
+                    if (res.value < 1) fail(a.pos, "`set sram[]`: the byte did not land");
+                    break;
+                }
                 if (t.kind == ExprKind::NextReg) {
                     const int32_t reg = eval_int(*t.a, ctx);
                     if (reg < 0 || reg > 0xFF) fail(t.pos, "`set nextreg[]` register outside 0..0xFF");

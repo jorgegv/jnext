@@ -19,6 +19,7 @@
 // `false`, `CPU` / `DMA` / `COPPER`, the upper-case state names of §2.3
 // (registers, flags, IFF1/IFF2/IM/HALTED, FRAME/CYCLE/TFRAME, the VHDL raster
 // counters, AUDIO_MUTE, AUDIO_CHANNEL_MUTE, MACHINE), `mem[a]`, `mem16[a]`, `phys[page, off]`,
+// `sram[a]`,
 // `nextreg[r]`, `mmu[s]`, `page[s]`, `stack[n]`, `cvar(path)` (a C variable of
 // frame 0 as an int32; GH #436), `@symbol`, and the payload names of the scope's
 // event kind. Operators, low to high: `or`; `and`;

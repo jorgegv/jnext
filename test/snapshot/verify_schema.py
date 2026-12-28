@@ -116,6 +116,10 @@ def main(argv):
         return 1
     validator = cls(schema)
 
+    # §13.2(4) — an issue 5 board's 4 MB.
+    four_mb = mutate(mutate(manifest_from_the_spec(), ["model", "ram_kb"], 4096),
+                     ["members", "mem/ram.bin"], {"bytes": 4194304, "crc32": "8f3a21bd"})
+
     # §12.1 — a reader IGNORES a member it does not recognise, including a
     # whole unknown directory prefix, so the ARCHIVE level must stay open even
     # though each document is closed. An extra member here asserts that
@@ -125,7 +129,8 @@ def main(argv):
         "state/from-the-future.json": {"anything": 1},
         "meta/README.txt": "not even JSON, and not our business",
     }
-    errs = list(validator.iter_errors(good))
+    errs = list(validator.iter_errors(good)) + list(
+        validator.iter_errors({"manifest.json": four_mb}))
     if errs:
         print("FAIL  a manifest written FROM THE DESIGN DOCUMENT does not")
         print("      validate against the committed schema. Either the schema")
@@ -148,6 +153,8 @@ def main(argv):
                 {"bytes": 4096, "crc32": "77c3b118"})),
         ("§13.2(4): ram_kb * 1024 == members['mem/ram.bin'].bytes",
          mutate(good["manifest.json"], ["model", "ram_kb"], 1024)),
+        ("§13.2(4): a 4096 KB manifest needs a 4194304-byte mem/ram.bin",
+         mutate(good["manifest.json"], ["model", "ram_kb"], 4096)),
         ("§8: a machine this build cannot construct",
          mutate(good["manifest.json"], ["model", "machine"], "spectrum16")),
         ("§7.1: format_version is an integer, not a string",

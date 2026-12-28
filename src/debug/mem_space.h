@@ -120,6 +120,13 @@ struct MemSpace {
         /// Slots 2-7 holding an MMU page >= 0xE0 (zxnext.vhd:3060-3061) and a
         /// Layer 2 page >= 0xE0 (:3101-3102). `index` 0.
         Floating,
+
+        /// The flat SRAM, `addr` = the 22-bit address the zxnDDMA uses
+        /// (`Mmu::phys_read` / `phys_write`), up to the RAM size. Reaches what no
+        /// page number can: an issue 5 board's upper 2 MB (GH #654). `index` 0.
+        /// Never an arbiter result. On a Next it includes the ROM area below
+        /// 0x40000, which the other machines do not have there.
+        Sram,
     };
 
     Kind kind = Kind::Cpu;
@@ -146,6 +153,7 @@ struct MemSpace {
     static constexpr MemSpace layer2(uint16_t p);
     static constexpr MemSpace config(uint16_t bank);
     static constexpr MemSpace floating();
+    static constexpr MemSpace sram();
 };
 
 constexpr MemSpace MemSpace::cpu() { return MemSpace{Kind::Cpu, 0}; }
@@ -160,6 +168,7 @@ constexpr MemSpace MemSpace::alt_rom(uint16_t i) { return MemSpace{Kind::AltRom,
 constexpr MemSpace MemSpace::layer2(uint16_t p) { return MemSpace{Kind::Layer2, p}; }
 constexpr MemSpace MemSpace::config(uint16_t bank) { return MemSpace{Kind::Config, bank}; }
 constexpr MemSpace MemSpace::floating() { return MemSpace{Kind::Floating, 0}; }
+constexpr MemSpace MemSpace::sram() { return MemSpace{Kind::Sram, 0}; }
 
 constexpr bool operator==(MemSpace a, MemSpace b) {
     return a.kind == b.kind && (a.kind == MemSpace::Kind::Cpu || a.index == b.index);
@@ -167,10 +176,12 @@ constexpr bool operator==(MemSpace a, MemSpace b) {
 constexpr bool operator!=(MemSpace a, MemSpace b) { return !(a == b); }
 
 /// The size in bytes of the store a space names: 16 KB for the three 16 KB
-/// kinds (`Rom`, `AltRom`, `Config`), 8 KB for every other one (GH #388).
-constexpr uint16_t space_size(MemSpace::Kind k) {
-    return (k == MemSpace::Kind::Rom || k == MemSpace::Kind::AltRom ||
-            k == MemSpace::Kind::Config) ? 0x4000 : 0x2000;
+/// kinds (`Rom`, `AltRom`, `Config`), the whole 22-bit address space for `Sram`
+/// (the machine's RAM may be shorter), 8 KB for every other one (GH #388).
+constexpr uint32_t space_size(MemSpace::Kind k) {
+    return k == MemSpace::Kind::Sram ? 0x400000u
+           : (k == MemSpace::Kind::Rom || k == MemSpace::Kind::AltRom ||
+              k == MemSpace::Kind::Config) ? 0x4000u : 0x2000u;
 }
 
 /// The offset within `s`'s store of the byte a CPU address `logical` reaches:

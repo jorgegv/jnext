@@ -8579,6 +8579,69 @@ static void test_gh428_rewind_advances_fb_generation()
           "rewind_to_cycle() re-renders the framebuffer and advances the generation");
 }
 
+// GH #654: an issue 5 board's 4 MB is in the rewind snapshot; issues 2 and 4 keep their size.
+static void test_ks3m_rewind()
+{
+    printf("\n--- GH #654: 4 MB on issue 5 and the rewind stream ---\n");
+
+    auto machine = [](Board board, int frames) {
+        auto e = std::make_unique<Emulator>();
+        EmulatorConfig cfg;
+        cfg.type = MachineType::ZXN_ISSUE2;
+        cfg.rewind_buffer_frames = frames;
+        cfg.board = board;
+        e->init(cfg);
+        return e;
+    };
+    {
+        auto emu = machine(Board::Issue5, 8);
+        for (int i = 0; i < 3; ++i) emu->run_frame();
+        uint8_t* p = emu->ram().page_ptr(0x100);
+        uint8_t* q = emu->ram().page_ptr(0x1FF) + 0x1FFF;
+        p[0] = 0x11;
+        *q = 0x22;
+        emu->run_frame();                       // the snapshot holds 0x11 / 0x22
+        auto* rb = emu->rewind_buffer();
+        if (!rb) { check("KS3M-50", false, "a rewind on issue 5 restores the upper 2 MB", "no rewind buffer"); return; }
+        const uint32_t frame = rb->newest_frame_num();
+        p[0] = 0x99;
+        *q = 0x99;
+        const bool ok = emu->rewind_to_frame(frame);
+        check("KS3M-50", ok && emu->ram().page_ptr(0x100)[0] == 0x11 && emu->ram().page_ptr(0x1FF)[0x1FFF] == 0x22,
+              "a rewind on issue 5 restores the upper 2 MB");
+    }
+    {
+        auto size = [&](Board board) {
+            auto emu = machine(board, 0);
+            StateWriter measure;
+            emu->save_state(measure);
+            return measure.position();
+        };
+        const size_t s2 = size(Board::Issue2), s4 = size(Board::Issue4), s5 = size(Board::Issue5);
+        check("KS3M-51", s5 - s2 == 2097152 && s4 == s2,
+              "the issue 5 state stream is 2 097 152 bytes longer than issue 2's, and issue 4's equals issue 2's",
+              "s2=" + std::to_string(s2) + " s4=" + std::to_string(s4) + " s5=" + std::to_string(s5));
+    }
+    {
+        auto emu = machine(Board::Issue5, 8);
+        for (int i = 0; i < 3; ++i) emu->run_frame();
+        emu->nextreg().write(0x03, 0x07);       // config mode
+        emu->nextreg().write(0x04, 0x85);
+        emu->run_frame();                       // the snapshot holds bank 0x85
+        auto* rb = emu->rewind_buffer();
+        const uint32_t frame = rb ? rb->newest_frame_num() : 0;
+        emu->nextreg().write(0x04, 0x05);
+        const bool ok = rb && emu->rewind_to_frame(frame);
+        emu->mmu().write(0x0000, 0x5A);
+        const uint8_t got = emu->ram().page_ptr(0x10A)[0];
+        check("KS3M-52", ok && emu->nextreg().nr_04_romram_bank() == 0x85 &&
+                  emu->mmu().nr_04_romram_bank() == 0x85 && got == 0x5A,
+              "a rewind on issue 5 keeps NR 0x04 = 0x85 in both copies, a write lands in SRAM page 0x10A",
+              "ok=" + std::to_string(ok) + " nextreg=" + std::to_string(emu->nextreg().nr_04_romram_bank()) +
+                  " mmu=" + std::to_string(emu->mmu().nr_04_romram_bank()) + " page10A=" + std::to_string(got));
+    }
+}
+
 int main()
 {
     printf("=== Rewind tests ===\n");
@@ -8608,6 +8671,7 @@ int main()
     test_s5_restore_behaviour();
     test_s5b_duplicated_ram_removed();
     test_s6_gaps();
+    test_ks3m_rewind();
     test_s8_jns_roundtrip();
     test_gh401_tape_path();
     test_gh402_tape_reattach();

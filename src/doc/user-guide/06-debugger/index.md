@@ -74,7 +74,8 @@ the opcode comes from for the line at `PC` and for the Source tab, and the
 **recorded** memory for the Call Stack and the trace log.
 
 **Debug ▸ Physical Addresses** switches every view from the tags to the place
-the byte sits in the Next's memory: `$060000` is the 21-bit address in the SRAM
+the byte sits in the Next's memory: `$060000` is the address in the SRAM (22 bits: up to `$1FFFFF`, or `$3FFFFF` on an
+issue 5 board)
 (RAM page *n* is at `(n + 0x20) × 8 KB`; ROM, DivMMC and Multiface have their own
 areas), and the two block RAMs and the boot ROM, which are not in the SRAM, read
 `BRAM5+$0000`, `BRAM7+$0000` and `BOOT+$0000`. RAM pages 5 and 7 (`P0A`, `P0B`,

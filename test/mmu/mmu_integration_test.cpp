@@ -3665,6 +3665,7 @@ const uint8_t* fsrc_store_byte(Emulator& emu, bool next, const std::vector<uint8
         case MemSpace::Kind::Layer2:
             return sram(next ? (r.space.index + 0x20u) & 0xFF : r.space.index, off);
         case MemSpace::Kind::Config:       return sram(2u * r.space.index, off);
+        case MemSpace::Kind::Sram:         // never a route
         case MemSpace::Kind::Floating:
         case MemSpace::Kind::Cpu:          return nullptr;
     }

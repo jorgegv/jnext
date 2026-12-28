@@ -513,6 +513,15 @@ static inline uint32_t compute_ram_addr(uint8_t active_bank, uint32_t l2_addr,
     return static_cast<uint32_t>(final_bank * 16384 + offset);
 }
 
+// VHDL layer2.vhd:173-175 — layer2_en needs layer2_addr_eff(21) = '0': a pixel
+// at SRAM $200000 or above is transparent and the SRAM is not read, also on a
+// 4 MB (issue 5) board. This is that limit as a compute_ram_addr() offset:
+// without the SRAM layout, offset 0 is SRAM $040000.
+static inline uint32_t ram_addr_limit(bool rom_in_sram)
+{
+    return rom_in_sram ? 0x200000u : 0x1C0000u;
+}
+
 void Layer2::render_scanline_debug(uint32_t* dst, int row, const Ram& ram,
                                    const PaletteManager& palette, uint8_t bank,
                                    uint8_t transparent_rgb,
@@ -558,6 +567,7 @@ void Layer2::render_scanline(uint32_t* dst, int row, const Ram& ram,
     // (Task 46) for why this must be the caller's per-line snapshot, not
     // a live NextREG read.
     uint8_t transp_rgb = transparent_rgb;
+    const uint32_t ram_limit = ram_addr_limit(rom_in_sram);
 
     // GH #362 — read the bitmap as the beam fetched it (layer2.vhd: one
     // pixel ahead, `hc_eff <= hc + 1`), not as it is at the end of the frame.
@@ -629,16 +639,23 @@ void Layer2::render_scanline(uint32_t* dst, int row, const Ram& ram,
                 if (x_end > 256) x_end = 256;
             }
 
-            // Y scroll wraps at 192. Per-span because NR 0x17 is one of the
-            // registers a mid-line Copper MOVE can change.
-            int src_y = (y + seg_sy) % 192;
+            // layer2.vhd:156-158 takes 192 off the sum once, not modulo: a
+            // sum of 384..446 gives rows 192..254, in the fourth 16 KB bank.
+            // Per-span because NR 0x17 is one of the registers a mid-line
+            // Copper MOVE can change.
+            int src_y = y + seg_sy;
+            if (src_y >= 192) src_y -= 192;
             uint32_t l2_addr_base = static_cast<uint32_t>(src_y) * 256;
 
             // The span reads l2_addr_base + src_x, src_x < 256, from a row
             // base that is a multiple of 256: one 16 KB bank (layer2.vhd:160
             // `'0' & y & x(7:0)`, :173 bank_eff + addr(16:14)).
-            const bool slog = blog && !blog->banks_clean(
-                compute_ram_addr(seg_bank, l2_addr_base, rom_in_sram) >> 14, 1);
+            const uint32_t row_addr = compute_ram_addr(seg_bank, l2_addr_base, rom_in_sram);
+            if (row_addr >= ram_limit) {   // one bank, so the whole span is transparent
+                x = x_end;
+                continue;
+            }
+            const bool slog = blog && !blog->banks_clean(row_addr >> 14, 1);
 
             auto span = [&](auto fetch) {
                 for (; x < x_end; ++x) {
@@ -763,6 +780,7 @@ void Layer2::render_scanline(uint32_t* dst, int row, const Ram& ram,
                     // Column-major: addr = x * 256 + y (17-bit).
                     uint32_t l2_addr = static_cast<uint32_t>(src_x) * 256 + src_y;
                     uint32_t ram_addr = compute_ram_addr(seg_bank, l2_addr, rom_in_sram);
+                    if (ram_addr >= ram_limit) continue;
                     uint8_t pixel = fetch(ram_addr, x);
 
                     uint8_t colour_idx = static_cast<uint8_t>(
@@ -860,6 +878,7 @@ void Layer2::render_scanline(uint32_t* dst, int row, const Ram& ram,
 
                     uint32_t l2_addr = static_cast<uint32_t>(src_col) * 256 + src_y;
                     uint32_t ram_addr = compute_ram_addr(seg_bank, l2_addr, rom_in_sram);
+                    if (ram_addr >= ram_limit) continue;
                     uint8_t byte = fetch(ram_addr, col);
 
                     // High nibble = left pixel.
