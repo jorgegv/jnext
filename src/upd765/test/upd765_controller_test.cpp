@@ -804,7 +804,7 @@ void read_rows()
         Rig rig;
         rig.bus.track(0, 0) = Track::of({sector(1, 0x5A, 0)}, true);
         const Result r = rig.host.run(read_cmd(1, 1, 0x06, 0, 0, 0, 0, 0x30));
-        check("F7C-RD-22", "FM, N = 0, DTL 30h: 48 bytes, the CRC good over 128 (NEC83 p.470)",
+        check("F7C-RD-23", "FM, N = 0, DTL 30h: 48 bytes, the CRC good over 128 (NEC83 p.470)",
               is(r, {0x40, 0x80, 0, 0, 0, 1, 0}) && r.data == Bytes(48, 0x5A),
               std::to_string(r.data.size()) + " " + show(r));
     }
@@ -868,7 +868,7 @@ void overrun_rows()
                 ok = ok && is(r, {0x40, 0x10, 0, 0, 0, 1, 2}) && r.data.empty();
             got += std::to_string(r.data.size()) + ": " + show(r) + " / ";
         }
-        check("F7C-OVR-02", "read 127, 132, 140 clocks late: in time; a byte lost (data error); "
+        check("F7C-OVR-05", "read 127, 132, 140 clocks late: in time; a byte lost (data error); "
               "overrun (6128 P49)", ok, got);
     }
 }
