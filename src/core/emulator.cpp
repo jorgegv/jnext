@@ -16122,6 +16122,9 @@ bool Emulator::load_state(StateReader& r)
     if (!check_sentinel("mmu")) return false;
     nextreg_.load_state(r);
     if (!check_sentinel("nextreg")) return false;
+    // The Mmu keeps its own copy of NR 0x04: same mask as NextReg::load_state.
+    if (nextreg_.board_issue() < 3)
+        mmu_.set_nr_04_romram_bank(mmu_.nr_04_romram_bank() & 0x7F);
     // Task 58 — re-derive the effective NR 0x05 bit-0 latch from the
     // restored pending cache instead of serialising it (keeps the
     // snapshot format stable — same pattern as the Z80Cpu /INT-window

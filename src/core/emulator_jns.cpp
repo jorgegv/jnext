@@ -54,6 +54,10 @@ using jnext::save::JsonWriteDesc;
 
 namespace {
 
+/// The two SRAM sizes a Next board has: issues 2 and 4, and issue 5.
+constexpr std::size_t kRam2M = 2048u * 1024u;
+constexpr std::size_t kRam4M = 4096u * 1024u;
+
 /// `state/<name>.json`, the one place the member path is spelled.
 std::string state_member(const std::string& name) {
     return std::string(jnext::jns::kStatePrefix) + name + ".json";
@@ -924,6 +928,14 @@ struct LoadVisitor {
                 ok = false;
                 return;
             }
+            // RAM alone may differ in size between boards (check_jns allowed it):
+            // copy what both hold, zero the rest.
+            const bool other_board = std::string_view(member) == "mem/ram.bin" &&
+                                     (bytes.size() == kRam2M || bytes.size() == kRam4M) &&
+                                     (b.len == kRam2M || b.len == kRam4M);
+            if (other_board) {
+                bytes.resize(b.len, 0);
+            }
             if (bytes.size() != b.len) {
                 *why = std::string(member) + " is " +
                        std::to_string(bytes.size()) + " bytes, but " + name +
@@ -956,7 +968,9 @@ bool Emulator::check_jns(const uint8_t* data, std::size_t len,
     env.strict               = opt.strict;
     env.force_sdcard         = opt.force_sdcard;
 
-    env.constructible_ram_kb = { static_cast<uint32_t>(ram_.size() / 1024) };
+    // Either board's SRAM size: a file from the other one is checked against this
+    // machine below.
+    env.constructible_ram_kb = { kRam2M / 1024, kRam4M / 1024 };
 
     if (sd_card2_.mounted()) {
         std::string card_why;
@@ -1009,7 +1023,20 @@ bool Emulator::check_jns(const uint8_t* data, std::size_t len,
         }
     }
 
-    return jnext::jns::open_snapshot(data, len, env, zip, m, v);
+    if (!jnext::jns::open_snapshot(data, len, env, zip, m, v)) return false;
+
+    // The RAM member against the declared size, and against what this board holds.
+    // Refused here, so the machine is not touched.
+    const jnext::zip::Entry* ram = zip.find("mem/ram.bin");
+    if (!ram) return true;
+    const std::size_t declared = static_cast<std::size_t>(m.model.ram_kb) * 1024;
+    if (ram->uncomp_size != declared) {
+        v.refusal = "mem/ram.bin is " + std::to_string(ram->uncomp_size) +
+                    " bytes, but the snapshot declares " +
+                    std::to_string(m.model.ram_kb) + " KB of RAM";
+        return false;
+    }
+    return true;
 }
 
 bool Emulator::probe_jns_file(const std::string& path, std::string& why)
