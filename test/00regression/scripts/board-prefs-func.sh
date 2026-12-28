@@ -15,8 +15,10 @@ source "$(dirname "${BASH_SOURCE[0]}")/../test-functions.inc"
 #   B2  the same file with --board issue2: 00, and the file, which the run saved (the loaded tape
 #       is in [recent] files), still says issue5.
 #   B3  under Xvfb, saved machine_type=48k and no board: the machine reads 00; Preferences
-#       (Alt+P), Tab Tab to Board, Down (issue 4), OK, Yes: the restarted machine reads 02 and
-#       the file says issue4. The run is ended as soon as the second read is logged.
+#       (Alt+P), Tab Tab to Board, Down (issue 4), then Tab on to the "Hide the screen" check box
+#       and Return (the dialog's OK; OK has no key of its own under every Qt platform theme),
+#       Yes: the restarted machine reads 02 and the file says issue4. The run is ended as soon
+#       as the second read is logged.
 #
 # No `trap`, every timeout escalates to SIGKILL, xvfb-run -d with -noreset, and no pipeline ends
 # in a quiet grep.
@@ -55,7 +57,11 @@ if want board-prefs-func; then
         bp_faults+=("B3: xvfb-run / xdotool are not installed (the test job installs both)")
     else
         printf '[startup]\nmachine_type=48k\n' > "$bp_conf"
-        env -u WAYLAND_DISPLAY QT_QPA_PLATFORM=xcb SDL_AUDIODRIVER=dummy \
+        # No desktop variables: the Qt platform theme they pick changes button keys and the Tab
+        # order. Without them a developer's desktop behaves as the CI container does.
+        env -u WAYLAND_DISPLAY -u XDG_CURRENT_DESKTOP -u XDG_SESSION_DESKTOP -u DESKTOP_SESSION \
+            -u KDE_FULL_SESSION -u KDE_SESSION_VERSION -u QT_QPA_PLATFORMTHEME -u QT_STYLE_OVERRIDE \
+            QT_QPA_PLATFORM=xcb SDL_AUDIODRIVER=dummy \
         timeout --kill-after=5s 180s \
         xvfb-run -d --server-args="-screen 0 1280x1024x24 -noreset" bash -c '
             set -uo pipefail
@@ -90,7 +96,7 @@ if want board-prefs-func; then
                 send "$main" alt+p
                 if prefs=$(window "Preferences"); then
                     sleep 0.5
-                    send "$prefs" Tab Tab Down alt+o
+                    send "$prefs" Tab Tab Down Tab Tab Tab Tab Tab Return
                     if ask=$(window "Change Board"); then
                         send "$ask" alt+y
                         reads 2 || echo "no second read"
