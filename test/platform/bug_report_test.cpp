@@ -1393,7 +1393,7 @@ int main() {
         // THE LIST: a key added to config_keys::KEYS is blanked unless it is decided here and in
         // bug_report.cpp's config_value_rule().
         const std::set<std::string> expected = {
-            "startup.machine_type", "startup.cpu_speed", "startup.emulator_speed_percent", "startup.window_scale",
+            "startup.machine_type", "startup.board", "startup.cpu_speed", "startup.emulator_speed_percent", "startup.window_scale",
             "startup.crt_filter", "startup.crt_shader", "startup.crt_shader_style", "startup.silent",
             "startup.tape_fast_load", "startup.tape_auto_play", "startup.when_slow_prefer",
             "startup.fast_boot_seconds", "startup.fast_boot_hide_screen", "startup.instant_boot", "startup.check_for_updates",

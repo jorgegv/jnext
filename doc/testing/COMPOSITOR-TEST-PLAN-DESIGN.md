@@ -387,7 +387,7 @@ SLU mixer's U position and what floats as `mix_top`/`mix_bot`:
 | blend | `mix_rgb`      | `mix_top` (above S) | `mix_bot` (below S) |
 |-------|----------------|---------------------|---------------------|
 | 00    | `ula_mix_rgb`  | `tm_rgb` gated by `tm_pixel_below_2=0` | `tm_rgb` gated by `tm_pixel_below_2=1` |
-| 01    | `"0" & transp` | `ula_rgb` if `tm_pixel_below_2=0`; `tm_rgb` otherwise | `tm_rgb` if `tm_pixel_below_2=0`; `ula_rgb` otherwise |
+| 01    | `"0" & transp` | `ula_rgb` if `tm_pixel_below_2=1`; `tm_rgb` otherwise | `tm_rgb` if `tm_pixel_below_2=1`; `ula_rgb` otherwise |
 | 10    | `ula_final_rgb`| always transparent  | always transparent |
 | 11    | `tm_rgb`       | `ula_rgb` gated by `tm_pixel_below_2=1` | `ula_rgb` gated by `tm_pixel_below_2=0` |
 
@@ -697,6 +697,7 @@ Stencil is only active when both ULA and TM are enabled
 | STEN-15 | Stencil inactive if `tm_en=0` (even with bit set) | ULA opaque, TM disabled | — | `ula_final_rgb = ulatm_rgb` (non-stencil path) | 7130, 7133 |
 | STEN-16 | Stencil inactive if `ula_en=0` | — | — | non-stencil path | 7130 |
 | STEN-17 | Stencil off (bit=0), both enabled | — | — | non-stencil path | 7130 |
+| STEN-22 | `ula_en=0` with an opaque ULA pixel: stencil and ULA both absent | opaque, ULA disabled | opaque, below=1 | TM pixel | 7103, 7116, 7130 |
 
 | ID | Title | Preconditions | Stimulus | Expected | VHDL |
 |----|-------|---------------|----------|----------|------|
@@ -727,6 +728,38 @@ fixture `ula_integration_test.cpp` uses).
 | UDIS-01 | NR 0x68 bit 7 wired into render pipeline              | Full-Emulator, render one frame with ULA content; write NR 0x68 ← 0x00 (bit 7 = 0); render again | Frame buffer ULA contribution must differ between the two renders (bit 7 = 1 shows ULA; 0 disables it)     | `zxnext.vhd:5445`            |
 | UDIS-02 | NR 0x68 bit 7 toggle visible at frame-buffer level    | Same as UDIS-01 but cycle bit 7 mid-scanline via a Copper MOVE                                  | Scanlines above the MOVE retain old ULA state; scanlines below respect the new bit-7 value                 | `zxnext.vhd:5445`, 6809      |
 | UDIS-03 | NR 0x68 blend mode (bits 6:5) visible end-to-end      | Full-Emulator, render one frame with ULA+TM content in mode 00; switch to mode 10; render again | Rendered output must differ per UTB-20 semantics — `ula_final_rgb` routing change is visible frame-to-frame | `zxnext.vhd:5445`, 7142–7176 |
+
+### Group UBLD — ULA off (NR 0x68 bit 7) and blend mode 00
+
+Two ULA transparency signals: `ula_mix_transparent` (NR 0x14 match or
+clipped, zxnext.vhd:7100) has no `ula_en_2` and feeds blend mode 00
+(:7142-7144), so a ULA turned off is still the Layer 2 blend colour;
+`ula_transparent` (:7103) adds `ula_en_2` and feeds everything else.
+UBLD-01..15 are full-Emulator rows in `compositor_integration_test.cpp`
+(group `UBLD-INT`); UBLD-20..22 are line-level rows in `compositor_test.cpp`.
+Colours: Layer 2 (2,2,3), ULA paper (4,4,5), border (3,3,3). ULA off unless
+stated.
+
+| ID | Stimulus | Expected | VHDL |
+|----|----------|----------|------|
+| UBLD-01 | order 110, blend 00, opaque paper | L2 + paper | 7142-7144, 7286-7298 |
+| UBLD-02 | order 111, same | L2 + paper - 5 | 7142-7144, 7314-7338 |
+| UBLD-03 | order 110, side and top border pixel | L2 + border | 7100; zxula.vhd:415,562 |
+| UBLD-04 | order 111, same | L2 + border - 5 | same |
+| UBLD-05 | 110 and 111, paper = NR 0x14 colour | Layer 2 unchanged | 7100, 7314 |
+| UBLD-06 | 110 and 111, NR 0x1A clip: clipped paper, and a border pixel of the row | Layer 2; border as UBLD-03/04 | 7100; zxula.vhd:562 |
+| UBLD-07 | 110 and 111, LoRes on | the LoRes pixel is the blend colour | 6980-6981, 7100 |
+| UBLD-08 | blend 01, ULA on then off | ULA, then Layer 2 | 7163-7176 |
+| UBLD-09 | blend 10, ULA on then off | the blend, then Layer 2 | 7149-7151, 7115 |
+| UBLD-10 | blend 11, ULA on then off | ULA, then Layer 2 | 7156-7162 |
+| UBLD-11 | blend 00, Layer 2 off, ULA on and off | NR 0x4A fallback | 7300-7352 |
+| UBLD-12 | 110, Copper sets NR 0x68 b7 mid-frame | L2 + paper on every display row | 6809, 7142-7144 |
+| UBLD-13 | 111, same | L2 + paper - 5 on every display row | same |
+| UBLD-14 | 110 and 111, same Copper split, blend 11 | ULA above the split, Layer 2 from it | 6809, 7103, 7159-7162 |
+| UBLD-15 | orders 000..101, Layer 2 on and off | Layer 2 or fallback | 7103, 7218-7284 |
+| UBLD-20 | order 000, TM below the opaque ULA pixel | TM | 7103, 7116 |
+| UBLD-21 | 110, blend 10, TM below | L2 + TM | 7115-7116, 7149-7151 |
+| UBLD-22 | 110 and 111, blend 00, Layer 2 priority bit, TM opaque | L2 mixed with the ULA | 7300, 7342 |
 
 ### Group SOB — Sprite over border (compositor integration)
 
@@ -1129,8 +1162,9 @@ The only non-hardware input to the compositor. `Renderer::set_layer_mask`
 selects which layers the delayed screenshot composes; the frontends arm it
 for exactly the captured frame. Its whole contract is an equivalence: a
 masked-out layer must behave **identically to that layer's hardware enable
-bit being clear**, so the oracle for every row below is the corresponding
-VHDL "layer disabled" clause and nothing new is invented. Consequences that
+bit being clear** (with one exception: a masked ULA also adds nothing to
+blend mode 00, which NR 0x68 b7 does not remove it from), so the oracle for
+every row below is the corresponding VHDL "layer disabled" clause. Consequences that
 must hold and are therefore tested: the NR 0x15 priority order, the ULA/TM
 merge, the L2 priority-bit promotion, the blend mixer, the border exception
 and the NR 0x4A fallback all keep behaving per the VHDL; the border, which
@@ -1186,6 +1220,7 @@ elements, unknown names, wrong case and double-selection (including
 | LMASK-C08 | `ula_border_2` is raster geometry, not an enable: the mode-100 border exception still fires with the ULA masked | border + opaque sprite, mask = `ula,sprites` vs `ula` | sprite wins; sprite masked ⇒ ULA wins | 7266 |
 | LMASK-C10 | Masking `layer2` cancels its priority-bit promotion over sprites | L2 opaque with palette b15, sprite opaque, mask = `sprites` | sprite wins | 7220 |
 | LMASK-C11 | Blend mode 110: masking `ula` zeroes the `mix_rgb` contribution | ULA+L2 opaque, priority 110, blend 00, mask = `layer2` | mixer emits L2 unchanged | 7101, 7122, 7288-7298 |
+| LMASK-C12 | Blend mode 111: a masked `ula` adds nothing, ULA enabled or disabled | ULA+L2 opaque, priority 111, blend 00, mask = `layer2` | L2 unchanged both times (no "minus 5") | 7314 |
 
 #### LMASK-C09 — the stencil 2×2 matrix (mask-ula × mask-tiles)
 
@@ -1231,19 +1266,20 @@ as the fallback colour) and pass once it is present. Screenshot-level twin:
 | L2P (L2 priority promotion)        |  9 |
 | BL (blend modes 110/111)           | 16 |
 | UTB (ULA/TM blend)                 |  7 |
-| STEN (stencil)                     |  8 |
+| STEN (stencil)                     |  9 |
+| UBLD (ULA off and blend mode 00)   | 18 |
 | SOB (sprite-over-border integ.)    |  1 |
 | LINE (per-line latch)              |  5 |
 | BLANK (output blanking)            |  4 |
 | PAL (palette integration)          |  6 |
 | RST (reset)                        |  4 |
-| LMASK (host layer mask, Task 22b)  | 38 |
+| LMASK (host layer mask, Task 22b)  | 39 |
 
 > The LMASK figure counts the 22 parser rows individually (GH #201 spelled
 > `LMASK-P01..P08` / `LMASK-E01..E14` out); it was already the runtime count,
 > because the suite always emitted 22 rows there.
 | UCLIP (NR 0x1A per-line deferral + border never clipped) |  9 |
-| **Total**                          |**160** |
+| **Total**                          |**180** |
 
 ## Open Questions (Honest)
 

@@ -124,9 +124,8 @@ decoder.
 `g_board_issue` value (0, 2 or 3), `reset()` and `load_state()` re-apply it to NR
 `0x0F`, and a state saved on another board is warned about and otherwise loaded.
 The handlers of NR `0x04`, `0x10`, `0x11`, `0xF0` and `0xF8`-`0xFA` test it the
-way `zxnext.vhd`'s board generates do. One divergence is deliberate: on issue 2
-NR `0xF8` reads back the byte written (bit 7 clear), where the hardware reads 0.
-The unmodelled XADC reads "not busy, done" and the device DNA reads 0.
+way `zxnext.vhd`'s board generates do. The unmodelled XADC reads "not busy, done"
+and the device DNA reads 0.
 
 **Reads** go through `read_handlers_[reg]`, which normally pull live state from
 the owning subsystem, and otherwise fall back to the cache. Two further shapes

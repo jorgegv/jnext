@@ -202,7 +202,7 @@
   <div class="md-source__repository">
     GitHub
     <ul class="md-source__facts jnext-facts">
-      <li class="md-source__fact" title="the jnext version this guide was rendered from">This version: v1.5.46</li>
+      <li class="md-source__fact" title="the jnext version this guide was rendered from">This version: v1.5.48</li>
       <li class="md-source__fact" id="jnext-latest-fact" title="version.yaml on GitHub main, fetched live and uncached">Latest version: &mdash;</li>
     </ul>
   </div>
@@ -283,7 +283,7 @@
   <div class="md-source__repository">
     GitHub
     <ul class="md-source__facts jnext-facts">
-      <li class="md-source__fact" title="the jnext version this guide was rendered from">This version: v1.5.46</li>
+      <li class="md-source__fact" title="the jnext version this guide was rendered from">This version: v1.5.48</li>
       <li class="md-source__fact" id="jnext-latest-fact" title="version.yaml on GitHub main, fetched live and uncached">Latest version: &mdash;</li>
     </ul>
   </div>
@@ -3255,9 +3255,8 @@ decoder.</p>
 <code>g_board_issue</code> value (0, 2 or 3), <code>reset()</code> and <code>load_state()</code> re-apply it to NR
 <code>0x0F</code>, and a state saved on another board is warned about and otherwise loaded.
 The handlers of NR <code>0x04</code>, <code>0x10</code>, <code>0x11</code>, <code>0xF0</code> and <code>0xF8</code>-<code>0xFA</code> test it the
-way <code>zxnext.vhd</code>'s board generates do. One divergence is deliberate: on issue 2
-NR <code>0xF8</code> reads back the byte written (bit 7 clear), where the hardware reads 0.
-The unmodelled XADC reads "not busy, done" and the device DNA reads 0.</p>
+way <code>zxnext.vhd</code>'s board generates do. The unmodelled XADC reads "not busy, done"
+and the device DNA reads 0.</p>
 <p><strong>Reads</strong> go through <code>read_handlers_[reg]</code>, which normally pull live state from
 the owning subsystem, and otherwise fall back to the cache. Two further shapes
 exist:</p>

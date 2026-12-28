@@ -2660,7 +2660,8 @@ and the same option (it reads no configuration file), and reports in the log
 instead of the status bar. Plain F5/F9 and Alt+F5/F9 are unchanged.
 
 Loading a `.jns` restores the machine *type* as well as its contents, so one
-taken on a Next comes back as a Next whatever **\--machine** says. A snapshot
+taken on a Next comes back as a Next whatever **\--machine** says. The board
+does not follow the snapshot: the running board (**\--board**) stays. A snapshot
 is only ever taken at a frame boundary: if the debugger has stopped the machine
 part-way through a frame, that frame is completed first and the restored
 machine is up to one frame past where you stopped.
@@ -2773,10 +2774,10 @@ Notes worth knowing:
   or writing the picture from before the pause. The same holds for a
   **\--load**, **\--inject** or keypress still to come.
 - **\--delayed-screenshot-layers** isolates a layer. An excluded layer is
-  composed as if its hardware enable bit were clear, so the remaining ones
-  still follow the NR 0x15 priority order and the NR 0x4A fallback colour shows
-  through where everything is transparent. Excluding `ula` also removes the
-  border: the ULA is what draws it.
+  composed as if switched off, so the remaining ones still follow the NR 0x15
+  priority order and the NR 0x4A fallback colour shows through where everything
+  is transparent. Excluding `ula` also removes the border (the ULA is what
+  draws it), and an excluded `ula` adds nothing to the blend modes either.
 
 - Video recording (**\--record** *FILE*, or **File > Record MPEG4 Video**)
   pipes video and audio to ffmpeg, which must be installed.

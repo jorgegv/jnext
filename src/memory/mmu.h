@@ -520,7 +520,8 @@ public:
     /// SRAM, addressed as the VHDL sram_addr (ROMs and DivMMC/Multiface/alt ROM below
     /// 0x40000, RAM page n at 0x40000 + n * 0x2000), wrapped at the board's SRAM size
     /// (2 MB on issues 2 and 4, which leave SRAM address bit 21 unconnected,
-    /// zxnext_top_issue2.vhd:1283, :2432, zxnext_top_issue4.vhd:2322; 4 MB on issue 5). The bank 5 /
+    /// zxnext_top_issue2.vhd:1283, :2432, zxnext_top_issue4.vhd:2322; 4 MB on issue 5,
+    /// zxnext.vhd:1644-1658). The bank 5 /
     /// bank 7 BRAMs are separate buffers there, so these never touch them (DDMA-P-03).
     /// No write protection (OP-11). A write is logged BEFORE the store so Layer 2's beam
     /// replay sees it (sram_beam_log.h writers list).

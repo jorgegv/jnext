@@ -126,7 +126,8 @@ jnext state.jns
 
 A `.jns` restores the machine **type** as well as its contents: one taken on a
 Next comes back as a Next even if `--machine` says otherwise. You do not have
-to remember what you saved. A `.sna`, `.szx` or `.z80` does the same: it runs on
+to remember what you saved. The board does not follow the snapshot: the running
+board stays. A `.sna`, `.szx` or `.z80` does the same: it runs on
 the machine it was saved on (see below), even over `--machine`.
 
 ## Loading another emulator's snapshot
