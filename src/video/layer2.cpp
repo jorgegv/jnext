@@ -639,9 +639,12 @@ void Layer2::render_scanline(uint32_t* dst, int row, const Ram& ram,
                 if (x_end > 256) x_end = 256;
             }
 
-            // Y scroll wraps at 192. Per-span because NR 0x17 is one of the
-            // registers a mid-line Copper MOVE can change.
-            int src_y = (y + seg_sy) % 192;
+            // layer2.vhd:156-158 takes 192 off the sum once, not modulo: a
+            // sum of 384..446 gives rows 192..254, in the fourth 16 KB bank.
+            // Per-span because NR 0x17 is one of the registers a mid-line
+            // Copper MOVE can change.
+            int src_y = y + seg_sy;
+            if (src_y >= 192) src_y -= 192;
             uint32_t l2_addr_base = static_cast<uint32_t>(src_y) * 256;
 
             // The span reads l2_addr_base + src_x, src_x < 256, from a row

@@ -1455,4 +1455,4 @@ Rows `KS3M-01`..`KS3M-08` (`nextreg_integration_test`: sizes, config-mode banks,
 `KS3M-85`..`KS3M-87` (`bug_report_test`), `KS3M-60`..`KS3M-69` (`debugger_backend_test`, the `sram` memory space and
 annotations, which cannot name it), `KS3M-70`..`KS3M-75` (`script_parse_test`, `script_eval_test`,
 `script_events_test`) and `KS3M-80`..`KS3M-82`, `KS3M-88`..`KS3M-91` (`debugger_panels_test`). Layer 2's refusal of
-an address with bit 21 set is `G7-04`, `G7-21`..`G7-28` (`LAYER2-TEST-PLAN-DESIGN.md`).
+an address with bit 21 set is `G7-04`, `G7-21`..`G7-29` (`LAYER2-TEST-PLAN-DESIGN.md`).

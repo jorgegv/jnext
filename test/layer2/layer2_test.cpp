@@ -542,7 +542,7 @@ static void test_group3_scroll() {
     // ---------- G3-04: narrow Y wrap with y_pre=193 ----------
     // VHDL: layer2.vhd:157  y_pre(7:6)="11" at 193 → +1 branch, y(7:6)→"00";
     //       low 6 bits pass through: 193 & 0x3F = 1 → row 1 of source.
-    // The emulator uses (row+scroll_y) % 192, giving (0+193)%192 = 1 too.
+    // The emulator takes 192 off the sum once: 193 - 192 = 1 too.
     l2.set_scroll_y(193);
     render_row(l2, ram, pal, buf, DISP_Y_NARROW + 0);
     check("G3-04", "narrow scroll_y=193: row 0 sources y=1 (0x11)",
@@ -563,6 +563,51 @@ static void test_group3_scroll() {
     render_row(l2, ram, pal, buf, DISP_Y_NARROW + 96);
     check("G3-05c", "narrow scroll_y=96 row 96 = 0x11 (wrap y=0)",
           buf[DISP_X_NARROW + 0] == pal.layer2_colour(0x11));
+
+    // ---------- G3-13..G3-16: the Y sum wraps once, not modulo 192 ----------
+    // VHDL layer2.vhd:156-158: y_pre = vc + scroll_y (up to 446). Below 192
+    // it is the source row; from 192 up, y(7:6) = y_pre(7:6) + 1, which is
+    // y_pre - 192 in 8 bits: 384..446 give rows 192..254.
+    {
+        Ram r; PaletteManager p;
+        Layer2 l; l.reset(); l.set_enabled(true); l.set_control(0x00);
+        p.set_global_transparency(0xE3);   // none of the rows read below
+        // Every source row holds its own number, rows 192..255 included.
+        for (int y = 0; y < 256; ++y)
+            for (int x = 0; x < 256; ++x)
+                write_both(r, 8, static_cast<uint32_t>(y) * 256u + x, static_cast<uint8_t>(y));
+        uint32_t b[BUF_WIDTH];
+        auto row = [&](int sy, int y) -> uint32_t {
+            l.set_scroll_y(static_cast<uint8_t>(sy));
+            render_row(l, r, p, b, DISP_Y_NARROW + y);
+            return b[DISP_X_NARROW];
+        };
+        auto src = [&](int n) { return p.layer2_colour(static_cast<uint8_t>(n)); };
+        const uint32_t s383 = row(255, 128);
+        check("G3-13", "narrow Y sum 383 sources row 191 (VHDL layer2.vhd:156-158)",
+              s383 == src(191), DETAIL("got %08X want %08X", s383, src(191)));
+        const uint32_t s384 = row(255, 129);
+        check("G3-14", "narrow Y sum 384 sources row 192, not row 0 (VHDL layer2.vhd:156-158)",
+              s384 == src(192), DETAIL("got %08X want %08X", s384, src(192)));
+        const uint32_t s446 = row(255, 191);
+        check("G3-15", "narrow Y sum 446 sources row 254, not row 62 (VHDL layer2.vhd:156-158)",
+              s446 == src(254), DETAIL("got %08X want %08X", s446, src(254)));
+
+        // NR 0x17 rewritten mid-line, taking the sum from 129 to 384.
+        l.set_scroll_y(0);
+        l.start_frame();
+        l.set_current_line(DISP_Y_NARROW + 129);
+        l.set_current_hpos(65);      // column 67
+        l.set_scroll_y(255);
+        l.rewind_to_baseline();
+        for (int line = 0; line <= DISP_Y_NARROW + 129; ++line) l.apply_changes_for_line(line);
+        render_row(l, r, p, b, DISP_Y_NARROW + 129);
+        const uint32_t left  = b[DISP_X_NARROW + 2 * 66];
+        const uint32_t right = b[DISP_X_NARROW + 2 * 67];
+        check("G3-16", "narrow NR 0x17 rewritten mid-line into the 384..446 sums: row 129 to "
+                       "column 66, row 192 from column 67",
+              left == src(129) && right == src(192), DETAIL("left=%08X right=%08X", left, right));
+    }
 
     // ---------- G3-06: narrow scroll X MSB has no effect ----------
     // VHDL: layer2.vhd:160 narrow uses only x(7:0). scroll_x = 256 aliases
@@ -1250,7 +1295,7 @@ static void test_group7_bank_transform() {
         }
     }
 
-    // G7-04, G7-21..G7-28 (the VHDL SRAM bit-21 guard) are in
+    // G7-04, G7-21..G7-29 (the VHDL SRAM bit-21 guard) are in
     // test_group7_sram_limit(). G7-06 (320x256 uses 5 pages) is G7-20's.
 
     // ---- G7-17 / G7-18 / G7-19 (Task 8 Tier 1 Wave 2 — G92 / G144 / G145)
@@ -1547,6 +1592,22 @@ static void test_group7_sram_limit() {
                        "below: transparent to column 66, shown from column 67",
               left == 0 && right == pal.layer2_colour(IDX) && drawn() == 2 * (256 - 67),
               DETAIL("left=%08X right=%08X drawn=%d", left, right, drawn()));
+    }
+    {
+        // NR 0x12 = 0x6D: bank_eff = 125, so the first three 16 KB banks are
+        // below 2 MB and the fourth, rows 192..254, is not.
+        Ram ram(MB4); Layer2 l2;
+        fill_pages(ram, 125, 4);
+        setup(l2, 0, 0x6D);
+        l2.set_scroll_y(255);
+        render_row_sram(l2, ram, pal, buf, DISP_Y_NARROW + 128);   // row 191
+        const uint32_t last = buf[DISP_X_NARROW];
+        render_row_sram(l2, ram, pal, buf, DISP_Y_NARROW + 129);   // row 192
+        const int above = drawn();
+        check("G7-29", "256x192 Y scroll into the fourth bank past 2 MB: row 191 is shown, "
+                       "row 192 is transparent (VHDL layer2.vhd:156-158, 173-175)",
+              last == pal.layer2_colour(IDX) && above == 0,
+              DETAIL("last=%08X above=%d", last, above));
     }
 }
 
