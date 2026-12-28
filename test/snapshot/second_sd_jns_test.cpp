@@ -18,6 +18,7 @@
 #include "core/emulator.h"
 #include "core/jns_snapshot.h"
 #include "core/log.h"
+#include "core/saveable.h"
 #include "peripheral/sd_card.h"
 #include "save/jns_container.h"
 #include "save/zip_archive.h"
@@ -25,6 +26,9 @@
 #include "../test_portable.h"
 
 #include <spdlog/sinks/ringbuffer_sink.h>
+#include <zlib.h>
+
+#include "third_party/nlohmann-json/nlohmann/json.hpp"
 
 #include <algorithm>
 #include <cstdarg>
@@ -210,6 +214,223 @@ std::vector<uint8_t> zip_text(const std::vector<uint8_t>& z, const char* member,
     if (!r.has(member)) return {};
     found = r.read_text(member, text, w);
     return std::vector<uint8_t>(text.begin(), text.end());
+}
+
+// ---- GH #654: the RAM of a .jns across boards ----
+std::unique_ptr<Emulator> ks3_machine(Board board) {
+    auto e = std::make_unique<Emulator>();
+    EmulatorConfig cfg;
+    cfg.type = MachineType::ZXN_ISSUE2;
+    cfg.rewind_buffer_frames = 0;
+    cfg.board = board;
+    e->init(cfg);
+    return e;
+}
+
+std::vector<uint8_t> ks3_save(Emulator& e) {
+    jnext::JnsSaveOptions so;
+    jnext::JnsLoadReport rep;
+    std::string why;
+    std::vector<uint8_t> z;
+    if (!e.save_jns(so, z, rep, why)) z.clear();
+    return z;
+}
+
+bool ks3_load(Emulator& e, const std::vector<uint8_t>& z, std::string& why) {
+    jnext::JnsLoadOptions lo;
+    jnext::JnsLoadReport rep;
+    return !z.empty() && e.load_jns(z.data(), z.size(), lo, rep, why);
+}
+
+std::vector<uint8_t> ks3_state(Emulator& e) {
+    StateWriter measure;
+    e.save_state(measure);
+    std::vector<uint8_t> buf(measure.position());
+    StateWriter w(buf.data(), buf.size());
+    e.save_state(w);
+    return buf;
+}
+
+std::vector<uint8_t> ks3_ram(Emulator& e, size_t from, size_t n) {
+    const uint8_t* p = e.ram().page_ptr(0);
+    return std::vector<uint8_t>(p + from, p + from + n);
+}
+
+// The file rewritten with another model.ram_kb and, if `ram_bytes` > 0, a mem/ram.bin of
+// that length (its manifest entry updated, so the container accepts the archive).
+std::vector<uint8_t> ks3_rewrite(const std::vector<uint8_t>& z, uint32_t ram_kb, size_t ram_bytes) {
+    jnext::zip::Reader r;
+    std::string why;
+    if (!r.open(z.data(), z.size(), why)) return {};
+    std::vector<uint8_t> ram;
+    if (!r.read("mem/ram.bin", ram, why)) return {};
+    if (ram_bytes) ram.resize(ram_bytes, 0);
+    jnext::zip::Writer w(r.comment());
+    for (const auto& entry : r.entries()) {
+        std::vector<uint8_t> data;
+        if (!r.read(entry.name, data, why)) return {};
+        if (entry.name == "mem/ram.bin") data = ram;
+        if (entry.name == "manifest.json") {
+            auto j = nlohmann::json::parse(data.begin(), data.end());
+            j["model"]["ram_kb"] = ram_kb;
+            char crc[9];
+            std::snprintf(crc, sizeof(crc), "%08lx",
+                          static_cast<unsigned long>(::crc32(0L, ram.data(), static_cast<unsigned>(ram.size()))));
+            j["members"]["mem/ram.bin"] = {{"bytes", ram.size()}, {"crc32", std::string(crc)}};
+            const std::string text = j.dump(2);
+            data.assign(text.begin(), text.end());
+        }
+        if (!w.add(entry.name, data.data(), data.size(), jnext::zip::Method::Deflate, why)) return {};
+    }
+    std::vector<uint8_t> out;
+    if (!w.finish(out, why)) return {};
+    return out;
+}
+
+void ks3_rows(const std::string& dir) {
+    constexpr size_t kLow = 2048u * 1024u;
+    auto src5 = ks3_machine(Board::Issue5);
+    for (int i = 0; i < 3; ++i) src5->run_frame();
+    src5->ram().write(0x200000, 0xB1);
+    src5->ram().write(0x3FFFFF, 0xB2);
+    const auto z5 = ks3_save(*src5);
+
+    {
+        std::string why;
+        auto dst = ks3_machine(Board::Issue5);
+        const bool loaded = ks3_load(*dst, z5, why);
+        jnext::zip::Reader r;
+        std::string w;
+        Manifest m;
+        Verdict v;
+        ReaderEnv env = make_env();
+        env.constructible_ram_kb = {4096};
+        const bool opened = jnext::jns::open_snapshot(z5.data(), z5.size(), env, r, m, v);
+        const auto* ram = opened ? r.find("mem/ram.bin") : nullptr;
+        check("KS3M-40", "issue 5 to issue 5: ram_kb 4096, mem/ram.bin 4 194 304 bytes, the bytes at $200000 and $3FFFFF restored",
+              loaded && opened && m.model.ram_kb == 4096 && ram && ram->uncomp_size == 4194304 &&
+                  dst->ram().read(0x200000) == 0xB1 && dst->ram().read(0x3FFFFF) == 0xB2,
+              det("loaded=%d opened=%d kb=%u %s", loaded, opened, m.model.ram_kb, why.c_str()));
+    }
+    {
+        auto src2 = ks3_machine(Board::Issue2);
+        for (int i = 0; i < 3; ++i) src2->run_frame();
+        src2->ram().write(0x1FFFFF, 0x77);
+        const auto z2 = ks3_save(*src2);
+        jnext::zip::Reader r;
+        std::string w;
+        Manifest m;
+        Verdict v;
+        const bool opened = jnext::jns::open_snapshot(z2.data(), z2.size(), make_env(), r, m, v);
+        auto dst = ks3_machine(Board::Issue5);
+        std::memset(dst->ram().page_ptr(0x100), 0xEE, kLow);
+        std::memset(dst->ram().page_ptr(0x0), 0xEE, 0x2000);
+        std::string why;
+        const bool loaded = ks3_load(*dst, z2, why);
+        const bool low = ks3_ram(*dst, 0, kLow) == ks3_ram(*src2, 0, kLow);
+        const auto high = ks3_ram(*dst, kLow, kLow);
+        const bool zero = std::all_of(high.begin(), high.end(), [](uint8_t b) { return b == 0; });
+        check("KS3M-41", "an issue 2 file (ram_kb 2048) loads on issue 5: the lower 2 MB restored, the dirty upper 2 MB zeroed",
+              opened && m.model.ram_kb == 2048 && loaded && low && zero,
+              det("loaded=%d low=%d zero=%d %s", loaded, low, zero, why.c_str()));
+    }
+    {
+        auto src = ks3_machine(Board::Issue5);
+        for (int i = 0; i < 3; ++i) src->run_frame();
+        src->ram().write(0x1FFFFF, 0x78);
+        const auto z = ks3_save(*src);
+        bool ok = true;
+        std::string d;
+        for (const Board board : {Board::Issue2, Board::Issue4}) {
+            auto dst = ks3_machine(board);
+            std::string why;
+            const bool loaded = ks3_load(*dst, z, why);
+            const bool low = ks3_ram(*dst, 0, kLow) == ks3_ram(*src, 0, kLow);
+            ok = ok && loaded && low && dst->ram().size() == kLow;
+            d += det("[%d: loaded=%d low=%d %s]", static_cast<int>(board), loaded, low, why.c_str());
+        }
+        check("KS3M-42", "an issue 5 file with nothing above 2 MB loads on issues 2 and 4, the lower 2 MB restored", ok, d);
+    }
+    {
+        bool ok = true;
+        std::string d;
+        for (const uint32_t at : {0x200000u, 0x3FFFFFu}) {
+            auto src = ks3_machine(Board::Issue5);
+            for (int i = 0; i < 3; ++i) src->run_frame();
+            src->ram().write(at, 0x01);
+            const auto z = ks3_save(*src);
+            const std::string path = dir + "/upper.jns";
+            std::ofstream(path, std::ios::binary).write(reinterpret_cast<const char*>(z.data()),
+                                                       static_cast<std::streamsize>(z.size()));
+            for (const Board board : {Board::Issue2, Board::Issue4}) {
+                auto dst = ks3_machine(board);
+                dst->run_frame();
+                const auto before = ks3_state(*dst);
+                std::string why, probe_why;
+                const bool refused = !z.empty() && !ks3_load(*dst, z, why);
+                const bool probed = dst->probe_jns_file(path, probe_why);
+                const bool same = ks3_state(*dst) == before;
+                ok = ok && refused && why.find("--board issue5") != std::string::npos && same &&
+                     !probed && probe_why == why;
+                d += det("[%06X/%d: %d %s]", at, static_cast<int>(board), refused, why.c_str());
+            }
+        }
+        check("KS3M-43", "one byte at $200000, or at $3FFFFF: refused on issues 2 and 4 naming --board issue5, the machine "
+                         "untouched, probe_jns_file says the same", ok, d);
+    }
+    {
+        bool ok = true;
+        std::string d;
+        const auto z2 = ks3_save(*ks3_machine(Board::Issue2));
+        const std::vector<uint8_t> bad[2] = {ks3_rewrite(z2, 4096, 0), ks3_rewrite(z2, 2048, 4096u * 1024u)};
+        for (const auto& z : bad)
+            for (const Board board : {Board::Issue2, Board::Issue5}) {
+                auto dst = ks3_machine(board);
+                dst->run_frame();
+                const auto before = ks3_state(*dst);
+                std::string why;
+                const bool refused = !z.empty() && !ks3_load(*dst, z, why);
+                const bool same = ks3_state(*dst) == before;
+                ok = ok && refused && why.find("mem/ram.bin") != std::string::npos && same;
+                d += det("[%d: %d %d %s]", static_cast<int>(board), refused, same, why.c_str());
+            }
+        check("KS3M-44", "ram_kb 4096 with a 2 MB member, and 2048 with a 4 MB member: refused, the machine untouched, on issues 2 and 5",
+              ok, d);
+    }
+    {
+        bool ok = true;
+        std::string d;
+        const auto z2 = ks3_save(*ks3_machine(Board::Issue5));
+        for (const uint32_t kb : {0u, 768u, 8192u}) {
+            auto dst = ks3_machine(Board::Issue5);
+            std::string why;
+            const auto z = ks3_rewrite(z2, kb, 0);
+            const bool refused = !z.empty() && !ks3_load(*dst, z, why);
+            ok = ok && refused && why.find("cannot construct") != std::string::npos;
+            d += det("[%u: %s]", kb, why.c_str());
+        }
+        check("KS3M-45", "ram_kb 0, 768 and 8192 are refused on issue 5", ok, d);
+    }
+    {
+        auto src = ks3_machine(Board::Issue5);
+        for (int i = 0; i < 3; ++i) src->run_frame();
+        src->nextreg().write(0x03, 0x07);   // config mode
+        src->nextreg().write(0x04, 0x85);
+        const bool saved_wide = src->mmu().nr_04_romram_bank() == 0x85;
+        const auto z = ks3_save(*src);
+        auto dst = ks3_machine(Board::Issue2);
+        std::string why;
+        const bool loaded = ks3_load(*dst, z, why);
+        dst->ram().page_ptr(0x0A)[0] = 0x11;
+        dst->mmu().write(0x0000, 0xC3);
+        const uint8_t got = dst->ram().page_ptr(0x0A)[0];
+        check("KS3M-46", "saved on issue 5 in config mode with bank 0x85, loaded on issue 2: bank 0x05 in both copies of NR 0x04, "
+                         "a write lands there (zxnext.vhd:5717)",
+              saved_wide && loaded && dst->nextreg().nr_04_romram_bank() == 0x05 &&
+                  dst->mmu().nr_04_romram_bank() == 0x05 && got == 0xC3,
+              det("loaded=%d nextreg=%02X mmu=%02X page0A=%02X %s", loaded, dst->nextreg().nr_04_romram_bank(),
+                  dst->mmu().nr_04_romram_bank(), got, why.c_str()));
+    }
 }
 
 }  // namespace
@@ -548,6 +769,8 @@ int main() {
               wrote && n2 == 1 && n5 == 0 && id2 == 0x00 && id5 == 0x03,
               det("wrote=%d warn2=%d warn5=%d id2=%02X id5=%02X %s", wrote, n2, n5, id2, id5, why.c_str()));
     }
+
+    ks3_rows(dir);
 
     if (!dir.empty()) {
         std::error_code ec;

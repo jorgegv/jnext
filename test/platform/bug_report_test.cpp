@@ -1453,6 +1453,32 @@ int main() {
               fmtf("i5='%s' default='%s'", m5.value("board", "").c_str(), m2.value("board", "").c_str()));
     }
 
+    // ---- KS3M-85/86 the issue 5 board's upper 2 MB (GH #654) -------------------------------
+    {
+        EmulatorConfig cfg = nocard_config();
+        cfg.board = Board::Issue5;
+        Session s5 = open_session(cfg);
+        s5.emu->ram().write(0x200000, 0x42);
+        s5.emu->ram().write(0x3FFFFF, 0x43);
+        Report r = make_report(s5);
+        const std::vector<uint8_t> high = r.ok ? r.member("memory/ram-high.bin") : std::vector<uint8_t>();
+        check("KS3M-85", "issue 5 with data above 2 MB: memory/ram-high.bin is the upper 2 MB",
+              high.size() == 0x200000 && high.front() == 0x42 && high.back() == 0x43,
+              fmtf("size=%zu", high.size()));
+    }
+    {
+        EmulatorConfig cfg = nocard_config();
+        cfg.board = Board::Issue5;
+        Session s5 = open_session(cfg);
+        Report r5 = make_report(s5);
+        Session s2 = nocard_session();
+        Report r2 = make_report(s2);
+        check("KS3M-86", "no memory/ram-high.bin on an issue 5 with nothing above 2 MB, nor on issue 2",
+              r5.ok && r2.ok && r5.has("memory/ram.bin") && !r5.has("memory/ram-high.bin") &&
+                  !r2.has("memory/ram-high.bin"),
+              fmtf("i5=%d i2=%d", r5.has("memory/ram-high.bin"), r2.has("memory/ram-high.bin")));
+    }
+
     std::error_code ec;
     fs::remove_all(g_tmp, ec);
     std::printf("\nTotal: %4d  Passed: %4d  Failed: %4d  Skipped: %4d\n", g_total, g_pass, g_fail, 0);

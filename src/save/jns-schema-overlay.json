@@ -117,6 +117,28 @@
                   "model": {
                     "properties": {
                       "ram_kb": {
+                        "const": 4096
+                      }
+                    }
+                  },
+                  "members": {
+                    "properties": {
+                      "mem/ram.bin": {
+                        "properties": {
+                          "bytes": {
+                            "const": 4194304
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              },
+              {
+                "properties": {
+                  "model": {
+                    "properties": {
+                      "ram_kb": {
                         "const": 2048
                       }
                     }

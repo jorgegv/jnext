@@ -29,8 +29,10 @@
 #include "input/joystick.h"
 #include "input/mouse.h"
 #include "peripheral/divmmc.h"
+#include "peripheral/multiface.h"
 #include "peripheral/nmi_source.h"
 
+#include <algorithm>
 #include <cstdio>
 #include <cstdarg>
 #include <cstdint>
@@ -8957,6 +8959,170 @@ static void test_fpb_board() {
     }
 }
 
+// ── KS3M — 4 MB of SRAM on the issue 5 board (GH #654) ──────────────
+//
+// Issue 5 wires all 22 SRAM address bits to a 4 MB chip (zxnext.vhd:1644-1658,
+// zxnext_top_issue5.vhd:1224); issues 2 and 4 leave bit 21 unconnected. Config
+// mode reaches SRAM page (NR 0x04 << 1) | cpu_a(13) (:3045).
+
+static void ks3_config_write(Emulator& emu, uint8_t bank, int half, uint8_t v) {
+    nr_write(emu, 0x04, bank);
+    emu.mmu().write(static_cast<uint16_t>(half * 0x2000), v);
+}
+
+// Banks 0x80, 0xA0 and 0xFF, both halves, read back through config mode and land on
+// SRAM pages 0x100/1, 0x140/1 and 0x1FE/F; banks 0x00, 0x20, 0x7F keep their bytes.
+static bool ks3_upper_banks(bool c303, std::string& detail) {
+    Emulator emu;
+    EmulatorConfig cfg;
+    cfg.type = MachineType::ZXN_ISSUE2;
+    cfg.rewind_buffer_frames = 0;
+    cfg.board = Board::Issue5;
+    cfg.experimental_core_30303 = c303;
+    if (!emu.init(cfg)) return false;
+    fpb_config_mode(emu);
+    const uint8_t low[3] = {0x00, 0x20, 0x7F}, high[3] = {0x80, 0xA0, 0xFF};
+    for (int i = 0; i < 3; ++i)
+        for (int h = 0; h < 2; ++h) emu.ram().page_ptr(static_cast<uint16_t>((low[i] << 1) | h))[0] =
+            static_cast<uint8_t>(0x10 + 2 * i + h);
+    bool ok = true;
+    for (int i = 0; i < 3; ++i) {
+        for (int h = 0; h < 2; ++h) ks3_config_write(emu, high[i], h, static_cast<uint8_t>(0x50 + 2 * i + h));
+        for (int h = 0; h < 2; ++h) {
+            const uint16_t page = static_cast<uint16_t>((high[i] << 1) | h);
+            const uint8_t* p = emu.ram().page_ptr(page);
+            const uint8_t rd = emu.mmu().read(static_cast<uint16_t>(h * 0x2000));
+            ok = ok && p && p[0] == 0x50 + 2 * i + h && rd == 0x50 + 2 * i + h &&
+                 emu.ram().page_ptr(static_cast<uint16_t>((low[i] << 1) | h))[0] == 0x10 + 2 * i + h;
+            detail += fmt("[%03X=%02X rd=%02X]", page, p ? p[0] : 0, rd);
+        }
+    }
+    return ok;
+}
+
+static void test_ks3m_ram() {
+    set_group("KS3M-RAM");
+
+    {
+        const Board boards[3] = {Board::Issue2, Board::Issue4, Board::Issue5};
+        const size_t want[3] = {2097152, 2097152, 4194304};
+        bool ok = true;
+        std::string d;
+        for (const MachineType t : {MachineType::ZXN_ISSUE2, MachineType::ZX48K})
+            for (int i = 0; i < 3; ++i) {
+                Emulator emu;
+                EmulatorConfig cfg;
+                cfg.type = t;
+                cfg.rewind_buffer_frames = 0;
+                cfg.board = boards[i];
+                const bool in = emu.init(cfg);
+                ok = ok && in && emu.ram().size() == want[i];
+                d += fmt("[%d/%d: %zu]", static_cast<int>(t), i, emu.ram().size());
+            }
+        check("KS3M-01", "RAM is 2 MB on issues 2 and 4 and 4 MB on issue 5, on the Next and on a 48K (zxnext.vhd:1644-1658, top_issue5.vhd:1224)",
+              ok, d);
+    }
+    {
+        std::string d;
+        const bool ok = ks3_upper_banks(false, d);
+        check("KS3M-02", "issue 5, config mode: banks 0x80, 0xA0, 0xFF reach SRAM pages 0x100-0x1FF, banks 0x00, 0x20, 0x7F keep their bytes (:3045, :5732)",
+              ok, d);
+    }
+    {
+        std::string d;
+        const bool ok = ks3_upper_banks(true, d);
+        check("KS3M-03", "the same with the experimental core 3.03.03", ok, d);
+    }
+    {
+        Emulator emu;
+        const bool in = fpb_build(emu, Board::Issue5);
+        fpb_config_mode(emu);
+        // Byte 0 of every page of the lower 2 MB is a mark of its own.
+        const auto low_mark = [](int p) { return static_cast<uint8_t>(p ^ 0x5A); };
+        for (int p = 0; p < 0x100; ++p) emu.ram().page_ptr(static_cast<uint16_t>(p))[0] = low_mark(p);
+        const std::vector<uint8_t> before(emu.ram().page_ptr(0), emu.ram().page_ptr(0) + 0x200000);
+        for (int bank = 0x80; bank < 0x100; ++bank)
+            for (int h = 0; h < 2; ++h) {
+                nr_write(emu, 0x04, static_cast<uint8_t>(bank));
+                emu.mmu().write(static_cast<uint16_t>(h * 0x2000), static_cast<uint8_t>(bank));
+                emu.mmu().write(static_cast<uint16_t>(h * 0x2000 + 1), static_cast<uint8_t>(h));
+            }
+        bool distinct = true;
+        for (int bank = 0x80; bank < 0x100; ++bank)
+            for (int h = 0; h < 2; ++h) {
+                const uint8_t* p = emu.ram().page_ptr(static_cast<uint16_t>((bank << 1) | h));
+                distinct = distinct && p && p[0] == bank && p[1] == h;
+            }
+        const bool low_same = std::equal(before.begin(), before.end(), emu.ram().page_ptr(0));
+        check("KS3M-04", "issue 5: the 128 upper banks x 2 halves reach 256 distinct pages; the lower 2 MB is unchanged (:3045)",
+              in && distinct && low_same, fmt("distinct=%d low=%d", distinct, low_same));
+    }
+    {
+        bool ok = true;
+        std::string d;
+        for (const Board board : {Board::Issue2, Board::Issue4}) {
+            Emulator emu;
+            ok = ok && fpb_build(emu, board);
+            fpb_config_mode(emu);
+            ks3_config_write(emu, 0x80, 0, 0x71);
+            ks3_config_write(emu, 0xFF, 1, 0x72);
+            const uint8_t a = emu.ram().page_ptr(0x00)[0], b = emu.ram().page_ptr(0xFF)[0];
+            ok = ok && a == 0x71 && b == 0x72;
+            d += fmt("[%d: %02X %02X]", static_cast<int>(board), a, b);
+        }
+        check("KS3M-05", "issues 2 and 4: banks 0x80 and 0xFF land in banks 0x00 and 0x7F (:5717)", ok, d);
+    }
+    {
+        Emulator emu;
+        const bool in = fpb_build(emu, Board::Issue5);
+        for (int page = 0xE0; page <= 0xFD; ++page) {
+            nr_write(emu, 0x56, static_cast<uint8_t>(page));
+            emu.mmu().write(0xC000, 0x99);
+        }
+        const uint8_t* high = emu.ram().page_ptr(0x100);
+        const bool clean = high && std::all_of(high, high + 0x200000, [](uint8_t b) { return b == 0; });
+        check("KS3M-06", "issue 5: MMU pages 0xE0-0xFD still select no RAM; writes to them leave the upper 2 MB alone (:3060-3061)",
+              in && clean, fmt("upper zero=%d", clean));
+    }
+    {
+        Emulator emu;
+        const bool in = fpb_build(emu, Board::Issue5);
+        auto mark = [&](uint8_t v) {
+            emu.ram().page_ptr(0x100)[0] = v;
+            emu.ram().page_ptr(0x1FF)[0] = v;
+        };
+        auto seen = [&](uint8_t v) {
+            return emu.ram().size() == 4194304 && emu.ram().page_ptr(0x100)[0] == v &&
+                   emu.ram().page_ptr(0x1FF)[0] == v;
+        };
+        mark(0x3C);
+        guest_soft_reset(emu);
+        const bool kept = seen(0x3C);
+        hard_reset(emu);
+        const bool cold = seen(0x00);
+        mark(0x3D);
+        const bool again = emu.init(emu.config());       // a hard init in place
+        check("KS3M-07", "issue 5: a soft reset keeps the upper 2 MB; a cold boot and a hard init zero it (SRAM is in no reset domain, :1730)",
+              in && kept && cold && again && seen(0x00), fmt("soft=%d cold=%d", kept, cold));
+    }
+    {
+        // Growing from 2 MB moves the storage: every backing must point into the new one.
+        Emulator emu;
+        bool ok = true;
+        std::string d;
+        for (const Board board : {Board::Issue2, Board::Issue5, Board::Issue2, Board::Issue5}) {
+            ok = ok && fpb_build(emu, board);
+            const size_t want = board == Board::Issue5 ? 4194304 : 2097152;
+            const bool div = emu.divmmc().ram_data() == emu.ram().page_ptr(0x10);
+            const bool mf  = emu.multiface().ram_data() == emu.ram().page_ptr(0x0B);
+            ok = ok && emu.ram().size() == want && div && mf;
+            d += fmt("[%zu div=%d mf=%d]", emu.ram().size(), div, mf);
+        }
+        check("KS3M-08", "one Emulator re-initialised issue 2 -> 5 -> 2 -> 5: sizes follow, DivMMC and Multiface RAM are the bytes of the current ram()",
+              ok, d);
+    }
+}
+
 int main() {
     std::printf("NextREG Integration Tests (full-machine reset defaults)\n");
     std::printf("====================================\n\n");
@@ -9119,6 +9285,9 @@ int main() {
 
     test_fpb_board();
     std::printf("  Group: FPB-Board — done\n");
+
+    test_ks3m_ram();
+    std::printf("  Group: KS3M-RAM — done\n");
 
     std::printf("\n====================================\n");
     std::printf("Total: %4d  Passed: %4d  Failed: %4d  Skipped: %4zu\n",

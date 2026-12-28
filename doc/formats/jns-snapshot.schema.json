@@ -439,6 +439,28 @@
                       "mem/ram.bin": {
                         "properties": {
                           "bytes": {
+                            "const": 4194304
+                          }
+                        }
+                      }
+                    }
+                  },
+                  "model": {
+                    "properties": {
+                      "ram_kb": {
+                        "const": 4096
+                      }
+                    }
+                  }
+                }
+              },
+              {
+                "properties": {
+                  "members": {
+                    "properties": {
+                      "mem/ram.bin": {
+                        "properties": {
+                          "bytes": {
                             "const": 2097152
                           }
                         }
