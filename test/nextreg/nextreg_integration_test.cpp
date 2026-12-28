@@ -9075,14 +9075,22 @@ static void test_ks3m_ram() {
     {
         Emulator emu;
         const bool in = fpb_build(emu, Board::Issue5);
+        const auto all_ram = [&emu] {
+            std::vector<uint8_t> v;
+            for (int p = 0; p < 0x200; ++p) {
+                const uint8_t* q = emu.ram().page_ptr(static_cast<uint16_t>(p));
+                if (q) v.insert(v.end(), q, q + 0x2000);
+            }
+            return v;
+        };
+        const std::vector<uint8_t> before = all_ram();
         for (int page = 0xE0; page <= 0xFD; ++page) {
             nr_write(emu, 0x56, static_cast<uint8_t>(page));
             emu.mmu().write(0xC000, 0x99);
         }
-        const uint8_t* high = emu.ram().page_ptr(0x100);
-        const bool clean = high && std::all_of(high, high + 0x200000, [](uint8_t b) { return b == 0; });
-        check("KS3M-06", "issue 5: MMU pages 0xE0-0xFD still select no RAM; writes to them leave the upper 2 MB alone (:3060-3061)",
-              in && clean, fmt("upper zero=%d", clean));
+        const bool unchanged = before.size() == 0x400000 && all_ram() == before;
+        check("KS3M-06", "issue 5: MMU pages 0xE0-0xFD still select no RAM; writes to them change no byte of SRAM (:3060-3061)",
+              in && unchanged, fmt("unchanged=%d", unchanged));
     }
     {
         Emulator emu;
