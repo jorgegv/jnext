@@ -1319,6 +1319,19 @@ std::size_t serve_dma_write(Host& h, const Bytes& feed, std::size_t tc_at)
     return taken;
 }
 
+// Make `moves` transfers of a polled command, TC coming with the last one,
+// before the chip has had time to use that byte; then read the result.
+Result tc_with_last(Host& h, const Bytes& command, std::size_t moves, const Bytes& feed)
+{
+    h.send(command);
+    partial(h, moves - 1, feed);
+    while ((h.status() & 0xA0) != 0xA0 && h.fdc->view().phase == Phase::Execution)
+        h.idle();
+    h.fdc->write_data(feed[std::min(moves, feed.size()) - 1], h.now);
+    h.fdc->terminal_count(h.now);
+    return h.finish();
+}
+
 void terminal_count_rows()
 {
     {
@@ -1350,7 +1363,7 @@ void terminal_count_rows()
     {
         Rig rig;
         rig.nine();
-        const Result r = tc_after(rig.host, read_cmd(3, 9, 0x45), 512, pattern(512));
+        const Result r = tc_with_last(rig.host, read_cmd(3, 9, 0x45), 512, pattern(512));
         check("F7C-TC-03", "polled write, TC at once after the last byte: it is written (NEC83 p.470)",
               is(r, {0, 0, 0, 0, 0, 4, 2}) &&
                   field_of(rig.bus.track(0, 0), 3).data == pattern(512),
@@ -1362,8 +1375,8 @@ void terminal_count_rows()
         Rig rig, equal;
         rig.nine();
         equal.nine();
-        const Result r = tc_after(rig.host, read_cmd(1, 9, 0x51, 0, 0, 2, 0, 1), 512, last);
-        const Result e = tc_after(equal.host, read_cmd(1, 9, 0x51, 0, 0, 2, 0, 1), 512, same);
+        const Result r = tc_with_last(rig.host, read_cmd(1, 9, 0x51, 0, 0, 2, 0, 1), 512, last);
+        const Result e = tc_with_last(equal.host, read_cmd(1, 9, 0x51, 0, 0, 2, 0, 1), 512, same);
         check("F7C-TC-04", "scan, TC with the last byte: it is compared (NEC83 p.473)",
               is(r, {0, 0, 0x04, 0, 0, 1, 2}) && is(e, {0, 0, 0x08, 0, 0, 1, 2}),
               show(r) + " / " + show(e));
@@ -1417,10 +1430,16 @@ void terminal_count_rows()
         Rig rig(false);
         rig.host.send({0x03, 0x1F, 0x02});
         rig.host.send({0x4D, 0, 2, 9, 0x52, 0xE5});
+        while (!rig.fdc.dma_request() && rig.fdc.view().phase == Phase::Execution) {
+            rig.host.idle();
+            rig.fdc.run_until(rig.host.now);
+        }
+        rig.fdc.terminal_count(rig.host.now);  // with a byte asked for
+        const bool kept = rig.fdc.dma_request();
         const std::size_t taken = serve_dma_write(rig.host, chrn(9), 36);
         const Result r = rig.host.finish();
         check("F7C-TC-08", "FORMAT by DMA: TC does not end it, the track is whole (NEC87 5-4)",
-              taken == 36 && !r.hung && r.result.size() == 7 && r.result[0] == 0 &&
+              kept && taken == 36 && !r.hung && r.result.size() == 7 && r.result[0] == 0 &&
                   field_of(rig.bus.track(0, 0), 9).data == Bytes(512, 0xE5),
               show(r));
     }
@@ -1548,7 +1567,8 @@ void pin_rows()
 {
     {
         Rig rig;
-        rig.host.wait(10000);  // unit 0 is seen ready: a cause is pending
+        rig.bus.units[1].ready = true;
+        rig.host.wait(10000);  // units 0 and 1 are seen ready: two causes pend
         bool held = rig.fdc.interrupt();
         for (const int b : {0x03, 0x1F, 0x03}) {
             rig.host.put(static_cast<std::uint8_t>(b));
@@ -1567,6 +1587,8 @@ void pin_rows()
         const bool sensing = !rig.fdc.interrupt();
         rig.host.get();
         rig.host.get();
+        held = held && rig.fdc.interrupt();  // the second cause
+        rig.host.sense();
         check("F7C-INT-02", "a pending cause holds INT until SENSE INTERRUPT takes it (NEC83 p.474)",
               held && quiet && sensing && !rig.fdc.interrupt());
     }

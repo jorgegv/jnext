@@ -322,11 +322,13 @@ void limit_rows()
         }
         // The motor switched at kNever, or a clock moved there: still a state
         // that loads.
-        d.set_motor(false, kNever);
+        d.set_motor(false, kNever - 3);
         std::uint8_t state[Drive::kStateSize];
         d.save(state);
         ok = ok && d.load(state, sizeof state);
         d.set_motor(true, kNever);
+        d.save(state);
+        ok = ok && d.load(state, sizeof state);
         d.rebase(5, kNever);
         d.save(state);
         ok = ok && d.load(state, sizeof state);
