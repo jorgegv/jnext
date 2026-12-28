@@ -4641,6 +4641,7 @@ void group_ks3_4mb() {
         Emulator emu;
         const bool ok = ks3_build(emu, Board::Issue5, MachineType::ZX48K);
         uint8_t hi = 0, lo = 0, pg = 0, scr = 0, at = 0;
+        size_t high_logged = 1, low_logged = 0;   // screen change log entries
         if (ok) {
             emu.dma().write_phys(0x300000, 0x31);
             emu.dma().write_phys(0x100000, 0x13);
@@ -4648,14 +4649,21 @@ void group_ks3_4mb() {
             lo = emu.dma().read_phys(0x100000);
             emu.mmu().write(0x4000, 0x44);
             emu.ram().page_ptr(0x0A)[0] = 0x44;
+            emu.mmu().attr_mux_start_frame(116, 32);
+            const size_t n0 = emu.mmu().attr_mux5().log_size();
             emu.dma().write_phys(0x254000, 0x99);      // 8K page 0x10A, not page 0x0A
+            high_logged = emu.mmu().attr_mux5().log_size() - n0;
             pg = emu.ram().page_ptr(0x0A)[0];
             scr = emu.mmu().read(0x4000);
             at = emu.ram().page_ptr(0x10A)[0];
+            emu.dma().write_phys(0x054000, 0x44);      // page 0x0A: the screen's log sees it
+            low_logged = emu.mmu().attr_mux5().log_size() - n0 - high_logged;
         }
         check("KS3M-26", "48K on issue 5: $300000 is distinct from $100000; a write to $254000 changes neither page 0x0A nor the screen",
-              ok && hi == 0x31 && lo == 0x13 && pg == 0x44 && scr == 0x44 && at == 0x99,
-              fmt("hi=%02X lo=%02X page0A=%02X screen=%02X page10A=%02X", hi, lo, pg, scr, at));
+              ok && hi == 0x31 && lo == 0x13 && pg == 0x44 && scr == 0x44 && at == 0x99 &&
+                  high_logged == 0 && low_logged == 1,
+              fmt("hi=%02X lo=%02X page0A=%02X screen=%02X page10A=%02X logged high=%zu low=%zu", hi, lo, pg, scr, at,
+                  high_logged, low_logged));
     }
     {
         Emulator emu;

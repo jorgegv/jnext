@@ -3541,6 +3541,17 @@ static void test_memory_panel() {
         send_key(&mem, Qt::Key_E);
         check("KS3M-82", "a hex edit in an SRAM view writes the byte at that SRAM address",
               emu.ram().page_ptr(0x180)[0x11] == 0xEE, fmt("got=%02X", emu.ram().page_ptr(0x180)[0x11]));
+
+        uint8_t plant[16];
+        for (int i = 0; i < 16; ++i) plant[i] = static_cast<uint8_t>(0x30 + i);
+        dbg.poke(jnext::dbg::CLIENT_NONE, jnext::dbg::MemSpace::page(0x20), 0x10, 16, plant);
+        select_view(&mem, 0);
+        const PageAnswer then_page = select_page_view(&mem, "20");
+        const DumpRow page_row = dump_row(painted(&mem), "$0010");
+        check("KS3M-88", "a page picked after an SRAM address shows that page, labelled Page 20",
+              then_page.seen && combo && combo->itemText(9) == "Page 20" && page_row.found &&
+                  page_row.bytes == want_row(0x30),
+              fmt("item='%s' row=%s", combo ? s(combo->itemText(9)).c_str() : "", s(joined(page_row.bytes)).c_str()));
     }
     {
         Emulator i2, i5;
@@ -6095,8 +6106,8 @@ struct ToolRig {
     QStringList msgs;
     std::vector<int> shown;   // show_in_disassembly_requested, in order
 
-    explicit ToolRig(MachineType t) {
-        built = build(emu, t);
+    explicit ToolRig(MachineType t, Board board = Board::Issue2) {
+        built = build(emu, t, board);
         dbg = std::make_unique<jnext::dbg::Debugger>(emu);
         const auto rec = dbg->attach(jnext::dbg::ClientInfo{"rec", jnext::dbg::ClientKind::Test}).value;
         dbg->set_listener(rec, &log);
@@ -6773,6 +6784,51 @@ static void test_memory_panel_tools() {
         r.mem->find(p8_pat());
         check("QMPT-30", "a Page view hit shows the LOWEST slot that maps the page ($6123, not $C123)",
               r.built && r.shown == std::vector<int>({0x6123}), r.shown.empty() ? "none" : fmt("%X", r.shown[0]));
+    }
+
+    // KS3M-89..91 -- GH #654: the tools in an SRAM view (Page..., six hex digits).
+    {
+        ToolRig r(MachineType::ZXN_ISSUE2, Board::Issue5);
+        r.put(MemSpace::sram(), 0x300123, p8);
+        select_page_view(r.mem.get(), "300000");
+        r.mem->find(p8_pat());
+        check("KS3M-89", "Find in an SRAM view: \"Found at SRAM $300123\", and the Disassembly does not move",
+              r.built && r.shown.empty() &&
+                  r.last() == "Found at SRAM $300123; not mapped in any slot, so the Disassembly does not move",
+              s(r.last()) + (r.shown.empty() ? "" : fmt(" shown=%X", r.shown[0])));
+    }
+    {
+        ToolRig r(MachineType::ZXN_ISSUE2, Board::Issue5);
+        select_page_view(r.mem.get(), "300000");
+        const QByteArray f = ramp(16, 7);
+        r.mem->load_block(0x200, std::nullopt, write_file(td, "f.bin", f));
+        const QString loaded = r.last();
+        r.mem->fill_block(0x100, 16, {0xA5});
+        const QString filled = r.last();
+        const QString out = d_path(td, "sram.bin");
+        r.mem->save_block(0x200, 16, out);
+        check("KS3M-90", "Load, Fill and Save Block in an SRAM view work on the SRAM address",
+              r.built && loaded == "Loaded 16 bytes at SRAM $300200 from f.bin" &&
+                  filled == "Filled 16 bytes at SRAM $300100 with A5" &&
+                  r.last() == "Saved 16 bytes from SRAM $300200 to sram.bin" &&
+                  r.peek(MemSpace::sram(), 0x300200, 16) == vec(f) &&
+                  r.peek(MemSpace::sram(), 0x300100, 16) == std::vector<uint8_t>(16, 0xA5) && read_file(out) == f,
+              s(loaded + " / " + filled + " / " + r.last()));
+    }
+    {
+        ToolRig r(MachineType::ZXN_ISSUE2);      // issue 2: the RAM ends at SRAM $200000
+        select_page_view(r.mem.get(), "1FE000");
+        const QByteArray f = ramp(32, 9);
+        r.mem->load_block(0x1FF0, std::nullopt, write_file(td, "f.bin", f));
+        const QString loaded = r.last();
+        const bool half = r.peek(MemSpace::sram(), 0x1FFFF0, 16) == vec(f.left(16));
+        r.mem->fill_block(0x1FF0, 32, {0x5A});
+        check("KS3M-91", "Load and Fill running past the end of the RAM in an SRAM view land the part inside and say so",
+              r.built && half &&
+                  loaded == "Loaded 16 of 32 bytes at SRAM $1FFFF0 from f.bin: the rest is past the end of the RAM" &&
+                  r.last() == "Filled 16 of 32 bytes at SRAM $1FFFF0 with 5A: the rest is past the end of the RAM" &&
+                  r.peek(MemSpace::sram(), 0x1FFFF0, 16) == std::vector<uint8_t>(16, 0x5A),
+              s(loaded + " / " + r.last()));
     }
 }
 

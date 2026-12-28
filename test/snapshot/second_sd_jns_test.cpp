@@ -430,6 +430,18 @@ void ks3_rows(const std::string& dir) {
                   dst->mmu().nr_04_romram_bank() == 0x05 && got == 0xC3,
               det("loaded=%d nextreg=%02X mmu=%02X page0A=%02X %s", loaded, dst->nextreg().nr_04_romram_bank(),
                   dst->mmu().nr_04_romram_bank(), got, why.c_str()));
+
+        auto dst5 = ks3_machine(Board::Issue5);
+        std::string why5;
+        const bool loaded5 = ks3_load(*dst5, z, why5);
+        dst5->mmu().write(0x0000, 0x5A);
+        const uint8_t got5 = dst5->ram().page_ptr(0x10A)[0];
+        check("KS3M-47", "saved on issue 5 with bank 0x85 and loaded on issue 5: both copies of NR 0x04 keep 0x85, "
+                         "a write lands in SRAM page 0x10A (zxnext.vhd:5717)",
+              saved_wide && loaded5 && dst5->nextreg().nr_04_romram_bank() == 0x85 &&
+                  dst5->mmu().nr_04_romram_bank() == 0x85 && got5 == 0x5A,
+              det("loaded=%d nextreg=%02X mmu=%02X page10A=%02X %s", loaded5, dst5->nextreg().nr_04_romram_bank(),
+                  dst5->mmu().nr_04_romram_bank(), got5, why5.c_str()));
     }
 }
 

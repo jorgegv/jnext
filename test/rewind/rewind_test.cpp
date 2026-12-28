@@ -8622,6 +8622,24 @@ static void test_ks3m_rewind()
               "the issue 5 state stream is 2 097 152 bytes longer than issue 2's, and issue 4's equals issue 2's",
               "s2=" + std::to_string(s2) + " s4=" + std::to_string(s4) + " s5=" + std::to_string(s5));
     }
+    {
+        auto emu = machine(Board::Issue5, 8);
+        for (int i = 0; i < 3; ++i) emu->run_frame();
+        emu->nextreg().write(0x03, 0x07);       // config mode
+        emu->nextreg().write(0x04, 0x85);
+        emu->run_frame();                       // the snapshot holds bank 0x85
+        auto* rb = emu->rewind_buffer();
+        const uint32_t frame = rb ? rb->newest_frame_num() : 0;
+        emu->nextreg().write(0x04, 0x05);
+        const bool ok = rb && emu->rewind_to_frame(frame);
+        emu->mmu().write(0x0000, 0x5A);
+        const uint8_t got = emu->ram().page_ptr(0x10A)[0];
+        check("KS3M-52", ok && emu->nextreg().nr_04_romram_bank() == 0x85 &&
+                  emu->mmu().nr_04_romram_bank() == 0x85 && got == 0x5A,
+              "a rewind on issue 5 keeps NR 0x04 = 0x85 in both copies, a write lands in SRAM page 0x10A",
+              "ok=" + std::to_string(ok) + " nextreg=" + std::to_string(emu->nextreg().nr_04_romram_bank()) +
+                  " mmu=" + std::to_string(emu->mmu().nr_04_romram_bank()) + " page10A=" + std::to_string(got));
+    }
 }
 
 int main()

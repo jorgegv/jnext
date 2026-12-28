@@ -1478,6 +1478,21 @@ int main() {
                   !r2.has("memory/ram-high.bin"),
               fmtf("i5=%d i2=%d", r5.has("memory/ram-high.bin"), r2.has("memory/ram-high.bin")));
     }
+    {
+        EmulatorConfig cfg;                  // as card_session(): the RAM is withheld
+        cfg.type = MachineType::ZXN_ISSUE2;
+        cfg.sd_card_image = g_card;
+        cfg.sd_card_readonly = true;
+        cfg.load_file = "program.nex";
+        cfg.board = Board::Issue5;
+        Session s5 = open_session(cfg);
+        leave_config_mode(*s5.emu);
+        s5.emu->ram().write(0x200000, 0x42);
+        Report r = make_report(s5);
+        check("KS3M-87", "issue 5 with the memory withheld and data above 2 MB: no memory/ram-high.bin",
+              r.ok && !r.out.memory_included && !r.has("memory/ram.bin") && !r.has("memory/ram-high.bin"),
+              fmtf("ok=%d included=%d high=%d", r.ok, r.out.memory_included, r.has("memory/ram-high.bin")));
+    }
 
     std::error_code ec;
     fs::remove_all(g_tmp, ec);

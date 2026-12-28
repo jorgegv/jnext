@@ -1439,7 +1439,7 @@ as `.szx`, like the SNA saver.
 
 ## GH #656: NR 0x04 bank width by board
 
-`zxnext.vhd:5709-5738`: issue 2, 3 and 4 store `'0' & dat(6:0)`, issue 5 stores all eight bits. jnext models 2 MB of
+`zxnext.vhd:5709-5738`: issue 2, 3 and 4 store `'0' & dat(6:0)`, issue 5 stores all eight bits.
 Rows `FPB-09`..`FPB-11` (`nextreg_integration_test`); what those banks reach is the next section.
 
 ## GH #654: 4 MB of SRAM on the issue 5 board
@@ -1451,7 +1451,8 @@ through config mode (`:3045`, page = NR 0x04 & a13), the zxnDDMA's physical addr
 the debugger.
 
 Rows `KS3M-01`..`KS3M-08` (`nextreg_integration_test`: sizes, config-mode banks, MMU pages, resets, re-initialisation),
-`KS3M-40`..`KS3M-46` (`second_sd_jns_test`, saved states across boards), `KS3M-50`, `KS3M-51` (`rewind_test`),
-`KS3M-85`, `KS3M-86` (`bug_report_test`), `KS3M-60`..`KS3M-67` (`debugger_backend_test`, the `sram` memory space),
-`KS3M-70`..`KS3M-75` (`script_parse_test`, `script_eval_test`, `script_events_test`) and `KS3M-80`..`KS3M-82`
-(`debugger_panels_test`).
+`KS3M-40`..`KS3M-47` (`second_sd_jns_test`, saved states across boards), `KS3M-50`..`KS3M-52` (`rewind_test`),
+`KS3M-85`..`KS3M-87` (`bug_report_test`), `KS3M-60`..`KS3M-69` (`debugger_backend_test`, the `sram` memory space and
+annotations, which cannot name it), `KS3M-70`..`KS3M-75` (`script_parse_test`, `script_eval_test`,
+`script_events_test`) and `KS3M-80`..`KS3M-82`, `KS3M-88`..`KS3M-91` (`debugger_panels_test`). Layer 2's refusal of
+an address with bit 21 set is `G7-04`, `G7-21`..`G7-27` (`LAYER2-TEST-PLAN-DESIGN.md`).

@@ -59,6 +59,8 @@
 #include "debug/disasm.h"
 #include "debug/event_table.h"
 #include "debug/long_address.h"
+#include "debug/user_annotations.h"
+#include "debug/annotations_file.h"
 #include "peripheral/copper.h"
 #include "peripheral/nmi_source.h"
 #include "port/nextreg.h"
@@ -96,6 +98,7 @@
 #include <tuple>
 #include <memory>
 #include <set>
+#include <sstream>
 #include <fstream>
 #include <filesystem>
 
@@ -20651,6 +20654,23 @@ static void ks3m_sram_rows() {
         const std::string tag = jnext::dbg::space_tag(sram);
         const auto back = jnext::dbg::parse_space_tag(tag);
         check("KS3M-67", "the sram space's tag is SRAM and parses back", tag == "SRAM" && back && *back == sram, tag);
+    }
+    {
+        jnext::dbg::UserAnnotations a;
+        const std::string l = a.set_label(sram, 0x0100, "Start");
+        const std::string c = a.set_comment(sram, 0x0100, "note");
+        check("KS3M-68", "no label or comment names the sram space: a key holds 16 address bits",
+              !l.empty() && !c.empty() && a.find(sram, 0x0100) == nullptr, "label='" + l + "' comment='" + c + "'");
+    }
+    {
+        const auto refused = [&](const char* record) {
+            std::istringstream in(std::string("jnext-annotations 1\n") + record + "\n");
+            jnext::dbg::UserAnnotations a;
+            std::string why;
+            return !jnext::dbg::read_annotations(in, a, why) && why.rfind("line 2: ", 0) == 0;
+        };
+        check("KS3M-69", "an annotations file with an SRAM record, label or comment, is refused at its line",
+              refused("label SRAM $0100 Start") && refused("comment SRAM $0100 note"));
     }
 }
 
