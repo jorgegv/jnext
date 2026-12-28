@@ -8806,7 +8806,7 @@ static void test_fpb_board() {
         Emulator emu;
         const bool ok = fpb_build(emu, board);
         fpb_config_mode(emu);
-        const uint8_t writes[4] = {0x05, 0x15, 0x0F, 0x0E};
+        const uint8_t writes[4] = {0x05, 0x13, 0x0F, 0x0E};
         for (int i = 0; i < 4; ++i) {
             nr_write(emu, 0x10, writes[i]);
             got[i] = fpb_core_id(emu);
@@ -8816,7 +8816,7 @@ static void test_fpb_board() {
     {
         uint8_t g[4] = {};
         const bool ok = coreid_45(Board::Issue4, g);
-        check("FPB-07", "issue 4: NR 0x10 refuses a core id with bit 4 set or low nibble 1111 (0x05,0x15,0x0F,0x0E -> 5,5,5,0x0E) (:5700)",
+        check("FPB-07", "issue 4: NR 0x10 refuses a core id with bit 4 set or low nibble 1111 (0x05,0x13,0x0F,0x0E -> 5,5,5,0x0E) (:5700)",
               ok && g[0] == 5 && g[1] == 5 && g[2] == 5 && g[3] == 0x0E,
               fmt("%02X %02X %02X %02X", g[0], g[1], g[2], g[3]));
     }
