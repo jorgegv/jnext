@@ -43,17 +43,25 @@ inline bool mark_at(const Track& track, std::uint32_t i, bool mfm, std::uint8_t&
     return true;
 }
 
-// Appends the parts of a track in one encoding.
+// Appends the parts of a track in one encoding. The track never grows past
+// Track::kMaxBytes: what does not fit is dropped and `overflowed` is set.
 class TrackBuilder {
 public:
     explicit TrackBuilder(bool mfm) : mfm_(mfm), lay_(layout(mfm)) {}
     std::vector<TrackByte> out;
+    bool overflowed = false;
 
     std::uint32_t units() const { return static_cast<std::uint32_t>(out.size()); }
     std::uint32_t unit() const { return mfm_ ? 1 : 2; }  // units per byte
 
     void byte(std::uint8_t value, std::uint8_t flags = 0)
     {
+        if (units() + unit() > Track::kMaxBytes) {
+            overflowed = true;
+            return;
+        }
+        if (out.empty())
+            out.reserve(Track::kMaxBytes);  // one allocation per track
         if (mfm_) {
             out.push_back({value, flags});
         } else {

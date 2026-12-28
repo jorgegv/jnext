@@ -112,8 +112,7 @@ Disk Disk::formatted(const Layout& layout)
         for (unsigned h = 0; h < disk.heads_; ++h) {
             detail::TrackBuilder b(mfm);
             b.preamble(true);
-            for (unsigned i = 0; i < std::min(layout.sectors, 255u) && b.units() < Track::kMaxBytes;
-                 ++i) {
+            for (unsigned i = 0; i < std::min(layout.sectors, 255u) && !b.overflowed; ++i) {
                 b.mark(0xFE);
                 b.byte(static_cast<std::uint8_t>(c));
                 b.byte(static_cast<std::uint8_t>(h));
@@ -126,10 +125,8 @@ Disk Disk::formatted(const Layout& layout)
                 b.crc(false);
                 b.gap(std::min(layout.gap3, 256u));
             }
-            while (b.units() < Track::kNominalBytes)
+            while (b.units() + b.unit() <= Track::kNominalBytes)
                 b.gap(1);
-            if (b.units() > Track::kMaxBytes)
-                b.out.resize(Track::kMaxBytes);
             disk.tracks_[c * disk.heads_ + h].bytes_ = std::move(b.out);
         }
     }

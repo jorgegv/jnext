@@ -100,10 +100,8 @@ std::vector<TrackByte> build_track(const std::uint8_t* header, const std::vector
         b.preamble(full);
         std::size_t i = 0;
         for (const Described& s : list) {
-            if (b.units() >= Track::kMaxBytes) {
-                context.note(ImageNote::SectorOverflow, s.info[2]);
+            if (b.overflowed)
                 break;
-            }
             positions[i++] = b.units() + detail::layout(mfm).sync * unit;
             b.mark(0xFE);
             for (int k = 0; k < 4; ++k)
@@ -119,10 +117,8 @@ std::vector<TrackByte> build_track(const std::uint8_t* header, const std::vector
             }
             b.gap(gap);
         }
-        if (b.units() > Track::kMaxBytes) {
-            context.note(ImageNote::SectorOverflow, list.back().info[2]);
-            b.out.resize(Track::kMaxBytes);
-        }
+        if (b.overflowed)
+            context.note(ImageNote::SectorOverflow, list[i - 1].info[2]);
     }
     while (b.units() + unit <= Track::kNominalBytes)
         b.gap(1);
