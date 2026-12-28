@@ -2,6 +2,9 @@
 
 ## Unreleased (2026-12-28)
 
+### User Features
+- Choose the emulated Next board: issue 2, 4 or 5 (KS1, KS2, KS3), with --board or in Preferences
+
 ### Bug Fixes
 - Layer 2 blend modes: the ULA still counts as blend colour when NextReg 0x68 bit 7 turns it off, as on hardware
 
