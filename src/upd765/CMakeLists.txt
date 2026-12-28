@@ -42,6 +42,9 @@ if(UPD765_TESTS)
     endif()
     if(EMSCRIPTEN)  # run under node, reading the host's environment and files
         add_link_options(-sNODERAWFS=1 -sENVIRONMENT=node -sEXIT_RUNTIME=1 -sALLOW_MEMORY_GROWTH=1)
+        # A release wasm has no stack guard; function names let a frame-size
+        # check name a function; -O1 at link only skips a slow final pass.
+        add_link_options(-sSTACK_SIZE=2MB -sSTACK_OVERFLOW_CHECK=2 -O1 --profiling-funcs)
     endif()
     add_executable(upd765_controller_test test/upd765_controller_test.cpp)
     target_link_libraries(upd765_controller_test PRIVATE upd765_controller)
