@@ -1,5 +1,13 @@
 # ChangeLog
 
+## Unreleased (2026-12-28)
+
+### Bug Fixes
+- Layer 2 blend modes: the ULA still counts as blend colour when NextReg 0x68 bit 7 turns it off, as on hardware
+
+### Contributors in this release
+- @absent42
+
 ## v1.5.46 (2026-12-23)
 
 ### User Features
