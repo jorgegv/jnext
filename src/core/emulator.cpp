@@ -3905,7 +3905,7 @@ bool Emulator::init(const EmulatorConfig& cfg, bool preserve_memory)
     // depends on the board (GH #656).
     //
     // Issue 2/3 (g_board_issue <= 1, zxnext.vhd:7420-7436): all four are wired
-    // to 0. NR 0xF8 is the exception here: see below.
+    // to 0.
     //
     // Issue 4/5 (g_board_issue >= 2, zxnext.vhd:7438 on): NR 0xF0 holds a
     // select bit (1 at reset) and two enables, written only when bits 7:6 are

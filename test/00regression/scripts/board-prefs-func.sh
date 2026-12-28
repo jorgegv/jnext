@@ -60,17 +60,22 @@ if want board-prefs-func; then
         # No desktop variables: the Qt platform theme they pick changes button keys and the Tab
         # order. Without them a developer's desktop behaves as the CI container does.
         env -u WAYLAND_DISPLAY -u XDG_CURRENT_DESKTOP -u XDG_SESSION_DESKTOP -u DESKTOP_SESSION \
-            -u KDE_FULL_SESSION -u KDE_SESSION_VERSION -u QT_QPA_PLATFORMTHEME -u QT_STYLE_OVERRIDE \
+            -u KDE_FULL_SESSION -u KDE_SESSION_VERSION -u GNOME_DESKTOP_SESSION_ID \
+            -u QT_QPA_PLATFORMTHEME -u QT_STYLE_OVERRIDE \
             QT_QPA_PLATFORM=xcb SDL_AUDIODRIVER=dummy \
-        timeout --kill-after=5s 180s \
+        timeout --kill-after=5s 330s \
         xvfb-run -d --server-args="-screen 0 1280x1024x24 -noreset" bash -c '
             set -uo pipefail
             log="$1"; shift
             "$@" >"$log" 2>&1 &
             pid=$!
-            # reads <n>: wait until <n> NR 0x0F reads are logged (or the run is gone).
+            # Both waits last as long as the run lives, up to 75 s each: the window saves
+            # jnext.conf (an fdatasync on its own thread) before it asks, and on a busy disk
+            # that alone takes tens of seconds.
+            # reads <n>: wait until <n> NR 0x0F reads are logged.
             reads() {
-                for _ in $(seq 1 300); do
+                end=$((SECONDS + 75))
+                while [ "$SECONDS" -lt "$end" ]; do
                     [ "$(grep -c "NR0F=" "$log")" -ge "$1" ] && return 0
                     kill -0 "$pid" 2>/dev/null || return 1
                     sleep 0.2
@@ -79,9 +84,11 @@ if want board-prefs-func; then
             }
             # window <title>: the id of the visible window of that name, waited for.
             window() {
-                for _ in $(seq 1 100); do
+                end=$((SECONDS + 75))
+                while [ "$SECONDS" -lt "$end" ]; do
                     w=$(xdotool search --onlyvisible --name "$1" 2>/dev/null | head -1) || true
                     [ -n "$w" ] && { echo "$w"; return 0; }
+                    kill -0 "$pid" 2>/dev/null || return 1
                     sleep 0.2
                 done
                 return 1
@@ -113,7 +120,7 @@ if want board-prefs-func; then
             wait "$pid" 2>/dev/null
             exit 0
         ' _ "$bp_dir/B3.log" "$JNEXT" --silent "${SD_CARD_ARGS[@]}" --rewind-buffer-size 0 \
-            --script "$bp_dir/nr0f.jds" --delayed-automatic-exit-frames 6000 >"$bp_dir/B3.driver" 2>&1 \
+            --script "$bp_dir/nr0f.jds" --delayed-automatic-exit-frames 15000 >"$bp_dir/B3.driver" 2>&1 \
             || bp_faults+=("B3: the run did not finish")
         bp_got=$(bp_ids "$bp_dir/B3.log")
         [[ "$bp_got" == "00 02 " ]] \
