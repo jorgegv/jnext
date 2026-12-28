@@ -1,0 +1,1464 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// The controller alone, over the fake bus of fake_bus.h. Result bytes are
+// written ST0 ST1 ST2 C H R N. Sources as short names, listed in the README.
+
+#include <cstring>
+#include <memory>
+#include <string>
+#include <tuple>
+
+#include "fake_bus.h"
+#include "host.h"
+#include "t765.h"
+#include "upd765/controller.h"
+
+using fake::Bus;
+using fake::SectorSpec;
+using fake::Track;
+using host::Bytes;
+using host::Host;
+using host::Result;
+using t765::check;
+using t765::hex;
+using upd765::Chip;
+using upd765::Clock;
+using upd765::Controller;
+using upd765::kNever;
+using Phase = Controller::View::Phase;
+
+namespace {
+
+constexpr Clock kTurn = fake::kTurn;
+
+// A bus, a chip and a host that has sent SPECIFY for polled transfers.
+struct Rig {
+    Bus bus;
+    Controller fdc{bus};
+    Host host{fdc};
+    Rig(bool specified = true)
+    {
+        if (specified)
+            host.specify();
+    }
+    // Sectors R = 1.. count, N = 2, sector r filled with 0x10 + r.
+    Track& nine(int count = 9, int unit = 0, int cylinder = 0, int head = 0)
+    {
+        std::vector<SectorSpec> s;
+        for (int r = 1; r <= count; ++r) {
+            SectorSpec spec;
+            spec.c = static_cast<std::uint8_t>(cylinder);
+            spec.h = static_cast<std::uint8_t>(head);
+            spec.r = static_cast<std::uint8_t>(r);
+            spec.fill = static_cast<std::uint8_t>(0x10 + r);
+            s.push_back(spec);
+        }
+        return bus.track(unit, cylinder, head) = Track::of(s);
+    }
+};
+
+SectorSpec sector(int r, std::uint8_t fill = 0x5A, int n = 2)
+{
+    SectorSpec s;
+    s.r = static_cast<std::uint8_t>(r);
+    s.n = static_cast<std::uint8_t>(n);
+    s.fill = fill;
+    return s;
+}
+
+Bytes read_cmd(int r, int eot, int code = 0x46, int c = 0, int h = 0, int n = 2, int unit = 0,
+               int dtl = 0xFF)
+{
+    return {static_cast<std::uint8_t>(code), static_cast<std::uint8_t>(unit),
+            static_cast<std::uint8_t>(c),    static_cast<std::uint8_t>(h),
+            static_cast<std::uint8_t>(r),    static_cast<std::uint8_t>(n),
+            static_cast<std::uint8_t>(eot),  0x2A,
+            static_cast<std::uint8_t>(dtl)};
+}
+
+bool is(const Result& r, const Bytes& expected) { return !r.hung && r.result == expected; }
+std::string show(const Result& r)
+{
+    return "result " + hex(r.result) + "data " + std::to_string(r.data.size()) +
+           (r.hung ? " (hung)" : "");
+}
+
+// Serve `moves` transfers of the execution phase and stop there.
+Result partial(Host& h, std::size_t moves, const Bytes& feed = {})
+{
+    Result r;
+    std::size_t moved = 0, fed = 0;
+    while (moved < moves && h.fdc->view().phase == Phase::Execution) {
+        const std::uint8_t s = h.status();
+        if ((s & 0xA0) == 0xA0) {
+            ++moved;
+            if (s & 0x40)
+                r.data.push_back(h.fdc->read_data(h.now));
+            else
+                h.fdc->write_data(feed.empty() ? 0 : feed[fed < feed.size() ? fed++ : feed.size() - 1],
+                                  h.now);
+        }
+        h.idle();
+    }
+    return r;
+}
+
+Result tc_after(Host& h, const Bytes& command, std::size_t moves, const Bytes& feed = {})
+{
+    h.send(command);
+    Result head = partial(h, moves, feed);
+    h.fdc->terminal_count(h.now);
+    Result tail = h.finish(feed);
+    tail.data.insert(tail.data.begin(), head.data.begin(), head.data.end());
+    return tail;
+}
+
+// Bytes of value v in data[from, from + count)?
+bool all(const Bytes& data, std::size_t from, std::size_t count, std::uint8_t v)
+{
+    if (data.size() < from + count)
+        return false;
+    for (std::size_t i = from; i < from + count; ++i)
+        if (data[i] != v)
+            return false;
+    return true;
+}
+
+// The data field of the sector with ID r on a fake track: its mark, data and
+// whether its CRC is right.
+struct Field {
+    std::size_t id_end = 0, sync = 0;
+    std::uint8_t mark = 0;
+    Bytes data;
+    bool crc_ok = false;
+};
+Field field_of(const Track& t, int r, int n = 2)
+{
+    Field f;
+    const std::size_t size = t.bytes.size();
+    const auto at = [&](std::size_t i) { return t.bytes[i % size]; };
+    const auto a1 = [&](std::size_t i) { return at(i).mark && at(i).value == 0xA1; };
+    for (std::size_t i = 0; i < size; ++i) {
+        if (!(a1(i) && a1(i + 1) && a1(i + 2) && at(i + 3).value == 0xFE && at(i + 6).value == r))
+            continue;
+        f.id_end = i + 10;
+        for (std::size_t j = f.id_end; j < f.id_end + 60; ++j) {
+            if (!(a1(j) && a1(j + 1) && a1(j + 2)))
+                continue;
+            f.sync = j;
+            f.mark = at(j + 3).value;
+            std::vector<std::uint8_t> covered{0xA1, 0xA1, 0xA1, f.mark};
+            for (std::size_t k = 0; k < (128u << n) + 2; ++k) {
+                covered.push_back(at(j + 4 + k).value);
+                if (k < (128u << n))
+                    f.data.push_back(at(j + 4 + k).value);
+            }
+            f.crc_ok = fake::crc(covered) == 0;
+            return f;
+        }
+    }
+    return f;
+}
+
+// --- RESET ----------------------------------------------------------------
+
+// Clocks from the last byte of a SEEK to its interrupt.
+Clock seek_time(Host& h, int ncn, int unit = 0)
+{
+    h.send({0x0F, static_cast<std::uint8_t>(unit), static_cast<std::uint8_t>(ncn)});
+    const Clock start = h.now;
+    for (int i = 0; i < 100 && !h.fdc->interrupt(); ++i) {
+        const Clock next = h.fdc->next_event();
+        h.now = next == kNever ? h.now + 1000 : next;
+        h.fdc->run_until(h.now);
+    }
+    return h.now - start;
+}
+
+void reset_rows()
+{
+    {
+        Rig rig;
+        rig.host.send({0x46, 0});
+        rig.fdc.reset(rig.host.now);
+        const std::uint8_t msr = rig.fdc.read_status(rig.host.now);
+        check("F7C-RST-01", "after RESET: MSR 80, INT and DRQ low (NEC83 p.467)",
+              msr == 0x80 && !rig.fdc.interrupt() && !rig.fdc.dma_request());
+    }
+    {
+        Rig rig;
+        rig.host.send({0x03, 0xA0, 0x03});  // SRT A: 6 x 8192
+        rig.fdc.reset(rig.host.now);
+        const Clock t = seek_time(rig.host, 1);
+        check("F7C-RST-02", "RESET keeps the SPECIFY step time (NEC83 p.467)", t == 49152 + 6000,
+              std::to_string(t));
+    }
+    {
+        Rig rig;
+        rig.fdc.reset(1000);
+        rig.host.now = 1000;
+        rig.fdc.run_until(1000 + 8192);
+        rig.host.now += 8192;
+        const bool irq = rig.fdc.interrupt();
+        const Bytes r = rig.host.sense();
+        check("F7C-RST-03", "a ready drive interrupts after RESET; SIS gives C0 00 (NEC83)",
+              irq && r == Bytes{0xC0, 0x00}, hex(r));
+    }
+    {
+        Rig rig;
+        rig.bus.units[0].ready = false;
+        rig.fdc.reset(rig.host.now);
+        rig.host.wait(3 * 8192);
+        Bytes got;
+        bool irq = rig.fdc.interrupt();
+        for (int i = 0; i < 4; ++i) {
+            const Bytes r = rig.host.sense();
+            got.insert(got.end(), r.begin(), r.end());
+        }
+        check("F7C-RST-04", "nothing ready: SIS gives 80 four times (KT poweron)",
+              !irq && got == Bytes{0x80, 0x80, 0x80, 0x80}, hex(got));
+    }
+    {
+        Rig rig;
+        rig.nine();
+        rig.host.send(read_cmd(1, 9));
+        partial(rig.host, 100);
+        rig.fdc.reset(rig.host.now);
+        const std::uint8_t msr = rig.fdc.read_status(rig.host.now);
+        check("F7C-RST-05", "RESET mid-read: MSR 80 and no result (NEC83 p.467)",
+              msr == 0x80 && rig.fdc.view().phase == Phase::Idle);
+    }
+    {
+        Rig rig;
+        rig.bus.units[0].ready = rig.bus.units[2].ready = false;
+        rig.host.wait(20000);
+        rig.bus.units[0].ready = rig.bus.units[2].ready = true;
+        rig.host.wait(20000);
+        rig.bus.units[0].ready = rig.bus.units[2].ready = false;
+        rig.host.wait(20000);
+        Bytes got;
+        for (int i = 0; i < 4; ++i) {
+            const Bytes r = rig.host.sense();
+            got.insert(got.end(), r.begin(), r.end());
+        }
+        check("F7C-RST-06", "one cause per unit, its latest state: C8 00 CA 00 80 80 (KT poweron)",
+              got == Bytes{0xC8, 0x00, 0xCA, 0x00, 0x80, 0x80}, hex(got));
+    }
+    {
+        Rig rig(false);
+        const std::uint8_t msr = rig.fdc.read_status(0);
+        const std::uint8_t data = rig.fdc.read_data(0);
+        rig.bus.units[0].cylinder = 0;
+        rig.host.send({0x0F, 0, 20});
+        rig.host.wait(21 * 131072 + 10000);
+        bool spacing = rig.bus.steps.size() == 20;
+        for (std::size_t i = 1; spacing && i < rig.bus.steps.size(); ++i)
+            spacing = rig.bus.steps[i].first - rig.bus.steps[i - 1].first == 131072;
+        check("F7C-RST-07", "new chip: MSR 80, data 00, step time 16 x 8192 (KT poweron)",
+              msr == 0x80 && data == 0x00 && spacing, hex(&msr, 1) + hex(&data, 1));
+    }
+    {
+        Rig rig(false);
+        rig.host.send({0x4D, 0, 2, 1, 0x52, 0xE5});
+        int polled = 0;
+        while (rig.fdc.view().phase == Phase::Execution && ++polled < 1'000'000) {
+            const std::uint8_t s = rig.fdc.read_status(rig.host.now);
+            if ((s & 0xE0) == 0xA0)
+                rig.fdc.write_data(0, rig.host.now);
+            rig.host.idle();
+        }
+        const Result r = rig.host.finish();
+        check("F7C-RST-08", "new chip is in DMA mode: polled FORMAT overruns, 40 10 00 (KT)",
+              r.result.size() == 7 && r.result[0] == 0x40 && r.result[1] == 0x10 &&
+                  r.result[2] == 0,
+              show(r));
+    }
+}
+
+// --- Command decode and data register -------------------------------------
+
+// Bytes written until the chip leaves the command phase.
+int command_bytes(int code)
+{
+    Rig rig;
+    rig.bus.units[0].ready = false;  // data commands then stop in the result phase
+    for (int n = 1; n <= 12; ++n) {
+        rig.host.put(n == 1 ? static_cast<std::uint8_t>(code) : 0);
+        if (rig.fdc.view().phase != Phase::Command)
+            return n;
+    }
+    return -1;
+}
+
+Bytes invalid_answer(int code, Chip chip = Chip::UPD765A)
+{
+    Bus bus;
+    Controller fdc(bus, chip);
+    Host h(fdc);
+    h.put(static_cast<std::uint8_t>(code));
+    Bytes r;
+    while (h.wait_rqm() && fdc.view().phase == Phase::Result)
+        r.push_back(fdc.read_data(h.now));
+    if (fdc.interrupt() || fdc.view().phase != Phase::Idle)
+        r.push_back(0xEE);
+    return r;
+}
+
+void decode_rows()
+{
+    {
+        const int codes[] = {0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, 0x09,
+                             0x0A, 0x0C, 0x0D, 0x0F, 0x10, 0x11, 0x19, 0x1D};
+        const int want[] = {9, 3, 2, 9, 9, 2, 1, 9, 2, 9, 6, 3, 1, 9, 9, 9};
+        std::string got;
+        bool ok = true;
+        for (int i = 0; i < 16; ++i) {
+            const int n = command_bytes(codes[i]);
+            got += std::to_string(n) + " ";
+            ok = ok && n == want[i];
+        }
+        check("F7C-DEC-01", "bytes each command takes (NEC83 p.470)", ok, got);
+    }
+    {
+        const int valid[] = {0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, 0x09,
+                             0x0A, 0x0C, 0x0D, 0x0F, 0x10, 0x11, 0x19, 0x1D};
+        std::string bad;
+        for (int code = 0; code < 32; ++code) {
+            bool is_valid = false;
+            for (const int v : valid)
+                is_valid = is_valid || v == code;
+            if (!is_valid && invalid_answer(code) != Bytes{0x80})
+                bad += std::to_string(code) + " ";
+        }
+        check("F7C-DEC-02", "every other code answers one byte 80, no INT (NEC83 p.471)",
+              bad.empty(), bad);
+    }
+    {
+        std::string bad;
+        for (const int code : {0x03, 0x04, 0x07, 0x08, 0x0F})
+            for (const int bit : {0x80, 0x40, 0x20})
+                if (invalid_answer(code | bit) != Bytes{0x80})
+                    bad += std::to_string(code | bit) + " ";
+        check("F7C-DEC-03", "03 04 07 08 0F with an upper bit are invalid (KT gen)", bad.empty(),
+              bad);
+    }
+    {
+        const Bytes a = invalid_answer(0x10), a2 = invalid_answer(0xF0),
+                    b = invalid_answer(0x10, Chip::UPD765B), b2 = invalid_answer(0x50, Chip::UPD765B);
+        check("F7C-DEC-04", "VERSION: 80 on a 765A, 90 on a 765B, upper bits free (NEC87 5-9)",
+              a == Bytes{0x80} && a2 == Bytes{0x80} && b == Bytes{0x90} && b2 == Bytes{0x90},
+              hex(a) + hex(b));
+    }
+    {
+        Rig rig;
+        rig.host.wait(100);
+        rig.host.put(0x42);
+        const std::uint8_t d = rig.fdc.read_data(rig.host.now);
+        check("F7C-REG-02", "data register after 42h reads 02h (6128 P51)",
+              d == 0x02 && rig.fdc.view().phase == Phase::Command, hex(&d, 1));
+    }
+    {
+        Rig rig;
+        rig.host.send({0x04, 0x00});
+        rig.host.wait_rqm();
+        rig.fdc.write_data(0x08, rig.host.now);
+        const std::uint8_t v = rig.host.get();
+        check("F7C-REG-03", "a write while a result byte waits is lost (HC)",
+              v == 0x30 && rig.fdc.view().phase == Phase::Idle, hex(&v, 1));
+    }
+}
+
+// --- Interrupt, drive polling ---------------------------------------------
+
+void interrupt_rows()
+{
+    {
+        Rig rig;
+        rig.bus.units[0].ready = false;
+        const Bytes r = rig.host.sense();
+        check("F7C-SIS-01", "SIS with nothing pending: 80 alone, no INT (NEC83 p.473)",
+              r == Bytes{0x80} && !rig.fdc.interrupt(), hex(r));
+    }
+    {
+        Rig rig;
+        rig.bus.units[1].ready = rig.bus.units[2].ready = true;
+        rig.host.wait(10000);
+        for (int i = 0; i < 3; ++i)
+            rig.host.sense();
+        rig.host.send({0x0F, 2, 3});
+        rig.host.send({0x0F, 1, 2});
+        rig.host.send({0x0F, 0, 1});
+        rig.host.wait(1'000'000);
+        Bytes got;
+        for (int i = 0; i < 3; ++i) {
+            const Bytes r = rig.host.sense();
+            got.insert(got.end(), r.begin(), r.end());
+        }
+        check("F7C-SIS-02", "seek ends by unit: 20 01, 21 02, 22 03 (KT seek)",
+              got == Bytes{0x20, 1, 0x21, 2, 0x22, 3}, hex(got));
+    }
+    {
+        Rig rig;
+        rig.host.wait(10000);
+        rig.host.sense();
+        rig.host.send({0x0F, 0, 1});
+        rig.host.wait(200000);
+        const std::uint8_t before = rig.fdc.read_status(rig.host.now);
+        rig.host.send({0x08});
+        rig.host.wait_rqm();
+        const std::uint8_t waiting = rig.fdc.read_status(rig.host.now);
+        rig.fdc.read_data(rig.host.now);
+        const std::uint8_t after = rig.fdc.read_status(rig.host.now);
+        check("F7C-SIS-03", "D0B stays until the ST0 byte is read (NEC83 p.473)",
+              (before & 1) && (waiting & 1) && !(after & 1),
+              hex(&before, 1) + hex(&waiting, 1) + hex(&after, 1));
+    }
+    {
+        Rig rig;
+        rig.bus.units[0].ready = false;
+        rig.host.wait(20000);
+        rig.bus.units[0].ready = true;
+        rig.host.wait(20000);  // a ready change waits
+        rig.host.send({0x0F, 0, 1});
+        rig.host.wait(1'000'000);
+        const Bytes first = rig.host.sense(), second = rig.host.sense();
+        check("F7C-SIS-04", "a seek replaces the pending ready change (KT gen)",
+              first == Bytes{0x20, 0x01} && second == Bytes{0x80}, hex(first) + hex(second));
+    }
+    {
+        Rig rig;
+        rig.bus.units[0].ready = false;
+        rig.host.wait(20000);
+        rig.bus.units[0].ready = true;
+        rig.host.wait(8192);
+        const bool up_irq = rig.fdc.interrupt();
+        const Bytes up = rig.host.sense();
+        rig.bus.units[0].ready = false;
+        rig.host.wait(8192);
+        const Bytes down = rig.host.sense();
+        check("F7C-POL-01", "READY rising and falling: C0, then C8 (NEC83 p.473 table 5)",
+              up_irq && up == Bytes{0xC0, 0} && down == Bytes{0xC8, 0}, hex(up) + hex(down));
+    }
+    {
+        Rig rig;
+        rig.host.wait(20000);
+        rig.host.sense();
+        rig.fdc.run_until(32 * 8192 + 100);
+        rig.host.now = 32 * 8192 + 100;
+        rig.bus.units[0].ready = false;
+        rig.bus.units[0].ready = true;  // back before the next poll
+        rig.host.wait(3 * 8192);
+        const bool quiet = !rig.fdc.interrupt();
+        // Unit 1 goes up and down again while a read runs: no poll then.
+        rig.nine();
+        rig.host.send(read_cmd(1, 1));
+        rig.bus.units[1].ready = true;
+        rig.fdc.run_until(rig.host.now + 3 * 8192);
+        rig.host.now += 3 * 8192;
+        rig.bus.units[1].ready = false;
+        rig.host.finish();
+        rig.host.wait(3'000'000);
+        const Bytes r = rig.host.sense();
+        check("F7C-POL-02", "no interrupt for a change between polls or during a command (NEC83)",
+              quiet && r == Bytes{0x80}, hex(r));
+    }
+}
+
+// --- Seek and recalibrate -------------------------------------------------
+
+Bytes seek_result(Rig& rig, const Bytes& command, Clock wait = 20'000'000)
+{
+    rig.host.wait(10000);
+    rig.host.sense();
+    rig.host.send(command);
+    rig.host.wait(wait);
+    return rig.host.sense();
+}
+
+void seek_rows()
+{
+    {
+        Rig rig;
+        rig.host.send({0x03, 0xF1, 0x03});
+        const Clock t1 = seek_time(rig.host, 1);
+        const Bytes r = rig.host.sense();
+        rig.host.send({0x03, 0x01, 0x03});
+        const Clock t2 = seek_time(rig.host, 0);
+        check("F7C-SEK-03", "step time SRT F: 8192, SRT 0: 131072 (NEC83 p.473)",
+              t1 == 8192 + 6000 && t2 == 131072 + 6000 && r == Bytes{0x20, 1},
+              std::to_string(t1) + " " + std::to_string(t2));
+    }
+    {
+        Rig rig;
+        const Bytes r = seek_result(rig, {0x0F, 0, 0});
+        check("F7C-SEK-04", "seek to the same cylinder: 20, no pulse (KT seek)",
+              r == Bytes{0x20, 0} && rig.bus.steps.empty(), hex(r));
+    }
+    {
+        Rig rig;
+        rig.bus.units[0].ready = false;
+        const Bytes r = seek_result(rig, {0x0F, 0, 5});
+        check("F7C-SEK-05", "seek on a drive not ready: 68 (KT seek)",
+              r == Bytes{0x68, 0} && rig.bus.steps.empty(), hex(r));
+    }
+    {
+        Rig rig;
+        const Bytes r = seek_result(rig, {0x0F, 0, 80});
+        bool inward = rig.bus.steps.size() == 80;
+        for (const auto& s : rig.bus.steps)
+            inward = inward && s.second;
+        check("F7C-SEK-06", "seek to 80: 20 50 after 80 pulses inward (KT seek)",
+              r == Bytes{0x20, 80} && inward, hex(r) + std::to_string(rig.bus.steps.size()));
+    }
+    {
+        Rig rig;
+        rig.bus.units[1].ready = true;
+        rig.host.wait(10000);
+        rig.host.sense();
+        rig.host.sense();
+        rig.host.send({0x0F, 0, 30});
+        rig.host.wait_rqm();
+        const std::uint8_t one = rig.fdc.read_status(rig.host.now);
+        rig.host.send({0x0F, 1, 30});
+        rig.host.wait_rqm();
+        const std::uint8_t two = rig.fdc.read_status(rig.host.now);
+        check("F7C-SEK-07", "MSR during seeks: DnB only, 81 then 83 (NEC83 p.473)",
+              one == 0x81 && two == 0x83, hex(&one, 1) + hex(&two, 1));
+    }
+    {
+        Rig rig;
+        rig.bus.units[0].cylinder = 5;
+        const Bytes r = seek_result(rig, {0x07, 0});
+        bool out = rig.bus.steps.size() == 5;
+        for (const auto& s : rig.bus.steps)
+            out = out && !s.second;
+        check("F7C-REC-01", "recalibrate from 5: 5 pulses outward, 20 00 (NEC83 p.473)",
+              r == Bytes{0x20, 0} && out, hex(r) + std::to_string(rig.bus.steps.size()));
+    }
+    {
+        Rig rig;
+        rig.bus.units[0].track0_stuck_off = true;
+        const Bytes r = seek_result(rig, {0x07, 0});
+        check("F7C-REC-02", "TRACK0 never: 77 pulses, 70 00 (NEC83 p.473, KT)",
+              r == Bytes{0x70, 0} && rig.bus.steps.size() == 77,
+              hex(r) + std::to_string(rig.bus.steps.size()));
+    }
+    {
+        Rig rig;
+        rig.bus.units[0].cylinder = 30;
+        rig.host.wait(10000);
+        rig.host.sense();
+        rig.host.send({0x07, 0});
+        rig.host.wait(5 * 131072);
+        rig.bus.units[0].ready = false;
+        rig.host.wait(2 * 131072);
+        const Bytes r = rig.host.sense();
+        check("F7C-REC-03", "READY lost during a recalibrate: 78 (KT seek)",
+              r.size() == 2 && r[0] == 0x78, hex(r));
+    }
+}
+
+// --- SENSE DRIVE ----------------------------------------------------------
+
+std::uint8_t drive_status(Rig& rig, int code = 0)
+{
+    rig.host.send({0x04, static_cast<std::uint8_t>(code)});
+    return rig.host.get();
+}
+
+void drive_status_rows()
+{
+    {
+        Rig rig;
+        auto& u = rig.bus.units[0];
+        Bytes got;
+        got.push_back(drive_status(rig));
+        u.cylinder = 1;
+        got.push_back(drive_status(rig));
+        u.cylinder = 0;
+        u.ready = false;
+        got.push_back(drive_status(rig));
+        u.ready = true;
+        u.cylinder = 1;
+        u.protect = true;
+        got.push_back(drive_status(rig));
+        u.protect = false;
+        u.two_side = true;
+        got.push_back(drive_status(rig));
+        u.two_side = false;
+        u.fault = true;
+        got.push_back(drive_status(rig));
+        check("F7C-SDS-01", "ST3 from the lines: 30 20 10 60 28 A0 (NEC83 p.474, KT)",
+              got == Bytes{0x30, 0x20, 0x10, 0x60, 0x28, 0xA0}, hex(got));
+    }
+    {
+        Rig rig;
+        Bytes got;
+        for (int code = 1; code < 8; ++code) {
+            rig.bus.units[code & 3].cylinder = 1;
+            rig.bus.units[code & 3].ready = false;
+            got.push_back(drive_status(rig, code));
+        }
+        check("F7C-SDS-02", "ST3 echoes HD, US1, US0 (NEC83 p.474)",
+              got == Bytes{1, 2, 3, 4, 5, 6, 7}, hex(got));
+    }
+}
+
+// --- READ DATA, READ DELETED DATA -----------------------------------------
+
+void read_rows()
+{
+    {
+        Rig rig;
+        rig.nine();
+        const Result r = rig.host.run(read_cmd(2, 2));
+        check("F7C-RD-01", "one sector, no TC, EOT = R: 512 bytes, 40 80 00, R stays (KT read)",
+              is(r, {0x40, 0x80, 0, 0, 0, 2, 2}) && r.data.size() == 512 && all(r.data, 0, 512, 0x12),
+              show(r));
+    }
+    {
+        Rig rig;
+        rig.nine();
+        const Result r = rig.host.run(read_cmd(1, 3));
+        check("F7C-RD-02", "three sectors to EOT: 1, 2, 3; R = 3 (KT read)",
+              is(r, {0x40, 0x80, 0, 0, 0, 3, 2}) && r.data.size() == 1536 &&
+                  all(r.data, 0, 512, 0x11) && all(r.data, 512, 512, 0x12) &&
+                  all(r.data, 1024, 512, 0x13),
+              show(r));
+    }
+    {
+        Rig rig;
+        rig.nine();
+        const Result r = tc_after(rig.host, read_cmd(1, 9), 512 + 200);
+        Rig bad;
+        bad.bus.track(0, 0) = Track::of({sector(1), [] {
+                                             SectorSpec s = sector(2);
+                                             s.bad_data = true;
+                                             return s;
+                                         }()});
+        const Result b = tc_after(bad.host, read_cmd(1, 9), 512 + 200);
+        check("F7C-RD-03", "TC in sector 2: 00 00 00 R = 3; its CRC is still checked (NEC83 p.471)",
+              is(r, {0, 0, 0, 0, 0, 3, 2}) && r.data.size() == 712 &&
+                  is(b, {0x40, 0x20, 0x20, 0, 0, 2, 2}),
+              show(r) + " / " + show(b));
+    }
+    {
+        Rig rig;
+        rig.nine();
+        const Result r = tc_after(rig.host, read_cmd(1, 2), 600);
+        check("F7C-RD-04", "TC at EOT without MT: C+1, R = 1 (NEC83 p.471)",
+              is(r, {0, 0, 0, 1, 0, 1, 2}), show(r));
+    }
+    {
+        Rig rig;
+        rig.nine();
+        const Result r = tc_after(rig.host, read_cmd(1, 2, 0xC6), 600);
+        check("F7C-RD-05", "MT, TC at EOT on head 0: H flipped, R = 1 (NEC83 p.471)",
+              is(r, {0, 0, 0, 0, 1, 1, 2}), show(r));
+    }
+    {
+        Rig rig;
+        rig.nine(9, 0, 0, 1);
+        Bytes c = read_cmd(1, 2, 0xC6, 0, 1);
+        c[1] = 4;
+        const Result r = tc_after(rig.host, c, 600);
+        check("F7C-RD-06", "MT, TC at EOT on head 1: C+1, H flipped, R = 1 (NEC83 p.471)",
+              is(r, {4, 0, 0, 1, 0, 1, 2}), show(r));
+    }
+    {
+        Rig rig;
+        rig.nine(2);
+        rig.nine(2, 0, 0, 1);
+        const Result r = rig.host.run(read_cmd(1, 2, 0xC6));
+        check("F7C-RD-07", "MT over both heads without TC: 44 80 00, H = 1, R = EOT (KT read)",
+              is(r, {0x44, 0x80, 0, 0, 1, 2, 2}) && r.data.size() == 2048, show(r));
+    }
+    const auto deleted = [](int r, std::uint8_t fill) {
+        SectorSpec s = sector(r, fill);
+        s.deleted = true;
+        return s;
+    };
+    {
+        Rig rig;
+        rig.bus.track(0, 0) = Track::of({deleted(1, 0xD1), sector(2)});
+        const Result a = rig.host.run(read_cmd(1, 2));
+        const Result b = rig.host.run(read_cmd(1, 1));
+        check("F7C-RD-08", "F8 mark without SK: transferred, then ends; 00 00 40 / 40 80 40 (NEC83)",
+              is(a, {0, 0, 0x40, 0, 0, 1, 2}) && a.data.size() == 512 && all(a.data, 0, 512, 0xD1) &&
+                  is(b, {0x40, 0x80, 0x40, 0, 0, 1, 2}) && b.data.size() == 512,
+              show(a) + " / " + show(b));
+    }
+    {
+        Rig rig;
+        rig.bus.track(0, 0) = Track::of({deleted(1, 0xD1), sector(2, 0x22)});
+        const Result r = rig.host.run(read_cmd(1, 2, 0x66));
+        check("F7C-RD-09", "SK: the F8 sector is passed over, CM stays set (NEC83 p.470)",
+              is(r, {0x40, 0x80, 0x40, 0, 0, 2, 2}) && r.data.size() == 512 &&
+                  all(r.data, 0, 512, 0x22),
+              show(r));
+    }
+    {
+        Rig rig;
+        rig.bus.track(0, 0) = Track::of({sector(1, 0x11), deleted(2, 0xD2)});
+        const Result a = rig.host.run(read_cmd(1, 2, 0x4C));
+        const Result b = rig.host.run(read_cmd(1, 2, 0x6C));
+        check("F7C-RD-10", "READ DELETED: FB is the other mark, with and without SK (NEC83 p.471)",
+              is(a, {0, 0, 0x40, 0, 0, 1, 2}) && all(a.data, 0, 512, 0x11) && a.data.size() == 512 &&
+                  is(b, {0x40, 0x80, 0x40, 0, 0, 2, 2}) && b.data.size() == 512 &&
+                  all(b.data, 0, 512, 0xD2),
+              show(a) + " / " + show(b));
+    }
+    {
+        Rig rig;
+        SectorSpec s = sector(1);
+        s.bad_data = true;
+        rig.bus.track(0, 0) = Track::of({s, sector(2)});
+        const Result r = rig.host.run(read_cmd(1, 2));
+        check("F7C-RD-11", "data CRC error: all the bytes, 40 20 20, no next sector (KT read)",
+              is(r, {0x40, 0x20, 0x20, 0, 0, 1, 2}) && r.data.size() == 512, show(r));
+    }
+    {
+        Rig rig;
+        SectorSpec s = sector(1);
+        s.bad_id = true;
+        rig.bus.track(0, 0) = Track::of({s, sector(2)});
+        const Result r = rig.host.run(read_cmd(1, 1));
+        check("F7C-RD-12", "ID CRC error on the sector asked: no bytes, 40 20 00 (6128)",
+              is(r, {0x40, 0x20, 0, 0, 0, 1, 2}) && r.data.empty(), show(r));
+    }
+    {
+        Rig rig;
+        rig.nine();
+        rig.host.wait(1000);
+        const Clock start = rig.host.now;
+        const Result r = rig.host.run(read_cmd(20, 20));
+        check("F7C-RD-13", "sector not there: 40 04 00 at the second index hole (6128 P45)",
+              is(r, {0x40, 0x04, 0, 0, 0, 20, 2}) && r.end > kTurn && r.end < 2 * kTurn + 1000 &&
+                  r.end >= 2 * kTurn && start < kTurn,
+              show(r) + " at " + std::to_string(r.end));
+    }
+    {
+        Rig rig;
+        rig.bus.track(0, 0) = Track::of({});
+        const Result r = rig.host.run(read_cmd(1, 1));
+        check("F7C-RD-14", "no address mark: 40 01 00 at the second index hole (KT write)",
+              is(r, {0x40, 0x01, 0, 0, 0, 1, 2}) && r.end >= 2 * kTurn, show(r));
+    }
+    {
+        Rig rig;
+        rig.nine();
+        const Result a = rig.host.run(read_cmd(1, 1, 0x46, 5));
+        SectorSpec s = sector(1);
+        s.c = 0xFF;
+        rig.bus.track(0, 0) = Track::of({s});
+        const Result b = rig.host.run(read_cmd(1, 1, 0x46, 5));
+        check("F7C-RD-15", "another C: 40 04 10; C = FF on the disk: 40 04 02 (NEC83 p.476)",
+              is(a, {0x40, 0x04, 0x10, 5, 0, 1, 2}) && is(b, {0x40, 0x04, 0x02, 5, 0, 1, 2}),
+              show(a) + " / " + show(b));
+    }
+    {
+        Rig rig;
+        rig.nine();
+        rig.bus.units[0].ready = false;
+        const Result r = rig.host.run(read_cmd(3, 9, 0x46, 7, 1));
+        check("F7C-RD-18", "not ready at the start: 48 00 00 and the command's ID (KT read)",
+              is(r, {0x48, 0, 0, 7, 1, 3, 2}) && r.data.empty(), show(r));
+    }
+    {
+        Rig rig;
+        rig.nine();
+        rig.host.send(read_cmd(1, 9));
+        const Result head = partial(rig.host, 512);
+        rig.bus.units[0].ready = false;
+        const Result r = rig.host.finish();
+        check("F7C-RD-19", "READY lost between sectors: 48 00 00 with the next R (KT read)",
+              is(r, {0x48, 0, 0, 0, 0, 2, 2}) && head.data.size() == 512 && r.data.empty(),
+              show(r));
+    }
+    {
+        Rig rig;
+        rig.nine();
+        const Result r = rig.host.run(read_cmd(1, 1, 0x06));
+        check("F7C-RD-21", "FM read of an MFM track: 40 01 00 (KT write)",
+              is(r, {0x40, 0x01, 0, 0, 0, 1, 2}), show(r));
+    }
+}
+
+// --- Overrun --------------------------------------------------------------
+
+void overrun_rows()
+{
+    {
+        Rig rig;
+        rig.nine();
+        rig.host.send(read_cmd(1, 9));
+        rig.host.wait(3 * kTurn);
+        const Result r = rig.host.finish({}, 0);
+        check("F7C-OVR-01", "no byte read: 40 10 00 after the sector (KT read)",
+              is(r, {0x40, 0x10, 0, 0, 0, 1, 2}), show(r));
+    }
+    {
+        Rig rig;
+        rig.nine();
+        rig.host.send(read_cmd(1, 1));
+        const Result head = partial(rig.host, 511);
+        rig.host.wait(100'000);
+        const Result r = rig.host.finish();
+        check("F7C-OVR-03", "only the last byte unread: no overrun, 40 80 00 (NEC87 5-7)",
+              is(r, {0x40, 0x80, 0, 0, 0, 1, 2}) && head.data.size() == 511, show(r));
+    }
+}
+
+// --- WRITE DATA, WRITE DELETED DATA ---------------------------------------
+
+Bytes pattern(std::size_t n)
+{
+    Bytes v(n);
+    for (std::size_t i = 0; i < n; ++i)
+        v[i] = static_cast<std::uint8_t>(i * 7 + 1);
+    return v;
+}
+
+void write_rows()
+{
+    {
+        Rig rig;
+        rig.nine();
+        const Bytes want = pattern(512);
+        const Result r = rig.host.run(read_cmd(3, 3, 0x45), want);
+        const Field f = field_of(rig.bus.track(0, 0), 3);
+        check("F7C-WR-01", "one sector: FB, good CRC, 40 80 00, sync 22 bytes after the ID CRC",
+              is(r, {0x40, 0x80, 0, 0, 0, 3, 2}) && f.mark == 0xFB && f.data == want && f.crc_ok &&
+                  f.sync == f.id_end + 22 + 12,
+              show(r) + " sync " + std::to_string(f.sync - f.id_end));
+    }
+    {
+        Rig rig;
+        rig.nine();
+        const Result r = rig.host.run(read_cmd(3, 3, 0x49), pattern(512));
+        const Field f = field_of(rig.bus.track(0, 0), 3);
+        check("F7C-WR-02", "WRITE DELETED writes F8 (NEC83 p.471)",
+              is(r, {0x40, 0x80, 0, 0, 0, 3, 2}) && f.mark == 0xF8 && f.crc_ok, show(r));
+    }
+    {
+        Rig rig;
+        rig.nine();
+        const Result r = tc_after(rig.host, read_cmd(3, 9, 0x45), 100, pattern(512));
+        const Field f = field_of(rig.bus.track(0, 0), 3);
+        const Bytes want = pattern(512);
+        bool ok = f.data.size() == 512 && f.crc_ok;
+        for (std::size_t i = 0; ok && i < 512; ++i)
+            ok = f.data[i] == (i < 100 ? want[i] : 0);
+        check("F7C-WR-03", "TC after 100 bytes: the rest of the sector is 00 (NEC83 p.472)",
+              ok && is(r, {0, 0, 0, 0, 0, 4, 2}), show(r));
+    }
+    {
+        Rig rig;
+        rig.nine();
+        rig.bus.units[0].protect = true;
+        const Result r = rig.host.run(read_cmd(3, 3, 0x45), pattern(512));
+        const Field f = field_of(rig.bus.track(0, 0), 3);
+        check("F7C-WR-04", "protected: 40 02 00, the command's ID, nothing written (KT wp)",
+              is(r, {0x40, 0x02, 0, 0, 0, 3, 2}) && f.data == Bytes(512, 0x13), show(r));
+    }
+    {
+        Rig rig;
+        rig.nine();
+        rig.bus.units[0].fault = true;
+        const Result r = rig.host.run(read_cmd(3, 3, 0x45), pattern(512));
+        check("F7C-WR-05", "FAULT on a write: 50 (NEC83 p.471)",
+              r.result.size() == 7 && r.result[0] == 0x50, show(r));
+    }
+    {
+        Rig rig;
+        rig.nine();
+        rig.host.send(read_cmd(3, 9, 0x45));
+        rig.host.wait(3 * kTurn);
+        const Result r = rig.host.finish({}, 0);
+        const Field f = field_of(rig.bus.track(0, 0), 3);
+        check("F7C-WR-06", "no byte given: 40 10 00, the sector filled and good (KT write)",
+              is(r, {0x40, 0x10, 0, 0, 0, 3, 2}) && f.crc_ok && f.data.size() == 512, show(r));
+    }
+}
+
+// --- READ TRACK, READ ID --------------------------------------------------
+
+void track_and_id_rows()
+{
+    {
+        Rig rig;
+        rig.bus.track(0, 0) = Track::of({sector(3, 0x33), sector(1, 0x11), sector(2, 0x22)});
+        const Result r = rig.host.run(read_cmd(1, 3, 0x42));
+        check("F7C-RT-01", "READ TRACK: sectors as they come, EOT of them, ND (NEC83 p.471)",
+              is(r, {0x40, 0x84, 0, 0, 0, 3, 2}) && r.data.size() == 1536 &&
+                  all(r.data, 0, 512, 0x33) && all(r.data, 512, 512, 0x11) &&
+                  all(r.data, 1024, 512, 0x22),
+              show(r));
+    }
+    {
+        Rig rig;
+        SectorSpec s = sector(2, 0x22);
+        s.bad_data = true;
+        rig.bus.track(0, 0) = Track::of({sector(1, 0x11), s, sector(3, 0x33)});
+        const Result r = rig.host.run(read_cmd(1, 3, 0x42));
+        check("F7C-RT-02", "READ TRACK goes on past a data CRC error: DE DD (NEC83 p.471)",
+              is(r, {0x40, 0xA0, 0x20, 0, 0, 3, 2}) && r.data.size() == 1536, show(r));
+    }
+    {
+        Rig rig;
+        rig.bus.track(0, 0) = Track::of({});
+        const Result r = rig.host.run(read_cmd(1, 3, 0x42));
+        check("F7C-RT-03", "READ TRACK with no ID: 40 01 00 (NEC83 p.471)",
+              is(r, {0x40, 0x01, 0, 0, 0, 1, 2}), show(r));
+    }
+    {
+        Rig rig;
+        rig.nine(9, 0, 0);
+        const Result r = rig.host.run({0x4A, 0});
+        check("F7C-RID-01", "READ ID: the next ID, 00 00 00 C H R N (KT gen)",
+              is(r, {0, 0, 0, 0, 0, 1, 2}), show(r));
+    }
+    {
+        Rig rig;
+        SectorSpec bad = sector(1);
+        bad.bad_id = true;
+        rig.bus.track(0, 0) = Track::of({bad, sector(7)});
+        const Result r = rig.host.run({0x4A, 0});
+        check("F7C-RID-02", "an ID with a bad CRC is passed over (KT gen)",
+              is(r, {0, 0, 0, 0, 0, 7, 2}), show(r));
+    }
+}
+
+// --- FORMAT ---------------------------------------------------------------
+
+Bytes chrn(int count, int n = 2)
+{
+    Bytes v;
+    for (int r = 1; r <= count; ++r) {
+        v.push_back(0);
+        v.push_back(0);
+        v.push_back(static_cast<std::uint8_t>(r));
+        v.push_back(static_cast<std::uint8_t>(n));
+    }
+    return v;
+}
+
+// Format a track; the feed is C H R N for each sector.
+Result format(Rig& rig, int n, int sc, int gpl, int code = 0x4D, std::uint8_t filler = 0xE5)
+{
+    return rig.host.run({static_cast<std::uint8_t>(code), 0, static_cast<std::uint8_t>(n),
+                         static_cast<std::uint8_t>(sc), static_cast<std::uint8_t>(gpl), filler},
+                        chrn(sc, n));
+}
+
+void format_rows()
+{
+    {
+        Rig rig;
+        const Result r = format(rig, 2, 9, 0x52);
+        std::vector<SectorSpec> specs;
+        for (int i = 1; i <= 9; ++i)
+            specs.push_back(sector(i, 0xE5));
+        // Track::of uses GAP3 54h: build the expected stream with 52h.
+        Track want;
+        want.run(80, 0x4E);
+        want.run(12, 0);
+        for (int i = 0; i < 3; ++i)
+            want.put(0xC2, true);
+        want.put(0xFC);
+        want.run(50, 0x4E);
+        for (const SectorSpec& s : specs) {
+            want.sector(s);
+            want.bytes.resize(want.bytes.size() - 54);
+            want.run(0x52, 0x4E);
+        }
+        const std::size_t used = want.bytes.size();
+        want.run(static_cast<int>(6250 - used), 0x4E);
+        const Track& got = rig.bus.track(0, 0);
+        std::size_t differ = got.bytes.size() == 6250 ? 6250 : 0;
+        for (std::size_t i = 0; got.bytes.size() == 6250 && i < 6250; ++i) {
+            if (got.bytes[i].value != want.bytes[i].value || got.bytes[i].mark != want.bytes[i].mark) {
+                differ = i;
+                break;
+            }
+        }
+        check("F7C-FMT-01", "FORMAT 9 x 512 GPL 52: the System 34 stream, 6050 bytes (NEC87 fig. 3)",
+              used == 6050 && differ == 6250 && !r.hung,
+              "first difference " + std::to_string(differ) + " used " + std::to_string(used));
+        check("F7C-FMT-02", "FORMAT result: C = PCN, H = 04, R = 09, N = 02 (6128 P48)",
+              is(r, {0, 0, 0, 0, 4, 9, 2}), show(r));
+    }
+    {
+        Rig rig;
+        rig.bus.units[0].protect = true;
+        const Result a = format(rig, 2, 9, 0x52);
+        rig.bus.units[0].protect = false;
+        rig.bus.units[0].ready = false;
+        const Result b = format(rig, 2, 9, 0x52);
+        check("F7C-FMT-05", "FORMAT protected: 40 02 00; not ready: 48 00 00 (KT fdctest3)",
+              a.result.size() == 7 && a.result[0] == 0x40 && a.result[1] == 0x02 &&
+                  b.result.size() == 7 && b.result[0] == 0x48 && b.result[1] == 0 &&
+                  rig.bus.track(0, 0).bytes.empty(),
+              show(a) + " / " + show(b));
+    }
+    {
+        Rig rig;
+        const Result r = format(rig, 0, 2, 0x10, 0x0D, 0xAA);
+        Track want;
+        want.fm = true;
+        want.run(40, 0xFF);
+        want.run(6, 0);
+        want.put(0xFC, true);
+        want.run(26, 0xFF);
+        for (int i = 1; i <= 2; ++i) {
+            SectorSpec s = sector(i, 0xAA, 0);
+            want.sector(s);
+            want.bytes.resize(want.bytes.size() - 27);
+            want.run(0x10, 0xFF);
+        }
+        want.run(static_cast<int>(3125 - want.bytes.size()), 0xFF);
+        const Track& got = rig.bus.track(0, 0);
+        std::size_t differ = got.bytes.size() == 3125 ? 3125 : 0;
+        for (std::size_t i = 0; got.bytes.size() == 3125 && i < 3125; ++i)
+            if (got.bytes[i].value != want.bytes[i].value || got.bytes[i].mark != want.bytes[i].mark) {
+                differ = i;
+                break;
+            }
+        check("F7C-FMT-06", "FORMAT in FM: the System 3740 stream (NEC87 fig. 3)",
+              differ == 3125 && is(r, {0, 0, 0, 0, 1, 2, 0}),
+              "first difference " + std::to_string(differ) + " " + show(r));
+    }
+}
+
+// --- SCAN -----------------------------------------------------------------
+
+// Scan sector 1 (all `disk`) against `cpu`; returns ST0 ST1 ST2.
+Bytes scan(int code, std::uint8_t disk, std::uint8_t cpu, int eot = 1, int stp = 1,
+           int sectors = 1)
+{
+    Rig rig;
+    std::vector<SectorSpec> s;
+    for (int r = 1; r <= sectors; ++r)
+        s.push_back(sector(r, disk));
+    rig.bus.track(0, 0) = Track::of(s);
+    Bytes c = read_cmd(1, eot, code);
+    c[8] = static_cast<std::uint8_t>(stp);
+    const Result r = rig.host.run(c, {cpu});
+    if (r.result.size() < 3)
+        return {};
+    return {r.result[0], r.result[1], r.result[2]};
+}
+
+void scan_rows()
+{
+    const Bytes hit{0, 0, 0x08}, low{0, 0, 0}, none{0, 0, 0x04};
+    const auto one = [](const char* id, const char* text, int code, std::uint8_t disk,
+                        std::uint8_t cpu, const Bytes& want) {
+        const Bytes got = scan(code, disk, cpu);
+        check(id, text, got == want, hex(got));
+    };
+    // Disk bytes are 50h; the host's are equal, higher (disk low) or lower.
+    one("F7C-SCN-01", "SCAN EQUAL, equal: hit, SH (NEC83 p.473)", 0x51, 0x50, 0x50, hit);
+    one("F7C-SCN-02", "SCAN EQUAL, disk < CPU: SN (NEC83 p.473)", 0x51, 0x50, 0x60, none);
+    one("F7C-SCN-03", "SCAN EQUAL, disk > CPU: SN (NEC83 p.473)", 0x51, 0x50, 0x40, none);
+    one("F7C-SCN-04", "SCAN LOW, equal: hit, SH (NEC83 p.473)", 0x59, 0x50, 0x50, hit);
+    one("F7C-SCN-05", "SCAN LOW, disk < CPU: hit (NEC83 p.473)", 0x59, 0x50, 0x60, low);
+    one("F7C-SCN-06", "SCAN LOW, disk > CPU: SN (NEC83 p.473)", 0x59, 0x50, 0x40, none);
+    one("F7C-SCN-07", "SCAN HIGH, equal: hit, SH (NEC83 p.473)", 0x5D, 0x50, 0x50, hit);
+    one("F7C-SCN-08", "SCAN HIGH, disk < CPU: SN (NEC83 p.473)", 0x5D, 0x50, 0x60, none);
+    one("F7C-SCN-09", "SCAN HIGH, disk > CPU: hit (NEC83 p.473)", 0x5D, 0x50, 0x40, low);
+    {
+        const Bytes a = scan(0x51, 0x50, 0xFF);
+        const Bytes e = scan(0x51, 0xFF, 0x50), l = scan(0x59, 0xFF, 0x50),
+                    h = scan(0x5D, 0xFF, 0x50);
+        check("F7C-SCN-10", "FF from the CPU matches; FF on the disk is data (KT fdctest3)",
+              a == hit && e == none && l == none && h == low, hex(a) + hex(e) + hex(l) + hex(h));
+    }
+    {
+        const Bytes got = scan(0x51, 0x50, 0x60, 2, 2, 2);
+        check("F7C-SCN-11", "STP 2 over EOT: the next R is not found, ND (HC)",
+              got == Bytes{0x40, 0x04, 0}, hex(got));
+    }
+}
+
+// --- DMA, INT -------------------------------------------------------------
+
+// Serve a DMA transfer: returns the bytes, and the MSR seen at each request.
+Bytes dma_read(Host& h, std::size_t tc_at, Bytes& msr)
+{
+    Bytes data;
+    for (long i = 0; i < 100000 && h.fdc->view().phase == Phase::Execution; ++i) {
+        if (h.fdc->dma_request()) {
+            msr.push_back(h.fdc->read_status(h.now));
+            data.push_back(h.fdc->dma_read(h.now));
+            if (h.fdc->dma_request())
+                data.push_back(0xEE);  // DRQ must drop at DACK
+            if (data.size() == tc_at)
+                h.fdc->terminal_count(h.now);
+        }
+        h.idle();
+        h.fdc->run_until(h.now);
+    }
+    return data;
+}
+
+void dma_and_interrupt_rows()
+{
+    {
+        Rig rig(false);
+        rig.host.send({0x03, 0x1F, 0x02});  // ND = 0
+        rig.nine();
+        rig.host.send(read_cmd(1, 9));
+        Bytes msr;
+        const Bytes data = dma_read(rig.host, 512, msr);
+        const Result r = rig.host.finish();
+        bool busy = msr.size() == 512;
+        for (const auto m : msr)
+            busy = busy && m == 0x10;
+        check("F7C-DMA-01", "DMA read with TC: DRQ per byte, MSR 10, 00 00 00 (NEC83 p.469, KT)",
+              data.size() == 512 && all(data, 0, 512, 0x11) && busy && is(r, {0, 0, 0, 0, 0, 2, 2}),
+              show(r) + " bytes " + std::to_string(data.size()));
+    }
+    {
+        Rig rig(false);
+        rig.host.send({0x03, 0x1F, 0x02});
+        rig.nine();
+        rig.host.send(read_cmd(1, 9));
+        rig.host.wait(3 * kTurn);
+        const Result r = rig.host.finish();
+        check("F7C-DMA-02", "DRQ unanswered: 40 10 00 (NEC83 p.470)",
+              is(r, {0x40, 0x10, 0, 0, 0, 1, 2}), show(r));
+    }
+    {
+        Rig rig;
+        rig.nine();
+        rig.bus.units[0].ready = true;
+        rig.host.wait(10000);
+        rig.host.sense();
+        rig.host.send(read_cmd(1, 1));
+        std::size_t raised = 0, cleared = 0;
+        for (long i = 0; i < 100000 && rig.fdc.view().phase == Phase::Execution; ++i) {
+            if (rig.fdc.interrupt()) {
+                ++raised;
+                rig.fdc.read_data(rig.host.now);
+                cleared += !rig.fdc.interrupt();
+            }
+            rig.host.idle();
+            rig.fdc.run_until(rig.host.now);
+        }
+        const bool at_result = rig.fdc.interrupt();
+        rig.fdc.read_data(rig.host.now);
+        check("F7C-INT-01", "polled read: INT per byte and at the result, any access clears it",
+              raised == 512 && cleared == 512 && at_result && !rig.fdc.interrupt(),
+              std::to_string(raised) + " " + std::to_string(cleared));
+    }
+}
+
+// --- Time -----------------------------------------------------------------
+
+// A session of commands with the controller's clock advanced in pieces of at
+// most `step`; returns every byte and the instants of the results.
+std::string session(Clock step)
+{
+    Rig rig;
+    rig.nine();
+    Controller& fdc = rig.fdc;
+    std::string log;
+    Clock now = rig.host.now;
+    const auto advance = [&](Clock to) {
+        while (now < to) {
+            now = to - now > step ? now + step : to;
+            fdc.run_until(now);
+        }
+    };
+    const auto command = [&](const Bytes& bytes, const Bytes& feed) {
+        for (const auto b : bytes) {
+            advance(now + 1000);
+            fdc.write_data(b, now);
+        }
+        std::size_t fed = 0;
+        for (long i = 0; i < 100000 && fdc.view().phase == Phase::Execution; ++i) {
+            advance(fdc.next_event());
+            const std::uint8_t s = fdc.read_status(now);
+            if ((s & 0xE0) == 0xE0)
+                log += std::to_string(fdc.read_data(now)) + "@" + std::to_string(now) + " ";
+            else if ((s & 0xE0) == 0xA0 && fed < feed.size())
+                fdc.write_data(feed[fed++], now);
+        }
+        log += "end@" + std::to_string(now) + " ";
+        for (int i = 0; i < 7 && fdc.view().phase == Phase::Result; ++i) {
+            advance(now + 1000);
+            log += std::to_string(fdc.read_data(now)) + " ";
+        }
+    };
+    command(read_cmd(1, 2), {});
+    command(read_cmd(1, 1, 0x45), pattern(512));
+    command({0x4A, 0}, {});
+    command({0x0F, 0, 3}, {});
+    advance(now + 1'000'000);
+    command({0x08}, {});
+    return log;
+}
+
+void time_rows()
+{
+    {
+        const std::string a = session(kNever), b = session(1), c = session(7), d = session(1000);
+        check("F7C-TIM-01", "clock steps of 1, 7, 1000 or one jump: same bytes, same instants",
+              a == b && a == c && a == d && a.size() > 1000,
+              std::to_string(a.size()) + " " + std::to_string(b.size()));
+    }
+    {
+        Rig rig;
+        rig.host.wait(10000);
+        rig.host.sense();
+        const std::uint64_t before = rig.bus.calls;
+        rig.fdc.run_until(Clock{1'000'000'000'000});
+        const std::uint64_t used = rig.bus.calls - before;
+        check("F7C-TIM-02", "10^12 idle clocks: under 100 bus calls", used < 100,
+              std::to_string(used));
+    }
+    {
+        Rig rig;
+        rig.nine();
+        rig.host.send(read_cmd(1, 1));
+        partial(rig.host, 10);
+        rig.host.wait(64);
+        const std::uint8_t a = rig.fdc.read_status(rig.host.now);
+        const std::uint8_t b = rig.fdc.read_status(0);
+        rig.fdc.run_until(5);
+        const std::uint8_t c = rig.fdc.read_status(rig.host.now);
+        const Result r = rig.host.finish();
+        check("F7C-TIM-03", "a `now` in the past counts as the last one",
+              a == b && a == c && !r.hung,
+              hex(&a, 1) + hex(&b, 1) + show(r));
+    }
+}
+
+// --- State ----------------------------------------------------------------
+
+// Run one command; with `swap`, before every status poll the chip is saved and
+// loaded into a new one.
+std::string transcript(const Bytes& command, const Bytes& feed, bool swap, int cylinder = 0)
+{
+    Bus bus;
+    auto fdc = std::make_unique<Controller>(bus);
+    Host h(*fdc);
+    h.specify();
+    std::vector<SectorSpec> s;
+    for (int r = 1; r <= 3; ++r)
+        s.push_back(sector(r, static_cast<std::uint8_t>(r * 9)));
+    bus.track(0, cylinder) = Track::of(s);
+    bus.units[0].cylinder = cylinder;
+    std::string log;
+    if (swap)
+        h.hook = [&](Host& host) {
+            std::uint8_t state[Controller::kStateSize];
+            fdc->save(state);
+            auto next = std::make_unique<Controller>(bus);
+            if (!next->load(state, sizeof state))
+                log += "LOAD FAILED ";
+            fdc = std::move(next);
+            host.fdc = fdc.get();
+        };
+    h.send(command);
+    const Result r = h.finish(feed);
+    log += hex(r.data) + "| " + hex(r.result) + "@" + std::to_string(r.end);
+    h.wait(1'000'000);
+    log += " | " + hex(h.sense());
+    for (const auto& step : bus.steps)
+        log += std::to_string(step.first) + " ";
+    for (const auto& b : bus.track(0, cylinder).bytes)
+        log += std::to_string(b.value) + (b.mark ? "m" : "");
+    return log;
+}
+
+void state_rows()
+{
+    {
+        const std::pair<const char*, std::pair<Bytes, Bytes>> cases[] = {
+            {"read", {read_cmd(1, 3), {}}},
+            {"write", {read_cmd(2, 3, 0x45), pattern(1024)}},
+            {"format", {{0x4D, 0, 1, 5, 0x20, 0xF6}, chrn(5, 1)}},
+            {"scan", {read_cmd(1, 3, 0x51), {9}}},
+            {"read track", {read_cmd(1, 3, 0x42), {}}},
+            {"seek", {{0x0F, 0, 9}, {}}},
+            {"recalibrate", {{0x07, 0}, {}}},
+        };
+        std::string bad;
+        for (const auto& c : cases) {
+            const int cylinder = std::strcmp(c.first, "recalibrate") == 0 ? 4 : 0;
+            const std::string a = transcript(c.second.first, c.second.second, false, cylinder);
+            const std::string b = transcript(c.second.first, c.second.second, true, cylinder);
+            if (a != b || a.size() < 20)
+                bad += std::string(c.first) + " ";
+        }
+        check("F7C-ST-01", "save and load before every poll: the run continues the same", bad.empty(),
+              bad);
+    }
+    // A state taken in the middle of a data field.
+    Rig rig;
+    rig.nine();
+    rig.host.send(read_cmd(1, 9));
+    partial(rig.host, 50);
+    std::uint8_t good[Controller::kStateSize];
+    rig.fdc.save(good);
+    {
+        // Offsets of the saved layout: header 8, eight times, then the fields.
+        struct Bad {
+            std::size_t at;
+            std::uint8_t value;
+        };
+        const Bad bad[] = {{0, 'X'},   {4, 2},    {6, 1},     {74, 0xFF}, {79, 1},    {83, 2},
+                           {86, 4},    {87, 10},  {97, 10},   {98, 10},   {106, 8},   {107, 8},
+                           {109, 2},   {110, 16}, {111, 16},  {112, 128}, {113, 2},   {114, 4},
+                           {115, 2},   {130, 4},  {131, 2},   {132, 2},   {133, 2},   {134, 2},
+                           {135, 2},   {136, 2},  {137, 2},   {139, 2},   {140, 3},   {141, 16},
+                           {142, 16},  {143, 5},  {152, 3},   {153, 2},   {155, 2},   {158, 2},
+                           {250, 1},   {23, 0xFF}};
+        std::string accepted;
+        Bus bus;
+        Controller other(bus);
+        std::uint8_t before[Controller::kStateSize], after[Controller::kStateSize];
+        other.save(before);
+        for (const Bad& b : bad) {
+            std::uint8_t copy[Controller::kStateSize];
+            std::memcpy(copy, good, sizeof copy);
+            copy[b.at] = b.value;
+            if (other.load(copy, sizeof copy))
+                accepted += std::to_string(b.at) + " ";
+        }
+        if (other.load(good, sizeof good - 1) || other.load(nullptr, sizeof good))
+            accepted += "size ";
+        other.save(after);
+        const bool untouched = std::memcmp(before, after, sizeof before) == 0;
+        check("F7C-ST-02", "a bad header, enum, count or time: load fails, the chip is unchanged",
+              accepted.empty() && untouched && other.load(good, sizeof good), accepted);
+    }
+    {
+        std::uint32_t seed = 12345;
+        const auto next = [&seed] {
+            seed = seed * 1103515245u + 12345u;
+            return seed >> 16;
+        };
+        Bus bus;
+        bus.units[0].cylinder = 0;
+        std::vector<SectorSpec> s;
+        for (int r = 1; r <= 9; ++r)
+            s.push_back(sector(r));
+        bus.track(0, 0) = Track::of(s);
+        std::uint64_t accepted = 0, worst = 0;
+        for (int i = 0; i < 20000; ++i) {
+            std::uint8_t state[Controller::kStateSize];
+            std::memcpy(state, good, sizeof state);
+            const unsigned changes = 1 + next() % 8;
+            for (unsigned k = 0; k < changes; ++k)
+                state[8 + next() % 210] = static_cast<std::uint8_t>(next());
+            Controller fdc(bus);
+            if (!fdc.load(state, sizeof state))
+                continue;
+            ++accepted;
+            Clock now = 0;
+            std::uint8_t probe[Controller::kStateSize];
+            fdc.save(probe);
+            for (int k = 0; k < 8; ++k)
+                now |= Clock{probe[8 + k]} << (8 * k);
+            const std::uint64_t before = bus.calls;
+            for (int call = 0; call < 50; ++call) {
+                now += next() % 512;
+                switch (next() % 7) {
+                case 0: fdc.read_status(now); break;
+                case 1: fdc.read_data(now); break;
+                case 2: fdc.write_data(static_cast<std::uint8_t>(next()), now); break;
+                case 3: fdc.terminal_count(now); break;
+                case 4: fdc.dma_read(now); break;
+                case 5: fdc.dma_write(static_cast<std::uint8_t>(next()), now); break;
+                default: fdc.run_until(now); break;
+                }
+            }
+            worst = std::max(worst, bus.calls - before);
+        }
+        check("F7C-ST-03", "20,000 changed states, 50 calls each: no crash, bounded work",
+              accepted > 1000 && worst < 2'000'000,
+              std::to_string(accepted) + " accepted, worst " + std::to_string(worst));
+    }
+}
+
+// --- A bus that breaks its contract ---------------------------------------
+
+class BadBus final : public upd765::DriveBus {
+public:
+    int mode = 0;
+    upd765::DriveLines lines(unsigned, Clock) override
+    {
+        upd765::DriveLines l;
+        l.ready = true;
+        return l;
+    }
+    void step(unsigned, bool, Clock) override {}
+    void head_load(unsigned, bool, Clock) override {}
+    Clock next_index(unsigned, Clock after) override { return mode == 0 ? after : kNever; }
+    bool next_mark(unsigned, unsigned, upd765::Encoding, Clock from, Clock until,
+                   upd765::Mark& out) override
+    {
+        if (mode == 0)
+            out = {from - 1, from, 0xFE};  // before `from`
+        else if (mode == 1)
+            out = {from, kNever, 0xFE};
+        else
+            out = {from, from, until == 0 ? std::uint8_t{0} : std::uint8_t{0xFE}};
+        return true;
+    }
+    upd765::Cell read(unsigned, unsigned, upd765::Encoding, Clock at) override
+    {
+        return {at, mode == 1 ? kNever : at, 0};
+    }
+    upd765::Cell write(unsigned, unsigned, upd765::Encoding, Clock at, std::uint8_t,
+                       upd765::Write) override
+    {
+        return {at, mode == 1 ? kNever : at, 0};
+    }
+};
+
+void bus_rows()
+{
+    std::string bad;
+    const Bytes commands[] = {{0x4A, 0}, read_cmd(1, 2), read_cmd(1, 2, 0x45), {0x4D, 0, 2, 2, 9, 0},
+                              read_cmd(1, 2, 0x42), {0x0F, 0, 4}};
+    for (int mode = 0; mode < 3; ++mode) {
+        for (const Bytes& c : commands) {
+            BadBus bus;
+            bus.mode = mode;
+            Controller fdc(bus);
+            Host h(fdc);
+            h.specify();
+            h.send(c);
+            fdc.run_until(h.now + Clock{100'000'000});
+            if (fdc.view().phase == Phase::Execution)
+                bad += std::to_string(mode) + ":" + std::to_string(c[0]) + " ";
+        }
+    }
+    check("F7C-BUS-01", "end = start, kNever, marks before `from`: every command ends", bad.empty(),
+          bad);
+}
+
+}  // namespace
+
+int main()
+{
+    reset_rows();
+    decode_rows();
+    interrupt_rows();
+    seek_rows();
+    drive_status_rows();
+    read_rows();
+    overrun_rows();
+    write_rows();
+    track_and_id_rows();
+    format_rows();
+    scan_rows();
+    dma_and_interrupt_rows();
+    time_rows();
+    state_rows();
+    bus_rows();
+    return t765::summary();
+}
