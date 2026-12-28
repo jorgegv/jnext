@@ -7694,9 +7694,9 @@ Notes and rationale: [NEXTREG-TEST-PLAN-DESIGN.md](NEXTREG-TEST-PLAN-DESIGN.md).
 | KS3M-03 | the same with the experimental core 3.03.03 | — | pass | test/nextreg/nextreg_integration_test.cpp:9034 |
 | KS3M-04 | issue 5: the 128 upper banks x 2 halves reach 256 distinct pages; the lower 2 MB is unchanged (:3045) | — | pass | test/nextreg/nextreg_integration_test.cpp:9057 |
 | KS3M-05 | issues 2 and 4: banks 0x80 and 0xFF land in banks 0x00 and 0x7F (:5717) | — | pass | test/nextreg/nextreg_integration_test.cpp:9073 |
-| KS3M-06 | issue 5: MMU pages 0xE0-0xFD still select no RAM; writes to them leave the upper 2 MB alone (:3060-3061) | — | pass | test/nextreg/nextreg_integration_test.cpp:9084 |
-| KS3M-07 | issue 5: a soft reset keeps the upper 2 MB; a cold boot and a hard init zero it (SRAM is in no reset domain, :1730) | — | pass | test/nextreg/nextreg_integration_test.cpp:9105 |
-| KS3M-08 | one Emulator re-initialised issue 2 -> 5 -> 2 -> 5: sizes follow, DivMMC and Multiface RAM are the bytes of the current ram() | — | pass | test/nextreg/nextreg_integration_test.cpp:9121 |
+| KS3M-06 | issue 5: MMU pages 0xE0-0xFD still select no RAM; writes to them change no byte of SRAM (:3060-3061) | — | pass | test/nextreg/nextreg_integration_test.cpp:9092 |
+| KS3M-07 | issue 5: a soft reset keeps the upper 2 MB; a cold boot and a hard init zero it (SRAM is in no reset domain, :1730) | — | pass | test/nextreg/nextreg_integration_test.cpp:9113 |
+| KS3M-08 | one Emulator re-initialised issue 2 -> 5 -> 2 -> 5: sizes follow, DivMMC and Multiface RAM are the bytes of the current ram() | — | pass | test/nextreg/nextreg_integration_test.cpp:9129 |
 
 ### Companion integration suite — `test/nmi/nmi_integration_test.cpp`
 
