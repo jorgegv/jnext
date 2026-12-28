@@ -2862,11 +2862,11 @@ check('SELF-161', 'the control: that later shared assertion still answers for it
     my $build_e2e = sub {
         my ($drop_section) = @_;
         system('rm', '-rf', $E2E) == 0 or die "e2e: rm -rf: $?";
-        for my $d ('test', 'doc/testing', 'build/test', 'src/esp01/test') {
+        for my $d ('test', 'doc/testing', 'build/test', 'src/esp01/test', 'src/upd765') {
             system('mkdir', '-p', "$E2E/$d") == 0 or die "e2e: mkdir $d: $?";
         }
         for my $f ('test/unit-tests.conf', 'test/CMakeLists.txt',
-                   'src/esp01/CMakeLists.txt',
+                   'src/esp01/CMakeLists.txt', 'src/upd765/CMakeLists.txt',
                    'test/refresh-traceability-matrix.pl', 'test/SuiteSources.pm') {
             system('cp', "$REAL_ROOT/$f", "$E2E/$f") == 0
                 or die "e2e: cp $f: $?";
@@ -3438,7 +3438,8 @@ check('SELF-195', 'a suite may be a fallback elsewhere AND own its section: it p
         my (%o) = @_;
         system('rm', '-rf', $DUP) == 0 or die "dupids: rm -rf: $?";
         for my $f ('test/unit-tests.conf', 'test/CMakeLists.txt',
-                   'src/esp01/CMakeLists.txt', 'test/traceability-dup-ids.pl',
+                   'src/esp01/CMakeLists.txt', 'src/upd765/CMakeLists.txt',
+                   'test/traceability-dup-ids.pl',
                    'test/refresh-traceability-matrix.pl', 'test/SuiteSources.pm') {
             open(my $in, '<', "$REAL_ROOT/$f") or die "dupids: open $f: $!";
             my $body = do { local $/; <$in> };
@@ -3817,12 +3818,13 @@ check('SELF-239', 'a marked call is REFUSED when another call of the row has a f
 # VHDL core is consulted: both sides of every comparison run without it.
 {
     my $TR = "$FIXTURE_ROOT/logs547";
-    for my $d ('test/mmu', 'doc/testing', 'build/test', 'src/esp01', 'logs') {
+    for my $d ('test/mmu', 'doc/testing', 'build/test', 'src/esp01', 'src/upd765', 'logs') {
         system('mkdir', '-p', "$TR/$d") == 0 or die "logs547: mkdir $d: $?";
     }
     for my $f ('test/refresh-traceability-matrix.pl', 'test/SuiteSources.pm',
                'test/unit-tests.conf', 'test/CMakeLists.txt',
-               'src/esp01/CMakeLists.txt', 'doc/testing/TRACEABILITY-MATRIX.md',
+               'src/esp01/CMakeLists.txt', 'src/upd765/CMakeLists.txt',
+               'doc/testing/TRACEABILITY-MATRIX.md',
                'test/mmu/mmu_test.cpp') {
         system('cp', "$REAL_ROOT/$f", "$TR/$f") == 0 or die "logs547: cp $f: $?";
     }
