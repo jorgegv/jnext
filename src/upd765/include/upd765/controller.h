@@ -71,7 +71,8 @@ public:
     void save(std::uint8_t (&out)[kStateSize]) const;
     // False, and nothing changes, if `data` is not a valid saved state.
     bool load(const std::uint8_t* data, std::size_t size);
-    // You restarted your clock: what was `old_now` is now `new_now`.
+    // You restarted your clock: what was `old_now` is now `new_now`. Rebase the
+    // drives too (Drive::rebase), in any order.
     void rebase(Clock old_now, Clock new_now);
 
 private:

@@ -13,7 +13,7 @@
 
 // Live heap bytes, to bound what an image can make the reader allocate.
 static std::size_t g_live = 0, g_peak = 0;
-void* operator new(std::size_t size)
+[[gnu::noinline]] void* operator new(std::size_t size)
 {
     void* p = std::malloc(size + 16);
     if (!p)
@@ -24,7 +24,7 @@ void* operator new(std::size_t size)
         g_peak = g_live;
     return static_cast<char*>(p) + 16;
 }
-void operator delete(void* p) noexcept
+[[gnu::noinline]] void operator delete(void* p) noexcept
 {
     if (!p)
         return;
@@ -34,7 +34,7 @@ void operator delete(void* p) noexcept
     g_live -= size;
     std::free(base);
 }
-void operator delete(void* p, std::size_t) noexcept { operator delete(p); }
+[[gnu::noinline]] void operator delete(void* p, std::size_t) noexcept { operator delete(p); }
 
 using make_disk::Bytes;
 using t765::check;

@@ -1385,9 +1385,10 @@ bool Controller::load(const std::uint8_t* data, std::size_t size)
     return true;
 }
 
+// Only the stored times move: nothing runs, so the bus is not touched and the
+// controller and the drives can be rebased in either order.
 void Controller::rebase(Clock old_now, Clock new_now)
 {
-    advance(old_now);
     for (Clock* t : {&s_.now, &s_.rqm_at, &s_.exec_at, &s_.deadline, &s_.unload_at, &s_.poll_at,
                      &s_.search_end, &s_.position})
         detail::shift_time(*t, old_now, new_now);
