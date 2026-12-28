@@ -193,15 +193,17 @@ void reset_rows()
               std::to_string(t));
     }
     {
-        Rig rig;
-        rig.fdc.reset(1000);
-        rig.host.now = 1000;
-        rig.fdc.run_until(1000 + 8192);
-        rig.host.now += 8192;
+        Rig rig;  // unit 0 is ready: seen and served before the RESET
+        rig.host.wait(8192);
+        const Bytes before = rig.host.sense();
+        const Clock at = rig.host.now + 100;
+        rig.fdc.reset(at);
+        rig.host.now = at + 8192;
+        rig.fdc.run_until(rig.host.now);
         const bool irq = rig.fdc.interrupt();
         const Bytes r = rig.host.sense();
-        check("F7C-RST-03", "a ready drive interrupts after RESET; SIS gives C0 00 (NEC83)",
-              irq && r == Bytes{0xC0, 0x00}, hex(r));
+        check("F7C-RST-03", "a ready drive interrupts again after RESET; SIS gives C0 00 (NEC83)",
+              before == Bytes{0xC0, 0x00} && irq && r == Bytes{0xC0, 0x00}, hex(before) + hex(r));
     }
     {
         Rig rig;
@@ -781,6 +783,31 @@ void read_rows()
         check("F7C-RD-21", "FM read of an MFM track: 40 01 00 (KT write)",
               is(r, {0x40, 0x01, 0, 0, 0, 1, 2}), show(r));
     }
+    {
+        std::string got;
+        bool ok = true;
+        for (const int start : {24, 28, 30, 41, 43}) {  // bytes after the ID's CRC
+            Rig rig;
+            SectorSpec spec = sector(1);
+            spec.gap2 = start - 12;  // the run of A1 follows 12 x 00
+            rig.bus.track(0, 0) = Track::of({spec});
+            const Result r = rig.host.run(read_cmd(1, 1));
+            const bool read = start >= 29 && start <= 41;
+            ok = ok && (read ? is(r, {0x40, 0x80, 0, 0, 0, 1, 2}) && r.data.size() == 512
+                             : is(r, {0x40, 0x01, 0x01, 0, 0, 1, 2}) && r.data.empty());
+            got += std::to_string(start) + ": " + show(r) + " / ";
+        }
+        check("F7C-RD-16", "data mark at 24, 28, 30, 41, 43: missed, missed, read, read, missed "
+              "(6128 P44)", ok, got);
+    }
+    {
+        Rig rig;
+        rig.bus.track(0, 0) = Track::of({sector(1, 0x5A, 0)}, true);
+        const Result r = rig.host.run(read_cmd(1, 1, 0x06, 0, 0, 0, 0, 0x30));
+        check("F7C-RD-22", "FM, N = 0, DTL 30h: 48 bytes, the CRC good over 128 (NEC83 p.470)",
+              is(r, {0x40, 0x80, 0, 0, 0, 1, 0}) && r.data == Bytes(48, 0x5A),
+              std::to_string(r.data.size()) + " " + show(r));
+    }
 }
 
 // --- Overrun --------------------------------------------------------------
@@ -818,6 +845,31 @@ void overrun_rows()
         const Result r = h.finish();
         check("F7C-OVR-04", "the same on a 765B: the overrun is reported, 40 10 00 (NEC87 5-7)",
               head.data.size() == 511 && is(r, {0x40, 0x10, 0, 0, 0, 1, 2}), show(r));
+    }
+    {
+        // The 11th byte is read `late` clocks after it was offered.
+        std::string got;
+        bool ok = true;
+        for (const Clock late : {127, 132, 140}) {
+            Rig rig;
+            rig.nine();
+            rig.host.send(read_cmd(1, 1));
+            const Result head = partial(rig.host, 10);
+            while ((rig.host.status() & 0xE0) != 0xE0)
+                rig.host.idle();
+            rig.host.wait(late);
+            rig.fdc.read_data(rig.host.now);
+            const Result r = rig.host.finish();
+            if (late == 127)  // in time
+                ok = ok && is(r, {0x40, 0x80, 0, 0, 0, 1, 2}) && r.data.size() == 501;
+            else if (late == 132)  // one byte lost, and left out of the CRC
+                ok = ok && is(r, {0x40, 0x20, 0x20, 0, 0, 1, 2}) && r.data.size() == 500;
+            else
+                ok = ok && is(r, {0x40, 0x10, 0, 0, 0, 1, 2}) && r.data.empty();
+            got += std::to_string(r.data.size()) + ": " + show(r) + " / ";
+        }
+        check("F7C-OVR-02", "read 127, 132, 140 clocks late: in time; a byte lost (data error); "
+              "overrun (6128 P49)", ok, got);
     }
 }
 
