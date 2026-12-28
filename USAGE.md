@@ -2980,10 +2980,11 @@ Notes worth knowing:
   **--inject** or keypress still to come.
 
 - **--delayed-screenshot-layers** isolates a layer. An excluded layer is
-  composed as if its hardware enable bit were clear, so the remaining
-  ones still follow the NR 0x15 priority order and the NR 0x4A fallback
-  colour shows through where everything is transparent. Excluding `ula`
-  also removes the border: the ULA is what draws it.
+  composed as if switched off, so the remaining ones still follow the NR
+  0x15 priority order and the NR 0x4A fallback colour shows through
+  where everything is transparent. Excluding `ula` also removes the
+  border (the ULA is what draws it), and an excluded `ula` adds nothing
+  to the blend modes either.
 
 - Video recording (**--record** *FILE*, or **File \> Record MPEG4
   Video**) pipes video and audio to ffmpeg, which must be installed.

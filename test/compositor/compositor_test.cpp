@@ -351,8 +351,8 @@ static void test_TR() {
     }
 
     // TR-14: ula_en_2=0 forces ULA transparent. VHDL zxnext.vhd:7103.
-    //        Emulator lacks an NR 0x68 bit 7 path; approximated by zeroing
-    //        the ULA buffer and asserting the VHDL oracle (fallback).
+    //        Line-level approximation: an empty ULA buffer, asserting the VHDL
+    //        oracle (fallback). The NR 0x68 bit 7 path itself is UBLD-20/21.
     {
         clear_layers(r);
         r.set_layer_priority(0);
@@ -2472,10 +2472,9 @@ static void test_STEN() {
     //          tm_en_2='1'`. With ula_en_2=0 the gate must be false and the
     //          compositor must fall to the ordinary ulatm merge (7134-7135),
     //          which — with ula_transparent forced by ula_en_2=0 (VHDL
-    //          7103) — degrades to "show the TM pixel". Mirrors what
-    //          render_row does when ula_enabled_per_line_[row]=false: the
-    //          ULA line buffer is zeroed (TRANSPARENT), exactly as coded
-    //          here. Before the Task 31 fix, the stale two-term gate
+    //          7103) — degrades to "show the TM pixel". The ULA buffer is
+    //          left empty here; STEN-22 covers an opaque one.
+    //          Before the Task 31 fix, the stale two-term gate
     //          (stencil_mode_ && tm_enabled_ && !mask_tiles && !mask_ula)
     //          stayed TRUE, so the compositor computed
     //          stencil_transparent = ula_transp(true) OR tm_transp(false)
@@ -2489,7 +2488,7 @@ static void test_STEN() {
         r.stencil_mode_ = true;                 // NR 0x68 bit 0
         r.tm_enabled_   = true;                 // NR 0x6B bit 7
         r.ula_enabled_per_line_[0] = false;      // NR 0x68 bit 7 (per-line)
-        r.ula_line_[0]     = TRANSP;             // render_row zeroes ULA when disabled
+        r.ula_line_[0]     = TRANSP;             // no ULA pixel
         r.tilemap_line_[0] = PIX_TM;
         r.tm_pixel_below_[0] = false;
         uint32_t fb = Renderer::rrrgggbb_to_argb(0xE3);
@@ -2523,6 +2522,27 @@ static void test_STEN() {
               "(VHDL 7130,7112-7113)",
               got == expected,
               DETAIL("got=0x%08X exp=0x%08X", got, expected));
+    }
+
+    // STEN-22: STEN-18 as render_row leaves the line, with an OPAQUE ULA pixel
+    //          and the tilemap below: ula_transparent (VHDL 7103) still hides
+    //          the ULA, so the ulatm merge shows the TM pixel (7116).
+    {
+        clear_layers(r);
+        r.set_layer_priority(0);
+        r.stencil_mode_ = true;
+        r.tm_enabled_   = true;
+        r.ula_enabled_per_line_[0] = false;
+        r.ula_line_[0]     = PIX_ULA;
+        r.tilemap_line_[0] = PIX_TM;
+        r.tm_pixel_below_[0] = true;
+        uint32_t got = composite_one(r, Renderer::rrrgggbb_to_argb(0xE3), 0);
+        check("STEN-22",
+              "ula_en_2=0 with an opaque ULA pixel and TM below: TM shows, stencil and ULA "
+              "do not (VHDL 7103,7116,7130)",
+              got == PIX_TM,
+              DETAIL("got=0x%08X expected_tm=0x%08X", got, PIX_TM));
+        r.ula_enabled_per_line_[0] = true;
     }
 
     // STEN-20/21: Task 43 — a mid-frame NR 0x68 bit 0 (stencil_mode) write
@@ -2598,6 +2618,79 @@ static void test_STEN() {
               DETAIL("row7=0x%08X expected_and=0x%08X", out_after[7], and_argb));
 
         r.ula_enabled_per_line_[7] = true;  // restore default for later groups
+    }
+}
+
+// ── Group UBLD — ULA off (NR 0x68 bit 7), line level ─────────────────────
+//
+// ula_line_ holds an opaque ULA pixel, as render_row leaves it, with the
+// per-line enable clear. VHDL zxnext.vhd:7100 (ula_mix_transparent, no
+// ula_en_2) feeds blend 00; :7103 (ula_transparent) feeds everything else.
+// The full-Emulator rows are in compositor_integration_test.cpp (UBLD-INT).
+
+static void test_UBLD() {
+    set_group("UBLD");
+    Renderer r;
+    r.reset();
+
+    const uint32_t L2  = rgb333_to_argb8888(2, 2, 3);
+    const uint32_t ULA = rgb333_to_argb8888(4, 4, 5);
+    const uint32_t TM  = rgb333_to_argb8888(1, 2, 1);
+    const uint32_t FB  = rgb333_to_argb8888(7, 0, 0);
+
+    // UBLD-20 — the ULA/TM merge uses ula_transparent: TM below shows anyway.
+    {
+        clear_layers(r);
+        r.set_layer_priority(0);
+        r.ula_enabled_per_line_[0] = false;
+        r.ula_line_[0]       = ULA;
+        r.tilemap_line_[0]   = TM;
+        r.tm_pixel_below_[0] = true;
+        const uint32_t got = composite_one(r, FB);
+        check("UBLD-20", "order 000, ULA off, TM below the opaque ULA pixel: TM shows "
+              "(VHDL 7103,7116)", got == TM, DETAIL("got=0x%08X exp=0x%08X", got, TM));
+        r.ula_enabled_per_line_[0] = true;
+    }
+
+    // UBLD-21 — blend 10 mixes the ULA/TM merge, which drops the hidden ULA.
+    {
+        clear_layers(r);
+        r.set_layer_priority(6);
+        r.blend_mode_ = 2;
+        r.ula_enabled_per_line_[0] = false;
+        r.ula_line_[0]       = ULA;
+        r.layer2_line_[0]    = L2;
+        r.tilemap_line_[0]   = TM;
+        r.tm_pixel_below_[0] = true;
+        const uint32_t exp = rgb333_to_argb8888(3, 4, 4);
+        const uint32_t got = composite_one(r, FB);
+        check("UBLD-21", "order 110, blend 10, ULA off: Layer 2 + TM, not the ULA "
+              "(VHDL 7115-7116,7149-7151)", got == exp,
+              DETAIL("got=0x%08X exp=0x%08X", got, exp));
+        r.ula_enabled_per_line_[0] = true;
+    }
+
+    // UBLD-22 — blend 00 under a Layer 2 priority pixel still mixes the ULA.
+    {
+        uint32_t got[2] = {0, 0};
+        for (int i = 0; i < 2; ++i) {
+            clear_layers(r);
+            r.set_layer_priority(static_cast<uint8_t>(6 + i));
+            r.blend_mode_ = 0;
+            r.ula_enabled_per_line_[0] = false;
+            r.ula_line_[0]        = ULA;
+            r.layer2_line_[0]     = L2;
+            r.layer2_priority_[0] = true;
+            r.tilemap_line_[0]    = TM;
+            got[i] = composite_one(r, FB);
+            r.ula_enabled_per_line_[0] = true;
+        }
+        const uint32_t add = rgb333_to_argb8888(6, 6, 7);
+        const uint32_t sub = rgb333_to_argb8888(1, 1, 3);
+        check("UBLD-22", "orders 110/111, blend 00, ULA off, Layer 2 priority bit over an opaque "
+              "TM: the mix with the ULA colour wins (VHDL 7300,7342)",
+              got[0] == add && got[1] == sub,
+              DETAIL("110=0x%08X (exp 0x%08X) 111=0x%08X (exp 0x%08X)", got[0], add, got[1], sub));
     }
 }
 
@@ -5174,6 +5267,31 @@ static void test_LMASK() {
               DETAIL("both=0x%08X (exp sum 0x%08X)  l2only=0x%08X (exp L2 0x%08X)",
                      both, SUM_ARGB, l2_only, L2_ARGB));
     }
+
+    // LMASK-C12 — the host mask leaves the ULA out of the blend even where NR
+    // 0x68 bit 7 would not (VHDL 7100 has no ula_en_2): no "minus 5" (7314).
+    {
+        const uint32_t L2_ARGB  = rgb333_to_argb8888(2, 2, 3);
+        const uint32_t ULA_ARGB = rgb333_to_argb8888(4, 4, 5);
+        uint32_t got[2] = {0, 0};
+        for (int off = 0; off < 2; ++off) {
+            clear_layers(r);
+            r.set_layer_priority(7);
+            r.blend_mode_     = 0;
+            r.ula_enabled_per_line_[0] = (off == 0);
+            r.ula_line_[0]    = ULA_ARGB;
+            r.layer2_line_[0] = L2_ARGB;
+            r.set_layer_mask(Renderer::LAYER_LAYER2);
+            got[off] = composite_one(r, FB);
+            r.ula_enabled_per_line_[0] = true;
+        }
+        r.set_layer_mask(Renderer::LAYER_ALL);
+        check("LMASK-C12",
+              "blend mode 111 with 'ula' masked, ULA enabled and disabled: Layer 2 as it is "
+              "(VHDL 7314; the mask is host-side)",
+              got[0] == L2_ARGB && got[1] == L2_ARGB,
+              DETAIL("on=0x%08X off=0x%08X (exp L2 0x%08X)", got[0], got[1], L2_ARGB));
+    }
 }
 
 
@@ -5297,8 +5415,6 @@ struct Fix {
         r.ula().set_select_bgnd_argb(
             Renderer::fallback_to_argb(r.fallback_for_line(fb_row)));
         r.ula().render_scanline(out, fb_row, mmu, nullptr);
-        if (!r.ula_enabled_per_line_[fb_row])
-            std::fill_n(out, Renderer::FB_WIDTH, TRANSP);
         r.apply_ula_clip(out, fb_row);
     }
 
@@ -6578,6 +6694,7 @@ int main() {
     test_UTB();        printf("  Group: UTB — done\n");
     test_PFF();        printf("  Group: PFF — done\n");
     test_STEN();       printf("  Group: STEN — done\n");
+    test_UBLD();       printf("  Group: UBLD — done\n");
     test_UDIS();       printf("  Group: UDIS — done\n");
     test_SOB();        printf("  Group: SOB — done\n");
     test_LINE();       printf("  Group: LINE — done\n");

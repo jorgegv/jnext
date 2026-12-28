@@ -3424,8 +3424,8 @@ region aliased at ULA indices 0xC0-0xFF. See
 <a href="06-peripherals.html">Peripherals</a> for the Copper.</p>
 <h2 id="the-compositor">The compositor<a class="headerlink" href="#the-compositor" title="Permanent link">&para;</a></h2>
 <p><code>Renderer::render_row</code> is the whole per-row pipeline: clear the layer buffers,
-render each layer, substitute LoRes, apply the NR 0x68 b7 blank and the ULA
-clip, then call <code>composite_scanline</code>. That last step dispatches once per row on
+render each layer, substitute LoRes, apply the ULA clip, then call
+<code>composite_scanline</code>, which also applies the NR 0x68 b7 ULA disable. That last step dispatches once per row on
 the NR 0x15 priority into a <code>composite_scanline_mode&lt;PRIO&gt;</code> specialisation, so
 the per-pixel loop that follows carries no branch on the mode at all.</p>
 <p>The per-pixel logic follows the VHDL compositor point for point: per-layer
