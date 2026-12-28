@@ -1036,6 +1036,19 @@ bool Emulator::check_jns(const uint8_t* data, std::size_t len,
                     std::to_string(m.model.ram_kb) + " KB of RAM";
         return false;
     }
+    if (declared > ram_.size()) {
+        std::vector<uint8_t> bytes;
+        std::string read_why;
+        if (!zip.read("mem/ram.bin", bytes, read_why)) {
+            v.refusal = "mem/ram.bin: " + read_why;
+            return false;
+        }
+        if (std::any_of(bytes.begin() + static_cast<std::ptrdiff_t>(ram_.size()),
+                        bytes.end(), [](uint8_t b) { return b != 0; })) {
+            v.refusal = "the snapshot uses RAM above 2 MB; start with --board issue5";
+            return false;
+        }
+    }
     return true;
 }
 
