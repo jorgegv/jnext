@@ -244,8 +244,9 @@ void Controller::dma_write(std::uint8_t value, Clock now)
 }
 
 // A seek or ready cause holds INT until SENSE INTERRUPT takes it (NEC83
-// p.474), whatever else the host writes. It is not shown during an execution
-// phase, where INT asks for bytes, nor while SENSE INTERRUPT is answered.
+// p.474), whatever else the host writes. It is not shown while SENSE INTERRUPT
+// is answered, nor during an execution phase: in non-DMA mode INT asks for
+// bytes there; in DMA mode hiding it is our choice.
 bool Controller::interrupt() const
 {
     if (s_.irq)

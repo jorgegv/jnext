@@ -31,7 +31,7 @@ mentions them, so a test can no longer be absent from this document.
 | Compositor                                 |   320 |  320 |    0 |    0 |       0 |          0 |
 | Audio                                      |   649 |  649 |    0 |    0 |       0 |          0 |
 | DMA                                        |   405 |  405 |    0 |    0 |       0 |          0 |
-| Floppy library                             |   165 |  165 |    0 |    0 |       0 |          0 |
+| Floppy library                             |   168 |  168 |    0 |    0 |       0 |          0 |
 | DivMMC+SPI                                 |   179 |  179 |    0 |    0 |       0 |          0 |
 | Multiface                                  |    58 |   58 |    0 |    0 |       0 |          0 |
 | CTC+Interrupts                             |   215 |  215 |    0 |    0 |       0 |          0 |
@@ -73,9 +73,9 @@ mentions them, so a test can no longer be absent from this document.
 | Companion: uart_integration_native_test    |     4 |    4 |    0 |    0 |       0 |          0 |
 | Companion: uart_posix_test                 |    71 |   71 |    0 |    0 |       0 |          0 |
 | Companion: nextpi_test                     |   112 |  112 |    0 |    0 |       0 |          0 |
-| **Total**                                  |  7607 | 7607 |    0 |    0 |       0 |          0 |
+| **Total**                                  |  7610 | 7610 |    0 |    0 |       0 |          0 |
 
-Rows the sections above carry: **7607**. Distinct row IDs recorded anywhere in this document (every table, including "Extra coverage"): **7020**. Rows the 282 suites declared in `test/unit-tests.conf` run live: **20967**.
+Rows the sections above carry: **7610**. Distinct row IDs recorded anywhere in this document (every table, including "Extra coverage"): **7023**. Rows the 282 suites declared in `test/unit-tests.conf` run live: **20970**.
 
 The `Rows` column counts rows that publish a **`Status`**, so it equals pass+fail+skip+missing by construction. A further **0** rows live in the 4-column "Extra coverage (not in plan)" tables, which have no `Status` column: their `VHDL file:line` and `Test file:line` ARE recomputed on every run (they were not, for two years — GH #192), and a row asserted nowhere reads `missing` in the location column exactly as it would in a main table. A further **0** rows sit in **0** tables that carry neither column and are therefore not refreshed at all; each says so above itself.
 
@@ -3119,35 +3119,38 @@ Notes and rationale: [FLOPPY-TEST-PLAN-DESIGN.md](FLOPPY-TEST-PLAN-DESIGN.md).
 | F7C-TC-06 | scan, TC between sectors: not satisfied, at once (NEC83 p.473) | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:1414 |
 | F7C-TC-07 | read, TC between sectors: ends at once, R of the next (NEC83 p.471) | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:1426 |
 | F7C-TC-08 | FORMAT by DMA: TC does not end it, the track is whole (NEC87 5-4) | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:1441 |
-| F7C-CLK-01 | run_until(kNever) when idle lets no time pass | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:1459 |
-| F7C-CLK-02 | in execution and result phases too, and the command goes on | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:1474 |
-| F7C-CLK-03 | near the end of the Clock every call returns and the state loads | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:1493 |
-| F7C-CLK-04 | rebase() to 0 keeps the phase of the drive poll | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:1514 |
-| F7C-CLK-05 | rebase() past the time limit: a state that loads, calls return | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:1528 |
-| F7C-INT-02 | a pending cause holds INT until SENSE INTERRUPT takes it (NEC83 p.474) | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:1592 |
-| F7C-DMA-03 | in non-DMA mode dma_read() and dma_write() take no byte | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:1616 |
-| F7C-OVR-06 | 765A write, only the last byte missing: no overrun (NEC87 5-7) | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:1636 |
-| F7C-OVR-07 | the same on a 765B: 40 10 00, the register value written (NEC87 5-7) | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:1639 |
-| F7C-OVR-08 | a write of one byte, never given: no overrun on a 765A only (NEC87 5-7) | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:1657 |
-| F7C-OVR-09 | 765A scan, the last byte missing: overrun all the same (NEC87 5-7) | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:1667 |
-| F7C-OVR-10 | after an overrun INT is low until the result | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:1679 |
-| F7C-OVR-11 | FM: a byte may wait 250 clocks (6128 P49, doubled for FM) | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:1691 |
-| F7C-FLT-01 | FAULT raised during a data field: 50 at its end (NEC83 p.472) | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:1701 |
-| F7C-FLT-02 | FAULT raised during FORMAT: 50 (NEC83 p.472) | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:1708 |
-| F7C-NRD-01 | READY lost during FORMAT: 48 before the next sector (KT) | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:1717 |
-| F7C-NRD-02 | READY lost as a sector ends: 48 at once, not at the next ID (KT) | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:1733 |
-| F7C-NRD-03 | the same in READ TRACK (KT) | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:1736 |
-| F7C-FMT-07 | FORMAT with GPL 0 lays a gap 3 of 256 bytes (KT format_GPL_all) | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:1749 |
-| F7C-RT-04 | READ TRACK with EOT 0 reads on past one sector: EOT 0 = 256 (HC) | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:1757 |
-| F7C-BUS-02 | cells before the instant asked count as one clock each, from then on | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:1775 |
+| F7C-TC-09 | scan, TC at once after a byte in a sector: it is compared, none asked after | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:1465 |
+| F7C-CLK-01 | run_until(kNever) when idle lets no time pass | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:1481 |
+| F7C-CLK-02 | in execution and result phases too, and the command goes on | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:1496 |
+| F7C-CLK-03 | near the end of the Clock every call returns and the state loads | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:1515 |
+| F7C-CLK-04 | rebase() to 0 keeps the phase of the drive poll | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:1536 |
+| F7C-CLK-05 | rebase() past the time limit: a state that loads, calls return | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:1550 |
+| F7C-CLK-06 | rebase() from an instant behind the chip's time: from the chip's time | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:1560 |
+| F7C-INT-02 | a pending cause holds INT until SENSE INTERRUPT takes it (NEC83 p.474) | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:1624 |
+| F7C-DMA-03 | in non-DMA mode dma_read() and dma_write() take no byte | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:1648 |
+| F7C-OVR-06 | 765A write, only the last byte missing: no overrun (NEC87 5-7) | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:1668 |
+| F7C-OVR-07 | the same on a 765B: 40 10 00, the register value written (NEC87 5-7) | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:1671 |
+| F7C-OVR-08 | a write of one byte, never given: no overrun on a 765A only (NEC87 5-7) | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:1689 |
+| F7C-OVR-09 | 765A scan, the last byte missing: overrun all the same (NEC87 5-7) | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:1699 |
+| F7C-OVR-10 | after an overrun INT is low until the result | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:1711 |
+| F7C-OVR-11 | FM: a byte may wait 250 clocks (6128 P49, doubled for FM) | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:1723 |
+| F7C-FLT-01 | FAULT raised during a data field: 50 at its end (NEC83 p.472) | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:1733 |
+| F7C-FLT-02 | FAULT raised during FORMAT: 50 (NEC83 p.472) | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:1740 |
+| F7C-NRD-01 | READY lost during FORMAT: 48 before the next sector (KT) | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:1749 |
+| F7C-NRD-02 | READY lost as a sector ends: 48 at once, not at the next ID (KT) | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:1765 |
+| F7C-NRD-03 | the same in READ TRACK (KT) | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:1768 |
+| F7C-FMT-07 | FORMAT with GPL 0 lays a gap 3 of 256 bytes (KT format_GPL_all) | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:1781 |
+| F7C-RT-04 | READ TRACK with EOT 0 reads on past one sector: EOT 0 = 256 (HC) | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:1789 |
+| F7C-BUS-02 | cells before the instant asked count as one clock each, from then on | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:1807 |
 | F7C-TIM-01 | clock steps of 1, 7, 1000 or one jump: same bytes, same instants | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:1272 |
 | F7C-TIM-02 | 10^12 idle clocks: under 100 bus calls | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:1283 |
 | F7C-TIM-03 | a `now` in the past counts as the last one | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:1297 |
-| F7C-ST-01 | save and load before every poll: the run continues the same | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:1910 |
-| F7C-ST-02 | a bad header, enum, count or time: load fails, the chip is unchanged | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:1949 |
-| F7C-ST-05 | a search end over two waits ahead is refused; a past position is cheap | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:1984 |
-| F7C-ST-03 | 20,000 changed states, 50 calls each: no crash, bounded work | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:2030 |
-| F7C-BUS-01 | end = start, kNever, marks before `from`: every command ends | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:2090 |
+| F7C-ST-01 | save and load before every poll: the run continues the same | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:1942 |
+| F7C-ST-02 | a bad header, enum, count or time: load fails, the chip is unchanged | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:1981 |
+| F7C-ST-05 | a search end over two waits ahead is refused; a past position is cheap | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:2016 |
+| F7C-ST-06 | a state whose time is past the time limit is refused | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:2033 |
+| F7C-ST-03 | 20,000 changed states, 50 calls each: no crash, bounded work | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:2079 |
+| F7C-BUS-01 | end = start, kNever, marks before `from`: every command ends | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:2139 |
 | F7M-CRC-01 | the CRC after A1 A1 A1 is CDB4; of "123456789" 29B1 (CRC-CCITT) | (uPD765 datasheets) | pass | src/upd765/test/upd765_medium_test.cpp:87 |
 | F7M-CRC-02 | ID FE 00 00 01 02 carries CA 6F | (uPD765 datasheets) | pass | src/upd765/test/upd765_medium_test.cpp:99 |
 | F7M-CRC-03 | FB and 512 x E5 carry C4 0B | (uPD765 datasheets) | pass | src/upd765/test/upd765_medium_test.cpp:100 |

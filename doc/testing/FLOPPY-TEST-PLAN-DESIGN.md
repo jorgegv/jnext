@@ -102,11 +102,13 @@ target; `make upd765-standalone-check` also builds them outside the source tree.
 | F7C-TC-06 | scan, TC between sectors: not satisfied, at once (NEC83 p.473) |
 | F7C-TC-07 | read, TC between sectors: ends at once, R of the next (NEC83 p.471) |
 | F7C-TC-08 | FORMAT by DMA: TC does not end it, the track is whole (NEC87 5-4) |
+| F7C-TC-09 | scan, TC at once after a byte in a sector: it is compared, none asked after |
 | F7C-CLK-01 | run_until(kNever) when idle lets no time pass |
 | F7C-CLK-02 | in execution and result phases too, and the command goes on |
 | F7C-CLK-03 | near the end of the Clock every call returns and the state loads |
 | F7C-CLK-04 | rebase() to 0 keeps the phase of the drive poll |
 | F7C-CLK-05 | rebase() past the time limit: a state that loads, calls return |
+| F7C-CLK-06 | rebase() from an instant behind the chip's time: from the chip's time |
 | F7C-INT-02 | a pending cause holds INT until SENSE INTERRUPT takes it (NEC83 p.474) |
 | F7C-DMA-03 | in non-DMA mode dma_read() and dma_write() take no byte |
 | F7C-OVR-06 | 765A write, only the last byte missing: no overrun (NEC87 5-7) |
@@ -129,6 +131,7 @@ target; `make upd765-standalone-check` also builds them outside the source tree.
 | F7C-ST-01 | save and load before every poll: the run continues the same |
 | F7C-ST-02 | a bad header, enum, count or time: load fails, the chip is unchanged |
 | F7C-ST-05 | a search end over two waits ahead is refused; a past position is cheap |
+| F7C-ST-06 | a state whose time is past the time limit is refused |
 | F7C-ST-03 | 20,000 changed states, 50 calls each: no crash, bounded work |
 | F7C-BUS-01 | end = start, kNever, marks before `from`: every command ends |
 

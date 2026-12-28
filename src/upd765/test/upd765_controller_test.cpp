@@ -1443,6 +1443,28 @@ void terminal_count_rows()
                   field_of(rig.bus.track(0, 0), 9).data == Bytes(512, 0xE5),
               show(r));
     }
+    {
+        const Bytes cmd = read_cmd(1, 9, 0x51, 0, 0, 2, 0, 1);
+        Rig rig;
+        rig.nine();
+        rig.host.send(cmd);
+        partial(rig.host, 99, {0x11});
+        rig.host.wait_rqm();
+        // Byte 100 and TC at one instant: the disk has not reached that byte yet.
+        rig.fdc.write_data(0x12, rig.host.now);
+        rig.fdc.terminal_count(rig.host.now);
+        std::size_t asked = 0;
+        for (int i = 0; i < 100'000 && rig.fdc.view().phase == Phase::Execution; ++i) {
+            if ((rig.host.status() & 0xA0) == 0xA0) {
+                ++asked;
+                rig.fdc.write_data(0x12, rig.host.now);
+            }
+            rig.host.idle();
+        }
+        const Result r = rig.host.finish();
+        check("F7C-TC-09", "scan, TC at once after a byte in a sector: it is compared, none asked after",
+              asked == 0 && is(r, {0, 0, 0x04, 0, 0, 1, 2}), std::to_string(asked) + " " + show(r));
+    }
 }
 
 // --- Times at the ends of the Clock ---------------------------------------
@@ -1527,6 +1549,16 @@ void clock_rows()
         rig.fdc.run_until(kNever - 1);
         check("F7C-CLK-05", "rebase() past the time limit: a state that loads, calls return",
               loads && rig.fdc.next_event() == kNever);
+    }
+    {
+        Rig rig;
+        rig.host.wait(100'000 - rig.host.now);
+        // old_now behind what the chip has already seen counts as the chip's time:
+        // the next poll, 6496 clocks ahead, stays 6496 clocks ahead.
+        rig.fdc.rebase(50'000, 0);
+        const Clock next = rig.fdc.next_event();
+        check("F7C-CLK-06", "rebase() from an instant behind the chip's time: from the chip's time",
+              next == 13 * 8192 - 100'000, std::to_string(next));
     }
 }
 
@@ -1983,6 +2015,23 @@ void state_rows()
         const std::uint64_t cost = rig.bus.calls - before;
         check("F7C-ST-05", "a search end over two waits ahead is refused; a past position is cheap",
               refused && taken && late && cost < 100, std::to_string(cost));
+    }
+    {
+        Bus bus;
+        Controller idle(bus);
+        std::uint8_t state[Controller::kStateSize];
+        idle.save(state);
+        const auto put = [&state](std::size_t at, Clock value) {
+            for (int k = 0; k < 8; ++k)
+                state[at + k] = static_cast<std::uint8_t>(value >> (8 * k));
+        };
+        Controller other(bus);
+        put(8, upd765::kTimeLimit + 1);
+        const bool refused = !other.load(state, sizeof state);
+        put(8, upd765::kTimeLimit);
+        const bool taken = other.load(state, sizeof state);
+        check("F7C-ST-06", "a state whose time is past the time limit is refused", refused && taken,
+              std::to_string(refused) + " " + std::to_string(taken));
     }
     {
         std::uint32_t seed = 12345;

@@ -53,6 +53,9 @@ public:
     void dma_write(std::uint8_t value, Clock now);  // DACK + WR
 
     // --- Pins the host watches ---
+    // INT is a level. A seek that ends during a data command shares one rise
+    // with that command's result: a host that reacts to edges must look at the
+    // level again after it has served one cause.
     bool interrupt() const;    // INT
     bool dma_request() const;  // DRQ
     // The earliest instant at which a pin may change without a call from you;

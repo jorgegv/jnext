@@ -4,7 +4,8 @@
 // select lines to drives; it is the DriveBus you give to a Controller.
 //
 // Call order: before a Drive is changed (set_motor, insert, eject) at time
-// `now`, call Controller::run_until(now).
+// `now`, call Controller::run_until(now). Unlike the chip, a Drive takes a
+// `now` above kTimeLimit, kNever included, as kTimeLimit, not as "no time".
 #pragma once
 
 #include <array>
@@ -34,7 +35,9 @@ public:
 
     explicit Drive(DriveProfile profile = {});
 
-    // Puts a disk in; returns the one that was in. The drive owns it.
+    // Puts a disk in; returns the one that was in. The drive owns it. The motor
+    // and the head stay as they are; a turning disk put in is not READY until
+    // it has spun up.
     std::optional<Disk> insert(Disk disk, Clock now);
     std::optional<Disk> eject(Clock now);
     Disk* disk() { return disk_ ? &*disk_ : nullptr; }  // nullptr: empty
