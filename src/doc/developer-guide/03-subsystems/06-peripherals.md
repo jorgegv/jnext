@@ -779,9 +779,13 @@ The disks live in memory. Only `Plus3Floppy::save()` / `save_as()` write a host
 file, through a temporary file renamed over it; `floppy_at_exit()`
 (`src/platform/floppy_exit.h`) is the one place a run saves by itself
 (`--disk-save`). A cold boot carries the drives to the new `Emulator`
-(`take_floppy()` / `carry_floppy()`). Rewind saves the chip and drives (a fixed
-block, zero when there is no interface) and not the disks; anything that changes
-a disk from the host empties the rewind ring. A `.jns` adds `state/fdc.json`,
+(`take_floppy()` / `carry_floppy()`). Rewind saves the chip and drives, in a
+block at the end of the stream that exists only with the interface attached, and
+not the disks; anything that changes a disk from the host empties the rewind
+ring. The motor latch and NR `0x81` bit 3 are two spare bits of the stream's
+stackless-NMI byte, so a machine without the interface has a stream of the same
+length as ever.
+A `.jns` adds `state/fdc.json`,
 `media.floppy_a`/`floppy_b` and, for a disk no file holds as it is,
 `mem/floppy_a.bin`.
 

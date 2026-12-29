@@ -213,6 +213,7 @@ bool Emulator::save_jns_floppy_(jnext::jns::SnapshotWriter& w, std::string& why)
 {
     nlohmann::json j;
     j["now"] = std::to_string(clock_.get());
+    j["nr81_fdc"] = (nr_81_ & 0x08) != 0;
     const auto c = floppy_->controller_state();
     j["controller"] = hex_of(c.data(), c.size());
     for (int d = 0; d < Plus3Floppy::kDrives; ++d) {
@@ -328,6 +329,10 @@ void Emulator::load_jns_floppy_(const jnext::zip::Reader& zip, const jnext::jns:
          floppy_->load_drive_state(1, drive[1].data(), drive[1].size());
     if (ok) {
         floppy_->rebase(then, now);
+        // NR 0x81 bit 3 is not in the .jns NextREG state: the program's choice travels here.
+        if (j.contains("nr81_fdc") && j.at("nr81_fdc").is_boolean())
+            nr_81_ = static_cast<uint8_t>((nr_81_ & ~0x08) | (j.at("nr81_fdc").get<bool>() ? 0x08 : 0));
+        update_floppy_motor_();
     } else {
         warn("the saved floppy controller state is not valid; the controller is reset");
         fresh_chip();

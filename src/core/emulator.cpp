@@ -15954,8 +15954,11 @@ void Emulator::save_state(StateWriter& w) const
     // (0 or 1) has no prefix pending.
     {
         const uint8_t pp = cpu_.prefix_pending();
+        // Bits 4 and 5 (GH #657): the +3 motor latch and NR 0x81 bit 3 (expbus_fdc), carried
+        // here so that the stream of a machine without the floppy interface keeps its length.
         w.write_u8(static_cast<uint8_t>((cpu_.stackless_retn_active() ? 1 : 0) |
-                                        (pp == 0xDD ? 2 : pp == 0xFD ? 4 : 0)));
+                                        (pp == 0xDD ? 2 : pp == 0xFD ? 4 : 0) |
+                                        (port_1ffd_motor_ ? 0x10 : 0) | (nr_81_ & 0x08 ? 0x20 : 0)));
     }
     put_sentinel();   // "stackless_nmi"
 
@@ -16032,16 +16035,13 @@ void Emulator::save_state(StateWriter& w) const
     sd_card2_.save_state(w);
     put_sentinel();   // "sdcard2"
 
-    // GH #657: the motor latch, on every board (the Multiface reads it), then on an issue 5
-    // board a fixed-size block of the floppy controller and drive mechanics, zero when no
-    // interface is attached, so the stream length depends on the board alone. Disk contents
-    // are not rewound, as the SD card's are not.
-    w.write_bool(port_1ffd_motor_);
-    if (config_.board == Board::Issue5) {
-        if (floppy_) floppy_->save_state(w);
-        else Plus3Floppy::save_detached_state(w);
+    // GH #657: the floppy controller and drive mechanics, appended only with the interface attached
+    // (which a session does not change without a cold boot), so every other machine's stream is as it
+    // was. Disk contents are not rewound, as the SD card's are not.
+    if (floppy_) {
+        floppy_->save_state(w);
+        put_sentinel();   // "floppy"
     }
-    put_sentinel();   // "floppy"
 
     // Task 60b — bounds check: a snapshot buffer smaller than the state
     // stream would previously scribble past the allocation silently; the
@@ -16464,8 +16464,8 @@ bool Emulator::load_state(StateReader& r)
     if (!r.eof()) {
         const uint8_t v = r.read_u8();
         // Bit 0 the stackless latch, bit 1 a pending DD, bit 2 a pending FD (GH #584); both
-        // prefix bits, or any other bit, is a corrupt stream.
-        if ((v & ~uint8_t{7}) != 0 || (v & 6) == 6) {
+        // prefix bits, or a bit other than these and 4-5 (the floppy latches), is a corrupt stream.
+        if ((v & ~uint8_t{0x37}) != 0 || (v & 6) == 6) {
             last_state_error_ = "bad-prefix-pending";
             ++state_error_generation_;
             Log::emulator()->error("load_state: stackless/prefix byte {:#04x} is not valid", v);
@@ -16473,6 +16473,8 @@ bool Emulator::load_state(StateReader& r)
         }
         cpu_.set_stackless_retn_active_for_load((v & 1) != 0);
         cpu_.set_prefix_pending_for_load((v & 2) ? 0xDD : (v & 4) ? 0xFD : 0);
+        port_1ffd_motor_ = (v & 0x10) != 0;
+        nr_81_ = static_cast<uint8_t>((nr_81_ & ~0x08) | ((v & 0x20) ? 0x08 : 0));
         if (!check_sentinel("stackless_nmi")) return false;
     } else {
         cpu_.set_stackless_retn_active_for_load(false);
@@ -16554,24 +16556,18 @@ bool Emulator::load_state(StateReader& r)
         if (!r.eof()) {
             sd_card2_.load_state(r);
             if (!check_sentinel("sdcard2")) return false;
-            // GH #657: the motor latch and, on an issue 5 board, the floppy block (the
-            // disks stay as they are: they are not rewound).
-            if (!r.eof()) {
-                port_1ffd_motor_ = r.read_bool();
-                if (config_.board == Board::Issue5) {
-                    bool restored = false;
-                    if (floppy_) restored = floppy_->load_state(r);
-                    else r.read_bytes(nullptr, Plus3Floppy::kStateSize);
-                    if (floppy_ && !restored) {
-                        // Recorded with no interface (warm start, instant boot): the live
-                        // drives keep their disks; chip and mechanics start as after a reset.
-                        floppy_->set_motor(false, floppy_old_clock);
-                        floppy_->rebase(floppy_old_clock, clock_.get());
-                        floppy_->reset(clock_.get());
-                        update_floppy_motor_();
-                    }
+            // GH #657: the floppy block (the disks stay as they are: they are not rewound).
+            if (floppy_) {
+                if (!r.eof() && floppy_->load_state(r)) {
+                    if (!check_sentinel("floppy")) return false;
+                } else {
+                    // Recorded with no interface (warm start, instant boot): the live drives keep
+                    // their disks; chip and mechanics start as after a reset.
+                    floppy_->set_motor(false, floppy_old_clock);
+                    floppy_->rebase(floppy_old_clock, clock_.get());
+                    floppy_->reset(clock_.get());
+                    update_floppy_motor_();
                 }
-                if (!check_sentinel("floppy")) return false;
             }
         }
     }

@@ -1939,14 +1939,19 @@ The entries say which frontends use the key: the Qt window, the SDL-only build
 `floppy.attached` *true|false*
 :   The +3 floppy interface on the KS3 board; **\--floppy**. All frontends.
 
-`floppy.disk_a` *FILE*, `floppy.disk_b` *FILE*
-:   The disk image in drive A or B at start; **\--disk-a** and **\--disk-b**.
-    Empty means no disk. A saved file that no longer exists is reported and the
-    drive is left empty. All frontends.
+`floppy.disk_a` *FILE*
+:   The disk image in drive A at start; **\--disk-a**. Empty means no disk. A
+    saved file that no longer exists is reported and the drive is left empty.
+    All frontends.
 
-`floppy.disk_a_readonly` *true|false*, `floppy.disk_b_readonly` *true|false*
-:   Write protect drive A or B at start; **\--disk-a-readonly** and
-    **\--disk-b-readonly**. All frontends.
+`floppy.disk_b` *FILE*
+:   The same for drive B; **\--disk-b**. All frontends.
+
+`floppy.disk_a_readonly` *true|false*
+:   Write protect drive A at start; **\--disk-a-readonly**. All frontends.
+
+`floppy.disk_b_readonly` *true|false*
+:   Write protect drive B at start; **\--disk-b-readonly**. All frontends.
 
 `floppy.save_on_exit` *true|false*
 :   Write changed disks back at exit; **\--disk-save**. All frontends.

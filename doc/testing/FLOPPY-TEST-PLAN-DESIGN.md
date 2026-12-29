@@ -222,11 +222,11 @@ sections, and by the regression rows `floppy-boot-func`, `floppy-basic-func` and
 | K3F-SPD-01 | NR 07=3 then bus on: 3.5 MHz, and NR 07 keeps 3 |
 | K3F-SPD-02 | bus off: 28 MHz again |
 | K3F-SPD-03 | NR 07 written while the bus is on is stored, and used when it goes off |
-| K3F-SPD-04 | a state saved with the bus on loads at 3.5 MHz |
+| K3F-SPD-04 | a state saved with the bus on loads at 3.5 MHz, contention included |
 | K3F-TIM-01 | a read gives a byte every 896 master cycles (250 kbit/s) at 50 and 60 Hz |
 | K3F-TIM-02 | a Z80 loop reads a whole sector: 512 bytes, result 40 80 00 |
 | K3F-STA-01 | a state restored in the middle of a sector reads on as the unbroken run |
-| K3F-STA-02 | on issue 5 the stream is as long detached, attached and with a disk in |
+| K3F-STA-02 | the stream grows only with the interface attached, a disk in or not |
 | K3F-STA-03 | issues 2 and 4 carry no floppy block; the latch comes back after a restore |
 | K3F-STA-04 | .jns with an unmodified disk: its path and hash, no contents, and it is back |
 | K3F-STA-05 | .jns with a changed disk: the changed contents come back, the file is untouched |

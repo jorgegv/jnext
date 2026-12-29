@@ -18,6 +18,7 @@
 #include <zlib.h>
 
 #include "core/clock.h"
+#include "memory/contention.h"
 #include "core/emulator.h"
 #include "core/log.h"
 #include "core/program_archive.h"
@@ -489,8 +490,10 @@ void test_speed()
     Machine o(config());
     StateReader r(state.data(), state.size());
     const bool loaded = o.emu->load_state(r);
-    check("K3F-SPD-04", "a state saved with the bus on loads at 3.5 MHz",
-          loaded && o.emu->clock().cpu_divisor() == 8, std::to_string(o.emu->clock().cpu_divisor()));
+    check("K3F-SPD-04", "a state saved with the bus on loads at 3.5 MHz, contention included",
+          loaded && o.emu->clock().cpu_divisor() == 8 && o.emu->contention().cpu_speed() == 0,
+          std::to_string(o.emu->clock().cpu_divisor()) + " " +
+              std::to_string(o.emu->contention().cpu_speed()));
 }
 
 // ── TIM: the disk turns in real time ─────────────────────────────────────────
@@ -505,7 +508,7 @@ void test_timing(const std::string& disk)
         m->start_read(1);
         std::vector<uint64_t> at;
         for (int i = 0; i < 5; ++i) {
-            while (!(m->msr() & 0x80)) m->tick(1);
+            for (int k = 0; k < 100000000 && !(m->msr() & 0x80); ++k) m->tick(1);
             at.push_back(m->emu->clock().get());
             m->in(0x3FFD);
         }
@@ -631,6 +634,7 @@ void test_state(const std::string& disk)
     const Bytes state = state_of(*m->emu);
     const Bytes a = m->exec_read();
     const Bytes ra = m->result();
+    m->nr(0x81, 0x00);   // the floppy signals and the latch off: the restore brings them back
     const bool loaded = restore(*m->emu, state);
     const Bytes b = m->exec_read();
     const Bytes rb = m->result();
@@ -641,27 +645,34 @@ void test_state(const std::string& disk)
     Machine detached(config(Board::Issue5, false));
     Machine empty(config());
     auto full = ready_machine(disk);
+    Machine i2(config(Board::Issue2, false));
+    Machine i4(config(Board::Issue4, false));
     const std::size_t s0 = state_of(*detached.emu).size();
     const std::size_t s1 = state_of(*empty.emu).size();
     const std::size_t s2 = state_of(*full->emu).size();
-    check("K3F-STA-02", "on issue 5 the stream is as long detached, attached and with a disk in",
-          s0 == s1 && s1 == s2,
-          std::to_string(s0) + " " + std::to_string(s1) + " " + std::to_string(s2));
-
-    Machine i2(config(Board::Issue2, false));
-    Machine i4(config(Board::Issue4, false));
     const std::size_t n2 = state_of(*i2.emu).size();
     const std::size_t n4 = state_of(*i4.emu).size();
+    // the floppy block and its sentinel
+    const std::size_t block = Plus3Floppy::kStateSize + 4;
+    check("K3F-STA-02", "the stream grows only with the interface attached, a disk in or not",
+          s1 == s0 + block && s2 == s1,
+          std::to_string(s0) + " " + std::to_string(s1) + " " + std::to_string(s2));
+
     Machine l(config(Board::Issue2, false));
+    l.emu->multiface().set_enabled(true);
+    l.emu->multiface().set_mode(0x00);   // MF+3, whose 1FFD readback shows the latch
+    l.emu->multiface().button_press();
     l.nr(0x81, 0x08);
     l.out(0x1FFD, 0x08);
     const Bytes with_latch = state_of(*l.emu);
     l.out(0x1FFD, 0x00);
+    const uint8_t cleared = l.in(0x113F);
     restore(*l.emu, with_latch);
+    const uint8_t restored = l.in(0x113F);
     check("K3F-STA-03", "issues 2 and 4 carry no floppy block; the latch comes back after a restore",
-          // issue 5 also has the second 2 MB of RAM
-          n2 == n4 && s0 == n2 + 2 * 1024 * 1024 + Plus3Floppy::kStateSize && state_of(*l.emu) == with_latch,
-          std::to_string(n2) + " " + std::to_string(s0));
+          // detached, issue 5 differs from them by its second 2 MB of RAM only
+          n2 == n4 && s0 == n2 + 2 * 1024 * 1024 && !(cleared & 0x08) && (restored & 0x08),
+          std::to_string(n2) + " " + std::to_string(s0) + " " + hex(cleared) + " " + hex(restored));
 
     // .jns
     const std::string plain = file_at("plain.jns");
@@ -683,16 +694,18 @@ void test_state(const std::string& disk)
     Machine v2(config());
     const bool vok = v2.emu->load_jns_file(mod);
     Bytes got;
+    // The program's NR 0x81 and NR 0x80 came with the snapshot: the interface answers at once.
+    const uint8_t answers = v2.msr();
     if (vok && v2.floppy() && v2.floppy()->present(0)) {
-        v2.bus_on();
         v2.motor_on();
         v2.specify();
         got = v2.read_sector(2);
     }
     check("K3F-STA-05", ".jns with a changed disk: the changed contents come back, the file is untouched",
-          vsaved && vok && has_name(zip_names(mod), "mem/floppy_a.bin") && got == Bytes(512, 0x5A) &&
+          vsaved && vok && answers == 0x80 && has_name(zip_names(mod), "mem/floppy_a.bin") &&
+              got == Bytes(512, 0x5A) &&
               get_file(changed_disk) == disk_image(),
-          std::to_string(got.size()) + " " + warnings_of(*v2.emu));
+          std::to_string(got.size()) + " " + hex(answers) + " " + warnings_of(*v2.emu));
 
     const std::string gone_disk = new_disk("gone.dsk");
     const std::string gone = file_at("gone.jns");

@@ -6670,13 +6670,18 @@ Surrounding blanks are removed. All frontends.</dd>
 <dt><code>floppy.attached</code> <em>true|false</em></dt>
 <dd>The +3 floppy interface on the KS3 board; <strong>--floppy</strong>. All
 frontends.</dd>
-<dt><code>floppy.disk_a</code> <em>FILE</em>, <code>floppy.disk_b</code> <em>FILE</em></dt>
-<dd>The disk image in drive A or B at start; <strong>--disk-a</strong> and
-<strong>--disk-b</strong>. Empty means no disk. A saved file that no longer
-exists is reported and the drive is left empty. All frontends.</dd>
-<dt><code>floppy.disk_a_readonly</code> <em>true|false</em>, <code>floppy.disk_b_readonly</code> <em>true|false</em></dt>
-<dd>Write protect drive A or B at start; <strong>--disk-a-readonly</strong> and
-<strong>--disk-b-readonly</strong>. All frontends.</dd>
+<dt><code>floppy.disk_a</code> <em>FILE</em></dt>
+<dd>The disk image in drive A at start; <strong>--disk-a</strong>. Empty means no
+disk. A saved file that no longer exists is reported and the drive
+is left empty. All frontends.</dd>
+<dt><code>floppy.disk_b</code> <em>FILE</em></dt>
+<dd>The same for drive B; <strong>--disk-b</strong>. All frontends.</dd>
+<dt><code>floppy.disk_a_readonly</code> <em>true|false</em></dt>
+<dd>Write protect drive A at start; <strong>--disk-a-readonly</strong>. All
+frontends.</dd>
+<dt><code>floppy.disk_b_readonly</code> <em>true|false</em></dt>
+<dd>Write protect drive B at start; <strong>--disk-b-readonly</strong>. All
+frontends.</dd>
 <dt><code>floppy.save_on_exit</code> <em>true|false</em></dt>
 <dd>Write changed disks back at exit; <strong>--disk-save</strong>. All frontends.</dd>
 <dt><code>debugger.attached</code> <em>true|false</em></dt>

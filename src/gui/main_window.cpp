@@ -3461,7 +3461,7 @@ void MainWindow::on_quick_screenshot() {
 // closes BOOT-SNAPSAVE-01/02/03/04 in mmu_test. Format is chosen by the
 // extension the user picks (or types); defaults to .sna if none/unknown.
 QString MainWindow::load_filter() {
-    return tr("Spectrum Files (*.nex *.jns *.sna *.szx *.z80 *.tap *.tzx *.wav *.rzx *.dsk *.zip);;"
+    return tr("Spectrum Files (*.nex *.jns *.sna *.szx *.z80 *.tap *.tzx *.wav *.dsk *.rzx *.zip);;"
               "NEX Files (*.nex);;jnext Snapshots (*.jns);;SNA Snapshots (*.sna);;"
               "SZX Snapshots (*.szx);;Z80 Snapshots (*.z80);;TAP Files (*.tap);;"
               "TZX Files (*.tzx);;WAV Files (*.wav);;RZX Recordings (*.rzx);;"

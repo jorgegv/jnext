@@ -2489,17 +2489,23 @@ All frontends.
 The +3 floppy interface on the KS3 board; \f[B]\-\-floppy\f[R].
 All frontends.
 .TP
-\f[CR]floppy.disk_a\f[R] \f[I]FILE\f[R], \f[CR]floppy.disk_b\f[R] \f[I]FILE\f[R]
-The disk image in drive A or B at start; \f[B]\-\-disk\-a\f[R] and
-\f[B]\-\-disk\-b\f[R].
+\f[CR]floppy.disk_a\f[R] \f[I]FILE\f[R]
+The disk image in drive A at start; \f[B]\-\-disk\-a\f[R].
 Empty means no disk.
 A saved file that no longer exists is reported and the drive is left
 empty.
 All frontends.
 .TP
-\f[CR]floppy.disk_a_readonly\f[R] \f[I]true|false\f[R], \f[CR]floppy.disk_b_readonly\f[R] \f[I]true|false\f[R]
-Write protect drive A or B at start; \f[B]\-\-disk\-a\-readonly\f[R] and
-\f[B]\-\-disk\-b\-readonly\f[R].
+\f[CR]floppy.disk_b\f[R] \f[I]FILE\f[R]
+The same for drive B; \f[B]\-\-disk\-b\f[R].
+All frontends.
+.TP
+\f[CR]floppy.disk_a_readonly\f[R] \f[I]true|false\f[R]
+Write protect drive A at start; \f[B]\-\-disk\-a\-readonly\f[R].
+All frontends.
+.TP
+\f[CR]floppy.disk_b_readonly\f[R] \f[I]true|false\f[R]
+Write protect drive B at start; \f[B]\-\-disk\-b\-readonly\f[R].
 All frontends.
 .TP
 \f[CR]floppy.save_on_exit\f[R] \f[I]true|false\f[R]
