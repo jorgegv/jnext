@@ -68,8 +68,8 @@ bool Plus3Floppy::insert_image(int d, const std::vector<uint8_t>& bytes, const F
                                uint64_t master, std::string& why, std::vector<std::string>& notes)
 {
     try {
-        // The option is for the Speedlock layout with one stored copy (the owner's choice); the
-        // library ignores it until the copy-protection stage.
+        // The documented Speedlock layout with one stored copy gets weak bytes (the owner's
+        // choice); the library notes it, and every other image stays as stored.
         upd765::ReadOptions opt;
         opt.speedlock_weak = true;
         upd765::ReadResult r = upd765::read_dsk(bytes.data(), bytes.size(), opt);

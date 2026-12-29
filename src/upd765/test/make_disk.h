@@ -89,6 +89,20 @@ inline Bytes edsk(unsigned cylinders, unsigned heads, const std::vector<Track>& 
     return out;
 }
 
+// An EDSK's Offset-Info block: one entry per formatted track, the track
+// length and then a position per sector (EDSKX).
+inline Bytes with_offsets(Bytes file, const std::vector<std::vector<std::uint16_t>>& entries)
+{
+    const char head[15] = "Offset-Info\r\n";
+    file.insert(file.end(), head, head + 15);
+    for (const auto& entry : entries)
+        for (const std::uint16_t v : entry) {
+            file.push_back(static_cast<std::uint8_t>(v));
+            file.push_back(static_cast<std::uint8_t>(v >> 8));
+        }
+    return file;
+}
+
 // A uniform track: sectors R = first_id.. of 128 << n bytes, sector r of
 // cylinder c, side h filled with c * 16 + h * 8 + r.
 inline Track uniform(unsigned c, unsigned h, unsigned sectors = 9, unsigned n = 2,

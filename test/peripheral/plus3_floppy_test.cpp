@@ -1139,6 +1139,58 @@ void test_report()
           manifest.substr(0, 200) + out.why);
 }
 
+// ── PRO: a protected disk in the machine ─────────────────────────────────────
+
+void test_protected()
+{
+    // The Speedlock layout with its weak sector stored once.
+    make_disk::Track t = make_disk::uniform(0, 0);
+    t.sectors[1].st1 = t.sectors[1].st2 = 0x20;
+    t.sectors[1].data.assign(512, 0x5A);
+    const Bytes image = make_disk::edsk(1, 1, {t});
+    const std::string disk = file_at("weak.dsk");
+    put_file(disk, image);
+    const int warned = log_lines("made to vary");
+    auto m = ready_machine(disk);
+    const bool logged = log_lines("made to vary") == warned + 1;
+    const Bytes first = m->read_sector(2);
+    const Bytes state = state_of(*m->emu);
+    const std::string plain = file_at("weak.jns");
+    const bool saved = m->emu->save_jns_file(plain);
+    const Bytes a = m->read_sector(2), b = m->read_sector(2);
+    const bool restored = restore(*m->emu, state);
+    const Bytes a2 = m->read_sector(2), b2 = m->read_sector(2);
+    Machine later(config());
+    const bool loaded = later.emu->load_jns_file(plain);
+    Bytes a3, b3;
+    if (loaded && later.floppy() && later.floppy()->present(0)) {
+        later.motor_on();
+        later.specify();
+        a3 = later.read_sector(2);
+        b3 = later.read_sector(2);
+    }
+    check("K3F-PRO-01", "a weak sector varies, and reads the same after a restored state and a .jns",
+          logged && first.size() == 512 && first != a && a != b && restored && a2 == a && b2 == b &&
+              saved && a3 == a && b3 == b,
+          std::to_string(logged) + std::to_string(restored) + std::to_string(a2 == a) +
+              std::to_string(loaded) + std::to_string(a3.size()) + " " + warnings_of(*later.emu));
+
+    // Written elsewhere on its track and saved: the file keeps the one copy, and
+    // it is weak again when the file is read.
+    std::string why;
+    m->write_sector(5, Bytes(512, 0x77));
+    const std::string kept = file_at("weak-saved.dsk");
+    const bool as = m->emu->floppy_save_as(0, kept, why);
+    Bytes want = image;
+    const char creator[14] = "upd765";
+    std::copy(creator, creator + 14, want.begin() + 0x22);
+    std::fill_n(want.begin() + 0x200 + 4 * 512, 512, 0x77);
+    auto n = ready_machine(kept);
+    const Bytes c = n->read_sector(2), d = n->read_sector(2);
+    check("K3F-PRO-02", "a protected disk written and saved keeps its error sector, and it is weak again",
+          as && get_file(kept) == want && c != d && n->read_sector(5) == Bytes(512, 0x77), why);
+}
+
 // ── CNV: what jnext turns on by itself ───────────────────────────────────────
 
 void test_convenience()
@@ -1185,6 +1237,7 @@ int main()
     test_survival();
     test_guards();
     test_report();
+    test_protected();
     test_convenience();
 
     std::error_code ec;

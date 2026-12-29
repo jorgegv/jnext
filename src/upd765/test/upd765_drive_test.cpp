@@ -4,6 +4,7 @@
 #include <algorithm>
 
 #include "host.h"
+#include "make_disk.h"
 #include "t765.h"
 #include "upd765/drive.h"
 #include "upd765/image.h"
@@ -492,6 +493,197 @@ void session_row()
           bad + "normal " + std::to_string(normal) + " swaps " + std::to_string(swaps));
 }
 
+// --- Protected disks, read through the registers ----------------------------
+
+Disk image(const std::vector<make_disk::Track>& tracks)
+{
+    const Bytes file = make_disk::edsk(static_cast<unsigned>(tracks.size()), 1, tracks);
+    upd765::ReadOptions options;
+    options.speedlock_weak = true;
+    upd765::ReadResult r = upd765::read_dsk(file.data(), file.size(), options);
+    return r.disk ? std::move(*r.disk) : Disk(1, 1);
+}
+
+make_disk::Sector plain(std::uint8_t r, std::uint8_t n, const Bytes& data, std::uint8_t st = 0)
+{
+    make_disk::Sector s;
+    s.r = r;
+    s.n = n;
+    s.st1 = s.st2 = st;
+    s.data = data;
+    return s;
+}
+
+// Sector r stored twice: 256 bytes of `a`, 256 of `b`.
+make_disk::Sector twice(std::uint8_t r, std::uint8_t a, std::uint8_t b)
+{
+    Bytes data(512, b);
+    std::fill_n(data.begin(), 256, a);
+    return plain(r, 1, data, 0x20);
+}
+
+make_disk::Track speedlock()
+{
+    make_disk::Track t = make_disk::uniform(0, 0);
+    t.sectors[1] = plain(2, 2, Bytes(512, 0x5A), 0x20);
+    return t;
+}
+
+// READ DATA of one sector.
+host::Result one(Rig& rig, std::uint8_t r, std::uint8_t n, std::uint8_t c = 0)
+{
+    return rig.h.run({0x46, 0, c, 0, r, n, r, 0x2A, 0xFF});
+}
+
+void seek(Rig& rig, std::uint8_t cylinder)
+{
+    rig.h.send({0x0F, 0, cylinder});
+    rig.h.wait(4 * kTurn);
+    rig.h.sense();
+}
+
+void protected_rows()
+{
+    {
+        make_disk::Track t;
+        t.cylinder = 0;
+        Bytes stored(6305);
+        for (std::size_t i = 0; i < stored.size(); ++i)
+            stored[i] = static_cast<std::uint8_t>(i * 11 + i / 256);
+        t.sectors = {plain(1, 6, stored, 0x20)};
+        Rig rig;
+        rig.start(image({t}));
+        const host::Result r = one(rig, 1, 6);
+        check("F7V-RUN-03", "the 8K sector with 6305 stored bytes: they read back, then 40 20 20 (SAM)",
+              r.data.size() == 8192 && std::equal(stored.begin(), stored.end(), r.data.begin()) &&
+                  r.result.size() == 7 && r.result[0] == 0x40 && r.result[1] == 0x20 &&
+                  r.result[2] == 0x20,
+              std::to_string(r.data.size()) + " " + hex(r.result));
+    }
+    {
+        Rig rig;
+        rig.start(image({speedlock()}));
+        const Bytes file = upd765::write_dsk(*rig.a.disk()).bytes;
+        std::vector<Bytes> reads;
+        bool ok = true;
+        for (int i = 0; i < 4; ++i) {
+            const host::Result r = one(rig, 2, 2);
+            ok = ok && r.data.size() == 512 && r.result.size() == 7 && r.result[1] == 0x20 &&
+                 r.result[2] == 0x20 && Bytes(r.data.begin(), r.data.begin() + 336) == Bytes(336, 0x5A);
+            reads.push_back(r.data);
+        }
+        ok = ok && reads[0] != reads[1] && reads[1] != reads[2] && reads[2] != reads[3];
+        // Twice from one state: the same bytes.
+        std::uint8_t mechanics[Drive::kStateSize], chip[Controller::kStateSize];
+        rig.a.save(mechanics);
+        rig.fdc.save(chip);
+        const Disk copy = *rig.a.disk();
+        const Clock now = rig.h.now;
+        const Bytes first = one(rig, 2, 2).data, second = one(rig, 2, 2).data;
+        Rig again;
+        again.a.insert(copy, 0);
+        ok = ok && again.a.load(mechanics, sizeof mechanics) && again.fdc.load(chip, sizeof chip);
+        again.h.now = now;
+        ok = ok && one(again, 2, 2).data == first && one(again, 2, 2).data == second &&
+             first != second;
+        // Reading changes nothing in the file; a disk put in starts over.
+        ok = ok && !rig.a.disk()->modified() && upd765::write_dsk(*rig.a.disk()).bytes == file;
+        rig.a.insert(image({speedlock()}), rig.h.now);
+        rig.h.wait(4 * kTurn);
+        rig.h.sense();
+        ok = ok && one(rig, 2, 2).data == reads[0];
+        check("F7V-RUN-04", "a weak sector differs read by read, and reads the same from the same "
+              "state", ok);
+    }
+    {
+        // Sectors 2 and 4 of two cylinders, at the same places, two copies each.
+        std::vector<make_disk::Track> tracks(2);
+        for (std::uint8_t c = 0; c < 2; ++c) {
+            tracks[c].cylinder = c;
+            tracks[c].sectors = {plain(1, 1, Bytes(256, 1)),
+                                 twice(2, static_cast<std::uint8_t>(0x20 + 16 * c),
+                                       static_cast<std::uint8_t>(0x21 + 16 * c)),
+                                 plain(3, 1, Bytes(256, 3)), twice(4, 0x40, 0x41)};
+            tracks[c].sectors[1].c = c;
+            tracks[c].sectors[3].c = c;
+        }
+        Rig rig;
+        rig.start(image(tracks));
+        Bytes got;
+        const auto read = [&](std::uint8_t r, std::uint8_t c) {
+            const host::Result res = one(rig, r, 1, c);
+            got.push_back(res.data.empty() ? 0 : res.data[0]);
+        };
+        read(2, 0);
+        read(4, 0);
+        read(2, 0);
+        read(2, 0);
+        read(4, 0);
+        seek(rig, 1);
+        read(2, 1);
+        read(2, 1);
+        seek(rig, 0);
+        read(2, 0);
+        check("F7V-RUN-05", "each sector with copies takes them in turn, by itself",
+              got == Bytes{0x20, 0x40, 0x21, 0x20, 0x41, 0x30, 0x31, 0x21}, hex(got));
+    }
+    {
+        // Sector 7 and, inside what sector 8 reads, the same bytes at 512h.
+        make_disk::Track t = make_disk::uniform(0, 0, 8, 1, 0);
+        Bytes seven(256), eight(32768, 0x99);
+        for (std::size_t i = 0; i < seven.size(); ++i)
+            seven[i] = static_cast<std::uint8_t>(i ^ 0xA5);
+        t.sectors[7].data = seven;
+        std::copy(seven.begin(), seven.end(), eight.begin() + 0x512);
+        t.sectors.push_back(plain(8, 8, eight, 0x20));
+        Rig rig;
+        rig.start(image({t}));
+        const host::Result a = one(rig, 7, 1), b = one(rig, 8, 8);
+        check("F7V-RUN-06", "OperaSoft's check: sector 7's bytes are at 512h of sector 8 (SAM)",
+              a.data == seven && b.data.size() == 32768 &&
+                  std::equal(seven.begin(), seven.end() - 1, b.data.begin() + 0x512) &&
+                  b.result.size() == 7 && b.result[1] == 0x20,
+              std::to_string(a.data.size()) + " " + std::to_string(b.data.size()));
+    }
+    {
+        // Nine varying sectors read once each, then the first and the last again.
+        make_disk::Track t;
+        for (std::uint8_t r = 1; r <= 9; ++r)
+            t.sectors.push_back(twice(r, r, static_cast<std::uint8_t>(0x80 + r)));
+        Rig rig;
+        rig.start(image({t}));
+        for (std::uint8_t r = 1; r <= 9; ++r)
+            one(rig, r, 1);
+        const Bytes last = one(rig, 9, 1).data, first = one(rig, 1, 1).data;
+        check("F7V-RUN-07", "the passes of the eight regions read last are kept (our choice)",
+              last == Bytes(256, 0x89) && first == Bytes(256, 1),
+              hex(Bytes{last.empty() ? std::uint8_t{0} : last[0],
+                        first.empty() ? std::uint8_t{0} : first[0]}));
+    }
+    {
+        // A drive state that names a pass outside the disk limits is refused.
+        Drive d;
+        std::uint8_t state[Drive::kStateSize];
+        d.save(state);
+        // After the tag, version, size, motor, four times and the cylinder:
+        // cylinder, head, position (16 bits), count (32 bits) of each pass.
+        const std::size_t first = 45;
+        std::string bad;
+        const std::pair<std::size_t, int> changes[] = {{first, 128}, {first + 1, 2},
+                                                       {first + 3, 0x1A}, {first + 64, 1}};
+        for (const auto& c : changes) {
+            std::uint8_t copy[Drive::kStateSize];
+            std::copy(state, state + Drive::kStateSize, copy);
+            copy[c.first] = static_cast<std::uint8_t>(c.second);
+            if (d.load(copy, sizeof copy))
+                bad += std::to_string(c.first) + " ";
+        }
+        if (!d.load(state, sizeof state))
+            bad += "plain";
+        check("F7V-ST-03", "a drive state with an impossible pass record is refused", bad.empty(), bad);
+    }
+}
+
 }  // namespace
 
 int main()
@@ -503,6 +695,7 @@ int main()
     timing_rows();
     limit_rows();
     session_row();
+    protected_rows();
     check("F7V-README-01", "the README's program reads back the sector it wrote", readme_main() == 0);
     return t765::summary();
 }
