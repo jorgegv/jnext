@@ -2576,7 +2576,7 @@ void state_rows()
             {"not ready", {{read_cmd(1, 1, 0x46, 0, 0, 2, 1)}}},
             {"dma mode", {{{0x03, 0x1F, 0x02}}, {read_cmd(1, 1)}}},
             {"version, invalid", {{{0x10}}, {{0x1F}}}},
-            {"read while seeking", {{{0x0F, 1, 9}}, {read_cmd(1, 3)}}},
+            {"read while seeking", {{{0x0F, 0, 9}}, {read_cmd(1, 3)}}},
         };
         std::string bad;
         for (const Scenario& c : cases) {
