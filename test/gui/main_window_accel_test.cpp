@@ -220,8 +220,8 @@ static void test_accelerators(MainWindow& w)
 
     // MA-05 — the denominator, the same device as the debugger suite's DACC-05
     // and for the same reason: every row above passes trivially against an
-    // empty harvest, so the shape of the walk is pinned. Eight menus; fourteen
-    // popups (File + Recent Files, Machine + Machine Type + CPU Speed + Emulator Speed, Input
+    // empty harvest, so the shape of the walk is pinned. Eight menus; fifteen
+    // popups (File + Recent Files + Floppy Drives, Machine + Machine Type + CPU Speed + Emulator Speed, Input
     // + Joy 1 + Joy 2, Tape, Debug, View, Settings, Help); fifty-six
     // mnemonics; nineteen shortcuts — plus, in a debugger build, the two
     // View/Debug entries sharing one Alt+D. (GH #19 added one of each:
@@ -238,7 +238,8 @@ static void test_accelerators(MainWindow& w)
     // &Clear Recent Files; the numbered entries exist only once a file was loaded.
     // And a shortcut: File > Reload Last File, Alt+L. GH #593 added a mnemonic:
     // Help > &User Guide. GH #617 added a mnemonic: Tape > &Browse Tape... GH #619 added one of each:
-    // Tape > &Play (S&top), Alt+Y.)
+    // Tape > &Play (S&top), Alt+Y.
+    // GH #657 added a popup: File > Floppy Drives, with no mnemonic.)
     //
     // ADDING OR REMOVING A MENU ENTRY MEANS UPDATING THESE NUMBERS, and that
     // edit is the point: it is the claim about how much of the menu tree is
@@ -251,12 +252,12 @@ static void test_accelerators(MainWindow& w)
     {
         const bool as_expected =
                top.size()           == 8
-            && popup_scopes.size()  == 14
+            && popup_scopes.size()  == 15
             && menu_accels.size()   == 56 + kDebuggerMnemonics
             && key_accels.size()    == 19 + kDebuggerShortcuts;
         check("MA-05", "the harvest matches the pinned shape of the menu tree",
               as_expected,
-              fmt("menus=%zu (want 8), popups=%zu (want 14), mnemonics=%zu (want %zu), "
+              fmt("menus=%zu (want 8), popups=%zu (want 15), mnemonics=%zu (want %zu), "
                   "shortcuts=%zu (want %zu)",
                   top.size(), popup_scopes.size(),
                   menu_accels.size(), 56 + kDebuggerMnemonics,

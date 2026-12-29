@@ -1,0 +1,271 @@
+// The GUI side of the +3 floppy interface (GH #657): File > Floppy Drives, the Save / Discard /
+// Cancel question before a changed disk is lost, the Preferences fields and a .dsk opened from the
+// GUI. Plan: doc/testing/FLOPPY-TEST-PLAN-DESIGN.md, rows K3G-*. A real MainWindow and Emulator
+// under the offscreen platform; the question is answered through its callback.
+
+#include "gui/app_config.h"
+#include "gui/main_window.h"
+#include "gui/preferences_dialog.h"
+
+#include "core/emulator.h"
+#include "debug/debugger.h"
+#include "peripheral/plus3_floppy.h"
+#include "upd765/image.h"
+#include "upd765/test/make_disk.h"
+#include "../row_id.h"
+
+#include <QAction>
+#include <QApplication>
+#include <QCheckBox>
+#include <QComboBox>
+#include <QDialogButtonBox>
+#include <QFile>
+#include <QLineEdit>
+#include <QMenu>
+#include <QPushButton>
+#include <QTemporaryDir>
+
+#include <cstdio>
+#include <memory>
+#include <string>
+#include <utility>
+#include <vector>
+
+namespace {
+
+int g_pass = 0, g_fail = 0;
+
+void check(const char* id, const char* desc, bool cond, const std::string& detail = {})
+{
+    report_row_id(id);
+    if (cond) {
+        ++g_pass;
+    } else {
+        ++g_fail;
+        std::printf("  FAIL %s: %s", id, desc);
+        if (!detail.empty()) std::printf(" [%s]", detail.c_str());
+        std::printf("\n");
+    }
+}
+
+QTemporaryDir* g_dir = nullptr;
+
+QByteArray disk_bytes()
+{
+    std::vector<make_disk::Track> tracks;
+    for (unsigned c = 0; c < 40; ++c) tracks.push_back(make_disk::uniform(c, 0));
+    const make_disk::Bytes b = make_disk::dsk(40, 1, tracks);
+    return QByteArray(reinterpret_cast<const char*>(b.data()), static_cast<int>(b.size()));
+}
+
+QByteArray read_all(const QString& path)
+{
+    QFile f(path);
+    return f.open(QIODevice::ReadOnly) ? f.readAll() : QByteArray();
+}
+
+QString new_disk(const char* name)
+{
+    const QString path = g_dir->filePath(QString::fromUtf8(name));
+    QFile f(path);
+    if (f.open(QIODevice::WriteOnly)) f.write(disk_bytes());
+    return path;
+}
+
+struct Fixture {
+    Emulator emu;
+    std::unique_ptr<jnext::dbg::Debugger> backend;
+    MainWindow win;
+    std::vector<int> asked;   // the drive of every Save/Discard/Cancel question
+    QMessageBox::StandardButton answer = QMessageBox::Cancel;
+    std::vector<std::string> loads;   // what was handed to a cold boot
+
+    explicit Fixture(bool attached, MachineType type = MachineType::ZXN_ISSUE2)
+    {
+        EmulatorConfig cfg;
+        cfg.type = type;
+        cfg.board = Board::Issue5;
+        cfg.floppy_attached = attached;
+        cfg.rewind_buffer_frames = 0;
+        emu.init(cfg);
+        backend = std::make_unique<jnext::dbg::Debugger>(emu);
+        win.set_debugger(backend.get());
+        win.set_emulator(&emu);
+        win.set_floppy_loss_callback([this](int d) {
+            asked.push_back(d);
+            return answer;
+        });
+        win.set_load_file_callback([this](const std::string& f, bool) { loads.push_back(f); });
+    }
+
+    QAction* action(const char* name) { return win.findChild<QAction*>(QString::fromLatin1(name)); }
+    // What opening the submenu does.
+    void open_menu()
+    {
+        QMetaObject::invokeMethod(win.findChild<QMenu*>(QStringLiteral("floppyMenu")), "aboutToShow");
+    }
+    bool enabled(const char* name)
+    {
+        open_menu();
+        return action(name) && action(name)->isEnabled();
+    }
+    // The disk in drive `d`, with its first track changed as a guest write would leave it.
+    void change_disk(int d)
+    {
+        const QString path = QString::fromStdString(emu.floppy()->medium(d).path);
+        const QByteArray b = read_all(path);
+        auto r = upd765::read_dsk(reinterpret_cast<const uint8_t*>(b.data()),
+                                  static_cast<std::size_t>(b.size()), upd765::ReadOptions{});
+        if (!r.disk) return;
+        r.disk->edit(0, 0);
+        const FloppyMedium m = emu.floppy()->medium(d);
+        emu.floppy()->insert_disk(d, std::move(*r.disk), m, 0);
+    }
+};
+
+void test_menu_enabling()
+{
+    Fixture off(false);
+    Fixture on(true);
+    bool all_off = true;
+    for (const char* n : {"floppyInsertA", "floppySaveA", "floppySaveAsA", "floppyProtectA",
+                          "floppyEjectA", "floppyInsertB", "floppyEjectB"})
+        all_off = all_off && off.action(n) && !off.enabled(n);
+    check("K3G-01", "File > Floppy Drives: all off when detached; attached, Insert is on, Eject needs a disk",
+          all_off && on.enabled("floppyInsertA") && on.enabled("floppyInsertB") &&
+              !on.enabled("floppyEjectA") && !on.enabled("floppySaveA"));
+}
+
+void test_menu_actions()
+{
+    Fixture f(true);
+    const QString disk = new_disk("menu.dsk");
+    const bool in = f.win.insert_floppy(1, disk);
+    const bool shown = f.enabled("floppyEjectB") && f.enabled("floppySaveAsB") &&
+                       !f.enabled("floppySaveB") && !f.enabled("floppyEjectA") &&
+                       f.action("floppyEjectB")->text().contains(QStringLiteral("menu.dsk"));
+    f.action("floppyProtectB")->trigger();
+    const bool protect = f.emu.floppy()->write_protected(1);
+    f.action("floppyProtectB")->trigger();
+    const bool unprotect = !f.emu.floppy()->write_protected(1);
+    f.action("floppyEjectB")->trigger();
+    check("K3G-02", "insert, write protect and eject reach the interface, with no question asked",
+          in && shown && protect && unprotect && !f.emu.floppy()->present(1) && f.asked.empty());
+}
+
+void test_changed_disk()
+{
+    Fixture f(true);
+    const QString disk = new_disk("changed.dsk");
+    const QString other = new_disk("other.dsk");
+    f.win.insert_floppy(0, disk);
+    f.change_disk(0);
+    const bool save_on = f.enabled("floppySaveA");
+
+    f.answer = QMessageBox::Cancel;
+    f.action("floppyEjectA")->trigger();
+    const bool kept_eject = f.emu.floppy()->modified(0);
+    const bool replaced = f.win.insert_floppy(0, other);
+    const bool closed = f.win.close();
+    const int asked_cancel = static_cast<int>(f.asked.size());
+
+    f.answer = QMessageBox::Discard;
+    f.action("floppyEjectA")->trigger();
+    const bool discarded = !f.emu.floppy()->present(0) && read_all(disk) == disk_bytes();
+
+    f.win.insert_floppy(0, disk);
+    f.change_disk(0);
+    f.answer = QMessageBox::Save;
+    const bool quit = f.win.close();
+    check("K3G-03", "a changed disk at eject, replace and quit asks; Cancel keeps it, Save writes it",
+          save_on && kept_eject && !replaced && !closed && asked_cancel == 3 && discarded && quit &&
+              !f.emu.floppy()->modified(0),
+          std::to_string(asked_cancel) + " " + std::to_string(closed) + std::to_string(quit));
+}
+
+void test_preferences()
+{
+    AppConfigData initial;
+    initial.machine_type = MachineType::ZXN_ISSUE2;
+    initial.board = Board::Issue5;
+    initial.floppy_attached = true;
+    initial.floppy_disk_a = QStringLiteral("/x/a.dsk");
+    initial.floppy_disk_b = QStringLiteral("/x/b.dsk");
+    initial.floppy_disk_b_readonly = true;
+    initial.floppy_save_on_exit = true;
+    PreferencesDialog dlg(initial);
+    AppConfigData got;
+    QObject::connect(&dlg, &PreferencesDialog::apply_requested,
+                     [&got](const AppConfigData& c) { got = c; });
+    dlg.findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Apply)->click();
+    auto* box = dlg.findChild<QCheckBox*>(QStringLiteral("floppyAttachedCheck"));
+    auto* board = dlg.findChild<QComboBox*>(QStringLiteral("boardCombo"));
+    const bool on_ks3 = box && box->isEnabled();
+    board->setCurrentIndex(board->findData(static_cast<int>(Board::Issue2)));
+    const bool off_ks1 = box && !box->isEnabled();
+
+    // Apply of the box restarts, and hands the interface to the next cold boot first.
+    Fixture f(false);
+    std::vector<std::string> order;
+    bool attached = false;
+    f.win.set_board_callback([](Board) {});
+    f.win.set_confirm_restart_callback([](MachineType) { return true; });
+    f.win.set_floppy_config_callback([&](const MainWindow::FloppyConfig& c) {
+        attached = c.attached;
+        order.push_back("floppy");
+    });
+    f.win.set_reboot_callback([&](MachineType) { order.push_back("reboot"); });
+    AppConfigData apply = initial;
+    apply.floppy_disk_a.clear();
+    apply.floppy_disk_b.clear();
+    f.win.apply_preferences(apply);
+    check("K3G-04", "Preferences: the fields round trip, off unless Issue 5; Apply attaches by a restart",
+          got.floppy_attached && got.floppy_disk_a == initial.floppy_disk_a &&
+              got.floppy_disk_b == initial.floppy_disk_b && !got.floppy_disk_a_readonly &&
+              got.floppy_disk_b_readonly && got.floppy_save_on_exit && on_ks3 && off_ks1 && attached &&
+              order == std::vector<std::string>({"floppy", "reboot"}),
+          std::to_string(order.size()));
+}
+
+void test_open_dsk()
+{
+    const QString disk = new_disk("open.dsk");
+    Fixture none(false);
+    none.win.set_unattended(true);
+    none.win.handle_load_path(disk);
+    const bool refused = none.loads.empty();
+
+    Fixture next(true);
+    next.win.set_unattended(true);
+    next.win.handle_load_path(disk);
+    const bool inserted = next.loads.empty() && next.emu.floppy()->present(0);
+
+    Fixture plus3(true, MachineType::ZX_PLUS3);
+    plus3.win.set_unattended(true);
+    plus3.win.handle_load_path(disk);
+    check("K3G-05", "an opened .dsk: refused without the interface, into A on a Next, a cold boot on a +3",
+          refused && inserted && plus3.loads.size() == 1,
+          std::to_string(refused) + std::to_string(inserted) + std::to_string(plus3.loads.size()));
+}
+
+}  // namespace
+
+int main(int argc, char** argv)
+{
+    qputenv("QT_QPA_PLATFORM", "offscreen");
+    QTemporaryDir home;   // no user configuration is read or written
+    qputenv("JNEXT_CONFIG_DIR", home.path().toUtf8());
+    QApplication app(argc, argv);
+    QTemporaryDir dir;
+    g_dir = &dir;
+
+    test_menu_enabling();
+    test_menu_actions();
+    test_changed_disk();
+    test_preferences();
+    test_open_dsk();
+
+    std::printf("Total: %4d  Passed: %4d  Failed: %4d  Skipped: %4d\n", g_pass + g_fail, g_pass,
+                g_fail, 0);
+    return g_fail ? 1 : 0;
+}
