@@ -220,7 +220,7 @@ sections, and by the regression rows `floppy-boot-func`, `floppy-basic-func` and
 | K3F-RST-02 | NR 02 bit 7 holds the controller in reset while it is 1 (top5:882) |
 | K3F-RST-03 | after a hard init the disk is still in and reads (the clock was rebased) |
 | K3F-SPD-01 | NR 07=3 then bus on: 3.5 MHz, and NR 07 keeps 3 |
-| K3F-SPD-02 | bus off: 28 MHz again |
+| K3F-SPD-02 | bus off: 28 MHz again; a soft reset that turns the bus on gives 3.5 MHz |
 | K3F-SPD-03 | NR 07 written while the bus is on is stored, and used when it goes off |
 | K3F-SPD-04 | a state saved with the bus on loads at 3.5 MHz, contention included |
 | K3F-TIM-01 | a read gives a byte every 896 master cycles (250 kbit/s) at 50 and 60 Hz |

@@ -466,8 +466,18 @@ void test_speed()
 
     m.nr(0x80, 0x00);
     m.emu->run_frame();
-    check("K3F-SPD-02", "bus off: 28 MHz again", m.emu->clock().cpu_divisor() == 1,
-          std::to_string(m.emu->clock().cpu_divisor()));
+    const int again = m.emu->clock().cpu_divisor();
+    // Started at 28 MHz, bus on by NR 80 bit 3 after a soft reset.
+    EmulatorConfig quick = config();
+    quick.cpu_speed = CpuSpeed::MHZ_28;
+    Machine q(quick);
+    const int at_start = q.emu->clock().cpu_divisor();
+    q.nr(0x80, 0x08);
+    q.emu->soft_reset();
+    check("K3F-SPD-02", "bus off: 28 MHz again; a soft reset that turns the bus on gives 3.5 MHz",
+          again == 1 && at_start == 1 && q.emu->clock().cpu_divisor() == 8,
+          std::to_string(again) + " " + std::to_string(at_start) + " " +
+              std::to_string(q.emu->clock().cpu_divisor()));
 
     m.nr(0x80, 0x80);
     m.nr(0x07, 0x02);
