@@ -1127,6 +1127,8 @@ bool Emulator::load_jns(const uint8_t* data, std::size_t len,
         }
     }
 
+    const uint64_t floppy_old_clock = clock_.get();   // GH #657, before the restore moves it
+
     // ── the subsystems ──────────────────────────────────────────────────
     LoadVisitor lv;
     lv.zip      = &zip;
@@ -1222,7 +1224,7 @@ bool Emulator::load_jns(const uint8_t* data, std::size_t len,
 
     // GH #657 - before the round trip below, which carries the restored chip and drives.
     port_1ffd_motor_ = jns_port_1ffd_motor_;
-    load_jns_floppy_(zip, m, report);
+    load_jns_floppy_(zip, m, floppy_old_clock, report);
 
     // ── meta/preview.png (§10.2 P5) ─────────────────────────────────────
     if (m.preview.present && zip.has("meta/preview.png")) {

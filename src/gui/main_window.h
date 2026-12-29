@@ -442,6 +442,10 @@ public:
     // paths that would lose a disk are testable; unset, it is the real message box.
     using FloppyLossCallback = std::function<QMessageBox::StandardButton(int drive)>;
     void set_floppy_loss_callback(FloppyLossCallback cb) { floppy_loss_callback_ = std::move(cb); }
+    // The answer when the file Save would write was changed by another program.
+    enum class FloppyFileAnswer { Overwrite, SaveAs, Cancel };
+    using FloppyFileCallback = std::function<FloppyFileAnswer(int drive)>;
+    void set_floppy_file_callback(FloppyFileCallback cb) { floppy_file_callback_ = std::move(cb); }
 
     // GH #657 - what File > Floppy Drives does (`d` is 0 for A, 1 for B). False: nothing done.
     bool insert_floppy(int d, const QString& path);
@@ -670,7 +674,10 @@ private:
     void build_floppy_menu(QMenu* file_menu);
     void refresh_floppy_actions();
     /// True: go on. False: the user cancelled, or the Save they asked for failed.
-    bool confirm_floppy_loss(int d);
+    bool confirm_floppy_loss(int d, bool need_new_file = false);
+    bool confirm_floppy_close();
+    bool save_floppy_dialog(int d);
+    FloppyFileAnswer ask_floppy_file_changed(int d);
     bool confirm_floppy_loss_all() { return confirm_floppy_loss(0) && confirm_floppy_loss(1); }
     /// A .dsk handed to File > Open. True: handled here (inserted or refused). False: the machine
     /// is a +3, so the caller goes on and cold boots it with the disk.
@@ -737,6 +744,7 @@ private:
     ConfirmRestartCallback confirm_restart_callback_;
     FloppyConfigCallback floppy_config_callback_;   // GH #657
     FloppyLossCallback   floppy_loss_callback_;
+    FloppyFileCallback   floppy_file_callback_;
     struct FloppyActions {
         QAction* insert = nullptr;
         QAction* save = nullptr;

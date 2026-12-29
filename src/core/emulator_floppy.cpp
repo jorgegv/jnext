@@ -132,10 +132,30 @@ void Emulator::floppy_set_write_protect(int d, bool on)
     if (floppy_ && d >= 0 && d < Plus3Floppy::kDrives) floppy_->set_write_protect(d, on);
 }
 
+bool Emulator::floppy_file_changed(int d) const
+{
+    if (!floppy_ || d < 0 || d >= Plus3Floppy::kDrives || !floppy_->present(d)) return false;
+    const FloppyMedium& m = floppy_->medium(d);
+    if (m.path.empty() || !m.archive.empty()) return false;
+    std::error_code ec;
+    // A file that has gone is written again: there is nothing of anybody's to overwrite.
+    if (!std::filesystem::exists(std::filesystem::u8path(m.path), ec) && !ec) return false;
+    std::vector<uint8_t> bytes;
+    std::string why;
+    return !Plus3Floppy::read_image_file(m.path, bytes, why) || sdcard::sha256_hex(bytes) != m.sha256;
+}
+
 bool Emulator::floppy_save_impl_(int d, const std::string* path, std::string& why)
 {
     why.clear();
     if (!floppy_ || d < 0 || d >= Plus3Floppy::kDrives) { why = "no such drive"; return false; }
+    // Save writes back only over the bytes that were read (or last written); Save As names its
+    // file itself.
+    if (!path && floppy_file_changed(d)) {
+        why = "'" + floppy_->medium(d).path +
+              "' is not the file that was read any more (use Save As)";
+        return false;
+    }
     std::string note;
     std::vector<uint8_t> written;
     const bool ok = path ? floppy_->save_as(d, *path, why, &note, &written)
@@ -164,7 +184,7 @@ bool Emulator::load_dsk(const std::string& path)
         return false;
     }
     std::string why;
-    if (!floppy_insert(0, path, false, why)) {
+    if (!floppy_insert(0, path, config_.floppy_readonly[0], why)) {
         Log::emulator()->error("load: '{}': {}", path, why);
         return false;
     }
@@ -173,6 +193,8 @@ bool Emulator::load_dsk(const std::string& path)
         phantom_typist_.arm(config_.type, /*needs_code=*/false);
     return true;
 }
+
+void Emulator::floppy_release() { config_.floppy_attached = false; }
 
 std::unique_ptr<Plus3Floppy> Emulator::take_floppy()
 {
@@ -189,6 +211,9 @@ std::unique_ptr<Plus3Floppy> Emulator::take_floppy()
 void Emulator::init_floppy_(const EmulatorConfig& cfg, uint64_t old_clock)
 {
     if (!cfg.floppy_attached || cfg.board != Board::Issue5) {
+        if (floppy_) {
+            for (int d = 0; d < Plus3Floppy::kDrives; ++d) floppy_->eject(d, old_clock);
+        }
         floppy_.reset();
         return;
     }
@@ -237,7 +262,7 @@ bool Emulator::save_jns_floppy_(jnext::jns::SnapshotWriter& w, std::string& why)
 // issue 5 board. Every problem is a warning; the disk or the chip concerned is then left empty or
 // reset, never half restored.
 void Emulator::load_jns_floppy_(const jnext::zip::Reader& zip, const jnext::jns::Manifest& m,
-                                jnext::JnsLoadReport& report)
+                                uint64_t old_clock, jnext::JnsLoadReport& report)
 {
     auto warn = [&report](const std::string& what) { report.warnings.push_back(what); };
     const bool saved = zip.has(kFdcMember);
@@ -252,6 +277,9 @@ void Emulator::load_jns_floppy_(const jnext::zip::Reader& zip, const jnext::jns:
     }
     if (!floppy_) return;
     const uint64_t now = clock_.get();
+    // The restore moved the machine's clock under the chip and the drives.
+    floppy_->set_motor(false, old_clock);
+    floppy_->rebase(old_clock, now);
     auto fresh_chip = [this, now] {
         floppy_->set_motor(false, now);
         floppy_->reset(now);

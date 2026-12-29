@@ -3874,6 +3874,7 @@ void MainWindow::apply_preferences(const AppConfigData& cfg) {
     }
     // GH #657: a detach drops the disks; Cancel there declines the restart.
     if (confirmed && floppy_now && !floppy_wanted && !confirm_floppy_loss_all()) confirmed = false;
+    if (confirmed && floppy_now && !floppy_wanted) emulator_->floppy_release();
 
     // GH #25 — the ESP settings go to the frontend BEFORE anything below can
     // reboot, and the order is load-bearing rather than incidental. The
@@ -4763,10 +4764,9 @@ void MainWindow::closeEvent(QCloseEvent* event) {
         }
     }
 #endif
-    // GH #657 - changed floppy disks, unless they are written on close anyway. An unattended close
-    // asks nothing (floppy_at_exit() logs what was lost).
-    if (emulator_ && !unattended_ && !emulator_->config().floppy_save_on_exit &&
-        !confirm_floppy_loss_all()) {
+    // GH #657 - changed floppy disks. An unattended close asks nothing (floppy_at_exit() writes
+    // them or logs what was lost).
+    if (!unattended_ && !confirm_floppy_close()) {
         event->ignore();
         return;
     }

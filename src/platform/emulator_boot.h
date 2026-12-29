@@ -318,6 +318,10 @@ inline void emulator_cold_boot(Emulator& emu, const EmulatorConfig& cfg) {
     // the View menu or Preferences: the new machine keeps what the old one showed.
     boot_cfg.full_border = emu.config().full_border;
 
+    // GH #657 - an interface the running machine has stays, though `cfg` does not ask for it: a
+    // .jns attached it. floppy_release() is how Preferences takes it away.
+    boot_cfg.floppy_attached = boot_cfg.floppy_attached || emu.config().floppy_attached;
+
     // GH #657 - the floppy drives and their disks (with what the machine wrote to them) are
     // host state, like a card in its slot: the new machine takes them over.
     auto saved_floppy = emu.take_floppy();

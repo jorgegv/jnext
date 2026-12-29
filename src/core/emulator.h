@@ -359,6 +359,12 @@ public:
     void floppy_set_write_protect(int d, bool on);
     bool floppy_save(int d, std::string& why);
     bool floppy_save_as(int d, const std::string& path, std::string& why);
+    /// The file of the disk in drive `d` is there and no longer holds what was read from it (or
+    /// last written to it): floppy_save() refuses it.
+    bool floppy_file_changed(int d) const;
+    /// Preferences detaches the interface: the next cold boot drops it. Without this call a cold
+    /// boot keeps the interface of the running machine, however it was attached (a .jns included).
+    void floppy_release();
     /// `--load x.dsk`: insert into drive A and, on the +3 personality, arm the typist that presses
     /// ENTER on the "Loader" menu entry. False (and logged) with no interface or a bad image.
     bool load_dsk(const std::string& path);
@@ -2260,7 +2266,7 @@ private:
                                std::string& why);
     bool     save_jns_floppy_(jnext::jns::SnapshotWriter& w, std::string& why);
     void     load_jns_floppy_(const jnext::zip::Reader& zip, const jnext::jns::Manifest& m,
-                              jnext::JnsLoadReport& report);
+                              uint64_t old_clock, jnext::JnsLoadReport& report);
     bool     floppy_save_impl_(int d, const std::string* path, std::string& why);
     Renderer        renderer_;
     Keyboard        keyboard_;

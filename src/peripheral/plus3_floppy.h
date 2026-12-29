@@ -101,6 +101,7 @@ public:
     bool motor() const { return drives_[0].motor(); }
 
 private:
+    void log_drop(int d) const;
     upd765::Drive& drive(int d) { return drives_[d]; }
     const upd765::Drive& drive(int d) const { return drives_[d]; }
     bool write_file(int d, const std::string& path, std::string& why, std::string* format_note,

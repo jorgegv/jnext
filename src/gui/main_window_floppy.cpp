@@ -8,6 +8,8 @@
 #include <QFileDialog>
 #include <QFileInfo>
 #include <QMenu>
+#include <QMessageBox>
+#include <QPushButton>
 #include <QStatusBar>
 
 #include "core/emulator.h"
@@ -111,6 +113,15 @@ bool MainWindow::eject_floppy(int d) {
 
 bool MainWindow::save_floppy(int d) {
     if (!emulator_ || !emulator_->floppy()) return false;
+    // Another program's work is overwritten only when the user says so.
+    if (!unattended_ && emulator_->floppy_file_changed(d)) {
+        const QString own = QString::fromStdString(emulator_->floppy()->medium(d).path);
+        switch (ask_floppy_file_changed(d)) {
+        case FloppyFileAnswer::Overwrite: return save_floppy_as(d, own);
+        case FloppyFileAnswer::SaveAs:    return save_floppy_dialog(d);
+        case FloppyFileAnswer::Cancel:    return false;
+        }
+    }
     std::string why;
     if (!emulator_->floppy_save(d, why)) {
         const QString msg = tr("Disk %1 was not saved: %2.")
@@ -144,13 +155,33 @@ bool MainWindow::save_floppy_as(int d, const QString& path) {
     return true;
 }
 
-bool MainWindow::confirm_floppy_loss(int d) {
+MainWindow::FloppyFileAnswer MainWindow::ask_floppy_file_changed(int d) {
+    if (floppy_file_callback_) return floppy_file_callback_(d);
+    QMessageBox box(QMessageBox::Warning, tr("Floppy Disk"),
+                    tr("The file of the disk in drive %1 (%2) was changed by another program since "
+                       "JNEXT read it.")
+                        .arg(QLatin1Char(letter(d)))
+                        .arg(medium_name(emulator_->floppy()->medium(d))),
+                    QMessageBox::Cancel, this);
+    QPushButton* save_as = box.addButton(tr("Save As..."), QMessageBox::AcceptRole);
+    QPushButton* overwrite = box.addButton(tr("Overwrite"), QMessageBox::DestructiveRole);
+    box.setDefaultButton(save_as);
+    box.exec();
+    if (box.clickedButton() == overwrite) return FloppyFileAnswer::Overwrite;
+    return box.clickedButton() == save_as ? FloppyFileAnswer::SaveAs : FloppyFileAnswer::Cancel;
+}
+
+bool MainWindow::save_floppy_dialog(int d) {
+    const QString path = QFileDialog::getSaveFileName(
+        this, tr("Save Disk %1 As").arg(QLatin1Char(letter(d))), load_dialog_seed(),
+        tr("+3 Disk Images (*.dsk);;All Files (*)"));
+    return !path.isEmpty() && save_floppy_as(d, path);
+}
+
+bool MainWindow::confirm_floppy_loss(int d, bool need_new_file) {
     const Plus3Floppy* floppy = emulator_ ? emulator_->floppy() : nullptr;
     if (!floppy || !floppy->modified(d)) return true;
-    if (unattended_) {   // nobody to ask, as for every other question here
-        Log::platform()->warn("floppy {}: unsaved changes were discarded", letter(d));
-        return true;
-    }
+    if (unattended_) return true;   // nobody to ask; the drop is logged where it happens
     const FloppyMedium medium = floppy->medium(d);
     const QMessageBox::StandardButton answer =
         floppy_loss_callback_
@@ -163,12 +194,28 @@ bool MainWindow::confirm_floppy_loss(int d) {
                   QMessageBox::Save | QMessageBox::Discard | QMessageBox::Cancel, QMessageBox::Save);
     if (answer == QMessageBox::Discard) return true;
     if (answer != QMessageBox::Save) return false;
-    if (has_own_file(medium)) return save_floppy(d);
-    // A disk from a .zip (or one that no file holds): it needs a file of its own.
-    const QString path = QFileDialog::getSaveFileName(
-        this, tr("Save Disk %1 As").arg(QLatin1Char(letter(d))), load_dialog_seed(),
-        tr("+3 Disk Images (*.dsk);;All Files (*)"));
-    return !path.isEmpty() && save_floppy_as(d, path);
+    // A disk from a .zip (or one that no file holds), or whose file cannot be written, needs
+    // another one.
+    if (!need_new_file && has_own_file(medium)) return save_floppy(d);
+    return save_floppy_dialog(d);
+}
+
+bool MainWindow::confirm_floppy_close() {
+    if (!emulator_ || !emulator_->floppy()) return true;
+    // "Write changed disks when JNEXT closes": write them now, while a failure can still be
+    // answered.
+    const bool auto_save = emulator_->config().floppy_save_on_exit;
+    bool discarded[2] = {false, false};
+    for (int d = 0; d < 2; ++d) {
+        if (!emulator_->floppy()->modified(d)) continue;
+        if (auto_save && save_floppy(d)) continue;
+        if (!confirm_floppy_loss(d, auto_save)) return false;
+        discarded[d] = emulator_->floppy()->modified(d);
+    }
+    // What the user gave up must not be written by floppy_at_exit() after all.
+    for (int d = 0; d < 2; ++d)
+        if (auto_save && discarded[d]) emulator_->floppy_eject(d);
+    return true;
 }
 
 bool MainWindow::open_floppy_image(const QString& path, const QString& name) {
@@ -193,7 +240,7 @@ bool MainWindow::open_floppy_image(const QString& path, const QString& name) {
     }
     if (!confirm_floppy_loss(0)) return true;
     if (emulator_->config().type == MachineType::ZX_PLUS3) return false;   // cold boot: Loader
-    if (!emulator_->floppy_insert(0, file, false, why)) {
+    if (!emulator_->floppy_insert(0, file, emulator_->config().floppy_readonly[0], why)) {
         refuse_jns(name, QString::fromStdString(why));
         return true;
     }

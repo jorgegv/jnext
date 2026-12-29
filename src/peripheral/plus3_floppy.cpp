@@ -6,6 +6,7 @@
 #include <fstream>
 #include <system_error>
 
+#include "core/log.h"
 #include "core/saveable.h"
 
 namespace fs = std::filesystem;
@@ -92,6 +93,7 @@ bool Plus3Floppy::insert_image(int d, const std::vector<uint8_t>& bytes, const F
 void Plus3Floppy::insert_disk(int d, upd765::Disk disk, const FloppyMedium& medium, uint64_t master)
 {
     fdc_.run_until(clock_of(master));
+    log_drop(d);
     disk.write_protected = medium.read_only;
     drives_[d].insert(std::move(disk), clock_of(master));
     media_[d] = medium;
@@ -100,8 +102,17 @@ void Plus3Floppy::insert_disk(int d, upd765::Disk disk, const FloppyMedium& medi
 void Plus3Floppy::eject(int d, uint64_t master)
 {
     fdc_.run_until(clock_of(master));
+    log_drop(d);
     drives_[d].eject(clock_of(master));
     media_[d] = FloppyMedium{};
+}
+
+// The one place a changed disk can leave a drive; at exit, floppy_at_exit() reports the rest.
+void Plus3Floppy::log_drop(int d) const
+{
+    if (modified(d))
+        Log::emulator()->warn("floppy {}: the unsaved changes to '{}' were discarded", d ? 'B' : 'A',
+                              media_[d].path);
 }
 
 void Plus3Floppy::set_write_protect(int d, bool on)
