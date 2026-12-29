@@ -31,7 +31,7 @@ mentions them, so a test can no longer be absent from this document.
 | Compositor                                 |   320 |  320 |    0 |    0 |       0 |          0 |
 | Audio                                      |   649 |  649 |    0 |    0 |       0 |          0 |
 | DMA                                        |   405 |  405 |    0 |    0 |       0 |          0 |
-| Floppy library                             |   242 |  242 |    0 |    0 |       0 |          0 |
+| Floppy library                             |   262 |  262 |    0 |    0 |       0 |          0 |
 | DivMMC+SPI                                 |   179 |  179 |    0 |    0 |       0 |          0 |
 | Multiface                                  |    58 |   58 |    0 |    0 |       0 |          0 |
 | CTC+Interrupts                             |   215 |  215 |    0 |    0 |       0 |          0 |
@@ -73,9 +73,9 @@ mentions them, so a test can no longer be absent from this document.
 | Companion: uart_integration_native_test    |     4 |    4 |    0 |    0 |       0 |          0 |
 | Companion: uart_posix_test                 |    71 |   71 |    0 |    0 |       0 |          0 |
 | Companion: nextpi_test                     |   112 |  112 |    0 |    0 |       0 |          0 |
-| **Total**                                  |  7684 | 7684 |    0 |    0 |       0 |          0 |
+| **Total**                                  |  7704 | 7704 |    0 |    0 |       0 |          0 |
 
-Rows the sections above carry: **7684**. Distinct row IDs recorded anywhere in this document (every table, including "Extra coverage"): **7097**. Rows the 284 suites declared in `test/unit-tests.conf` run live: **21043**.
+Rows the sections above carry: **7704**. Distinct row IDs recorded anywhere in this document (every table, including "Extra coverage"): **7117**. Rows the 284 suites declared in `test/unit-tests.conf` run live: **21063**.
 
 The `Rows` column counts rows that publish a **`Status`**, so it equals pass+fail+skip+missing by construction. A further **0** rows live in the 4-column "Extra coverage (not in plan)" tables, which have no `Status` column: their `VHDL file:line` and `Test file:line` ARE recomputed on every run (they were not, for two years — GH #192), and a row asserted nowhere reads `missing` in the location column exactly as it would in a main table. A further **0** rows sit in **0** tables that carry neither column and are therefore not refreshed at all; each says so above itself.
 
@@ -3040,19 +3040,29 @@ Notes and rationale: [FLOPPY-TEST-PLAN-DESIGN.md](FLOPPY-TEST-PLAN-DESIGN.md).
 | F7C-DEC-02 | every other code answers one byte 80, no INT (NEC83 p.474) | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:335 |
 | F7C-DEC-03 | 03 04 07 08 0F with an upper bit are invalid (KT gen) | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:344 |
 | F7C-DEC-04 | VERSION: 80 on a 765A, 90 on a 765B, upper bits free (NEC87 5-9) | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:350 |
+| F7C-REG-01 | after 42h the status is 10h, then 90h after 242 clocks (HC) | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:2047 |
 | F7C-REG-02 | data register after 42h reads 02h (6128 P51) | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:359 |
 | F7C-REG-03 | a write while a result byte waits is lost (HC) | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:368 |
+| F7C-REG-04 | after each result byte but the last: 50 10 10 50 D0 at 5..21 us (6128 FDC 1) | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:2076 |
+| F7C-REG-05 | after the last result byte: 50 10 90 80 80 (6128 FDC 1) | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:2081 |
+| F7C-REG-06 | end of execution: EXM falls, DIO rises 40 clocks later, RQM 40 after that; EXM never with RQM in the result phase (HC, KT plus3) | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:2125 |
+| F7C-REG-07 | the handshake survives save and load and a rebase; a clock that cannot hold the read drops it | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:2153 |
+| F7C-REG-08 | a polled command shows CB alone until its first data byte, READ ID all through (KT read, read id: 10h) | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:2196 |
 | F7C-SIS-01 | SIS with nothing pending: 80 alone, no INT (NEC83 p.474) | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:381 |
 | F7C-SIS-02 | seek ends by unit: 20 01, 21 02, 22 03 (KT seek) | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:399 |
 | F7C-SIS-03 | D0B stays until the ST0 byte is read (NEC83 p.473) | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:414 |
 | F7C-SIS-04 | a seek replaces the pending ready change (KT gen) | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:427 |
 | F7C-POL-01 | READY rising and falling: C0, then C8 (NEC83 p.474 table 5) | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:441 |
 | F7C-POL-02 | no interrupt for a change between polls or during a command (NEC83) | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:464 |
+| F7C-SEK-01 | SRT A, 1 step: the pulse at 5520 (our split of 6128 P47), the end at 49152 + 6000 | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:2217 |
+| F7C-SEK-02 | SRT A, 10 steps: 49152 clocks apart (6128 P47) | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:2231 |
 | F7C-SEK-03 | step time SRT F: 8192, SRT 0: 131072 (NEC83 p.474) | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:489 |
 | F7C-SEK-04 | seek to the same cylinder: 20, no pulse (KT seek) | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:496 |
 | F7C-SEK-05 | seek on a drive not ready: 68 (KT seek) | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:503 |
 | F7C-SEK-06 | seek to 80: 20 50 after 80 pulses inward (KT seek) | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:512 |
 | F7C-SEK-07 | MSR during seeks: DnB only, 81 then 83 (NEC83 p.473) | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:527 |
+| F7C-SEK-08 | READ given after the last step pulse, before SE: it runs (NEC83 p.473) | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:2244 |
+| F7C-SEK-09 | READ ID given while the seek steps runs at once: the cylinder under the head, and the seek goes on (KT seek) | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:2260 |
 | F7C-REC-01 | recalibrate from 5: 5 pulses outward, 20 00 (NEC83 p.474) | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:537 |
 | F7C-REC-02 | TRACK0 never: 77 pulses, 70 00 (NEC83 p.474, KT) | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:544 |
 | F7C-REC-03 | READY lost during a recalibrate: 78 (KT seek) | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:558 |
@@ -3077,80 +3087,87 @@ Notes and rationale: [FLOPPY-TEST-PLAN-DESIGN.md](FLOPPY-TEST-PLAN-DESIGN.md).
 | F7C-RD-19 | READY lost between sectors: 48 00 00 with the next R (KT read) | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:776 |
 | F7C-RD-21 | FM read of an MFM track: 40 01 00 (KT write) | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:784 |
 | F7C-RD-16 | data mark at 24, 28, 30, 41, 43: missed, missed, read, read, missed (6128 P44) | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:801 |
-| F7C-RD-23 | FM, N = 0, DTL 30h: 48 bytes, the CRC good over 128 (NEC83 p.470) | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:808 |
-| F7C-OVR-01 | no byte read: 40 10 00 after the sector (KT read) | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:824 |
-| F7C-OVR-03 | only the last byte unread: no overrun, 40 80 00 (NEC87 5-7) | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:834 |
-| F7C-OVR-04 | the same on a 765B: the overrun is reported, 40 10 00 (NEC87 5-7) | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:847 |
-| F7C-OVR-05 | read 127, 132, 140 clocks late: in time; a byte lost (data error); overrun (6128 P49) | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:872 |
-| F7C-WR-01 | one sector: FB, good CRC, 40 80 00, sync 22 bytes after the ID CRC | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:895 |
-| F7C-WR-02 | WRITE DELETED writes F8 (NEC83 p.471) | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:905 |
-| F7C-WR-03 | TC after 100 bytes: the rest of the sector is 00 (NEC83 p.471) | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:917 |
-| F7C-WR-04 | protected: 40 02 00, the command's ID, nothing written (KT wp) | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:926 |
-| F7C-WR-05 | FAULT on a write: 50 (NEC83 p.472) | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:934 |
-| F7C-WR-06 | no byte given: 40 10 00, the sector filled and good (KT write) | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:944 |
-| F7C-RT-01 | READ TRACK: sectors as they come, EOT of them, ND (NEC83 p.471) | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:957 |
-| F7C-RT-02 | READ TRACK goes on past a data CRC error: DE DD (NEC83 p.471) | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:969 |
-| F7C-RT-03 | READ TRACK with no ID: 40 01 00 (NEC83 p.471) | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:976 |
-| F7C-RID-01 | READ ID: the next ID, 00 00 00 C H R N (KT gen) | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:983 |
-| F7C-RID-02 | an ID with a bad CRC is passed over (KT gen) | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:992 |
-| F7C-FMT-01 | FORMAT 9 x 512 GPL 52: the System 34 stream, 6050 bytes (NEC87 fig. 3) | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:1050 |
-| F7C-FMT-02 | FORMAT result: C = PCN, H = 04, R = 09, N = 02 (6128 P48) | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:1053 |
-| F7C-FMT-05 | FORMAT protected: 40 02 00; not ready: 48 00 00 (KT fdctest3) | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:1063 |
-| F7C-FMT-06 | FORMAT in FM: the System 3740 stream (NEC87 fig. 3) | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:1092 |
-| F7C-SCN-01 | SCAN EQUAL, equal: hit, SH (NEC83 p.473) | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:1126 |
-| F7C-SCN-02 | SCAN EQUAL, disk < CPU: SN (NEC83 p.473) | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:1127 |
-| F7C-SCN-03 | SCAN EQUAL, disk > CPU: SN (NEC83 p.473) | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:1128 |
-| F7C-SCN-04 | SCAN LOW, equal: hit, SH (NEC83 p.473) | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:1129 |
-| F7C-SCN-05 | SCAN LOW, disk < CPU: hit (NEC83 p.473) | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:1130 |
-| F7C-SCN-06 | SCAN LOW, disk > CPU: SN (NEC83 p.473) | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:1131 |
-| F7C-SCN-07 | SCAN HIGH, equal: hit, SH (NEC83 p.473) | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:1132 |
-| F7C-SCN-08 | SCAN HIGH, disk < CPU: SN (NEC83 p.473) | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:1133 |
-| F7C-SCN-09 | SCAN HIGH, disk > CPU: hit (NEC83 p.473) | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:1134 |
-| F7C-SCN-10 | FF from the CPU matches; FF on the disk is data (KT fdctest3) | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:1139 |
-| F7C-SCN-11 | STP 2 over EOT: the next R is not found, ND (HC) | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:1144 |
-| F7C-DMA-01 | DMA read with TC: DRQ per byte, MSR 10, 00 00 00 (NEC83 p.469, KT) | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:1183 |
-| F7C-DMA-02 | DRQ unanswered: 40 10 00 (NEC83 p.470) | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:1194 |
-| F7C-INT-01 | polled read: INT per byte and at the result, any access clears it | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:1216 |
-| F7C-TC-01 | DMA write, TC with the last byte's DACK: it is written (NEC83 p.470) | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:1344 |
-| F7C-TC-02 | DMA write, TC at byte 100: it is written, then 00 (NEC83 p.471) | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:1359 |
-| F7C-TC-03 | polled write, TC at once after the last byte: it is written (NEC83 p.470) | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:1367 |
-| F7C-TC-04 | scan, TC with the last byte: it is compared (NEC83 p.473) | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:1380 |
-| F7C-TC-05 | scan, TC in a sector: up to that byte; before any byte: SN, never a hit | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:1400 |
-| F7C-TC-06 | scan, TC between sectors: not satisfied, at once (NEC83 p.473) | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:1414 |
-| F7C-TC-07 | read, TC between sectors: ends at once, R of the next (NEC83 p.471) | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:1426 |
-| F7C-TC-08 | FORMAT by DMA: TC does not end it, the track is whole (NEC87 5-4) | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:1441 |
-| F7C-TC-09 | scan, TC at once after a byte in a sector: it is compared, none asked after | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:1465 |
-| F7C-CLK-01 | run_until(kNever) when idle lets no time pass | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:1481 |
-| F7C-CLK-02 | in execution and result phases too, and the command goes on | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:1496 |
-| F7C-CLK-03 | near the end of the Clock every call returns and the state loads | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:1515 |
-| F7C-CLK-04 | rebase() to 0 keeps the phase of the drive poll | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:1536 |
-| F7C-CLK-05 | rebase() past the time limit: a state that loads, calls return | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:1550 |
-| F7C-CLK-06 | rebase() from an instant behind the chip's time: from the chip's time | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:1560 |
-| F7C-INT-02 | a pending cause holds INT until SENSE INTERRUPT takes it (NEC83 p.474) | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:1624 |
-| F7C-DMA-03 | in non-DMA mode dma_read() and dma_write() take no byte | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:1648 |
-| F7C-OVR-06 | 765A write, only the last byte missing: no overrun (NEC87 5-7) | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:1668 |
-| F7C-OVR-07 | the same on a 765B: 40 10 00, the register value written (NEC87 5-7) | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:1671 |
-| F7C-OVR-08 | a write of one byte, never given: no overrun on a 765A only (NEC87 5-7) | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:1689 |
-| F7C-OVR-09 | 765A scan, the last byte missing: overrun all the same (NEC87 5-7) | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:1699 |
-| F7C-OVR-10 | after an overrun INT is low until the result | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:1711 |
-| F7C-OVR-11 | FM: a byte may wait 250 clocks (6128 P49, doubled for FM) | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:1723 |
-| F7C-FLT-01 | FAULT raised during a data field: 50 at its end (NEC83 p.472) | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:1733 |
-| F7C-FLT-02 | FAULT raised during FORMAT: 50 (NEC83 p.472) | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:1740 |
-| F7C-NRD-01 | READY lost during FORMAT: 48 before the next sector (KT) | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:1749 |
-| F7C-NRD-02 | READY lost as a sector ends: 48 at once, not at the next ID (KT) | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:1765 |
-| F7C-NRD-03 | the same in READ TRACK (KT) | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:1768 |
-| F7C-FMT-07 | FORMAT with GPL 0 lays a gap 3 of 256 bytes (KT format_GPL_all) | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:1781 |
-| F7C-RT-04 | READ TRACK with EOT 0 reads on past one sector: EOT 0 = 256 (HC) | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:1789 |
-| F7C-BUS-02 | cells before the instant asked count as one clock each, from then on | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:1807 |
-| F7C-TIM-01 | clock steps of 1, 7, 1000 or one jump: same bytes, same instants | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:1272 |
-| F7C-TIM-02 | 10^12 idle clocks: under 100 bus calls | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:1283 |
-| F7C-TIM-03 | a `now` in the past counts as the last one | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:1297 |
-| F7C-ST-01 | save and load before every poll: the run continues the same | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:1942 |
-| F7C-ST-02 | a bad header, enum, count or time: load fails, the chip is unchanged | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:1981 |
-| F7C-ST-05 | a search end over two waits ahead is refused; a past position is cheap | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:2016 |
-| F7C-ST-06 | a state whose time is past the time limit is refused | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:2033 |
-| F7C-ST-03 | 20,000 changed states, 50 calls each: no crash, bounded work | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:2079 |
-| F7C-BUS-01 | end = start, kNever, marks before `from`: every command ends | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:2139 |
+| F7C-RD-17 | the index hole between an ID and its data mark changes nothing (6128 P45) | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:819 |
+| F7C-RD-20 | MFM, N = 0: 80 bytes whatever DTL, the CRC good over 128 (6128 P46) | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:838 |
+| F7C-RD-22 | head load, HLT 1: the search starts after 16384 clocks, with the head still down after 270 (NEC83 p.474, HC) | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:854 |
+| F7C-RD-23 | FM, N = 0, DTL 30h: 48 bytes, the CRC good over 128 (NEC83 p.470) | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:862 |
+| F7C-OVR-01 | no byte read: 40 10 00 after the sector (KT read) | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:878 |
+| F7C-OVR-02 | a byte every 31..32 us: all; 33, 34: bytes lost, data error, no overrun; 35, 48, 64: overrun (6128 P49) | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:2310 |
+| F7C-OVR-03 | only the last byte unread: no overrun, 40 80 00 (NEC87 5-7) | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:888 |
+| F7C-OVR-04 | the same on a 765B: the overrun is reported, 40 10 00 (NEC87 5-7) | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:901 |
+| F7C-OVR-05 | read 127, 132, 140 clocks late: in time; a byte lost (data error); overrun (6128 P49) | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:926 |
+| F7C-WR-01 | one sector: FB, good CRC, 40 80 00, sync 22 bytes after the ID CRC | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:949 |
+| F7C-WR-02 | WRITE DELETED writes F8 (NEC83 p.471) | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:959 |
+| F7C-WR-03 | TC after 100 bytes: the rest of the sector is 00 (NEC83 p.471) | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:971 |
+| F7C-WR-04 | protected: 40 02 00, the command's ID, nothing written (KT wp) | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:980 |
+| F7C-WR-05 | FAULT on a write: 50 (NEC83 p.472) | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:988 |
+| F7C-WR-06 | no byte given: 40 10 00, the sector filled and good (KT write) | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:998 |
+| F7C-WR-07 | MFM, N = 0, DTL 40h: 64 bytes taken, 64 x 00, written one bit late so it reads back 40 01 01 (6128 P46) | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:1054 |
+| F7C-RT-01 | READ TRACK: sectors as they come, EOT of them, ND (NEC83 p.471) | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:1066 |
+| F7C-RT-02 | READ TRACK goes on past a data CRC error: DE DD (NEC83 p.471) | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:1078 |
+| F7C-RT-03 | READ TRACK with no ID: 40 01 00 (NEC83 p.471) | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:1085 |
+| F7C-RID-01 | READ ID: the next ID, 00 00 00 C H R N (KT gen) | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:1092 |
+| F7C-RID-02 | an ID with a bad CRC is passed over (KT gen) | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:1101 |
+| F7C-RID-03 | no ID: 44 01 00, C = PCN, H and N as last read, R = HD/US (6128 P48; R our choice) | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:2340 |
+| F7C-FMT-01 | FORMAT 9 x 512 GPL 52: the System 34 stream, 6050 bytes (NEC87 fig. 3) | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:1159 |
+| F7C-FMT-02 | FORMAT result: C = PCN, H = 04, R = 09, N = 02 (6128 P48) | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:1162 |
+| F7C-FMT-03 | FORMAT with GPL 0 lays a gap 3 of 256 bytes (KT format_GPL_all) | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:1890 |
+| F7C-FMT-04 | a FORMAT longer than a turn ends after the last GAP3, past the hole (6128 P48) | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:2323 |
+| F7C-FMT-05 | FORMAT protected: 40 02 00; not ready: 48 00 00 (KT fdctest3) | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:1172 |
+| F7C-FMT-06 | FORMAT in FM: the System 3740 stream (NEC87 fig. 3) | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:1201 |
+| F7C-SCN-01 | SCAN EQUAL, equal: hit, SH (NEC83 p.473) | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:1235 |
+| F7C-SCN-02 | SCAN EQUAL, disk < CPU: SN (NEC83 p.473) | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:1236 |
+| F7C-SCN-03 | SCAN EQUAL, disk > CPU: SN (NEC83 p.473) | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:1237 |
+| F7C-SCN-04 | SCAN LOW, equal: hit, SH (NEC83 p.473) | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:1238 |
+| F7C-SCN-05 | SCAN LOW, disk < CPU: hit (NEC83 p.473) | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:1239 |
+| F7C-SCN-06 | SCAN LOW, disk > CPU: SN (NEC83 p.473) | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:1240 |
+| F7C-SCN-07 | SCAN HIGH, equal: hit, SH (NEC83 p.473) | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:1241 |
+| F7C-SCN-08 | SCAN HIGH, disk < CPU: SN (NEC83 p.473) | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:1242 |
+| F7C-SCN-09 | SCAN HIGH, disk > CPU: hit (NEC83 p.473) | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:1243 |
+| F7C-SCN-10 | FF from the CPU matches; FF on the disk is data (KT fdctest3) | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:1248 |
+| F7C-SCN-11 | STP 2 over EOT: the next R is not found, ND (HC) | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:1253 |
+| F7C-DMA-01 | DMA read with TC: DRQ per byte, MSR 10, 00 00 00 (NEC83 p.469, KT) | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:1292 |
+| F7C-DMA-02 | DRQ unanswered: 40 10 00 (NEC83 p.470) | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:1303 |
+| F7C-INT-01 | polled read: INT per byte and at the result, any access clears it | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:1325 |
+| F7C-TC-01 | DMA write, TC with the last byte's DACK: it is written (NEC83 p.470) | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:1453 |
+| F7C-TC-02 | DMA write, TC at byte 100: it is written, then 00 (NEC83 p.471) | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:1468 |
+| F7C-TC-03 | polled write, TC at once after the last byte: it is written (NEC83 p.470) | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:1476 |
+| F7C-TC-04 | scan, TC with the last byte: it is compared (NEC83 p.473) | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:1489 |
+| F7C-TC-05 | scan, TC in a sector: up to that byte; before any byte: SN, never a hit | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:1509 |
+| F7C-TC-06 | scan, TC between sectors: not satisfied, at once (NEC83 p.473) | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:1523 |
+| F7C-TC-07 | read, TC between sectors: ends at once, R of the next (NEC83 p.471) | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:1535 |
+| F7C-TC-08 | FORMAT by DMA: TC does not end it, the track is whole (NEC87 5-4) | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:1550 |
+| F7C-TC-09 | scan, TC at once after a byte in a sector: it is compared, none asked after | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:1574 |
+| F7C-CLK-01 | run_until(kNever) when idle lets no time pass | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:1590 |
+| F7C-CLK-02 | in execution and result phases too, and the command goes on | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:1605 |
+| F7C-CLK-03 | near the end of the Clock every call returns and the state loads | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:1624 |
+| F7C-CLK-04 | rebase() to 0 keeps the phase of the drive poll | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:1645 |
+| F7C-CLK-05 | rebase() past the time limit: a state that loads, calls return | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:1659 |
+| F7C-CLK-06 | rebase() from an instant behind the chip's time: from the chip's time | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:1669 |
+| F7C-INT-02 | a pending cause holds INT until SENSE INTERRUPT takes it (NEC83 p.474) | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:1733 |
+| F7C-DMA-03 | in non-DMA mode dma_read() and dma_write() take no byte | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:1757 |
+| F7C-OVR-06 | 765A write, only the last byte missing: no overrun (NEC87 5-7) | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:1777 |
+| F7C-OVR-07 | the same on a 765B: 40 10 00, the register value written (NEC87 5-7) | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:1780 |
+| F7C-OVR-08 | a write of one byte, never given: no overrun on a 765A only (NEC87 5-7) | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:1798 |
+| F7C-OVR-09 | 765A scan, the last byte missing: overrun all the same (NEC87 5-7) | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:1808 |
+| F7C-OVR-10 | after an overrun INT is low until the result | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:1820 |
+| F7C-OVR-11 | FM: a byte may wait 250 clocks (6128 P49, doubled for FM) | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:1832 |
+| F7C-FLT-01 | FAULT raised during a data field: 50 at its end (NEC83 p.472) | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:1842 |
+| F7C-FLT-02 | FAULT raised during FORMAT: 50 (NEC83 p.472) | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:1849 |
+| F7C-NRD-01 | READY lost during FORMAT: 48 before the next sector (KT) | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:1858 |
+| F7C-NRD-02 | READY lost as a sector ends: 48 at once, not at the next ID (KT) | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:1874 |
+| F7C-NRD-03 | the same in READ TRACK (KT) | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:1877 |
+| F7C-RT-04 | READ TRACK with EOT 0 reads on past one sector: EOT 0 = 256 (HC) | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:1898 |
+| F7C-BUS-02 | cells before the instant asked count as one clock each, from then on | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:1916 |
+| F7C-TIM-01 | clock steps of 1, 7, 1000 or one jump: same bytes, same instants | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:1381 |
+| F7C-TIM-02 | 10^12 idle clocks: under 100 bus calls | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:1392 |
+| F7C-TIM-03 | a `now` in the past counts as the last one | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:1406 |
+| F7C-ST-01 | save and load before every poll: the run continues the same | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:2390 |
+| F7C-ST-02 | a bad header, enum, count or time: load fails, the chip is unchanged | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:2431 |
+| F7C-ST-05 | a search end over two waits ahead is refused; a past position is cheap | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:2466 |
+| F7C-ST-06 | a state whose time is past the time limit is refused | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:2483 |
+| F7C-ST-03 | 20,000 changed states, 50 calls each: no crash, bounded work | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:2529 |
+| F7C-BUS-01 | end = start, kNever, marks before `from`: every command ends | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:2589 |
 | F7M-CRC-01 | the CRC after A1 A1 A1 is CDB4; of "123456789" 29B1 (CRC-CCITT) | (uPD765 datasheets) | pass | src/upd765/test/upd765_medium_test.cpp:87 |
 | F7M-CRC-02 | ID FE 00 00 01 02 carries CA 6F | (uPD765 datasheets) | pass | src/upd765/test/upd765_medium_test.cpp:99 |
 | F7M-CRC-03 | FB and 512 x E5 carry C4 0B | (uPD765 datasheets) | pass | src/upd765/test/upd765_medium_test.cpp:100 |
@@ -3183,93 +3200,96 @@ Notes and rationale: [FLOPPY-TEST-PLAN-DESIGN.md](FLOPPY-TEST-PLAN-DESIGN.md).
 | F7M-EDS-12 | a track is high density only when its sectors need over 6500 bytes | (uPD765 datasheets) | pass | src/upd765/test/upd765_medium_test.cpp:594 |
 | F7V-IDX-01 | the index hole comes every 800,000 clocks, and the angle is kept | (uPD765 datasheets) | pass | src/upd765/test/upd765_drive_test.cpp:88 |
 | F7V-RDY-01 | READY at the second index pulse after the motor starts | (uPD765 datasheets) | pass | src/upd765/test/upd765_drive_test.cpp:101 |
-| F7V-RDY-03 | no disk: not ready; inserted with the motor on: two index pulses | (uPD765 datasheets) | pass | src/upd765/test/upd765_drive_test.cpp:110 |
-| F7V-STP-01 | 100 steps in stop at cylinder 83; 100 out at 0, where TRACK0 is on | (uPD765 datasheets) | pass | src/upd765/test/upd765_drive_test.cpp:124 |
-| F7V-RUN-01 | format, write nine sectors and read them back through the registers | (uPD765 datasheets) | pass | src/upd765/test/upd765_drive_test.cpp:158 |
-| F7V-RUN-02 | the disk so written, saved as a DSK and read again: equal | (uPD765 datasheets) | pass | src/upd765/test/upd765_drive_test.cpp:172 |
-| F7V-HED-01 | head 1 reads side 0 of a one-sided disk, side 1 of a two-sided one | (uPD765 datasheets) | pass | src/upd765/test/upd765_drive_test.cpp:185 |
-| F7V-WPR-01 | a protected disk: ST3 40h; a write ends 40 02 and changes nothing | (uPD765 datasheets) | pass | src/upd765/test/upd765_drive_test.cpp:199 |
-| F7V-MIR-01 | units 2 and 3 wired as mirrors are the same drives | (uPD765 datasheets) | pass | src/upd765/test/upd765_drive_test.cpp:216 |
-| F7V-ST-01 | drive and controller saved in a data field and loaded: the same continuation | (uPD765 datasheets) | pass | src/upd765/test/upd765_drive_test.cpp:277 |
-| F7V-TIM-01 | nine sectors in ID order are read within one turn | (uPD765 datasheets) | pass | src/upd765/test/upd765_drive_test.cpp:288 |
-| F7V-WPR-02 | a write to a protected disk through the bus changes nothing | (uPD765 datasheets) | pass | src/upd765/test/upd765_drive_test.cpp:302 |
-| F7V-CLK-01 | at the end of the Clock no sum wraps, and the drive state loads | (uPD765 datasheets) | pass | src/upd765/test/upd765_drive_test.cpp:335 |
-| F7V-ST-02 | random sessions continue the same through save and load of every part | (uPD765 datasheets) | pass | src/upd765/test/upd765_drive_test.cpp:472 |
-| F7V-README-01 | the README's program reads back the sector it wrote | (uPD765 datasheets) | pass | src/upd765/test/upd765_drive_test.cpp:488 |
-| K3F-BUS-01 | issue 5, attached, NR 81=08 and 80=80: IN 2FFD is the main status 80 | (uPD765 datasheets) | pass | test/peripheral/plus3_floppy_test.cpp:258 |
-| K3F-BUS-02 | NR 81 bit 3 clear: IN 2FFD is FF (zxnext.vhd:1694) | zxnext.vhd:1694 | pass | test/peripheral/plus3_floppy_test.cpp:263 |
-| K3F-BUS-03 | bus off: IN 2FFD is FF and no byte reaches the controller (top5:2152) | (uPD765 datasheets) | pass | test/peripheral/plus3_floppy_test.cpp:269 |
-| K3F-BUS-04 | NR 80 bit 5: IN 3FFD is FF and the waiting byte is consumed (:1872) | (uPD765 datasheets) | pass | test/peripheral/plus3_floppy_test.cpp:280 |
-| K3F-BUS-05 | issues 2 and 4 have no floppy signals (zxnext.vhd:1681): no interface, FF | zxnext.vhd:1681 | pass | test/peripheral/plus3_floppy_test.cpp:288 |
-| K3F-BUS-06 | decoded by A15:12 and A1:0 only: 2001 and 2FF1 status, 3F01 data, 2FFF not | (uPD765 datasheets) | pass | test/peripheral/plus3_floppy_test.cpp:299 |
-| K3F-BUS-07 | OUT 2FFD is no write strobe (zxnext.vhd:1695) | zxnext.vhd:1695 | pass | test/peripheral/plus3_floppy_test.cpp:306 |
-| K3F-BUS-08 | OUT 3FF9 is Soundrive's while its mode 2 decode is on (:2708), else strobes | (uPD765 datasheets) | pass | test/peripheral/plus3_floppy_test.cpp:315 |
-| K3F-BUS-09 | I/O trap on too: the controller's byte, and the trap's cause 01 (:3835) | (uPD765 datasheets) | pass | test/peripheral/plus3_floppy_test.cpp:323 |
-| K3F-BUS-10 | not attached, every bit on: FF | (uPD765 datasheets) | pass | test/peripheral/plus3_floppy_test.cpp:330 |
-| K3F-MOT-01 | OUT 1FFD bit 3 sets and clears the motor, only with NR 81 bit 3 (:3751) | (uPD765 datasheets) | pass | test/peripheral/plus3_floppy_test.cpp:346 |
-| K3F-MOT-02 | the latch takes bit 3 with paging locked and with NR 82 bit 3 clear (:3757) | (uPD765 datasheets) | pass | test/peripheral/plus3_floppy_test.cpp:358 |
-| K3F-MOT-03 | NR 81 bit 3 off clears the latch, and it stays off when set again (:3751) | (uPD765 datasheets) | pass | test/peripheral/plus3_floppy_test.cpp:367 |
-| K3F-MOT-04 | bus off stops the drive motor; the latch is kept (top5:2152) | (uPD765 datasheets) | pass | test/peripheral/plus3_floppy_test.cpp:376 |
-| K3F-MOT-05 | a soft reset clears the latch (zxnext.vhd:3748) | zxnext.vhd:3748 | pass | test/peripheral/plus3_floppy_test.cpp:384 |
-| K3F-MOT-06 | the MF+3 readback of 1FFD shows the motor latch (zxnext.vhd:4312) | zxnext.vhd:4312 | pass | test/peripheral/plus3_floppy_test.cpp:394 |
-| K3F-RST-01 | a soft reset resets the controller when the bus is on before or after it | (uPD765 datasheets) | pass | test/peripheral/plus3_floppy_test.cpp:424 |
-| K3F-RST-02 | NR 02 bit 7 holds the controller in reset while it is 1 (top5:882) | (uPD765 datasheets) | pass | test/peripheral/plus3_floppy_test.cpp:436 |
-| K3F-RST-03 | after a hard init the disk is still in and reads (the clock was rebased) | (uPD765 datasheets) | pass | test/peripheral/plus3_floppy_test.cpp:447 |
-| K3F-SPD-01 | NR 07=3 then bus on: 3.5 MHz, and NR 07 keeps 3 | (uPD765 datasheets) | pass | test/peripheral/plus3_floppy_test.cpp:464 |
-| K3F-SPD-02 | bus off: 28 MHz again; a soft reset that turns the bus on gives 3.5 MHz | (uPD765 datasheets) | pass | test/peripheral/plus3_floppy_test.cpp:478 |
-| K3F-SPD-03 | NR 07 written while the bus is on is stored, and used when it goes off | (uPD765 datasheets) | pass | test/peripheral/plus3_floppy_test.cpp:489 |
-| K3F-SPD-04 | a state saved with the bus on loads at 3.5 MHz, contention included | (uPD765 datasheets) | pass | test/peripheral/plus3_floppy_test.cpp:504 |
-| K3F-SPD-05 | NR 80 bit 7 changes the speed the contention model sees too | (uPD765 datasheets) | pass | test/peripheral/plus3_floppy_test.cpp:516 |
-| K3F-TIM-01 | a read gives a byte every 896 master cycles (250 kbit/s) at 50 and 60 Hz | (uPD765 datasheets) | pass | test/peripheral/plus3_floppy_test.cpp:542 |
-| K3F-TIM-02 | a Z80 loop reads a whole sector: 512 bytes, result 40 80 00 | (uPD765 datasheets) | pass | test/peripheral/plus3_floppy_test.cpp:591 |
-| K3F-TIM-03 | IN reads the status of the I/O cycle: RQM rising 40 cycles into it is seen, 100 is not | (uPD765 datasheets) | pass | test/peripheral/plus3_floppy_test.cpp:568 |
-| K3F-STA-01 | a state restored in the middle of a sector reads on as the unbroken run | (uPD765 datasheets) | pass | test/peripheral/plus3_floppy_test.cpp:689 |
-| K3F-STA-02 | the stream grows only with the interface attached, a disk in or not | (uPD765 datasheets) | pass | test/peripheral/plus3_floppy_test.cpp:705 |
-| K3F-STA-03 | issues 2 and 4 carry no floppy block; the latch comes back after a restore | (uPD765 datasheets) | pass | test/peripheral/plus3_floppy_test.cpp:720 |
-| K3F-STA-04 | .jns with an unmodified disk: its path and hash, no contents, and it is back | (uPD765 datasheets) | pass | test/peripheral/plus3_floppy_test.cpp:731 |
-| K3F-STA-05 | .jns with a changed disk: the changed contents come back, the file is untouched | (uPD765 datasheets) | pass | test/peripheral/plus3_floppy_test.cpp:752 |
-| K3F-STA-06 | a disk file that is missing or different, or a board 2 machine: a warning | (uPD765 datasheets) | pass | test/peripheral/plus3_floppy_test.cpp:773 |
-| K3F-STA-07 | a cut fdc state or a spoiled disk member: it loads with a warning | (uPD765 datasheets) | pass | test/peripheral/plus3_floppy_test.cpp:787 |
-| K3F-STA-08 | inserting and ejecting a disk empties the rewind ring | (uPD765 datasheets) | pass | test/peripheral/plus3_floppy_test.cpp:802 |
-| K3F-FIL-01 | written sectors, exit without saving: the file is unchanged, one warning | (uPD765 datasheets) | pass | test/peripheral/plus3_floppy_test.cpp:816 |
-| K3F-FIL-02 | Save writes the sector where the DSK layout puts it; save on exit writes too | (uPD765 datasheets) | pass | test/peripheral/plus3_floppy_test.cpp:833 |
-| K3F-FIL-03 | no temporary file can be made: an error, and the old file is whole | (uPD765 datasheets) | pass | test/peripheral/plus3_floppy_test.cpp:844 |
-| K3F-FIL-04 | a write protected disk: ST3 bit 6, and it does not change | (uPD765 datasheets) | pass | test/peripheral/plus3_floppy_test.cpp:872 |
-| K3F-FIL-05 | one file in one drive only, by its name and by a symbolic link to it | (uPD765 datasheets) | pass | test/peripheral/plus3_floppy_test.cpp:887 |
-| K3F-FIL-06 | a UTF-8 name with spaces loads; a directory, an empty and a huge file do not | (uPD765 datasheets) | pass | test/peripheral/plus3_floppy_test.cpp:899 |
-| K3F-FIL-07 | a disk from a .zip goes in; Save is refused; Save As works | (uPD765 datasheets) | pass | test/peripheral/plus3_floppy_test.cpp:923 |
-| K3F-FIL-08 | Save puts a new file in place of the old one, which is never rewritten | (uPD765 datasheets) | pass | test/peripheral/plus3_floppy_test.cpp:863 |
-| K3F-FIL-09 | a file changed since it was read is not written: Save and exit fail, it is whole | (uPD765 datasheets) | pass | test/peripheral/plus3_floppy_test.cpp:1030 |
-| K3F-FIL-10 | a file that has gone is written again, and a second Save after a Save works | (uPD765 datasheets) | pass | test/peripheral/plus3_floppy_test.cpp:1037 |
-| K3F-FIL-11 | --load x.dsk honours the write protection asked for drive A | (uPD765 datasheets) | pass | test/peripheral/plus3_floppy_test.cpp:1045 |
-| K3F-FIL-12 | a read-only file is not replaced | (uPD765 datasheets) | pass | test/peripheral/plus3_floppy_test.cpp:1054 |
-| K3F-FIL-13 | Save through a symbolic link writes the file and keeps the link | (uPD765 datasheets) | pass | test/peripheral/plus3_floppy_test.cpp:1066 |
-| K3F-FIL-14 | Save keeps the file's permissions | (uPD765 datasheets) | pass | test/peripheral/plus3_floppy_test.cpp:1078 |
-| K3F-FIL-15 | Save As onto the other drive's file is refused | (uPD765 datasheets) | pass | test/peripheral/plus3_floppy_test.cpp:1087 |
-| K3F-FIL-16 | a disk that no longer fits DSK is written as extended DSK, and the log says so | (uPD765 datasheets) | pass | test/peripheral/plus3_floppy_test.cpp:1099 |
-| K3F-LIF-01 | an interface a .jns attached stays over a cold boot, its changed disk and all | (uPD765 datasheets) | pass | test/peripheral/plus3_floppy_test.cpp:957 |
-| K3F-LIF-02 | released (Preferences detaches), a cold boot drops it and logs the changed disk | (uPD765 datasheets) | pass | test/peripheral/plus3_floppy_test.cpp:964 |
-| K3F-LIF-03 | a rewind-stream state without the interface: the drive still answers | (uPD765 datasheets) | pass | test/peripheral/plus3_floppy_test.cpp:979 |
-| K3F-LIF-04 | a .jns without floppy state loaded in place: the drive still answers | (uPD765 datasheets) | pass | test/peripheral/plus3_floppy_test.cpp:985 |
-| K3F-LIF-05 | a changed disk replaced by a load, or ejected, is logged once each time | (uPD765 datasheets) | pass | test/peripheral/plus3_floppy_test.cpp:998 |
-| K3F-LIF-06 | .jns carries the disk in drive B and drive A's write protection | (uPD765 datasheets) | pass | test/peripheral/plus3_floppy_test.cpp:1011 |
-| K3F-REP-01 | the report names the disk, its hash, geometry and state, never its contents | (uPD765 datasheets) | pass | test/peripheral/plus3_floppy_test.cpp:1134 |
-| K3F-CNV-01 | +3 with the interface attached powers on with NR 81=08 and 80=88 (GH #657) | (uPD765 datasheets) | pass | test/peripheral/plus3_floppy_test.cpp:1147 |
-| K3F-CNV-02 | a Next with it, and a +3 without it, are left as the hardware powers on | (uPD765 datasheets) | pass | test/peripheral/plus3_floppy_test.cpp:1152 |
-| K3F-CNV-03 | on a Next a program turns the bus on itself and the controller answers | (uPD765 datasheets) | pass | test/peripheral/plus3_floppy_test.cpp:1164 |
-| K3F-CNV-04 | a +3 with it, asked for 28 MHz, powers on at 3.5 MHz (the bus is on) | (uPD765 datasheets) | pass | test/peripheral/plus3_floppy_test.cpp:1159 |
-| K3G-01 | File > Floppy Drives: all off when detached; attached, Insert is on, Eject needs a disk | (uPD765 datasheets) | pass | test/gui/floppy_menu_test.cpp:136 |
-| K3G-02 | insert, write protect and eject reach the interface, with no question asked | (uPD765 datasheets) | pass | test/gui/floppy_menu_test.cpp:154 |
-| K3G-03 | a changed disk at eject, replace and quit asks; Cancel keeps it, Save writes it | (uPD765 datasheets) | pass | test/gui/floppy_menu_test.cpp:182 |
-| K3G-04 | Preferences: the fields round trip, off unless Issue 5; Apply attaches by a restart | (uPD765 datasheets) | pass | test/gui/floppy_menu_test.cpp:224 |
-| K3G-05 | an opened .dsk: refused without the interface, into A on a Next, a cold boot on a +3 | (uPD765 datasheets) | pass | test/gui/floppy_menu_test.cpp:248 |
-| K3G-06 | loading a .jns asks about a changed disk; Cancel loads nothing | (uPD765 datasheets) | pass | test/gui/floppy_menu_test.cpp:276 |
-| K3G-07 | opening a .dsk asks about a changed disk in drive A; Cancel keeps it | (uPD765 datasheets) | pass | test/gui/floppy_menu_test.cpp:282 |
-| K3G-08 | a declined restart leaves the interface attached, and asks nothing about disks | (uPD765 datasheets) | pass | test/gui/floppy_menu_test.cpp:302 |
-| K3G-09 | detaching asks about a changed disk; Cancel declines, Discard releases and restarts | (uPD765 datasheets) | pass | test/gui/floppy_menu_test.cpp:311 |
-| K3G-10 | write on close: a disk that cannot be written is asked about before the window goes | (uPD765 datasheets) | pass | test/gui/floppy_menu_test.cpp:331 |
-| K3G-11 | Save over a file another program changed asks: Cancel leaves it, Overwrite writes | (uPD765 datasheets) | pass | test/gui/floppy_menu_test.cpp:359 |
-| THE-DISK-CONTENTS-MARK | — | (uPD765 datasheets) | pass | test/peripheral/plus3_floppy_test.cpp:1109 |
+| F7V-RDY-02 | a motor cut of 56 us keeps READY; after 5 ms it takes two index pulses (6128 P50) | (uPD765 datasheets) | pass | src/upd765/test/upd765_drive_test.cpp:118 |
+| F7V-RDY-03 | no disk: not ready; inserted with the motor on: two index pulses | (uPD765 datasheets) | pass | src/upd765/test/upd765_drive_test.cpp:128 |
+| F7V-STP-01 | 100 steps in stop at cylinder 83; 100 out at 0, where TRACK0 is on | (uPD765 datasheets) | pass | src/upd765/test/upd765_drive_test.cpp:142 |
+| F7V-RUN-01 | format, write nine sectors and read them back through the registers | (uPD765 datasheets) | pass | src/upd765/test/upd765_drive_test.cpp:176 |
+| F7V-RUN-02 | the disk so written, saved as a DSK and read again: equal | (uPD765 datasheets) | pass | src/upd765/test/upd765_drive_test.cpp:190 |
+| F7V-HED-01 | head 1 reads side 0 of a one-sided disk, side 1 of a two-sided one | (uPD765 datasheets) | pass | src/upd765/test/upd765_drive_test.cpp:203 |
+| F7V-WPR-01 | a protected disk: ST3 40h; a write ends 40 02 and changes nothing | (uPD765 datasheets) | pass | src/upd765/test/upd765_drive_test.cpp:217 |
+| F7V-MIR-01 | units 2 and 3 wired as mirrors are the same drives | (uPD765 datasheets) | pass | src/upd765/test/upd765_drive_test.cpp:234 |
+| F7V-ST-01 | drive and controller saved in a data field and loaded: the same continuation | (uPD765 datasheets) | pass | src/upd765/test/upd765_drive_test.cpp:295 |
+| F7V-TIM-01 | nine sectors in ID order are read within one turn | (uPD765 datasheets) | pass | src/upd765/test/upd765_drive_test.cpp:306 |
+| F7V-WPR-02 | a write to a protected disk through the bus changes nothing | (uPD765 datasheets) | pass | src/upd765/test/upd765_drive_test.cpp:320 |
+| F7V-CLK-01 | at the end of the Clock no sum wraps, and the drive state loads | (uPD765 datasheets) | pass | src/upd765/test/upd765_drive_test.cpp:353 |
+| F7V-ST-02 | random sessions continue the same through save and load of every part | (uPD765 datasheets) | pass | src/upd765/test/upd765_drive_test.cpp:490 |
+| F7V-README-01 | the README's program reads back the sector it wrote | (uPD765 datasheets) | pass | src/upd765/test/upd765_drive_test.cpp:506 |
+| K3F-BUS-01 | issue 5, attached, NR 81=08 and 80=80: IN 2FFD is the main status 80 | (uPD765 datasheets) | pass | test/peripheral/plus3_floppy_test.cpp:260 |
+| K3F-BUS-02 | NR 81 bit 3 clear: IN 2FFD is FF (zxnext.vhd:1694) | zxnext.vhd:1694 | pass | test/peripheral/plus3_floppy_test.cpp:265 |
+| K3F-BUS-03 | bus off: IN 2FFD is FF and no byte reaches the controller (top5:2152) | (uPD765 datasheets) | pass | test/peripheral/plus3_floppy_test.cpp:271 |
+| K3F-BUS-04 | NR 80 bit 5: IN 3FFD is FF and the waiting byte is consumed (:1872) | (uPD765 datasheets) | pass | test/peripheral/plus3_floppy_test.cpp:282 |
+| K3F-BUS-05 | issues 2 and 4 have no floppy signals (zxnext.vhd:1681): no interface, FF | zxnext.vhd:1681 | pass | test/peripheral/plus3_floppy_test.cpp:290 |
+| K3F-BUS-06 | decoded by A15:12 and A1:0 only: 2001 and 2FF1 status, 3F01 data, 2FFF not | (uPD765 datasheets) | pass | test/peripheral/plus3_floppy_test.cpp:301 |
+| K3F-BUS-07 | OUT 2FFD is no write strobe (zxnext.vhd:1695) | zxnext.vhd:1695 | pass | test/peripheral/plus3_floppy_test.cpp:308 |
+| K3F-BUS-08 | OUT 3FF9 is Soundrive's while its mode 2 decode is on (:2708), else strobes | (uPD765 datasheets) | pass | test/peripheral/plus3_floppy_test.cpp:317 |
+| K3F-BUS-09 | I/O trap on too: the controller's byte, and the trap's cause 01 (:3835) | (uPD765 datasheets) | pass | test/peripheral/plus3_floppy_test.cpp:325 |
+| K3F-BUS-10 | not attached, every bit on: FF | (uPD765 datasheets) | pass | test/peripheral/plus3_floppy_test.cpp:332 |
+| K3F-MOT-01 | OUT 1FFD bit 3 sets and clears the motor, only with NR 81 bit 3 (:3751) | (uPD765 datasheets) | pass | test/peripheral/plus3_floppy_test.cpp:348 |
+| K3F-MOT-02 | the latch takes bit 3 with paging locked and with NR 82 bit 3 clear (:3757) | (uPD765 datasheets) | pass | test/peripheral/plus3_floppy_test.cpp:360 |
+| K3F-MOT-03 | NR 81 bit 3 off clears the latch, and it stays off when set again (:3751) | (uPD765 datasheets) | pass | test/peripheral/plus3_floppy_test.cpp:369 |
+| K3F-MOT-04 | bus off stops the drive motor; the latch is kept (top5:2152) | (uPD765 datasheets) | pass | test/peripheral/plus3_floppy_test.cpp:378 |
+| K3F-MOT-05 | a soft reset clears the latch (zxnext.vhd:3748) | zxnext.vhd:3748 | pass | test/peripheral/plus3_floppy_test.cpp:386 |
+| K3F-MOT-06 | the MF+3 readback of 1FFD shows the motor latch (zxnext.vhd:4312) | zxnext.vhd:4312 | pass | test/peripheral/plus3_floppy_test.cpp:396 |
+| K3F-RST-01 | a soft reset resets the controller when the bus is on before or after it | (uPD765 datasheets) | pass | test/peripheral/plus3_floppy_test.cpp:426 |
+| K3F-RST-02 | NR 02 bit 7 holds the controller in reset while it is 1 (top5:882) | (uPD765 datasheets) | pass | test/peripheral/plus3_floppy_test.cpp:438 |
+| K3F-RST-03 | after a hard init the disk is still in and reads (the clock was rebased) | (uPD765 datasheets) | pass | test/peripheral/plus3_floppy_test.cpp:449 |
+| K3F-SPD-01 | NR 07=3 then bus on: 3.5 MHz, and NR 07 keeps 3 | (uPD765 datasheets) | pass | test/peripheral/plus3_floppy_test.cpp:466 |
+| K3F-SPD-02 | bus off: 28 MHz again; a soft reset that turns the bus on gives 3.5 MHz | (uPD765 datasheets) | pass | test/peripheral/plus3_floppy_test.cpp:480 |
+| K3F-SPD-03 | NR 07 written while the bus is on is stored, and used when it goes off | (uPD765 datasheets) | pass | test/peripheral/plus3_floppy_test.cpp:491 |
+| K3F-SPD-04 | a state saved with the bus on loads at 3.5 MHz, contention included | (uPD765 datasheets) | pass | test/peripheral/plus3_floppy_test.cpp:506 |
+| K3F-SPD-05 | NR 80 bit 7 changes the speed the contention model sees too | (uPD765 datasheets) | pass | test/peripheral/plus3_floppy_test.cpp:518 |
+| K3F-TIM-01 | a read gives a byte every 896 master cycles (250 kbit/s) at 50 and 60 Hz | (uPD765 datasheets) | pass | test/peripheral/plus3_floppy_test.cpp:544 |
+| K3F-TIM-02 | a Z80 loop reads a whole sector: 512 bytes, result 40 80 00 | (uPD765 datasheets) | pass | test/peripheral/plus3_floppy_test.cpp:593 |
+| K3F-TIM-03 | IN reads the status of the I/O cycle: RQM rising 40 cycles into it is seen, 100 is not | (uPD765 datasheets) | pass | test/peripheral/plus3_floppy_test.cpp:570 |
+| K3F-STA-01 | a state restored in the middle of a sector reads on as the unbroken run | (uPD765 datasheets) | pass | test/peripheral/plus3_floppy_test.cpp:691 |
+| K3F-STA-02 | the stream grows only with the interface attached, a disk in or not | (uPD765 datasheets) | pass | test/peripheral/plus3_floppy_test.cpp:707 |
+| K3F-STA-03 | issues 2 and 4 carry no floppy block; the latch comes back after a restore | (uPD765 datasheets) | pass | test/peripheral/plus3_floppy_test.cpp:722 |
+| K3F-STA-04 | .jns with an unmodified disk: its path and hash, no contents, and it is back | (uPD765 datasheets) | pass | test/peripheral/plus3_floppy_test.cpp:733 |
+| K3F-STA-05 | .jns with a changed disk: the changed contents come back, the file is untouched | (uPD765 datasheets) | pass | test/peripheral/plus3_floppy_test.cpp:754 |
+| K3F-STA-06 | a disk file that is missing or different, or a board 2 machine: a warning | (uPD765 datasheets) | pass | test/peripheral/plus3_floppy_test.cpp:775 |
+| K3F-STA-07 | a cut fdc state or a spoiled disk member: it loads with a warning | (uPD765 datasheets) | pass | test/peripheral/plus3_floppy_test.cpp:789 |
+| K3F-STA-08 | inserting and ejecting a disk empties the rewind ring | (uPD765 datasheets) | pass | test/peripheral/plus3_floppy_test.cpp:804 |
+| K3F-FIL-01 | written sectors, exit without saving: the file is unchanged, one warning | (uPD765 datasheets) | pass | test/peripheral/plus3_floppy_test.cpp:818 |
+| K3F-FIL-02 | Save writes the sector where the DSK layout puts it; save on exit writes too | (uPD765 datasheets) | pass | test/peripheral/plus3_floppy_test.cpp:835 |
+| K3F-FIL-03 | no temporary file can be made: an error, and the old file is whole | (uPD765 datasheets) | pass | test/peripheral/plus3_floppy_test.cpp:846 |
+| K3F-FIL-04 | a write protected disk: ST3 bit 6, and it does not change | (uPD765 datasheets) | pass | test/peripheral/plus3_floppy_test.cpp:874 |
+| K3F-FIL-05 | one file in one drive only, by its name and by a symbolic link to it | (uPD765 datasheets) | pass | test/peripheral/plus3_floppy_test.cpp:889 |
+| K3F-FIL-06 | a UTF-8 name with spaces loads; a directory, an empty and a huge file do not | (uPD765 datasheets) | pass | test/peripheral/plus3_floppy_test.cpp:901 |
+| K3F-FIL-07 | a disk from a .zip goes in; Save is refused; Save As works | (uPD765 datasheets) | pass | test/peripheral/plus3_floppy_test.cpp:925 |
+| K3F-FIL-08 | Save puts a new file in place of the old one, which is never rewritten | (uPD765 datasheets) | pass | test/peripheral/plus3_floppy_test.cpp:865 |
+| K3F-FIL-09 | a file changed since it was read is not written: Save and exit fail, it is whole | (uPD765 datasheets) | pass | test/peripheral/plus3_floppy_test.cpp:1032 |
+| K3F-FIL-10 | a file that has gone is written again, and a second Save after a Save works | (uPD765 datasheets) | pass | test/peripheral/plus3_floppy_test.cpp:1039 |
+| K3F-FIL-11 | --load x.dsk honours the write protection asked for drive A | (uPD765 datasheets) | pass | test/peripheral/plus3_floppy_test.cpp:1047 |
+| K3F-FIL-12 | a read-only file is not replaced | (uPD765 datasheets) | pass | test/peripheral/plus3_floppy_test.cpp:1056 |
+| K3F-FIL-13 | Save through a symbolic link writes the file and keeps the link | (uPD765 datasheets) | pass | test/peripheral/plus3_floppy_test.cpp:1068 |
+| K3F-FIL-14 | Save keeps the file's permissions | (uPD765 datasheets) | pass | test/peripheral/plus3_floppy_test.cpp:1080 |
+| K3F-FIL-15 | Save As onto the other drive's file is refused | (uPD765 datasheets) | pass | test/peripheral/plus3_floppy_test.cpp:1089 |
+| K3F-FIL-16 | a disk that no longer fits DSK is written as extended DSK, and the log says so | (uPD765 datasheets) | pass | test/peripheral/plus3_floppy_test.cpp:1101 |
+| K3F-LIF-01 | an interface a .jns attached stays over a cold boot, its changed disk and all | (uPD765 datasheets) | pass | test/peripheral/plus3_floppy_test.cpp:959 |
+| K3F-LIF-02 | released (Preferences detaches), a cold boot drops it and logs the changed disk | (uPD765 datasheets) | pass | test/peripheral/plus3_floppy_test.cpp:966 |
+| K3F-LIF-03 | a rewind-stream state without the interface: the drive still answers | (uPD765 datasheets) | pass | test/peripheral/plus3_floppy_test.cpp:981 |
+| K3F-LIF-04 | a .jns without floppy state loaded in place: the drive still answers | (uPD765 datasheets) | pass | test/peripheral/plus3_floppy_test.cpp:987 |
+| K3F-LIF-05 | a changed disk replaced by a load, or ejected, is logged once each time | (uPD765 datasheets) | pass | test/peripheral/plus3_floppy_test.cpp:1000 |
+| K3F-LIF-06 | .jns carries the disk in drive B and drive A's write protection | (uPD765 datasheets) | pass | test/peripheral/plus3_floppy_test.cpp:1013 |
+| K3F-REP-01 | the report names the disk, its hash, geometry and state, never its contents | (uPD765 datasheets) | pass | test/peripheral/plus3_floppy_test.cpp:1136 |
+| K3F-CNV-01 | +3 with the interface attached powers on with NR 81=08 and 80=88 (GH #657) | (uPD765 datasheets) | pass | test/peripheral/plus3_floppy_test.cpp:1149 |
+| K3F-CNV-02 | a Next with it, and a +3 without it, are left as the hardware powers on | (uPD765 datasheets) | pass | test/peripheral/plus3_floppy_test.cpp:1154 |
+| K3F-CNV-03 | on a Next a program turns the bus on itself and the controller answers | (uPD765 datasheets) | pass | test/peripheral/plus3_floppy_test.cpp:1166 |
+| K3F-CNV-04 | a +3 with it, asked for 28 MHz, powers on at 3.5 MHz (the bus is on) | (uPD765 datasheets) | pass | test/peripheral/plus3_floppy_test.cpp:1161 |
+| K3G-01 | File > Floppy Drives: all off when detached; attached, Insert is on, Eject needs a disk | (uPD765 datasheets) | pass | test/gui/floppy_menu_test.cpp:137 |
+| K3G-02 | insert, write protect and eject reach the interface, with no question asked | (uPD765 datasheets) | pass | test/gui/floppy_menu_test.cpp:155 |
+| K3G-03 | a changed disk at eject, replace and quit asks; Cancel keeps it, Save writes it | (uPD765 datasheets) | pass | test/gui/floppy_menu_test.cpp:183 |
+| K3G-04 | Preferences: the fields round trip, off unless Issue 5; Apply attaches by a restart | (uPD765 datasheets) | pass | test/gui/floppy_menu_test.cpp:225 |
+| K3G-05 | an opened .dsk: refused without the interface, into A on a Next, a cold boot on a +3 | (uPD765 datasheets) | pass | test/gui/floppy_menu_test.cpp:249 |
+| K3G-06 | loading a .jns asks about a changed disk; Cancel loads nothing | (uPD765 datasheets) | pass | test/gui/floppy_menu_test.cpp:277 |
+| K3G-07 | opening a .dsk asks about a changed disk in drive A; Cancel keeps it | (uPD765 datasheets) | pass | test/gui/floppy_menu_test.cpp:283 |
+| K3G-08 | a declined restart leaves the interface attached, and asks nothing about disks | (uPD765 datasheets) | pass | test/gui/floppy_menu_test.cpp:303 |
+| K3G-09 | detaching asks about a changed disk; Cancel declines, Discard releases and restarts | (uPD765 datasheets) | pass | test/gui/floppy_menu_test.cpp:312 |
+| K3G-10 | write on close: a disk that cannot be written is asked about before the window goes | (uPD765 datasheets) | pass | test/gui/floppy_menu_test.cpp:332 |
+| K3G-11 | Save over a file another program changed asks: Cancel leaves it, Overwrite writes | (uPD765 datasheets) | pass | test/gui/floppy_menu_test.cpp:360 |
+| K3G-12 | close: Discard at A then Cancel at B keeps the window and A's changed disk | (uPD765 datasheets) | pass | test/gui/floppy_menu_test.cpp:396 |
+| K3G-13 | close: Save in the question after a failed write opens Save As, and writes there | (uPD765 datasheets) | pass | test/gui/floppy_menu_test.cpp:428 |
+| THE-DISK-CONTENTS-MARK | — | (uPD765 datasheets) | pass | test/peripheral/plus3_floppy_test.cpp:1111 |
 
 ## DivMMC+SPI — `test/divmmc/divmmc_test.cpp`
 
