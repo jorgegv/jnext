@@ -2213,6 +2213,22 @@ void handshake_rows()
         check("F7C-REG-09", "a program that waits for EXM sees it when the sector is missing",
               exm && is(r, {0x40, 0x04, 0, 0, 0, 0x77, 2}), show(r));
     }
+    {
+        // The samples of 6128 FDC 1 again, while another unit seeks.
+        Rig rig;
+        rig.bus.units[1].ready = true;
+        rig.host.wait(10000);
+        rig.host.sense();
+        rig.host.sense();
+        rig.host.send({0x0F, 1, 30});
+        rig.host.wait(1000);
+        rig.host.send({0x04, 0x00});  // one result byte
+        rig.host.wait_rqm();
+        rig.fdc.read_data(rig.host.now);
+        const std::string got = msr_samples(rig.fdc, rig.host.now);
+        check("F7C-REG-10", "after the last result byte the seek bit of another unit stays through "
+              "the handshake", got == "52 12 92 82 82 ", got);
+    }
 }
 
 void stepping_rows()
@@ -2617,6 +2633,33 @@ void state_rows()
         const bool taken = other.load(state, sizeof state);
         check("F7C-ST-06", "a state whose time is past the time limit is refused", refused && taken,
               std::to_string(refused) + " " + std::to_string(taken));
+    }
+    {
+        // The layout ends at byte 213 where the chip offers or takes a byte; an
+        // earlier writer of it saved zeros from there on.
+        std::string bad;
+        for (const bool writing : {false, true}) {
+            Rig old;
+            old.nine();
+            old.host.send(read_cmd(1, 1, writing ? 0x45 : 0x46));
+            const Result head = partial(old.host, 100, {7});
+            old.host.wait_rqm();  // a byte is on offer, or wanted
+            std::uint8_t state[Controller::kStateSize];
+            old.fdc.save(state);
+            std::memset(state + 213, 0, sizeof state - 213);
+            Controller loaded(old.bus);
+            if (!loaded.load(state, sizeof state)) {
+                bad += "load ";
+                continue;
+            }
+            old.host.fdc = &loaded;
+            const Result tail = old.host.finish({7});
+            const std::size_t moved = head.data.size() + tail.data.size();
+            if (!is(tail, {0x40, 0x80, 0, 0, 0, 1, 2}) || moved != (writing ? 0u : 512u))
+                bad += show(tail) + std::to_string(moved) + " ";
+        }
+        check("F7C-ST-07", "a state whose spare bytes are zero while a byte is on offer or wanted "
+              "loads and the command goes on to its end", bad.empty(), bad);
     }
     {
         std::uint32_t seed = 12345;
