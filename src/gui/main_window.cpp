@@ -1016,6 +1016,8 @@ void MainWindow::create_menus() {
     sd_manager_action_ = file_menu->addAction(tr("SD Card File Manager..."));
     connect(sd_manager_action_, &QAction::triggered, this, &MainWindow::on_sd_manager);
 
+    build_floppy_menu(file_menu);   // GH #657
+
     file_menu->addSeparator();
 
     // #217: this and the old "&Mount SD Card Image..." both claimed M. Mount kept
@@ -2302,8 +2304,14 @@ bool MainWindow::handle_program_path(const QString& path, const QString& shown,
         }
     }
 
+    // GH #657 - a disk goes into drive A. Only a +3 boots it, by the cold boot below.
+    if (snapshot_file_ext(file) == "dsk" && open_floppy_image(path, name)) return false;
+
+    // GH #657 - a .jns brings its own disks: changed ones are asked about first.
+    if (emulator_ && jnext::is_jns_path(file) && !confirm_floppy_loss_all()) return false;
+
     bool allow_experimental_nex_v13 = false;
-    if (emulator_load_routes_to_nex(file)) {
+    if (snapshot_file_ext(file) != "dsk" && emulator_load_routes_to_nex(file)) {
         uint8_t ver_bcd = 0;
         char    ver[5]  = {0};
         // GH #381 (RF-1) / #556 - a .nex, or a file with an extension nothing owns,
@@ -2321,7 +2329,7 @@ bool MainWindow::handle_program_path(const QString& path, const QString& shown,
             refuse_jns(name, nex_ext
                 ? tr("it is not a NEX file (it has no complete \"Next\" header)")
                 : tr("it is not a NEX file and its extension is not one JNEXT loads "
-                     "(.nex, .jns, .sna, .szx, .z80, .tap, .tzx, .wav, .rzx, .zip); a .pok "
+                     "(.nex, .jns, .sna, .szx, .z80, .tap, .tzx, .wav, .rzx, .dsk, .zip); a .pok "
                      "trainer file opens from Machine > POK Trainers"));
             return false;
         case NexLoader::PreBoot::TooNew:
@@ -3453,11 +3461,11 @@ void MainWindow::on_quick_screenshot() {
 // closes BOOT-SNAPSAVE-01/02/03/04 in mmu_test. Format is chosen by the
 // extension the user picks (or types); defaults to .sna if none/unknown.
 QString MainWindow::load_filter() {
-    return tr("Spectrum Files (*.nex *.jns *.sna *.szx *.z80 *.tap *.tzx *.wav *.rzx *.zip);;"
+    return tr("Spectrum Files (*.nex *.jns *.sna *.szx *.z80 *.tap *.tzx *.wav *.rzx *.dsk *.zip);;"
               "NEX Files (*.nex);;jnext Snapshots (*.jns);;SNA Snapshots (*.sna);;"
               "SZX Snapshots (*.szx);;Z80 Snapshots (*.z80);;TAP Files (*.tap);;"
               "TZX Files (*.tzx);;WAV Files (*.wav);;RZX Recordings (*.rzx);;"
-              "ZIP Archives (*.zip);;POK Trainers (*.pok);;All Files (*)");
+              "+3 Disk Images (*.dsk);;ZIP Archives (*.zip);;POK Trainers (*.pok);;All Files (*)");
 }
 
 QString MainWindow::save_filter(bool next_machine) {
@@ -3807,8 +3815,15 @@ void MainWindow::apply_startup_config(const AppConfigData& cfg, bool program_cpu
 
 bool MainWindow::confirm_machine_restart_dialog(MachineType requested, Board board,
                                                 bool board_only) {
+    // GH #657 - only the floppy interface changed.
+    const bool floppy_only = emulator_ && emulator_->config().type == requested &&
+                             emulator_->config().board == board;
     const QString text =
-        board_only ? tr("Switching to the %1 board restarts the emulator - anything currently "
+        floppy_only ? tr("Attaching or detaching the +3 floppy interface restarts the emulator - "
+                         "anything currently running will be lost.\n\nRestart now?\n\n"
+                         "(Choosing No keeps the machine running and applies it the next time "
+                         "jnext starts.)")
+        : board_only ? tr("Switching to the %1 board restarts the emulator - anything currently "
                         "running will be lost.\n\nRestart now?\n\n"
                         "(Choosing No keeps the machine running and applies the new "
                         "board the next time jnext starts.)")
@@ -3819,7 +3834,8 @@ bool MainWindow::confirm_machine_restart_dialog(MachineType requested, Board boa
                         "machine type the next time jnext starts.)")
                          .arg(tr(machine_type_str(requested)));
     const auto answer = QMessageBox::question(
-        this, board_only ? tr("Change Board") : tr("Change Machine Type"), text,
+        this, floppy_only ? tr("+3 Floppy Interface")
+              : board_only ? tr("Change Board") : tr("Change Machine Type"), text,
         QMessageBox::Yes | QMessageBox::No, QMessageBox::No);
     return answer == QMessageBox::Yes;
 }
@@ -3838,9 +3854,14 @@ void MainWindow::apply_preferences(const AppConfigData& cfg) {
     //
     // Declining leaves the machine running and the new type persisted (the
     // dialog saved it before calling us), so it takes effect on next launch.
+    // GH #657: attaching or detaching the floppy interface is a cold boot too.
+    const bool floppy_now     = emulator_ && emulator_->floppy();
+    const bool floppy_wanted  = cfg.floppy_attached && cfg.board == Board::Issue5;
+    const bool floppy_changed = emulator_ && floppy_now != floppy_wanted;
     const bool restart_required =
-        emulator_ && preferences_restart_required(emulator_->config().type, cfg.machine_type,
-                                                  emulator_->config().board, cfg.board);
+        emulator_ && (preferences_restart_required(emulator_->config().type, cfg.machine_type,
+                                                   emulator_->config().board, cfg.board) ||
+                      floppy_changed);
     // Which of the two differs, read before anything reboots the machine.
     const bool type_changed  = emulator_ && emulator_->config().type != cfg.machine_type;
     const bool board_changed = emulator_ && emulator_->config().board != cfg.board;
@@ -3851,6 +3872,8 @@ void MainWindow::apply_preferences(const AppConfigData& cfg) {
                         : confirm_machine_restart_dialog(cfg.machine_type, cfg.board,
                                                          !type_changed);
     }
+    // GH #657: a detach drops the disks; Cancel there declines the restart.
+    if (confirmed && floppy_now && !floppy_wanted && !confirm_floppy_loss_all()) confirmed = false;
 
     // GH #25 — the ESP settings go to the frontend BEFORE anything below can
     // reboot, and the order is load-bearing rather than incidental. The
@@ -3875,6 +3898,19 @@ void MainWindow::apply_preferences(const AppConfigData& cfg) {
     if (gamepad_mappings_callback_) gamepad_mappings_callback_(cfg.gamepad_mappings.toStdString());
 
     const PreferencesApplyOutcome outcome = preferences_apply_outcome(restart_required, confirmed);
+    // GH #657: before the reboot below, which is built from it. Declined: the interface stays as
+    // it runs. --disk-save / "write on close" needs no reboot.
+    if (floppy_config_callback_) {
+        FloppyConfig f;
+        f.attached = outcome == PreferencesApplyOutcome::DeferMachineType ? floppy_now : floppy_wanted;
+        f.disk[0] = cfg.floppy_disk_a.toStdString();
+        f.disk[1] = cfg.floppy_disk_b.toStdString();
+        f.readonly[0] = cfg.floppy_disk_a_readonly;
+        f.readonly[1] = cfg.floppy_disk_b_readonly;
+        f.save_on_exit = cfg.floppy_save_on_exit;
+        floppy_config_callback_(f);
+    }
+    if (emulator_) emulator_->set_floppy_save_on_exit(cfg.floppy_save_on_exit);
     switch (outcome) {
     case PreferencesApplyOutcome::RebootThenApplyLive: {
         // GH #656: the board first, so the one cold boot below is built from it.
@@ -3886,7 +3922,7 @@ void MainWindow::apply_preferences(const AppConfigData& cfg) {
         // on_machine_type() does nothing for an unchanged type, so a board-only
         // change asks for the cold boot itself.
         if (type_changed) on_machine_type(cfg.machine_type);
-        else if (board_handed) reboot_callback_(cfg.machine_type);
+        else if ((board_handed || floppy_changed) && reboot_callback_) reboot_callback_(cfg.machine_type);
         break;
     }
     case PreferencesApplyOutcome::DeferMachineType:
@@ -4727,6 +4763,13 @@ void MainWindow::closeEvent(QCloseEvent* event) {
         }
     }
 #endif
+    // GH #657 - changed floppy disks, unless they are written on close anyway. An unattended close
+    // asks nothing (floppy_at_exit() logs what was lost).
+    if (emulator_ && !unattended_ && !emulator_->config().floppy_save_on_exit &&
+        !confirm_floppy_loss_all()) {
+        event->ignore();
+        return;
+    }
     // Stop any active recording before closing. The result is not lost:
     // a failed stop is latched per output path (GH #86 — see
     // VideoRecorder::output_failed(), read by main.cpp after run()).
