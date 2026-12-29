@@ -786,13 +786,15 @@ void protected_rows()
             if (res.data != Bytes(512, 0xE5))
                 bad += std::to_string(r) + " ";
         }
+        // The new sector 1 is stored at its own size, without the old one's gap bytes.
+        const bool own = saved.size() > 0x11F && saved[0x11E] == 0 && saved[0x11F] == 2;
         const std::string got = hex(formatted.result) + bad;
         if (!offsets)
             check("F7V-RUN-11", "FORMAT over a sector with stored gap bytes: saved and read back, all "
-                  "nine sectors whole", placed && clean && bad.empty(), got);
+                  "nine sectors whole", placed && clean && own && bad.empty(), got);
         else
             check("F7V-RUN-12", "the same with Offset-Info: its positions are used again",
-                  placed && clean && bad.empty(), got);
+                  placed && clean && own && bad.empty(), got);
     }
 }
 
