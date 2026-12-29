@@ -278,3 +278,5 @@ sections, and by the regression rows `floppy-boot-func`, `floppy-basic-func` and
 | K3G-09 | detaching asks about a changed disk; Cancel declines, Discard releases and restarts |
 | K3G-10 | write on close: a disk that cannot be written is asked about before the window goes |
 | K3G-11 | Save over a file another program changed asks: Cancel leaves it, Overwrite writes |
+| K3G-12 | close: Discard at A then Cancel at B keeps the window and A's changed disk |
+| K3G-13 | close: Save in the question after a failed write opens Save As, and writes there |

@@ -21,6 +21,7 @@
 #include <QDialog>
 #include <QDialogButtonBox>
 #include <QFile>
+#include <QFileDialog>
 #include <QLineEdit>
 #include <QMenu>
 #include <QPushButton>
@@ -360,6 +361,76 @@ void test_file_changed()
           kept && written && asked == 2 && !f.emu.floppy()->modified(0), std::to_string(asked));
 }
 
+// Both disks changed and "write on close" on, but neither file can be written: every drive is
+// asked about. The answer is the one of its drive.
+struct LockedPair {
+    Fixture f{true};
+    QString a, b;
+    LockedPair(const char* name_a, const char* name_b)
+        : a(new_disk(name_a)), b(new_disk(name_b))
+    {
+        f.win.insert_floppy(0, a);
+        f.win.insert_floppy(1, b);
+        f.change_disk(0);
+        f.change_disk(1);
+        f.emu.set_floppy_save_on_exit(true);
+        QFile::setPermissions(a, QFileDevice::ReadOwner);
+        QFile::setPermissions(b, QFileDevice::ReadOwner);
+    }
+    ~LockedPair()
+    {
+        QFile::setPermissions(a, QFileDevice::ReadOwner | QFileDevice::WriteOwner);
+        QFile::setPermissions(b, QFileDevice::ReadOwner | QFileDevice::WriteOwner);
+    }
+};
+
+void test_close_discard_then_cancel()
+{
+    LockedPair p("two-a.dsk", "two-b.dsk");
+    p.f.win.set_floppy_loss_callback([&](int d) {
+        p.f.asked.push_back(d);
+        return d == 0 ? QMessageBox::Discard : QMessageBox::Cancel;
+    });
+    bool closed = true;
+    dismissing([&] { closed = p.f.win.close(); });
+    check("K3G-12", "close: Discard at A then Cancel at B keeps the window and A's changed disk",
+          !closed && p.f.asked == std::vector<int>({0, 1}) && p.f.emu.floppy()->modified(0) &&
+              p.f.emu.floppy()->modified(1),
+          std::to_string(closed) + std::to_string(p.f.asked.size()) +
+              std::to_string(p.f.emu.floppy()->present(0)));
+}
+
+void test_close_save_opens_save_as()
+{
+    LockedPair p("as-a.dsk", "as-b.dsk");
+    const QString target = g_dir->filePath(QStringLiteral("as-new.dsk"));
+    p.f.win.set_floppy_loss_callback([&](int d) {
+        p.f.asked.push_back(d);
+        return d == 0 ? QMessageBox::Save : QMessageBox::Cancel;
+    });
+    bool file_dialog = false;
+    QTimer timer;
+    QObject::connect(&timer, &QTimer::timeout, [&]() {
+        QWidget* w = QApplication::activeModalWidget();
+        if (auto* fd = qobject_cast<QFileDialog*>(w)) {
+            file_dialog = true;
+            // The name as a user types it; done() then takes it without a further question.
+            if (auto* name = fd->findChild<QLineEdit*>(QStringLiteral("fileNameEdit")))
+                name->setText(target);
+            static_cast<QDialog*>(fd)->done(QDialog::Accepted);
+        } else if (auto* dlg = qobject_cast<QDialog*>(w)) {
+            dlg->reject();
+        }
+    });
+    timer.start(20);
+    p.f.win.close();
+    timer.stop();
+    check("K3G-13", "close: Save in the question after a failed write opens Save As, and writes there",
+          file_dialog && !read_all(target).isEmpty() &&
+              p.f.emu.floppy()->medium(0).path == target.toStdString(),
+          std::to_string(file_dialog));
+}
+
 }  // namespace
 
 int main(int argc, char** argv)
@@ -367,6 +438,8 @@ int main(int argc, char** argv)
     qputenv("QT_QPA_PLATFORM", "offscreen");
     QTemporaryDir home;   // no user configuration is read or written
     qputenv("JNEXT_CONFIG_DIR", home.path().toUtf8());
+    // The file dialog K3G-13 answers must be Qt's own widget, not one of the desktop's theme.
+    QApplication::setAttribute(Qt::AA_DontUseNativeDialogs);
     QApplication app(argc, argv);
     QTemporaryDir dir;
     g_dir = &dir;
@@ -379,6 +452,8 @@ int main(int argc, char** argv)
     test_questions();
     test_close_save_fails();
     test_file_changed();
+    test_close_discard_then_cancel();
+    test_close_save_opens_save_as();
 
     std::printf("Total: %4d  Passed: %4d  Failed: %4d  Skipped: %4d\n", g_pass + g_fail, g_pass,
                 g_fail, 0);
