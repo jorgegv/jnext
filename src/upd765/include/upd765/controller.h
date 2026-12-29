@@ -12,6 +12,9 @@
 //    set, move one byte with write_data() (DIO, bit 6, clear) or read_data()
 //    (DIO set). A command is its bytes, then an execution phase, then result
 //    bytes that must all be read before the next command.
+//  - The status bits keep the chip's timing: poll it, do not count on a bit
+//    before RQM. EXM appears with the first data byte, not with the command
+//    (README, Timing).
 //  - Before you change anything behind the DriveBus (motor, disk in or out),
 //    call run_until(now), so that the chip has seen the past as it was.
 //  - Nothing runs by itself: the chip advances only inside these calls. If you
@@ -153,6 +156,7 @@ private:
         std::array<Seek, 4> seek{};
         Clock result_read_at = kNever;  // the last result byte read, for the status
         std::uint8_t shift_carry = 0;   // N = 0 MFM write: the bit that goes late
+        std::uint8_t data_begun = 0;    // a data byte was offered or asked for
     };
 
     template <class Archive>

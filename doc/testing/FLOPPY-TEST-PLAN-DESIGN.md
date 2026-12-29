@@ -29,19 +29,29 @@ sections, and by the regression rows `floppy-boot-func`, `floppy-basic-func` and
 | F7C-DEC-02 | every other code answers one byte 80, no INT (NEC83 p.474) |
 | F7C-DEC-03 | 03 04 07 08 0F with an upper bit are invalid (KT gen) |
 | F7C-DEC-04 | VERSION: 80 on a 765A, 90 on a 765B, upper bits free (NEC87 5-9) |
+| F7C-REG-01 | after 42h the status is 10h, then 90h after 242 clocks (HC) |
 | F7C-REG-02 | data register after 42h reads 02h (6128 P51) |
 | F7C-REG-03 | a write while a result byte waits is lost (HC) |
+| F7C-REG-04 | after each result byte but the last: 50 10 10 50 D0 at 5..21 us (6128 FDC 1) |
+| F7C-REG-05 | after the last result byte: 50 10 90 80 80 (6128 FDC 1) |
+| F7C-REG-06 | end of execution: EXM falls, DIO rises 40 clocks later, RQM 40 after that; EXM never with RQM in the result phase (HC, KT plus3) |
+| F7C-REG-07 | the handshake survives save and load and a rebase; a clock that cannot hold the read drops it |
+| F7C-REG-08 | a polled command shows CB alone until its first data byte, READ ID all through (KT read, read id: 10h) |
 | F7C-SIS-01 | SIS with nothing pending: 80 alone, no INT (NEC83 p.474) |
 | F7C-SIS-02 | seek ends by unit: 20 01, 21 02, 22 03 (KT seek) |
 | F7C-SIS-03 | D0B stays until the ST0 byte is read (NEC83 p.473) |
 | F7C-SIS-04 | a seek replaces the pending ready change (KT gen) |
 | F7C-POL-01 | READY rising and falling: C0, then C8 (NEC83 p.474 table 5) |
 | F7C-POL-02 | no interrupt for a change between polls or during a command (NEC83) |
+| F7C-SEK-01 | SRT A, 1 step: the pulse at 5520 (our split of 6128 P47), the end at 49152 + 6000 |
+| F7C-SEK-02 | SRT A, 10 steps: 49152 clocks apart (6128 P47) |
 | F7C-SEK-03 | step time SRT F: 8192, SRT 0: 131072 (NEC83 p.474) |
 | F7C-SEK-04 | seek to the same cylinder: 20, no pulse (KT seek) |
 | F7C-SEK-05 | seek on a drive not ready: 68 (KT seek) |
 | F7C-SEK-06 | seek to 80: 20 50 after 80 pulses inward (KT seek) |
 | F7C-SEK-07 | MSR during seeks: DnB only, 81 then 83 (NEC83 p.473) |
+| F7C-SEK-08 | READ given after the last step pulse, before SE: it runs (NEC83 p.473) |
+| F7C-SEK-09 | READ ID given while the seek steps runs at once: the cylinder under the head, and the seek goes on (KT seek) |
 | F7C-REC-01 | recalibrate from 5: 5 pulses outward, 20 00 (NEC83 p.474) |
 | F7C-REC-02 | TRACK0 never: 77 pulses, 70 00 (NEC83 p.474, KT) |
 | F7C-REC-03 | READY lost during a recalibrate: 78 (KT seek) |
@@ -66,8 +76,12 @@ sections, and by the regression rows `floppy-boot-func`, `floppy-basic-func` and
 | F7C-RD-19 | READY lost between sectors: 48 00 00 with the next R (KT read) |
 | F7C-RD-21 | FM read of an MFM track: 40 01 00 (KT write) |
 | F7C-RD-16 | data mark at 24, 28, 30, 41, 43: missed, missed, read, read, missed (6128 P44) |
+| F7C-RD-17 | the index hole between an ID and its data mark changes nothing (6128 P45) |
+| F7C-RD-20 | MFM, N = 0: 80 bytes whatever DTL, the CRC good over 128 (6128 P46) |
+| F7C-RD-22 | head load, HLT 1: the search starts after 16384 clocks, with the head still down after 270 (NEC83 p.474, HC) |
 | F7C-RD-23 | FM, N = 0, DTL 30h: 48 bytes, the CRC good over 128 (NEC83 p.470) |
 | F7C-OVR-01 | no byte read: 40 10 00 after the sector (KT read) |
+| F7C-OVR-02 | a byte every 31..32 us: all; 33, 34: bytes lost, data error, no overrun; 35, 48, 64: overrun (6128 P49) |
 | F7C-OVR-03 | only the last byte unread: no overrun, 40 80 00 (NEC87 5-7) |
 | F7C-OVR-04 | the same on a 765B: the overrun is reported, 40 10 00 (NEC87 5-7) |
 | F7C-OVR-05 | read 127, 132, 140 clocks late: in time; a byte lost (data error); overrun (6128 P49) |
@@ -77,13 +91,17 @@ sections, and by the regression rows `floppy-boot-func`, `floppy-basic-func` and
 | F7C-WR-04 | protected: 40 02 00, the command's ID, nothing written (KT wp) |
 | F7C-WR-05 | FAULT on a write: 50 (NEC83 p.472) |
 | F7C-WR-06 | no byte given: 40 10 00, the sector filled and good (KT write) |
+| F7C-WR-07 | MFM, N = 0, DTL 40h: 64 bytes taken, 64 x 00, written one bit late so it reads back 40 01 01 (6128 P46) |
 | F7C-RT-01 | READ TRACK: sectors as they come, EOT of them, ND (NEC83 p.471) |
 | F7C-RT-02 | READ TRACK goes on past a data CRC error: DE DD (NEC83 p.471) |
 | F7C-RT-03 | READ TRACK with no ID: 40 01 00 (NEC83 p.471) |
 | F7C-RID-01 | READ ID: the next ID, 00 00 00 C H R N (KT gen) |
 | F7C-RID-02 | an ID with a bad CRC is passed over (KT gen) |
+| F7C-RID-03 | no ID: 44 01 00, C = PCN, H and N as last read, R = HD/US (6128 P48; R our choice) |
 | F7C-FMT-01 | FORMAT 9 x 512 GPL 52: the System 34 stream, 6050 bytes (NEC87 fig. 3) |
 | F7C-FMT-02 | FORMAT result: C = PCN, H = 04, R = 09, N = 02 (6128 P48) |
+| F7C-FMT-03 | FORMAT with GPL 0 lays a gap 3 of 256 bytes (KT format_GPL_all) |
+| F7C-FMT-04 | a FORMAT longer than a turn ends after the last GAP3, past the hole (6128 P48) |
 | F7C-FMT-05 | FORMAT protected: 40 02 00; not ready: 48 00 00 (KT fdctest3) |
 | F7C-FMT-06 | FORMAT in FM: the System 3740 stream (NEC87 fig. 3) |
 | F7C-SCN-01 | SCAN EQUAL, equal: hit, SH (NEC83 p.473) |
@@ -128,7 +146,6 @@ sections, and by the regression rows `floppy-boot-func`, `floppy-basic-func` and
 | F7C-NRD-01 | READY lost during FORMAT: 48 before the next sector (KT) |
 | F7C-NRD-02 | READY lost as a sector ends: 48 at once, not at the next ID (KT) |
 | F7C-NRD-03 | the same in READ TRACK (KT) |
-| F7C-FMT-07 | FORMAT with GPL 0 lays a gap 3 of 256 bytes (KT format_GPL_all) |
 | F7C-RT-04 | READ TRACK with EOT 0 reads on past one sector: EOT 0 = 256 (HC) |
 | F7C-BUS-02 | cells before the instant asked count as one clock each, from then on |
 | F7C-TIM-01 | clock steps of 1, 7, 1000 or one jump: same bytes, same instants |
@@ -182,6 +199,7 @@ sections, and by the regression rows `floppy-boot-func`, `floppy-basic-func` and
 |---|---|
 | F7V-IDX-01 | the index hole comes every 800,000 clocks, and the angle is kept |
 | F7V-RDY-01 | READY at the second index pulse after the motor starts |
+| F7V-RDY-02 | a motor cut of 56 us keeps READY; after 5 ms it takes two index pulses (6128 P50) |
 | F7V-RDY-03 | no disk: not ready; inserted with the motor on: two index pulses |
 | F7V-STP-01 | 100 steps in stop at cylinder 83; 100 out at 0, where TRACK0 is on |
 | F7V-RUN-01 | format, write nine sectors and read them back through the registers |

@@ -2145,6 +2145,49 @@ void handshake_rows()
               ok_load && kept == "50 10 90 80 80 " && shifted == kept && forgotten == 0x80,
               kept + "/ " + shifted + "/ " + hex(&forgotten, 1));
     }
+    {
+        // What the status shows between the command and the first data byte.
+        const auto first = [](Rig& rig, const Bytes& cmd) {
+            rig.nine();
+            rig.host.send(cmd);
+            rig.host.wait(300);
+            return rig.host.status();
+        };
+        const auto at_data = [](Rig& rig) {
+            while (!(rig.host.status() & 0x80)) {
+                rig.host.now = rig.fdc.next_event();
+                rig.fdc.run_until(rig.host.now);
+            }
+            return rig.host.status();
+        };
+        Bytes got;
+        Rig read;
+        got.push_back(first(read, read_cmd(1, 1)));
+        got.push_back(at_data(read));
+        read.fdc.read_data(read.host.now);
+        std::uint8_t state[Controller::kStateSize];
+        read.fdc.save(state);  // between two bytes: nothing is offered
+        Controller loaded(read.bus);
+        const bool ok = loaded.load(state, sizeof state);
+        got.push_back(read.host.status());
+        got.push_back(loaded.read_status(read.host.now));
+        Rig write;
+        got.push_back(first(write, read_cmd(1, 1, 0x45)));
+        got.push_back(at_data(write));
+        Rig id;
+        got.push_back(first(id, {0x4A, 0x00}));
+        bool silent = true;
+        while (id.host.status() != 0x50) {
+            silent = silent && id.host.status() == 0x10;
+            ++id.host.now;
+            id.fdc.run_until(id.host.now);
+        }
+        got.push_back(id.host.status());
+        check("F7C-REG-08", "a polled command shows CB alone until its first data byte, READ ID "
+              "all through (KT read, read id: 10h)",
+              ok && silent && got == Bytes{0x10, 0xF0, 0x70, 0x70, 0x10, 0xB0, 0x10, 0x50},
+              hex(got));
+    }
 }
 
 void stepping_rows()
@@ -2189,9 +2232,26 @@ void stepping_rows()
         const Result r = rig.host.finish();
         const Bytes sis = rig.host.sense();
         check("F7C-SEK-08", "READ given after the last step pulse, before SE: it runs (NEC83 p.473)",
-              (busy & 0x31) == 0x31 && is(r, {0x40, 0x80, 0, 1, 0, 1, 2}) && r.data.size() == 512 &&
+              (busy & 0x31) == 0x11 && is(r, {0x40, 0x80, 0, 1, 0, 1, 2}) && r.data.size() == 512 &&
                   sis == Bytes{0x20, 1},
               hex(&busy, 1) + show(r) + hex(sis));
+    }
+    {
+        Rig rig;
+        rig.host.send({0x03, 0x01, 0x03});  // SRT 0: 131072 clocks a step
+        for (int c = 0; c <= 10; ++c)
+            rig.nine(9, 0, c);
+        rig.host.send({0x0F, 0, 10});
+        rig.host.wait(140'000);  // two pulses given, the third at 267664
+        const Result r = rig.host.run({0x4A, 0x00});
+        const std::size_t pulses = rig.bus.steps.size();
+        rig.host.wait(11 * 131072);
+        const Bytes sis = rig.host.sense();
+        check("F7C-SEK-09", "READ ID given while the seek steps runs at once: the cylinder under "
+              "the head, and the seek goes on (KT seek)",
+              !r.hung && r.result.size() == 7 && r.result[0] == 0 && r.result[3] == 2 &&
+                  pulses == 2 && sis == Bytes{0x20, 10},
+              show(r) + std::to_string(pulses) + " " + hex(sis));
     }
 }
 
@@ -2340,6 +2400,7 @@ void state_rows()
                            {135, 2},   {136, 2},  {137, 2},   {139, 2},   {140, 3},   {141, 16},
                            {142, 16},  {143, 5},  {152, 3},   {153, 2},   {155, 2},   {158, 2},
                            {220, 0x7F}, {221, 2},
+                           {222, 2},
                            {250, 1},   {23, 0xFF}};
         std::string accepted;
         Bus bus;

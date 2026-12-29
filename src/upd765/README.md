@@ -149,6 +149,27 @@ disk (`Disk::save_state`), and load them the same way. A `Drive::load` does not
 touch the disk in the drive, so put the disk back first. If your clock restarts
 from another origin, call `rebase` on the controller and on the drives.
 
+## Timing
+
+Times are counted in clocks, so a program that measures the chip sees them.
+
+- **The main status register.** RQM, DIO and CB move at measured or published
+  instants around command bytes, result bytes and the end of the execution
+  phase (6128, HC). In a polled command EXM and DIO appear with the first data
+  byte; before it, and during the whole of READ ID, the status shows CB alone
+  (KT).
+- **Seeking.** Step pulses come at the SPECIFY rate (6128 P47). A read or write
+  given while a head still steps runs at once, on the cylinder under the head
+  (KT).
+- **Disk transfers.** Bytes come at the pace of the disk. A byte read or written
+  too late is first lost, with a data error, and then an overrun (6128 P49).
+  An MFM sector with N = 0 gives 80 bytes (6128 P46).
+
+What no source gives is a choice, marked "our choice" in the code: among others
+the split of the fixed seek time before and after the first step pulse, the
+instant RQM rises with INT, R in the result of a failed READ ID, and N = 0 in
+READ TRACK.
+
 ## Limits
 
 - The phase of single bits on the track is not modelled: a track is a ring of
@@ -158,6 +179,9 @@ from another origin, call `rebase` on the controller and on the drives.
   the raw drive pins (`DriveBus` stands for them), head load hardware.
 - A terminal count ends the data transfer of a read, write or scan. During
   FORMAT it has no effect.
+- A real uPD765A does not repeat its internal registers exactly: C, H, R, N in
+  the result of a failed READ ID, and after a FORMAT, differ between chips.
+  Missing data marks give MA and MD, where some chips also report ND.
 - On an overrun DRQ drops at once on both chips; a real uPD765A keeps it until
   the DMA controller acknowledges.
 - The position tables of an EDSK ("Offset-Info") are not read.

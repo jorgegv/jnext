@@ -3992,6 +3992,11 @@ of <code>--machine plus3</code> with the interface attached, jnext writes NR <co
 and NR <code>0x80</code> = <code>0x88</code>, which a real KS3 user writes by hand before pressing
 Reset. It is made in <code>Emulator::init()</code>, beside the personality's other values.
 Never on the Next, where NextZXOS turns the bus off again while it boots.</p>
+<p>The library keeps the chip's time in periods of its 4 MHz clock, and the adapter
+derives it from the master clock. The status register's handshake around command
+and result bytes, the step pulses, the head load, the pace of the data bytes and
+the overrun are timed; <code>src/upd765/README.md</code> says which rules come from a data
+sheet or a measurement and which are our choice.</p>
 <p>The disks live in memory. Only <code>Plus3Floppy::save()</code> / <code>save_as()</code> write a host
 file, through a temporary file renamed over it; <code>floppy_at_exit()</code>
 (<code>src/platform/floppy_exit.h</code>) is the one place a run saves by itself

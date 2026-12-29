@@ -318,11 +318,14 @@ std::uint8_t Controller::main_status() const
     }
     // The end of the execution phase, before the result phase begins.
     const Clock left = s_.step == kFinish ? s_.exec_at - s_.now : kNever;
+    const bool polled = s_.non_dma && s_.data_begun;
     if (left <= kExmFallsBeforeResult)
         return 0x10 |
-               (((s_.non_dma && reading_direction()) || left <= kDioRisesBeforeResult) ? 0x40 : 0) |
+               (((polled && reading_direction()) || left <= kDioRisesBeforeResult) ? 0x40 : 0) |
                s_.busy_mask;
-    if (!s_.non_dma)  // no EXM, no RQM: only CB (KT)
+    // No EXM, no RQM, only CB: in DMA mode, and until the first data byte of a
+    // polled command, so during the whole of READ ID (KT).
+    if (!polled)
         return 0x10 | s_.busy_mask;
     return 0x30 | (reading_direction() ? 0x40 : 0) | ((s_.offered || s_.wanted) ? 0x80 : 0) |
            s_.busy_mask;
@@ -601,7 +604,7 @@ void Controller::start_data_command()
     s_.unit = s_.command[1] & 3;
     s_.head = (s_.command[1] >> 2) & 1;
     s_.st1 = s_.st2 = 0;
-    s_.terminal = s_.overrun = s_.offered = s_.wanted = s_.held = 0;
+    s_.terminal = s_.overrun = s_.offered = s_.wanted = s_.held = s_.data_begun = 0;
     s_.seen_id = s_.wrong_mark = s_.compare = s_.deleted = 0;
     s_.sector_count = 0;
     s_.index = 0;
@@ -692,15 +695,6 @@ void Controller::exec_step()
 {
     switch (s_.step) {
     case kBegin: {
-        const Seek& seek = s_.seek[s_.unit];
-        const bool pulses_left =
-            seek.stage == 1 && (seek.recalibrate ? !lines(s_.unit, s_.now).track0 &&
-                                                       seek.count < kRecalibratePulses
-                                                 : seek.pcn != seek.ncn);
-        if (pulses_left) {  // our choice: wait for the last step pulse
-            s_.exec_at = seek.at;
-            break;
-        }
         const Op op = decode(s_.command[0]);
         s_.position = s_.now;
         if (op == Op::Format || op == Op::ReadTrack) {
@@ -1234,6 +1228,7 @@ void Controller::offer(std::uint8_t value, bool last)
 {
     s_.data_register = value;
     s_.offered = 1;
+    s_.data_begun = 1;
     s_.last_byte = last;
     s_.deadline = s_.now + kOverrunMfm * (encoding() == Encoding::MFM ? 1 : 2);
     s_.irq = s_.non_dma;
@@ -1242,6 +1237,7 @@ void Controller::offer(std::uint8_t value, bool last)
 void Controller::want()
 {
     s_.wanted = 1;
+    s_.data_begun = 1;
     s_.held = 0;
     s_.irq = s_.non_dma;
 }
@@ -1377,6 +1373,7 @@ void Controller::fields(Archive& a, State& s)
     a(s.held);
     a(s.result_read_at);
     a(s.shift_carry);
+    a(s.data_begun);
 }
 
 // Every value that indexes, selects or times something.
@@ -1406,7 +1403,7 @@ bool Controller::valid(const State& s)
         return false;
     if (s.terminal > 1 || s.overrun > 1 || s.offered > 1 || s.wanted > 1 || s.last_byte > 1 ||
         s.seen_id > 1 || s.wrong_mark > 1 || s.deleted > 1 || s.compare > 2 || s.ready_mask > 15 ||
-        s.busy_mask > 15 || s.sense_unit > 4 || s.held > 1 || s.shift_carry > 1)
+        s.busy_mask > 15 || s.sense_unit > 4 || s.held > 1 || s.shift_carry > 1 || s.data_begun > 1)
         return false;
     if (s.result_read_at != kNever && s.result_read_at > s.now)
         return false;
