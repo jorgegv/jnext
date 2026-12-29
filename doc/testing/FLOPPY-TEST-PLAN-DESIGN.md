@@ -211,6 +211,8 @@ sections, and by the regression rows `floppy-boot-func`, `floppy-basic-func` and
 | F7M-RND-10 | a write beside copies, a short and a long sector and offsets: only the written sector's data changes |
 | F7M-RND-11 | the copies' sector written: one copy of the new data; stored GAP3 and positions stay |
 | F7M-RND-12 | a written track keeps the sectors that never fitted on it |
+| F7M-RND-13 | a track whose sectors moved: the Offset-Info entry gives the new places |
+| F7M-RND-14 | a write behind an ID that stands in another sector's data leaves that one |
 | F7M-ST-01 | a disk through save_state and load_state: equal, writes and descriptions |
 | F7M-ST-02 | a cut or changed state: nullopt, without large allocations |
 | F7M-HOS-01 | every prefix of a DSK and an EDSK: an error, or a disk with notes |
@@ -225,6 +227,7 @@ sections, and by the regression rows `floppy-boot-func`, `floppy-basic-func` and
 | F7M-HOS-10 | 20,000 changed protected images: read, written and read again |
 | F7M-ST-03 | an ID position past the longest track: nullopt |
 | F7M-ST-04 | copies, weak bytes and positions through save_state and load_state |
+| F7M-ST-05 | a disk with copies and no positions keeps them through its state |
 | F7M-EDS-12 | a track is high density only when its sectors need over 6500 bytes |
 | F7M-EDS-13 | a near miss of the Speedlock layout gets no weak bytes |
 

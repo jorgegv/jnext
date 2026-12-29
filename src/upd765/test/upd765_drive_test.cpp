@@ -646,19 +646,25 @@ void protected_rows()
               std::to_string(a.data.size()) + " " + std::to_string(b.data.size()));
     }
     {
-        // Nine varying sectors read once each, then the first and the last again.
+        // Eight varying sectors read, the first twice more, then a ninth: the
+        // second is now the one read longest ago.
         make_disk::Track t;
         for (std::uint8_t r = 1; r <= 9; ++r)
             t.sectors.push_back(twice(r, r, static_cast<std::uint8_t>(0x80 + r)));
         Rig rig;
         rig.start(image({t}));
-        for (std::uint8_t r = 1; r <= 9; ++r)
+        for (std::uint8_t r = 1; r <= 8; ++r)
             one(rig, r, 1);
-        const Bytes last = one(rig, 9, 1).data, first = one(rig, 1, 1).data;
+        one(rig, 1, 1);
+        one(rig, 1, 1);
+        one(rig, 9, 1);
+        Bytes got;
+        for (const std::uint8_t r : {std::uint8_t{9}, std::uint8_t{1}, std::uint8_t{2}}) {
+            const Bytes data = one(rig, r, 1).data;
+            got.push_back(data.empty() ? std::uint8_t{0} : data[0]);
+        }
         check("F7V-RUN-07", "the passes of the eight regions read last are kept (our choice)",
-              last == Bytes(256, 0x89) && first == Bytes(256, 1),
-              hex(Bytes{last.empty() ? std::uint8_t{0} : last[0],
-                        first.empty() ? std::uint8_t{0} : first[0]}));
+              got == Bytes{0x89, 0x81, 0x02}, hex(got));
     }
     {
         // A drive state that names a pass outside the disk limits is refused.

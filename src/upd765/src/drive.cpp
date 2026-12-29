@@ -203,7 +203,7 @@ Cell Drive::read(unsigned head, Encoding encoding, Clock at)
     if (t->varying(i, first))
         pass = pass_of(side, first, i == first);
     return {p.start(p.unit, turn(), length), p.start(p.unit + units, turn(), length),
-            t->value_for_read(i, pass, cylinder_ << 1 | side)};
+            t->value_for_read(i, pass)};
 }
 
 Cell Drive::write(unsigned head, Encoding encoding, Clock at, std::uint8_t value, Write kind)

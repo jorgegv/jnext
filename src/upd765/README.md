@@ -174,8 +174,8 @@ layout: cylinder 0, side 0, nine MFM sectors of 512, the second with R = 2 and a
 data CRC error. Its bytes 336 to 511 are then weak (`WeakBytesAssumed`), in a
 DSK or an EDSK.
 
-**What a weak byte reads** depends on its place, its track and the number of the
-pass over it, and on nothing else: no host randomness and no clock. The `Drive`
+**What a weak byte reads** depends on its place on the track and the number of
+the pass over it, and on nothing else: no host randomness and no clock. The `Drive`
 counts the passes over the eight varying regions read last and saves them with
 its state, so a restored machine reads what it read before.
 

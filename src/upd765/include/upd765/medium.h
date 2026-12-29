@@ -63,9 +63,9 @@ public:
     // Position i, taken modulo size(). An unformatted track gives {0, 0}.
     TrackByte at(std::uint32_t i) const;
     // The value one read of position i sees; `pass` numbers the reads of a
-    // byte that varies, `salt` tells tracks apart for weak bytes. Without such
-    // bytes it is at(i).value. The same arguments give the same value.
-    std::uint8_t value_for_read(std::uint32_t i, std::uint32_t pass, std::uint32_t salt = 0) const;
+    // byte that varies. Without such bytes it is at(i).value. The same arguments
+    // give the same value.
+    std::uint8_t value_for_read(std::uint32_t i, std::uint32_t pass) const;
     // How many different contents position i can have: 0 = it never varies.
     // The number of copies, or 256 for a weak byte.
     std::uint32_t alternatives_at(std::uint32_t i) const;

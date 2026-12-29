@@ -31,7 +31,7 @@ const Track::Region* Track::region_at(std::uint32_t i) const
     return nullptr;
 }
 
-std::uint8_t Track::value_for_read(std::uint32_t i, std::uint32_t pass, std::uint32_t salt) const
+std::uint8_t Track::value_for_read(std::uint32_t i, std::uint32_t pass) const
 {
     if (bytes_.empty())
         return 0;
@@ -44,7 +44,7 @@ std::uint8_t Track::value_for_read(std::uint32_t i, std::uint32_t pass, std::uin
         return g->data[(pass % copies) * g->stride + (i + size() - g->start) % size() / g->unit];
     }
     // A weak byte: a fixed mix of where it is and which pass (our choice).
-    std::uint32_t x = i * 0x9E3779B1u ^ salt * 0x85EBCA6Bu ^ (pass + 1) * 0xC2B2AE35u;
+    std::uint32_t x = i * 0x9E3779B1u ^ (pass + 1) * 0xC2B2AE35u;
     x ^= x >> 16;
     x *= 0x7FEB352Du;
     x ^= x >> 15;

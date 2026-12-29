@@ -862,8 +862,8 @@ void protection_rows()
             const Track& t = *r.disk->track(0, 0);
             for (std::uint32_t i = 336; i < 512; ++i) {
                 const std::uint32_t at = s[1].data_offset + i;
-                same = same && t.value_for_read(at, 5, 3) == t.value_for_read(at, 5, 3);
-                changed += t.value_for_read(at, 5, 3) != t.value_for_read(at, 6, 3);
+                same = same && t.value_for_read(at, 5) == t.value_for_read(at, 5);
+                changed += t.value_for_read(at, 5) != t.value_for_read(at, 6);
             }
         }
         check("F7M-TRK-02", "weak bytes: the same pass gives the same values, another pass others",
@@ -909,7 +909,16 @@ void protection_rows()
         const bool ok = r.disk && same(file, upd765::write_dsk(*r.disk, Format::Edsk)) &&
                         same(file, upd765::write_dsk(*r.disk)) &&
                         upd765::write_dsk(*r.disk, Format::Dsk).error == ImageError::BadGeometry;
-        check("F7M-RND-05", "Offset-Info, one entry of it unusable: equal; a DSK cannot hold it", ok);
+        // Tracks a DSK could hold but for the positions.
+        const Bytes plain = make_disk::with_offsets(
+            make_disk::edsk(1, 1, {make_disk::uniform(0, 0)}),
+            {{6250, 200, 850, 1500, 2150, 2800, 3450, 4100, 4750, 5400}});
+        const ReadResult p = read(plain);
+        const bool kept = p.disk &&
+                          upd765::write_dsk(*p.disk, Format::Dsk).error == ImageError::BadGeometry &&
+                          same(plain, upd765::write_dsk(*p.disk));
+        check("F7M-RND-05", "Offset-Info, one entry of it unusable: equal; a DSK cannot hold it",
+              ok && kept);
     }
     {
         // Sector 1 written on a protected track: the others stay as they were.
@@ -960,6 +969,49 @@ void protection_rows()
         }
         check("F7M-RND-11", "the copies' sector written: one copy of the new data; stored GAP3 and "
               "positions stay", ok, std::to_string(s.size()));
+    }
+    {
+        // Every byte of a track moved 10 on: its entry gives the new places.
+        const Bytes file = make_disk::with_offsets(
+            make_disk::edsk(1, 1, {of({spec(1, 2, 0x11), spec(2, 2, 0x22)})}), {{6250, 200, 900}});
+        ReadResult r = read(file);
+        Bytes out;
+        if (r.disk) {
+            Track& track = r.disk->edit(0, 0);
+            std::vector<upd765::TrackByte> was;
+            for (std::uint32_t i = 0; i < track.size(); ++i)
+                was.push_back(track.at(i));
+            for (std::uint32_t i = 0; i < track.size(); ++i)
+                track.put(i + 10, was[i].value, was[i].flags);
+            out = upd765::write_dsk(*r.disk, Format::Edsk).bytes;
+        }
+        const Bytes entry{0x6A, 0x18, 210, 0, 0x8E, 0x03};  // 6250, 210, 910
+        check("F7M-RND-13", "a track whose sectors moved: the Offset-Info entry gives the new places",
+              out.size() > 6 && Bytes(out.end() - 6, out.end()) == entry, std::to_string(out.size()));
+    }
+    {
+        // The next ID stands inside an error sector's data: writing the data
+        // behind that ID is not a write to the sector before it.
+        const Bytes file = make_disk::with_offsets(
+            make_disk::edsk(1, 1, {of({spec(1, 2, 0x11, 0x20), spec(2, 2, 0x22)})}),
+            {{6250, 200, 500}});
+        ReadResult r = read(file);
+        Bytes out, want = recreated(file);
+        if (r.disk && r.disk->track(0, 0)->sectors().size() == 2) {
+            Track& track = r.disk->edit(0, 0);
+            const Sector s = track.sectors()[1];
+            std::uint16_t crc = upd765::detail::crc_byte(upd765::detail::crc_sync(true), 0xFB);
+            for (std::uint32_t i = 0; i < 512; ++i) {
+                track.put(s.data_offset + i, 0x44, 0);
+                crc = upd765::detail::crc_byte(crc, 0x44);
+            }
+            track.put(s.data_offset + 512, static_cast<std::uint8_t>(crc >> 8), 0);
+            track.put(s.data_offset + 513, static_cast<std::uint8_t>(crc), 0);
+            out = upd765::write_dsk(*r.disk, Format::Edsk).bytes;
+            std::memset(want.data() + 0x400, 0x44, 512);
+        }
+        check("F7M-RND-14", "a write behind an ID that stands in another sector's data leaves that one",
+              !out.empty() && out == want, std::to_string(out.size()));
     }
     {
         // A sector the track had no room for stays in the file of a written track.
@@ -1077,7 +1129,7 @@ void offset_hostile_rows()
             const Track* t = r.disk->track(0, 0);
             unsigned sum = 0;
             for (std::uint32_t k = 0; t && k < t->size(); ++k)
-                sum += t->value_for_read(k, next(), 1);
+                sum += t->value_for_read(k, next());
             (void)sum;
             if (i % 10)
                 continue;
@@ -1119,7 +1171,7 @@ void protected_state_row()
             const Track &a = *r.disk->track(c, 0), &b = *back->track(c, 0);
             for (std::uint32_t i = 0; ok && i < a.size(); ++i)
                 for (std::uint32_t pass = 0; pass < 3; ++pass)
-                    ok = ok && a.value_for_read(i, pass, c) == b.value_for_read(i, pass, c);
+                    ok = ok && a.value_for_read(i, pass) == b.value_for_read(i, pass);
         }
         if (!ok)
             bad = "round trip ";
@@ -1135,7 +1187,7 @@ void protected_state_row()
                 const Track* t = d->track(0, 0);
                 unsigned sum = 0;
                 for (std::uint32_t k = 0; t && k < t->size(); k += 3)
-                    sum += t->value_for_read(k, 9, 0) + t->alternatives_at(k);
+                    sum += t->value_for_read(k, 9) + t->alternatives_at(k);
                 (void)sum;
             }
         }
@@ -1145,6 +1197,22 @@ void protected_state_row()
     }
     check("F7M-ST-04", "copies, weak bytes and positions through save_state and load_state", bad.empty(),
           bad);
+    {
+        // Copies and nothing else: no positions that would ask for version 2.
+        const ReadResult one = read(make_disk::edsk(1, 1, {of({three_copies(0x20)})}));
+        bool ok = false;
+        if (one.disk && one.disk->track(0, 0)->sectors().size() == 1) {
+            const Bytes state = one.disk->save_state();
+            const std::optional<Disk> back = Disk::load_state(state.data(), state.size());
+            const std::uint32_t at = one.disk->track(0, 0)->sectors()[0].data_offset;
+            ok = back && back->track(0, 0)->alternatives_at(at) == 3 &&
+                 back->track(0, 0)->value_for_read(at, 2) ==
+                     one.disk->track(0, 0)->value_for_read(at, 2) &&
+                 one.disk->track(0, 0)->value_for_read(at, 2) !=
+                     one.disk->track(0, 0)->value_for_read(at, 0);
+        }
+        check("F7M-ST-05", "a disk with copies and no positions keeps them through its state", ok);
+    }
 }
 
 }  // namespace
