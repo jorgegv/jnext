@@ -135,6 +135,7 @@ public:
     std::uint64_t calls = 0;
     std::vector<std::pair<Clock, bool>> steps;       // when, inward
     std::vector<std::pair<Clock, bool>> head_loads;  // when, loaded
+    std::vector<Clock> searches;                     // where each mark search began
 
     Bus()
     {
@@ -184,6 +185,7 @@ public:
                    Mark& out) override
     {
         ++calls;
+        searches.push_back(from);
         const Track* t = under(unit, head);
         if (!t || t->fm != (encoding == Encoding::FM))
             return false;

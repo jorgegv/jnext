@@ -802,6 +802,60 @@ void read_rows()
               "(6128 P44)", ok, got);
     }
     {
+        // The index hole 20, 30, 36 and 40 bytes after the ID's CRC: before, at
+        // and after the data mark.
+        std::string got;
+        bool ok = true;
+        for (const int k : {20, 30, 36, 40}) {
+            Rig rig;
+            Track t = Track::of({sector(1, 0x6B)});
+            // Gap 146, sync 12, three A1, FE, C H R N and CRC: 168 bytes.
+            std::rotate(t.bytes.begin(), t.bytes.begin() + (168 + k), t.bytes.end());
+            rig.bus.track(0, 0) = t;
+            const Result r = rig.host.run(read_cmd(1, 1));
+            ok = ok && is(r, {0x40, 0x80, 0, 0, 0, 1, 2}) && r.data == Bytes(512, 0x6B);
+            got += std::to_string(k) + ": " + show(r) + " / ";
+        }
+        check("F7C-RD-17", "the index hole between an ID and its data mark changes nothing "
+              "(6128 P45)", ok, got);
+    }
+    {
+        Bytes field(128);
+        for (std::size_t i = 0; i < field.size(); ++i)
+            field[i] = static_cast<std::uint8_t>(i + 1);
+        std::string got;
+        bool ok = true;
+        for (const int dtl : {0x30, 0x40, 0x80, 0xFF}) {
+            Rig rig;
+            SectorSpec s = sector(1, 0, 0);
+            s.data = field;
+            rig.bus.track(0, 0) = Track::of({s});
+            const Result r = rig.host.run(read_cmd(1, 1, 0x46, 0, 0, 0, 0, dtl));
+            ok = ok && is(r, {0x40, 0x80, 0, 0, 0, 1, 0}) &&
+                 r.data == Bytes(field.begin(), field.begin() + 80);
+            got += std::to_string(r.data.size()) + " " + show(r) + " / ";
+        }
+        check("F7C-RD-20", "MFM, N = 0: 80 bytes whatever DTL, the CRC good over 128 (6128 P46)", ok,
+              got);
+    }
+    {
+        Rig rig;
+        rig.host.send({0x03, 0x1F, 0x03});  // HLT 1
+        rig.nine();
+        rig.host.send({0x4A, 0});
+        const Clock first = rig.host.now;
+        rig.host.finish();
+        const Clock a = rig.bus.searches.empty() ? 0 : rig.bus.searches.front() - first;
+        rig.bus.searches.clear();
+        rig.host.send({0x4A, 0});
+        const Clock second = rig.host.now;
+        rig.host.finish();
+        const Clock b = rig.bus.searches.empty() ? 0 : rig.bus.searches.front() - second;
+        check("F7C-RD-22", "head load, HLT 1: the search starts after 16384 clocks, with the head "
+              "still down after 270 (NEC83 p.474, HC)", a == 16384 && b == 270,
+              std::to_string(a) + " " + std::to_string(b));
+    }
+    {
         Rig rig;
         rig.bus.track(0, 0) = Track::of({sector(1, 0x5A, 0)}, true);
         const Result r = rig.host.run(read_cmd(1, 1, 0x06, 0, 0, 0, 0, 0x30));
@@ -944,6 +998,61 @@ void write_rows()
         check("F7C-WR-06", "no byte given: 40 10 00, the sector filled and good (KT write)",
               is(r, {0x40, 0x10, 0, 0, 0, 3, 2}) && f.crc_ok && f.data.size() == 512, show(r));
     }
+}
+
+// The bytes after the three A1 of the data field of an N = 0 sector written to
+// a fake track: the field is one bit late there.
+Bytes late_field(const Track& t, std::size_t count)
+{
+    const Field f = field_of(t, 1, 0);
+    Bytes v;
+    for (std::size_t k = 0; k < count; ++k)
+        v.push_back(t.bytes[(f.sync + 3 + k) % t.bytes.size()].value);
+    return v;
+}
+
+void size_zero_write_rows()
+{
+    std::string got;
+    bool ok = true;
+    for (const int code : {0x45, 0x49}) {
+        Rig rig;
+        rig.bus.track(0, 0) = Track::of({sector(1, 0x33, 0)});
+        rig.host.send(read_cmd(1, 1, code, 0, 0, 0, 0, 0x40));
+        const Bytes data = pattern(64);
+        std::size_t taken = 0;
+        while (rig.fdc.view().phase == Phase::Execution) {
+            if ((rig.host.status() & 0xE0) == 0xA0)
+                rig.fdc.write_data(data[std::min<std::size_t>(taken++, 63)], rig.host.now);
+            rig.host.idle();
+        }
+        const Result w = rig.host.finish();
+        // Take the extra bit out again: mark, 64 bytes, 64 x 00, CRC.
+        const Bytes late = late_field(rig.bus.track(0, 0), 132);
+        Bytes field;
+        for (std::size_t k = 0; k + 1 < late.size(); ++k)
+            field.push_back(static_cast<std::uint8_t>((late[k] << 1) | (late[k + 1] >> 7)));
+        std::vector<std::uint8_t> covered{0xA1, 0xA1, 0xA1};
+        covered.insert(covered.end(), field.begin(), field.end());
+        const std::uint8_t mark = code == 0x45 ? 0xFB : 0xF8;
+        const bool written = late[0] == (0x80 | (mark >> 1)) && field[0] == mark &&
+                             Bytes(field.begin() + 1, field.begin() + 65) == data &&
+                             Bytes(field.begin() + 65, field.begin() + 129) == Bytes(64, 0) &&
+                             fake::crc(Bytes(covered.begin(), covered.begin() + 3 + 131)) == 0;
+        const Result r = rig.host.run(read_cmd(1, 1, 0x46, 0, 0, 0));
+        ok = ok && taken == 64 && is(w, {0x40, 0x80, 0, 0, 0, 1, 0}) && written &&
+             is(r, {0x40, 0x01, 0x01, 0, 0, 1, 0}) && r.data.empty();
+        got += std::to_string(taken) + " " + show(w) + " / " + show(r) + " " + hex(late.data(), 3) +
+               "/ ";
+    }
+    // FM has no such bit: N = 0 is the datasheet's size there.
+    Rig fm;
+    fm.bus.track(0, 0) = Track::of({sector(1, 0x33, 0)}, true);
+    fm.host.run(read_cmd(1, 1, 0x05, 0, 0, 0, 0, 0x80), pattern(128));
+    const Result r = fm.host.run(read_cmd(1, 1, 0x06, 0, 0, 0, 0, 0x80));
+    ok = ok && is(r, {0x40, 0x80, 0, 0, 0, 1, 0}) && r.data == pattern(128);
+    check("F7C-WR-07", "MFM, N = 0, DTL 40h: 64 bytes taken, 64 x 00, written one bit late so it "
+          "reads back 40 01 01 (6128 P46)", ok, got + show(r));
 }
 
 // --- READ TRACK, READ ID --------------------------------------------------
@@ -1778,7 +1887,7 @@ void pin_rows()
             if (t.bytes[i].mark && t.bytes[i + 1].mark && t.bytes[i + 2].mark &&
                 t.bytes[i + 3].value == 0xFE)
                 ids.push_back(i);
-        check("F7C-FMT-07", "FORMAT with GPL 0 lays a gap 3 of 256 bytes (KT format_GPL_all)",
+        check("F7C-FMT-03", "FORMAT with GPL 0 lays a gap 3 of 256 bytes (KT format_GPL_all)",
               !r.hung && ids.size() == 2 && ids[1] - ids[0] == 830,
               std::to_string(ids.size() == 2 ? ids[1] - ids[0] : ids.size()));
     }
@@ -1842,7 +1951,7 @@ std::string transcript(const std::vector<Step>& steps, bool swap, int cylinder =
     bad.bad_data = true;
     SectorSpec gone = sector(2, 0x22);
     gone.deleted = true;
-    bus.track(2, 0) = Track::of({sector(1, 0x11), gone, bad});
+    bus.track(2, 0) = Track::of({sector(1, 0x11), gone, bad, sector(4, 0x55, 0)});
     SectorSpec other = sector(1, 0x44);
     other.h = 1;
     bus.track(2, 0, 1) = Track::of({other});
@@ -1896,6 +2005,273 @@ std::string transcript(const std::vector<Step>& steps, bool swap, int cylinder =
     return log;
 }
 
+// The status register at each of the instants of the 6128's samples, in
+// microseconds after the result byte was read (4 clocks each).
+std::string msr_samples(Controller& fdc, Clock read_at)
+{
+    std::string got;
+    for (const Clock us : {5, 9, 13, 17, 21}) {
+        const std::uint8_t s = fdc.read_status(read_at + 4 * us);
+        got += hex(&s, 1);
+    }
+    return got;
+}
+
+// Every status value from the last data byte to the result phase, with the
+// clocks each one lasted (the first one from its first sight).
+std::vector<std::pair<std::uint8_t, Clock>> tail_of(Host& h)
+{
+    std::vector<std::pair<std::uint8_t, Clock>> seen;
+    for (int i = 0; i < 4000; ++i) {
+        const std::uint8_t s = h.fdc->read_status(h.now);
+        if (seen.empty() || seen.back().first != s)
+            seen.push_back({s, 0});
+        if ((s & 0xD0) == 0xD0 && h.fdc->view().phase == Phase::Result)
+            break;
+        ++seen.back().second;
+        ++h.now;
+    }
+    return seen;
+}
+
+void handshake_rows()
+{
+    {
+        Rig rig;
+        rig.host.wait(1000);
+        rig.fdc.write_data(0x42, rig.host.now);
+        const Clock at = rig.host.now;
+        const std::uint8_t now = rig.fdc.read_status(at);
+        const std::uint8_t late = rig.fdc.read_status(at + 241);
+        const std::uint8_t ready = rig.fdc.read_status(at + 242);
+        check("F7C-REG-01", "after 42h the status is 10h, then 90h after 242 clocks (HC)",
+              now == 0x10 && late == 0x10 && ready == 0x90,
+              hex(&now, 1) + hex(&late, 1) + hex(&ready, 1));
+    }
+    {
+        Rig rig;
+        rig.nine(9, 0, 0);
+        rig.host.send({0x4A, 0});
+        rig.host.wait(2 * kTurn);
+        std::string got;
+        bool ok = true;
+        for (int i = 0; i < 6; ++i) {
+            rig.host.wait_rqm();
+            rig.fdc.read_data(rig.host.now);
+            const std::string s = msr_samples(rig.fdc, rig.host.now);
+            ok = ok && s == "50 10 10 50 D0 ";
+            got += s + "/ ";
+            rig.host.now += 100;
+        }
+        check("F7C-REG-04", "after each result byte but the last: 50 10 10 50 D0 at 5..21 us "
+              "(6128 FDC 1)", ok, got);
+        rig.host.wait_rqm();
+        rig.fdc.read_data(rig.host.now);
+        const std::string last = msr_samples(rig.fdc, rig.host.now);
+        check("F7C-REG-05", "after the last result byte: 50 10 90 80 80 (6128 FDC 1)",
+              last == "50 10 90 80 80 ", last);
+    }
+    {
+        using Tail = std::vector<std::pair<std::uint8_t, Clock>>;
+        const auto show_tail = [](const Tail& t) {
+            std::string s;
+            for (const auto& p : t)
+                s += hex(&p.first, 1) + std::to_string(p.second) + " / ";
+            return s;
+        };
+        const auto ends = [](const Tail& t, const Tail& want) {
+            if (t.size() < want.size())
+                return false;
+            const std::size_t from = t.size() - want.size();
+            for (std::size_t i = 0; i < want.size(); ++i) {
+                if (t[from + i].first != want[i].first ||
+                    (want[i].second && t[from + i].second != want[i].second))
+                    return false;
+            }
+            return true;
+        };
+        Rig read;
+        read.nine();
+        read.host.send(read_cmd(1, 1));
+        partial(read.host, 512);
+        const Tail r = tail_of(read.host);
+        Rig write;
+        write.nine();
+        write.host.send(read_cmd(1, 1, 0x45));
+        partial(write.host, 512, pattern(512));
+        const Tail w = tail_of(write.host);
+        Rig dma;
+        dma.host.send({0x03, 0x1F, 0x02});
+        dma.nine();
+        dma.host.send(read_cmd(1, 1));
+        for (int i = 0; i < 512; ++i) {
+            while (!dma.fdc.dma_request()) {
+                dma.host.now = dma.fdc.next_event();
+                dma.fdc.run_until(dma.host.now);
+            }
+            dma.fdc.dma_read(dma.host.now);
+        }
+        const Tail d = tail_of(dma.host);
+        check("F7C-REG-06", "end of execution: EXM falls, DIO rises 40 clocks later, RQM 40 after "
+              "that; EXM never with RQM in the result phase (HC, KT plus3)",
+              ends(r, {{0x70, 0}, {0x50, 80}, {0xD0, 0}}) &&
+                  ends(w, {{0x30, 0}, {0x10, 40}, {0x50, 40}, {0xD0, 0}}) &&
+                  ends(d, {{0x10, 0}, {0x50, 40}, {0xD0, 0}}),
+              show_tail(r) + "| " + show_tail(w) + "| " + show_tail(d));
+    }
+    {
+        // A save and load, and a rebase, inside the handshake keep it.
+        Rig rig;
+        rig.host.wait(1'000'000);
+        rig.host.send({0x04, 0});
+        rig.host.wait_rqm();
+        rig.fdc.read_data(rig.host.now);
+        const Clock read_at = rig.host.now;
+        rig.fdc.run_until(read_at + 20);
+        std::uint8_t state[Controller::kStateSize];
+        rig.fdc.save(state);
+        Controller loaded(rig.bus), moved(rig.bus);
+        const bool ok_load = loaded.load(state, sizeof state) && moved.load(state, sizeof state);
+        const std::string kept = msr_samples(loaded, read_at);
+        moved.rebase(read_at + 20, 100);
+        const std::string shifted = msr_samples(moved, 80);
+        // A clock too young to hold the read forgets it.
+        Controller young(rig.bus);
+        young.load(state, sizeof state);
+        young.rebase(read_at + 20, 0);
+        const std::uint8_t forgotten = young.read_status(30);
+        check("F7C-REG-07", "the handshake survives save and load and a rebase; a clock that cannot "
+              "hold the read drops it",
+              ok_load && kept == "50 10 90 80 80 " && shifted == kept && forgotten == 0x80,
+              kept + "/ " + shifted + "/ " + hex(&forgotten, 1));
+    }
+}
+
+void stepping_rows()
+{
+    {
+        Rig rig;
+        rig.host.send({0x03, 0xA1, 0x03});
+        rig.host.send({0x0F, 0, 1});
+        const Clock at = rig.host.now;
+        const Clock end = [&] {
+            while (!rig.fdc.interrupt()) {
+                rig.host.now = rig.fdc.next_event();
+                rig.fdc.run_until(rig.host.now);
+            }
+            return rig.host.now;
+        }();
+        check("F7C-SEK-01", "SRT A, 1 step: the pulse at 5520 (our split of 6128 P47), the end at "
+              "49152 + 6000",
+              rig.bus.steps.size() == 1 && rig.bus.steps[0].first == at + 5520 &&
+                  end == at + 49152 + 6000,
+              std::to_string(end - at));
+    }
+    {
+        Rig rig;
+        rig.host.send({0x03, 0xA1, 0x03});
+        rig.host.send({0x0F, 0, 10});
+        rig.host.wait(11 * 49152);
+        bool spacing = rig.bus.steps.size() == 10;
+        for (std::size_t i = 1; spacing && i < rig.bus.steps.size(); ++i)
+            spacing = rig.bus.steps[i].first - rig.bus.steps[i - 1].first == 49152;
+        check("F7C-SEK-02", "SRT A, 10 steps: 49152 clocks apart (6128 P47)", spacing,
+              std::to_string(rig.bus.steps.size()));
+    }
+    {
+        Rig rig;
+        rig.host.send({0x03, 0xA1, 0x03});
+        rig.nine(9, 0, 1);
+        rig.host.send({0x0F, 0, 1});
+        rig.host.wait(10'000);  // past the only pulse, before the end of the seek
+        rig.host.send(read_cmd(1, 1, 0x46, 1));
+        const std::uint8_t busy = rig.fdc.read_status(rig.host.now);
+        const Result r = rig.host.finish();
+        const Bytes sis = rig.host.sense();
+        check("F7C-SEK-08", "READ given after the last step pulse, before SE: it runs (NEC83 p.473)",
+              (busy & 0x31) == 0x31 && is(r, {0x40, 0x80, 0, 1, 0, 1, 2}) && r.data.size() == 512 &&
+                  sis == Bytes{0x20, 1},
+              hex(&busy, 1) + show(r) + hex(sis));
+    }
+}
+
+// A CPU that reads one data byte every `us` microseconds, or as soon as there is
+// one when it is slower. It starts 13 clocks after the first byte is offered:
+// its clock is not the disk's.
+Result paced_read(Rig& rig, int us)
+{
+    Result r;
+    rig.host.send(read_cmd(1, 1));
+    Clock previous = kNever;
+    while (rig.fdc.view().phase == Phase::Execution) {
+        if ((rig.host.status() & 0xA0) != 0xA0) {
+            rig.host.idle();
+            continue;
+        }
+        const Clock at = previous == kNever ? rig.host.now + 13
+                                            : std::max(rig.host.now, previous + 4 * us);
+        rig.host.now = at;
+        if ((rig.fdc.read_status(at) & 0xA0) != 0xA0)
+            continue;  // the overrun took the byte away
+        r.data.push_back(rig.fdc.read_data(at));
+        previous = at;
+    }
+    r.result = rig.host.finish().result;
+    return r;
+}
+
+void pace_rows()
+{
+    std::string got;
+    bool ok = true;
+    for (const int us : {31, 32, 33, 34, 35, 48, 64}) {
+        Rig rig;
+        rig.nine();
+        const Result r = paced_read(rig, us);
+        if (us <= 32)  // the measured 6128 loses 3 bytes at 32; ideal cells lose none
+            ok = ok && is(r, {0x40, 0x80, 0, 0, 0, 1, 2}) && r.data.size() == 512;
+        else if (us <= 34)
+            ok = ok && is(r, {0x40, 0x20, 0x20, 0, 0, 1, 2}) && r.data.size() < 512 &&
+                 r.data.size() > 256;
+        else
+            ok = ok && is(r, {0x40, 0x10, 0, 0, 0, 1, 2}) && r.data.size() < 512;
+        got += std::to_string(us) + ": " + std::to_string(r.data.size()) + " " + show(r) + " / ";
+    }
+    check("F7C-OVR-02", "a byte every 31..32 us: all; 33, 34: bytes lost, data error, no overrun; "
+          "35, 48, 64: overrun (6128 P49)", ok, got);
+}
+
+void long_format_rows()
+{
+    {
+        Rig rig;
+        rig.host.send({0x4D, 0, 2, 10, 0x52, 0xE5});
+        // The turn the format starts at: the first index after the head load.
+        const Clock index = (rig.host.now / kTurn + 1) * kTurn;
+        const Result r = rig.host.finish(chrn(10));
+        const Clock stream = (146 + 10 * 656) * 128;  // 6706 bytes on a 6250-byte turn
+        check("F7C-FMT-04", "a FORMAT longer than a turn ends after the last GAP3, past the hole "
+              "(6128 P48)",
+              is(r, {0, 0, 0, 0, 4, 10, 2}) && r.end >= index + stream &&
+                  r.end < index + stream + 1000,
+              show(r) + std::to_string(r.end - index));
+    }
+    {
+        Rig rig;
+        SectorSpec s = sector(5, 0x5A, 3);
+        s.c = 7;
+        s.h = 1;
+        rig.bus.track(0, 0) = Track::of({s});
+        rig.host.run({0x4A, 0});
+        rig.host.send({0x0F, 0, 9});  // no track there
+        rig.host.wait(20'000'000);
+        rig.host.sense();
+        const Result r = rig.host.run({0x4A, 0x04});
+        check("F7C-RID-03", "no ID: 44 01 00, C = PCN, H and N as last read, R = HD/US (6128 P48; "
+              "R our choice)", is(r, {0x44, 0x01, 0, 9, 1, 4, 3}), show(r));
+    }
+}
+
 void state_rows()
 {
     {
@@ -1925,6 +2301,8 @@ void state_rows()
             {"head 1", {{read_cmd(1, 1, 0x46, 0, 1, 2, 6)}, {{0x4A, 0x06}}}},
             {"read overrun", {{read_cmd(1, 1), {}, 10}}},
             {"write overrun", {{read_cmd(2, 3, 0x45), pattern(1024), 10}}},
+            {"write n=0", {{read_cmd(4, 4, 0x45, 0, 0, 0, 2, 0x40), pattern(64)},
+                           {read_cmd(4, 4, 0x46, 0, 0, 0, 2)}}},
             {"tc", {{read_cmd(1, 3), {}, SIZE_MAX, 100}}},
             {"write, tc", {{read_cmd(2, 3, 0x45), pattern(1024), SIZE_MAX, 512}}},
             {"scan, tc", {{read_cmd(1, 3, 0x51), {9}, SIZE_MAX, 100}}},
@@ -1961,6 +2339,7 @@ void state_rows()
                            {115, 2},   {130, 4},  {131, 2},   {132, 2},   {133, 2},   {134, 2},
                            {135, 2},   {136, 2},  {137, 2},   {139, 2},   {140, 3},   {141, 16},
                            {142, 16},  {143, 5},  {152, 3},   {153, 2},   {155, 2},   {158, 2},
+                           {220, 0x7F}, {221, 2},
                            {250, 1},   {23, 0xFF}};
         std::string accepted;
         Bus bus;
@@ -2051,7 +2430,7 @@ void state_rows()
             std::memcpy(state, good, sizeof state);
             const unsigned changes = 1 + next() % 8;
             for (unsigned k = 0; k < changes; ++k)
-                state[8 + next() % 210] = static_cast<std::uint8_t>(next());
+                state[8 + next() % 214] = static_cast<std::uint8_t>(next());
             Controller fdc(bus);
             if (!fdc.load(state, sizeof state))
                 continue;
@@ -2152,6 +2531,7 @@ int main()
     read_rows();
     overrun_rows();
     write_rows();
+    size_zero_write_rows();
     track_and_id_rows();
     format_rows();
     scan_rows();
@@ -2160,6 +2540,10 @@ int main()
     clock_rows();
     pin_rows();
     time_rows();
+    handshake_rows();
+    stepping_rows();
+    pace_rows();
+    long_format_rows();
     state_rows();
     bus_rows();
     return t765::summary();

@@ -151,6 +151,8 @@ private:
         std::uint8_t busy_mask = 0;   // MSR D0B..D3B
         std::uint8_t sense_unit = 4;  // unit whose D?B drops when ST0 is read
         std::array<Seek, 4> seek{};
+        Clock result_read_at = kNever;  // the last result byte read, for the status
+        std::uint8_t shift_carry = 0;   // N = 0 MFM write: the bit that goes late
     };
 
     template <class Archive>

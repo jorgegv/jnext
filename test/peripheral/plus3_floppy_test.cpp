@@ -164,6 +164,8 @@ struct Machine {
     {
         Bytes got;
         while (got.size() < 16 && wait_rqm() && (msr() & 0xF0) == 0xD0) got.push_back(in(0x3FFD));
+        // CB stays for a few microseconds after the last byte: the program does something else.
+        tick(1000);
         return got;
     }
     // SPECIFY with ND set (programmed I/O), as the +3 does.

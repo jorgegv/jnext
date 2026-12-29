@@ -22,9 +22,18 @@ constexpr Clock kRqmSpecify = 66, kRqmSeek = 154, kRqmData = 242, kRqmSenseInt =
                 kRqmReadId = 418, kRqmInvalid = 462;
 constexpr Clock kRqmUnitByte = 110, kRqmNextByte = 22;  // HC
 constexpr Clock kSenseDriveResult = 198;                // HC
-constexpr Clock kRqmResultByte = 72;                    // 6128 P51
-constexpr Clock kRqmAfterResult = 44;                   // 6128 P51
+// The status register after a result byte was read, sampled on the 6128 at 5,
+// 9, 13, 17 and 21 us (6128 FDC 1): 50 10 10 50 D0, and after the last byte
+// 50 10 90 80 80. The instants lie between the samples (our choice).
+constexpr Clock kDioFallsAfterResult = 28;              // 6128 FDC 1
+constexpr Clock kDioRisesAfterResult = 56;              // 6128 FDC 1
+constexpr Clock kRqmResultByte = 72;                    // 6128 FDC 1
+constexpr Clock kRqmAfterResult = 44;                   // 6128 FDC 1
+constexpr Clock kCbFallsAfterResult = 60;               // 6128 FDC 1
 constexpr Clock kEndToResult = 360;                     // last CRC byte to INT (HC)
+// Before the result phase EXM falls, then DIO rises, then RQM rises, 40 clocks
+// apart (HC). RQM rises with INT, kEndToResult after the end (our choice).
+constexpr Clock kExmFallsBeforeResult = 80, kDioRisesBeforeResult = 40;
 constexpr Clock kHeadAlreadyLoaded = 270;               // HC
 constexpr Clock kStepUnit = 8192;                       // 6128 P47
 constexpr Clock kHeadLoadUnit = 16384;                  // NEC83 p.474, unit of 6128 P47
@@ -35,6 +44,9 @@ constexpr Clock kFirstStep = 5520;                      // 6128 P47
 constexpr Clock kSeekTail = 480;                        // 6128 P47: fixed part 6000
 constexpr Clock kPollPeriod = 8192;                     // NEC83 p.469, doubled at 4 MHz
 constexpr Clock kOverrunMfm = 136;                      // 6128 P49; FM twice as much
+// Bytes an MFM read of an N = 0 sector gives, whatever DTL (6128 P46; the
+// datasheet allows N = 0 only in FM, and what stops the count is not known).
+constexpr std::uint32_t kSizeZeroMfmBytes = 80;
 constexpr unsigned kRecalibratePulses = 77;             // NEC83 p.474
 
 // Guards against a DriveBus that breaks its contract (our choice).
@@ -161,6 +173,7 @@ std::uint8_t Controller::read_data(Clock now)
     const Phase phase = static_cast<Phase>(s_.phase);
     if (phase == Phase::Result && s_.now >= s_.rqm_at && s_.result_pos < s_.result_length) {
         s_.data_register = s_.result[s_.result_pos++];
+        s_.result_read_at = s_.now;
         if (s_.sense_unit < 4) {  // D?B drops with the ST0 byte (NEC83 p.473)
             s_.busy_mask &= static_cast<std::uint8_t>(~(1u << s_.sense_unit));
             s_.sense_unit = 4;
@@ -291,12 +304,24 @@ Controller::View Controller::view() const
 std::uint8_t Controller::main_status() const
 {
     const std::uint8_t rqm = s_.now >= s_.rqm_at ? 0x80 : 0;
+    // Clocks since a result byte was read; kNever when that no longer shows.
+    const Clock since = s_.result_read_at == kNever ? kNever : s_.now - s_.result_read_at;
+    const bool dio_low = since >= kDioFallsAfterResult && since < kDioRisesAfterResult;
     switch (static_cast<Phase>(s_.phase)) {
-    case Phase::Idle: return rqm | s_.busy_mask;
+    case Phase::Idle:
+        if (since < kCbFallsAfterResult)  // the last result byte has just gone
+            return rqm | 0x10 | (since < kDioFallsAfterResult ? 0x40 : 0) | s_.busy_mask;
+        return rqm | s_.busy_mask;
     case Phase::Command: return rqm | 0x10 | s_.busy_mask;
-    case Phase::Result: return rqm | 0x50 | s_.busy_mask;
+    case Phase::Result: return rqm | 0x10 | (dio_low ? 0 : 0x40) | s_.busy_mask;
     case Phase::Execution: break;
     }
+    // The end of the execution phase, before the result phase begins.
+    const Clock left = s_.step == kFinish ? s_.exec_at - s_.now : kNever;
+    if (left <= kExmFallsBeforeResult)
+        return 0x10 |
+               (((s_.non_dma && reading_direction()) || left <= kDioRisesBeforeResult) ? 0x40 : 0) |
+               s_.busy_mask;
     if (!s_.non_dma)  // no EXM, no RQM: only CB (KT)
         return 0x10 | s_.busy_mask;
     return 0x30 | (reading_direction() ? 0x40 : 0) | ((s_.offered || s_.wanted) ? 0x80 : 0) |
@@ -489,6 +514,7 @@ void Controller::command_byte(std::uint8_t value)
     if (static_cast<Phase>(s_.phase) == Phase::Idle) {
         const Op op = decode(value);
         s_.phase = static_cast<std::uint8_t>(Phase::Command);
+        s_.result_read_at = kNever;
         s_.command.fill(0);
         s_.command[0] = value;
         s_.command_have = 1;
@@ -513,6 +539,7 @@ void Controller::start_command()
     };
     const auto answer = [this](std::uint8_t first, std::uint8_t length) {
         s_.phase = static_cast<std::uint8_t>(Phase::Result);
+        s_.result_read_at = kNever;
         s_.result[0] = first;
         s_.result_length = length;
         s_.result_pos = 0;
@@ -646,6 +673,7 @@ void Controller::enter_result(Clock at)
     s_.phase = static_cast<std::uint8_t>(Phase::Result);
     s_.exec_at = kNever;
     s_.rqm_at = std::max(at, s_.now);
+    s_.result_read_at = kNever;
     s_.irq = 1;
     end_execution(s_.now);
 }
@@ -873,9 +901,11 @@ void Controller::read_byte()
 {
     const Op op = decode(s_.command[0]);
     const std::uint32_t length = detail::sector_length(s_.command[5]);
-    // N = 0: DTL bytes go to the host (NEC83 p.470).
+    // N = 0: DTL bytes go to the host (NEC83 p.470), in MFM always 80.
     const std::uint32_t wanted =
-        s_.command[5] ? length : std::min<std::uint32_t>(s_.command[8], 128);
+        s_.command[5]              ? length
+        : encoding() == Encoding::MFM ? kSizeZeroMfmBytes
+                                   : std::min<std::uint32_t>(s_.command[8], 128);
     const std::uint32_t i = s_.index++;
     const std::uint32_t timeout = kOverrunMfm * (encoding() == Encoding::MFM ? 1 : 2);
     bool in_crc = true;
@@ -1082,6 +1112,15 @@ void Controller::write_byte()
     } else {
         sector_written();
         return;
+    }
+    // An N = 0 MFM field goes to the disk one bit late: a 1 slips in after the
+    // third A1, so it reads back without a data mark (6128 P46).
+    if (mfm && s_.command[5] == 0 && i >= mark) {
+        if (i == mark)
+            s_.shift_carry = 1;
+        const std::uint8_t carry = value & 1;
+        value = static_cast<std::uint8_t>((s_.shift_carry << 7) | (value >> 1));
+        s_.shift_carry = carry;
     }
     const Cell cell = write_cell(s_.position, value, kind);
     s_.position = cell.end;
@@ -1336,6 +1375,8 @@ void Controller::fields(Archive& a, State& s)
         a(k.cause_pcn);
     }
     a(s.held);
+    a(s.result_read_at);
+    a(s.shift_carry);
 }
 
 // Every value that indexes, selects or times something.
@@ -1365,7 +1406,9 @@ bool Controller::valid(const State& s)
         return false;
     if (s.terminal > 1 || s.overrun > 1 || s.offered > 1 || s.wanted > 1 || s.last_byte > 1 ||
         s.seen_id > 1 || s.wrong_mark > 1 || s.deleted > 1 || s.compare > 2 || s.ready_mask > 15 ||
-        s.busy_mask > 15 || s.sense_unit > 4 || s.held > 1)
+        s.busy_mask > 15 || s.sense_unit > 4 || s.held > 1 || s.shift_carry > 1)
+        return false;
+    if (s.result_read_at != kNever && s.result_read_at > s.now)
         return false;
     for (const Seek& k : s.seek) {
         if (k.stage > 2 || k.recalibrate > 1 || k.head > 1 || k.cause > 1)
@@ -1422,6 +1465,13 @@ void Controller::rebase(Clock old_now, Clock new_now)
 {
     old_now = std::max(std::min(old_now, kTimeLimit), s_.now);
     new_now = std::min(new_now, kTimeLimit);
+    // A past instant: forgotten when it no longer shows, or when it does not fit
+    // on the new clock.
+    if (s_.result_read_at != kNever) {
+        const Clock age = old_now - s_.result_read_at;
+        s_.result_read_at =
+            age < kRqmResultByte && age <= new_now ? new_now - age : kNever;
+    }
     // The drive poll keeps its phase even where the shift would put it before 0.
     if (old_now > new_now && s_.poll_at < old_now - new_now)
         s_.poll_at = (kPollPeriod - (old_now - new_now - s_.poll_at) % kPollPeriod) % kPollPeriod;

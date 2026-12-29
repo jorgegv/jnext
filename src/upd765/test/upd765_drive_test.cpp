@@ -103,6 +103,24 @@ void mechanics_rows()
                   !ready_at(turned, at - 1) && ready_at(turned, at));
     }
     {
+        // Ready at 2 turns. A cut of 56 us, then one of 5 ms.
+        Drive brief, longer;
+        for (Drive* d : {&brief, &longer}) {
+            d->insert(disk_of(), 0);
+            d->set_motor(true, 0);
+            d->set_motor(false, 2 * kTurn + 1000);
+        }
+        const Clock off = 2 * kTurn + 1000;
+        brief.set_motor(true, off + 224);
+        longer.set_motor(true, off + 20'000);
+        // The disk stood still for the cut: it turns on from the same angle.
+        const Clock back = off + 20'000 + (kTurn - 1000) + kTurn;
+        check("F7V-RDY-02", "a motor cut of 56 us keeps READY; after 5 ms it takes two index pulses "
+              "(6128 P50)",
+              ready_at(brief, off + 224) && !ready_at(longer, off + 20'000) &&
+                  !ready_at(longer, back - 1) && ready_at(longer, back));
+    }
+    {
         Drive d;
         d.set_motor(true, 0);
         const bool empty = !ready_at(d, 50 * kTurn);
