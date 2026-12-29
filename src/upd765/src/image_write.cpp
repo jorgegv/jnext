@@ -60,6 +60,11 @@ bool written_within(const Track& t, const Sector& s, const Sector& next, std::ui
         const std::uint32_t bytes =
             std::min(static_cast<std::uint32_t>(s.data.size()), stored) + (stored >= full ? 2 : 0);
         length = (s.data_offset + bytes * unit + t.size() - s.id_offset) % t.size();
+    } else {
+        // No data mark now: a write where one would stand changed the sector too
+        // (an N = 0 MFM write leaves a field the chip cannot find, 6128 P46).
+        // The MFM window, the wider of the two, serves FM too.
+        length += (detail::kMarkCloseMfm + lay.marks + 1) * unit;
     }
     const std::uint32_t room =
         (next.id_offset + 2 * t.size() - lay.sync * unit - s.id_offset - 1) % t.size() + 1;

@@ -119,7 +119,8 @@ std::vector<Sector> Track::sectors() const
 
         const std::uint32_t open = mfm ? detail::kMarkOpenMfm : detail::kMarkOpenFm;
         const std::uint32_t close = mfm ? detail::kMarkCloseMfm : detail::kMarkCloseFm;
-        for (std::uint32_t p = pos + open * unit; p <= pos + close * unit; p += unit) {
+        // Every unit: an FM field written later need not be in step with its ID.
+        for (std::uint32_t p = pos + open * unit; p <= pos + close * unit; ++p) {
             std::uint8_t mark = 0;
             if (!detail::mark_at(*this, p, mfm, mark))
                 continue;

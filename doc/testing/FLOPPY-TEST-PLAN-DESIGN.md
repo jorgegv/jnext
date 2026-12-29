@@ -245,6 +245,10 @@ sections, and by the regression rows `floppy-boot-func`, `floppy-basic-func` and
 | F7M-EDS-17 | FM: Offset-Info places the IDs, and copies are read in turn |
 | F7M-EDS-18 | copies in a field that crosses the index hole |
 | F7M-EDS-19 | DE without DD on a short sector: filled up, not run on |
+| F7M-EDS-20 | stored gap bytes past the CRC give way to the next sector's sync |
+| F7M-EDS-21 | the last sector leaves the first one's sync, cut short or not |
+| F7M-EDS-22 | the last sector keeps its CRC where it runs into the first one's sync |
+| F7M-EDS-23 | the last sector's stored gap bytes are on the track |
 
 ## All layers, with drives (`upd765_drive_test`)
 
@@ -267,6 +271,12 @@ sections, and by the regression rows `floppy-boot-func`, `floppy-basic-func` and
 | F7V-RUN-10 | one-sided disk: heads 0 and 1 take the copies in turn together |
 | F7V-RUN-11 | FORMAT over a sector with stored gap bytes: saved and read back, all nine sectors whole |
 | F7V-RUN-12 | the same with Offset-Info: its positions are used again |
+| F7V-RUN-13 | FM: formatted, written, saved and read back, all nine sectors |
+| F7V-RUN-14 | an FM image: a written sector is in the saved file |
+| F7V-RUN-15 | the same for a sector with stored gap bytes |
+| F7V-RUN-16 | stored gap bytes never make a length that reads as copies |
+| F7V-RUN-17 | gap bytes across the index end where the first sector starts |
+| F7V-RUN-18 | a sector left without a data mark is saved so, not as it was |
 | F7V-HED-01 | head 1 reads side 0 of a one-sided disk, side 1 of a two-sided one |
 | F7V-WPR-01 | a protected disk: ST3 40h; a write ends 40 02 and changes nothing |
 | F7V-MIR-01 | units 2 and 3 wired as mirrors are the same drives |

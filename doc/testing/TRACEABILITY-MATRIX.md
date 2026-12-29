@@ -31,7 +31,7 @@ mentions them, so a test can no longer be absent from this document.
 | Compositor                                 |   320 |  320 |    0 |    0 |       0 |          0 |
 | Audio                                      |   649 |  649 |    0 |    0 |       0 |          0 |
 | DMA                                        |   405 |  405 |    0 |    0 |       0 |          0 |
-| Floppy library                             |   328 |  328 |    0 |    0 |       0 |          0 |
+| Floppy library                             |   338 |  338 |    0 |    0 |       0 |          0 |
 | DivMMC+SPI                                 |   179 |  179 |    0 |    0 |       0 |          0 |
 | Multiface                                  |    58 |   58 |    0 |    0 |       0 |          0 |
 | CTC+Interrupts                             |   215 |  215 |    0 |    0 |       0 |          0 |
@@ -73,9 +73,9 @@ mentions them, so a test can no longer be absent from this document.
 | Companion: uart_integration_native_test    |     4 |    4 |    0 |    0 |       0 |          0 |
 | Companion: uart_posix_test                 |    71 |   71 |    0 |    0 |       0 |          0 |
 | Companion: nextpi_test                     |   112 |  112 |    0 |    0 |       0 |          0 |
-| **Total**                                  |  7770 | 7770 |    0 |    0 |       0 |          0 |
+| **Total**                                  |  7780 | 7780 |    0 |    0 |       0 |          0 |
 
-Rows the sections above carry: **7770**. Distinct row IDs recorded anywhere in this document (every table, including "Extra coverage"): **7183**. Rows the 284 suites declared in `test/unit-tests.conf` run live: **21129**.
+Rows the sections above carry: **7780**. Distinct row IDs recorded anywhere in this document (every table, including "Extra coverage"): **7193**. Rows the 284 suites declared in `test/unit-tests.conf` run live: **21139**.
 
 The `Rows` column counts rows that publish a **`Status`**, so it equals pass+fail+skip+missing by construction. A further **0** rows live in the 4-column "Extra coverage (not in plan)" tables, which have no `Status` column: their `VHDL file:line` and `Test file:line` ARE recomputed on every run (they were not, for two years — GH #192), and a row asserted nowhere reads `missing` in the location column exactly as it would in a main table. A further **0** rows sit in **0** tables that carry neither column and are therefore not refreshed at all; each says so above itself.
 
@@ -3233,15 +3233,15 @@ Notes and rationale: [FLOPPY-TEST-PLAN-DESIGN.md](FLOPPY-TEST-PLAN-DESIGN.md).
 | F7M-HOS-02 | cylinders 0, 129, 255; sides 0, 3, 255: BadGeometry | (uPD765 datasheets) | pass | src/upd765/test/upd765_medium_test.cpp:450 |
 | F7M-HOS-03 | track size 0, 1, FFFF; a size table past the file: notes | (uPD765 datasheets) | pass | src/upd765/test/upd765_medium_test.cpp:468 |
 | F7M-HOS-04 | N 255, 255 sectors, lengths FFFF: a bounded track and notes | (uPD765 datasheets) | pass | src/upd765/test/upd765_medium_test.cpp:489 |
-| F7M-HOS-05 | positions repeated, past the track, descending, or a cut block: ignored, the list order used | (uPD765 datasheets) | pass | src/upd765/test/upd765_medium_test.cpp:1309 |
+| F7M-HOS-05 | positions repeated, past the track, descending, or a cut block: ignored, the list order used | (uPD765 datasheets) | pass | src/upd765/test/upd765_medium_test.cpp:1352 |
 | F7M-HOS-06 | 200,000 changed images: no crash, allocation under the bound | (uPD765 datasheets) | pass | src/upd765/test/upd765_medium_test.cpp:529 |
 | F7M-HOS-07 | 16 MiB + 1: TooLarge; 16 MiB is read | (uPD765 datasheets) | pass | src/upd765/test/upd765_medium_test.cpp:538 |
 | F7M-HOS-08 | sectors that run off the track: the disk still saves and loads | (uPD765 datasheets) | pass | src/upd765/test/upd765_medium_test.cpp:571 |
-| F7M-HOS-09 | every position past the end, no sector at all, 508 copies: bounded | (uPD765 datasheets) | pass | src/upd765/test/upd765_medium_test.cpp:1323 |
-| F7M-HOS-10 | 20,000 changed protected images: read, written and read again | (uPD765 datasheets) | pass | src/upd765/test/upd765_medium_test.cpp:1377 |
+| F7M-HOS-09 | every position past the end, no sector at all, 508 copies: bounded | (uPD765 datasheets) | pass | src/upd765/test/upd765_medium_test.cpp:1366 |
+| F7M-HOS-10 | 20,000 changed protected images: read, written and read again | (uPD765 datasheets) | pass | src/upd765/test/upd765_medium_test.cpp:1420 |
 | F7M-ST-03 | an ID position past the longest track: nullopt | (uPD765 datasheets) | pass | src/upd765/test/upd765_medium_test.cpp:584 |
-| F7M-ST-04 | copies, weak bytes and positions through save_state and load_state | (uPD765 datasheets) | pass | src/upd765/test/upd765_medium_test.cpp:1430 |
-| F7M-ST-05 | a disk with copies and no positions keeps them through its state | (uPD765 datasheets) | pass | src/upd765/test/upd765_medium_test.cpp:1446 |
+| F7M-ST-04 | copies, weak bytes and positions through save_state and load_state | (uPD765 datasheets) | pass | src/upd765/test/upd765_medium_test.cpp:1473 |
+| F7M-ST-05 | a disk with copies and no positions keeps them through its state | (uPD765 datasheets) | pass | src/upd765/test/upd765_medium_test.cpp:1489 |
 | F7M-ST-06 | copies closer together than a copy is long: nullopt | (uPD765 datasheets) | pass | src/upd765/test/upd765_medium_test.cpp:1191 |
 | F7M-EDS-12 | a track is high density only when its sectors need over 6500 bytes | (uPD765 datasheets) | pass | src/upd765/test/upd765_medium_test.cpp:595 |
 | F7M-EDS-13 | a near miss of the Speedlock layout gets no weak bytes | (uPD765 datasheets) | pass | src/upd765/test/upd765_medium_test.cpp:858 |
@@ -3251,6 +3251,10 @@ Notes and rationale: [FLOPPY-TEST-PLAN-DESIGN.md](FLOPPY-TEST-PLAN-DESIGN.md).
 | F7M-EDS-17 | FM: Offset-Info places the IDs, and copies are read in turn | (uPD765 datasheets) | pass | src/upd765/test/upd765_medium_test.cpp:1117 |
 | F7M-EDS-18 | copies in a field that crosses the index hole | (uPD765 datasheets) | pass | src/upd765/test/upd765_medium_test.cpp:1145 |
 | F7M-EDS-19 | DE without DD on a short sector: filled up, not run on | (uPD765 datasheets) | pass | src/upd765/test/upd765_medium_test.cpp:1156 |
+| F7M-EDS-20 | stored gap bytes past the CRC give way to the next sector's sync | (uPD765 datasheets) | pass | src/upd765/test/upd765_medium_test.cpp:1300 |
+| F7M-EDS-21 | the last sector leaves the first one's sync, cut short or not | (uPD765 datasheets) | pass | src/upd765/test/upd765_medium_test.cpp:1302 |
+| F7M-EDS-22 | the last sector keeps its CRC where it runs into the first one's sync | (uPD765 datasheets) | pass | src/upd765/test/upd765_medium_test.cpp:1306 |
+| F7M-EDS-23 | the last sector's stored gap bytes are on the track | (uPD765 datasheets) | pass | src/upd765/test/upd765_medium_test.cpp:1315 |
 | F7V-IDX-01 | the index hole comes every 800,000 clocks, and the angle is kept | (uPD765 datasheets) | pass | src/upd765/test/upd765_drive_test.cpp:89 |
 | F7V-RDY-01 | READY at the second index pulse after the motor starts | (uPD765 datasheets) | pass | src/upd765/test/upd765_drive_test.cpp:102 |
 | F7V-RDY-02 | a motor cut of 56 us keeps READY; after 5 ms it takes two index pulses (6128 P50) | (uPD765 datasheets) | pass | src/upd765/test/upd765_drive_test.cpp:119 |
@@ -3258,16 +3262,22 @@ Notes and rationale: [FLOPPY-TEST-PLAN-DESIGN.md](FLOPPY-TEST-PLAN-DESIGN.md).
 | F7V-STP-01 | 100 steps in stop at cylinder 83; 100 out at 0, where TRACK0 is on | (uPD765 datasheets) | pass | src/upd765/test/upd765_drive_test.cpp:143 |
 | F7V-RUN-01 | format, write nine sectors and read them back through the registers | (uPD765 datasheets) | pass | src/upd765/test/upd765_drive_test.cpp:177 |
 | F7V-RUN-02 | the disk so written, saved as a DSK and read again: equal | (uPD765 datasheets) | pass | src/upd765/test/upd765_drive_test.cpp:191 |
-| F7V-RUN-03 | the 8K sector with 6305 stored bytes: they read back, then 40 20 20 (SAM) | (uPD765 datasheets) | pass | src/upd765/test/upd765_drive_test.cpp:557 |
-| F7V-RUN-04 | a weak sector differs read by read, and reads the same from the same state | (uPD765 datasheets) | pass | src/upd765/test/upd765_drive_test.cpp:595 |
-| F7V-RUN-05 | each sector with copies takes them in turn, by itself | (uPD765 datasheets) | pass | src/upd765/test/upd765_drive_test.cpp:627 |
-| F7V-RUN-06 | OperaSoft's check: sector 7's bytes are at 512h of sector 8 (SAM) | (uPD765 datasheets) | pass | src/upd765/test/upd765_drive_test.cpp:642 |
-| F7V-RUN-07 | the passes of the eight regions read last are kept (our choice) | (uPD765 datasheets) | pass | src/upd765/test/upd765_drive_test.cpp:667 |
-| F7V-RUN-08 | nine sectors with copies read in turn: each gives both, from a saved state the same, from a new disk again | (uPD765 datasheets) | pass | src/upd765/test/upd765_drive_test.cpp:740 |
-| F7V-RUN-09 | sixteen sectors with copies read in turn: the same | (uPD765 datasheets) | pass | src/upd765/test/upd765_drive_test.cpp:743 |
-| F7V-RUN-10 | one-sided disk: heads 0 and 1 take the copies in turn together | (uPD765 datasheets) | pass | src/upd765/test/upd765_drive_test.cpp:758 |
-| F7V-RUN-11 | FORMAT over a sector with stored gap bytes: saved and read back, all nine sectors whole | (uPD765 datasheets) | pass | src/upd765/test/upd765_drive_test.cpp:793 |
-| F7V-RUN-12 | the same with Offset-Info: its positions are used again | (uPD765 datasheets) | pass | src/upd765/test/upd765_drive_test.cpp:796 |
+| F7V-RUN-03 | the 8K sector with 6305 stored bytes: they read back, then 40 20 20 (SAM) | (uPD765 datasheets) | pass | src/upd765/test/upd765_drive_test.cpp:663 |
+| F7V-RUN-04 | a weak sector differs read by read, and reads the same from the same state | (uPD765 datasheets) | pass | src/upd765/test/upd765_drive_test.cpp:701 |
+| F7V-RUN-05 | each sector with copies takes them in turn, by itself | (uPD765 datasheets) | pass | src/upd765/test/upd765_drive_test.cpp:733 |
+| F7V-RUN-06 | OperaSoft's check: sector 7's bytes are at 512h of sector 8 (SAM) | (uPD765 datasheets) | pass | src/upd765/test/upd765_drive_test.cpp:748 |
+| F7V-RUN-07 | the passes of the eight regions read last are kept (our choice) | (uPD765 datasheets) | pass | src/upd765/test/upd765_drive_test.cpp:773 |
+| F7V-RUN-08 | nine sectors with copies read in turn: each gives both, from a saved state the same, from a new disk again | (uPD765 datasheets) | pass | src/upd765/test/upd765_drive_test.cpp:846 |
+| F7V-RUN-09 | sixteen sectors with copies read in turn: the same | (uPD765 datasheets) | pass | src/upd765/test/upd765_drive_test.cpp:849 |
+| F7V-RUN-10 | one-sided disk: heads 0 and 1 take the copies in turn together | (uPD765 datasheets) | pass | src/upd765/test/upd765_drive_test.cpp:864 |
+| F7V-RUN-11 | FORMAT over a sector with stored gap bytes: saved and read back, all nine sectors whole | (uPD765 datasheets) | pass | src/upd765/test/upd765_drive_test.cpp:899 |
+| F7V-RUN-12 | the same with Offset-Info: its positions are used again | (uPD765 datasheets) | pass | src/upd765/test/upd765_drive_test.cpp:902 |
+| F7V-RUN-13 | FM: formatted, written, saved and read back, all nine sectors | (uPD765 datasheets) | pass | src/upd765/test/upd765_drive_test.cpp:583 |
+| F7V-RUN-14 | an FM image: a written sector is in the saved file | (uPD765 datasheets) | pass | src/upd765/test/upd765_drive_test.cpp:601 |
+| F7V-RUN-15 | the same for a sector with stored gap bytes | (uPD765 datasheets) | pass | src/upd765/test/upd765_drive_test.cpp:603 |
+| F7V-RUN-16 | stored gap bytes never make a length that reads as copies | (uPD765 datasheets) | pass | src/upd765/test/upd765_drive_test.cpp:616 |
+| F7V-RUN-17 | gap bytes across the index end where the first sector starts | (uPD765 datasheets) | pass | src/upd765/test/upd765_drive_test.cpp:631 |
+| F7V-RUN-18 | a sector left without a data mark is saved so, not as it was | (uPD765 datasheets) | pass | src/upd765/test/upd765_drive_test.cpp:644 |
 | F7V-HED-01 | head 1 reads side 0 of a one-sided disk, side 1 of a two-sided one | (uPD765 datasheets) | pass | src/upd765/test/upd765_drive_test.cpp:204 |
 | F7V-WPR-01 | a protected disk: ST3 40h; a write ends 40 02 and changes nothing | (uPD765 datasheets) | pass | src/upd765/test/upd765_drive_test.cpp:218 |
 | F7V-MIR-01 | units 2 and 3 wired as mirrors are the same drives | (uPD765 datasheets) | pass | src/upd765/test/upd765_drive_test.cpp:235 |
@@ -3276,8 +3286,8 @@ Notes and rationale: [FLOPPY-TEST-PLAN-DESIGN.md](FLOPPY-TEST-PLAN-DESIGN.md).
 | F7V-WPR-02 | a write to a protected disk through the bus changes nothing | (uPD765 datasheets) | pass | src/upd765/test/upd765_drive_test.cpp:321 |
 | F7V-CLK-01 | at the end of the Clock no sum wraps, and the drive state loads | (uPD765 datasheets) | pass | src/upd765/test/upd765_drive_test.cpp:354 |
 | F7V-ST-02 | random sessions continue the same through save and load of every part | (uPD765 datasheets) | pass | src/upd765/test/upd765_drive_test.cpp:491 |
-| F7V-ST-03 | a drive state with an impossible pass record is refused | (uPD765 datasheets) | pass | src/upd765/test/upd765_drive_test.cpp:690 |
-| F7V-README-01 | the README's program reads back the sector it wrote | (uPD765 datasheets) | pass | src/upd765/test/upd765_drive_test.cpp:813 |
+| F7V-ST-03 | a drive state with an impossible pass record is refused | (uPD765 datasheets) | pass | src/upd765/test/upd765_drive_test.cpp:796 |
+| F7V-README-01 | the README's program reads back the sector it wrote | (uPD765 datasheets) | pass | src/upd765/test/upd765_drive_test.cpp:920 |
 | K3F-BUS-01 | issue 5, attached, NR 81=08 and 80=80: IN 2FFD is the main status 80 | (uPD765 datasheets) | pass | test/peripheral/plus3_floppy_test.cpp:260 |
 | K3F-BUS-02 | NR 81 bit 3 clear: IN 2FFD is FF (zxnext.vhd:1694) | zxnext.vhd:1694 | pass | test/peripheral/plus3_floppy_test.cpp:265 |
 | K3F-BUS-03 | bus off: IN 2FFD is FF and no byte reaches the controller (top5:2152) | (uPD765 datasheets) | pass | test/peripheral/plus3_floppy_test.cpp:271 |

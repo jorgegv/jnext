@@ -1273,6 +1273,49 @@ void layout_rows()
     }
 }
 
+// Are the 12 bytes before position `at` zeros, a sync?
+bool sync_before(const Track& t, std::uint32_t at)
+{
+    for (std::uint32_t k = 1; k <= 12; ++k)
+        if (t.at((at + t.size() - k) % t.size()).value != 0)
+            return false;
+    return true;
+}
+
+void overlap_rows()
+{
+    // Two sectors of 512, `first` with 900 bytes stored or both, at these places.
+    const auto two = [](std::uint16_t a, std::uint16_t b, std::size_t one, std::size_t other,
+                        std::uint8_t st) {
+        make_disk::Sector x = spec(1, 2, 0x11, st), y = spec(2, 2, 0x22, st);
+        x.data.resize(one, 0x4E);
+        y.data.resize(other, 0x4E);
+        return read(make_disk::with_offsets(make_disk::edsk(1, 1, {of({x, y})}), {{6250, a, b}}));
+    };
+    const auto synced = [](const ReadResult& r, unsigned which) {
+        const auto s = sectors(r);
+        return s.size() == 2 && !noted(r, ImageNote::OffsetsIgnored) &&
+               sync_before(*r.disk->track(0, 0), s[which].id_offset);
+    };
+    check("F7M-EDS-20", "stored gap bytes past the CRC give way to the next sector's sync",
+          synced(two(300, 1250, 900, 512, 0x20), 1));
+    check("F7M-EDS-21", "the last sector leaves the first one's sync, cut short or not",
+          synced(two(300, 5900, 900, 900, 0x20), 0) && synced(two(400, 6100, 512, 512, 0x20), 0));
+    const ReadResult r = two(400, 6088, 512, 512, 0);
+    const auto s = sectors(r);
+    check("F7M-EDS-22", "the last sector keeps its CRC where it runs into the first one's sync",
+          r.notes.empty() && s.size() == 2 && holds(s[1], 0x22) && holds(s[0], 0x11));
+
+    // 600 bytes stored for the last one, with room to spare.
+    make_disk::Sector x = spec(1, 2, 0x11), y = spec(2, 2, 0x22, 0x20);
+    y.data.resize(600, 0xB7);
+    const ReadResult g =
+        read(make_disk::with_offsets(make_disk::edsk(1, 1, {of({x, y})}), {{6250, 200, 900}}));
+    const auto k = sectors(g);
+    check("F7M-EDS-23", "the last sector's stored gap bytes are on the track",
+          k.size() == 2 && g.disk->track(0, 0)->at(k[1].data_offset + 599).value == 0xB7);
+}
+
 void offset_hostile_rows()
 {
     const make_disk::Track two = of({spec(1, 2, 0x11), spec(2, 2, 0x22)});
@@ -1461,6 +1504,7 @@ int main()
     kept_rows();
     protection_rows();
     layout_rows();
+    overlap_rows();
     offset_hostile_rows();
     protected_state_row();
     return t765::summary();

@@ -542,6 +542,112 @@ void seek(Rig& rig, std::uint8_t cylinder)
     rig.h.sense();
 }
 
+// READ DATA of one sector, or WRITE DATA with `data`; `mfm` 0 for FM.
+host::Result move(Rig& rig, std::uint8_t r, std::uint8_t n, std::uint8_t mfm,
+                  const Bytes& data = {})
+{
+    const std::uint8_t op = static_cast<std::uint8_t>(mfm | (data.empty() ? 0x06 : 0x05));
+    return rig.h.run({op, 0, 0, 0, r, n, r, 0x2A, 0xFF}, data);
+}
+
+// The disk saved as an EDSK and put in another drive; `notes`: the reader had some.
+Disk saved(const Rig& rig, Bytes& file, bool& notes)
+{
+    file = upd765::write_dsk(*rig.a.disk(), upd765::Format::Edsk).bytes;
+    upd765::ReadResult r = upd765::read_dsk(file.data(), file.size());
+    notes = !r.disk || !r.notes.empty();
+    return r.disk ? std::move(*r.disk) : Disk(1, 1);
+}
+
+void written_rows()
+{
+    Bytes file;
+    bool notes = false;
+    {
+        // Nine FM sectors formatted and then written: the data marks land an odd
+        // number of units after their IDs.
+        Rig rig;
+        rig.start(Disk(1, 1));
+        Bytes ids;
+        for (std::uint8_t r = 1; r <= 9; ++r)
+            ids.insert(ids.end(), {0, 0, r, 1});
+        rig.h.run({0x0D, 0, 1, 9, 0x10, 0xE5}, ids);
+        for (std::uint8_t r = 1; r <= 9; ++r)
+            move(rig, r, 1, 0, pattern(r, 256));
+        Rig again;
+        again.start(saved(rig, file, notes));
+        std::string bad;
+        for (std::uint8_t r = 1; r <= 9; ++r)
+            if (move(again, r, 1, 0).data != pattern(r, 256))
+                bad += std::to_string(r) + " ";
+        check("F7V-RUN-13", "FM: formatted, written, saved and read back, all nine sectors",
+              !notes && bad.empty(), bad);
+    }
+    for (const unsigned extra : {0u, 60u}) {
+        // An FM image, its second sector with `extra` bytes stored past the size.
+        make_disk::Track t;
+        t.mode = 1;
+        t.n = 1;
+        t.sectors = {plain(1, 1, Bytes(256, 0x11)), plain(2, 1, Bytes(256 + extra, 0x4E))};
+        Rig rig;
+        rig.start(image({t}));
+        const host::Result w = move(rig, 2, 1, 0, pattern(2, 256));
+        Rig again;
+        again.start(saved(rig, file, notes));
+        const host::Result r = move(again, 2, 1, 0);
+        const bool ok = !notes && w.data.empty() && r.data == pattern(2, 256) &&
+                        move(again, 1, 1, 0).data == Bytes(256, 0x11);
+        if (!extra)
+            check("F7V-RUN-14", "an FM image: a written sector is in the saved file", ok, hex(r.result));
+        else
+            check("F7V-RUN-15", "the same for a sector with stored gap bytes", ok, hex(r.result));
+    }
+    {
+        // 1500 bytes stored and exactly 1024 to the next sector's sync.
+        const make_disk::Track t = {{plain(1, 2, Bytes(1500, 0x5A), 0x20), plain(2, 2, Bytes(512, 0x22))}};
+        const Bytes in = make_disk::with_offsets(make_disk::edsk(1, 1, {t}), {{6250, 200, 1284}});
+        upd765::ReadResult read = upd765::read_dsk(in.data(), in.size());
+        Rig rig;
+        rig.start(read.disk ? std::move(*read.disk) : Disk(1, 1));
+        move(rig, 1, 2, 0x40, pattern(1));
+        Rig again;
+        again.start(saved(rig, file, notes));
+        const host::Result a = move(again, 1, 2, 0x40), b = move(again, 1, 2, 0x40);
+        check("F7V-RUN-16", "stored gap bytes never make a length that reads as copies",
+              a.data == pattern(1) && b.data == pattern(1), hex(a.result) + hex(b.result));
+    }
+    {
+        // The last sector's gap bytes cross the index: 590 to the first one's sync.
+        make_disk::Track t;
+        t.sectors = {plain(1, 2, Bytes(512, 0x11)), plain(2, 2, Bytes(900, 0x4E), 0x20)};
+        const Bytes in = make_disk::with_offsets(make_disk::edsk(1, 1, {t}), {{6250, 300, 5900}});
+        upd765::ReadResult read = upd765::read_dsk(in.data(), in.size());
+        Rig rig;
+        rig.start(read.disk ? std::move(*read.disk) : Disk(1, 1));
+        move(rig, 2, 2, 0x40, pattern(2));
+        Rig again;
+        again.start(saved(rig, file, notes));
+        const unsigned length = file.size() > 0x127 ? file[0x126] + 256u * file[0x127] : 0;
+        check("F7V-RUN-17", "gap bytes across the index end where the first sector starts",
+              !notes && length == 590 && move(again, 2, 2, 0x40).data == pattern(2),
+              std::to_string(length));
+    }
+    {
+        // An MFM N = 0 write leaves a field the chip cannot find (6128 P46).
+        Rig rig;
+        rig.start(image({make_disk::uniform(0, 0, 3, 0)}));
+        move(rig, 2, 0, 0x40, pattern(2, 128));
+        const Bytes now = move(rig, 2, 0, 0x40).result;
+        Rig again;
+        again.start(saved(rig, file, notes));
+        const host::Result two = move(again, 2, 0, 0x40), three = move(again, 3, 0, 0x40);
+        check("F7V-RUN-18", "a sector left without a data mark is saved so, not as it was",
+              now.size() == 7 && now[1] == 0x01 && two.result == now && two.data.empty() &&
+                  !three.data.empty() && three.data[0] == 3,
+              hex(now) + hex(two.result));
+    }
+}
+
 void protected_rows()
 {
     {
@@ -810,6 +916,7 @@ int main()
     limit_rows();
     session_row();
     protected_rows();
+    written_rows();
     check("F7V-README-01", "the README's program reads back the sector it wrote", readme_main() == 0);
     return t765::summary();
 }

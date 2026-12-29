@@ -187,13 +187,14 @@ all its copies still come up.
 **Saving.** A track nothing was written on goes back as it was read, so copies,
 weak sectors, sizes, ST1/ST2 and positions are kept. A track that was written or
 formatted is described again from its bytes: a written sector has one copy of
-its new data and no weak bytes; its neighbours keep theirs. Stored CRC and GAP3
-bytes stay with a sector whose ID was not written, up to where the next one
-starts; a formatted sector has none. Offsets and gaps follow from where the
-sectors are on the track. A DSK cannot hold an Offset-Info block or a sector that
-does not fill its slot the way a DSK is read (`BadGeometry`, and
-`Format::Smallest` writes an EDSK). A DSK written out as an EDSK has each sector
-at its own size.
+its new data and no weak bytes; its neighbours keep theirs. A sector a write
+left without a data mark the chip finds (an N = 0 MFM write) is saved without
+data, not as it was. Stored CRC and GAP3 bytes stay with a sector whose ID was
+not written, up to where the next one starts; a formatted sector has none.
+Offsets and gaps follow from where the sectors are on the track. A DSK cannot
+hold an Offset-Info block or a sector that does not fill its slot the way a DSK
+is read (`BadGeometry`, and `Format::Smallest` writes an EDSK). A DSK written
+out as an EDSK has each sector at its own size.
 
 The rules for when a sector is cut short, how the gaps shrink, how a sector no
 track can hold is cut, where in a sector an Offset-Info position points (the
