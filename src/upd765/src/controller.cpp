@@ -34,6 +34,9 @@ constexpr Clock kEndToResult = 360;                     // last CRC byte to INT 
 // Before the result phase EXM falls, then DIO rises, then RQM rises, 40 clocks
 // apart (HC). RQM rises with INT, kEndToResult after the end (our choice).
 constexpr Clock kExmFallsBeforeResult = 80, kDioRisesBeforeResult = 40;
+// After a data field read, EXM falls 360 clocks after the last CRC byte and the
+// result follows (KT fdc_time: 12 and 14 polls of 44 clocks after the last byte).
+constexpr Clock kReadEndToResult = kEndToResult + kExmFallsBeforeResult;
 constexpr Clock kHeadAlreadyLoaded = 270;               // HC
 constexpr Clock kStepUnit = 8192;                       // 6128 P47
 constexpr Clock kHeadLoadUnit = 16384;                  // NEC83 p.474, unit of 6128 P47
@@ -204,10 +207,17 @@ void Controller::write_data(std::uint8_t value, Clock now)
         command_byte(value);
         break;
     case Phase::Execution:
-        if (s_.non_dma && s_.wanted)
+        if (s_.non_dma && s_.wanted) {
             supply(value);
-        else if (!s_.offered)
-            s_.data_register = value;
+            break;
+        }
+        s_.data_register = value;
+        // In non-DMA mode a write serves a byte on offer as a read does: it is
+        // gone, with no overrun (KT fdc_time, the "write data" tests of a READ).
+        if (s_.non_dma && s_.offered) {
+            s_.offered = 0;
+            s_.deadline = kNever;
+        }
         break;
     case Phase::Result:
         break;  // a result byte waits: the write is lost (HC)
@@ -689,8 +699,8 @@ void Controller::finish(std::uint8_t ic)
     set_result(ic);
     s_.offered = s_.wanted = 0;
     s_.deadline = kNever;
+    s_.exec_at = s_.now + (s_.step == kReadByte ? kReadEndToResult : kEndToResult);
     s_.step = kFinish;
-    s_.exec_at = s_.now + kEndToResult;
 }
 
 void Controller::enter_result(Clock at)

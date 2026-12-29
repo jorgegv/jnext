@@ -2214,6 +2214,40 @@ void handshake_rows()
               exm && is(r, {0x40, 0x04, 0, 0, 0, 0x77, 2}), show(r));
     }
     {
+        // KT fdc_time, READ DATA: from the last byte to EXM low and to the result.
+        Rig rig;
+        rig.nine();
+        rig.host.send(read_cmd(1, 1));
+        partial(rig.host, 511);
+        rig.host.wait_rqm();  // the last byte comes on offer here
+        const Clock offered = rig.host.now;
+        rig.fdc.read_data(offered);
+        Bytes got;
+        for (const Clock at : {Clock{615}, Clock{616}, Clock{695}, Clock{696}})
+            got.push_back(rig.fdc.read_status(offered + at));
+        check("F7C-REG-11", "READ DATA: EXM falls 360 clocks after the last CRC byte, the result "
+              "80 later (KT fdc_time)",
+              got == Bytes{0x70, 0x50, 0x50, 0xD0}, hex(got));
+    }
+    {
+        // KT fdc_time "write data": a READ served by writes of the data register.
+        Rig rig;
+        rig.nine();
+        rig.host.send(read_cmd(1, 1));
+        int writes = 0;
+        for (int i = 0; i < 2'000'000 && rig.fdc.view().phase == Phase::Execution; ++i) {
+            if ((rig.host.status() & 0xA0) == 0xA0) {
+                rig.fdc.write_data(0xE5, rig.host.now);
+                ++writes;
+            }
+            rig.host.idle();
+        }
+        const Result r = rig.host.finish();
+        check("F7C-REG-12", "a write of the data register serves a byte on offer: the READ goes to "
+              "its end with no overrun (KT fdc_time)",
+              writes == 512 && is(r, {0x40, 0x80, 0, 0, 0, 1, 2}), show(r) + std::to_string(writes));
+    }
+    {
         // The samples of 6128 FDC 1 again, while another unit seeks.
         Rig rig;
         rig.bus.units[1].ready = true;
