@@ -20,6 +20,10 @@ struct ImageAccess {
     static std::vector<std::uint8_t>& header(Disk& d) { return d.header_; }
     static const std::vector<std::uint8_t>& header(const Disk& d) { return d.header_; }
     static std::vector<Track>& tracks(Disk& d) { return d.tracks_; }
+    using Region = Track::Region;
+    static std::vector<Region>& regions(Track& t) { return t.regions_; }
+    static void set_offset_info(Disk& d, bool on) { d.offset_info_ = on; }
+    static bool offset_info(const Disk& d) { return d.offset_info_; }
     static void set_format(Disk& d, Format f) { d.format_ = f; }
     static void set_modified(Disk& d, bool m) { d.modified_ = m; }
 };

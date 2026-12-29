@@ -3,7 +3,8 @@
 // does no file access; you pass and get the bytes of the file.
 //
 // An image read and written back without writes to the disk comes out equal,
-// except for the creator field and except bytes after the last track.
+// except for the creator field and except bytes after the last track (an
+// Offset-Info block is kept).
 #pragma once
 
 #include <cstddef>
@@ -31,9 +32,10 @@ enum class ImageNote : std::uint8_t {
     SectorTruncated,   // less data stored than the sector's size: padded
     SectorOverflow,    // the sectors do not fit on the track: the end is cut off
     HighDensityTrack,  // a controller running at double density cannot read it
-    SingleWeakCopy,    // a weak sector with one stored copy
+    SingleWeakCopy,    // a data error sector stored once: it reads the same every time
     OffsetsIgnored,    // sector positions in the file do not fit the track
-    TrailingData       // bytes after the last track, which are not written back
+    TrailingData,      // bytes after the last track, which are not written back
+    WeakBytesAssumed   // ReadOptions::speedlock_weak made bytes of a sector vary
 };
 
 struct Note {
@@ -42,7 +44,11 @@ struct Note {
 };
 
 struct ReadOptions {
-    bool speedlock_weak = false;  // reserved: has no effect in this version
+    // A Speedlock disk stored with one copy of its weak sector does not say
+    // which bytes vary. With this, the documented layout (cylinder 0, side 0:
+    // nine MFM sectors of 512, the second with R = 2 and a data CRC error) gets
+    // bytes 336 to 511 of that sector weak (SAM). No other layout is touched.
+    bool speedlock_weak = false;
 };
 
 // Either `disk` or an `error`, never both. Damaged tracks give a disk and

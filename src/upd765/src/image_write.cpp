@@ -24,6 +24,7 @@ struct Entry {
 struct Described {
     std::vector<std::uint8_t> header;  // the first 18h bytes of the Track-Info block
     std::vector<Entry> sectors;
+    std::vector<std::uint32_t> positions;  // of each sector's ID, on the track
 };
 
 bool touched(const Track& t)
@@ -34,15 +35,24 @@ bool touched(const Track& t)
     return false;
 }
 
-// Was anything written between the ID mark and the end of the data CRC?
-bool written_within(const Track& t, const Sector& s, std::uint32_t unit)
+// Was anything written in the sector's own part of the track: from the ID mark
+// to the end of what the image stored for it, but not past where the next
+// sector (`next`) starts? So a short or long sector keeps its description when
+// only its neighbours were written.
+bool written_within(const Track& t, const Sector& s, const Sector& next, std::uint32_t unit,
+                    std::uint32_t stored)
 {
-    std::uint32_t length = (detail::layout(unit == 1).marks + 7) * unit;
+    const detail::TrackLayout& lay = detail::layout(unit == 1);
+    std::uint32_t length = (lay.marks + 7) * unit;
     if (s.has_data) {
-        const std::uint32_t end =
-            s.data_offset + (static_cast<std::uint32_t>(s.data.size()) + 2) * unit;
-        length = (end + t.size() - s.id_offset) % t.size();
+        const std::uint32_t full = detail::sector_length(s.id.n);
+        const std::uint32_t bytes =
+            std::min(static_cast<std::uint32_t>(s.data.size()), stored) + (stored >= full ? 2 : 0);
+        length = (s.data_offset + bytes * unit + t.size() - s.id_offset) % t.size();
     }
+    const std::uint32_t room =
+        (next.id_offset + 2 * t.size() - lay.sync * unit - s.id_offset - 1) % t.size() + 1;
+    length = std::min(length, room);
     for (std::uint32_t i = 0; i < length; ++i)
         if (t.at(s.id_offset + i).flags & kWritten)
             return true;
@@ -89,29 +99,59 @@ Described describe(const Track& t, unsigned cylinder, unsigned head)
     if (!source.block.empty())
         d.header.assign(source.block.begin(), source.block.begin() + 0x18);
     if (!source.block.empty() && !touched(t)) {
-        for (std::size_t i = 0; i < source.entries.size(); ++i)
+        for (std::size_t i = 0; i < source.entries.size(); ++i) {
             d.sectors.push_back(from_source(source, i));
+            d.positions.push_back(source.entries[i].id_position);
+        }
         return d;
     }
 
+    // A sector the image listed that found no room on the track.
+    const auto unplaced = [&source](std::size_t i) {
+        return !source.entries[i].id_position &&
+               (source.offsets.size() <= i + 1 || source.offsets[i + 1] != 0);
+    };
+    std::size_t placed = 0;
+    for (std::size_t i = 0; i < source.entries.size(); ++i)
+        placed += !unplaced(i);
+
     const std::vector<Sector> found = t.sectors();
     bool fm = false;
-    bool all_kept = !source.block.empty() && found.size() == source.entries.size();
-    std::vector<std::uint32_t> ends;
-    for (const Sector& s : found) {
+    bool all_kept = !source.block.empty() && found.size() == placed;
+    bool any_kept = false;
+    for (std::size_t k = 0; k < found.size(); ++k) {
+        const Sector& s = found[k];
         const std::uint32_t unit = (t.at(s.id_offset).flags & kFm) ? 2 : 1;
         fm = unit == 2;
         std::size_t match = source.entries.size();
         for (std::size_t i = 0; i < source.entries.size(); ++i)
-            if (source.entries[i].id_position == s.id_offset)
+            if (source.entries[i].id_position == s.id_offset && !unplaced(i))
                 match = i;
-        if (match < source.entries.size() && !written_within(t, s, unit)) {
+        const bool listed = match < source.entries.size();
+        const std::uint32_t stored = listed ? source.entries[match].data_length : ~0u;
+        if (listed && !written_within(t, s, found[(k + 1) % found.size()], unit, stored)) {
             d.sectors.push_back(from_source(source, match));
+            any_kept = true;
         } else {
-            all_kept = all_kept && match < source.entries.size() && s.has_data;
+            all_kept = all_kept && listed && s.has_data;
             d.sectors.push_back(from_bytes(s));
+            const std::uint32_t full = detail::sector_length(s.id.n);
+            // GAP3 bytes the image stored past the CRC are still on the track.
+            if (listed && s.has_data && stored >= full + 2 && stored % full != 0) {
+                std::vector<std::uint8_t>& data = d.sectors.back().data;
+                data.resize(stored);
+                for (std::uint32_t i = 0; i < stored; ++i)
+                    data[i] = t.at(s.data_offset + i * unit).value;
+            }
         }
+        d.positions.push_back(s.id_offset);
     }
+    // What was never on the track cannot have been written: keep it too.
+    for (std::size_t i = 0; any_kept && i < source.entries.size(); ++i)
+        if (unplaced(i)) {
+            d.sectors.push_back(from_source(source, i));
+            d.positions.push_back(0);
+        }
     if (all_kept)
         return d;  // the layout is unchanged: the header still describes it
 
@@ -143,14 +183,17 @@ Described describe(const Track& t, unsigned cylinder, unsigned head)
 }
 
 // The Track-Info block; nullopt when a DSK cannot hold the track's sectors.
+// `offsets` receives the track's Offset-Info entry.
 std::optional<std::vector<std::uint8_t>> block_of(const Track& t, unsigned cylinder, unsigned head,
                                                   Format format, Format source_format,
+                                                  std::vector<std::uint16_t>& offsets,
                                                   std::vector<Note>& notes)
 {
     const detail::ImageAccess::Source& source = detail::ImageAccess::source(t);
     if (!source.block.empty() && source_format == format && !touched(t)) {
         std::vector<std::uint8_t> block = source.block;
         block.resize((block.size() + 255) / 256 * 256, 0);
+        offsets = source.offsets;
         return block;
     }
     Described d = describe(t, cylinder, head);
@@ -159,6 +202,14 @@ std::optional<std::vector<std::uint8_t>> block_of(const Track& t, unsigned cylin
         notes.push_back({ImageNote::SectorOverflow, static_cast<std::uint8_t>(cylinder),
                          static_cast<std::uint8_t>(head), 0});
     d.header[0x15] = static_cast<std::uint8_t>(count);
+    if (!touched(t) && source.offsets.size() == count + 1) {
+        offsets = source.offsets;
+    } else {  // in bytes of the track's encoding
+        const std::uint32_t unit = d.header[0x13] == 1 ? 2 : 1;
+        offsets = {static_cast<std::uint16_t>(t.size() / unit)};
+        for (std::size_t i = 0; i < count; ++i)
+            offsets.push_back(static_cast<std::uint16_t>(d.positions[i] / unit));
+    }
     const std::uint32_t slot =
         d.header[0x14] == 6 ? 0x1800 : detail::sector_length(d.header[0x14]);
     std::vector<std::uint8_t> block = d.header;
@@ -191,7 +242,8 @@ WriteResult write_as(const Disk& disk, Format format)
         result.bytes.clear();
         return std::move(result);
     };
-    if (extended && cylinders * heads > 256 - 0x34)
+    const bool offset_info = detail::ImageAccess::offset_info(disk);
+    if ((extended && cylinders * heads > 256 - 0x34) || (!extended && offset_info))
         return fail(ImageError::BadGeometry);
 
     std::vector<std::uint8_t>& out = result.bytes;
@@ -209,6 +261,7 @@ WriteResult write_as(const Disk& disk, Format format)
     out[0x31] = static_cast<std::uint8_t>(heads);
 
     std::size_t size = 0;
+    std::vector<std::uint16_t> offsets;  // the Offset-Info entries, track by track
     for (unsigned t = 0; t < cylinders * heads; ++t) {
         const Track& track = *disk.track(t / heads, t % heads);
         if (track.size() == 0) {
@@ -217,8 +270,9 @@ WriteResult write_as(const Disk& disk, Format format)
             out[0x34 + t] = 0;
             continue;
         }
-        const auto block =
-            block_of(track, t / heads, t % heads, format, disk.source_format(), result.notes);
+        std::vector<std::uint16_t> entry;
+        const auto block = block_of(track, t / heads, t % heads, format, disk.source_format(),
+                                    entry, result.notes);
         if (!block)
             return fail(ImageError::BadGeometry);
         if (block->size() > kMaxBlock)
@@ -233,6 +287,15 @@ WriteResult write_as(const Disk& disk, Format format)
             return fail(ImageError::BadGeometry);
         }
         out.insert(out.end(), block->begin(), block->end());
+        offsets.insert(offsets.end(), entry.begin(), entry.end());
+    }
+    if (offset_info) {  // EDSKX: after the last track
+        static constexpr char kHead[15] = "Offset-Info\r\n";
+        out.insert(out.end(), kHead, kHead + sizeof kHead);
+        for (const std::uint16_t o : offsets) {
+            out.push_back(static_cast<std::uint8_t>(o));
+            out.push_back(static_cast<std::uint8_t>(o >> 8));
+        }
     }
     return result;
 }

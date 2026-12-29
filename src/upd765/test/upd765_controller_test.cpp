@@ -791,7 +791,9 @@ void read_rows()
             Rig rig;
             SectorSpec spec = sector(1);
             spec.gap2 = start - 12;  // the run of A1 follows 12 x 00
-            rig.bus.track(0, 0) = Track::of({spec});
+            // Another ID follows, as on FDCTOUT's track 27 before its last
+            // sector: that is the mark a missed one gives way to (6128 P45).
+            rig.bus.track(0, 0) = Track::of({spec, sector(2)});
             const Result r = rig.host.run(read_cmd(1, 1));
             const bool read = start >= 29 && start <= 41;
             ok = ok && (read ? is(r, {0x40, 0x80, 0, 0, 0, 1, 2}) && r.data.size() == 512
@@ -800,6 +802,34 @@ void read_rows()
         }
         check("F7C-RD-16", "data mark at 24, 28, 30, 41, 43: missed, missed, read, read, missed "
               "(6128 P44)", ok, got);
+    }
+    {
+        // Once the window is closed the first of the next mark and the index
+        // hole ends the command: FDCTOUT's track 30 (an ID with no data field)
+        // and sector C9 of track 27 (the last one, its mark missed) give ND.
+        std::string got;
+        bool ok = true;
+        const auto run = [&got](const std::vector<SectorSpec>& sectors, Clock* end) {
+            Rig rig;
+            rig.bus.track(0, 0) = Track::of(sectors);
+            const Result r = rig.host.run(read_cmd(1, 1));
+            if (end)
+                *end = r.end;
+            got += show(r) + " at " + std::to_string(r.end) + " / ";
+            return r;
+        };
+        SectorSpec bare = sector(1);
+        bare.no_data = true;
+        Clock at_hole = 0;
+        ok = ok && is(run({bare}, &at_hole), {0x40, 0x04, 0, 0, 0, 1, 2});
+        ok = ok && is(run({bare, sector(2)}, nullptr), {0x40, 0x01, 0x01, 0, 0, 1, 2});
+        SectorSpec missed = sector(1);
+        missed.gap2 = 24 - 12;
+        ok = ok && is(run({missed}, nullptr), {0x40, 0x04, 0, 0, 0, 1, 2});
+        // The hole ends it: the result 360 clocks after the hole.
+        ok = ok && at_hole % kTurn >= 360 && at_hole % kTurn < 370;
+        check("F7C-RD-24", "no data mark after the window: the index hole gives ND, another ID MA "
+              "and MD (6128 P45)", ok, got);
     }
     {
         // The index hole 20, 30, 36 and 40 bytes after the ID's CRC: before, at
@@ -2602,7 +2632,7 @@ void state_rows()
             std::uint8_t value;
         };
         const Bad bad[] = {{0, 'X'},   {4, 2},    {6, 1},     {74, 0xFF}, {79, 1},    {83, 2},
-                           {86, 4},    {87, 10},  {97, 10},   {98, 10},   {106, 8},   {107, 8},
+                           {86, 4},    {87, 11},  {97, 10},   {98, 10},   {106, 8},   {107, 8},
                            {109, 2},   {110, 16}, {111, 16},  {112, 128}, {113, 2},   {114, 4},
                            {115, 2},   {130, 4},  {131, 2},   {132, 2},   {133, 2},   {134, 2},
                            {135, 2},   {136, 2},  {137, 2},   {139, 2},   {140, 3},   {141, 16},

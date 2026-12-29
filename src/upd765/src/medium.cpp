@@ -20,20 +20,72 @@ TrackByte Track::at(std::uint32_t i) const
     return bytes_.empty() ? TrackByte{} : bytes_[i % bytes_.size()];
 }
 
-std::uint8_t Track::value_for_read(std::uint32_t i, std::uint32_t) const { return at(i).value; }
+const Track::Region* Track::region_at(std::uint32_t i) const
+{
+    const std::uint32_t length = size();
+    for (const Region& g : regions_) {
+        const std::uint32_t d = (i + length - g.start) % length;
+        if (d < g.count * g.unit && d % g.unit == 0)
+            return &g;
+    }
+    return nullptr;
+}
 
-std::uint32_t Track::alternatives_at(std::uint32_t) const { return 0; }
+std::uint8_t Track::value_for_read(std::uint32_t i, std::uint32_t pass, std::uint32_t salt) const
+{
+    if (bytes_.empty())
+        return 0;
+    i %= size();
+    const Region* g = region_at(i);
+    if (!g)
+        return bytes_[i].value;
+    if (!g->data.empty()) {  // the copies come in turn (EDSKX, SAM)
+        const std::uint32_t copies = static_cast<std::uint32_t>(g->data.size()) / g->stride;
+        return g->data[(pass % copies) * g->stride + (i + size() - g->start) % size() / g->unit];
+    }
+    // A weak byte: a fixed mix of where it is and which pass (our choice).
+    std::uint32_t x = i * 0x9E3779B1u ^ salt * 0x85EBCA6Bu ^ (pass + 1) * 0xC2B2AE35u;
+    x ^= x >> 16;
+    x *= 0x7FEB352Du;
+    x ^= x >> 15;
+    x *= 0x846CA68Bu;
+    return static_cast<std::uint8_t>(x >> 24);
+}
+
+std::uint32_t Track::alternatives_at(std::uint32_t i) const
+{
+    const Region* g = bytes_.empty() ? nullptr : region_at(i % size());
+    if (!g)
+        return 0;
+    return g->data.empty() ? 256 : static_cast<std::uint32_t>(g->data.size()) / g->stride;
+}
+
+bool Track::varying(std::uint32_t i, std::uint32_t& first) const
+{
+    const Region* g = bytes_.empty() ? nullptr : region_at(i % size());
+    if (g)
+        first = g->start;
+    return g != nullptr;
+}
 
 void Track::put(std::uint32_t i, std::uint8_t value, std::uint8_t flags)
 {
-    if (!bytes_.empty())
-        bytes_[i % bytes_.size()] = {value,
-                                     static_cast<std::uint8_t>((flags | kWritten) & ~kWeak)};
+    if (bytes_.empty())
+        return;
+    i %= size();
+    // The whole region is forgotten: a write lays down a whole field (our choice).
+    while (const Region* g = region_at(i)) {
+        for (std::uint32_t k = 0; k < g->count; ++k)
+            bytes_[(g->start + k * g->unit) % size()].flags &= static_cast<std::uint8_t>(~kWeak);
+        regions_.erase(regions_.begin() + (g - regions_.data()));
+    }
+    bytes_[i] = {value, static_cast<std::uint8_t>((flags | kWritten) & ~kWeak)};
 }
 
 void Track::reset(std::uint32_t bytes, std::uint8_t fill)
 {
     bytes_.assign(std::min(bytes, kMaxBytes), TrackByte{fill, kWritten});
+    regions_.clear();
 }
 
 std::vector<Sector> Track::sectors() const
@@ -89,6 +141,8 @@ std::vector<Sector> Track::sectors() const
             data_crc = detail::crc_byte(data_crc, at(q).value);
             data_crc = detail::crc_byte(data_crc, at(q + unit).value);
             s.data_crc_ok = data_crc == 0 && bytes == detail::sector_length(s.id.n);
+            for (std::uint32_t k = 0; k < bytes && !s.weak; ++k)
+                s.weak = region_at((s.data_offset + k * unit) % length) != nullptr;
             break;
         }
         found.push_back(std::move(s));
@@ -156,12 +210,18 @@ std::vector<std::uint8_t> Disk::save_state() const
 {
     detail::Writer w;
     w.tag("F7DK");
-    w(std::uint16_t{1});
+    // Version 2 only where there is something version 1 cannot hold.
+    bool extended = offset_info_;
+    for (const Track& t : tracks_)
+        extended = extended || !t.regions_.empty() || !t.source_.offsets.empty();
+    w(static_cast<std::uint16_t>(extended ? 2 : 1));
     w(static_cast<std::uint8_t>(cylinders_));
     w(static_cast<std::uint8_t>(heads_));
     w(static_cast<std::uint8_t>(write_protected));
     w(static_cast<std::uint8_t>(modified_));
     w(static_cast<std::uint8_t>(format_));
+    if (extended)
+        w(static_cast<std::uint8_t>(offset_info_));
     w(static_cast<std::uint32_t>(header_.size()));
     w.blob(header_.data(), header_.size());
     for (const Track& t : tracks_) {
@@ -178,6 +238,20 @@ std::vector<std::uint8_t> Disk::save_state() const
             w(e.data_length);
             w(e.id_position);
         }
+        if (!extended)
+            continue;
+        w(static_cast<std::uint16_t>(t.source_.offsets.size()));
+        for (const std::uint16_t o : t.source_.offsets)
+            w(o);
+        w(static_cast<std::uint16_t>(t.regions_.size()));
+        for (const Track::Region& g : t.regions_) {
+            w(g.start);
+            w(g.count);
+            w(g.unit);
+            w(g.stride);
+            w(static_cast<std::uint32_t>(g.data.size()));
+            w.blob(g.data.data(), g.data.size());
+        }
     }
     return std::move(w.bytes);
 }
@@ -189,7 +263,7 @@ std::optional<Disk> Disk::load_state(const std::uint8_t* data, std::size_t size)
         return std::nullopt;
     detail::Reader r(data, size);
     std::uint16_t version = 0;
-    std::uint8_t cylinders = 0, heads = 0, protect = 0, modified = 0, format = 0;
+    std::uint8_t cylinders = 0, heads = 0, protect = 0, modified = 0, format = 0, offset_info = 0;
     std::uint32_t header = 0;
     const bool tag = r.tag("F7DK");
     r(version);
@@ -198,8 +272,10 @@ std::optional<Disk> Disk::load_state(const std::uint8_t* data, std::size_t size)
     r(protect);
     r(modified);
     r(format);
+    if (version == 2)
+        r(offset_info);
     r(header);
-    if (!tag || !r.ok || version != 1 || cylinders < 1 || cylinders > kMaxCylinders || heads < 1 ||
+    if (!tag || !r.ok || version < 1 || version > 2 || offset_info > 1 || cylinders < 1 || cylinders > kMaxCylinders || heads < 1 ||
         heads > kMaxHeads || protect > 1 || modified > 1 || format > 2 ||
         (header != 0 && header != 256))
         return std::nullopt;
@@ -207,6 +283,7 @@ std::optional<Disk> Disk::load_state(const std::uint8_t* data, std::size_t size)
     disk.write_protected = protect != 0;
     disk.modified_ = modified != 0;
     disk.format_ = static_cast<Format>(format);
+    disk.offset_info_ = offset_info != 0;
     const std::uint8_t* p = r.blob(header);
     if (!p)
         return std::nullopt;
@@ -238,6 +315,34 @@ std::optional<Disk> Disk::load_state(const std::uint8_t* data, std::size_t size)
             if (e.data_offset > block || e.data_length > block - e.data_offset ||
                 e.id_position >= Track::kMaxBytes)
                 return std::nullopt;
+        }
+        if (version < 2)
+            continue;
+        std::uint16_t offsets = 0, regions = 0;
+        r(offsets);
+        if (offsets > 256 || std::size_t{offsets} * 2 > r.left())
+            return std::nullopt;
+        t.source_.offsets.resize(offsets);
+        for (std::uint16_t& o : t.source_.offsets)
+            r(o);
+        r(regions);
+        if (regions > 256)
+            return std::nullopt;
+        t.regions_.resize(regions);
+        for (Track::Region& g : t.regions_) {
+            std::uint32_t length = 0;
+            r(g.start);
+            r(g.count);
+            r(g.unit);
+            r(g.stride);
+            r(length);
+            if ((g.unit != 1 && g.unit != 2) || g.start >= bytes || g.count > bytes / g.unit ||
+                (length != 0 && (g.stride < g.count || g.stride == 0 || length % g.stride != 0)))
+                return std::nullopt;
+            p = r.blob(length);
+            if (!p)
+                return std::nullopt;
+            g.data.assign(p, p + length);
         }
     }
     if (!r.ok || r.left() != 0)

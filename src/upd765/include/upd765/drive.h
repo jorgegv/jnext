@@ -46,7 +46,8 @@ public:
     bool motor() const { return motor_; }
     unsigned cylinder() const { return cylinder_; }
 
-    // The state of the mechanics, never of the disk.
+    // The state of the mechanics, never of the disk: it includes how often
+    // each varying region was read, so a restored run reads what the first did.
     void save(std::uint8_t (&out)[kStateSize]) const;
     // False, and nothing changes, if `data` is not a valid saved state.
     bool load(const std::uint8_t* data, std::size_t size);
@@ -63,7 +64,8 @@ private:
     Clock next_index(Clock after) const;
     const Track* track_under(unsigned head) const;
     bool next_mark(unsigned head, Encoding encoding, Clock from, Clock until, Mark& out) const;
-    Cell read(unsigned head, Encoding encoding, Clock at) const;
+    Cell read(unsigned head, Encoding encoding, Clock at);
+    std::uint32_t pass_of(unsigned head, std::uint32_t first, bool starting);
     Cell write(unsigned head, Encoding encoding, Clock at, std::uint8_t value, Write kind);
 
     DriveProfile profile_;
@@ -74,6 +76,14 @@ private:
     Clock off_at_ = kNever;      // when the motor stopped; kNever: long ago
     Clock spin_left_ = kNever;   // running time still needed for READY, from angle_ref_
     unsigned cylinder_ = 0;
+    // How often the varying regions read last were read, the latest first; one
+    // not among these eight starts again (our choice).
+    struct Pass {
+        std::uint8_t cylinder = 0, head = 0;
+        std::uint16_t position = 0;
+        std::uint32_t count = 0;
+    };
+    std::array<Pass, 8> passes_{};
 };
 
 // Unit select wiring. Drives are not owned and must outlive the set. A null

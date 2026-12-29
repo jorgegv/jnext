@@ -6,6 +6,10 @@
 // (flags kFm, then kFmTail). Address marks are exact (kMark = the missing
 // clock); the phase of single bits is not modelled.
 //
+// Some bytes read differently from one pass to the next: the bytes of a data
+// field stored in several copies (the copies are read in turn), and weak bytes
+// (each pass gives other values). value_for_read() resolves them.
+//
 // Disk is a movable and copyable value that owns all its bytes.
 #pragma once
 
@@ -59,12 +63,17 @@ public:
     // Position i, taken modulo size(). An unformatted track gives {0, 0}.
     TrackByte at(std::uint32_t i) const;
     // The value one read of position i sees; `pass` numbers the reads of a
-    // byte that varies. Without such bytes it is at(i).value.
-    std::uint8_t value_for_read(std::uint32_t i, std::uint32_t pass) const;
+    // byte that varies, `salt` tells tracks apart for weak bytes. Without such
+    // bytes it is at(i).value. The same arguments give the same value.
+    std::uint8_t value_for_read(std::uint32_t i, std::uint32_t pass, std::uint32_t salt = 0) const;
     // How many different contents position i can have: 0 = it never varies.
+    // The number of copies, or 256 for a weak byte.
     std::uint32_t alternatives_at(std::uint32_t i) const;
+    // Is position i in a varying region (copies, or a run of weak bytes)? Gives
+    // the region's first position, by which a drive counts its passes.
+    bool varying(std::uint32_t i, std::uint32_t& first) const;
     // Overwrite position i (modulo size(); ignored when unformatted). Marks the
-    // byte kWritten and clears kWeak.
+    // byte kWritten; the region that varied there no longer does.
     void put(std::uint32_t i, std::uint8_t value, std::uint8_t flags);
     // Make the track `bytes` long (at most kMaxBytes), all `fill`, no marks.
     void reset(std::uint32_t bytes, std::uint8_t fill);
@@ -84,8 +93,20 @@ private:
         };
         std::vector<std::uint8_t> block;  // the Track-Info block with its data
         std::vector<Entry> entries;
+        // Its entry of the Offset-Info block: track length, then a position
+        // per sector. Empty: none.
+        std::vector<std::uint16_t> offsets;
     };
+    // `count` bytes of `unit` positions each from `start`, modulo size().
+    struct Region {
+        std::uint32_t start = 0, count = 0;
+        std::uint8_t unit = 1;
+        std::uint32_t stride = 0;        // bytes from one copy to the next
+        std::vector<std::uint8_t> data;  // the copies; empty: weak bytes
+    };
+    const Region* region_at(std::uint32_t i) const;  // i < size()
     std::vector<TrackByte> bytes_;
+    std::vector<Region> regions_;
     Source source_;
 };
 
@@ -137,6 +158,7 @@ private:
     unsigned heads_;
     bool modified_ = false;
     Format format_ = Format::Smallest;
+    bool offset_info_ = false;  // the image file had an Offset-Info block
     std::vector<std::uint8_t> header_;  // the 256-byte header of the image file
     std::vector<Track> tracks_;         // cylinders x heads, head by head within a cylinder
 };

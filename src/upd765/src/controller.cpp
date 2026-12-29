@@ -135,7 +135,8 @@ enum Step : std::uint8_t {
     kReadByte,   // a byte of the data field or its CRC went by
     kWriteByte,  // the next byte of a data field is due
     kFormatByte, // the next byte of the track is due
-    kFinish      // enter the result phase
+    kFinish,     // enter the result phase
+    kNoField     // the index hole, with no mark after the data window
 };
 
 }  // namespace
@@ -238,7 +239,7 @@ void Controller::terminal_count(Clock now)
     s_.deadline = kNever;
     // Between two sectors there is nothing left to complete (NEC83 p.471).
     const bool between = s_.step == kIdDone || s_.step == kNoId || s_.step == kDataStart ||
-                         s_.step == kNoMark;
+                         s_.step == kNoMark || s_.step == kNoField;
     // A scan in which no byte of this sector was or will be compared has not
     // found it (NEC83 p.473, table 4; our choice for SN).
     const bool untried =
@@ -759,6 +760,10 @@ void Controller::exec_step()
         s_.st2 |= kMissingDataMark;
         finish(kAbnormal);
         break;
+    case kNoField:  // 6128 P45
+        s_.st1 |= kNoData;
+        finish(kAbnormal);
+        break;
     case kReadByte: read_byte(); break;
     case kWriteByte: write_byte(); break;
     case kFormatByte: format_byte(); break;
@@ -889,15 +894,20 @@ void Controller::find_data_mark()
     const Clock close =
         s_.position + (mfm ? detail::kMarkCloseMfm : detail::kMarkCloseFm) * cell + cell / 2;
     Mark mark;
-    if (next_mark(open, close, mark) && (mark.value == 0xFB || mark.value == 0xF8)) {
+    if (next_mark(open, close, mark)) {
         s_.deleted = mark.value == 0xF8;
         s_.position = mark.end;
-        s_.step = kDataStart;
-        s_.exec_at = mark.end;
-    } else {
-        s_.step = kNoMark;
-        s_.exec_at = close;
+        s_.step = mark.value == 0xFB || mark.value == 0xF8 ? kDataStart : kNoMark;
+        s_.exec_at = s_.step == kDataStart ? mark.end : close;
+        return;
     }
+    // Once the window is closed, the first of the next mark (MA and MD) and the
+    // index hole (ND) ends the command; the hole inside it changes nothing
+    // (6128 P44, P45).
+    const Clock hole = next_index(close);
+    const bool marked = next_mark(close, hole, mark);
+    s_.step = marked ? kNoMark : kNoField;
+    s_.exec_at = marked ? mark.end : hole;
 }
 
 void Controller::data_field_start()
@@ -1415,7 +1425,7 @@ bool Controller::valid(const State& s)
     const auto near = [&s](Clock t) { return t <= s.now + kMaxAhead; };
     const auto timer = [&](Clock t) { return t == kNever || (t >= s.now && near(t)); };
     const Phase phase = static_cast<Phase>(s.phase);
-    if (s.phase > 3 || s.step > kFinish || !near(s.rqm_at) || !near(s.poll_at) ||
+    if (s.phase > 3 || s.step > kNoField || !near(s.rqm_at) || !near(s.poll_at) ||
         s.search_end > s.now + 2 * kMaxIndexWait || !near(s.position) || !near(s.status_at) || !timer(s.deadline) || !timer(s.unload_at))
         return false;
     if (phase == Phase::Execution ? (s.exec_at == kNever || !timer(s.exec_at)) : s.exec_at != kNever)

@@ -75,6 +75,7 @@ std::optional<Disk> Drive::eject(Clock now)
     }
     spin_left_ = kNever;
     off_at_ = kNever;
+    passes_ = {};
     std::optional<Disk> old = std::move(disk_);
     disk_.reset();
     return old;
@@ -163,7 +164,29 @@ bool Drive::next_mark(unsigned head, Encoding encoding, Clock from, Clock until,
     return false;
 }
 
-Cell Drive::read(unsigned head, Encoding encoding, Clock at) const
+// The number of this read of a varying region, from 0. It goes up each time the
+// region's first byte comes by.
+std::uint32_t Drive::pass_of(unsigned head, std::uint32_t first, bool starting)
+{
+    Pass key{static_cast<std::uint8_t>(cylinder_), static_cast<std::uint8_t>(head),
+             static_cast<std::uint16_t>(first), 0};
+    std::size_t i = 0;
+    while (i < passes_.size() &&
+           !(passes_[i].count && passes_[i].cylinder == key.cylinder &&
+             passes_[i].head == key.head && passes_[i].position == key.position))
+        ++i;
+    if (i < passes_.size())
+        key.count = passes_[i].count;
+    if (starting) {
+        ++key.count;
+        for (std::size_t k = std::min(i, passes_.size() - 1); k > 0; --k)
+            passes_[k] = passes_[k - 1];
+        passes_[0] = key;
+    }
+    return key.count ? key.count - 1 : 0;
+}
+
+Cell Drive::read(unsigned head, Encoding encoding, Clock at)
 {
     const bool mfm = encoding == Encoding::MFM;
     const unsigned units = mfm ? 1 : 2;
@@ -174,8 +197,13 @@ Cell Drive::read(unsigned head, Encoding encoding, Clock at) const
     Place p = place(length, turn(), angle(at), at);
     if (!mfm && (t->at(static_cast<std::uint32_t>(p.unit % length)).flags & kFmTail))
         ++p.unit;
+    const std::uint32_t i = static_cast<std::uint32_t>(p.unit % length);
+    std::uint32_t first = 0, pass = 0;
+    const unsigned side = disk_->heads() == 1 ? 0 : head;
+    if (t->varying(i, first))
+        pass = pass_of(side, first, i == first);
     return {p.start(p.unit, turn(), length), p.start(p.unit + units, turn(), length),
-            t->value_for_read(static_cast<std::uint32_t>(p.unit % length), 0)};
+            t->value_for_read(i, pass, cylinder_ << 1 | side)};
 }
 
 Cell Drive::write(unsigned head, Encoding encoding, Clock at, std::uint8_t value, Write kind)
@@ -221,6 +249,13 @@ void Drive::save(std::uint8_t (&out)[kStateSize]) const
     w(off_at_);
     w(spin_left_);
     w(static_cast<std::uint32_t>(cylinder_));
+    for (const Pass& q : passes_) {
+        w(q.cylinder);
+        w(q.head);
+        w(q.position);
+        w(q.count);
+    }
+    static_assert(45 + 8 * 8 <= kStateSize);
     w.bytes.resize(kStateSize, 0);
     std::copy(w.bytes.begin(), w.bytes.end(), out);
 }
@@ -243,6 +278,16 @@ bool Drive::load(const std::uint8_t* data, std::size_t size)
     r(off);
     r(spin);
     r(cylinder);
+    std::array<Pass, 8> passes{};
+    bool passes_ok = true;
+    for (Pass& q : passes) {
+        r(q.cylinder);
+        r(q.head);
+        r(q.position);
+        r(q.count);
+        passes_ok = passes_ok && q.cylinder < Disk::kMaxCylinders && q.head < 2 &&
+                    q.position < Track::kMaxBytes;
+    }
     while (r.left()) {
         std::uint8_t pad = 0;
         r(pad);
@@ -252,7 +297,7 @@ bool Drive::load(const std::uint8_t* data, std::size_t size)
     if (!tag || !r.ok || version != 1 || length != kStateSize || motor > 1 || ref > kTimeLimit ||
         base >= turn() || (off != kNever && off > kTimeLimit) ||
         (spin != kNever && spin > kTimeLimit) ||
-        cylinder > profile_.last_cylinder)
+        cylinder > profile_.last_cylinder || !passes_ok)
         return false;
     motor_ = motor != 0;
     angle_ref_ = ref;
@@ -260,6 +305,7 @@ bool Drive::load(const std::uint8_t* data, std::size_t size)
     off_at_ = off;
     spin_left_ = spin;
     cylinder_ = cylinder;
+    passes_ = passes;
     return true;
 }
 
@@ -310,7 +356,7 @@ bool DriveSet::next_mark(unsigned unit, unsigned head, Encoding encoding, Clock 
 
 Cell DriveSet::read(unsigned unit, unsigned head, Encoding encoding, Clock at)
 {
-    if (const Drive* d = units_[unit & 3])
+    if (Drive* d = units_[unit & 3])
         return d->read(head, encoding, at);
     return {at, detail::add_time(at, kEmptyCell), 0};
 }
