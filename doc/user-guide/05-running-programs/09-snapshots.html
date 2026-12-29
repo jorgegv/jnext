@@ -1263,6 +1263,8 @@
       
         
       
+        
+      
     
     
     
@@ -1708,6 +1710,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#floppy-disks" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Floppy disks
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#the-tape" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1837,6 +1850,34 @@
     
   
     5.13 The SD card file manager
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="14-floppy-disks.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    5.14 Floppy disks
   
 
     
@@ -5098,6 +5139,12 @@ always did.</p>
 and DivMMC ROM code paged into it. Those are not ours to redistribute and they
 are not yours either. Keep your snapshots; do not post them.</p>
 <p>If you want to hand somebody a program, hand them the <code>.nex</code>.</p>
+<h2 id="floppy-disks">Floppy disks<a class="headerlink" href="#floppy-disks" title="Permanent link">&para;</a></h2>
+<p>With the <a href="14-floppy-disks.html">+3 floppy interface</a> attached, a snapshot records
+each drive's disk by its file and a digest of it; a disk changed and not saved
+travels inside the snapshot. Loading it on another board than KS3 leaves the
+interface out, with a warning. A disk file that has moved or changed leaves its
+drive empty.</p>
 <h2 id="the-tape">The tape<a class="headerlink" href="#the-tape" title="Permanent link">&para;</a></h2>
 <p>The tape attached when you save is recorded by its full path, with a digest of
 the file, and the deck's position in it: which block, and how far through it. Loading

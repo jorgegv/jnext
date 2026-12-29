@@ -73,8 +73,10 @@ issues 2 and 4 if nothing was stored above 2 MB, and is refused (naming
 much on issue 5.
 
 What is not emulated, on any board: the serial number reads as empty and the
-sensors give no values, there is no floppy disc bus on the expansion connector,
-and the ESP's flow control is not used.
+sensors give no values, and the ESP's flow control is not used.
+
+The **KS3** board also has the floppy signals on its expansion bus, where
+[a +3 floppy interface](14-floppy-disks.md) can be attached.
 
 Changing the board means a new machine, as changing the machine type does. The
 board applies to every machine type. The firmware of an older SD card may refuse

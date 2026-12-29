@@ -5022,7 +5022,8 @@ bool Emulator::init(const EmulatorConfig& cfg, bool preserve_memory)
             // false, no other internal decode responds at this address,
             // and the read falls to `cpu_di <= X"FF"` (zxnext.vhd:1877;
             // GH #109 — pre-fix returned floating_bus_read(), the
-            // port-0xFF-only mux). Gate on: FDC unmodelled → 0xFF too.
+            // port-0xFF-only mux). A +3 floppy interface on a KS3 board's
+            // bus answers instead (GH #657), trap on or off.
             if (nr_d8_io_trap_fdc_en_) {
                 nmi_source_.strobe_iotrap();
                 // VHDL zxnext.vhd:3871-3873 — port_2ffd_rd → cause "01"
@@ -6073,11 +6074,11 @@ bool Emulator::init(const EmulatorConfig& cfg, bool preserve_memory)
     //           ExpBus debounce path so /NMI asserts immediately when the
     //           pin drops. Forwarded to NmiSource.
     //   bit 4 = expbus_clken                (zxnext.vhd:1224; stored, inert)
-    //   bit 3 = expbus_fdc                  (zxnext.vhd:1225; stored, inert)
-    //   bits 1:0 = expbus_speed[1:0]        (zxnext.vhd:1226-1227; stored, inert)
+    //   bit 3 = expbus_fdc                  (zxnext.vhd:1225) — the +3 floppy
+    //           signals of the bus (GH #657, KS3 boards).
+    //   bits 1:0 = expbus_speed[1:0]        (zxnext.vhd:1226-1227; always "00")
     //
-    // The inert bits are captured in `nr_81_` for VHDL-faithful read-back
-    // once an ExpBus emulation arrives; no consumers today.
+    // The inert bits are captured in `nr_81_` for VHDL-faithful read-back.
     // VHDL zxnext.vhd:6125 — port_253b_dat <= i_BUS_ROMCS_n &
     //   nr_81_expbus_ula_override & nr_81_expbus_nmi_debounce_disable &
     //   nr_81_expbus_clken & nr_81_expbus_fdc & '0' & nr_81_expbus_speed.

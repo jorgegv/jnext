@@ -38,6 +38,8 @@ exits with status 1.
 - The last 500 lines of the log and the debugger's state: breakpoints, the call stack
   and the recent instruction trace.
 - The name, size and SHA-256 of your SD card. Never its contents.
+- With the +3 floppy interface: the name and SHA-256 of each disk, its shape and
+  the controller's state. Never the disk's contents.
 - The program you loaded, the file as it is on disk.
 
 ## Reading a report

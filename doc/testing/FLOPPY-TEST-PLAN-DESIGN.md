@@ -7,6 +7,12 @@ source its description cites by short name, listed in `src/upd765/README.md`
 descriptions). The suites use the C++ standard library alone and run on every
 target; `make upd765-standalone-check` also builds them outside the source tree.
 
+The interface in the emulator (the +3 ports on the KS3 board) is tested by
+`plus3_floppy_test` (rows K3F-*, a real `Emulator`, disks made by code, oracle
+the VHDL) and by `floppy_menu_test` (rows K3G-*, the GUI), both in the last two
+sections, and by the regression rows `floppy-boot-func`, `floppy-basic-func` and
+`floppy-cli-func` (the last covers the command-line refusals).
+
 ## Controller layer (`upd765_controller_test`)
 
 | ID | What it checks |
@@ -189,3 +195,62 @@ target; `make upd765-standalone-check` also builds them outside the source tree.
 | F7V-CLK-01 | at the end of the Clock no sum wraps, and the drive state loads |
 | F7V-ST-02 | random sessions continue the same through save and load of every part |
 | F7V-README-01 | the README's program reads back the sector it wrote |
+
+## The interface in the emulator (`plus3_floppy_test`)
+
+| ID | What it checks |
+|---|---|
+| K3F-BUS-01 | issue 5, attached, NR 81=08 and 80=80: IN 2FFD is the main status 80 |
+| K3F-BUS-02 | NR 81 bit 3 clear: IN 2FFD is FF (zxnext.vhd:1694) |
+| K3F-BUS-03 | bus off: IN 2FFD is FF and no byte reaches the controller (top5:2152) |
+| K3F-BUS-04 | NR 80 bit 5: IN 3FFD is FF and the waiting byte is consumed (:1872) |
+| K3F-BUS-05 | issues 2 and 4 have no floppy signals (zxnext.vhd:1681): no interface, FF |
+| K3F-BUS-06 | decoded by A15:12 and A1:0 only: 2001 and 2FF1 status, 3F01 data, 2FFF not |
+| K3F-BUS-07 | OUT 2FFD is no write strobe (zxnext.vhd:1695) |
+| K3F-BUS-08 | OUT 3FF9 is Soundrive's while its mode 2 decode is on (:2708), else strobes |
+| K3F-BUS-09 | I/O trap on too: the controller's byte, and the trap's cause 01 (:3835) |
+| K3F-BUS-10 | not attached, every bit on: FF |
+| K3F-MOT-01 | OUT 1FFD bit 3 sets and clears the motor, only with NR 81 bit 3 (:3751) |
+| K3F-MOT-02 | the latch takes bit 3 with paging locked and with NR 82 bit 3 clear (:3757) |
+| K3F-MOT-03 | NR 81 bit 3 off clears the latch, and it stays off when set again (:3751) |
+| K3F-MOT-04 | bus off stops the drive motor; the latch is kept (top5:2152) |
+| K3F-MOT-05 | a soft reset clears the latch (zxnext.vhd:3748) |
+| K3F-MOT-06 | the MF+3 readback of 1FFD shows the motor latch (zxnext.vhd:4312) |
+| K3F-RST-01 | a soft reset resets the controller when the bus is on before or after it |
+| K3F-RST-02 | NR 02 bit 7 holds the controller in reset while it is 1 (top5:882) |
+| K3F-RST-03 | after a hard init the disk is still in and reads (the clock was rebased) |
+| K3F-SPD-01 | NR 07=3 then bus on: 3.5 MHz, and NR 07 keeps 3 |
+| K3F-SPD-02 | bus off: 28 MHz again |
+| K3F-SPD-03 | NR 07 written while the bus is on is stored, and used when it goes off |
+| K3F-SPD-04 | a state saved with the bus on loads at 3.5 MHz |
+| K3F-TIM-01 | a read gives a byte every 896 master cycles (250 kbit/s) at 50 and 60 Hz |
+| K3F-TIM-02 | a Z80 loop reads a whole sector: 512 bytes, result 40 80 00 |
+| K3F-STA-01 | a state restored in the middle of a sector reads on as the unbroken run |
+| K3F-STA-02 | on issue 5 the stream is as long detached, attached and with a disk in |
+| K3F-STA-03 | issues 2 and 4 carry no floppy block; the latch comes back after a restore |
+| K3F-STA-04 | .jns with an unmodified disk: its path and hash, no contents, and it is back |
+| K3F-STA-05 | .jns with a changed disk: the changed contents come back, the file is untouched |
+| K3F-STA-06 | a disk file that is missing or different, or a board 2 machine: a warning |
+| K3F-STA-07 | a cut fdc state or a spoiled disk member: it loads with a warning |
+| K3F-STA-08 | inserting and ejecting a disk empties the rewind ring |
+| K3F-FIL-01 | written sectors, exit without saving: the file is unchanged, one warning |
+| K3F-FIL-02 | Save writes the sector where the DSK layout puts it; save on exit writes too |
+| K3F-FIL-03 | no temporary file can be made: an error, and the old file is whole |
+| K3F-FIL-04 | a write protected disk: ST3 bit 6, and it does not change |
+| K3F-FIL-05 | one file in one drive only, by its name and by a symbolic link to it |
+| K3F-FIL-06 | a UTF-8 name with spaces loads; a directory, an empty and a huge file do not |
+| K3F-FIL-07 | a disk from a .zip goes in; Save is refused; Save As works |
+| K3F-REP-01 | the report names the disk, its hash, geometry and state, never its contents |
+| K3F-CNV-01 | +3 with the interface attached powers on with NR 81=08 and 80=88 (GH #657) |
+| K3F-CNV-02 | a Next with it, and a +3 without it, are left as the hardware powers on |
+| K3F-CNV-03 | on a Next a program turns the bus on itself and the controller answers |
+
+## The GUI (`floppy_menu_test`)
+
+| ID | What it checks |
+|---|---|
+| K3G-01 | File > Floppy Drives: all off when detached; attached, Insert is on, Eject needs a disk |
+| K3G-02 | insert, write protect and eject reach the interface, with no question asked |
+| K3G-03 | a changed disk at eject, replace and quit asks; Cancel keeps it, Save writes it |
+| K3G-04 | Preferences: the fields round trip, off unless Issue 5; Apply attaches by a restart |
+| K3G-05 | an opened .dsk: refused without the interface, into A on a Next, a cold boot on a +3 |

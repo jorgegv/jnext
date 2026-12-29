@@ -79,6 +79,7 @@ nav:
       - 5.11 POK trainers: 05-running-programs/11-pok-trainers.md
       - 5.12 Bug reports: 05-running-programs/12-bug-reports.md
       - 5.13 The SD card file manager: 05-running-programs/13-the-sd-card-file-manager.md
+      - 5.14 Floppy disks: 05-running-programs/14-floppy-disks.md
   - 6. The debugger:
       - 06-debugger/index.md
       - Panels:

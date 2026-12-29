@@ -1343,6 +1343,8 @@
       
         
       
+        
+      
     
     
     
@@ -1743,6 +1745,34 @@
     
   
     5.13 The SD card file manager
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../05-running-programs/14-floppy-disks.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    5.14 Floppy disks
   
 
     
@@ -4804,6 +4834,21 @@
 <td>Tape: automatic play/stop</td>
 <td>on / off</td>
 <td>The deck stops between blocks while no program listens; see <a href="../05-running-programs/05-recording-and-playback.html">5.5</a></td>
+</tr>
+<tr>
+<td>+3 floppy interface</td>
+<td>on / off (default off)</td>
+<td>KS3 (issue 5) board only; <code>--floppy</code> for one run. With <strong>+3</strong> jnext turns it on at power-on (NextREG <code>0x81</code> = <code>0x08</code>, <code>0x80</code> = <code>0x88</code>). Changing it restarts the machine; see <a href="../05-running-programs/14-floppy-disks.html">5.14</a></td>
+</tr>
+<tr>
+<td>Disk in drive A, Disk in drive B</td>
+<td>DSK file or none, write protect</td>
+<td>Inserted when the machine starts; <code>--disk-a</code>, <code>--disk-b</code> for one run</td>
+</tr>
+<tr>
+<td>Write changed disks when JNEXT closes</td>
+<td>on / off (default off)</td>
+<td><code>--disk-save</code> for one run</td>
 </tr>
 <tr>
 <td>Reload the last file when it changes on disk</td>

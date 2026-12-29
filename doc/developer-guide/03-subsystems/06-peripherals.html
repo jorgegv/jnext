@@ -1167,6 +1167,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#the-3-floppy-interface" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        The +3 floppy interface
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#i2c-and-the-rtc" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -3924,6 +3935,72 @@ re-enable the UART channel's loopback and inject bytes the original run never
 saw. Going inert is what "the ESP is silent" actually has to mean, and the gate
 is needed because a live network is not re-executable — replaying an
 <code>AT+CIPSTART</code> would open a second real connection.</p>
+<h2 id="the-3-floppy-interface">The +3 floppy interface<a class="headerlink" href="#the-3-floppy-interface" title="Permanent link">&para;</a></h2>
+<p><code>src/peripheral/plus3_floppy.*</code> is the interface on the expansion bus of the
+issue 5 (KS3) board: a uPD765A and two drives from the self-contained library
+<code>src/upd765/</code>, which knows nothing of jnext. The adapter knows nothing of the
+<code>Emulator</code>: the caller decides when the bus strobes and passes the 28 MHz master
+cycle of the access. The controller runs at 4 MHz, so its clock is that cycle
+divided by 7, and it advances only inside an access.</p>
+<p>The emulator's side is <code>src/core/emulator_floppy.cpp</code>. What the hardware does:</p>
+<table>
+<thead>
+<tr>
+<th>Fact</th>
+<th>VHDL</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Issues 2 to 4 tie the three floppy pins off</td>
+<td><code>zxnext.vhd:1681-1689</code></td>
+</tr>
+<tr>
+<td>Issue 5 drives motor, read and write strobes, gated by NR <code>0x81</code> bit 3</td>
+<td><code>zxnext.vhd:1693-1695</code></td>
+</tr>
+<tr>
+<td>The ports are A15:12 = <code>0010</code>/<code>0011</code> and A1:0 = <code>01</code></td>
+<td><code>zxnext.vhd:2593-2602</code></td>
+</tr>
+<tr>
+<td>The motor latch takes port <code>0x1FFD</code> bit 3 while NR <code>0x81</code> bit 3 is set</td>
+<td><code>zxnext.vhd:3744-3761</code></td>
+</tr>
+<tr>
+<td>The pins are inactive while the expansion bus is off</td>
+<td><code>zxnext_top_issue5.vhd:2152-2154</code></td>
+</tr>
+<tr>
+<td>A read gets the bus byte while the bus is on, else <code>0xFF</code>; NR <code>0x80</code> bit 5 gives <code>0xFF</code> although the strobe happens</td>
+<td><code>zxnext.vhd:1868-1880</code></td>
+</tr>
+<tr>
+<td>While the bus is on the CPU runs at 3.5 MHz</td>
+<td><code>zxnext.vhd:5816-5820</code></td>
+</tr>
+<tr>
+<td>A soft reset resets the controller when the bus is on before or after it; NR <code>0x02</code> bit 7 holds it in reset</td>
+<td><code>zxnext_top_issue5.vhd:875-882</code></td>
+</tr>
+</tbody>
+</table>
+<p>The I/O trap of NR <code>0xD8</code> (ports <code>0x2FFD</code>/<code>0x3FFD</code>) is separate and comes on top:
+the strobe still reaches the drive.</p>
+<p><strong>One deliberate difference from the hardware</strong> (the owner's choice): at power-on
+of <code>--machine plus3</code> with the interface attached, jnext writes NR <code>0x81</code> = <code>0x08</code>
+and NR <code>0x80</code> = <code>0x88</code>, which a real KS3 user writes by hand before pressing
+Reset. It is made in <code>Emulator::init()</code>, beside the personality's other values.
+Never on the Next, where NextZXOS turns the bus off again while it boots.</p>
+<p>The disks live in memory. Only <code>Plus3Floppy::save()</code> / <code>save_as()</code> write a host
+file, through a temporary file renamed over it; <code>floppy_at_exit()</code>
+(<code>src/platform/floppy_exit.h</code>) is the one place a run saves by itself
+(<code>--disk-save</code>). A cold boot carries the drives to the new <code>Emulator</code>
+(<code>take_floppy()</code> / <code>carry_floppy()</code>). Rewind saves the chip and drives (a fixed
+block, zero when there is no interface) and not the disks; anything that changes
+a disk from the host empties the rewind ring. A <code>.jns</code> adds <code>state/fdc.json</code>,
+<code>media.floppy_a</code>/<code>floppy_b</code> and, for a disk no file holds as it is,
+<code>mem/floppy_a.bin</code>.</p>
 <h2 id="i2c-and-the-rtc">I2C and the RTC<a class="headerlink" href="#i2c-and-the-rtc" title="Permanent link">&para;</a></h2>
 <p><code>i2c.{h,cpp}</code> is a bit-banged bus decoder on ports <code>0x103B</code> (SCL) and <code>0x113B</code>
 (SDA), with reads ANDing the internal line against the Raspberry Pi bridge

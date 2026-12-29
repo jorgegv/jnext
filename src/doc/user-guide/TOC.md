@@ -92,6 +92,8 @@ session as subsections.
   delete, read-only cards, how the running machine sees a change (no pause, no
   restart), cards with a writes file and outside tools, and what it remembers.
   Added after the TOC was agreed.
+- **5.14 Floppy disks** — the +3 floppy interface on the KS3 board: what it
+  needs, the two NextREGs, DSK files and when they are written. Added 2026-12-29.
 
 ## 6. The debugger
 

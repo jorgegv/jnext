@@ -5276,6 +5276,8 @@ void test_boot_format_loaders() {
     // deferred feature with a revisit trigger; GH #24 closed NOT PLANNED
     // on 2026-09-23 on the finding that there is no FDC to emulate and
     // that `.DSK` already works without one.
+    // Since GH #657 jnext emulates a uPD765 as an EXTERNAL interface on a KS3
+    // board's expansion bus (plus3_floppy_test); the core facts below stand.
     //
     //   * No uPD765 exists in the core on ANY board issue (see the
     //     P1F-07 note above for the gen_fdc_234 / issue-2 top-level

@@ -52,18 +52,22 @@ with status 1.
     **--machine** type, and a change needs a new machine. `issue5` has 4
     MB of RAM, the others 2 MB; the upper 2 MB is reached through config
     mode (NextREG `0x04`) and the zxnDDMA physical address only, as on
-    the board. There is no FPGA serial number, no voltage or temperature
-    sensor, no floppy bus and no ESP flow control. The firmware of an
-    older SD card may refuse `issue5`; the card **jnext** downloads
-    starts on it.
+    the board. `issue5` also has the floppy signals on its expansion
+    bus, where **--floppy** attaches a +3 floppy interface; issues 2 and
+    4 do not have them. There is no FPGA serial number, no voltage or
+    temperature sensor and no ESP flow control. The firmware of an older
+    SD card may refuse `issue5`; the card **jnext** downloads starts on
+    it.
 
 **--load** *FILE*
 
 :   Load a program. The format is detected from the extension: `.nex`,
-    `.jns`, `.sna`, `.szx`, `.z80`, `.tap`, `.tzx`, `.wav`, `.rzx`.
-    (`.rzx` is accepted here and plays back, as **--rzx-play**.) A
-    `.zip` archive holding one of them loads that program, and a NEX in
-    one also gets its directory in the archive (see the [`.zip`
+    `.jns`, `.sna`, `.szx`, `.z80`, `.tap`, `.tzx`, `.wav`, `.rzx`,
+    `.dsk`. (`.rzx` is accepted here and plays back, as **--rzx-play**.
+    A `.dsk` floppy disk goes into drive A, and on **--machine plus3**
+    the menu’s Loader starts it; it needs **--board issue5 --floppy**.)
+    A `.zip` archive holding one of them loads that program, and a NEX
+    in one also gets its directory in the archive (see the [`.zip`
     entry](../05-running-programs/index.md#programs-in-zip-archives)).
 
     `.jns` is jnext’s own whole-machine snapshot (see [5.9
@@ -488,6 +492,39 @@ with status 1.
     loading over a saved real-time setting, and
     `--set esp.allowed_hosts=` (empty) allows any host over a saved
     list.
+
+**--floppy**
+:   Attach a +3 floppy interface (a uPD765A controller with drives A
+    and B) to the expansion bus of the KS3 board; needs **--board
+    issue5**. With **--machine plus3** jnext turns it on at power-on: it
+    writes NextREG `0x81` = `0x08` and NextREG `0x80` = `0x88`, so the
+    machine starts as a real KS3 does after its user has set the two
+    registers and reset. A real KS3 user sets them by hand, so this is a
+    deliberate difference from the hardware. On the Next (**--machine
+    next**) the interface is attached but off, as on a real KS3, until a
+    program sets NextREG `0x81` bit 3 and then NextREG `0x80` bit 7.
+    While the expansion bus is on the CPU runs at 3.5 MHz. NextZXOS does
+    not use the drive. Without the interface the machine is unchanged.
+    See **FLOPPY DISKS** in the user guide.
+
+**--disk-a** *FILE*
+:   Insert the DSK or extended DSK image *FILE* in drive A. It attaches
+    the interface and needs **--board issue5**. The file is written only
+    by **File \> Floppy Drives \> Save** or by **--disk-save**.
+
+**--disk-b** *FILE*
+:   Insert *FILE* in drive B, as **--disk-a** does for drive A.
+
+**--disk-a-readonly**
+:   Write protect the disk in drive A at start.
+
+**--disk-b-readonly**
+:   Write protect the disk in drive B at start.
+
+**--disk-save**
+:   Write changed disks back to their files at exit. Without it, a
+    changed disk at exit is reported in the log and its changes are
+    lost. A disk taken from a `.zip` cannot be written back.
 
 **--cpu-speed** *MHZ*
 :   The CPU speed the machine starts at: `3.5`, `7`, `14` or `28`,
@@ -2067,6 +2104,22 @@ use the key: the Qt window, the SDL-only build (both interactive) or
     arguments; **--nextpi-dir**, **--nextpi-release**,
     **--nextpi-qemu**, **--nextpi-audio** and **--nextpi-qemu-args**.
     Surrounding blanks are removed. All frontends.
+
+`floppy.attached` *true\|false*
+:   The +3 floppy interface on the KS3 board; **--floppy**. All
+    frontends.
+
+`floppy.disk_a` *FILE*, `floppy.disk_b` *FILE*
+:   The disk image in drive A or B at start; **--disk-a** and
+    **--disk-b**. Empty means no disk. A saved file that no longer
+    exists is reported and the drive is left empty. All frontends.
+
+`floppy.disk_a_readonly` *true\|false*, `floppy.disk_b_readonly` *true\|false*
+:   Write protect drive A or B at start; **--disk-a-readonly** and
+    **--disk-b-readonly**. All frontends.
+
+`floppy.save_on_exit` *true\|false*
+:   Write changed disks back at exit; **--disk-save**. All frontends.
 
 `debugger.attached` *true\|false*
 :   Whether the debugger window follows the emulator window. The window

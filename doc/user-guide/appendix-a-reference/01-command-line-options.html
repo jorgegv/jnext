@@ -1261,6 +1261,8 @@
       
         
       
+        
+      
     
     
     
@@ -1661,6 +1663,34 @@
     
   
     5.13 The SD card file manager
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../05-running-programs/14-floppy-disks.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    5.14 Floppy disks
   
 
     
@@ -4806,17 +4836,21 @@ campaign that shipped each. A program sees the board in NextREG
 <strong>--machine</strong> type, and a change needs a new machine. <code>issue5</code> has 4
 MB of RAM, the others 2 MB; the upper 2 MB is reached through config
 mode (NextREG <code>0x04</code>) and the zxnDDMA physical address only, as on
-the board. There is no FPGA serial number, no voltage or temperature
-sensor, no floppy bus and no ESP flow control. The firmware of an
-older SD card may refuse <code>issue5</code>; the card <strong>jnext</strong> downloads
-starts on it.</dd>
+the board. <code>issue5</code> also has the floppy signals on its expansion
+bus, where <strong>--floppy</strong> attaches a +3 floppy interface; issues 2 and
+4 do not have them. There is no FPGA serial number, no voltage or
+temperature sensor and no ESP flow control. The firmware of an older
+SD card may refuse <code>issue5</code>; the card <strong>jnext</strong> downloads starts on
+it.</dd>
 <dt><strong>--load</strong> <em>FILE</em></dt>
 <dd>
 <p>Load a program. The format is detected from the extension: <code>.nex</code>,
-<code>.jns</code>, <code>.sna</code>, <code>.szx</code>, <code>.z80</code>, <code>.tap</code>, <code>.tzx</code>, <code>.wav</code>, <code>.rzx</code>.
-(<code>.rzx</code> is accepted here and plays back, as <strong>--rzx-play</strong>.) A
-<code>.zip</code> archive holding one of them loads that program, and a NEX in
-one also gets its directory in the archive (see the <a href="../05-running-programs/index.html#programs-in-zip-archives"><code>.zip</code>
+<code>.jns</code>, <code>.sna</code>, <code>.szx</code>, <code>.z80</code>, <code>.tap</code>, <code>.tzx</code>, <code>.wav</code>, <code>.rzx</code>,
+<code>.dsk</code>. (<code>.rzx</code> is accepted here and plays back, as <strong>--rzx-play</strong>.
+A <code>.dsk</code> floppy disk goes into drive A, and on <strong>--machine plus3</strong>
+the menu’s Loader starts it; it needs <strong>--board issue5 --floppy</strong>.)
+A <code>.zip</code> archive holding one of them loads that program, and a NEX
+in one also gets its directory in the archive (see the <a href="../05-running-programs/index.html#programs-in-zip-archives"><code>.zip</code>
 entry</a>).</p>
 <p><code>.jns</code> is jnext’s own whole-machine snapshot (see <a href="../05-running-programs/09-snapshots.html">5.9
 Snapshots</a>). Loading one
@@ -5206,6 +5240,33 @@ loading over a saved real-time setting, and
 <code>--set esp.allowed_hosts=</code> (empty) allows any host over a saved
 list.</p>
 </dd>
+<dt><strong>--floppy</strong></dt>
+<dd>Attach a +3 floppy interface (a uPD765A controller with drives A
+and B) to the expansion bus of the KS3 board; needs <strong>--board
+issue5</strong>. With <strong>--machine plus3</strong> jnext turns it on at power-on: it
+writes NextREG <code>0x81</code> = <code>0x08</code> and NextREG <code>0x80</code> = <code>0x88</code>, so the
+machine starts as a real KS3 does after its user has set the two
+registers and reset. A real KS3 user sets them by hand, so this is a
+deliberate difference from the hardware. On the Next (<strong>--machine
+next</strong>) the interface is attached but off, as on a real KS3, until a
+program sets NextREG <code>0x81</code> bit 3 and then NextREG <code>0x80</code> bit 7.
+While the expansion bus is on the CPU runs at 3.5 MHz. NextZXOS does
+not use the drive. Without the interface the machine is unchanged.
+See <strong>FLOPPY DISKS</strong> in the user guide.</dd>
+<dt><strong>--disk-a</strong> <em>FILE</em></dt>
+<dd>Insert the DSK or extended DSK image <em>FILE</em> in drive A. It attaches
+the interface and needs <strong>--board issue5</strong>. The file is written only
+by <strong>File &gt; Floppy Drives &gt; Save</strong> or by <strong>--disk-save</strong>.</dd>
+<dt><strong>--disk-b</strong> <em>FILE</em></dt>
+<dd>Insert <em>FILE</em> in drive B, as <strong>--disk-a</strong> does for drive A.</dd>
+<dt><strong>--disk-a-readonly</strong></dt>
+<dd>Write protect the disk in drive A at start.</dd>
+<dt><strong>--disk-b-readonly</strong></dt>
+<dd>Write protect the disk in drive B at start.</dd>
+<dt><strong>--disk-save</strong></dt>
+<dd>Write changed disks back to their files at exit. Without it, a
+changed disk at exit is reported in the log and its changes are
+lost. A disk taken from a <code>.zip</code> cannot be written back.</dd>
 <dt><strong>--cpu-speed</strong> <em>MHZ</em></dt>
 <dd>The CPU speed the machine starts at: <code>3.5</code>, <code>7</code>, <code>14</code> or <code>28</code>,
 exactly. The same as <code>--set startup.cpu_speed=0..3</code>, and like it a
@@ -6606,6 +6667,18 @@ frontends.</dd>
 arguments; <strong>--nextpi-dir</strong>, <strong>--nextpi-release</strong>,
 <strong>--nextpi-qemu</strong>, <strong>--nextpi-audio</strong> and <strong>--nextpi-qemu-args</strong>.
 Surrounding blanks are removed. All frontends.</dd>
+<dt><code>floppy.attached</code> <em>true|false</em></dt>
+<dd>The +3 floppy interface on the KS3 board; <strong>--floppy</strong>. All
+frontends.</dd>
+<dt><code>floppy.disk_a</code> <em>FILE</em>, <code>floppy.disk_b</code> <em>FILE</em></dt>
+<dd>The disk image in drive A or B at start; <strong>--disk-a</strong> and
+<strong>--disk-b</strong>. Empty means no disk. A saved file that no longer
+exists is reported and the drive is left empty. All frontends.</dd>
+<dt><code>floppy.disk_a_readonly</code> <em>true|false</em>, <code>floppy.disk_b_readonly</code> <em>true|false</em></dt>
+<dd>Write protect drive A or B at start; <strong>--disk-a-readonly</strong> and
+<strong>--disk-b-readonly</strong>. All frontends.</dd>
+<dt><code>floppy.save_on_exit</code> <em>true|false</em></dt>
+<dd>Write changed disks back at exit; <strong>--disk-save</strong>. All frontends.</dd>
 <dt><code>debugger.attached</code> <em>true|false</em></dt>
 <dd>Whether the debugger window follows the emulator window. The window
 opens as told for this run; the file keeps its value until the
