@@ -2157,6 +2157,19 @@ void handshake_rows()
               kept + "/ " + shifted + "/ " + hex(&forgotten, 1));
     }
     {
+        // A rebase 100 clocks after a SEEK: 76 clocks of CB are left.
+        Rig rig;
+        rig.host.send({0x0F, 0});
+        rig.host.wait_rqm();
+        const Clock t = rig.host.now;
+        rig.fdc.write_data(30, t);
+        rig.fdc.run_until(t + 100);
+        rig.fdc.rebase(t + 100, 1000);
+        const Bytes got{rig.fdc.read_status(1075), rig.fdc.read_status(1076)};
+        check("F7C-REG-13", "a rebase keeps the instant the status changes: CB after a SEEK",
+              got == Bytes{0x91, 0x81}, hex(got));
+    }
+    {
         // The status after a command (KT: 10h after the last byte, seek_test5,
         // and EXM seen in READ ID, read_id_exec; HC: 270 clocks to EXM with the
         // head down, DIO 40 later). `loaded` is the clocks until the head is.

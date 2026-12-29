@@ -41,6 +41,7 @@ sections, and by the regression rows `floppy-boot-func`, `floppy-basic-func` and
 | F7C-REG-10 | after the last result byte the seek bit of another unit stays through the handshake |
 | F7C-REG-11 | READ DATA: EXM falls 360 clocks after the last CRC byte, the result 80 later (KT fdc_time) |
 | F7C-REG-12 | a write of the data register serves a byte on offer: the READ goes to its end with no overrun (KT fdc_time) |
+| F7C-REG-13 | a rebase keeps the instant the status changes: CB after a SEEK |
 | F7C-SIS-01 | SIS with nothing pending: 80 alone, no INT (NEC83 p.474) |
 | F7C-SIS-02 | seek ends by unit: 20 01, 21 02, 22 03 (KT seek) |
 | F7C-SIS-03 | D0B stays until the ST0 byte is read (NEC83 p.473) |
