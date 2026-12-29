@@ -2815,6 +2815,77 @@ void bus_rows()
           bad);
 }
 
+// Ends of a command and the data register in DMA mode.
+void carried_rows()
+{
+    {
+        // SEK-11 again with ND = 0: the pin is the same in DMA mode.
+        Rig rig;
+        rig.host.send({0x03, 0xA1, 0x02});
+        rig.bus.units[1].ready = true;
+        rig.nine(9, 0, 2);
+        rig.host.wait(10000);
+        rig.host.sense();
+        rig.host.sense();
+        rig.host.send({0x0F, 1, 29});
+        rig.host.send({0x0F, 0, 29});
+        rig.host.wait(88'000);  // two pulses each
+        const Clock from = rig.host.now;
+        rig.host.send(read_cmd(1, 9, 0x46, 2));
+        Bytes msr;
+        const Bytes data = dma_read(rig.host, SIZE_MAX, msr);
+        const Result r = rig.host.finish();
+        int during = 0;
+        for (const auto& s : rig.bus.steps)
+            during += s.first > from && s.first < r.end;
+        rig.host.wait(40 * 49152);
+        const Bytes one = rig.host.sense();
+        const Bytes two = rig.host.sense();
+        check("F7C-SEK-14", "a READ in DMA mode during two seeks holds their pulses too (NEC87 5-5)",
+              is(r, {0x40, 0x80, 0, 2, 0, 9, 2}) && data.size() == 4608 && during == 0 &&
+                  one == Bytes{0x20, 29} && two == Bytes{0x21, 29},
+              show(r) + std::to_string(data.size()) + " " + std::to_string(during) + " " + hex(one) +
+                  hex(two));
+    }
+    {
+        // One sector: its ID's CRC ends 168 bytes after the index; a WRITE's
+        // last byte (the first of GAP3) ends 530 bytes after the gap 2 that
+        // follows it. Cells are 128 clocks. The result comes 360 later.
+        Bytes got;
+        for (const bool write : {false, true}) {
+            Rig rig;
+            rig.bus.track(0, 0) = Track::of({sector(1)});
+            rig.host.send(write ? read_cmd(1, 1, 0x45) : Bytes{0x4A, 0x00});
+            const Clock id_end = 168 * 128;
+            const Clock end = write ? (168 + 22 + 531) * 128 : id_end;
+            for (long i = 0; i < 2'000'000 && rig.host.now < end; ++i) {
+                if ((rig.host.status() & 0xE0) == 0xA0)
+                    rig.fdc.write_data(0x33, rig.host.now);
+                rig.host.idle();
+            }
+            got.push_back(rig.fdc.read_status(end + 359));
+            got.push_back(rig.fdc.read_status(end + 360));
+        }
+        check("F7C-END-01", "READ ID and WRITE DATA: the result comes 360 clocks after the end (HC)",
+              got == Bytes{0x50, 0xD0, 0x50, 0xD0}, hex(got));
+    }
+    {
+        Rig rig(false);
+        rig.host.send({0x03, 0x1F, 0x02});
+        rig.nine();
+        rig.host.send(read_cmd(1, 1));
+        for (long i = 0; i < 100'000 && !rig.fdc.dma_request(); ++i) {
+            rig.host.idle();
+            rig.fdc.run_until(rig.host.now);
+        }
+        const bool offered = rig.fdc.dma_request();
+        rig.fdc.write_data(0x00, rig.host.now);
+        const bool still = rig.fdc.dma_request();
+        check("F7C-DMA-04", "in DMA mode a write of the data register does not serve a byte on offer",
+              offered && still);
+    }
+}
+
 }  // namespace
 
 int main()
@@ -2842,5 +2913,6 @@ int main()
     long_format_rows();
     state_rows();
     bus_rows();
+    carried_rows();
     return t765::summary();
 }
