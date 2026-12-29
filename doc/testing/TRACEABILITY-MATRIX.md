@@ -3266,8 +3266,8 @@ Notes and rationale: [FLOPPY-TEST-PLAN-DESIGN.md](FLOPPY-TEST-PLAN-DESIGN.md).
 | F7V-RUN-08 | nine sectors with copies read in turn: each gives both, from a saved state the same, from a new disk again | (uPD765 datasheets) | pass | src/upd765/test/upd765_drive_test.cpp:740 |
 | F7V-RUN-09 | sixteen sectors with copies read in turn: the same | (uPD765 datasheets) | pass | src/upd765/test/upd765_drive_test.cpp:743 |
 | F7V-RUN-10 | one-sided disk: heads 0 and 1 take the copies in turn together | (uPD765 datasheets) | pass | src/upd765/test/upd765_drive_test.cpp:758 |
-| F7V-RUN-11 | FORMAT over a sector with stored gap bytes: saved and read back, all nine sectors whole | (uPD765 datasheets) | pass | src/upd765/test/upd765_drive_test.cpp:791 |
-| F7V-RUN-12 | the same with Offset-Info: its positions are used again | (uPD765 datasheets) | pass | src/upd765/test/upd765_drive_test.cpp:794 |
+| F7V-RUN-11 | FORMAT over a sector with stored gap bytes: saved and read back, all nine sectors whole | (uPD765 datasheets) | pass | src/upd765/test/upd765_drive_test.cpp:793 |
+| F7V-RUN-12 | the same with Offset-Info: its positions are used again | (uPD765 datasheets) | pass | src/upd765/test/upd765_drive_test.cpp:796 |
 | F7V-HED-01 | head 1 reads side 0 of a one-sided disk, side 1 of a two-sided one | (uPD765 datasheets) | pass | src/upd765/test/upd765_drive_test.cpp:204 |
 | F7V-WPR-01 | a protected disk: ST3 40h; a write ends 40 02 and changes nothing | (uPD765 datasheets) | pass | src/upd765/test/upd765_drive_test.cpp:218 |
 | F7V-MIR-01 | units 2 and 3 wired as mirrors are the same drives | (uPD765 datasheets) | pass | src/upd765/test/upd765_drive_test.cpp:235 |
@@ -3277,7 +3277,7 @@ Notes and rationale: [FLOPPY-TEST-PLAN-DESIGN.md](FLOPPY-TEST-PLAN-DESIGN.md).
 | F7V-CLK-01 | at the end of the Clock no sum wraps, and the drive state loads | (uPD765 datasheets) | pass | src/upd765/test/upd765_drive_test.cpp:354 |
 | F7V-ST-02 | random sessions continue the same through save and load of every part | (uPD765 datasheets) | pass | src/upd765/test/upd765_drive_test.cpp:491 |
 | F7V-ST-03 | a drive state with an impossible pass record is refused | (uPD765 datasheets) | pass | src/upd765/test/upd765_drive_test.cpp:690 |
-| F7V-README-01 | the README's program reads back the sector it wrote | (uPD765 datasheets) | pass | src/upd765/test/upd765_drive_test.cpp:811 |
+| F7V-README-01 | the README's program reads back the sector it wrote | (uPD765 datasheets) | pass | src/upd765/test/upd765_drive_test.cpp:813 |
 | K3F-BUS-01 | issue 5, attached, NR 81=08 and 80=80: IN 2FFD is the main status 80 | (uPD765 datasheets) | pass | test/peripheral/plus3_floppy_test.cpp:260 |
 | K3F-BUS-02 | NR 81 bit 3 clear: IN 2FFD is FF (zxnext.vhd:1694) | zxnext.vhd:1694 | pass | test/peripheral/plus3_floppy_test.cpp:265 |
 | K3F-BUS-03 | bus off: IN 2FFD is FF and no byte reaches the controller (top5:2152) | (uPD765 datasheets) | pass | test/peripheral/plus3_floppy_test.cpp:271 |
