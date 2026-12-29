@@ -2058,6 +2058,16 @@ void handshake_rows()
         for (int i = 0; i < 6; ++i) {
             rig.host.wait_rqm();
             rig.fdc.read_data(rig.host.now);
+            // The instants we take inside the 4 us windows of the measurement,
+            // on a copy: the chip's time only goes forward.
+            std::uint8_t state[Controller::kStateSize];
+            rig.fdc.save(state);
+            Controller copy(rig.bus);
+            ok = ok && copy.load(state, sizeof state);
+            for (const auto& [clocks, status] :
+                 {std::pair<Clock, int>{27, 0x50}, {28, 0x10}, {55, 0x10}, {56, 0x50},
+                  {71, 0x50}, {72, 0xD0}})
+                ok = ok && copy.read_status(rig.host.now + clocks) == status;
             const std::string s = msr_samples(rig.fdc, rig.host.now);
             ok = ok && s == "50 10 10 50 D0 ";
             got += s + "/ ";
