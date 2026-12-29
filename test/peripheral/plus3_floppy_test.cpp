@@ -530,6 +530,32 @@ void test_timing(const std::string& disk)
     check("K3F-TIM-01", "a read gives a byte every 896 master cycles (250 kbit/s) at 50 and 60 Hz",
           all, periods);
 
+    // The port is sampled at the I/O cycle of the IN, not when the instruction starts: at 3.5 MHz
+    // that is over 40 master cycles into IN A,(C) and under 100.
+    bool sample = true;
+    std::string seen;
+    for (const uint64_t lead : {uint64_t{40}, uint64_t{100}}) {
+        auto s = ready_machine(disk);
+        s->start_read(1);
+        uint64_t last = 0;
+        for (int i = 0; i < 3; ++i) {   // the third byte's time is on the 896 grid
+            for (int k = 0; k < 100000000 && !(s->msr() & 0x80); ++k) s->tick(1);
+            last = s->emu->clock().get();
+            s->in(0x3FFD);
+        }
+        s->idle_cpu({0xED, 0x78});   // in a,(c)
+        Z80Registers r = s->emu->cpu().get_registers();
+        r.BC = 0x2FFD;
+        s->emu->cpu().set_registers(r);
+        s->tick(last + 896 - lead - s->emu->clock().get());
+        s->emu->execute_single_instruction();
+        const uint8_t a = static_cast<uint8_t>(s->emu->cpu().get_registers().AF >> 8);
+        sample = sample && ((a & 0x80) != 0) == (lead == 40);
+        seen += hex(a) + " ";
+    }
+    check("K3F-TIM-03", "IN reads the status of the I/O cycle: RQM rising 40 cycles into it is seen, 100 is not",
+          sample, seen);
+
     auto m = ready_machine(disk);
     m->start_read(5);
     m->idle_cpu({0xF3,                          // di
@@ -805,6 +831,25 @@ void test_files()
     const bool failed = !f->emu->floppy_save(0, why);
     check("K3F-FIL-03", "no temporary file can be made: an error, and the old file is whole",
           failed && !why.empty() && get_file(disk3) == disk_image() && f->floppy()->modified(0), why);
+
+    // Save replaces the file instead of rewriting it, so a failed write cannot damage it: another
+    // name of the old file still holds the old bytes. (The WebAssembly file system has no hard
+    // links; there the row checks the save alone.)
+    const std::string disk8 = new_disk("replaced.dsk");
+    const std::string other = file_at("replaced.old");
+    std::error_code linked;
+    fs::create_hard_link(fs::u8path(disk8), fs::u8path(other), linked);
+    auto rp = ready_machine(disk8);
+    rp->write_sector(1, Bytes(512, 0x33));
+    why.clear();
+    const bool replaced = rp->emu->floppy_save(0, why);
+#ifdef __EMSCRIPTEN__
+    const bool old_kept = static_cast<bool>(linked) || get_file(other) == disk_image();
+#else
+    const bool old_kept = !linked && get_file(other) == disk_image();
+#endif
+    check("K3F-FIL-08", "Save puts a new file in place of the old one, which is never rewritten",
+          replaced && get_file(disk8)[512] == 0x33 && old_kept, why + " " + linked.message());
 
     const std::string disk4 = new_disk("ro.dsk");
     EmulatorConfig rc = config();

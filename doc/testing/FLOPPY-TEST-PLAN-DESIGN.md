@@ -225,6 +225,7 @@ sections, and by the regression rows `floppy-boot-func`, `floppy-basic-func` and
 | K3F-SPD-04 | a state saved with the bus on loads at 3.5 MHz, contention included |
 | K3F-TIM-01 | a read gives a byte every 896 master cycles (250 kbit/s) at 50 and 60 Hz |
 | K3F-TIM-02 | a Z80 loop reads a whole sector: 512 bytes, result 40 80 00 |
+| K3F-TIM-03 | IN reads the status of the I/O cycle: RQM rising 40 cycles into it is seen, 100 is not |
 | K3F-STA-01 | a state restored in the middle of a sector reads on as the unbroken run |
 | K3F-STA-02 | the stream grows only with the interface attached, a disk in or not |
 | K3F-STA-03 | issues 2 and 4 carry no floppy block; the latch comes back after a restore |
@@ -240,6 +241,7 @@ sections, and by the regression rows `floppy-boot-func`, `floppy-basic-func` and
 | K3F-FIL-05 | one file in one drive only, by its name and by a symbolic link to it |
 | K3F-FIL-06 | a UTF-8 name with spaces loads; a directory, an empty and a huge file do not |
 | K3F-FIL-07 | a disk from a .zip goes in; Save is refused; Save As works |
+| K3F-FIL-08 | Save puts a new file in place of the old one, which is never rewritten |
 | K3F-REP-01 | the report names the disk, its hash, geometry and state, never its contents |
 | K3F-CNV-01 | +3 with the interface attached powers on with NR 81=08 and 80=88 (GH #657) |
 | K3F-CNV-02 | a Next with it, and a +3 without it, are left as the hardware powers on |
