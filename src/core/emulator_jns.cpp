@@ -26,6 +26,7 @@
 // the two should not have to hold a permutation in their head.
 
 #include "core/emulator.h"
+#include "peripheral/plus3_floppy.h"
 
 #include "core/host_platform.h"
 #include "core/jns_snapshot.h"

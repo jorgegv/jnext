@@ -3265,7 +3265,7 @@ follows it; <code>1</code> there is no <code>--load</code>; <code>2</code> an RZ
 <code>--load R.rzx</code>, told by the extension).</p>
 <p><strong>With a program</strong> (<code>0</code>). Each loop owner (<code>headless_app.cpp</code>, <code>sdl_app.cpp</code>,
 <code>gui/qt_app.cpp</code>) calls <code>load_program_sidecars()</code> after its first successful <code>--load</code>
-and then <code>emulator_attach_cli_source_map()</code> (<code>platform/emulator_boot.h:113</code>), the same call
+and then <code>emulator_attach_cli_source_map()</code> (<code>platform/emulator_boot.h:114</code>), the same call
 as a hand Load Source Map with a mismatch refused. A refusal logs an error and the run exits 1.
 When the program is a tape (<code>program_loads_later()</code>) the helper passes <code>deferred</code>, the map
 attaches pending, and the loop owner watches it once per tick with

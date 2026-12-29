@@ -45,7 +45,6 @@ namespace jnext { namespace zip { class Reader; } namespace jns { struct Manifes
 #include "peripheral/multiface.h"
 #include "peripheral/nmi_source.h"
 #include "peripheral/sd_card.h"
-#include "peripheral/plus3_floppy.h"
 #include "input/keyboard.h"
 #include "input/joystick.h"
 #include "input/joy_source.h"
@@ -100,6 +99,7 @@ class EspConnectionLog;
 class JoyUartSource;   // GH #251 — peripheral/joy_uart_source.h
 class JoyUartLink;     // GH #252 — peripheral/joy_uart_link.h
 class PiUartDevice;    // peripheral/pi_uart_device.h
+class Plus3Floppy;     // GH #657 — peripheral/plus3_floppy.h
 
 /// Top-level machine class.
 ///
@@ -364,7 +364,7 @@ public:
     bool load_dsk(const std::string& path);
     /// The host cold boot carries the drives (with their disks) over to the rebuilt machine.
     std::unique_ptr<Plus3Floppy> take_floppy();
-    void carry_floppy(std::unique_ptr<Plus3Floppy> floppy) { floppy_ = std::move(floppy); }
+    void carry_floppy(std::unique_ptr<Plus3Floppy> floppy);
 
     /// Why `image` cannot be mounted as an SD card ("" = it can): not a regular
     /// file, unreadable, or a ZIP archive. The one check a live change and the

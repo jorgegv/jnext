@@ -10,6 +10,7 @@
 // because the format dispatch was copy-pasted three times.
 
 #include "core/emulator.h"
+#include "peripheral/plus3_floppy.h"
 #include "core/emulator_config.h"
 #include "core/program_archive.h"
 #include "core/snapshot_machine.h"

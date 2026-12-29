@@ -130,7 +130,7 @@ follows it; `1` there is no `--load`; `2` an RZX replay is the program (`--rzx-p
 
 **With a program** (`0`). Each loop owner (`headless_app.cpp`, `sdl_app.cpp`,
 `gui/qt_app.cpp`) calls `load_program_sidecars()` after its first successful `--load`
-and then `emulator_attach_cli_source_map()` (`platform/emulator_boot.h:113`), the same call
+and then `emulator_attach_cli_source_map()` (`platform/emulator_boot.h:114`), the same call
 as a hand Load Source Map with a mismatch refused. A refusal logs an error and the run exits 1.
 When the program is a tape (`program_loads_later()`) the helper passes `deferred`, the map
 attaches pending, and the loop owner watches it once per tick with

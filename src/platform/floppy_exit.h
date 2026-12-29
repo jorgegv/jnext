@@ -3,6 +3,7 @@
 #include <string>
 
 #include "core/emulator.h"
+#include "peripheral/plus3_floppy.h"
 #include "core/log.h"
 
 /// The end of a session (GH #657): with --disk-save (floppy.save_on_exit) write every changed

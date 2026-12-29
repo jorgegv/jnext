@@ -1,4 +1,5 @@
 #include "core/emulator.h"
+#include "peripheral/plus3_floppy.h"
 #include "core/output_files.h"
 #include <atomic>
 #include "debug/disasm.h"

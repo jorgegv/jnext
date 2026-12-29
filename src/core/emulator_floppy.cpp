@@ -3,6 +3,7 @@
 // src/peripheral/plus3_floppy.*.
 
 #include "core/emulator.h"
+#include "peripheral/plus3_floppy.h"
 
 #include "core/log.h"
 #include "core/program_archive.h"
@@ -339,3 +340,5 @@ void Emulator::load_jns_floppy_(const jnext::zip::Reader& zip, const jnext::jns:
         update_floppy_motor_();
     }
 }
+
+void Emulator::carry_floppy(std::unique_ptr<Plus3Floppy> floppy) { floppy_ = std::move(floppy); }
