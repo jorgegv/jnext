@@ -4800,13 +4800,14 @@ images.</p>
 <li><strong>A KS3 board</strong> (<code>--board issue5</code>). Only the KS3 (issue 5) board has the
   floppy signals on its expansion bus; issues 2 and 4 do not.</li>
 <li><strong>The interface</strong>, which is off until you ask for it: <code>--floppy</code>, a disk given
-  with <code>--disk-a</code> or <code>--disk-b</code>, or <strong>Settings &gt; Preferences &gt; Startup</strong>.</li>
+  with <code>--disk-a</code> or <code>--disk-b</code>, or <strong>Settings &gt; Preferences &gt; Startup</strong>. A
+  <code>.jns</code> snapshot taken with the interface attaches it too.</li>
 </ul>
-<pre><code>jnext --board issue5 --machine plus3 --load game.dsk
+<pre><code>jnext --board issue5 --floppy --machine plus3 --load game.dsk
 </code></pre>
 <p>This inserts <code>game.dsk</code> in drive A and starts it through the +3 menu's
-<strong>Loader</strong>, which JNEXT chooses for you. Without the interface JNEXT says what
-is missing, and nothing about your machine changes.</p>
+<strong>Loader</strong>, which JNEXT chooses for you. <code>--load</code> does not attach the interface
+by itself (<code>--disk-a</code> does): without it JNEXT says what is missing and stops.</p>
 <h2 id="a-next-in-3-mode-not-a-real-3">A Next in +3 mode, not a real +3<a class="headerlink" href="#a-next-in-3-mode-not-a-real-3" title="Permanent link">&para;</a></h2>
 <p>A ZX Spectrum Next in +3 mode has no floppy controller of its own, so its +3
 ROM starts as a +2A with drive M only. The KS3 board adds the signals an
@@ -4824,7 +4825,7 @@ real KS3 board <strong>you</strong> set the registers, then press Reset. This is
 takes there, typed in +3 BASIC:</p>
 <pre><code>OUT 9275,129: OUT 9531,8: OUT 9275,128: OUT 9531,8
 </code></pre>
-<p>and then the Reset button. The last value, <code>8</code>, is the low half of NextREG
+<p>and then the Reset button (in JNEXT, <strong>Machine &gt; Soft Reset</strong>, F4). The last value, <code>8</code>, is the low half of NextREG
 <code>0x80</code>, which the reset copies into the half in force. Until the reset the
 controller does not answer (<code>PRINT IN 12285</code> shows 255); after it, it does
 (128).</p>
@@ -4857,15 +4858,28 @@ card its own way, which needs none of this.</p>
 <p>A disk is read into memory when you insert it. <strong>The file on your computer
 changes only when you ask</strong>:</p>
 <ul>
-<li><strong>File &gt; Floppy Drives &gt; Save</strong> (or <strong>Save As…</strong>);</li>
+<li><strong>File &gt; Floppy Drives &gt; Save Disk A</strong> (or <strong>Save Disk A As...</strong>);</li>
 <li><code>--disk-save</code>, or <strong>Write changed disks when JNEXT closes</strong> in Preferences.</li>
 </ul>
 <p>Otherwise, when you eject or replace a changed disk, load a snapshot or close
-JNEXT, you are asked whether to save it. A run without a window reports a
-changed disk in the log and loses the changes unless <code>--disk-save</code> was given.</p>
-<p>A saved file keeps its format (a DSK stays a DSK, an extended DSK stays one).
-A disk taken from a <code>.zip</code> cannot be written back into the archive: use <strong>Save
-As…</strong>.</p>
+JNEXT, the window asks you whether to save it. The SDL-only window and a run
+without a window do not ask: they report the changed disk in the log and lose
+the changes unless <code>--disk-save</code> was given. If a disk cannot be written when the
+window closes (a read-only file, a disk from a <code>.zip</code>), it asks you what to do
+with it.</p>
+<p><strong>JNEXT does not overwrite another program's work.</strong> Before it writes a disk back
+to its file it checks that the file still holds what was read from it. If it does
+not, the window asks whether to overwrite it or to save somewhere else;
+<code>--disk-save</code> leaves the file as it is, logs an error and exits with a failure
+status. A file that has been deleted or moved away is written again at its old
+place.</p>
+<p>Rewinding does not undo what was written to a disk: the machine goes back, the
+disk keeps its later contents.</p>
+<p>A saved file keeps its format (a DSK stays a DSK, an extended DSK stays one),
+unless a program formatted the disk in a way a DSK cannot hold, and then it is
+written as an extended DSK. A disk taken from a <code>.zip</code> cannot be written back
+into the archive: use <strong>Save Disk A As...</strong>. <code>--disk-a</code> and <code>--disk-b</code> take a
+disk image, not a <code>.zip</code>; <code>--load</code> takes either.</p>
 <table>
 <thead>
 <tr>
@@ -4877,32 +4891,35 @@ As…</strong>.</p>
 <tbody>
 <tr>
 <td>Insert a disk</td>
-<td>Insert…</td>
+<td>Insert Disk in Drive A...</td>
 <td><code>--disk-a FILE</code>, <code>--disk-b FILE</code></td>
 </tr>
 <tr>
 <td>Write protect it</td>
-<td>Write Protected</td>
+<td>Write Protect Disk A</td>
 <td><code>--disk-a-readonly</code>, <code>--disk-b-readonly</code></td>
 </tr>
 <tr>
 <td>Take it out</td>
-<td>Eject</td>
+<td>Eject Disk A</td>
 <td></td>
 </tr>
 <tr>
 <td>Save it</td>
-<td>Save, Save As…</td>
+<td>Save Disk A, Save Disk A As...</td>
 <td><code>--disk-save</code></td>
 </tr>
 </tbody>
 </table>
-<p>A <code>.dsk</code> file opened with <strong>File &gt; Load</strong>, dropped on the window or given to
-<code>--load</code> goes into drive A.</p>
+<p>Drive B has the same entries. A <code>.dsk</code> file opened with <strong>File &gt; Load NEX
+File...</strong>, dropped on the window or given to <code>--load</code> goes into drive A, and
+<code>--disk-a-readonly</code> protects it too.</p>
+<p>The browser version of JNEXT has no floppy drives.</p>
 <h2 id="3-basic">+3 BASIC<a class="headerlink" href="#3-basic" title="Permanent link">&para;</a></h2>
 <p>With the disk in drive A, <code>SAVE "a:name"</code>, <code>LOAD "a:name"</code>, <code>CAT "a:"</code> and
 <code>FORMAT "a:"</code> work as on a +3. JNEXT does not create blank image files: to get
-an empty disk, format a copy of an image you already have.</p>
+an empty disk, format a copy of an image you already have; as a +3 does, it asks
+before formatting a disk that is already formatted.</p>
 <h2 id="snapshots-and-bug-reports">Snapshots and bug reports<a class="headerlink" href="#snapshots-and-bug-reports" title="Permanent link">&para;</a></h2>
 <p>A <code>.jns</code> snapshot records which disk is in each drive, by its file and a digest
 of it, and the controller's state. A disk you changed and did not save travels

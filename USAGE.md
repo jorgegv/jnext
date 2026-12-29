@@ -570,7 +570,9 @@ to the expansion bus of the KS3 board; needs **--board issue5**. With
 **--machine plus3** jnext turns it on at power-on: it writes NextREG
 `0x81` = `0x08` and NextREG `0x80` = `0x88`, so the machine starts as a
 real KS3 does after its user has set the two registers and reset. A real
-KS3 user sets them by hand, so this is a deliberate difference from the
+KS3 user sets them by hand, typing
+`OUT 9275,129: OUT 9531,8: OUT 9275,128: OUT 9531,8` in +3 BASIC and
+then pressing Reset, so this is a deliberate difference from the
 hardware. On the Next (**--machine next**) the interface is attached but
 off, as on a real KS3, until a program sets NextREG `0x81` bit 3 and
 then NextREG `0x80` bit 7. While the expansion bus is on the CPU runs at
@@ -586,7 +588,8 @@ interface and needs **--board issue5**. The file is written only by
 Insert *FILE* in drive B, as **--disk-a** does for drive A.
 
 **--disk-a-readonly**  
-Write protect the disk in drive A at start.
+Write protect the disk in drive A at start, and a `.dsk` that **--load**
+or **File \> Load NEX File…** puts there.
 
 **--disk-b-readonly**  
 Write protect the disk in drive B at start.
@@ -594,7 +597,10 @@ Write protect the disk in drive B at start.
 **--disk-save**  
 Write changed disks back to their files at exit. Without it, a changed
 disk at exit is reported in the log and its changes are lost. A disk
-taken from a `.zip` cannot be written back.
+taken from a `.zip` cannot be written back. A file that no longer holds
+what was read from it (another program wrote it) is left alone: jnext
+logs an error and exits with status 1. A file that has gone is written
+again.
 
 **--cpu-speed** *MHZ*  
 The CPU speed the machine starts at: `3.5`, `7`, `14` or `28`, exactly.
@@ -4493,16 +4499,20 @@ a message that says so: **--nextpi**, **--nextpi-dir**,
 **--gdb-port**, **--zrcp-port**, **--debug-listen-address**,
 **--debugger**, **--break-at**, **--script**, **--script-key**,
 **--record-script**, **--map**, **--annotations**,
-**--import-skoolkit**, **--import-ghidra**, **--sdcard2**,
-**--sdcard2-readonly**, **--sdcard2-writes**,
-**--sdcard2-writes-reset**, **--joy-uart-pty**, **--joy-uart-fifo**,
-**--headless** (it would block the tab for ever) and **--rzx-record** (a
-page records from JavaScript, see The player). The debugger protocols
-are served to the page instead: see the debug option under JavaScript
-options. The settings of the refused flags are refused when given as set
-entries too: `esp.enabled`, `esp.allowed_hosts`, `nextpi.enabled`,
-`nextpi.dir`, `nextpi.release`, `nextpi.qemu_binary`, `nextpi.audio`,
-`nextpi.qemu_args`, `paths.sd_card2_path`.
+**--import-skoolkit**, **--floppy**, **--disk-a**, **--disk-b**,
+**--disk-a-readonly**, **--disk-b-readonly**, **--disk-save**,
+**--import-ghidra**, **--sdcard2**, **--sdcard2-readonly**,
+**--sdcard2-writes**, **--sdcard2-writes-reset**, **--joy-uart-pty**,
+**--joy-uart-fifo**, **--headless** (it would block the tab for ever)
+and **--rzx-record** (a page records from JavaScript, see The player).
+The debugger protocols are served to the page instead: see the debug
+option under JavaScript options. The settings of the refused flags are
+refused when given as set entries too: `esp.enabled`,
+`esp.allowed_hosts`, `nextpi.enabled`, `nextpi.dir`, `nextpi.release`,
+`nextpi.qemu_binary`, `nextpi.audio`, `nextpi.qemu_args`,
+`paths.sd_card2_path`, `floppy.attached`, `floppy.disk_a`,
+`floppy.disk_b`, `floppy.disk_a_readonly`, `floppy.disk_b_readonly`,
+`floppy.save_on_exit`.
 
 ## EXAMPLES
 

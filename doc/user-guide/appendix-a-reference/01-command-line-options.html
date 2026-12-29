@@ -5246,13 +5246,15 @@ and B) to the expansion bus of the KS3 board; needs <strong>--board
 issue5</strong>. With <strong>--machine plus3</strong> jnext turns it on at power-on: it
 writes NextREG <code>0x81</code> = <code>0x08</code> and NextREG <code>0x80</code> = <code>0x88</code>, so the
 machine starts as a real KS3 does after its user has set the two
-registers and reset. A real KS3 user sets them by hand, so this is a
-deliberate difference from the hardware. On the Next (<strong>--machine
-next</strong>) the interface is attached but off, as on a real KS3, until a
-program sets NextREG <code>0x81</code> bit 3 and then NextREG <code>0x80</code> bit 7.
-While the expansion bus is on the CPU runs at 3.5 MHz. NextZXOS does
-not use the drive. Without the interface the machine is unchanged.
-See <strong>FLOPPY DISKS</strong> in the user guide.</dd>
+registers and reset. A real KS3 user sets them by hand, typing
+<code>OUT 9275,129: OUT 9531,8: OUT 9275,128: OUT 9531,8</code> in +3 BASIC and
+then pressing Reset, so this is a deliberate difference from the
+hardware. On the Next (<strong>--machine next</strong>) the interface is attached
+but off, as on a real KS3, until a program sets NextREG <code>0x81</code> bit 3
+and then NextREG <code>0x80</code> bit 7. While the expansion bus is on the CPU
+runs at 3.5 MHz. NextZXOS does not use the drive. Without the
+interface the machine is unchanged. See <strong>FLOPPY DISKS</strong> in the user
+guide.</dd>
 <dt><strong>--disk-a</strong> <em>FILE</em></dt>
 <dd>Insert the DSK or extended DSK image <em>FILE</em> in drive A. It attaches
 the interface and needs <strong>--board issue5</strong>. The file is written only
@@ -5260,13 +5262,17 @@ by <strong>File &gt; Floppy Drives &gt; Save</strong> or by <strong>--disk-save<
 <dt><strong>--disk-b</strong> <em>FILE</em></dt>
 <dd>Insert <em>FILE</em> in drive B, as <strong>--disk-a</strong> does for drive A.</dd>
 <dt><strong>--disk-a-readonly</strong></dt>
-<dd>Write protect the disk in drive A at start.</dd>
+<dd>Write protect the disk in drive A at start, and a <code>.dsk</code> that
+<strong>--load</strong> or <strong>File &gt; Load NEX File…</strong> puts there.</dd>
 <dt><strong>--disk-b-readonly</strong></dt>
 <dd>Write protect the disk in drive B at start.</dd>
 <dt><strong>--disk-save</strong></dt>
 <dd>Write changed disks back to their files at exit. Without it, a
 changed disk at exit is reported in the log and its changes are
-lost. A disk taken from a <code>.zip</code> cannot be written back.</dd>
+lost. A disk taken from a <code>.zip</code> cannot be written back. A file that
+no longer holds what was read from it (another program wrote it) is
+left alone: jnext logs an error and exits with status 1. A file that
+has gone is written again.</dd>
 <dt><strong>--cpu-speed</strong> <em>MHZ</em></dt>
 <dd>The CPU speed the machine starts at: <code>3.5</code>, <code>7</code>, <code>14</code> or <code>28</code>,
 exactly. The same as <code>--set startup.cpu_speed=0..3</code>, and like it a

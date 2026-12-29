@@ -4857,6 +4857,13 @@
 </tr>
 </tbody>
 </table>
+<p><strong>The floppy interface on a +3.</strong> With the interface attached and machine <strong>+3</strong>,
+JNEXT sets NextREG <code>0x81</code> = <code>0x08</code> and <code>0x80</code> = <code>0x88</code> itself at power-on. On a
+real KS3 board you set them by hand, typed in +3 BASIC, and then press Reset:</p>
+<pre><code>OUT 9275,129: OUT 9531,8: OUT 9275,128: OUT 9531,8
+</code></pre>
+<p>It needs the attached interface; see
+<a href="../05-running-programs/14-floppy-disks.html">5.14</a>.</p>
 <p><strong>Input</strong> picks what drives each of the Next's two joystick connectors — the
 first free USB gamepad, a particular connected gamepad by name, the host cursor
 keys with Space as fire, or nothing. Only one connector can use the cursor keys

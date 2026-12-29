@@ -599,8 +599,10 @@ With \f[B]\-\-machine plus3\f[R] jnext turns it on at power\-on: it
 writes NextREG \f[CR]0x81\f[R] = \f[CR]0x08\f[R] and NextREG
 \f[CR]0x80\f[R] = \f[CR]0x88\f[R], so the machine starts as a real KS3
 does after its user has set the two registers and reset.
-A real KS3 user sets them by hand, so this is a deliberate difference
-from the hardware.
+A real KS3 user sets them by hand, typing
+\f[CR]OUT 9275,129: OUT 9531,8: OUT 9275,128: OUT 9531,8\f[R] in +3
+BASIC and then pressing Reset, so this is a deliberate difference from
+the hardware.
 On the Next (\f[B]\-\-machine next\f[R]) the interface is attached but
 off, as on a real KS3, until a program sets NextREG \f[CR]0x81\f[R] bit
 3 and then NextREG \f[CR]0x80\f[R] bit 7.
@@ -620,7 +622,8 @@ Insert \f[I]FILE\f[R] in drive B, as \f[B]\-\-disk\-a\f[R] does for
 drive A.
 .TP
 \f[B]\-\-disk\-a\-readonly\f[R]
-Write protect the disk in drive A at start.
+Write protect the disk in drive A at start, and a \f[CR].dsk\f[R] that
+\f[B]\-\-load\f[R] or \f[B]File > Load NEX File\&...\f[R] puts there.
 .TP
 \f[B]\-\-disk\-b\-readonly\f[R]
 Write protect the disk in drive B at start.
@@ -630,6 +633,9 @@ Write changed disks back to their files at exit.
 Without it, a changed disk at exit is reported in the log and its
 changes are lost.
 A disk taken from a \f[CR].zip\f[R] cannot be written back.
+A file that no longer holds what was read from it (another program wrote
+it) is left alone: jnext logs an error and exits with status 1.
+A file that has gone is written again.
 .TP
 \f[B]\-\-cpu\-speed\f[R] \f[I]MHZ\f[R]
 The CPU speed the machine starts at: \f[CR]3.5\f[R], \f[CR]7\f[R],
@@ -5603,7 +5609,10 @@ a message that says so: \f[B]\-\-nextpi\f[R], \f[B]\-\-nextpi\-dir\f[R],
 \f[B]\-\-debugger\f[R], \f[B]\-\-break\-at\f[R], \f[B]\-\-script\f[R],
 \f[B]\-\-script\-key\f[R], \f[B]\-\-record\-script\f[R],
 \f[B]\-\-map\f[R], \f[B]\-\-annotations\f[R],
-\f[B]\-\-import\-skoolkit\f[R], \f[B]\-\-import\-ghidra\f[R],
+\f[B]\-\-import\-skoolkit\f[R], \f[B]\-\-floppy\f[R],
+\f[B]\-\-disk\-a\f[R], \f[B]\-\-disk\-b\f[R],
+\f[B]\-\-disk\-a\-readonly\f[R], \f[B]\-\-disk\-b\-readonly\f[R],
+\f[B]\-\-disk\-save\f[R], \f[B]\-\-import\-ghidra\f[R],
 \f[B]\-\-sdcard2\f[R], \f[B]\-\-sdcard2\-readonly\f[R],
 \f[B]\-\-sdcard2\-writes\f[R], \f[B]\-\-sdcard2\-writes\-reset\f[R],
 \f[B]\-\-joy\-uart\-pty\f[R], \f[B]\-\-joy\-uart\-fifo\f[R],
@@ -5617,7 +5626,10 @@ too: \f[CR]esp.enabled\f[R], \f[CR]esp.allowed_hosts\f[R],
 \f[CR]nextpi.enabled\f[R], \f[CR]nextpi.dir\f[R],
 \f[CR]nextpi.release\f[R], \f[CR]nextpi.qemu_binary\f[R],
 \f[CR]nextpi.audio\f[R], \f[CR]nextpi.qemu_args\f[R],
-\f[CR]paths.sd_card2_path\f[R].
+\f[CR]paths.sd_card2_path\f[R], \f[CR]floppy.attached\f[R],
+\f[CR]floppy.disk_a\f[R], \f[CR]floppy.disk_b\f[R],
+\f[CR]floppy.disk_a_readonly\f[R], \f[CR]floppy.disk_b_readonly\f[R],
+\f[CR]floppy.save_on_exit\f[R].
 .SH EXAMPLES
 Boot NextZXOS / the TBBlue firmware (the default machine is
 \f[CR]next\f[R]):

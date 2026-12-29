@@ -44,7 +44,7 @@ takes there, typed in +3 BASIC:
 OUT 9275,129: OUT 9531,8: OUT 9275,128: OUT 9531,8
 ```
 
-and then the Reset button. The last value, `8`, is the low half of NextREG
+and then the Reset button (in JNEXT, **Machine > Soft Reset**, F4). The last value, `8`, is the low half of NextREG
 `0x80`, which the reset copies into the half in force. Until the reset the
 controller does not answer (`PRINT IN 12285` shows 255); after it, it does
 (128).
@@ -132,7 +132,8 @@ The browser version of JNEXT has no floppy drives.
 
 With the disk in drive A, `SAVE "a:name"`, `LOAD "a:name"`, `CAT "a:"` and
 `FORMAT "a:"` work as on a +3. JNEXT does not create blank image files: to get
-an empty disk, format a copy of an image you already have.
+an empty disk, format a copy of an image you already have; as a +3 does, it asks
+before formatting a disk that is already formatted.
 
 ## Snapshots and bug reports
 
