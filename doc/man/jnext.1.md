@@ -2727,8 +2727,7 @@ is only ever taken at a frame boundary: if the debugger has stopped the machine
 part-way through a frame, that frame is completed first and the restored
 machine is up to one frame past where you stopped.
 
-The board is not part of a snapshot: it loads on the board that is running. A
-file saved on issue 2 or 4 (2 MB of RAM) loads on issue 5 with the upper 2 MB
+A file saved on issue 2 or 4 (2 MB of RAM) loads on issue 5 with the upper 2 MB
 cleared. A file saved on issue 5 loads on issues 2 and 4 when nothing was stored
 above 2 MB, and is refused, naming **\--board** `issue5`, when something was.
 The log warns when the file was saved on another board.

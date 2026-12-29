@@ -2949,12 +2949,11 @@ debugger has stopped the machine part-way through a frame, that frame is
 completed first and the restored machine is up to one frame past where
 you stopped.
 
-The board is not part of a snapshot: it loads on the board that is
-running. A file saved on issue 2 or 4 (2 MB of RAM) loads on issue 5
-with the upper 2 MB cleared. A file saved on issue 5 loads on issues 2
-and 4 when nothing was stored above 2 MB, and is refused, naming
-**--board** `issue5`, when something was. The log warns when the file
-was saved on another board.
+A file saved on issue 2 or 4 (2 MB of RAM) loads on issue 5 with the
+upper 2 MB cleared. A file saved on issue 5 loads on issues 2 and 4 when
+nothing was stored above 2 MB, and is refused, naming **--board**
+`issue5`, when something was. The log warns when the file was saved on
+another board.
 
 The attached tape is recorded by its path, with a digest and the deck’s
 position, and put back at that position on load (a tape that came out of

@@ -149,6 +149,49 @@ disk (`Disk::save_state`), and load them the same way. A `Drive::load` does not
 touch the disk in the drive, so put the disk back first. If your clock restarts
 from another origin, call `rebase` on the controller and on the drives.
 
+## Protected disks
+
+Copy protection relies on disks that a plain sector list does not describe.
+`read_dsk` takes these from an EDSK (EDSKX):
+
+- **Several copies of a sector** (a stored length that is an exact multiple of
+  the sector size): the copies are read in turn, each with its own CRC, good or
+  bad as the sector's ST1/ST2 say.
+- **Longer sectors** (CRC and GAP3 stored): the bytes go on the track as they
+  are, and the gap after the sector is that much shorter.
+- **Shorter sectors with a data error**: the track goes on after what is there,
+  so a read of the sector runs into what follows it.
+- **A sector no track can hold** (a data error, 16K or 32K): it takes the room
+  that is left, up to a track of 6500 bytes; the others stay whole.
+- **Long tracks**: up to 6500 bytes.
+- **Offset-Info**: the sectors are placed where the block says, and the block is
+  written back.
+
+An image with **one** stored copy of a weak sector does not say which bytes
+vary, so the sector reads the same every time, with a note (`SingleWeakCopy`).
+`ReadOptions::speedlock_weak` makes one exception, for the documented Speedlock
+layout: cylinder 0, side 0, nine MFM sectors of 512, the second with R = 2 and a
+data CRC error. Its bytes 336 to 511 are then weak (`WeakBytesAssumed`), in a
+DSK or an EDSK.
+
+**What a weak byte reads** depends on its place, its track and the number of the
+pass over it, and on nothing else: no host randomness and no clock. The `Drive`
+counts the passes over the eight varying regions read last and saves them with
+its state, so a restored machine reads what it read before.
+
+**Saving.** A track nothing was written on goes back as it was read, so copies,
+weak sectors, sizes, ST1/ST2 and positions are kept. A track that was written or
+formatted is described again from its bytes: a written sector has one copy of
+its new data and no weak bytes; its neighbours keep theirs. A DSK cannot hold an
+Offset-Info block (`BadGeometry`, and `Format::Smallest` writes an EDSK).
+
+The rules for when a sector is cut short, how the gaps shrink, how a sector no
+track can hold is cut, where in a sector an Offset-Info position points (the
+first byte of the ID mark) and the values of weak bytes are our choice.
+
+The library is tested with disks built by its own tests to these descriptions.
+No disk of a particular game is part of them, so none is claimed to work.
+
 ## Timing
 
 Times are counted in clocks, so a program that measures the chip sees them.
@@ -168,6 +211,10 @@ Times are counted in clocks, so a program that measures the chip sees them.
   head where it stands. A pulse that fell due goes out when the execution phase
   ends, one not yet due at its own time (our choice), and the seek then ends at
   the cylinder asked for. The motor of a real drive is not modelled.
+- **A missing data mark.** The mark must come 29 to 41 bytes after the ID CRC
+  (6128 P44). If the index hole comes after that window and before any other
+  mark, the command ends with ND; if another mark comes first, with MA and MD
+  (6128 P45).
 - **Disk transfers.** Bytes come at the pace of the disk. A byte read or written
   too late is first lost, with a data error, and then an overrun (6128 P49).
   An MFM sector with N = 0 gives 80 bytes (6128 P46).
@@ -180,8 +227,10 @@ R = 01 (KT, measured on unit 0, head 0, of two chips; a third differs).
 ## Limits
 
 - The phase of single bits on the track is not modelled: a track is a ring of
-  bytes with exact address marks. Weak (varying) sectors and multiple copies of
-  a sector are not reproduced; the first copy of an image is used.
+  bytes with exact address marks, all at one speed. A protection that measures
+  bit phase or cell width is not reproduced beyond the bytes the image stores.
+- High density tracks are kept in the file but cannot be read.
+- DSK and EDSK are the only image formats.
 - Not present: the write with A0 = 0 (the chip ignores it), the VCO/PLL pins,
   the raw drive pins (`DriveBus` stands for them), head load hardware.
 - A terminal count ends the data transfer of a read, write or scan. During
@@ -191,7 +240,6 @@ R = 01 (KT, measured on unit 0, head 0, of two chips; a third differs).
   Missing data marks give MA and MD, where some chips also report ND.
 - On an overrun DRQ drops at once on both chips; a real uPD765A keeps it until
   the DMA controller acknowledges.
-- The position tables of an EDSK ("Offset-Info") are not read.
 - FM disks are read and written. The data separator of a real +3 or CPC cannot
   read FM (KT: `40 01 00` on every chip).
 - The head load time is HLT x 16384 clocks, 4.1 ms for HLT 1 (NEC83 p.473).
@@ -210,6 +258,7 @@ The comments in the code name the source of each rule:
 | NEC87 5-N | a later edition of the same data sheet |
 | 6128 Pnn | measurements of a uPD765A at 4 MHz in an Amstrad CPC 6128, test program nn |
 | KT | the results of Kevin Thacker's CPC test programs on real machines |
+| SAM | the SAM site's page on +3 disks and their copy protections (sys_plus3) |
 | HC | second-hand statements in published descriptions that cite the NEC catalogues, Intel AP-116, the chip's microcode and measurements; used only where nothing else speaks |
 | DSKW | the CPCWiki description of the DSK and EDSK formats |
 | EDSKX | Simon Owen's extensions to the EDSK format |

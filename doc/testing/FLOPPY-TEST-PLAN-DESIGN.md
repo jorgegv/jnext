@@ -61,6 +61,7 @@ sections, and by the regression rows `floppy-boot-func`, `floppy-basic-func` and
 | F7C-SEK-11 | READ DATA during two seeks: no unit gets a pulse, the track reads whole, the pulses due go out as the execution phase ends and both seeks end at NCN (NEC87 5-5; AN8) |
 | F7C-SEK-12 | WRITE DATA during a seek changes the track under the head and no other, and the seek ends at NCN (NEC87 5-5; AN8) |
 | F7C-SEK-13 | a recalibrate gets no pulse in an execution phase either; a pulse not yet due at its end keeps its time (NEC87 5-5; our choice) |
+| F7C-SEK-14 | a READ in DMA mode during two seeks holds their pulses too (NEC87 5-5) |
 | F7C-REC-01 | recalibrate from 5: 5 pulses outward, 20 00 (NEC83 p.474) |
 | F7C-REC-02 | TRACK0 never: 77 pulses, 70 00 (NEC83 p.474, KT) |
 | F7C-REC-03 | READY lost during a recalibrate: 78 (KT seek) |
@@ -89,6 +90,7 @@ sections, and by the regression rows `floppy-boot-func`, `floppy-basic-func` and
 | F7C-RD-20 | MFM, N = 0: 80 bytes whatever DTL, the CRC good over 128 (6128 P46) |
 | F7C-RD-22 | head load, HLT 1: the search starts after 16384 clocks, with the head still down after 270 (NEC83 p.474, HC) |
 | F7C-RD-23 | FM, N = 0, DTL 30h: 48 bytes, the CRC good over 128 (NEC83 p.470) |
+| F7C-RD-24 | no data mark after the window: the index hole gives ND, another ID MA and MD (6128 P45) |
 | F7C-OVR-01 | no byte read: 40 10 00 after the sector (KT read) |
 | F7C-OVR-02 | a byte every 31..32 us: all; 33, 34: bytes lost, data error, no overrun; 35, 48, 64: overrun (6128 P49) |
 | F7C-OVR-03 | only the last byte unread: no overrun, 40 80 00 (NEC87 5-7) |
@@ -144,6 +146,7 @@ sections, and by the regression rows `floppy-boot-func`, `floppy-basic-func` and
 | F7C-CLK-06 | rebase() from an instant behind the chip's time: from the chip's time |
 | F7C-INT-02 | a pending cause holds INT until SENSE INTERRUPT takes it (NEC83 p.474) |
 | F7C-DMA-03 | in non-DMA mode dma_read() and dma_write() take no byte |
+| F7C-DMA-04 | in DMA mode a write of the data register does not serve a byte on offer |
 | F7C-OVR-06 | 765A write, only the last byte missing: no overrun (NEC87 5-7) |
 | F7C-OVR-07 | the same on a 765B: 40 10 00, the register value written (NEC87 5-7) |
 | F7C-OVR-08 | a write of one byte, never given: no overrun on a 765A only (NEC87 5-7) |
@@ -167,6 +170,7 @@ sections, and by the regression rows `floppy-boot-func`, `floppy-basic-func` and
 | F7C-ST-03 | 20,000 changed states, 50 calls each: no crash, bounded work |
 | F7C-ST-07 | a state whose spare bytes are zero while a byte is on offer or wanted loads and the command goes on to its end |
 | F7C-BUS-01 | end = start, kNever, marks before `from`: every command ends |
+| F7C-END-01 | READ ID and WRITE DATA: the result comes 360 clocks after the end (HC) |
 
 ## Medium and image layer (`upd765_medium_test`)
 
@@ -178,30 +182,51 @@ sections, and by the regression rows `floppy-boot-func`, `floppy-basic-func` and
 | F7M-CRC-04 | F8 and 512 x E5 carry 65 6C |
 | F7M-CRC-05 | FM ID FE 00 00 01 02 carries F2 81 (no A1) |
 | F7M-TRK-01 | formatted 9 x 512 GAP3 52h: 6250 bytes, 9 sectors, 80 x 4E first |
+| F7M-TRK-02 | weak bytes: the same pass gives the same values, another pass others |
+| F7M-TRK-03 | a byte written on a weak one is plain, and the field varies no more |
 | F7M-TRK-04 | a sector across the end of the track is decoded |
 | F7M-DSK-01 | a 2 x 1 x 9 DSK: its sectors and data (DSKW) |
 | F7M-DSK-02 | two sides: T0S0 T0S1 T1S0 T1S1 (DSKW) |
 | F7M-DSK-03 | N = 6 stores 1800h per sector (DSKW) |
 | F7M-EDS-01 | an unformatted track has no block in the file (DSKW) |
 | F7M-EDS-02 | ST1/ST2 give the CRC and the marks: DE, DE+DD, CM, MA, MD, ND |
+| F7M-EDS-03 | three copies: passes 0 to 3 give copies 1 2 3 1, each with its CRC (EDSKX) |
+| F7M-EDS-04 | less data than the size: with DD the track goes on after it; without, filler, a good CRC and a note (EDSKX) |
+| F7M-EDS-05 | more than the size, no multiple: CRC and GAP3 as stored, then the rest of the gap (EDSKX) |
+| F7M-EDS-06 | Offset-Info: the IDs at their places, the track its length (EDSKX) |
+| F7M-EDS-07 | 32 sectors of 128: the data follows a 512-byte header (EDSKX) |
+| F7M-EDS-08 | OperaSoft's 32K sector: cut at the end of the longest track, the others whole with their gaps (SAM) |
+| F7M-EDS-09 | one 8K sector with 6305 bytes stored: a track long enough for them (SAM) |
 | F7M-EDS-10 | a high density track: a note, and no marks to read (DSKW) |
+| F7M-EDS-11 | the Speedlock layout with one copy: bytes 336 to 511 weak, only with the option (SAM) |
 | F7M-RND-01 | DSK read and written: equal but the creator |
 | F7M-RND-02 | EDSK read and written: equal but the creator |
+| F7M-RND-03 | copies: read and written, equal |
+| F7M-RND-04 | short, long and error sectors and the 32K one: equal |
+| F7M-RND-05 | Offset-Info, one entry of it unusable: equal; a DSK cannot hold it |
 | F7M-RND-06 | 40 sectors of 128 and a 512-byte header: equal (EDSKX) |
 | F7M-RND-07 | one sector written: only its data changes, the others keep their entry |
 | F7M-RND-08 | a disk a DSK cannot hold: BadGeometry; Smallest writes an EDSK |
 | F7M-RND-09 | the headers written at the published offsets (DSKW) |
+| F7M-RND-10 | a write beside copies, a short and a long sector and offsets: only the written sector's data changes |
+| F7M-RND-11 | the copies' sector written: one copy of the new data; stored GAP3 and positions stay |
+| F7M-RND-12 | a written track keeps the sectors that never fitted on it |
 | F7M-ST-01 | a disk through save_state and load_state: equal, writes and descriptions |
 | F7M-ST-02 | a cut or changed state: nullopt, without large allocations |
 | F7M-HOS-01 | every prefix of a DSK and an EDSK: an error, or a disk with notes |
 | F7M-HOS-02 | cylinders 0, 129, 255; sides 0, 3, 255: BadGeometry |
 | F7M-HOS-03 | track size 0, 1, FFFF; a size table past the file: notes |
 | F7M-HOS-04 | N 255, 255 sectors, lengths FFFF: a bounded track and notes |
+| F7M-HOS-05 | positions repeated, past the track, descending, or a cut block: ignored, the list order used |
 | F7M-HOS-06 | 200,000 changed images: no crash, allocation under the bound |
 | F7M-HOS-07 | 16 MiB + 1: TooLarge; 16 MiB is read |
 | F7M-HOS-08 | sectors that run off the track: the disk still saves and loads |
+| F7M-HOS-09 | every position past the end, no sector at all, 508 copies: bounded |
+| F7M-HOS-10 | 20,000 changed protected images: read, written and read again |
 | F7M-ST-03 | an ID position past the longest track: nullopt |
+| F7M-ST-04 | copies, weak bytes and positions through save_state and load_state |
 | F7M-EDS-12 | a track is high density only when its sectors need over 6500 bytes |
+| F7M-EDS-13 | a near miss of the Speedlock layout gets no weak bytes |
 
 ## All layers, with drives (`upd765_drive_test`)
 
@@ -214,6 +239,11 @@ sections, and by the regression rows `floppy-boot-func`, `floppy-basic-func` and
 | F7V-STP-01 | 100 steps in stop at cylinder 83; 100 out at 0, where TRACK0 is on |
 | F7V-RUN-01 | format, write nine sectors and read them back through the registers |
 | F7V-RUN-02 | the disk so written, saved as a DSK and read again: equal |
+| F7V-RUN-03 | the 8K sector with 6305 stored bytes: they read back, then 40 20 20 (SAM) |
+| F7V-RUN-04 | a weak sector differs read by read, and reads the same from the same state |
+| F7V-RUN-05 | each sector with copies takes them in turn, by itself |
+| F7V-RUN-06 | OperaSoft's check: sector 7's bytes are at 512h of sector 8 (SAM) |
+| F7V-RUN-07 | the passes of the eight regions read last are kept (our choice) |
 | F7V-HED-01 | head 1 reads side 0 of a one-sided disk, side 1 of a two-sided one |
 | F7V-WPR-01 | a protected disk: ST3 40h; a write ends 40 02 and changes nothing |
 | F7V-MIR-01 | units 2 and 3 wired as mirrors are the same drives |
@@ -222,6 +252,7 @@ sections, and by the regression rows `floppy-boot-func`, `floppy-basic-func` and
 | F7V-WPR-02 | a write to a protected disk through the bus changes nothing |
 | F7V-CLK-01 | at the end of the Clock no sum wraps, and the drive state loads |
 | F7V-ST-02 | random sessions continue the same through save and load of every part |
+| F7V-ST-03 | a drive state with an impossible pass record is refused |
 | F7V-README-01 | the README's program reads back the sector it wrote |
 
 ## The interface in the emulator (`plus3_floppy_test`)
@@ -290,6 +321,8 @@ sections, and by the regression rows `floppy-boot-func`, `floppy-basic-func` and
 | K3F-CNV-02 | a Next with it, and a +3 without it, are left as the hardware powers on |
 | K3F-CNV-03 | on a Next a program turns the bus on itself and the controller answers |
 | K3F-CNV-04 | a +3 with it, asked for 28 MHz, powers on at 3.5 MHz (the bus is on) |
+| K3F-PRO-01 | a weak sector varies, and reads the same after a restored state and a .jns |
+| K3F-PRO-02 | a protected disk written and saved keeps its error sector, and it is weak again |
 
 ## The GUI (`floppy_menu_test`)
 

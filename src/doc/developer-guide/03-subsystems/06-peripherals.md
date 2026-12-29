@@ -782,6 +782,15 @@ load, the pace of the data bytes and
 the overrun are timed; `src/upd765/README.md` says which rules come from a data
 sheet or a measurement and which are our choice.
 
+**Protected disks** are all in the library (`src/upd765/README.md`,
+"Protected disks"): a track is its bytes, plus the regions of it that read
+differently from pass to pass (copies of a sector, or weak bytes). The library
+reads no random source and no clock, so what a weak byte reads follows from its
+place and the number of the pass; the drive counts the passes and saves them
+with its state, which is how a rewind or a `.jns` reads the same again. The
+adapter sets `ReadOptions::speedlock_weak` (the owner's choice) and logs the
+reader's notes at each insert.
+
 The disks live in memory. Only `Plus3Floppy::save()` / `save_as()` write a host
 file, through a temporary file renamed over it; `floppy_at_exit()`
 (`src/platform/floppy_exit.h`) is the one place a run saves by itself

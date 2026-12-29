@@ -128,6 +128,41 @@ File...**, dropped on the window or given to `--load` goes into drive A, and
 
 The browser version of JNEXT has no floppy drives.
 
+## Copy-protected disks
+
+Many games were sold on disks written so that a plain copy does not work. An
+**extended DSK** image can describe such a disk, and JNEXT reproduces what it
+describes:
+
+- **weak sectors** stored as several copies: each read of the sector gives the
+  next copy;
+- sectors **shorter or longer** than their size says, and sectors too big for a
+  track;
+- sectors with **data errors**, deleted data marks and unusual numbering;
+- **long tracks**, and the sector positions of an "Offset-Info" block.
+
+Many images of **Speedlock** disks hold only one copy of the weak sector, so
+they do not say which bytes should change. For the known Speedlock layout (the
+second sector of the first track) JNEXT makes bytes 336 to 511 of it vary, and
+says so in the log. Every other sector stored once reads the same every time;
+when such a sector has a data error, the log notes that the image holds one copy
+of it. A game that needs it to vary will not start from that image: you need an
+image with several copies.
+
+What does not work:
+
+- protections that depend on the timing of single bits, which an image file does
+  not record;
+- high density tracks;
+- other image formats than DSK and extended DSK. A plain DSK cannot describe
+  most protections.
+
+These layouts are tested with disks made for the purpose. No particular game has
+been tested, so none is promised to work.
+
+Saving keeps them: a track no program wrote on goes back to the file as it was.
+A sector a program writes gets the new data, as one copy, and no longer varies.
+
 ## +3 BASIC
 
 With the disk in drive A, `SAVE "a:name"`, `LOAD "a:name"`, `CAT "a:"` and

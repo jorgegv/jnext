@@ -1800,6 +1800,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#copy-protected-disks" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Copy-protected disks
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#3-basic" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -4915,6 +4926,37 @@ disk image, not a <code>.zip</code>; <code>--load</code> takes either.</p>
 File...</strong>, dropped on the window or given to <code>--load</code> goes into drive A, and
 <code>--disk-a-readonly</code> protects it too.</p>
 <p>The browser version of JNEXT has no floppy drives.</p>
+<h2 id="copy-protected-disks">Copy-protected disks<a class="headerlink" href="#copy-protected-disks" title="Permanent link">&para;</a></h2>
+<p>Many games were sold on disks written so that a plain copy does not work. An
+<strong>extended DSK</strong> image can describe such a disk, and JNEXT reproduces what it
+describes:</p>
+<ul>
+<li><strong>weak sectors</strong> stored as several copies: each read of the sector gives the
+  next copy;</li>
+<li>sectors <strong>shorter or longer</strong> than their size says, and sectors too big for a
+  track;</li>
+<li>sectors with <strong>data errors</strong>, deleted data marks and unusual numbering;</li>
+<li><strong>long tracks</strong>, and the sector positions of an "Offset-Info" block.</li>
+</ul>
+<p>Many images of <strong>Speedlock</strong> disks hold only one copy of the weak sector, so
+they do not say which bytes should change. For the known Speedlock layout (the
+second sector of the first track) JNEXT makes bytes 336 to 511 of it vary, and
+says so in the log. Every other sector stored once reads the same every time;
+when such a sector has a data error, the log notes that the image holds one copy
+of it. A game that needs it to vary will not start from that image: you need an
+image with several copies.</p>
+<p>What does not work:</p>
+<ul>
+<li>protections that depend on the timing of single bits, which an image file does
+  not record;</li>
+<li>high density tracks;</li>
+<li>other image formats than DSK and extended DSK. A plain DSK cannot describe
+  most protections.</li>
+</ul>
+<p>These layouts are tested with disks made for the purpose. No particular game has
+been tested, so none is promised to work.</p>
+<p>Saving keeps them: a track no program wrote on goes back to the file as it was.
+A sector a program writes gets the new data, as one copy, and no longer varies.</p>
 <h2 id="3-basic">+3 BASIC<a class="headerlink" href="#3-basic" title="Permanent link">&para;</a></h2>
 <p>With the disk in drive A, <code>SAVE "a:name"</code>, <code>LOAD "a:name"</code>, <code>CAT "a:"</code> and
 <code>FORMAT "a:"</code> work as on a +3. JNEXT does not create blank image files: to get
