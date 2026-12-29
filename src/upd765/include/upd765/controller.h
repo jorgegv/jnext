@@ -15,6 +15,9 @@
 //  - The status bits keep the chip's timing: poll it, do not count on a bit
 //    before RQM. EXM appears when the head is loaded, not with the command
 //    (README, Timing).
+//  - Unlike a real +3, FM disks can be read. Two other points where
+//    measurements and this model differ (head load time, EXM in DMA mode) are
+//    in README, Limits.
 //  - Before you change anything behind the DriveBus (motor, disk in or out),
 //    call run_until(now), so that the chip has seen the past as it was.
 //  - Nothing runs by itself: the chip advances only inside these calls. If you

@@ -155,20 +155,27 @@ Times are counted in clocks, so a program that measures the chip sees them.
 
 - **The main status register.** RQM, DIO and CB move at measured or published
   instants around command bytes, result bytes and the end of the execution
-  phase (6128, HC). In a polled command EXM and DIO appear with the first data
-  byte; before it, and during the whole of READ ID, the status shows CB alone
-  (KT).
-- **Seeking.** Step pulses come at the SPECIFY rate (6128 P47). A read or write
-  given while a head still steps runs at once, on the cylinder under the head
-  (KT).
+  phase (6128, HC). CB stays 176 clocks after the last byte of SEEK and
+  RECALIBRATE (HC, KT). In a polled command CB stands alone until the head is
+  loaded (270 clocks when it is down already), then EXM, then DIO 40 clocks
+  later for a reading command, READ ID included (HC, KT). After a data field
+  has been read EXM falls 360 clocks after the last CRC byte and the result
+  follows 80 clocks later (KT).
+- **Seeking.** Step pulses come at the SPECIFY rate (6128 P47). While a command
+  is in its execution phase no drive gets one: the pin that steps in a seek is
+  Fault Reset in a read or write (NEC87 5-5, AN8). A READ, WRITE, SCAN, FORMAT
+  or READ ID given during a seek, in either transfer mode, therefore finds the
+  head where it stands. A pulse that fell due goes out when the execution phase
+  ends, one not yet due at its own time (our choice), and the seek then ends at
+  the cylinder asked for. The motor of a real drive is not modelled.
 - **Disk transfers.** Bytes come at the pace of the disk. A byte read or written
   too late is first lost, with a data error, and then an overrun (6128 P49).
   An MFM sector with N = 0 gives 80 bytes (6128 P46).
 
 What no source gives is a choice, marked "our choice" in the code: among others
 the split of the fixed seek time before and after the first step pulse, the
-instant RQM rises with INT, R in the result of a failed READ ID, and N = 0 in
-READ TRACK.
+instant RQM rises with INT, and N = 0 in READ TRACK. A failed READ ID reports
+R = 01 (KT, measured on unit 0, head 0, of two chips; a third differs).
 
 ## Limits
 
@@ -185,6 +192,13 @@ READ TRACK.
 - On an overrun DRQ drops at once on both chips; a real uPD765A keeps it until
   the DMA controller acknowledges.
 - The position tables of an EDSK ("Offset-Info") are not read.
+- FM disks are read and written. The data separator of a real +3 or CPC cannot
+  read FM (KT: `40 01 00` on every chip).
+- The head load time is HLT x 16384 clocks, 4.1 ms for HLT 1 (NEC83 p.473).
+  KT measures about 2.3 ms on a CPC; the timer there may run free, so the
+  measurement does not decide it.
+- In DMA mode EXM stays low, as the data sheets say. KT's `read_id_dma_exec`
+  sees it rise.
 
 ## Sources
 

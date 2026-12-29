@@ -3994,7 +3994,8 @@ Reset. It is made in <code>Emulator::init()</code>, beside the personality's oth
 Never on the Next, where NextZXOS turns the bus off again while it boots.</p>
 <p>The library keeps the chip's time in periods of its 4 MHz clock, and the adapter
 derives it from the master clock. The status register's handshake around command
-and result bytes, the step pulses, the head load, the pace of the data bytes and
+and result bytes, the step pulses (none while a data command runs), the head
+load, the pace of the data bytes and
 the overrun are timed; <code>src/upd765/README.md</code> says which rules come from a data
 sheet or a measurement and which are our choice.</p>
 <p>The disks live in memory. Only <code>Plus3Floppy::save()</code> / <code>save_as()</code> write a host

@@ -36,7 +36,11 @@ sections, and by the regression rows `floppy-boot-func`, `floppy-basic-func` and
 | F7C-REG-05 | after the last result byte: 50 10 90 80 80 (6128 FDC 1) |
 | F7C-REG-06 | end of execution: EXM falls, DIO rises 40 clocks later, RQM 40 after that; EXM never with RQM in the result phase (HC, KT plus3) |
 | F7C-REG-07 | the handshake survives save and load and a rebase; a clock that cannot hold the read drops it |
-| F7C-REG-08 | a polled command shows CB alone until its first data byte, READ ID all through (KT read, read id: 10h) |
+| F7C-REG-08 | CB alone until the head is loaded, then EXM, DIO 40 clocks later for a reading command, READ ID included; CB alone in DMA mode (HC; KT seek, read id) |
+| F7C-REG-09 | a program that waits for EXM sees it when the sector is missing |
+| F7C-REG-10 | after the last result byte the seek bit of another unit stays through the handshake |
+| F7C-REG-11 | READ DATA: EXM falls 360 clocks after the last CRC byte, the result 80 later (KT fdc_time) |
+| F7C-REG-12 | a write of the data register serves a byte on offer: the READ goes to its end with no overrun (KT fdc_time) |
 | F7C-SIS-01 | SIS with nothing pending: 80 alone, no INT (NEC83 p.474) |
 | F7C-SIS-02 | seek ends by unit: 20 01, 21 02, 22 03 (KT seek) |
 | F7C-SIS-03 | D0B stays until the ST0 byte is read (NEC83 p.473) |
@@ -51,7 +55,11 @@ sections, and by the regression rows `floppy-boot-func`, `floppy-basic-func` and
 | F7C-SEK-06 | seek to 80: 20 50 after 80 pulses inward (KT seek) |
 | F7C-SEK-07 | MSR during seeks: DnB only, 81 then 83 (NEC83 p.473) |
 | F7C-SEK-08 | READ given after the last step pulse, before SE: it runs (NEC83 p.473) |
-| F7C-SEK-09 | READ ID given while the seek steps runs at once: the cylinder under the head, and the seek goes on (KT seek) |
+| F7C-SEK-09 | READ ID given while the seek steps runs at once: the cylinder where the head stands, and the seek goes on after it (KT seek; NEC87 5-5) |
+| F7C-SEK-10 | CB stays 176 clocks after the last byte of SEEK and RECALIBRATE (HC; KT seek_busy sees it for the seek) |
+| F7C-SEK-11 | READ DATA during two seeks: no unit gets a pulse, the track reads whole, the pulses due go out as the execution phase ends and both seeks end at NCN (NEC87 5-5; AN8) |
+| F7C-SEK-12 | WRITE DATA during a seek changes the track under the head and no other, and the seek ends at NCN (NEC87 5-5; AN8) |
+| F7C-SEK-13 | a recalibrate gets no pulse in an execution phase either; a pulse not yet due at its end keeps its time (NEC87 5-5; our choice) |
 | F7C-REC-01 | recalibrate from 5: 5 pulses outward, 20 00 (NEC83 p.474) |
 | F7C-REC-02 | TRACK0 never: 77 pulses, 70 00 (NEC83 p.474, KT) |
 | F7C-REC-03 | READY lost during a recalibrate: 78 (KT seek) |
@@ -97,7 +105,7 @@ sections, and by the regression rows `floppy-boot-func`, `floppy-basic-func` and
 | F7C-RT-03 | READ TRACK with no ID: 40 01 00 (NEC83 p.471) |
 | F7C-RID-01 | READ ID: the next ID, 00 00 00 C H R N (KT gen) |
 | F7C-RID-02 | an ID with a bad CRC is passed over (KT gen) |
-| F7C-RID-03 | no ID: 44 01 00, C = PCN, H and N as last read, R = HD/US (6128 P48; R our choice) |
+| F7C-RID-03 | no ID: 44 01 00, C = PCN, H and N as last read (6128 P48), R = 01 (KT fdc_gen) |
 | F7C-FMT-01 | FORMAT 9 x 512 GPL 52: the System 34 stream, 6050 bytes (NEC87 fig. 3) |
 | F7C-FMT-02 | FORMAT result: C = PCN, H = 04, R = 09, N = 02 (6128 P48) |
 | F7C-FMT-03 | FORMAT with GPL 0 lays a gap 3 of 256 bytes (KT format_GPL_all) |
@@ -156,6 +164,7 @@ sections, and by the regression rows `floppy-boot-func`, `floppy-basic-func` and
 | F7C-ST-05 | a search end over two waits ahead is refused; a past position is cheap |
 | F7C-ST-06 | a state whose time is past the time limit is refused |
 | F7C-ST-03 | 20,000 changed states, 50 calls each: no crash, bounded work |
+| F7C-ST-07 | a state whose spare bytes are zero while a byte is on offer or wanted loads and the command goes on to its end |
 | F7C-BUS-01 | end = start, kNever, marks before `from`: every command ends |
 
 ## Medium and image layer (`upd765_medium_test`)

@@ -777,7 +777,8 @@ Never on the Next, where NextZXOS turns the bus off again while it boots.
 
 The library keeps the chip's time in periods of its 4 MHz clock, and the adapter
 derives it from the master clock. The status register's handshake around command
-and result bytes, the step pulses, the head load, the pace of the data bytes and
+and result bytes, the step pulses (none while a data command runs), the head
+load, the pace of the data bytes and
 the overrun are timed; `src/upd765/README.md` says which rules come from a data
 sheet or a measurement and which are our choice.
 

@@ -6,6 +6,7 @@
 // (absolute, so no remainder is lost) and nothing runs between accesses.
 //
 // A disk lives in memory. Nothing here writes a host file except save() / save_as().
+// An FM disk image reads here though a real +3 cannot read FM (src/upd765/README.md, Limits).
 
 #include <array>
 #include <cstddef>
