@@ -75,6 +75,12 @@ enum class OptId {
     Sdcard2Readonly,
     Sdcard2Writes,
     Sdcard2WritesReset,
+    Floppy,
+    DiskA,
+    DiskB,
+    DiskAReadonly,
+    DiskBReadonly,
+    DiskSave,
     DelayedScreenshot,
     DelayedScreenshotTime,
     DelayedScreenshotFrames,
@@ -289,7 +295,8 @@ inline constexpr Option OPTIONS[] = {
     { "--load", 1, Doc::Documented, OptId::Load,
       "FILE",
       "Load a program file (auto-detect format by extension)\n"
-      "Supported: .nex, .jns, .sna, .szx, .z80, .tap, .tzx, .wav, .rzx\n"
+      "Supported: .nex, .jns, .sna, .szx, .z80, .tap, .tzx, .wav, .rzx,\n"
+      ".dsk (a floppy disk, into drive A; needs --board issue5)\n"
       "(.rzx is accepted here and plays back, as --rzx-play)\n"
       "A .zip archive holding one such program loads that program;\n"
       "a NEX in it also gets its directory in the archive, through\n"
@@ -508,6 +515,30 @@ inline constexpr Option OPTIONS[] = {
       "",
       "Discard the writes kept in the --sdcard2-writes FILE before\n"
       "the card is mounted. Needs --sdcard2-writes." },
+    // GH #657 - the +3 floppy interface on the expansion bus of the issue 5 (KS3) board. All of
+    // them need --board issue5. --disk-a / --disk-b attach the interface by themselves.
+    { "--floppy", 0, Doc::Documented, OptId::Floppy,
+      "",
+      "Attach the +3 floppy interface (uPD765A, drives A and B) to the\n"
+      "issue 5 (KS3) board; needs --board issue5. With --machine plus3\n"
+      "jnext turns it on at power-on (NextREG 0x81 = 0x08, 0x80 = 0x88);\n"
+      "on the Next the program does that." },
+    { "--disk-a", 1, Doc::Documented, OptId::DiskA,
+      "FILE",
+      "Insert the DSK/EDSK image FILE in drive A (attaches the\n"
+      "interface). The file is written only by Save or --disk-save." },
+    { "--disk-b", 1, Doc::Documented, OptId::DiskB,
+      "FILE",
+      "Insert the DSK/EDSK image FILE in drive B, as --disk-a." },
+    { "--disk-a-readonly", 0, Doc::Documented, OptId::DiskAReadonly,
+      "",
+      "Write protect the disk in drive A at start." },
+    { "--disk-b-readonly", 0, Doc::Documented, OptId::DiskBReadonly,
+      "",
+      "Write protect the disk in drive B at start." },
+    { "--disk-save", 0, Doc::Documented, OptId::DiskSave,
+      "",
+      "Write changed disks back to their files at exit." },
     // GH #417 - the three Startup settings that have a menu of their own
     // (Machine > CPU Speed, View > Scale, View > CRT) and so get a flag; every
     // other jnext.conf setting is reached with --set.

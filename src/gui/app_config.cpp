@@ -475,6 +475,18 @@ void AppConfig::load() {
         data_.debug_keys = jnext::dbgkeys::build_keymap(entries, debug_key_issues_, kQtCtrlIsCommand);
     }
 
+    settings_.beginGroup(S(KeyId::FloppyAttached));   // GH #657
+    data_.floppy_attached = settings_.value(N(KeyId::FloppyAttached), data_.floppy_attached).toBool();
+    data_.floppy_disk_a = ini_text(settings_.value(N(KeyId::FloppyDiskA), data_.floppy_disk_a));
+    data_.floppy_disk_b = ini_text(settings_.value(N(KeyId::FloppyDiskB), data_.floppy_disk_b));
+    data_.floppy_disk_a_readonly =
+        settings_.value(N(KeyId::FloppyDiskAReadonly), data_.floppy_disk_a_readonly).toBool();
+    data_.floppy_disk_b_readonly =
+        settings_.value(N(KeyId::FloppyDiskBReadonly), data_.floppy_disk_b_readonly).toBool();
+    data_.floppy_save_on_exit =
+        settings_.value(N(KeyId::FloppySaveOnExit), data_.floppy_save_on_exit).toBool();
+    settings_.endGroup();
+
     settings_.beginGroup(S(KeyId::EspEnabled));
     data_.esp_enabled = settings_.value(N(KeyId::EspEnabled), data_.esp_enabled).toBool();
     {
@@ -625,6 +637,15 @@ void AppConfig::save() const {
                                QString::fromStdString(u.second));
         settings_.endGroup();
     }
+
+    settings_.beginGroup(S(KeyId::FloppyAttached));   // GH #657
+    settings_.setValue(N(KeyId::FloppyAttached), data_.floppy_attached);
+    settings_.setValue(N(KeyId::FloppyDiskA), data_.floppy_disk_a);
+    settings_.setValue(N(KeyId::FloppyDiskB), data_.floppy_disk_b);
+    settings_.setValue(N(KeyId::FloppyDiskAReadonly), data_.floppy_disk_a_readonly);
+    settings_.setValue(N(KeyId::FloppyDiskBReadonly), data_.floppy_disk_b_readonly);
+    settings_.setValue(N(KeyId::FloppySaveOnExit), data_.floppy_save_on_exit);
+    settings_.endGroup();
 
     settings_.beginGroup(S(KeyId::EspEnabled));     // GH #25
     settings_.setValue(N(KeyId::EspEnabled), data_.esp_enabled);

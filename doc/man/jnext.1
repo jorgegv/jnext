@@ -57,8 +57,11 @@ machine.
 \f[CR]issue5\f[R] has 4 MB of RAM, the others 2 MB; the upper 2 MB is
 reached through config mode (NextREG \f[CR]0x04\f[R]) and the zxnDDMA
 physical address only, as on the board.
-There is no FPGA serial number, no voltage or temperature sensor, no
-floppy bus and no ESP flow control.
+\f[CR]issue5\f[R] also has the floppy signals on its expansion bus,
+where \f[B]\-\-floppy\f[R] attaches a +3 floppy interface; issues 2 and
+4 do not have them.
+There is no FPGA serial number, no voltage or temperature sensor and no
+ESP flow control.
 The firmware of an older SD card may refuse \f[CR]issue5\f[R]; the card
 \f[B]jnext\f[R] downloads starts on it.
 .TP
@@ -66,9 +69,13 @@ The firmware of an older SD card may refuse \f[CR]issue5\f[R]; the card
 Load a program.
 The format is detected from the extension: \f[CR].nex\f[R],
 \f[CR].jns\f[R], \f[CR].sna\f[R], \f[CR].szx\f[R], \f[CR].z80\f[R],
-\f[CR].tap\f[R], \f[CR].tzx\f[R], \f[CR].wav\f[R], \f[CR].rzx\f[R].
+\f[CR].tap\f[R], \f[CR].tzx\f[R], \f[CR].wav\f[R], \f[CR].rzx\f[R],
+\f[CR].dsk\f[R].
 (\f[CR].rzx\f[R] is accepted here and plays back, as
-\f[B]\-\-rzx\-play\f[R].)
+\f[B]\-\-rzx\-play\f[R].
+A \f[CR].dsk\f[R] floppy disk goes into drive A, and on \f[B]\-\-machine
+plus3\f[R] the menu\(cqs Loader starts it; it needs \f[B]\-\-board
+issue5 \-\-floppy\f[R].)
 A \f[CR].zip\f[R] archive holding one of them loads that program, and a
 NEX in one also gets its directory in the archive (see the
 \f[CR].zip\f[R] entry of \f[B]LOADING PROGRAMS\f[R]).
@@ -584,6 +591,45 @@ forces fast loading over a saved real\-time setting, and
 \f[CR]\-\-set esp.allowed_hosts=\f[R] (empty) allows any host over a
 saved list.
 .RE
+.TP
+\f[B]\-\-floppy\f[R]
+Attach a +3 floppy interface (a uPD765A controller with drives A and B)
+to the expansion bus of the KS3 board; needs \f[B]\-\-board issue5\f[R].
+With \f[B]\-\-machine plus3\f[R] jnext turns it on at power\-on: it
+writes NextREG \f[CR]0x81\f[R] = \f[CR]0x08\f[R] and NextREG
+\f[CR]0x80\f[R] = \f[CR]0x88\f[R], so the machine starts as a real KS3
+does after its user has set the two registers and reset.
+A real KS3 user sets them by hand, so this is a deliberate difference
+from the hardware.
+On the Next (\f[B]\-\-machine next\f[R]) the interface is attached but
+off, as on a real KS3, until a program sets NextREG \f[CR]0x81\f[R] bit
+3 and then NextREG \f[CR]0x80\f[R] bit 7.
+While the expansion bus is on the CPU runs at 3.5 MHz.
+NextZXOS does not use the drive.
+Without the interface the machine is unchanged.
+See \f[B]FLOPPY DISKS\f[R] in the user guide.
+.TP
+\f[B]\-\-disk\-a\f[R] \f[I]FILE\f[R]
+Insert the DSK or extended DSK image \f[I]FILE\f[R] in drive A. It
+attaches the interface and needs \f[B]\-\-board issue5\f[R].
+The file is written only by \f[B]File > Floppy Drives > Save\f[R] or by
+\f[B]\-\-disk\-save\f[R].
+.TP
+\f[B]\-\-disk\-b\f[R] \f[I]FILE\f[R]
+Insert \f[I]FILE\f[R] in drive B, as \f[B]\-\-disk\-a\f[R] does for
+drive A.
+.TP
+\f[B]\-\-disk\-a\-readonly\f[R]
+Write protect the disk in drive A at start.
+.TP
+\f[B]\-\-disk\-b\-readonly\f[R]
+Write protect the disk in drive B at start.
+.TP
+\f[B]\-\-disk\-save\f[R]
+Write changed disks back to their files at exit.
+Without it, a changed disk at exit is reported in the log and its
+changes are lost.
+A disk taken from a \f[CR].zip\f[R] cannot be written back.
 .TP
 \f[B]\-\-cpu\-speed\f[R] \f[I]MHZ\f[R]
 The CPU speed the machine starts at: \f[CR]3.5\f[R], \f[CR]7\f[R],
@@ -2437,6 +2483,27 @@ arguments; \f[B]\-\-nextpi\-dir\f[R], \f[B]\-\-nextpi\-release\f[R],
 \f[B]\-\-nextpi\-qemu\f[R], \f[B]\-\-nextpi\-audio\f[R] and
 \f[B]\-\-nextpi\-qemu\-args\f[R].
 Surrounding blanks are removed.
+All frontends.
+.TP
+\f[CR]floppy.attached\f[R] \f[I]true|false\f[R]
+The +3 floppy interface on the KS3 board; \f[B]\-\-floppy\f[R].
+All frontends.
+.TP
+\f[CR]floppy.disk_a\f[R] \f[I]FILE\f[R], \f[CR]floppy.disk_b\f[R] \f[I]FILE\f[R]
+The disk image in drive A or B at start; \f[B]\-\-disk\-a\f[R] and
+\f[B]\-\-disk\-b\f[R].
+Empty means no disk.
+A saved file that no longer exists is reported and the drive is left
+empty.
+All frontends.
+.TP
+\f[CR]floppy.disk_a_readonly\f[R] \f[I]true|false\f[R], \f[CR]floppy.disk_b_readonly\f[R] \f[I]true|false\f[R]
+Write protect drive A or B at start; \f[B]\-\-disk\-a\-readonly\f[R] and
+\f[B]\-\-disk\-b\-readonly\f[R].
+All frontends.
+.TP
+\f[CR]floppy.save_on_exit\f[R] \f[I]true|false\f[R]
+Write changed disks back at exit; \f[B]\-\-disk\-save\f[R].
 All frontends.
 .TP
 \f[CR]debugger.attached\f[R] \f[I]true|false\f[R]
