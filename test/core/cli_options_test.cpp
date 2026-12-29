@@ -1036,6 +1036,8 @@ int main() {
             "--import-skoolkit", "--import-ghidra",
             "--sdcard2", "--sdcard2-readonly", "--sdcard2-writes", "--sdcard2-writes-reset",
             "--joy-uart-pty", "--joy-uart-fifo",
+            "--floppy", "--disk-a", "--disk-b", "--disk-a-readonly", "--disk-b-readonly",
+            "--disk-save",
         };
         std::set<std::string> got;
         for (const cli::Option& o : cli::OPTIONS)
@@ -1043,10 +1045,10 @@ int main() {
         std::vector<std::string> extra, missing;
         for (const std::string& g : got) if (!want.count(g)) extra.push_back(g);
         for (const std::string& w : want) if (!got.count(w)) missing.push_back(w);
-        check("CLI-WEB-01", "the spellings the browser build refuses are exactly the 33 of NextPi, "
+        check("CLI-WEB-01", "the spellings the browser build refuses are exactly the 39 of NextPi, "
                             "the ESP-01, --record, the debugger servers, the script host, the second SD card "
-                            "and the joystick UART's pty and FIFO",
-              got.size() == 33 && extra.empty() && missing.empty(),
+                            "the joystick UART's pty and FIFO, and the +3 floppy interface",
+              got.size() == 39 && extra.empty() && missing.empty(),
               "extra: " + join(extra) + "; missing: " + join(missing));
     }
     {

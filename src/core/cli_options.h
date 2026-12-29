@@ -1401,6 +1401,9 @@ inline const char* browser_refusal(OptId id) {
     case OptId::Sdcard2: case OptId::Sdcard2Readonly:
     case OptId::Sdcard2Writes: case OptId::Sdcard2WritesReset:
         return "not available in the browser build (a page has no second SD card)";
+    case OptId::Floppy: case OptId::DiskA: case OptId::DiskB:
+    case OptId::DiskAReadonly: case OptId::DiskBReadonly: case OptId::DiskSave:
+        return "not available in the browser build (a page cannot insert a floppy disk)";
     default:
         return nullptr;
     }
