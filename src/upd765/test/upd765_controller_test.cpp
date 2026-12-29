@@ -519,10 +519,10 @@ void seek_rows()
         rig.host.sense();
         rig.host.sense();
         rig.host.send({0x0F, 0, 30});
-        rig.host.wait_rqm();
+        rig.host.wait(176);  // CB has fallen (F7C-SEK-10)
         const std::uint8_t one = rig.fdc.read_status(rig.host.now);
         rig.host.send({0x0F, 1, 30});
-        rig.host.wait_rqm();
+        rig.host.wait(176);
         const std::uint8_t two = rig.fdc.read_status(rig.host.now);
         check("F7C-SEK-07", "MSR during seeks: DnB only, 81 then 83 (NEC83 p.473)",
               one == 0x81 && two == 0x83, hex(&one, 1) + hex(&two, 1));
@@ -2000,8 +2000,9 @@ std::string transcript(const std::vector<Step>& steps, bool swap, int cylinder =
         log += std::to_string(step.first) + " ";
     for (const auto& load : bus.head_loads)
         log += std::to_string(load.first) + (load.second ? "L " : "U ");
-    for (const auto& b : bus.track(0, cylinder).bytes)
-        log += std::to_string(b.value) + (b.mark ? "m" : "");
+    for (const int unit : {0, 2})  // the tracks the cases write
+        for (const auto& b : bus.track(unit, unit ? 0 : cylinder).bytes)
+            log += std::to_string(b.value) + (b.mark ? "m" : "");
     return log;
 }
 
@@ -2156,47 +2157,61 @@ void handshake_rows()
               kept + "/ " + shifted + "/ " + hex(&forgotten, 1));
     }
     {
-        // What the status shows between the command and the first data byte.
-        const auto first = [](Rig& rig, const Bytes& cmd) {
-            rig.nine();
-            rig.host.send(cmd);
-            rig.host.wait(300);
-            return rig.host.status();
+        // The status after a command (KT: 10h after the last byte, seek_test5,
+        // and EXM seen in READ ID, read_id_exec; HC: 270 clocks to EXM with the
+        // head down, DIO 40 later). `loaded` is the clocks until the head is.
+        const auto course = [](Rig& rig, const Bytes& cmd, Clock loaded) {
+            rig.host.send(Bytes(cmd.begin(), cmd.end() - 1));
+            rig.host.wait_rqm();
+            const Clock t = rig.host.now;
+            rig.fdc.write_data(cmd.back(), t);
+            Bytes got;
+            for (const Clock at : {Clock{100}, loaded - 1, loaded, loaded + 39, loaded + 40})
+                got.push_back(rig.fdc.read_status(t + at));
+            rig.host.now = t + loaded + 40;
+            return got;
         };
-        const auto at_data = [](Rig& rig) {
-            while (!(rig.host.status() & 0x80)) {
-                rig.host.now = rig.fdc.next_event();
-                rig.fdc.run_until(rig.host.now);
-            }
-            return rig.host.status();
-        };
-        Bytes got;
+        const Bytes reading{0x10, 0x10, 0x30, 0x30, 0x70};
+        const Bytes writing{0x10, 0x10, 0x30, 0x30, 0x30};
         Rig read;
-        got.push_back(first(read, read_cmd(1, 1)));
-        got.push_back(at_data(read));
-        read.fdc.read_data(read.host.now);
-        std::uint8_t state[Controller::kStateSize];
-        read.fdc.save(state);  // between two bytes: nothing is offered
-        Controller loaded(read.bus);
-        const bool ok = loaded.load(state, sizeof state);
-        got.push_back(read.host.status());
-        got.push_back(loaded.read_status(read.host.now));
+        read.nine();
+        const Bytes first = course(read, read_cmd(1, 1), 16384);
+        const Result r1 = read.host.finish();
+        const Bytes again = course(read, read_cmd(1, 1), 270);  // the same controller
+        const Result r2 = read.host.finish();
         Rig write;
-        got.push_back(first(write, read_cmd(1, 1, 0x45)));
-        got.push_back(at_data(write));
+        write.nine();
+        const Bytes wrote = course(write, read_cmd(1, 1, 0x45), 16384);
         Rig id;
-        got.push_back(first(id, {0x4A, 0x00}));
-        bool silent = true;
-        while (id.host.status() != 0x50) {
-            silent = silent && id.host.status() == 0x10;
-            ++id.host.now;
-            id.fdc.run_until(id.host.now);
+        id.nine();
+        const Bytes ids = course(id, {0x4A, 0x00}, 16384);
+        Rig dma;
+        dma.host.send({0x03, 0xA1, 0x02});
+        dma.nine();
+        const Bytes quiet = course(dma, read_cmd(1, 1), 16384);
+        check("F7C-REG-08", "CB alone until the head is loaded, then EXM, DIO 40 clocks later for a "
+              "reading command, READ ID included; CB alone in DMA mode (HC; KT seek, read id)",
+              first == reading && again == reading && wrote == writing && ids == reading &&
+                  quiet == Bytes{0x10, 0x10, 0x10, 0x10, 0x10} &&
+                  is(r1, {0x40, 0x80, 0, 0, 0, 1, 2}) && is(r2, {0x40, 0x80, 0, 0, 0, 1, 2}),
+              hex(first) + hex(again) + hex(wrote) + hex(ids) + hex(quiet));
+    }
+    {
+        // KT did_exec_happen: poll until EXM, or until the result phase.
+        Rig rig;
+        rig.nine();
+        rig.host.send(read_cmd(0x77, 0x77));
+        bool exm = false;
+        for (int i = 0; i < 4'000'000 && !exm; ++i) {
+            const std::uint8_t status = rig.host.status();
+            exm = (status & 0x20) != 0;
+            if ((status & 0xD0) == 0xD0)
+                break;
+            rig.host.wait(44);
         }
-        got.push_back(id.host.status());
-        check("F7C-REG-08", "a polled command shows CB alone until its first data byte, READ ID "
-              "all through (KT read, read id: 10h)",
-              ok && silent && got == Bytes{0x10, 0xF0, 0x70, 0x70, 0x10, 0xB0, 0x10, 0x50},
-              hex(got));
+        const Result r = rig.host.finish();
+        check("F7C-REG-09", "a program that waits for EXM sees it when the sector is missing",
+              exm && is(r, {0x40, 0x04, 0, 0, 0, 0x77, 2}), show(r));
     }
 }
 
@@ -2257,11 +2272,130 @@ void stepping_rows()
         const std::size_t pulses = rig.bus.steps.size();
         rig.host.wait(11 * 131072);
         const Bytes sis = rig.host.sense();
-        check("F7C-SEK-09", "READ ID given while the seek steps runs at once: the cylinder under "
-              "the head, and the seek goes on (KT seek)",
+        check("F7C-SEK-09", "READ ID given while the seek steps runs at once: the cylinder where "
+              "the head stands, and the seek goes on after it (KT seek; NEC87 5-5)",
               !r.hung && r.result.size() == 7 && r.result[0] == 0 && r.result[3] == 2 &&
                   pulses == 2 && sis == Bytes{0x20, 10},
               show(r) + std::to_string(pulses) + " " + hex(sis));
+    }
+    {
+        // The status 175 and 176 clocks after the last byte of SEEK, RECALIBRATE.
+        Bytes got;
+        for (const Bytes& command : {Bytes{0x0F, 0, 30}, Bytes{0x07, 0}}) {
+            Rig rig;
+            rig.bus.units[0].cylinder = 5;
+            if (command[0] == 0x0F) {
+                rig.host.send({command[0], command[1]});
+            } else {
+                rig.host.send({command[0]});
+            }
+            rig.host.wait_rqm();
+            const Clock t = rig.host.now;
+            rig.fdc.write_data(command.back(), t);
+            got.push_back(rig.fdc.read_status(t + 175));
+            got.push_back(rig.fdc.read_status(t + 176));
+        }
+        check("F7C-SEK-10", "CB stays 176 clocks after the last byte of SEEK and RECALIBRATE (HC; "
+              "KT seek_busy sees it for the seek)",
+              got == Bytes{0x91, 0x81, 0x91, 0x81}, hex(got));
+    }
+    // Pulses given while the chip is in an execution phase.
+    const auto pulses_in = [](const Bus& bus, Clock from, Clock to) {
+        int n = 0;
+        for (const auto& s : bus.steps)
+            n += s.first > from && s.first < to;
+        return n;
+    };
+    {
+        Rig rig;
+        rig.host.send({0x03, 0xA1, 0x03});
+        rig.bus.units[1].ready = true;
+        rig.nine(9, 0, 2);
+        rig.host.wait(10000);
+        rig.host.sense();
+        rig.host.sense();
+        rig.host.send({0x0F, 1, 29});  // another unit
+        rig.host.send({0x0F, 0, 29});
+        rig.host.wait(88'000);  // two pulses each
+        const Clock from = rig.host.now;
+        rig.host.send(read_cmd(1, 9, 0x46, 2));
+        const Result r = rig.host.finish();
+        const std::size_t before = rig.bus.steps.size();
+        const int during = pulses_in(rig.bus, from, r.end);
+        const Clock first_after = before > 4 ? rig.bus.steps[4].first : 0;
+        rig.host.wait(40 * 49152);
+        const Bytes one = rig.host.sense();
+        const Bytes two = rig.host.sense();
+        check("F7C-SEK-11", "READ DATA during two seeks: no unit gets a pulse, the track reads "
+              "whole, the pulses due go out as the execution phase ends and both seeks end at NCN "
+              "(NEC87 5-5; AN8)",
+              is(r, {0x40, 0x80, 0, 2, 0, 9, 2}) && r.data.size() == 4608 && during == 0 &&
+                  first_after == r.end && one == Bytes{0x20, 29} && two == Bytes{0x21, 29} &&
+                  rig.bus.units[0].cylinder == 29,
+              show(r) + std::to_string(during) + " " + hex(one) + hex(two));
+    }
+    {
+        Rig rig;
+        rig.host.send({0x03, 0xA1, 0x03});
+        for (int c = 0; c < 30; ++c)
+            rig.nine(9, 0, c);
+        const auto values = [&rig](int cylinder) {
+            Bytes v;
+            for (const fake::Byte& b : rig.bus.track(0, cylinder).bytes)
+                v.push_back(b.value);
+            return v;
+        };
+        std::vector<Bytes> old;
+        for (int c = 0; c < 30; ++c)
+            old.push_back(values(c));
+        rig.host.wait(10000);
+        rig.host.sense();
+        rig.host.send({0x0F, 0, 29});
+        rig.host.wait(88'000);
+        const Result w = rig.host.run(read_cmd(1, 9, 0x45, 2), pattern(4608));
+        std::string changed;
+        for (int c = 0; c < 30; ++c)
+            if (values(c) != old[c])
+                changed += std::to_string(c) + " ";
+        rig.host.wait(40 * 49152);
+        const Bytes sis = rig.host.sense();
+        check("F7C-SEK-12", "WRITE DATA during a seek changes the track under the head and no "
+              "other, and the seek ends at NCN (NEC87 5-5; AN8)",
+              is(w, {0x40, 0x80, 0, 2, 0, 9, 2}) && changed == "2 " && sis == Bytes{0x20, 29},
+              show(w) + changed + hex(sis));
+    }
+    {
+        // A recalibrate is held too, though its counter says cylinder 0 already.
+        Rig rig;
+        rig.host.send({0x03, 0xA1, 0x03});
+        rig.bus.units[0].cylinder = 5;
+        rig.nine(9, 0, 4);
+        rig.host.send({0x07, 0});
+        rig.host.wait(10'000);  // one pulse
+        const Clock from = rig.host.now;
+        rig.host.send(read_cmd(1, 9, 0x46, 4));
+        const Result r = rig.host.finish();
+        const int during = pulses_in(rig.bus, from, r.end);
+        rig.host.wait(40 * 49152);
+        const Bytes sis = rig.host.sense();
+        // A pulse not yet due when the execution phase ends keeps its time.
+        Rig slow;
+        slow.host.send({0x03, 0x01, 0x03});  // SRT 0: 131072 clocks a step
+        slow.nine();
+        slow.nine(9, 0, 1);
+        slow.host.send({0x0F, 0, 5});
+        slow.host.wait(10'000);
+        const Result id = slow.host.run({0x4A, 0x00});
+        slow.host.wait(131072);
+        const Clock gap = slow.bus.steps.size() > 1
+                              ? slow.bus.steps[1].first - slow.bus.steps[0].first
+                              : 0;
+        check("F7C-SEK-13", "a recalibrate gets no pulse in an execution phase either; a pulse not "
+              "yet due at its end keeps its time (NEC87 5-5; our choice)",
+              is(r, {0x40, 0x80, 0, 4, 0, 9, 2}) && r.data.size() == 4608 && during == 0 &&
+                  sis == Bytes{0x20, 0} && id.end < slow.bus.steps[0].first + 131072 &&
+                  gap == 131072,
+              show(r) + std::to_string(during) + " " + hex(sis) + std::to_string(gap));
     }
 }
 
@@ -2337,8 +2471,8 @@ void long_format_rows()
         rig.host.wait(20'000'000);
         rig.host.sense();
         const Result r = rig.host.run({0x4A, 0x04});
-        check("F7C-RID-03", "no ID: 44 01 00, C = PCN, H and N as last read, R = HD/US (6128 P48; "
-              "R our choice)", is(r, {0x44, 0x01, 0, 9, 1, 4, 3}), show(r));
+        check("F7C-RID-03", "no ID: 44 01 00, C = PCN, H and N as last read (6128 P48), R = 01 "
+              "(KT fdc_gen)", is(r, {0x44, 0x01, 0, 9, 1, 1, 3}), show(r));
     }
 }
 
@@ -2379,6 +2513,7 @@ void state_rows()
             {"not ready", {{read_cmd(1, 1, 0x46, 0, 0, 2, 1)}}},
             {"dma mode", {{{0x03, 0x1F, 0x02}}, {read_cmd(1, 1)}}},
             {"version, invalid", {{{0x10}}, {{0x1F}}}},
+            {"read while seeking", {{{0x0F, 1, 9}}, {read_cmd(1, 3)}}},
         };
         std::string bad;
         for (const Scenario& c : cases) {
@@ -2410,7 +2545,7 @@ void state_rows()
                            {135, 2},   {136, 2},  {137, 2},   {139, 2},   {140, 3},   {141, 16},
                            {142, 16},  {143, 5},  {152, 3},   {153, 2},   {155, 2},   {158, 2},
                            {220, 0x7F}, {221, 2},
-                           {222, 2},
+                           {229, 0x7F},
                            {250, 1},   {23, 0xFF}};
         std::string accepted;
         Bus bus;

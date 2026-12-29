@@ -47,6 +47,8 @@ constexpr Clock kOverrunMfm = 136;                      // 6128 P49; FM twice as
 // Bytes an MFM read of an N = 0 sector gives, whatever DTL (6128 P46; the
 // datasheet allows N = 0 only in FM, and what stops the count is not known).
 constexpr std::uint32_t kSizeZeroMfmBytes = 80;
+constexpr Clock kDioAfterExm = 40;    // reading commands (HC)
+constexpr Clock kCbAfterSeek = 176;   // HC; KT seek_busy: 2 polls
 constexpr unsigned kRecalibratePulses = 77;             // NEC83 p.474
 
 // Guards against a DriveBus that breaks its contract (our choice).
@@ -309,6 +311,8 @@ std::uint8_t Controller::main_status() const
     const bool dio_low = since >= kDioFallsAfterResult && since < kDioRisesAfterResult;
     switch (static_cast<Phase>(s_.phase)) {
     case Phase::Idle:
+        if (s_.now < s_.status_at)  // a seek or recalibrate has just been accepted
+            return rqm | 0x10 | s_.busy_mask;
         if (since < kCbFallsAfterResult)  // the last result byte has just gone
             return rqm | 0x10 | (since < kDioFallsAfterResult ? 0x40 : 0) | s_.busy_mask;
         return rqm | s_.busy_mask;
@@ -318,17 +322,17 @@ std::uint8_t Controller::main_status() const
     }
     // The end of the execution phase, before the result phase begins.
     const Clock left = s_.step == kFinish ? s_.exec_at - s_.now : kNever;
-    const bool polled = s_.non_dma && s_.data_begun;
+    // EXM, in non-DMA mode only: from the loaded head to the end.
+    const bool polled = s_.non_dma && s_.step != kBegin;
     if (left <= kExmFallsBeforeResult)
         return 0x10 |
                (((polled && reading_direction()) || left <= kDioRisesBeforeResult) ? 0x40 : 0) |
                s_.busy_mask;
-    // No EXM, no RQM, only CB: in DMA mode, and until the first data byte of a
-    // polled command, so during the whole of READ ID (KT).
+    // Only CB: in DMA mode, and until the head is loaded (KT seek, read id).
     if (!polled)
         return 0x10 | s_.busy_mask;
-    return 0x30 | (reading_direction() ? 0x40 : 0) | ((s_.offered || s_.wanted) ? 0x80 : 0) |
-           s_.busy_mask;
+    return 0x30 | ((reading_direction() && s_.now >= s_.status_at) ? 0x40 : 0) |
+           ((s_.offered || s_.wanted) ? 0x80 : 0) | s_.busy_mask;
 }
 
 bool Controller::reading_direction() const
@@ -344,11 +348,21 @@ Encoding Controller::encoding() const
 
 // --- Time -----------------------------------------------------------------
 
+// RW/SEEK is one pin for all drives, and in an execution phase it selects
+// read/write: the step pin is then Fault Reset, so no unit gets a pulse (NEC87
+// 5-5, NEC AN8 "Floppy disk drive interface").
+bool Controller::step_held(const Seek& seek) const
+{
+    // A SEEK whose pulses are all out needs no pin to end.
+    return seek.stage == 1 && (seek.recalibrate || seek.pcn != seek.ncn) &&
+           static_cast<Phase>(s_.phase) == Phase::Execution;
+}
+
 Clock Controller::next_internal() const
 {
     Clock t = std::min(s_.unload_at, s_.deadline);
     for (const Seek& seek : s_.seek)
-        if (seek.stage)
+        if (seek.stage && !step_held(seek))
             t = std::min(t, seek.at);
     if (static_cast<Phase>(s_.phase) == Phase::Execution)
         t = std::min(t, s_.exec_at);
@@ -368,10 +382,10 @@ void Controller::advance(Clock now)
         if (t > now || t == kNever)
             break;
         s_.now = std::max(t, s_.now);
-        // At one instant: step pulses first (a data command waits for them).
+        // At one instant: seeks first.
         bool done = false;
         for (unsigned u = 0; u < 4 && !done; ++u) {
-            if (s_.seek[u].stage && s_.seek[u].at == t) {
+            if (s_.seek[u].stage && !step_held(s_.seek[u]) && s_.seek[u].at == t) {
                 seek_step(u);
                 done = true;
             }
@@ -393,6 +407,12 @@ void Controller::advance(Clock now)
         }
     }
     s_.now = now;
+    // A held step is due when the execution phase ends, or at its own time if
+    // that is later: never earlier than a step period after the last one (our
+    // choice).
+    for (Seek& seek : s_.seek)
+        if (seek.stage && step_held(seek))
+            seek.at = std::max(seek.at, now);
 }
 
 // Look at the READY lines. Between two of your calls they can change in one
@@ -455,6 +475,7 @@ void Controller::start_seek(bool recalibrate)
     seek.ncn = recalibrate ? 0 : s_.command[2];
     seek.head = (s_.command[1] >> 2) & 1;
     seek.count = 0;
+    s_.status_at = std::min(s_.now + kCbAfterSeek, kTimeLimit);
     s_.busy_mask |= static_cast<std::uint8_t>(1u << u);
 
     const DriveLines l = lines(u, s_.now);
@@ -604,7 +625,7 @@ void Controller::start_data_command()
     s_.unit = s_.command[1] & 3;
     s_.head = (s_.command[1] >> 2) & 1;
     s_.st1 = s_.st2 = 0;
-    s_.terminal = s_.overrun = s_.offered = s_.wanted = s_.held = s_.data_begun = 0;
+    s_.terminal = s_.overrun = s_.offered = s_.wanted = s_.held = 0;
     s_.seen_id = s_.wrong_mark = s_.compare = s_.deleted = 0;
     s_.sector_count = 0;
     s_.index = 0;
@@ -616,8 +637,9 @@ void Controller::start_data_command()
                   s_.command[3], s_.command[2]};
         s_.sectors = s_.command[3] ? s_.command[3] : 256;  // SC 0 = 256 (HC)
     } else if (op == Op::ReadId) {
-        s_.idr = {s_.seek[s_.unit].pcn, s_.last_h,
-                  static_cast<std::uint8_t>((s_.head << 2) | s_.unit), s_.last_n};  // 6128 P48
+        // What a failed READ ID reports: C = PCN, H and N of the last ID (6128
+        // P48), R = 01 (KT fdc_gen, Z0765A and UM8272).
+        s_.idr = {s_.seek[s_.unit].pcn, s_.last_h, 1, s_.last_n};
     } else {
         s_.idr = {s_.command[2], s_.command[3], s_.command[4], s_.command[5]};
     }
@@ -696,6 +718,7 @@ void Controller::exec_step()
     switch (s_.step) {
     case kBegin: {
         const Op op = decode(s_.command[0]);
+        s_.status_at = s_.now + kDioAfterExm;  // EXM is up from here
         s_.position = s_.now;
         if (op == Op::Format || op == Op::ReadTrack) {
             s_.step = kIndex;
@@ -1228,7 +1251,6 @@ void Controller::offer(std::uint8_t value, bool last)
 {
     s_.data_register = value;
     s_.offered = 1;
-    s_.data_begun = 1;
     s_.last_byte = last;
     s_.deadline = s_.now + kOverrunMfm * (encoding() == Encoding::MFM ? 1 : 2);
     s_.irq = s_.non_dma;
@@ -1237,7 +1259,6 @@ void Controller::offer(std::uint8_t value, bool last)
 void Controller::want()
 {
     s_.wanted = 1;
-    s_.data_begun = 1;
     s_.held = 0;
     s_.irq = s_.non_dma;
 }
@@ -1373,7 +1394,7 @@ void Controller::fields(Archive& a, State& s)
     a(s.held);
     a(s.result_read_at);
     a(s.shift_carry);
-    a(s.data_begun);
+    a(s.status_at);
 }
 
 // Every value that indexes, selects or times something.
@@ -1385,7 +1406,7 @@ bool Controller::valid(const State& s)
     const auto timer = [&](Clock t) { return t == kNever || (t >= s.now && near(t)); };
     const Phase phase = static_cast<Phase>(s.phase);
     if (s.phase > 3 || s.step > kFinish || !near(s.rqm_at) || !near(s.poll_at) ||
-        s.search_end > s.now + 2 * kMaxIndexWait || !near(s.position) || !timer(s.deadline) || !timer(s.unload_at))
+        s.search_end > s.now + 2 * kMaxIndexWait || !near(s.position) || !near(s.status_at) || !timer(s.deadline) || !timer(s.unload_at))
         return false;
     if (phase == Phase::Execution ? (s.exec_at == kNever || !timer(s.exec_at)) : s.exec_at != kNever)
         return false;
@@ -1403,7 +1424,7 @@ bool Controller::valid(const State& s)
         return false;
     if (s.terminal > 1 || s.overrun > 1 || s.offered > 1 || s.wanted > 1 || s.last_byte > 1 ||
         s.seen_id > 1 || s.wrong_mark > 1 || s.deleted > 1 || s.compare > 2 || s.ready_mask > 15 ||
-        s.busy_mask > 15 || s.sense_unit > 4 || s.held > 1 || s.shift_carry > 1 || s.data_begun > 1)
+        s.busy_mask > 15 || s.sense_unit > 4 || s.held > 1 || s.shift_carry > 1)
         return false;
     if (s.result_read_at != kNever && s.result_read_at > s.now)
         return false;
@@ -1475,7 +1496,7 @@ void Controller::rebase(Clock old_now, Clock new_now)
     else
         detail::shift_time(s_.poll_at, old_now, new_now);
     for (Clock* t : {&s_.now, &s_.rqm_at, &s_.exec_at, &s_.deadline, &s_.unload_at,
-                     &s_.search_end, &s_.position})
+                     &s_.search_end, &s_.position, &s_.status_at})
         detail::shift_time(*t, old_now, new_now);
     for (Seek& seek : s_.seek)
         detail::shift_time(seek.at, old_now, new_now);
