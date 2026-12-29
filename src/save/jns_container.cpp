@@ -223,6 +223,20 @@ std::string manifest_to_json(const Manifest& m) {
         media["tape"] = tape;
     }
 
+    for (int d = 0; d < 2; ++d) {
+        const FloppyInfo& f = m.floppy[d];
+        if (!f.present) continue;
+        json disk = json::object();
+        disk["path"]            = f.path;
+        disk["sha256"]          = f.sha256;
+        disk["write_protected"] = f.write_protected;
+        if (!f.archive.empty()) {
+            disk["archive"] = f.archive;
+            disk["member"]  = f.member;
+        }
+        media[d == 0 ? "floppy_a" : "floppy_b"] = disk;
+    }
+
     if (!m.esxdos_root.empty()) media["esxdos_root"] = m.esxdos_root;
 
     j["media"] = media;
@@ -410,7 +424,7 @@ bool manifest_parse(const std::string& text, Manifest& out,
         // are.
         note_unknown(unknown_keys, "media.", med,
                      {"sdcard", "sdcard2", "roms", "boot_rom_sha256", "tape",
-                      "esxdos_root"});
+                      "esxdos_root", "floppy_a", "floppy_b"});
 
         // `sdcard` (the first card) and `sdcard2` (the second SD card slot, GH #505) share
         // one grammar: the same object, parsed by the same code, into its own SdCardInfo.
@@ -575,6 +589,29 @@ bool manifest_parse(const std::string& text, Manifest& out,
             }
             if (!get_str_key(t, "archive", out.tape.archive, where, why) ||
                 !get_str_key(t, "member", out.tape.member, where, why)) {
+                return false;
+            }
+        }
+
+        for (int d = 0; d < 2; ++d) {
+            const char* key = d == 0 ? "floppy_a" : "floppy_b";
+            if (!med.contains(key)) continue;
+            const json& f = med.at(key);
+            const std::string where = std::string("manifest.media.") + key;
+            if (!f.is_object()) {
+                why = where + " is not an object";
+                return false;
+            }
+            note_unknown(unknown_keys, std::string("media.") + key + ".", f,
+                         {"path", "sha256", "write_protected", "archive", "member"});
+            FloppyInfo& dst = out.floppy[d];
+            dst.present = true;
+            bool present = false;
+            if (!get_str_key(f, "path", dst.path, where, why) ||
+                !get_str_key(f, "sha256", dst.sha256, where, why) ||
+                !get_bool_key(f, "write_protected", dst.write_protected, present, where, why) ||
+                !get_str_key(f, "archive", dst.archive, where, why) ||
+                !get_str_key(f, "member", dst.member, where, why)) {
                 return false;
             }
         }

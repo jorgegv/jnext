@@ -243,6 +243,18 @@ struct BlobDecl {
     bool operator!=(const BlobDecl& o) const { return !(*this == o); }
 };
 
+/// `media.floppy_a` / `media.floppy_b` (GH #657): the disk in a drive of the +3 floppy
+/// interface, by the file it came from. Its contents travel as `mem/floppy_<d>.bin` only when the
+/// disk was changed or has no file.
+struct FloppyInfo {
+    bool        present = false;
+    bool        write_protected = false;
+    std::string path;
+    std::string sha256;    ///< of the file bytes as last read or written
+    std::string archive;   ///< the .zip it was taken from ("" = a plain file)
+    std::string member;
+};
+
 struct Manifest {
     uint32_t    format_version = kFormatVersion;
     std::string created;          ///< ISO-8601 UTC; provenance only
@@ -256,6 +268,7 @@ struct Manifest {
     SdCardInfo  sdcard2;
     RomDigests  roms;
     TapeInfo    tape;
+    FloppyInfo  floppy[2];
     PreviewInfo preview;
 
     /// `media.esxdos_root` — `--esxdos-stub-root`. The open handles travel in

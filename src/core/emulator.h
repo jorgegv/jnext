@@ -1,7 +1,7 @@
 #pragma once
 
 namespace jnext { namespace save { class StateDesc; } }
-namespace jnext { namespace zip { class Reader; } namespace jns { struct Manifest; struct Verdict; } }
+namespace jnext { namespace zip { class Reader; } namespace jns { struct Manifest; struct Verdict; class SnapshotWriter; } }
 
 #include <cstdint>
 #include <array>
@@ -45,6 +45,7 @@ namespace jnext { namespace zip { class Reader; } namespace jns { struct Manifes
 #include "peripheral/multiface.h"
 #include "peripheral/nmi_source.h"
 #include "peripheral/sd_card.h"
+#include "peripheral/plus3_floppy.h"
 #include "input/keyboard.h"
 #include "input/joystick.h"
 #include "input/joy_source.h"
@@ -344,6 +345,26 @@ public:
     /// (emulator_cold_boot()), saying so: it is made after the reset instead
     /// of being destroyed with the old machine.
     void carry_sd_card_change(SdCardChange change);
+
+    // ── The +3 floppy interface (GH #657) ───────────────────────────────
+    /// The interface and its disks; nullptr unless it is attached to an issue 5 board.
+    Plus3Floppy*       floppy()       { return floppy_.get(); }
+    /// Preferences changes it on a running machine; nothing but the exit reads it.
+    void set_floppy_save_on_exit(bool on) { config_.floppy_save_on_exit = on; }
+    const Plus3Floppy* floppy() const { return floppy_.get(); }
+    /// Put the DSK/EDSK `path` into drive `d` (0 = A). False with `why`; the drive keeps what it
+    /// had. The rewind buffer is cleared: the disks are not part of a rewind.
+    bool floppy_insert(int d, const std::string& path, bool read_only, std::string& why);
+    void floppy_eject(int d);
+    void floppy_set_write_protect(int d, bool on);
+    bool floppy_save(int d, std::string& why);
+    bool floppy_save_as(int d, const std::string& path, std::string& why);
+    /// `--load x.dsk`: insert into drive A and, on the +3 personality, arm the typist that presses
+    /// ENTER on the "Loader" menu entry. False (and logged) with no interface or a bad image.
+    bool load_dsk(const std::string& path);
+    /// The host cold boot carries the drives (with their disks) over to the rebuilt machine.
+    std::unique_ptr<Plus3Floppy> take_floppy();
+    void carry_floppy(std::unique_ptr<Plus3Floppy> floppy) { floppy_ = std::move(floppy); }
 
     /// Why `image` cannot be mounted as an SD card ("" = it can): not a regular
     /// file, unreadable, or a ZIP archive. The one check a live change and the
@@ -2220,6 +2241,27 @@ private:
     bool    nr_02_bus_reset_ = false;
     SdCardDevice    sd_card_;
     SdCardDevice    sd_card2_;   // the second socket, SPI index 1 (GH #505)
+
+    // GH #657. Host state like the SD cards: kept across an in-place init(), carried over a cold
+    // boot by emulator_cold_boot().
+    std::unique_ptr<Plus3Floppy> floppy_;
+    // port_1ffd_mtr_n, active-high here (zxnext.vhd:3744-3761): every board has the latch.
+    bool     port_1ffd_motor_ = false;
+    void     update_floppy_motor_();
+    bool     floppy_bus_live_() const;
+    uint8_t  floppy_port_read_(uint16_t port);
+    void     floppy_port_write_(uint8_t v);
+    /// The drive's time: the master cycle of the data edge of the I/O cycle in progress.
+    uint64_t floppy_now_() const { return io_read_sample_cycle(2); }
+    /// NR 0x80 bit 7 holds the CPU at 3.5 MHz (zxnext.vhd:5816-5820, expbus_speed "00").
+    static CpuSpeed expbus_cpu_speed_(uint8_t nr07, bool bus_on);
+    void     init_floppy_(const EmulatorConfig& cfg, uint64_t old_clock);
+    bool     floppy_insert_at_(int d, const std::string& path, bool read_only, uint64_t master,
+                               std::string& why);
+    bool     save_jns_floppy_(jnext::jns::SnapshotWriter& w, std::string& why);
+    void     load_jns_floppy_(const jnext::zip::Reader& zip, const jnext::jns::Manifest& m,
+                              jnext::JnsLoadReport& report);
+    bool     floppy_save_impl_(int d, const std::string* path, std::string& why);
     Renderer        renderer_;
     Keyboard        keyboard_;
     // Task 19 (instant TAP load) — FUSE-style phantom typist. Idle by
@@ -2277,6 +2319,7 @@ private:
     uint8_t  jns_prefix_pending_    = 0;   ///< 0 none, 1 DD, 2 FD
     bool     jns_joy_uart_present_  = false;
     bool     jns_multiface_present_ = true;
+    bool     jns_port_1ffd_motor_   = false;   // GH #657
 
     /// What the last `.jns` file operation reported. Held here so every
     /// frontend reads it the same way instead of each threading its own

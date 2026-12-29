@@ -24,6 +24,9 @@ if(SOURCES)
     # the OS-library requirement belongs with the code that needs it, and it
     # still arrives here transitively.
     target_link_libraries(jnext_peripheral PUBLIC esp01)
+    # The floppy library (src/upd765, GH #657), self-contained like esp01; the adapter is
+    # plus3_floppy.*, whose header includes its headers (PUBLIC).
+    target_link_libraries(jnext_peripheral PUBLIC upd765)
 else()
     add_library(jnext_peripheral INTERFACE)
     target_include_directories(jnext_peripheral INTERFACE ${CMAKE_SOURCE_DIR}/src)

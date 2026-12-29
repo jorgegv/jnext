@@ -290,10 +290,16 @@ bool Emulator::init(const EmulatorConfig& cfg, bool preserve_memory)
     // (clock_ went from ~113M back to 0, but frame_end stayed at 113M),
     // turning every supervisor soft reset into a ~28M-iteration spin
     // that lost all scheduled INT events and stalled iff1=0 forever.
+    const uint64_t floppy_old_clock = clock_.get();
     if (!preserve_memory) {
         clock_.reset();
     }
-    clock_.set_cpu_speed(cfg.cpu_speed);
+    // A reset copies NR 0x80 bit 3 into bit 7 (zxnext.vhd:2191): with the bus then on, the CPU
+    // runs at 3.5 MHz whatever speed was configured (GH #657).
+    const bool bus_on_after_reset = (nextreg_.cached(0x80) & 0x08) != 0;
+    clock_.set_cpu_speed(bus_on_after_reset ? CpuSpeed::MHZ_3_5 : cfg.cpu_speed);
+    port_1ffd_motor_ = false;   // port_1ffd_mtr_n is reset on every reset (zxnext.vhd:3748)
+    if (!preserve_memory) init_floppy_(cfg, floppy_old_clock);
     // GH #305 — publish the counter's unit for a HARD reset, where the
     // counter is zeroed with the clock (the divisor is this CPU's own, GH #551,
     // so a new machine does not inherit another's). A SOFT reset keeps the counter
@@ -735,7 +741,8 @@ bool Emulator::init(const EmulatorConfig& cfg, bool preserve_memory)
     const MachineType init_machine_type =
         preserve_memory ? mmu_.machine_type() : cfg.type;
     contention_.build(init_machine_type);
-    contention_.set_cpu_speed(static_cast<uint8_t>(cfg.cpu_speed) & 0x03);
+    contention_.set_cpu_speed(
+        bus_on_after_reset ? 0 : static_cast<uint8_t>(cfg.cpu_speed) & 0x03);
     contention_.set_zero_wait28(cfg.experimental_core_30303);
     contention_.set_turbo(false);   // reset clears NR 0x07 and with it turbo (GH #639, T6)
     cpu_.set_core30303_ops(cfg.experimental_core_30303);
@@ -1111,27 +1118,10 @@ bool Emulator::init(const EmulatorConfig& cfg, bool preserve_memory)
                     // VHDL zxnext.vhd:4312:
                     //   when "0001" => mf_port_dat <=
                     //     "0000" & (NOT port_1ffd_mtr_n) & port_1ffd_reg;
-                    // VHDL zxnext.vhd:3744-3761 — the motor-N flip-flop is
-                    // forced to '1' (motor off) on every clock while
-                    // `nr_81_expbus_fdc = '0'` (the priority-2 elsif at
-                    // :3751-3753), regardless of the most recent port 0x1FFD
-                    // bit-3 write. Only when `nr_81_expbus_fdc = '1'` is the
-                    // motor latch updated to `NOT cpu_do(3)` on the port
-                    // 0x1FFD write at :3755-3757. Therefore:
-                    //   nr_81_expbus_fdc = '1' (NR 0x81 bit 3 = 1):
-                    //     readback bit 3 = NOT motor_n = cpu_do(3)
-                    //   nr_81_expbus_fdc = '0' (default; FDC disabled):
-                    //     readback bit 3 = NOT '1' = '0'
-                    // V14-NMP-01 (Pass-14 verify-audit fix): pre-fix returned
-                    // `port_1ffd_ & 0x0F` unconditionally, leaking the user's
-                    // last cpu_do(3) write through bit 3 even when FDC was
-                    // disabled (the jnext default — NR 0x81 power-on = 0x00).
-                    // jnext doesn't model the FDC pin per se, but the motor
-                    // latch is observable through this MF+3 readback path.
+                    // The motor latch (zxnext.vhd:3744-3761), held off while
+                    // nr_81_expbus_fdc = 0, not the stored 0x1FFD byte.
                     const uint8_t reg_lo3 = static_cast<uint8_t>(mmu_.port_1ffd() & 0x07);
-                    const bool fdc_en = (nr_81_ & 0x08) != 0;
-                    const uint8_t mtr_bit = fdc_en ? static_cast<uint8_t>(mmu_.port_1ffd() & 0x08)
-                                                   : static_cast<uint8_t>(0x00);
+                    const uint8_t mtr_bit = port_1ffd_motor_ ? 0x08 : 0x00;
                     return static_cast<uint8_t>(mtr_bit | reg_lo3);
                 }
                 case 0x7:  // 0x7xxx — port_7ffd readback (full 8-bit reg)
@@ -2384,8 +2374,10 @@ bool Emulator::init(const EmulatorConfig& cfg, bool preserve_memory)
         // lets Emulator::run_frame()'s post-instruction tick (where the
         // CPU is naturally bus-idle) commit shadow → effective via
         // commit_pending_cpu_speed_on_bus_idle(). G142 closure.
-        clock_.set_pending_cpu_speed(speed);
-        contention_.set_pending_cpu_speed(v & 0x03);
+        const CpuSpeed effective =
+            expbus_cpu_speed_(v, nmi_source_.expbus_eff_en());   // GH #657: 3.5 MHz with the bus on
+        clock_.set_pending_cpu_speed(effective);
+        contention_.set_pending_cpu_speed(static_cast<uint8_t>(effective));
         // Core 3.03.03 turbo bit (bit 2), committed with the speed. Interim
         // spec from measurements (GH #639, assumptions T1/T6); reserved in
         // 3.02.03, so the default mode never sees it.
@@ -3761,6 +3753,8 @@ bool Emulator::init(const EmulatorConfig& cfg, bool preserve_memory)
         // Pass-3 verify-audit (Task 2): pre-fix this bit was hard-
         // coded zero on readback.
         nr_02_bus_reset_ = (v & 0x80) != 0;
+        // GH #657: the same pin is the expansion bus RESET (zxnext_top_issue5.vhd:882).
+        if (nr_02_bus_reset_ && floppy_) floppy_->reset(floppy_now_());
 
         // VHDL zxnext.vhd:3879-3880 — NR 0xDA `nr_da_iotrap_cause`
         // clears when NR 0x02 is written with bit 4 = 0 (the
@@ -5022,7 +5016,7 @@ bool Emulator::init(const EmulatorConfig& cfg, bool preserve_memory)
     //
     // (G162 closure — MF-G162-02 in nmi_test plan.)
     port_.register_handler(0xF003, 0x2001,
-        [this](uint16_t) -> uint8_t {
+        [this](uint16_t port) -> uint8_t {
             // 0x2FFD READ — trap (VHDL:3835 port_2ffd_rd term).
             // When NR 0xD8 bit 0 is off, VHDL's `port_2ffd` decode is
             // false, no other internal decode responds at this address,
@@ -5036,13 +5030,13 @@ bool Emulator::init(const EmulatorConfig& cfg, bool preserve_memory)
                 if (nmi_accept_cause_()) {
                     nr_da_iotrap_cause_ = 0x01;
                 }
-                return 0xFF;  // FDC data port — open bus, FDC unmodelled.
+                return floppy_port_read_(port);  // FF with no drive live
             }
-            return 0xFF;  // undecoded — cpu_di <= X"FF" (zxnext.vhd:1877)
+            return floppy_port_read_(port);   // not trapped: FF unless a drive is live
         },
         nullptr);  // 0x2FFD WRITE: VHDL-only port_2ffd_wr is NOT an iotrap source.
     port_.register_handler(0xF003, 0x3001,
-        [this](uint16_t) -> uint8_t {
+        [this](uint16_t port) -> uint8_t {
             // 0x3FFD READ — trap (VHDL:3835 port_3ffd_rd term).
             if (nr_d8_io_trap_fdc_en_) {
                 nmi_source_.strobe_iotrap();
@@ -5051,9 +5045,9 @@ bool Emulator::init(const EmulatorConfig& cfg, bool preserve_memory)
                 if (nmi_accept_cause_()) {
                     nr_da_iotrap_cause_ = 0x02;
                 }
-                return 0xFF;
+                return floppy_port_read_(port);
             }
-            return 0xFF;  // undecoded — cpu_di <= X"FF" (zxnext.vhd:1877)
+            return floppy_port_read_(port);   // not trapped: FF unless a drive is live
         },
         [this](uint16_t, uint8_t v) {
             // 0x3FFD WRITE — trap (VHDL:3835 port_3ffd_wr term).
@@ -5068,6 +5062,7 @@ bool Emulator::init(const EmulatorConfig& cfg, bool preserve_memory)
                     nr_d9_iotrap_write_ = v;
                 }
             }
+            floppy_port_write_(v);   // the drive strobe is separate from the trap (:1695)
             // The port_3ffd and port_7ffd decodes run in PARALLEL
             // (zxnext.vhd:2593, :2601): 7FFD only excludes port_1ffd, so a
             // 0x3FFD write also pages unless +3 timing needs A14=1. Decline,
@@ -5081,6 +5076,12 @@ bool Emulator::init(const EmulatorConfig& cfg, bool preserve_memory)
     port_.register_handler(0xF003, 0x1001,
         nullptr,
         [this](uint16_t, uint8_t v) {
+            // The motor latch takes bit 3 before the paging enable and lock gates:
+            // its decode is port_xffd and A13:12 = 01 alone (zxnext.vhd:3755).
+            if (nr_81_ & 0x08) {
+                port_1ffd_motor_ = (v & 0x08) != 0;
+                update_floppy_motor_();
+            }
             // VHDL zxnext.vhd:2599: gated by port_1ffd_io_en (NR 0x82 bit 3).
             // With the gate off port_1ffd is 0, so the 0x7FFD decode
             // (:2593, `... and port_1ffd=0`) fires for this address instead:
@@ -6109,6 +6110,9 @@ bool Emulator::init(const EmulatorConfig& cfg, bool preserve_memory)
     nextreg_.set_write_handler(0x81, [this](uint8_t v) -> uint8_t {
         nr_81_ = v;
         nmi_source_.set_expbus_debounce_disable((v & 0x20) != 0);
+        // zxnext.vhd:3751: the motor latch is held off while nr_81_expbus_fdc = 0.
+        if ((v & 0x08) == 0) port_1ffd_motor_ = false;
+        update_floppy_motor_();
         return v;
     });
     // V11-NMP-01 (Pass-11 verify-audit fix): VHDL zxnext.vhd:5496 hardwires
@@ -6155,6 +6159,12 @@ bool Emulator::init(const EmulatorConfig& cfg, bool preserve_memory)
         // above), so the helper sees the fresh state when consulted —
         // no override needed for NR 0x80 itself.
         propagate_effective_port_enables();
+        // GH #657: 3.5 MHz while the bus is on (committed at bus idle, like NR 0x07), and
+        // the drive motor follows the bus (the pin is inactive while it is off).
+        const CpuSpeed speed = expbus_cpu_speed_(nextreg_.cached(0x07), (v & 0x80) != 0);
+        clock_.set_pending_cpu_speed(speed);
+        contention_.set_pending_cpu_speed(static_cast<uint8_t>(speed));
+        update_floppy_motor_();
         return v;
     });
 
@@ -7851,6 +7861,18 @@ bool Emulator::init(const EmulatorConfig& cfg, bool preserve_memory)
             nextreg_.write(0x83, 0xFF & 0x3F);
             nextreg_.write(0x84, nr84_and);
             nextreg_.write(0x85, 0x8F & 0x03);
+        }
+        // DELIBERATE DIFFERENCE FROM THE HARDWARE (owner, GH #657): the +3 personality with
+        // the floppy interface attached powers on with the floppy signals and the expansion
+        // bus on: NR 0x81 = 0x08 and NR 0x80 = 0x88 (bit 3 keeps them on across a reset).
+        // A real KS3 user types these (OUT 9275/9531) and then resets; without it the +3
+        // ROM, which probes the drive once at start, finds no controller.
+        if (floppy_ && cfg.type == MachineType::ZX_PLUS3) {
+            nextreg_.write(0x81, 0x08);
+            nextreg_.write(0x80, 0x88);
+            clock_.set_cpu_speed(CpuSpeed::MHZ_3_5);
+            contention_.set_cpu_speed(0);
+            cpu_.set_tstate_divisor(clock_.cpu_divisor());
         }
     }
     propagate_effective_port_enables();
@@ -14153,7 +14175,14 @@ void Emulator::soft_reset()
     // installed. All FF-based state (CPU, MMU slots, NextReg, peripherals)
     // is reset via init()'s subsystem-reset loop — no separate pre-init
     // reset dance needed.
+    // GH #657: the bus RESET pin pulses on a soft reset while the bus is on, before it or
+    // after the reset has copied NR 0x80 bit 3 into bit 7 (zxnext_top_issue5.vhd:875-882).
+    const bool bus_was_on = nmi_source_.expbus_eff_en();
     init(config_, /*preserve_memory=*/true);
+    if (floppy_) {
+        if (bus_was_on || nmi_source_.expbus_eff_en()) floppy_->reset(clock_.get());
+        update_floppy_motor_();
+    }
 
     // The firmware's handover to NextZXOS (instant boot): a soft reset made after the machine
     // type was committed (VHDL zxnext.vhd:1102/5147, NR 0x03 config mode clear). Not state.
@@ -16002,6 +16031,17 @@ void Emulator::save_state(StateWriter& w) const
     sd_card2_.save_state(w);
     put_sentinel();   // "sdcard2"
 
+    // GH #657: the motor latch, on every board (the Multiface reads it), then on an issue 5
+    // board a fixed-size block of the floppy controller and drive mechanics, zero when no
+    // interface is attached, so the stream length depends on the board alone. Disk contents
+    // are not rewound, as the SD card's are not.
+    w.write_bool(port_1ffd_motor_);
+    if (config_.board == Board::Issue5) {
+        if (floppy_) floppy_->save_state(w);
+        else Plus3Floppy::save_detached_state(w);
+    }
+    put_sentinel();   // "floppy"
+
     // Task 60b — bounds check: a snapshot buffer smaller than the state
     // stream would previously scribble past the allocation silently; the
     // StateWriter now suppresses the write and latches a sticky flag.
@@ -16023,6 +16063,7 @@ void Emulator::close_fast_boot_(const char* reason)
 
 bool Emulator::load_state(StateReader& r)
 {
+    const uint64_t floppy_old_clock = clock_.get();   // GH #657, see the floppy block
     // GH #492: a state from outside this session's own rewind ring carries RAM the
     // bug report cannot vouch for. FIRST, like the epoch bump: a restore that fails
     // part way has overwritten RAM too. A ring restore (rewind, step back) is this
@@ -16228,7 +16269,10 @@ bool Emulator::load_state(StateReader& r)
         // gate re-push isn't clobbered.
         contention_.rebuild_for_type(mmu_.machine_type());
 
-        const uint8_t cs07 = static_cast<uint8_t>(nextreg_.cached(0x07) & 0x03);
+        // GH #657: with the expansion bus on the machine runs at 3.5 MHz, whatever NR 0x07 holds.
+        const bool bus_on = (nextreg_.cached(0x80) & 0x80) != 0;
+        const uint8_t cs07 = static_cast<uint8_t>(expbus_cpu_speed_(nextreg_.cached(0x07), bus_on));
+        if (bus_on) clock_.set_cpu_speed(CpuSpeed::MHZ_3_5);
         contention_.set_cpu_speed(cs07);
         contention_.set_pending_cpu_speed(cs07);
         // Turbo rides in the NextReg cache (GH #639, T6): re-derive it.
@@ -16509,6 +16553,25 @@ bool Emulator::load_state(StateReader& r)
         if (!r.eof()) {
             sd_card2_.load_state(r);
             if (!check_sentinel("sdcard2")) return false;
+            // GH #657: the motor latch and, on an issue 5 board, the floppy block (the
+            // disks stay as they are: they are not rewound).
+            if (!r.eof()) {
+                port_1ffd_motor_ = r.read_bool();
+                if (config_.board == Board::Issue5) {
+                    bool restored = false;
+                    if (floppy_) restored = floppy_->load_state(r);
+                    else r.read_bytes(nullptr, Plus3Floppy::kStateSize);
+                    if (floppy_ && !restored) {
+                        // Recorded with no interface (warm start, instant boot): the live
+                        // drives keep their disks; chip and mechanics start as after a reset.
+                        floppy_->set_motor(false, floppy_old_clock);
+                        floppy_->rebase(floppy_old_clock, clock_.get());
+                        floppy_->reset(clock_.get());
+                        update_floppy_motor_();
+                    }
+                }
+                if (!check_sentinel("floppy")) return false;
+            }
         }
     }
 
@@ -17299,6 +17362,9 @@ EmulatorConfig Emulator::warm_start_boot_config(const EmulatorConfig& live)
     boot_cfg.joy_uart_rx_file.clear();
     boot_cfg.joy_uart_fifo.clear();
     boot_cfg.joy_uart_pty         = false;
+    // GH #657: recorded without the floppy interface; a restore keeps the live drives and disks
+    // (the floppy block of the state, which a detached machine writes as zero).
+    boot_cfg.floppy_attached      = false;
     boot_cfg.pi_uart_fifo_rx.clear();
     boot_cfg.pi_uart_fifo_tx.clear();
     boot_cfg.pi_uart_tcp_port     = 0;

@@ -1,3 +1,4 @@
+#include "platform/floppy_exit.h"
 #include "headless_app.h"
 #include "platform/emulator_boot.h"
 #include "platform/auto_exit.h"
@@ -1163,6 +1164,7 @@ void HeadlessApp::run() {
 void HeadlessApp::shutdown() {
     if (debugger_) log_coverage_summary(*debugger_);   // GH #388
     // GH #389: --export-skoolkit / --export-ghidra, after the coverage they map is final.
+    if (!floppy_at_exit(emulator_) && exit_code_ == 0) exit_code_ = 1;   // GH #657
     if (debugger_ && !write_re_exports_at_exit(*debugger_, config_) && exit_code_ == 0) exit_code_ = 1;
     // GH #492: --bug-report, after the exports, so its log tail ends at the exit.
     if (debugger_ && !write_bug_report_at_exit(emulator_, *debugger_, config_, "headless", sdl_toolkit_version()) && exit_code_ == 0) exit_code_ = 1;
