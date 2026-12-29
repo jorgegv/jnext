@@ -118,7 +118,7 @@ inline Track uniform(unsigned c, unsigned h, unsigned sectors = 9, unsigned n = 
         s.h = static_cast<std::uint8_t>(h);
         s.r = static_cast<std::uint8_t>(first_id + i);
         s.n = static_cast<std::uint8_t>(n);
-        s.data.assign(128u << n, static_cast<std::uint8_t>(c * 16 + h * 8 + s.r));
+        s.data = Bytes(128u << n, static_cast<std::uint8_t>(c * 16 + h * 8 + s.r));
         t.sectors.push_back(s);
     }
     return t;
