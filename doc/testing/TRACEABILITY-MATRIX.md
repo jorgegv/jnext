@@ -31,7 +31,7 @@ mentions them, so a test can no longer be absent from this document.
 | Compositor                                 |   320 |  320 |    0 |    0 |       0 |          0 |
 | Audio                                      |   649 |  649 |    0 |    0 |       0 |          0 |
 | DMA                                        |   405 |  405 |    0 |    0 |       0 |          0 |
-| Floppy library                             |   220 |  220 |    0 |    0 |       0 |          0 |
+| Floppy library                             |   242 |  242 |    0 |    0 |       0 |          0 |
 | DivMMC+SPI                                 |   179 |  179 |    0 |    0 |       0 |          0 |
 | Multiface                                  |    58 |   58 |    0 |    0 |       0 |          0 |
 | CTC+Interrupts                             |   215 |  215 |    0 |    0 |       0 |          0 |
@@ -73,9 +73,9 @@ mentions them, so a test can no longer be absent from this document.
 | Companion: uart_integration_native_test    |     4 |    4 |    0 |    0 |       0 |          0 |
 | Companion: uart_posix_test                 |    71 |   71 |    0 |    0 |       0 |          0 |
 | Companion: nextpi_test                     |   112 |  112 |    0 |    0 |       0 |          0 |
-| **Total**                                  |  7662 | 7662 |    0 |    0 |       0 |          0 |
+| **Total**                                  |  7684 | 7684 |    0 |    0 |       0 |          0 |
 
-Rows the sections above carry: **7662**. Distinct row IDs recorded anywhere in this document (every table, including "Extra coverage"): **7075**. Rows the 284 suites declared in `test/unit-tests.conf` run live: **21021**.
+Rows the sections above carry: **7684**. Distinct row IDs recorded anywhere in this document (every table, including "Extra coverage"): **7097**. Rows the 284 suites declared in `test/unit-tests.conf` run live: **21043**.
 
 The `Rows` column counts rows that publish a **`Status`**, so it equals pass+fail+skip+missing by construction. A further **0** rows live in the 4-column "Extra coverage (not in plan)" tables, which have no `Status` column: their `VHDL file:line` and `Test file:line` ARE recomputed on every run (they were not, for two years — GH #192), and a row asserted nowhere reads `missing` in the location column exactly as it would in a main table. A further **0** rows sit in **0** tables that carry neither column and are therefore not refreshed at all; each says so above itself.
 
@@ -3196,58 +3196,80 @@ Notes and rationale: [FLOPPY-TEST-PLAN-DESIGN.md](FLOPPY-TEST-PLAN-DESIGN.md).
 | F7V-CLK-01 | at the end of the Clock no sum wraps, and the drive state loads | (uPD765 datasheets) | pass | src/upd765/test/upd765_drive_test.cpp:335 |
 | F7V-ST-02 | random sessions continue the same through save and load of every part | (uPD765 datasheets) | pass | src/upd765/test/upd765_drive_test.cpp:472 |
 | F7V-README-01 | the README's program reads back the sector it wrote | (uPD765 datasheets) | pass | src/upd765/test/upd765_drive_test.cpp:488 |
-| K3F-BUS-01 | issue 5, attached, NR 81=08 and 80=80: IN 2FFD is the main status 80 | (uPD765 datasheets) | pass | test/peripheral/plus3_floppy_test.cpp:257 |
-| K3F-BUS-02 | NR 81 bit 3 clear: IN 2FFD is FF (zxnext.vhd:1694) | zxnext.vhd:1694 | pass | test/peripheral/plus3_floppy_test.cpp:262 |
-| K3F-BUS-03 | bus off: IN 2FFD is FF and no byte reaches the controller (top5:2152) | (uPD765 datasheets) | pass | test/peripheral/plus3_floppy_test.cpp:268 |
-| K3F-BUS-04 | NR 80 bit 5: IN 3FFD is FF and the waiting byte is consumed (:1872) | (uPD765 datasheets) | pass | test/peripheral/plus3_floppy_test.cpp:279 |
-| K3F-BUS-05 | issues 2 and 4 have no floppy signals (zxnext.vhd:1681): no interface, FF | zxnext.vhd:1681 | pass | test/peripheral/plus3_floppy_test.cpp:287 |
-| K3F-BUS-06 | decoded by A15:12 and A1:0 only: 2001 and 2FF1 status, 3F01 data, 2FFF not | (uPD765 datasheets) | pass | test/peripheral/plus3_floppy_test.cpp:298 |
-| K3F-BUS-07 | OUT 2FFD is no write strobe (zxnext.vhd:1695) | zxnext.vhd:1695 | pass | test/peripheral/plus3_floppy_test.cpp:305 |
-| K3F-BUS-08 | OUT 3FF9 is Soundrive's while its mode 2 decode is on (:2708), else strobes | (uPD765 datasheets) | pass | test/peripheral/plus3_floppy_test.cpp:314 |
-| K3F-BUS-09 | I/O trap on too: the controller's byte, and the trap's cause 01 (:3835) | (uPD765 datasheets) | pass | test/peripheral/plus3_floppy_test.cpp:322 |
-| K3F-BUS-10 | not attached, every bit on: FF | (uPD765 datasheets) | pass | test/peripheral/plus3_floppy_test.cpp:329 |
-| K3F-MOT-01 | OUT 1FFD bit 3 sets and clears the motor, only with NR 81 bit 3 (:3751) | (uPD765 datasheets) | pass | test/peripheral/plus3_floppy_test.cpp:345 |
-| K3F-MOT-02 | the latch takes bit 3 with paging locked and with NR 82 bit 3 clear (:3757) | (uPD765 datasheets) | pass | test/peripheral/plus3_floppy_test.cpp:357 |
-| K3F-MOT-03 | NR 81 bit 3 off clears the latch, and it stays off when set again (:3751) | (uPD765 datasheets) | pass | test/peripheral/plus3_floppy_test.cpp:366 |
-| K3F-MOT-04 | bus off stops the drive motor; the latch is kept (top5:2152) | (uPD765 datasheets) | pass | test/peripheral/plus3_floppy_test.cpp:375 |
-| K3F-MOT-05 | a soft reset clears the latch (zxnext.vhd:3748) | zxnext.vhd:3748 | pass | test/peripheral/plus3_floppy_test.cpp:383 |
-| K3F-MOT-06 | the MF+3 readback of 1FFD shows the motor latch (zxnext.vhd:4312) | zxnext.vhd:4312 | pass | test/peripheral/plus3_floppy_test.cpp:393 |
-| K3F-RST-01 | a soft reset resets the controller when the bus is on before or after it | (uPD765 datasheets) | pass | test/peripheral/plus3_floppy_test.cpp:423 |
-| K3F-RST-02 | NR 02 bit 7 holds the controller in reset while it is 1 (top5:882) | (uPD765 datasheets) | pass | test/peripheral/plus3_floppy_test.cpp:435 |
-| K3F-RST-03 | after a hard init the disk is still in and reads (the clock was rebased) | (uPD765 datasheets) | pass | test/peripheral/plus3_floppy_test.cpp:446 |
-| K3F-SPD-01 | NR 07=3 then bus on: 3.5 MHz, and NR 07 keeps 3 | (uPD765 datasheets) | pass | test/peripheral/plus3_floppy_test.cpp:463 |
-| K3F-SPD-02 | bus off: 28 MHz again; a soft reset that turns the bus on gives 3.5 MHz | (uPD765 datasheets) | pass | test/peripheral/plus3_floppy_test.cpp:477 |
-| K3F-SPD-03 | NR 07 written while the bus is on is stored, and used when it goes off | (uPD765 datasheets) | pass | test/peripheral/plus3_floppy_test.cpp:488 |
-| K3F-SPD-04 | a state saved with the bus on loads at 3.5 MHz, contention included | (uPD765 datasheets) | pass | test/peripheral/plus3_floppy_test.cpp:503 |
-| K3F-TIM-01 | a read gives a byte every 896 master cycles (250 kbit/s) at 50 and 60 Hz | (uPD765 datasheets) | pass | test/peripheral/plus3_floppy_test.cpp:530 |
-| K3F-TIM-02 | a Z80 loop reads a whole sector: 512 bytes, result 40 80 00 | (uPD765 datasheets) | pass | test/peripheral/plus3_floppy_test.cpp:579 |
-| K3F-TIM-03 | IN reads the status of the I/O cycle: RQM rising 40 cycles into it is seen, 100 is not | (uPD765 datasheets) | pass | test/peripheral/plus3_floppy_test.cpp:556 |
-| K3F-STA-01 | a state restored in the middle of a sector reads on as the unbroken run | (uPD765 datasheets) | pass | test/peripheral/plus3_floppy_test.cpp:677 |
-| K3F-STA-02 | the stream grows only with the interface attached, a disk in or not | (uPD765 datasheets) | pass | test/peripheral/plus3_floppy_test.cpp:693 |
-| K3F-STA-03 | issues 2 and 4 carry no floppy block; the latch comes back after a restore | (uPD765 datasheets) | pass | test/peripheral/plus3_floppy_test.cpp:708 |
-| K3F-STA-04 | .jns with an unmodified disk: its path and hash, no contents, and it is back | (uPD765 datasheets) | pass | test/peripheral/plus3_floppy_test.cpp:719 |
-| K3F-STA-05 | .jns with a changed disk: the changed contents come back, the file is untouched | (uPD765 datasheets) | pass | test/peripheral/plus3_floppy_test.cpp:740 |
-| K3F-STA-06 | a disk file that is missing or different, or a board 2 machine: a warning | (uPD765 datasheets) | pass | test/peripheral/plus3_floppy_test.cpp:761 |
-| K3F-STA-07 | a cut fdc state or a spoiled disk member: it loads with a warning | (uPD765 datasheets) | pass | test/peripheral/plus3_floppy_test.cpp:775 |
-| K3F-STA-08 | inserting and ejecting a disk empties the rewind ring | (uPD765 datasheets) | pass | test/peripheral/plus3_floppy_test.cpp:790 |
-| K3F-FIL-01 | written sectors, exit without saving: the file is unchanged, one warning | (uPD765 datasheets) | pass | test/peripheral/plus3_floppy_test.cpp:804 |
-| K3F-FIL-02 | Save writes the sector where the DSK layout puts it; save on exit writes too | (uPD765 datasheets) | pass | test/peripheral/plus3_floppy_test.cpp:821 |
-| K3F-FIL-03 | no temporary file can be made: an error, and the old file is whole | (uPD765 datasheets) | pass | test/peripheral/plus3_floppy_test.cpp:832 |
-| K3F-FIL-04 | a write protected disk: ST3 bit 6, and it does not change | (uPD765 datasheets) | pass | test/peripheral/plus3_floppy_test.cpp:860 |
-| K3F-FIL-05 | one file in one drive only, by its name and by a symbolic link to it | (uPD765 datasheets) | pass | test/peripheral/plus3_floppy_test.cpp:875 |
-| K3F-FIL-06 | a UTF-8 name with spaces loads; a directory, an empty and a huge file do not | (uPD765 datasheets) | pass | test/peripheral/plus3_floppy_test.cpp:887 |
-| K3F-FIL-07 | a disk from a .zip goes in; Save is refused; Save As works | (uPD765 datasheets) | pass | test/peripheral/plus3_floppy_test.cpp:911 |
-| K3F-FIL-08 | Save puts a new file in place of the old one, which is never rewritten | (uPD765 datasheets) | pass | test/peripheral/plus3_floppy_test.cpp:851 |
-| K3F-REP-01 | the report names the disk, its hash, geometry and state, never its contents | (uPD765 datasheets) | pass | test/peripheral/plus3_floppy_test.cpp:947 |
-| K3F-CNV-01 | +3 with the interface attached powers on with NR 81=08 and 80=88 (GH #657) | (uPD765 datasheets) | pass | test/peripheral/plus3_floppy_test.cpp:960 |
-| K3F-CNV-02 | a Next with it, and a +3 without it, are left as the hardware powers on | (uPD765 datasheets) | pass | test/peripheral/plus3_floppy_test.cpp:965 |
-| K3F-CNV-03 | on a Next a program turns the bus on itself and the controller answers | (uPD765 datasheets) | pass | test/peripheral/plus3_floppy_test.cpp:970 |
-| K3G-01 | File > Floppy Drives: all off when detached; attached, Insert is on, Eject needs a disk | (uPD765 datasheets) | pass | test/gui/floppy_menu_test.cpp:134 |
-| K3G-02 | insert, write protect and eject reach the interface, with no question asked | (uPD765 datasheets) | pass | test/gui/floppy_menu_test.cpp:152 |
-| K3G-03 | a changed disk at eject, replace and quit asks; Cancel keeps it, Save writes it | (uPD765 datasheets) | pass | test/gui/floppy_menu_test.cpp:180 |
-| K3G-04 | Preferences: the fields round trip, off unless Issue 5; Apply attaches by a restart | (uPD765 datasheets) | pass | test/gui/floppy_menu_test.cpp:222 |
-| K3G-05 | an opened .dsk: refused without the interface, into A on a Next, a cold boot on a +3 | (uPD765 datasheets) | pass | test/gui/floppy_menu_test.cpp:246 |
-| THE-DISK-CONTENTS-MARK | — | (uPD765 datasheets) | pass | test/peripheral/plus3_floppy_test.cpp:922 |
+| K3F-BUS-01 | issue 5, attached, NR 81=08 and 80=80: IN 2FFD is the main status 80 | (uPD765 datasheets) | pass | test/peripheral/plus3_floppy_test.cpp:258 |
+| K3F-BUS-02 | NR 81 bit 3 clear: IN 2FFD is FF (zxnext.vhd:1694) | zxnext.vhd:1694 | pass | test/peripheral/plus3_floppy_test.cpp:263 |
+| K3F-BUS-03 | bus off: IN 2FFD is FF and no byte reaches the controller (top5:2152) | (uPD765 datasheets) | pass | test/peripheral/plus3_floppy_test.cpp:269 |
+| K3F-BUS-04 | NR 80 bit 5: IN 3FFD is FF and the waiting byte is consumed (:1872) | (uPD765 datasheets) | pass | test/peripheral/plus3_floppy_test.cpp:280 |
+| K3F-BUS-05 | issues 2 and 4 have no floppy signals (zxnext.vhd:1681): no interface, FF | zxnext.vhd:1681 | pass | test/peripheral/plus3_floppy_test.cpp:288 |
+| K3F-BUS-06 | decoded by A15:12 and A1:0 only: 2001 and 2FF1 status, 3F01 data, 2FFF not | (uPD765 datasheets) | pass | test/peripheral/plus3_floppy_test.cpp:299 |
+| K3F-BUS-07 | OUT 2FFD is no write strobe (zxnext.vhd:1695) | zxnext.vhd:1695 | pass | test/peripheral/plus3_floppy_test.cpp:306 |
+| K3F-BUS-08 | OUT 3FF9 is Soundrive's while its mode 2 decode is on (:2708), else strobes | (uPD765 datasheets) | pass | test/peripheral/plus3_floppy_test.cpp:315 |
+| K3F-BUS-09 | I/O trap on too: the controller's byte, and the trap's cause 01 (:3835) | (uPD765 datasheets) | pass | test/peripheral/plus3_floppy_test.cpp:323 |
+| K3F-BUS-10 | not attached, every bit on: FF | (uPD765 datasheets) | pass | test/peripheral/plus3_floppy_test.cpp:330 |
+| K3F-MOT-01 | OUT 1FFD bit 3 sets and clears the motor, only with NR 81 bit 3 (:3751) | (uPD765 datasheets) | pass | test/peripheral/plus3_floppy_test.cpp:346 |
+| K3F-MOT-02 | the latch takes bit 3 with paging locked and with NR 82 bit 3 clear (:3757) | (uPD765 datasheets) | pass | test/peripheral/plus3_floppy_test.cpp:358 |
+| K3F-MOT-03 | NR 81 bit 3 off clears the latch, and it stays off when set again (:3751) | (uPD765 datasheets) | pass | test/peripheral/plus3_floppy_test.cpp:367 |
+| K3F-MOT-04 | bus off stops the drive motor; the latch is kept (top5:2152) | (uPD765 datasheets) | pass | test/peripheral/plus3_floppy_test.cpp:376 |
+| K3F-MOT-05 | a soft reset clears the latch (zxnext.vhd:3748) | zxnext.vhd:3748 | pass | test/peripheral/plus3_floppy_test.cpp:384 |
+| K3F-MOT-06 | the MF+3 readback of 1FFD shows the motor latch (zxnext.vhd:4312) | zxnext.vhd:4312 | pass | test/peripheral/plus3_floppy_test.cpp:394 |
+| K3F-RST-01 | a soft reset resets the controller when the bus is on before or after it | (uPD765 datasheets) | pass | test/peripheral/plus3_floppy_test.cpp:424 |
+| K3F-RST-02 | NR 02 bit 7 holds the controller in reset while it is 1 (top5:882) | (uPD765 datasheets) | pass | test/peripheral/plus3_floppy_test.cpp:436 |
+| K3F-RST-03 | after a hard init the disk is still in and reads (the clock was rebased) | (uPD765 datasheets) | pass | test/peripheral/plus3_floppy_test.cpp:447 |
+| K3F-SPD-01 | NR 07=3 then bus on: 3.5 MHz, and NR 07 keeps 3 | (uPD765 datasheets) | pass | test/peripheral/plus3_floppy_test.cpp:464 |
+| K3F-SPD-02 | bus off: 28 MHz again; a soft reset that turns the bus on gives 3.5 MHz | (uPD765 datasheets) | pass | test/peripheral/plus3_floppy_test.cpp:478 |
+| K3F-SPD-03 | NR 07 written while the bus is on is stored, and used when it goes off | (uPD765 datasheets) | pass | test/peripheral/plus3_floppy_test.cpp:489 |
+| K3F-SPD-04 | a state saved with the bus on loads at 3.5 MHz, contention included | (uPD765 datasheets) | pass | test/peripheral/plus3_floppy_test.cpp:504 |
+| K3F-SPD-05 | NR 80 bit 7 changes the speed the contention model sees too | (uPD765 datasheets) | pass | test/peripheral/plus3_floppy_test.cpp:516 |
+| K3F-TIM-01 | a read gives a byte every 896 master cycles (250 kbit/s) at 50 and 60 Hz | (uPD765 datasheets) | pass | test/peripheral/plus3_floppy_test.cpp:542 |
+| K3F-TIM-02 | a Z80 loop reads a whole sector: 512 bytes, result 40 80 00 | (uPD765 datasheets) | pass | test/peripheral/plus3_floppy_test.cpp:591 |
+| K3F-TIM-03 | IN reads the status of the I/O cycle: RQM rising 40 cycles into it is seen, 100 is not | (uPD765 datasheets) | pass | test/peripheral/plus3_floppy_test.cpp:568 |
+| K3F-STA-01 | a state restored in the middle of a sector reads on as the unbroken run | (uPD765 datasheets) | pass | test/peripheral/plus3_floppy_test.cpp:689 |
+| K3F-STA-02 | the stream grows only with the interface attached, a disk in or not | (uPD765 datasheets) | pass | test/peripheral/plus3_floppy_test.cpp:705 |
+| K3F-STA-03 | issues 2 and 4 carry no floppy block; the latch comes back after a restore | (uPD765 datasheets) | pass | test/peripheral/plus3_floppy_test.cpp:720 |
+| K3F-STA-04 | .jns with an unmodified disk: its path and hash, no contents, and it is back | (uPD765 datasheets) | pass | test/peripheral/plus3_floppy_test.cpp:731 |
+| K3F-STA-05 | .jns with a changed disk: the changed contents come back, the file is untouched | (uPD765 datasheets) | pass | test/peripheral/plus3_floppy_test.cpp:752 |
+| K3F-STA-06 | a disk file that is missing or different, or a board 2 machine: a warning | (uPD765 datasheets) | pass | test/peripheral/plus3_floppy_test.cpp:773 |
+| K3F-STA-07 | a cut fdc state or a spoiled disk member: it loads with a warning | (uPD765 datasheets) | pass | test/peripheral/plus3_floppy_test.cpp:787 |
+| K3F-STA-08 | inserting and ejecting a disk empties the rewind ring | (uPD765 datasheets) | pass | test/peripheral/plus3_floppy_test.cpp:802 |
+| K3F-FIL-01 | written sectors, exit without saving: the file is unchanged, one warning | (uPD765 datasheets) | pass | test/peripheral/plus3_floppy_test.cpp:816 |
+| K3F-FIL-02 | Save writes the sector where the DSK layout puts it; save on exit writes too | (uPD765 datasheets) | pass | test/peripheral/plus3_floppy_test.cpp:833 |
+| K3F-FIL-03 | no temporary file can be made: an error, and the old file is whole | (uPD765 datasheets) | pass | test/peripheral/plus3_floppy_test.cpp:844 |
+| K3F-FIL-04 | a write protected disk: ST3 bit 6, and it does not change | (uPD765 datasheets) | pass | test/peripheral/plus3_floppy_test.cpp:872 |
+| K3F-FIL-05 | one file in one drive only, by its name and by a symbolic link to it | (uPD765 datasheets) | pass | test/peripheral/plus3_floppy_test.cpp:887 |
+| K3F-FIL-06 | a UTF-8 name with spaces loads; a directory, an empty and a huge file do not | (uPD765 datasheets) | pass | test/peripheral/plus3_floppy_test.cpp:899 |
+| K3F-FIL-07 | a disk from a .zip goes in; Save is refused; Save As works | (uPD765 datasheets) | pass | test/peripheral/plus3_floppy_test.cpp:923 |
+| K3F-FIL-08 | Save puts a new file in place of the old one, which is never rewritten | (uPD765 datasheets) | pass | test/peripheral/plus3_floppy_test.cpp:863 |
+| K3F-FIL-09 | a file changed since it was read is not written: Save and exit fail, it is whole | (uPD765 datasheets) | pass | test/peripheral/plus3_floppy_test.cpp:1030 |
+| K3F-FIL-10 | a file that has gone is written again, and a second Save after a Save works | (uPD765 datasheets) | pass | test/peripheral/plus3_floppy_test.cpp:1037 |
+| K3F-FIL-11 | --load x.dsk honours the write protection asked for drive A | (uPD765 datasheets) | pass | test/peripheral/plus3_floppy_test.cpp:1045 |
+| K3F-FIL-12 | a read-only file is not replaced | (uPD765 datasheets) | pass | test/peripheral/plus3_floppy_test.cpp:1054 |
+| K3F-FIL-13 | Save through a symbolic link writes the file and keeps the link | (uPD765 datasheets) | pass | test/peripheral/plus3_floppy_test.cpp:1066 |
+| K3F-FIL-14 | Save keeps the file's permissions | (uPD765 datasheets) | pass | test/peripheral/plus3_floppy_test.cpp:1078 |
+| K3F-FIL-15 | Save As onto the other drive's file is refused | (uPD765 datasheets) | pass | test/peripheral/plus3_floppy_test.cpp:1087 |
+| K3F-FIL-16 | a disk that no longer fits DSK is written as extended DSK, and the log says so | (uPD765 datasheets) | pass | test/peripheral/plus3_floppy_test.cpp:1099 |
+| K3F-LIF-01 | an interface a .jns attached stays over a cold boot, its changed disk and all | (uPD765 datasheets) | pass | test/peripheral/plus3_floppy_test.cpp:957 |
+| K3F-LIF-02 | released (Preferences detaches), a cold boot drops it and logs the changed disk | (uPD765 datasheets) | pass | test/peripheral/plus3_floppy_test.cpp:964 |
+| K3F-LIF-03 | a rewind-stream state without the interface: the drive still answers | (uPD765 datasheets) | pass | test/peripheral/plus3_floppy_test.cpp:979 |
+| K3F-LIF-04 | a .jns without floppy state loaded in place: the drive still answers | (uPD765 datasheets) | pass | test/peripheral/plus3_floppy_test.cpp:985 |
+| K3F-LIF-05 | a changed disk replaced by a load, or ejected, is logged once each time | (uPD765 datasheets) | pass | test/peripheral/plus3_floppy_test.cpp:998 |
+| K3F-LIF-06 | .jns carries the disk in drive B and drive A's write protection | (uPD765 datasheets) | pass | test/peripheral/plus3_floppy_test.cpp:1011 |
+| K3F-REP-01 | the report names the disk, its hash, geometry and state, never its contents | (uPD765 datasheets) | pass | test/peripheral/plus3_floppy_test.cpp:1134 |
+| K3F-CNV-01 | +3 with the interface attached powers on with NR 81=08 and 80=88 (GH #657) | (uPD765 datasheets) | pass | test/peripheral/plus3_floppy_test.cpp:1147 |
+| K3F-CNV-02 | a Next with it, and a +3 without it, are left as the hardware powers on | (uPD765 datasheets) | pass | test/peripheral/plus3_floppy_test.cpp:1152 |
+| K3F-CNV-03 | on a Next a program turns the bus on itself and the controller answers | (uPD765 datasheets) | pass | test/peripheral/plus3_floppy_test.cpp:1164 |
+| K3F-CNV-04 | a +3 with it, asked for 28 MHz, powers on at 3.5 MHz (the bus is on) | (uPD765 datasheets) | pass | test/peripheral/plus3_floppy_test.cpp:1159 |
+| K3G-01 | File > Floppy Drives: all off when detached; attached, Insert is on, Eject needs a disk | (uPD765 datasheets) | pass | test/gui/floppy_menu_test.cpp:136 |
+| K3G-02 | insert, write protect and eject reach the interface, with no question asked | (uPD765 datasheets) | pass | test/gui/floppy_menu_test.cpp:154 |
+| K3G-03 | a changed disk at eject, replace and quit asks; Cancel keeps it, Save writes it | (uPD765 datasheets) | pass | test/gui/floppy_menu_test.cpp:182 |
+| K3G-04 | Preferences: the fields round trip, off unless Issue 5; Apply attaches by a restart | (uPD765 datasheets) | pass | test/gui/floppy_menu_test.cpp:224 |
+| K3G-05 | an opened .dsk: refused without the interface, into A on a Next, a cold boot on a +3 | (uPD765 datasheets) | pass | test/gui/floppy_menu_test.cpp:248 |
+| K3G-06 | loading a .jns asks about a changed disk; Cancel loads nothing | (uPD765 datasheets) | pass | test/gui/floppy_menu_test.cpp:276 |
+| K3G-07 | opening a .dsk asks about a changed disk in drive A; Cancel keeps it | (uPD765 datasheets) | pass | test/gui/floppy_menu_test.cpp:282 |
+| K3G-08 | a declined restart leaves the interface attached, and asks nothing about disks | (uPD765 datasheets) | pass | test/gui/floppy_menu_test.cpp:302 |
+| K3G-09 | detaching asks about a changed disk; Cancel declines, Discard releases and restarts | (uPD765 datasheets) | pass | test/gui/floppy_menu_test.cpp:311 |
+| K3G-10 | write on close: a disk that cannot be written is asked about before the window goes | (uPD765 datasheets) | pass | test/gui/floppy_menu_test.cpp:331 |
+| K3G-11 | Save over a file another program changed asks: Cancel leaves it, Overwrite writes | (uPD765 datasheets) | pass | test/gui/floppy_menu_test.cpp:359 |
+| THE-DISK-CONTENTS-MARK | — | (uPD765 datasheets) | pass | test/peripheral/plus3_floppy_test.cpp:1109 |
 
 ## DivMMC+SPI — `test/divmmc/divmmc_test.cpp`
 

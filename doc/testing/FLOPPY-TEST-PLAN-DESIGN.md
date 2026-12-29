@@ -223,6 +223,7 @@ sections, and by the regression rows `floppy-boot-func`, `floppy-basic-func` and
 | K3F-SPD-02 | bus off: 28 MHz again; a soft reset that turns the bus on gives 3.5 MHz |
 | K3F-SPD-03 | NR 07 written while the bus is on is stored, and used when it goes off |
 | K3F-SPD-04 | a state saved with the bus on loads at 3.5 MHz, contention included |
+| K3F-SPD-05 | NR 80 bit 7 changes the speed the contention model sees too |
 | K3F-TIM-01 | a read gives a byte every 896 master cycles (250 kbit/s) at 50 and 60 Hz |
 | K3F-TIM-02 | a Z80 loop reads a whole sector: 512 bytes, result 40 80 00 |
 | K3F-TIM-03 | IN reads the status of the I/O cycle: RQM rising 40 cycles into it is seen, 100 is not |
@@ -242,10 +243,25 @@ sections, and by the regression rows `floppy-boot-func`, `floppy-basic-func` and
 | K3F-FIL-06 | a UTF-8 name with spaces loads; a directory, an empty and a huge file do not |
 | K3F-FIL-07 | a disk from a .zip goes in; Save is refused; Save As works |
 | K3F-FIL-08 | Save puts a new file in place of the old one, which is never rewritten |
+| K3F-FIL-09 | a file changed since it was read is not written: Save and exit fail, it is whole |
+| K3F-FIL-10 | a file that has gone is written again, and a second Save after a Save works |
+| K3F-FIL-11 | --load x.dsk honours the write protection asked for drive A |
+| K3F-FIL-12 | a read-only file is not replaced |
+| K3F-FIL-13 | Save through a symbolic link writes the file and keeps the link |
+| K3F-FIL-14 | Save keeps the file's permissions |
+| K3F-FIL-15 | Save As onto the other drive's file is refused |
+| K3F-FIL-16 | a disk that no longer fits DSK is written as extended DSK, and the log says so |
+| K3F-LIF-01 | an interface a .jns attached stays over a cold boot, its changed disk and all |
+| K3F-LIF-02 | released (Preferences detaches), a cold boot drops it and logs the changed disk |
+| K3F-LIF-03 | a rewind-stream state without the interface: the drive still answers |
+| K3F-LIF-04 | a .jns without floppy state loaded in place: the drive still answers |
+| K3F-LIF-05 | a changed disk replaced by a load, or ejected, is logged once each time |
+| K3F-LIF-06 | .jns carries the disk in drive B and drive A's write protection |
 | K3F-REP-01 | the report names the disk, its hash, geometry and state, never its contents |
 | K3F-CNV-01 | +3 with the interface attached powers on with NR 81=08 and 80=88 (GH #657) |
 | K3F-CNV-02 | a Next with it, and a +3 without it, are left as the hardware powers on |
 | K3F-CNV-03 | on a Next a program turns the bus on itself and the controller answers |
+| K3F-CNV-04 | a +3 with it, asked for 28 MHz, powers on at 3.5 MHz (the bus is on) |
 
 ## The GUI (`floppy_menu_test`)
 
@@ -256,3 +272,9 @@ sections, and by the regression rows `floppy-boot-func`, `floppy-basic-func` and
 | K3G-03 | a changed disk at eject, replace and quit asks; Cancel keeps it, Save writes it |
 | K3G-04 | Preferences: the fields round trip, off unless Issue 5; Apply attaches by a restart |
 | K3G-05 | an opened .dsk: refused without the interface, into A on a Next, a cold boot on a +3 |
+| K3G-06 | loading a .jns asks about a changed disk; Cancel loads nothing |
+| K3G-07 | opening a .dsk asks about a changed disk in drive A; Cancel keeps it |
+| K3G-08 | a declined restart leaves the interface attached, and asks nothing about disks |
+| K3G-09 | detaching asks about a changed disk; Cancel declines, Discard releases and restarts |
+| K3G-10 | write on close: a disk that cannot be written is asked about before the window goes |
+| K3G-11 | Save over a file another program changed asks: Cancel leaves it, Overwrite writes |
