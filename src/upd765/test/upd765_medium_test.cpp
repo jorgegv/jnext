@@ -1170,7 +1170,7 @@ void layout_rows()
                 differ[1] += seen(t, s[1], k, 0) != seen(t, s[1], k, 2);
                 differ[2] += seen(t, s[1], k, 1) != seen(t, s[1], k, 2);
             }
-        check("F7M-TRK-04", "weak bytes: the first three passes all differ",
+        check("F7M-TRK-05", "weak bytes: the first three passes all differ",
               differ[0] > 150 && differ[1] > 150 && differ[2] > 150,
               std::to_string(differ[0]) + " " + std::to_string(differ[1]) + " " +
                   std::to_string(differ[2]));

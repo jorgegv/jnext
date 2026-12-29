@@ -31,7 +31,7 @@ mentions them, so a test can no longer be absent from this document.
 | Compositor                                 |   320 |  320 |    0 |    0 |       0 |          0 |
 | Audio                                      |   649 |  649 |    0 |    0 |       0 |          0 |
 | DMA                                        |   405 |  405 |    0 |    0 |       0 |          0 |
-| Floppy library                             |   327 |  327 |    0 |    0 |       0 |          0 |
+| Floppy library                             |   328 |  328 |    0 |    0 |       0 |          0 |
 | DivMMC+SPI                                 |   179 |  179 |    0 |    0 |       0 |          0 |
 | Multiface                                  |    58 |   58 |    0 |    0 |       0 |          0 |
 | CTC+Interrupts                             |   215 |  215 |    0 |    0 |       0 |          0 |
@@ -73,9 +73,9 @@ mentions them, so a test can no longer be absent from this document.
 | Companion: uart_integration_native_test    |     4 |    4 |    0 |    0 |       0 |          0 |
 | Companion: uart_posix_test                 |    71 |   71 |    0 |    0 |       0 |          0 |
 | Companion: nextpi_test                     |   112 |  112 |    0 |    0 |       0 |          0 |
-| **Total**                                  |  7769 | 7769 |    0 |    0 |       0 |          0 |
+| **Total**                                  |  7770 | 7770 |    0 |    0 |       0 |          0 |
 
-Rows the sections above carry: **7769**. Distinct row IDs recorded anywhere in this document (every table, including "Extra coverage"): **7182**. Rows the 284 suites declared in `test/unit-tests.conf` run live: **21129**.
+Rows the sections above carry: **7770**. Distinct row IDs recorded anywhere in this document (every table, including "Extra coverage"): **7183**. Rows the 284 suites declared in `test/unit-tests.conf` run live: **21129**.
 
 The `Rows` column counts rows that publish a **`Status`**, so it equals pass+fail+skip+missing by construction. A further **0** rows live in the 4-column "Extra coverage (not in plan)" tables, which have no `Status` column: their `VHDL file:line` and `Test file:line` ARE recomputed on every run (they were not, for two years — GH #192), and a row asserted nowhere reads `missing` in the location column exactly as it would in a main table. A further **0** rows sit in **0** tables that carry neither column and are therefore not refreshed at all; each says so above itself.
 
@@ -3193,6 +3193,7 @@ Notes and rationale: [FLOPPY-TEST-PLAN-DESIGN.md](FLOPPY-TEST-PLAN-DESIGN.md).
 | F7M-TRK-02 | weak bytes: the same pass gives the same values, another pass others | (uPD765 datasheets) | pass | src/upd765/test/upd765_medium_test.cpp:877 |
 | F7M-TRK-03 | a byte written on a weak one is plain, and the field varies no more | (uPD765 datasheets) | pass | src/upd765/test/upd765_medium_test.cpp:890 |
 | F7M-TRK-04 | a sector across the end of the track is decoded | (uPD765 datasheets) | pass | src/upd765/test/upd765_medium_test.cpp:153 |
+| F7M-TRK-05 | weak bytes: the first three passes all differ | (uPD765 datasheets) | pass | src/upd765/test/upd765_medium_test.cpp:1173 |
 | F7M-DSK-01 | a 2 x 1 x 9 DSK: its sectors and data (DSKW) | (uPD765 datasheets) | pass | src/upd765/test/upd765_medium_test.cpp:172 |
 | F7M-DSK-02 | two sides: T0S0 T0S1 T1S0 T1S1 (DSKW) | (uPD765 datasheets) | pass | src/upd765/test/upd765_medium_test.cpp:185 |
 | F7M-DSK-03 | N = 6 stores 1800h per sector (DSKW) | (uPD765 datasheets) | pass | src/upd765/test/upd765_medium_test.cpp:199 |

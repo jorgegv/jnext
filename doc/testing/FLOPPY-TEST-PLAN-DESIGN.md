@@ -187,6 +187,7 @@ sections, and by the regression rows `floppy-boot-func`, `floppy-basic-func` and
 | F7M-TRK-02 | weak bytes: the same pass gives the same values, another pass others |
 | F7M-TRK-03 | a byte written on a weak one is plain, and the field varies no more |
 | F7M-TRK-04 | a sector across the end of the track is decoded |
+| F7M-TRK-05 | weak bytes: the first three passes all differ |
 | F7M-DSK-01 | a 2 x 1 x 9 DSK: its sectors and data (DSKW) |
 | F7M-DSK-02 | two sides: T0S0 T0S1 T1S0 T1S1 (DSKW) |
 | F7M-DSK-03 | N = 6 stores 1800h per sector (DSKW) |
