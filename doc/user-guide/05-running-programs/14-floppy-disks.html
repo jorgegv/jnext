@@ -4932,7 +4932,8 @@ File...</strong>, dropped on the window or given to <code>--load</code> goes int
 describes:</p>
 <ul>
 <li><strong>weak sectors</strong> stored as several copies: each read of the sector gives the
-  next copy;</li>
+  next copy (a disk with more than eight such sectors, read in turn, gives the
+  copies in a less regular order);</li>
 <li>sectors <strong>shorter or longer</strong> than their size says, and sectors too big for a
   track;</li>
 <li>sectors with <strong>data errors</strong>, deleted data marks and unusual numbering;</li>

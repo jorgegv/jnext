@@ -99,7 +99,7 @@ class EspConnectionLog;
 class JoyUartSource;   // GH #251 — peripheral/joy_uart_source.h
 class JoyUartLink;     // GH #252 — peripheral/joy_uart_link.h
 class PiUartDevice;    // peripheral/pi_uart_device.h
-class Plus3Floppy;     // GH #657 — peripheral/plus3_floppy.h
+class Plus3Floppy;     // GH #657 - peripheral/plus3_floppy.h
 
 /// Top-level machine class.
 ///

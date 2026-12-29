@@ -57,6 +57,8 @@ struct ImageAccess;
 
 class Track {
 public:
+    // 6250: a turn at 300 rpm and 250 kbit/s. The shortest and longest track
+    // taken, 4% either side, are our choice.
     static constexpr std::uint32_t kNominalBytes = 6250, kMinBytes = 6000, kMaxBytes = 6500;
 
     std::uint32_t size() const { return static_cast<std::uint32_t>(bytes_.size()); }  // 0: unformatted
@@ -128,6 +130,8 @@ enum class Format : std::uint8_t { Smallest, Dsk, Edsk };
 
 class Disk {
 public:
+    // Two heads: the chip selects one of two (NEC83 p.466). 128 cylinders, more
+    // than any 3-inch or 5-inch drive reaches, is our choice.
     static constexpr unsigned kMaxCylinders = 128, kMaxHeads = 2;
 
     // Clamped to 1..max; all tracks unformatted.

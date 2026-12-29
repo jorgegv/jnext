@@ -11,7 +11,7 @@
 namespace upd765 {
 namespace {
 
-constexpr std::size_t kMaxState = 64u * 1024 * 1024;
+constexpr std::size_t kMaxState = 64u * 1024 * 1024;  // our choice: bounds a hostile state
 
 }  // namespace
 

@@ -27,6 +27,17 @@ struct Described {
     std::vector<std::uint32_t> positions;  // of each sector's ID, on the track
 };
 
+// Was the sector's ID field written since the image was read (a FORMAT)? Then it
+// is not the sector the image listed, whatever its C H R N.
+bool id_written(const Track& t, const Sector& s, std::uint32_t unit)
+{
+    const std::uint32_t length = (detail::layout(unit == 1).marks + 7) * unit;
+    for (std::uint32_t i = 0; i < length; ++i)
+        if (t.at(s.id_offset + i).flags & kWritten)
+            return true;
+    return false;
+}
+
 bool touched(const Track& t)
 {
     for (std::uint32_t i = 0; i < t.size(); ++i)
@@ -136,12 +147,23 @@ Described describe(const Track& t, unsigned cylinder, unsigned head)
             all_kept = all_kept && listed && s.has_data;
             d.sectors.push_back(from_bytes(s));
             const std::uint32_t full = detail::sector_length(s.id.n);
-            // GAP3 bytes the image stored past the CRC are still on the track.
-            if (listed && s.has_data && stored >= full + 2 && stored % full != 0) {
-                std::vector<std::uint8_t>& data = d.sectors.back().data;
-                data.resize(stored);
-                for (std::uint32_t i = 0; i < stored; ++i)
-                    data[i] = t.at(s.data_offset + i * unit).value;
+            // GAP3 bytes the image stored past the CRC are still on the track, up to
+            // where the next sector starts. A length that would read as copies is one
+            // byte shorter.
+            if (listed && s.has_data && stored >= full + 2 && stored % full != 0 &&
+                !id_written(t, s, unit)) {
+                const Sector& next = found[(k + 1) % found.size()];
+                const std::uint32_t sync = detail::layout(unit == 1).sync * unit;
+                const std::uint32_t room =
+                    (next.id_offset + 2 * t.size() - sync - s.data_offset) % t.size() / unit;
+                std::uint32_t keep = std::min(stored, room);
+                keep -= keep % full == 0;
+                if (keep >= full + 2) {
+                    std::vector<std::uint8_t>& data = d.sectors.back().data;
+                    data.resize(keep);
+                    for (std::uint32_t i = 0; i < keep; ++i)
+                        data[i] = t.at(s.data_offset + i * unit).value;
+                }
             }
         }
         d.positions.push_back(s.id_offset);
@@ -216,8 +238,16 @@ std::optional<std::vector<std::uint8_t>> block_of(const Track& t, unsigned cylin
     block.resize((0x18 + 8 * count + 255) / 256 * 256, 0);
     for (std::size_t i = 0; i < count; ++i) {
         Entry& e = d.sectors[i];
+        const bool has_data = !(e.info[4] & 0x01) && !(e.info[5] & 0x01);
+        const std::uint32_t full = detail::sector_length(e.info[3]);
+        // A DSK slot is not the sector's length: store what its reader takes from
+        // the slot (DSKW), or an EDSK would read the rest as copies or a short sector.
+        if (format == Format::Edsk && source_format == Format::Dsk && has_data)
+            e.data.resize(full, d.header[0x17]);
         if (format == Format::Dsk) {
-            if (e.data.size() != slot)
+            // Only a DSK's own slots may hold more than their sector: from another
+            // source that is copies or GAP3, which a DSK reader would drop.
+            if (e.data.size() != slot || (source_format != Format::Dsk && full != slot))
                 return std::nullopt;
             e.info[6] = e.info[7] = 0;
         } else {

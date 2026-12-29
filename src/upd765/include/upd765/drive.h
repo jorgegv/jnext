@@ -84,6 +84,7 @@ private:
         std::uint32_t count = 0;
     };
     std::array<Pass, 8> passes_{};
+    std::uint32_t evictions_ = 0;  // entries dropped from passes_
 };
 
 // Unit select wiring. Drives are not owned and must outlive the set. A null

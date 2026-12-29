@@ -6075,7 +6075,7 @@ bool Emulator::init(const EmulatorConfig& cfg, bool preserve_memory)
     //           ExpBus debounce path so /NMI asserts immediately when the
     //           pin drops. Forwarded to NmiSource.
     //   bit 4 = expbus_clken                (zxnext.vhd:1224; stored, inert)
-    //   bit 3 = expbus_fdc                  (zxnext.vhd:1225) — the +3 floppy
+    //   bit 3 = expbus_fdc                  (zxnext.vhd:1225) - the +3 floppy
     //           signals of the bus (GH #657, KS3 boards).
     //   bits 1:0 = expbus_speed[1:0]        (zxnext.vhd:1226-1227; always "00")
     //

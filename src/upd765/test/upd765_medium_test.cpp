@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // The medium and the image files alone.
 
+#include <algorithm>
 #include <cstdlib>
 #include <cstring>
 #include <new>
@@ -829,6 +830,13 @@ void protection_rows()
         t.mode = 1;
         one("fm", t);
         t = speedlock();
+        t.sectors[3].st1 = t.sectors[3].st2 = 0x20;
+        one("two", t);
+        t = speedlock();
+        for (make_disk::Sector& s : t.sectors)
+            s.st1 = s.st2 = 0x20;
+        one("all", t);
+        t = speedlock();
         t.sectors[1].data.resize(1024, 0x5A);
         one("copies", t);
         one("plain", make_disk::uniform(0, 0));
@@ -1041,6 +1049,230 @@ void protection_rows()
     }
 }
 
+// The data byte k of a sector's field in FM or MFM, as one read sees it.
+std::uint8_t seen(const Track& t, const Sector& s, std::uint32_t k, std::uint32_t pass,
+                  std::uint32_t unit = 1)
+{
+    return t.value_for_read((s.data_offset + k * unit) % t.size(), pass);
+}
+
+void layout_rows()
+{
+    {
+        // 562 bytes from one ID mark to the next hold a sector of 512 and its
+        // CRC, running into the next one's sync; 561 do not.
+        const make_disk::Track two = of({spec(1, 2, 0x11), spec(2, 2, 0x22)});
+        const ReadResult in = read(make_disk::with_offsets(make_disk::edsk(1, 1, {two}),
+                                                           {{6250, 200, 762}}));
+        const ReadResult out = read(make_disk::with_offsets(make_disk::edsk(1, 1, {two}),
+                                                            {{6250, 200, 761}}));
+        const auto s = sectors(in);
+        const bool ok = in.notes.empty() && s.size() == 2 && holds(s[0], 0x11) &&
+                        holds(s[1], 0x22) && s[1].id_offset == 762 &&
+                        noted(out, ImageNote::OffsetsIgnored);
+        check("F7M-EDS-14", "a good sector may run into the next one's sync, its CRC kept", ok,
+              std::to_string(s.size()));
+    }
+    {
+        // An error sector with 300 bytes to the next ID, which is one of 128:
+        // behind that one lies gap, not the rest of the first one's data.
+        const make_disk::Track t = of({spec(1, 2, 0x5A, 0x20), spec(2, 0, 0x22)});
+        const ReadResult r =
+            read(make_disk::with_offsets(make_disk::edsk(1, 1, {t}), {{6250, 200, 500}}));
+        const auto s = sectors(r);
+        const bool ok = !noted(r, ImageNote::OffsetsIgnored) && s.size() == 2 && holds(s[1], 0x22) &&
+                        s[0].data.size() == 512 && s[0].data[239] == 0x5A && s[0].data[240] == 0 && s[0].data[252] == 0xA1 &&
+                        s[0].data[440] == 0x4E;
+        check("F7M-EDS-15", "a sector longer than the way to the next one is cut there", ok,
+              s.size() == 2 ? hex(Bytes{s[0].data[240], s[0].data[440]}) : "");
+    }
+    {
+        make_disk::Sector a = spec(1, 8, 0x11, 0x20), b = spec(2, 8, 0x22, 0x20);
+        a.data.assign(6500, 0x11);
+        b.data.assign(6500, 0x22);
+        const ReadResult r = read(make_disk::edsk(1, 1, {of({a, b})}));
+        const auto s = sectors(r);
+        const bool ok = s.size() == 2 && noted(r, ImageNote::SectorOverflow) &&
+                        r.disk->track(0, 0)->size() == 6500 && s[0].data[5000] == 0x11 &&
+                        s[1].id.r == 2;
+        check("F7M-EDS-16", "two sectors no track can hold: one is cut, both IDs are there", ok,
+              std::to_string(s.size()));
+    }
+    {
+        make_disk::Track t = of({spec(1, 0, 0x11), spec(2, 0, 0x22, 0x20)});
+        t.mode = 1;
+        t.sectors[1].data.resize(128);
+        t.sectors[1].data.resize(256, 0x33);  // two copies
+        const Bytes file = make_disk::with_offsets(make_disk::edsk(1, 1, {t}), {{3125, 200, 900}});
+        ReadResult r = read(file);
+        const auto s = sectors(r);
+        bool ok = r.notes.empty() && s.size() == 2 && s[0].id_offset == 400 &&
+                  s[1].id_offset == 1800 && holds(s[0], 0x11) &&
+                  same(file, upd765::write_dsk(*r.disk, Format::Edsk));
+        if (ok) {
+            const Track& a = *r.disk->track(0, 0);
+            ok = seen(a, s[1], 100, 0, 2) == 0x22 && seen(a, s[1], 100, 1, 2) == 0x33 &&
+                 a.alternatives_at(s[1].data_offset + 200) == 2;
+        }
+        check("F7M-EDS-17", "FM: Offset-Info places the IDs, and copies are read in turn", ok,
+              std::to_string(s.size()));
+
+        Bytes out;
+        if (ok) {
+            Track& w = r.disk->edit(0, 0);
+            w.put(s[0].data_offset, 0x12, upd765::kFm);
+            out = upd765::write_dsk(*r.disk, Format::Edsk).bytes;
+        }
+        const Bytes entry{0x35, 0x0C, 200, 0, 0x84, 0x03};  // 3125, 200, 900
+        check("F7M-RND-19", "FM, a written track: the Offset-Info entry is in bytes",
+              out.size() > 6 && Bytes(out.end() - 6, out.end()) == entry, std::to_string(out.size()));
+    }
+    {
+        // The data field of the last sector crosses the index hole.
+        const Bytes file = make_disk::with_offsets(
+            make_disk::edsk(1, 1, {of({spec(1, 1, 1), three_copies(0x20)})}), {{6250, 500, 6100}});
+        const ReadResult r = read(file);
+        const auto s = sectors(r);
+        bool ok = r.notes.empty() && s.size() == 2 && s[1].id_offset == 6100;
+        std::string got;
+        if (ok) {
+            const Track& t = *r.disk->track(0, 0);
+            for (std::uint32_t pass = 0; pass < 3; ++pass)
+                got += hex(Bytes{seen(t, s[1], 50, pass), seen(t, s[1], 200, pass)});
+            ok = s[1].data_offset + 200 > t.size() &&
+                 t.alternatives_at((s[1].data_offset + 200) % t.size()) == 3;
+        }
+        check("F7M-EDS-18", "copies in a field that crosses the index hole",
+              ok && got == "11 11 22 22 33 33 ", got);
+    }
+    {
+        make_disk::Sector cut = spec(1, 2, 0x5A);
+        cut.st1 = 0x20;  // DE without DD: the ID's CRC
+        cut.data.resize(100);
+        const ReadResult r = read(make_disk::edsk(1, 1, {of({cut})}));
+        const auto s = sectors(r);
+        const bool ok = s.size() == 1 && !s[0].id_crc_ok && s[0].data_crc_ok &&
+                        s[0].data[99] == 0x5A && s[0].data[100] == 0xE5 && s[0].data[511] == 0xE5;
+        check("F7M-EDS-19", "DE without DD on a short sector: filled up, not run on", ok);
+    }
+    {
+        const ReadResult r = read(make_disk::edsk(1, 1, {speedlock()}));
+        upd765::ReadOptions options;
+        options.speedlock_weak = true;
+        const Bytes file = make_disk::edsk(1, 1, {speedlock()});
+        const ReadResult w = upd765::read_dsk(file.data(), file.size(), options);
+        const auto s = sectors(w);
+        unsigned differ[3] = {};
+        if (s.size() == 9)
+            for (std::uint32_t k = 336; k < 512; ++k) {
+                const Track& t = *w.disk->track(0, 0);
+                differ[0] += seen(t, s[1], k, 0) != seen(t, s[1], k, 1);
+                differ[1] += seen(t, s[1], k, 0) != seen(t, s[1], k, 2);
+                differ[2] += seen(t, s[1], k, 1) != seen(t, s[1], k, 2);
+            }
+        check("F7M-TRK-04", "weak bytes: the first three passes all differ",
+              differ[0] > 150 && differ[1] > 150 && differ[2] > 150,
+              std::to_string(differ[0]) + " " + std::to_string(differ[1]) + " " +
+                  std::to_string(differ[2]));
+    }
+    {
+        // A region's stride patched below its count: reading would pass the copies.
+        const ReadResult r = read(make_disk::edsk(1, 1, {of({three_copies(0x20)})}));
+        Bytes state = r.disk ? r.disk->save_state() : Bytes{};
+        // count 258, unit 1, stride 258, length 774
+        const Bytes region{2, 1, 0, 0, 1, 2, 1, 0, 0, 6, 3, 0, 0};
+        const auto at = std::search(state.begin(), state.end(), region.begin(), region.end());
+        bool ok = at != state.end() && Disk::load_state(state.data(), state.size()).has_value();
+        if (ok) {
+            at[5] = 129;
+            at[6] = 0;
+            ok = !Disk::load_state(state.data(), state.size());
+        }
+        check("F7M-ST-06", "copies closer together than a copy is long: nullopt", ok);
+    }
+    {
+        // An error sector with 700 bytes stored and 540 to the next ID's sync.
+        make_disk::Sector wide = spec(1, 2, 0x5A, 0x20);
+        wide.data.resize(700, 0x4E);
+        const Bytes file = make_disk::with_offsets(
+            make_disk::edsk(1, 1, {of({wide, spec(2, 2, 0x22)})}), {{6250, 200, 800}});
+        ReadResult r = read(file);
+        Bytes out;
+        if (r.notes.empty() && sectors(r).size() == 2) {
+            Track& track = r.disk->edit(0, 0);
+            const Sector s = track.sectors()[0];
+            std::uint16_t crc = upd765::detail::crc_byte(upd765::detail::crc_sync(true), 0xFB);
+            for (std::uint32_t i = 0; i < 512; ++i) {
+                track.put(s.data_offset + i, 0x44, 0);
+                crc = upd765::detail::crc_byte(crc, 0x44);
+            }
+            track.put(s.data_offset + 512, static_cast<std::uint8_t>(crc >> 8), 0);
+            track.put(s.data_offset + 513, static_cast<std::uint8_t>(crc), 0);
+            out = upd765::write_dsk(*r.disk, Format::Edsk).bytes;
+        }
+        const ReadResult back = read(out);
+        const auto s = sectors(back);
+        check("F7M-RND-15", "stored gap bytes end where the next sector starts",
+              back.notes.empty() && s.size() == 2 && holds(s[0], 0x44) && holds(s[1], 0x22) &&
+                  out[0x100 + 0x18 + 6] == 0x1C && out[0x100 + 0x18 + 7] == 2,  // 540
+              std::to_string(out.size()));
+    }
+    {
+        // Exactly the CRC stored, and not the computed one.
+        make_disk::Sector odd = spec(1, 2, 0x5A, 0x20);
+        odd.data.push_back(0x12);
+        odd.data.push_back(0x34);
+        ReadResult r = read(make_disk::edsk(1, 1, {of({odd})}));
+        Bytes out;
+        if (sectors(r).size() == 1) {
+            Track& track = r.disk->edit(0, 0);
+            track.put(track.sectors()[0].data_offset, 0x44, 0);
+            out = upd765::write_dsk(*r.disk, Format::Edsk).bytes;
+        }
+        check("F7M-RND-16", "a stored CRC stays in the file when its sector is written",
+              out.size() > 0x200 + 513 && out[0x100 + 0x18 + 6] == 2 &&
+                  out[0x100 + 0x18 + 7] == 2 && out[0x200] == 0x44 && out[0x200 + 512] == 0x12 &&
+                  out[0x200 + 513] == 0x34,
+              std::to_string(out.size()));
+    }
+    {
+        // A DSK: slots of 512, sectors of 256, 512 and, with DD, 1024.
+        const make_disk::Track t =
+            of({spec(1, 1, 0x11), spec(2, 2, 0x22), spec(3, 3, 0x33, 0x20)});
+        make_disk::Track cut = t;
+        cut.sectors[0].data.resize(512, 0);
+        cut.sectors[2].data.resize(512);
+        const ReadResult r = read(make_disk::dsk(1, 1, {cut}));
+        Bytes out;
+        if (r.disk)
+            out = upd765::write_dsk(*r.disk, Format::Edsk).bytes;
+        const ReadResult back = read(out);
+        bool ok = r.disk && back.disk;
+        if (ok) {
+            const Track &a = *r.disk->track(0, 0), &b = *back.disk->track(0, 0);
+            ok = a.size() == b.size() && varying_bytes(b) == 0;
+            for (std::uint32_t i = 0; ok && i < a.size(); ++i)
+                ok = a.at(i).value == b.at(i).value;
+        }
+        check("F7M-RND-17", "a DSK saved as an EDSK: the same track, no sector read as copies", ok);
+    }
+    {
+        // Two copies of 256 bytes fill the slot of a track whose N is 2.
+        make_disk::Sector two = spec(1, 1, 0x11, 0x20);
+        two.data.resize(512, 0x22);
+        const ReadResult r = read(make_disk::edsk(1, 1, {of({two, spec(2, 2, 0x33)})}));
+        ReadResult back;
+        if (r.disk) {
+            const upd765::WriteResult w = upd765::write_dsk(*r.disk);
+            back = read(w.bytes);
+        }
+        const auto s = sectors(back);
+        check("F7M-RND-18", "Smallest writes an EDSK when a DSK would drop copies",
+              back.disk && back.disk->source_format() == Format::Edsk && s.size() == 2 &&
+                  back.disk->track(0, 0)->alternatives_at(s[0].data_offset) == 2);
+    }
+}
+
 void offset_hostile_rows()
 {
     const make_disk::Track two = of({spec(1, 2, 0x11), spec(2, 2, 0x22)});
@@ -1228,6 +1460,7 @@ int main()
     hostile_rows();
     kept_rows();
     protection_rows();
+    layout_rows();
     offset_hostile_rows();
     protected_state_row();
     return t765::summary();

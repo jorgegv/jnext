@@ -135,7 +135,8 @@ Many games were sold on disks written so that a plain copy does not work. An
 describes:
 
 - **weak sectors** stored as several copies: each read of the sector gives the
-  next copy;
+  next copy (a disk with more than eight such sectors, read in turn, gives the
+  copies in a less regular order);
 - sectors **shorter or longer** than their size says, and sectors too big for a
   track;
 - sectors with **data errors**, deleted data marks and unusual numbering;

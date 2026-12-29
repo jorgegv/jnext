@@ -832,6 +832,21 @@ void read_rows()
               "and MD (6128 P45)", ok, got);
     }
     {
+        // The hole 36 bytes after the ID's CRC, inside the window, and another
+        // ID 100 bytes after it.
+        SectorSpec bare = sector(1), other = sector(2);
+        bare.no_data = other.no_data = true;
+        Track t = Track::of({bare});
+        std::rotate(t.bytes.begin(), t.bytes.begin() + (168 + 36), t.bytes.end());
+        const Track from = Track::of({other});
+        std::copy(from.bytes.begin() + 146, from.bytes.begin() + 168, t.bytes.begin() + 100);
+        Rig rig;
+        rig.bus.track(0, 0) = t;
+        const Result r = rig.host.run(read_cmd(1, 1));
+        check("F7C-RD-25", "the hole inside the window changes nothing: the next ID gives MA and MD "
+              "(6128 P45)", is(r, {0x40, 0x01, 0x01, 0, 0, 1, 2}), show(r));
+    }
+    {
         // The index hole 20, 30, 36 and 40 bytes after the ID's CRC: before, at
         // and after the data mark.
         std::string got;
@@ -1564,6 +1579,23 @@ void terminal_count_rows()
         const Result r = rig.host.finish();
         check("F7C-TC-07", "read, TC between sectors: ends at once, R of the next (NEC83 p.471)",
               is(r, {0, 0, 0, 0, 0, 2, 2}) && r.data.empty() && r.end - at < 500, show(r));
+    }
+    {
+        // Sector 2 has no data field and nothing follows: the chip waits for
+        // the index hole.
+        Rig rig;
+        SectorSpec bare = sector(2);
+        bare.no_data = true;
+        rig.bus.track(0, 0) = Track::of({sector(1), bare});
+        rig.host.send(read_cmd(1, 9));
+        partial(rig.host, 512);
+        rig.host.wait(40'000);
+        const Clock at = rig.host.now;
+        const bool waiting = rig.fdc.view().phase == Phase::Execution;
+        rig.fdc.terminal_count(at);
+        const Result r = rig.host.finish();
+        check("F7C-TC-12", "TC while waiting for the index hole: ends at once", waiting &&
+              is(r, {0, 0, 0, 0, 0, 2, 2}) && r.end - at < 500, show(r));
     }
     {
         Rig rig(false);

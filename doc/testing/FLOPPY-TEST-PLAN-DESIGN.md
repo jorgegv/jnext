@@ -91,6 +91,7 @@ sections, and by the regression rows `floppy-boot-func`, `floppy-basic-func` and
 | F7C-RD-22 | head load, HLT 1: the search starts after 16384 clocks, with the head still down after 270 (NEC83 p.474, HC) |
 | F7C-RD-23 | FM, N = 0, DTL 30h: 48 bytes, the CRC good over 128 (NEC83 p.470) |
 | F7C-RD-24 | no data mark after the window: the index hole gives ND, another ID MA and MD (6128 P45) |
+| F7C-RD-25 | the hole inside the window changes nothing: the next ID gives MA and MD (6128 P45) |
 | F7C-OVR-01 | no byte read: 40 10 00 after the sector (KT read) |
 | F7C-OVR-02 | a byte every 31..32 us: all; 33, 34: bytes lost, data error, no overrun; 35, 48, 64: overrun (6128 P49) |
 | F7C-OVR-03 | only the last byte unread: no overrun, 40 80 00 (NEC87 5-7) |
@@ -138,6 +139,7 @@ sections, and by the regression rows `floppy-boot-func`, `floppy-basic-func` and
 | F7C-TC-07 | read, TC between sectors: ends at once, R of the next (NEC83 p.471) |
 | F7C-TC-08 | FORMAT by DMA: TC does not end it, the track is whole (NEC87 5-4) |
 | F7C-TC-09 | scan, TC at once after a byte in a sector: it is compared, none asked after |
+| F7C-TC-12 | TC while waiting for the index hole: ends at once |
 | F7C-CLK-01 | run_until(kNever) when idle lets no time pass |
 | F7C-CLK-02 | in execution and result phases too, and the command goes on |
 | F7C-CLK-03 | near the end of the Clock every call returns and the state loads |
@@ -213,6 +215,11 @@ sections, and by the regression rows `floppy-boot-func`, `floppy-basic-func` and
 | F7M-RND-12 | a written track keeps the sectors that never fitted on it |
 | F7M-RND-13 | a track whose sectors moved: the Offset-Info entry gives the new places |
 | F7M-RND-14 | a write behind an ID that stands in another sector's data leaves that one |
+| F7M-RND-15 | stored gap bytes end where the next sector starts |
+| F7M-RND-16 | a stored CRC stays in the file when its sector is written |
+| F7M-RND-17 | a DSK saved as an EDSK: the same track, no sector read as copies |
+| F7M-RND-18 | Smallest writes an EDSK when a DSK would drop copies |
+| F7M-RND-19 | FM, a written track: the Offset-Info entry is in bytes |
 | F7M-ST-01 | a disk through save_state and load_state: equal, writes and descriptions |
 | F7M-ST-02 | a cut or changed state: nullopt, without large allocations |
 | F7M-HOS-01 | every prefix of a DSK and an EDSK: an error, or a disk with notes |
@@ -228,8 +235,15 @@ sections, and by the regression rows `floppy-boot-func`, `floppy-basic-func` and
 | F7M-ST-03 | an ID position past the longest track: nullopt |
 | F7M-ST-04 | copies, weak bytes and positions through save_state and load_state |
 | F7M-ST-05 | a disk with copies and no positions keeps them through its state |
+| F7M-ST-06 | copies closer together than a copy is long: nullopt |
 | F7M-EDS-12 | a track is high density only when its sectors need over 6500 bytes |
 | F7M-EDS-13 | a near miss of the Speedlock layout gets no weak bytes |
+| F7M-EDS-14 | a good sector may run into the next one's sync, its CRC kept |
+| F7M-EDS-15 | a sector longer than the way to the next one is cut there |
+| F7M-EDS-16 | two sectors no track can hold: one is cut, both IDs are there |
+| F7M-EDS-17 | FM: Offset-Info places the IDs, and copies are read in turn |
+| F7M-EDS-18 | copies in a field that crosses the index hole |
+| F7M-EDS-19 | DE without DD on a short sector: filled up, not run on |
 
 ## All layers, with drives (`upd765_drive_test`)
 
@@ -247,6 +261,11 @@ sections, and by the regression rows `floppy-boot-func`, `floppy-basic-func` and
 | F7V-RUN-05 | each sector with copies takes them in turn, by itself |
 | F7V-RUN-06 | OperaSoft's check: sector 7's bytes are at 512h of sector 8 (SAM) |
 | F7V-RUN-07 | the passes of the eight regions read last are kept (our choice) |
+| F7V-RUN-08 | nine sectors with copies read in turn: each gives both, from a saved state the same, from a new disk again |
+| F7V-RUN-09 | sixteen sectors with copies read in turn: the same |
+| F7V-RUN-10 | one-sided disk: heads 0 and 1 take the copies in turn together |
+| F7V-RUN-11 | FORMAT over a sector with stored gap bytes: saved and read back, all nine sectors whole |
+| F7V-RUN-12 | the same with Offset-Info: its positions are used again |
 | F7V-HED-01 | head 1 reads side 0 of a one-sided disk, side 1 of a two-sided one |
 | F7V-WPR-01 | a protected disk: ST3 40h; a write ends 40 02 and changes nothing |
 | F7V-MIR-01 | units 2 and 3 wired as mirrors are the same drives |

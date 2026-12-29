@@ -11,7 +11,7 @@
 namespace upd765 {
 namespace {
 
-constexpr std::size_t kMaxNotes = 1024;
+constexpr std::size_t kMaxNotes = 1024;  // our choice: bounds a hostile image
 constexpr std::uint32_t kTrackHeader = 256;
 
 struct File {
@@ -171,10 +171,11 @@ bool place_at_offsets(const std::uint8_t* offsets, const std::vector<Described>&
     detail::TrackBuilder measure(mfm);
     for (std::size_t i = 0; i < list.size(); ++i) {
         const std::uint32_t next = i + 1 < list.size() ? positions[i + 1] : positions[0] + length;
-        // The ID field must be whole, and so must a data field without errors.
+        // The ID field must be whole, and so must a data field without errors. That
+        // one may run into the next sector's sync, as a sector written there does.
         std::uint32_t need = lay.sync + lay.marks + 7;
         if (plans[i].field && good(list[i].info))
-            need = measure.id_length() + lay.sync + lay.marks + 1 + plans[i].take + plans[i].tail;
+            need = measure.id_length() + lay.marks + 1 + plans[i].take + plans[i].tail;
         if (next - positions[i] < need * unit)
             return false;
     }
@@ -275,6 +276,8 @@ void build_track(Track& track, const std::uint8_t* header, const std::vector<Des
             b.preamble(true);
             while (b.units() + unit <= length)
                 b.gap(1);
+            // Where the CRC of the sector before ends, from the first one's sync.
+            std::uint32_t taken = 0;
             for (std::size_t i = 0; i < count; ++i) {
                 detail::TrackBuilder sector(mfm);
                 const std::uint32_t data = emit(sector, list[i], stored[i], filler, mfm);
@@ -282,10 +285,17 @@ void build_track(Track& track, const std::uint8_t* header, const std::vector<Des
                     i + 1 < count ? positions[i + 1] : positions[0] + length;
                 const std::uint32_t window = next - positions[i];
                 const std::uint32_t from = (positions[i] + length - lay.sync * unit) % length;
-                // A sector runs up to where the next one starts.
-                const std::uint32_t units = std::min(sector.units(), window);
-                for (std::uint32_t k = 0; k < units; ++k)
+                // A sector runs up to the next one's ID mark. The next one's sync goes
+                // over what follows the CRC of this one, not over the CRC itself.
+                const std::uint32_t units = std::min(sector.units(), window + lay.sync * unit);
+                const std::uint32_t at = positions[i] - positions[0];
+                for (std::uint32_t k = taken > at ? taken - at : 0; k < units; ++k)
                     b.out[(from + k) % length] = sector.out[k];
+                // A sector cut before its CRC keeps nothing from the next one's sync.
+                const std::uint32_t full = detail::sector_length(list[i].info[3]);
+                const std::uint32_t crc_end =
+                    data + std::min(stored[i].take + stored[i].tail, full + 2) * unit;
+                taken = at + (stored[i].field && crc_end <= units ? crc_end : 0);
                 if (stored[i].field && units > data) {
                     starts[i] = (from + data) % length;
                     room[i] = units - data;
@@ -331,13 +341,14 @@ void build_track(Track& track, const std::uint8_t* header, const std::vector<Des
 }
 
 // The documented Speedlock layout with one stored copy (SAM): cylinder 0,
-// side 0, nine MFM sectors of 512, the second R = 2 with a data CRC error.
+// side 0, nine MFM sectors of 512, the second R = 2 with a data CRC error and
+// none of the others with one.
 bool speedlock_shape(const std::uint8_t* header, const std::vector<Described>& list)
 {
     if (header[0x12] >= 2 || header[0x13] == 1 || list.size() != 9)
         return false;
-    for (const Described& s : list)
-        if (s.info[3] != 2)
+    for (std::size_t i = 0; i < list.size(); ++i)
+        if (list[i].info[3] != 2 || (i != 1 && (list[i].info[5] & 0x20)))
             return false;
     const std::uint8_t* info = list[1].info;
     return info[2] == 2 && has_data(info) && (info[4] & 0x20) && (info[5] & 0x20) &&

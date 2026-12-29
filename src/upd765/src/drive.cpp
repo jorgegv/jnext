@@ -76,6 +76,7 @@ std::optional<Disk> Drive::eject(Clock now)
     spin_left_ = kNever;
     off_at_ = kNever;
     passes_ = {};
+    evictions_ = 0;
     std::optional<Disk> old = std::move(disk_);
     disk_.reset();
     return old;
@@ -178,6 +179,21 @@ std::uint32_t Drive::pass_of(unsigned head, std::uint32_t first, bool starting)
     if (i < passes_.size())
         key.count = passes_[i].count;
     if (starting) {
+        if (i == passes_.size()) {
+            if (passes_.back().count)
+                ++evictions_;
+            // Its count may have been dropped. Starting at 0 again would give the
+            // same copy for ever to a program that reads more than eight such
+            // sectors in turn: start where the number of drops says (our choice).
+            if (evictions_) {
+                std::uint32_t x = key.position * 0x9E3779B1u ^
+                                  (key.cylinder * 2u + key.head) * 0x85EBCA6Bu ^
+                                  evictions_ * 0xC2B2AE35u;
+                x ^= x >> 16;
+                x *= 0x7FEB352Du;
+                key.count = x >> 8;
+            }
+        }
         ++key.count;
         for (std::size_t k = std::min(i, passes_.size() - 1); k > 0; --k)
             passes_[k] = passes_[k - 1];
@@ -255,7 +271,8 @@ void Drive::save(std::uint8_t (&out)[kStateSize]) const
         w(q.position);
         w(q.count);
     }
-    static_assert(45 + 8 * 8 <= kStateSize);
+    w(evictions_);
+    static_assert(45 + 8 * 8 + 4 <= kStateSize);
     w.bytes.resize(kStateSize, 0);
     std::copy(w.bytes.begin(), w.bytes.end(), out);
 }
@@ -288,6 +305,8 @@ bool Drive::load(const std::uint8_t* data, std::size_t size)
         passes_ok = passes_ok && q.cylinder < Disk::kMaxCylinders && q.head < 2 &&
                     q.position < Track::kMaxBytes;
     }
+    std::uint32_t evictions = 0;
+    r(evictions);
     while (r.left()) {
         std::uint8_t pad = 0;
         r(pad);
@@ -306,6 +325,7 @@ bool Drive::load(const std::uint8_t* data, std::size_t size)
     spin_left_ = spin;
     cylinder_ = cylinder;
     passes_ = passes;
+    evictions_ = evictions;
     return true;
 }
 

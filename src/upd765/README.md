@@ -156,9 +156,11 @@ Copy protection relies on disks that a plain sector list does not describe.
 
 - **Several copies of a sector** (a stored length that is an exact multiple of
   the sector size): the copies are read in turn, each with its own CRC, good or
-  bad as the sector's ST1/ST2 say.
+  bad as the sector's ST1/ST2 say. A DSK cannot store copies; in a DSK a slot
+  larger than its sector is padding.
 - **Longer sectors** (CRC and GAP3 stored): the bytes go on the track as they
-  are, and the gap after the sector is that much shorter.
+  are, and the gap after the sector is that much shorter. With Offset-Info they
+  end where the next sector starts.
 - **Shorter sectors with a data error**: the track goes on after what is there,
   so a read of the sector runs into what follows it.
 - **A sector no track can hold** (a data error, 16K or 32K): it takes the room
@@ -171,19 +173,27 @@ An image with **one** stored copy of a weak sector does not say which bytes
 vary, so the sector reads the same every time, with a note (`SingleWeakCopy`).
 `ReadOptions::speedlock_weak` makes one exception, for the documented Speedlock
 layout: cylinder 0, side 0, nine MFM sectors of 512, the second with R = 2 and a
-data CRC error. Its bytes 336 to 511 are then weak (`WeakBytesAssumed`), in a
+data CRC error, the other eight without a data error. Its bytes 336 to 511 are then weak (`WeakBytesAssumed`), in a
 DSK or an EDSK.
 
 **What a weak byte reads** depends on its place on the track and the number of
 the pass over it, and on nothing else: no host randomness and no clock. The `Drive`
 counts the passes over the eight varying regions read last and saves them with
-its state, so a restored machine reads what it read before.
+its state, so a restored machine reads what it read before. With more than eight
+such regions read in turn, a count is dropped; a region taken up again then starts
+at a copy chosen by the number of counts dropped, not always at the first one, so
+all its copies still come up.
 
 **Saving.** A track nothing was written on goes back as it was read, so copies,
 weak sectors, sizes, ST1/ST2 and positions are kept. A track that was written or
 formatted is described again from its bytes: a written sector has one copy of
-its new data and no weak bytes; its neighbours keep theirs. A DSK cannot hold an
-Offset-Info block (`BadGeometry`, and `Format::Smallest` writes an EDSK).
+its new data and no weak bytes; its neighbours keep theirs. Stored CRC and GAP3
+bytes stay with a sector whose ID was not written, up to where the next one
+starts; a formatted sector has none. Offsets and gaps follow from where the
+sectors are on the track. A DSK cannot hold an Offset-Info block or a sector that
+does not fill its slot the way a DSK is read (`BadGeometry`, and
+`Format::Smallest` writes an EDSK). A DSK written out as an EDSK has each sector
+at its own size.
 
 The rules for when a sector is cut short, how the gaps shrink, how a sector no
 track can hold is cut, where in a sector an Offset-Info position points (the

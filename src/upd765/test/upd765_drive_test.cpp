@@ -659,12 +659,13 @@ void protected_rows()
         one(rig, 1, 1);
         one(rig, 9, 1);
         Bytes got;
-        for (const std::uint8_t r : {std::uint8_t{9}, std::uint8_t{1}, std::uint8_t{2}}) {
+        for (const std::uint8_t r : {1, 3, 4, 5, 6, 7, 8}) {
             const Bytes data = one(rig, r, 1).data;
             got.push_back(data.empty() ? std::uint8_t{0} : data[0]);
         }
+        // Each of these takes its second copy next; sector 1, read three times, its fourth.
         check("F7V-RUN-07", "the passes of the eight regions read last are kept (our choice)",
-              got == Bytes{0x89, 0x81, 0x02}, hex(got));
+              got == Bytes{0x81, 0x83, 0x84, 0x85, 0x86, 0x87, 0x88}, hex(got));
     }
     {
         // A drive state that names a pass outside the disk limits is refused.
@@ -676,7 +677,7 @@ void protected_rows()
         const std::size_t first = 45;
         std::string bad;
         const std::pair<std::size_t, int> changes[] = {{first, 128}, {first + 1, 2},
-                                                       {first + 3, 0x1A}, {first + 64, 1}};
+                                                       {first + 3, 0x1A}, {first + 68, 1}};
         for (const auto& c : changes) {
             std::uint8_t copy[Drive::kStateSize];
             std::copy(state, state + Drive::kStateSize, copy);
@@ -687,6 +688,111 @@ void protected_rows()
         if (!d.load(state, sizeof state))
             bad += "plain";
         check("F7V-ST-03", "a drive state with an impossible pass record is refused", bad.empty(), bad);
+    }
+    for (const unsigned count : {9u, 16u}) {
+        make_disk::Track t;
+        for (std::uint8_t r = 1; r <= count; ++r)
+            t.sectors.push_back(twice(r, r, static_cast<std::uint8_t>(0x80 + r)));
+        // One turn over every sector: the first byte of each.
+        const auto round = [count](Rig& rig) {
+            Bytes got;
+            for (std::uint8_t r = 1; r <= count; ++r) {
+                const Bytes data = one(rig, r, 1).data;
+                got.push_back(data.empty() ? std::uint8_t{0} : data[0]);
+            }
+            return got;
+        };
+        Rig rig;
+        rig.start(image({t}));
+        std::vector<Bytes> rounds;
+        for (int i = 0; i < 8; ++i)
+            rounds.push_back(round(rig));
+        std::string bad;
+        for (unsigned r = 1; r <= count; ++r) {
+            bool first = false, second = false;
+            for (const Bytes& b : rounds) {
+                first = first || b[r - 1] == r;
+                second = second || b[r - 1] == 0x80 + r;
+            }
+            if (!first || !second)
+                bad += std::to_string(r) + " ";
+        }
+        // The same goes on from a saved state, and a disk put in starts over.
+        std::uint8_t mechanics[Drive::kStateSize], chip[Controller::kStateSize];
+        rig.a.save(mechanics);
+        rig.fdc.save(chip);
+        const Disk copy = *rig.a.disk();
+        const Clock now = rig.h.now;
+        const Bytes next = round(rig), after = round(rig);
+        Rig again;
+        again.a.insert(copy, 0);
+        const bool loaded =
+            again.a.load(mechanics, sizeof mechanics) && again.fdc.load(chip, sizeof chip);
+        again.h.now = now;
+        if (!loaded || round(again) != next || round(again) != after)
+            bad += "state ";
+        rig.a.insert(image({t}), rig.h.now);
+        rig.h.wait(4 * kTurn);
+        rig.h.sense();
+        if (round(rig) != rounds[0] || round(rig) != rounds[1])
+            bad += "reinsert";
+        if (count == 9)
+            check("F7V-RUN-08", "nine sectors with copies read in turn: each gives both, from a saved "
+                  "state the same, from a new disk again", bad.empty(), bad);
+        else
+            check("F7V-RUN-09", "sixteen sectors with copies read in turn: the same", bad.empty(), bad);
+    }
+    {
+        // A one-sided disk ignores the head: both heads are one track, and one
+        // run of copies.
+        make_disk::Track t;
+        t.sectors = {twice(1, 0x20, 0x21)};
+        Rig rig;
+        rig.start(image({t}));
+        Bytes got;
+        for (const std::uint8_t head : {0, 1, 0, 1}) {
+            const host::Result r = rig.h.run(
+                {0x46, static_cast<std::uint8_t>(head * 4), 0, 0, 1, 1, 1, 0x2A, 0xFF});
+            got.push_back(r.data.empty() ? std::uint8_t{0} : r.data[0]);
+        }
+        check("F7V-RUN-10", "one-sided disk: heads 0 and 1 take the copies in turn together",
+              got == Bytes{0x20, 0x21, 0x20, 0x21}, hex(got));
+    }
+    for (const bool offsets : {false, true}) {
+        // A sector of 512 bytes with 2000 stored, then one more: formatted with
+        // nine sectors, the first one with the same ID as before.
+        make_disk::Track t;
+        t.sectors = {plain(1, 2, Bytes(2000, 0x77)), plain(2, 2, Bytes(512, 0x22))};
+        Bytes file = make_disk::edsk(1, 1, {t});
+        if (offsets)
+            file = make_disk::with_offsets(file, {{6250, 158, 2300}});
+        upd765::ReadResult read = upd765::read_dsk(file.data(), file.size());
+        const bool placed = read.disk && read.notes.empty();
+        Rig rig;
+        rig.start(read.disk ? std::move(*read.disk) : Disk(1, 1));
+        Bytes ids;
+        for (std::uint8_t r = 1; r <= 9; ++r)
+            ids.insert(ids.end(), {0, 0, r, 2});
+        rig.h.send({0x4D, 0, 2, 9, 0x52, 0xE5});
+        const host::Result formatted = rig.h.finish(ids);
+        const Bytes saved = upd765::write_dsk(*rig.a.disk(), upd765::Format::Edsk).bytes;
+        upd765::ReadResult back = upd765::read_dsk(saved.data(), saved.size());
+        const bool clean = back.disk && back.notes.empty();
+        Rig again;
+        again.start(back.disk ? std::move(*back.disk) : Disk(1, 1));
+        std::string bad;
+        for (std::uint8_t r = 1; r <= 9; ++r) {
+            const host::Result res = one(again, r, 2);
+            if (res.data != Bytes(512, 0xE5))
+                bad += std::to_string(r) + " ";
+        }
+        const std::string got = hex(formatted.result) + bad;
+        if (!offsets)
+            check("F7V-RUN-11", "FORMAT over a sector with stored gap bytes: saved and read back, all "
+                  "nine sectors whole", placed && clean && bad.empty(), got);
+        else
+            check("F7V-RUN-12", "the same with Offset-Info: its positions are used again",
+                  placed && clean && bad.empty(), got);
     }
 }
 
