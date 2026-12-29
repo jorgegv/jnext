@@ -285,19 +285,17 @@ void build_track(Track& track, const std::uint8_t* header, const std::vector<Des
                     i + 1 < count ? positions[i + 1] : positions[0] + length;
                 const std::uint32_t window = next - positions[i];
                 const std::uint32_t from = (positions[i] + length - lay.sync * unit) % length;
-                // A sector runs up to the next one's ID mark. The next one's sync goes
-                // over what follows the CRC of this one, not over the CRC itself.
+                // A sector runs up to the next one's ID mark, its CRC into that one's
+                // sync at most.
                 std::uint32_t units = std::min(sector.units(), window + lay.sync * unit);
                 const std::uint32_t full = detail::sector_length(list[i].info[3]);
                 const std::uint32_t crc_end =
                     data + std::min(stored[i].take + stored[i].tail, full + 2) * unit;
                 const std::uint32_t at = positions[i] - positions[0];
-                // The first one is on the track already: the last one leaves its
-                // sync, but for its own CRC.
-                if (i + 1 == count) {
-                    const bool own = crc_end > window && crc_end <= units;  // 0 with no data
-                    units = std::min(units, own ? crc_end : window);
-                }
+                // The next one's sync and ID are its own, but for this one's CRC (the
+                // last one's next is the first, which is on the track already).
+                const bool own = crc_end > window && crc_end <= units;  // 0 with no data
+                units = std::min(units, own ? crc_end : window);
                 for (std::uint32_t k = taken > at ? taken - at : 0; k < units; ++k)
                     b.out[(from + k) % length] = sector.out[k];
                 // A sector cut before its CRC keeps nothing from the next one's sync.
