@@ -25,6 +25,7 @@
 #include "core/saveable.h"
 #include "debug/debugger.h"
 #include "platform/bug_report.h"
+#include "platform/emulator_boot.h"
 #include "platform/floppy_exit.h"
 #include "save/zip_archive.h"
 #include "upd765/test/make_disk.h"
@@ -504,6 +505,17 @@ void test_speed()
           loaded && o.emu->clock().cpu_divisor() == 8 && o.emu->contention().cpu_speed() == 0,
           std::to_string(o.emu->clock().cpu_divisor()) + " " +
               std::to_string(o.emu->contention().cpu_speed()));
+
+    Machine t(config());
+    t.idle_cpu();
+    t.nr(0x07, 0x03);
+    t.emu->run_frame();
+    const int quick_c = t.emu->contention().cpu_speed();
+    t.nr(0x80, 0x80);
+    t.emu->run_frame();
+    check("K3F-SPD-05", "NR 80 bit 7 changes the speed the contention model sees too",
+          quick_c == 3 && t.emu->contention().cpu_speed() == 0,
+          std::to_string(quick_c) + " " + std::to_string(t.emu->contention().cpu_speed()));
 }
 
 // ── TIM: the disk turns in real time ─────────────────────────────────────────
@@ -913,6 +925,181 @@ void test_files()
           zwhy + s1 + s2);
 }
 
+// ── LIF: what a disk survives, and what guards its file ──────────────────────
+
+// Motor, SPECIFY and one sector: false when the drive does not answer.
+bool reads(Machine& m, uint8_t r, const Bytes& want)
+{
+    m.bus_on();
+    m.motor_on();
+    m.specify();
+    return m.read_sector(r) == want;
+}
+
+void test_survival()
+{
+    const std::string disk = new_disk("survive.dsk");
+    const std::string jns = file_at("survive.jns");
+    ready_machine(disk)->emu->save_jns_file(jns);
+
+    // Attached by the .jns alone: the frontend's configuration does not ask for the interface.
+    const EmulatorConfig off = config(Board::Issue5, false);
+    Machine a(off);
+    const bool loaded = a.emu->load_jns_file(jns) && a.floppy();
+    if (loaded) {
+        a.bus_on();
+        a.motor_on();
+        a.specify();
+        a.write_sector(3, Bytes(512, 0x66));
+        a.tick(5 * kSecond);
+        emulator_cold_boot(*a.emu, off);
+    }
+    check("K3F-LIF-01", "an interface a .jns attached stays over a cold boot, its changed disk and all",
+          loaded && a.floppy() && a.floppy()->modified(0) && reads(a, 3, Bytes(512, 0x66)));
+
+    if (loaded && a.floppy()) {
+        a.emu->floppy_release();
+        const int dropped = log_lines("were discarded");
+        emulator_cold_boot(*a.emu, off);
+        check("K3F-LIF-02", "released (Preferences detaches), a cold boot drops it and logs the changed disk",
+              !a.floppy() && log_lines("were discarded") == dropped + 1);
+    } else {
+        check("K3F-LIF-02", "released (Preferences detaches), a cold boot drops it and logs the changed disk",
+              false);
+    }
+
+    // A state with no floppy block (recorded without the interface) under a drive in use.
+    Machine plain(config(Board::Issue5, false));
+    const Bytes bare = state_of(*plain.emu);
+    const std::string bare_jns = file_at("bare.jns");
+    plain.emu->save_jns_file(bare_jns);
+    auto b = ready_machine(disk);
+    b->tick(20 * kSecond);
+    const bool restored = restore(*b->emu, bare);
+    check("K3F-LIF-03", "a rewind-stream state without the interface: the drive still answers",
+          restored && reads(*b, 4, Bytes(512, 4)));
+
+    auto c = ready_machine(disk);
+    c->tick(20 * kSecond);
+    const bool jloaded = c->emu->load_jns_file(bare_jns);
+    check("K3F-LIF-04", "a .jns without floppy state loaded in place: the drive still answers",
+          jloaded && reads(*c, 4, Bytes(512, 4)), warnings_of(*c->emu));
+
+    auto d = ready_machine(disk);
+    d->write_sector(1, Bytes(512, 0x12));
+    const int before = log_lines("were discarded");
+    d->emu->load_jns_file(jns);
+    const int after_load = log_lines("were discarded");
+    d->bus_on();
+    d->motor_on();
+    d->specify();
+    d->write_sector(1, Bytes(512, 0x13));
+    d->emu->floppy_eject(0);
+    check("K3F-LIF-05", "a changed disk replaced by a load, or ejected, is logged once each time",
+          after_load == before + 1 && log_lines("were discarded") == before + 2,
+          std::to_string(after_load - before) + " " + std::to_string(log_lines("were discarded") - before));
+
+    const std::string other = new_disk("survive-b.dsk");
+    const std::string two = file_at("two.jns");
+    auto e = ready_machine(disk);
+    std::string why;
+    e->emu->floppy_insert(1, other, false, why);
+    e->emu->floppy_set_write_protect(0, true);
+    e->emu->save_jns_file(two);
+    Machine f(config());
+    const bool both = f.emu->load_jns_file(two) && f.floppy() && f.floppy()->present(1);
+    check("K3F-LIF-06", ".jns carries the disk in drive B and drive A's write protection",
+          both && f.floppy()->medium(1).path == e->floppy()->medium(1).path &&
+              f.floppy()->write_protected(0) && !f.floppy()->write_protected(1),
+          warnings_of(*f.emu));
+}
+
+void test_guards()
+{
+    // Somebody else's file under the disk's name.
+    const std::string disk = new_disk("guard.dsk");
+    EmulatorConfig sc = config();
+    sc.floppy_save_on_exit = true;
+    auto a = ready_machine(disk, sc);
+    a->write_sector(1, Bytes(512, 0x71));
+    const Bytes text{'n', 'o', 't', ' ', 'a', ' ', 'd', 'i', 's', 'k'};
+    put_file(disk, text);
+    std::string why;
+    const bool refused = !a->emu->floppy_save(0, why);
+    const bool at_exit = floppy_at_exit(*a->emu);
+    check("K3F-FIL-09", "a file changed since it was read is not written: Save and exit fail, it is whole",
+          refused && !why.empty() && !at_exit && get_file(disk) == text && a->floppy()->modified(0), why);
+
+    fs::remove(fs::u8path(disk));
+    const bool recreated = a->emu->floppy_save(0, why);
+    a->write_sector(1, Bytes(512, 0x72));
+    const bool second = a->emu->floppy_save(0, why);
+    check("K3F-FIL-10", "a file that has gone is written again, and a second Save after a Save works",
+          recreated && second && get_file(disk)[512] == 0x72, why);
+
+    const std::string ro = new_disk("loadro.dsk");
+    EmulatorConfig rc = config();
+    rc.floppy_readonly[0] = true;
+    Machine b(rc);
+    const bool in = b.emu->load_dsk(ro);
+    check("K3F-FIL-11", "--load x.dsk honours the write protection asked for drive A",
+          in && b.floppy()->write_protected(0));
+
+    const std::string locked = new_disk("locked.dsk");
+    auto c = ready_machine(locked);
+    c->write_sector(1, Bytes(512, 0x73));
+    fs::permissions(fs::u8path(locked), fs::perms::owner_write, fs::perm_options::remove);
+    why.clear();
+    const bool kept = !c->emu->floppy_save(0, why);
+    check("K3F-FIL-12", "a read-only file is not replaced",
+          kept && !why.empty() && get_file(locked) == disk_image(), why);
+    fs::permissions(fs::u8path(locked), fs::perms::owner_write, fs::perm_options::add);
+
+    const std::string real = new_disk("linked-real.dsk");
+    const std::string link = file_at("linked.dsk");
+    std::error_code ec;
+    fs::create_symlink(fs::u8path(real), fs::u8path(link), ec);
+    const bool links = !ec;   // a host without symbolic links has none to keep
+    auto d = ready_machine(links ? link : real);
+    d->write_sector(1, Bytes(512, 0x74));
+    const bool saved = d->emu->floppy_save(0, why);
+    check("K3F-FIL-13", "Save through a symbolic link writes the file and keeps the link",
+          saved && get_file(real)[512] == 0x74 &&
+              (!links || fs::is_symlink(fs::symlink_status(fs::u8path(link), ec))),
+          why);
+
+    const std::string mode = new_disk("mode.dsk");
+    fs::permissions(fs::u8path(mode), fs::perms::owner_read | fs::perms::owner_write,
+                    fs::perm_options::replace, ec);
+    const fs::perms had = fs::status(fs::u8path(mode), ec).permissions();
+    auto e = ready_machine(mode);
+    e->write_sector(1, Bytes(512, 0x75));
+    const bool msaved = e->emu->floppy_save(0, why);
+    check("K3F-FIL-14", "Save keeps the file's permissions",
+          msaved && fs::status(fs::u8path(mode), ec).permissions() == had, why);
+
+    const std::string one = new_disk("first.dsk");
+    const std::string two = new_disk("second.dsk");
+    auto f = ready_machine(one);
+    f->emu->floppy_insert(1, two, false, why);
+    why.clear();
+    const bool other = !f->emu->floppy_save_as(0, two, why);
+    check("K3F-FIL-15", "Save As onto the other drive's file is refused",
+          other && !why.empty() && get_file(two) == disk_image(), why);
+
+    const std::string odd = new_disk("odd.dsk");
+    auto g = ready_machine(odd);
+    g->command({0x4D, 0x00, 0x03, 0x05, 0x74, 0xE5});   // track 0: five sectors of 1024 bytes
+    Bytes ids;
+    for (uint8_t r = 1; r <= 5; ++r) ids.insert(ids.end(), {0, 0, r, 3});
+    g->exec_write(ids);
+    g->result();
+    const int noted = log_lines("written as an extended DSK");
+    const bool gsaved = g->emu->floppy_save(0, why);
+    check("K3F-FIL-16", "a disk that no longer fits DSK is written as extended DSK, and the log says so",
+          gsaved && get_file(odd)[0] == 'E' && log_lines("written as an extended DSK") == noted + 1, why);
+}
+
 // ── REP: the bug report ──────────────────────────────────────────────────────
 
 void test_report()
@@ -966,6 +1153,13 @@ void test_convenience()
           (n.nr_read(0x81) & 0x78) == 0 && n.nr_read(0x80) == 0 && (d.nr_read(0x81) & 0x78) == 0 &&
               d.nr_read(0x80) == 0);
 
+    EmulatorConfig fast = config(Board::Issue5, true, MachineType::ZX_PLUS3);
+    fast.cpu_speed = CpuSpeed::MHZ_28;
+    Machine q(fast);
+    check("K3F-CNV-04", "a +3 with it, asked for 28 MHz, powers on at 3.5 MHz (the bus is on)",
+          q.emu->clock().cpu_divisor() == 8 && q.emu->contention().cpu_speed() == 0,
+          std::to_string(q.emu->clock().cpu_divisor()));
+
     n.bus_on();
     check("K3F-CNV-03", "on a Next a program turns the bus on itself and the controller answers",
           n.in(0x2FFD) == 0x80);
@@ -986,6 +1180,8 @@ int main()
     test_timing(disk);
     test_state(disk);
     test_files();
+    test_survival();
+    test_guards();
     test_report();
     test_convenience();
 

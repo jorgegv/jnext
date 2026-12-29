@@ -18,12 +18,14 @@
 #include <QApplication>
 #include <QCheckBox>
 #include <QComboBox>
+#include <QDialog>
 #include <QDialogButtonBox>
 #include <QFile>
 #include <QLineEdit>
 #include <QMenu>
 #include <QPushButton>
 #include <QTemporaryDir>
+#include <QTimer>
 
 #include <cstdio>
 #include <memory>
@@ -248,6 +250,114 @@ void test_open_dsk()
           std::to_string(refused) + std::to_string(inserted) + std::to_string(plus3.loads.size()));
 }
 
+// Answers the warning a failed save shows, and any file dialog (refused), while `fn` runs.
+template <typename F>
+void dismissing(F fn)
+{
+    QTimer timer;
+    QObject::connect(&timer, &QTimer::timeout, []() {
+        if (auto* w = qobject_cast<QDialog*>(QApplication::activeModalWidget())) w->reject();
+    });
+    timer.start(20);
+    fn();
+}
+
+void test_questions()
+{
+    Fixture f(true);
+    const QString disk = new_disk("q.dsk");
+    const QString other = new_disk("q-other.dsk");
+    const QString jns = g_dir->filePath(QStringLiteral("q.jns"));
+    f.emu.save_jns_file(jns.toStdString());
+    f.win.insert_floppy(0, disk);
+    f.change_disk(0);
+    f.answer = QMessageBox::Cancel;
+    f.win.handle_load_path(jns);
+    check("K3G-06", "loading a .jns asks about a changed disk; Cancel loads nothing",
+          f.asked.size() == 1 && f.loads.empty() && f.emu.floppy()->modified(0),
+          std::to_string(f.asked.size()));
+
+    f.asked.clear();
+    f.win.handle_load_path(other);
+    check("K3G-07", "opening a .dsk asks about a changed disk in drive A; Cancel keeps it",
+          f.asked.size() == 1 && f.emu.floppy()->modified(0) &&
+              f.emu.floppy()->medium(0).path == disk.toStdString(),
+          std::to_string(f.asked.size()));
+
+    // Preferences detach.
+    std::vector<bool> handed;
+    int reboots = 0;
+    bool confirm = false;
+    f.win.set_board_callback([](Board) {});
+    f.win.set_confirm_restart_callback([&](MachineType) { return confirm; });
+    f.win.set_floppy_config_callback(
+        [&](const MainWindow::FloppyConfig& c) { handed.push_back(c.attached); });
+    f.win.set_reboot_callback([&](MachineType) { ++reboots; });
+    AppConfigData off;
+    off.machine_type = MachineType::ZXN_ISSUE2;
+    off.board = Board::Issue5;
+    off.floppy_attached = false;
+    f.asked.clear();
+    f.win.apply_preferences(off);
+    check("K3G-08", "a declined restart leaves the interface attached, and asks nothing about disks",
+          handed == std::vector<bool>({true}) && reboots == 0 && f.asked.empty() &&
+              f.emu.config().floppy_attached);
+
+    confirm = true;
+    f.win.apply_preferences(off);
+    const bool cancelled = f.asked.size() == 1 && reboots == 0 && f.emu.config().floppy_attached;
+    f.answer = QMessageBox::Discard;
+    f.win.apply_preferences(off);
+    check("K3G-09", "detaching asks about a changed disk; Cancel declines, Discard releases and restarts",
+          cancelled && reboots == 1 && !f.emu.config().floppy_attached,
+          std::to_string(f.asked.size()) + " " + std::to_string(reboots));
+}
+
+void test_close_save_fails()
+{
+    Fixture f(true);
+    const QString disk = new_disk("locked.dsk");
+    f.win.insert_floppy(0, disk);
+    f.change_disk(0);
+    f.emu.set_floppy_save_on_exit(true);
+    QFile::setPermissions(disk, QFileDevice::ReadOwner);
+    f.answer = QMessageBox::Cancel;
+    bool closed = true;
+    dismissing([&] { closed = f.win.close(); });
+    const bool asked = f.asked.size() == 1;
+    f.answer = QMessageBox::Discard;
+    bool discarded = false;
+    dismissing([&] { discarded = f.win.close(); });
+    check("K3G-10", "write on close: a disk that cannot be written is asked about before the window goes",
+          !closed && asked && discarded && !f.emu.floppy()->present(0) && read_all(disk) == disk_bytes(),
+          std::to_string(closed) + std::to_string(f.asked.size()) + std::to_string(discarded));
+    QFile::setPermissions(disk, QFileDevice::ReadOwner | QFileDevice::WriteOwner);
+}
+
+void test_file_changed()
+{
+    Fixture f(true);
+    const QString disk = new_disk("theirs.dsk");
+    f.win.insert_floppy(0, disk);
+    f.change_disk(0);
+    const QByteArray theirs("edited elsewhere");
+    {
+        QFile g(disk);
+        if (g.open(QIODevice::WriteOnly)) g.write(theirs);
+    }
+    int asked = 0;
+    auto answer = MainWindow::FloppyFileAnswer::Cancel;
+    f.win.set_floppy_file_callback([&](int) {
+        ++asked;
+        return answer;
+    });
+    const bool kept = !f.win.save_floppy(0) && read_all(disk) == theirs;
+    answer = MainWindow::FloppyFileAnswer::Overwrite;
+    const bool written = f.win.save_floppy(0) && read_all(disk) != theirs;
+    check("K3G-11", "Save over a file another program changed asks: Cancel leaves it, Overwrite writes",
+          kept && written && asked == 2 && !f.emu.floppy()->modified(0), std::to_string(asked));
+}
+
 }  // namespace
 
 int main(int argc, char** argv)
@@ -264,6 +374,9 @@ int main(int argc, char** argv)
     test_changed_disk();
     test_preferences();
     test_open_dsk();
+    test_questions();
+    test_close_save_fails();
+    test_file_changed();
 
     std::printf("Total: %4d  Passed: %4d  Failed: %4d  Skipped: %4d\n", g_pass + g_fail, g_pass,
                 g_fail, 0);
