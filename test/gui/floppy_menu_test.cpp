@@ -351,9 +351,11 @@ void test_file_changed()
         ++asked;
         return answer;
     });
-    const bool kept = !f.win.save_floppy(0) && read_all(disk) == theirs;
+    // Without the question a refused save shows a warning, which must not hang the row.
+    bool kept = false, written = false;
+    dismissing([&] { kept = !f.win.save_floppy(0) && read_all(disk) == theirs; });
     answer = MainWindow::FloppyFileAnswer::Overwrite;
-    const bool written = f.win.save_floppy(0) && read_all(disk) != theirs;
+    dismissing([&] { written = f.win.save_floppy(0) && read_all(disk) != theirs; });
     check("K3G-11", "Save over a file another program changed asks: Cancel leaves it, Overwrite writes",
           kept && written && asked == 2 && !f.emu.floppy()->modified(0), std::to_string(asked));
 }

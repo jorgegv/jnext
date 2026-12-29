@@ -778,8 +778,15 @@ Never on the Next, where NextZXOS turns the bus off again while it boots.
 The disks live in memory. Only `Plus3Floppy::save()` / `save_as()` write a host
 file, through a temporary file renamed over it; `floppy_at_exit()`
 (`src/platform/floppy_exit.h`) is the one place a run saves by itself
-(`--disk-save`). A cold boot carries the drives to the new `Emulator`
-(`take_floppy()` / `carry_floppy()`). Rewind saves the chip and drives, in a
+(`--disk-save`). `floppy_save()` refuses a file that no longer has the SHA-256
+recorded when it was read or last written (`floppy_file_changed()`; a missing
+file is written again); Save As names its file itself. A changed disk leaves a
+drive only through `Plus3Floppy::insert_disk()` or `eject()`, which log it.
+
+A cold boot carries the drives to the new `Emulator` (`take_floppy()` /
+`carry_floppy()`), and keeps the interface of the running machine even when the
+frontend's configuration does not ask for one, because a `.jns` can attach it.
+Preferences detaches with `floppy_release()`. Rewind saves the chip and drives, in a
 block at the end of the stream that exists only with the interface attached, and
 not the disks; anything that changes a disk from the host empties the rewind
 ring. The motor latch and NR `0x81` bit 3 are two spare bits of the stream's

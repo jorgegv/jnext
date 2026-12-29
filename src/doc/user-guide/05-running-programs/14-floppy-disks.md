@@ -9,15 +9,16 @@ images.
 - **A KS3 board** (`--board issue5`). Only the KS3 (issue 5) board has the
   floppy signals on its expansion bus; issues 2 and 4 do not.
 - **The interface**, which is off until you ask for it: `--floppy`, a disk given
-  with `--disk-a` or `--disk-b`, or **Settings > Preferences > Startup**.
+  with `--disk-a` or `--disk-b`, or **Settings > Preferences > Startup**. A
+  `.jns` snapshot taken with the interface attaches it too.
 
 ```
-jnext --board issue5 --machine plus3 --load game.dsk
+jnext --board issue5 --floppy --machine plus3 --load game.dsk
 ```
 
 This inserts `game.dsk` in drive A and starts it through the +3 menu's
-**Loader**, which JNEXT chooses for you. Without the interface JNEXT says what
-is missing, and nothing about your machine changes.
+**Loader**, which JNEXT chooses for you. `--load` does not attach the interface
+by itself (`--disk-a` does): without it JNEXT says what is missing and stops.
 
 ## A Next in +3 mode, not a real +3
 
@@ -88,26 +89,44 @@ card its own way, which needs none of this.
 A disk is read into memory when you insert it. **The file on your computer
 changes only when you ask**:
 
-- **File > Floppy Drives > Save** (or **Save As…**);
+- **File > Floppy Drives > Save Disk A** (or **Save Disk A As...**);
 - `--disk-save`, or **Write changed disks when JNEXT closes** in Preferences.
 
 Otherwise, when you eject or replace a changed disk, load a snapshot or close
-JNEXT, you are asked whether to save it. A run without a window reports a
-changed disk in the log and loses the changes unless `--disk-save` was given.
+JNEXT, the window asks you whether to save it. The SDL-only window and a run
+without a window do not ask: they report the changed disk in the log and lose
+the changes unless `--disk-save` was given. If a disk cannot be written when the
+window closes (a read-only file, a disk from a `.zip`), it asks you what to do
+with it.
 
-A saved file keeps its format (a DSK stays a DSK, an extended DSK stays one).
-A disk taken from a `.zip` cannot be written back into the archive: use **Save
-As…**.
+**JNEXT does not overwrite another program's work.** Before it writes a disk back
+to its file it checks that the file still holds what was read from it. If it does
+not, the window asks whether to overwrite it or to save somewhere else;
+`--disk-save` leaves the file as it is, logs an error and exits with a failure
+status. A file that has been deleted or moved away is written again at its old
+place.
+
+Rewinding does not undo what was written to a disk: the machine goes back, the
+disk keeps its later contents.
+
+A saved file keeps its format (a DSK stays a DSK, an extended DSK stays one),
+unless a program formatted the disk in a way a DSK cannot hold, and then it is
+written as an extended DSK. A disk taken from a `.zip` cannot be written back
+into the archive: use **Save Disk A As...**. `--disk-a` and `--disk-b` take a
+disk image, not a `.zip`; `--load` takes either.
 
 | To | Menu (File > Floppy Drives) | Command line |
 |---|---|---|
-| Insert a disk | Insert… | `--disk-a FILE`, `--disk-b FILE` |
-| Write protect it | Write Protected | `--disk-a-readonly`, `--disk-b-readonly` |
-| Take it out | Eject | |
-| Save it | Save, Save As… | `--disk-save` |
+| Insert a disk | Insert Disk in Drive A... | `--disk-a FILE`, `--disk-b FILE` |
+| Write protect it | Write Protect Disk A | `--disk-a-readonly`, `--disk-b-readonly` |
+| Take it out | Eject Disk A | |
+| Save it | Save Disk A, Save Disk A As... | `--disk-save` |
 
-A `.dsk` file opened with **File > Load**, dropped on the window or given to
-`--load` goes into drive A.
+Drive B has the same entries. A `.dsk` file opened with **File > Load NEX
+File...**, dropped on the window or given to `--load` goes into drive A, and
+`--disk-a-readonly` protects it too.
+
+The browser version of JNEXT has no floppy drives.
 
 ## +3 BASIC
 
