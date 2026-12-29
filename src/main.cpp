@@ -13,6 +13,7 @@
 #include "core/image_lock.h"
 #include "core/sdcard_create.h"
 #include "core/sdcard_file_add.h"
+#include "peripheral/plus3_floppy.h"
 #include "core/sdcard_file_extract.h"
 #include "core/sdcard_carry.h"
 #include "core/sdcard_upgrade.h"
@@ -420,6 +421,14 @@ static int run_main(int argc, char* argv[]) {
     bool        sd_card2_from_prefs = false;   // the path came from Preferences, not the CLI
     std::string sdcard2_writes_file;   // --sdcard2-writes FILE
     bool        sdcard2_writes_reset = false;
+    // GH #657 - the +3 floppy interface (--floppy, --disk-*, or --set floppy.*). A `_set` value
+    // wins over Preferences.
+    bool        floppy_attached = false, floppy_attached_set = false;
+    std::string floppy_disk[2];
+    bool        floppy_disk_set[2] = {false, false};
+    bool        floppy_readonly[2] = {false, false};
+    bool        floppy_readonly_set[2] = {false, false};
+    bool        floppy_save = false, floppy_save_set = false;
     bool        sdcard_download_force   = false;
     std::string sdcard_upgrade_arg;          // --sdcard-upgrade MODE ("" = not given)
     bool        sdcard_cli_given        = false; // --sdcard on the command line (not the Preferences path)
@@ -741,6 +750,28 @@ static int run_main(int argc, char* argv[]) {
         case KeyId::PathsSdCard2Path:
             sd_card2_image = t;     // GH #505: an explicit --set, like --sdcard2
             break;
+        case KeyId::FloppyAttached:
+            floppy_attached = on;
+            floppy_attached_set = true;
+            break;
+        case KeyId::FloppyDiskA:
+        case KeyId::FloppyDiskB: {
+            const int d = a.id == KeyId::FloppyDiskA ? 0 : 1;
+            floppy_disk[d] = t;
+            floppy_disk_set[d] = true;
+            break;
+        }
+        case KeyId::FloppyDiskAReadonly:
+        case KeyId::FloppyDiskBReadonly: {
+            const int d = a.id == KeyId::FloppyDiskAReadonly ? 0 : 1;
+            floppy_readonly[d] = on;
+            floppy_readonly_set[d] = true;
+            break;
+        }
+        case KeyId::FloppySaveOnExit:
+            floppy_save = on;
+            floppy_save_set = true;
+            break;
         case KeyId::PathsSourceDirs:
             source_dirs_text = t;   // a later --set replaces everything before it; --source-dir appends
             break;
@@ -1019,6 +1050,25 @@ static int run_main(int argc, char* argv[]) {
                 break;
             case cli::OptId::Sdcard2Writes:
                 sdcard2_writes_file = v[0];
+                break;
+            case cli::OptId::Floppy:
+                floppy_attached = floppy_attached_set = true;
+                break;
+            case cli::OptId::DiskA:
+            case cli::OptId::DiskB: {
+                const int d = opt->id == cli::OptId::DiskA ? 0 : 1;
+                floppy_disk[d] = v[0];
+                floppy_disk_set[d] = true;
+                break;
+            }
+            case cli::OptId::DiskAReadonly:
+            case cli::OptId::DiskBReadonly: {
+                const int d = opt->id == cli::OptId::DiskAReadonly ? 0 : 1;
+                floppy_readonly[d] = floppy_readonly_set[d] = true;
+                break;
+            }
+            case cli::OptId::DiskSave:
+                floppy_save = floppy_save_set = true;
                 break;
             case cli::OptId::Sdcard2WritesReset:
                 sdcard2_writes_reset = true;
@@ -3084,6 +3134,52 @@ static int run_main(int argc, char* argv[]) {
 #endif
         return board;
     }();
+    // GH #657: the floppy interface, merged the same way. Asked for on the command line it needs
+    // the issue 5 board; a saved preference is just not applied to another board.
+    bool floppy_asked = (floppy_attached_set && floppy_attached) || (floppy_save_set && floppy_save);
+    for (int d = 0; d < 2; ++d)
+        floppy_asked = floppy_asked || !floppy_disk[d].empty() || floppy_readonly[d];
+    if (floppy_asked && configured_board != Board::Issue5) {
+        startup_report::report("The +3 floppy interface needs the KS3 board: add --board issue5.\n");
+        return 1;
+    }
+    for (int d = 0; d < 2; ++d) {   // a disk named on the command line must be one, before anything starts
+        if (floppy_disk[d].empty()) continue;
+        Plus3Floppy probe;
+        std::vector<uint8_t> bytes;
+        std::vector<std::string> notes;
+        std::string why;
+        if (!Plus3Floppy::read_image_file(floppy_disk[d], bytes, why) ||
+            !probe.insert_image(0, bytes, FloppyMedium{}, 0, why, notes)) {
+            startup_report::report("%s %s: %s\n", d == 0 ? "--disk-a" : "--disk-b",
+                                   floppy_disk[d].c_str(), why.c_str());
+            return 1;
+        }
+    }
+    bool configured_floppy = floppy_attached;
+    std::string configured_disk[2] = {floppy_disk[0], floppy_disk[1]};
+    bool configured_readonly[2] = {floppy_readonly[0], floppy_readonly[1]};
+    bool configured_disk_save = floppy_save;
+#ifdef ENABLE_QT_UI
+    if (!headless) {
+        const auto& saved = gui_app_config.data();
+        const QString saved_disk[2] = {saved.floppy_disk_a, saved.floppy_disk_b};
+        const bool saved_ro[2] = {saved.floppy_disk_a_readonly, saved.floppy_disk_b_readonly};
+        configured_floppy = merge_cli_precedence(floppy_attached_set, floppy_attached,
+                                                 saved.floppy_attached);
+        for (int d = 0; d < 2; ++d) {
+            configured_disk[d] = merge_cli_precedence(floppy_disk_set[d], floppy_disk[d],
+                                                      saved_disk[d].toStdString());
+            configured_readonly[d] = merge_cli_precedence(floppy_readonly_set[d],
+                                                          floppy_readonly[d], saved_ro[d]);
+        }
+        configured_disk_save = merge_cli_precedence(floppy_save_set, floppy_save,
+                                                    saved.floppy_save_on_exit);
+    }
+#endif
+    // A disk on the command line attaches the interface by itself.
+    if (!floppy_disk[0].empty() || !floppy_disk[1].empty()) configured_floppy = true;
+    if (configured_board != Board::Issue5) configured_floppy = false;
     // --no-sdcard runs the Next's synthetic machine: the saved Preferences machine joins the CLI
     // one in the merge above, so the check made with the CLI value alone (above) cannot see it.
     if (no_sdcard && configured_machine != MachineType::ZXN_ISSUE2) {
@@ -3261,6 +3357,12 @@ static int run_main(int argc, char* argv[]) {
         cfg.no_sdcard = no_sdcard;
         cfg.sd_card2_image = sd_card2_image;
         cfg.sd_card2_readonly = sdcard2_readonly;
+        cfg.floppy_attached = configured_floppy;
+        for (int d = 0; d < 2; ++d) {
+            cfg.floppy_disk[d] = configured_disk[d];
+            cfg.floppy_readonly[d] = configured_readonly[d];
+        }
+        cfg.floppy_save_on_exit = configured_disk_save;
         if (!sdcard_sha256_norm.empty()) {
             cfg.sd_card_sha256     = sdcard_sha256_norm;
             cfg.sd_card_sha256_for = sd_card_image;   // the (extracted) card it describes
@@ -3958,6 +4060,10 @@ static int run_main(int argc, char* argv[]) {
                 // LOAD"" the moment BASIC is ready.
                 app.set_pending_load(load_file, 0);
                 note_tape_mode(app, tape_realtime);
+            } else if (ext == ".dsk") {
+                // GH #657 - a floppy disk goes into drive A; on the +3 the ROM's "Loader" menu
+                // entry starts it (the phantom typist presses ENTER).
+                app.set_pending_load(load_file, 0);
             } else if (ext == ".tzx") {
                 // TZX still uses the legacy immediate-keystroke path
                 // (Task 19 scope is .tap only). Keep the 100-frame
@@ -3969,7 +4075,7 @@ static int run_main(int argc, char* argv[]) {
                 app.set_pending_load(load_file, 100);
                 note_tape_mode(app, true);
             } else {
-                Log::emulator()->error("--load: unsupported file extension '{}' (supported: .nex, .jns, .sna, .szx, .z80, .tap, .tzx, .wav, .rzx, .zip)", ext);
+                Log::emulator()->error("--load: unsupported file extension '{}' (supported: .nex, .jns, .sna, .szx, .z80, .tap, .tzx, .wav, .rzx, .dsk, .zip)", ext);
                 audio_recorder.stop();
                 dac_trace_recorder.stop();
                 return 1;

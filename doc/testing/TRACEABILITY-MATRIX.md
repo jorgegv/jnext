@@ -31,6 +31,7 @@ mentions them, so a test can no longer be absent from this document.
 | Compositor                                 |   320 |  320 |    0 |    0 |       0 |          0 |
 | Audio                                      |   649 |  649 |    0 |    0 |       0 |          0 |
 | DMA                                        |   405 |  405 |    0 |    0 |       0 |          0 |
+| Floppy library                             |   338 |  338 |    0 |    0 |       0 |          0 |
 | DivMMC+SPI                                 |   179 |  179 |    0 |    0 |       0 |          0 |
 | Multiface                                  |    58 |   58 |    0 |    0 |       0 |          0 |
 | CTC+Interrupts                             |   215 |  215 |    0 |    0 |       0 |          0 |
@@ -72,9 +73,9 @@ mentions them, so a test can no longer be absent from this document.
 | Companion: uart_integration_native_test    |     4 |    4 |    0 |    0 |       0 |          0 |
 | Companion: uart_posix_test                 |    71 |   71 |    0 |    0 |       0 |          0 |
 | Companion: nextpi_test                     |   112 |  112 |    0 |    0 |       0 |          0 |
-| **Total**                                  |  7442 | 7442 |    0 |    0 |       0 |          0 |
+| **Total**                                  |  7780 | 7780 |    0 |    0 |       0 |          0 |
 
-Rows the sections above carry: **7442**. Distinct row IDs recorded anywhere in this document (every table, including "Extra coverage"): **6855**. Rows the 279 suites declared in `test/unit-tests.conf` run live: **20802**.
+Rows the sections above carry: **7780**. Distinct row IDs recorded anywhere in this document (every table, including "Extra coverage"): **7193**. Rows the 284 suites declared in `test/unit-tests.conf` run live: **21139**.
 
 The `Rows` column counts rows that publish a **`Status`**, so it equals pass+fail+skip+missing by construction. A further **0** rows live in the 4-column "Extra coverage (not in plan)" tables, which have no `Status` column: their `VHDL file:line` and `Test file:line` ARE recomputed on every run (they were not, for two years — GH #192), and a row asserted nowhere reads `missing` in the location column exactly as it would in a main table. A further **0** rows sit in **0** tables that carry neither column and are therefore not refreshed at all; each says so above itself.
 
@@ -525,15 +526,15 @@ Notes and rationale: [MEMORY-MMU-TEST-PLAN-DESIGN.md](MEMORY-MMU-TEST-PLAN-DESIG
 | BOOT-DECI-02 | TZX pause holds the block's final level ~1 ms (3500 T) before dropping low, preserving the terminating edge of pulse blocks and the un-inverted final sample of 0x15 blocks (empirical heuristic; measured 48K-ROM LD-BYTES terminating-edge requirement, Task 57) | — | pass | test/mmu/mmu_test.cpp:5156 |
 | BOOT-DECI-03 | WAV real-time EAR: 8-bit PCM 44.1 kHz frames mapped from the 3.5 MHz T-state clock, threshold at the 128 centre; 0 before start and past end (G37) | — | pass | test/mmu/mmu_test.cpp:5211 |
 | BOOT-DECI-04 | WAV EAR transitions at the linearly-interpolated 128 crossing (sub-sample precision), not quantised to the 79.4 T sample grid — frame 10.75 of a 96→160 crossing reads 1 (G37 fix discriminator) | — | pass | test/mmu/mmu_test.cpp:5267 |
-| BANK7-01 | MMU page 0x0E lands in the dedicated BRAM buffer, not in any SRAM page — VHDL zxnext.vhd:2962+6670 | zxnext.vhd:2962 | pass | test/mmu/mmu_test.cpp:6386 |
-| BANK7-02 | alt-ROM write to phys page 0x0E does not corrupt MMU-page-0x0E workspace (the $DA35 saved-SP NextZXOS boot killer) | — | pass | test/mmu/mmu_test.cpp:6410 |
-| BANK7-03 | MMU page 0x0A lands in the dedicated bank-5 VRAM, not in any SRAM page — VHDL zxnext.vhd:2961+6558 | zxnext.vhd:2961 | pass | test/mmu/mmu_test.cpp:6433 |
-| BANK7-04 | config-mode NR $04=$17 window writes SRAM page 0x2E without touching the bank-7 BRAM — VHDL zxnext.vhd:3044-3050 | zxnext.vhd:3044-3050 | pass | test/mmu/mmu_test.cpp:6460 |
-| BANK7-05 | standalone-machine (rom_in_sram=false) bank-7 writes land in flat RAM pages 0x0E/0x0F, NOT the Next-only BRAM buffer | — | pass | test/mmu/mmu_test.cpp:6486 |
-| BANK5-01 | pages 0x0A/0x0B are the lower/upper 8K halves of the single 16K bank-5 VRAM — VHDL zxnext.vhd:6558 (addr_width 14) | zxnext.vhd:6558 | pass | test/mmu/mmu_test.cpp:6519 |
-| BANK5-02 | config-mode NR $04=$05 window writes SRAM page 0x0A without touching the bank-5 VRAM (the NextZXOS mid-boot-garbage killer) — VHDL zxnext.vhd:3044-3050 | zxnext.vhd:3044-3050 | pass | test/mmu/mmu_test.cpp:6544 |
-| BANK5-03 | standalone-machine (rom_in_sram=false) bank-5 writes land in flat RAM pages 0x0A/0x0B, NOT the Next-only VRAM buffer | — | pass | test/mmu/mmu_test.cpp:6564 |
-| BANK5-04 | CPU L2 window with bank 5 writes SRAM page 0x2A (unconditional layer2_A21_A13 formula), not page 0x0A and not the VRAM — VHDL zxnext.vhd:2966-2971 + 3100-3107 | zxnext.vhd:2966-2971 | pass | test/mmu/mmu_test.cpp:6589 |
+| BANK7-01 | MMU page 0x0E lands in the dedicated BRAM buffer, not in any SRAM page — VHDL zxnext.vhd:2962+6670 | zxnext.vhd:2962 | pass | test/mmu/mmu_test.cpp:6388 |
+| BANK7-02 | alt-ROM write to phys page 0x0E does not corrupt MMU-page-0x0E workspace (the $DA35 saved-SP NextZXOS boot killer) | — | pass | test/mmu/mmu_test.cpp:6412 |
+| BANK7-03 | MMU page 0x0A lands in the dedicated bank-5 VRAM, not in any SRAM page — VHDL zxnext.vhd:2961+6558 | zxnext.vhd:2961 | pass | test/mmu/mmu_test.cpp:6435 |
+| BANK7-04 | config-mode NR $04=$17 window writes SRAM page 0x2E without touching the bank-7 BRAM — VHDL zxnext.vhd:3044-3050 | zxnext.vhd:3044-3050 | pass | test/mmu/mmu_test.cpp:6462 |
+| BANK7-05 | standalone-machine (rom_in_sram=false) bank-7 writes land in flat RAM pages 0x0E/0x0F, NOT the Next-only BRAM buffer | — | pass | test/mmu/mmu_test.cpp:6488 |
+| BANK5-01 | pages 0x0A/0x0B are the lower/upper 8K halves of the single 16K bank-5 VRAM — VHDL zxnext.vhd:6558 (addr_width 14) | zxnext.vhd:6558 | pass | test/mmu/mmu_test.cpp:6521 |
+| BANK5-02 | config-mode NR $04=$05 window writes SRAM page 0x0A without touching the bank-5 VRAM (the NextZXOS mid-boot-garbage killer) — VHDL zxnext.vhd:3044-3050 | zxnext.vhd:3044-3050 | pass | test/mmu/mmu_test.cpp:6546 |
+| BANK5-03 | standalone-machine (rom_in_sram=false) bank-5 writes land in flat RAM pages 0x0A/0x0B, NOT the Next-only VRAM buffer | — | pass | test/mmu/mmu_test.cpp:6566 |
+| BANK5-04 | CPU L2 window with bank 5 writes SRAM page 0x2A (unconditional layer2_A21_A13 formula), not page 0x0A and not the VRAM — VHDL zxnext.vhd:2966-2971 + 3100-3107 | zxnext.vhd:2966-2971 | pass | test/mmu/mmu_test.cpp:6591 |
 | G12-TAG-06 | a CPU attribute write at 7 MHz straddling a line start is tagged with the master-clock line it landed on (the 3.5 MHz formula puts it elsewhere) | — | pass | test/mmu/mmu_integration_test.cpp:2868 |
 | G12-TAG-07 | a CPU attribute write at 14 MHz straddling a line start is tagged with the master-clock line it landed on | — | pass | test/mmu/mmu_integration_test.cpp:2884 |
 | G12-TAG-08 | a CPU attribute write at 28 MHz straddling a line start is tagged with the master-clock line it landed on | — | pass | test/mmu/mmu_integration_test.cpp:2900 |
@@ -557,52 +558,52 @@ Notes and rationale: [MEMORY-MMU-TEST-PLAN-DESIGN.md](MEMORY-MMU-TEST-PLAN-DESIG
 | L2LOG-TAG-08 | layer2.vhd:177-188 - a fetch reads the SRAM as it is at its instant and a frame boundary resets nothing: a frame logging fewer writes than the one before sees only its own, over the bytes the earlier frame left | layer2.vhd:177-188 | pass | test/mmu/mmu_integration_test.cpp:3463 |
 | L2LOG-TAG-09 | layer2.vhd:177-188 - every fetch reads the last write at or before its instant however many writes a frame holds (32768 entries, 16384 addresses), and after a re-init frees the log the next frame records again | layer2.vhd:177-188 | pass | test/mmu/mmu_integration_test.cpp:3537 |
 | L2LOG-TAG-10 | layer2.vhd:177-188 - a fetch reads the last write at or before its instant whatever render passes ran earlier in the frame: a write after a pass that read the byte is seen by the next pass, and a pass that fetches it at an earlier instant sees the earlier value | layer2.vhd:177-188 | pass | test/mmu/mmu_integration_test.cpp:3573 |
-| FSRC-01 | the boot ROM is served first (above Multiface, DivMMC, Layer 2), mirrored through 0x0000-0x3FFF, and gives way to the Multiface when disabled -- VHDL zxnext.vhd:1856-1857, 3199-3204, 3030-3035 | zxnext.vhd:1856-1857 | pass | test/mmu/mmu_test.cpp:6725 |
-| FSRC-02 | an active Multiface supplies 0x0000-0x3FFF (ROM half below 0x2000, RAM half above) over DivMMC conmem and the Layer 2 read mapping, and nothing above 0x3FFF; route_with() takes the Multiface and DivMMC as given, not as live -- VHDL zxnext.vhd:3030-3035, 2933-2950 | zxnext.vhd:3030-3035,2933-2950 | pass | test/mmu/mmu_test.cpp:6756 |
-| FSRC-03 | DivMMC ROM (conmem) is served over an MMU RAM page and over Layer 2, and Layer 2 takes over when port_divmmc_io_en is low -- VHDL zxnext.vhd:3043, 3084-3090, 3100; divmmc.vhd:94,98 | zxnext.vhd:3043,3084-3090,3100, divmmc.vhd:94,98 | pass | test/mmu/mmu_test.cpp:6777 |
-| FSRC-04 | DivMMC RAM: the control register's bank at 0x2000-0x3FFF, and bank 3 at 0x0000-0x1FFF under MAPRAM -- VHDL divmmc.vhd:95-96,99; zxnext.vhd:3092-3093 | divmmc.vhd:95-96,99, zxnext.vhd:3092-3093 | pass | test/mmu/mmu_test.cpp:6796 |
-| FSRC-05 | Layer 2 read mapping: layer2_active_page = ((bank + offset_pre + offset) << 1) \| cpu_a(13) for segment 00 and 11, the offset register and the shadow bank; the high half only at segment 11, never above 0xBFFF -- VHDL zxnext.vhd:2966-2969, 3065, 3077, 3100 | zxnext.vhd:2966-2969,3065,3077,3100 | pass | test/mmu/mmu_test.cpp:6827 |
-| FSRC-06 | alternate ROM read override: Alt ROM0/1 by sram_alt_128_n (7FFD bit 4, the locks, 48K), not in write-over mode, not in config mode, not over an MMU RAM page -- VHDL zxnext.vhd:2981-3008, 3037, 3050, 3078, 3116-3122 | zxnext.vhd | pass | test/mmu/mmu_test.cpp:6862 |
-| FSRC-07 | legacy ROM: Rom{sram_rom} with the half from cpu_a(13): 7FFD bit 4 on a Next, the NR 0x8C locks over it, 1FFD bit 2 : 7FFD bit 4 on a +3, ROM0 on a 48K, and an MMU page >= 0xE0 on slot 0 -- VHDL zxnext.vhd:2981-3008, 3037, 3052 | zxnext.vhd:2981-3008,3037,3052 | pass | test/mmu/mmu_test.cpp:6899 |
-| FSRC-08 | the cached source of every slot follows set_page, map_rom, 128K and +3 paging (normal and special), ports DFFD/EFF7, NR 0x8E/0x8F/0x8C, machine type, per-slot legacy ROM, ROM-in-SRAM, reset and load_state: all eight slots equal the VHDL derivation from the MMU registers (Page below 0xE0, Rom{sram_rom} on slot 0/1, Floating on slots 2-7) -- VHDL zxnext.vhd:2952-2964, 3037, 3052, 3060 | zxnext.vhd | pass | test/mmu/mmu_test.cpp:6970 |
+| FSRC-01 | the boot ROM is served first (above Multiface, DivMMC, Layer 2), mirrored through 0x0000-0x3FFF, and gives way to the Multiface when disabled -- VHDL zxnext.vhd:1856-1857, 3199-3204, 3030-3035 | zxnext.vhd:1856-1857 | pass | test/mmu/mmu_test.cpp:6727 |
+| FSRC-02 | an active Multiface supplies 0x0000-0x3FFF (ROM half below 0x2000, RAM half above) over DivMMC conmem and the Layer 2 read mapping, and nothing above 0x3FFF; route_with() takes the Multiface and DivMMC as given, not as live -- VHDL zxnext.vhd:3030-3035, 2933-2950 | zxnext.vhd:3030-3035,2933-2950 | pass | test/mmu/mmu_test.cpp:6758 |
+| FSRC-03 | DivMMC ROM (conmem) is served over an MMU RAM page and over Layer 2, and Layer 2 takes over when port_divmmc_io_en is low -- VHDL zxnext.vhd:3043, 3084-3090, 3100; divmmc.vhd:94,98 | zxnext.vhd:3043,3084-3090,3100, divmmc.vhd:94,98 | pass | test/mmu/mmu_test.cpp:6779 |
+| FSRC-04 | DivMMC RAM: the control register's bank at 0x2000-0x3FFF, and bank 3 at 0x0000-0x1FFF under MAPRAM -- VHDL divmmc.vhd:95-96,99; zxnext.vhd:3092-3093 | divmmc.vhd:95-96,99, zxnext.vhd:3092-3093 | pass | test/mmu/mmu_test.cpp:6798 |
+| FSRC-05 | Layer 2 read mapping: layer2_active_page = ((bank + offset_pre + offset) << 1) \| cpu_a(13) for segment 00 and 11, the offset register and the shadow bank; the high half only at segment 11, never above 0xBFFF -- VHDL zxnext.vhd:2966-2969, 3065, 3077, 3100 | zxnext.vhd:2966-2969,3065,3077,3100 | pass | test/mmu/mmu_test.cpp:6829 |
+| FSRC-06 | alternate ROM read override: Alt ROM0/1 by sram_alt_128_n (7FFD bit 4, the locks, 48K), not in write-over mode, not in config mode, not over an MMU RAM page -- VHDL zxnext.vhd:2981-3008, 3037, 3050, 3078, 3116-3122 | zxnext.vhd | pass | test/mmu/mmu_test.cpp:6864 |
+| FSRC-07 | legacy ROM: Rom{sram_rom} with the half from cpu_a(13): 7FFD bit 4 on a Next, the NR 0x8C locks over it, 1FFD bit 2 : 7FFD bit 4 on a +3, ROM0 on a 48K, and an MMU page >= 0xE0 on slot 0 -- VHDL zxnext.vhd:2981-3008, 3037, 3052 | zxnext.vhd:2981-3008,3037,3052 | pass | test/mmu/mmu_test.cpp:6901 |
+| FSRC-08 | the cached source of every slot follows set_page, map_rom, 128K and +3 paging (normal and special), ports DFFD/EFF7, NR 0x8E/0x8F/0x8C, machine type, per-slot legacy ROM, ROM-in-SRAM, reset and load_state: all eight slots equal the VHDL derivation from the MMU registers (Page below 0xE0, Rom{sram_rom} on slot 0/1, Floating on slots 2-7) -- VHDL zxnext.vhd:2952-2964, 3037, 3052, 3060 | zxnext.vhd | pass | test/mmu/mmu_test.cpp:6972 |
 | FSRC-09 | for all 64 K addresses of 14 configurations (boot ROM, legacy and 7FFD ROM, MMU RAM, BRAM pages, floating pages, DivMMC ROM/RAM, MAPRAM, Multiface, Layer 2 incl. bank 5 over the BRAM page numbers, alternate ROM, config mode, +3 and 48K standalone) route(a) names the store the FPGA memory map assigns it -- same byte pointer, peek(a) equal to the byte there -- with kind <= 15 and index <= 0xFF, and the sweep reaches all eleven kinds -- VHDL zxnext.vhd:2920-2927, 2964, 2971, 3031, 3045, 3085, 3093, 3117, 6562, 6670 | zxnext.vhd:2920-2927,2964,2971,3031,3045,3085,3093,3117,6562,6670 | pass | test/mmu/mmu_integration_test.cpp:3854 |
 | FSRC-10 | an instruction's fetch records its source: the RST at 0x8000 from MMU RAM page 4, then the instruction at 0x0008 from the DivMMC ROM that its own M1 mapped in (RST 0x08 instant-on) -- recorded by the fetch, and equal to what was predicted before each -- VHDL zxnext.vhd:4611-4618, 2892; divmmc.vhd:148 | zxnext.vhd:4611-4618,2892, divmmc.vhd:148 | pass | test/mmu/mmu_integration_test.cpp:4175 |
-| FSRC-11 | config mode: Config{nr_04} with a 16 KB offset on a ROM-mapped slot, below DivMMC and Layer 2 and below an MMU RAM page -- VHDL zxnext.vhd:3044-3050, 3037, 3084, 3100 | zxnext.vhd:3044-3050,3037,3084,3100 | pass | test/mmu/mmu_test.cpp:6999 |
-| FSRC-12 | no memory answers on slots 2-7 holding an MMU page >= 0xE0 or under a Layer 2 page whose bank sum is >= 0x70: Floating with no byte; sum 0x6F is Layer2{0xDE} -- VHDL zxnext.vhd:3060-3061, 2971, 3101-3102 | zxnext.vhd | pass | test/mmu/mmu_test.cpp:7019 |
-| FSRC-13 | the +3 floating-bus latch captures the byte of every contended read -- a Layer 2, DivMMC or Multiface read over a contended page included -- and nothing over a page that does not contend -- VHDL zxnext.vhd:4489-4493, 4498-4509 | zxnext.vhd:4489-4493,4498-4509 | pass | test/mmu/mmu_test.cpp:7086 |
-| FSRC-14 | the +3 floating-bus latch captures the byte of every contended write -- a Layer 2 write-over, DivMMC RAM, Multiface RAM and a write the arbiter drops included -- and nothing over a page that does not contend -- VHDL zxnext.vhd:4489-4493, 4498-4509 | zxnext.vhd:4489-4493,4498-4509 | pass | test/mmu/mmu_test.cpp:7146 |
-| FSRC-15 | a READ watchpoint fires on a boot-ROM read and on a floating-bus read (MMU page >= 0xE0), as it does on a RAM read, and a peek of either fires none -- the watch gate sits after every source (VHDL: the CPU's MREQ read cycle, zxnext.vhd:1856-1870, 3060-3061) | zxnext.vhd:1856-1870,3060-3061 | pass | test/mmu/mmu_test.cpp:7179 |
+| FSRC-11 | config mode: Config{nr_04} with a 16 KB offset on a ROM-mapped slot, below DivMMC and Layer 2 and below an MMU RAM page -- VHDL zxnext.vhd:3044-3050, 3037, 3084, 3100 | zxnext.vhd:3044-3050,3037,3084,3100 | pass | test/mmu/mmu_test.cpp:7001 |
+| FSRC-12 | no memory answers on slots 2-7 holding an MMU page >= 0xE0 or under a Layer 2 page whose bank sum is >= 0x70: Floating with no byte; sum 0x6F is Layer2{0xDE} -- VHDL zxnext.vhd:3060-3061, 2971, 3101-3102 | zxnext.vhd | pass | test/mmu/mmu_test.cpp:7021 |
+| FSRC-13 | the +3 floating-bus latch captures the byte of every contended read -- a Layer 2, DivMMC or Multiface read over a contended page included -- and nothing over a page that does not contend -- VHDL zxnext.vhd:4489-4493, 4498-4509 | zxnext.vhd:4489-4493,4498-4509 | pass | test/mmu/mmu_test.cpp:7088 |
+| FSRC-14 | the +3 floating-bus latch captures the byte of every contended write -- a Layer 2 write-over, DivMMC RAM, Multiface RAM and a write the arbiter drops included -- and nothing over a page that does not contend -- VHDL zxnext.vhd:4489-4493, 4498-4509 | zxnext.vhd:4489-4493,4498-4509 | pass | test/mmu/mmu_test.cpp:7148 |
+| FSRC-15 | a READ watchpoint fires on a boot-ROM read and on a floating-bus read (MMU page >= 0xE0), as it does on a RAM read, and a peek of either fires none -- the watch gate sits after every source (VHDL: the CPU's MREQ read cycle, zxnext.vhd:1856-1870, 3060-3061) | zxnext.vhd:1856-1870,3060-3061 | pass | test/mmu/mmu_test.cpp:7181 |
 | FSRC-16 | last_m1() is 'none recorded' (MemSpace::cpu()) after construction, after a reset and after a state restore, set by an instruction fetch, and left alone by an accepted NMI (no opcode fetched) -- the record belongs to the fetch that made it | zxnext.vhd:2920-2927 | pass | test/mmu/mmu_integration_test.cpp:4236 |
 | FSRC-17 | write() lands exactly where the write route names: for all 64 K addresses of the 14 FSRC-09 configurations plus Layer 2 write-enable only, alt ROM en+rw and MAPRAM bank 3, one write each changes the byte of the store the VHDL memory map resolves and no other byte of any store, and write_landed() is false exactly where sram_rdonly or not sram_active (the Multiface ROM half, DivMMC ROM and read-only RAM, a ROM slot, an inactive page, a floating slot); the boot ROM does not take a write -- VHDL zxnext.vhd:1856-1857, 2920-2927, 3029-3066, 3077-3078, 3081-3132, 3154; divmmc.vhd:100 | zxnext.vhd:1856-1857,2920-2927,3029-3066,3077-3078,3081-3132,3154, divmmc.vhd:100 | pass | test/mmu/mmu_integration_test.cpp:4081 |
-| FSRC-18 | a write with the boot ROM enabled lands where the SRAM arbiter puts it (the MMU RAM page, or the config window) and the boot ROM byte is unchanged and still what a read returns -- VHDL zxnext.vhd:1856-1857 (read data mux only), 3081-3132 | zxnext.vhd:1856-1857 | pass | test/mmu/mmu_test.cpp:7253 |
+| FSRC-18 | a write with the boot ROM enabled lands where the SRAM arbiter puts it (the MMU RAM page, or the config window) and the boot ROM byte is unchanged and still what a read returns -- VHDL zxnext.vhd:1856-1857 (read data mux only), 3081-3132 | zxnext.vhd:1856-1857 | pass | test/mmu/mmu_test.cpp:7255 |
 | FSRC-19 | for all 64 K addresses of the 14 FSRC-09 configurations, the offset of the read route and of the write route is space_offset(space, addr) -- & 0x3FFF for Rom, AltRom and Config, & 0x1FFF for every other space -- VHDL zxnext.vhd:3045, 3052, 3117 (the half is cpu_a(13)) | zxnext.vhd:3045,3052,3117 | pass | test/mmu/mmu_integration_test.cpp:4128 |
-| MCOV-01 | a read marks R at the route's (space, offset) for every read arm -- boot ROM, Multiface ROM/RAM, DivMMC ROM/RAM, Layer 2, alt ROM, config window, both ROM halves, an MMU page -- and nothing else, and a floating read marks nothing -- VHDL zxnext.vhd:1856-1857, 3030-3035, 3084-3131 | zxnext.vhd:1856-1857 | pass | test/mmu/mmu_test.cpp:7313 |
-| MCOV-02 | read_m1 marks X (not R) at the fetched byte, read_fetch (a prefix's inner M1) marks nothing, and an operand read marks R -- VHDL zxnext.vhd:1827 (M1 is the opcode fetch cycle) | zxnext.vhd:1827 | pass | test/mmu/mmu_test.cpp:7341 |
-| MCOV-03 | a write marks W at the route's (space, offset) where it landed -- Multiface RAM, DivMMC RAM, Layer 2 write-over, alt ROM en+rw, config window, an MMU page -- and marks nothing where it was dropped -- the Multiface ROM half, DivMMC ROM, MAPRAM bank 3, a ROM slot, an inactive Layer 2 page, a floating slot -- VHDL zxnext.vhd:3035, 3056, 3089, 3097, 3101-3102, 3060-3061, 3154; divmmc.vhd:100 | zxnext.vhd:3035,3056,3089,3097,3101-3102,3060-3061, divmmc.vhd:100 | pass | test/mmu/mmu_test.cpp:7394 |
-| MCOV-04 | only guest accesses mark: a read, fetch or write outside GuestExecutionScope, a peek, and any access under InspectionScope mark nothing; the same read inside execution marks R | — | pass | test/mmu/mmu_test.cpp:7426 |
-| MCOV-05 | mem_gate_live == (watchpoints_live \|\| mem_coverage_live) and mem_coverage_live == (guest access ? sink : null) after every transition: sink set/clear, guest and inspection scope in/out, persistent breakpoints, a client attaching, SuspendScope in/out | — | pass | test/mmu/mmu_test.cpp:7480 |
-| MCOV-06 | Layer 2 write-over with the read mapping off: the write marks W in Layer2{p}, the read of the same address marks R in the slot's Page{n}, and Page{n} has no W -- VHDL zxnext.vhd:3077 (write enable on a write, read enable on a read), 3100 | zxnext.vhd | pass | test/mmu/mmu_test.cpp:7502 |
-| MCOV-07 | MMU6 = 0x20: a read of 0xC010 marks R at Page{0x20}+0x10 only (Page{0x21} and Layer2{0x20} stay clear); remapped to 0x21 the next read marks Page{0x21}+0x10 too, one bit each -- VHDL zxnext.vhd:3059-3065 (the MMU page names the SRAM page) | zxnext.vhd:3059-3065 | pass | test/mmu/mmu_test.cpp:7530 |
-| SRL-01 | a read of MMU page 0xF3 returns the byte the last SRAM read gave port A -- VHDL zxnext_top_issue2.vhd:1355-1370, zxnext.vhd:1864-1865, 3060-3061 | zxnext_top_issue2.vhd:1355-1370, zxnext.vhd:1864-1865,3060-3061 | pass | test/mmu/mmu_test.cpp:7568 |
-| SRL-02 | two SRAM reads (0x5A then 0xA5): the floating read returns the later one -- VHDL zxnext_top_issue2.vhd:1355-1366 (the register is overwritten by each port-A read) | zxnext_top_issue2.vhd:1355-1366 | pass | test/mmu/mmu_test.cpp:7584 |
-| SRL-03 | an SRAM write (0x77) does not load the latch: the floating read still returns the last READ byte 0x5A -- VHDL zxnext_top_issue2.vhd:1312,1335,1357 (oe_n_active='1' on a write) | zxnext_top_issue2.vhd:1312,1335,1357 | pass | test/mmu/mmu_test.cpp:7600 |
-| SRL-04 | a read of bank 5 (MMU page 0x0A, the BRAM) returns its byte 0x33 and leaves the latch at the last SRAM byte 0x5A -- VHDL zxnext.vhd:2961, 3061, 1860-1861 | zxnext.vhd:2961,3061,1860-1861 | pass | test/mmu/mmu_test.cpp:7616 |
-| SRL-05 | a read of bank 7 (MMU page 0x0E, the BRAM) returns its byte 0x44 and leaves the latch at the last SRAM byte 0x5A -- VHDL zxnext.vhd:2962, 3061, 1862-1863 | zxnext.vhd:2962,3061,1862-1863 | pass | test/mmu/mmu_test.cpp:7631 |
-| SRL-06 | consecutive floating reads return the same byte 0x5A: no port-A request completes on them, so the latch is not reloaded -- VHDL zxnext_top_issue2.vhd:1357-1359 (sram_port_a_active='0'), zxnext.vhd:3155 | zxnext_top_issue2.vhd:1357-1359, zxnext.vhd:3155 | pass | test/mmu/mmu_test.cpp:7647 |
-| SRL-07 | in each of slots 2..7 a read of MMU page 0xE0, 0xF3, 0xFE or 0xFF returns the latch -- VHDL zxnext.vhd:2964 (mmu_A21_A13(8)='1' for pages >= 0xE0), 3060-3061, 1864-1865 | zxnext.vhd:2964 | pass | test/mmu/mmu_test.cpp:7676 |
-| SRL-08 | a read served by ROM-in-SRAM, the Multiface, the DivMMC ROM or RAM, the Layer 2 mapping, the alt ROM, the config window or an MMU RAM page loads the latch (the next floating read returns that byte) -- VHDL zxnext.vhd:3028-3035, 3084-3123, 3044-3050, 3155 | zxnext.vhd:3028-3035,3084-3123,3044-3050,3155 | pass | test/mmu/mmu_test.cpp:7718 |
-| SRL-09 | a Layer 2 read mapping onto an inactive page (layer2_A21_A13(8)='1') returns the latch 0x5A, and that read does not reload it -- VHDL zxnext.vhd:2969-2971, 3100-3103 | zxnext.vhd:2969-2971,3100-3103 | pass | test/mmu/mmu_test.cpp:7734 |
-| SRL-10 | peek() of SRAM memory returns its byte but leaves the latch alone; peek() of a floating address returns the latch and leaves it alone (a debugger read is not a bus cycle) | — | pass | test/mmu/mmu_test.cpp:7753 |
-| SRL-11 | the SRAM port-A latch (0xA7) survives a save_state / load_state round trip into an Mmu that held 0x11, and the floating read after it returns 0xA7 (a rewind or an RZX replay of a program that reads a floating page stays deterministic) | — | pass | test/mmu/mmu_test.cpp:7778 |
-| SRL-12 | a boot-ROM read returns the boot ROM byte 0x99 and loads the latch from the SRAM page underneath (0x77), but not from a BRAM page underneath -- VHDL zxnext.vhd:1856-1857 (bootrom_en gates cpu_di only), 3155 (sram_req) | zxnext.vhd:1856-1857 | pass | test/mmu/mmu_test.cpp:7929 |
+| MCOV-01 | a read marks R at the route's (space, offset) for every read arm -- boot ROM, Multiface ROM/RAM, DivMMC ROM/RAM, Layer 2, alt ROM, config window, both ROM halves, an MMU page -- and nothing else, and a floating read marks nothing -- VHDL zxnext.vhd:1856-1857, 3030-3035, 3084-3131 | zxnext.vhd:1856-1857 | pass | test/mmu/mmu_test.cpp:7315 |
+| MCOV-02 | read_m1 marks X (not R) at the fetched byte, read_fetch (a prefix's inner M1) marks nothing, and an operand read marks R -- VHDL zxnext.vhd:1827 (M1 is the opcode fetch cycle) | zxnext.vhd:1827 | pass | test/mmu/mmu_test.cpp:7343 |
+| MCOV-03 | a write marks W at the route's (space, offset) where it landed -- Multiface RAM, DivMMC RAM, Layer 2 write-over, alt ROM en+rw, config window, an MMU page -- and marks nothing where it was dropped -- the Multiface ROM half, DivMMC ROM, MAPRAM bank 3, a ROM slot, an inactive Layer 2 page, a floating slot -- VHDL zxnext.vhd:3035, 3056, 3089, 3097, 3101-3102, 3060-3061, 3154; divmmc.vhd:100 | zxnext.vhd:3035,3056,3089,3097,3101-3102,3060-3061, divmmc.vhd:100 | pass | test/mmu/mmu_test.cpp:7396 |
+| MCOV-04 | only guest accesses mark: a read, fetch or write outside GuestExecutionScope, a peek, and any access under InspectionScope mark nothing; the same read inside execution marks R | — | pass | test/mmu/mmu_test.cpp:7428 |
+| MCOV-05 | mem_gate_live == (watchpoints_live \|\| mem_coverage_live) and mem_coverage_live == (guest access ? sink : null) after every transition: sink set/clear, guest and inspection scope in/out, persistent breakpoints, a client attaching, SuspendScope in/out | — | pass | test/mmu/mmu_test.cpp:7482 |
+| MCOV-06 | Layer 2 write-over with the read mapping off: the write marks W in Layer2{p}, the read of the same address marks R in the slot's Page{n}, and Page{n} has no W -- VHDL zxnext.vhd:3077 (write enable on a write, read enable on a read), 3100 | zxnext.vhd | pass | test/mmu/mmu_test.cpp:7504 |
+| MCOV-07 | MMU6 = 0x20: a read of 0xC010 marks R at Page{0x20}+0x10 only (Page{0x21} and Layer2{0x20} stay clear); remapped to 0x21 the next read marks Page{0x21}+0x10 too, one bit each -- VHDL zxnext.vhd:3059-3065 (the MMU page names the SRAM page) | zxnext.vhd:3059-3065 | pass | test/mmu/mmu_test.cpp:7532 |
+| SRL-01 | a read of MMU page 0xF3 returns the byte the last SRAM read gave port A -- VHDL zxnext_top_issue2.vhd:1355-1370, zxnext.vhd:1864-1865, 3060-3061 | zxnext_top_issue2.vhd:1355-1370, zxnext.vhd:1864-1865,3060-3061 | pass | test/mmu/mmu_test.cpp:7570 |
+| SRL-02 | two SRAM reads (0x5A then 0xA5): the floating read returns the later one -- VHDL zxnext_top_issue2.vhd:1355-1366 (the register is overwritten by each port-A read) | zxnext_top_issue2.vhd:1355-1366 | pass | test/mmu/mmu_test.cpp:7586 |
+| SRL-03 | an SRAM write (0x77) does not load the latch: the floating read still returns the last READ byte 0x5A -- VHDL zxnext_top_issue2.vhd:1312,1335,1357 (oe_n_active='1' on a write) | zxnext_top_issue2.vhd:1312,1335,1357 | pass | test/mmu/mmu_test.cpp:7602 |
+| SRL-04 | a read of bank 5 (MMU page 0x0A, the BRAM) returns its byte 0x33 and leaves the latch at the last SRAM byte 0x5A -- VHDL zxnext.vhd:2961, 3061, 1860-1861 | zxnext.vhd:2961,3061,1860-1861 | pass | test/mmu/mmu_test.cpp:7618 |
+| SRL-05 | a read of bank 7 (MMU page 0x0E, the BRAM) returns its byte 0x44 and leaves the latch at the last SRAM byte 0x5A -- VHDL zxnext.vhd:2962, 3061, 1862-1863 | zxnext.vhd:2962,3061,1862-1863 | pass | test/mmu/mmu_test.cpp:7633 |
+| SRL-06 | consecutive floating reads return the same byte 0x5A: no port-A request completes on them, so the latch is not reloaded -- VHDL zxnext_top_issue2.vhd:1357-1359 (sram_port_a_active='0'), zxnext.vhd:3155 | zxnext_top_issue2.vhd:1357-1359, zxnext.vhd:3155 | pass | test/mmu/mmu_test.cpp:7649 |
+| SRL-07 | in each of slots 2..7 a read of MMU page 0xE0, 0xF3, 0xFE or 0xFF returns the latch -- VHDL zxnext.vhd:2964 (mmu_A21_A13(8)='1' for pages >= 0xE0), 3060-3061, 1864-1865 | zxnext.vhd:2964 | pass | test/mmu/mmu_test.cpp:7678 |
+| SRL-08 | a read served by ROM-in-SRAM, the Multiface, the DivMMC ROM or RAM, the Layer 2 mapping, the alt ROM, the config window or an MMU RAM page loads the latch (the next floating read returns that byte) -- VHDL zxnext.vhd:3028-3035, 3084-3123, 3044-3050, 3155 | zxnext.vhd:3028-3035,3084-3123,3044-3050,3155 | pass | test/mmu/mmu_test.cpp:7720 |
+| SRL-09 | a Layer 2 read mapping onto an inactive page (layer2_A21_A13(8)='1') returns the latch 0x5A, and that read does not reload it -- VHDL zxnext.vhd:2969-2971, 3100-3103 | zxnext.vhd:2969-2971,3100-3103 | pass | test/mmu/mmu_test.cpp:7736 |
+| SRL-10 | peek() of SRAM memory returns its byte but leaves the latch alone; peek() of a floating address returns the latch and leaves it alone (a debugger read is not a bus cycle) | — | pass | test/mmu/mmu_test.cpp:7755 |
+| SRL-11 | the SRAM port-A latch (0xA7) survives a save_state / load_state round trip into an Mmu that held 0x11, and the floating read after it returns 0xA7 (a rewind or an RZX replay of a program that reads a floating page stays deterministic) | — | pass | test/mmu/mmu_test.cpp:7780 |
+| SRL-12 | a boot-ROM read returns the boot ROM byte 0x99 and loads the latch from the SRAM page underneath (0x77), but not from a BRAM page underneath -- VHDL zxnext.vhd:1856-1857 (bootrom_en gates cpu_di only), 3155 (sram_req) | zxnext.vhd:1856-1857 | pass | test/mmu/mmu_test.cpp:7931 |
 | SRL-13 | LD B,(IX+6) through a floating page loads B with the displacement byte 0x06, the last port-A read before the data cycle (the opcode fetch, the operand and the earlier data read 0x5A all load the latch) -- VHDL zxnext_top_issue2.vhd:1355-1370, zxnext.vhd:1864-1865, 3155 | zxnext_top_issue2.vhd:1355-1370, zxnext.vhd | pass | test/mmu/mmu_integration_test.cpp:4278 |
 | SRL-14 | a DMA copy of 0x9FFF (SRAM, 0x77) and 0xA000 (floating, MMU5 = 0xF3) moves 0x77 twice: the DMA's SRAM read loads the latch and its floating read returns it, not 0xFF -- VHDL zxnext.vhd:1864-1865 (cpu_di on the shared bus), zxnext_top_issue2.vhd:1355-1370 | zxnext.vhd:1864-1865, zxnext_top_issue2.vhd:1355-1370 | pass | test/mmu/mmu_integration_test.cpp:4309 |
-| SRL-15 | a state document without `sram_a_dat` (a .jns from before the latch) loads, and the latch takes the declared default 0xFF rather than keeping 0x11 or refusing -- the descriptor's optional-key rule (developer guide, save state) | — | pass | test/mmu/mmu_test.cpp:7871 |
+| SRL-15 | a state document without `sram_a_dat` (a .jns from before the latch) loads, and the latch takes the declared default 0xFF rather than keeping 0x11 or refusing -- the descriptor's optional-key rule (developer guide, save state) | — | pass | test/mmu/mmu_test.cpp:7873 |
 | SRL-16 | saving a .nex (host-side reads of the whole map) leaves the SRAM port-A latch at the guest's last byte 0x5A, so the next floating read still returns it | — | pass | test/mmu/mmu_integration_test.cpp:4332 |
-| SRL-17 | read_m1() and read_fetch() (the opcode fetch cycles) load the latch: the floating read after them returns 0x5A, then 0xA5 -- VHDL zxnext.vhd:3140, 3155 (sram_memcycle covers the M1 cycle), zxnext_top_issue2.vhd:1355-1366 | zxnext.vhd:3140,3155, zxnext_top_issue2.vhd:1355-1366 | pass | test/mmu/mmu_test.cpp:7891 |
-| SRL-18 | Mmu::reset(false) and reset(true) leave the latch at 0x5A -- VHDL zxnext_top_issue2.vhd:1326-1329 (the reset branch clears sram_oe_n_active and the port-active flags, never sram_port_a_dat) | zxnext_top_issue2.vhd | pass | test/mmu/mmu_test.cpp:7906 |
-| SRL-19 | a DivMMC RAM bank 10, 11 or 14 and a Layer 2 read of pages 0x0A, 0x0B, 0x0E or 0x0F load the latch (they are SRAM; only an MMU page 0x0A/0x0B/0x0E is the BRAM) -- VHDL zxnext.vhd:3092-3107, 2961-2962 | zxnext.vhd:3092-3107,2961-2962 | pass | test/mmu/mmu_test.cpp:7822 |
-| SRL-20 | MMU pages 0x08, 0x09, 0x0C, 0x0D and 0x0F (the neighbours of the BRAM pages) are SRAM: a read loads the latch -- VHDL zxnext.vhd:2961-2962 (bank5 = 0x0A/0x0B, bank7 = 0x0E only), 3061 | zxnext.vhd:2961-2962 | pass | test/mmu/mmu_test.cpp:7848 |
+| SRL-17 | read_m1() and read_fetch() (the opcode fetch cycles) load the latch: the floating read after them returns 0x5A, then 0xA5 -- VHDL zxnext.vhd:3140, 3155 (sram_memcycle covers the M1 cycle), zxnext_top_issue2.vhd:1355-1366 | zxnext.vhd:3140,3155, zxnext_top_issue2.vhd:1355-1366 | pass | test/mmu/mmu_test.cpp:7893 |
+| SRL-18 | Mmu::reset(false) and reset(true) leave the latch at 0x5A -- VHDL zxnext_top_issue2.vhd:1326-1329 (the reset branch clears sram_oe_n_active and the port-active flags, never sram_port_a_dat) | zxnext_top_issue2.vhd | pass | test/mmu/mmu_test.cpp:7908 |
+| SRL-19 | a DivMMC RAM bank 10, 11 or 14 and a Layer 2 read of pages 0x0A, 0x0B, 0x0E or 0x0F load the latch (they are SRAM; only an MMU page 0x0A/0x0B/0x0E is the BRAM) -- VHDL zxnext.vhd:3092-3107, 2961-2962 | zxnext.vhd:3092-3107,2961-2962 | pass | test/mmu/mmu_test.cpp:7824 |
+| SRL-20 | MMU pages 0x08, 0x09, 0x0C, 0x0D and 0x0F (the neighbours of the BRAM pages) are SRAM: a read loads the latch -- VHDL zxnext.vhd:2961-2962 (bank5 = 0x0A/0x0B, bank7 = 0x0E only), 3061 | zxnext.vhd:2961-2962 | pass | test/mmu/mmu_test.cpp:7850 |
 | SRL-21 | LD A,n at 0x9FFF with MMU5=0xF3 loads A with the opcode byte 0x3E (the last port-A byte), and the debugger's prediction of the instruction bytes agrees with the CPU; the data reader answers the latch as it stood before the instruction (0x11) | zxnext_top_issue2.vhd:1355-1370, zxnext.vhd:1864-1865 | pass | test/mmu/mmu_integration_test.cpp:4371 |
 | SRL-22 | SzxSaver::save() of a 48K machine (host-side reads of every slot) leaves the SRAM port-A latch at 0x5A | — | pass | test/mmu/mmu_integration_test.cpp:4430 |
 | SRL-23 | SnaSaver::save() of a 48K machine leaves the SRAM port-A latch at 0x5A | — | pass | test/mmu/mmu_integration_test.cpp:4441 |
@@ -664,44 +665,44 @@ Notes and rationale: [MEMORY-MMU-TEST-PLAN-DESIGN.md](MEMORY-MMU-TEST-PLAN-DESIG
 | BOOT-SNAPSAVE-02D | SzxSaver::build()/ram_page_set() refuse (empty return, error message set) for any chMachineId outside {1,2,4,5} — 48K/128K/+2A/+3 are the only machines .szx can represent | — | pass | test/mmu/mmu_test.cpp:4847 |
 | BOOT-SNAPSAVE-03B | NexSaver::build() clamps to the format's 112-bank ceiling on >1792 KB installs and reports the clamp rather than overflowing banks[112] or writing an unrepresentable ram_required — nex_loader.h banks[112]/kBankOrder (G155) | — | pass | test/mmu/mmu_test.cpp:4976 |
 | BOOT-SNAPSAVE-03C | NexSaver::build() detects a non-contiguous slot 6/7 bank pair and flags contiguous_entry_bank=false rather than silently mis-saving (NexSaver class doc-comment) | — | pass | test/mmu/mmu_test.cpp:5001 |
-| MMU-PR-01 | slot_in_rom_area at reset (NR 0x50/51 = 0xFF): true for slots 0/1 (VHDL :2964 mmu_A21_A13(8)=1 when effective page >= 0xE0) | zxnext.vhd:2964 | pass | test/mmu/mmu_test.cpp:5340 |
-| MMU-PR-02 | slot_in_rom_area false when NR 0x50 = 0x0A (RAM bank 5) — VHDL zxnext.vhd:2964 | zxnext.vhd:2964 | pass | test/mmu/mmu_test.cpp:5354 |
-| MMU-PR-03 | slot_in_rom_area true at boundary NR 0x50 = 0xE0 (VHDL zxnext.vhd:2964 boundary) | zxnext.vhd:2964 | pass | test/mmu/mmu_test.cpp:5365 |
-| MMU-PR-04 | slot_in_rom_area false at NR 0x50 = 0xDF (just below VHDL zxnext.vhd:2964 boundary) | zxnext.vhd:2964 | pass | test/mmu/mmu_test.cpp:5377 |
-| MMU-PR-05 | pre_override(2)=0 for PC>=0x4000 (cpu_a(15:14)!=00) — VHDL zxnext.vhd:3029,3065 | zxnext.vhd:3029,3065 | pass | test/mmu/mmu_test.cpp:5387 |
-| PR-06 | pre_override(2)=0 when mf_active=1 (VHDL zxnext.vhd:3030,3036 — MF wins, override='000') | zxnext.vhd:3030,3036 | pass | test/mmu/mmu_test.cpp:5397 |
-| PR-07 | pre_override(2)=1 for PC<0x4000 with mf_active=0 — VHDL zxnext.vhd:3043,3050,3057 | zxnext.vhd:3043,3050,3057 | pass | test/mmu/mmu_test.cpp:5407 |
-| PR-08 | pre_override(0)=1 in normal ROM mode (VHDL zxnext.vhd:3057 → '111') | zxnext.vhd:3057 | pass | test/mmu/mmu_test.cpp:5421 |
-| PR-09 | pre_override(0)=0 when config_mode=1 (VHDL zxnext.vhd:3044,3050) | zxnext.vhd:3044,3050 | pass | test/mmu/mmu_test.cpp:5432 |
-| PR-10 | pre_override(0)=0 for slot 0 RAM-mapped (VHDL zxnext.vhd:3037,3043) | zxnext.vhd:3037,3043 | pass | test/mmu/mmu_test.cpp:5444 |
-| PR-11 | pre_override(0)=0 when mf_active=1 (VHDL zxnext.vhd:3030,3036 → '000') | zxnext.vhd:3030,3036 | pass | test/mmu/mmu_test.cpp:5454 |
-| PR-12 | pre_override(0)=0 for PC>=0x4000 — VHDL zxnext.vhd:3065 | zxnext.vhd:3065 | pass | test/mmu/mmu_test.cpp:5464 |
-| PR-13 | pre_override(0)=1 in slot 1 (PC=0x2000) with NR 0x51=0xFF — VHDL zxnext.vhd:3057 | zxnext.vhd:3057 | pass | test/mmu/mmu_test.cpp:5476 |
-| PR-14 | pre_override(0) tracks per-slot ROM/RAM mode (VHDL zxnext.vhd:2952 mem_active_page selects MMU0..MMU7 by cpu_a(15:13)) | zxnext.vhd:2952 | pass | test/mmu/mmu_test.cpp:5495 |
-| FIX-NR5xFF-01 | NR $51=$FF (engage_legacy_rom_paging_slot(1)) preserves slot 0 RAM mapping — VHDL zxnext.vhd:4686-4696 nr_mmu_we per-slot | zxnext.vhd:4686-4696 | pass | test/mmu/mmu_test.cpp:5540 |
-| FIX-NR5xFF-02 | NR $52=$FF → slot 2 inactive: read returns 0xFF, write dropped (VHDL zxnext.vhd:3061 sram_pre_active=0 when mmu_A21_A13(8)=1) | zxnext.vhd:3061 | pass | test/mmu/mmu_test.cpp:5565 |
-| FIX-NR5xFF-03 | NR $56=$FF → slot 6 inactive (NOT legacy RAM auto-paged) — VHDL zxnext.vhd:3061 sram_pre_active=0 | zxnext.vhd:3061 | pass | test/mmu/mmu_test.cpp:5585 |
-| FIX-PLUS3-01 | +3 special-mode 1→0 transition reverts slots 2-5 to bank 5 / bank 2 — VHDL zxnext.vhd:4655-4670 | zxnext.vhd:4655-4670 | pass | test/mmu/mmu_test.cpp:5622 |
-| FIX-PLUS3-02 | +3 special: port_7FFD write does NOT clobber special table — VHDL zxnext.vhd:4623 (arbiter rewrites 0..7) | zxnext.vhd:4623 | pass | test/mmu/mmu_test.cpp:5652 |
-| FIX-PLUS3-03 | port_1ffd_special_old persisted across save/load — exit after load fires slot 2-5 revert (VHDL :3716,3729; commit 45d8b30) | zxnext.vhd:3716/3729 | pass | test/mmu/mmu_test.cpp:5686 |
-| FIX-NR8C-CACHE-01 | NR 0x8C lock_rom1 flip refreshes slot-0 cached read pointer (pre→0x00, post→0x40) — VHDL zxnext.vhd:2981-3008,3052; commit 3dd4e73 | zxnext.vhd:2981-3008,3052 | pass | test/mmu/mmu_test.cpp:5737 |
-| FIX-NR8C-CACHE-02 | NR 0x8C write with no lock change preserves slot 0 RAM mapping AND cached read pointer — VHDL zxnext.vhd:3813 | zxnext.vhd:3813 | pass | test/mmu/mmu_test.cpp:5789 |
-| FIX-SLOT01-HIPAGE-01 | NR $50=0xE5 routes slot 0 to legacy ROM (sram_rom-derived) — VHDL zxnext.vhd:2964 mmu_A21_A13(8)=1 + :3052; commit 3dd4e73 | zxnext.vhd:2964 | pass | test/mmu/mmu_test.cpp:5836 |
-| FIX-UNLOCK-01 | unlock_paging() clears bit 5 of port_7ffd_ AND paging_locked_ — VHDL zxnext.vhd:3654-3656; commit 31d1786 | zxnext.vhd:3654-3656 | pass | test/mmu/mmu_test.cpp:5865 |
-| FIX-NR8C-PRESERVE-01 | NR 0x8C write preserves slot 0 explicit RAM mapping — VHDL zxnext.vhd:3813 no port_memory_change_dly; commit 31d1786 | zxnext.vhd:3813 | pass | test/mmu/mmu_test.cpp:5893 |
-| FIX-NR8C-PRESERVE-02 | NR 0x8C with sram_rom-changing lock preserves slot 1 RAM mapping — VHDL zxnext.vhd:3813; commit 31d1786 | zxnext.vhd:3813 | pass | test/mmu/mmu_test.cpp:5912 |
-| FIX-EFF7-FF-01 | NR $50=$FF under EFF7(3)=1: nr_mmu_[0]=0xFF verbatim, slot 0 → legacy ROM (not RAM) — VHDL :4686-4696 nr_mmu_we; commits 31d1786 + 560cb18 | zxnext.vhd:4686-4696 | pass | test/mmu/mmu_test.cpp:5945 |
-| FIX-NRMMU-SAVE-01 | nr_mmu_[0]=0xE5 verbatim round-trips through save/load — VHDL zxnext.vhd:4686-4696 + :6059-6081 NR readback; commit 560cb18 | zxnext.vhd:4686-4696,6059-6081 | pass | test/mmu/mmu_test.cpp:5985 |
-| FIX-NR12-PROP-01 | Mmu::set_l2_active_bank propagates to CPU L2 read path — VHDL zxnext.vhd:2968 + :2969 layer2_active_page; commit 560cb18 | zxnext.vhd:2968,2969 | pass | test/mmu/mmu_test.cpp:6019 |
-| FIX-RESET-CFG-01-A | reset with config_mode=0 leaves boot_rom_en cleared — VHDL zxnext.vhd:5109-5111; commit 165835d | zxnext.vhd:5109-5111 | pass | test/mmu/mmu_test.cpp:6050 |
-| FIX-RESET-CFG-01-B | reset with config_mode=1 re-arms boot_rom_en — VHDL zxnext.vhd:5109-5111; commit 165835d | zxnext.vhd:5109-5111 | pass | test/mmu/mmu_test.cpp:6068 |
-| FIX-MTC-SPECIAL-01 | set_machine_type during +3 special preserves special-mapping slots 0/1 — VHDL zxnext.vhd:4623-4632 (table independent of sram_rom); commit 165835d | zxnext.vhd:4623-4632 | pass | test/mmu/mmu_test.cpp:6101 |
-| FIX-CURRSRAMROM-128K-01 | 128K with lock_rom1=1: sram_rom = lock_rom1 = 1 (NOT 7ffd(4)=0) — VHDL zxnext.vhd:2997-3007 shared else branch; commit b6b42dd | zxnext.vhd:2997-3007 | pass | test/mmu/mmu_test.cpp:6131 |
-| FIX-L2-OVERLAY-LOWHALF-01 | L2 write-over with seg=01 still intercepts low half (0x0000) — VHDL zxnext.vhd:3043 sram_pre_override(1)=1; commit b6b42dd | zxnext.vhd:3043 | pass | test/mmu/mmu_test.cpp:6164 |
-| FIX-L2-OVERLAY-LOWHALF-02 | L2 write-over with seg=10 still intercepts low half (0x0000) — VHDL zxnext.vhd:3043; commit b6b42dd | zxnext.vhd:3043 | pass | test/mmu/mmu_test.cpp:6184 |
-| FIX-L2-ROM-AREA-01 | L2 read with bank=0x70 → sram_active=0 → 0xFF (NOT ROM-area wrap) — VHDL zxnext.vhd:2971 + :3101-3102; commit 9d252b6 | zxnext.vhd:2971,3101-3102 | pass | test/mmu/mmu_test.cpp:6214 |
-| FIX-L2-ROM-AREA-02 | L2 write with bank=0x70 → sram_active=0 → write dropped (NOT corrupting ROM area) — VHDL zxnext.vhd:2971 + :3101-3102; commit 9d252b6 | zxnext.vhd:2971,3101-3102 | pass | test/mmu/mmu_test.cpp:6243 |
-| V11-MEM-01-A | NR $50=0xE5 + save_state + load_state: rebuild_ptr serves legacy ROM (sram_rom*2+slot=0) via consistent slots_[] — VHDL zxnext.vhd:3037-3057 :3052; verify11-memory | zxnext.vhd:3037-3057 | pass | test/mmu/mmu_test.cpp:6335 |
+| MMU-PR-01 | slot_in_rom_area at reset (NR 0x50/51 = 0xFF): true for slots 0/1 (VHDL :2964 mmu_A21_A13(8)=1 when effective page >= 0xE0) | zxnext.vhd:2964 | pass | test/mmu/mmu_test.cpp:5342 |
+| MMU-PR-02 | slot_in_rom_area false when NR 0x50 = 0x0A (RAM bank 5) — VHDL zxnext.vhd:2964 | zxnext.vhd:2964 | pass | test/mmu/mmu_test.cpp:5356 |
+| MMU-PR-03 | slot_in_rom_area true at boundary NR 0x50 = 0xE0 (VHDL zxnext.vhd:2964 boundary) | zxnext.vhd:2964 | pass | test/mmu/mmu_test.cpp:5367 |
+| MMU-PR-04 | slot_in_rom_area false at NR 0x50 = 0xDF (just below VHDL zxnext.vhd:2964 boundary) | zxnext.vhd:2964 | pass | test/mmu/mmu_test.cpp:5379 |
+| MMU-PR-05 | pre_override(2)=0 for PC>=0x4000 (cpu_a(15:14)!=00) — VHDL zxnext.vhd:3029,3065 | zxnext.vhd:3029,3065 | pass | test/mmu/mmu_test.cpp:5389 |
+| PR-06 | pre_override(2)=0 when mf_active=1 (VHDL zxnext.vhd:3030,3036 — MF wins, override='000') | zxnext.vhd:3030,3036 | pass | test/mmu/mmu_test.cpp:5399 |
+| PR-07 | pre_override(2)=1 for PC<0x4000 with mf_active=0 — VHDL zxnext.vhd:3043,3050,3057 | zxnext.vhd:3043,3050,3057 | pass | test/mmu/mmu_test.cpp:5409 |
+| PR-08 | pre_override(0)=1 in normal ROM mode (VHDL zxnext.vhd:3057 → '111') | zxnext.vhd:3057 | pass | test/mmu/mmu_test.cpp:5423 |
+| PR-09 | pre_override(0)=0 when config_mode=1 (VHDL zxnext.vhd:3044,3050) | zxnext.vhd:3044,3050 | pass | test/mmu/mmu_test.cpp:5434 |
+| PR-10 | pre_override(0)=0 for slot 0 RAM-mapped (VHDL zxnext.vhd:3037,3043) | zxnext.vhd:3037,3043 | pass | test/mmu/mmu_test.cpp:5446 |
+| PR-11 | pre_override(0)=0 when mf_active=1 (VHDL zxnext.vhd:3030,3036 → '000') | zxnext.vhd:3030,3036 | pass | test/mmu/mmu_test.cpp:5456 |
+| PR-12 | pre_override(0)=0 for PC>=0x4000 — VHDL zxnext.vhd:3065 | zxnext.vhd:3065 | pass | test/mmu/mmu_test.cpp:5466 |
+| PR-13 | pre_override(0)=1 in slot 1 (PC=0x2000) with NR 0x51=0xFF — VHDL zxnext.vhd:3057 | zxnext.vhd:3057 | pass | test/mmu/mmu_test.cpp:5478 |
+| PR-14 | pre_override(0) tracks per-slot ROM/RAM mode (VHDL zxnext.vhd:2952 mem_active_page selects MMU0..MMU7 by cpu_a(15:13)) | zxnext.vhd:2952 | pass | test/mmu/mmu_test.cpp:5497 |
+| FIX-NR5xFF-01 | NR $51=$FF (engage_legacy_rom_paging_slot(1)) preserves slot 0 RAM mapping — VHDL zxnext.vhd:4686-4696 nr_mmu_we per-slot | zxnext.vhd:4686-4696 | pass | test/mmu/mmu_test.cpp:5542 |
+| FIX-NR5xFF-02 | NR $52=$FF → slot 2 inactive: read returns 0xFF, write dropped (VHDL zxnext.vhd:3061 sram_pre_active=0 when mmu_A21_A13(8)=1) | zxnext.vhd:3061 | pass | test/mmu/mmu_test.cpp:5567 |
+| FIX-NR5xFF-03 | NR $56=$FF → slot 6 inactive (NOT legacy RAM auto-paged) — VHDL zxnext.vhd:3061 sram_pre_active=0 | zxnext.vhd:3061 | pass | test/mmu/mmu_test.cpp:5587 |
+| FIX-PLUS3-01 | +3 special-mode 1→0 transition reverts slots 2-5 to bank 5 / bank 2 — VHDL zxnext.vhd:4655-4670 | zxnext.vhd:4655-4670 | pass | test/mmu/mmu_test.cpp:5624 |
+| FIX-PLUS3-02 | +3 special: port_7FFD write does NOT clobber special table — VHDL zxnext.vhd:4623 (arbiter rewrites 0..7) | zxnext.vhd:4623 | pass | test/mmu/mmu_test.cpp:5654 |
+| FIX-PLUS3-03 | port_1ffd_special_old persisted across save/load — exit after load fires slot 2-5 revert (VHDL :3716,3729; commit 45d8b30) | zxnext.vhd:3716/3729 | pass | test/mmu/mmu_test.cpp:5688 |
+| FIX-NR8C-CACHE-01 | NR 0x8C lock_rom1 flip refreshes slot-0 cached read pointer (pre→0x00, post→0x40) — VHDL zxnext.vhd:2981-3008,3052; commit 3dd4e73 | zxnext.vhd:2981-3008,3052 | pass | test/mmu/mmu_test.cpp:5739 |
+| FIX-NR8C-CACHE-02 | NR 0x8C write with no lock change preserves slot 0 RAM mapping AND cached read pointer — VHDL zxnext.vhd:3813 | zxnext.vhd:3813 | pass | test/mmu/mmu_test.cpp:5791 |
+| FIX-SLOT01-HIPAGE-01 | NR $50=0xE5 routes slot 0 to legacy ROM (sram_rom-derived) — VHDL zxnext.vhd:2964 mmu_A21_A13(8)=1 + :3052; commit 3dd4e73 | zxnext.vhd:2964 | pass | test/mmu/mmu_test.cpp:5838 |
+| FIX-UNLOCK-01 | unlock_paging() clears bit 5 of port_7ffd_ AND paging_locked_ — VHDL zxnext.vhd:3654-3656; commit 31d1786 | zxnext.vhd:3654-3656 | pass | test/mmu/mmu_test.cpp:5867 |
+| FIX-NR8C-PRESERVE-01 | NR 0x8C write preserves slot 0 explicit RAM mapping — VHDL zxnext.vhd:3813 no port_memory_change_dly; commit 31d1786 | zxnext.vhd:3813 | pass | test/mmu/mmu_test.cpp:5895 |
+| FIX-NR8C-PRESERVE-02 | NR 0x8C with sram_rom-changing lock preserves slot 1 RAM mapping — VHDL zxnext.vhd:3813; commit 31d1786 | zxnext.vhd:3813 | pass | test/mmu/mmu_test.cpp:5914 |
+| FIX-EFF7-FF-01 | NR $50=$FF under EFF7(3)=1: nr_mmu_[0]=0xFF verbatim, slot 0 → legacy ROM (not RAM) — VHDL :4686-4696 nr_mmu_we; commits 31d1786 + 560cb18 | zxnext.vhd:4686-4696 | pass | test/mmu/mmu_test.cpp:5947 |
+| FIX-NRMMU-SAVE-01 | nr_mmu_[0]=0xE5 verbatim round-trips through save/load — VHDL zxnext.vhd:4686-4696 + :6059-6081 NR readback; commit 560cb18 | zxnext.vhd:4686-4696,6059-6081 | pass | test/mmu/mmu_test.cpp:5987 |
+| FIX-NR12-PROP-01 | Mmu::set_l2_active_bank propagates to CPU L2 read path — VHDL zxnext.vhd:2968 + :2969 layer2_active_page; commit 560cb18 | zxnext.vhd:2968,2969 | pass | test/mmu/mmu_test.cpp:6021 |
+| FIX-RESET-CFG-01-A | reset with config_mode=0 leaves boot_rom_en cleared — VHDL zxnext.vhd:5109-5111; commit 165835d | zxnext.vhd:5109-5111 | pass | test/mmu/mmu_test.cpp:6052 |
+| FIX-RESET-CFG-01-B | reset with config_mode=1 re-arms boot_rom_en — VHDL zxnext.vhd:5109-5111; commit 165835d | zxnext.vhd:5109-5111 | pass | test/mmu/mmu_test.cpp:6070 |
+| FIX-MTC-SPECIAL-01 | set_machine_type during +3 special preserves special-mapping slots 0/1 — VHDL zxnext.vhd:4623-4632 (table independent of sram_rom); commit 165835d | zxnext.vhd:4623-4632 | pass | test/mmu/mmu_test.cpp:6103 |
+| FIX-CURRSRAMROM-128K-01 | 128K with lock_rom1=1: sram_rom = lock_rom1 = 1 (NOT 7ffd(4)=0) — VHDL zxnext.vhd:2997-3007 shared else branch; commit b6b42dd | zxnext.vhd:2997-3007 | pass | test/mmu/mmu_test.cpp:6133 |
+| FIX-L2-OVERLAY-LOWHALF-01 | L2 write-over with seg=01 still intercepts low half (0x0000) — VHDL zxnext.vhd:3043 sram_pre_override(1)=1; commit b6b42dd | zxnext.vhd:3043 | pass | test/mmu/mmu_test.cpp:6166 |
+| FIX-L2-OVERLAY-LOWHALF-02 | L2 write-over with seg=10 still intercepts low half (0x0000) — VHDL zxnext.vhd:3043; commit b6b42dd | zxnext.vhd:3043 | pass | test/mmu/mmu_test.cpp:6186 |
+| FIX-L2-ROM-AREA-01 | L2 read with bank=0x70 → sram_active=0 → 0xFF (NOT ROM-area wrap) — VHDL zxnext.vhd:2971 + :3101-3102; commit 9d252b6 | zxnext.vhd:2971,3101-3102 | pass | test/mmu/mmu_test.cpp:6216 |
+| FIX-L2-ROM-AREA-02 | L2 write with bank=0x70 → sram_active=0 → write dropped (NOT corrupting ROM area) — VHDL zxnext.vhd:2971 + :3101-3102; commit 9d252b6 | zxnext.vhd:2971,3101-3102 | pass | test/mmu/mmu_test.cpp:6245 |
+| V11-MEM-01-A | NR $50=0xE5 + save_state + load_state: rebuild_ptr serves legacy ROM (sram_rom*2+slot=0) via consistent slots_[] — VHDL zxnext.vhd:3037-3057 :3052; verify11-memory | zxnext.vhd:3037-3057 | pass | test/mmu/mmu_test.cpp:6337 |
 
 ## ULA Video — `test/ula/ula_test.cpp`
 
@@ -3018,6 +3019,353 @@ Notes and rationale: [DMA-TEST-PLAN-DESIGN.md](DMA-TEST-PLAN-DESIGN.md).
 | GH230-08 | write_io still alive when Emulator::init() would reassign it mid-burst | — | pass | test/dma/dma_test.cpp:4035 |
 | GH230-09 | executing write_io reads its own capture after the reassignment | — | pass | test/dma/dma_test.cpp:4042 |
 | GH230-10 | the burst still delivered the byte to the I/O destination | — | pass | test/dma/dma_test.cpp:4047 |
+
+## Floppy library — `src/upd765/test/upd765_controller_test.cpp`
+
+Notes and rationale: [FLOPPY-TEST-PLAN-DESIGN.md](FLOPPY-TEST-PLAN-DESIGN.md).
+
+> Citations in this section are the declared tombstone `(uPD765 datasheets)`: this suite has no VHDL counterpart to cite.
+
+| Test ID | Description | VHDL file:line | Status | Test file:line |
+|---------|-------------|----------------|--------|----------------|
+| F7C-RST-01 | after RESET: MSR 80, INT and DRQ low (NEC83 p.461) | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:185 |
+| F7C-RST-02 | RESET keeps the SPECIFY step time (NEC83 p.461) | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:193 |
+| F7C-RST-03 | a ready drive interrupts again after RESET; SIS gives C0 00 (NEC83) | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:206 |
+| F7C-RST-04 | nothing ready: SIS gives 80 four times (KT poweron) | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:220 |
+| F7C-RST-05 | RESET mid-read: MSR 80 and no result (NEC83 p.461) | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:230 |
+| F7C-RST-06 | one cause per unit, its latest state: C8 00 CA 00 80 80 (KT poweron) | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:246 |
+| F7C-RST-07 | new chip: MSR 80, data 00, step time 16 x 8192 (KT poweron) | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:259 |
+| F7C-RST-08 | new chip is in DMA mode: polled FORMAT overruns, 40 10 00 (KT) | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:273 |
+| F7C-DEC-01 | bytes each command takes (NEC83 p.466-467) | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:322 |
+| F7C-DEC-02 | every other code answers one byte 80, no INT (NEC83 p.474) | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:335 |
+| F7C-DEC-03 | 03 04 07 08 0F with an upper bit are invalid (KT gen) | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:344 |
+| F7C-DEC-04 | VERSION: 80 on a 765A, 90 on a 765B, upper bits free (NEC87 5-9) | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:350 |
+| F7C-REG-01 | after 42h the status is 10h, then 90h after 242 clocks (HC) | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:2110 |
+| F7C-REG-02 | data register after 42h reads 02h (6128 P51) | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:359 |
+| F7C-REG-03 | a write while a result byte waits is lost (HC) | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:368 |
+| F7C-REG-04 | after each result byte but the last: 50 10 10 50 D0 at 5..21 us (6128 FDC 1) | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:2139 |
+| F7C-REG-05 | after the last result byte: 50 10 90 80 80 (6128 FDC 1) | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:2144 |
+| F7C-REG-06 | end of execution: EXM falls, DIO rises 40 clocks later, RQM 40 after that; EXM never with RQM in the result phase (HC, KT plus3) | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:2188 |
+| F7C-REG-07 | the handshake survives save and load and a rebase; a clock that cannot hold the read drops it | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:2216 |
+| F7C-REG-08 | CB alone until the head is loaded, then EXM, DIO 40 clocks later for a reading command, READ ID included; CB alone in DMA mode (HC; KT seek, read id) | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:2267 |
+| F7C-REG-09 | a program that waits for EXM sees it when the sector is missing | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:2288 |
+| F7C-REG-10 | after the last result byte the seek bit of another unit stays through the handshake | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:2338 |
+| F7C-REG-11 | READ DATA: EXM falls 360 clocks after the last CRC byte, the result 80 later (KT fdc_time) | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:2303 |
+| F7C-REG-12 | a write of the data register serves a byte on offer: the READ goes to its end with no overrun (KT fdc_time) | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:2321 |
+| F7C-REG-13 | a rebase keeps the instant the status changes: CB after a SEEK | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:2231 |
+| F7C-SIS-01 | SIS with nothing pending: 80 alone, no INT (NEC83 p.474) | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:381 |
+| F7C-SIS-02 | seek ends by unit: 20 01, 21 02, 22 03 (KT seek) | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:399 |
+| F7C-SIS-03 | D0B stays until the ST0 byte is read (NEC83 p.473) | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:414 |
+| F7C-SIS-04 | a seek replaces the pending ready change (KT gen) | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:427 |
+| F7C-POL-01 | READY rising and falling: C0, then C8 (NEC83 p.474 table 5) | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:441 |
+| F7C-POL-02 | no interrupt for a change between polls or during a command (NEC83) | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:464 |
+| F7C-SEK-01 | SRT A, 1 step: the pulse at 5520 (our split of 6128 P47), the end at 49152 + 6000 | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:2357 |
+| F7C-SEK-02 | SRT A, 10 steps: 49152 clocks apart (6128 P47) | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:2371 |
+| F7C-SEK-03 | step time SRT F: 8192, SRT 0: 131072 (NEC83 p.474) | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:489 |
+| F7C-SEK-04 | seek to the same cylinder: 20, no pulse (KT seek) | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:496 |
+| F7C-SEK-05 | seek on a drive not ready: 68 (KT seek) | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:503 |
+| F7C-SEK-06 | seek to 80: 20 50 after 80 pulses inward (KT seek) | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:512 |
+| F7C-SEK-07 | MSR during seeks: DnB only, 81 then 83 (NEC83 p.473) | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:527 |
+| F7C-SEK-08 | READ given after the last step pulse, before SE: it runs (NEC83 p.473) | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:2384 |
+| F7C-SEK-09 | READ ID given while the seek steps runs at once: the cylinder where the head stands, and the seek goes on after it (KT seek; NEC87 5-5) | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:2400 |
+| F7C-SEK-10 | CB stays 176 clocks after the last byte of SEEK and RECALIBRATE (HC; KT seek_busy sees it for the seek) | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:2423 |
+| F7C-SEK-11 | READ DATA during two seeks: no unit gets a pulse, the track reads whole, the pulses due go out as the execution phase ends and both seeks end at NCN (NEC87 5-5; AN8) | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:2454 |
+| F7C-SEK-12 | WRITE DATA during a seek changes the track under the head and no other, and the seek ends at NCN (NEC87 5-5; AN8) | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:2487 |
+| F7C-SEK-13 | a recalibrate gets no pulse in an execution phase either; a pulse not yet due at its end keeps its time (NEC87 5-5; our choice) | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:2518 |
+| F7C-SEK-14 | a READ in DMA mode during two seeks holds their pulses too (NEC87 5-5) | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:2906 |
+| F7C-REC-01 | recalibrate from 5: 5 pulses outward, 20 00 (NEC83 p.474) | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:537 |
+| F7C-REC-02 | TRACK0 never: 77 pulses, 70 00 (NEC83 p.474, KT) | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:544 |
+| F7C-REC-03 | READY lost during a recalibrate: 78 (KT seek) | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:558 |
+| F7C-SDS-01 | ST3 from the lines: 30 20 10 60 28 A0 (NEC83 p.476, KT) | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:593 |
+| F7C-SDS-02 | ST3 echoes HD, US1, US0 (NEC83 p.476) | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:604 |
+| F7C-RD-01 | one sector, no TC, EOT = R: 512 bytes, 40 80 00, R stays (KT read) | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:617 |
+| F7C-RD-02 | three sectors to EOT: 1, 2, 3; R = 3 (KT read) | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:625 |
+| F7C-RD-03 | TC in sector 2: 00 00 00 R = 3; its CRC is still checked (NEC83 p.471) | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:642 |
+| F7C-RD-04 | TC at EOT without MT: C+1, R = 1 (NEC83 p.471) | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:651 |
+| F7C-RD-05 | MT, TC at EOT on head 0: H flipped, R = 1 (NEC83 p.471) | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:658 |
+| F7C-RD-06 | MT, TC at EOT on head 1: C+1, H flipped, R = 1 (NEC83 p.471) | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:667 |
+| F7C-RD-07 | MT over both heads without TC: 44 80 00, H = 1, R = EOT (KT read) | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:675 |
+| F7C-RD-08 | F8 mark without SK: transferred, then ends; 00 00 40 / 40 80 40 (NEC83) | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:688 |
+| F7C-RD-09 | SK: the F8 sector is passed over, CM stays set (NEC83 p.470) | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:697 |
+| F7C-RD-10 | READ DELETED: FB is the other mark, with and without SK (NEC83 p.471) | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:707 |
+| F7C-RD-11 | data CRC error: all the bytes, 40 20 20, no next sector (KT read) | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:719 |
+| F7C-RD-12 | ID CRC error on the sector asked: no bytes, 40 20 00 (6128) | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:728 |
+| F7C-RD-13 | sector not there: 40 04 00 at the second index hole (6128 P45) | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:737 |
+| F7C-RD-14 | no address mark: 40 01 00 at the second index hole (KT write) | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:746 |
+| F7C-RD-15 | another C: 40 04 10; C = FF on the disk: 40 04 02 (NEC83 p.476) | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:757 |
+| F7C-RD-18 | not ready at the start: 48 00 00 and the command's ID (KT read) | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:766 |
+| F7C-RD-19 | READY lost between sectors: 48 00 00 with the next R (KT read) | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:776 |
+| F7C-RD-21 | FM read of an MFM track: 40 01 00 (KT write) | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:784 |
+| F7C-RD-16 | data mark at 24, 28, 30, 41, 43: missed, missed, read, read, missed (6128 P44) | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:803 |
+| F7C-RD-17 | the index hole between an ID and its data mark changes nothing (6128 P45) | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:864 |
+| F7C-RD-20 | MFM, N = 0: 80 bytes whatever DTL, the CRC good over 128 (6128 P46) | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:883 |
+| F7C-RD-22 | head load, HLT 1: the search starts after 16384 clocks, with the head still down after 270 (NEC83 p.474, HC) | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:899 |
+| F7C-RD-23 | FM, N = 0, DTL 30h: 48 bytes, the CRC good over 128 (NEC83 p.470) | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:907 |
+| F7C-RD-24 | no data mark after the window: the index hole gives ND, another ID MA and MD (6128 P45) | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:831 |
+| F7C-RD-25 | the hole inside the window changes nothing: the next ID gives MA and MD (6128 P45) | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:846 |
+| F7C-OVR-01 | no byte read: 40 10 00 after the sector (KT read) | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:923 |
+| F7C-OVR-02 | a byte every 31..32 us: all; 33, 34: bytes lost, data error, no overrun; 35, 48, 64: overrun (6128 P49) | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:2569 |
+| F7C-OVR-03 | only the last byte unread: no overrun, 40 80 00 (NEC87 5-7) | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:933 |
+| F7C-OVR-04 | the same on a 765B: the overrun is reported, 40 10 00 (NEC87 5-7) | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:946 |
+| F7C-OVR-05 | read 127, 132, 140 clocks late: in time; a byte lost (data error); overrun (6128 P49) | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:971 |
+| F7C-WR-01 | one sector: FB, good CRC, 40 80 00, sync 22 bytes after the ID CRC | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:994 |
+| F7C-WR-02 | WRITE DELETED writes F8 (NEC83 p.471) | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:1004 |
+| F7C-WR-03 | TC after 100 bytes: the rest of the sector is 00 (NEC83 p.471) | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:1016 |
+| F7C-WR-04 | protected: 40 02 00, the command's ID, nothing written (KT wp) | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:1025 |
+| F7C-WR-05 | FAULT on a write: 50 (NEC83 p.472) | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:1033 |
+| F7C-WR-06 | no byte given: 40 10 00, the sector filled and good (KT write) | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:1043 |
+| F7C-WR-07 | MFM, N = 0, DTL 40h: 64 bytes taken, 64 x 00, written one bit late so it reads back 40 01 01 (6128 P46) | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:1099 |
+| F7C-RT-01 | READ TRACK: sectors as they come, EOT of them, ND (NEC83 p.471) | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:1111 |
+| F7C-RT-02 | READ TRACK goes on past a data CRC error: DE DD (NEC83 p.471) | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:1123 |
+| F7C-RT-03 | READ TRACK with no ID: 40 01 00 (NEC83 p.471) | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:1130 |
+| F7C-RID-01 | READ ID: the next ID, 00 00 00 C H R N (KT gen) | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:1137 |
+| F7C-RID-02 | an ID with a bad CRC is passed over (KT gen) | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:1146 |
+| F7C-RID-03 | no ID: 44 01 00, C = PCN, H and N as last read (6128 P48), R = 01 (KT fdc_gen) | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:2599 |
+| F7C-FMT-01 | FORMAT 9 x 512 GPL 52: the System 34 stream, 6050 bytes (NEC87 fig. 3) | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:1204 |
+| F7C-FMT-02 | FORMAT result: C = PCN, H = 04, R = 09, N = 02 (6128 P48) | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:1207 |
+| F7C-FMT-03 | FORMAT with GPL 0 lays a gap 3 of 256 bytes (KT format_GPL_all) | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:1952 |
+| F7C-FMT-04 | a FORMAT longer than a turn ends after the last GAP3, past the hole (6128 P48) | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:2582 |
+| F7C-FMT-05 | FORMAT protected: 40 02 00; not ready: 48 00 00 (KT fdctest3) | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:1217 |
+| F7C-FMT-06 | FORMAT in FM: the System 3740 stream (NEC87 fig. 3) | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:1246 |
+| F7C-SCN-01 | SCAN EQUAL, equal: hit, SH (NEC83 p.473) | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:1280 |
+| F7C-SCN-02 | SCAN EQUAL, disk < CPU: SN (NEC83 p.473) | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:1281 |
+| F7C-SCN-03 | SCAN EQUAL, disk > CPU: SN (NEC83 p.473) | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:1282 |
+| F7C-SCN-04 | SCAN LOW, equal: hit, SH (NEC83 p.473) | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:1283 |
+| F7C-SCN-05 | SCAN LOW, disk < CPU: hit (NEC83 p.473) | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:1284 |
+| F7C-SCN-06 | SCAN LOW, disk > CPU: SN (NEC83 p.473) | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:1285 |
+| F7C-SCN-07 | SCAN HIGH, equal: hit, SH (NEC83 p.473) | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:1286 |
+| F7C-SCN-08 | SCAN HIGH, disk < CPU: SN (NEC83 p.473) | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:1287 |
+| F7C-SCN-09 | SCAN HIGH, disk > CPU: hit (NEC83 p.473) | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:1288 |
+| F7C-SCN-10 | FF from the CPU matches; FF on the disk is data (KT fdctest3) | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:1293 |
+| F7C-SCN-11 | STP 2 over EOT: the next R is not found, ND (HC) | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:1298 |
+| F7C-DMA-01 | DMA read with TC: DRQ per byte, MSR 10, 00 00 00 (NEC83 p.469, KT) | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:1337 |
+| F7C-DMA-02 | DRQ unanswered: 40 10 00 (NEC83 p.470) | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:1348 |
+| F7C-INT-01 | polled read: INT per byte and at the result, any access clears it | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:1370 |
+| F7C-TC-01 | DMA write, TC with the last byte's DACK: it is written (NEC83 p.470) | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:1498 |
+| F7C-TC-02 | DMA write, TC at byte 100: it is written, then 00 (NEC83 p.471) | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:1513 |
+| F7C-TC-03 | polled write, TC at once after the last byte: it is written (NEC83 p.470) | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:1521 |
+| F7C-TC-04 | scan, TC with the last byte: it is compared (NEC83 p.473) | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:1534 |
+| F7C-TC-05 | scan, TC in a sector: up to that byte; before any byte: SN, never a hit | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:1554 |
+| F7C-TC-06 | scan, TC between sectors: not satisfied, at once (NEC83 p.473) | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:1568 |
+| F7C-TC-07 | read, TC between sectors: ends at once, R of the next (NEC83 p.471) | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:1580 |
+| F7C-TC-08 | FORMAT by DMA: TC does not end it, the track is whole (NEC87 5-4) | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:1612 |
+| F7C-TC-09 | scan, TC at once after a byte in a sector: it is compared, none asked after | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:1636 |
+| F7C-TC-12 | TC while waiting for the index hole: ends at once | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:1597 |
+| F7C-CLK-01 | run_until(kNever) when idle lets no time pass | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:1652 |
+| F7C-CLK-02 | in execution and result phases too, and the command goes on | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:1667 |
+| F7C-CLK-03 | near the end of the Clock every call returns and the state loads | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:1686 |
+| F7C-CLK-04 | rebase() to 0 keeps the phase of the drive poll | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:1707 |
+| F7C-CLK-05 | rebase() past the time limit: a state that loads, calls return | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:1721 |
+| F7C-CLK-06 | rebase() from an instant behind the chip's time: from the chip's time | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:1731 |
+| F7C-INT-02 | a pending cause holds INT until SENSE INTERRUPT takes it (NEC83 p.474) | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:1795 |
+| F7C-DMA-03 | in non-DMA mode dma_read() and dma_write() take no byte | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:1819 |
+| F7C-DMA-04 | in DMA mode a write of the data register does not serve a byte on offer | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:2946 |
+| F7C-OVR-06 | 765A write, only the last byte missing: no overrun (NEC87 5-7) | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:1839 |
+| F7C-OVR-07 | the same on a 765B: 40 10 00, the register value written (NEC87 5-7) | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:1842 |
+| F7C-OVR-08 | a write of one byte, never given: no overrun on a 765A only (NEC87 5-7) | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:1860 |
+| F7C-OVR-09 | 765A scan, the last byte missing: overrun all the same (NEC87 5-7) | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:1870 |
+| F7C-OVR-10 | after an overrun INT is low until the result | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:1882 |
+| F7C-OVR-11 | FM: a byte may wait 250 clocks (6128 P49, doubled for FM) | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:1894 |
+| F7C-FLT-01 | FAULT raised during a data field: 50 at its end (NEC83 p.472) | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:1904 |
+| F7C-FLT-02 | FAULT raised during FORMAT: 50 (NEC83 p.472) | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:1911 |
+| F7C-NRD-01 | READY lost during FORMAT: 48 before the next sector (KT) | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:1920 |
+| F7C-NRD-02 | READY lost as a sector ends: 48 at once, not at the next ID (KT) | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:1936 |
+| F7C-NRD-03 | the same in READ TRACK (KT) | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:1939 |
+| F7C-RT-04 | READ TRACK with EOT 0 reads on past one sector: EOT 0 = 256 (HC) | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:1960 |
+| F7C-BUS-02 | cells before the instant asked count as one clock each, from then on | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:1978 |
+| F7C-TIM-01 | clock steps of 1, 7, 1000 or one jump: same bytes, same instants | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:1426 |
+| F7C-TIM-02 | 10^12 idle clocks: under 100 bus calls | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:1437 |
+| F7C-TIM-03 | a `now` in the past counts as the last one | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:1451 |
+| F7C-ST-01 | save and load before every poll: the run continues the same | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:2650 |
+| F7C-ST-02 | a bad header, enum, count or time: load fails, the chip is unchanged | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:2691 |
+| F7C-ST-05 | a search end over two waits ahead is refused; a past position is cheap | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:2726 |
+| F7C-ST-06 | a state whose time is past the time limit is refused | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:2743 |
+| F7C-ST-03 | 20,000 changed states, 50 calls each: no crash, bounded work | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:2816 |
+| F7C-ST-07 | a state whose spare bytes are zero while a byte is on offer or wanted loads and the command goes on to its end | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:2770 |
+| F7C-BUS-01 | end = start, kNever, marks before `from`: every command ends | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:2876 |
+| F7C-END-01 | READ ID and WRITE DATA: the result comes 360 clocks after the end (HC) | (uPD765 datasheets) | pass | src/upd765/test/upd765_controller_test.cpp:2931 |
+| F7M-CRC-01 | the CRC after A1 A1 A1 is CDB4; of "123456789" 29B1 (CRC-CCITT) | (uPD765 datasheets) | pass | src/upd765/test/upd765_medium_test.cpp:88 |
+| F7M-CRC-02 | ID FE 00 00 01 02 carries CA 6F | (uPD765 datasheets) | pass | src/upd765/test/upd765_medium_test.cpp:100 |
+| F7M-CRC-03 | FB and 512 x E5 carry C4 0B | (uPD765 datasheets) | pass | src/upd765/test/upd765_medium_test.cpp:101 |
+| F7M-CRC-04 | F8 and 512 x E5 carry 65 6C | (uPD765 datasheets) | pass | src/upd765/test/upd765_medium_test.cpp:111 |
+| F7M-CRC-05 | FM ID FE 00 00 01 02 carries F2 81 (no A1) | (uPD765 datasheets) | pass | src/upd765/test/upd765_medium_test.cpp:124 |
+| F7M-TRK-01 | formatted 9 x 512 GAP3 52h: 6250 bytes, 9 sectors, 80 x 4E first | (uPD765 datasheets) | pass | src/upd765/test/upd765_medium_test.cpp:139 |
+| F7M-TRK-02 | weak bytes: the same pass gives the same values, another pass others | (uPD765 datasheets) | pass | src/upd765/test/upd765_medium_test.cpp:877 |
+| F7M-TRK-03 | a byte written on a weak one is plain, and the field varies no more | (uPD765 datasheets) | pass | src/upd765/test/upd765_medium_test.cpp:890 |
+| F7M-TRK-04 | a sector across the end of the track is decoded | (uPD765 datasheets) | pass | src/upd765/test/upd765_medium_test.cpp:153 |
+| F7M-TRK-05 | weak bytes: the first three passes all differ | (uPD765 datasheets) | pass | src/upd765/test/upd765_medium_test.cpp:1173 |
+| F7M-DSK-01 | a 2 x 1 x 9 DSK: its sectors and data (DSKW) | (uPD765 datasheets) | pass | src/upd765/test/upd765_medium_test.cpp:172 |
+| F7M-DSK-02 | two sides: T0S0 T0S1 T1S0 T1S1 (DSKW) | (uPD765 datasheets) | pass | src/upd765/test/upd765_medium_test.cpp:185 |
+| F7M-DSK-03 | N = 6 stores 1800h per sector (DSKW) | (uPD765 datasheets) | pass | src/upd765/test/upd765_medium_test.cpp:199 |
+| F7M-EDS-01 | an unformatted track has no block in the file (DSKW) | (uPD765 datasheets) | pass | src/upd765/test/upd765_medium_test.cpp:215 |
+| F7M-EDS-02 | ST1/ST2 give the CRC and the marks: DE, DE+DD, CM, MA, MD, ND | (uPD765 datasheets) | pass | src/upd765/test/upd765_medium_test.cpp:234 |
+| F7M-EDS-03 | three copies: passes 0 to 3 give copies 1 2 3 1, each with its CRC (EDSKX) | (uPD765 datasheets) | pass | src/upd765/test/upd765_medium_test.cpp:685 |
+| F7M-EDS-04 | less data than the size: with DD the track goes on after it; without, filler, a good CRC and a note (EDSKX) | (uPD765 datasheets) | pass | src/upd765/test/upd765_medium_test.cpp:703 |
+| F7M-EDS-05 | more than the size, no multiple: CRC and GAP3 as stored, then the rest of the gap (EDSKX) | (uPD765 datasheets) | pass | src/upd765/test/upd765_medium_test.cpp:724 |
+| F7M-EDS-06 | Offset-Info: the IDs at their places, the track its length (EDSKX) | (uPD765 datasheets) | pass | src/upd765/test/upd765_medium_test.cpp:738 |
+| F7M-EDS-07 | 32 sectors of 128: the data follows a 512-byte header (EDSKX) | (uPD765 datasheets) | pass | src/upd765/test/upd765_medium_test.cpp:748 |
+| F7M-EDS-08 | OperaSoft's 32K sector: cut at the end of the longest track, the others whole with their gaps (SAM) | (uPD765 datasheets) | pass | src/upd765/test/upd765_medium_test.cpp:760 |
+| F7M-EDS-09 | one 8K sector with 6305 bytes stored: a track long enough for them (SAM) | (uPD765 datasheets) | pass | src/upd765/test/upd765_medium_test.cpp:772 |
+| F7M-EDS-10 | a high density track: a note, and no marks to read (DSKW) | (uPD765 datasheets) | pass | src/upd765/test/upd765_medium_test.cpp:241 |
+| F7M-EDS-11 | the Speedlock layout with one copy: bytes 336 to 511 weak, only with the option (SAM) | (uPD765 datasheets) | pass | src/upd765/test/upd765_medium_test.cpp:793 |
+| F7M-RND-01 | DSK read and written: equal but the creator | (uPD765 datasheets) | pass | src/upd765/test/upd765_medium_test.cpp:267 |
+| F7M-RND-02 | EDSK read and written: equal but the creator | (uPD765 datasheets) | pass | src/upd765/test/upd765_medium_test.cpp:278 |
+| F7M-RND-03 | copies: read and written, equal | (uPD765 datasheets) | pass | src/upd765/test/upd765_medium_test.cpp:895 |
+| F7M-RND-04 | short, long and error sectors and the 32K one: equal | (uPD765 datasheets) | pass | src/upd765/test/upd765_medium_test.cpp:907 |
+| F7M-RND-05 | Offset-Info, one entry of it unusable: equal; a DSK cannot hold it | (uPD765 datasheets) | pass | src/upd765/test/upd765_medium_test.cpp:928 |
+| F7M-RND-06 | 40 sectors of 128 and a 512-byte header: equal (EDSKX) | (uPD765 datasheets) | pass | src/upd765/test/upd765_medium_test.cpp:285 |
+| F7M-RND-07 | one sector written: only its data changes, the others keep their entry | (uPD765 datasheets) | pass | src/upd765/test/upd765_medium_test.cpp:307 |
+| F7M-RND-08 | a disk a DSK cannot hold: BadGeometry; Smallest writes an EDSK | (uPD765 datasheets) | pass | src/upd765/test/upd765_medium_test.cpp:319 |
+| F7M-RND-09 | the headers written at the published offsets (DSKW) | (uPD765 datasheets) | pass | src/upd765/test/upd765_medium_test.cpp:342 |
+| F7M-RND-10 | a write beside copies, a short and a long sector and offsets: only the written sector's data changes | (uPD765 datasheets) | pass | src/upd765/test/upd765_medium_test.cpp:958 |
+| F7M-RND-11 | the copies' sector written: one copy of the new data; stored GAP3 and positions stay | (uPD765 datasheets) | pass | src/upd765/test/upd765_medium_test.cpp:978 |
+| F7M-RND-12 | a written track keeps the sectors that never fitted on it | (uPD765 datasheets) | pass | src/upd765/test/upd765_medium_test.cpp:1045 |
+| F7M-RND-13 | a track whose sectors moved: the Offset-Info entry gives the new places | (uPD765 datasheets) | pass | src/upd765/test/upd765_medium_test.cpp:997 |
+| F7M-RND-14 | a write behind an ID that stands in another sector's data leaves that one | (uPD765 datasheets) | pass | src/upd765/test/upd765_medium_test.cpp:1021 |
+| F7M-RND-15 | stored gap bytes end where the next sector starts | (uPD765 datasheets) | pass | src/upd765/test/upd765_medium_test.cpp:1215 |
+| F7M-RND-16 | a stored CRC stays in the file when its sector is written | (uPD765 datasheets) | pass | src/upd765/test/upd765_medium_test.cpp:1232 |
+| F7M-RND-17 | a DSK saved as an EDSK: the same track, no sector read as copies | (uPD765 datasheets) | pass | src/upd765/test/upd765_medium_test.cpp:1257 |
+| F7M-RND-18 | Smallest writes an EDSK when a DSK would drop copies | (uPD765 datasheets) | pass | src/upd765/test/upd765_medium_test.cpp:1270 |
+| F7M-RND-19 | FM, a written track: the Offset-Info entry is in bytes | (uPD765 datasheets) | pass | src/upd765/test/upd765_medium_test.cpp:1127 |
+| F7M-ST-01 | a disk through save_state and load_state: equal, writes and descriptions | (uPD765 datasheets) | pass | src/upd765/test/upd765_medium_test.cpp:357 |
+| F7M-ST-02 | a cut or changed state: nullopt, without large allocations | (uPD765 datasheets) | pass | src/upd765/test/upd765_medium_test.cpp:393 |
+| F7M-HOS-01 | every prefix of a DSK and an EDSK: an error, or a disk with notes | (uPD765 datasheets) | pass | src/upd765/test/upd765_medium_test.cpp:429 |
+| F7M-HOS-02 | cylinders 0, 129, 255; sides 0, 3, 255: BadGeometry | (uPD765 datasheets) | pass | src/upd765/test/upd765_medium_test.cpp:450 |
+| F7M-HOS-03 | track size 0, 1, FFFF; a size table past the file: notes | (uPD765 datasheets) | pass | src/upd765/test/upd765_medium_test.cpp:468 |
+| F7M-HOS-04 | N 255, 255 sectors, lengths FFFF: a bounded track and notes | (uPD765 datasheets) | pass | src/upd765/test/upd765_medium_test.cpp:489 |
+| F7M-HOS-05 | positions repeated, past the track, descending, or a cut block: ignored, the list order used | (uPD765 datasheets) | pass | src/upd765/test/upd765_medium_test.cpp:1352 |
+| F7M-HOS-06 | 200,000 changed images: no crash, allocation under the bound | (uPD765 datasheets) | pass | src/upd765/test/upd765_medium_test.cpp:529 |
+| F7M-HOS-07 | 16 MiB + 1: TooLarge; 16 MiB is read | (uPD765 datasheets) | pass | src/upd765/test/upd765_medium_test.cpp:538 |
+| F7M-HOS-08 | sectors that run off the track: the disk still saves and loads | (uPD765 datasheets) | pass | src/upd765/test/upd765_medium_test.cpp:571 |
+| F7M-HOS-09 | every position past the end, no sector at all, 508 copies: bounded | (uPD765 datasheets) | pass | src/upd765/test/upd765_medium_test.cpp:1366 |
+| F7M-HOS-10 | 20,000 changed protected images: read, written and read again | (uPD765 datasheets) | pass | src/upd765/test/upd765_medium_test.cpp:1420 |
+| F7M-ST-03 | an ID position past the longest track: nullopt | (uPD765 datasheets) | pass | src/upd765/test/upd765_medium_test.cpp:584 |
+| F7M-ST-04 | copies, weak bytes and positions through save_state and load_state | (uPD765 datasheets) | pass | src/upd765/test/upd765_medium_test.cpp:1473 |
+| F7M-ST-05 | a disk with copies and no positions keeps them through its state | (uPD765 datasheets) | pass | src/upd765/test/upd765_medium_test.cpp:1489 |
+| F7M-ST-06 | copies closer together than a copy is long: nullopt | (uPD765 datasheets) | pass | src/upd765/test/upd765_medium_test.cpp:1191 |
+| F7M-EDS-12 | a track is high density only when its sectors need over 6500 bytes | (uPD765 datasheets) | pass | src/upd765/test/upd765_medium_test.cpp:595 |
+| F7M-EDS-13 | a near miss of the Speedlock layout gets no weak bytes | (uPD765 datasheets) | pass | src/upd765/test/upd765_medium_test.cpp:858 |
+| F7M-EDS-14 | a good sector may run into the next one's sync, its CRC kept | (uPD765 datasheets) | pass | src/upd765/test/upd765_medium_test.cpp:1073 |
+| F7M-EDS-15 | a sector longer than the way to the next one is cut there | (uPD765 datasheets) | pass | src/upd765/test/upd765_medium_test.cpp:1086 |
+| F7M-EDS-16 | two sectors no track can hold: one is cut, both IDs are there | (uPD765 datasheets) | pass | src/upd765/test/upd765_medium_test.cpp:1098 |
+| F7M-EDS-17 | FM: Offset-Info places the IDs, and copies are read in turn | (uPD765 datasheets) | pass | src/upd765/test/upd765_medium_test.cpp:1117 |
+| F7M-EDS-18 | copies in a field that crosses the index hole | (uPD765 datasheets) | pass | src/upd765/test/upd765_medium_test.cpp:1145 |
+| F7M-EDS-19 | DE without DD on a short sector: filled up, not run on | (uPD765 datasheets) | pass | src/upd765/test/upd765_medium_test.cpp:1156 |
+| F7M-EDS-20 | stored gap bytes past the CRC give way to the next sector's sync | (uPD765 datasheets) | pass | src/upd765/test/upd765_medium_test.cpp:1300 |
+| F7M-EDS-21 | the last sector leaves the first one's sync, cut short or not | (uPD765 datasheets) | pass | src/upd765/test/upd765_medium_test.cpp:1302 |
+| F7M-EDS-22 | the last sector keeps its CRC where it runs into the first one's sync | (uPD765 datasheets) | pass | src/upd765/test/upd765_medium_test.cpp:1306 |
+| F7M-EDS-23 | the last sector's stored gap bytes are on the track | (uPD765 datasheets) | pass | src/upd765/test/upd765_medium_test.cpp:1315 |
+| F7V-IDX-01 | the index hole comes every 800,000 clocks, and the angle is kept | (uPD765 datasheets) | pass | src/upd765/test/upd765_drive_test.cpp:89 |
+| F7V-RDY-01 | READY at the second index pulse after the motor starts | (uPD765 datasheets) | pass | src/upd765/test/upd765_drive_test.cpp:102 |
+| F7V-RDY-02 | a motor cut of 56 us keeps READY; after 5 ms it takes two index pulses (6128 P50) | (uPD765 datasheets) | pass | src/upd765/test/upd765_drive_test.cpp:119 |
+| F7V-RDY-03 | no disk: not ready; inserted with the motor on: two index pulses | (uPD765 datasheets) | pass | src/upd765/test/upd765_drive_test.cpp:129 |
+| F7V-STP-01 | 100 steps in stop at cylinder 83; 100 out at 0, where TRACK0 is on | (uPD765 datasheets) | pass | src/upd765/test/upd765_drive_test.cpp:143 |
+| F7V-RUN-01 | format, write nine sectors and read them back through the registers | (uPD765 datasheets) | pass | src/upd765/test/upd765_drive_test.cpp:177 |
+| F7V-RUN-02 | the disk so written, saved as a DSK and read again: equal | (uPD765 datasheets) | pass | src/upd765/test/upd765_drive_test.cpp:191 |
+| F7V-RUN-03 | the 8K sector with 6305 stored bytes: they read back, then 40 20 20 (SAM) | (uPD765 datasheets) | pass | src/upd765/test/upd765_drive_test.cpp:663 |
+| F7V-RUN-04 | a weak sector differs read by read, and reads the same from the same state | (uPD765 datasheets) | pass | src/upd765/test/upd765_drive_test.cpp:701 |
+| F7V-RUN-05 | each sector with copies takes them in turn, by itself | (uPD765 datasheets) | pass | src/upd765/test/upd765_drive_test.cpp:733 |
+| F7V-RUN-06 | OperaSoft's check: sector 7's bytes are at 512h of sector 8 (SAM) | (uPD765 datasheets) | pass | src/upd765/test/upd765_drive_test.cpp:748 |
+| F7V-RUN-07 | the passes of the eight regions read last are kept (our choice) | (uPD765 datasheets) | pass | src/upd765/test/upd765_drive_test.cpp:773 |
+| F7V-RUN-08 | nine sectors with copies read in turn: each gives both, from a saved state the same, from a new disk again | (uPD765 datasheets) | pass | src/upd765/test/upd765_drive_test.cpp:846 |
+| F7V-RUN-09 | sixteen sectors with copies read in turn: the same | (uPD765 datasheets) | pass | src/upd765/test/upd765_drive_test.cpp:849 |
+| F7V-RUN-10 | one-sided disk: heads 0 and 1 take the copies in turn together | (uPD765 datasheets) | pass | src/upd765/test/upd765_drive_test.cpp:864 |
+| F7V-RUN-11 | FORMAT over a sector with stored gap bytes: saved and read back, all nine sectors whole | (uPD765 datasheets) | pass | src/upd765/test/upd765_drive_test.cpp:899 |
+| F7V-RUN-12 | the same with Offset-Info: its positions are used again | (uPD765 datasheets) | pass | src/upd765/test/upd765_drive_test.cpp:902 |
+| F7V-RUN-13 | FM: formatted, written, saved and read back, all nine sectors | (uPD765 datasheets) | pass | src/upd765/test/upd765_drive_test.cpp:583 |
+| F7V-RUN-14 | an FM image: a written sector is in the saved file | (uPD765 datasheets) | pass | src/upd765/test/upd765_drive_test.cpp:601 |
+| F7V-RUN-15 | the same for a sector with stored gap bytes | (uPD765 datasheets) | pass | src/upd765/test/upd765_drive_test.cpp:603 |
+| F7V-RUN-16 | stored gap bytes never make a length that reads as copies | (uPD765 datasheets) | pass | src/upd765/test/upd765_drive_test.cpp:616 |
+| F7V-RUN-17 | gap bytes across the index end where the first sector starts | (uPD765 datasheets) | pass | src/upd765/test/upd765_drive_test.cpp:631 |
+| F7V-RUN-18 | a sector left without a data mark is saved so, not as it was | (uPD765 datasheets) | pass | src/upd765/test/upd765_drive_test.cpp:644 |
+| F7V-HED-01 | head 1 reads side 0 of a one-sided disk, side 1 of a two-sided one | (uPD765 datasheets) | pass | src/upd765/test/upd765_drive_test.cpp:204 |
+| F7V-WPR-01 | a protected disk: ST3 40h; a write ends 40 02 and changes nothing | (uPD765 datasheets) | pass | src/upd765/test/upd765_drive_test.cpp:218 |
+| F7V-MIR-01 | units 2 and 3 wired as mirrors are the same drives | (uPD765 datasheets) | pass | src/upd765/test/upd765_drive_test.cpp:235 |
+| F7V-ST-01 | drive and controller saved in a data field and loaded: the same continuation | (uPD765 datasheets) | pass | src/upd765/test/upd765_drive_test.cpp:296 |
+| F7V-TIM-01 | nine sectors in ID order are read within one turn | (uPD765 datasheets) | pass | src/upd765/test/upd765_drive_test.cpp:307 |
+| F7V-WPR-02 | a write to a protected disk through the bus changes nothing | (uPD765 datasheets) | pass | src/upd765/test/upd765_drive_test.cpp:321 |
+| F7V-CLK-01 | at the end of the Clock no sum wraps, and the drive state loads | (uPD765 datasheets) | pass | src/upd765/test/upd765_drive_test.cpp:354 |
+| F7V-ST-02 | random sessions continue the same through save and load of every part | (uPD765 datasheets) | pass | src/upd765/test/upd765_drive_test.cpp:491 |
+| F7V-ST-03 | a drive state with an impossible pass record is refused | (uPD765 datasheets) | pass | src/upd765/test/upd765_drive_test.cpp:796 |
+| F7V-README-01 | the README's program reads back the sector it wrote | (uPD765 datasheets) | pass | src/upd765/test/upd765_drive_test.cpp:920 |
+| K3F-BUS-01 | issue 5, attached, NR 81=08 and 80=80: IN 2FFD is the main status 80 | (uPD765 datasheets) | pass | test/peripheral/plus3_floppy_test.cpp:260 |
+| K3F-BUS-02 | NR 81 bit 3 clear: IN 2FFD is FF (zxnext.vhd:1694) | zxnext.vhd:1694 | pass | test/peripheral/plus3_floppy_test.cpp:265 |
+| K3F-BUS-03 | bus off: IN 2FFD is FF and no byte reaches the controller (top5:2152) | (uPD765 datasheets) | pass | test/peripheral/plus3_floppy_test.cpp:271 |
+| K3F-BUS-04 | NR 80 bit 5: IN 3FFD is FF and the waiting byte is consumed (:1872) | (uPD765 datasheets) | pass | test/peripheral/plus3_floppy_test.cpp:282 |
+| K3F-BUS-05 | issues 2 and 4 have no floppy signals (zxnext.vhd:1681): no interface, FF | zxnext.vhd:1681 | pass | test/peripheral/plus3_floppy_test.cpp:290 |
+| K3F-BUS-06 | decoded by A15:12 and A1:0 only: 2001 and 2FF1 status, 3F01 data, 2FFF not | (uPD765 datasheets) | pass | test/peripheral/plus3_floppy_test.cpp:301 |
+| K3F-BUS-07 | OUT 2FFD is no write strobe (zxnext.vhd:1695) | zxnext.vhd:1695 | pass | test/peripheral/plus3_floppy_test.cpp:308 |
+| K3F-BUS-08 | OUT 3FF9 is Soundrive's while its mode 2 decode is on (:2708), else strobes | (uPD765 datasheets) | pass | test/peripheral/plus3_floppy_test.cpp:317 |
+| K3F-BUS-09 | I/O trap on too: the controller's byte, and the trap's cause 01 (:3835) | (uPD765 datasheets) | pass | test/peripheral/plus3_floppy_test.cpp:325 |
+| K3F-BUS-10 | not attached, every bit on: FF | (uPD765 datasheets) | pass | test/peripheral/plus3_floppy_test.cpp:332 |
+| K3F-MOT-01 | OUT 1FFD bit 3 sets and clears the motor, only with NR 81 bit 3 (:3751) | (uPD765 datasheets) | pass | test/peripheral/plus3_floppy_test.cpp:348 |
+| K3F-MOT-02 | the latch takes bit 3 with paging locked and with NR 82 bit 3 clear (:3757) | (uPD765 datasheets) | pass | test/peripheral/plus3_floppy_test.cpp:360 |
+| K3F-MOT-03 | NR 81 bit 3 off clears the latch, and it stays off when set again (:3751) | (uPD765 datasheets) | pass | test/peripheral/plus3_floppy_test.cpp:369 |
+| K3F-MOT-04 | bus off stops the drive motor; the latch is kept (top5:2152) | (uPD765 datasheets) | pass | test/peripheral/plus3_floppy_test.cpp:378 |
+| K3F-MOT-05 | a soft reset clears the latch (zxnext.vhd:3748) | zxnext.vhd:3748 | pass | test/peripheral/plus3_floppy_test.cpp:386 |
+| K3F-MOT-06 | the MF+3 readback of 1FFD shows the motor latch (zxnext.vhd:4312) | zxnext.vhd:4312 | pass | test/peripheral/plus3_floppy_test.cpp:396 |
+| K3F-RST-01 | a soft reset resets the controller when the bus is on before or after it | (uPD765 datasheets) | pass | test/peripheral/plus3_floppy_test.cpp:426 |
+| K3F-RST-02 | NR 02 bit 7 holds the controller in reset while it is 1 (top5:882) | (uPD765 datasheets) | pass | test/peripheral/plus3_floppy_test.cpp:438 |
+| K3F-RST-03 | after a hard init the disk is still in and reads (the clock was rebased) | (uPD765 datasheets) | pass | test/peripheral/plus3_floppy_test.cpp:449 |
+| K3F-SPD-01 | NR 07=3 then bus on: 3.5 MHz, and NR 07 keeps 3 | (uPD765 datasheets) | pass | test/peripheral/plus3_floppy_test.cpp:466 |
+| K3F-SPD-02 | bus off: 28 MHz again; a soft reset that turns the bus on gives 3.5 MHz | (uPD765 datasheets) | pass | test/peripheral/plus3_floppy_test.cpp:480 |
+| K3F-SPD-03 | NR 07 written while the bus is on is stored, and used when it goes off | (uPD765 datasheets) | pass | test/peripheral/plus3_floppy_test.cpp:491 |
+| K3F-SPD-04 | a state saved with the bus on loads at 3.5 MHz, contention included | (uPD765 datasheets) | pass | test/peripheral/plus3_floppy_test.cpp:506 |
+| K3F-SPD-05 | NR 80 bit 7 changes the speed the contention model sees too | (uPD765 datasheets) | pass | test/peripheral/plus3_floppy_test.cpp:518 |
+| K3F-TIM-01 | a read gives a byte every 896 master cycles (250 kbit/s) at 50 and 60 Hz | (uPD765 datasheets) | pass | test/peripheral/plus3_floppy_test.cpp:544 |
+| K3F-TIM-02 | a Z80 loop reads a whole sector: 512 bytes, result 40 80 00 | (uPD765 datasheets) | pass | test/peripheral/plus3_floppy_test.cpp:593 |
+| K3F-TIM-03 | IN reads the status of the I/O cycle: RQM rising 40 cycles into it is seen, 100 is not | (uPD765 datasheets) | pass | test/peripheral/plus3_floppy_test.cpp:570 |
+| K3F-STA-01 | a state restored in the middle of a sector reads on as the unbroken run | (uPD765 datasheets) | pass | test/peripheral/plus3_floppy_test.cpp:691 |
+| K3F-STA-02 | the stream grows only with the interface attached, a disk in or not | (uPD765 datasheets) | pass | test/peripheral/plus3_floppy_test.cpp:707 |
+| K3F-STA-03 | issues 2 and 4 carry no floppy block; the latch comes back after a restore | (uPD765 datasheets) | pass | test/peripheral/plus3_floppy_test.cpp:722 |
+| K3F-STA-04 | .jns with an unmodified disk: its path and hash, no contents, and it is back | (uPD765 datasheets) | pass | test/peripheral/plus3_floppy_test.cpp:733 |
+| K3F-STA-05 | .jns with a changed disk: the changed contents come back, the file is untouched | (uPD765 datasheets) | pass | test/peripheral/plus3_floppy_test.cpp:754 |
+| K3F-STA-06 | a disk file that is missing or different, or a board 2 machine: a warning | (uPD765 datasheets) | pass | test/peripheral/plus3_floppy_test.cpp:775 |
+| K3F-STA-07 | a cut fdc state or a spoiled disk member: it loads with a warning | (uPD765 datasheets) | pass | test/peripheral/plus3_floppy_test.cpp:789 |
+| K3F-STA-08 | inserting and ejecting a disk empties the rewind ring | (uPD765 datasheets) | pass | test/peripheral/plus3_floppy_test.cpp:804 |
+| K3F-FIL-01 | written sectors, exit without saving: the file is unchanged, one warning | (uPD765 datasheets) | pass | test/peripheral/plus3_floppy_test.cpp:818 |
+| K3F-FIL-02 | Save writes the sector where the DSK layout puts it; save on exit writes too | (uPD765 datasheets) | pass | test/peripheral/plus3_floppy_test.cpp:835 |
+| K3F-FIL-03 | no temporary file can be made: an error, and the old file is whole | (uPD765 datasheets) | pass | test/peripheral/plus3_floppy_test.cpp:846 |
+| K3F-FIL-04 | a write protected disk: ST3 bit 6, and it does not change | (uPD765 datasheets) | pass | test/peripheral/plus3_floppy_test.cpp:874 |
+| K3F-FIL-05 | one file in one drive only, by its name and by a symbolic link to it | (uPD765 datasheets) | pass | test/peripheral/plus3_floppy_test.cpp:889 |
+| K3F-FIL-06 | a UTF-8 name with spaces loads; a directory, an empty and a huge file do not | (uPD765 datasheets) | pass | test/peripheral/plus3_floppy_test.cpp:901 |
+| K3F-FIL-07 | a disk from a .zip goes in; Save is refused; Save As works | (uPD765 datasheets) | pass | test/peripheral/plus3_floppy_test.cpp:925 |
+| K3F-FIL-08 | Save puts a new file in place of the old one, which is never rewritten | (uPD765 datasheets) | pass | test/peripheral/plus3_floppy_test.cpp:865 |
+| K3F-FIL-09 | a file changed since it was read is not written: Save and exit fail, it is whole | (uPD765 datasheets) | pass | test/peripheral/plus3_floppy_test.cpp:1032 |
+| K3F-FIL-10 | a file that has gone is written again, and a second Save after a Save works | (uPD765 datasheets) | pass | test/peripheral/plus3_floppy_test.cpp:1039 |
+| K3F-FIL-11 | --load x.dsk honours the write protection asked for drive A | (uPD765 datasheets) | pass | test/peripheral/plus3_floppy_test.cpp:1047 |
+| K3F-FIL-12 | a read-only file is not replaced | (uPD765 datasheets) | pass | test/peripheral/plus3_floppy_test.cpp:1056 |
+| K3F-FIL-13 | Save through a symbolic link writes the file and keeps the link | (uPD765 datasheets) | pass | test/peripheral/plus3_floppy_test.cpp:1068 |
+| K3F-FIL-14 | Save keeps the file's permissions | (uPD765 datasheets) | pass | test/peripheral/plus3_floppy_test.cpp:1080 |
+| K3F-FIL-15 | Save As onto the other drive's file is refused | (uPD765 datasheets) | pass | test/peripheral/plus3_floppy_test.cpp:1089 |
+| K3F-FIL-16 | a disk that no longer fits DSK is written as extended DSK, and the log says so | (uPD765 datasheets) | pass | test/peripheral/plus3_floppy_test.cpp:1101 |
+| K3F-LIF-01 | an interface a .jns attached stays over a cold boot, its changed disk and all | (uPD765 datasheets) | pass | test/peripheral/plus3_floppy_test.cpp:959 |
+| K3F-LIF-02 | released (Preferences detaches), a cold boot drops it and logs the changed disk | (uPD765 datasheets) | pass | test/peripheral/plus3_floppy_test.cpp:966 |
+| K3F-LIF-03 | a rewind-stream state without the interface: the drive still answers | (uPD765 datasheets) | pass | test/peripheral/plus3_floppy_test.cpp:981 |
+| K3F-LIF-04 | a .jns without floppy state loaded in place: the drive still answers | (uPD765 datasheets) | pass | test/peripheral/plus3_floppy_test.cpp:987 |
+| K3F-LIF-05 | a changed disk replaced by a load, or ejected, is logged once each time | (uPD765 datasheets) | pass | test/peripheral/plus3_floppy_test.cpp:1000 |
+| K3F-LIF-06 | .jns carries the disk in drive B and drive A's write protection | (uPD765 datasheets) | pass | test/peripheral/plus3_floppy_test.cpp:1013 |
+| K3F-REP-01 | the report names the disk, its hash, geometry and state, never its contents | (uPD765 datasheets) | pass | test/peripheral/plus3_floppy_test.cpp:1136 |
+| K3F-CNV-01 | +3 with the interface attached powers on with NR 81=08 and 80=88 (GH #657) | (uPD765 datasheets) | pass | test/peripheral/plus3_floppy_test.cpp:1201 |
+| K3F-CNV-02 | a Next with it, and a +3 without it, are left as the hardware powers on | (uPD765 datasheets) | pass | test/peripheral/plus3_floppy_test.cpp:1206 |
+| K3F-CNV-03 | on a Next a program turns the bus on itself and the controller answers | (uPD765 datasheets) | pass | test/peripheral/plus3_floppy_test.cpp:1218 |
+| K3F-CNV-04 | a +3 with it, asked for 28 MHz, powers on at 3.5 MHz (the bus is on) | (uPD765 datasheets) | pass | test/peripheral/plus3_floppy_test.cpp:1213 |
+| K3F-PRO-01 | a weak sector varies, and reads the same after a restored state and a .jns | (uPD765 datasheets) | pass | test/peripheral/plus3_floppy_test.cpp:1172 |
+| K3F-PRO-02 | a protected disk written and saved keeps its error sector, and it is weak again | (uPD765 datasheets) | pass | test/peripheral/plus3_floppy_test.cpp:1190 |
+| K3G-01 | File > Floppy Drives: all off when detached; attached, Insert is on, Eject needs a disk | (uPD765 datasheets) | pass | test/gui/floppy_menu_test.cpp:137 |
+| K3G-02 | insert, write protect and eject reach the interface, with no question asked | (uPD765 datasheets) | pass | test/gui/floppy_menu_test.cpp:155 |
+| K3G-03 | a changed disk at eject, replace and quit asks; Cancel keeps it, Save writes it | (uPD765 datasheets) | pass | test/gui/floppy_menu_test.cpp:183 |
+| K3G-04 | Preferences: the fields round trip, off unless Issue 5; Apply attaches by a restart | (uPD765 datasheets) | pass | test/gui/floppy_menu_test.cpp:225 |
+| K3G-05 | an opened .dsk: refused without the interface, into A on a Next, a cold boot on a +3 | (uPD765 datasheets) | pass | test/gui/floppy_menu_test.cpp:249 |
+| K3G-06 | loading a .jns asks about a changed disk; Cancel loads nothing | (uPD765 datasheets) | pass | test/gui/floppy_menu_test.cpp:277 |
+| K3G-07 | opening a .dsk asks about a changed disk in drive A; Cancel keeps it | (uPD765 datasheets) | pass | test/gui/floppy_menu_test.cpp:283 |
+| K3G-08 | a declined restart leaves the interface attached, and asks nothing about disks | (uPD765 datasheets) | pass | test/gui/floppy_menu_test.cpp:303 |
+| K3G-09 | detaching asks about a changed disk; Cancel declines, Discard releases and restarts | (uPD765 datasheets) | pass | test/gui/floppy_menu_test.cpp:312 |
+| K3G-10 | write on close: a disk that cannot be written is asked about before the window goes | (uPD765 datasheets) | pass | test/gui/floppy_menu_test.cpp:332 |
+| K3G-11 | Save over a file another program changed asks: Cancel leaves it, Overwrite writes | (uPD765 datasheets) | pass | test/gui/floppy_menu_test.cpp:360 |
+| K3G-12 | close: Discard at A then Cancel at B keeps the window and A's changed disk | (uPD765 datasheets) | pass | test/gui/floppy_menu_test.cpp:396 |
+| K3G-13 | close: Save in the question after a failed write opens Save As, and writes there | (uPD765 datasheets) | pass | test/gui/floppy_menu_test.cpp:428 |
+| THE-DISK-CONTENTS-MARK | — | (uPD765 datasheets) | pass | test/peripheral/plus3_floppy_test.cpp:1111 |
 
 ## DivMMC+SPI — `test/divmmc/divmmc_test.cpp`
 

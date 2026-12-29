@@ -64,15 +64,19 @@ naming the option and the value, and exits with status 1.
     behave. It applies to every **\--machine** type, and a change needs a new
     machine. `issue5` has 4 MB of RAM, the others 2 MB; the upper 2 MB is
     reached through config mode (NextREG `0x04`) and the zxnDDMA physical
-    address only, as on the board. There is no FPGA serial number,
-    no voltage or temperature sensor, no floppy bus and no ESP flow control. The
+    address only, as on the board. `issue5` also has the floppy signals on its
+    expansion bus, where **\--floppy** attaches a +3 floppy interface; issues 2
+    and 4 do not have them. There is no FPGA serial number,
+    no voltage or temperature sensor and no ESP flow control. The
     firmware of an older SD card may refuse `issue5`; the card **jnext**
     downloads starts on it.
 
 **\--load** *FILE*
 :   Load a program. The format is detected from the extension: `.nex`, `.jns`,
-    `.sna`, `.szx`, `.z80`, `.tap`, `.tzx`, `.wav`, `.rzx`. (`.rzx` is accepted
-    here and plays back, as **\--rzx-play**.) A `.zip` archive holding one of
+    `.sna`, `.szx`, `.z80`, `.tap`, `.tzx`, `.wav`, `.rzx`, `.dsk`. (`.rzx` is
+    accepted here and plays back, as **\--rzx-play**. A `.dsk` floppy disk goes
+    into drive A, and on **\--machine plus3** the menu's Loader starts it; it
+    needs **\--board issue5 \--floppy**.) A `.zip` archive holding one of
     them loads that program, and a NEX in one also gets its directory in the
     archive (see the `.zip` entry of **LOADING PROGRAMS**).
 
@@ -451,6 +455,43 @@ naming the option and the value, and exits with status 1.
     `--set startup.tape_fast_load=true` forces fast loading over a saved
     real-time setting, and `--set esp.allowed_hosts=` (empty) allows any host
     over a saved list.
+
+**\--floppy**
+:   Attach a +3 floppy interface (a uPD765A controller with drives A and B) to
+    the expansion bus of the KS3 board; needs **\--board issue5**. With
+    **\--machine plus3** jnext turns it on at power-on: it writes NextREG `0x81`
+    = `0x08` and NextREG `0x80` = `0x88`, so the machine starts as a real KS3
+    does after its user has set the two registers and reset. A real KS3 user sets
+    them by hand, typing
+    `OUT 9275,129: OUT 9531,8: OUT 9275,128: OUT 9531,8` in +3 BASIC and then
+    pressing Reset, so this is a deliberate difference from the hardware. On the
+    Next (**\--machine next**) the interface is attached but off, as on a real
+    KS3, until a program sets NextREG `0x81` bit 3 and then NextREG `0x80`
+    bit 7. While the expansion bus is on the CPU runs at 3.5 MHz. NextZXOS does
+    not use the drive. Without the interface the machine is unchanged. See
+    **FLOPPY DISKS** in the user guide.
+
+**\--disk-a** *FILE*
+:   Insert the DSK or extended DSK image *FILE* in drive A. It attaches the
+    interface and needs **\--board issue5**. The file is written only by
+    **File > Floppy Drives > Save** or by **\--disk-save**.
+
+**\--disk-b** *FILE*
+:   Insert *FILE* in drive B, as **\--disk-a** does for drive A.
+
+**\--disk-a-readonly**
+:   Write protect the disk in drive A at start, and a `.dsk` that **\--load** or
+    **File > Load NEX File...** puts there.
+
+**\--disk-b-readonly**
+:   Write protect the disk in drive B at start.
+
+**\--disk-save**
+:   Write changed disks back to their files at exit. Without it, a changed disk
+    at exit is reported in the log and its changes are lost. A disk taken from a
+    `.zip` cannot be written back. A file that no longer holds what was read from
+    it (another program wrote it) is left alone: jnext logs an error and exits
+    with status 1. A file that has gone is written again.
 
 **\--cpu-speed** *MHZ*
 :   The CPU speed the machine starts at: `3.5`, `7`, `14` or `28`, exactly. The
@@ -1900,6 +1941,26 @@ The entries say which frontends use the key: the Qt window, the SDL-only build
     **\--nextpi-audio** and **\--nextpi-qemu-args**. Surrounding blanks are
     removed. All frontends.
 
+`floppy.attached` *true|false*
+:   The +3 floppy interface on the KS3 board; **\--floppy**. All frontends.
+
+`floppy.disk_a` *FILE*
+:   The disk image in drive A at start; **\--disk-a**. Empty means no disk. A
+    saved file that no longer exists is reported and the drive is left empty.
+    All frontends.
+
+`floppy.disk_b` *FILE*
+:   The same for drive B; **\--disk-b**. All frontends.
+
+`floppy.disk_a_readonly` *true|false*
+:   Write protect drive A at start; **\--disk-a-readonly**. All frontends.
+
+`floppy.disk_b_readonly` *true|false*
+:   Write protect drive B at start; **\--disk-b-readonly**. All frontends.
+
+`floppy.save_on_exit` *true|false*
+:   Write changed disks back at exit; **\--disk-save**. All frontends.
+
 `debugger.attached` *true|false*
 :   Whether the debugger window follows the emulator window. The window opens
     as told for this run; the file keeps its value until the **Attach to
@@ -2666,8 +2727,7 @@ is only ever taken at a frame boundary: if the debugger has stopped the machine
 part-way through a frame, that frame is completed first and the restored
 machine is up to one frame past where you stopped.
 
-The board is not part of a snapshot: it loads on the board that is running. A
-file saved on issue 2 or 4 (2 MB of RAM) loads on issue 5 with the upper 2 MB
+A file saved on issue 2 or 4 (2 MB of RAM) loads on issue 5 with the upper 2 MB
 cleared. A file saved on issue 5 loads on issues 2 and 4 when nothing was stored
 above 2 MB, and is refused, naming **\--board** `issue5`, when something was.
 The log warns when the file was saved on another board.
@@ -4066,11 +4126,15 @@ that says so: **\--nextpi**, **\--nextpi-dir**, **\--nextpi-release**,
 **\--zrcp-port**, **\--debug-listen-address**, **\--debugger**, **\--break-at**,
 **\--script**, **\--script-key**,
 **\--record-script**, **\--map**, **\--annotations**, **\--import-skoolkit**,
+**\--floppy**, **\--disk-a**, **\--disk-b**, **\--disk-a-readonly**,
+**\--disk-b-readonly**, **\--disk-save**,
 **\--import-ghidra**, **\--sdcard2**, **\--sdcard2-readonly**, **\--sdcard2-writes**,
 **\--sdcard2-writes-reset**, **\--joy-uart-pty**, **\--joy-uart-fifo**, **\--headless** (it would block the tab for ever)
 and **\--rzx-record** (a page records from JavaScript, see The player). The debugger protocols are served to the page instead: see the debug option under JavaScript options. The settings of the refused flags are refused
 when given as set entries too: `esp.enabled`, `esp.allowed_hosts`, `nextpi.enabled`, `nextpi.dir`,
-`nextpi.release`, `nextpi.qemu_binary`, `nextpi.audio`, `nextpi.qemu_args`, `paths.sd_card2_path`.
+`nextpi.release`, `nextpi.qemu_binary`, `nextpi.audio`, `nextpi.qemu_args`, `paths.sd_card2_path`,
+`floppy.attached`, `floppy.disk_a`, `floppy.disk_b`, `floppy.disk_a_readonly`,
+`floppy.disk_b_readonly`, `floppy.save_on_exit`.
 
 # EXAMPLES
 

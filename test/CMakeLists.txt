@@ -1468,6 +1468,16 @@ add_test(NAME screenshot_tests COMMAND screenshot_test)
 # GH #492 - the bug report writer: a machine (no card, and a synthetic card), the debugger
 # facade, the zip it writes. Links the whole emulator like no_sdcard_test, plus jnext_platform
 # for the writer; ${CMAKE_SOURCE_DIR} for the vendored JSON header.
+# GH #657 - the +3 floppy interface in the emulator: a real Emulator, disks made by code, the bug
+# report writer (jnext_platform).
+add_executable(plus3_floppy_test peripheral/plus3_floppy_test.cpp)
+target_link_libraries(plus3_floppy_test PRIVATE
+    jnext_platform jnext_core jnext_cpu jnext_memory jnext_video
+    jnext_audio jnext_port jnext_peripheral jnext_input
+    jnext_save jnext_debug spdlog::spdlog zot_tzx ZLIB::ZLIB)
+target_include_directories(plus3_floppy_test PRIVATE ${CMAKE_SOURCE_DIR}/src ${CMAKE_SOURCE_DIR})
+add_test(NAME plus3_floppy_tests COMMAND plus3_floppy_test)
+
 add_executable(bug_report_test platform/bug_report_test.cpp)
 target_link_libraries(bug_report_test PRIVATE
     jnext_platform jnext_core jnext_cpu jnext_memory jnext_video
@@ -2547,6 +2557,13 @@ if(ENABLE_QT_UI)
     target_include_directories(main_window_accel_test PRIVATE
         ${CMAKE_SOURCE_DIR}/src ${CMAKE_SOURCE_DIR}/test)
     add_test(NAME main_window_accel_tests COMMAND main_window_accel_test)
+
+    # GH #657 - File > Floppy Drives, the changed-disk question, the Preferences fields, a .dsk.
+    add_executable(floppy_menu_test gui/floppy_menu_test.cpp)
+    set_target_properties(floppy_menu_test PROPERTIES AUTOMOC ON)
+    target_link_libraries(floppy_menu_test PRIVATE jnext_gui)
+    target_include_directories(floppy_menu_test PRIVATE ${CMAKE_SOURCE_DIR}/src)
+    add_test(NAME floppy_menu_tests COMMAND floppy_menu_test)
 
     # GH #593 - Help > User Guide, the new-version box and UpdateChecker (worker
     # thread, queued delivery, cancel on destruction) over a real MainWindow.

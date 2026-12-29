@@ -2,6 +2,7 @@
 
 #include <optional>
 #include <QMainWindow>
+#include <QMessageBox>
 #include <QLabel>
 #include <QActionGroup>
 #include <QPoint>
@@ -426,6 +427,32 @@ public:
         confirm_restart_callback_ = std::move(cb);
     }
 
+    // GH #657 - the +3 floppy interface. The attach state and the disks of every later cold boot
+    // live in the frontend's EmulatorConfig, so a Preferences Apply hands them to it.
+    struct FloppyConfig {
+        bool        attached = false;
+        std::string disk[2];
+        bool        readonly[2] = {false, false};
+        bool        save_on_exit = false;
+    };
+    using FloppyConfigCallback = std::function<void(const FloppyConfig&)>;
+    void set_floppy_config_callback(FloppyConfigCallback cb) { floppy_config_callback_ = std::move(cb); }
+
+    // GH #657 - "the disk in drive N has changes: Save, Discard or Cancel?". Injectable so the
+    // paths that would lose a disk are testable; unset, it is the real message box.
+    using FloppyLossCallback = std::function<QMessageBox::StandardButton(int drive)>;
+    void set_floppy_loss_callback(FloppyLossCallback cb) { floppy_loss_callback_ = std::move(cb); }
+    // The answer when the file Save would write was changed by another program.
+    enum class FloppyFileAnswer { Overwrite, SaveAs, Cancel };
+    using FloppyFileCallback = std::function<FloppyFileAnswer(int drive)>;
+    void set_floppy_file_callback(FloppyFileCallback cb) { floppy_file_callback_ = std::move(cb); }
+
+    // GH #657 - what File > Floppy Drives does (`d` is 0 for A, 1 for B). False: nothing done.
+    bool insert_floppy(int d, const QString& path);
+    bool eject_floppy(int d);
+    bool save_floppy(int d);
+    bool save_floppy_as(int d, const QString& path);
+
     // GH #25 — the ESP-01 is built once by Emulator::setup_esp() at init time
     // and deliberately preserved across a soft reset, so it is the one
     // Preferences setting that can be neither created nor torn down on a
@@ -643,6 +670,19 @@ private:
     /// dialog.
     void refuse_jns(const QString& path, const QString& why);
 
+    // GH #657 - main_window_floppy.cpp.
+    void build_floppy_menu(QMenu* file_menu);
+    void refresh_floppy_actions();
+    /// True: go on. False: the user cancelled, or the Save they asked for failed.
+    bool confirm_floppy_loss(int d, bool need_new_file = false);
+    bool confirm_floppy_close();
+    bool save_floppy_dialog(int d);
+    FloppyFileAnswer ask_floppy_file_changed(int d);
+    bool confirm_floppy_loss_all() { return confirm_floppy_loss(0) && confirm_floppy_loss(1); }
+    /// A .dsk handed to File > Open. True: handled here (inserted or refused). False: the machine
+    /// is a +3, so the caller goes on and cold boots it with the disk.
+    bool open_floppy_image(const QString& path, const QString& name);
+
     /// handle_load_path() for one real program file; `shown` (when not empty)
     /// is what every message calls it (GH #392: "<archive> (<member>)"). True
     /// when the load was handed to load_file_callback_.
@@ -702,6 +742,16 @@ private:
     RebootCallback   reboot_callback_;
     BoardCallback    board_callback_;     // GH #656
     ConfirmRestartCallback confirm_restart_callback_;
+    FloppyConfigCallback floppy_config_callback_;   // GH #657
+    FloppyLossCallback   floppy_loss_callback_;
+    FloppyFileCallback   floppy_file_callback_;
+    struct FloppyActions {
+        QAction* insert = nullptr;
+        QAction* save = nullptr;
+        QAction* save_as = nullptr;
+        QAction* protect = nullptr;
+        QAction* eject = nullptr;
+    } floppy_actions_[2];
     ConfirmDesktopOpenCallback confirm_desktop_open_callback_;
     /// open_from_desktop() is asking: the question's own event loop can
     /// deliver another desktop open, which must not stack a second question.

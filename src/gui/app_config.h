@@ -140,6 +140,14 @@ struct AppConfigData {
     QString     nextpi_audio;          // "" = the Next's mixer (I2S); "host", a QEMU driver, "none" or "wav:FILE"
     QString     nextpi_qemu_args;      // "" = none; extra QEMU arguments, split at NextPi start (GH #407)
 
+    // --- +3 floppy interface (GH #657) ---
+    bool    floppy_attached     = false;
+    QString floppy_disk_a;                // DSK image in drive A at start ("" = none)
+    QString floppy_disk_b;
+    bool    floppy_disk_a_readonly = false;
+    bool    floppy_disk_b_readonly = false;
+    bool    floppy_save_on_exit    = false;
+
     // --- Paths (remembered across sessions) ---
     QString last_load_dir;    // seeds "Load Program..." / "Open Tape File..."
     QString sd_card_path;     // default --sdcard when the CLI gives none

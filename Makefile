@@ -60,7 +60,7 @@ JOBS              := $(shell nproc 2>/dev/null || sysctl -n hw.logicalcpu 2>/dev
 # scratch HOME (sdcard-image) would cut off before the recipe if docs-check were in it.
 UNIT_TEST_LINTS      := lint-assertions lint-makefile-help lint-thread-detach lint-ascii-text lint-test-scripts traceability-accounting-check wasm-function-size-selftest traceability-dup-check
 UNIT_TEST_CHECKS     := lint-user-docs-card-selftest docs-tree-same-selftest traceability-selftest cmake-guard-selftest test-affected-selftest
-UNIT_TEST_POST       := schema-check snapshot-zip-check minimal-image-test package-contract-test test-affected-check
+UNIT_TEST_POST       := schema-check snapshot-zip-check minimal-image-test package-contract-test test-affected-check upd765-standalone-check
 UNIT_TEST_CHECK_JOBS ?= 6
 # GH #547: the suites `make test-affected` always runs: the CPU, MMU/memory, ULA and NextREG
 # units and integrations, the boot test and both opcode suites. Each must be declared in
@@ -237,7 +237,7 @@ BADGE_FAIL := $(FG_WHITE)$(BG_FAIL)
        docs-screenshots \
        docs-screenshots-real-next \
        docs-devguide docs-devguide-check docs-devguide-cites-check docs-devguide-diagrams read-devguide \
-       docs-schema schema-check snapshot-zip-check traceability-check-run traceability-check-subset \
+       docs-schema schema-check snapshot-zip-check upd765-standalone-check traceability-check-run traceability-check-subset \
        bump bump-patch bump-minor bump-major version publish-release \
        package-src package-rpm package-deb sdl3-vendor package-flatpak package-win package-macos win-release win-release-non-pgo package-test \
        win-sdl-release package-win-sdl win32-sdl-release package-win32-sdl \
@@ -957,6 +957,10 @@ traceability-check-run:
 	@# truncated log is a refusal (exit 3), never an empty FAIL set. Same check, same recipe, as
 	@# traceability-check, which still runs the suites itself (standalone use, no prior run needed).
 	@$(MAKE) --no-print-directory traceability-check UNIT_TEST_BUILD_DEP= TRACE_GEN_ARGS=--fails-from-logs=build/test-logs
+
+# The floppy library (src/upd765) builds, passes its suites and links layer by layer on its own, with nothing of this project
+upd765-standalone-check:
+	bash test/upd765-standalone.sh
 
 # Fail when an independent ZIP reader rejects a .jns the writer produced
 snapshot-zip-check: $(UNIT_TEST_BUILD_DEP)

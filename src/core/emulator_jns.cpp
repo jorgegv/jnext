@@ -26,6 +26,7 @@
 // the two should not have to hold a permutation in their head.
 
 #include "core/emulator.h"
+#include "peripheral/plus3_floppy.h"
 
 #include "core/host_platform.h"
 #include "core/jns_snapshot.h"
@@ -460,6 +461,9 @@ void Emulator::describe_jns_exceptions(jnext::save::StateDesc& d)
     // they are carried anyway, because "the writer deliberately had none" and
     // "the member is missing or corrupt" are different failures that §8 says
     // must not be conflated.
+    // GH #657 - the +3 motor latch (port 0x1FFD bit 3, zxnext.vhd:3744-3761).
+    d.boolean("port_1ffd_motor", jns_port_1ffd_motor_, false);
+
     d.boolean("joy_uart_present",  jns_joy_uart_present_,  false);
     d.boolean("multiface_present", jns_multiface_present_, true);
 }
@@ -547,6 +551,7 @@ void Emulator::stage_jns_exceptions_()
                            : cpu_.prefix_pending() == 0xFD ? 2 : 0;
     jns_joy_uart_present_  = (joy_uart_source_ != nullptr);
     jns_multiface_present_ = true;
+    jns_port_1ffd_motor_   = port_1ffd_motor_;
 }
 
 namespace {
@@ -746,6 +751,21 @@ bool Emulator::save_jns(const jnext::JnsSaveOptions& opt,
 
     m.esxdos_root = config_.esxdos_stub_root;
 
+    // ── media.floppy_a / floppy_b (GH #657) ─────────────────────────────
+    if (floppy_) {
+        for (int d = 0; d < Plus3Floppy::kDrives; ++d) {
+            if (!floppy_->present(d)) continue;
+            const FloppyMedium& fm = floppy_->medium(d);
+            jnext::jns::FloppyInfo& f = m.floppy[d];
+            f.present         = true;
+            f.write_protected = fm.read_only;
+            f.path            = fm.path;
+            f.sha256          = fm.sha256;
+            f.archive         = fm.archive;
+            f.member          = fm.member;
+        }
+    }
+
     w.set_manifest(m);
 
     // ── the subsystems ──────────────────────────────────────────────────
@@ -786,6 +806,9 @@ bool Emulator::save_jns(const jnext::JnsSaveOptions& opt,
         j["cwd"]     = esxdos_hostfs_.cwd_for_snapshot();
         if (!w.add_subsystem("esxdos_hostfs", j.dump(2, ' ', false, nlohmann::json::error_handler_t::replace) + "\n", why)) return false;
     }
+
+    // ── GH #657: the floppy interface, present only when attached ───────
+    if (floppy_ && !save_jns_floppy_(w, why)) return false;
 
     // ── §9.5(5): the joystick cable, present only when attached ─────────
     if (joy_uart_source_) {
@@ -1104,6 +1127,8 @@ bool Emulator::load_jns(const uint8_t* data, std::size_t len,
         }
     }
 
+    const uint64_t floppy_old_clock = clock_.get();   // GH #657, before the restore moves it
+
     // ── the subsystems ──────────────────────────────────────────────────
     LoadVisitor lv;
     lv.zip      = &zip;
@@ -1196,6 +1221,10 @@ bool Emulator::load_jns(const uint8_t* data, std::size_t len,
     cpu_.set_stackless_retn_active_for_load(jns_stackless_retn_);
     cpu_.set_prefix_pending_for_load(jns_prefix_pending_ == 1 ? 0xDD
                                      : jns_prefix_pending_ == 2 ? 0xFD : 0);
+
+    // GH #657 - before the round trip below, which carries the restored chip and drives.
+    port_1ffd_motor_ = jns_port_1ffd_motor_;
+    load_jns_floppy_(zip, m, floppy_old_clock, report);
 
     // ── meta/preview.png (§10.2 P5) ─────────────────────────────────────
     if (m.preview.present && zip.has("meta/preview.png")) {

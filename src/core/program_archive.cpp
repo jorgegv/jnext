@@ -174,7 +174,7 @@ std::string display_name(const std::string& name) {
 bool is_program_ext(const std::string& path) {
     const std::string e = ext_of(path);
     return e == ".nex" || e == ".jns" || e == ".sna" || e == ".szx" || e == ".z80" ||
-           e == ".tap" || e == ".tzx" || e == ".wav" || e == ".rzx";
+           e == ".tap" || e == ".tzx" || e == ".wav" || e == ".rzx" || e == ".dsk";
 }
 
 bool is_archive_path(const std::string& path) {

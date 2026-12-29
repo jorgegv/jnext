@@ -269,6 +269,15 @@ struct EmulatorConfig {
     std::string sd_card2_image;
     bool        sd_card2_readonly = false;
 
+    // The +3 floppy interface on the expansion bus (GH #657, `--floppy`): needs the issue 5
+    // board, the only one whose top level drives the three floppy pins (zxnext.vhd:1681-1697).
+    // Attached, the emulator holds a uPD765A with two drives; the paths are the disks put in
+    // when it is first built (a cold boot carries the drives over, with what was written).
+    bool        floppy_attached = false;
+    std::string floppy_disk[2];             // DSK/EDSK files for drives A and B; empty = empty drive
+    bool        floppy_readonly[2] = {false, false};
+    bool        floppy_save_on_exit = false;   // --disk-save: write changed disks back at exit
+
     // GH #234 — warm start: apply a loaded program on top of a RECORDING of a
     // real firmware boot (nextboot.rom -> TBBLUE.FW -> NextZXOS) instead of the
     // machine Emulator::init() assembles. Next-only; 48k/128k/plus3 have no

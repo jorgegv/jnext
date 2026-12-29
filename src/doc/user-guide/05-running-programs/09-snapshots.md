@@ -213,6 +213,14 @@ are not yours either. Keep your snapshots; do not post them.
 
 If you want to hand somebody a program, hand them the `.nex`.
 
+## Floppy disks
+
+With the [+3 floppy interface](14-floppy-disks.md) attached, a snapshot records
+each drive's disk by its file and a digest of it; a disk changed and not saved
+travels inside the snapshot. Loading it on another board than KS3 leaves the
+interface out, with a warning. A disk file that has moved or changed leaves its
+drive empty.
+
 ## The tape
 
 The tape attached when you save is recorded by its full path, with a digest of

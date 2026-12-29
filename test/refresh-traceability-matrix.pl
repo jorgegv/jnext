@@ -294,6 +294,9 @@ my @SUBSYS = (
     ['## Audio — `test/audio/audio_test.cpp`',
      ['audio_test', 'audio_nextreg_test', 'audio_port_dispatch_test', 'audio_posix_test', 'audio_debug_test']],
     ['## DMA — `test/dma/dma_test.cpp`',             'dma_test'],
+    ['## Floppy library — `src/upd765/test/upd765_controller_test.cpp`',
+     ['upd765_controller_test', 'upd765_medium_test', 'upd765_drive_test',
+      'plus3_floppy_test', 'floppy_menu_test']],
     ['## DivMMC+SPI — `test/divmmc/divmmc_test.cpp`', 'divmmc_test'],
     ['## Multiface — `test/multiface/multiface_test.cpp`', 'multiface_test'],
     ['## CTC+Interrupts — `test/ctc/ctc_test.cpp`',  'ctc_test'],
@@ -427,6 +430,11 @@ my %PLAN_DOC = (
     'audio_posix_test'            => 'AUDIO',
     'audio_debug_test'            => 'AUDIO',
     'dma_test'                    => 'DMA',
+    'upd765_controller_test'      => 'FLOPPY',
+    'upd765_medium_test'          => 'FLOPPY',
+    'upd765_drive_test'           => 'FLOPPY',
+    'plus3_floppy_test'           => 'FLOPPY',
+    'floppy_menu_test'            => 'FLOPPY',
     'divmmc_test'                 => 'DIVMMC-SPI',
     'ctc_test'                    => 'CTC-INTERRUPTS',
     'ctc_interrupts_test'         => 'CTC-INTERRUPTS',
@@ -485,6 +493,12 @@ my %TOMBSTONE = (
     'esp_socket_test' => '(host sockets)',
     'esp_sigpipe_test' => '(host sockets)',
     'esp_at_test'     => '(ESP-AT firmware)',
+    # A third-party chip on the expansion bus: no line of the FPGA core.
+    'upd765_controller_test' => '(uPD765 datasheets)',
+    'upd765_medium_test'     => '(uPD765 datasheets)',
+    'upd765_drive_test'      => '(uPD765 datasheets)',
+    'plus3_floppy_test'      => '(zxnext.vhd)',
+    'floppy_menu_test'       => '(GH #657)',
     # DELIBERATELY ABSENT: esp_uart_adapter_test. It is the one
     # ESP suite that is a MIXTURE — HOOK-03/03b/03c drive `Uart::tick`'s device
     # gate and HOOK-06/06b the framing bit-7 UART reset, both of which the FPGA

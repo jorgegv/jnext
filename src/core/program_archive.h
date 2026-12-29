@@ -29,7 +29,7 @@
 namespace program_archive {
 
 /// The ONE table of extensions emulator_apply_load() has a branch for, plus
-/// `.nex`: .nex .jns .sna .szx .z80 .tap .tzx .wav .rzx (case-insensitive).
+/// `.nex`: .nex .jns .sna .szx .z80 .tap .tzx .wav .rzx .dsk (case-insensitive).
 bool is_program_ext(const std::string& path);
 
 /// True for a NextBASIC program, `.bas` in any case. It is NOT a program JNEXT

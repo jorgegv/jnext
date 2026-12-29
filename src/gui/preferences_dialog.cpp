@@ -85,6 +85,12 @@ PreferencesDialog::PreferencesDialog(const AppConfigData& current, QWidget* pare
     // --- Fill from `current` ---
     machine_combo_->setCurrentIndex(machine_combo_->findData(static_cast<int>(current.machine_type)));
     board_combo_->setCurrentIndex(board_combo_->findData(static_cast<int>(current.board)));
+    floppy_attached_check_->setChecked(current.floppy_attached);
+    floppy_disk_edit_[0]->setText(current.floppy_disk_a);
+    floppy_disk_edit_[1]->setText(current.floppy_disk_b);
+    floppy_readonly_check_[0]->setChecked(current.floppy_disk_a_readonly);
+    floppy_readonly_check_[1]->setChecked(current.floppy_disk_b_readonly);
+    floppy_save_check_->setChecked(current.floppy_save_on_exit);
     cpu_speed_combo_->setCurrentIndex(cpu_speed_combo_->findData(static_cast<int>(current.cpu_speed)));
     emu_speed_spin_->setValue(current.emulator_speed_percent);
     fast_boot_spin_->setValue(current.fast_boot_seconds);
@@ -193,6 +199,48 @@ QWidget* PreferencesDialog::build_startup_tab() {
     for (const Board b : {Board::Issue2, Board::Issue4, Board::Issue5})
         board_combo_->addItem(tr(board_label(b)), static_cast<int>(b));
     form->addRow(tr("Board:"), board_combo_);
+
+    // GH #657 - only the KS3 board has the floppy signals on its expansion bus.
+    floppy_attached_check_ = new QCheckBox(tr("+3 floppy interface (KS3 board)"), tab);
+    floppy_attached_check_->setObjectName(QStringLiteral("floppyAttachedCheck"));
+    floppy_attached_check_->setToolTip(tr("A +3 disk interface with two drives on the expansion bus. "
+                                          "Changing it restarts the emulator."));
+    form->addRow(QString(), floppy_attached_check_);
+    for (int d = 0; d < 2; ++d) {
+        const QString drive = QString(QLatin1Char(d ? 'B' : 'A'));
+        auto* row = new QWidget(tab);
+        auto* h = new QHBoxLayout(row);
+        h->setContentsMargins(0, 0, 0, 0);
+        floppy_disk_edit_[d] = new QLineEdit(row);
+        floppy_disk_edit_[d]->setObjectName(QStringLiteral("floppyDisk") + drive);
+        floppy_disk_edit_[d]->setPlaceholderText(tr("empty"));
+        row->setToolTip(tr("The disk inserted when JNEXT starts; File > Floppy Drives changes it "
+                           "while it runs."));
+        auto* browse_btn = new QPushButton(tr("Browse..."), row);
+        floppy_readonly_check_[d] = new QCheckBox(tr("Write protected"), row);
+        floppy_readonly_check_[d]->setObjectName(QStringLiteral("floppyReadonly") + drive);
+        h->addWidget(floppy_disk_edit_[d]);
+        h->addWidget(browse_btn);
+        h->addWidget(floppy_readonly_check_[d]);
+        connect(browse_btn, &QPushButton::clicked, this, [this, d]() {
+            const QString path = QFileDialog::getOpenFileName(
+                this, tr("Disk image"), floppy_disk_edit_[d]->text(),
+                tr("+3 Disk Images (*.dsk);;All Files (*)"));
+            if (!path.isEmpty()) floppy_disk_edit_[d]->setText(path);
+        });
+        form->addRow(tr("Disk in drive %1:").arg(drive), row);
+    }
+    floppy_save_check_ = new QCheckBox(tr("Write changed disks when JNEXT closes"), tab);
+    floppy_save_check_->setObjectName(QStringLiteral("floppySaveCheck"));
+    form->addRow(QString(), floppy_save_check_);
+    const auto floppy_enable = [this]() {
+        const bool ks3 = static_cast<Board>(board_combo_->currentData().toInt()) == Board::Issue5;
+        floppy_attached_check_->setEnabled(ks3);
+        for (int d = 0; d < 2; ++d) floppy_disk_edit_[d]->parentWidget()->setEnabled(ks3);
+        floppy_save_check_->setEnabled(ks3);
+    };
+    connect(board_combo_, QOverload<int>::of(&QComboBox::currentIndexChanged), this, floppy_enable);
+    floppy_enable();
 
     cpu_speed_combo_ = new QComboBox(tab);
     cpu_speed_combo_->addItem(tr(cpu_speed_str(CpuSpeed::MHZ_3_5)), static_cast<int>(CpuSpeed::MHZ_3_5));
@@ -832,6 +880,12 @@ AppConfigData PreferencesDialog::collect() const {
     AppConfigData cfg;
     cfg.machine_type = static_cast<MachineType>(machine_combo_->currentData().toInt());
     cfg.board        = static_cast<Board>(board_combo_->currentData().toInt());
+    cfg.floppy_attached = floppy_attached_check_->isChecked();
+    cfg.floppy_disk_a = floppy_disk_edit_[0]->text();
+    cfg.floppy_disk_b = floppy_disk_edit_[1]->text();
+    cfg.floppy_disk_a_readonly = floppy_readonly_check_[0]->isChecked();
+    cfg.floppy_disk_b_readonly = floppy_readonly_check_[1]->isChecked();
+    cfg.floppy_save_on_exit = floppy_save_check_->isChecked();
     cfg.cpu_speed    = static_cast<CpuSpeed>(cpu_speed_combo_->currentData().toInt());
     cfg.emulator_speed_percent = emu_speed_spin_->value();
     cfg.fast_boot_seconds = fast_boot_spin_->value();

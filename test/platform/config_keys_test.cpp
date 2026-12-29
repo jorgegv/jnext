@@ -527,6 +527,8 @@ int main() {
             "esp.enabled", "esp.allowed_hosts", "nextpi.enabled", "nextpi.dir",
             "nextpi.release", "nextpi.qemu_binary", "nextpi.audio", "nextpi.qemu_args",
             "paths.sd_card2_path",
+            "floppy.attached", "floppy.disk_a", "floppy.disk_b", "floppy.disk_a_readonly",
+            "floppy.disk_b_readonly", "floppy.save_on_exit",
         };
         std::set<std::string> got;
         std::string bad;
@@ -538,7 +540,7 @@ int main() {
         }
         if (got != want) bad += "refused set differs";
         check("SETK-24", "the keys refused by the browser build are exactly the 8 esp.* and nextpi.* ones "
-                         "plus paths.sd_card2_path, and every key of those two sections is among them", bad.empty(), bad);
+                         "plus paths.sd_card2_path and the six floppy.* ones, and every key of those two sections is among them", bad.empty(), bad);
     }
 
     // SDSLOT-53 (GH #505, owner decision 2026-11-19): the browser build refuses the second card's

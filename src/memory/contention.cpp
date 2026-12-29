@@ -119,16 +119,9 @@ bool ContentionModel::is_contended_access() const {
     // `machine_type_*`: a user-supplied NR 0x03 with bit-4-of-tim_sel=1
     // disables contention regardless of typ_sel.
     //
-    // WONT — expansion-bus override (zxnext.vhd:5816-5820):
-    //     if expbus_en = '0' then cpu_speed <= nr_07_cpu_speed;
-    //     else                    cpu_speed <= expbus_speed;
-    // jnext has no NextBUS (`expbus_*`) emulation: see expbus probes in
-    // src/peripheral/nmi_source.cpp / src/cpu/im2.cpp which only model
-    // the NMI / IM2 enable bits, not the bus-master speed override. We
-    // therefore drive `cpu_speed_` directly from NR 0x07 with no
-    // expbus_speed substitution path. Documented as WONT per
-    // feedback_wont_taxonomy.md; revisit only if NextBUS emulation is
-    // ever added.
+    // The expansion-bus override (zxnext.vhd:5816-5820, 3.5 MHz while the
+    // bus is on) is applied by the caller: the Emulator hands this model and
+    // the clock the substituted speed (Emulator::expbus_cpu_speed_).
     if (contention_disable_) return false;
     if (cpu_speed_ != 0)     return false;
     if (machine_timing_ == MachineTimingMode::TimingPentagon) return false;

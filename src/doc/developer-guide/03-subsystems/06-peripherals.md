@@ -744,6 +744,74 @@ saw. Going inert is what "the ESP is silent" actually has to mean, and the gate
 is needed because a live network is not re-executable — replaying an
 `AT+CIPSTART` would open a second real connection.
 
+## The +3 floppy interface
+
+`src/peripheral/plus3_floppy.*` is the interface on the expansion bus of the
+issue 5 (KS3) board: a uPD765A and two drives from the self-contained library
+`src/upd765/`, which knows nothing of jnext. The adapter knows nothing of the
+`Emulator`: the caller decides when the bus strobes and passes the 28 MHz master
+cycle of the access. The controller runs at 4 MHz, so its clock is that cycle
+divided by 7, and it advances only inside an access.
+
+The emulator's side is `src/core/emulator_floppy.cpp`. What the hardware does:
+
+| Fact | VHDL |
+|---|---|
+| Issues 2 to 4 tie the three floppy pins off | `zxnext.vhd:1681-1689` |
+| Issue 5 drives motor, read and write strobes, gated by NR `0x81` bit 3 | `zxnext.vhd:1693-1695` |
+| The ports are A15:12 = `0010`/`0011` and A1:0 = `01` | `zxnext.vhd:2593-2602` |
+| The motor latch takes port `0x1FFD` bit 3 while NR `0x81` bit 3 is set | `zxnext.vhd:3744-3761` |
+| The pins are inactive while the expansion bus is off | `zxnext_top_issue5.vhd:2152-2154` |
+| A read gets the bus byte while the bus is on, else `0xFF`; NR `0x80` bit 5 gives `0xFF` although the strobe happens | `zxnext.vhd:1868-1880` |
+| While the bus is on the CPU runs at 3.5 MHz | `zxnext.vhd:5816-5820` |
+| A soft reset resets the controller when the bus is on before or after it; NR `0x02` bit 7 holds it in reset | `zxnext_top_issue5.vhd:875-882` |
+
+The I/O trap of NR `0xD8` (ports `0x2FFD`/`0x3FFD`) is separate and comes on top:
+the strobe still reaches the drive.
+
+**One deliberate difference from the hardware** (the owner's choice): at power-on
+of `--machine plus3` with the interface attached, jnext writes NR `0x81` = `0x08`
+and NR `0x80` = `0x88`, which a real KS3 user writes by hand before pressing
+Reset. It is made in `Emulator::init()`, beside the personality's other values.
+Never on the Next, where NextZXOS turns the bus off again while it boots.
+
+The library keeps the chip's time in periods of its 4 MHz clock, and the adapter
+derives it from the master clock. The status register's handshake around command
+and result bytes, the step pulses (none while a data command runs), the head
+load, the pace of the data bytes and
+the overrun are timed; `src/upd765/README.md` says which rules come from a data
+sheet or a measurement and which are our choice.
+
+**Protected disks** are all in the library (`src/upd765/README.md`,
+"Protected disks"): a track is its bytes, plus the regions of it that read
+differently from pass to pass (copies of a sector, or weak bytes). The library
+reads no random source and no clock, so what a weak byte reads follows from its
+place and the number of the pass; the drive counts the passes and saves them
+with its state, which is how a rewind or a `.jns` reads the same again. The
+adapter sets `ReadOptions::speedlock_weak` (the owner's choice) and logs the
+reader's notes at each insert.
+
+The disks live in memory. Only `Plus3Floppy::save()` / `save_as()` write a host
+file, through a temporary file renamed over it; `floppy_at_exit()`
+(`src/platform/floppy_exit.h`) is the one place a run saves by itself
+(`--disk-save`). `floppy_save()` refuses a file that no longer has the SHA-256
+recorded when it was read or last written (`floppy_file_changed()`; a missing
+file is written again); Save As names its file itself. A changed disk leaves a
+drive only through `Plus3Floppy::insert_disk()` or `eject()`, which log it.
+
+A cold boot carries the drives to the new `Emulator` (`take_floppy()` /
+`carry_floppy()`), and keeps the interface of the running machine even when the
+frontend's configuration does not ask for one, because a `.jns` can attach it.
+Preferences detaches with `floppy_release()`. Rewind saves the chip and drives, in a
+block at the end of the stream that exists only with the interface attached, and
+not the disks; anything that changes a disk from the host empties the rewind
+ring. The motor latch and NR `0x81` bit 3 are two spare bits of the stream's
+stackless-NMI byte, so a machine without the interface has a stream of the same
+length as ever.
+A `.jns` adds `state/fdc.json`,
+`media.floppy_a`/`floppy_b` and, for a disk no file holds as it is,
+`mem/floppy_a.bin`.
+
 ## I2C and the RTC
 
 `i2c.{h,cpp}` is a bit-banged bus decoder on ports `0x103B` (SCL) and `0x113B`

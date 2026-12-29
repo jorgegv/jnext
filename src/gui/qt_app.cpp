@@ -7,6 +7,7 @@
 #include "platform/quit_signal.h"   // GH #364
 #include "gui/emulator_widget.h"
 #include "gui/frame_timer.h"
+#include "platform/floppy_exit.h"
 #include "platform/emulator_boot.h"
 #include "platform/sdcard_manager.h"
 #include "platform/cli_capture.h"
@@ -490,6 +491,17 @@ bool QtApp::init(int argc, char* argv[]) {
         config_set_   = true;
     });
 
+    // GH #657 - the floppy interface of the next cold boot.
+    main_window_->set_floppy_config_callback([this](const MainWindow::FloppyConfig& f) {
+        config_.floppy_attached = f.attached;
+        for (int d = 0; d < 2; ++d) {
+            config_.floppy_disk[d] = f.disk[d];
+            config_.floppy_readonly[d] = f.readonly[d];
+        }
+        config_.floppy_save_on_exit = f.save_on_exit;
+        config_set_ = true;
+    });
+
     // GH #25 — the ESP-01 cannot be built or torn down on a running machine
     // (Emulator::setup_esp()), so a Preferences change is written into config_
     // and picked up by the next cold boot — a hard reset, a menu load, or the
@@ -595,6 +607,7 @@ int QtApp::run() {
 void QtApp::shutdown() {
     if (debugger_) log_coverage_summary(*debugger_);   // GH #388
     // GH #389: --export-skoolkit / --export-ghidra, after the coverage they map is final.
+    if (!floppy_at_exit(emulator_) && exit_code_ == 0) exit_code_ = 1;   // GH #657
     if (debugger_ && !write_re_exports_at_exit(*debugger_, config_) && exit_code_ == 0) exit_code_ = 1;
     // GH #492: --bug-report, after the exports, so its log tail ends at the exit.
     if (debugger_ && !config_.bug_report_path.empty()) {

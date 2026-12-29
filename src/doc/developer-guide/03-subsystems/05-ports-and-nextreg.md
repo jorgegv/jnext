@@ -159,9 +159,11 @@ tick window (`Emulator::enqueue_cpu_nr_write`); see
 
 A few registers are stored and read back faithfully but drive nothing, because
 the hardware behind them is out of scope for a software emulator. The
-expansion-bus control bits of NR `0x81` are latched in `nr_81_` with no consumer
-— though bit 5, the NMI debounce, *is* wired — as is the expansion-bus/ESP reset
-line in NR `0x02` bit 7. The Pi GPIO output enables NR `0x90` and `0x93` are
+expansion-bus control bits of NR `0x81` are latched in `nr_81_` with no consumer,
+except bit 5 (the NMI debounce) and bit 3 (the floppy signals, see
+[the +3 floppy interface](06-peripherals.md#the-3-floppy-interface)). The
+expansion-bus/ESP reset line in NR `0x02` bit 7 resets the floppy controller and
+nothing else. The Pi GPIO output enables NR `0x90` and `0x93` are
 write-masked per the VHDL but drive no pins. The Pi and ESP GPIO **inputs**, NR
 `0x98`-`0x9B` and `0xA9`, get read handlers that return `0x00`, meaning "nothing
 attached" — deliberately, rather than letting the output shadow leak into the

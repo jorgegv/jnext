@@ -7,7 +7,8 @@
 // A report is recognised by its `manifest.json` (`kind: "jnext-bug-report"`), never by
 // its name. Its members (every one is listed in `manifest.members`):
 //
-//   manifest.json   what is in the file and what was left out, and why
+//   manifest.json   what is in the file and what was left out, and why; the floppy interface
+//                   and which disks are in it (never a byte of a disk)
 //   settings.json   the command line and the settings in use, host paths blanked
 //   machine.json    the decoded machine: registers, every NextREG by name, the paging
 //                   map, video, interrupts, DivMMC, Multiface, audio

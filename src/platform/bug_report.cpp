@@ -3,6 +3,7 @@
 #include "platform/bug_report.h"
 
 #include "core/emulator.h"
+#include "peripheral/plus3_floppy.h"
 #include "core/host_platform.h"
 #include "core/log.h"
 #include "core/rzx.h"
@@ -386,6 +387,13 @@ ValueRule config_value_rule(config_keys::KeyId id)
         case K::DebuggerAttached:
         case K::DebuggerPhysicalAddresses:
             return ValueRule::Plain;
+        // GH #657: blanked; the report's floppy section says what is attached.
+        case K::FloppyAttached:
+        case K::FloppyDiskA:
+        case K::FloppyDiskB:
+        case K::FloppyDiskAReadonly:
+        case K::FloppyDiskBReadonly:
+        case K::FloppySaveOnExit:
         case K::PathsLastLoadDir:
         case K::PathsSdCardPath:
         case K::PathsSdCard2Path:
@@ -893,6 +901,36 @@ void card_json(json& cards, int slot, const std::string& path, bool read_only,
     cards.push_back(c);
 }
 
+// GH #657 - the floppy interface and the disks in its drives: what identifies a disk and what the
+// controller was doing. Never a byte of a disk.
+json floppy_json(const Plus3Floppy& floppy, const Redactor& R)
+{
+    const upd765::Controller::View v = floppy.view();
+    json f = json{{"attached", true}, {"disk_contents", "never included"}, {"motor", floppy.motor()}};
+    f["controller"] = json{
+        {"msr", v.msr}, {"command", v.command}, {"st0", v.st0}, {"st1", v.st1}, {"st2", v.st2},
+        {"unit", v.unit}, {"head", v.head}, {"phase", static_cast<int>(v.phase)},
+        {"pcn", json::array({v.pcn[0], v.pcn[1], v.pcn[2], v.pcn[3]})}};
+    json drives = json::array();
+    for (int d = 0; d < Plus3Floppy::kDrives; ++d) {
+        json e = json{{"drive", d ? "B" : "A"}, {"present", floppy.present(d)},
+                      {"cylinder", floppy.cylinder(d)}};
+        if (const upd765::Disk* disk = floppy.disk(d)) {
+            const FloppyMedium& m = floppy.medium(d);
+            e["name"] = R(base_name(m.member.empty() ? m.path : m.member));
+            e["from_archive"] = !m.archive.empty();
+            e["sha256"] = m.sha256;   // of the file as last read or written
+            e["cylinders"] = disk->cylinders();
+            e["heads"] = disk->heads();
+            e["modified"] = floppy.modified(d);
+            e["write_protected"] = floppy.write_protected(d);
+        }
+        drives.push_back(e);
+    }
+    f["drives"] = drives;
+    return f;
+}
+
 // ---------------------------------------------------------------------------
 // Pictures
 // ---------------------------------------------------------------------------
@@ -1106,6 +1144,7 @@ std::vector<uint8_t> build(Emulator& emu, const dbg::Debugger& d, const Inputs& 
     if (emu.sd_card2().mounted())
         card_json(cards, 1, emu.sd_card2().image_path(), cfg.sd_card2_readonly, R, out);
     man["cards"] = cards;
+    if (const Plus3Floppy* floppy = emu.floppy()) man["floppy"] = floppy_json(*floppy, R);
     man["programs"] = programs.manifest;
     json mlist = json::array();
     for (const Member& m : members) mlist.push_back(json{{"name", m.name}, {"bytes", m.bytes.size()}});

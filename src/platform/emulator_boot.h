@@ -10,6 +10,7 @@
 // because the format dispatch was copy-pasted three times.
 
 #include "core/emulator.h"
+#include "peripheral/plus3_floppy.h"
 #include "core/emulator_config.h"
 #include "core/program_archive.h"
 #include "core/snapshot_machine.h"
@@ -39,6 +40,7 @@ inline bool emulator_apply_load(Emulator& emu, const std::string& file,
         for (auto& c : ext)
             c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
     }
+    if (ext == ".dsk") return emu.load_dsk(file);   // GH #657
     if (ext == ".tap") return emu.load_tap(file, !tape_realtime);
     if (ext == ".tzx") return emu.load_tzx(file, !tape_realtime);
     // GH #321 — a snapshot restores machine state, but the keys the HOST held
@@ -316,8 +318,17 @@ inline void emulator_cold_boot(Emulator& emu, const EmulatorConfig& cfg) {
     // the View menu or Preferences: the new machine keeps what the old one showed.
     boot_cfg.full_border = emu.config().full_border;
 
+    // GH #657 - an interface the running machine has stays, though `cfg` does not ask for it: a
+    // .jns attached it. floppy_release() is how Preferences takes it away.
+    boot_cfg.floppy_attached = boot_cfg.floppy_attached || emu.config().floppy_attached;
+
+    // GH #657 - the floppy drives and their disks (with what the machine wrote to them) are
+    // host state, like a card in its slot: the new machine takes them over.
+    auto saved_floppy = emu.take_floppy();
+
     emu.~Emulator();
     new (&emu) Emulator();
+    emu.carry_floppy(std::move(saved_floppy));
     emu.init(boot_cfg);
 
     // ── GH #276 B3: THE BACKEND'S SHARE OF THIS RECONSTRUCT ─────────────────
