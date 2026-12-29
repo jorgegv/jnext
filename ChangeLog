@@ -1,9 +1,10 @@
 # ChangeLog
 
-## Unreleased (2026-12-28)
+## Unreleased (2026-12-29)
 
 ### User Features
 - Choose the emulated Next board: issue 2, 4 or 5 (KS1, KS2, KS3), with --board or in Preferences; issue 5 has 4 MB of RAM
+- +3 floppy disk interface on the emulated issue 5 (KS3) board: DSK and EDSK disks, including the layouts copy protections use
 
 ### Developer Features
 - Debugger: the whole SRAM by its hardware address, with sram[] in scripts and in the Memory panel
@@ -11,6 +12,7 @@
 ### Bug Fixes
 - Layer 2 blend modes: the ULA still counts as blend colour when NextReg 0x68 bit 7 turns it off, as on hardware
 - Layer 2: pixels above 2 MB of SRAM are transparent, and vertical scrolls of 193 lines or more wrap as on hardware
+- The CPU runs at 3.5 MHz while the expansion bus is enabled, as on hardware
 
 ### Contributors in this release
 - @absent42
