@@ -287,4 +287,8 @@
 | 23/12   |      | #643 instant boot; #646 Windows jnext.com; #644 magic script port; #649 NextPi link speed;             |
 |         |      | #650 ESP-01 passthrough; #652 magic port printf; PR #627 warm start menu; #653 script log              |
 |         |      | targets. v1.5.37->1.5.45; v1.5.46 PUBLIC RELEASE                                                       |
+| 28/12   |      | #655 ULA-off blend colour; #656 --board; #654 4 MB on issue 5, Layer 2 limits (absent42);              |
+|         |      | #651 snow answered. v1.5.47->1.5.49                                                                    |
+| 29/12   |      | #657 +3 floppy interface on the KS3 board, DSK and EDSK. v1.5.50                                       |
+| 30/12   |      | #658 script rules that do not fire cost nothing. v1.5.51; v1.5.52 PUBLIC RELEASE                       |
 | TOTAL:  | 666h |                                                                                                        |
