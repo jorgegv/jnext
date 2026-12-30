@@ -262,7 +262,7 @@ bool EventTable::set_slot_page(int slot, uint16_t page) {
     // answer this function gives identical (the recompute below would produce
     // the same masks and the same `false`). They exist because this function is
     // called from `Mmu::rebuild_ptr()` — every paging write — and the recompute
-    // is a scan of every armed subscription. Mutating either one away therefore
+    // is a scan of every live `Mem` subscription. Mutating either one away therefore
     // SURVIVES the suite by construction; no row can see a cost.
     if (slot_page_[static_cast<size_t>(slot)] == page) return false;
     slot_page_[static_cast<size_t>(slot)] = page;
