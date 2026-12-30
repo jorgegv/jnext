@@ -672,13 +672,20 @@ void Debugger::Impl::deliver_to_subscribers(Event& ev, bool& stop,
         // arming a follow-up rule) and invalidate any iterator into `subs_`. A
         // subscription ADDED during this delivery is deliberately not visited
         // for this event — it did not exist when the site latched.
+        //
+        // ONLY THE LIVE ROWS OF THIS KIND (GH #658): the `Execute` gate delivers before
+        // every instruction, so a walk of the whole table made each instruction pay for
+        // every rule of every other kind. `next_live()` is asked again at each step, so a
+        // later row a handler enables is still visited and one it disables is not.
         const size_t n = events.entries().size();
-        for (size_t i = 0; i < n; ++i) {
+        size_t pos = 0;
+        for (size_t i = events.next_live(ev.kind, 0, pos); i < n;
+             i = events.next_live(ev.kind, i + 1, pos)) {
             // Re-read through the container each time: the vector may have
             // reallocated under a handler's `subscribe()`.
             {
                 const EventTable::Entry& probe = events.entries()[i];
-                if (!probe.live || probe.once_fired) continue;
+                if (probe.once_fired) continue;
                 if (!events.filter_matches(probe, ev)) continue;
             }
 
@@ -711,11 +718,11 @@ void Debugger::Impl::deliver_to_subscribers(Event& ev, bool& stop,
             // subscription as still LIVE and left its mask bit set — caught by
             // EVT-EXEC-31. The vector does not resize, so the loop index stays
             // valid across the call.
-            if (const EventTable::Entry* live = events.find(ev.id)) {
-                if (live->once) {
-                    events.mark_once_fired(ev.id);
-                    gates_dirty = true;
-                }
+            // By index, not `find(ev.id)`: a row keeps its index until `compact()`, and a
+            // search of the whole table here is a cost per firing.
+            if (events.entries()[i].once && !events.entries()[i].removed) {
+                events.mark_once_fired(ev.id);
+                gates_dirty = true;
             }
 
             switch (verdict) {
@@ -743,7 +750,7 @@ void Debugger::Impl::deliver_to_subscribers(Event& ev, bool& stop,
         draining = false;
         // A handler's `unsubscribe()` only tombstoned its row; removing it is
         // safe now that no loop is walking the vector.
-        events.compact();
+        if (events.has_tombstones()) events.compact();
         if (gates_dirty) {
             gates_dirty = false;
             gates_changed();
@@ -825,6 +832,9 @@ bool Debugger::Impl::drain_boundary() {
 bool Debugger::Impl::execute_gate(uint16_t pc) {
     if (emu->replay_mode()) return false;
     if (!events.has_kind(EventKind::Execute)) return false;
+    events.clear_hits();
+    // Almost every instruction: no rule names this address, whatever the page.
+    if (!events.execute_covers(pc)) return false;
 
     Event ev;
     ev.kind      = EventKind::Execute;
@@ -834,7 +844,6 @@ bool Debugger::Impl::execute_gate(uint16_t pc) {
     ev.phys_page = emu->mmu().get_effective_page(pc >> 13);
     ev.space     = emu->predict_fetch(pc);
 
-    events.clear_hits();
     bool stop = false;
     deliver_to_subscribers(ev, stop, CLIENT_NONE);
     if (stop) apply_stop(/*from_event=*/true);

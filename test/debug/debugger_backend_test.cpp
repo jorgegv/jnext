@@ -16266,6 +16266,222 @@ static void gh428_rev_rows() {
               "rows=" + std::to_string(tbl->entries().size()));
     }
 
+    // ── EVT-LIVE-01..15: a delivery walks the live rows of its own kind, and nothing else (GH #658) ──
+    {
+        using jnext::dbg::EventTable;
+        // The rows a walk of `k` visits, from the start.
+        const auto walk = [](const EventTable& t, EventKind k) {
+            std::vector<size_t> out;
+            size_t pos = 0;
+            for (size_t i = t.next_live(k, 0, pos); i != EventTable::NO_ENTRY;
+                 i = t.next_live(k, i + 1, pos))
+                out.push_back(i);
+            return out;
+        };
+        using Rows = std::vector<size_t>;
+
+        EventTable t;
+        Subscription fr; fr.kind = EventKind::Frame; fr.filter.frame = 7;
+        Subscription ex; ex.kind = EventKind::Execute; ex.filter.lo = ex.filter.hi = 0x8000;
+        const EventId f0 = t.add(1, fr);
+        t.add(2, ex);
+        const EventId f2 = t.add(1, fr);
+        t.add(2, ex);
+        const EventId f4 = t.add(1, fr);
+        check("EVT-LIVE-01", "a walk visits the live rows of its kind, in table order",
+              walk(t, EventKind::Frame) == Rows{0, 2, 4} &&
+              walk(t, EventKind::Execute) == Rows{1, 3} && walk(t, EventKind::Mem).empty());
+        t.set_enabled(f2, false);
+        const Rows off = walk(t, EventKind::Frame);
+        t.set_enabled(f2, true);
+        check("EVT-LIVE-02", "a row that is off is not in it, and is back in its place when on",
+              off == Rows{0, 4} && walk(t, EventKind::Frame) == Rows{0, 2, 4});
+        t.set_client_enabled(1, false);
+        const bool client_off = walk(t, EventKind::Frame).empty() &&
+                                walk(t, EventKind::Execute) == Rows{1, 3};
+        t.set_client_enabled(1, true);
+        t.set_master_enabled(false);
+        const bool master_off = walk(t, EventKind::Frame).empty() && walk(t, EventKind::Execute).empty();
+        t.set_master_enabled(true);
+        check("EVT-LIVE-03", "nor are the rows of a client that is off, nor any with the master off",
+              client_off && master_off && walk(t, EventKind::Frame) == Rows{0, 2, 4});
+        t.erase(f0);
+        const Rows tomb = walk(t, EventKind::Frame);
+        t.compact();
+        check("EVT-LIVE-04", "a removed row leaves the walk at once, and compact() renumbers the rest",
+              tomb == Rows{2, 4} && walk(t, EventKind::Frame) == Rows{1, 3} &&
+              walk(t, EventKind::Execute) == Rows{0, 2} && t.entries()[3].id == f4);
+
+        // The hint is only a hint: the table changes between two calls of one walk.
+        size_t pos = 0;
+        const size_t first = t.next_live(EventKind::Frame, 0, pos);
+        const EventId f5 = t.add(1, fr);
+        t.set_enabled(f2, false);
+        const size_t second = t.next_live(EventKind::Frame, first + 1, pos);
+        t.set_enabled(f2, true);
+        const size_t third = t.next_live(EventKind::Frame, second + 1, pos);
+        check("EVT-LIVE-05", "a walk whose table changes under it still visits each later live row once",
+              first == 1 && second == 3 && third == 4 && t.entries()[third].id == f5,
+              std::to_string(first) + "," + std::to_string(second) + "," + std::to_string(third));
+    }
+    {
+        // Every site-side question indexes the table through the same lists, so each must
+        // still find its row after a compact() moved it.
+        using jnext::dbg::EventTable;
+        EventTable t;
+        Subscription gone; gone.kind = EventKind::Frame;
+        const EventId g = t.add(1, gone);
+        Subscription m; m.kind = EventKind::Mem; m.access = Access::Write;
+        m.filter.lo = m.filter.hi = 0x9000;
+        t.add(1, m);
+        Subscription p; p.kind = EventKind::Port; p.access = Access::Write;
+        p.filter.port_mask = 0x00FF; p.filter.port_value = 0x00FE;
+        t.add(1, p);
+        Subscription n; n.kind = EventKind::NextRegWrite; n.filter.regs = {0x15};
+        t.add(1, n);
+        Subscription a; a.kind = EventKind::AudioWrite;
+        a.filter.audio_targets = jnext::dbg::AUDIO_TARGETS_ANY; a.filter.chip = 2;
+        t.add(1, a);
+        Subscription x; x.kind = EventKind::Execute; x.filter.lo = x.filter.hi = 0xA000;
+        t.add(1, x);
+        t.erase(g);
+        t.compact();
+        jnext::dbg::AudioLogEntry w{};
+        w.target = jnext::dbg::AudioTarget::AyRegister; w.chip = 2;
+        jnext::dbg::AudioLogEntry other = w; other.chip = 1;
+        check("EVT-LIVE-06", "mem, port, NextREG and audio matching each find their row after compact()",
+              t.mem_would_match(0x9000, 0, Access::Write) && !t.mem_would_match(0x9001, 0, Access::Write) &&
+              t.port_would_match(0x00FE, Access::Write) && !t.port_would_match(0x00FF, Access::Write) &&
+              t.nr_would_match(0x15, EventSource::Cpu) && !t.nr_would_match(0x16, EventSource::Cpu) &&
+              t.audio_would_match(w) && !t.audio_would_match(other) &&
+              t.execute_covers(0xA000) && !t.execute_covers(0xA001));
+    }
+    {
+        using jnext::dbg::EventTable;
+        // `execute_covers()` against the plain definition, over the whole address space.
+        const auto covers_only = [](const EventTable& t, uint32_t lo, uint32_t hi) {
+            for (uint32_t a = 0; a <= 0xFFFF; ++a)
+                if (t.execute_covers(static_cast<uint16_t>(a)) != (a >= lo && a <= hi)) return false;
+            return true;
+        };
+        const auto range_ok = [&](uint16_t lo, uint16_t hi) {
+            EventTable t;
+            Subscription s; s.kind = EventKind::Execute; s.filter.lo = lo; s.filter.hi = hi;
+            t.add(1, s);
+            return covers_only(t, lo, hi);
+        };
+        check("EVT-LIVE-07", "execute_covers() is exactly the live range: one address, inside one "
+                             "64-byte group, across groups, whole groups, and the whole space",
+              range_ok(0x8000, 0x8000) && range_ok(0x803F, 0x803F) && range_ok(0x8001, 0x8005) &&
+              range_ok(0x803F, 0x8040) && range_ok(0x8010, 0x8123) && range_ok(0x8040, 0x80BF) &&
+              range_ok(0xFFFF, 0xFFFF) && range_ok(0xFFC0, 0xFFFF) && range_ok(0x0000, 0xFFFF));
+        EventTable t;
+        Subscription inv; inv.kind = EventKind::Execute; inv.filter.lo = 0x9000; inv.filter.hi = 0x8000;
+        t.add(1, inv);
+        Subscription mem; mem.kind = EventKind::Mem; mem.filter.lo = 0x8000; mem.filter.hi = 0x8FFF;
+        t.add(1, mem);
+        const bool none = covers_only(t, 1, 0);
+        Subscription one; one.kind = EventKind::Execute; one.filter.lo = one.filter.hi = 0x8000;
+        const EventId id = t.add(1, one);
+        const bool on = covers_only(t, 0x8000, 0x8000);
+        t.set_enabled(id, false);
+        check("EVT-LIVE-08", "an inverted range and a row of another kind cover nothing, and a row "
+                             "that is switched off covers nothing any more",
+              none && on && covers_only(t, 1, 0));
+    }
+    {
+        // What a handler does to LATER rows of the same event still takes effect in the
+        // same delivery, and to an EARLIER row it does not.
+        Emulator emu;
+        build_armed(emu, { 0x18, 0xFE });
+        Debugger dbg(emu);
+        std::string order;
+        EventId early = 0, later_off = 0, later_on = 0;
+        Subscription s; s.kind = EventKind::Frame; s.action = Action::Continue;
+        s.enabled = false;
+        s.handler = [&](const DbgEvent&, Debugger&) { order += 'e'; return Action::Continue; };
+        early = dbg.subscribe(1, s).value;
+        s.enabled = true;
+        s.handler = [&](const DbgEvent&, Debugger& d) {
+            order += 'a';
+            d.set_enabled(1, early, true);
+            d.set_enabled(1, later_off, false);
+            d.set_enabled(1, later_on, true);
+            Subscription added; added.kind = EventKind::Frame; added.once = true;
+            added.handler = [&order](const DbgEvent&, Debugger&) { order += 'n'; return Action::Continue; };
+            if (order == "a") d.subscribe(1, added);
+            return Action::Continue;
+        };
+        dbg.subscribe(1, s);
+        s.handler = [&](const DbgEvent&, Debugger&) { order += 'x'; return Action::Continue; };
+        later_off = dbg.subscribe(1, s).value;
+        s.enabled = false;
+        s.handler = [&](const DbgEvent&, Debugger&) { order += 'c'; return Action::Continue; };
+        later_on = dbg.subscribe(1, s).value;
+        emu.run_frame();
+        check("EVT-LIVE-09", "a later row a handler enables is delivered in the same event; one it "
+                             "disables, an earlier one it enables and one it adds are not",
+              order == "ac", order);
+        order.clear();
+        emu.run_frame();
+        check("EVT-LIVE-10", "at the next event the earlier row and the added one are delivered too, "
+                             "in table order",
+              order == "eacn", order);
+    }
+    {
+        // THE COST. 300 `Frame` rows that never match, and a running `Execute` row: the frame
+        // rows are walked once per frame, not once per instruction, and an instruction whose
+        // address no row names walks none at all.
+        Emulator emu;
+        build_armed(emu, { 0x00, 0x18, 0xFD });   // PROG: NOP ; JR PROG
+        Debugger dbg(emu);
+        const jnext::dbg::EventTable* tbl = emu.debug_state().event_table();
+        Subscription fr; fr.kind = EventKind::Frame; fr.filter.frame = 1000000;
+        fr.action = Action::Continue;
+        for (int i = 0; i < 300; ++i) dbg.subscribe(1, fr);
+        size_t hits = 0;
+        Subscription ex; ex.kind = EventKind::Execute; ex.action = Action::Continue;
+        ex.filter.lo = ex.filter.hi = 0xF000;     // never executed
+        const EventId far = dbg.subscribe(1, ex).value;
+        size_t before = tbl->rows_walked();
+        emu.run_frame();
+        check("EVT-LIVE-11", "with an `Execute` row elsewhere, a frame walks the 300 `Frame` rows once",
+              tbl->rows_walked() - before == 300,
+              "walked=" + std::to_string(tbl->rows_walked() - before));
+        ex.filter.lo = ex.filter.hi = PROG;
+        ex.handler = [&hits](const DbgEvent&, Debugger&) { ++hits; return Action::Continue; };
+        dbg.subscribe(1, ex);
+        before = tbl->rows_walked();
+        emu.run_frame();
+        check("EVT-LIVE-12", "and one that fires thousands of times walks the two `Execute` rows per "
+                             "firing, and the `Frame` rows still once",
+              hits > 1000 && tbl->rows_walked() - before == 300 + 2 * hits,
+              "hits=" + std::to_string(hits) + " walked=" + std::to_string(tbl->rows_walked() - before));
+        check("EVT-LIVE-13", "a delivery with nothing removed does not compact the table",
+              tbl->compactions() == 0, "compactions=" + std::to_string(tbl->compactions()));
+        dbg.set_enabled(1, far, false);
+        hits = 0;
+        before = tbl->rows_walked();
+        emu.run_frame();
+        check("EVT-LIVE-14", "a rule that is off is not walked",
+              hits > 1000 && tbl->rows_walked() - before == 300 + hits,
+              "hits=" + std::to_string(hits) + " walked=" + std::to_string(tbl->rows_walked() - before));
+    }
+    {
+        // The gate's early return clears the hits of the boundary before, as a delivery does.
+        Emulator emu;
+        build_armed(emu, { 0x00, 0x18, 0xFD });
+        Debugger dbg(emu);
+        jnext::dbg::EventTable* tbl = emu.debug_state().event_table();
+        Subscription ex; ex.kind = EventKind::Execute; ex.action = Action::Stop;
+        ex.filter.lo = ex.filter.hi = 0xF000;
+        dbg.subscribe(1, ex);
+        tbl->record_hit(jnext::dbg::Hit{});
+        emu.run_frame();
+        check("EVT-LIVE-15", "an instruction no `Execute` row names still starts with no hits",
+              tbl->hits().empty(), "hits=" + std::to_string(tbl->hits().size()));
+    }
+
     {
         // The siblings of unsubscribe(): the three bulk removals also leave tombstones, and each
         // must be compacted by the next pump() (a remote client's step clears its transient, a

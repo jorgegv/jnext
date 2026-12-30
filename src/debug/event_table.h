@@ -44,6 +44,7 @@
 //     ends, and at the end of every `Debugger::pump()`.
 // ---------------------------------------------------------------------------
 
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -183,6 +184,37 @@ public:
 
     /// Every entry, tombstones included. The caller filters.
     const std::vector<Entry>& entries() const { return subs_; }
+
+    /// The first LIVE entry of kind `k` whose index in `entries()` is at least `from`,
+    /// or `NO_ENTRY`. Walks only the live rows of that kind, so a row of another kind,
+    /// or one that is off, costs a delivery nothing (GH #658).
+    ///
+    /// `pos` is the caller's place in the walk (start at 0): it saves the search while the
+    /// table stands still, and is only a hint. A handler may change the table between two
+    /// calls, and then the row is searched for again.
+    size_t next_live(EventKind k, size_t from, size_t& pos) const {
+        const auto& rows = live_rows_of_(k);
+        const bool good = pos <= rows.size() && (pos == 0 || rows[pos - 1] < from) &&
+                          (pos == rows.size() || rows[pos] >= from);
+        if (!good)
+            pos = static_cast<size_t>(std::lower_bound(rows.begin(), rows.end(), from) -
+                                      rows.begin());
+        if (pos == rows.size()) return NO_ENTRY;
+        ++rows_walked_;
+        return rows[pos++];
+    }
+    static constexpr size_t NO_ENTRY = static_cast<size_t>(-1);
+
+    /// Is `pc` inside the address range of any live `Execute` row? One bit test: the
+    /// pre-instruction gate asks it before it builds an event (GH #658). True is not a
+    /// match: the page and the space are still to be compared.
+    bool execute_covers(uint16_t pc) const {
+        return (execute_pcs_[pc >> 6] >> (pc & 63)) & 1u;
+    }
+
+    /// How many rows `next_live()` has returned. The cost of a delivery, made checkable
+    /// the way `compactions()` is: no behaviour differs when a delivery walks more rows.
+    size_t rows_walked() const { return rows_walked_; }
 
     /// Drop every `transient` subscription (§4.3: "auto-removed at the next
     /// stop"). Returns how many went.
@@ -368,8 +400,20 @@ public:
 
 private:
     void recompute_masks_();
+    void rebuild_live_rows_();
+    void rebuild_execute_pcs_();
+    const std::vector<uint32_t>& live_rows_of_(EventKind k) const {
+        return live_rows_[static_cast<size_t>(k)];
+    }
 
     std::vector<Entry> subs_;
+    /// Per kind, the indices into `subs_` of the live rows, ascending. Rebuilt by
+    /// `refresh()` and `compact()`, the only two functions that change either `live` or a
+    /// row's index.
+    std::array<std::vector<uint32_t>, EVENT_KIND_COUNT> live_rows_;
+    mutable size_t rows_walked_ = 0;
+    /// One bit per address, for `execute_covers()`. Rebuilt by `refresh()`.
+    std::array<uint64_t, 1024> execute_pcs_{};
     EventId next_id_ = 1;
 
     bool master_ = true;
