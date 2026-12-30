@@ -1,6 +1,6 @@
 # ChangeLog
 
-## Unreleased (2026-12-30)
+## v1.5.52 (2026-12-30)
 
 ### User Features
 - Choose the emulated Next board: issue 2, 4 or 5 (KS1, KS2, KS3), with --board or in Preferences; issue 5 has 4 MB of RAM
