@@ -125,9 +125,9 @@ the mirror target). The latch packs `target`, `chip`, `flags` and `drop_reason` 
 
 `Debugger::Impl::drain_boundary()` (`debugger_events.cpp`) walks the ring in
 order. For each entry it builds an `Event` (`build_event()`), then for each
-subscription:
+live subscription of the event's kind (`EventTable::next_live()`):
 
-1. skips it unless it is live and its `EventFilter` matches;
+1. skips it unless its `EventFilter` matches;
 2. stamps the event with the subscription's id, owner and the next delivery
    sequence number (the cursor `events_fired_since()` takes);
 3. runs the `Condition`, if any, and skips the subscription if it is false;
@@ -155,8 +155,9 @@ forward with the gate live, and an `Execute` subscription inside the replayed
 span would stop it short. So the gate and the drain both return at once while
 `Emulator::replay_mode()` is true, and the drain still empties the ring.
 
-**A handler may subscribe and unsubscribe.** The delivery walks the table by
-index, so a subscription added during a delivery is not visited for that event,
+**A handler may subscribe, unsubscribe, enable and disable.** The delivery walks the
+table by index, so a subscription added during a delivery is not visited for that event,
+a later one that a handler enables is, one it disables is not,
 and an unsubscribe only marks the row; the table is compacted once the
 outermost delivery ends, and again at the end of every `pump()`, where no delivery is in
 flight (a remote client that adds and removes breakpoints would otherwise grow it without
@@ -197,6 +198,15 @@ master cycle and is 8-12 % of the `copper-demo` and `beast` profiles, and
 `Copper{Halt}`-only subscriber does not latch a `Move` per master cycle, which
 matters because ring space is observable. The rarer kinds (`Frame`,
 `IntAck`, `Nmi`, `Reset`, `Magic`) test the table's kind bit at their site.
+
+**A subscription costs nothing to the events of other kinds.** `EventTable` keeps one
+list of live rows per kind, rebuilt with the `live` flags, and every delivery and every
+site-side match walks only its own. This matters most to `Execute`, whose gate runs
+before every instruction: a script with a thousand `on frame N` rules pays for them once
+per frame. The gate also tests one bit per address first
+(`EventTable::execute_covers()`), so an instruction that no `Execute` row names builds no
+event at all. `EventTable::rows_walked()` counts the rows visited, which is what the
+`EVT-LIVE-*` rows check.
 
 **Every user pays one store.** Each instruction stores its pre-execution PC
 (`debug_slot_pc_ = pc_pre_exec`), which a latch cannot recover once

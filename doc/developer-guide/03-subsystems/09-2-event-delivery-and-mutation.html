@@ -3406,9 +3406,9 @@ the mirror target). The latch packs <code>target</code>, <code>chip</code>, <cod
 <h2 id="the-delivery">The delivery<a class="headerlink" href="#the-delivery" title="Permanent link">&para;</a></h2>
 <p><code>Debugger::Impl::drain_boundary()</code> (<code>debugger_events.cpp</code>) walks the ring in
 order. For each entry it builds an <code>Event</code> (<code>build_event()</code>), then for each
-subscription:</p>
+live subscription of the event's kind (<code>EventTable::next_live()</code>):</p>
 <ol>
-<li>skips it unless it is live and its <code>EventFilter</code> matches;</li>
+<li>skips it unless its <code>EventFilter</code> matches;</li>
 <li>stamps the event with the subscription's id, owner and the next delivery
    sequence number (the cursor <code>events_fired_since()</code> takes);</li>
 <li>runs the <code>Condition</code>, if any, and skips the subscription if it is false;</li>
@@ -3433,8 +3433,9 @@ property holds for any caller on any path.</p>
 forward with the gate live, and an <code>Execute</code> subscription inside the replayed
 span would stop it short. So the gate and the drain both return at once while
 <code>Emulator::replay_mode()</code> is true, and the drain still empties the ring.</p>
-<p><strong>A handler may subscribe and unsubscribe.</strong> The delivery walks the table by
-index, so a subscription added during a delivery is not visited for that event,
+<p><strong>A handler may subscribe, unsubscribe, enable and disable.</strong> The delivery walks the
+table by index, so a subscription added during a delivery is not visited for that event,
+a later one that a handler enables is, one it disables is not,
 and an unsubscribe only marks the row; the table is compacted once the
 outermost delivery ends, and again at the end of every <code>pump()</code>, where no delivery is in
 flight (a remote client that adds and removes breakpoints would otherwise grow it without
@@ -3469,6 +3470,14 @@ master cycle and is 8-12 % of the <code>copper-demo</code> and <code>beast</code
 <code>Copper{Halt}</code>-only subscriber does not latch a <code>Move</code> per master cycle, which
 matters because ring space is observable. The rarer kinds (<code>Frame</code>,
 <code>IntAck</code>, <code>Nmi</code>, <code>Reset</code>, <code>Magic</code>) test the table's kind bit at their site.</p>
+<p><strong>A subscription costs nothing to the events of other kinds.</strong> <code>EventTable</code> keeps one
+list of live rows per kind, rebuilt with the <code>live</code> flags, and every delivery and every
+site-side match walks only its own. This matters most to <code>Execute</code>, whose gate runs
+before every instruction: a script with a thousand <code>on frame N</code> rules pays for them once
+per frame. The gate also tests one bit per address first
+(<code>EventTable::execute_covers()</code>), so an instruction that no <code>Execute</code> row names builds no
+event at all. <code>EventTable::rows_walked()</code> counts the rows visited, which is what the
+<code>EVT-LIVE-*</code> rows check.</p>
 <p><strong>Every user pays one store.</strong> Each instruction stores its pre-execution PC
 (<code>debug_slot_pc_ = pc_pre_exec</code>), which a latch cannot recover once
 <code>cpu_.execute()</code> has moved on. <code>make bench-hotlatch</code> (<code>test/bench/ab-hotlatch.sh</code>)

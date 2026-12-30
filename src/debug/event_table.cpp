@@ -170,7 +170,32 @@ void EventTable::refresh() {
             live_copper_kinds_ |=
                 static_cast<uint8_t>(1u << static_cast<unsigned>(e.filter.copper_kind));
     }
+    rebuild_live_rows_();
+    rebuild_execute_pcs_();
     recompute_masks_();
+}
+
+void EventTable::rebuild_live_rows_() {
+    for (auto& rows : live_rows_) rows.clear();
+    for (size_t i = 0; i < subs_.size(); ++i)
+        if (subs_[i].live)
+            live_rows_[static_cast<size_t>(subs_[i].kind)].push_back(static_cast<uint32_t>(i));
+}
+
+void EventTable::rebuild_execute_pcs_() {
+    execute_pcs_.fill(0);
+    for (const uint32_t row : live_rows_of_(EventKind::Execute)) {
+        const EventFilter& f = subs_[row].filter;
+        for (uint32_t a = f.lo; a <= f.hi;) {
+            if ((a & 63) == 0 && a + 63 <= f.hi) {
+                execute_pcs_[a >> 6] = ~uint64_t{0};
+                a += 64;
+            } else {
+                execute_pcs_[a >> 6] |= uint64_t{1} << (a & 63);
+                ++a;
+            }
+        }
+    }
 }
 
 void EventTable::recompute_masks_() {
@@ -178,8 +203,8 @@ void EventTable::recompute_masks_() {
     wr_mask_       = 0;
     any_page_set_  = false;
 
-    for (const auto& e : subs_) {
-        if (!e.live || e.kind != EventKind::Mem) continue;
+    for (const uint32_t row : live_rows_of_(EventKind::Mem)) {
+        const Entry& e = subs_[row];
 
         uint8_t slots = 0;
         if (!e.filter.pages.empty()) {
@@ -237,7 +262,7 @@ bool EventTable::set_slot_page(int slot, uint16_t page) {
     // answer this function gives identical (the recompute below would produce
     // the same masks and the same `false`). They exist because this function is
     // called from `Mmu::rebuild_ptr()` — every paging write — and the recompute
-    // is a scan of every armed subscription. Mutating either one away therefore
+    // is a scan of every live `Mem` subscription. Mutating either one away therefore
     // SURVIVES the suite by construction; no row can see a cost.
     if (slot_page_[static_cast<size_t>(slot)] == page) return false;
     slot_page_[static_cast<size_t>(slot)] = page;
@@ -256,6 +281,7 @@ void EventTable::compact() {
     subs_.erase(std::remove_if(subs_.begin(), subs_.end(),
                                [](const Entry& e) { return e.removed; }),
                 subs_.end());
+    rebuild_live_rows_();
 }
 
 // ---------------------------------------------------------------------------
@@ -263,8 +289,8 @@ void EventTable::compact() {
 // ---------------------------------------------------------------------------
 
 bool EventTable::mem_would_match(uint16_t addr, uint16_t page, Access a) const {
-    for (const auto& e : subs_) {
-        if (!e.live || e.kind != EventKind::Mem) continue;
+    for (const uint32_t row : live_rows_of_(EventKind::Mem)) {
+        const Entry& e = subs_[row];
         if (a == Access::Read  && !has_read(e.access))  continue;
         if (a == Access::Write && !has_write(e.access)) continue;
         if (!e.filter.pages.empty()) {
@@ -281,8 +307,8 @@ bool EventTable::mem_would_match(uint16_t addr, uint16_t page, Access a) const {
 }
 
 bool EventTable::port_would_match(uint16_t port, Access a) const {
-    for (const auto& e : subs_) {
-        if (!e.live || e.kind != EventKind::Port) continue;
+    for (const uint32_t row : live_rows_of_(EventKind::Port)) {
+        const Entry& e = subs_[row];
         if (a == Access::Read  && !has_read(e.access))  continue;
         if (a == Access::Write && !has_write(e.access)) continue;
         if ((port & e.filter.port_mask) != e.filter.port_value) continue;
@@ -292,8 +318,8 @@ bool EventTable::port_would_match(uint16_t port, Access a) const {
 }
 
 bool EventTable::nr_would_match(uint8_t reg, EventSource src) const {
-    for (const auto& e : subs_) {
-        if (!e.live || e.kind != EventKind::NextRegWrite) continue;
+    for (const uint32_t row : live_rows_of_(EventKind::NextRegWrite)) {
+        const Entry& e = subs_[row];
         if (e.filter.source != EventSource::Any && e.filter.source != src) continue;
         if (!e.filter.regs.empty() &&
             std::find(e.filter.regs.begin(), e.filter.regs.end(), reg) ==
@@ -322,8 +348,8 @@ static bool audio_accepts(const EventFilter& f, AudioTarget t, uint8_t chip, uin
 }
 
 bool EventTable::audio_would_match(const AudioLogEntry& a) const {
-    for (const auto& e : subs_) {
-        if (!e.live || e.kind != EventKind::AudioWrite) continue;
+    for (const uint32_t row : live_rows_of_(EventKind::AudioWrite)) {
+        const Entry& e = subs_[row];
         if (audio_accepts(e.filter, a.target, a.chip, a.reg, a.value, a.flags, a.source))
             return true;
     }
